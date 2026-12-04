@@ -89,6 +89,8 @@ On chains with Glamsterdam's pricing of new state (Sepolia since October 2026), 
 - factory `0x90835a46Fb205B7f038B0EE46e798ead45a6fA7F`
 - the stateless verifier `0x6Dc4DFBccDe0fbeC30b0a4078aB6f45496Fec254`, shared with v1
 
+**The contracts here have moved since** (`b039c1e`, D16): WinterlockOwner takes either stateless key type, leanSphincs or leanSphincs-f, so the leanSphincs implementation and factory have new addresses, next to those of leanSphincs-f and the standard owner (docs/decisions.md, "2026-12-04: owners for leanSphincs-f"). They are not deployed yet.
+
 **On this branch the signer is for v2 only.** v1's contracts stay deployed on Sepolia and keep working, and the earlier test Safes still have v1 owners; for them, use the signer at `main`.
 
 ## Signer
