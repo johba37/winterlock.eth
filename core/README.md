@@ -9,6 +9,7 @@ The Python signer's cryptography and key rules in Rust, `no_std` with `alloc`, f
 | `keccak` | keccak256: a small sponge over Keccak-f[1600] from `tiny-keccak` (default) or RustCrypto (`sha3` feature: the `keccak` crate that `sha3` is built on). With both features, `set_backend` picks one at run time. `count` counts permutations. | `keccak.py` |
 | `phrase` | 24 BIP-39 words ↔ the 32-byte seed (entropy, SHA-256 checksum), the forgiving parser and its named errors, the pairing check code | `phrase.py`, `member.check_code` |
 | `leansphincs` | pruned keys (b = 10 for members and devices), leaves over any range, a key from leaves, sign, verify; a signature in parts (randomizer candidates and FORS trees over any split, then `finish`) for a board's two cores | `leansphincs.py` |
+| `leansphincs_f` | leanSphincs-f, the second stateless key type (decisions D16): 4,660-byte signatures, about 37K permutations per signature. Pruned keys (b = 13), stored as one level of the kept subtree (1,024 nodes of level 3, 16 KiB); kept nodes over any range, a key from them, sign, verify, a signature in parts. Nothing uses it yet outside the core. | none: `lsfk`, the Rust signer of SPHINCs-, is the reference |
 | `wots` | D6: leaves over any range, trees and paths, the cache format, `verify_root`, signing only from a key log record | `wots.py` |
 | `derive` | the member key, device keys, tree secret seeds, the gas key: under ERC-8499 (`derive::erc8499`, the signer app's since 2026-11-14; feature `hbkd`), and the command-line signer's earlier derivation | `erc8499.py`, `member.py` |
 | `hbkd` | ERC-8499 (Hash-Based Key Derivation from BIP-39): BIP-39's seed, the root, stateless and stateful seeds, application secrets, SLH-DSA seeds (feature `hbkd`, on by default) | `hbkd.py` |
@@ -41,7 +42,11 @@ cargo test          # native only
 
 The vectors in `tests/vectors/` come from `signer/tools/core_vectors.py` (run it with the signer's virtualenv). The tests also check the upstream leanSphincs-keccak known answers (`contracts/test/fixtures/leansphincs-keccak-kat.json`) and derive the pinned contract addresses from `signer/winterlock_signer/contracts.json`.
 
+`tests/vectors/leansphincs_f.json` comes from `signer/tools/lsfk_vectors.py`, which runs `lsfk` (SPHINCs- at `61b63f1`; the script says how to build it) and takes the ERC-8499 seeds from the Python signer. `tests/lsfk_vectors.rs` matches it byte for byte, and the upstream leanSphincs-f known answers (`contracts/test/fixtures/leansphincs-f-keccak-kat.json`).
+
 `cargo run --release --example speed` times the operations natively, with the inputs of `signer/tools/bench.py`.
+
+`cargo run --release --example f_counts --features count` counts the permutations of both stateless key types: a key, and the mean over many signatures. `cargo run --release --example f_fixture` writes core-made leanSphincs-f signatures for the contracts' test (`contracts/test/fixtures/leansphincs-f-core.json`).
 
 ## Differences from Python
 

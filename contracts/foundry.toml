@@ -32,4 +32,8 @@ fs_permissions = [
   { access = "read", path = "./lib/safe-smart-account-v1.5.0/build/forge-out" },
 ]
 additional_compiler_profiles = [{ name = "via-ir", via_ir = true }]
-compilation_restrictions = [{ paths = "src/vendor/sphincs-minus/LeanSphincsAsm.sol", via_ir = true }]
+compilation_restrictions = [
+  { paths = "src/vendor/sphincs-minus/LeanSphincsAsm.sol", via_ir = true },
+  # the second stateless key type's verifier, as upstream measures it
+  { paths = "src/vendor/sphincs-minus/LeanSphincs-FAsm.sol", via_ir = true },
+]

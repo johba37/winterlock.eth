@@ -39,20 +39,22 @@ pub const FORS_PART: usize = 176 + 2 * NB;
 /// A 16-byte hash value.
 pub type Node = [u8; NB];
 
-const PRF: u8 = 0;
-const CHAIN: u8 = 1;
-const LEAF: u8 = 2;
-const NODE: u8 = 3;
-const ENC: u8 = 4;
-const PARAMETER: u8 = 5;
-const RANDOMIZER: u8 = 7;
-const FTS_PRF: u8 = 8;
-const FTS_LEAF: u8 = 9;
-const FTS_NODE: u8 = 10;
-const MSG: u8 = 12;
-const SURROGATE: u8 = 13;
+// The hash types, the address and the tree, chain and digit helpers below are shared with
+// leanSphincs-f ([`crate::leansphincs_f`]), which differs in its FORS shape, digest and target sum.
+pub(crate) const PRF: u8 = 0;
+pub(crate) const CHAIN: u8 = 1;
+pub(crate) const LEAF: u8 = 2;
+pub(crate) const NODE: u8 = 3;
+pub(crate) const ENC: u8 = 4;
+pub(crate) const PARAMETER: u8 = 5;
+pub(crate) const RANDOMIZER: u8 = 7;
+pub(crate) const FTS_PRF: u8 = 8;
+pub(crate) const FTS_LEAF: u8 = 9;
+pub(crate) const FTS_NODE: u8 = 10;
+pub(crate) const MSG: u8 = 12;
+pub(crate) const SURROGATE: u8 = 13;
 
-const Z8: [u8; 8] = [0; 8];
+pub(crate) const Z8: [u8; 8] = [0; 8];
 
 /// Offsets of the parts of a signature.
 const COUNTER_AT: usize = 16 + 176 * K; // 4240
@@ -69,7 +71,7 @@ const DIGIT_SUM: [u8; 256] = {
     t
 };
 
-fn addr(t: u8, step: u8, hi: u32, lo: u32) -> [u8; 16] {
+pub(crate) fn addr(t: u8, step: u8, hi: u32, lo: u32) -> [u8; 16] {
     debug_assert!(t < 32 && step < 8 && hi < 1 << 24);
     let mut a = [0u8; 16];
     a[..4].copy_from_slice(&lo.to_le_bytes());
@@ -79,7 +81,7 @@ fn addr(t: u8, step: u8, hi: u32, lo: u32) -> [u8; 16] {
 }
 
 /// Address bytes 4..15 after a lo already written: hi (u24 LE), the type byte, eight zero bytes.
-fn hi_type(t: u8, hi: u32) -> [u8; 12] {
+pub(crate) fn hi_type(t: u8, hi: u32) -> [u8; 12] {
     let mut a = [0u8; 12];
     a[..3].copy_from_slice(&hi.to_le_bytes()[..3]);
     a[3] = t;
@@ -87,13 +89,13 @@ fn hi_type(t: u8, hi: u32) -> [u8; 12] {
 }
 
 #[inline(always)]
-fn trunc(d: [u8; 32]) -> Node {
+pub(crate) fn trunc(d: [u8; 32]) -> Node {
     let mut n = [0u8; NB];
     n.copy_from_slice(&d[..NB]);
     n
 }
 
-fn node(p: &Node, level: u32, j: u32, left: &Node, right: &Node) -> Node {
+pub(crate) fn node(p: &Node, level: u32, j: u32, left: &Node, right: &Node) -> Node {
     let mut b = [0u8; 64];
     b[..16].copy_from_slice(p);
     b[16..32].copy_from_slice(&addr(NODE, 0, level, j));
@@ -104,7 +106,7 @@ fn node(p: &Node, level: u32, j: u32, left: &Node, right: &Node) -> Node {
 
 /// One step of WOTS+C chain `i` at leaf `lo`.
 #[inline(always)]
-fn chain_step(p: &Node, lo: &[u8; 4], i: u8, step: u8, x: &Node) -> Node {
+pub(crate) fn chain_step(p: &Node, lo: &[u8; 4], i: u8, step: u8, x: &Node) -> Node {
     let mut b = [0u8; 48];
     b[..16].copy_from_slice(p);
     b[16..20].copy_from_slice(lo);
@@ -116,7 +118,7 @@ fn chain_step(p: &Node, lo: &[u8; 4], i: u8, step: u8, x: &Node) -> Node {
 
 /// The 64 bytes of two chain secrets: PRF call `t` at leaf `lo`.
 #[inline(always)]
-fn chain_secrets(p: &Node, lo: &[u8; 4], t: u8, seed: &[u8; 32]) -> [u8; 32] {
+pub(crate) fn chain_secrets(p: &Node, lo: &[u8; 4], t: u8, seed: &[u8; 32]) -> [u8; 32] {
     let mut b = [0u8; 64];
     b[..16].copy_from_slice(p);
     b[16..20].copy_from_slice(lo);
@@ -126,7 +128,7 @@ fn chain_secrets(p: &Node, lo: &[u8; 4], t: u8, seed: &[u8; 32]) -> [u8; 32] {
     keccak256(&b)
 }
 
-fn leaf_hasher(p: &Node, lo: &[u8; 4]) -> Keccak256 {
+pub(crate) fn leaf_hasher(p: &Node, lo: &[u8; 4]) -> Keccak256 {
     let mut h = Keccak256::new();
     h.update(p).update(lo).update(&[0, 0, 0, LEAF]).update(&Z8);
     h
@@ -152,7 +154,7 @@ pub fn leaf(p: &Node, seed: &[u8; 32], e: u32) -> Node {
 }
 
 #[inline(always)]
-fn trunc_at(d: &[u8; 32], half: usize) -> Node {
+pub(crate) fn trunc_at(d: &[u8; 32], half: usize) -> Node {
     let mut n = [0u8; NB];
     n.copy_from_slice(&d[NB * half..NB * half + NB]);
     n
@@ -515,11 +517,11 @@ fn leaf_index(d: &[u8; 32]) -> u32 {
 }
 
 #[inline(always)]
-fn digit(x: &Node, i: usize) -> u8 {
+pub(crate) fn digit(x: &Node, i: usize) -> u8 {
     (x[i >> 2] >> (2 * (i & 3))) & 3
 }
 
-fn digit_sum(x: &Node) -> u32 {
+pub(crate) fn digit_sum(x: &Node) -> u32 {
     x.iter().map(|&b| DIGIT_SUM[b as usize] as u32).sum()
 }
 
