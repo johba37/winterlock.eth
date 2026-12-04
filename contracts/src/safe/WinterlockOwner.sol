@@ -20,13 +20,17 @@ interface ISafeSignedMessages {
 ///         shared contract instead of carrying it in its own code as v1 did.
 ///
 ///         Keys of the member (D10–D12):
-///         - The member key: a stateless leanSphincs-keccak key from the member's recovery phrase, fixed at
-///           deployment in the member's proxy (KEY). The owner's address follows from it. It is device 0: it signs
-///           everything a device key signs, and it alone certifies and revokes device keys.
-///         - Up to three device keys, devices 1 to 3: leanSphincs-keccak keys that a member's devices make from their
-///           own seeds, without the phrase, checked by the same stateless verifier. A device key certifies its
-///           device's operation trees and signs SafeMessages for it. The phrase can then stay offline, and a lost or
-///           stolen device can be cut off on-chain.
+///         - The member key: a stateless key from the member's recovery phrase, fixed at deployment in the member's
+///           proxy (KEY). The owner's address follows from it. It is device 0: it signs everything a device key signs,
+///           and it alone certifies and revokes device keys.
+///         - Up to three device keys, devices 1 to 3: stateless keys that a member's devices make from their own
+///           seeds, without the phrase, checked by the same stateless verifier. A device key certifies its device's
+///           operation trees and signs SafeMessages for it. The phrase can then stay offline, and a lost or stolen
+///           device can be cut off on-chain.
+///         - The stateless keys are of the implementation's one key type, set by its verifier and signature length:
+///           leanSphincs-keccak (D12, 5,684-byte signatures) or leanSphincs-f-keccak (D16, 4,660 bytes). Each key type
+///           has its own implementation and factory, so a member's owner, its device keys and its trees all belong
+///           to one key type.
 ///         - Per Safe, chain and device, an operation tree of WOTS keys that signs Safe transactions. A permissionless
 ///           `enroll` transaction stores it once its certificate verifies. Safe checks owners with view calls, which
 ///           can't store anything, so a certificate can't ride in a Safe signature as it does in a UserOperation.
@@ -58,7 +62,9 @@ interface ISafeSignedMessages {
 ///                           SafeTx = abi.encode(to, value, keccak256(data), operation, safeTxGas, baseGas, gasPrice,
 ///                           gasToken, refundReceiver, nonce): the words of Safe's SafeTx struct after its type hash.
 ///                           Checked against the device's tree for the Safe.
-///   SafeMessage, stateless: [0x02][device: 1][safe: 20][keccak256(message): 32][stateless signature: 5,684]
+///   SafeMessage, stateless: [0x02][device: 1][safe: 20][keccak256(message): 32][stateless signature]
+///                           The signature has STATELESS_SIG_LEN bytes: 5,684 with leanSphincs, so 5,738 in all, and
+///                           4,660 with leanSphincs-f, so 4,714.
 ///                           The SafeMessage(bytes message) that Safe's CompatibilityFallbackHandler checks; for an app's
 ///                           isValidSignature(bytes32 h, ...) the message is abi.encode(h). The device's key (the member
 ///                           key for device 0) signs messageDigest(safe, device, generation, SafeMessage hash).
@@ -79,7 +85,7 @@ interface ISafeSignedMessages {
 ///   stored, one word per Safe and device: root (N bytes, high) ‖ generation (16 bits) ‖ start (40 bits) ‖
 ///   height (8 bits). The tree's public seed is derived (treeSeed), not stored.
 ///
-/// Deployment: one implementation per chain and parameter set, and a minimal proxy per member.
+/// Deployment: one implementation per chain, parameter set and key type, and a minimal proxy per member.
 ///   - This contract is the implementation. It holds the code and the parameter set (immutables), and no key: called
 ///     directly, KEY() is 0, so it can't certify a device or a tree or sign anything, and it is nobody's owner.
 ///   - A member's owner is an ERC-1167 minimal proxy of it with the member key appended to the proxy's code (Solady
@@ -103,9 +109,6 @@ contract WinterlockOwner {
     uint256 public constant MAX_START = (1 << 40) - 1;
     /// Devices: 0 is the member key, 1 to MAX_DEVICE are device keys.
     uint256 public constant MAX_DEVICE = 3;
-    /// Length of a stateless signature (leanSphincs: n = 16, h = 26, FORS k = 24, a = 10), of the member key and of
-    /// device keys alike.
-    uint256 public constant STATELESS_SIG_LEN = 5684;
     /// Domains of what the member key and device keys sign, and of a tree's public seed. Distinct from v1's and from
     /// WinterlockValidator's.
     bytes32 public constant DEVICE_DOMAIN = keccak256("Winterlock.safe-owner.device.v2");
@@ -136,8 +139,6 @@ contract WinterlockOwner {
     uint256 internal constant PREFIX = 1 + 1 + 20;
     /// Transaction signature before the WOTS signature: slot, device, safe, SafeTx
     uint256 internal constant TX_HEADER = PREFIX + SAFE_TX_LEN;
-    /// SafeMessage signature: kind, device, safe, message hash, stateless signature
-    uint256 internal constant MESSAGE_LEN = PREFIX + 32 + STATELESS_SIG_LEN;
     /// Approved SafeMessage: kind, safe, message hash
     uint256 internal constant APPROVED_LEN = 1 + 20 + 32;
     /// Low 64 bits of a packed tree: generation << 48 | start << 8 | height
@@ -156,8 +157,13 @@ contract WinterlockOwner {
     uint256 public immutable N;
     /// WOTS signature length for this parameter set
     uint256 internal immutable SIG_LEN;
-    /// Verifier of the stateless keys (member and device keys), shared by all owners and validators
+    /// Verifier of the stateless keys (member and device keys), shared by all owners of its key type
     IStatelessVerifier public immutable STATELESS_VERIFIER;
+    /// Length of a stateless signature of that key type, of the member key and of device keys alike: 5,684 for
+    /// leanSphincs (n = 16, h = 26, FORS k = 24, a = 10), 4,660 for leanSphincs-f (FORS k = 20, a = 9)
+    uint256 public immutable STATELESS_SIG_LEN;
+    /// SafeMessage signature: kind, device, safe, message hash, stateless signature
+    uint256 internal immutable MESSAGE_LEN;
     /// Verifier of WOTS signatures and their tree paths (SharedWotsVerifier), shared by all owners
     IWotsVerifier public immutable WOTS_VERIFIER;
     /// This implementation's own address. In a member's proxy, which runs this code by DELEGATECALL, address(this) is
@@ -186,24 +192,34 @@ contract WinterlockOwner {
     error InvalidCertificate();
     error InvalidRevocation();
 
-    /// The implementation, for one parameter set. The members' keys come with their proxies (WinterlockOwnerFactory).
-    constructor(uint256 params, IStatelessVerifier statelessVerifier, IWotsVerifier wotsVerifier) {
+    /// The implementation, for one parameter set and one key type: `statelessVerifier` and the length of its
+    /// signatures, `statelessSigLen`. The members' keys come with their proxies (WinterlockOwnerFactory).
+    constructor(
+        uint256 params,
+        IStatelessVerifier statelessVerifier,
+        IWotsVerifier wotsVerifier,
+        uint256 statelessSigLen
+    ) {
         WotsVerifier.checkParams(params);
         if (params & 0xff > 24) revert InvalidConfig();
         if (address(statelessVerifier).code.length == 0 || address(wotsVerifier).code.length == 0) {
             revert InvalidConfig();
         }
+        // a signature length the verifier could take: its WOTS+C chains (64 x 16 bytes) and more
+        if (statelessSigLen <= 1024 || statelessSigLen > 0xffff) revert InvalidConfig();
         PARAMS = params;
         N = params & 0xff;
         SIG_LEN = WotsVerifier.sigBytes(params);
         STATELESS_VERIFIER = statelessVerifier;
+        STATELESS_SIG_LEN = statelessSigLen;
+        MESSAGE_LEN = PREFIX + 32 + statelessSigLen;
         WOTS_VERIFIER = wotsVerifier;
         IMPLEMENTATION = address(this);
     }
 
     // --- views ---
 
-    /// The member key: leanSphincs root (16 bytes) ‖ public parameter P (16 bytes). 0 on the implementation itself,
+    /// The member key: its root (16 bytes) ‖ public parameter P (16 bytes). 0 on the implementation itself,
     /// which has no key.
     // forge-lint: disable-next-line(mixed-case-function)
     function KEY() external view returns (bytes32) {
@@ -293,7 +309,8 @@ contract WinterlockOwner {
     /// may send it; only a certificate signed by the member key counts.
     /// @param device 1 to MAX_DEVICE
     /// @param generation the device's stored generation plus one
-    /// @param key the device's leanSphincs-keccak public key: root (16 bytes) ‖ public parameter P (16 bytes)
+    /// @param key the device's stateless public key, of this implementation's key type: root (16 bytes) ‖ public
+    ///        parameter P (16 bytes)
     /// @param signature the member key's stateless signature of deviceDigest(device, generation, key)
     function certifyDevice(uint8 device, uint16 generation, bytes32 key, bytes calldata signature) external {
         // both halves of the key set: a root and a public parameter

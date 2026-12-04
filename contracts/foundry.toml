@@ -37,3 +37,7 @@ compilation_restrictions = [
   # the second stateless key type's verifier, as upstream measures it
   { paths = "src/vendor/sphincs-minus/LeanSphincs-FAsm.sol", via_ir = true },
 ]
+
+[lint]
+# code vendored unchanged (src/vendor/) keeps upstream's form; it is not linted here
+ignore = ["src/vendor/**"]

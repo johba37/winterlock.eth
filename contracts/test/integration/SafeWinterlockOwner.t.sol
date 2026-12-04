@@ -12,6 +12,7 @@ import {ValidatorDeployment} from "../../script/DeployValidator.s.sol";
 import {SafeOwnerDeployment} from "../../script/DeploySafeOwner.s.sol";
 import {WotsParams, WotsKey, Ops} from "../utils/WotsSigner.sol";
 import {StatelessKey, StatelessSigner} from "../utils/StatelessSigner.sol";
+import {StatelessSignerF} from "../utils/StatelessSignerF.sol";
 import {FullWinterlockOwner} from "../utils/FullWinterlockOwner.sol";
 import {
     SafeHarness,
@@ -114,6 +115,17 @@ abstract contract SafeWinterlockOwnerTest is Test {
 
     function _version() internal pure virtual returns (string memory);
 
+    /// The members' key type: leanSphincs, or leanSphincs-f in the F contracts at the end, which run every test again
+    function _keyType() internal pure virtual returns (uint256) {
+        return SafeOwnerDeployment.LEAN_SPHINCS;
+    }
+
+    function _testKey(string memory label) internal pure returns (StatelessKey memory) {
+        return _keyType() == SafeOwnerDeployment.LEAN_SPHINCS
+            ? StatelessSigner.testKey(label)
+            : StatelessSignerF.testKey(label);
+    }
+
     function _p() internal pure returns (WotsParams memory) {
         return WotsParams(24, 431, 4, 0);
     }
@@ -124,11 +136,11 @@ abstract contract SafeWinterlockOwnerTest is Test {
         }
         rel = SafeHarness.deployRelease(_version());
         for (uint256 i; i < 3; ++i) {
-            sks[i] = StatelessSigner.testKey(_label(i));
+            sks[i] = _testKey(_label(i));
         }
         beforeOwners = vm.snapshotState();
         for (uint256 i; i < 3; ++i) {
-            owners[i] = WinterlockOwner(SafeOwnerDeployment.deploy(Ops.params(_p()), _key(i)));
+            owners[i] = WinterlockOwner(SafeOwnerDeployment.deploy(Ops.params(_p()), _key(i), _keyType()));
         }
         safe = SafeHarness.createSafe(rel, _ownerList(), 2, 0);
         vm.deal(address(safe), 100 ether);
@@ -401,7 +413,7 @@ abstract contract SafeWinterlockOwnerTest is Test {
     function _family(uint256 params) internal returns (address[] memory list, address s) {
         list = new address[](3);
         for (uint256 i; i < 3; ++i) {
-            list[i] = SafeOwnerDeployment.deploy(params, _key(i));
+            list[i] = SafeOwnerDeployment.deploy(params, _key(i), _keyType());
         }
         s = address(SafeHarness.createSafe(rel, list, 2, 0));
     }
@@ -486,7 +498,7 @@ abstract contract SafeWinterlockOwnerTest is Test {
         returns (DeviceKey memory)
     {
         string memory name = string.concat(_label(i), " ", label);
-        return DeviceKey(name, StatelessSigner.testKey(name), owners[i], device, generation);
+        return DeviceKey(name, _testKey(name), owners[i], device, generation);
     }
 
     /// Member i's member key certifies device key `d`, sent by a relayer
@@ -742,7 +754,11 @@ abstract contract SafeWinterlockOwnerTest is Test {
         address[] memory list = new address[](3);
         for (uint256 i; i < 3; ++i) {
             full[i] = new FullWinterlockOwner(
-                Ops.params(_p()), owners[0].STATELESS_VERIFIER(), owners[0].WOTS_VERIFIER(), _key(i)
+                Ops.params(_p()),
+                owners[0].STATELESS_VERIFIER(),
+                owners[0].WOTS_VERIFIER(),
+                owners[0].STATELESS_SIG_LEN(),
+                _key(i)
             );
             list[i] = address(full[i]);
         }
@@ -825,7 +841,7 @@ abstract contract SafeWinterlockOwnerTest is Test {
         console.log("message signature per owner, bytes", m0.data.length);
         console.log("as a confirmation (65 + 32 + data)", 97 + m0.data.length);
         console.log("2-of-3 signatures blob, bytes", sigs.length);
-        assertEq(m0.data.length, 2 + 20 + 32 + 5684);
+        assertEq(m0.data.length, 2 + 20 + 32 + SafeOwnerDeployment.statelessSigLen(_keyType()));
     }
 
     /// Transaction gas of the deployments and of enrolment, from a chain with Safe and the members' keys but no
@@ -859,22 +875,24 @@ abstract contract SafeWinterlockOwnerTest is Test {
     function _gasShared() internal returns (WinterlockOwnerFactory factory) {
         uint256 params = Ops.params(_p());
         address deployer = ValidatorDeployment.DEPLOYER;
-        bytes memory init = ValidatorDeployment.verifierInitCode();
-        uint256 verifierGas = _txGas(deployer, abi.encodePacked(ValidatorDeployment.VERIFIER_SALT, init));
-        address verifier = ValidatorDeployment.predictVerifier();
+        bool lean = _keyType() == SafeOwnerDeployment.LEAN_SPHINCS;
+        bytes memory init = lean ? ValidatorDeployment.verifierInitCode() : SafeOwnerDeployment.verifierFInitCode();
+        bytes32 salt = lean ? ValidatorDeployment.VERIFIER_SALT : SafeOwnerDeployment.VERIFIER_F_SALT;
+        uint256 verifierGas = _txGas(deployer, abi.encodePacked(salt, init));
+        address verifier = SafeOwnerDeployment.predictStatelessVerifier(_keyType());
         init = SafeOwnerDeployment.wotsVerifierInitCode();
         uint256 wotsGas = _txGas(deployer, abi.encodePacked(SafeOwnerDeployment.WOTS_VERIFIER_SALT, init));
         address wots = SafeOwnerDeployment.predictWotsVerifier();
-        init = SafeOwnerDeployment.implementationInitCode(params);
+        init = SafeOwnerDeployment.implementationInitCode(params, _keyType());
         uint256 implGas = _txGas(deployer, abi.encodePacked(SafeOwnerDeployment.IMPLEMENTATION_SALT, init));
-        address impl = SafeOwnerDeployment.predictImplementation(params);
+        address impl = SafeOwnerDeployment.predictImplementation(params, _keyType());
         console.log("once per chain, tx gas (runtime bytes, init code bytes):");
         console.log("  stateless verifier       ", verifierGas, verifier.code.length);
         console.log("  shared WOTS verifier     ", wotsGas, wots.code.length);
         console.log("  WinterlockOwner impl.    ", implGas, impl.code.length, init.length);
         init = SafeOwnerDeployment.factoryInitCode(impl);
         uint256 factoryGas = _txGas(deployer, abi.encodePacked(SafeOwnerDeployment.FACTORY_SALT, init));
-        factory = WinterlockOwnerFactory(SafeOwnerDeployment.predictFactory(params));
+        factory = WinterlockOwnerFactory(SafeOwnerDeployment.predictFactory(params, _keyType()));
         console.log("  WinterlockOwnerFactory   ", factoryGas, address(factory).code.length, init.length);
     }
 
@@ -904,8 +922,9 @@ abstract contract SafeWinterlockOwnerTest is Test {
             type(FullWinterlockOwner).creationCode,
             abi.encode(
                 Ops.params(_p()),
-                ValidatorDeployment.predictVerifier(),
+                SafeOwnerDeployment.predictStatelessVerifier(_keyType()),
                 SafeOwnerDeployment.predictWotsVerifier(),
+                SafeOwnerDeployment.statelessSigLen(_keyType()),
                 _key(2)
             )
         );
@@ -1004,5 +1023,27 @@ contract SafeWinterlockOwnerV141Test is SafeWinterlockOwnerTest {
 contract SafeWinterlockOwnerV150Test is SafeWinterlockOwnerTest {
     function _version() internal pure override returns (string memory) {
         return "v1.5.0";
+    }
+}
+
+/// The tests above with the second key type, leanSphincs-f (D16), on both Safe releases: members' owners of the
+/// leanSphincs-f implementation, member and device keys of that type, so message signatures of 4,714 bytes
+contract SafeWinterlockOwnerFV141Test is SafeWinterlockOwnerTest {
+    function _version() internal pure override returns (string memory) {
+        return "v1.4.1";
+    }
+
+    function _keyType() internal pure override returns (uint256) {
+        return SafeOwnerDeployment.LEAN_SPHINCS_F;
+    }
+}
+
+contract SafeWinterlockOwnerFV150Test is SafeWinterlockOwnerTest {
+    function _version() internal pure override returns (string memory) {
+        return "v1.5.0";
+    }
+
+    function _keyType() internal pure override returns (uint256) {
+        return SafeOwnerDeployment.LEAN_SPHINCS_F;
     }
 }
