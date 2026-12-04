@@ -51,7 +51,7 @@ describe('verdicts', () => {
     expect(r.modules).toBe(2)
     expect(r.reasons).toEqual([])
   })
-  it('exposed as owners sign: enough quantum-vulnerable owners, too few exposed', () => {
+  it('exposed as owners sign: enough elliptic-curve owners, too few exposed', () => {
     expect(v(2, ['exposed', 'not-known', 'hash-based']).kind).toBe('exposed-as-owners-sign')
     expect(v(2, ['not-known', 'not-known']).kind).toBe('exposed-as-owners-sign')
     // with modules too: the owners alone already reach the threshold

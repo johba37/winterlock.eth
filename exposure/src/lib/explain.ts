@@ -8,10 +8,17 @@ import { exposingCount, nestedClass } from './model'
 import type { Change, Limit, OwnerClass, OwnerFacts, SafeReport, Verdict, VerdictKind } from './types'
 
 export const BACKGROUND =
-  'No computer able to derive a private key from its public key exists today, and nobody knows when one will. An ECDSA key, the kind almost every wallet uses, is open to such an attack only once its public key is known, and its public key becomes known when it signs.'
+  'An attacker who could derive a private key from its public key, with a quantum computer or with a better classical attack on elliptic curves, could sign for that key. This check doesn’t say whether such an attacker exists; it says which keys would be open to one. An ECDSA key, the kind almost every wallet uses, is open to such an attack only once its public key is known, and its public key becomes known when it signs.'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const isAre = (n: number) => (n === 1 ? 'is' : 'are')
+/** "2 owners sign with elliptic-curve keys", "1 owner signs with an elliptic-curve key". */
+const curveOwners = (n: number, orUnclassified = false) =>
+  `${plural(n, 'owner')} ${
+    n === 1
+      ? `signs with an elliptic-curve key${orUnclassified ? ' or is unclassified' : ''}`
+      : `sign with elliptic-curve keys${orUnclassified ? ' or are unclassified' : ''}`
+  }`
 
 export function shortAddress(a: Address): string {
   return `${a.slice(0, 6)}…${a.slice(-4)}`
@@ -46,9 +53,9 @@ export function classLabel(c: OwnerClass): string {
 export function classMeaning(c: OwnerClass): string {
   switch (c) {
     case 'exposed':
-      return 'Quantum-vulnerable, and its public key is already known.'
+      return 'Signs with an elliptic-curve key, and its public key is already known.'
     case 'not-known':
-      return 'Quantum-vulnerable, and no signature by it was found here. That doesn’t make it safe: it may have signed on another network, for another Safe or off-chain, and its public key would then be known.'
+      return 'Signs with an elliptic-curve key, and no signature by it was found here. That doesn’t make it safe: it may have signed on another network, for another Safe or off-chain, and its public key would then be known.'
     case 'hash-based':
       return 'Signs with hash-based keys only, which don’t rest on elliptic curves.'
     case 'unknown':
@@ -80,19 +87,18 @@ export function verdictText(r: SafeReport): string[] {
     case 'exposed-as-owners-sign': {
       const none = v.vulnerable === 1 ? 'It isn’t' : 'None of them is'
       out.push(
-        `${needs(v)} ${owners(v.vulnerable)} quantum-vulnerable, enough to reach that threshold. ${v.exposed === 0 ? none : owners(v.exposed)} known to be exposed today. Each signature makes its key’s public key known, so as these owners sign, the Safe becomes open to an attacker able to derive private keys from public keys.`,
+        `${needs(v)} ${curveOwners(v.vulnerable)}, enough to reach that threshold. ${v.exposed === 0 ? none : owners(v.exposed)} known to be exposed today. Each signature makes its key’s public key known, so as these owners sign, the Safe becomes open to an attacker able to derive private keys from public keys.`,
       )
       if (modules) out.push(modules)
       break
     }
     case 'protected': {
       const reach = v.vulnerable + v.unknown
-      const who = v.unknown === 0 ? 'quantum-vulnerable' : 'quantum-vulnerable or unclassified'
       out.push(
         reach === 0
-          ? `${needs(v)} No owner is ${who}, so every signature that counts comes from a hash-based owner. No module is enabled.`
-          : `${needs(v)} Only ${owners(reach)} ${who}, fewer than ${v.threshold}, so every set of ${v.threshold} signatures includes a hash-based owner. No module is enabled.`,
-        'An attacker able to derive private keys from public keys couldn’t reach the threshold with quantum-vulnerable keys alone. This covers who can sign for the Safe, nothing more: see what the check couldn’t see below.',
+          ? `${needs(v)} No owner signs with an elliptic-curve key, so every signature that counts comes from a hash-based owner. No module is enabled.`
+          : `${needs(v)} Only ${curveOwners(reach, v.unknown > 0)}, fewer than ${v.threshold}, so every set of ${v.threshold} signatures includes a hash-based owner. No module is enabled.`,
+        'An attacker able to derive private keys from public keys couldn’t reach the threshold with elliptic-curve keys alone. This covers who can sign for the Safe, nothing more: see what the check couldn’t see below.',
       )
       break
     }
@@ -104,9 +110,9 @@ export function verdictText(r: SafeReport): string[] {
         } else if (reason === 'no-threshold') {
           out.push('Its threshold is 0: the Safe was never set up.')
         } else if (reason === 'unknown-owners') {
-          const vulnerable = v.vulnerable === 0 ? 'No owner is known to be quantum-vulnerable' : `${owners(v.vulnerable)} quantum-vulnerable, fewer than ${v.threshold}`
+          const vulnerable = v.vulnerable === 0 ? 'No owner is known to sign with an elliptic-curve key' : `${curveOwners(v.vulnerable)}, fewer than ${v.threshold}`
           out.push(
-            `${needs(v)} ${vulnerable}, but this check can’t classify ${plural(v.unknown, 'owner')}. If ${v.unknown === 1 ? 'it' : 'they'} can be signed for with quantum-vulnerable keys, the threshold could be reached that way; if not, it couldn’t.`,
+            `${needs(v)} ${vulnerable}, but this check can’t classify ${plural(v.unknown, 'owner')}. If ${v.unknown === 1 ? 'it' : 'they'} can be signed for with elliptic-curve keys, the threshold could be reached that way; if not, it couldn’t.`,
           )
         } else if (reason === 'modules') {
           out.push(`${plural(v.modules, 'module')} ${isAre(v.modules)} enabled. A module can move funds without the owners’ signatures, and this check doesn’t analyse modules.`)
@@ -193,7 +199,7 @@ export function ownerEvidence(f: OwnerFacts, chainId: number): string {
 export function changeText(c: Change, v: Verdict): string {
   switch (c.type) {
     case 'replace-owners': {
-      const who = v.unknown === 0 ? 'quantum-vulnerable' : v.vulnerable === 0 ? 'unclassified' : 'quantum-vulnerable or unclassified'
+      const who = v.unknown === 0 ? 'elliptic-curve' : v.vulnerable === 0 ? 'unclassified' : 'elliptic-curve or unclassified'
       const which = c.of === 1 ? `this ${who} owner` : c.count === c.of ? `all ${c.of} of these ${who} owners` : `${c.count} of these ${c.of} ${who} owners`
       return `With ${which} hash-based instead, the threshold of ${v.threshold} could no longer be reached without a hash-based owner.`
     }
@@ -204,7 +210,7 @@ export function changeText(c: Change, v: Verdict): string {
     case 'more-exposed':
       return `${c.exposed === 0 ? 'None' : c.exposed} of the ${v.threshold} keys needed ${c.exposed === 1 ? 'is' : 'are'} known to be exposed today; ${c.more} more would make this Safe Exposed.`
     case 'margin': {
-      const parts = [`${plural(c.addOwners, 'more quantum-vulnerable owner', 'more quantum-vulnerable owners')}`]
+      const parts = [`${plural(c.addOwners, 'more elliptic-curve owner', 'more elliptic-curve owners')}`]
       if (c.threshold >= 1) parts.push(`a threshold of ${c.threshold} or lower`)
       parts.push('or an enabled module')
       return `It would no longer be protected with ${parts.length === 3 ? `${parts[0]}, ${parts[1]} ${parts[2]}` : `${parts[0]} ${parts[1]}`}.`

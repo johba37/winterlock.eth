@@ -85,33 +85,41 @@ describe('wording', () => {
     for (const s of everything()) expect(s).not.toMatch(/\bscore\b|\d+\s*%|\byears?\b|\bdays? left\b|\bby 20\d\d\b/i)
   })
 
-  it('states that no such computer exists today', () => {
-    expect(explain.BACKGROUND).toMatch(/exists today, and nobody knows when one will/)
+  it("names both kinds of attacker, and doesn't say whether one exists", () => {
+    expect(explain.BACKGROUND).toMatch(/with a quantum computer or with a better classical attack on elliptic curves/)
+    expect(explain.BACKGROUND).toMatch(/doesn’t say whether such an attacker exists; it says which keys would be open to one/)
+    expect(explain.BACKGROUND).not.toMatch(/exists today|no computer|nobody can/i)
+  })
+
+  it('speaks of elliptic-curve keys, not of quantum-vulnerable ones', () => {
+    for (const s of everything()) expect(s).not.toMatch(/quantum-vulnerable/i)
+    for (const [, r] of CASES) for (const s of explain.verdictText(r)) expect(s).not.toMatch(/quantum/i)
+    for (const c of ['exposed', 'not-known', 'hash-based', 'unknown'] as const) expect(explain.classMeaning(c)).not.toMatch(/quantum/i)
   })
 
   it("the user's example: with 2 of these 3 owners hash-based", () => {
     const r = report(2, ['exposed', 'exposed', 'not-known'])
     expect(explain.changeText(r.changes[0], r.verdict)).toBe(
-      'With 2 of these 3 quantum-vulnerable owners hash-based instead, the threshold of 2 could no longer be reached without a hash-based owner.',
+      'With 2 of these 3 elliptic-curve owners hash-based instead, the threshold of 2 could no longer be reached without a hash-based owner.',
     )
   })
 
   it('one owner, or all of them', () => {
     const one = report(1, ['exposed', 'hash-based', 'hash-based'])
     expect(explain.changeText(one.changes[0], one.verdict)).toBe(
-      'With this quantum-vulnerable owner hash-based instead, the threshold of 1 could no longer be reached without a hash-based owner.',
+      'With this elliptic-curve owner hash-based instead, the threshold of 1 could no longer be reached without a hash-based owner.',
     )
     expect(explain.verdictText(one)[0]).toBe(
       'This Safe needs 1 of its 3 owners to sign. 1 owner is exposed: the public key behind it is already known. An attacker able to derive private keys from public keys could sign as that owner and move the Safe’s funds without any owner signing.',
     )
     const all = report(1, ['exposed', 'not-known'])
-    expect(explain.changeText(all.changes[0], all.verdict)).toMatch(/^With all 2 of these quantum-vulnerable owners hash-based instead/)
+    expect(explain.changeText(all.changes[0], all.verdict)).toMatch(/^With all 2 of these elliptic-curve owners hash-based instead/)
   })
 
   it("an owner the check can't classify", () => {
     const r = report(1, ['unknown'], 2)
     expect(explain.verdictText(r)).toEqual([
-      'This Safe needs its only owner to sign. No owner is known to be quantum-vulnerable, but this check can’t classify 1 owner. If it can be signed for with quantum-vulnerable keys, the threshold could be reached that way; if not, it couldn’t.',
+      'This Safe needs its only owner to sign. No owner is known to sign with an elliptic-curve key, but this check can’t classify 1 owner. If it can be signed for with elliptic-curve keys, the threshold could be reached that way; if not, it couldn’t.',
       '2 modules are enabled. A module can move funds without the owners’ signatures, and this check doesn’t analyse modules.',
     ])
     expect(explain.changeText(r.changes[0], r.verdict)).toMatch(/^With this unclassified owner hash-based instead/)
@@ -119,11 +127,11 @@ describe('wording', () => {
 
   it('the threshold in words', () => {
     expect(explain.verdictText(report(2, ['not-known', 'not-known']))[0]).toBe(
-      'This Safe needs all 2 of its owners to sign. 2 owners are quantum-vulnerable, enough to reach that threshold. None of them is known to be exposed today. Each signature makes its key’s public key known, so as these owners sign, the Safe becomes open to an attacker able to derive private keys from public keys.',
+      'This Safe needs all 2 of its owners to sign. 2 owners sign with elliptic-curve keys, enough to reach that threshold. None of them is known to be exposed today. Each signature makes its key’s public key known, so as these owners sign, the Safe becomes open to an attacker able to derive private keys from public keys.',
     )
-    expect(explain.verdictText(report(1, ['hash-based']))[0]).toBe('This Safe needs its only owner to sign. No owner is quantum-vulnerable, so every signature that counts comes from a hash-based owner. No module is enabled.')
+    expect(explain.verdictText(report(1, ['hash-based']))[0]).toBe('This Safe needs its only owner to sign. No owner signs with an elliptic-curve key, so every signature that counts comes from a hash-based owner. No module is enabled.')
     expect(explain.verdictText(report(2, ['exposed', 'hash-based', 'hash-based']))[0]).toBe(
-      'This Safe needs 2 of its 3 owners to sign. Only 1 owner is quantum-vulnerable, fewer than 2, so every set of 2 signatures includes a hash-based owner. No module is enabled.',
+      'This Safe needs 2 of its 3 owners to sign. Only 1 owner signs with an elliptic-curve key, fewer than 2, so every set of 2 signatures includes a hash-based owner. No module is enabled.',
     )
   })
 
@@ -133,9 +141,9 @@ describe('wording', () => {
 
   it('a margin with no vulnerable owner leaves out the threshold', () => {
     const v = { threshold: 1 } as Verdict
-    expect(explain.changeText({ type: 'margin', addOwners: 1, threshold: 0 }, v)).toBe('It would no longer be protected with 1 more quantum-vulnerable owner or an enabled module.')
+    expect(explain.changeText({ type: 'margin', addOwners: 1, threshold: 0 }, v)).toBe('It would no longer be protected with 1 more elliptic-curve owner or an enabled module.')
     expect(explain.changeText({ type: 'margin', addOwners: 2, threshold: 1 }, v)).toBe(
-      'It would no longer be protected with 2 more quantum-vulnerable owners, a threshold of 1 or lower or an enabled module.',
+      'It would no longer be protected with 2 more elliptic-curve owners, a threshold of 1 or lower or an enabled module.',
     )
   })
 

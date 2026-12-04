@@ -1,4 +1,4 @@
-// The quantum exposure check for Safe accounts: who can sign for a Safe, and how its owners would
+// The public-key exposure check for Safe accounts: who can sign for a Safe, and how its owners would
 // stand against an attacker able to derive private keys from public keys. No DOM, no framework:
 // chain reads through viem, Safe's Transaction Service through fetch, both injectable.
 

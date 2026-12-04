@@ -59,7 +59,7 @@ export type CannotTellReason =
   | 'unofficial-safe'
   /** The threshold is 0: the Safe was never set up. */
   | 'no-threshold'
-  /** Quantum-vulnerable owners plus owners this check couldn't classify reach the threshold. */
+  /** Elliptic-curve owners plus owners this check couldn't classify reach the threshold. */
   | 'unknown-owners'
   /** A module can act without the owners; this version doesn't analyse modules. */
   | 'modules'
@@ -69,7 +69,7 @@ export interface Verdict {
   threshold: number
   owners: number
   exposed: number
-  /** Quantum-vulnerable owners: exposed plus not known to be exposed. */
+  /** Elliptic-curve owners (their signatures rest on elliptic curves): exposed plus not known to be exposed. */
   vulnerable: number
   unknown: number
   hashBased: number
@@ -81,7 +81,7 @@ export interface Verdict {
 
 /** What would change the verdict, as facts; explain.ts words them. */
 export type Change =
-  /** With `count` of these `of` quantum-vulnerable or unclassified owners hash-based, the
+  /** With `count` of these `of` elliptic-curve or unclassified owners hash-based, the
    * threshold could no longer be reached by them alone. */
   | { type: 'replace-owners'; count: number; of: number }
   /** The same with the owners as they are and a threshold of `to` of `owners`. */

@@ -24,7 +24,7 @@ test('loads under its CSP with nothing from other servers', async ({ page, baseU
   expect(csp).toContain("script-src 'self'")
   expect(csp).toContain("default-src 'none'")
   await expect(page.locator('h1')).toHaveText('Who could sign for your Safe if elliptic curves broke?')
-  await expect(page.locator('#background')).toContainText('exists today, and nobody knows when one will')
+  await expect(page.locator('#background')).toContainText('doesn’t say whether such an attacker exists; it says which keys would be open to one')
   await expect(page.locator('#peers')).toContainText('https://ethereum-rpc.publicnode.com')
   await expect(page.locator('#peers')).toContainText('https://api.safe.global')
   // the fonts are the page's own

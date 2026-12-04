@@ -1,8 +1,8 @@
-# Quantum exposure check for Safe
+# Public-key exposure check for Safe
 
 How a Safe's owners would stand against an attacker able to derive a private key from its public key. A small TypeScript library on viem, and a static lookup page built on it. It only reads: no wallet, no signature, no server of its own.
 
-No computer able to derive private keys from public keys exists today, and nobody knows when one will. An ECDSA key is open to such an attack only once its public key is known, and its public key becomes known when it signs. The check says, for each owner of a Safe, whether that has happened as far as it can see, and what that means for the Safe's threshold. There is no score and no date: it says what it checked, what it found and what it couldn't check.
+Such an attacker could have a quantum computer, or a better classical attack on elliptic curves. The check doesn't say whether one exists; it says which keys would be open to one. An ECDSA key is open to such an attack only once its public key is known, and its public key becomes known when it signs. The check says, for each owner of a Safe, whether that has happened as far as it can see, and what that means for the Safe's threshold. There is no score and no date: it says what it checked, what it found and what it couldn't check.
 
 ## The model
 
@@ -10,18 +10,18 @@ No computer able to derive private keys from public keys exists today, and nobod
 
 | Class | Owner | Evidence |
 |---|---|---|
-| **Exposed** (quantum-vulnerable) | A key (no code) that has sent a transaction on this network | its transaction count |
+| **Exposed** (elliptic-curve key) | A key (no code) that has sent a transaction on this network | its transaction count |
 | | A key with a signature that shows its public key on any of this Safe's transactions (executed or queued) or messages at Safe's Transaction Service | the service's `signatureType`: `EOA`, `ETH_SIGN` or `SECP256R1` |
 | | A key with an EIP-7702 delegation | signing the delegation showed its public key; the key still signs on its own |
 | | Safe's passkey signer (`SafeWebAuthnSignerProxy` of factory v0.2.0 or v0.2.1) | its P-256 public key is in its code |
 | | Safe's shared passkey signer (v0.2.1), set up for this Safe | its P-256 public key is in the Safe's storage |
-| **Not known to be exposed** (quantum-vulnerable) | A key with no such evidence | none found. It may have signed on another network, for another Safe or off-chain: absence of evidence isn't safety |
+| **Not known to be exposed** (elliptic-curve key) | A key with no such evidence | none found. It may have signed on another network, for another Safe or off-chain: absence of evidence isn't safety |
 | **Hash-based** | A Winterlock owner, v2 or the earlier v1: a 77-byte clone of its version's pinned implementation at the address its version's pinned factory gives its member key | `winterlockOwnerOf`, a port of `member_key_of` in `core/src/owner.rs`, tested against the core's vectors (v2) and against the creation code the signer pinned for v1 (`test/vectors/owner-v1.json`, from commit 357c25f) |
 | **Can't tell** | Any other contract; the shared passkey signer not set up for this Safe; a Safe in a cycle, deeper than the depth limit or past the cap on Safes read; an owner the RPC endpoint didn't answer for | |
 
 **A Safe among the owners** is read in turn, and counts by its own verdict: Exposed as exposed, Exposed as owners sign as not known to be exposed, Protected as hash-based, Can't tell as can't tell.
 
-**The verdict**, for a Safe with threshold t, where V is the quantum-vulnerable owners (exposed or not) and U the ones the check can't classify, in this order:
+**The verdict**, for a Safe with threshold t, where V is the owners that sign with elliptic-curve keys (exposed or not) and U the ones the check can't classify, in this order:
 
 1. **Can't tell** if the proxy or the singleton isn't one of Safe's official contracts on this network (the owners and threshold may then mean nothing), or the threshold is 0.
 2. **Exposed** if at least t owners are exposed: an attacker able to derive private keys could sign for them and move the funds without anyone signing. It stands whether or not modules are enabled.
@@ -31,7 +31,7 @@ No computer able to derive private keys from public keys exists today, and nobod
 
 The guard, the module guard (Safe 1.5.0) and the fallback handler are reported as information.
 
-**What would change the verdict** comes with it: how many of the vulnerable or unclassified owners would have to be hash-based for the threshold to be out of their reach ("with 2 of these 3 owners hash-based, the threshold could no longer be reached without a hash-based owner"), the threshold that would do the same with the owners as they are, the modules, and, for a protected Safe, what would undo it.
+**What would change the verdict** comes with it: how many of the elliptic-curve or unclassified owners would have to be hash-based for the threshold to be out of their reach ("with 2 of these 3 owners hash-based, the threshold could no longer be reached without a hash-based owner"), the threshold that would do the same with the owners as they are, the modules, and, for a protected Safe, what would undo it.
 
 ## What it reads, and its limits
 

@@ -231,7 +231,7 @@ describe('nested Safes', () => {
     expect(r.verdict.kind).toBe('protected')
   })
 
-  it('a Safe exposed as owners sign counts as quantum-vulnerable, not exposed', async () => {
+  it('a Safe exposed as owners sign counts as an elliptic-curve owner, not exposed', async () => {
     const inner = chain.safe(addr('inner'), { owners: [chain.key(addr('a')), chain.key(addr('b'))], threshold: 1 })
     service.add(inner, {})
     chain.safe(SAFE, { owners: [inner], threshold: 1 })
@@ -259,7 +259,7 @@ describe('nested Safes', () => {
     const b = addr('B')
     chain.safe(a, { owners: [b, chain.winterlock(KEYS[0])], threshold: 1 })
     // B needs both: A (the cycle, unknown) and a hash-based owner, so B can't be signed for by
-    // quantum-vulnerable keys alone
+    // elliptic-curve keys alone
     chain.safe(b, { owners: [a, chain.winterlock(KEYS[1])], threshold: 2 })
     const r = await run(a)
     expect(facts(r, 0, 'safe').report.verdict.kind).toBe('protected')
