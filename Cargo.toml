@@ -15,11 +15,13 @@ members  = [
 # and their own .cargo/config.toml; their path dependencies on core/ and logic/ still work) and
 # the SLH-DSA benchmark tool (no path dependencies; its timings are with its own release profile).
 # esp32-leansphincs-bench: its firmware, its host tool and leanVM's crates in its vendor/.
+# esp32-stateless-bench: its firmware and its host tool.
 exclude = [
   "hardware/board-signer/firmware",
   "hardware/esp32-core-check",
   "hardware/esp32-bench",
   "hardware/esp32-leansphincs-bench",
+  "hardware/esp32-stateless-bench",
   "contracts/bench/slh-dsa/tools/rust",
 ]
 

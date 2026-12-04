@@ -46,7 +46,7 @@ The vectors in `tests/vectors/` come from `signer/tools/core_vectors.py` (run it
 
 `cargo run --release --example speed` times the operations natively, with the inputs of `signer/tools/bench.py`.
 
-`cargo run --release --example f_counts --features count` counts the permutations of both stateless key types: a key, and the mean over many signatures. `cargo run --release --example f_fixture` writes core-made leanSphincs-f signatures for the contracts' test (`contracts/test/fixtures/leansphincs-f-core.json`).
+`cargo run --release --example f_counts --features count` counts the permutations of both stateless key types: a key, and the mean over many signatures. `cargo run --release --example f_fixture` writes core-made leanSphincs-f signatures for the contracts' test (`contracts/test/fixtures/leansphincs-f-core.json`). `cargo run --release --example esp32_stateless_bench --features count` writes what the board must reproduce in `hardware/esp32-stateless-bench` (`src/expected.rs` there).
 
 ## Differences from Python
 
