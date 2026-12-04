@@ -9,6 +9,8 @@
 //! - [`keccak`]: keccak256, with a choice of Keccak-f backend
 //! - [`phrase`]: 24 BIP-39 words for the 32-byte seed, and the pairing check code
 //! - [`leansphincs`]: the stateless key (leanSphincs-keccak, pruned at kept-subtree height b)
+//! - [`leansphincs_f`]: a second stateless key type (leanSphincs-f-keccak: smaller signatures and
+//!   less signing work), checked against its upstream Rust signer instead of the Python signer
 //! - [`wots`]: one-time keys of parameter set D6 and their trees
 //! - [`derive`]: the member key, device keys and tree secret seeds from a seed
 //! - [`hbkd`]: hash-based key derivation from BIP-39 (draft ERC), library code not used yet
@@ -35,6 +37,7 @@ pub mod hex;
 pub mod keccak;
 pub mod keylog;
 pub mod leansphincs;
+pub mod leansphincs_f;
 pub mod owner;
 pub mod phrase;
 pub mod safe;

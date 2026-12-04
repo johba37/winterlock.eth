@@ -23,6 +23,7 @@
 
 use crate::abi::{label_hash, word_address, word_u64};
 use crate::leansphincs::{self, DEFAULT_B};
+use crate::leansphincs_f;
 use crate::Error;
 
 pub const MEMBER_KEY_LABEL: &[u8] = b"winterlock.signer.stateless.v1";
@@ -33,6 +34,8 @@ pub const GAS_KEY_LABEL: &[u8] = b"winterlock.app.gas.v1";
 pub const SECP256K1_N: [u8; 32] = crate::hex::h32("fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141");
 /// The kept-subtree height of member and device keys.
 pub const STATELESS_B: u32 = DEFAULT_B;
+/// The kept-subtree height of a leanSphincs-f key ([`erc8499::KEY_TYPE_F`]).
+pub const STATELESS_F_B: u32 = leansphincs_f::DEFAULT_B;
 
 /// The leanSphincs seed of the member key.
 pub fn member_key_seed(seed: &[u8; 32]) -> [u8; 32] {
@@ -131,13 +134,25 @@ pub fn gas_key(seed: &[u8; 32]) -> Result<[u8; 32], Error> {
 /// A tree's key type names WOTS parameter set D6 and the tree's height, which both change its
 /// root; the place goes into the context. Its signature limit is one signature per one-time key,
 /// which the key log keeps. One phrase is one member: account 0 throughout.
+///
+/// A second stateless key type, [`KEY_TYPE_F`], names leanSPHINCS-f over Keccak-256
+/// ([`leansphincs_f`]) with a kept subtree of height 13 ([`STATELESS_F_B`]): 4,660-byte signatures
+/// and less than a third of the signing work. A root's key of this type has a seed of its own
+/// ([`stateless_f_key_seed`]), so it shares nothing with the root's [`KEY_TYPE`] key. Its signature
+/// limit is what upstream estimates for this tier, about 31,500 signatures, which upstream rates
+/// at 20,000: an estimate, not a proof (decisions.md, D16). Nothing derives or uses this key yet
+/// outside this core.
 #[cfg(feature = "hbkd")]
 pub mod erc8499 {
-    use super::{STATELESS_B, TreePlace, check_secp256k1_key};
-    use crate::{Error, hbkd, leansphincs, owner};
+    use super::{STATELESS_B, STATELESS_F_B, TreePlace, check_secp256k1_key};
+    use crate::{Error, hbkd, leansphincs, leansphincs_f, owner};
 
     /// The key type of member and device keys.
     pub const KEY_TYPE: &str = "winterlock.eth/leanSPHINCS-keccak/b10";
+    /// The key type of a leanSphincs-f key. The kept-subtree height is in the name because it
+    /// changes the public key; the level a signer stores ([`leansphincs_f::DEFAULT_KEPT_LEVEL`])
+    /// does not.
+    pub const KEY_TYPE_F: &str = "winterlock.eth/leanSPHINCS-f-keccak/b13";
     /// A tree's key type: this, then its height in decimal.
     pub const TREE_KEY_TYPE: &str = "winterlock.eth/wots-d6-keccak/tree-h";
     /// The length of the longest tree key type, a height of two digits: [`tree_key_type`]'s
@@ -174,6 +189,21 @@ pub mod erc8499 {
     pub fn stateless_key(root: &Root) -> Result<leansphincs::Key, Error> {
         let mut seed = stateless_key_seed(root)?;
         let key = leansphincs::Key::new(&seed, STATELESS_B);
+        seed.fill(0);
+        key
+    }
+
+    /// The leanSphincs-f seed of a root's [`KEY_TYPE_F`] key.
+    pub fn stateless_f_key_seed(root: &Root) -> Result<[u8; 32], Error> {
+        let mut out = [0u8; 32];
+        hbkd::stateless_seed_into(root, KEY_TYPE_F, ACCOUNT, &mut out)?;
+        Ok(out)
+    }
+
+    /// A root's leanSphincs-f key, made on this core and stored from the default kept level.
+    pub fn stateless_f_key(root: &Root) -> Result<leansphincs_f::Key, Error> {
+        let mut seed = stateless_f_key_seed(root)?;
+        let key = leansphincs_f::Key::new(&seed, STATELESS_F_B, leansphincs_f::DEFAULT_KEPT_LEVEL);
         seed.fill(0);
         key
     }
@@ -235,6 +265,21 @@ pub mod erc8499 {
             let root = phrase_root(&[0; 32]).unwrap();
             assert_eq!(root[..], decode("31a48aa502c800ed2e98d6ea19e8121861876ac755601b53f3772c4c910cc292e8f1650268f6df3f7b7f030536b6b4e55a13b0d673b24e7e6a8fdecb9c5854ed").unwrap()[..]);
             assert_eq!(stateless_key_seed(&root).unwrap(), h32("eec0996b811c40a48fea0a279d0cec8f539040b3f9dce283bcb6bd950bb73d36"));
+        }
+
+        #[test]
+        fn the_second_stateless_key_type() {
+            assert_eq!(KEY_TYPE_F, "winterlock.eth/leanSPHINCS-f-keccak/b13");
+            assert!(hbkd::is_key_type(KEY_TYPE_F));
+            assert_eq!(STATELESS_F_B, 13);
+            // the name's b is the key's
+            assert!(KEY_TYPE_F.ends_with("/b13") && KEY_TYPE.ends_with("/b10") && STATELESS_B == 10);
+            // another key type, another seed: the two keys of a root share nothing
+            let root = phrase_root(&[0; 32]).unwrap();
+            let f = stateless_f_key_seed(&root).unwrap();
+            assert_eq!(f, h32("4d8736ca3fcf004604c9fa80bf90cc82461e2b01eccf1d9c9c3d8112690bc764"));
+            assert_ne!(f, stateless_key_seed(&root).unwrap());
+            assert_ne!(f, stateless_f_key_seed(&device_root(&[0; 32])).unwrap());
         }
 
         #[test]

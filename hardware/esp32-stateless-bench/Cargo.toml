@@ -1,0 +1,34 @@
+[package]
+name         = "winterlock-esp32-stateless-bench"
+version      = "0.1.0"
+edition      = "2024"
+rust-version = "1.95"
+description  = "Times winterlock-core's two stateless key types on a classic ESP32: leanSphincs-f (b = 13) and leanSphincs (b = 10)"
+publish      = false
+
+[[bin]]
+name  = "winterlock-esp32-stateless-bench"
+path  = "src/main.rs"
+test  = false
+bench = false
+
+[dependencies]
+esp-hal                = { version = "~1.2.2", features = ["esp32", "unstable"] }
+esp-bootloader-esp-idf = { version = "0.6.0", features = ["esp32"] }
+esp-backtrace          = { version = "0.20.0", features = ["esp32", "panic-handler", "println"] }
+esp-println            = { version = "0.18.0", features = ["esp32"] }
+esp-alloc              = { version = "0.11.0", features = ["esp32", "internal-heap-stats"] }
+
+# The core as the board's signer builds it (tiny-keccak's Keccak-f), with the permutation counter.
+winterlock-core = { path = "../../core", default-features = false, features = ["tiny-keccak", "count"] }
+
+critical-section = "1.2"
+
+[profile.dev]
+opt-level = "s"
+
+[profile.release]
+codegen-units = 1
+debug         = 2
+lto           = "fat"
+opt-level     = 3

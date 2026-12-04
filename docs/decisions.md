@@ -120,6 +120,19 @@ The app derives its keys by [ERC-8499](https://github.com/ethereum/ERCs/pull/217
   - **The board follows in the same step.**
 - **The command-line signer keeps the earlier derivation** (the phrase's entropy under Keccak labels, member.py) for the homes it has; its vectors stay in `keys.json`.
 
+**D16. leanSphincs-f, a second stateless key type** (2026-12-04)
+The core has a second stateless key type next to leanSphincs: leanSphincs-f over keccak256, key type `winterlock.eth/leanSPHINCS-f-keccak/b13` (decided by the user, 2026-12-04). leanSphincs stays the key of members and devices (D12, D15). Which type new keys get is not decided; it waits for a measurement on the board.
+- **What it is:** leanSphincs with a smaller FORS (20 trees of 512 leaves in place of 24 of 1,024), target sum 122 and one digest call: the leanSphincs-f of SPHINCs- (`docs/leanSphincs-f-keccak.md` there, commit `61b63f1`). Its signature is 4,660 bytes, leanSphincs' 5,684.
+- **Why:**
+  - **It fits Safe's Transaction Service.** A contract signature entry with it is 4,757 bytes (65 + 32 + 4,660), under the service's 5,000-byte limit. leanSphincs' entry for a message is 5,834 bytes and is refused (D14).
+  - **It signs with less work:** about 37K Keccak-f permutations per signature against about 127K. It also verifies for less: 44k gas against 53k.
+- **What it costs:**
+  - **Its signature limit is an estimate.** Upstream estimates 31,500 signatures for a key that keeps 2^13 leaves, and rates it at 20,000: sphincs.art's method, not a proof. leanSphincs' 210,000 at 2^10 leaves are proved in Lean (D12). D14 kept leanSphincs for that reason when leanSphincs-s was the alternative.
+  - **A key takes eight times the work to make:** 2^13 leaves in place of 2^10.
+- **One seed, one scheme.** The two schemes make the same one-time keys from the same seed and sign different encodings with them, so a seed must never serve both. Under ERC-8499 each key type has its own seed: a root's two keys share nothing.
+- **Built:** the signer in the core with its key type, and the vendored verifier with its tests ("2026-12-04: leanSphincs-f, a second stateless key type" under Measurements).
+- **Not built:** an owner contract that takes this key, the app and its WebAssembly bindings, the board firmware, the Python signer. Until then nothing derives or uses a key of this type.
+
 ## Constraints that every design must respect
 
 - **One key tree per chain and per account.** Nonces repeat across chains and accounts. If two of them share a tree, the same one-time key ends up signing two different messages. In a threshold account this applies per member: each member needs a separate tree for every account they sign for. One master seed can derive them all. Under D12 the stateless key is shared by all chains and accounts; it signs their certificates and messages, up to its proved signature budget (D11).
@@ -1835,7 +1848,7 @@ The question: what does a larger signature budget cost a hardware signer? leanVM
 - **Signing runs at 8,400 to 8,630 permutations per second,** 13 to 16% below the bare hash rate of 9,949: the signer also builds addresses, copies and allocates. Counting permutations and dividing by the hash rate had given 14 s and 26 s.
 - **leanVM's `sign` rebuilds the top tree for every signature,** 271K permutations more, about 30 s on this chip. A signer keeps the leaves; the signature is the same.
 - **About 43K permutations of each signature are the three searches for a WOTS+C counter** (target sum 128), at either budget: about 5 s here, and the reason signing times vary.
-- **Our own stateless key costs what the 2^24 set costs:** 142K permutations on average, and 15.3 s as the mean of four signatures (2026-11-10). Its spread is much wider, since its search for a kept leaf takes 65,536 tries on average.
+- **Our own stateless key costs a little less than the 2^24 set:** about 127K permutations on average, and 15.3 s as the mean of four signatures (2026-11-10). Its spread is much wider, since its search for a kept leaf takes 65,536 tries on average. (Corrected 2026-12-04: this line first gave 142K, which is the 2^24 set's count. The core's counter gives 126,477 as the mean of 1,000 messages.)
 - **tiny-keccak's Keccak-f is 1.23 times as fast as leanVM's** on the chip (9,949 against 8,099 per second).
 - **The same key generation took 28.0 s in one copy of the code and 32.6 s in the other.** The cause isn't established; where each copy lies in the flash cache is the likely one (as with SHA-512 on 2026-11-15).
 - **Memory, as leanVM's code is written:** heap peak 103,312 bytes, stack peak 45,996. It keeps whole trees in memory; a device with less would build them in a stream.
@@ -1862,6 +1875,61 @@ The question: what does a larger signature budget cost a hardware signer? leanVM
   - **Not run:** the live runs on Sepolia, and the real board.
 - **Published (decided by the user, 2026-11-28),** with firmware 0.1.3. Merged into main as `102d703`, built from it in two clean checkouts in different folders: the same `dist/`, 21 files, 5.1 MB, IPFS hash `bafybeig64qtfsk425yfqmaxogls2bmwfzhpukdehlareacx6spufnaiyla`. The app's 105 unit tests pass in it; the project ID is the only value from the git-ignored `.env` in the build. Pinned on Pinata as a folder, which reported the same hash; its gateway answered after a few tries, then all 43 blocks fetched back from it matched their hashes and gave the same files. The user's `setContenthash` on winterlock.eth's resolver points app.winterlock.eth at it (transaction `0xa76c6ba6cd4957c6300a1edb6bb8f95cb36ab30866626faa592d6adf25f9849c`, block 26,512,088, 55,641 gas). Right after it, `app.winterlock.eth.limo` served that hash, its 21 files equal to the build, and in headless Chromium it loaded the new build's script and offered "Use a board". Its one console error isn't the app's: eth.limo now sends `Clear-Site-Data: "cookies"` with every response (the landing page's too), and Chromium refuses that header on the manifest's request. It clears cookies only; the app keeps its keys in IndexedDB.
 - **Firmware 0.1.3 for the user's board:** `winterlock-board-push-0.1.3.bin`, the push-button build with diagnostics on the serial port, as before (410,368 bytes, sha256 `8a9e3ec5709d21565935fe08b546177f92b22ce6473b6bdbc5f5f85f917bb25e`). In QEMU it boots and reports 0.1.3, not set up, without test hooks. Not on the chip yet.
+
+**2026-12-04: leanSphincs-f, a second stateless key type** (D16; `core/src/leansphincs_f.rs`, `core/src/derive.rs`, `core/tests/lsfk_vectors.rs`, `core/examples/f_counts.rs`, `f_fixture.rs`; `signer/tools/lsfk_vectors.py`; `contracts/src/vendor/sphincs-minus/LeanSphincs-FAsm.sol`, `contracts/test/StatelessVerifierF.t.sol`)
+
+The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md` over `docs/leanSphincs-S-keccak.md`, commit `61b63f1`): 16-byte hashes, one XMSS layer of height 26, FORS with 20 trees of 512 leaves, WOTS+C with 64 chains (w = 4, target sum 122). Against leanSphincs it changes the FORS shape, the target sum and the digest: one call, with seven 9-bit FORS indices in each of its first three 64-bit words and the leaf index in the fourth. P, the one-time keys, the tree, the surrogates, the pruning and the randomizer search are the same, so the core's module uses leanSphincs' leaf and node code.
+
+| | leanSphincs, the first key type | leanSphincs-f, the second |
+|---|---|---|
+| Key type | `winterlock.eth/leanSPHINCS-keccak/b10` | `winterlock.eth/leanSPHINCS-f-keccak/b13` |
+| Signature | 5,684 B | 4,660 B |
+| The signature as a contract signature entry for Safe (65 + 32 + signature) | 5,781 B | 4,757 B |
+| Kept leaves; what a signer stores | 2^10; the leaves, 16 KiB | 2^13; the 1,024 nodes of level 3, 16 KiB |
+| Key generation, permutations | 238,624 | 1,908,762 |
+| A signature, mean of 1,000 messages, permutations | 126,477 | 37,269 |
+| The least and the most of the 1,000 | 61,675 and 446,030 | 27,649 and 92,512 |
+| Of which the randomizer search, expected | 65,536 | 8,192 |
+| Verification, permutations | 355 | 290 |
+| Verification gas, the verifier's own frame | 52,750–52,896 | 43,929–44,125 |
+| Signatures per key | about 210,000, proved | about 31,500, estimated; rated 20,000 upstream |
+
+- **The counts are the core's own** (`cargo run --release --example f_counts --features count 1000`): one key of each type from one seed, the same 1,000 messages.
+- **The reference is `lsfk`,** the Rust signer of SPHINCs- (`signers/leansphincs-f-keccak`), not the Python signer, which has no leanSphincs-f. `signer/tools/lsfk_vectors.py` runs it and writes `core/tests/vectors/leansphincs_f.json`:
+  - two keys at b = 13 with three signatures each, and three small keys (b = 5, 6, 10);
+  - the member and device keys of two phrase seeds under the key type, whose ERC-8499 seeds come from the Python signer's `hbkd`: 13 signatures in all;
+  - a check that `lsfk`'s key file (`keygen --tier light`, then `sign-key`) gives the key and the signature of its plain `kat` at b = 13.
+- **The core gives `lsfk`'s bytes:** every public key and every signature of that file, and upstream's six known answers (b = 6, 10, 12; `contracts/test/fixtures/leansphincs-f-keccak-kat.json`, copied unchanged). The same holds for a signature made in parts (the randomizer candidates in chunks, the FORS trees in two halves, then `finish`), for a key joined from two ranges of kept nodes, and for every stored level tried (0, 1, 3, b − 1, b).
+- **What a signer stores.** The 2^13 leaves would be 128 KiB, so the key stores one level of its kept subtree: level 3, 1,024 nodes, the 16 KiB that the first key type stores as leaves. A signature computes the 8 leaves under the kept node above its own leaf anew (1,863 permutations) and refuses to sign if they don't hash to that node. In memory the key holds levels 3 to 13 (2,047 nodes, 32 KiB), as the first key type holds its whole kept subtree. The other choices, each computed from the measured mean with the expected search:
+
+  | b; stored level | Stored | In memory | Key generation | A signature, expected |
+  |---|---|---|---|---|
+  | **13; level 3** | 16 KiB | 32 KiB | 1,908,762 | 37,335 |
+  | 13; level 0 (the leaves) | 128 KiB | 256 KiB | 1,908,762 | 35,472 |
+  | 13; level 4 | 8 KiB | 16 KiB | 1,908,762 | 39,199 |
+  | 13; level 3, and only that level in memory (as `lsfk`'s Light tier) | 16 KiB | 16 KiB | 1,908,762 | 38,358 |
+  | 10; level 0 (the first key type's shape) | 16 KiB | 32 KiB | 238,624 | 92,816 |
+
+  The level a signer stores changes neither the key nor a signature; b changes the key, so it is in the key type. Upstream gives no signature limit for 2^10 kept leaves.
+- **The key type** `winterlock.eth/leanSPHINCS-f-keccak/b13` follows D15's naming. `derive::erc8499::stateless_f_key_seed` and `stateless_f_key` derive it from a phrase root or a device root; the seed differs from the same root's leanSphincs seed. The existing key types and every existing vector are unchanged.
+- **WinterlockOwner's message entry** would be 4,810 bytes with this key (its layout adds 53 bytes to the signature; 5,834 today). Computed: no owner takes this key yet.
+- **The verifier** is SPHINCs-' `src/keccak/LeanSphincs-FAsm.sol` at `61b63f1`, vendored unchanged with a provenance header next to the first one and compiled the same way (via-IR, this repository's solc 0.8.28 and 1,000,000 runs; 3,890 bytes of runtime code). `StatelessVerifierF.t.sol`, 6 tests:
+  - upstream's six known answers and four signatures that the core made for inputs outside `lsfk`'s vectors (three keys at b = 13, one of them the key of ERC-8499's first test phrase) verify;
+  - another message, another key and one changed bit at each of 30 places of a signature don't;
+  - another length and a key word with low bits set revert;
+  - the two key types' verifiers refuse each other's signatures.
+  - From a calling contract with the verifier warm, a verification costs up to 48,160 gas (leanSphincs: 57,145). Upstream measures 43,479–44,546 in the verifier's own frame with solc 0.8.33 and 200 runs.
+- **On Sepolia,** upstream's deployed verifier (`0xd75974064757B7C3C7988AbD38B3D722E0d8011B`) accepts the same four core-made signatures and refuses each with one bit changed (`eth_call`, block 12,270,060).
+- **Estimates for the ESP32, not run on the chip.** At the rates of the earlier runs (9,464 hashes per second bare; 8,400 to 8,630 permutations per second while signing; 10,241 while making the member key's leaves):
+  - a signature takes about 4 to 4.5 s on one core on average, about 3 s at the least and 11 s at the most of the 1,000;
+  - a key takes about 3.1 to 3.4 minutes on one core, and about half of that on both;
+  - a key from its stored nodes takes 1,050 permutations, about 0.1 s.
+  - The first key type on the chip: 15.3 s as the mean of four signatures, 23.3 s for a key on one core.
+  - A firmware to measure both key types in one run is in `hardware/esp32-stateless-bench`: key generation, the key from its stored nodes, eight signatures and a verification for each, every result checked against a PC's. It passes in QEMU (2026-12-04) and has not run on the chip.
+- **The first key type's count is 126K, not 142K.** By the same counter its mean over the 1,000 messages is 126,477, and 127,926 with the expected search. The entry of 2026-11-24 gave 142K for it, which is the 2^24 set's count; that line is corrected there.
+- **Upstream's document and code agree** wherever a run here could check them: key generation (1,851,418 keccak256 calls, which are 1,908,762 permutations), 290 permutations per verification, 1,050 to load a key from its stored nodes, the signature's offsets, and the mean signing work (38.4K there, with the levels above the stored one hashed again for every signature; 38,358 here counted that way).
+- **Checks:** `core/check.sh` on all three targets (native with both keccak backends, WebAssembly under Node, the ESP32's no_std builds), with the new test file's 8 tests on the first two; clippy is clean and the workspace builds. The contracts build and 308 Forge tests pass, the three verifier suites (17 tests) among them. The six integration suites that load Kernel's and Safe's separately built artifacts (`setup.sh`) were not run: the checkout used here had no such build.
+- **Not done:** an owner contract, the app, the WebAssembly bindings, the board firmware, the Python signer; a run on the chip; the lifetime estimates, which are upstream's and were not derived again here.
 
 ## Integration notes: Kernel v3.3
 

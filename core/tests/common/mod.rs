@@ -20,6 +20,10 @@ pub const HBKD: &str = include_str!("../vectors/hbkd.json");
 pub const ERC8499: &str = include_str!("../vectors/erc8499.json");
 /// The upstream leanSphincs-keccak known answers (SPHINCs-), which the Python signer reproduces.
 pub const KAT: &str = include_str!("../../../contracts/test/fixtures/leansphincs-keccak-kat.json");
+/// leanSphincs-f from its upstream Rust signer `lsfk` (signer/tools/lsfk_vectors.py).
+pub const LEANSPHINCS_F: &str = include_str!("../vectors/leansphincs_f.json");
+/// The upstream leanSphincs-f-keccak known answers (SPHINCs- at 61b63f1, copied unchanged).
+pub const KAT_F: &str = include_str!("../../../contracts/test/fixtures/leansphincs-f-keccak-kat.json");
 /// The pinned v2 creation code, as the Python signer reads it.
 pub const CONTRACTS: &str = include_str!("../../../signer/winterlock_signer/contracts.json");
 
