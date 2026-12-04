@@ -1,5 +1,11 @@
 //! WinterlockOwner v2 (owner.py): a member's EIP-1271 Safe owner. Its digests, signature layouts
-//! and deterministic addresses.
+//! and deterministic addresses. And the standard owner of a leanSphincs-f key
+//! (SphincsOwnerAccount, vendored from SPHINCs-): its address and init code.
+//!
+//! Key types (D16): the member key and the device keys of one owner are of one stateless key type,
+//! leanSphincs or leanSphincs-f ([`crate::stateless`]). Each key type has its own implementation
+//! and factory, so its own owner address for a key; the digests and layouts are the same, with the
+//! signature's length set by the key type.
 //!
 //! Devices: device 0 is the member key (fixed in the member's proxy, always active at generation
 //! 0); devices 1-3 are device keys that the member key certifies and revokes, per chain.
@@ -7,7 +13,7 @@
 //! Signature data (the contract signature that Safe appends to its blob; byte 0 is the kind):
 //! ```text
 //!   transaction  [slot: 1][device: 1][safe: 20][SafeTx: 10 x 32][WOTS signature: 1,176][path: 24 x height]
-//!   message      [0x02][device: 1][safe: 20][keccak256(message): 32][stateless signature: 5,684]
+//!   message      [0x02][device: 1][safe: 20][keccak256(message): 32][stateless signature: 5,684 or 4,660]
 //!   approved     [0x03][safe: 20][keccak256(message): 32]   valid once the Safe approved it on-chain
 //! ```
 //! Key index: (nonce - start) * 2 + slot; a tree of height h covers 2^(h-1) nonces from start.
@@ -28,20 +34,25 @@ use crate::hex::{h20, h32};
 use crate::keccak::{Keccak256, keccak256, keccak256_parts};
 use crate::keylog::Recorded;
 use crate::safe::{SafeTx, SafeTxWords};
-use crate::{Error, U256, leansphincs, wots};
+use crate::stateless::{KeyType, Signer};
+use crate::{Error, U256, leansphincs, leansphincs_f, wots};
 
 pub const SLOTS: usize = 2;
 pub const MAX_HEIGHT: u32 = 40;
 pub const MAX_START: u64 = (1 << 40) - 1;
 pub const MAX_DEVICE: u8 = 3;
 pub const MAX_GENERATION: u16 = u16::MAX;
+/// A leanSphincs signature; [`STATELESS_SIG_LEN_F`] for leanSphincs-f
 pub const STATELESS_SIG_LEN: usize = leansphincs::SIG_BYTES;
+pub const STATELESS_SIG_LEN_F: usize = leansphincs_f::SIG_BYTES;
 pub const KIND_MESSAGE: u8 = 0x02;
 pub const KIND_APPROVED: u8 = 0x03;
 /// kind or slot, device, safe
 pub const PREFIX: usize = 1 + 1 + 20;
 pub const TX_HEADER: usize = PREFIX + 320;
+/// A message signature with a leanSphincs key; [`MESSAGE_LEN_F`] with a leanSphincs-f key
 pub const MESSAGE_LEN: usize = PREFIX + 32 + STATELESS_SIG_LEN;
+pub const MESSAGE_LEN_F: usize = PREFIX + 32 + STATELESS_SIG_LEN_F;
 pub const APPROVED_LEN: usize = 1 + 20 + 32;
 pub const VERSION: u32 = 2;
 
@@ -69,13 +80,29 @@ pub const WOTS_VERIFIER_SALT: [u8; 32] = h32("608d22009e8088b8ea17fe0f3d6a46dcb2
 pub const IMPLEMENTATION_SALT: [u8; 32] = h32("16abaed744bd46d37bb7c65fc01ae8191e56f613734133d129655fe5a0009fd6");
 /// keccak256("Winterlock.safe-owner.factory.v2")
 pub const FACTORY_SALT: [u8; 32] = h32("f392e4cd8c532e6a7d02f4dc5828fb4c0d774e50c4eb01b432ae4e5a9e905754");
+/// keccak256("Winterlock.stateless-verifier-f.v1")
+pub const VERIFIER_F_SALT: [u8; 32] = h32("00a3e879a73578b45b7fca4af2f22bf8e09304ce6d87a341d83d4debad5b5704");
+/// keccak256("Winterlock.standard-owner.v1")
+pub const STANDARD_OWNER_SALT: [u8; 32] = h32("bb8edb476e6846041922e3e1e116de94163d802fef803fa3b36e4af074b78091");
 
-/// The pinned v2 contracts (signer/winterlock_signer/contracts.json, commit 1add437), the same on
-/// every chain. The tests derive them from the pinned creation code.
+/// The pinned v2 contracts (signer/winterlock_signer/contracts.json, commit b039c1e), the same on
+/// every chain. The tests derive them from the pinned creation code. The verifiers are those of
+/// commit 1add437; the implementations and factories moved with b039c1e, which made the stateless
+/// signature's length a constructor argument (D16).
 pub const VERIFIER: [u8; 20] = h20("6Dc4DFBccDe0fbeC30b0a4078aB6f45496Fec254");
 pub const WOTS_VERIFIER: [u8; 20] = h20("272138c7D3b508bd510bE5166fbE2461561e410D");
-pub const IMPLEMENTATION: [u8; 20] = h20("114caAB223BaccD9BcA92C28ABBCf1edC0C3bCdf");
-pub const FACTORY: [u8; 20] = h20("90835a46Fb205B7f038B0EE46e798ead45a6fA7F");
+pub const IMPLEMENTATION: [u8; 20] = h20("2761Cc821AB7B69FCe4B19097976577E78D80514");
+pub const FACTORY: [u8; 20] = h20("b146298CaD008c528d000BC13cF363797058e623");
+/// The leanSphincs-f verifier, implementation and factory
+pub const VERIFIER_F: [u8; 20] = h20("12237e669217D01ab3257C641c86DadF5A273102");
+pub const IMPLEMENTATION_F: [u8; 20] = h20("dD73D630Ec2c943d5A8B4bF4a3EDc939DE793F66");
+pub const FACTORY_F: [u8; 20] = h20("4685EDe7A4F5778c58223619fb0A5d52dc302e9a");
+
+/// The standard owner's creation code (SphincsOwnerAccount, commit b039c1e's build), pinned with
+/// the others: its address depends on these bytes and the key, and the app deploys it from them.
+pub const STANDARD_OWNER_CREATION: [u8; STANDARD_OWNER_CREATION_LEN] =
+    crate::hex::hex_const::<STANDARD_OWNER_CREATION_LEN>(include_str!("standard_owner_creation.hex"));
+pub const STANDARD_OWNER_CREATION_LEN: usize = include_str!("standard_owner_creation.hex").len() / 2;
 
 pub const OWNER_CODE_BYTES: usize = 77;
 pub const KEY_OFFSET: usize = 0x2D;
@@ -96,11 +123,47 @@ pub fn wots_verifier_address(creation: &[u8]) -> [u8; 20] {
     create2(&PROXY, &WOTS_VERIFIER_SALT, &keccak256(creation))
 }
 
-/// The implementation's address: creation code ‖ abi.encode(params, verifier, WOTS verifier).
-pub fn implementation_address(creation: &[u8], params: u64, verifier: &[u8; 20], wots_verifier: &[u8; 20]) -> [u8; 20] {
+/// The leanSphincs-f verifier's address from LeanSphincsFAsm's creation code.
+pub fn verifier_f_address(creation: &[u8]) -> [u8; 20] {
+    create2(&PROXY, &VERIFIER_F_SALT, &keccak256(creation))
+}
+
+/// The implementation's address: creation code ‖ abi.encode(params, verifier, WOTS verifier, the
+/// stateless signature's length).
+pub fn implementation_address(creation: &[u8], params: u64, verifier: &[u8; 20], wots_verifier: &[u8; 20], sig_len: usize) -> [u8; 20] {
     let mut h = Keccak256::new();
     h.update(creation).update(&word_u64(params)).update(&word_address(verifier)).update(&word_address(wots_verifier));
+    h.update(&word_u64(sig_len as u64));
     create2(&PROXY, &IMPLEMENTATION_SALT, &h.finalize())
+}
+
+/// The pinned stateless verifier of `key_type`.
+pub const fn verifier_of(key_type: KeyType) -> [u8; 20] {
+    match key_type {
+        KeyType::LeanSphincs => VERIFIER,
+        KeyType::LeanSphincsF => VERIFIER_F,
+    }
+}
+
+/// The pinned implementation of `key_type`.
+pub const fn implementation_of(key_type: KeyType) -> [u8; 20] {
+    match key_type {
+        KeyType::LeanSphincs => IMPLEMENTATION,
+        KeyType::LeanSphincsF => IMPLEMENTATION_F,
+    }
+}
+
+/// The pinned factory of `key_type`.
+pub const fn factory_of(key_type: KeyType) -> [u8; 20] {
+    match key_type {
+        KeyType::LeanSphincs => FACTORY,
+        KeyType::LeanSphincsF => FACTORY_F,
+    }
+}
+
+/// A message signature's length with a key of `key_type`.
+pub const fn message_len(key_type: KeyType) -> usize {
+    PREFIX + 32 + key_type.sig_bytes()
 }
 
 /// The factory's address: creation code ‖ abi.encode(implementation).
@@ -148,22 +211,58 @@ pub fn owner_address_with(key: &[u8; 32], implementation: &[u8; 20], factory: &[
     Ok(create2(factory, key, &keccak256(&init)))
 }
 
-/// The member's owner address for a member key, with the pinned v2 contracts.
+/// The member's owner address for a leanSphincs member key, with the pinned v2 contracts.
 pub fn owner_address(key: &[u8; 32]) -> Result<[u8; 20], Error> {
-    owner_address_with(key, &IMPLEMENTATION, &FACTORY)
+    owner_address_of(KeyType::LeanSphincs, key)
 }
 
-/// The member key in `code` if it is the code of a v2 owner of the pinned implementation at
-/// `address` (the factory's proxy for that key).
+/// The member's owner address for a member key of `key_type`, with that key type's pinned
+/// implementation and factory.
+pub fn owner_address_of(key_type: KeyType, key: &[u8; 32]) -> Result<[u8; 20], Error> {
+    owner_address_with(key, &implementation_of(key_type), &factory_of(key_type))
+}
+
+/// The member key in `code` if it is the code of a v2 owner of the pinned leanSphincs
+/// implementation at `address` (the factory's proxy for that key).
 pub fn member_key_of(address: &[u8; 20], code: &[u8]) -> Option<[u8; 32]> {
+    member_key_of_type(KeyType::LeanSphincs, address, code)
+}
+
+/// The same for the pinned implementation of `key_type`.
+pub fn member_key_of_type(key_type: KeyType, address: &[u8; 20], code: &[u8]) -> Option<[u8; 32]> {
     if code.len() != OWNER_CODE_BYTES {
         return None;
     }
     let key: [u8; 32] = code[KEY_OFFSET..].try_into().unwrap();
-    if code != proxy_runtime(&IMPLEMENTATION, &key) || owner_address(&key).ok()? != *address {
+    if code != proxy_runtime(&implementation_of(key_type), &key) || owner_address_of(key_type, &key).ok()? != *address {
         return None;
     }
     Some(key)
+}
+
+// --- the standard owner ---
+
+/// The standard owner's init code for a leanSphincs-f key (root ‖ P): its creation code ‖
+/// abi.encode(pkSeed = P ‖ 0^16, pkRoot = root ‖ 0^16, the leanSphincs-f verifier, frame module 0),
+/// as StandardOwnerDeployment builds it. Deployed through the deterministic deployment proxy with
+/// [`STANDARD_OWNER_SALT`]: send the salt, then this.
+pub fn standard_owner_init_code(key: &[u8; 32]) -> Result<Vec<u8>, Error> {
+    check_key(key)?;
+    let mut c = Vec::with_capacity(STANDARD_OWNER_CREATION_LEN + 128);
+    c.extend_from_slice(&STANDARD_OWNER_CREATION);
+    let mut word = [0u8; 32];
+    word[..16].copy_from_slice(&key[16..]);
+    c.extend_from_slice(&word);
+    word[..16].copy_from_slice(&key[..16]);
+    c.extend_from_slice(&word);
+    c.extend_from_slice(&word_address(&VERIFIER_F));
+    c.extend_from_slice(&[0u8; 32]);
+    Ok(c)
+}
+
+/// The standard owner's address for a leanSphincs-f key, the same on every chain.
+pub fn standard_owner_address(key: &[u8; 32]) -> Result<[u8; 20], Error> {
+    Ok(create2(&PROXY, &STANDARD_OWNER_SALT, &keccak256(&standard_owner_init_code(key)?)))
 }
 
 // --- digests ---
@@ -341,10 +440,10 @@ pub fn parse_tx_signature_data(data: &[u8]) -> Option<TxSignature<'_>> {
 /// [0x02][device][safe][keccak256(message)][stateless signature of message_digest]
 pub fn message_signature_data(device: u8, safe: &[u8; 20], msg_hash: &[u8; 32], stateless_sig: &[u8]) -> Result<Vec<u8>, Error> {
     check_device(device)?;
-    if stateless_sig.len() != STATELESS_SIG_LEN {
-        return Err(Error::Invalid("a stateless signature is 5,684 bytes"));
+    if KeyType::of_sig_len(stateless_sig.len()).is_none() {
+        return Err(Error::Invalid("a stateless signature is 5,684 bytes (leanSphincs) or 4,660 (leanSphincs-f)"));
     }
-    let mut d = Vec::with_capacity(MESSAGE_LEN);
+    let mut d = Vec::with_capacity(PREFIX + 32 + stateless_sig.len());
     d.push(KIND_MESSAGE);
     d.push(device);
     d.extend_from_slice(safe);
@@ -362,9 +461,10 @@ pub struct MessageSignature<'a> {
     pub stateless_sig: &'a [u8],
 }
 
-/// The parts of a message signature, or None (the contract's length and device checks).
+/// The parts of a message signature, or None (the contract's length and device checks). Either key
+/// type's length is taken; the owner checks the one of its own key type.
 pub fn parse_message_signature_data(data: &[u8]) -> Option<MessageSignature<'_>> {
-    if data.len() != MESSAGE_LEN || data[0] != KIND_MESSAGE || data[1] > MAX_DEVICE {
+    if (data.len() != MESSAGE_LEN && data.len() != MESSAGE_LEN_F) || data[0] != KIND_MESSAGE || data[1] > MAX_DEVICE {
         return None;
     }
     Some(MessageSignature {
@@ -428,18 +528,19 @@ pub fn sign_transaction(rec: &Recorded, tree: &wots::Tree, sk_seed: &[u8; 32], d
     tx_signature_data(u.slot, device, &u.safe, &tx.words(), &sig, &path)
 }
 
-/// A stateless signature of `digest`, verified before it is returned (as the signer's
-/// stateless_sign). It counts against the key's signature budget: a platform records it first.
-pub fn stateless_sign(key: &leansphincs::Key, digest: &[u8; 32]) -> Result<Vec<u8>, Error> {
-    let sig = key.sign(digest);
-    if !leansphincs::verify(&key.public_key(), digest, &sig) {
+/// A stateless signature of `digest` by a key of either type, verified before it is returned (as
+/// the signer's stateless_sign). It counts against the key's signature budget: a platform records
+/// it first.
+pub fn stateless_sign<K: Signer + ?Sized>(key: &K, digest: &[u8; 32]) -> Result<Vec<u8>, Error> {
+    let sig = key.sign_digest(digest)?;
+    if !key.key_type().verify(&key.public_key(), digest, &sig) {
         return Err(Error::SelfCheck("stateless signature"));
     }
     Ok(sig)
 }
 
 /// The member key's device certificate: its signature of [`device_digest`].
-pub fn certify_device(member_key: &leansphincs::Key, chain_id: u64, owner: &[u8; 20], device: u8, generation: u16, device_key: &[u8; 32]) -> Result<Vec<u8>, Error> {
+pub fn certify_device<K: Signer + ?Sized>(member_key: &K, chain_id: u64, owner: &[u8; 20], device: u8, generation: u16, device_key: &[u8; 32]) -> Result<Vec<u8>, Error> {
     check_key(device_key)?;
     if device == 0 || device > MAX_DEVICE {
         return Err(Error::Invalid("device keys are devices 1 to 3"));
@@ -448,7 +549,7 @@ pub fn certify_device(member_key: &leansphincs::Key, chain_id: u64, owner: &[u8;
 }
 
 /// The member key's revocation: its signature of [`revocation_digest`].
-pub fn revoke_device(member_key: &leansphincs::Key, chain_id: u64, owner: &[u8; 20], device: u8, generation: u16) -> Result<Vec<u8>, Error> {
+pub fn revoke_device<K: Signer + ?Sized>(member_key: &K, chain_id: u64, owner: &[u8; 20], device: u8, generation: u16) -> Result<Vec<u8>, Error> {
     check_device(device)?;
     stateless_sign(member_key, &revocation_digest(chain_id, owner, device, generation))
 }
@@ -456,7 +557,7 @@ pub fn revoke_device(member_key: &leansphincs::Key, chain_id: u64, owner: &[u8; 
 /// The owner signature data for a SafeMessage (messages.py's signature_data): `message` is what
 /// the Safe hashes, an app's bytes32 for isValidSignature(bytes32, bytes).
 #[allow(clippy::too_many_arguments)]
-pub fn sign_message(key: &leansphincs::Key, chain_id: u64, owner: &[u8; 20], safe: &[u8; 20], device: u8, generation: u16, message: &[u8]) -> Result<Vec<u8>, Error> {
+pub fn sign_message<K: Signer + ?Sized>(key: &K, chain_id: u64, owner: &[u8; 20], safe: &[u8; 20], device: u8, generation: u16, message: &[u8]) -> Result<Vec<u8>, Error> {
     check_device(device)?;
     let smh = crate::safe::safe_message_hash(chain_id, safe, message);
     let sig = stateless_sign(key, &message_digest(chain_id, owner, safe, device, generation, &smh))?;

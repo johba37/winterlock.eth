@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Pins the creation code of the WinterlockOwner implementation (v2), the WinterlockOwnerFactory, the stateless verifier
 (LeanSphincsAsm) and the shared WOTS verifier (SharedWotsVerifier) into signer/winterlock_signer/contracts.json, from
-the build in contracts/out (`forge build` in contracts/).
+the build in contracts/out (`forge build` in contracts/). Also those of the second key type, leanSphincs-f (D16): its
+verifier (LeanSphincsFAsm) and the standard owner (SphincsOwnerAccount), which the core and the app use; this signer
+doesn't.
 
 All four are deployed through the deterministic deployment proxy with fixed salts, and a member's owner is the
 factory's CREATE2 proxy of the implementation with the member key (script/DeploySafeOwner.s.sol). The implementation's
@@ -27,11 +29,17 @@ ARTIFACTS = {
                        "contracts/src/vendor/sphincs-minus/LeanSphincsAsm.sol"),
     "SharedWotsVerifier": ("contracts/out/SharedWotsVerifier.sol/SharedWotsVerifier.json",
                            "contracts/src/SharedWotsVerifier.sol"),
+    "LeanSphincsFAsm": ("contracts/out/LeanSphincs-FAsm.sol/LeanSphincsFAsm.json",
+                        "contracts/src/vendor/sphincs-minus/LeanSphincs-FAsm.sol"),
+    "SphincsOwnerAccount": ("contracts/out/SphincsOwnerAccount.sol/SphincsOwnerAccount.json",
+                            "contracts/src/vendor/sphincs-minus/SphincsOwnerAccount.sol"),
 }
 
 
 def main():
-    commit = subprocess.run(["git", "rev-parse", "--short", "HEAD"], capture_output=True, text=True, cwd=ROOT).stdout.strip()
+    # the last commit that changed the contracts' sources, which later commits elsewhere don't move
+    commit = subprocess.run(["git", "log", "-1", "--format=%h", "--", "contracts/src"], capture_output=True, text=True,
+                            cwd=ROOT).stdout.strip()
     dirty = subprocess.run(["git", "status", "--porcelain", "--", "contracts/src"], capture_output=True, text=True,
                            cwd=ROOT).stdout.strip()
     if dirty:
@@ -45,7 +53,13 @@ def main():
     with open(path, "w") as f:
         json.dump(out, f, indent=1)
         f.write("\n")
-    print(f"pinned {', '.join(ARTIFACTS)} at {commit} into {os.path.relpath(path, ROOT)}")
+    # the core embeds the standard owner's creation code (core/src/owner.rs, STANDARD_OWNER_CREATION): the app
+    # deploys it from there
+    core = os.path.join(ROOT, "core", "src", "standard_owner_creation.hex")
+    with open(core, "w") as f:
+        f.write(out["SphincsOwnerAccount"]["creation_code"][2:])
+    print(f"pinned {', '.join(ARTIFACTS)} at {commit} into {os.path.relpath(path, ROOT)} and "
+          f"{os.path.relpath(core, ROOT)}")
 
 
 if __name__ == "__main__":
