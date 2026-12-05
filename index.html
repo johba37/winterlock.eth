@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Winterlock: hash-based owners for Safe</title>
-<meta name="description" content="Winterlock is a community initiative to give Safe smart accounts owners secured by hash functions alone, upgradeable in place without moving funds.">
+<meta name="description" content="Check which keys could sign for your wallet if elliptic curves broke, and try a Safe whose owners sign with hash functions alone, on Sepolia.">
 <meta property="og:title" content="Winterlock: hash-based owners for Safe">
 <meta property="og:description" content="Owners for Safe whose signatures rest on hash functions alone. Same Safe, same address, no transfers.">
 <meta name="color-scheme" content="light dark">
@@ -249,6 +249,9 @@ p { margin: 0; }
 .device .keys { display: flex; justify-content: space-between; margin-top: 0.95rem; padding-inline: 1.5rem; }
 .device .keys span { width: 2.1rem; height: 2.1rem; border-radius: 50%; background: #3A3D40; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14); }
 .join-note { color: var(--slate); }
+.look figcaption .n { display: inline-grid; place-items: center; width: 1.9rem; height: 1.9rem; margin-right: 0.6rem; border: 2px solid var(--ink); border-radius: 50%; font: 700 0.95rem/1 var(--mono); vertical-align: 0.15em; }
+#app .actions { margin-top: 2.75rem; }
+.hero { grid-template-areas: "intro check"; grid-template-rows: auto; }
 
 footer { border-top: 1px solid var(--frost); padding: 2.25rem 0 3rem; font-size: 0.9375rem; color: var(--slate); }
 footer .wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.6rem 2rem; }
@@ -265,7 +268,7 @@ footer a { color: var(--slate); }
 }
 
 @media (max-width: 960px) {
-  .hero { grid-template-columns: 1fr; grid-template-rows: auto; grid-template-areas: "intro" "check" "more"; row-gap: 2.5rem; padding-top: 3rem; }
+  .hero { grid-template-columns: 1fr; grid-template-rows: auto; grid-template-areas: "intro" "check"; row-gap: 2.5rem; padding-top: 3rem; }
   .hero-more .why { margin-top: 0; }
   #to-check { display: none; }
   .core { max-width: 34rem; }
@@ -295,8 +298,8 @@ footer a { color: var(--slate); }
   <a class="wordmark" href="./" aria-label="winterlock.eth"><svg class="wm-mark" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/><path fill="var(--lamp)" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/></svg><svg class="wm-word" viewBox="0 0 130.4 20" aria-hidden="true"><path fill="currentColor" d="M0 0L3.6 0L3.6 20L2.4 20L0 17.6ZM16 17.6L13.6 20L12.4 20L12.4 0L16 0ZM4.9 20L4.9 16.4L6.2 16.4L6.2 7L9.8 7L9.8 16.4L11.1 16.4L11.1 20ZM18.2 0L21.8 0L21.8 20L18.2 20ZM24 0L28 0L37 20L33 20ZM24 3.17L27.6 11.17L27.6 20L24 20ZM37 16.83L33.4 8.83L33.4 0L37 0ZM39.2 0L50.2 0L50.2 3.6L39.2 3.6ZM42.9 4.9L46.5 4.9L46.5 20L42.9 20ZM52.4 0L56 0L56 20L52.4 20ZM57.3 0L62.4 0L62.4 3.6L57.3 3.6ZM57.3 8.2L61.2 8.2L61.2 11.8L57.3 11.8ZM57.3 16.4L62.4 16.4L62.4 20L57.3 20ZM64.6 0L68.2 0L68.2 20L64.6 20ZM69.5 0L74.2 0L76.6 2.4L76.6 10.6L75.4 11.8L69.5 11.8L69.5 8.2L73 8.2L73 3.6L69.5 3.6ZM70 13.1L73.8 13.1L76.6 20L72.8 20ZM78.8 0L82.4 0L82.4 20L78.8 20ZM83.7 16.4L88.8 16.4L88.8 20L83.7 20ZM96.35 0L93.4 0L91 2.4L91 17.6L93.4 20L96.35 20L96.35 16.4L94.6 16.4L94.6 3.6L96.35 3.6ZM97.65 3.6L99.4 3.6L99.4 16.4L97.65 16.4L97.65 20L100.6 20L103 17.6L103 2.4L100.6 0L97.65 0ZM110.55 0L107.6 0L105.2 2.4L105.2 17.6L107.6 20L110.55 20L110.55 16.4L108.8 16.4L108.8 3.6L110.55 3.6ZM111.85 0L113.8 0L116.2 2.4L116.2 6L112.6 6L112.6 3.6L111.85 3.6ZM111.85 16.4L112.6 16.4L112.6 14L116.2 14L116.2 17.6L113.8 20L111.85 20ZM118.4 0L122 0L122 20L118.4 20ZM123.3 6.4L126.1 0L130.4 0L126.4 10L130.4 20L126.1 20L123.3 13.6Z"/></svg><svg class="wm-eth" viewBox="0 0 43.2 20" aria-hidden="true"><path fill="currentColor" d="M0 16.4L3.6 16.4L3.6 20L0 20ZM5.8 0L9.4 0L9.4 20L5.8 20ZM10.7 0L15.8 0L15.8 3.6L10.7 3.6ZM10.7 8.2L14.6 8.2L14.6 11.8L10.7 11.8ZM10.7 16.4L15.8 16.4L15.8 20L10.7 20ZM18 0L29 0L29 3.6L18 3.6ZM21.7 4.9L25.3 4.9L25.3 20L21.7 20ZM31.2 0L34.8 0L34.8 8.2L38.3 8.2L38.3 11.8L34.8 11.8L34.8 20L31.2 20ZM39.6 0L43.2 0L43.2 20L39.6 20Z"/></svg></a>
   <nav aria-label="Project links">
     <a href="check/">Check a wallet</a>
+    <a class="opt" href="#app">Testnet app</a>
     <a href="#contact">Contact</a>
-    <a class="opt" href="#testnet">Testnet</a>
     <a class="opt" href="https://github.com/johba37/winterlock.eth" rel="noopener noreferrer">GitHub</a>
   </nav>
 </header>
@@ -307,7 +310,11 @@ footer a { color: var(--slate); }
       <p class="kicker">Hash-based owners for Safe</p>
       <div class="trackrule" aria-hidden="true"></div>
       <h1 class="stencil-h"><span class="vh">Get ready for turbulent times in math.</span><svg class="sl" viewBox="0 0 162.4 20" aria-hidden="true"><path fill="currentColor" d="M5.35 0L2.4 0L0 2.4L0 17.6L2.4 20L5.35 20L5.35 16.4L3.6 16.4L3.6 3.6L5.35 3.6ZM6.65 0L9.6 0L12 2.4L12 6L8.4 6L8.4 3.6L6.65 3.6ZM6.65 20L6.65 16.4L8.4 16.4L8.4 12.6L6.2 12.6L6.2 9L12 9L12 17.6L9.6 20ZM14.2 0L17.8 0L17.8 20L14.2 20ZM19.1 0L24.2 0L24.2 3.6L19.1 3.6ZM19.1 8.2L23 8.2L23 11.8L19.1 11.8ZM19.1 16.4L24.2 16.4L24.2 20L19.1 20ZM26.4 0L37.4 0L37.4 3.6L26.4 3.6ZM30.1 4.9L33.7 4.9L33.7 20L30.1 20ZM47.3 0L50.9 0L50.9 20L47.3 20ZM52.2 0L56.9 0L59.3 2.4L59.3 10.6L58.1 11.8L52.2 11.8L52.2 8.2L55.7 8.2L55.7 3.6L52.2 3.6ZM52.7 13.1L56.5 13.1L59.3 20L55.5 20ZM61.5 0L65.1 0L65.1 20L61.5 20ZM66.4 0L71.5 0L71.5 3.6L66.4 3.6ZM66.4 8.2L70.3 8.2L70.3 11.8L66.4 11.8ZM66.4 16.4L71.5 16.4L71.5 20L66.4 20ZM73.7 20L73.7 2.4L76.1 0L79.05 0L79.05 3.6L77.3 3.6L77.3 8.2L82.1 8.2L82.1 3.6L80.35 3.6L80.35 0L83.3 0L85.7 2.4L85.7 20L82.1 20L82.1 11.8L77.3 11.8L77.3 20ZM87.9 0L91.5 0L91.5 20L87.9 20ZM92.8 0L97.5 0L99.9 2.4L99.9 17.6L97.5 20L92.8 20L92.8 16.4L96.3 16.4L96.3 3.6L92.8 3.6ZM102.1 0L105.7 0L105.7 8.2L110.5 8.2L110.5 0L114.1 0L114.1 9.4L111.7 11.8L104.5 11.8L102.1 9.4ZM106.3 13.1L109.9 13.1L109.9 20L106.3 20ZM124 0L127.6 0L127.6 20L124 20ZM128.9 0L134 0L134 3.6L128.9 3.6ZM128.9 8.2L132.8 8.2L132.8 11.8L128.9 11.8ZM141.55 0L138.6 0L136.2 2.4L136.2 17.6L138.6 20L141.55 20L141.55 16.4L139.8 16.4L139.8 3.6L141.55 3.6ZM142.85 3.6L144.6 3.6L144.6 16.4L142.85 16.4L142.85 20L145.8 20L148.2 17.6L148.2 2.4L145.8 0L142.85 0ZM150.4 0L154 0L154 20L150.4 20ZM155.3 0L160 0L162.4 2.4L162.4 10.6L161.2 11.8L155.3 11.8L155.3 8.2L158.8 8.2L158.8 3.6L155.3 3.6ZM155.8 13.1L159.6 13.1L162.4 20L158.6 20Z"/></svg><svg class="sl" viewBox="0 0 190.9 20" aria-hidden="true"><path fill="currentColor" d="M0 0L11 0L11 3.6L0 3.6ZM3.7 4.9L7.3 4.9L7.3 20L3.7 20ZM13.2 0L16.8 0L16.8 16.4L18.55 16.4L18.55 20L15.6 20L13.2 17.6ZM25.2 17.6L22.8 20L19.85 20L19.85 16.4L21.6 16.4L21.6 0L25.2 0ZM27.4 0L31 0L31 20L27.4 20ZM32.3 0L37 0L39.4 2.4L39.4 10.6L38.2 11.8L32.3 11.8L32.3 8.2L35.8 8.2L35.8 3.6L32.3 3.6ZM32.8 13.1L36.6 13.1L39.4 20L35.6 20ZM41.6 0L45.2 0L45.2 20L41.6 20ZM46.5 0L50.2 0L52.6 2.4L52.6 8.6L53.6 9.8L53.6 17.6L51.2 20L46.5 20L46.5 16.4L50 16.4L50 11.8L46.5 11.8L46.5 8.2L49 8.2L49 3.6L46.5 3.6ZM55.8 0L59.4 0L59.4 16.4L61.15 16.4L61.15 20L58.2 20L55.8 17.6ZM67.8 17.6L65.4 20L62.45 20L62.45 16.4L64.2 16.4L64.2 0L67.8 0ZM70 0L73.6 0L73.6 20L70 20ZM74.9 16.4L80 16.4L80 20L74.9 20ZM82.2 0L85.8 0L85.8 20L82.2 20ZM87.1 0L92.2 0L92.2 3.6L87.1 3.6ZM87.1 8.2L91 8.2L91 11.8L87.1 11.8ZM87.1 16.4L92.2 16.4L92.2 20L87.1 20ZM94.4 0L98.4 0L107.4 20L103.4 20ZM94.4 3.17L98 11.17L98 20L94.4 20ZM107.4 16.83L103.8 8.83L103.8 0L107.4 0ZM109.6 0L120.6 0L120.6 3.6L109.6 3.6ZM113.3 4.9L116.9 4.9L116.9 20L113.3 20ZM130.5 0L141.5 0L141.5 3.6L130.5 3.6ZM134.2 4.9L137.8 4.9L137.8 20L134.2 20ZM143.7 0L147.3 0L147.3 20L143.7 20ZM149.5 2.4L151.9 0L153.1 0L153.1 20L149.5 20ZM165.5 20L161.9 20L161.9 0L163.1 0L165.5 2.4ZM154.4 0L160.6 0L160.6 3.6L159.3 3.6L159.3 13L155.7 13L155.7 3.6L154.4 3.6ZM167.7 0L171.3 0L171.3 20L167.7 20ZM172.6 0L177.7 0L177.7 3.6L172.6 3.6ZM172.6 8.2L176.5 8.2L176.5 11.8L172.6 11.8ZM172.6 16.4L177.7 16.4L177.7 20L172.6 20ZM182.3 0L190.9 0L190.9 3.6L183.5 3.6L183.5 6.9L179.9 6.9L179.9 2.4ZM179.9 8.2L188.5 8.2L190.9 10.6L190.9 17.6L188.5 20L179.9 20L179.9 16.4L187.3 16.4L187.3 11.8L179.9 11.8Z"/></svg><svg class="sl lit" viewBox="0 0 92.1 20" aria-hidden="true"><path fill="currentColor" d="M0 0L3.6 0L3.6 20L0 20ZM5.8 0L9.8 0L18.8 20L14.8 20ZM5.8 3.17L9.4 11.17L9.4 20L5.8 20ZM18.8 16.83L15.2 8.83L15.2 0L18.8 0ZM28.7 2.4L31.1 0L32.3 0L32.3 20L28.7 20ZM44.7 20L41.1 20L41.1 0L42.3 0L44.7 2.4ZM33.6 0L39.8 0L39.8 3.6L38.5 3.6L38.5 13L34.9 13L34.9 3.6L33.6 3.6ZM46.9 20L46.9 2.4L49.3 0L52.25 0L52.25 3.6L50.5 3.6L50.5 8.2L55.3 8.2L55.3 3.6L53.55 3.6L53.55 0L56.5 0L58.9 2.4L58.9 20L55.3 20L55.3 11.8L50.5 11.8L50.5 20ZM61.1 0L72.1 0L72.1 3.6L61.1 3.6ZM64.8 4.9L68.4 4.9L68.4 20L64.8 20ZM74.3 0L77.9 0L77.9 8.2L81.4 8.2L81.4 11.8L77.9 11.8L77.9 20L74.3 20ZM82.7 0L86.3 0L86.3 20L82.7 20ZM88.5 16.4L92.1 16.4L92.1 20L88.5 20Z"/></svg></h1>
-      <p class="lede">Every Safe is guarded by ECDSA keys. Quantum computers, or AI-accelerated math, may break elliptic curves sooner than planned. Winterlock gives your Safe owners whose signatures rest on hash functions alone.</p>
+      <p class="lede">Elliptic curves may not hold for good. See which keys could sign for your wallet if they broke, and try a Safe whose owners sign with hashes instead.</p>
+      <p class="actions">
+        <a class="button primary" href="#check" id="to-check">Check your wallet</a>
+        <a class="button" href="#app">Try the testnet app</a>
+      </p>
     </div>
 
     <section class="core" id="check" aria-labelledby="check-title">
@@ -332,27 +339,14 @@ footer a { color: var(--slate); }
 
       <p class="check-example">Or look at a result first: <a href="check/#/sep:0x8db6B632D743aef641146DC943acb64957155388">a wallet that has signed</a>, or <a href="check/#/sep:0x68f64486FC720D1dB14507bC7Fa64896bE6Bef07">a test Safe with hash-based owners</a>.</p>
 
-      <p class="fineprint">The check only reads public data: nothing to connect, nothing to sign. The address goes to an RPC endpoint and to Safe&rsquo;s Transaction Service, and nowhere else. The check doesn&rsquo;t say whether anyone can break elliptic curves, with a quantum computer or with better mathematics. It shows which keys would be open if someone could.</p>
+      <p class="fineprint">It reads public data only: nothing to connect, nothing to sign. It doesn&rsquo;t say whether anyone can break elliptic curves; it shows which keys would be open if someone could.</p>
     </section>
-
-    <div class="hero-more">
-      <ul class="why">
-        <li><b>Your keys are already public.</b> Every executed Safe transaction reveals its signers' public keys: the first targets if ECDSA weakens.</li>
-        <li><b>Hashes have no structure to attack.</b> The standard post-quantum signatures rest on lattices, which do. Vitalik Buterin <a href="https://x.com/VitalikButerin/status/2107976296320106851" rel="noopener noreferrer">recommends</a> hash-based constructions, and Ethereum's lean roadmap signs with hashes too.</li>
-        <li><b>Nothing moves.</b> Same Safe, same address, same app: only the owners change.</li>
-      </ul>
-      <p class="actions">
-        <a class="button primary" href="#check" id="to-check">Check your wallet</a>
-        <a class="button" href="#contact">Get in contact</a>
-      </p>
-    </div>
-
   </section>
 
-  <section class="block" id="look" aria-labelledby="look-title">
+  <section class="block" id="app" aria-labelledby="app-title">
     <div class="wrap">
-      <h2 id="look-title">What it looks like</h2>
-      <p class="sub">A member works with three things: a signer that holds the keys, an app in the browser, and the Safe app the team already uses.</p>
+      <h2 id="app-title">Try it on Sepolia</h2>
+      <p class="sub">The Winterlock app gives a Safe owners whose signatures rest on hash functions alone. Same Safe, same address, same Safe app: only the owners change.</p>
       <div class="look">
         <figure>
           <div class="frame">
@@ -361,104 +355,34 @@ footer a { color: var(--slate); }
               <div class="keys" aria-hidden="true"><span></span><span></span></div>
             </div>
           </div>
-          <figcaption><b>The signer</b>A small board keeps the member&rsquo;s keys. It shows every transaction on its own screen and signs only when the member holds both buttons. The prototype runs on an ESP32.</figcaption>
+          <figcaption><b><span class="n">1</span>Set up a member</b>A 24-word phrase makes the member&rsquo;s keys, in the browser or on a small signing board, and an owner contract with the same address on every network.</figcaption>
         </figure>
         <figure>
           <div class="frame"><a href="img/app.png"><img class="shot" src="img/app.png" width="860" height="1380" alt="The Winterlock app&rsquo;s transaction screen: Send 0.25 ETH, no signatures yet, and the prompt to check the board and confirm there." loading="lazy"></a></div>
-          <figcaption><b>The app</b>A browser app reads the Safe&rsquo;s queue, shows what each transaction does and hands it to the signer. With a board, the app holds no member key.</figcaption>
+          <figcaption><b><span class="n">2</span>Add the owners to a Safe</b>Add Winterlock owners to a test Safe and raise its threshold above its elliptic-curve owners. The check then reads &ldquo;Protected by hash-based owners&rdquo;.</figcaption>
         </figure>
         <figure>
           <div class="frame"><a href="https://app.safe.global/transactions/history?safe=sep:0x68f64486FC720D1dB14507bC7Fa64896bE6Bef07" rel="noopener noreferrer"><img class="shot" src="img/safe.png" width="656" height="724" alt="The audit log in Safe&rsquo;s own app for an executed transaction of a test Safe: created, signed 1 of 2 and 2 of 2 by Winterlock owners, then executed." loading="lazy"></a></div>
-          <figcaption><b>Your Safe</b>Safe&rsquo;s own app shows the queue and the confirmations as it always has: here, a test Safe&rsquo;s transaction signed by two Winterlock owners. Same Safe, same address, nothing to learn again.</figcaption>
+          <figcaption><b><span class="n">3</span>Work as before</b>Safe&rsquo;s own app shows the queue and the confirmations, dapps connect over WalletConnect, and anyone can execute.</figcaption>
         </figure>
       </div>
-    </div>
-  </section>
-
-  <section class="block" id="use" aria-labelledby="use-title">
-    <div class="wrap">
-      <h2 id="use-title">How to use it</h2>
-      <ol class="flow" aria-label="How a team member signs">
-        <li><b>Recovery phrase</b><span>24 words, the member's only backup</span></li>
-        <li><b>Stateless key</b><span>certifies key trees, signs messages, recovers a lost device</span></li>
-        <li><b>One-time keys</b><span>one per Safe nonce, sign transactions</span></li>
-        <li><b>Owner contract</b><span>checks the hash-based signature when the Safe asks</span></li>
-        <li><b>Your Safe</b><span>counts k of n, unchanged</span></li>
-      </ol>
-      <ol class="steps">
-        <li><b>Each member sets up the Winterlock signer:</b> a 24-word recovery phrase, and an owner contract with the same address on every network.</li>
-        <li><b>Add the Winterlock owners to your Safe,</b> raise the threshold, then remove the ECDSA owners, checking modules, guards and fallback handlers for other paths to your funds.</li>
-        <li><b>Work as before:</b> members sign with the signer, Safe's app shows the queue, anyone can execute, and dapps connect over WalletConnect.</li>
-      </ol>
-      <p class="steps-note">Same Safe, same address, no transfers. To try it on Sepolia, the <a href="https://github.com/johba37/winterlock.eth#signer" rel="noopener noreferrer">signer's guide</a> goes from install to a working Safe.</p>
-    </div>
-  </section>
-
-  <section class="block" id="testnet" aria-labelledby="testnet-title">
-    <div class="wrap">
-      <h2 id="testnet-title">Live on testnet</h2>
-      <p class="sub">A working prototype runs on Sepolia. Open these Safes in Safe's own app: every approval there is a hash-based signature, and Safe's app and services needed no changes.</p>
-      <div class="parts">
-        <div>
-          <h3>A team Safe with Winterlock owners</h3>
-          <p>Both owners of this 2-of-2 Safe are Winterlock contracts. Members propose and confirm through Safe's Transaction Service.</p>
-          <ul class="proof">
-            <li><a href="https://app.safe.global/transactions/history?safe=sep:0x68f64486FC720D1dB14507bC7Fa64896bE6Bef07" rel="noopener noreferrer">Open the Safe in Safe's app</a></li>
-            <li><a href="https://sepolia.etherscan.io/tx/0x0f0040b8ba88605ad5591847244b8e19c95e21c33623871dc272875c2ed6ff46" rel="noopener noreferrer">The executed transaction</a> on Etherscan</li>
-            <li><a href="https://sepolia.etherscan.io/address/0x9Ba62FC5AfeF50566446c6b91C32A9C9451aEA24" rel="noopener noreferrer">An owner contract</a>: 77 bytes, the same address on every network</li>
-          </ul>
-        </div>
-        <div>
-          <h3>Replace or cancel at the same nonce</h3>
-          <p>Each member holds two keys per nonce: one to approve, and a spare to replace or cancel. Safe's app shows the cancellation as an ordinary rejection.</p>
-          <ul class="proof">
-            <li><a href="https://sepolia.etherscan.io/tx/0x33b36753f78881530dfe8d08056ead5f8e2a396d5060b8baeec89d2f5fd63c2f" rel="noopener noreferrer">The cancellation</a> on Etherscan</li>
-          </ul>
-        </div>
-        <div>
-          <h3>Measured</h3>
-          <dl class="facts">
-            <div><dt>1.8 KB</dt><dd>per owner signature, within the size Safe's Transaction Service accepts</dd></div>
-            <div><dt>&asymp; 90,000 gas</dt><dd>extra for each owner that signs a transaction</dd></div>
-            <div><dt>&asymp; 0.6M gas</dt><dd>once per member and network, to create its owner and first keys</dd></div>
-          </dl>
-        </div>
-      </div>
-      <div class="parts">
-        <div>
-          <h3>Works with dapps</h3>
-          <p>Over WalletConnect, a dapp sees the team's Safe: transactions, sign-in, typed data and Permit2, tested with Reown's AppKit lab.</p>
-          <ul class="proof">
-            <li><a href="https://sepolia.etherscan.io/tx/0x54119271419fb4ed180a1d45281aed40b70a5f22a7701f4defd8ec1e24c205b7" rel="noopener noreferrer">A Permit2 approval for a dapp</a>, approved on-chain by both members</li>
-          </ul>
-        </div>
-        <div>
-          <h3>Anyone can execute, even in Safe's app</h3>
-          <p>Once members have confirmed, any account can send the transaction, even MetaMask from Safe's app, with no relayer.</p>
-        </div>
-        <div>
-          <h3>A lost device isn't a lost Safe</h3>
-          <p>The 24-word phrase restores a member on a new device with fresh keys, and the old device can't sign again.</p>
-          <ul class="proof">
-            <li><a href="https://app.safe.global/transactions/history?safe=sep:0x1726e1f9Ad2a6580E6a3BeaeF040a2cCE4708767" rel="noopener noreferrer">A 2-of-3 Safe</a> with a moved and a restored member</li>
-            <li><a href="https://sepolia.etherscan.io/tx/0xb2e18db33714ea31f4d0fec28055ec1a7290cce219960e985b24c78d24e19149" rel="noopener noreferrer">Their transaction</a> on Etherscan</li>
-          </ul>
-        </div>
-      </div>
-      <p class="testnet-note">A research prototype: unaudited, testnet only, no real funds. <a href="https://github.com/johba37/winterlock.eth/blob/main/docs/overview.md" rel="noopener noreferrer">Winterlock in one page</a>, <a href="https://github.com/johba37/winterlock.eth/blob/main/docs/findings.md" rel="noopener noreferrer">what building it showed</a>, the <a href="https://github.com/johba37/winterlock.eth/blob/main/docs/decisions.md" rel="noopener noreferrer">design notes and measurements</a> and the signer are on GitHub.</p>
+      <p class="actions">
+        <a class="button primary" href="https://app.winterlock.eth.limo/" rel="noopener noreferrer">Open the testnet app</a>
+        <a class="button" href="https://github.com/johba37/winterlock.eth#signer" rel="noopener noreferrer">Read the guide</a>
+        <a class="button" href="check/#/sep:0x68f64486FC720D1dB14507bC7Fa64896bE6Bef07">Check a test Safe</a>
+      </p>
+      <p class="testnet-note">A research prototype: unaudited, Sepolia only, no real funds. An owner&rsquo;s signature is 1.8 KB and adds about 90,000 gas to the transaction. <a href="https://github.com/johba37/winterlock.eth/blob/main/docs/overview.md" rel="noopener noreferrer">Winterlock in one page</a>.</p>
     </div>
   </section>
 
   <section class="block join" id="contact" aria-labelledby="contact-title">
     <div class="wrap">
       <h2 id="contact-title">Talk to an expert</h2>
-      <p>Checked your wallet or Safe and want to plan ahead? We help treasuries and DAOs read their result, weigh the options and try a migration on a testnet. Winterlock is a research prototype, so this is planning and piloting: nobody will ask you to move funds.</p>
+      <p>Planning ahead for a treasury or a DAO? We help read a result, weigh the options and try a migration on a testnet. Nobody will ask you to move funds.</p>
       <p class="actions">
         <a class="button primary" href="https://cal.com/winterlock/30min" rel="noopener noreferrer">Book a 30-minute call</a>
         <a class="button" href="https://forum.safefoundation.org/t/post-quantum-owners-for-safe-hash-based-signers-winterlock/7165" rel="noopener noreferrer">Discuss on the Safe forum</a>
-        <a class="button" href="https://github.com/johba37/winterlock.eth/issues" rel="noopener noreferrer">Open an issue on GitHub</a>
       </p>
-      <p class="join-note">We&rsquo;re also looking for cryptographers to review the design, and Safe developers with opinions on owners, modules and guards.</p>
     </div>
   </section>
 </main>
