@@ -25,10 +25,11 @@ export interface OwnerSignatures {
 /** What the check found about an owner, before it is classified. */
 export type OwnerFacts =
   /** No code: an ECDSA key (or a contract not deployed yet). `signatures` is undefined when the
-   * service wasn't read, null when it couldn't be. */
-  | { kind: 'key'; nonce: number; signatures?: OwnerSignatures | null }
+   * service wasn't read, null when it couldn't be. `published`: its private key is published, in
+   * the list of that name (devkeys.ts). */
+  | { kind: 'key'; nonce: number; signatures?: OwnerSignatures | null; published?: string }
   /** An EOA with an EIP-7702 delegation: still an ECDSA key, and it signed the delegation. */
-  | { kind: 'delegated-key'; nonce: number; delegate: Address }
+  | { kind: 'delegated-key'; nonce: number; delegate: Address; published?: string }
   /** A Winterlock owner: owner v3 (either stateless key type), or the earlier owners v2 and v1. */
   | { kind: 'winterlock'; version: 1 | 2 | 3; keyType: 'leanSphincs' | 'leanSphincs-f'; memberKey: Hex }
   /** The standard owner, SphincsOwnerAccount of SPHINCs- (standard.ts): a stateless key checked by

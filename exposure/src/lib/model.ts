@@ -32,7 +32,8 @@ export function nestedClass(kind: VerdictKind): OwnerClass {
 export function classify(facts: OwnerFacts): OwnerClass {
   switch (facts.kind) {
     case 'key':
-      if (facts.nonce > 0) return 'exposed'
+      // a published private key gives its public key too
+      if (facts.published || facts.nonce > 0) return 'exposed'
       if (facts.signatures && exposingCount(facts.signatures.byType) > 0) return 'exposed'
       return 'not-known'
     case 'delegated-key':

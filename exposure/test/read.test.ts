@@ -610,6 +610,16 @@ describe('checkAddress: any address', () => {
     expect(r.signsFor).toEqual({ safes: [], total: 0, error: { reason: 'rate-limited', detail: 'HTTP 429' } })
   })
 
+  it('a key whose private key is published: exposed before it signs, as owner and on its own', async () => {
+    const dev = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8' as Address
+    chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0]), chain.key(dev, 0)], threshold: 1 })
+    service.add(SAFE, {})
+    const r = await checkSafe(SAFE, { client: chain.client(), chainId: chain.chainId, service: { url: SERVICE_URL, fetch: service.fetch, interval: 0 } })
+    expect(r.owners[1]).toMatchObject({ facts: { kind: 'key', nonce: 0, published: 'Hardhat’s and Anvil’s default accounts' }, class: 'exposed' })
+    expect(r.verdict.kind).toBe('exposed')
+    expect(await account(dev)).toMatchObject({ facts: { published: 'Hardhat’s and Anvil’s default accounts' }, class: 'exposed' })
+  })
+
   it('a contract is not asked about', async () => {
     chain.set(addr('contract'), { code: SOME_CODE })
     expect((await account(addr('contract'))).signsFor).toBeUndefined()

@@ -32,7 +32,7 @@ test('loads under its CSP with nothing from other servers', async ({ page, baseU
   await expect(page.locator('#classes dt')).toHaveText(['Exposed', 'Private key known', 'Not known to be exposed', 'Can’t tell', 'Hash-based'])
   expect(await page.locator('#classes dt svg.sig').evaluateAll((s) => s.map((e) => e.getAttribute('class')))).toEqual(['sig sig-known', 'sig sig-private', 'sig sig-caution', 'sig sig-caution', 'sig sig-clear'])
   await expect(page.locator('[data-signal], [data-glyph], [data-blockie]')).toHaveCount(0)
-  await expect(page.locator('.examples a.ex')).toHaveCount(5)
+  await expect(page.locator('.examples a.ex')).toHaveCount(6)
   // the fonts are the page's own
   await page.evaluate(() => document.fonts.ready)
   expect(await page.evaluate(() => document.fonts.check('16px "Atkinson Next"'))).toBe(true)
@@ -165,6 +165,20 @@ test.describe('live lookups on Sepolia', () => {
     await expect(page.locator('h1')).toHaveText('Written in at setup')
     await page.locator('#back').click()
     await expect(page.locator('#verdict')).toHaveText('Exposed', { timeout: 60_000 })
+  })
+
+  test('published private keys: red signals, and the finding first', async ({ page }) => {
+    await page.goto('/#/sep:0x89A697b609d18FDD9F4EAAD7A037E83a74dF5687')
+    await expect(page.locator('#verdict')).toHaveText('Exposed', { timeout: 90_000 })
+    await expect(page.locator('.c-signer svg.sig-private')).toHaveCount(3)
+    await expect(page.locator('.finds li').first()).toHaveAttribute('data-finding', 'private-key-known')
+    await expect(page.locator('.finds li').first().locator('.fline')).toHaveText('3 owners’ private keys are published, as one of the keys that are the numbers 1 to 10: anyone can sign for them.')
+    await page.goto('/#/sep:0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266')
+    await expect(page.locator('#verdict')).toHaveText('Private key known', { timeout: 60_000 })
+    await expect(page.locator('.answer .title .sig-private')).toHaveCount(1)
+    // anyone can change this account (it has carried an EIP-7702 delegation): only the part that stays
+    await expect(page.locator('#sentence')).toContainText('its private key is published: anyone can sign for it.')
+    await expect(page.locator('.finds li').first().locator('.fline')).toHaveText('Its private key is published, as one of Hardhat’s and Anvil’s default accounts: anyone can sign for it.')
   })
 
   test('a Safe with a standard owner: protected', async ({ page }) => {

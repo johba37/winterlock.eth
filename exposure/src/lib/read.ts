@@ -6,6 +6,7 @@
 
 import { type Address, type Hex, type PublicClient, createPublicClient, custom, getAddress, isAddressEqual, keccak256, parseAbi, sliceHex } from 'viem'
 import type { Token } from './chains'
+import { publishedKey } from './devkeys'
 import { PASSKEY_FACTORIES, PASSKEY_SHARED_SIGNER, PROXY_CODE_HASHES, SENTINEL, SLOTS, officialSingleton } from './known'
 import { changesFor, classify, rotationOf, verdictOf } from './model'
 import { SafeService, type ServiceOptions } from './service'
@@ -293,9 +294,12 @@ async function readOwner(ctx: Context, safe: Address, owner: Address, depth: num
   if (!code.ok) return { kind: 'unread', error: short(code.error) }
   if (!nonce.ok) return { kind: 'unread', error: short(nonce.error) }
   const c = (code.value ?? '0x').toLowerCase() as Hex
-  if (c === '0x') return { kind: 'key', nonce: nonce.value }
+  // a key whose private key is published: anyone can sign for it
+  const published = publishedKey(owner)
+  const flag = published ? { published } : {}
+  if (c === '0x') return { kind: 'key', nonce: nonce.value, ...flag }
   // EIP-7702: 0xef0100 followed by the delegate's address
-  if (c.length === 2 + 23 * 2 && c.startsWith('0xef0100')) return { kind: 'delegated-key', nonce: nonce.value, delegate: getAddress(`0x${c.slice(8)}`) }
+  if (c.length === 2 + 23 * 2 && c.startsWith('0xef0100')) return { kind: 'delegated-key', nonce: nonce.value, delegate: getAddress(`0x${c.slice(8)}`), ...flag }
   const winterlock = winterlockOwnerOf(owner, c)
   if (winterlock) return { kind: 'winterlock', ...winterlock }
   const standard = standardOwnerOf(c)

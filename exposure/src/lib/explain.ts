@@ -54,7 +54,13 @@ export function classLabel(c: OwnerClass): string {
 /** The red signal's legend: a state results don't show yet (findings/private-key-known.html). */
 export const PRIVATE_KEY_KNOWN = {
   label: 'Private key known',
-  meaning: 'The key itself is public, such as a development tool’s default key or one from a generator whose randomness was too weak. The check doesn’t detect these keys yet.',
+  meaning: 'The key itself is public, such as a development tool’s default account: anyone can sign for it. The check knows some of these lists; keys from generators whose randomness was too weak aren’t among them yet.',
+}
+
+/** A signer's state as the result names it: its class, unless its private key is published. */
+export function stateLabel(f: OwnerFacts, c: OwnerClass): string {
+  if ((f.kind === 'key' || f.kind === 'delegated-key') && f.published) return PRIVATE_KEY_KNOWN.label
+  return classLabel(c)
 }
 
 export function classMeaning(c: OwnerClass): string {
@@ -237,6 +243,7 @@ export function ownerEvidence(f: OwnerFacts, chainId: number): string {
   switch (f.kind) {
     case 'key': {
       const parts: string[] = []
+      if (f.published) parts.push(`Its private key is published, as one of ${f.published}: anyone can sign for it.`)
       if (f.nonce > 0) parts.push(`Has sent ${plural(f.nonce, 'transaction')} on ${chain}: its public key can be computed from any of them.`)
       const n = f.signatures ? exposingCount(f.signatures.byType) : 0
       const ex = f.signatures?.example
@@ -254,7 +261,7 @@ export function ownerEvidence(f: OwnerFacts, chainId: number): string {
       return parts.join(' ')
     }
     case 'delegated-key':
-      return `A key with an EIP-7702 delegation to ${f.delegate}${nameOf(f.delegate) ? ` (${nameOf(f.delegate)})` : ''}. Signing the delegation made its public key known, and the key can still sign on its own.`
+      return `A key with an EIP-7702 delegation to ${f.delegate}${nameOf(f.delegate) ? ` (${nameOf(f.delegate)})` : ''}. Signing the delegation made its public key known, and the key can still sign on its own.${f.published ? ` Its private key is published, as one of ${f.published}: anyone can sign for it.` : ''}`
     case 'winterlock': {
       const which =
         f.version === 3
@@ -302,6 +309,11 @@ export function accountText(r: AccountReport): string[] {
   const f = r.facts
   switch (f.kind) {
     case 'key':
+      if (f.published)
+        return [
+          `This address is a key (ECDSA) whose private key is published, as one of ${f.published}. Anyone can sign for it: that needs no attack on elliptic curves.`,
+          MOVE,
+        ]
       if (f.nonce > 0)
         return [
           `This address is a key (ECDSA), the kind almost every wallet signs with. It has sent ${plural(f.nonce, 'transaction')} on ${chain}, and its public key can be computed from any of them: an attacker able to derive private keys from public keys could sign for it.`,
@@ -313,7 +325,7 @@ export function accountText(r: AccountReport): string[] {
       ]
     case 'delegated-key':
       return [
-        `This address is a key (ECDSA) with an EIP-7702 delegation to ${f.delegate}${nameOf(f.delegate) ? ` (${nameOf(f.delegate)})` : ''}. Signing the delegation made its public key known, and the key can still sign for the address on its own, whatever the delegate’s code allows.`,
+        `This address is a key (ECDSA) with an EIP-7702 delegation to ${f.delegate}${nameOf(f.delegate) ? ` (${nameOf(f.delegate)})` : ''}. Signing the delegation made its public key known, and the key can still sign for the address on its own, whatever the delegate’s code allows.${f.published ? ` Its private key is published, as one of ${f.published}: anyone can sign for it.` : ''}`,
         MOVE,
       ]
     case 'winterlock':
@@ -441,10 +453,12 @@ export function accountLine(r: AccountReport): string {
   const f = r.facts
   switch (f.kind) {
     case 'key':
+      if (f.published) return 'One elliptic-curve key signs for this account, and its private key is published: anyone can sign for it.'
       return f.nonce > 0
         ? 'One elliptic-curve key signs for this account, and its public key is known.'
         : `No code and no transaction on ${chain}: a key that hasn’t signed here, or an account not deployed on ${chain}.`
     case 'delegated-key':
+      if (f.published) return 'One elliptic-curve key signs for this account and its private key is published: anyone can sign for it. An EIP-7702 delegation adds its delegate’s code.'
       return 'One elliptic-curve key signs for this account and its public key is known; an EIP-7702 delegation adds its delegate’s code.'
     case 'winterlock':
       return 'A Winterlock owner: a Safe owner that signs with hash-based keys only.'
@@ -493,8 +507,11 @@ export function findingLine(f: Finding, chainId: number, top: 'safe' | 'account'
   const chain = chainById(chainId)?.name ?? `chain ${chainId}`
   const items = f.items
   switch (f.id) {
-    case 'private-key-known':
-      return 'The private key itself is public.'
+    case 'private-key-known': {
+      const lists = [...new Set(items.map((i) => i.source).filter(Boolean))].join('; ')
+      if (top === 'account') return `Its private key is published, as one of ${lists}: anyone can sign for it.`
+      return `${items.length === 1 ? '1 owner’s private key is' : `${items.length} owners’ private keys are`} published, as one of ${lists}: anyone can sign for ${items.length === 1 ? 'it' : 'them'}.`
+    }
     case 'signed-on-chain':
       if (top === 'account') return `${plural(items[0].count ?? 0, 'transaction')} sent on ${chain}; its public key can be computed from any of them.`
       return `${owners(items, ['has', 'have'])} sent transactions on ${chain}; ${items.length === 1 ? 'its public key' : 'their public keys'} can be computed from them.`
@@ -571,6 +588,7 @@ export function signerNote(f: OwnerFacts, chainId: number): string {
   const chain = chainById(chainId)?.name ?? `chain ${chainId}`
   switch (f.kind) {
     case 'key': {
+      if (f.published) return `Private key published, as one of ${f.published}`
       if (f.nonce > 0) return `Sent ${plural(f.nonce, 'transaction')} on ${chain}`
       const n = f.signatures ? exposingCount(f.signatures.byType) : 0
       if (n > 0) return `Signed at Safe’s Transaction Service`
@@ -578,7 +596,7 @@ export function signerNote(f: OwnerFacts, chainId: number): string {
       return `No signature found on ${chain}`
     }
     case 'delegated-key':
-      return `Signed its delegation on ${chain}`
+      return f.published ? `Private key published, as one of ${f.published}` : `Signed its delegation on ${chain}`
     case 'winterlock':
       return `Signs with hash-based keys (${f.keyType})`
     case 'standard':

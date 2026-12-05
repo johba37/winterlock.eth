@@ -89,6 +89,16 @@ describe('findings', () => {
     expect(accountFindings(account(WL))).toEqual([])
   })
 
+  it('a published private key: the first finding, with its list', () => {
+    const dev: OwnerFacts = { kind: 'key', nonce: 48745, published: 'Hardhat’s and Anvil’s default accounts' }
+    const fs = accountFindings(account(dev))
+    expect(fs.map((f) => f.id)).toEqual(['private-key-known', 'signed-on-chain'])
+    expect(explain.findingLine(fs[0], 11155111, 'account')).toBe('Its private key is published, as one of Hardhat’s and Anvil’s default accounts: anyone can sign for it.')
+    expect(explain.accountLine(account(dev))).toBe('One elliptic-curve key signs for this account, and its private key is published: anyone can sign for it.')
+    expect(explain.stateLabel(dev, 'exposed')).toBe('Private key known')
+    expect(explain.stateLabel(KEY, 'exposed')).toBe('Exposed')
+  })
+
   it('a key that is an owner of Safes: the same key elsewhere, after how it became known', () => {
     const r = { ...account(KEY), signsFor: { safes: [{ address: a(11), threshold: 1, owners: 3 }, { address: a(8), threshold: 2, owners: 2 }], total: 2 } }
     const fs = accountFindings(r)

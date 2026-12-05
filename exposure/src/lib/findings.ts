@@ -34,6 +34,8 @@ export interface FindingItem {
    * many; same-key: how many Safes the service lists in all. */
   count?: number
   way?: Way
+  /** private-key-known: the list the private key is published in. */
+  source?: string
 }
 
 export interface Finding {
@@ -47,6 +49,7 @@ type Collect = (id: FindingId, item: FindingItem) => void
 function signerFindings(address: Address, facts: OwnerFacts, via: Address[], add: Collect) {
   switch (facts.kind) {
     case 'key': {
+      if (facts.published) add('private-key-known', { address, via, source: facts.published })
       if (facts.nonce > 0) add('signed-on-chain', { address, via, count: facts.nonce })
       else {
         const n = facts.signatures ? exposingCount(facts.signatures.byType) : 0
@@ -55,6 +58,7 @@ function signerFindings(address: Address, facts: OwnerFacts, via: Address[], add
       break
     }
     case 'delegated-key':
+      if (facts.published) add('private-key-known', { address, via, source: facts.published })
       add('signed-on-chain', { address, via, count: facts.nonce })
       add('another-way-in', { address, via, way: 'delegation' })
       break

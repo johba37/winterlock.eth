@@ -13,6 +13,7 @@ Such an attacker could have a quantum computer, or a better classical attack on 
 | **Exposed** (elliptic-curve key) | A key (no code) that has sent a transaction on this network | its transaction count |
 | | A key with a signature that shows its public key on any of this Safe's transactions (executed or queued) or messages at Safe's Transaction Service | the service's `signatureType`: `EOA`, `ETH_SIGN` or `SECP256R1` |
 | | A key with an EIP-7702 delegation | signing the delegation showed its public key; the key still signs on its own |
+| | A key whose private key is published: the default accounts of Hardhat and Anvil, Ganache (`-d`) and Truffle Develop, the BIP-39 test phrase "abandon … about", the keys 1 to 10 (`src/lib/devkeys.ts`, each address derived again in `test/devkeys.test.ts`) | the list it is on; the result names it "Private key known" with the red signal, whether or not it has signed |
 | | Safe's passkey signer (`SafeWebAuthnSignerProxy` of factory v0.2.0 or v0.2.1) | its P-256 public key is in its code |
 | | Safe's shared passkey signer (v0.2.1), set up for this Safe | its P-256 public key is in the Safe's storage |
 | **Not known to be exposed** (elliptic-curve key) | A key with no such evidence | none found. It may have signed on another network, for another Safe or off-chain: absence of evidence isn't safety |

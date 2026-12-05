@@ -36,6 +36,8 @@ const FACTS: OwnerFacts[] = [
   { kind: 'key', nonce: 0, signatures: { byType: {} } },
   { kind: 'key', nonce: 0, signatures: null },
   { kind: 'delegated-key', nonce: 1, delegate: SAFE },
+  { kind: 'key', nonce: 0, published: 'Hardhat’s and Anvil’s default accounts' },
+  { kind: 'delegated-key', nonce: 3, delegate: SAFE, published: 'Hardhat’s and Anvil’s default accounts' },
   { kind: 'winterlock', version: 3, keyType: 'leanSphincs', memberKey: '0x580a94021dfd586b2537f1002eea21bdb6a451466d33cb0171146eba471b8d42' },
   { kind: 'winterlock', version: 3, keyType: 'leanSphincs-f', memberKey: '0x9c2800e7a865db33e356df53961c0ec0f66a064f6449de048ca8e1eb1aad3ff7' },
   { kind: 'winterlock', version: 2, keyType: 'leanSphincs', memberKey: '0x580a94021dfd586b2537f1002eea21bdb6a451466d33cb0171146eba471b8d42' },

@@ -70,7 +70,7 @@ This is the order of a railway position-light signal: horizontal for stop, diago
 | Signal | Colour | State | From the model |
 |---|---|---|---|
 | horizontal | amber | public key known | an owner's class `exposed`; a Safe's verdict `exposed` |
-| horizontal | red | private key known | reserved: the check detects none of these yet |
+| horizontal | red | private key known | a key on a list of published keys (`src/lib/devkeys.ts`) |
 | diagonal | blue | not known, or another way in | the classes `not-known` and `unknown`; the verdicts `exposed-as-owners-sign` and `cannot-tell` |
 | vertical | green | hash-based | the class `hash-based`; the verdict `protected` |
 
@@ -106,7 +106,7 @@ The findings:
 | `written-in` | A passkey whose public key the account stores. | amber |
 | `same-key` | One key signs for several accounts, so one exposure reaches all of them. | amber |
 | `another-way-in` | Modules, a contract that isn't Safe's official one, an EIP-7702 delegate's code, a frame module, code the check doesn't know. The check can't tell what they allow. | blue |
-| `private-key-known` | Reserved. The key itself is public: default development keys, enumerated weak generators (Profanity, Milk Sad, the 2022 Trust Wallet extension, brain wallets), reused signature nonces. | red |
+| `private-key-known` | The key itself is public. Detected: development tools' default accounts, the BIP-39 test phrase's accounts, the keys 1 to 10 (`src/lib/devkeys.ts`). Not yet: enumerated weak generators (Profanity, Milk Sad, the 2022 Trust Wallet extension, brain wallets), reused signature nonces. | red |
 
 - Each finding page gives examples for a key account, a smart account and a Safe, not only Safes.
 - One more page, **what the check can't see**, is linked once from every result.

@@ -45,12 +45,17 @@ export function walk(top: AddressReport, path: Address[]): Step[] | null {
   return steps
 }
 
+/** A signer's signal: its class's, red when its private key is published. */
+function signerSignal(f: OwnerFacts, c: OwnerReport['class']): Signal {
+  return (f.kind === 'key' || f.kind === 'delegated-key') && f.published ? 'private' : SIGNAL_OF_CLASS[c]
+}
+
 function signalOf(v: View): Signal {
-  return v.kind === 'safe' ? SIGNAL_OF_VERDICT[v.report.verdict.kind] : SIGNAL_OF_CLASS[v.report.class]
+  return v.kind === 'safe' ? SIGNAL_OF_VERDICT[v.report.verdict.kind] : signerSignal(v.report.facts, v.report.class)
 }
 
 function titleOf(v: View): string {
-  return v.kind === 'safe' ? explain.verdictTitle(v.report.verdict.kind) : explain.classLabel(v.report.class)
+  return v.kind === 'safe' ? explain.verdictTitle(v.report.verdict.kind) : explain.stateLabel(v.report.facts, v.report.class)
 }
 
 function short(a: Address): string {
@@ -261,11 +266,11 @@ function picture(v: View, chain: Chain, top: Address, path: Address[]): HTMLElem
       ? v.report.owners.map((o) => ({
           address: o.address,
           facts: o.facts,
-          signal: SIGNAL_OF_CLASS[o.class],
-          label: explain.classLabel(o.class),
+          signal: signerSignal(o.facts, o.class),
+          label: explain.stateLabel(o.facts, o.class),
           href: routeOf(chain, top, [...path, o.address]),
         }))
-      : [{ address: r.address, facts: v.report.facts, signal: SIGNAL_OF_CLASS[v.report.class], label: explain.classLabel(v.report.class), href: null }]
+      : [{ address: r.address, facts: v.report.facts, signal: signerSignal(v.report.facts, v.report.class), label: explain.stateLabel(v.report.facts, v.report.class), href: null }]
   const stake = holds(v, chain)
   const head = h(
     'div',
@@ -322,7 +327,7 @@ function ownersTable(r: SafeReport, chain: Chain): HTMLElement {
           null,
           h('td', { class: 'addr' }, addressLink(chain, o.address)),
           h('td', null, explain.ownerKind(o.facts)),
-          h('td', null, h('span', { class: `badge sig-${SIGNAL_OF_CLASS[o.class]}`, title: explain.classMeaning(o.class) }, explain.classLabel(o.class))),
+          h('td', null, h('span', { class: `badge sig-${signerSignal(o.facts, o.class)}`, title: explain.classMeaning(o.class) }, explain.stateLabel(o.facts, o.class))),
           h('td', { class: 'evidence' }, explain.ownerEvidence(o.facts, r.chainId)),
         ),
       ),

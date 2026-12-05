@@ -51,10 +51,11 @@ describe('finding pages', () => {
     for (const [, f] of front.matchAll(/href="findings\/([a-z-]+\.html)"/g)) expect(pages).toContain(f)
   })
 
-  it('a page for a finding results don’t show yet says so', () => {
+  it('the pages say what the check detects', () => {
     expect(text('same-key.html')).not.toMatch(/yet\./)
     expect(text('same-key.html')).toMatch(/lists them under “Signs for”/)
-    expect(text('private-key-known.html')).toMatch(/The check doesn’t detect these keys yet\./)
+    expect(text('private-key-known.html')).not.toMatch(/doesn’t detect these keys yet/)
+    expect(text('private-key-known.html')).toMatch(/Hardhat’s and Anvil’s default accounts/)
   })
 
   it('loads nothing from other servers', () => {
