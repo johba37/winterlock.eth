@@ -101,7 +101,7 @@ test.describe('live lookups on Sepolia', () => {
     await page.goto('/#/sep:0x8db6B632D743aef641146DC943acb64957155388')
     await expect(page.locator('#verdict')).toHaveText('Exposed', { timeout: 60_000 })
     await expect(page.locator('#result')).toContainText('This address is a key (ECDSA)')
-    await expect(page.locator('#result')).toContainText('move what it holds to an address whose key has never signed')
+    await expect(page.locator('#result')).toContainText('What would change this: holding the funds at an address whose key has never signed.')
     expect(new Set(w.origins)).toEqual(new Set([baseURL, 'https://ethereum-sepolia-rpc.publicnode.com']))
     expect(w.errors).toEqual([])
   })

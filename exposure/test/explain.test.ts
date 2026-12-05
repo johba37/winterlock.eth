@@ -142,11 +142,23 @@ describe('wording', () => {
       return explain.accountText(a).join(' ')
     }
     expect(text('key', 2)).toMatch(/has sent 2 transactions on Ethereum, and its public key can be computed/)
-    expect(text('key', 2)).toMatch(/move what it holds to an address whose key has never signed/)
+    expect(text('key', 2)).toMatch(/What would change this: holding the funds at an address whose key has never signed\./)
+    // a fact, not an instruction, and no word on urgency
+    expect(text('key', 2)).toMatch(/This check doesn’t say whether that is needed today\.$/)
+    expect(text('key', 2)).not.toMatch(/\bmove\b|\bshould\b|\bmust\b|\bnow\b/i)
+    expect(text('delegated-key')).toMatch(/What would change this: holding the funds at an address whose key has never signed\./)
+    expect(text('key', 0)).toMatch(/The key’s public key is still known if it ever signed elsewhere/)
     expect(text('key', 0)).toMatch(/If it is a Safe or another smart account, it isn’t deployed on Ethereum: choose its network/)
     expect(text('delegated-key')).toMatch(/Signing the delegation made its public key known/)
     expect(text('winterlock')).toMatch(/^This address is made to be one of a Safe’s owners, not a wallet of its own\. Its code is a Winterlock owner v3/)
     expect(text('contract')).toMatch(/a smart account other than Safe, or another contract/)
+    // with a frame module a standard owner is an account of its own where EIP-8141 is live
+    const standard = ACCOUNTS.filter((x) => x.facts.kind === 'standard')
+    const framed = standard.find((x) => x.facts.kind === 'standard' && !/^0x0{40}$/.test(x.facts.frameModule))!
+    const plain = standard.find((x) => x.facts.kind === 'standard' && /^0x0{40}$/.test(x.facts.frameModule) && x.facts.verifierKind)!
+    expect(explain.accountText(plain)[0]).toMatch(/^This address is made to be one of a Safe’s owners, not a wallet of its own\. Its code is the SPHINCS- project’s standard owner/)
+    expect(explain.accountText(framed)[0]).toMatch(/^Its code is the SPHINCS- project’s standard owner/)
+    expect(explain.accountText(framed)[0]).toMatch(/It also has a frame module/)
     for (const a of ACCOUNTS) expect(explain.accountText(a).join(' ')).not.toMatch(/quantum/i)
   })
 

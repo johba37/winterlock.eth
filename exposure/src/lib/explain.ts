@@ -285,7 +285,9 @@ export function ownerEvidence(f: OwnerFacts, chainId: number): string {
   }
 }
 
-const MOVE = 'The step that helps today: move what it holds to an address whose key has never signed. That key’s public key stays unknown until it signs.'
+// a fact, not an instruction: nearly every key has sent transactions, and the check doesn't say
+// how close an attack is
+const MOVE = 'What would change this: holding the funds at an address whose key has never signed. That key’s public key stays unknown until it signs. This check doesn’t say whether that is needed today.'
 
 /** The answer for an address that isn't a Safe, in a few sentences; its title is the class's label. */
 export function accountText(r: AccountReport): string[] {
@@ -300,7 +302,7 @@ export function accountText(r: AccountReport): string[] {
         ]
       return [
         `This address has no code and has sent no transaction on ${chain}. If it is a Safe or another smart account, it isn’t deployed on ${chain}: choose its network. If it is a key (ECDSA), the kind almost every wallet signs with, ${chain} doesn’t show its public key.`,
-        'The key’s public key is known all the same if it ever signed elsewhere: a transaction on another network, a signed message or permit, a Safe confirmation. The first time it signs, it is exposed.',
+        'The key’s public key is still known if it ever signed elsewhere: a transaction on another network, a signed message or permit, a Safe confirmation. The first time it signs, it is exposed.',
       ]
     case 'delegated-key':
       return [
@@ -310,8 +312,11 @@ export function accountText(r: AccountReport): string[] {
     case 'winterlock':
     case 'standard':
     case 'passkey':
-    case 'passkey-shared':
-      return [`This address is made to be one of a Safe’s owners, not a wallet of its own. ${ownerEvidence(f, r.chainId)}`]
+    case 'passkey-shared': {
+      // a standard owner with a frame module is an account of its own where EIP-8141 is live
+      const ownerOnly = f.kind !== 'standard' || /^0x0{40}$/.test(f.frameModule)
+      return [`${ownerOnly ? 'This address is made to be one of a Safe’s owners, not a wallet of its own. ' : ''}${ownerEvidence(f, r.chainId)}`]
+    }
     case 'contract':
       return [`This address is a contract this check doesn’t recognise (${f.size} bytes of code): a smart account other than Safe, or another contract. Who can sign for it depends on that code, which the check doesn’t read.`]
     case 'unread':

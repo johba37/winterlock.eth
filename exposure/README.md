@@ -1,8 +1,8 @@
-# Public-key exposure check for Safe
+# Public-key exposure check
 
-How a Safe's owners would stand against an attacker able to derive a private key from its public key. A small TypeScript library on viem, and a static lookup page built on it. It only reads: no wallet, no signature, no server of its own.
+How the keys that can sign for a wallet or a Safe would stand against an attacker able to derive a private key from its public key. A small TypeScript library on viem, and a static lookup page built on it. It only reads: no wallet, no signature, no server of its own.
 
-Such an attacker could have a quantum computer, or a better classical attack on elliptic curves. The check doesn't say whether one exists; it says which keys would be open to one. An ECDSA key is open to such an attack only once its public key is known, and its public key becomes known when it signs. The check says, for each owner of a Safe, whether that has happened as far as it can see, and what that means for the Safe's threshold. There is no score and no date: it says what it checked, what it found and what it couldn't check.
+Such an attacker could have a quantum computer, or a better classical attack on elliptic curves. The check doesn't say whether one exists; it says which keys would be open to one. An ECDSA key is open to such an attack only once its public key is known, and its public key becomes known when it signs. The check says, for each owner of a Safe, whether that has happened as far as it can see, and what that means for the Safe's threshold. Any other address is read as one signer. There is no score and no date: it says what it checked, what it found and what it couldn't check.
 
 ## The model
 
@@ -33,6 +33,8 @@ Such an attacker could have a quantum computer, or a better classical attack on 
 The guard, the module guard (Safe 1.5.0) and the fallback handler are reported as information.
 
 **What would change the verdict** comes with it: how many of the elliptic-curve or unclassified owners would have to be hash-based for the threshold to be out of their reach ("with 2 of these 3 owners hash-based, the threshold could no longer be reached without a hash-based owner"), the threshold that would do the same with the owners as they are, the modules, and, for a protected Safe, what would undo it.
+
+**An address that isn't a Safe** is read as one signer and gets the class it would have as an owner, without a threshold or a rotation state: a key by its transaction count on this network (Safe's Transaction Service isn't asked), a key with an EIP-7702 delegation, a Winterlock or standard owner, a passkey signer, or a contract the check doesn't recognise ("Can't tell"). An address with no code and no transaction reads as "Not known to be exposed", with the note that a Safe or another smart account at that address isn't deployed on this network. For an exposed key the answer names what would change it, an address whose key has never signed, and says that the check doesn't judge whether that is needed today.
 
 **Key rotation** is reported next to the verdict. With owners that are plain keys, the best verdict is "Exposed as owners sign", and it is the same for a Safe that keeps its signers and for one that removes them as they sign. The rotation state tells the two apart, from the Safe's executed transactions at Safe's Transaction Service. For each one with a key signature (`EOA`, `ETH_SIGN` or `SECP256R1`) the check takes the owners that signed and the owners the transaction removes: a `removeOwner` or `swapOwner` call to the Safe, alone or inside a `multiSend` the Safe runs by delegatecall, decoded from the transaction's `to`, `data` and `operation`. A transaction that failed inside the Safe removes nobody. The streak is how many of the latest of these transactions, in a row, removed every owner that signed them. In this order:
 
@@ -74,24 +76,35 @@ Checked on 2026-11-16; `test/live.test.ts` re-checks the derived ones.
 
 ```ts
 import { createPublicClient, http } from 'viem'
-import { chainByShortName, checkSafe, explain } from './src/lib'
+import { chainByShortName, checkAddress, checkSafe, explain } from './src/lib'
 
 const chain = chainByShortName('sep')!
-const report = await checkSafe('0xA5dA2Ab05Cb7EE8D3FBbB486Dee542dcCb5197E6', {
+const options = {
   client: createPublicClient({ transport: http(chain.rpc, { batch: true }) }),
   chainId: chain.id,
   service: { url: chain.service },   // or null; `fetch` can be injected
   tokens: chain.tokens,
-})
+}
+const report = await checkSafe('0xA5dA2Ab05Cb7EE8D3FBbB486Dee542dcCb5197E6', options)
 report.verdict.kind                  // 'protected'
+report.rotation.kind                 // 'no-keys'
 explain.verdictText(report)          // the verdict in sentences
+
+// any address: a Safe gets the report above, another address is read as one signer
+const found = await checkAddress('0x8db6B632D743aef641146DC943acb64957155388', options)
+if (found.kind === 'account') {
+  found.report.class                 // 'exposed'
+  explain.accountText(found.report)  // the answer in sentences
+}
 ```
+
+`checkSafe` throws a `CheckError` (`not-a-safe`, `no-contract`) for an address that isn't a Safe; `checkAddress` answers for it instead.
 
 ## The page
 
-`index.html` and `src/page/`: the form, the route `#/eth:0x...` (shareable: it loads a result directly), and the report. It takes an address with its network, an EIP-3770 address (`eth:0x...`) or a link from Safe's app. The RPC endpoint is set per network and kept in the browser only.
+`index.html` and `src/page/`: the form, the route `#/eth:0x...` (shareable: it loads a result directly), and the report. It takes any address with its network, an EIP-3770 address (`eth:0x...`) or a link from Safe's app: a Safe gets the full report, another address a short answer. When a check starts, the result is scrolled into view if it would start below the visible part of the page, as it does on a small screen. The RPC endpoint is set per network and kept in the browser only.
 
-It talks to two servers only, the RPC endpoint and Safe's Transaction Service, and says so next to the form: both see which Safe was looked up. Its Content Security Policy (`vite.config.ts`) allows scripts, styles and fonts from the page itself only, with no inline script or style; `connect-src` is open to `https:` (and localhost) because the RPC endpoint is the reader's choice. It has the landing page's colours and fonts (`../fonts`, with their licences in `dist/fonts/`), light and dark.
+It talks to two servers only, the RPC endpoint and, for a Safe, Safe's Transaction Service, and says so next to the form: both see which address was looked up. Its Content Security Policy (`vite.config.ts`) allows scripts, styles and fonts from the page itself only, with no inline script or style; `connect-src` is open to `https:` (and localhost) because the RPC endpoint is the reader's choice. It has the landing page's colours and fonts (`../fonts`, with their licences in `dist/fonts/`), light and dark.
 
 The page is built to sit in a `check/` folder of the landing site (the repository's `index.html`): its links to Winterlock and to the contact section are relative (`../`, `../#contact`), and the landing page's check box opens `check/#/eth:0x...`.
 

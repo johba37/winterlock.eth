@@ -27,7 +27,7 @@
       <p class="kicker">Public-key exposure check</p>
       <div class="trackrule" aria-hidden="true"></div>
       <h1>Who could sign for your wallet if elliptic curves broke?</h1>
-      <p class="lede">Paste a wallet or Safe address: the check reads the chain and tells you which keys that can sign for it have already shown their public key, the one thing an attacker who could break elliptic curves would need.</p>
+      <p class="lede">Paste a wallet or Safe address. The check reads the chain and tells you which of the keys that can sign for it have already shown their public key: the one thing an attacker who could break elliptic curves would need.</p>
       <p class="more"><a href="#how">How the check works</a></p>
     </div>
 
@@ -59,7 +59,7 @@
     <div class="wrap prose">
       <h2 id="how-title">How the check works</h2>
       <p class="lede" id="background"></p>
-      <p class="intro">A Safe gets the whole picture: its owners and threshold, each owner’s signatures on the chain and at Safe’s Transaction Service, Safes nested in it, and how it uses its keys over time. Any other address is read as one signer: a key by the transactions it has sent, a contract by its code.</p>
+      <p class="intro">For a Safe, the check reads everything that decides who can sign: its owners and threshold, each owner’s signatures on the chain and at Safe’s Transaction Service, the Safes among its owners, and how it uses its keys over time. Any other address is read as one signer: a key by the transactions it has sent, a contract by its code.</p>
       <div class="cols">
         <div>
           <h3>When a key is open to attack</h3>
