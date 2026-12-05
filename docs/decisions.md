@@ -131,8 +131,8 @@ The core has a second stateless key type next to leanSphincs: leanSphincs-f over
   - **A key takes eight times the work to make:** 2^13 leaves in place of 2^10.
 - **One seed, one scheme.** The two schemes make the same one-time keys from the same seed and sign different encodings with them, so a seed must never serve both. Under ERC-8499 each key type has its own seed: a root's two keys share nothing.
 - **Owners (decided by the user, 2026-12-04):** the app and the board sign with this key for the standard owner, SPHINCs-' `SphincsOwnerAccount`, and WinterlockOwner takes it too. One WinterlockOwner source serves both key types, so every leanSphincs owner address moves once. In the app without a board, the standard owner's key is the phrase's leanSphincs-f key. The work goes contracts and WebAssembly first, then the app, then the board.
-- **Built:** the signer in the core with its key type, and the vendored verifier with its tests ("2026-12-04: leanSphincs-f, a second stateless key type" under Measurements). Both owners, with the core's and the WebAssembly's side of them ("2026-12-04: owners for leanSphincs-f").
-- **Not built:** the app's flows, the board firmware, the Python signer. The contracts are deployed on Sepolia (2026-12-05).
+- **Built:** the signer in the core with its key type, and the vendored verifier with its tests ("2026-12-04: leanSphincs-f, a second stateless key type" under Measurements). Both owners, with the core's and the WebAssembly's side of them ("2026-12-04: owners for leanSphincs-f"). The app's standard owner, opt-in ("2026-12-05: the standard owner in the app").
+- **Not built:** the board firmware, the Python signer. The contracts are deployed on Sepolia (2026-12-05).
 
 ## Constraints that every design must respect
 
@@ -1971,7 +1971,23 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - The standard owner's 9 tests pass on both releases: transfers, the signatures blob with two contract signatures (static parts first), messages through the fallback handler, a Safe with a leanSphincs-f WinterlockOwner next to it, and its code scanned for CALL, CREATE, SSTORE, LOG and SELFDESTRUCT before its metadata.
   - `OwnerFCore.t.sol` takes the core's addresses and signatures (`core/examples/owner_f_fixture.rs`): the pinned leanSphincs-f contracts and both owners' addresses are the deployment scripts' own, and the owners accept the core's message signature, device certificate and standard-owner signature. The app's bindings reproduce the same bytes (`app/test/f-keys.test.ts`).
   - Also: `core/check.sh` on all three targets, the Python signer's 196 tests, the board's logic tests with its regenerated vectors, and the app's 109 unit tests with its type check.
-- **Not done:** the app's flows; the board firmware; the exposure check's new version.
+- **Not done:** the board firmware; the exposure check's new version. The app's flows: "2026-12-05: the standard owner in the app".
+
+**2026-12-05: the standard owner in the app** (D16; `app/src/lib/flows.ts`, `app/src/core/ops.ts`, `app/src/lib/db.ts`, `app/src/screens/member.tsx`, `app/src/screens/safe.tsx`; tests `app/e2e/standard-local.spec.ts`, `app/e2e/standard-live.spec.ts`)
+
+- **Decided by the user:** the standard owner is opt-in, and the member types the phrase again to set it up. Only that device keeps the key. A device paired later from the phrase keeps it too if the standard owner is deployed on an enabled chain. The alternatives were the key on every device from setup on, and an owner kind chosen at setup.
+- **What the app does:**
+  - The home screen offers "Set up a standard owner". The phrase must give this device's member key; then the app makes the phrase's leanSphincs-f key (about a second in a desktop browser) and keeps its own seed and its 1,024 nodes, not the phrase.
+  - The gas account deploys the standard owner through the deterministic deployment proxy, on each enabled chain it can pay for, and otherwise before the owner's first signature there. Any code at its address is that owner's, since the address commits to its init code.
+  - In a Safe whose owner is the standard owner, the app proposes, confirms and rejects with that key: a contract signature of 65 + 32 + 4,660 bytes, recorded before it is made, with no device certificate or key tree. The WinterlockOwner stays the default.
+  - A Safe with both of a member's owners gets a warning, since the member counts twice toward its threshold; the app signs there with the WinterlockOwner.
+  - Dapps' messages stay refused, so the app doesn't yet pack combined message signatures (safe-transaction-service#3154).
+- **The owner move in the app:** a device's record is marked `erc-8499/winterlock.eth/owners-2`. A device set up by the build of 102d703 shows the earlier-version screen, which now links to that build (IPFS `bafybeig64qtfsk425yfqmaxogls2bmwfzhpukdehlareacx6spufnaiyla`). A board whose firmware computes the earlier owners is told to update its firmware.
+- **Checks:**
+  - Local chain (`standard-local.spec.ts`): another member's phrase sets up nothing; the member's own phrase makes the key, and the gas account deploys the owner; a 1-of-1 Safe of the standard owner gets a transfer signed and executed; a Safe with both owners shows the warning; a second browser paired from the phrase keeps the same key. The local chain now deploys the leanSphincs-f verifier, and the fake service refuses a signature over 5,000 bytes, as the real one does.
+  - The rest of the local suite passes (`device-local`, `keys`, `board`, `serial`, `walletconnect`, `walletconnect-board`: 25 pass, 1 skipped), as do the app's 109 unit tests and its type check.
+  - Live on Sepolia (`standard-live.spec.ts`, throwaway keys, 2026-12-05): the gas account deployed the standard owner `0xD01C858031677e8A2441646F1403985de48e72C9` (2,852,042 gas under Sepolia's Glamsterdam pricing; 1,704 bytes of code). In a 2-of-2 Safe with an ECDSA test key, `0x4C242C29c0052717266bd647836472221819c714`, Safe's service took the standard owner's 4,757-byte entry without an API key. The app executed a transfer it proposed and the ECDSA key confirmed (362,766 gas), then one the ECDSA key proposed and it confirmed (349,080 gas).
+- **Not done:** the board (step 3, with its firmware); the exposure check's new version.
 
 ## Integration notes: Kernel v3.3
 
