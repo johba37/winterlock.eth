@@ -139,14 +139,14 @@ contract ProtocolKeyOwnerTest is ProtocolKeyFixture {
         bytes memory s = _signed(0, owner.updateDigest(0, verifier, pk0, address(checker)));
         vm.expectEmit(address(owner));
         emit Updated(1, verifier, pk0, address(checker));
-        owner.update(verifier, pk0, address(checker), s);
+        owner.update(verifier, pk0, address(checker), s, "");
         (address v, bytes32 k, address c, uint64 u) = _signer(owner);
         assertEq(v, verifier);
         assertEq(k, pk0);
         assertEq(c, address(checker));
         assertEq(u, 1);
         vm.expectRevert(ProtocolKeyOwner.InvalidUpdate.selector);
-        owner.update(verifier, pk0, address(checker), s);
+        owner.update(verifier, pk0, address(checker), s, "");
 
         bytes32 h = keccak256(DATA);
         assertEq(owner.isValidSignature(h, hex"02"), INVALID, "no claim");
@@ -162,10 +162,17 @@ contract ProtocolKeyOwnerTest is ProtocolKeyFixture {
         // the signature path stays
         assertEq(owner.isValidSignature(h, _signed(0, owner.messageDigest(h))), MAGIC);
 
-        // an update authorized by a claim: a checker that halts
+        // a claim doesn't authorize an update, even one the checker vouches for; a signature does, without a second
+        // signature for the same key and verifier
         HaltingClaimChecker halting = new HaltingClaimChecker();
-        checker.set(pk0, owner.updateDigest(1, verifier, pk0, address(halting)), true);
-        owner.update(verifier, pk0, address(halting), hex"02");
+        bytes32 d = owner.updateDigest(1, verifier, pk0, address(halting));
+        checker.set(pk0, d, true);
+        vm.expectRevert(ProtocolKeyOwner.InvalidUpdate.selector);
+        owner.update(verifier, pk0, address(halting), hex"02", "");
+        s = _signed(0, d);
+        vm.expectRevert(ProtocolKeyOwner.InvalidUpdate.selector);
+        owner.update(verifier, pk0, address(halting), s, s);
+        owner.update(verifier, pk0, address(halting), s, "");
         (,, c, u) = _signer(owner);
         assertEq(c, address(halting));
         assertEq(u, 2);
@@ -179,10 +186,25 @@ contract ProtocolKeyOwnerTest is ProtocolKeyFixture {
 
     // --- replacing the key ---
 
-    /// The old key signs one update to a new key, at the same address: the new key signs from then on, the old one
-    /// neither signs nor updates.
+    /// The old key and the new one sign one update to the new key, at the same address: the new key signs from then
+    /// on, the old one neither signs nor updates. Without the new key's signature, or with a verifier the new key
+    /// can't sign through, the update is refused: no pair that can't sign takes over.
     function test_replaceKey() public {
-        owner.update(verifier, pk1, address(0), _signed(0, owner.updateDigest(0, verifier, pk1, address(0))));
+        bytes32 d = owner.updateDigest(0, verifier, pk1, address(0));
+        bytes memory byOld = _signed(0, d);
+        bytes memory byNew = _signed(1, d);
+        vm.expectRevert(ProtocolKeyOwner.InvalidUpdate.selector);
+        owner.update(verifier, pk1, address(0), byOld, "");
+        vm.expectRevert(ProtocolKeyOwner.InvalidUpdate.selector);
+        owner.update(verifier, pk1, address(0), byOld, byOld);
+        vm.expectRevert(ProtocolKeyOwner.InvalidUpdate.selector);
+        owner.update(verifier, pk1, address(0), byNew, byNew);
+        // a contract with code that isn't a verifier of the key: the old key signed it, the new key can't sign through it
+        bytes memory toChecker = _signed(0, owner.updateDigest(0, address(checker), pk1, address(0)));
+        vm.expectRevert(ProtocolKeyOwner.InvalidUpdate.selector);
+        owner.update(address(checker), pk1, address(0), toChecker, byNew);
+
+        owner.update(verifier, pk1, address(0), byOld, byNew);
         (address v, bytes32 k, address c, uint64 u) = _signer(owner);
         assertEq(v, verifier);
         assertEq(k, pk1);
@@ -196,27 +218,30 @@ contract ProtocolKeyOwnerTest is ProtocolKeyFixture {
 
         bytes memory back = _signed(0, owner.updateDigest(1, verifier, pk0, address(0)));
         vm.expectRevert(ProtocolKeyOwner.InvalidUpdate.selector);
-        owner.update(verifier, pk0, address(0), back);
+        owner.update(verifier, pk0, address(0), back, back);
     }
 
     /// An update needs a verifier with code, a key and a checker with code (or none), and the current key's signature
-    /// of exactly its updateDigest: a message signature doesn't do. The implementation can't be updated.
+    /// of exactly its updateDigest (with the new key's): a message signature doesn't do. The implementation can't be
+    /// updated.
     function test_updateChecks() public {
-        bytes memory s = _signed(0, owner.updateDigest(0, verifier, pk1, address(0)));
+        bytes32 d = owner.updateDigest(0, verifier, pk1, address(0));
+        bytes memory s = _signed(0, d);
+        bytes memory n = _signed(1, d);
         vm.expectRevert(ProtocolKeyOwner.InvalidUpdate.selector);
-        owner.update(makeAddr("no code"), pk1, address(0), s);
+        owner.update(makeAddr("no code"), pk1, address(0), s, n);
         vm.expectRevert(ProtocolKeyOwner.InvalidUpdate.selector);
-        owner.update(verifier, 0, address(0), s);
+        owner.update(verifier, 0, address(0), s, n);
         vm.expectRevert(ProtocolKeyOwner.InvalidUpdate.selector);
-        owner.update(verifier, pk1, makeAddr("no code"), s);
+        owner.update(verifier, pk1, makeAddr("no code"), s, n);
         vm.expectRevert(ProtocolKeyOwner.InvalidUpdate.selector);
-        owner.update(verifier, pk1, address(checker), s);
+        owner.update(verifier, pk1, address(checker), s, n);
         bytes memory message = _signed(0, owner.messageDigest(keccak256(DATA)));
         vm.expectRevert(ProtocolKeyOwner.InvalidUpdate.selector);
-        owner.update(verifier, pk1, address(0), message);
+        owner.update(verifier, pk1, address(0), message, n);
         vm.expectRevert(ProtocolKeyOwner.InvalidUpdate.selector);
-        implementation.update(verifier, pk1, address(0), s);
-        owner.update(verifier, pk1, address(0), s);
+        implementation.update(verifier, pk1, address(0), s, n);
+        owner.update(verifier, pk1, address(0), s, n);
     }
 
     /// The gas of a check through the contract verifier in the owner's frame (a view call, which Forge doesn't run as

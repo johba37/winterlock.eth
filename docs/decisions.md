@@ -2060,10 +2060,13 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - **The signer** is a verifier and a key, as a proof frame's claim names them, plus an optional checker.
     - The first verifier and key are in the proxy's code (factory, CREATE2, the key as the salt), so the address follows from them alone.
     - After the first update, the signer is in the proxy's storage.
-  - **`update(verifier, key, checker, signature)`** names a checker, replaces the key, or both.
+  - **`update(verifier, key, checker, signature, newSignature)`** names a checker, replaces the key, or both.
     - The verifier changes with the key, since another parameter set needs another verifier.
     - The current key signs `updateDigest`, which binds the owner, the chain and the number of updates so far, so a signed update counts once. Anyone may send it.
-  - **EIP-1271, in both forms.** The key signs `messageDigest(hash)`, bound to the owner and the chain. Its domain differs from the update's, so neither signature passes as the other.
+    - Updates take signatures only, never claims. A checker that answers wrongly (if the opcode or the protocol verifier's address changed, say) could approve what the Safe is asked, but not take the owner: the key can still name another checker, or none. A checker should be named only once both are final on that network.
+    - A new key or verifier signs the same digest in the same transaction. A pair that can't sign would otherwise leave the owner without a signer, and the Safe without this seat for good.
+    - Updates are per chain. A key replaced on one chain still signs on the others, and where the owner isn't deployed yet anyone can deploy it with its first signer. A key replaced because it leaked has to be replaced on every chain, after deploying the owner where it isn't.
+  - **EIP-1271, in both forms.** The key signs `messageDigest(hash)`, bound to the owner and the chain. Its domain differs from the update's, so neither signature passes as the other. It signs any hash, as an ECDSA owner does; unlike WinterlockOwner, it doesn't parse what a hash stands for.
   - **Two signature kinds:**
     - `[0x01][proof]` goes through the contract verifier. `ProofCheck` calls it as a proof frame does, on key | digest | proof, and requires success and the word 1.
     - `[0x02]` is a claim: the checker must answer true for exactly (key, digest). Without a checker, no claim counts.
@@ -2074,19 +2077,25 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
     - Deployment: the address, and the factory's checks.
     - Both EIP-1271 forms accept the key's signature. Refused: another hash, a flipped bit, a byte more or less, other kinds, a signature of the bare hash, another owner with the same signer, another chain, and the implementation.
     - A claim without a checker is refused.
-    - Naming a checker: claims count for exactly the key and digest the checker vouches for. The update can't be sent twice, and the signature path stays. An update authorized by a claim works. A halting checker costs 63,213 gas in the owner's frame.
-    - Replacing the key: the old key neither signs nor updates, the new one signs, and the address stays.
+    - Naming a checker: claims count for exactly the key and digest the checker vouches for. The update can't be sent twice, and the signature path stays. A claim doesn't authorize an update, even one the checker vouches for. A halting checker costs 63,422 gas in the owner's frame.
+    - Replacing the key: refused without the new key's signature, and with a verifier the new key can't sign through. After it, the old key neither signs nor updates, the new one signs, and the address stays.
     - What an update must carry.
   - **Six Safe tests,** on v1.4.1 and v1.5.0, with a 1-of-1 Safe of the owner:
     - A transfer signed through the contract verifier, which is refused at the next nonce.
     - The same transfer as a claim, after the key named a mock checker; without the claim it is refused.
     - An app's message through the fallback handler.
-  - **Signatures** come from leanVM's signer: 10 of them, by 2 keys, written by `owner-fixture.sh`.
+  - **Signatures** come from leanVM's signer: 13 of them, by 2 keys, written by `owner-fixture.sh`.
   - **The whole Forge suite:** 497 tests pass, 12 are skipped (the live-network ones), none fail. Lint is clean on the new files.
 - **Gas:**
-  - `isValidSignature` with a signature: 107,304 in the owner's frame, the verifier's 95.5K among it.
-  - A Safe transfer signed that way, as a transaction: 351,186 (v1.5.0) and 352,689 (v1.4.1), with base gas and the 7.9 KB of calldata included.
-  - The same transfer with a claim: 116,412 and 117,856. That leaves out the proof frame, which after the fork adds the signature's 7,740 bytes and the protocol verifier's 13,200 gas.
+  - `isValidSignature` with a signature: 107,391 in the owner's frame, the verifier's 95.5K among it.
+  - A Safe transfer signed that way, as a transaction: 351,273 (v1.5.0) and 352,776 (v1.4.1), with base gas and the 7.9 KB of calldata included.
+  - The same transfer with a claim: 116,621 and 118,065. That leaves out the proof frame, which after the fork adds the signature's 7,740 bytes and the protocol verifier's 13,200 gas.
+- **A review** by a separate agent of the verifier, `ProofCheck`, the owner and the factory found no bug.
+  - It traced every hash of the verifier against leanVM, and against EthLib `f0e41b6`, which EIP-8141 pins: the two agree, and EthLib's 26 verify vectors are byte for byte leanVM's.
+  - The updates' two rules above come from its design points.
+  - Two more design points, for after the fork:
+    - The contract verifier in a proof frame costs about 95.5K plus 2,600 for the cold access. With a VERIFY frame next to it, that is above the public mempool's `MAX_VERIFY_GAS` (100K).
+    - The owner always reads its storage. A Safe that checked its owners in a VERIFY frame would break the public mempool's storage rule; `execTransaction` in a SENDER frame doesn't.
 - **Not tried:** the protocol half.
   - No network runs EIP-8141's proof frames yet; Daisugi runs the older format.
   - What `HASCLAIM` does outside a frame transaction is unspecified.

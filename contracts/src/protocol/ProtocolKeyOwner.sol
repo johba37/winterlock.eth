@@ -22,16 +22,27 @@ import {ProofCheck} from "./ProofCheck.sol";
 ///
 /// What the key signs:
 ///   - For EIP-1271, messageDigest(hash): the hash a Safe or an app asks about, bound to this owner and this chain.
+///     Any hash, as an ECDSA owner would: what it stands for is the signer's to check.
 ///   - For an update, updateDigest(updates, verifier, key, checker): bound to this owner, this chain and the number of
 ///     updates so far, so a signed update counts once.
 ///   The two domains keep a signature of one kind from passing as the other.
 ///
-/// Signatures (EIP-1271's and update's `signature`; the first byte is the kind):
+/// Signatures (the first byte is the kind):
 ///   Signature: [0x01][proof]  The verifier is called as a proof frame calls a contract verifier, on
 ///                             key | digest | proof, and must succeed and return the word 1 (ProofCheck). With
 ///                             leanVM's leanSPHINCS the proof is the 7,740-byte signature.
 ///   Claim:     [0x02]         The checker must answer true for (key, digest): the transaction's proof frames proved
-///                             the key's signature of the digest. No checker, no claim.
+///                             the key's signature of the digest. No checker, no claim. EIP-1271 only.
+///
+/// Updates take signatures only, never claims, and a new key or verifier must sign the same updateDigest too:
+///   - A checker that answers wrongly (the opcode or the protocol verifier's address changed, say) could approve
+///     what the Safe is asked, but not take the owner: the key can still name another checker, or none. Name a
+///     checker only once HASCLAIM and the protocol verifier's address are final on that network.
+///   - A key that can't sign through its verifier would leave the owner without a signer, and the Safe without this
+///     seat for good. The new pair signs before it takes over.
+///   - Updates are per chain, as everything this owner checks: a key replaced on one chain still signs on the others,
+///     and on a chain where the owner isn't deployed yet anyone can deploy it with its first signer. A key replaced
+///     because it leaked has to be replaced on every chain, and the owner deployed first where it isn't.
 ///
 /// Deployment: an ERC-1167 minimal proxy per member, with the first verifier and key appended to its code (Solady
 ///   LibClone, clone with immutable args: [45-byte proxy][verifier: 20][key: 32]), created by ProtocolKeyOwnerFactory
@@ -111,19 +122,33 @@ contract ProtocolKeyOwner {
     // --- update ---
 
     /// Makes (verifier, key, checker) the signer: names a checker (the same verifier and key), replaces the key, or
-    /// both. Anyone may send it; only the current key's signature of updateDigest(updates so far, ...) counts, as a
-    /// signature or as a claim.
+    /// both. Anyone may send it. The current key signs updateDigest(updates so far, ...), as a signature, not a claim;
+    /// a new key or verifier signs the same digest, so a pair that can't sign never takes over.
     /// @param verifier a contract verifier of the new key's type (it must have code)
     /// @param key the new key, not zero; the same key to keep it
     /// @param checker the checker to ask about claims, or zero for none
+    /// @param signature the current key's signature, [0x01][proof]
+    /// @param newSignature the new key's signature through the new verifier, [0x01][proof]; empty when neither changes
     // the zero address has no code, so it is no verifier; a zero checker means none
-    // forge-lint: disable-next-line(missing-zero-check)
-    function update(address verifier, bytes32 key, address checker, bytes calldata signature) external {
+    // forge-lint: disable-next-item(missing-zero-check)
+    function update(
+        address verifier,
+        bytes32 key,
+        address checker,
+        bytes calldata signature,
+        bytes calldata newSignature
+    ) external {
         if (verifier.code.length == 0 || key == 0 || (checker != address(0) && checker.code.length == 0)) {
             revert InvalidUpdate();
         }
         Signer memory s = _signer();
-        if (!_authorized(s, updateDigest(s.updates, verifier, key, checker), signature)) revert InvalidUpdate();
+        bytes32 digest = updateDigest(s.updates, verifier, key, checker);
+        if (!_signed(s.verifier, s.key, digest, signature)) revert InvalidUpdate();
+        if (verifier != s.verifier || key != s.key) {
+            if (!_signed(verifier, key, digest, newSignature)) revert InvalidUpdate();
+        } else if (newSignature.length != 0) {
+            revert InvalidUpdate();
+        }
         uint64 updates = s.updates + 1;
         _verifier = verifier;
         _updates = updates;
@@ -152,14 +177,22 @@ contract ProtocolKeyOwner {
     /// Whether `signature` is the signer's signature or claim of `digest`. False without a key (the implementation),
     /// for an unknown kind, and for a claim without a checker.
     function _authorized(Signer memory s, bytes32 digest, bytes calldata signature) internal view returns (bool) {
-        if (s.key == 0 || signature.length == 0) return false;
-        uint8 kind = uint8(signature[0]);
-        if (kind == KIND_SIGNATURE) return ProofCheck.check(s.verifier, s.key, digest, signature[1:]);
-        if (kind == KIND_CLAIM && signature.length == 1) {
+        if (_signed(s.verifier, s.key, digest, signature)) return true;
+        if (s.key != 0 && signature.length == 1 && uint8(signature[0]) == KIND_CLAIM) {
             address checker = _checkerOf(s);
             if (checker != address(0)) return _claimed(checker, s.key, digest);
         }
         return false;
+    }
+
+    /// Whether `signature` is [0x01][proof] and `verifier` accepts the proof for `key` and `digest`; false without a key
+    function _signed(address verifier, bytes32 key, bytes32 digest, bytes calldata signature)
+        internal
+        view
+        returns (bool)
+    {
+        if (key == 0 || signature.length == 0 || uint8(signature[0]) != KIND_SIGNATURE) return false;
+        return ProofCheck.check(verifier, key, digest, signature[1:]);
     }
 
     /// The checker named, or zero: there is none before the first update

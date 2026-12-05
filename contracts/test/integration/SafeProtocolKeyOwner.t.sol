@@ -73,7 +73,7 @@ abstract contract SafeProtocolKeyOwnerTest is ProtocolKeyFixture {
     /// the key's signature of the owner's digest; without that, the Safe refuses it.
     function test_claim() public {
         owner.update(
-            verifier, pk0, address(checker), _signed(0, owner.updateDigest(0, verifier, pk0, address(checker)))
+            verifier, pk0, address(checker), _signed(0, owner.updateDigest(0, verifier, pk0, address(checker))), ""
         );
         SafeTx memory t = SafeHarness.transfer(recipient, 1 ether, 0);
         vm.expectRevert(bytes("GS024"));
