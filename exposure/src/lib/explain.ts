@@ -514,3 +514,98 @@ export function findingLine(f: Finding, chainId: number, top: 'safe' | 'account'
     }
   }
 }
+
+// --- the signing picture's labels (DESIGN.md: no "ECDSA" outside the evidence) ---
+
+/** What the address looked up is, for the result's heading. */
+export function accountKind(f: OwnerFacts): string {
+  switch (f.kind) {
+    case 'key':
+      return f.nonce > 0 ? 'Key account' : 'Address with no code'
+    case 'delegated-key':
+      return 'Key account with a delegation'
+    case 'winterlock':
+      return `Winterlock owner v${f.version}`
+    case 'standard':
+      return 'Standard owner'
+    case 'passkey':
+      return 'Passkey signer'
+    case 'passkey-shared':
+      return 'Shared passkey signer'
+    case 'safe':
+      return 'Safe'
+    case 'cycle':
+    case 'not-read':
+      return 'Safe, not read'
+    case 'contract':
+      return 'Contract'
+    case 'unread':
+      return 'Address, not read'
+  }
+}
+
+/** A signer in the picture: what it is. */
+export function signerKind(f: OwnerFacts): string {
+  switch (f.kind) {
+    case 'key':
+      return 'Key'
+    case 'delegated-key':
+      return 'Key with a delegation'
+    case 'safe':
+      return `Safe, ${f.report.threshold} of ${f.report.owners.length}`
+    default:
+      return accountKind(f)
+  }
+}
+
+/** A signer in the picture: the one fact that decides its signal. */
+export function signerNote(f: OwnerFacts, chainId: number): string {
+  const chain = chainById(chainId)?.name ?? `chain ${chainId}`
+  switch (f.kind) {
+    case 'key': {
+      if (f.nonce > 0) return `Sent ${plural(f.nonce, 'transaction')} on ${chain}`
+      const n = f.signatures ? exposingCount(f.signatures.byType) : 0
+      if (n > 0) return `Signed at Safe’s Transaction Service`
+      if (f.signatures === null) return `No transaction on ${chain}; Safe’s Transaction Service couldn’t be read`
+      return `No signature found on ${chain}`
+    }
+    case 'delegated-key':
+      return `Signed its delegation on ${chain}`
+    case 'winterlock':
+      return `Signs with hash-based keys (${f.keyType})`
+    case 'standard':
+      return f.verifierKind && /^0x0{40}$/.test(f.frameModule) ? `Signs with one hash-based key (${f.verifierKind.scheme})` : 'Its verifier or frame module can’t be judged'
+    case 'passkey':
+      return 'Its public key is stored on the chain'
+    case 'passkey-shared':
+      return f.configured ? 'Its public key is stored on the chain' : 'No key set up for this Safe'
+    case 'safe':
+      return `Its own answer: ${verdictTitle(f.report.verdict.kind)}`
+    case 'cycle':
+      return 'Already on the path: not read again'
+    case 'not-read':
+      return f.why === 'depth' ? 'Nested deeper than the check follows' : 'Past the number of Safes the check reads'
+    case 'contract':
+      return `${f.size} bytes of code the check doesn’t recognise`
+    case 'unread':
+      return 'The RPC endpoint didn’t answer'
+  }
+}
+
+/** The key below the line: which kind, or null when the signer is a contract with signers of its own or code the check can't read. */
+export function keyKind(f: OwnerFacts): { glyph: 'ec' | 'hash'; label: string } | null {
+  switch (f.kind) {
+    case 'key':
+    case 'delegated-key':
+      return { glyph: 'ec', label: 'Elliptic-curve key' }
+    case 'passkey':
+    case 'passkey-shared':
+      return f.kind === 'passkey-shared' && !f.configured ? null : { glyph: 'ec', label: 'Passkey, elliptic-curve' }
+    case 'winterlock':
+      return { glyph: 'hash', label: 'Hash-based keys' }
+    case 'standard':
+      return f.verifierKind ? { glyph: 'hash', label: 'Hash-based key' } : null
+    default:
+      return null
+  }
+}

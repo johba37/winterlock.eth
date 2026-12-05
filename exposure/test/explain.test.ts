@@ -90,7 +90,7 @@ function everything(): string[] {
     out.push(explain.verdictTitle(r.verdict.kind), ...explain.verdictText(r), ...r.changes.map((c) => explain.changeText(c, r.verdict)))
   }
   for (const c of ['exposed', 'not-known', 'hash-based', 'unknown'] as OwnerClass[]) out.push(explain.classLabel(c), explain.classMeaning(c))
-  for (const f of FACTS) out.push(explain.ownerKind(f), explain.ownerEvidence(f, 11155111))
+  for (const f of FACTS) out.push(explain.ownerKind(f), explain.ownerEvidence(f, 11155111), explain.accountKind(f), explain.signerKind(f), explain.signerNote(f, 11155111), explain.keyKind(f)?.label ?? '-')
   for (const l of LIMITS) out.push(explain.limitText(l))
   for (const k of ROTATION_KINDS) out.push(explain.rotationTitle(k), explain.rotationMeaning(k))
   for (const [, r] of ROTATIONS) out.push(explain.rotationText(r))
