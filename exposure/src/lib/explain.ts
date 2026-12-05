@@ -5,7 +5,7 @@ import { type Address, formatUnits } from 'viem'
 import { chainById } from './chains'
 import { nameOf } from './known'
 import { exposingCount, nestedClass } from './model'
-import type { Change, Limit, OwnerClass, OwnerFacts, RotationKind, SafeReport, Verdict, VerdictKind } from './types'
+import type { AccountReport, Change, Limit, OwnerClass, OwnerFacts, RotationKind, SafeReport, Verdict, VerdictKind } from './types'
 
 export const BACKGROUND =
   'An attacker who could derive a private key from its public key, with a quantum computer or with a better classical attack on elliptic curves, could sign for that key. This check doesn’t say whether such an attacker exists; it says which keys would be open to one. An ECDSA key, the kind almost every wallet uses, is open to such an attack only once its public key is known, and its public key becomes known when it signs.'
@@ -283,6 +283,53 @@ export function ownerEvidence(f: OwnerFacts, chainId: number): string {
     case 'unread':
       return `The RPC endpoint didn’t answer for this owner (${f.error}).`
   }
+}
+
+const MOVE = 'The step that helps today: move what it holds to an address whose key has never signed. That key’s public key stays unknown until it signs.'
+
+/** The answer for an address that isn't a Safe, in a few sentences; its title is the class's label. */
+export function accountText(r: AccountReport): string[] {
+  const chain = chainById(r.chainId)?.name ?? `chain ${r.chainId}`
+  const f = r.facts
+  switch (f.kind) {
+    case 'key':
+      if (f.nonce > 0)
+        return [
+          `This address is a key (ECDSA), the kind almost every wallet signs with. It has sent ${plural(f.nonce, 'transaction')} on ${chain}, and its public key can be computed from any of them: an attacker able to derive private keys from public keys could sign for it.`,
+          MOVE,
+        ]
+      return [
+        `This address has no code and has sent no transaction on ${chain}. If it is a Safe or another smart account, it isn’t deployed on ${chain}: choose its network. If it is a key (ECDSA), the kind almost every wallet signs with, ${chain} doesn’t show its public key.`,
+        'The key’s public key is known all the same if it ever signed elsewhere: a transaction on another network, a signed message or permit, a Safe confirmation. The first time it signs, it is exposed.',
+      ]
+    case 'delegated-key':
+      return [
+        `This address is a key (ECDSA) with an EIP-7702 delegation to ${f.delegate}${nameOf(f.delegate) ? ` (${nameOf(f.delegate)})` : ''}. Signing the delegation made its public key known, and the key can still sign for the address on its own, whatever the delegate’s code allows.`,
+        MOVE,
+      ]
+    case 'winterlock':
+    case 'standard':
+    case 'passkey':
+    case 'passkey-shared':
+      return [`This address is made to be one of a Safe’s owners, not a wallet of its own. ${ownerEvidence(f, r.chainId)}`]
+    case 'contract':
+      return [`This address is a contract this check doesn’t recognise (${f.size} bytes of code): a smart account other than Safe, or another contract. Who can sign for it depends on that code, which the check doesn’t read.`]
+    case 'unread':
+      return [`The RPC endpoint didn’t answer for this address (${f.error}). Try again, or set another RPC endpoint for this network.`]
+    default:
+      return [ownerEvidence(f, r.chainId)]
+  }
+}
+
+/** What the check couldn't see, for an address that isn't a Safe. */
+export function accountScopeNotes(r: AccountReport): string[] {
+  const chain = chainById(r.chainId)?.name ?? `chain ${r.chainId}`
+  if (r.facts.kind === 'key' || r.facts.kind === 'delegated-key')
+    return [
+      `It looks for signatures in one place only: transactions sent on ${chain}. A key has the same address on every network, so a key that signed on another network or off-chain (a sign-in, a permit, a Safe confirmation) is exposed even when nothing here shows it.`,
+      'It covers who can sign for this address, and nothing else: not token approvals it has given to other contracts.',
+    ]
+  return ['It reads Safes, keys and the Safe owners it recognises. Who can sign for another contract depends on its code, which the check doesn’t read.']
 }
 
 /** What would change the verdict, in sentences. */

@@ -6,9 +6,9 @@ import { type Address, type Hex, encodeErrorResult, pad, parseAbi } from 'viem'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { PASSKEY_FACTORIES } from '../src/lib/known'
 import { allLimits } from '../src/lib/model'
-import { CheckError, type CheckOptions, checkSafe } from '../src/lib/read'
+import { CheckError, type CheckOptions, checkAddress, checkSafe } from '../src/lib/read'
 import type { OwnerFacts, SafeReport } from '../src/lib/types'
-import { FakeChain, FakeService, Revert, SERVICE_URL, SOME_CODE, addr, executed, multiSend, payAndReplace, swapOwner } from './fake'
+import { FakeChain, FakeService, Revert, SAFE_L2_141, SERVICE_URL, SOME_CODE, addr, executed, multiSend, payAndReplace, swapOwner } from './fake'
 
 const vectors = JSON.parse(readFileSync(new URL('../../core/tests/vectors/owner.json', import.meta.url), 'utf8'))
 const KEYS: Hex[] = (vectors.addresses as { key: Hex }[]).map((a) => a.key)
@@ -563,5 +563,55 @@ describe('reading', () => {
   it("a Safe that was never set up: can't tell", async () => {
     chain.safe(SAFE, { owners: [], threshold: 0 })
     expect((await run()).verdict.reasons).toEqual(['no-threshold'])
+  })
+})
+
+describe('checkAddress: any address', () => {
+  const check = (address: Address) =>
+    checkAddress(address, { client: chain.client(), chainId: chain.chainId, service: { url: SERVICE_URL, fetch: service.fetch, interval: 0 } })
+  const account = async (address: Address) => {
+    const r = await check(address)
+    if (r.kind !== 'account') throw new Error(`read as ${r.kind}`)
+    return r.report
+  }
+
+  it('a Safe: the whole report, as checkSafe gives it', async () => {
+    chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0]), chain.key(addr('alice'), 2)], threshold: 2 })
+    const r = await check(SAFE)
+    expect(r.kind).toBe('safe')
+    if (r.kind === 'safe') expect(r.report.verdict.kind).toBe('protected')
+  })
+
+  it('a key that has sent transactions: exposed, with its balance, without asking the service', async () => {
+    chain.set(addr('alice'), { nonce: 3, balance: 5n * 10n ** 17n })
+    const r = await account(addr('alice'))
+    expect(r).toMatchObject({ address: addr('alice'), chainId: chain.chainId, facts: { kind: 'key', nonce: 3 }, class: 'exposed', balances: { native: 5n * 10n ** 17n } })
+    expect(service.urls).toEqual([])
+  })
+
+  it('no code and no transaction: not known to be exposed', async () => {
+    const r = await account(addr('nobody'))
+    expect(r).toMatchObject({ facts: { kind: 'key', nonce: 0 }, class: 'not-known' })
+  })
+
+  it('a key delegated with EIP-7702, even to a Safe singleton: exposed, read as a key', async () => {
+    const delegated = chain.set(addr('delegated'), { code: `0xef0100${SAFE_L2_141.slice(2).toLowerCase()}`, nonce: 4 })
+    const r = await account(delegated)
+    expect(r).toMatchObject({ facts: { kind: 'delegated-key', nonce: 4, delegate: SAFE_L2_141 }, class: 'exposed' })
+  })
+
+  it('a Winterlock owner and a standard owner on their own: hash-based', async () => {
+    expect(await account(chain.winterlock(KEYS[0], 3, 'leanSphincs-f'))).toMatchObject({ facts: { kind: 'winterlock', version: 3, keyType: 'leanSphincs-f' }, class: 'hash-based' })
+    const s = chain.standard(addr('standard'), { key: KEYS[1], verifier: addr('verifier') })
+    expect(await account(s)).toMatchObject({ facts: { kind: 'standard', build: 'winterlock' }, class: 'hash-based' })
+  })
+
+  it("a contract that isn't a Safe: can't tell", async () => {
+    chain.set(addr('contract'), { code: SOME_CODE })
+    expect(await account(addr('contract'))).toMatchObject({ facts: { kind: 'contract' }, class: 'unknown' })
+  })
+
+  it('an endpoint for another chain: refused, as for a Safe', async () => {
+    await expect(checkAddress(addr('alice'), { client: chain.client(), chainId: 1, service: null })).rejects.toMatchObject({ code: 'wrong-chain' })
   })
 })

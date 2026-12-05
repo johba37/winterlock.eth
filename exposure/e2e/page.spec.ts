@@ -23,7 +23,7 @@ test('loads under its CSP with nothing from other servers', async ({ page, baseU
   const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')
   expect(csp).toContain("script-src 'self'")
   expect(csp).toContain("default-src 'none'")
-  await expect(page.locator('h1')).toHaveText('Who could sign for your Safe if elliptic curves broke?')
+  await expect(page.locator('h1')).toHaveText('Who could sign for your wallet if elliptic curves broke?')
   await expect(page.locator('#background')).toContainText('doesn’t say whether such an attacker exists; it says which keys would be open to one')
   await expect(page.locator('#peers')).toContainText('https://ethereum-rpc.publicnode.com')
   await expect(page.locator('#peers')).toContainText('https://api.safe.global')
@@ -37,6 +37,18 @@ test('loads under its CSP with nothing from other servers', async ({ page, baseU
   await expect(page.locator('#form-error')).toContainText('0x followed by 40 hexadecimal digits')
   expect([...w.origins]).toEqual([baseURL])
   expect(w.errors).toEqual([])
+})
+
+test('on a phone-sized screen, pressing Check brings the result into view', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 })
+  // no network: the RPC endpoint refuses, and the result shows that
+  await page.route('https://**', (r) => r.abort())
+  await page.goto('/')
+  await expect(page.locator('#result')).not.toBeInViewport()
+  await page.fill('#safe', 'eth:0x8db6B632D743aef641146DC943acb64957155388')
+  await page.click('#go')
+  await expect(page.locator('#result .error')).toBeVisible({ timeout: 30_000 })
+  await expect(page.locator('#result')).toBeInViewport()
 })
 
 test.describe('live lookups on Sepolia', () => {
@@ -82,6 +94,22 @@ test.describe('live lookups on Sepolia', () => {
     await expect(page.locator('#result')).toContainText('Has sent')
     expect(new Set(w.origins)).toEqual(new Set([baseURL, 'https://ethereum-sepolia-rpc.publicnode.com']))
     expect(w.errors).toEqual([])
+  })
+
+  test('a plain key that has sent transactions: exposed, without asking the service', async ({ page, baseURL }) => {
+    const w = watch(page)
+    await page.goto('/#/sep:0x8db6B632D743aef641146DC943acb64957155388')
+    await expect(page.locator('#verdict')).toHaveText('Exposed', { timeout: 60_000 })
+    await expect(page.locator('#result')).toContainText('This address is a key (ECDSA)')
+    await expect(page.locator('#result')).toContainText('move what it holds to an address whose key has never signed')
+    expect(new Set(w.origins)).toEqual(new Set([baseURL, 'https://ethereum-sepolia-rpc.publicnode.com']))
+    expect(w.errors).toEqual([])
+  })
+
+  test('a Safe with a standard owner: protected', async ({ page }) => {
+    await page.goto('/#/sep:0x4C242C29c0052717266bd647836472221819c714')
+    await expect(page.locator('#verdict')).toHaveText('Protected by hash-based owners', { timeout: 90_000 })
+    await expect(page.locator('.owners td.evidence').nth(1)).toContainText('a leanSphincs-f verifier')
   })
 
   test("a Safe whose ECDSA owner only signed at Safe's service: protected, and the service was asked", async ({ page, baseURL }) => {

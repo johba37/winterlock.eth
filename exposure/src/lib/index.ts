@@ -6,7 +6,7 @@ export { CHAINS, type Chain, type Token, chainById, chainByShortName } from './c
 export { parseSafeInput, routeFor, type Parsed } from './input'
 export { PASSKEY_FACTORIES, PASSKEY_SHARED_SIGNER, PROXY_CODE_HASHES, SINGLETONS, nameOf, officialSingleton } from './known'
 export { EXPOSING_TYPES, allLimits, changesFor, classify, exposingCount, nestedClass, verdictOf, type VerdictInput } from './model'
-export { CheckError, type CheckErrorCode, type CheckOptions, checkSafe } from './read'
+export { CheckError, type CheckErrorCode, type CheckOptions, checkAddress, checkSafe } from './read'
 export { SafeService, type ServiceOptions, type ServiceRead } from './service'
 export * from './types'
 export { STANDARD_OWNER_BUILDS, STATELESS_VERIFIERS, type StandardOwner, standardOwnerOf, statelessVerifierOf } from './standard'

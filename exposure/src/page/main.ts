@@ -9,8 +9,8 @@ import * as explain from '../lib/explain'
 import { parseSafeInput, routeFor } from '../lib/input'
 import { nameOf } from '../lib/known'
 import { allLimits } from '../lib/model'
-import { CheckError, checkSafe } from '../lib/read'
-import type { OwnerClass, OwnerReport, SafeReport } from '../lib/types'
+import { CheckError, checkAddress } from '../lib/read'
+import type { AccountReport, OwnerClass, OwnerReport, SafeReport } from '../lib/types'
 
 type Child = Node | string | null | undefined | false
 
@@ -86,9 +86,9 @@ function showPeers() {
   peers.replaceChildren(
     'The address you check goes to two places only: the RPC endpoint, ',
     h('code', null, host(rpcFor(c))),
-    ', and Safe’s Transaction Service, ',
+    ', and, for a Safe, Safe’s Transaction Service, ',
     h('code', null, host(c.service)),
-    '. Each of them sees which Safe you looked up. The page sends nothing else and has no analytics.',
+    '. Each of them sees which address you looked up. The page sends nothing else, has no analytics, and never asks you to connect a wallet or to sign.',
   )
 }
 
@@ -184,6 +184,31 @@ function report(r: SafeReport, chain: Chain): Node[] {
   return out
 }
 
+function accountReport(r: AccountReport, chain: Chain): Node[] {
+  const line = h('p', { class: 'safe-line' }, addressLink(chain, r.address), ` on ${chain.name}, read at block ${r.block}`)
+  const out: Node[] = [
+    h('div', { class: `verdict ${r.class}` }, h('p', { class: 'kicker' }, 'Verdict'), h('h2', { id: 'verdict' }, explain.classLabel(r.class)), line, ...explain.accountText(r).map((t) => h('p', null, t))),
+  ]
+  const facts = h('dl', { class: 'facts' }, h('div', null, h('dt', null, 'Kind'), h('dd', null, explain.ownerKind(r.facts))))
+  if (r.facts.kind === 'key' || r.facts.kind === 'delegated-key') facts.append(h('div', null, h('dt', null, 'Transactions sent'), h('dd', null, r.facts.nonce.toString())))
+  if (r.balances) {
+    facts.append(h('div', null, h('dt', null, chain.native), h('dd', null, explain.amount(r.balances.native, 18))))
+    for (const t of r.balances.tokens) facts.append(h('div', null, h('dt', null, t.token.symbol), h('dd', null, t.balance === null ? 'not read' : explain.amount(t.balance, t.token.decimals))))
+  }
+  out.push(facts)
+  out.push(h('p', { class: 'talk' }, 'Want to talk this result through, or plan ahead for your wallet? ', h('a', { href: CONTACT }, 'Get in contact'), '.'))
+  out.push(h('h3', null, 'What the check couldn’t see'), h('ul', { class: 'plain' }, ...explain.accountScopeNotes(r).map((s) => h('li', null, s))))
+  return out
+}
+
+/** Brings the result into view when it starts below the fold: on a small screen the form fills it. */
+function reveal() {
+  const top = result.getBoundingClientRect().top
+  if (top >= 0 && top < window.innerHeight * 0.6) return
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  result.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
+}
+
 function failure(e: unknown, chain: Chain, address: Address): Node {
   const lines: string[] = []
   if (e instanceof CheckError) {
@@ -206,10 +231,11 @@ async function run(chain: Chain, address: Address) {
   const status = h('p', { class: 'status', role: 'status' }, 'Starting')
   result.replaceChildren(status)
   result.setAttribute('aria-busy', 'true')
+  reveal()
   go.disabled = true
   try {
     const client = createPublicClient({ transport: http(rpcFor(chain), { batch: { batchSize: 40 }, retryCount: 1, timeout: 20_000 }) })
-    const r = await checkSafe(address, {
+    const r = await checkAddress(address, {
       client,
       chainId: chain.id,
       service: { url: chain.service },
@@ -219,7 +245,7 @@ async function run(chain: Chain, address: Address) {
       },
     })
     if (id !== current) return
-    result.replaceChildren(...report(r, chain))
+    result.replaceChildren(...(r.kind === 'safe' ? report(r.report, chain) : accountReport(r.report, chain)))
   } catch (e) {
     if (id !== current) return
     result.replaceChildren(failure(e, chain, address))

@@ -204,3 +204,19 @@ export interface SafeReport {
   service: ServiceSummary | null
   depth: number
 }
+
+/** An address that isn't a Safe, read as one signer, the way a Safe's owner is read: a key, a
+ * delegated key, a Winterlock or standard owner, a passkey signer, or a contract the check
+ * doesn't recognise. */
+export interface AccountReport {
+  chainId: number
+  address: Address
+  /** The block every chain read was made at. */
+  block: bigint
+  facts: OwnerFacts
+  class: OwnerClass
+  balances: Balances | null
+}
+
+/** What checkAddress found: a Safe, with the whole report, or another address. */
+export type AddressReport = { kind: 'safe'; report: SafeReport } | { kind: 'account'; report: AccountReport }

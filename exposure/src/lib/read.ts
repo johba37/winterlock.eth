@@ -8,7 +8,7 @@ import type { Token } from './chains'
 import { PASSKEY_FACTORIES, PASSKEY_SHARED_SIGNER, PROXY_CODE_HASHES, SENTINEL, SLOTS, officialSingleton } from './known'
 import { changesFor, classify, rotationOf, verdictOf } from './model'
 import { SafeService, type ServiceOptions } from './service'
-import type { Balances, Limit, OwnerFacts, OwnerReport, SafeReport, SigningHistory } from './types'
+import type { AddressReport, Balances, Limit, OwnerFacts, OwnerReport, SafeReport, SigningHistory } from './types'
 import { standardOwnerOf, statelessVerifierOf } from './standard'
 import { winterlockOwnerOf } from './winterlock'
 
@@ -74,6 +74,32 @@ interface Context {
 
 /** Reads a Safe, its owners and (within the limits) the Safes among them, and gives the verdict. */
 export async function checkSafe(address: Address, options: CheckOptions): Promise<SafeReport> {
+  return readSafe(await contextFor(options), getAddress(address), 0, [])
+}
+
+/** Reads any address: a Safe gets the whole report, as checkSafe gives it; any other address is
+ * read as one signer, the way a Safe's owner is (a key by its transaction count, a contract by its
+ * code), with its balances. A key delegated with EIP-7702 is read as a key even if its delegate
+ * answers as a Safe: the key itself can still sign for the address. */
+export async function checkAddress(address: Address, options: CheckOptions): Promise<AddressReport> {
+  const ctx = await contextFor(options)
+  const a = getAddress(address)
+  const code = await settled(ctx.client.getCode({ address: a, blockNumber: ctx.blockNumber }))
+  if (!code.ok) throw new CheckError('rpc', `The RPC endpoint didn’t answer (${short(code.error)})`)
+  const c = (code.value ?? '0x').toLowerCase()
+  if (c !== '0x' && !c.startsWith('0xef0100')) {
+    try {
+      return { kind: 'safe', report: await readSafe(ctx, a, 0, []) }
+    } catch (e) {
+      if (!(e instanceof CheckError) || e.code !== 'not-a-safe') throw e
+    }
+  }
+  ctx.progress('Reading the address')
+  const [facts, balances] = await Promise.all([readOwner(ctx, a, a, 0, [], []), readBalances(ctx, a)])
+  return { kind: 'account', report: { chainId: ctx.chainId, address: a, block: ctx.blockNumber, facts, class: classify(facts), balances } }
+}
+
+async function contextFor(options: CheckOptions): Promise<Context> {
   // the caller's endpoint (and its batching and retries), with CCIP-Read (EIP-3668) off: the
   // contracts read here may be anyone's, and a revert with OffchainLookup would otherwise make
   // the client fetch a URL of the contract's choosing
@@ -90,7 +116,7 @@ export async function checkSafe(address: Address, options: CheckOptions): Promis
   if (chainId !== options.chainId) throw new CheckError('wrong-chain', `The RPC endpoint is for chain ${chainId}, not ${options.chainId}`)
   const lag = BigInt(Math.max(0, options.lag ?? 2))
   const service = options.service == null ? null : options.service instanceof SafeService ? options.service : new SafeService(options.service)
-  const ctx: Context = {
+  return {
     client,
     chainId,
     service,
@@ -102,7 +128,6 @@ export async function checkSafe(address: Address, options: CheckOptions): Promis
     cache: new Map(),
     progress,
   }
-  return readSafe(ctx, getAddress(address), 0, [])
 }
 
 function short(e: unknown): string {

@@ -2,8 +2,8 @@
 
 import { describe, expect, it } from 'vitest'
 import * as explain from '../src/lib/explain'
-import { changesFor, verdictOf } from '../src/lib/model'
-import type { Limit, OwnerClass, OwnerFacts, Rotation, RotationKind, SafeReport, Verdict } from '../src/lib/types'
+import { changesFor, classify, verdictOf } from '../src/lib/model'
+import type { AccountReport, Limit, OwnerClass, OwnerFacts, Rotation, RotationKind, SafeReport, Verdict } from '../src/lib/types'
 
 const SAFE = '0x1111111111111111111111111111111111111111'
 
@@ -93,8 +93,18 @@ function everything(): string[] {
   for (const l of LIMITS) out.push(explain.limitText(l))
   for (const k of ROTATION_KINDS) out.push(explain.rotationTitle(k), explain.rotationMeaning(k))
   for (const [, r] of ROTATIONS) out.push(explain.rotationText(r))
+  for (const a of ACCOUNTS) out.push(...explain.accountText(a), ...explain.accountScopeNotes(a))
   return out
 }
+
+const ACCOUNTS: AccountReport[] = FACTS.filter((f) => !['safe', 'cycle', 'not-read'].includes(f.kind)).map((facts) => ({
+  chainId: 1,
+  address: SAFE,
+  block: 1n,
+  facts,
+  class: classify(facts),
+  balances: null,
+}))
 
 describe('wording', () => {
   it('every case says something', () => {
@@ -124,6 +134,20 @@ describe('wording', () => {
     for (const s of everything()) expect(s).not.toMatch(/quantum-vulnerable/i)
     for (const [, r] of CASES) for (const s of explain.verdictText(r)) expect(s).not.toMatch(/quantum/i)
     for (const c of ['exposed', 'not-known', 'hash-based', 'unknown'] as const) expect(explain.classMeaning(c)).not.toMatch(/quantum/i)
+  })
+
+  it('a plain address: what each kind says, and the step for a key that has signed', () => {
+    const text = (kind: string, nonce?: number) => {
+      const a = ACCOUNTS.find((x) => x.facts.kind === kind && (nonce === undefined || (x.facts as { nonce: number }).nonce === nonce))!
+      return explain.accountText(a).join(' ')
+    }
+    expect(text('key', 2)).toMatch(/has sent 2 transactions on Ethereum, and its public key can be computed/)
+    expect(text('key', 2)).toMatch(/move what it holds to an address whose key has never signed/)
+    expect(text('key', 0)).toMatch(/If it is a Safe or another smart account, it isn’t deployed on Ethereum: choose its network/)
+    expect(text('delegated-key')).toMatch(/Signing the delegation made its public key known/)
+    expect(text('winterlock')).toMatch(/^This address is made to be one of a Safe’s owners, not a wallet of its own\. Its code is a Winterlock owner v3/)
+    expect(text('contract')).toMatch(/a smart account other than Safe, or another contract/)
+    for (const a of ACCOUNTS) expect(explain.accountText(a).join(' ')).not.toMatch(/quantum/i)
   })
 
   it('rotation: what each state says', () => {

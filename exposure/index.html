@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Public-key exposure check for Safe</title>
-<meta name="description" content="Who could sign for a Safe if private keys could be derived from public keys: each owner, the evidence, and what the check couldn’t see. Reads only.">
+<title>Public-key exposure check</title>
+<meta name="description" content="Who could sign for a wallet or a Safe if private keys could be derived from public keys: each key, the evidence, and what the check couldn’t see. Reads only.">
 <meta name="color-scheme" content="light dark">
 <meta name="referrer" content="no-referrer">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22 width=%2232%22 height=%2232%22 role=%22img%22 aria-label=%22Winterlock Permanent Way mark: a stencilled hash sign that is also a stretch of track%22%3E%3Cstyle%3E.ink%7Bfill:#131517%7D.lamp%7Bfill:#B36F05%7D.ink-s%7Bstroke:#131517;fill:none%7D.lamp-s%7Bstroke:#B36F05;fill:none%7D.muted%7Bfill:#4E5458%7D.acc%7Bfill:#19566E%7D%40media (prefers-color-scheme:dark)%7B.ink%7Bfill:#EFEAE0%7D.lamp%7Bfill:#F2A73C%7D.ink-s%7Bstroke:#EFEAE0%7D.lamp-s%7Bstroke:#F2A73C%7D.muted%7Bfill:#A6A196%7D.acc%7Bfill:#86C0D4%7D%7D%3C/style%3E%3Cpath class=%22ink%22 d=%22M1 7.6H31V12.4H1ZM1 19.6H31V24.4H1ZM10.88 1.5H15.88L14.33 6.2H9.33ZM6.83 13.8H11.83L10.37 18.2H5.37ZM2.87 25.8H7.87L6.31 30.5H1.31ZM20.68 1.5H25.68L24.13 6.2H19.13ZM12.67 25.8H17.67L16.11 30.5H11.11Z%22/%3E%3Cpath class=%22lamp%22 d=%22M16.63 13.8H21.63L20.17 18.2H15.17Z%22/%3E%3C/svg%3E%0A">
@@ -24,17 +24,17 @@
 <main>
   <section class="wrap hero">
     <div>
-      <p class="kicker">Public-key exposure check for Safe</p>
+      <p class="kicker">Public-key exposure check</p>
       <div class="trackrule" aria-hidden="true"></div>
-      <h1>Who could sign for your Safe if elliptic curves broke?</h1>
-      <p class="lede" id="background"></p>
-      <p class="intro">This page reads a Safe’s owners from the chain and from Safe’s Transaction Service, and shows how the Safe would stand against an attacker able to derive private keys from public keys: what it checked, what it found, and what it couldn’t check. It only reads: it never asks for a signature or a wallet.</p>
+      <h1>Who could sign for your wallet if elliptic curves broke?</h1>
+      <p class="lede">Paste a wallet or Safe address: the check reads the chain and tells you which keys that can sign for it have already shown their public key, the one thing an attacker who could break elliptic curves would need.</p>
+      <p class="more"><a href="#how">How the check works</a></p>
     </div>
 
     <form class="core lookup" id="lookup" novalidate>
-      <h2>Check a Safe</h2>
-      <label for="safe">Safe address, or a link from Safe’s app</label>
-      <input id="safe" name="safe" type="text" autocomplete="off" spellcheck="false" placeholder="eth:0x… or https://app.safe.global/…">
+      <h2>Check an address</h2>
+      <label for="safe">Wallet or Safe address, or a link from Safe’s app</label>
+      <input id="safe" name="safe" type="text" autocomplete="off" spellcheck="false" placeholder="0x…, eth:0x… or https://app.safe.global/…">
       <div class="row">
         <div class="field">
           <label for="chain">Network</label>
@@ -58,6 +58,8 @@
   <section class="block" id="how" aria-labelledby="how-title">
     <div class="wrap prose">
       <h2 id="how-title">How the check works</h2>
+      <p class="lede" id="background"></p>
+      <p class="intro">A Safe gets the whole picture: its owners and threshold, each owner’s signatures on the chain and at Safe’s Transaction Service, Safes nested in it, and how it uses its keys over time. Any other address is read as one signer: a key by the transactions it has sent, a contract by its code.</p>
       <div class="cols">
         <div>
           <h3>When a key is open to attack</h3>
@@ -65,7 +67,7 @@
           <p>An address is a hash of the public key, not the key itself. The public key becomes known when the key signs: a transaction, a Safe confirmation, a message. From any of its signatures, anyone can compute it. So the check asks, for each owner, whether its public key is known.</p>
         </div>
         <div>
-          <h3>Each owner</h3>
+          <h3>Each key or owner</h3>
           <dl class="defs" id="classes"></dl>
           <h3>The Safe’s keys over time</h3>
           <p>A Safe whose owners are keys can stay without an exposed owner if each transaction also removes the owners that signed it. The check says which of these a Safe does:</p>
@@ -85,7 +87,8 @@
         <div>
           <h3>What it reads</h3>
           <p>From the network, through the RPC endpoint and at one block: the Safe’s proxy and singleton, owners, threshold, modules, guard and fallback handler; each owner’s code and transaction count; and the Safe’s balance of the native currency and of USDC and WETH where their addresses were checked against the issuer’s documentation.</p>
-          <p>From Safe’s Transaction Service, only when an owner is a key that hasn’t sent a transaction: the confirmations on the Safe’s transactions, executed or queued, and on its messages, and which owners its executed transactions removed. At most five pages of 200 of each; a Safe nested in another is read the same way, up to three levels deep and ten Safes in all.</p>
+          <p>For an address that isn’t a Safe: its code, its transaction count and the same balances.</p>
+          <p>From Safe’s Transaction Service, only when a Safe’s owner is a key that hasn’t sent a transaction: the confirmations on the Safe’s transactions, executed or queued, and on its messages, and which owners its executed transactions removed. At most five pages of 200 of each; a Safe nested in another is read the same way, up to three levels deep and ten Safes in all.</p>
         </div>
         <div>
           <h3>What it can’t see</h3>
