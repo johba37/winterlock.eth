@@ -16,6 +16,7 @@ members  = [
 # the SLH-DSA benchmark tool (no path dependencies; its timings are with its own release profile).
 # esp32-leansphincs-bench: its firmware, its host tool and leanVM's crates in its vendor/.
 # esp32-stateless-bench: its firmware and its host tool.
+# leansphincs-protocol/signer: leanVM's signer, for the protocol verifier's differential vectors.
 exclude = [
   "hardware/board-signer/firmware",
   "hardware/esp32-core-check",
@@ -23,6 +24,7 @@ exclude = [
   "hardware/esp32-leansphincs-bench",
   "hardware/esp32-stateless-bench",
   "contracts/bench/slh-dsa/tools/rust",
+  "contracts/tools/leansphincs-protocol/signer",
 ]
 
 # A workspace's profiles are the root's: the members' own, which they all shared.

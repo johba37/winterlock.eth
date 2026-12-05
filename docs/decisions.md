@@ -2016,6 +2016,36 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - The user's `setContenthash` on winterlock.eth's resolver points app.winterlock.eth at it (transaction `0xa367467101275e2ce89c7394c57292ebf6633ac423a6b775157a4d20862917bd`, block 26,566,184, 55,641 gas). Right after it, `app.winterlock.eth.limo` served that hash, its 21 files equal to the build, and it loaded in headless Chromium.
   - Until the board runs 0.1.4, the app refuses it and says to update its firmware. The build of `102d703` stays reachable as the earlier version.
 
+**2026-12-05: a verifier for the protocol's leanSPHINCS** (`contracts/src/protocol/LeanSphincsProtocolVerifier.sol`, `LeanSphincsProtocol.sol`; `contracts/tools/leansphincs-protocol/`; test `contracts/test/LeanSphincsProtocolVerifier.t.sol`, fixtures `leansphincs-protocol-verify.json`, `leansphincs-protocol-diff.json`)
+
+- **Why:**
+  - EIP-8141's update of 2026-12-05 (EIPs#12714) adds proof frames and a protocol verifier for leanSPHINCS, `LEANSPHINCS_VERIFIER` (address `0x81a3`, provisional), which the `HASCLAIM` opcode asks. A proof frame's data is key (32 bytes) | message (32 bytes) | signature.
+  - Its key type is leanVM's leanSPHINCS, which is neither of this repository's two stateless key types.
+  - A contract that accepts exactly the same signatures lets an owner use that key type now, before any fork. After the fork, the owner can ask the protocol instead.
+- **Decided by the user:** this verifier first, then a Safe owner for this key type (its own entry, later). Testnet only.
+- **The scheme** is leanVM's at `f26be5b` (`crates/lean_sphincs`):
+  - Keccak-256 truncated to 16 bytes, with SLH-DSA's addresses.
+  - WOTS+C with 64 chains of 4 positions, target sum 128 and a 4-byte counter.
+  - Three layers of heights 8, 8 and 10.
+  - FORS with 24 trees of height 10.
+  - A key is PK.seed | PK.root (32 bytes), a signature 7,740 bytes.
+  - The parameters are not locked. Another set means another contract.
+- **The contract** takes a proof frame's data as raw calldata (7,804 bytes, no selector). It returns one word, 1 or 0, and reverts on any other length.
+  - A zero message is the zero message here. The protocol reads it as the transaction's signature hash; what a message stands for is the caller's business.
+  - `LeanSphincsProtocol.verify(verifier, key, message, signature)` calls it and returns false for a revert. The library is in its own file, so a contract that uses it isn't compiled via-IR with the verifier.
+  - The code is new, not vendored. Its memory layout follows sphincs.art's generated verifiers (`evm/gen.py` at `60e1821`, MIT or Apache-2.0): hash values are words whose first 16 bytes count, and a sibling is copied from calldata to the side the index bit names.
+- **Checks:**
+  - **leanVM's 26 verify vectors** (`ethlib/verify`, converted by `vectors.py`, each case with its file's sha256 from leanVM's `SHA256SUMS`). Three verify, 19 don't (a bit flipped in each field, a zeroed FORS secret or top sibling, another key, message, PK.seed or PK.root), and four of another length are rejected. The contract gives each case leanVM's answer.
+  - **Against leanVM's code.** `signer/` signs with leanVM's `sign` and records leanVM's `verify` on each signature and on copies with one bit of the input flipped. The committed set is 2 keys × 4 messages × 8 flips (72 cases).
+    - A larger run, not committed: 4 keys × 64 messages × 8 flips (256 signatures, 2,304 cases); each key's first two messages are the zero message and all ones.
+    - leanVM verified the 256 signatures and refused the 2,048 flipped copies. The contract agreed on every case.
+  - Both fixtures come out byte for byte the same when made again.
+  - The whole Forge suite: 482 tests pass, 12 are skipped (the live-network ones), none fail.
+- **Gas.** From a calling contract with the verifier warm, a verification's execution costs 95,451 to 95,571 gas for the three valid vectors. Calldata is not included (7,804 bytes).
+  - Without via-IR it costs 100.7K. With the FORS levels and the path step as Yul functions it cost 108K, since the optimizer didn't inline them; with loops throughout, 126K.
+  - sphincs.art's verifier for the same parameters (`SignerU30`, every chain written out) measures 75,793. Its digest hashes the key, the message and R in another order, so it doesn't check these signatures. This contract keeps the chains in a loop.
+- **Not done:** a deployment; the owner; a comparison with any client's implementation of `LEANSPHINCS_VERIFIER`.
+
 ## Integration notes: Kernel v3.3
 
 These come from `contracts/test/integration/KernelWinterlock.t.sol`, which has 13 tests.

@@ -36,6 +36,8 @@ compilation_restrictions = [
   { paths = "src/vendor/sphincs-minus/LeanSphincsAsm.sol", via_ir = true },
   # the second stateless key type's verifier, as upstream measures it
   { paths = "src/vendor/sphincs-minus/LeanSphincs-FAsm.sol", via_ir = true },
+  # the protocol key type's verifier (95K gas a verification here, 101K without)
+  { paths = "src/protocol/LeanSphincsProtocolVerifier.sol", via_ir = true },
 ]
 
 [lint]
