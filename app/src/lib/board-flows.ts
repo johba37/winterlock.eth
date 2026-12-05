@@ -27,8 +27,11 @@ const APPROVE_ABI = parseAbi(['function approveHash(bytes32 hashToApprove)'])
 export function boardMismatch(rec: BoardRecord, s: BoardStatus): string | null {
   if (s.state === 'blank') return 'This board is blank (erased, or new): recover it on the board with your 24 words.'
   if (s.state === 'damaged')
-    return 'The board’s storage is damaged: it signs nothing. Erase it from its menu, then recover it with your 24 words. If the board says “Older firmware”, it was set up before 0.1.3, whose keys this version doesn’t use: forget it here first, then recover it as a new board, which gives it a new owner.'
+    return 'The board’s storage is damaged: it signs nothing. Erase it from its menu, then recover it with your 24 words. If the board says “Older firmware”, it was set up before 0.1.4, for an owner this version doesn’t use: forget it here first, then recover it as a new board, which gives it a new owner.'
   if (s.memberKey?.toLowerCase() !== rec.memberKey.toLowerCase()) return `This board holds another member key (owner ${s.owner}), not yours (owner ${rec.owner}).`
+  // firmware 0.1.4 gives a board that 0.1.3 set up the same member key with a new owner, once erased and recovered
+  if (s.owner && s.owner.toLowerCase() !== rec.owner.toLowerCase())
+    return `This board now gives your member key another owner (${s.owner}), not the one added here (${rec.owner}), as after “Older firmware”: forget the board here, and add it again.`
   return null
 }
 
@@ -45,7 +48,7 @@ export async function adoptBoard(env: Env, client: BoardClient, linkKind: 'seria
   const computed = getAddress(toHex(await env.core.call<Uint8Array>('ownerAddress', { memberKey: hexToBytes(s.memberKey) })))
   if (computed !== s.owner)
     throw new Error(
-      `The board’s owner address ${s.owner} isn’t its member key’s (${computed}): refusing. A board with firmware 0.1.3 or older computes the owners of an earlier version of the app: update its firmware.`,
+      `The board’s owner address ${s.owner} isn’t its member key’s (${computed}): refusing. A board with firmware 0.1.3 or older computes the owners of an earlier version of the app: update its firmware to 0.1.4 or newer, then erase it and recover it with your 24 words.`,
     )
   const key = await client.gasKey()
   const gasKey = toHex(key)

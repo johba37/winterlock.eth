@@ -5,15 +5,16 @@ tree and key log when a newer image is written over the bootloader and the app, 
 PIN, reports the new version, holds the same tree with the same count of used keys, signs the transaction it signed
 before with the same key and signature, and signs a new one.
 
-With --other-keys, the newer image makes other keys from the same seed (0.1.3, whose key types start with
-winterlock.eth/, over 0.1.2 or older): after the PIN it shows "Older firmware", reports damaged storage, erases when
-asked, and the same 24 words recover it with the member key and owner that erc8499.py gives the seed; it then enrols a
-tree and signs.
+With --other-keys, the newer image makes other keys from the same seed (0.1.3 or newer, whose key types start with
+winterlock.eth/, over 0.1.2 or older). With --other-owner, it makes the same member key but computes another owner
+(0.1.4 or newer, with the owner implementation of 2026-12-05, over 0.1.3). Either way, after the PIN it shows "Older
+firmware", reports damaged storage, erases when asked, and the same 24 words recover it with the member key and owner
+that erc8499.py gives the seed; it then enrols a tree and signs.
 
 Both images are test images (built with --features test-hooks, merged and padded to 4 MB).
 
 usage: signer/.venv/bin/python -I hardware/board-signer/tools/qemu_update.py OLD_TEST_IMAGE NEW_TEST_IMAGE [OUT_DIR]
-       [--other-keys]
+       [--other-keys | --other-owner]
 """
 import os
 import shutil
@@ -35,8 +36,10 @@ SIGNER = 0x110000
 
 
 def main():
-    args = [a for a in sys.argv[1:] if a != "--other-keys"]
-    other_keys = len(args) < len(sys.argv) - 1
+    flags = {a for a in sys.argv[1:] if a in ("--other-keys", "--other-owner")}
+    args = [a for a in sys.argv[1:] if a not in flags]
+    other_keys = "--other-keys" in flags
+    other_owner = "--other-owner" in flags
     old_image, new_image = args[0], args[1]
     out = args[2] if len(args) > 2 else os.path.join(os.path.dirname(new_image), "qemu-update")
     os.makedirs(out, exist_ok=True)
@@ -85,8 +88,8 @@ def main():
     assert st["version"] != old_version, "the new image reports the old version"
     assert st["owner"] == ident["owner"], "the same owner"
     s = q.board.press(pin_keys(PIN))
-    if other_keys:
-        other(q, s, words, ident, ledger, st["version"], t0)
+    if other_keys or other_owner:
+        other(q, s, words, ident, ledger, st["version"], t0, same_member_key=other_owner)
         return
     assert s[0] == "Winterlock", s
     trees_after = q.board.trees()
@@ -113,10 +116,11 @@ def main():
     key_line(f"the update kept the board's storage; {time.time() - t0:.0f} s")
 
 
-def other(q, s, words, ident, ledger, version, t0):
-    """The newer firmware makes other keys from the seed: it says so, erases when asked, and the words recover it."""
+def other(q, s, words, ident, ledger, version, t0, same_member_key):
+    """The newer firmware makes other keys, or another owner, from the seed: it says so, erases when asked, and the
+    words recover it."""
     assert s[0] == "Older firmware", s
-    assert s[1:5] == ["Made by firmware", "before 0.1.3, with", "other keys.", "It signs nothing."], s
+    assert s[1:5] == ["Made by firmware", "before 0.1.4, for", "another owner.", "It signs nothing."], s
     assert q.board.status()["state"] == "damaged"
     key_line(f"new firmware {version!r}: unlocked with the same PIN, then {s[0]!r}: {' '.join(s[1:5])}; "
              f"the app sees damaged storage")
@@ -132,7 +136,7 @@ def other(q, s, words, ident, ledger, version, t0):
     mk, owner_addr = erc8499.identity_of(seed)
     rident, s = recover(q, words)
     assert rident["member_key"] == mk and checksum(rident["owner"]) == owner_addr and rident["recovered"], rident
-    assert rident["member_key"] != ident["member_key"] and rident["owner"] != ident["owner"]
+    assert (rident["member_key"] == ident["member_key"]) == same_member_key and rident["owner"] != ident["owner"]
     key_line(f"  erased on the board; the same 24 words recovered it: member key {b2h(mk)}, owner {owner_addr} "
              f"(erc8499.py's for the seed; was {checksum(ident['owner'])})")
     q.board.press("RR")

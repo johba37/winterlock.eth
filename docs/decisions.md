@@ -1953,7 +1953,7 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   The shared WOTS verifier stays at `0x272138c7D3b508bd510bE5166fbE2461561e410D`. All five new contracts are deployed on Sepolia (2026-12-05, `DeploySafeOwner.s.sol` with `WINTERLOCK_KEY_TYPE` 0 and 1), with runtime code of 8,182 bytes per implementation, 1,563 per factory and 3,890 for the verifier, and `STATELESS_SIG_LEN` 5,684 and 4,660. Both key types together cost the deployer about 0.00002 Sepolia ETH at 0.0005 gwei. Standard owners are deployed per key, by their first use.
 - **What the move means:**
   - Owners made with the earlier implementation keep working on-chain, but the app built from 102d703 and firmware 0.1.3 compute them, and a build from here computes the new ones. So a member's owner from here on is a new owner to add to its Safes.
-  - The board's firmware computes its member's owner address itself, so it needs a release with the new addresses. The leanSphincs-f firmware will be that release; the board's vectors here already have them.
+  - The board's firmware computes its member's owner address itself, so it needs a release with the new addresses. The board's vectors here already have them. Firmware 0.1.4 became that release ("2026-12-05: firmware 0.1.4"), ahead of the leanSphincs-f firmware.
   - The exposure check pins WinterlockOwner's implementation and factory per version. It needs a new pinned version for these owners, for leanSphincs-f owners and for standard owners, and the published checker a new build, which is the user's to approve.
 - **The core and its WebAssembly:**
   - `stateless` puts the two key types behind one `Signer`, so the owner's signing (device certificates, revocations, tree certificates, messages) takes a key of either type.
@@ -1988,6 +1988,28 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - The rest of the local suite passes (`device-local`, `keys`, `board`, `serial`, `walletconnect`, `walletconnect-board`: 25 pass, 1 skipped), as do the app's 109 unit tests and its type check.
   - Live on Sepolia (`standard-live.spec.ts`, throwaway keys, 2026-12-05): the gas account deployed the standard owner `0xD01C858031677e8A2441646F1403985de48e72C9` (2,852,042 gas under Sepolia's Glamsterdam pricing; 1,704 bytes of code). In a 2-of-2 Safe with an ECDSA test key, `0x4C242C29c0052717266bd647836472221819c714`, Safe's service took the standard owner's 4,757-byte entry without an API key. The app executed a transfer it proposed and the ECDSA key confirmed (362,766 gas), then one the ECDSA key proposed and it confirmed (349,080 gas).
 - **Not done:** the board (step 3, with its firmware); the exposure check's new version.
+
+**2026-12-05: firmware 0.1.4, the board with the owners of 2026-12-05** (`hardware/board-signer/logic/src/board.rs`; `app/src/lib/board-flows.ts`, `app/src/screens/board.tsx`; tests `hardware/board-signer/logic/tests/flows.rs`, `hardware/board-signer/tools/qemu_update.py --other-owner`, `app/test/board-mismatch.test.ts`)
+
+- **Decided by the user:** the board gets firmware with the new owner addresses before the app built from here is published. The other options were to wait for the leanSphincs-f firmware, which waits for the chip's timings, or to add an app guard that sends such boards to the earlier build.
+- **What changed:**
+  - The firmware takes its owner address from the core's pins, which 07fd892 moved. A board set up with 0.1.4 gets the owner of the implementation of 2026-12-05 (`0x2761…0514`).
+  - A board that 0.1.3 set up has the same member key, but its storage holds the earlier owner, which also seeds its key trees. At unlock, 0.1.4 compares the stored owner with the one it computes, as it already compared the member key. If either differs, the board shows "Older firmware" ("Made by firmware before 0.1.4, for another owner. It signs nothing."), reports damaged storage and refuses requests. It erases when both buttons are held, and the same 24 words then recover it with the new owner. The storage format stays 1.
+  - The app also checks that the board's owner matches the one its record holds. If not, it says to forget the board and add it again. That is what a board recovered after "Older firmware" needs, since its member key stays the same. The app's texts name 0.1.4.
+- **Checks:**
+  - **The board's logic:**
+    - A new flow test covers a board that 0.1.3 set up (the same member key, an earlier owner): "Older firmware", the refusal, the erase, and the recovery with the new owner.
+    - The other flows, the power cuts and the vectors pass, with and without the test hooks, and clippy is clean.
+    - `88-older-firmware.png` and the contact sheet are drawn again.
+  - **In QEMU:**
+    - `qemu_flows.py` passes on 0.1.4 in 40 s. The release image boots as 0.1.4, without test hooks.
+    - `qemu_update.py --other-owner` starts from a 0.1.3 test image (set up, a tree enrolled, a transfer signed; owner `0x160eabA8aadBE8Ccbef6f53aD963eeA547d5a9B2`) and writes 0.1.4 over it. The board took the same PIN and showed "Older firmware". It erased when asked, and the same words recovered the same member key with owner `0x5eD7c78dC50bd79B261DCA0B6a0289954A7e67a5`, the one `erc8499.py` gives the seed. It then enrolled a new tree and signed a transfer that verifies.
+    - The firmware's release checks pass (a 366,064-byte image).
+  - **The app:**
+    - 113 unit tests (4 of them new, for the board's mismatches) and the type check pass.
+    - On anvil, the `board`, `device-local`, `keys`, `standard-local`, `walletconnect` and `walletconnect-board` suites pass (26 tests).
+    - `serial.spec.ts` passes against the 0.1.4 test image in QEMU.
+- **For the user's board:** `winterlock-board-push-0.1.4.bin`, the push-button build with diagnostics on the serial port, as before (409,664 bytes, sha256 `260e4dd03ca412bcb6bb659570f42645f7119b7d1a809aba491ec9437195614e`). In QEMU it boots and reports 0.1.4, blank, without test hooks. Not on the chip yet.
 
 ## Integration notes: Kernel v3.3
 
