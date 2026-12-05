@@ -4,6 +4,12 @@
 import { type Address, type Hex, concat, createPublicClient, custom, decodeFunctionData, encodeFunctionData, encodeFunctionResult, encodePacked, getAddress, keccak256, pad, parseAbi, size, toHex } from 'viem'
 import { PASSKEY_FACTORIES, PASSKEY_SHARED_SIGNER, SENTINEL, SLOTS } from '../src/lib/known'
 import { WINTERLOCK_VERSIONS, ownerAddress, proxyRuntime } from '../src/lib/winterlock'
+import { readFileSync } from 'node:fs'
+
+/** The standard owner's builds and the verifiers' code (test/vectors/standard-owner.json). */
+export const STANDARD_VECTORS = JSON.parse(readFileSync(new URL('vectors/standard-owner.json', import.meta.url), 'utf8'))
+/** CBOR metadata as solc appends it (ipfs hash zeroed, solc 0.8.28), 51 bytes and their length. */
+export const METADATA = `a2646970667358221220${'00'.repeat(32)}64736f6c634300081c0033`
 
 /** The runtime code of SafeProxyFactory 1.4.1's proxies (read from the factory on Ethereum). */
 export const PROXY_141: Hex =
@@ -143,10 +149,37 @@ export class FakeChain {
     return this.set(address, { nonce })
   }
 
-  /** A Winterlock owner (v2 unless told) for a member key, at its real address. */
-  winterlock(key: Hex, version: 1 | 2 = 2): Address {
-    const v = WINTERLOCK_VERSIONS.find((x) => x.version === version)!
+  /** A Winterlock owner (v3 for leanSphincs keys unless told) for a member key, at its real address. */
+  winterlock(key: Hex, version: 1 | 2 | 3 = 3, keyType: 'leanSphincs' | 'leanSphincs-f' = 'leanSphincs'): Address {
+    const v = WINTERLOCK_VERSIONS.find((x) => x.version === version && x.keyType === keyType)!
     return this.set(ownerAddress(key, v), { code: proxyRuntime(v.implementation, key) })
+  }
+
+  /** A standard owner (SphincsOwnerAccount) of a known build with these immutables, its code ending in
+   * metadata; and, unless told otherwise, a known leanSphincs-f verifier of the same build at `verifier`. */
+  standard(
+    address: Address,
+    o: { build?: 'winterlock' | 'upstream'; key: Hex; verifier: Address; frameModule?: Address; verifierCode?: Hex | null },
+  ): Address {
+    const build = o.build ?? 'winterlock'
+    const t = STANDARD_VECTORS.owners[build]
+    const k = o.key.slice(2)
+    const words: Record<string, string> = {
+      pkSeed: `${k.slice(0, 32)}${'0'.repeat(32)}`,
+      pkRoot: `${k.slice(32)}${'0'.repeat(32)}`,
+      verifier: pad(o.verifier).slice(2),
+      frameModule: pad(o.frameModule ?? '0x0000000000000000000000000000000000000000').slice(2),
+    }
+    let code = t.code.slice(2) as string
+    for (const [name, offsets] of Object.entries(t.immutables) as [string, number[]][]) {
+      for (const off of offsets) code = code.slice(0, 2 * off) + words[name] + code.slice(2 * off + 64)
+    }
+    this.set(address, { code: `0x${code}${METADATA}` })
+    if (o.verifierCode !== null) {
+      const v = STANDARD_VECTORS.verifiers.find((x: any) => x.build === build && x.name === 'LeanSphincsFAsm')
+      this.set(o.verifier, { code: o.verifierCode ?? (`${v.code}${METADATA}` as Hex) })
+    }
+    return address
   }
 
   /** Safe's passkey signer from factory v0.2.1, with the factory answering for it. */

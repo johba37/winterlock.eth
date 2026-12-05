@@ -39,6 +39,9 @@ export function classify(facts: OwnerFacts): OwnerClass {
       return 'exposed'
     case 'winterlock':
       return 'hash-based'
+    case 'standard':
+      // hash-based when its verifier is a known leanSphincs verifier and no frame module adds a path
+      return facts.verifierKind && /^0x0{40}$/.test(facts.frameModule) ? 'hash-based' : 'unknown'
     case 'passkey':
       return 'exposed'
     case 'passkey-shared':

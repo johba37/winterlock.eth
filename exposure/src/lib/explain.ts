@@ -205,6 +205,8 @@ export function ownerKind(f: OwnerFacts): string {
       return 'Key (ECDSA) with EIP-7702 delegation'
     case 'winterlock':
       return 'Winterlock owner'
+    case 'standard':
+      return 'Standard owner (SphincsOwnerAccount)'
     case 'passkey':
       return 'Passkey signer (P-256)'
     case 'passkey-shared':
@@ -246,8 +248,22 @@ export function ownerEvidence(f: OwnerFacts, chainId: number): string {
     }
     case 'delegated-key':
       return `A key with an EIP-7702 delegation to ${f.delegate}${nameOf(f.delegate) ? ` (${nameOf(f.delegate)})` : ''}. Signing the delegation made its public key known, and the key can still sign on its own.`
-    case 'winterlock':
-      return `Its code is a Winterlock owner v${f.version} of the pinned implementation${f.version === 1 ? ' (the earlier version, without device keys)' : ''}, with member key ${f.memberKey.slice(0, 10)}…; it signs with hash-based keys only.`
+    case 'winterlock': {
+      const which =
+        f.version === 3
+          ? ` for ${f.keyType} keys`
+          : f.version === 2
+            ? ' (the version before December 2026)'
+            : ' (the earlier version, without device keys)'
+      return `Its code is a Winterlock owner v${f.version} of the pinned implementation${which}, with member key ${f.memberKey.slice(0, 10)}…; it signs with hash-based keys only.`
+    }
+    case 'standard': {
+      const what = `Its code is the SPHINCS- project’s standard owner, SphincsOwnerAccount (${f.build === 'winterlock' ? 'Winterlock’s build' : 'the project’s own build'}), with key ${f.key.slice(0, 10)}…`
+      if (!f.verifierKind) return `${what}. The verifier it calls, ${f.verifier}, isn’t one this check knows, so the check can’t tell what its signatures rest on.`
+      if (!/^0x0{40}$/.test(f.frameModule))
+        return `${what}, checked by a known verifier. It also has a frame module, ${f.frameModule}, through which EIP-8141 transactions can sign for it, and this check doesn’t analyse that module.`
+      return `${what}: it signs only with that hash-based key, which its verifier (${f.verifierKind.name}, key type ${f.verifierKind.keyType}) checks, and it has no frame module.`
+    }
     case 'passkey':
       return `Safe’s passkey signer (${f.factoryVersion}): its P-256 public key is stored on-chain, in the contract’s code. P-256 is an elliptic curve, as open to this attack as ECDSA’s.`
     case 'passkey-shared':

@@ -53,6 +53,55 @@ describe('owners and verdicts', () => {
     expect(service.urls).toEqual([])
   })
 
+  it('Winterlock owners v3 for leanSphincs-f keys and v2: hash-based too, with their version and key type', async () => {
+    chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0], 3, 'leanSphincs-f'), chain.winterlock(KEYS[1], 2)], threshold: 2 })
+    const r = await run()
+    expect(r.owners.map((o) => (o.facts.kind === 'winterlock' ? [o.facts.version, o.facts.keyType, o.class] : null))).toEqual([
+      [3, 'leanSphincs-f', 'hash-based'],
+      [2, 'leanSphincs', 'hash-based'],
+    ])
+    expect(r.verdict.kind).toBe('protected')
+  })
+
+  it('standard owners of either build with a known verifier: hash-based', async () => {
+    const VERIFIER_F: Address = '0x12237e669217D01ab3257C641c86DadF5A273102'
+    const a = chain.standard(addr('standard a'), { key: KEYS[0], verifier: VERIFIER_F })
+    const b = chain.standard(addr('standard b'), { build: 'upstream', key: KEYS[1], verifier: addr('upstream verifier') })
+    chain.safe(SAFE, { owners: [a, b, chain.key(addr('alice'), 2)], threshold: 2 })
+    const r = await run()
+    expect(r.owners.map((o) => [o.facts.kind, o.class])).toEqual([
+      ['standard', 'hash-based'],
+      ['standard', 'hash-based'],
+      ['key', 'exposed'],
+    ])
+    expect(facts(r, 0, 'standard')).toEqual({
+      kind: 'standard',
+      build: 'winterlock',
+      key: KEYS[0].toLowerCase(),
+      verifier: VERIFIER_F,
+      verifierKind: { name: 'LeanSphincsFAsm', keyType: 'winterlock.eth/leanSPHINCS-f-keccak/b13' },
+      frameModule: '0x0000000000000000000000000000000000000000',
+    })
+    expect(facts(r, 1, 'standard').build).toBe('upstream')
+    expect(r.verdict.kind).toBe('protected')
+  })
+
+  it("a standard owner with an unknown verifier, or with a frame module: can't tell", async () => {
+    const unknown = chain.standard(addr('standard c'), { key: KEYS[0], verifier: addr('some verifier'), verifierCode: SOME_CODE })
+    chain.set(addr('frame module'), { code: SOME_CODE })
+    const framed = chain.standard(addr('standard d'), { key: KEYS[1], verifier: addr('verifier d'), frameModule: addr('frame module') })
+    chain.safe(SAFE, { owners: [unknown, framed, chain.key(addr('alice'), 2)], threshold: 2 })
+    const r = await run()
+    expect(r.owners.map((o) => [o.facts.kind, o.class])).toEqual([
+      ['standard', 'unknown'],
+      ['standard', 'unknown'],
+      ['key', 'exposed'],
+    ])
+    expect(facts(r, 0, 'standard').verifierKind).toBeNull()
+    expect(facts(r, 1, 'standard').verifierKind?.name).toBe('LeanSphincsFAsm')
+    expect(r.verdict.kind).toBe('cannot-tell')
+  })
+
   it('Winterlock owners v1: hash-based too, with their version', async () => {
     chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0], 1), chain.winterlock(KEYS[1], 1), chain.key(addr('alice'), 2)], threshold: 2 })
     const r = await run()

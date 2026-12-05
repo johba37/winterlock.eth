@@ -9,6 +9,7 @@ import { PASSKEY_FACTORIES, PASSKEY_SHARED_SIGNER, PROXY_CODE_HASHES, SENTINEL, 
 import { changesFor, classify, rotationOf, verdictOf } from './model'
 import { SafeService, type ServiceOptions } from './service'
 import type { Balances, Limit, OwnerFacts, OwnerReport, SafeReport, SigningHistory } from './types'
+import { standardOwnerOf, statelessVerifierOf } from './standard'
 import { winterlockOwnerOf } from './winterlock'
 
 const SAFE_ABI = parseAbi([
@@ -267,6 +268,13 @@ async function readOwner(ctx: Context, safe: Address, owner: Address, depth: num
   if (c.length === 2 + 23 * 2 && c.startsWith('0xef0100')) return { kind: 'delegated-key', nonce: nonce.value, delegate: getAddress(`0x${c.slice(8)}`) }
   const winterlock = winterlockOwnerOf(owner, c)
   if (winterlock) return { kind: 'winterlock', ...winterlock }
+  const standard = standardOwnerOf(c)
+  if (standard) {
+    const vc = await settled(client.getCode({ address: standard.verifier, blockNumber }))
+    if (!vc.ok) return { kind: 'unread', error: short(vc.error) }
+    const v = statelessVerifierOf((vc.value ?? '0x') as Hex)
+    return { kind: 'standard', ...standard, verifierKind: v && { name: v.name, keyType: v.keyType } }
+  }
   if (isAddressEqual(owner, PASSKEY_SHARED_SIGNER)) {
     const r = await settled(client.readContract({ address: owner, abi: SHARED_SIGNER_ABI, functionName: 'getConfiguration', args: [safe], blockNumber }))
     if (r.ok) return { kind: 'passkey-shared', configured: r.value.verifiers !== 0n, x: r.value.x, y: r.value.y }
