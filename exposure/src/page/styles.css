@@ -301,6 +301,10 @@ p { margin: 0; }
 .lv-tag { display: none; }
 
 .rotation p { margin-top: 0.6rem; max-width: 50rem; }
+.signs-for h3 { display: flex; align-items: center; gap: 0.6rem; }
+.sf-list { list-style: none; margin: 0.7rem 0 0; padding: 0; display: grid; gap: 0.5rem; }
+.sf-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; }
+.signs-for .hint { margin-top: 0.6rem; }
 .evidence { border-top: 1px solid var(--frost); padding-top: 1rem; }
 .evidence summary { cursor: pointer; font-weight: 700; }
 .evidence > p { margin-top: 0.75rem; max-width: 50rem; }

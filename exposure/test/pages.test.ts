@@ -52,7 +52,8 @@ describe('finding pages', () => {
   })
 
   it('a page for a finding results don’t show yet says so', () => {
-    expect(text('same-key.html')).toMatch(/Results don’t show this finding yet\./)
+    expect(text('same-key.html')).not.toMatch(/yet\./)
+    expect(text('same-key.html')).toMatch(/lists them under “Signs for”/)
     expect(text('private-key-known.html')).toMatch(/The check doesn’t detect these keys yet\./)
   })
 

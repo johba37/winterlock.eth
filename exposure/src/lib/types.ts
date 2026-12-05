@@ -208,6 +208,16 @@ export interface SafeReport {
 /** An address that isn't a Safe, read as one signer, the way a Safe's owner is read: a key, a
  * delegated key, a Winterlock or standard owner, a passkey signer, or a contract the check
  * doesn't recognise. */
+/** The Safes Safe's Transaction Service lists with an address among their owners: the service's
+ * word, not read on the chain. */
+export interface SignsFor {
+  safes: { address: Address; threshold: number; owners: number }[]
+  /** How many the service lists: more than safes.length past one page. */
+  total: number
+  /** Set when the service couldn't be read; safes is then empty. */
+  error?: { reason: 'not-indexed' | 'rate-limited' | 'failed'; detail: string }
+}
+
 export interface AccountReport {
   chainId: number
   address: Address
@@ -216,6 +226,8 @@ export interface AccountReport {
   facts: OwnerFacts
   class: OwnerClass
   balances: Balances | null
+  /** For a key (delegated or not), when a service was given: the Safes it is an owner of. */
+  signsFor?: SignsFor
 }
 
 /** What checkAddress found: a Safe, with the whole report, or another address. */

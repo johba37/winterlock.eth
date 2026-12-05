@@ -71,7 +71,7 @@ function showPeers() {
   peers.replaceChildren(
     'The address you check goes to two places only: the RPC endpoint, ',
     h('code', null, host(rpcFor(c))),
-    ', and, for a Safe, Safe’s Transaction Service, ',
+    ', and, for a Safe or a key, Safe’s Transaction Service, ',
     h('code', null, host(c.service)),
     '. Each of them sees which address you looked up. The page sends nothing else, has no analytics, and never asks you to connect a wallet or to sign.',
   )

@@ -98,6 +98,7 @@ function everything(): string[] {
   for (const a of ACCOUNTS) for (const f of accountFindings(a)) out.push(explain.findingTitle(f.id), explain.findingLine(f, 1, 'account'))
   for (const [, r] of CASES) out.push(explain.verdictLine(r))
   for (const id of FINDING_ORDER) out.push(explain.findingTitle(id))
+  for (const count of [1, 2]) out.push(explain.findingLine({ id: 'same-key', items: [{ address: SAFE, via: [], count }] }, 11155111, 'account'))
   return out
 }
 

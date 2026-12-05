@@ -503,8 +503,10 @@ export function findingLine(f: Finding, chainId: number, top: 'safe' | 'account'
     case 'written-in':
       if (top === 'account') return 'Its elliptic-curve public key is stored on the chain.'
       return `${owners(items, ['is a passkey', 'are passkeys'])}: ${items.length === 1 ? 'its elliptic-curve public key is' : 'their elliptic-curve public keys are'} stored on the chain.`
-    case 'same-key':
-      return 'The same key signs for other accounts.'
+    case 'same-key': {
+      const n = items[0]?.count ?? items.length
+      return `It is also an owner of ${plural(n, 'Safe')} on ${chain}, by Safe’s Transaction Service. Whatever is known of its public key is known there too.`
+    }
     case 'another-way-in': {
       const parts: string[] = []
       const of = (w: string) => items.filter((i) => i.way === w)

@@ -582,10 +582,37 @@ describe('checkAddress: any address', () => {
     if (r.kind === 'safe') expect(r.report.verdict.kind).toBe('protected')
   })
 
-  it('a key that has sent transactions: exposed, with its balance, without asking the service', async () => {
+  it('a key that has sent transactions: exposed, with its balance; the service asked only for its Safes', async () => {
     chain.set(addr('alice'), { nonce: 3, balance: 5n * 10n ** 17n })
     const r = await account(addr('alice'))
     expect(r).toMatchObject({ address: addr('alice'), chainId: chain.chainId, facts: { kind: 'key', nonce: 3 }, class: 'exposed', balances: { native: 5n * 10n ** 17n } })
+    expect(r.signsFor).toEqual({ safes: [], total: 0 })
+    expect(service.urls).toEqual([`/api/v2/owners/${addr('alice')}/safes/?limit=200`])
+  })
+
+  it('a key that is an owner of Safes: the Safes the service lists, one page', async () => {
+    service.owned.set(addr('alice').toLowerCase(), [
+      { address: SAFE, owners: [addr('alice'), addr('bob'), addr('carol')], threshold: 2 },
+      { address: addr('other safe'), owners: [addr('alice')], threshold: 1 },
+    ])
+    const r = await account(addr('alice'))
+    expect(r.signsFor).toEqual({ safes: [{ address: SAFE, threshold: 2, owners: 3 }, { address: addr('other safe'), threshold: 1, owners: 1 }], total: 2 })
+    // a delegated key too
+    const delegated = chain.set(addr('delegated'), { code: `0xef0100${SAFE_L2_141.slice(2).toLowerCase()}`, nonce: 1 })
+    service.owned.set(delegated.toLowerCase(), [{ address: SAFE, owners: [delegated], threshold: 1 }])
+    expect((await account(delegated)).signsFor?.safes).toHaveLength(1)
+  })
+
+  it("the service doesn't answer: the key's result stands, with the Safes marked unread", async () => {
+    service.rateLimitFrom = 0
+    const r = await account(addr('alice'))
+    expect(r.class).toBe('not-known')
+    expect(r.signsFor).toEqual({ safes: [], total: 0, error: { reason: 'rate-limited', detail: 'HTTP 429' } })
+  })
+
+  it('a contract is not asked about', async () => {
+    chain.set(addr('contract'), { code: SOME_CODE })
+    expect((await account(addr('contract'))).signsFor).toBeUndefined()
     expect(service.urls).toEqual([])
   })
 

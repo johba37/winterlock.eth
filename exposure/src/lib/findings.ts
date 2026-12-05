@@ -26,11 +26,12 @@ export type Way =
   | 'unknown-verifier'
 
 export interface FindingItem {
-  /** The signer, or for a Safe-wide way in, the Safe. */
+  /** The signer; for a Safe-wide way in, the Safe; for same-key, a Safe the key is an owner of. */
   address: Address
   /** The Safes between it and the account looked up, outermost first; empty at the top. */
   via: Address[]
-  /** signed-on-chain: transactions sent; signed-in-public: signatures at Safe's service; modules: how many. */
+  /** signed-on-chain: transactions sent; signed-in-public: signatures at Safe's service; modules: how
+   * many; same-key: how many Safes the service lists in all. */
   count?: number
   way?: Way
 }
@@ -103,7 +104,10 @@ export function safeFindings(r: SafeReport): Finding[] {
   return grouped((add) => safeFindingsInto(r, [], add))
 }
 
-/** The findings for an address that isn't a Safe. */
+/** The findings for an address that isn't a Safe: a key's include the Safes it is an owner of. */
 export function accountFindings(r: AccountReport): Finding[] {
-  return grouped((add) => signerFindings(r.address, r.facts, [], add))
+  return grouped((add) => {
+    signerFindings(r.address, r.facts, [], add)
+    for (const s of r.signsFor?.safes ?? []) add('same-key', { address: s.address, via: [], count: r.signsFor!.total })
+  })
 }

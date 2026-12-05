@@ -150,7 +150,8 @@ function findingsList(fs: Finding[], v: View, chain: Chain, top: Address, path: 
           h(
             'span',
             { class: 'chips' },
-            ...chips.map((i) => h('a', { class: 'chip mono', href: routeOf(chain, top, [...path, ...i.via, i.address]), title: i.address }, blockieEl(i.address, 16), short(i.address))),
+            // a signer opens on the way down; a Safe the key is an owner of opens as a result of its own
+            ...chips.map((i) => h('a', { class: 'chip mono', href: f.id === 'same-key' ? routeOf(chain, i.address, []) : routeOf(chain, top, [...path, ...i.via, i.address]), title: i.address }, blockieEl(i.address, 16), short(i.address))),
           ),
       )
     }),
@@ -382,6 +383,30 @@ function rotation(r: SafeReport): HTMLElement {
 }
 
 /** The result for the address looked up, or for the signer `path` leads to below it. */
+/** The Safes a key is an owner of, by Safe's Transaction Service; each opens as a result of its own. */
+function signsFor(r: AccountReport, chain: Chain, nested: boolean): HTMLElement | null {
+  const s = r.signsFor
+  const head = h('h3', { id: 'signs-for-title' }, 'Signs for ', source('Safe service'))
+  if (!s) {
+    // a Safe's key owner, opened on the way down: its other Safes come with a lookup of its own
+    if (!nested || (r.facts.kind !== 'key' && r.facts.kind !== 'delegated-key')) return null
+    return h('section', { class: 'signs-for', 'aria-labelledby': 'signs-for-title' }, head, h('p', null, h('a', { href: routeOf(chain, r.address, []) }, 'Look up this key on its own'), ' for the other Safes it is an owner of.'))
+  }
+  let body: Node[]
+  if (s.error) body = [h('p', { class: 'hint' }, 'Safe’s Transaction Service didn’t answer, so the Safes this key is an owner of aren’t listed.')]
+  else if (s.safes.length === 0) body = [h('p', { class: 'hint' }, `Safe’s Transaction Service lists no Safe on ${chain.name} with this key as an owner.`)]
+  else
+    body = [
+      h(
+        'ul',
+        { class: 'sf-list' },
+        ...s.safes.map((x) => h('li', null, h('a', { class: 'chip mono', href: routeOf(chain, x.address, []), title: x.address }, blockieEl(x.address, 16), short(x.address)), h('span', null, x.owners > 0 ? `A Safe that needs ${x.threshold} of its ${x.owners} owners` : 'A Safe'))),
+      ),
+      ...(s.total > s.safes.length ? [h('p', { class: 'hint' }, `The first ${s.safes.length} of the ${s.total} Safes the service lists.`)] : []),
+    ]
+  return h('section', { class: 'signs-for', 'aria-labelledby': 'signs-for-title' }, head, ...body)
+}
+
 export function renderResult(top: AddressReport, path: Address[], chain: Chain): Node[] {
   const steps = walk(top, path)
   if (!steps) return [h('div', { class: 'error', role: 'alert' }, h('p', null, 'That signer isn’t in this result.'), h('p', null, h('a', { href: routeOf(chain, top.report.address, []) }, 'Back to the address looked up')))]
@@ -391,6 +416,10 @@ export function renderResult(top: AddressReport, path: Address[], chain: Chain):
   out.push(plate(v, chain, top.report.address, path))
   out.push(picture(v, chain, top.report.address, path))
   if (v.kind === 'safe') out.push(rotation(v.report))
+  else {
+    const sf = signsFor(v.report, chain, path.length > 0)
+    if (sf) out.push(sf)
+  }
   out.push(
     h(
       'details',

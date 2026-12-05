@@ -1,14 +1,15 @@
 // Reading a Safe and its owners: chain reads through a viem client (any transport, so tests run
 // on a fake one), and owners' signatures from Safe's Transaction Service through SafeService
-// (any fetch). Every chain read is made at one block. The service is read only for a Safe with
-// a key owner that hasn't sent a transaction: for every other owner the chain already settles it.
+// (any fetch). Every chain read is made at one block. The service is read for a Safe with a key
+// owner that hasn't sent a transaction (for every other owner the chain already settles it), and
+// for a key looked up on its own, for the Safes it is an owner of.
 
 import { type Address, type Hex, type PublicClient, createPublicClient, custom, getAddress, isAddressEqual, keccak256, parseAbi, sliceHex } from 'viem'
 import type { Token } from './chains'
 import { PASSKEY_FACTORIES, PASSKEY_SHARED_SIGNER, PROXY_CODE_HASHES, SENTINEL, SLOTS, officialSingleton } from './known'
 import { changesFor, classify, rotationOf, verdictOf } from './model'
 import { SafeService, type ServiceOptions } from './service'
-import type { AddressReport, Balances, Limit, OwnerFacts, OwnerReport, SafeReport, SigningHistory } from './types'
+import type { AccountReport, AddressReport, Balances, Limit, OwnerFacts, OwnerReport, SafeReport, SigningHistory } from './types'
 import { standardOwnerOf, statelessVerifierOf } from './standard'
 import { winterlockOwnerOf } from './winterlock'
 
@@ -95,8 +96,12 @@ export async function checkAddress(address: Address, options: CheckOptions): Pro
     }
   }
   ctx.progress('Reading the address')
-  const [facts, balances] = await Promise.all([readOwner(ctx, a, a, 0, [], []), readBalances(ctx, a)])
-  return { kind: 'account', report: { chainId: ctx.chainId, address: a, block: ctx.blockNumber, facts, class: classify(facts), balances } }
+  // a key, delegated or not, may also be an owner of Safes: the service lists them
+  const key = c === '0x' || c.startsWith('0xef0100')
+  const [facts, balances, signsFor] = await Promise.all([readOwner(ctx, a, a, 0, [], []), readBalances(ctx, a), key && ctx.service ? ctx.service.safesOf(a) : undefined])
+  const report: AccountReport = { chainId: ctx.chainId, address: a, block: ctx.blockNumber, facts, class: classify(facts), balances }
+  if (signsFor) report.signsFor = signsFor
+  return { kind: 'account', report }
 }
 
 async function contextFor(options: CheckOptions): Promise<Context> {

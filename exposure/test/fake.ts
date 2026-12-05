@@ -252,6 +252,8 @@ export const SERVICE_URL = 'https://service.test/api'
 /** Safe's Transaction Service: the Safes it knows, paged as the real one pages them. */
 export class FakeService {
   safes = new Map<string, ServiceSafe>()
+  /** The Safes the service lists for an owner (lower case), as /v2/owners/{owner}/safes/ answers. */
+  owned = new Map<string, { address: Address; owners: Address[]; threshold: number }[]>()
   urls: string[] = []
   /** Answer 429 from this request number on (0-based). */
   rateLimitFrom = Infinity
@@ -269,6 +271,12 @@ export class FakeService {
     if (m) {
       if (m[1] !== getAddress(m[1])) return new Response('{}', { status: 422 })
       return this.safes.has(m[1].toLowerCase()) ? Response.json({ address: m[1] }) : new Response('{"detail":"Not found."}', { status: 404 })
+    }
+    m = /^\/v2\/owners\/(0x[0-9a-fA-F]{40})\/safes\/$/.exec(path)
+    if (m) {
+      const list = this.owned.get(m[1].toLowerCase()) ?? []
+      const limit = Math.min(200, Number(url.searchParams.get('limit') ?? 100))
+      return Response.json({ count: list.length, next: list.length > limit ? 'more' : null, previous: null, results: list.slice(0, limit) })
     }
     m = /^\/v2\/safes\/(0x[0-9a-fA-F]{40})\/multisig-transactions\/$/.exec(path) ?? /^\/v1\/safes\/(0x[0-9a-fA-F]{40})\/messages\/$/.exec(path)
     if (!m) return new Response('not found', { status: 404 })

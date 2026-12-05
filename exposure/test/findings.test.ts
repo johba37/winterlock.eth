@@ -88,6 +88,19 @@ describe('findings', () => {
     expect(accountFindings(account({ kind: 'standard', build: 'winterlock', key: `0x${'22'.repeat(32)}`, verifier: a(5), verifierKind: { name: 'LeanSphincsFAsm', scheme: 'leanSphincs-f' }, frameModule: ZERO }))).toEqual([])
     expect(accountFindings(account(WL))).toEqual([])
   })
+
+  it('a key that is an owner of Safes: the same key elsewhere, after how it became known', () => {
+    const r = { ...account(KEY), signsFor: { safes: [{ address: a(11), threshold: 1, owners: 3 }, { address: a(8), threshold: 2, owners: 2 }], total: 2 } }
+    const fs = accountFindings(r)
+    expect(fs.map((f) => f.id)).toEqual(['signed-on-chain', 'same-key'])
+    expect(fs[1].items.map((i) => i.address)).toEqual([a(11), a(8)])
+    expect(explain.findingLine(fs[1], 11155111, 'account')).toBe('It is also an owner of 2 Safes on Sepolia, by Safe’s Transaction Service. Whatever is known of its public key is known there too.')
+    // past one page, the service's count
+    const many = accountFindings({ ...r, signsFor: { ...r.signsFor, total: 340 } })
+    expect(explain.findingLine(many[1], 11155111, 'account')).toMatch(/^It is also an owner of 340 Safes on Sepolia/)
+    // none listed, or the service unread: no finding
+    expect(accountFindings({ ...r, signsFor: { safes: [], total: 0, error: { reason: 'failed', detail: 'HTTP 500' } } }).map((f) => f.id)).toEqual(['signed-on-chain'])
+  })
 })
 
 describe('the short answers', () => {

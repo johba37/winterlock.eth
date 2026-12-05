@@ -134,7 +134,7 @@ test.describe('live lookups on Sepolia', () => {
     expect(w.errors).toEqual([])
   })
 
-  test('a plain key that has sent transactions: exposed, without asking the service', async ({ page, baseURL }) => {
+  test('a plain key that has sent transactions: exposed, with the Safe it is an owner of', async ({ page, baseURL }) => {
     const w = watch(page)
     await page.goto('/#/sep:0x8db6B632D743aef641146DC943acb64957155388')
     await expect(page.locator('#verdict')).toHaveText('Exposed', { timeout: 60_000 })
@@ -143,7 +143,17 @@ test.describe('live lookups on Sepolia', () => {
     await expect(page.locator('.c-key .klabel')).toHaveText('Elliptic-curve key')
     await expect(page.locator('#result')).toContainText('This address is a key (ECDSA)')
     await expect(page.locator('#result')).toContainText('holding the funds at an address whose key has never signed.')
-    expect(new Set(w.origins)).toEqual(new Set([baseURL, 'https://ethereum-sepolia-rpc.publicnode.com']))
+    // Signs for: the Safe the service lists, which opens as a result of its own
+    await expect(page.locator('.finds li[data-finding="same-key"] .fline')).toHaveText('It is also an owner of 1 Safe on Sepolia, by Safe’s Transaction Service. Whatever is known of its public key is known there too.')
+    await expect(page.locator('.sf-list li')).toHaveCount(1)
+    await expect(page.locator('.sf-list li')).toContainText('A Safe that needs 1 of its 3 owners')
+    await page.locator('.sf-list a').click()
+    await expect(page).toHaveURL(/#\/sep:0xb0ad7064b7fa1FFF27611DC800CF85D70C861075$/)
+    await expect(page.locator('#verdict')).toHaveText('Exposed', { timeout: 60_000 })
+    // its key owner, opened on the way down, links to a lookup of its own
+    await page.locator('.c-signer a.who', { hasText: '0x8db6' }).click()
+    await expect(page.locator('.signs-for a')).toHaveAttribute('href', '#/sep:0x8db6B632D743aef641146DC943acb64957155388')
+    expect(new Set(w.origins)).toEqual(new Set([baseURL, 'https://ethereum-sepolia-rpc.publicnode.com', 'https://api.safe.global']))
     expect(w.errors).toEqual([])
   })
 

@@ -13,13 +13,16 @@
 // - A transaction in the v2 list also carries nonce, isExecuted, isSuccessful, to, data and
 //   operation (checked on the live Sepolia service on 2026-12-05). The owners it removes are
 //   decoded here from to, data and operation; the service's own dataDecoded isn't relied on.
+// - GET /api/v2/owners/{address}/safes/?limit= : the Safes the service lists with that owner,
+//   {count, next, results: [{address, owners, threshold, ...}]} (checked on the live Sepolia
+//   service on 2026-12-05); one page is read.
 // - Reads work without an API key from any origin (Access-Control-Allow-Origin: *). Without a
 //   key the service allows 2 requests per second (Safe's documentation) and 5,000 per window
 //   (its X-RateLimit-Limit header); it answers 429 past either. Requests are spaced to stay
 //   under 2 per second, and the number of pages read is capped.
 
 import { type Address, type Hex, decodeFunctionData, getAddress, hexToBigInt, isHex, parseAbi, size, sliceHex } from 'viem'
-import type { OwnerSignatures, ServiceSummary, SignatureSeen, SignedTransaction, SigningHistory } from './types'
+import type { OwnerSignatures, ServiceSummary, SignatureSeen, SignedTransaction, SigningHistory, SignsFor } from './types'
 import { EXPOSING_TYPES } from './model'
 
 const OWNER_ABI = parseAbi([
@@ -161,6 +164,25 @@ export class SafeService {
     if (!json || typeof json !== 'object') throw new ServiceFailure('failed', 'an empty answer')
     if (!safeInfo && (!Array.isArray(json.results) || typeof json.count !== 'number')) throw new ServiceFailure('failed', 'an answer without results')
     return json
+  }
+
+  /** The Safes the service lists with `owner` among their owners: one page. */
+  async safesOf(owner: Address): Promise<SignsFor> {
+    try {
+      const r = await this.get(`/v2/owners/${owner}/safes/?limit=${this.pageSize}`)
+      const safes: SignsFor['safes'] = []
+      for (const item of r.results as any[]) {
+        try {
+          safes.push({ address: getAddress(item?.address), threshold: Number(item?.threshold) || 0, owners: Array.isArray(item?.owners) ? item.owners.length : 0 })
+        } catch {
+          // not an address: left out
+        }
+      }
+      return { safes, total: Math.max(r.count, safes.length) }
+    } catch (e) {
+      if (e instanceof ServiceFailure) return { safes: [], total: 0, error: { reason: e.reason, detail: e.message } }
+      throw e
+    }
   }
 
   /** Every owner signature the service holds for `safe`, within the page cap. */

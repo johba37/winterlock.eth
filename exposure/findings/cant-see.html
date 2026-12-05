@@ -29,13 +29,14 @@
 <ul class="plain">
 <li>From the network, through the RPC endpoint and at one block: a Safe’s proxy and singleton, owners, threshold, modules, guard and fallback handler; each owner’s code and transaction count; and the balance of the native currency and of USDC and WETH where their addresses were checked against the issuer’s documentation.</li>
 <li>For an address that isn’t a Safe: its code, its transaction count and the same balances.</li>
-<li>From Safe’s Transaction Service, only when a Safe’s owner is a key that hasn’t sent a transaction: the confirmations on the Safe’s transactions, executed or queued, and on its messages, and which owners its executed transactions removed. At most five pages of 200 of each. A Safe nested in another is read the same way, up to three levels deep and ten Safes in all.</li>
+<li>From Safe’s Transaction Service, for a key looked up on its own: the Safes the service lists with that key as an owner, one page of 200.</li>
+<li>From Safe’s Transaction Service, when a Safe’s owner is a key that hasn’t sent a transaction: the confirmations on the Safe’s transactions, executed or queued, and on its messages, and which owners its executed transactions removed. At most five pages of 200 of each. A Safe nested in another is read the same way, up to three levels deep and ten Safes in all.</li>
 </ul></section>
 <section><h2>What it can’t see</h2>
 <ul class="plain">
 <li>Other networks. A key has the same address on every network, so a key that signed on another network is exposed even when the network chosen shows nothing.</li>
 <li>Signatures off the chain, except a Safe’s own at Safe’s Transaction Service: sign-ins, permits and messages given to websites.</li>
-<li>Other Safes and accounts a key signs for. Its public key, once known, is known for all of them.</li>
+<li>Accounts a key signs for beyond the Safes Safe’s Transaction Service lists for it. Its public key, once known, is known for all of them.</li>
 <li>What a Safe’s modules, guard or fallback handler can do, what an EIP-7702 delegate’s code allows, and what a contract it doesn’t recognise does.</li>
 <li>Token approvals an account has given to other contracts.</li>
 <li>Whether the signatures Safe’s Transaction Service lists are valid: it takes the service at its word.</li>
