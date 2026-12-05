@@ -489,7 +489,7 @@ fn keys_of_an_earlier_firmware_are_refused() {
     assert_eq!(title(&b), "Enter PIN");
     enter_pin(&mut b, PIN);
     assert_eq!(title(&b), "Older firmware");
-    let lines = ["Made by firmware", "before 0.1.3, with", "other keys.", "It signs nothing."];
+    let lines = ["Made by firmware", "before 0.1.4, for", "another owner.", "It signs nothing."];
     assert_eq!(text(&b)[1..5], lines);
     assert!(lines.iter().all(|x| x.len() <= winterlock_board::ui::COLS));
     // the app sees a damaged board, and requests are refused with the reason
@@ -499,7 +499,7 @@ fn keys_of_an_earlier_firmware_are_refused() {
     request(&mut b, ty::ENROL, 71, &enrol_payload(CHAIN, &SAFE, 0));
     let (code, why) = parse_error(&answer(&b, 71).unwrap().payload);
     assert_eq!(code, Code::Damaged as u8);
-    assert!(why.contains("before 0.1.3"), "{why}");
+    assert!(why.contains("before 0.1.4"), "{why}");
     // other buttons keep the screen; holding both asks, and erases
     b.button(Right);
     assert_eq!(title(&b), "Older firmware");
@@ -527,6 +527,58 @@ fn keys_of_an_earlier_firmware_are_refused() {
     let id = parse_identity(&answer(&b, 72).unwrap().payload);
     assert_eq!(id.member_key, member_key(&seed).public_key());
     // and it unlocks after a restart
+    let mut b = boot(Shared::from(flash.snapshot()), l);
+    unlock(&mut b, PIN);
+}
+
+/// A board that firmware 0.1.3 set up: this firmware's member key, but the owner of the
+/// implementation before 2026-12-05, which seeds its key trees. Once the PIN is in, the board says
+/// so, signs nothing, and erases when asked; the same words then recover it with this firmware's
+/// owner.
+#[test]
+fn an_owner_of_an_earlier_firmware_is_refused() {
+    use winterlock_board::keys;
+    use winterlock_board::store::{How, Store};
+    let seed = [0x3D; 32];
+    let key = member_key(&seed);
+    let owner_now = owner::owner_address(&key.public_key()).unwrap();
+    // what 0.1.3 computed for this member key (board_flows.json before 07fd892)
+    let earlier_owner = [0x0B; 20];
+    assert_ne!(earlier_owner, owner_now);
+    let flash = Shared::new();
+    {
+        let (mut store, _) = Store::open(flash.clone()).unwrap();
+        let salt = [0x12; 32];
+        store.setup(&seed, How::Setup, &key.public_key(), key.kept_leaves(), &salt, &keys::pin_check(&salt, PIN), &earlier_owner).unwrap();
+    }
+    let l = ledger();
+    let mut b = boot(flash.clone(), l.clone());
+    assert_eq!(title(&b), "Enter PIN");
+    enter_pin(&mut b, PIN);
+    assert_eq!(title(&b), "Older firmware");
+    assert_eq!(text(&b)[1..5], ["Made by firmware", "before 0.1.4, for", "another owner.", "It signs nothing."]);
+    request(&mut b, ty::STATUS, 80, &[]);
+    let st = &answer(&b, 80).unwrap().payload;
+    assert_eq!(st[2 + st[1] as usize], 3);
+    request(&mut b, ty::ENROL, 81, &enrol_payload(CHAIN, &SAFE, 0));
+    let (code, why) = parse_error(&answer(&b, 81).unwrap().payload);
+    assert_eq!(code, Code::Damaged as u8);
+    assert!(why.contains("another owner"), "{why}");
+    b.button(Both);
+    b.button(Both);
+    assert_eq!(title(&b), "Erased");
+    let words: Vec<String> = phrase::to_phrase(&seed).iter().map(|w| w.to_string()).collect();
+    b.button(Right);
+    request(&mut b, ty::RECOVER, 82, &[]);
+    b.button(Right);
+    for w in &words {
+        type_word(&mut b, w);
+    }
+    b.button(Right);
+    enter_pin(&mut b, PIN);
+    enter_pin(&mut b, PIN);
+    let id = parse_identity(&answer(&b, 82).unwrap().payload);
+    assert_eq!((id.member_key, id.owner), (key.public_key(), owner_now));
     let mut b = boot(Shared::from(flash.snapshot()), l);
     unlock(&mut b, PIN);
 }

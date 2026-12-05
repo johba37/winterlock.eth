@@ -37,11 +37,13 @@ use crate::ui::{self, Body, Screen, address_lines, chain_name, short_address, wr
 
 /// Wrong PINs in a row that erase the board.
 pub const PIN_TRIES: u8 = 3;
-/// What a board set up by a firmware before 0.1.3 shows once its PIN is entered: that firmware's
-/// key types had no definer's name (keys.rs), so this one makes other keys from the same seed
-/// and signs nothing with the old ones. Erasing it and recovering from the 24 words gives the
-/// seed this firmware's keys.
-pub const EARLIER_KEYS: &str = "Made by firmware before 0.1.3, with other keys.";
+/// What a board set up by a firmware before 0.1.4 shows once its PIN is entered. Before 0.1.3 the
+/// key types had no definer's name (keys.rs), so this firmware makes another member key from the
+/// same seed. 0.1.3 made the same member key, but computed the owner of the implementation before
+/// 2026-12-05, and key trees are seeded with the owner. Either way the board was set up for
+/// another owner and signs nothing for it. Erasing it and recovering from the 24 words gives the
+/// seed this firmware's member key and owner.
+pub const EARLIER_KEYS: &str = "Made by firmware before 0.1.4, for another owner.";
 pub const PIN_MIN: usize = 4;
 pub const PIN_MAX: usize = 8;
 /// The height of the board's key trees: 1,024 one-time keys, 512 nonces.
@@ -841,8 +843,12 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             let leaves = self.store.member_leaves()?;
             let key = keys::member_key(&root.0, leaves).map_err(|_| StoreError::Damaged)?;
             // the records read back whole, so another member key means another derivation: an
-            // earlier firmware's (keys.rs), whose trees this one would sign wrongly as well
-            if Some(key.public_key()) != self.store.identity().map(|i| i.member_key) {
+            // earlier firmware's (keys.rs), whose trees this one would sign wrongly as well. Another
+            // owner means an earlier firmware's owner contract (0.1.3 and older), which seeds the
+            // trees too.
+            let id = self.store.identity();
+            let pk = key.public_key();
+            if Some(pk) != id.map(|i| i.member_key) || owner::owner_address(&pk).ok() != id.map(|i| i.owner) {
                 return Ok(None);
             }
             Ok(Some(Session { root, key }))
@@ -1151,7 +1157,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 match phase {
                     Phase::Blank => return self.fail(id, Fail::new(Code::NotSetUp, "the board isn't set up")),
                     Phase::Damaged(EARLIER_KEYS) => {
-                        return self.fail(id, Fail::new(Code::Damaged, "the board was set up by a firmware before 0.1.3, with other keys: erase it"));
+                        return self.fail(id, Fail::new(Code::Damaged, "the board was set up by a firmware before 0.1.4, for another owner: erase it"));
                     }
                     Phase::Damaged(_) => return self.fail(id, Fail::new(Code::Damaged, "the board's storage is damaged: erase it")),
                     Phase::Ready => {}

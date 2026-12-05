@@ -373,7 +373,7 @@ fn main() {
     s.take("erased-at-start", &cut);
     let damaged = damaged_board();
     s.take("damaged", &damaged);
-    // a board that a firmware before 0.1.3 set up, once its PIN is in
+    // a board that a firmware before 0.1.4 set up, once its PIN is in
     s.take("older-firmware", &older_firmware_board());
 
     write_all(&out, &s.list);
@@ -411,8 +411,8 @@ fn damaged_board() -> B {
     Board::new(log.flash, P { rng: 3, shown: Vec::new() }, "0.1.0").unwrap()
 }
 
-/// A board set up by a firmware before 0.1.3: its member key from the key type before
-/// winterlock.eth/ (keys.rs), unlocked with its PIN.
+/// A board set up by a firmware before 0.1.4, here one before 0.1.3: its member key from the key
+/// type before winterlock.eth/ (keys.rs), unlocked with its PIN.
 fn older_firmware_board() -> B {
     use winterlock_board::keys;
     use winterlock_board::store::{How, Store};
@@ -426,7 +426,7 @@ fn older_firmware_board() -> B {
     let (mut store, _) = Store::open(SimFlash::new(64)).unwrap();
     let salt = [0x11; 32];
     store.setup(&seed, How::Setup, &old.public_key(), old.kept_leaves(), &salt, &keys::pin_check(&salt, &[1, 2, 3, 4]), &owner).unwrap();
-    let mut b = Board::new(store.with_flash(|f| f.reboot()), P { rng: 4, shown: Vec::new() }, "0.1.3").unwrap();
+    let mut b = Board::new(store.with_flash(|f| f.reboot()), P { rng: 4, shown: Vec::new() }, "0.1.4").unwrap();
     pin(&mut b, &[1, 2, 3, 4]);
     assert_eq!(b.screen().title, "Older firmware");
     b
