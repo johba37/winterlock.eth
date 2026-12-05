@@ -448,7 +448,8 @@ fn owner_constants_and_pinned_addresses() {
     let code = |name: &str| bytes(&c[name]["creation_code"]);
     let verifier = owner::verifier_address(&code("LeanSphincsAsm"));
     let wots_verifier = owner::wots_verifier_address(&code("SharedWotsVerifier"));
-    let implementation = owner::implementation_address(&code("WinterlockOwner"), wots::PARAMS, &verifier, &wots_verifier);
+    let implementation =
+        owner::implementation_address(&code("WinterlockOwner"), wots::PARAMS, &verifier, &wots_verifier, owner::STATELESS_SIG_LEN);
     let factory = owner::factory_address(&code("WinterlockOwnerFactory"), &implementation);
     for (ours, derived, py) in [
         (owner::VERIFIER, verifier, &p["verifier"]),
@@ -459,6 +460,17 @@ fn owner_constants_and_pinned_addresses() {
         assert_eq!(ours, derived);
         assert_eq!(ours, address(py));
     }
+    // the second key type's (D16), which the Python signer doesn't make: derived the same way, with
+    // the leanSphincs-f verifier and its signature length
+    let verifier_f = owner::verifier_f_address(&code("LeanSphincsFAsm"));
+    let implementation_f =
+        owner::implementation_address(&code("WinterlockOwner"), wots::PARAMS, &verifier_f, &wots_verifier, owner::STATELESS_SIG_LEN_F);
+    assert_eq!(owner::VERIFIER_F, verifier_f);
+    assert_eq!(owner::IMPLEMENTATION_F, implementation_f);
+    assert_eq!(owner::FACTORY_F, owner::factory_address(&code("WinterlockOwnerFactory"), &implementation_f));
+    assert_eq!(owner::VERIFIER_F_SALT, keccak256(b"Winterlock.stateless-verifier-f.v1"));
+    assert_eq!(owner::STANDARD_OWNER_SALT, keccak256(b"Winterlock.standard-owner.v1"));
+    assert_eq!(owner::STANDARD_OWNER_CREATION.to_vec(), code("SphincsOwnerAccount"));
 }
 
 #[test]

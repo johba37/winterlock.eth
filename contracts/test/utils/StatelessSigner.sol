@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
+import {StatelessSignerF} from "./StatelessSignerF.sol";
+
 /// @notice A leanSphincs key (keccak256, n = 16, one XMSS layer of height 26, FORS k = 24 a = 10, WOTS+C with
 ///         64 chains of w = 4 and target sum 120): the stateless key of decision D11. The signer keeps a subtree
 ///         of height `b` (a pruned key); the verifier can't tell it from a full key.
@@ -12,6 +14,7 @@ struct StatelessKey {
     bytes32[][] levels; // kept subtree: levels[0] its 2^b WOTS leaves ... levels[b] its root
     bytes32[] surrogates; // siblings above the kept subtree, levels b..25
     bytes32 root; // high 16 bytes
+    uint256 scheme; // what StatelessSigner.sign signs with: SCHEME (leanSphincs, 0) or StatelessSignerF.SCHEME (1)
 }
 
 /// @notice Test signer for the vendored leanSphincs verifier (src/vendor/sphincs-minus/LeanSphincsAsm.sol),
@@ -28,6 +31,8 @@ struct StatelessKey {
 ///         first word that is lo at bits 96..127, hi at bits 72..95, the type byte at bits 64..71.
 library StatelessSigner {
     uint256 internal constant H = 26;
+    /// StatelessKey.scheme of a leanSphincs key
+    uint256 internal constant SCHEME = 0;
     uint256 internal constant K = 24;
     uint256 internal constant A = 10;
     uint256 internal constant V = 64;
@@ -167,8 +172,11 @@ library StatelessSigner {
 
     // --- signing ---
 
-    /// Signs a 32-byte message; returns the 5,684-byte signature
+    /// Signs a 32-byte message; returns the 5,684-byte signature. A key of leanSphincs-f (its scheme set by
+    /// StatelessSignerF.testKey or .key) signs with StatelessSignerF instead: 4,660 bytes.
     function sign(StatelessKey memory k, bytes32 m) internal pure returns (bytes memory sig) {
+        if (k.scheme == StatelessSignerF.SCHEME) return StatelessSignerF.sign(k, m);
+        require(k.scheme == SCHEME, "unknown scheme");
         (bytes32 rho, uint256 idx) = _grind(k, m);
         uint256[] memory u = _forsIndices(k.p, m, rho);
         sig = new bytes(SIG_BYTES + 32); // room for the last 16-byte field's 32-byte store

@@ -14,10 +14,13 @@ import {
   type Collected,
   type QueueItem,
   type SafeView,
+  BOTH_OWNERS,
   collect,
   confirm,
   enrol,
   execute,
+  isMemberOwner,
+  memberOwners,
   parseAddress,
   propose,
   type Rejected,
@@ -142,6 +145,15 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
   )
 }
 
+/** The owner of a signature this device holds (a contract signature names it), else `fallback`. */
+function heldOwner(sig: Hex, fallback: Hex): Hex {
+  try {
+    return parseSignature(sig).owner ?? fallback
+  } catch {
+    return fallback
+  }
+}
+
 export function SafeScreen(props: { chain: number; safe: Address }) {
   const app = useApp()
   const member = useMember()
@@ -223,19 +235,39 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
             <li>The Safe’s owners sign and execute that change as usual.</li>
           </ol>
           <Addr value={member.owner} full />
+          {'standard' in member && member.standard && (
+            <>
+              <p class="small">Or, instead, your standard owner (not both: both would count you twice):</p>
+              <Addr value={member.standard.address} full />
+            </>
+          )}
           <button type="button" class="secondary" data-testid="check-again" onClick={() => setK(k + 1)}>
             Check again
           </button>
         </Panel>
       )}
       {bview && <BoardTreePanel view={bview} chain={props.chain} safe={props.safe} onDone={() => setK(k + 1)} />}
-      {view && view.device.kind !== 'active' && (
+      {view?.both && (
+        <Panel title="You are two owners here" tone="warn" testid="both-owners">
+          <p>{BOTH_OWNERS}</p>
+        </Panel>
+      )}
+      {view?.as?.kind === 'standard' && (
+        <Panel title="Your standard owner signs here" testid="standard-here">
+          <p class="small">
+            This Safe has your standard owner, <code>{view.as.owner}</code>, as an owner. Its key on this device signs: no device certificate or key tree
+            is needed.{' '}
+            {view.standardDeployed ? '' : 'It isn’t deployed on this network yet: the app deploys it before its first signature, paid by your gas account.'}
+          </p>
+        </Panel>
+      )}
+      {view && view.as?.kind !== 'standard' && view.device.kind !== 'active' && (
         <Panel title="This device can’t sign here" tone="warn">
           <p>{view.device.text}</p>
           {(view.device.kind === 'pending' || view.device.kind === 'no-owner') && <a href="#/">Send this device’s certificate from the home screen.</a>}
         </Panel>
       )}
-      {view && view.device.kind === 'active' && (
+      {view && view.as?.kind !== 'standard' && view.device.kind === 'active' && (
         <Panel title="Key tree" tone={view.tree && !low && !gapLine(view.state.nonce, view.tree) ? 'plain' : 'warn'} testid="tree-panel">
           {view.tree ? (
             <p data-testid="tree-state" data-left={view.left}>
@@ -336,7 +368,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
     const r = await act.run((step, signal) =>
       board ? boardConfirm(app.env, board, link.need(), props.chain, props.safe, props.hash, step, { signal }) : confirm(app.env, app.device!, props.chain, props.safe, props.hash, step),
     )
-    if (r) setDone({ text: r.note ?? `Confirmed with your ${r.slot === 0 ? 'first' : 'second and last'} one-time key for this nonce${board ? ', on the board' : ''}.` })
+    if (r) setDone({ text: r.note ?? (r.slot === -1 ? 'Confirmed with your standard owner’s key.' : `Confirmed with your ${r.slot === 0 ? 'first' : 'second and last'} one-time key for this nonce${board ? ', on the board' : ''}.`) })
     setK(k + 1)
   }
   async function doReject() {
@@ -360,7 +392,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
 
   const t = rec ? fromService(rec) : null
   const decoding = t ? decode(t, props.safe) : null
-  const mineValid = col?.sigs.some((s) => s.owner.toLowerCase() === dev.owner.toLowerCase())
+  const mineValid = col?.sigs.some((s) => isMemberOwner(dev, s.owner))
   const ready = col && t && col.sigs.length >= col.threshold && Number(t.nonce) === col.nonce
   return (
     <Screen title="Transaction" back={`/safe/${props.chain}/${props.safe}`} testid="tx">
@@ -405,7 +437,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
           <Panel title="Signatures" testid="signatures">
             {(rec.confirmations ?? []).length === 0 && <p class="muted">None yet.</p>}
             <ul class="list">
-              {[...(rec.confirmations ?? []).map((cf) => ({ owner: cf.owner, signature: cf.signature, held: false })), ...(col?.held ? [{ owner: dev.owner, signature: col.held, held: true }] : [])].map((cf) => {
+              {[...(rec.confirmations ?? []).map((cf) => ({ owner: cf.owner, signature: cf.signature, held: false })), ...(col?.held ? [{ owner: heldOwner(col.held, dev.owner), signature: col.held, held: true }] : [])].map((cf) => {
                 let dev_: number | undefined
                 let verdict: boolean | undefined
                 try {
@@ -419,8 +451,8 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                   <li key={`${cf.owner}${cf.held}`} class="item small">
                     <code>{cf.owner}</code>
                     <span>
-                      {cf.owner.toLowerCase() === dev.owner.toLowerCase() ? 'you' : 'another owner'}
-                      {dev_ !== undefined ? (dev_ === 0 ? ', member key' : `, device ${dev_}`) : ''}
+                      {isMemberOwner(dev, cf.owner) ? (cf.owner.toLowerCase() === dev.owner.toLowerCase() ? 'you' : 'you, standard owner') : 'another owner'}
+                      {dev_ !== undefined && cf.owner.toLowerCase() === dev.owner.toLowerCase() ? (dev_ === 0 ? ', member key' : `, device ${dev_}`) : ''}
                       {cf.held ? ', kept on this device (the service kept an earlier one)' : ''}{' '}
                       {verdict === true ? <span class="tag green">counts</span> : verdict === false ? <span class="tag red">no longer counts</span> : col ? null : '…'}
                     </span>
@@ -489,7 +521,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               {rejected && (
                 <p class="okline" data-testid="rejected" data-hash={rejected.hash}>
                   {rejected.note ??
-                    `${rejected.confirmed ? 'Confirmed the cancel' : 'Proposed a cancel'} at nonce ${rejected.nonce}, signed with your ${rejected.slot === 0 ? 'first' : 'second and last'} one-time key for it${board ? ', on the board' : ''}.`}{' '}
+                    `${rejected.confirmed ? 'Confirmed the cancel' : 'Proposed a cancel'} at nonce ${rejected.nonce}, signed with your ${rejected.slot === -1 ? 'standard owner’s key' : `${rejected.slot === 0 ? 'first' : 'second and last'} one-time key for it`}${board ? ', on the board' : ''}.`}{' '}
                   <a href={`#/safe/${props.chain}/${props.safe}/tx/${rejected.hash}`} data-testid="see-cancel">
                     See the cancel
                   </a>
@@ -567,7 +599,7 @@ export function Send(props: { chain: number; safe: Address }) {
         ? { to: r.token, value: 0n, data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [r.to, r.amount] }) }
         : { to: r.to, value: r.amount, data: '0x' as Hex }
       const ctx = await usableCtx(app.env.db, app.env.core, props.chain)
-      await refusePaymentToOwner(app.env, ctx, props.safe, safeTx({ ...call, nonce: 0n }), board ? board.owner : app.device!.owner)
+      for (const o of board ? [board.owner] : memberOwners(app.device!)) await refusePaymentToOwner(app.env, ctx, props.safe, safeTx({ ...call, nonce: 0n }), o)
       setFails(await safeCallFails(ctx, props.safe, call))
       setReview(r)
     } catch (err) {
@@ -579,7 +611,7 @@ export function Send(props: { chain: number; safe: Address }) {
     const r = await act.run((step, signal) =>
       board ? boardPropose(app.env, board, link.need(), props.chain, props.safe, review!, step, { signal }) : propose(app.env, app.device!, props.chain, props.safe, review!, step),
     )
-    if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. The other owners confirm it in Safe’s app or this app.`, hash: r.hash })
+    if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === -1 ? 'standard owner’s key' : `${r.slot === 0 ? 'first' : 'second'} one-time key for it`}. The other owners confirm it in Safe’s app or this app.`, hash: r.hash })
   }
 
   return (

@@ -15,7 +15,9 @@
 //! - [`derive`]: the member key, device keys and tree secret seeds from a seed
 //! - [`hbkd`]: hash-based key derivation from BIP-39 (draft ERC), library code not used yet
 //!   (feature `hbkd`, on by default)
-//! - [`owner`]: WinterlockOwner v2's digests, signature layouts and addresses
+//! - [`stateless`]: the two stateless key types behind one interface
+//! - [`owner`]: WinterlockOwner v2's digests, signature layouts and addresses, for either key
+//!   type, and the standard owner's address
 //! - [`safe`]: the SafeTx and SafeMessage hashes, from fields
 //! - [`keylog`]: which one-time key may sign what, recorded before it signs
 
@@ -41,6 +43,7 @@ pub mod leansphincs_f;
 pub mod owner;
 pub mod phrase;
 pub mod safe;
+pub mod stateless;
 pub mod u256;
 #[doc(hidden)]
 pub mod wordlist;

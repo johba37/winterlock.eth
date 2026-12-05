@@ -11,9 +11,13 @@ import {IWotsVerifier} from "../../src/interfaces/IWotsVerifier.sol";
 contract FullWinterlockOwner is WinterlockOwner {
     bytes32 internal immutable FULL_KEY;
 
-    constructor(uint256 params, IStatelessVerifier statelessVerifier, IWotsVerifier wotsVerifier, bytes32 key)
-        WinterlockOwner(params, statelessVerifier, wotsVerifier)
-    {
+    constructor(
+        uint256 params,
+        IStatelessVerifier statelessVerifier,
+        IWotsVerifier wotsVerifier,
+        uint256 statelessSigLen,
+        bytes32 key
+    ) WinterlockOwner(params, statelessVerifier, wotsVerifier, statelessSigLen) {
         if (uint256(key) >> 128 == 0 || uint128(uint256(key)) == 0) revert InvalidConfig();
         FULL_KEY = key;
     }
