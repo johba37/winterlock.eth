@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from 'vitest'
 import * as explain from '../src/lib/explain'
+import { FINDING_ORDER, accountFindings } from '../src/lib/findings'
 import { changesFor, classify, verdictOf } from '../src/lib/model'
 import type { AccountReport, Limit, OwnerClass, OwnerFacts, Rotation, RotationKind, SafeReport, Verdict } from '../src/lib/types'
 
@@ -93,7 +94,10 @@ function everything(): string[] {
   for (const l of LIMITS) out.push(explain.limitText(l))
   for (const k of ROTATION_KINDS) out.push(explain.rotationTitle(k), explain.rotationMeaning(k))
   for (const [, r] of ROTATIONS) out.push(explain.rotationText(r))
-  for (const a of ACCOUNTS) out.push(...explain.accountText(a), ...explain.accountScopeNotes(a))
+  for (const a of ACCOUNTS) out.push(...explain.accountText(a), ...explain.accountScopeNotes(a), explain.accountLine(a))
+  for (const a of ACCOUNTS) for (const f of accountFindings(a)) out.push(explain.findingTitle(f.id), explain.findingLine(f, 1, 'account'))
+  for (const [, r] of CASES) out.push(explain.verdictLine(r))
+  for (const id of FINDING_ORDER) out.push(explain.findingTitle(id))
   return out
 }
 

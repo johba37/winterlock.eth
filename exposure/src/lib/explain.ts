@@ -4,6 +4,7 @@
 import { type Address, formatUnits } from 'viem'
 import { chainById } from './chains'
 import { nameOf } from './known'
+import type { Finding, FindingId } from './findings'
 import { exposingCount, nestedClass } from './model'
 import type { AccountReport, Change, Limit, OwnerClass, OwnerFacts, RotationKind, SafeReport, Verdict, VerdictKind } from './types'
 
@@ -401,4 +402,115 @@ export function amount(value: bigint, decimals: number, max = 6): string {
   const frac = f.slice(0, max).replace(/0+$/, '')
   if (!frac && f.length > 0 && /[1-9]/.test(f) && i === '0') return `less than 0.${'0'.repeat(max - 1)}1`
   return frac ? `${int}.${frac}` : int
+}
+
+// --- the short forms: one sentence for the answer, one line per finding (DESIGN.md) ---
+
+/** The answer for a Safe in one sentence; verdictText has the full reasoning. */
+export function verdictLine(r: SafeReport): string {
+  const v = r.verdict
+  const needs = v.owners === 1 ? 'This Safe has one owner' : v.threshold === v.owners ? `This Safe needs all ${v.owners} of its owners` : `This Safe needs ${v.threshold} of its ${v.owners} owners`
+  switch (v.kind) {
+    case 'exposed':
+      if (v.owners === 1) return `${needs}, and its public key is known.`
+      return `${needs}, and ${v.exposed === 1 ? '1 owner’s public key is' : `${v.exposed} owners’ public keys are`} known: enough to reach the threshold.`
+    case 'exposed-as-owners-sign':
+      return `${needs}. Its elliptic-curve owners can reach that alone, and each one’s public key becomes known when it signs.`
+    case 'protected':
+      if (v.owners === 1) return `${needs}, and it is hash-based.`
+      return `${needs}, and every set of owners that reaches the threshold includes a hash-based owner.`
+    case 'cannot-tell': {
+      const reason = v.reasons[0]
+      if (reason === 'unofficial-safe') return 'This contract answers like a Safe, but isn’t made of Safe’s official contracts.'
+      if (reason === 'no-threshold') return 'Its threshold is 0: the Safe was never set up.'
+      if (reason === 'unknown-owners') return `${needs}, and the check can’t classify ${plural(v.unknown, 'owner')} that could make the difference.`
+      return `${plural(v.modules, 'module')} ${isAre(v.modules)} enabled, which can act without the owners.`
+    }
+  }
+}
+
+/** The answer for an address that isn't a Safe, in one sentence; accountText has the rest. */
+export function accountLine(r: AccountReport): string {
+  const chain = chainById(r.chainId)?.name ?? `chain ${r.chainId}`
+  const f = r.facts
+  switch (f.kind) {
+    case 'key':
+      return f.nonce > 0
+        ? 'One elliptic-curve key signs for this account, and its public key is known.'
+        : `No code and no transaction on ${chain}: a key that hasn’t signed here, or an account not deployed on ${chain}.`
+    case 'delegated-key':
+      return 'One elliptic-curve key signs for this account and its public key is known; an EIP-7702 delegation adds its delegate’s code.'
+    case 'winterlock':
+      return 'A Winterlock owner: a Safe owner that signs with hash-based keys only.'
+    case 'standard':
+      return r.class === 'hash-based' ? 'A standard owner: a Safe owner that signs with one hash-based key.' : 'A standard owner whose verifier or frame module the check can’t judge.'
+    case 'passkey':
+      return 'A passkey signer: its elliptic-curve public key is stored on the chain.'
+    case 'passkey-shared':
+      return f.configured ? 'A shared passkey signer: its elliptic-curve public key is stored on the chain.' : 'A shared passkey signer with no key set up: it can’t sign until one is.'
+    case 'contract':
+      return 'A contract the check doesn’t recognise: who can sign for it depends on its code.'
+    case 'unread':
+      return 'The RPC endpoint didn’t answer for this address.'
+    default:
+      return ownerEvidence(f, r.chainId)
+  }
+}
+
+export function findingTitle(id: FindingId): string {
+  switch (id) {
+    case 'private-key-known':
+      return 'Private key known'
+    case 'signed-on-chain':
+      return 'Signed on the chain'
+    case 'signed-in-public':
+      return 'Signed in public, off the chain'
+    case 'written-in':
+      return 'Written in at setup'
+    case 'same-key':
+      return 'Same key elsewhere'
+    case 'another-way-in':
+      return 'Another way in'
+  }
+}
+
+/** "1 owner has", "3 owners, 2 of them in nested Safes, have". */
+function owners(items: Finding['items'], has: [string, string]): string {
+  const k = items.length
+  const nested = items.filter((i) => i.via.length > 0).length
+  const where = nested === 0 ? '' : nested === k ? (k === 1 ? ' of a nested Safe' : ' of nested Safes') : `, ${nested} of them in nested Safes,`
+  return `${plural(k, 'owner')}${where} ${k === 1 ? has[0] : has[1]}`
+}
+
+/** A finding in one line. `top` is what was looked up: a Safe, or another address. */
+export function findingLine(f: Finding, chainId: number, top: 'safe' | 'account'): string {
+  const chain = chainById(chainId)?.name ?? `chain ${chainId}`
+  const items = f.items
+  switch (f.id) {
+    case 'private-key-known':
+      return 'The private key itself is public.'
+    case 'signed-on-chain':
+      if (top === 'account') return `${plural(items[0].count ?? 0, 'transaction')} sent on ${chain}; its public key can be computed from any of them.`
+      return `${owners(items, ['has', 'have'])} sent transactions on ${chain}; ${items.length === 1 ? 'its public key' : 'their public keys'} can be computed from them.`
+    case 'signed-in-public':
+      return `${owners(items, ['has', 'have'])} signed for this Safe at Safe’s Transaction Service, where anyone can read the signatures.`
+    case 'written-in':
+      if (top === 'account') return 'Its elliptic-curve public key is stored on the chain.'
+      return `${owners(items, ['is a passkey', 'are passkeys'])}: ${items.length === 1 ? 'its elliptic-curve public key is' : 'their elliptic-curve public keys are'} stored on the chain.`
+    case 'same-key':
+      return 'The same key signs for other accounts.'
+    case 'another-way-in': {
+      const parts: string[] = []
+      const of = (w: string) => items.filter((i) => i.way === w)
+      const modules = of('modules').reduce((n, i) => n + (i.count ?? 0), 0)
+      if (modules > 0) parts.push(`${plural(modules, 'module')} ${isAre(modules)} enabled, and the check doesn’t analyse what ${modules === 1 ? 'it' : 'they'} can do.`)
+      if (of('unofficial-safe').length > 0) parts.push(of('unofficial-safe').some((i) => i.via.length > 0) ? 'A nested Safe isn’t made of Safe’s official contracts.' : 'It isn’t made of Safe’s official contracts.')
+      const unknown = of('unknown-signer').length
+      if (unknown > 0) parts.push(top === 'account' ? 'Its code isn’t one the check recognises.' : `${plural(unknown, 'owner')} ${unknown === 1 ? 'is a contract' : 'are contracts'} the check doesn’t recognise or couldn’t read.`)
+      if (of('delegation').length > 0) parts.push('An EIP-7702 delegation runs its delegate’s code for the key.')
+      if (of('unknown-verifier').length > 0) parts.push('Its verifier isn’t one the check knows.')
+      if (of('frame-module').length > 0) parts.push('A frame module can sign for it through EIP-8141 transactions.')
+      return parts.join(' ')
+    }
+  }
 }
