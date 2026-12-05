@@ -1,13 +1,20 @@
-//! Signs messages with leanVM's leanSPHINCS and writes, for each signature and for copies of it with one bit of the
-//! input flipped, the verifier's input (key | message | signature) and leanVM's own `verify` verdict. The Forge test
-//! (test/LeanSphincsProtocolVerifier.t.sol) checks that the contract gives every case leanVM's verdict.
+//! Signs with leanVM's leanSPHINCS, for the Forge tests of the protocol key type.
 //!
-//! usage: leansphincs-protocol-signer <keys> <messages per key> <flips per signature> <out.json>
+//! usage: leansphincs-protocol-signer diff <keys> <messages per key> <flips per signature> <out.json>
+//!        leansphincs-protocol-signer owner <out.json> <keys> [<key>:<digest> ...]
+//!
+//! `diff` writes, for each signature and for copies of it with one bit of the input flipped, the verifier's input
+//! (key | message | signature) and leanVM's own `verify` verdict: test/LeanSphincsProtocolVerifier.t.sol checks that
+//! the contract gives every case leanVM's verdict.
+//!
+//! `owner` writes the public keys of the first <keys> owner keys and their signatures of the given digests (32 bytes,
+//! hex): test/ProtocolKeyOwner.t.sol and test/integration/SafeProtocolKeyOwner.t.sol take their signatures from it.
+//! owner-fixture.sh asks the tests which digests they need.
 //!
 //! Everything is derived from fixed labels, so a run is reproducible: key i's secret is
-//! keccak256("leansphincs protocol vectors, key" | BE32(i)), message j of key i keccak256("... message" | BE32(i) |
-//! BE32(j)) (the first two of every key are the zero message and all ones), and the flipped bits come from
-//! keccak256("... flip" | BE32(i) | BE32(j) | BE32(f)).
+//! keccak256("leansphincs protocol vectors, key" | BE32(i)) (an owner key's: "..., owner key"), message j of key i
+//! keccak256("... message" | BE32(i) | BE32(j)) (the first two of every key are the zero message and all ones), and
+//! the flipped bits come from keccak256("... flip" | BE32(i) | BE32(j) | BE32(f)).
 
 use lean_sphincs::{LeanSphincsPublicKey, LeanSphincsSignature, key_gen, sign, verify};
 use std::fmt::Write as _;
@@ -40,16 +47,77 @@ fn lean_vm_verify(input: &[u8]) -> bool {
     verify(&pk, &msg, &sig)
 }
 
+const COMMIT: &str = "f26be5b12a353776deca4bd44c5834c9bc773691";
+
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    assert!(
-        args.len() == 5,
-        "usage: leansphincs-protocol-signer <keys> <messages per key> <flips per signature> <out.json>"
+    match args.get(1).map(String::as_str) {
+        Some("diff") if args.len() == 6 => diff(&args[2..]),
+        Some("owner") if args.len() >= 4 => owner(&args[2..]),
+        _ => panic!(
+            "usage: leansphincs-protocol-signer diff <keys> <messages per key> <flips per signature> <out.json>\n       \
+             leansphincs-protocol-signer owner <out.json> <keys> [<key>:<digest> ...]"
+        ),
+    }
+}
+
+fn parse_hex32(s: &str) -> [u8; 32] {
+    let s = s.strip_prefix("0x").unwrap_or(s);
+    assert!(s.len() == 64, "a digest is 32 bytes of hex: {s}");
+    core::array::from_fn(|i| u8::from_str_radix(&s[2 * i..2 * i + 2], 16).unwrap())
+}
+
+/// The owner keys' public keys and their signatures of the requested digests
+fn owner(args: &[String]) {
+    let keys: u32 = args[1].parse().unwrap();
+    let secrets: Vec<[u8; 32]> = (0..keys).map(|i| h("owner key", &[i])).collect();
+    let publics: Vec<String> = secrets
+        .iter()
+        .map(|sk| hex(&key_gen(sk).to_bytes()))
+        .collect();
+    let mut requests: Vec<(u32, [u8; 32])> = args[2..]
+        .iter()
+        .map(|r| {
+            let (k, d) = r.split_once(':').expect("<key>:<digest>");
+            let k: u32 = k.parse().unwrap();
+            assert!(k < keys, "key {k} of {keys}");
+            (k, parse_hex32(d))
+        })
+        .collect();
+    requests.sort();
+    requests.dedup();
+    let signatures: Vec<String> = requests
+        .iter()
+        .map(|(k, digest)| {
+            let sig = sign(&secrets[*k as usize], digest).to_bytes();
+            let pk = key_gen(&secrets[*k as usize]);
+            assert!(verify(&pk, digest, &LeanSphincsSignature::from_bytes(&sig)));
+            eprintln!("key {k}, digest {}", hex(digest));
+            format!(
+                "{{\"key\":{k},\"digest\":\"{}\",\"signature\":\"{}\"}}",
+                hex(digest),
+                hex(&sig)
+            )
+        })
+        .collect();
+    let doc = format!(
+        "{{\n \"source\": \"leanEthereum/leanVM {COMMIT}, crates/lean_sphincs: key_gen and sign, run by \
+         contracts/tools/leansphincs-protocol/owner-fixture.sh; key i's secret is keccak256('leansphincs protocol \
+         vectors, owner key' | BE32(i))\",\n \"commit\": \"{COMMIT}\",\n \"keys\": [\n  \"{}\"\n ],\n \
+         \"signatures\": [\n  {}\n ]\n}}\n",
+        publics.join("\",\n  \""),
+        signatures.join(",\n  ")
     );
+    std::fs::write(&args[0], doc).unwrap();
+    eprintln!("{keys} keys, {} signatures", signatures.len());
+}
+
+/// Signatures with and without a flipped bit, and leanVM's verdicts
+fn diff(args: &[String]) {
     let (keys, messages, flips): (u32, u32, u32) = (
+        args[0].parse().unwrap(),
         args[1].parse().unwrap(),
         args[2].parse().unwrap(),
-        args[3].parse().unwrap(),
     );
 
     let mut signatures = Vec::new();
@@ -86,15 +154,15 @@ fn main() {
             eprintln!("key {i}, message {j}");
         }
     }
-    let commit = "f26be5b12a353776deca4bd44c5834c9bc773691";
+    let commit = COMMIT;
     let doc = format!(
         "{{\n \"source\": \"leanEthereum/leanVM {commit}, crates/lean_sphincs: sign and verify, run by \
-         contracts/tools/leansphincs-protocol/signer {keys} {messages} {flips}; an input is key | message | signature; \
+         contracts/tools/leansphincs-protocol/signer diff {keys} {messages} {flips}; an input is key | message | signature; \
          a case flips one bit of the input (bit -1: none, bit b: byte b / 8, mask 0x80 >> b % 8) and gives leanVM's \
          verdict (1 verifies, 0 doesn't)\",\n \"commit\": \"{commit}\",\n \"inputs\": [\n  \"{}\"\n ],\n \"cases\": [\n  {}\n ]\n}}\n",
         signatures.join("\",\n  \""),
         cases.join(",\n  ")
     );
-    std::fs::write(&args[4], doc).unwrap();
+    std::fs::write(&args[3], doc).unwrap();
     eprintln!("{} signatures, {} cases", signatures.len(), cases.len());
 }

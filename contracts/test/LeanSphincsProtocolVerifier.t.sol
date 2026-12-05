@@ -3,7 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Test, console} from "forge-std/Test.sol";
 import {LeanSphincsProtocolVerifier} from "../src/protocol/LeanSphincsProtocolVerifier.sol";
-import {LeanSphincsProtocol} from "../src/protocol/LeanSphincsProtocol.sol";
+import {ProofCheck} from "../src/protocol/ProofCheck.sol";
 
 /// leanVM's verify vectors for leanSPHINCS (test/fixtures/leansphincs-protocol-verify.json, from leanEthereum/leanVM
 /// f26be5b): every case gets leanVM's answer. Three verify, nineteen don't (a bit flipped in each field, a zeroed FORS
@@ -54,7 +54,7 @@ contract LeanSphincsProtocolVerifierTest is Test {
         );
     }
 
-    /// The library: true only for the valid cases, false (not a revert) for the rest.
+    /// ProofCheck: true only for the valid cases, false (not a revert) for the rest.
     function test_library() public view {
         for (uint256 i = 0; i < CASES; i++) {
             (string memory name, bytes memory input, uint256 result) = _case(i);
@@ -74,7 +74,7 @@ contract LeanSphincsProtocolVerifierTest is Test {
     }
 
     function viaLibrary(bytes32 key, bytes32 message, bytes calldata sig) external view returns (bool) {
-        return LeanSphincsProtocol.verify(address(verifier), key, message, sig);
+        return ProofCheck.check(address(verifier), key, message, sig);
     }
 
     /// The gas of a verification: the call's execution, without calldata.

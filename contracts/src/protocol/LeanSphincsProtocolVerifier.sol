@@ -245,6 +245,8 @@ contract LeanSphincsProtocolVerifier {
                 let t := or(shl(224, layer), shl(128, idx))
                 let ok
                 h, ok := wotsLeaf(h, q, or(t, shl(64, leaf)))
+                // a counter that gives no codeword: refused as early as leanVM refuses it
+                // forge-lint: disable-next-line(require-revert-in-loop)
                 if iszero(ok) { revert(0, 0) }
                 q := add(q, add(COUNTER_LEN, mul(V, N)))
                 // the path: the node at height y has key pair 0, height y and index leaf >> y; the value goes left

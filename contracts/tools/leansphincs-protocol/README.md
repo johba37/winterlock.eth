@@ -1,4 +1,4 @@
-# The protocol verifier's vectors
+# The protocol key type's vectors
 
 `LeanSphincsProtocolVerifier` (`src/protocol/`) checks leanVM's leanSPHINCS, the key type of EIP-8141's protocol
 verifier. Its tests (`test/LeanSphincsProtocolVerifier.t.sol`) give it two sets of cases, both from leanVM at
@@ -14,9 +14,21 @@ To make them again (Rust, Python 3; `signer/` fetches leanVM at that commit):
 git clone https://github.com/leanEthereum/leanVM && git -C leanVM checkout f26be5b12a353776deca4bd44c5834c9bc773691
 python3 vectors.py leanVM/crates/lean_sphincs/tests/lean_sphincs/ethlib f26be5b12a353776deca4bd44c5834c9bc773691 \
   ../../test/fixtures/leansphincs-protocol-verify.json
-cd signer && cargo run --release -- 2 4 8 ../../../test/fixtures/leansphincs-protocol-diff.json
+cd signer && cargo run --release -- diff 2 4 8 ../../../test/fixtures/leansphincs-protocol-diff.json
 ```
 
 The arguments are keys, messages per key and flipped bits per signature. A larger set runs the same test without
 being committed: write it into `test/fixtures/` under another name and name it in `LEANSPHINCS_PROTOCOL_DIFF`
 (4 keys x 64 messages x 8 flips takes about a minute to sign and about as long to test).
+
+## The owner's signatures
+
+`ProtocolKeyOwner` (`src/protocol/`) is tested with keys of that type (`test/ProtocolKeyOwner.t.sol`,
+`test/integration/SafeProtocolKeyOwner.t.sol`). Forge can't sign with them, so the signatures come from
+`test/fixtures/leansphincs-protocol-owner.json`, which `owner-fixture.sh` writes with `signer/` ("owner" mode). A
+digest binds the owner's address, which depends only on the order of the tests' deployments; a test that lacks a
+signature logs `SIGN <key>:<digest>` and fails. After a change to a digest or to that order:
+
+```
+./owner-fixture.sh    # runs the owner tests, signs what they ask for, until they ask for nothing new
+```

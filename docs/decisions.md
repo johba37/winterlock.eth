@@ -2016,7 +2016,7 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - The user's `setContenthash` on winterlock.eth's resolver points app.winterlock.eth at it (transaction `0xa367467101275e2ce89c7394c57292ebf6633ac423a6b775157a4d20862917bd`, block 26,566,184, 55,641 gas). Right after it, `app.winterlock.eth.limo` served that hash, its 21 files equal to the build, and it loaded in headless Chromium.
   - Until the board runs 0.1.4, the app refuses it and says to update its firmware. The build of `102d703` stays reachable as the earlier version.
 
-**2026-12-05: a verifier for the protocol's leanSPHINCS** (`contracts/src/protocol/LeanSphincsProtocolVerifier.sol`, `LeanSphincsProtocol.sol`; `contracts/tools/leansphincs-protocol/`; test `contracts/test/LeanSphincsProtocolVerifier.t.sol`, fixtures `leansphincs-protocol-verify.json`, `leansphincs-protocol-diff.json`)
+**2026-12-05: a verifier for the protocol's leanSPHINCS** (`contracts/src/protocol/LeanSphincsProtocolVerifier.sol`, `ProofCheck.sol`; `contracts/tools/leansphincs-protocol/`; test `contracts/test/LeanSphincsProtocolVerifier.t.sol`, fixtures `leansphincs-protocol-verify.json`, `leansphincs-protocol-diff.json`)
 
 - **Why:**
   - EIP-8141's update of 2026-12-05 (EIPs#12714) adds proof frames and a protocol verifier for leanSPHINCS, `LEANSPHINCS_VERIFIER` (address `0x81a3`, provisional), which the `HASCLAIM` opcode asks. A proof frame's data is key (32 bytes) | message (32 bytes) | signature.
@@ -2034,7 +2034,7 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - So it is also an EIP-8141 contract verifier, for which a claim holds if and only if the call succeeds, whatever it returns. A first version returned 0 for a signature that doesn't verify, which a proof frame would have taken as a valid claim.
   - Its code reads only its calldata, as a proof frame's pure context requires. A test scans the runtime code (1,650 bytes) for the instructions that halt there.
   - A zero message is the zero message here. The protocol reads it as the transaction's signature hash; what a message stands for is the caller's business.
-  - `LeanSphincsProtocol.verify(verifier, key, message, signature)` calls it and returns false for a revert. The library is in its own file, so a contract that uses it isn't compiled via-IR with the verifier.
+  - `ProofCheck.check(verifier, key, message, proof)` calls any such contract verifier as a proof frame does, and is true only when the call succeeds and returns the word 1 (an address without code succeeds on any input). The library is in its own file, so a contract that uses it isn't compiled via-IR with the verifier.
   - The code is new, not vendored. Its memory layout follows sphincs.art's generated verifiers (`evm/gen.py` at `60e1821`, MIT or Apache-2.0): hash values are words whose first 16 bytes count, and a sibling is copied from calldata to the side the index bit names.
 - **Checks:**
   - **leanVM's 26 verify vectors** (`ethlib/verify`, converted by `vectors.py`, each case with its file's sha256 from leanVM's `SHA256SUMS`). Three verify, 19 don't (a bit flipped in each field, a zeroed FORS secret or top sibling, another key, message, PK.seed or PK.root), and four of another length are rejected. The contract returns 1 for the three and reverts on the 23.
@@ -2046,7 +2046,55 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
 - **Gas.** From a calling contract with the verifier warm, a verification's execution costs 95,467 to 95,587 gas for the three valid vectors. Calldata is not included (7,804 bytes).
   - Without via-IR it costs 100.7K. With the FORS levels and the path step as Yul functions it cost 108K, since the optimizer didn't inline them; with loops throughout, 126K.
   - sphincs.art's verifier for the same parameters (`SignerU30`, every chain written out) measures 75,793. Its digest hashes the key, the message and R in another order, so it doesn't check these signatures. This contract keeps the chains in a loop.
-- **Not done:** a deployment; the owner; a comparison with any client's implementation of `LEANSPHINCS_VERIFIER`.
+- **Not done:** a deployment; a comparison with any client's implementation of `LEANSPHINCS_VERIFIER`. The owner: the next entry.
+
+**2026-12-05: an owner for the protocol's key type, which can switch to the protocol's check** (`contracts/src/protocol/ProtocolKeyOwner.sol`, `ProtocolKeyOwnerFactory.sol`, `IClaimChecker.sol`, `ProofCheck.sol`; `contracts/tools/leansphincs-protocol/owner-fixture.sh`; tests `contracts/test/ProtocolKeyOwner.t.sol`, `integration/SafeProtocolKeyOwner.t.sol`, fixture `leansphincs-protocol-owner.json`)
+
+- **Why:** one key and one address, before EIP-8141's fork and after it.
+  - Before the fork, a contract verifier checks the key's signature. After it, the protocol checks the same signature in a proof frame, and the owner only asks whether it did.
+  - The owners so far can't take the second step. SphincsOwnerAccount fixes its verifier and frame module at deployment, and WinterlockOwner fixes its key type.
+- **Decided by the user (2026-12-05):**
+  - **The key names a checker later.** The owner holds neither `HASCLAIM` nor the protocol verifier's address, since both are provisional. A checker deployed after the fork asks `HASCLAIM`, and the key signs once to name it. The contract verifier stays for checks outside a transaction (a login, an order a website checks), which no claim answers.
+  - **The key is replaceable.** One update signed by the old key sets a new key, from the same words, at the same address. The promise is "never new words, never a new address", not "never a new key".
+- **The owner:**
+  - **The signer** is a verifier and a key, as a proof frame's claim names them, plus an optional checker.
+    - The first verifier and key are in the proxy's code (factory, CREATE2, the key as the salt), so the address follows from them alone.
+    - After the first update, the signer is in the proxy's storage.
+  - **`update(verifier, key, checker, signature)`** names a checker, replaces the key, or both.
+    - The verifier changes with the key, since another parameter set needs another verifier.
+    - The current key signs `updateDigest`, which binds the owner, the chain and the number of updates so far, so a signed update counts once. Anyone may send it.
+  - **EIP-1271, in both forms.** The key signs `messageDigest(hash)`, bound to the owner and the chain. Its domain differs from the update's, so neither signature passes as the other.
+  - **Two signature kinds:**
+    - `[0x01][proof]` goes through the contract verifier. `ProofCheck` calls it as a proof frame does, on key | digest | proof, and requires success and the word 1.
+    - `[0x02]` is a claim: the checker must answer true for exactly (key, digest). Without a checker, no claim counts.
+    - The checker gets 50,000 gas. A checker that halts, as `HASCLAIM` might outside a frame transaction, can't take the rest of the transaction's gas.
+  - **After the fork,** a Safe transaction would carry a proof frame (`LEANSPHINCS_VERIFIER`, key, `messageDigest(safeTxHash)`, signature) and give the owner the one-byte claim in the Safe's signatures.
+- **Checks:**
+  - **Eight unit tests:**
+    - Deployment: the address, and the factory's checks.
+    - Both EIP-1271 forms accept the key's signature. Refused: another hash, a flipped bit, a byte more or less, other kinds, a signature of the bare hash, another owner with the same signer, another chain, and the implementation.
+    - A claim without a checker is refused.
+    - Naming a checker: claims count for exactly the key and digest the checker vouches for. The update can't be sent twice, and the signature path stays. An update authorized by a claim works. A halting checker costs 63,213 gas in the owner's frame.
+    - Replacing the key: the old key neither signs nor updates, the new one signs, and the address stays.
+    - What an update must carry.
+  - **Six Safe tests,** on v1.4.1 and v1.5.0, with a 1-of-1 Safe of the owner:
+    - A transfer signed through the contract verifier, which is refused at the next nonce.
+    - The same transfer as a claim, after the key named a mock checker; without the claim it is refused.
+    - An app's message through the fallback handler.
+  - **Signatures** come from leanVM's signer: 10 of them, by 2 keys, written by `owner-fixture.sh`.
+  - **The whole Forge suite:** 497 tests pass, 12 are skipped (the live-network ones), none fail. Lint is clean on the new files.
+- **Gas:**
+  - `isValidSignature` with a signature: 107,304 in the owner's frame, the verifier's 95.5K among it.
+  - A Safe transfer signed that way, as a transaction: 351,186 (v1.5.0) and 352,689 (v1.4.1), with base gas and the 7.9 KB of calldata included.
+  - The same transfer with a claim: 116,412 and 117,856. That leaves out the proof frame, which after the fork adds the signature's 7,740 bytes and the protocol verifier's 13,200 gas.
+- **Not tried:** the protocol half.
+  - No network runs EIP-8141's proof frames yet; Daisugi runs the older format.
+  - What `HASCLAIM` does outside a frame transaction is unspecified.
+  - The tests' checker is a mock.
+- **Not done:**
+  - A deployment.
+  - The app and the board: the key from the words, which waits for locked parameters.
+  - The owner as an EIP-8141 sender.
 
 ## Integration notes: Kernel v3.3
 
