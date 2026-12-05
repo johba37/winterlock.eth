@@ -85,7 +85,7 @@
  "verifiers": [
   {
    "name": "LeanSphincsAsm",
-   "keyType": "winterlock.eth/leanSPHINCS-keccak/b10",
+   "scheme": "leanSphincs",
    "build": "winterlock",
    "length": 4068,
    "codeHash": "0x784b4f1ba9f51f92a0686e72c15622a07fd2c04f5d1693bebfb495ad18df4fe5",
@@ -99,7 +99,7 @@
   },
   {
    "name": "LeanSphincsFAsm",
-   "keyType": "winterlock.eth/leanSPHINCS-f-keccak/b13",
+   "scheme": "leanSphincs-f",
    "build": "winterlock",
    "length": 3878,
    "codeHash": "0xb59b6b76b48e044cf44e6932e23214a38182eb7e15227823efcabf4f633a71ae",
@@ -113,7 +113,7 @@
   },
   {
    "name": "LeanSphincsFAsm",
-   "keyType": "winterlock.eth/leanSPHINCS-f-keccak/b13",
+   "scheme": "leanSphincs-f",
    "build": "upstream",
    "length": 3701,
    "codeHash": "0x0b8fcb8c92f8fa67f8c9a0218b460268f360fa043146ec4f4da643539f99178f",
@@ -127,7 +127,7 @@
   },
   {
    "name": "LeanSphincsAsm",
-   "keyType": "winterlock.eth/leanSPHINCS-keccak/b10",
+   "scheme": "leanSphincs",
    "build": "upstream",
    "length": 3827,
    "codeHash": "0x202febe038b47f47ce154774d95e2b34183c815c80f3186b34bc3fbd9b8e1e42",

@@ -273,7 +273,7 @@ async function readOwner(ctx: Context, safe: Address, owner: Address, depth: num
     const vc = await settled(client.getCode({ address: standard.verifier, blockNumber }))
     if (!vc.ok) return { kind: 'unread', error: short(vc.error) }
     const v = statelessVerifierOf((vc.value ?? '0x') as Hex)
-    return { kind: 'standard', ...standard, verifierKind: v && { name: v.name, keyType: v.keyType } }
+    return { kind: 'standard', ...standard, verifierKind: v && { name: v.name, scheme: v.scheme } }
   }
   if (isAddressEqual(owner, PASSKEY_SHARED_SIGNER)) {
     const r = await settled(client.readContract({ address: owner, abi: SHARED_SIGNER_ABI, functionName: 'getConfiguration', args: [safe], blockNumber }))

@@ -39,7 +39,7 @@ describe('the tables', () => {
     expect(STATELESS_VERIFIERS.length).toBe(V.verifiers.length)
     for (const [i, v] of V.verifiers.entries()) {
       expect(keccak256(v.code)).toBe(v.codeHash)
-      expect(STATELESS_VERIFIERS[i]).toEqual({ name: v.name, keyType: v.keyType, build: v.build, length: (v.code.length - 2) / 2, codeHash: v.codeHash })
+      expect(STATELESS_VERIFIERS[i]).toEqual({ name: v.name, scheme: v.scheme, build: v.build, length: (v.code.length - 2) / 2, codeHash: v.codeHash })
     }
     // every deployment the vectors record names a verifier of its own build's leanSphincs-f
     for (const [build, o] of Object.entries(V.owners) as [string, any][]) {
@@ -83,7 +83,7 @@ describe('standardOwnerOf', () => {
 describe('statelessVerifierOf', () => {
   it('knows each recorded verifier build, with any metadata, and nothing a byte off', () => {
     for (const v of V.verifiers) {
-      expect(statelessVerifierOf(`${v.code}${METADATA}` as Hex)).toMatchObject({ name: v.name, build: v.build, keyType: v.keyType })
+      expect(statelessVerifierOf(`${v.code}${METADATA}` as Hex)).toMatchObject({ name: v.name, build: v.build, scheme: v.scheme })
       expect(statelessVerifierOf(v.code)).toBeNull()
       expect(statelessVerifierOf(`${v.code.slice(0, -2)}${v.code.endsWith('00') ? '01' : '00'}${METADATA}` as Hex)).toBeNull()
     }

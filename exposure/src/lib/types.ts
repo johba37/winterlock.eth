@@ -39,7 +39,7 @@ export type OwnerFacts =
       build: 'winterlock' | 'upstream'
       key: Hex
       verifier: Address
-      verifierKind: { name: string; keyType: string } | null
+      verifierKind: { name: string; scheme: 'leanSphincs' | 'leanSphincs-f' } | null
       frameModule: Address
     }
   /** Safe's passkey signer: a P-256 key whose public key (x, y) is in the contract's code. */

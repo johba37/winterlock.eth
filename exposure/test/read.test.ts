@@ -79,7 +79,7 @@ describe('owners and verdicts', () => {
       build: 'winterlock',
       key: KEYS[0].toLowerCase(),
       verifier: VERIFIER_F,
-      verifierKind: { name: 'LeanSphincsFAsm', keyType: 'winterlock.eth/leanSPHINCS-f-keccak/b13' },
+      verifierKind: { name: 'LeanSphincsFAsm', scheme: 'leanSphincs-f' },
       frameModule: '0x0000000000000000000000000000000000000000',
     })
     expect(facts(r, 1, 'standard').build).toBe('upstream')

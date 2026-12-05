@@ -15,6 +15,7 @@
 // are recorded; test/live.test.ts re-reads those deployments when EXPOSURE_LIVE=1.
 
 import { type Address, type Hex, getAddress, keccak256 } from 'viem'
+import type { WinterlockKeyType } from './winterlock'
 
 export type StandardBuild = 'winterlock' | 'upstream'
 
@@ -45,8 +46,8 @@ export const STANDARD_OWNER_BUILDS: readonly StandardOwnerBuild[] = [
 
 export interface StatelessVerifier {
   name: string
-  /** ERC-8499 key type of the keys it verifies */
-  keyType: string
+  /** the signature scheme it verifies; how the keys were made is the signer's matter, not the verifier's */
+  scheme: WinterlockKeyType
   build: StandardBuild
   length: number
   /** keccak256 of its runtime code without the CBOR metadata */
@@ -55,10 +56,10 @@ export interface StatelessVerifier {
 
 /** Known builds of the leanSphincs verifiers: `verify(bytes32 pkSeed, bytes32 pkRoot, bytes32 message, bytes sig)`. */
 export const STATELESS_VERIFIERS: readonly StatelessVerifier[] = [
-  { name: 'LeanSphincsAsm', keyType: 'winterlock.eth/leanSPHINCS-keccak/b10', build: 'winterlock', length: 4068, codeHash: '0x784b4f1ba9f51f92a0686e72c15622a07fd2c04f5d1693bebfb495ad18df4fe5' },
-  { name: 'LeanSphincsFAsm', keyType: 'winterlock.eth/leanSPHINCS-f-keccak/b13', build: 'winterlock', length: 3878, codeHash: '0xb59b6b76b48e044cf44e6932e23214a38182eb7e15227823efcabf4f633a71ae' },
-  { name: 'LeanSphincsFAsm', keyType: 'winterlock.eth/leanSPHINCS-f-keccak/b13', build: 'upstream', length: 3701, codeHash: '0x0b8fcb8c92f8fa67f8c9a0218b460268f360fa043146ec4f4da643539f99178f' },
-  { name: 'LeanSphincsAsm', keyType: 'winterlock.eth/leanSPHINCS-keccak/b10', build: 'upstream', length: 3827, codeHash: '0x202febe038b47f47ce154774d95e2b34183c815c80f3186b34bc3fbd9b8e1e42' },
+  { name: 'LeanSphincsAsm', scheme: 'leanSphincs', build: 'winterlock', length: 4068, codeHash: '0x784b4f1ba9f51f92a0686e72c15622a07fd2c04f5d1693bebfb495ad18df4fe5' },
+  { name: 'LeanSphincsFAsm', scheme: 'leanSphincs-f', build: 'winterlock', length: 3878, codeHash: '0xb59b6b76b48e044cf44e6932e23214a38182eb7e15227823efcabf4f633a71ae' },
+  { name: 'LeanSphincsFAsm', scheme: 'leanSphincs-f', build: 'upstream', length: 3701, codeHash: '0x0b8fcb8c92f8fa67f8c9a0218b460268f360fa043146ec4f4da643539f99178f' },
+  { name: 'LeanSphincsAsm', scheme: 'leanSphincs', build: 'upstream', length: 3827, codeHash: '0x202febe038b47f47ce154774d95e2b34183c815c80f3186b34bc3fbd9b8e1e42' },
 ]
 
 const hex = (h: string) => h.slice(2).toLowerCase()

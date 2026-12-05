@@ -262,7 +262,7 @@ export function ownerEvidence(f: OwnerFacts, chainId: number): string {
       if (!f.verifierKind) return `${what}. The verifier it calls, ${f.verifier}, isn’t one this check knows, so the check can’t tell what its signatures rest on.`
       if (!/^0x0{40}$/.test(f.frameModule))
         return `${what}, checked by a known verifier. It also has a frame module, ${f.frameModule}, through which EIP-8141 transactions can sign for it, and this check doesn’t analyse that module.`
-      return `${what}: it signs only with that hash-based key, which its verifier (${f.verifierKind.name}, key type ${f.verifierKind.keyType}) checks, and it has no frame module.`
+      return `${what}: it signs only with that hash-based key, which its verifier (${f.verifierKind.name}, a ${f.verifierKind.scheme} verifier) checks, and it has no frame module.`
     }
     case 'passkey':
       return `Safe’s passkey signer (${f.factoryVersion}): its P-256 public key is stored on-chain, in the contract’s code. P-256 is an elliptic curve, as open to this attack as ECDSA’s.`
