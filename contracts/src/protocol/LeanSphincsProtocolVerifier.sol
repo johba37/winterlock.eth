@@ -10,10 +10,14 @@ pragma solidity ^0.8.24;
 ///         This contract checks the same signatures before the protocol can: it accepts exactly what leanVM's
 ///         `verify` accepts (test/LeanSphincsProtocolVerifier.t.sol runs leanVM's vectors, and signatures of leanVM's
 ///         `sign` with and without a flipped bit). Its input is a proof frame's data,
-///         key (32 bytes) | message (32 bytes) | signature (7,740 bytes), as raw calldata without a selector. It
-///         returns one 32-byte word, 1 if the signature verifies and 0 if not, and reverts on an input of any other
-///         length (the vectors' "rejected"). Unlike the protocol, a zero message means the zero message here: what
-///         a message stands for is the caller's business.
+///         key (32 bytes) | message (32 bytes) | signature (7,740 bytes), as raw calldata without a selector.
+///
+///         It returns one 32-byte word, 1, if the signature verifies, and reverts otherwise: for a signature that
+///         doesn't verify and for an input of any other length alike. So it is also an EIP-8141 contract verifier, for
+///         which a claim holds if and only if the call succeeds: its code reads nothing but its calldata, as a proof
+///         frame's pure context requires. A caller that checks the call's success and the word 1 is safe under either
+///         reading. Unlike the protocol, a zero message means the zero message here: a proof frame passes the
+///         signature hash in its place.
 ///
 ///         The scheme's parameters are not locked (2026-12-05). They are the constants below; the code's other
 ///         literals follow from them and say so where they stand. Another parameter set means another contract.
@@ -241,10 +245,7 @@ contract LeanSphincsProtocolVerifier {
                 let t := or(shl(224, layer), shl(128, idx))
                 let ok
                 h, ok := wotsLeaf(h, q, or(t, shl(64, leaf)))
-                if iszero(ok) {
-                    mstore(0, 0)
-                    return(0, 32)
-                }
+                if iszero(ok) { revert(0, 0) }
                 q := add(q, add(COUNTER_LEN, mul(V, N)))
                 // the path: the node at height y has key pair 0, height y and index leaf >> y; the value goes left
                 // or right by the leaf's low bit, the sibling to the other place
@@ -260,7 +261,10 @@ contract LeanSphincsProtocolVerifier {
                 }
             }
 
-            mstore(0, eq(shr(128, h), and(calldataload(0), 0xffffffffffffffffffffffffffffffff)))
+            if iszero(eq(shr(128, h), and(calldataload(0), 0xffffffffffffffffffffffffffffffff))) {
+                revert(0, 0)
+            }
+            mstore(0, 1)
             return(0, 32)
         }
     }

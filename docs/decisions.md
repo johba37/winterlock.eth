@@ -2030,18 +2030,20 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - FORS with 24 trees of height 10.
   - A key is PK.seed | PK.root (32 bytes), a signature 7,740 bytes.
   - The parameters are not locked. Another set means another contract.
-- **The contract** takes a proof frame's data as raw calldata (7,804 bytes, no selector). It returns one word, 1 or 0, and reverts on any other length.
+- **The contract** takes a proof frame's data as raw calldata (7,804 bytes, no selector). It returns the word 1 for a valid signature and reverts on anything else: a signature that doesn't verify and an input of another length alike.
+  - So it is also an EIP-8141 contract verifier, for which a claim holds if and only if the call succeeds, whatever it returns. A first version returned 0 for a signature that doesn't verify, which a proof frame would have taken as a valid claim.
+  - Its code reads only its calldata, as a proof frame's pure context requires. A test scans the runtime code (1,650 bytes) for the instructions that halt there.
   - A zero message is the zero message here. The protocol reads it as the transaction's signature hash; what a message stands for is the caller's business.
   - `LeanSphincsProtocol.verify(verifier, key, message, signature)` calls it and returns false for a revert. The library is in its own file, so a contract that uses it isn't compiled via-IR with the verifier.
   - The code is new, not vendored. Its memory layout follows sphincs.art's generated verifiers (`evm/gen.py` at `60e1821`, MIT or Apache-2.0): hash values are words whose first 16 bytes count, and a sibling is copied from calldata to the side the index bit names.
 - **Checks:**
-  - **leanVM's 26 verify vectors** (`ethlib/verify`, converted by `vectors.py`, each case with its file's sha256 from leanVM's `SHA256SUMS`). Three verify, 19 don't (a bit flipped in each field, a zeroed FORS secret or top sibling, another key, message, PK.seed or PK.root), and four of another length are rejected. The contract gives each case leanVM's answer.
+  - **leanVM's 26 verify vectors** (`ethlib/verify`, converted by `vectors.py`, each case with its file's sha256 from leanVM's `SHA256SUMS`). Three verify, 19 don't (a bit flipped in each field, a zeroed FORS secret or top sibling, another key, message, PK.seed or PK.root), and four of another length are rejected. The contract returns 1 for the three and reverts on the 23.
   - **Against leanVM's code.** `signer/` signs with leanVM's `sign` and records leanVM's `verify` on each signature and on copies with one bit of the input flipped. The committed set is 2 keys × 4 messages × 8 flips (72 cases).
     - A larger run, not committed: 4 keys × 64 messages × 8 flips (256 signatures, 2,304 cases); each key's first two messages are the zero message and all ones.
     - leanVM verified the 256 signatures and refused the 2,048 flipped copies. The contract agreed on every case.
   - Both fixtures come out byte for byte the same when made again.
   - The whole Forge suite: 482 tests pass, 12 are skipped (the live-network ones), none fail.
-- **Gas.** From a calling contract with the verifier warm, a verification's execution costs 95,451 to 95,571 gas for the three valid vectors. Calldata is not included (7,804 bytes).
+- **Gas.** From a calling contract with the verifier warm, a verification's execution costs 95,467 to 95,587 gas for the three valid vectors. Calldata is not included (7,804 bytes).
   - Without via-IR it costs 100.7K. With the FORS levels and the path step as Yul functions it cost 108K, since the optimizer didn't inline them; with loops throughout, 126K.
   - sphincs.art's verifier for the same parameters (`SignerU30`, every chain written out) measures 75,793. Its digest hashes the key, the message and R in another order, so it doesn't check these signatures. This contract keeps the chains in a loop.
 - **Not done:** a deployment; the owner; a comparison with any client's implementation of `LEANSPHINCS_VERIFIER`.

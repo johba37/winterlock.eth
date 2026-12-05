@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-/// @notice Calls a LeanSphincsProtocolVerifier: false for a signature that doesn't verify or has another length.
+/// @notice Calls a LeanSphincsProtocolVerifier: true when the call succeeds and returns the word 1, false otherwise
+///         (the verifier reverts on a signature that doesn't verify or has another length).
 /// @dev Its own file, so a contract that uses it isn't compiled with the verifier's settings (via-IR).
 library LeanSphincsProtocol {
     uint256 internal constant SIG_LEN = 7740;

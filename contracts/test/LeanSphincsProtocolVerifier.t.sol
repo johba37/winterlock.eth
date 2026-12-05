@@ -7,8 +7,8 @@ import {LeanSphincsProtocol} from "../src/protocol/LeanSphincsProtocol.sol";
 
 /// leanVM's verify vectors for leanSPHINCS (test/fixtures/leansphincs-protocol-verify.json, from leanEthereum/leanVM
 /// f26be5b): every case gets leanVM's answer. Three verify, nineteen don't (a bit flipped in each field, a zeroed FORS
-/// secret or top sibling, another key, message, PK.seed or PK.root), and four have an input of another length, which
-/// the verifier rejects by reverting.
+/// secret or top sibling, another key, message, PK.seed or PK.root), and four have an input of another length. The
+/// verifier returns 1 for the first and reverts on the rest, as an EIP-8141 contract verifier refuses a proof.
 contract LeanSphincsProtocolVerifierTest is Test {
     LeanSphincsProtocolVerifier internal verifier;
     string internal json;
@@ -33,14 +33,15 @@ contract LeanSphincsProtocolVerifierTest is Test {
         for (uint256 i = 0; i < CASES; i++) {
             (string memory name, bytes memory input, uint256 result) = _case(i);
             (bool ok, bytes memory ret) = address(verifier).staticcall(input);
-            if (result == 2) {
-                assertFalse(ok, name);
-                rejected++;
-            } else {
+            if (result == 1) {
                 assertTrue(ok, name);
                 assertEq(ret.length, 32, name);
-                assertEq(abi.decode(ret, (uint256)), result, name);
-                result == 1 ? valid++ : invalid++;
+                assertEq(abi.decode(ret, (uint256)), 1, name);
+                valid++;
+            } else {
+                assertFalse(ok, name);
+                assertEq(ret.length, 0, name);
+                result == 0 ? invalid++ : rejected++;
             }
         }
         assertEq(valid, 3);
@@ -114,12 +115,33 @@ contract LeanSphincsProtocolVerifierTest is Test {
             if (cases[i].bit >= 0) input[bit / 8] ^= bytes1(uint8(0x80 >> (bit % 8)));
             (bool ok, bytes memory ret) = address(verifier).staticcall(input);
             if (cases[i].bit >= 0) input[bit / 8] ^= bytes1(uint8(0x80 >> (bit % 8)));
-            assertTrue(ok);
-            assertEq(abi.decode(ret, (uint256)), cases[i].result, string.concat("case ", vm.toString(i)));
-            if (cases[i].result == 1) valid++;
+            // success with the word 1 exactly when leanVM's verify says true, a revert otherwise
+            assertEq(ok, cases[i].result == 1, string.concat("case ", vm.toString(i)));
+            if (ok) {
+                assertEq(ret, abi.encode(uint256(1)));
+                valid++;
+            }
         }
         assertEq(valid, inputs.length, "every unflipped signature verifies");
         console.log("cases", cases.length, "signatures", inputs.length);
+    }
+
+    /// EIP-8141's pure context, in which a proof frame calls a contract verifier: the runtime code (push data skipped,
+    /// the compiler's CBOR trailer cut off) holds none of the instructions that halt there, nor any that write state
+    /// or log. CALLVALUE, which Solidity's non-payable check reads, stays available.
+    function test_pureContext() public view {
+        bytes memory code = address(verifier).code;
+        uint256 end = code.length - 2 - (uint256(uint8(code[code.length - 2])) << 8 | uint8(code[code.length - 1]));
+        for (uint256 i = 0; i < end; i++) {
+            uint8 op = uint8(code[i]);
+            bool banned = (op >= 0x30 && op <= 0x33) || (op >= 0x3a && op <= 0x3c) || op == 0x3f
+                || (op >= 0x40 && op <= 0x4b) || op == 0x54 || op == 0x55 || op == 0x5c || op == 0x5d
+                || (op >= 0xa0 && op <= 0xa4) || op == 0xaa || (op >= 0xb0 && op <= 0xb4) || op == 0xf0 || op == 0xf1
+                || op == 0xf2 || op == 0xf4 || op == 0xf5 || op == 0xfa || op == 0xff;
+            assertFalse(banned, string.concat("opcode ", vm.toString(op), " at ", vm.toString(i)));
+            // PUSH1 to PUSH32: skip the data
+            if (op >= 0x60 && op <= 0x7f) i += op - 0x5f;
+        }
     }
 
     /// A value sent along is refused, since the fallback isn't payable.
