@@ -28,6 +28,11 @@ test('loads under its CSP with nothing from other servers', async ({ page, baseU
   await expect(page.locator('#peers')).toContainText('https://ethereum-rpc.publicnode.com')
   await expect(page.locator('#peers')).toContainText('https://api.safe.global')
   await expect(page.locator('#rotation-kinds dt')).toHaveText(['Rotates its keys', 'Keys replaced, not rotated', 'Reuses its keys'])
+  // the legend: each state with its signal
+  await expect(page.locator('#classes dt')).toHaveText(['Exposed', 'Private key known', 'Not known to be exposed', 'Can’t tell', 'Hash-based'])
+  expect(await page.locator('#classes dt svg.sig').evaluateAll((s) => s.map((e) => e.getAttribute('class')))).toEqual(['sig sig-known', 'sig sig-private', 'sig sig-caution', 'sig sig-caution', 'sig sig-clear'])
+  await expect(page.locator('[data-signal], [data-glyph], [data-blockie]')).toHaveCount(0)
+  await expect(page.locator('.examples a.ex')).toHaveCount(5)
   // the fonts are the page's own
   await page.evaluate(() => document.fonts.ready)
   expect(await page.evaluate(() => document.fonts.check('16px "Atkinson Next"'))).toBe(true)

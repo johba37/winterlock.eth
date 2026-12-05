@@ -51,6 +51,12 @@ export function classLabel(c: OwnerClass): string {
   }
 }
 
+/** The red signal's legend: a state results don't show yet (findings/private-key-known.html). */
+export const PRIVATE_KEY_KNOWN = {
+  label: 'Private key known',
+  meaning: 'The key itself is public, such as a development tool’s default key or one from a generator whose randomness was too weak. The check doesn’t detect these keys yet.',
+}
+
 export function classMeaning(c: OwnerClass): string {
   switch (c) {
     case 'exposed':

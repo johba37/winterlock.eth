@@ -10,6 +10,7 @@ import { parseSafeInput, routeFor } from '../lib/input'
 import { CheckError, checkAddress } from '../lib/read'
 import type { AddressReport, OwnerClass } from '../lib/types'
 import { $, h } from './dom'
+import { type Signal, SIGNAL_OF_CLASS, blockieEl, keyGlyph, signalEl } from './draw'
 import { renderResult } from './result'
 
 const form = $<HTMLFormElement>('lookup')
@@ -171,11 +172,18 @@ function fromHash() {
 // --- the page ---
 
 $('background').textContent = explain.BACKGROUND
+// the legend: each state a signer can show, with its signal
+const legend = (signal: Signal, label: string, meaning: string) => h('div', null, h('dt', null, signalEl(signal, 24, ''), label), h('dd', null, meaning))
 $('classes').replaceChildren(
-  ...(['exposed', 'not-known', 'hash-based', 'unknown'] as OwnerClass[]).map((c) => h('div', null, h('dt', null, explain.classLabel(c)), h('dd', null, explain.classMeaning(c)))),
+  legend('known', explain.classLabel('exposed'), explain.classMeaning('exposed')),
+  legend('private', explain.PRIVATE_KEY_KNOWN.label, explain.PRIVATE_KEY_KNOWN.meaning),
+  ...(['not-known', 'unknown', 'hash-based'] as OwnerClass[]).map((c) => legend(SIGNAL_OF_CLASS[c], explain.classLabel(c), explain.classMeaning(c))),
 )
+// the drawings the static text refers to
+for (const el of document.querySelectorAll<HTMLElement>('[data-signal]')) el.replaceWith(signalEl(el.dataset.signal as Signal, Number(el.dataset.size ?? 24), ''))
+for (const el of document.querySelectorAll<HTMLElement>('[data-glyph]')) el.replaceWith(keyGlyph(el.dataset.glyph as 'ec' | 'hash'))
+for (const el of document.querySelectorAll<HTMLElement>('[data-blockie]')) el.replaceWith(blockieEl(el.dataset.blockie ?? '', Number(el.dataset.size ?? 20)))
 $('rotation-kinds').replaceChildren(...explain.ROTATION_LEGEND.map((k) => h('div', null, h('dt', null, explain.rotationTitle(k)), h('dd', null, explain.rotationMeaning(k)))))
-$('scope').replaceChildren(...explain.scopeNotes().map((s) => h('li', null, s)))
 for (const c of CHAINS) select.append(h('option', { value: c.shortName }, c.testnet ? `${c.name} (testnet)` : c.name))
 select.value = CHAINS[0].shortName
 showPeers()

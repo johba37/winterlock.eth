@@ -57,7 +57,8 @@ const LAMPS: [number, number, Signal[]][] = [
 
 /** The position-light signal, `size` pixels across, with `label` for screen readers. */
 export function signalEl(state: Signal, size: number, label: string): SVGElement {
-  const root = svg('svg', { class: `sig sig-${state}`, width: size, height: size, viewBox: '0 0 44 44', role: 'img', 'aria-label': label })
+  // without a label it is decoration: the text next to it says the state
+  const root = svg('svg', { class: `sig sig-${state}`, width: size, height: size, viewBox: '0 0 44 44', ...(label ? { role: 'img', 'aria-label': label } : { 'aria-hidden': 'true' }) })
   root.append(svg('circle', { class: 'sig-body', cx: C, cy: C, r: 21.25 }))
   for (const [x, y, on] of LAMPS) root.append(svg('circle', { class: on.includes(state) ? 'sig-on' : 'sig-off', cx: x.toFixed(2), cy: y.toFixed(2), r: 4.5 }))
   return root

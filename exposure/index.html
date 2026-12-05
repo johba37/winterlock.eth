@@ -58,41 +58,75 @@
   <section class="block" id="how" aria-labelledby="how-title">
     <div class="wrap prose">
       <h2 id="how-title">How the check works</h2>
-      <p class="lede" id="background"></p>
-      <p class="intro">For a Safe, the check reads everything that decides who can sign: its owners and threshold, each owner’s signatures on the chain and at Safe’s Transaction Service, the Safes among its owners, and how it uses its keys over time. Any other address is read as one signer: a key by the transactions it has sent, a contract by its code.</p>
-      <div class="cols">
+      <p class="lede">It answers one question about one account: who can sign for it, and which of those signers’ public keys are already known.</p>
+      <p class="intro" id="background"></p>
+
+      <div class="how-two">
         <div>
-          <h3>When a key is open to attack</h3>
-          <p>An ECDSA key pairs a private key with a public key on an elliptic curve. It rests on one assumption: that nobody can work out the private key from the public one. A large enough quantum computer could. So could a better classical attack on the curve, that is, new mathematics that runs on ordinary computers. This check doesn’t say whether either exists. It says which keys would be open to an attacker who has one.</p>
-          <p>An address is a hash of the public key, not the key itself. The public key becomes known when the key signs: a transaction, a Safe confirmation, a message. From any of its signatures, anyone can compute it. So the check asks, for each owner, whether its public key is known.</p>
+          <h3>Public above the line, private below</h3>
+          <dl class="how-levels">
+            <div class="hl-pub"><dt>Public</dt><dd>On the chain: accounts and what they hold, contracts and their rules, every transaction. Anyone can read it, and it is kept for good.</dd></div>
+            <div class="hl-band"><dt>Public, not on the chain</dt><dd>Signatures published elsewhere: confirmations at Safe’s Transaction Service, sign-ins, token permits.</dd></div>
+            <div class="hl-priv"><dt>Private</dt><dd>Keys, recovery phrases and the devices that hold them. The check never sees any of it.</dd></div>
+          </dl>
+          <p>Funds move only between accounts, on the chain. Signatures are the only thing that crosses the line, and always upward: a key signs below it, and the signature lands on the chain or in the public band. Every result draws its signers this way.</p>
         </div>
         <div>
-          <h3>Each key or owner</h3>
-          <dl class="defs" id="classes"></dl>
+          <h3>How a public key goes above the line</h3>
+          <dl class="defs">
+            <div><dt>In a signature</dt><dd>From an elliptic-curve signature, anyone can compute the public key of the key that made it. So the first signature, on the chain or in the public band, makes the public key known for good. <a href="findings/signed-on-chain.html">Signed on the chain</a>, <a href="findings/signed-in-public.html">signed in public</a>.</dd></div>
+            <div><dt>Written into a contract</dt><dd>Some signers are contracts that hold a public key: a passkey’s, or a hash-based signer’s such as a Winterlock owner. That public key is above the line from the day the contract is set up. <a href="findings/written-in.html">Written in at setup</a>.</dd></div>
+          </dl>
+          <p>So the check comes down to one rule: a signer’s public key is known once it is above the line. For an elliptic-curve key, that is what exposes it. For a hash-based key, it gives nothing that breaking elliptic curves could use.</p>
+        </div>
+      </div>
+
+      <h3 class="how-h">Five things, drawn the same way on every result</h3>
+      <dl class="things">
+        <div><span class="t-icon"><span data-blockie="0xA8B1581F7DDF0DE335828Ba68aEBb4C0D53A1Cc5" data-size="36"></span></span><dt>Account</dt><dd>An address that holds funds, and the thing you look up. A key account has no code: one key signs for it, and its address is a fingerprint of that key’s public key. A contract account is code on the chain that decides who may sign, such as a Safe.</dd></div>
+        <div><span class="t-icon"><span data-signal="known" data-size="36"></span></span><dt>Signer</dt><dd>What an account accepts signatures from: a key, or a contract such as a Winterlock owner or a nested Safe. A Safe calls its signers owners. A key account is its own single signer. Each signer opens as a result of its own.</dd></div>
+        <div><span class="t-icon"><span class="jbox">2 OF 3</span></span><dt>Rule</dt><dd>How many signers must sign. For a Safe it is the threshold.</dd></div>
+        <div><span class="t-icon"><span data-glyph="ec"></span><span data-glyph="hash"></span></span><dt>Key</dt><dd>The secret that makes signatures: in a phone, a hardware wallet, a browser extension or a passkey, or behind a recovery phrase. Always below the line. A round bow marks an elliptic-curve key, a hash sign a hash-based key.</dd></div>
+        <div><span class="t-icon"><span class="t-arrow" aria-hidden="true"></span></span><dt>Signature</dt><dd>What a key sends up when it signs, to the chain or to the public band.</dd></div>
+      </dl>
+
+      <div class="cols">
+        <div>
+          <h3>One signal, four states</h3>
+          <p>Every signer carries a signal, and where its light sits tells the state, with or without colour: flat when a key is known, amber for its public key and red for its private key; diagonal and blue when the check doesn’t know, or there is another way in; upright and green for hash-based.</p>
+          <dl class="defs sigdefs" id="classes"></dl>
+        </div>
+        <div>
+          <h3>The answer for a Safe</h3>
+          <dl class="defs sigdefs">
+            <div><dt><span data-signal="known"></span>Exposed</dt><dd>At least as many owners as the threshold are exposed. An attacker able to derive private keys from public keys could move funds without anyone signing.</dd></div>
+            <div><dt><span data-signal="caution"></span>Exposed as owners sign</dt><dd>Fewer than that are exposed, but the owners that sign with elliptic-curve keys can reach the threshold. Each signature exposes a key.</dd></div>
+            <div><dt><span data-signal="clear"></span>Protected by hash-based owners</dt><dd>The owners that sign with elliptic-curve keys, with any the check can’t classify, are fewer than the threshold, and no module is enabled. Every set of signatures that reaches the threshold includes a hash-based owner.</dd></div>
+            <div><dt><span data-signal="caution"></span>Can’t tell</dt><dd>Owners the check can’t classify could make the difference, a module is enabled, or the contract isn’t made of Safe’s official contracts.</dd></div>
+          </dl>
+          <p class="hint">For any other account, the answer is its signer’s state: a key account is its own signer.</p>
+        </div>
+        <div>
           <h3>The Safe’s keys over time</h3>
           <p>A Safe whose owners are keys can stay without an exposed owner if each transaction also removes the owners that signed it. The check says which of these a Safe does:</p>
           <dl class="defs" id="rotation-kinds"></dl>
         </div>
-        <div>
-          <h3>The Safe</h3>
-          <dl class="defs">
-            <div><dt>Exposed</dt><dd>At least as many owners as the threshold are exposed. An attacker able to derive private keys from public keys could move funds without anyone signing.</dd></div>
-            <div><dt>Exposed as owners sign</dt><dd>Fewer than that are exposed, but the owners that sign with elliptic-curve keys can reach the threshold. Each signature exposes a key.</dd></div>
-            <div><dt>Protected by hash-based owners</dt><dd>The owners that sign with elliptic-curve keys, with any the check can’t classify, are fewer than the threshold, and no module is enabled. Every set of signatures that reaches the threshold includes a hash-based owner.</dd></div>
-            <div><dt>Can’t tell</dt><dd>Owners the check can’t classify could make the difference, a module is enabled, or the contract isn’t made of Safe’s official contracts.</dd></div>
-          </dl>
-        </div>
       </div>
       <div class="cols">
         <div>
-          <h3>What it reads</h3>
-          <p>From the network, through the RPC endpoint and at one block: the Safe’s proxy and singleton, owners, threshold, modules, guard and fallback handler; each owner’s code and transaction count; and the Safe’s balance of the native currency and of USDC and WETH where their addresses were checked against the issuer’s documentation.</p>
-          <p>For an address that isn’t a Safe: its code, its transaction count and the same balances.</p>
-          <p>From Safe’s Transaction Service, only when a Safe’s owner is a key that hasn’t sent a transaction: the confirmations on the Safe’s transactions, executed or queued, and on its messages, and which owners its executed transactions removed. At most five pages of 200 of each; a Safe nested in another is read the same way, up to three levels deep and ten Safes in all.</p>
+          <h3>Examples to try, on Sepolia</h3>
+          <ul class="plain examples">
+            <li><a class="ex" href="#/sep:0x8db6B632D743aef641146DC943acb64957155388"><span data-blockie="0x8db6B632D743aef641146DC943acb64957155388"></span><span class="mono">0x8db6…5388</span></a> A key account that has sent transactions</li>
+            <li><a class="ex" href="#/sep:0xA8B1581F7DDF0DE335828Ba68aEBb4C0D53A1Cc5"><span data-blockie="0xA8B1581F7DDF0DE335828Ba68aEBb4C0D53A1Cc5"></span><span class="mono">0xA8B1…1Cc5</span></a> A Safe, 2 of 3: two Winterlock owners, and a key that signed at Safe’s Transaction Service</li>
+            <li><a class="ex" href="#/sep:0xfAE87C85C189593f18bd71ffda9b8C19fA3ceEA6"><span data-blockie="0xfAE87C85C189593f18bd71ffda9b8C19fA3ceEA6"></span><span class="mono">0xfAE8…eEA6</span></a> A Safe with a passkey owner</li>
+            <li><a class="ex" href="#/sep:0x6e2B7cB71259E3Fc7CF87636E75bf85D9ba6B2c9"><span data-blockie="0x6e2B7cB71259E3Fc7CF87636E75bf85D9ba6B2c9"></span><span class="mono">0x6e2B…B2c9</span></a> A Safe that replaces its owners as they sign</li>
+            <li><a class="ex" href="#/sep:0x4C242C29c0052717266bd647836472221819c714"><span data-blockie="0x4C242C29c0052717266bd647836472221819c714"></span><span class="mono">0x4C24…c714</span></a> A Safe with a standard owner (leanSphincs-f)</li>
+          </ul>
         </div>
         <div>
-          <h3>What it can’t see</h3>
-          <ul class="plain" id="scope"></ul>
+          <h3>What it reads, and what it can’t see</h3>
+          <p>The chain at one block, through the RPC endpoint, and for a Safe whose owner is a key that hasn’t sent a transaction, that Safe’s records at Safe’s Transaction Service. It reads one network at a time, and doesn’t see signatures given to websites or what a module’s code can do.</p>
+          <p><a href="findings/cant-see.html">What the check can’t see</a>, in full.</p>
         </div>
         <div>
           <h3>Where this comes from</h3>

@@ -85,7 +85,7 @@ const ROTATIONS: [string, SafeReport][] = [
 ]
 
 function everything(): string[] {
-  const out = [explain.BACKGROUND, ...explain.scopeNotes(1)]
+  const out = [explain.BACKGROUND, ...explain.scopeNotes(1), explain.PRIVATE_KEY_KNOWN.label, explain.PRIVATE_KEY_KNOWN.meaning]
   for (const [, r] of CASES) {
     out.push(explain.verdictTitle(r.verdict.kind), ...explain.verdictText(r), ...r.changes.map((c) => explain.changeText(c, r.verdict)))
   }

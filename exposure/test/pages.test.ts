@@ -6,6 +6,8 @@ import { describe, expect, it } from 'vitest'
 import { FINDING_ORDER } from '../src/lib'
 
 const dir = new URL('../findings/', import.meta.url)
+// the check's own page: its static text follows the same rules
+const front = readFileSync(new URL('../index.html', import.meta.url), 'utf8')
 const pages = readdirSync(dir).filter((f) => f.endsWith('.html'))
 const html = (f: string) => readFileSync(new URL(f, dir), 'utf8')
 const text = (f: string) =>
@@ -40,6 +42,13 @@ describe('finding pages', () => {
 
   it('doesn’t say whether an attacker exists', () => {
     for (const f of pages) expect(text(f), f).not.toMatch(/exists today|no computer|nobody can|attackers? (?:will|are coming)/i)
+  })
+
+  it('the check’s page: the same wording rules, and its links to the finding pages exist', () => {
+    const t = front.replace(/<(script|style)[^>]*>[\s\S]*?<\/\1>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ')
+    expect(t.replace(/Safe’s|Safes?\b/g, '')).not.toMatch(/\bsafe\b|\bsecure\b|\bquantum-proof\b|\bquantum-safe\b|quantum-vulnerable/i)
+    expect(t).not.toMatch(/\bscore\b|\d+\s*%|\byears?\b|\bdays? left\b|\bby 20\d\d\b|\bnow\b/i)
+    for (const [, f] of front.matchAll(/href="findings\/([a-z-]+\.html)"/g)) expect(pages).toContain(f)
   })
 
   it('a page for a finding results don’t show yet says so', () => {
