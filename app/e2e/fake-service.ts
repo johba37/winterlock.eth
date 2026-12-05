@@ -1,7 +1,7 @@
 // A stand-in for Safe's Transaction Service on a local chain, answering the browser's requests to
 // api.safe.global through Playwright's routing: proposals, confirmations, a Safe's transactions
 // and one by its hash, with the Safe's nonce read from the chain. Only what the app uses.
-// It keeps an owner's first confirmation, as the real service does.
+// It keeps an owner's first confirmation and refuses a signature over 5,000 bytes, as the real service does.
 
 import type { Page, Route } from '@playwright/test'
 import { type Address, type Hex, type PublicClient, getAddress, hexToBytes, parseAbi, parseAbiItem, toHex } from 'viem'
@@ -30,6 +30,9 @@ export interface Tx {
 
 const EXECUTED = parseAbiItem('event ExecutionSuccess(bytes32 indexed txHash, uint256 payment)')
 const BASE = 'https://api.safe.global/tx-service/sep/api'
+/** The real service's limit on one signature, in bytes. */
+export const SIGNATURE_CAP = 5000
+
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type, accept' }
 
 export class FakeService {
@@ -99,6 +102,7 @@ export class FakeService {
       if (req.method() === 'POST' && (m = path.match(/^\/v2\/safes\/(0x[0-9a-fA-F]{40})\/multisig-transactions\/$/))) {
         const b = JSON.parse(req.postData() ?? '{}')
         this.posts.push({ path, body: b })
+        if ((String(b.signature).length - 2) / 2 > SIGNATURE_CAP) return this.json(r, 400, { signature: [`over ${SIGNATURE_CAP} bytes`] })
         const hash = (b.contractTransactionHash as Hex).toLowerCase()
         if (!this.txs.has(hash)) {
           this.add(m[1] as Address, { to: getAddress(b.to), value: String(b.value), data: b.data ?? null, operation: b.operation, safeTxGas: String(b.safeTxGas), baseGas: String(b.baseGas), gasPrice: String(b.gasPrice), gasToken: b.gasToken, refundReceiver: b.refundReceiver, nonce: Number(b.nonce) }, hash as Hex)
@@ -111,6 +115,7 @@ export class FakeService {
       if (req.method() === 'POST' && (m = path.match(/^\/v1\/multisig-transactions\/(0x[0-9a-fA-F]{64})\/confirmations\/$/))) {
         const b = JSON.parse(req.postData() ?? '{}')
         this.posts.push({ path, body: b })
+        if ((String(b.signature).length - 2) / 2 > SIGNATURE_CAP) return this.json(r, 400, { signature: [`over ${SIGNATURE_CAP} bytes`] })
         const t = this.txs.get(m[1].toLowerCase())
         if (!t) return this.json(r, 404, { detail: 'Not found.' })
         this.confirm(t, b.signature)

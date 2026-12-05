@@ -220,16 +220,16 @@ function onProposal(p: WalletKitTypes.SessionProposal) {
   }))
 }
 
-/** Approves a proposal for this Safe: it must be the member's, on an enabled chain, and the dapp
+/** Approves a proposal for this Safe: one of the member's `owners` must own it, it must be on an enabled chain, and the dapp
  * must offer that chain (otherwise the dapp gets 5100 and the member the reason). */
-export async function approve(id: number, owner: Hex, target: { chain: number; safe: Address }): Promise<{ notes: string[] }> {
+export async function approve(id: number, owners: readonly Hex[], target: { chain: number; safe: Address }): Promise<{ notes: string[] }> {
   const k = await ready()
   // a list, whatever its type says
   const p = Object.values(k.getPendingSessionProposals()).find((x) => x.id === id)
   if (!p) throw new Error('That proposal has expired: copy a fresh link from the dapp.')
   if (!chainById(target.chain).enabled) throw new Error(`${chainById(target.chain).name} isn’t enabled in the app.`)
   const st = await safeState(await usableCtx(env.db, env.core, target.chain), target.safe)
-  if (!st.owners.some((o) => o.toLowerCase() === owner.toLowerCase())) throw new Error('Your owner isn’t an owner of this Safe: the dapp could see it, but you couldn’t sign for it.')
+  if (!st.owners.some((o) => owners.some((m) => m.toLowerCase() === o.toLowerCase()))) throw new Error('Your owner isn’t an owner of this Safe: the dapp could see it, but you couldn’t sign for it.')
   let ns
   try {
     ns = sessionNamespaces(p, target.chain, target.safe)
