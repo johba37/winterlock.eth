@@ -132,7 +132,7 @@ The core has a second stateless key type next to leanSphincs: leanSphincs-f over
 - **One seed, one scheme.** The two schemes make the same one-time keys from the same seed and sign different encodings with them, so a seed must never serve both. Under ERC-8499 each key type has its own seed: a root's two keys share nothing.
 - **Owners (decided by the user, 2026-12-04):** the app and the board sign with this key for the standard owner, SPHINCs-' `SphincsOwnerAccount`, and WinterlockOwner takes it too. One WinterlockOwner source serves both key types, so every leanSphincs owner address moves once. In the app without a board, the standard owner's key is the phrase's leanSphincs-f key. The work goes contracts and WebAssembly first, then the app, then the board.
 - **Built:** the signer in the core with its key type, and the vendored verifier with its tests ("2026-12-04: leanSphincs-f, a second stateless key type" under Measurements). Both owners, with the core's and the WebAssembly's side of them ("2026-12-04: owners for leanSphincs-f").
-- **Not built:** the app's flows, the board firmware, the Python signer; nothing of it is deployed on Sepolia yet.
+- **Not built:** the app's flows, the board firmware, the Python signer. The contracts are deployed on Sepolia (2026-12-05).
 
 ## Constraints that every design must respect
 
@@ -1950,7 +1950,7 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   | Implementation | `0x2761Cc821AB7B69FCe4B19097976577E78D80514` (was `0x114caAB2…3bCdf`) | `0xdD73D630Ec2c943d5A8B4bF4a3EDc939DE793F66` |
   | Factory | `0xb146298CaD008c528d000BC13cF363797058e623` (was `0x90835a46…fA7F`) | `0x4685EDe7A4F5778c58223619fb0A5d52dc302e9a` |
 
-  The shared WOTS verifier stays at `0x272138c7D3b508bd510bE5166fbE2461561e410D`. None of the new contracts is deployed yet.
+  The shared WOTS verifier stays at `0x272138c7D3b508bd510bE5166fbE2461561e410D`. All five new contracts are deployed on Sepolia (2026-12-05, `DeploySafeOwner.s.sol` with `WINTERLOCK_KEY_TYPE` 0 and 1), with runtime code of 8,182 bytes per implementation, 1,563 per factory and 3,890 for the verifier, and `STATELESS_SIG_LEN` 5,684 and 4,660. Both key types together cost the deployer about 0.00002 Sepolia ETH at 0.0005 gwei. Standard owners are deployed per key, by their first use.
 - **What the move means:**
   - Owners made with the earlier implementation keep working on-chain, but the app built from 102d703 and firmware 0.1.3 compute them, and a build from here computes the new ones. So a member's owner from here on is a new owner to add to its Safes.
   - The board's firmware computes its member's owner address itself, so it needs a release with the new addresses. The leanSphincs-f firmware will be that release; the board's vectors here already have them.
@@ -1971,7 +1971,7 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - The standard owner's 9 tests pass on both releases: transfers, the signatures blob with two contract signatures (static parts first), messages through the fallback handler, a Safe with a leanSphincs-f WinterlockOwner next to it, and its code scanned for CALL, CREATE, SSTORE, LOG and SELFDESTRUCT before its metadata.
   - `OwnerFCore.t.sol` takes the core's addresses and signatures (`core/examples/owner_f_fixture.rs`): the pinned leanSphincs-f contracts and both owners' addresses are the deployment scripts' own, and the owners accept the core's message signature, device certificate and standard-owner signature. The app's bindings reproduce the same bytes (`app/test/f-keys.test.ts`).
   - Also: `core/check.sh` on all three targets, the Python signer's 196 tests, the board's logic tests with its regenerated vectors, and the app's 109 unit tests with its type check.
-- **Not done:** deployment on Sepolia; the app's flows; the board firmware; the exposure check's new version.
+- **Not done:** the app's flows; the board firmware; the exposure check's new version.
 
 ## Integration notes: Kernel v3.3
 
