@@ -67,6 +67,9 @@
         <div>
           <h3>Each owner</h3>
           <dl class="defs" id="classes"></dl>
+          <h3>The Safe’s keys over time</h3>
+          <p>A Safe whose owners are keys can stay without an exposed owner if each transaction also removes the owners that signed it. The check says which of these a Safe does:</p>
+          <dl class="defs" id="rotation-kinds"></dl>
         </div>
         <div>
           <h3>The Safe</h3>
@@ -82,7 +85,7 @@
         <div>
           <h3>What it reads</h3>
           <p>From the network, through the RPC endpoint and at one block: the Safe’s proxy and singleton, owners, threshold, modules, guard and fallback handler; each owner’s code and transaction count; and the Safe’s balance of the native currency and of USDC and WETH where their addresses were checked against the issuer’s documentation.</p>
-          <p>From Safe’s Transaction Service, only when an owner is a key that hasn’t sent a transaction: the confirmations on the Safe’s transactions, executed or queued, and on its messages. At most five pages of 200 of each; a Safe nested in another is read the same way, up to three levels deep and ten Safes in all.</p>
+          <p>From Safe’s Transaction Service, only when an owner is a key that hasn’t sent a transaction: the confirmations on the Safe’s transactions, executed or queued, and on its messages, and which owners its executed transactions removed. At most five pages of 200 of each; a Safe nested in another is read the same way, up to three levels deep and ten Safes in all.</p>
         </div>
         <div>
           <h3>What it can’t see</h3>

@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest'
 import * as explain from '../src/lib/explain'
 import { changesFor, verdictOf } from '../src/lib/model'
-import type { Limit, OwnerClass, OwnerFacts, SafeReport, Verdict } from '../src/lib/types'
+import type { Limit, OwnerClass, OwnerFacts, Rotation, RotationKind, SafeReport, Verdict } from '../src/lib/types'
 
 const SAFE = '0x1111111111111111111111111111111111111111'
 
@@ -56,6 +56,28 @@ const LIMITS: Limit[] = [
   { type: 'modules-page', safe: SAFE, shown: 10 },
 ]
 
+const ROTATION_KINDS: RotationKind[] = ['rotating', 'replaced', 'reusing', 'unused', 'no-keys', 'unknown']
+
+function rotation(kind: RotationKind, o: Partial<Rotation> = {}, official = true): SafeReport {
+  return { rotation: { kind, keyOwners: 3, exposedOwners: 0, signed: 3, streak: 3, complete: true, ...o }, official: { proxy: official, singleton: true } } as unknown as SafeReport
+}
+
+const ROTATIONS: [string, SafeReport][] = [
+  ['rotating, all of them', rotation('rotating')],
+  ['rotating, the one transaction', rotation('rotating', { signed: 1, streak: 1 })],
+  ['rotating, after earlier reuse', rotation('rotating', { signed: 5, streak: 2 })],
+  ['rotating, the latest part read', rotation('rotating', { signed: 1000, streak: 1000, complete: false })],
+  ['replaced once', rotation('replaced', { signed: 4, streak: 1 })],
+  ['replaced in another way', rotation('replaced', { signed: 4, streak: 0 })],
+  ['reusing', rotation('reusing', { exposedOwners: 2, streak: 0 })],
+  ['reusing, one owner, after rotating', rotation('reusing', { exposedOwners: 1, streak: 2 })],
+  ['reusing, settled by the chain', rotation('reusing', { exposedOwners: 2, signed: null, streak: null, complete: false })],
+  ['unused', rotation('unused', { signed: 0, streak: 0 })],
+  ['no keys', rotation('no-keys', { keyOwners: 0, signed: null, streak: null })],
+  ['unknown, service not read', rotation('unknown', { signed: null, streak: null })],
+  ['unknown, not official', rotation('unknown', {}, false)],
+]
+
 function everything(): string[] {
   const out = [explain.BACKGROUND, ...explain.scopeNotes(1)]
   for (const [, r] of CASES) {
@@ -64,6 +86,8 @@ function everything(): string[] {
   for (const c of ['exposed', 'not-known', 'hash-based', 'unknown'] as OwnerClass[]) out.push(explain.classLabel(c), explain.classMeaning(c))
   for (const f of FACTS) out.push(explain.ownerKind(f), explain.ownerEvidence(f, 11155111))
   for (const l of LIMITS) out.push(explain.limitText(l))
+  for (const k of ROTATION_KINDS) out.push(explain.rotationTitle(k), explain.rotationMeaning(k))
+  for (const [, r] of ROTATIONS) out.push(explain.rotationText(r))
   return out
 }
 
@@ -95,6 +119,43 @@ describe('wording', () => {
     for (const s of everything()) expect(s).not.toMatch(/quantum-vulnerable/i)
     for (const [, r] of CASES) for (const s of explain.verdictText(r)) expect(s).not.toMatch(/quantum/i)
     for (const c of ['exposed', 'not-known', 'hash-based', 'unknown'] as const) expect(explain.classMeaning(c)).not.toMatch(/quantum/i)
+  })
+
+  it('rotation: what each state says', () => {
+    const text = Object.fromEntries(ROTATIONS.map(([name, r]) => [name, explain.rotationText(r)]))
+    expect(text['rotating, all of them']).toMatch(/^All 3 transactions this Safe has executed with key signatures removed the owners that signed them\. No key that has signed for this Safe is an owner today\./)
+    expect(text['rotating, the one transaction']).toMatch(/^The one transaction this Safe has executed with key signatures removed the owners that signed it\./)
+    expect(text['rotating, after earlier reuse']).toMatch(/^The latest 2 transactions with key signatures each removed the owners that signed them\. Before that, signers stayed owners after they had signed\./)
+    expect(text['rotating, the latest part read']).toMatch(/^The latest 1000 transactions with key signatures each removed the owners that signed them; older transactions weren’t read\./)
+    expect(text['replaced once']).toMatch(/^The latest transaction with key signatures removed the owners that signed it, and no owner is known to be exposed today\. The transactions before it left their signers as owners\./)
+    expect(text['replaced in another way']).toMatch(/the latest transaction with key signatures didn’t remove its signers itself/)
+    expect(text['reusing']).toBe('2 owners whose public key is known are still owners of this Safe.')
+    expect(text['reusing, one owner, after rotating']).toBe('1 owner whose public key is known is still an owner of this Safe. The latest 2 transactions with key signatures each removed the owners that signed them.')
+    expect(text['reusing, settled by the chain']).toBe('2 owners whose public key is known are still owners of this Safe.')
+    expect(text['unused']).toMatch(/no executed transaction of this Safe with a key signature/)
+    expect(text['no keys']).toBe('None of its owners is a plain key, so there is no key to replace.')
+    expect(text['unknown, service not read']).toMatch(/couldn’t be read/)
+    expect(text['unknown, not official']).toMatch(/isn’t made of Safe’s official contracts/)
+  })
+
+  it('rotating never reads as protected: it names the window that stays open', () => {
+    for (const [name, r] of ROTATIONS) {
+      const t = explain.rotationText(r)
+      expect(t).not.toMatch(/protected|can’t be attacked|no risk/i)
+      if (name.startsWith('rotating')) expect(t).toMatch(/From the moment an owner signs until the transaction is included, its public key is known while it can still sign; replacing it doesn’t close that window\.$/)
+    }
+    expect(explain.rotationText(rotation('replaced', { signed: 4, streak: 1 }))).toMatch(/The next signature exposes a key again, unless that transaction also removes its signers\.$/)
+  })
+
+  it('reusing under a protected verdict says the exposed key can’t reach the threshold', () => {
+    const r = { ...rotation('reusing', { exposedOwners: 1, streak: 0 }), verdict: { kind: 'protected' } } as unknown as SafeReport
+    expect(explain.rotationText(r)).toBe('1 owner whose public key is known is still an owner of this Safe. It can’t reach the threshold without a hash-based owner.')
+    const two = { ...rotation('reusing', { exposedOwners: 2, streak: 0 }), verdict: { kind: 'protected' } } as unknown as SafeReport
+    expect(explain.rotationText(two)).toMatch(/They can’t reach the threshold without a hash-based owner\.$/)
+  })
+
+  it('the legend names the three states a reader meets most', () => {
+    expect(explain.ROTATION_LEGEND.map(explain.rotationTitle)).toEqual(['Rotates its keys', 'Keys replaced, not rotated', 'Reuses its keys'])
   })
 
   it("the user's example: with 2 of these 3 owners hash-based", () => {

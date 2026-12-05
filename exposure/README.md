@@ -33,10 +33,22 @@ The guard, the module guard (Safe 1.5.0) and the fallback handler are reported a
 
 **What would change the verdict** comes with it: how many of the elliptic-curve or unclassified owners would have to be hash-based for the threshold to be out of their reach ("with 2 of these 3 owners hash-based, the threshold could no longer be reached without a hash-based owner"), the threshold that would do the same with the owners as they are, the modules, and, for a protected Safe, what would undo it.
 
+**Key rotation** is reported next to the verdict. With owners that are plain keys, the best verdict is "Exposed as owners sign", and it is the same for a Safe that keeps its signers and for one that removes them as they sign. The rotation state tells the two apart, from the Safe's executed transactions at Safe's Transaction Service. For each one with a key signature (`EOA`, `ETH_SIGN` or `SECP256R1`) the check takes the owners that signed and the owners the transaction removes: a `removeOwner` or `swapOwner` call to the Safe, alone or inside a `multiSend` the Safe runs by delegatecall, decoded from the transaction's `to`, `data` and `operation`. A transaction that failed inside the Safe removes nobody. The streak is how many of the latest of these transactions, in a row, removed every owner that signed them. In this order:
+
+1. **Can't tell** if the Safe isn't made of Safe's official contracts.
+2. **Reuses its keys** if an owner of any kind is exposed: a key that has shown its public key is still an owner.
+3. **No plain keys to rotate** if no owner is a key.
+4. **Can't tell** if the service couldn't be read.
+5. **No key has signed yet** if no executed transaction with a key signature was found.
+6. **Rotates its keys** if the streak is 2 or more, or covers every such transaction read.
+7. **Keys replaced, not rotated** otherwise: only the latest transaction removed its signers (a one-time replacement), or the signers were removed in a way the history doesn't show.
+
+The present decides before the history does: "Rotates its keys" always means that no owner is known to be exposed, whatever was decoded. It is not a protection: from the moment an owner signs until the transaction is included, its public key is known while it can still sign. A rotation done by a module (a key held in the module and replaced with each operation) isn't seen: such a Safe is "Can't tell" by its module.
+
 ## What it reads, and its limits
 
 - **The chain**, through one RPC endpoint, all at one block (two behind the latest, so that every node behind a load balancer has it): the Safe's code and singleton (storage slot 0), owners, threshold, nonce, the first 10 modules, guard, module guard and fallback handler slots; each owner's code and transaction count; the passkey signer's configuration and its factory's `getSigner`; the Safe's native balance and its balances of the tokens in `src/lib/chains.ts`. JSON-RPC batches keep this to a few requests.
-- **Safe's Transaction Service**, only for a Safe with a key owner that hasn't sent a transaction (the chain settles every other owner): `GET /api/v1/safes/{address}/` (404 for a Safe it doesn't know; the lists below would answer an empty page), then `GET /api/v2/safes/{address}/multisig-transactions/` and `GET /api/v1/safes/{address}/messages/`, at most 5 pages of 200 each, one request every 600 ms.
+- **Safe's Transaction Service**, only for a Safe with a key owner that hasn't sent a transaction (the chain settles every other owner): `GET /api/v1/safes/{address}/` (404 for a Safe it doesn't know; the lists below would answer an empty page), then `GET /api/v2/safes/{address}/multisig-transactions/` and `GET /api/v1/safes/{address}/messages/`, at most 5 pages of 200 each, latest first (so the rotation state of a Safe with more than 1,000 transactions covers its latest 1,000), one request every 600 ms.
 - **Nesting:** Safes owning the Safe are followed 3 levels deep, 10 Safes in all; a cycle stops at the Safe already on the path.
 - **CCIP-Read is off** (EIP-3668): the check makes its own viem client on the caller's endpoint, so a contract it reads can't make it fetch a URL of the contract's choosing.
 - **Every limit hit is in the report** (`limits`): pages not read, the service unreachable, rate-limited or without a record of the Safe, Safes not read, modules beyond the first page.
@@ -48,6 +60,7 @@ The guard, the module guard (Safe 1.5.0) and the fallback handler are reported a
 Checked on 2026-11-16; `test/live.test.ts` re-checks the derived ones.
 
 - **Safe's Transaction Service** (6.14.0 on all six networks): paths, the 200-per-page cap and the `signatureType` values from its source (`safe-global/safe-transaction-service`, `safe-global/safe-eth-py`'s `SafeSignatureType`) and live answers. Reads need no API key and are allowed from any origin; without a key the service allows 2 requests per second (Safe's documentation) and 5,000 per window (its `X-RateLimit-Limit` header). A transaction is returned only if trusted, which every transaction with an owner's signature is.
+- **The transaction list, for the rotation state** (live Sepolia service, 2026-12-05): each transaction in the v2 list carries `nonce`, `isExecuted`, `isSuccessful`, `to`, `data` and `operation`, and the list comes latest nonce first. A transaction executed without the service still appears with its signers: the service reads them from the chain.
 - **Official Safes:** singleton addresses per network from `safe-global/safe-deployments` (1.0.0 to 1.5.0; 1.0.0 to 1.2.0 only on Ethereum and Gnosis). Proxy code: each official factory's proxy, deployed in an `eth_call` (`proxyCreationCode()` plus the singleton) on Ethereum; for 1.0.0 to 1.3.0 this matches the factory's `proxyRuntimeCode()`, and the factories' code hashes match safe-deployments'.
 - **Winterlock owner v1:** its implementation `0xC4Aa38F766020e66136cd6cb1c547CeCAd175f2e` and factory `0x13D4cB5F9A9D076dB123CE8Eb5f404e2FA01fEa5` derive from the creation code the Python signer pinned for v1 (`git show d2dda10:signer/winterlock_signer/contracts.json`), as `docs/decisions.md` records them. The v1 contract has hash-based paths only: one-time WOTS keys and the stateless verifier, no admin and no upgrade.
 - **Passkey signers:** factories, singletons and the shared signer from `safe-global/safe-modules-deployments` (`safe-passkey-module` v0.2.0, v0.2.1), the factories' `SINGLETON()` on Ethereum and Sepolia, and the contracts in `@safe-global/safe-passkey`.
@@ -56,7 +69,7 @@ Checked on 2026-11-16; `test/live.test.ts` re-checks the derived ones.
 
 ## The library
 
-`src/lib/`: no DOM and no framework (it type-checks against Node's types alone). The pure part (`model.ts`: classes, verdict, what would change; `winterlock.ts`; `input.ts`; `explain.ts`: the sentences) is separate from the reading (`read.ts`, `service.ts`), and both readers are injectable.
+`src/lib/`: no DOM and no framework (it type-checks against Node's types alone). The pure part (`model.ts`: classes, verdict, rotation, what would change; `winterlock.ts`; `input.ts`; `explain.ts`: the sentences) is separate from the reading (`read.ts`, `service.ts`), and both readers are injectable.
 
 ```ts
 import { createPublicClient, http } from 'viem'

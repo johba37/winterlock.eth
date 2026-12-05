@@ -10,14 +10,70 @@
 // - Both are limit/offset pages {count, next, results}, at most 200 per page.
 // - signatureType is one of CONTRACT_SIGNATURE, APPROVED_HASH, EOA, ETH_SIGN and SECP256R1
 //   (safe-eth-py's SafeSignatureType; SECP256R1 is for a Safe version after 1.5.0).
+// - A transaction in the v2 list also carries nonce, isExecuted, isSuccessful, to, data and
+//   operation (checked on the live Sepolia service on 2026-12-05). The owners it removes are
+//   decoded here from to, data and operation; the service's own dataDecoded isn't relied on.
 // - Reads work without an API key from any origin (Access-Control-Allow-Origin: *). Without a
 //   key the service allows 2 requests per second (Safe's documentation) and 5,000 per window
 //   (its X-RateLimit-Limit header); it answers 429 past either. Requests are spaced to stay
 //   under 2 per second, and the number of pages read is capped.
 
-import { type Address, type Hex, getAddress } from 'viem'
-import type { OwnerSignatures, ServiceSummary, SignatureSeen } from './types'
+import { type Address, type Hex, decodeFunctionData, getAddress, hexToBigInt, isHex, parseAbi, size, sliceHex } from 'viem'
+import type { OwnerSignatures, ServiceSummary, SignatureSeen, SignedTransaction, SigningHistory } from './types'
 import { EXPOSING_TYPES } from './model'
+
+const OWNER_ABI = parseAbi([
+  'function swapOwner(address prevOwner, address oldOwner, address newOwner)',
+  'function removeOwner(address prevOwner, address owner, uint256 _threshold)',
+])
+const MULTISEND_ABI = parseAbi(['function multiSend(bytes transactions)'])
+
+/** The owner a call to the Safe removes, if it is removeOwner or swapOwner. */
+function removedBy(data: Hex): string | null {
+  try {
+    // both name the owner that leaves second: swapOwner(prevOwner, oldOwner, newOwner) and
+    // removeOwner(prevOwner, owner, threshold)
+    return decodeFunctionData({ abi: OWNER_ABI, data }).args[1].toLowerCase()
+  } catch {
+    return null
+  }
+}
+
+/** The owners a Safe transaction removes from the Safe itself: a removeOwner or swapOwner call
+ * to the Safe, or such calls inside a multiSend that the Safe runs by delegatecall (Safe's
+ * MultiSend and MultiSendCallOnly; packed as operation, to, value, length, data). Lower case.
+ * What a transaction does through any other contract isn't seen. */
+export function removedOwners(safe: Address, tx: { to?: unknown; data?: unknown; operation?: unknown }): string[] {
+  const { to, data, operation } = tx
+  if (typeof to !== 'string' || typeof data !== 'string' || !isHex(data) || size(data) < 4) return []
+  const self = safe.toLowerCase()
+  if (Number(operation) === 0) {
+    const owner = to.toLowerCase() === self ? removedBy(data) : null
+    return owner ? [owner] : []
+  }
+  if (Number(operation) !== 1) return []
+  let packed: Hex
+  try {
+    packed = decodeFunctionData({ abi: MULTISEND_ABI, data }).args[0]
+  } catch {
+    return []
+  }
+  const out: string[] = []
+  const end = size(packed)
+  for (let at = 0; at + 85 <= end; ) {
+    const op = Number(sliceHex(packed, at, at + 1))
+    const target = sliceHex(packed, at + 1, at + 21)
+    const length = hexToBigInt(sliceHex(packed, at + 53, at + 85))
+    if (length > BigInt(end - at - 85)) break
+    const call = length === 0n ? '0x' : sliceHex(packed, at + 85, at + 85 + Number(length))
+    if (op === 0 && target.toLowerCase() === self) {
+      const owner = removedBy(call)
+      if (owner) out.push(owner)
+    }
+    at += 85 + Number(length)
+  }
+  return out
+}
 
 export interface ServiceOptions {
   /** The service up to and including /api, e.g. https://api.safe.global/tx-service/sep/api */
@@ -34,6 +90,8 @@ export interface ServiceOptions {
 
 export interface ServiceRead {
   bySigner: Map<string, OwnerSignatures>
+  /** The executed transactions with a key signature among those read. */
+  history: SigningHistory
   summary: ServiceSummary
   /** Lists that had more than the cap allowed to read. */
   capped: { list: 'transactions' | 'messages'; read: number; total: number }[]
@@ -117,6 +175,8 @@ export class SafeService {
       maxPages: this.maxPages,
     }
     const capped: ServiceRead['capped'] = []
+    const signed: SignedTransaction[] = []
+    let transactionsEnded = false
     const note = (c: Confirmation, seen: Omit<SignatureSeen, 'signatureType'>) => {
       if (typeof c.owner !== 'string' || typeof c.signatureType !== 'string') return
       let owner: string
@@ -153,17 +213,24 @@ export class SafeService {
             const nonce = list === 'transactions' && item?.nonce != null ? Number(item.nonce) : undefined
             const executed = list === 'transactions' ? Boolean(item?.isExecuted) : undefined
             for (const c of confirmations) note(c, { source: list === 'transactions' ? 'transaction' : 'message', hash, nonce, executed })
+            if (executed && nonce !== undefined) {
+              const signers = confirmations.flatMap((c) => (typeof c.owner === 'string' && typeof c.signatureType === 'string' && EXPOSING_TYPES.includes(c.signatureType) ? [c.owner.toLowerCase()] : []))
+              if (signers.length > 0) signed.push({ nonce, successful: item.isSuccessful === true, signers, removed: removedOwners(safe, item) })
+            }
           }
           offset += r.results.length
-          if (!r.next || r.results.length === 0) break
+          if (!r.next || r.results.length === 0) {
+            if (list === 'transactions') transactionsEnded = true
+            break
+          }
         }
       }
     } catch (e) {
       summary.requests = this.requests - before
-      if (e instanceof ServiceFailure) return { bySigner, summary, capped, error: { reason: e.reason, detail: e.message } }
+      if (e instanceof ServiceFailure) return { bySigner, history: { transactions: signed, complete: transactionsEnded }, summary, capped, error: { reason: e.reason, detail: e.message } }
       throw e
     }
     summary.requests = this.requests - before
-    return { bySigner, summary, capped }
+    return { bySigner, history: { transactions: signed, complete: transactionsEnded }, summary, capped }
   }
 }

@@ -5,7 +5,7 @@ import { type Address, formatUnits } from 'viem'
 import { chainById } from './chains'
 import { nameOf } from './known'
 import { exposingCount, nestedClass } from './model'
-import type { Change, Limit, OwnerClass, OwnerFacts, SafeReport, Verdict, VerdictKind } from './types'
+import type { Change, Limit, OwnerClass, OwnerFacts, RotationKind, SafeReport, Verdict, VerdictKind } from './types'
 
 export const BACKGROUND =
   'An attacker who could derive a private key from its public key, with a quantum computer or with a better classical attack on elliptic curves, could sign for that key. This check doesn’t say whether such an attacker exists; it says which keys would be open to one. An ECDSA key, the kind almost every wallet uses, is open to such an attack only once its public key is known, and its public key becomes known when it signs.'
@@ -121,6 +121,80 @@ export function verdictText(r: SafeReport): string[] {
       break
   }
   return out
+}
+
+export function rotationTitle(kind: RotationKind): string {
+  switch (kind) {
+    case 'rotating':
+      return 'Rotates its keys'
+    case 'replaced':
+      return 'Keys replaced, not rotated'
+    case 'reusing':
+      return 'Reuses its keys'
+    case 'unused':
+      return 'No key has signed yet'
+    case 'no-keys':
+      return 'No plain keys to rotate'
+    case 'unknown':
+      return 'Can’t tell'
+  }
+}
+
+/** What each state means, for a legend; the three a reader meets most. */
+export const ROTATION_LEGEND: readonly RotationKind[] = ['rotating', 'replaced', 'reusing']
+
+export function rotationMeaning(kind: RotationKind): string {
+  switch (kind) {
+    case 'rotating':
+      return 'No owner is exposed, and the latest transactions each removed the owners that signed them, in the same transaction. A key signs once and is an owner no longer.'
+    case 'replaced':
+      return 'No owner is exposed, because exposed owners were removed. But they stayed owners for a time after signing, or only the latest transaction removed its signers.'
+    case 'reusing':
+      return 'An owner whose public key is known is still an owner.'
+    case 'unused':
+      return 'No owner is exposed, and no executed transaction with a key signature was found.'
+    case 'no-keys':
+      return 'No owner is a plain key, so there is no key to replace.'
+    case 'unknown':
+      return 'The signing history couldn’t be read, or the contract isn’t one of Safe’s official ones.'
+  }
+}
+
+/** The Safe's rotation state in a few sentences. */
+export function rotationText(r: SafeReport): string {
+  const { kind, exposedOwners: e, signed, streak, complete } = r.rotation
+  const s = streak ?? 0
+  const latest = (n: number) => (n === 1 ? 'The latest transaction with key signatures removed the owners that signed it' : `The latest ${n} transactions with key signatures each removed the owners that signed them`)
+  switch (kind) {
+    case 'rotating': {
+      const window = 'From the moment an owner signs until the transaction is included, its public key is known while it can still sign; replacing it doesn’t close that window.'
+      if (s !== signed) return `${latest(s)}. Before that, signers stayed owners after they had signed. No key that has signed for this Safe is an owner today. ${window}`
+      const all = !complete
+        ? `${latest(s)}; older transactions weren’t read.`
+        : s === 1
+          ? 'The one transaction this Safe has executed with key signatures removed the owners that signed it.'
+          : `All ${s} transactions this Safe has executed with key signatures removed the owners that signed them.`
+      return `${all} No key that has signed for this Safe is an owner today. ${window}`
+    }
+    case 'replaced':
+      return s === 0
+        ? 'No owner is known to be exposed today, but the latest transaction with key signatures didn’t remove its signers itself: they were removed later, or in another way. Until then their public keys were known while they could still sign.'
+        : `${latest(1)}, and no owner is known to be exposed today. The transactions before it left their signers as owners. The next signature exposes a key again, unless that transaction also removes its signers.`
+    case 'reusing': {
+      const still = `${plural(e, 'owner')} whose public key is known ${e === 1 ? 'is still an owner' : 'are still owners'} of this Safe.`
+      // a protected Safe: the exposed key matters less, and the sentence says why
+      const reach = r.verdict?.kind === 'protected' ? ` ${e === 1 ? 'It' : 'They'} can’t reach the threshold without a hash-based owner.` : ''
+      return `${still}${reach}${s > 0 ? ` ${latest(s)}.` : ''}`
+    }
+    case 'unused':
+      return 'No owner is known to be exposed, and Safe’s Transaction Service lists no executed transaction of this Safe with a key signature. There is no signing history to judge yet.'
+    case 'no-keys':
+      return 'None of its owners is a plain key, so there is no key to replace.'
+    case 'unknown':
+      return r.official.proxy && r.official.singleton
+        ? 'The Safe’s signing history at Safe’s Transaction Service couldn’t be read, so the check can’t say whether this Safe replaces the owners that sign.'
+        : 'This contract isn’t made of Safe’s official contracts, so the check doesn’t judge its signing history.'
+  }
 }
 
 export function ownerKind(f: OwnerFacts): string {

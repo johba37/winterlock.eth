@@ -103,6 +103,52 @@ export type Limit =
   | { type: 'cycle'; safe: Address; owner: Address }
   | { type: 'modules-page'; safe: Address; shown: number }
 
+/** An executed transaction of the Safe that carries at least one key signature, as Safe's
+ * Transaction Service lists it. */
+export interface SignedTransaction {
+  nonce: number
+  /** False when the transaction failed inside the Safe: its calls, owner changes included,
+   * did not happen. */
+  successful: boolean
+  /** The owners that signed it with a key (see EXPOSING_TYPES), in lower case. */
+  signers: string[]
+  /** The owners its calls remove from this Safe (removeOwner, swapOwner, also inside a
+   * multiSend), in lower case. */
+  removed: string[]
+}
+
+/** The Safe's signing history as far as the service was read. */
+export interface SigningHistory {
+  transactions: SignedTransaction[]
+  /** False when the service holds more transactions than were read, or stopped answering. */
+  complete: boolean
+}
+
+/** Whether a Safe replaces the owners that sign, or keeps them.
+ * - rotating: no owner is exposed, and the latest transactions each removed the owners that
+ *   signed them.
+ * - replaced: no owner is exposed, but that isn't the Safe's habit: only its latest transaction
+ *   removed its signers, or they were removed in another way.
+ * - reusing: an owner whose public key is known is still an owner.
+ * - unused: no owner is exposed, and no executed transaction with a key signature was found.
+ * - no-keys: no owner is a plain key, so there is nothing to replace.
+ * - unknown: the signing history couldn't be read, or this isn't an official Safe. */
+export type RotationKind = 'rotating' | 'replaced' | 'reusing' | 'unused' | 'no-keys' | 'unknown'
+
+export interface Rotation {
+  kind: RotationKind
+  /** Owners that are plain ECDSA keys, with or without an EIP-7702 delegation. */
+  keyOwners: number
+  /** Owners of any kind whose public key is known. */
+  exposedOwners: number
+  /** Executed transactions with a key signature that were read; null when none could be. */
+  signed: number | null
+  /** How many of the latest of them, in a row, removed every owner that signed them. */
+  streak: number | null
+  /** False when `signed` and `streak` cover only the latest part of the history. */
+  complete: boolean
+}
+
 export interface ServiceSummary {
   transactions: { read: number; total: number }
   messages: { read: number; total: number }
@@ -138,6 +184,8 @@ export interface SafeReport {
   /** Read for the looked-up Safe only. */
   balances: Balances | null
   verdict: Verdict
+  /** Whether the owners that sign are replaced; see RotationKind. */
+  rotation: Rotation
   changes: Change[]
   /** This Safe's own limits; nested Safes carry theirs (allLimits collects them). */
   limits: Limit[]

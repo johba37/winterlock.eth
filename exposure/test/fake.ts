@@ -1,7 +1,7 @@
 // An offline chain and Safe Transaction Service for the tests: an EIP-1193 provider that answers
 // the reads the check makes, and a fetch that serves the service's pages.
 
-import { type Address, type Hex, createPublicClient, custom, decodeFunctionData, encodeFunctionResult, getAddress, keccak256, pad, parseAbi, toHex } from 'viem'
+import { type Address, type Hex, concat, createPublicClient, custom, decodeFunctionData, encodeFunctionData, encodeFunctionResult, encodePacked, getAddress, keccak256, pad, parseAbi, size, toHex } from 'viem'
 import { PASSKEY_FACTORIES, PASSKEY_SHARED_SIGNER, SENTINEL, SLOTS } from '../src/lib/known'
 import { WINTERLOCK_VERSIONS, ownerAddress, proxyRuntime } from '../src/lib/winterlock'
 
@@ -198,8 +198,19 @@ export class FakeChain {
   }
 }
 
+export interface ServiceTransaction {
+  safeTxHash?: Hex
+  nonce: number
+  isExecuted: boolean
+  isSuccessful?: boolean | null
+  to?: Address
+  data?: Hex | null
+  operation?: number
+  confirmations: { owner: Address; signatureType: string }[]
+}
+
 export interface ServiceSafe {
-  transactions?: { safeTxHash?: Hex; nonce: number; isExecuted: boolean; confirmations: { owner: Address; signatureType: string }[] }[]
+  transactions?: ServiceTransaction[]
   messages?: { messageHash?: Hex; confirmations: { owner: Address; signatureType: string }[] }[]
 }
 
@@ -236,4 +247,48 @@ export class FakeService {
     const next = offset + limit < list.length ? `${url.origin}${url.pathname}?limit=${limit}&offset=${offset + limit}` : null
     return Response.json({ count: list.length, next, previous: null, results })
   }
+}
+
+// --- Safe transactions that change owners, as the service lists them ---
+
+const OWNER_CALLS = parseAbi([
+  'function swapOwner(address prevOwner, address oldOwner, address newOwner)',
+  'function removeOwner(address prevOwner, address owner, uint256 _threshold)',
+  'function addOwnerWithThreshold(address owner, uint256 _threshold)',
+])
+const MULTISEND = parseAbi(['function multiSend(bytes transactions)'])
+/** Safe's MultiSendCallOnly 1.4.1. */
+export const MULTISEND_CALL_ONLY: Address = '0x9641d764fc13c8B624c04430C7356C1C7C8102e2'
+
+export interface InnerCall {
+  to: Address
+  data?: Hex
+  value?: bigint
+  operation?: number
+}
+
+export const swapOwner = (oldOwner: Address, newOwner: Address, prevOwner: Address = SENTINEL): Hex =>
+  encodeFunctionData({ abi: OWNER_CALLS, functionName: 'swapOwner', args: [prevOwner, oldOwner, newOwner] })
+export const removeOwner = (owner: Address, threshold: number, prevOwner: Address = SENTINEL): Hex =>
+  encodeFunctionData({ abi: OWNER_CALLS, functionName: 'removeOwner', args: [prevOwner, owner, BigInt(threshold)] })
+export const addOwner = (owner: Address, threshold: number): Hex => encodeFunctionData({ abi: OWNER_CALLS, functionName: 'addOwnerWithThreshold', args: [owner, BigInt(threshold)] })
+
+/** The to, data and operation of a Safe transaction that runs `calls` through multiSend. */
+export function multiSend(calls: InnerCall[]): { to: Address; data: Hex; operation: number } {
+  const packed = concat(calls.map((c) => encodePacked(['uint8', 'address', 'uint256', 'uint256', 'bytes'], [c.operation ?? 0, c.to, c.value ?? 0n, BigInt(size(c.data ?? '0x')), c.data ?? '0x'])))
+  return { to: MULTISEND_CALL_ONLY, data: encodeFunctionData({ abi: MULTISEND, functionName: 'multiSend', args: [packed] }), operation: 1 }
+}
+
+/** An executed transaction signed with keys by `signers`. */
+export function executed(nonce: number, signers: Address[], call: { to: Address; data?: Hex | null; operation?: number }, isSuccessful = true): ServiceTransaction {
+  return { nonce, isExecuted: true, isSuccessful, to: call.to, data: call.data ?? null, operation: call.operation ?? 0, confirmations: signers.map((owner) => ({ owner, signatureType: 'EOA' })) }
+}
+
+/** A payment by the Safe, and each signer replaced by a fresh key, in one multiSend. */
+export function payAndReplace(safe: Address, nonce: number, replaced: [Address, Address][], payee: Address = addr('payee')): ServiceTransaction {
+  return executed(
+    nonce,
+    replaced.map(([old]) => old),
+    multiSend([{ to: payee, value: 1n }, ...replaced.map(([old, fresh]) => ({ to: safe, data: swapOwner(old, fresh) }))]),
+  )
 }

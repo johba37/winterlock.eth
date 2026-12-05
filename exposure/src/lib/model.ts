@@ -3,7 +3,7 @@
 // known, which happens when it signs. Each owner gets a class; the Safe's threshold and the
 // classes give the verdict.
 
-import type { Change, OwnerClass, OwnerFacts, SafeReport, Verdict, VerdictKind } from './types'
+import type { Change, OwnerClass, OwnerFacts, Rotation, SafeReport, SigningHistory, Verdict, VerdictKind } from './types'
 
 /** Signature types at Safe's service that carry or reveal the signer's public key: an ECDSA
  * signature recovers it, and a secp256r1 (passkey) signature includes it. CONTRACT_SIGNATURE
@@ -78,6 +78,45 @@ export function verdictOf({ threshold: t, classes, modules, official }: VerdictI
   if (vulnerable + unknown >= t) reasons.push('unknown-owners')
   if (modules > 0) reasons.push('modules')
   return { ...base, kind: 'cannot-tell', reasons }
+}
+
+export interface RotationInput {
+  owners: readonly { facts: Pick<OwnerFacts, 'kind'>; class: OwnerClass }[]
+  /** Undefined when the service wasn't needed, null when it couldn't be read. */
+  history: SigningHistory | null | undefined
+  /** Both the proxy and the singleton are Safe's official ones. */
+  official: boolean
+}
+
+/** How many of the latest transactions, in a row, removed every owner that signed them. A
+ * transaction that failed inside the Safe removed nobody. */
+export function rotationStreak(history: SigningHistory): number {
+  const latestFirst = [...history.transactions].filter((t) => t.signers.length > 0).sort((a, b) => b.nonce - a.nonce)
+  let streak = 0
+  for (const t of latestFirst) {
+    if (!t.successful || !t.signers.every((s) => t.removed.includes(s))) break
+    streak++
+  }
+  return streak
+}
+
+/** Whether the Safe replaces the owners that sign. The present state decides first: an exposed
+ * owner that is still an owner makes it "reusing", whatever the history shows. */
+export function rotationOf({ owners, history, official }: RotationInput): Rotation {
+  const keyOwners = owners.filter((o) => o.facts.kind === 'key' || o.facts.kind === 'delegated-key').length
+  const exposedOwners = owners.filter((o) => o.class === 'exposed').length
+  const signed = history ? history.transactions.filter((t) => t.signers.length > 0).length : null
+  const streak = history ? rotationStreak(history) : null
+  const base = { keyOwners, exposedOwners, signed, streak, complete: history?.complete ?? false }
+  if (!official) return { ...base, kind: 'unknown' }
+  if (exposedOwners > 0) return { ...base, kind: 'reusing' }
+  if (keyOwners === 0) return { ...base, kind: 'no-keys' }
+  if (signed === null || streak === null) return { ...base, kind: 'unknown' }
+  if (signed === 0) return { ...base, kind: 'unused' }
+  // one transaction that removed its signers is a replacement; two in a row, or nothing else
+  // in the history, is how the Safe works
+  if (streak >= 2 || streak === signed) return { ...base, kind: 'rotating' }
+  return { ...base, kind: 'replaced' }
 }
 
 /** What would change the verdict. */

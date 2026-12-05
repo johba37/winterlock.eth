@@ -137,7 +137,8 @@ function report(r: SafeReport, chain: Chain): Node[] {
   const v = r.verdict
   const out: Node[] = []
   const safeLine = h('p', { class: 'safe-line' }, addressLink(chain, r.address), ` on ${chain.name}`, r.version ? `, Safe ${r.version}${r.l2 ? ' (L2)' : ''}` : '', `, read at block ${r.block}`)
-  out.push(h('div', { class: `verdict ${v.kind}` }, h('p', { class: 'kicker' }, 'Verdict'), h('h2', { id: 'verdict' }, explain.verdictTitle(v.kind)), safeLine, ...explain.verdictText(r).map((t) => h('p', null, t))))
+  const rotation = h('p', { class: 'rotation', id: 'rotation' }, h('strong', { id: 'rotation-title' }, `Key rotation: ${explain.rotationTitle(r.rotation.kind)}.`), ` ${explain.rotationText(r)}`)
+  out.push(h('div', { class: `verdict ${v.kind}` }, h('p', { class: 'kicker' }, 'Verdict'), h('h2', { id: 'verdict' }, explain.verdictTitle(v.kind)), safeLine, ...explain.verdictText(r).map((t) => h('p', null, t)), rotation))
 
   const facts = h('dl', { class: 'facts' }, h('div', null, h('dt', null, 'Threshold'), h('dd', null, `${r.threshold} of ${r.owners.length}`)))
   if (r.nonce !== null) facts.append(h('div', null, h('dt', null, 'Transactions executed'), h('dd', null, r.nonce.toString())))
@@ -252,6 +253,7 @@ $('background').textContent = explain.BACKGROUND
 $('classes').replaceChildren(
   ...(['exposed', 'not-known', 'hash-based', 'unknown'] as OwnerClass[]).map((c) => h('div', null, h('dt', null, explain.classLabel(c)), h('dd', null, explain.classMeaning(c)))),
 )
+$('rotation-kinds').replaceChildren(...explain.ROTATION_LEGEND.map((k) => h('div', null, h('dt', null, explain.rotationTitle(k)), h('dd', null, explain.rotationMeaning(k)))))
 $('scope').replaceChildren(...explain.scopeNotes().map((s) => h('li', null, s)))
 for (const c of CHAINS) select.append(h('option', { value: c.shortName }, c.testnet ? `${c.name} (testnet)` : c.name))
 select.value = CHAINS[0].shortName

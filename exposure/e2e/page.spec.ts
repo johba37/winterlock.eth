@@ -27,6 +27,7 @@ test('loads under its CSP with nothing from other servers', async ({ page, baseU
   await expect(page.locator('#background')).toContainText('doesn’t say whether such an attacker exists; it says which keys would be open to one')
   await expect(page.locator('#peers')).toContainText('https://ethereum-rpc.publicnode.com')
   await expect(page.locator('#peers')).toContainText('https://api.safe.global')
+  await expect(page.locator('#rotation-kinds dt')).toHaveText(['Rotates its keys', 'Keys replaced, not rotated', 'Reuses its keys'])
   // the fonts are the page's own
   await page.evaluate(() => document.fonts.ready)
   expect(await page.evaluate(() => document.fonts.check('16px "Atkinson Next"'))).toBe(true)
@@ -48,6 +49,16 @@ test.describe('live lookups on Sepolia', () => {
     await expect(page.locator('.owners .badge')).toHaveText(['Hash-based', 'Hash-based'])
     await expect(page.locator('#result')).toContainText('No module is enabled.')
     expect(new Set(w.origins)).toEqual(new Set([baseURL, 'https://ethereum-sepolia-rpc.publicnode.com']))
+    expect(w.errors).toEqual([])
+  })
+
+  test('a Safe that replaced its signers in each of its latest transactions: rotates its keys', async ({ page, baseURL }) => {
+    const w = watch(page)
+    await page.goto('/#/sep:0x6e2B7cB71259E3Fc7CF87636E75bf85D9ba6B2c9')
+    await expect(page.locator('#verdict')).toHaveText('Exposed as owners sign', { timeout: 90_000 })
+    await expect(page.locator('#rotation-title')).toHaveText('Key rotation: Rotates its keys.')
+    await expect(page.locator('#rotation')).toContainText('The latest 3 transactions with key signatures each removed the owners that signed them.')
+    expect(new Set(w.origins)).toEqual(new Set([baseURL, 'https://ethereum-sepolia-rpc.publicnode.com', 'https://api.safe.global']))
     expect(w.errors).toEqual([])
   })
 

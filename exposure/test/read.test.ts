@@ -8,7 +8,7 @@ import { PASSKEY_FACTORIES } from '../src/lib/known'
 import { allLimits } from '../src/lib/model'
 import { CheckError, type CheckOptions, checkSafe } from '../src/lib/read'
 import type { OwnerFacts, SafeReport } from '../src/lib/types'
-import { FakeChain, FakeService, Revert, SERVICE_URL, SOME_CODE, addr } from './fake'
+import { FakeChain, FakeService, Revert, SERVICE_URL, SOME_CODE, addr, executed, multiSend, payAndReplace, swapOwner } from './fake'
 
 const vectors = JSON.parse(readFileSync(new URL('../../core/tests/vectors/owner.json', import.meta.url), 'utf8'))
 const KEYS: Hex[] = (vectors.addresses as { key: Hex }[]).map((a) => a.key)
@@ -355,6 +355,109 @@ describe("Safe's Transaction Service", () => {
     await run(SAFE, { service: { url: SERVICE_URL, fetch: service.fetch, interval: 50 } })
     expect(service.urls).toHaveLength(3)
     expect(Date.now() - t0).toBeGreaterThanOrEqual(100)
+  })
+})
+
+describe('rotation', () => {
+  const [a, b, c, a2, b2, a3, c2] = ['alice', 'bob', 'carol', 'alice 2', 'bob 2', 'alice 3', 'carol 2'].map(addr)
+  const fresh = (...owners: Address[]) => owners.map((o) => chain.key(o))
+
+  it('each transaction replaced the owners that signed it: rotating', async () => {
+    chain.safe(SAFE, { owners: fresh(a3, b2, c), threshold: 2 })
+    service.add(SAFE, { transactions: [payAndReplace(SAFE, 1, [[a2, a3], [b, b2]]), payAndReplace(SAFE, 0, [[a, a2]])] })
+    const r = await run()
+    expect(classes(r)).toEqual(['not-known', 'not-known', 'not-known'])
+    expect(r.verdict.kind).toBe('exposed-as-owners-sign')
+    expect(r.rotation).toEqual({ kind: 'rotating', keyOwners: 3, exposedOwners: 0, signed: 2, streak: 2, complete: true })
+  })
+
+  it("the rehearsal's history: owners reused once, replaced, then rotated", async () => {
+    chain.safe(SAFE, { owners: fresh(a3, b2, c2), threshold: 2 })
+    service.add(SAFE, {
+      transactions: [
+        payAndReplace(SAFE, 3, [[a2, a3], [c, c2]]),
+        payAndReplace(SAFE, 2, [[a, a2]]),
+        executed(1, [a, b], multiSend([{ to: SAFE, data: swapOwner(b, b2) }])),
+        executed(0, [a, b], { to: addr('payee') }),
+      ],
+    })
+    expect((await run()).rotation).toMatchObject({ kind: 'rotating', signed: 4, streak: 2 })
+  })
+
+  it('exposed owners replaced in one transaction, after signing several: replaced', async () => {
+    chain.safe(SAFE, { owners: fresh(a2, b2, c), threshold: 2 })
+    service.add(SAFE, {
+      transactions: [executed(2, [a, b], multiSend([{ to: SAFE, data: swapOwner(a, a2) }, { to: SAFE, data: swapOwner(b, b2, a2) }])), executed(1, [a, b], { to: addr('payee') }), executed(0, [a, b], { to: addr('payee') })],
+    })
+    const r = await run()
+    expect(r.rotation).toMatchObject({ kind: 'replaced', signed: 3, streak: 1, exposedOwners: 0 })
+  })
+
+  it('owners that signed and stayed: reusing', async () => {
+    chain.safe(SAFE, { owners: fresh(a, b, c), threshold: 2 })
+    service.add(SAFE, { transactions: [executed(1, [a, b], { to: addr('payee') }), executed(0, [a, b], { to: addr('payee') })] })
+    const r = await run()
+    expect(classes(r)).toEqual(['exposed', 'exposed', 'not-known'])
+    expect(r.rotation).toMatchObject({ kind: 'reusing', exposedOwners: 2, signed: 2, streak: 0 })
+  })
+
+  it('a swap that failed inside the Safe replaced nobody: its signers are still owners', async () => {
+    chain.safe(SAFE, { owners: fresh(a, b), threshold: 1 })
+    service.add(SAFE, { transactions: [{ ...payAndReplace(SAFE, 0, [[a, a2]]), isSuccessful: false }] })
+    expect((await run()).rotation).toMatchObject({ kind: 'reusing', exposedOwners: 1, streak: 0 })
+  })
+
+  it('a signature on a queued transaction exposes its key: reusing, though the history rotated', async () => {
+    chain.safe(SAFE, { owners: fresh(a2, b), threshold: 1 })
+    service.add(SAFE, { transactions: [{ nonce: 1, isExecuted: false, confirmations: [{ owner: a2, signatureType: 'EOA' }] }, payAndReplace(SAFE, 0, [[a, a2]])] })
+    expect((await run()).rotation).toMatchObject({ kind: 'reusing', exposedOwners: 1, streak: 1 })
+  })
+
+  it('keys that sent transactions: reusing, and the service is not asked', async () => {
+    chain.safe(SAFE, { owners: [chain.key(a, 4), chain.key(b, 1)], threshold: 2 })
+    const r = await run()
+    expect(r.rotation).toEqual({ kind: 'reusing', keyOwners: 2, exposedOwners: 2, signed: null, streak: null, complete: false })
+    expect(service.urls).toEqual([])
+  })
+
+  it('fresh keys and nothing signed: unused', async () => {
+    chain.safe(SAFE, { owners: fresh(a, b), threshold: 2 })
+    service.add(SAFE, {})
+    expect((await run()).rotation).toMatchObject({ kind: 'unused', signed: 0 })
+  })
+
+  it('hash-based owners only: no keys to rotate', async () => {
+    chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0]), chain.winterlock(KEYS[1])], threshold: 2 })
+    expect((await run()).rotation).toMatchObject({ kind: 'no-keys', keyOwners: 0 })
+  })
+
+  it("no history to read: can't tell", async () => {
+    chain.safe(SAFE, { owners: fresh(a, b), threshold: 2 })
+    expect((await run()).rotation.kind).toBe('unknown') // the service doesn't know the Safe
+    expect((await run(SAFE, { service: null })).rotation.kind).toBe('unknown')
+  })
+
+  it("not an official Safe: can't tell", async () => {
+    chain.safe(SAFE, { owners: fresh(a3), threshold: 1, singleton: addr('some singleton') })
+    service.add(SAFE, { transactions: [payAndReplace(SAFE, 1, [[a2, a3]]), payAndReplace(SAFE, 0, [[a, a2]])] })
+    expect((await run()).rotation.kind).toBe('unknown')
+  })
+
+  it('more transactions than were read: the latest part, and said so', async () => {
+    chain.safe(SAFE, { owners: fresh(a3), threshold: 1 })
+    service.add(SAFE, { transactions: [payAndReplace(SAFE, 2, [[a2, a3]]), payAndReplace(SAFE, 1, [[a, a2]]), executed(0, [a], { to: addr('payee') })] })
+    const r = await run(SAFE, { service: { url: SERVICE_URL, fetch: service.fetch, interval: 0, maxPages: 1, pageSize: 2 } })
+    expect(r.rotation).toMatchObject({ kind: 'rotating', signed: 2, streak: 2, complete: false })
+  })
+
+  it('a nested Safe has its own state', async () => {
+    const inner = addr('inner safe')
+    chain.safe(inner, { owners: fresh(a2), threshold: 1 })
+    service.add(inner, { transactions: [payAndReplace(inner, 0, [[a, a2]])] })
+    chain.safe(SAFE, { owners: [inner, chain.winterlock(KEYS[0])], threshold: 2 })
+    const r = await run()
+    expect(r.rotation.kind).toBe('no-keys')
+    expect(facts(r, 0, 'safe').report.rotation).toMatchObject({ kind: 'rotating', streak: 1 })
   })
 })
 

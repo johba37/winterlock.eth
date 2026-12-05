@@ -6,9 +6,9 @@
 import { type Address, type Hex, type PublicClient, createPublicClient, custom, getAddress, isAddressEqual, keccak256, parseAbi, sliceHex } from 'viem'
 import type { Token } from './chains'
 import { PASSKEY_FACTORIES, PASSKEY_SHARED_SIGNER, PROXY_CODE_HASHES, SENTINEL, SLOTS, officialSingleton } from './known'
-import { changesFor, classify, verdictOf } from './model'
+import { changesFor, classify, rotationOf, verdictOf } from './model'
 import { SafeService, type ServiceOptions } from './service'
-import type { Balances, Limit, OwnerFacts, OwnerReport, SafeReport } from './types'
+import type { Balances, Limit, OwnerFacts, OwnerReport, SafeReport, SigningHistory } from './types'
 import { winterlockOwnerOf } from './winterlock'
 
 const SAFE_ABI = parseAbi([
@@ -183,6 +183,8 @@ async function readSafeOnce(ctx: Context, address: Address, depth: number, path:
 
   // the service, only if a key's class depends on it
   let service: SafeReport['service'] = null
+  // undefined: the service wasn't needed; null: it was, and nothing could be read
+  let history: SigningHistory | null | undefined
   if (facts.some((f) => f.kind === 'key' && f.nonce === 0)) {
     if (ctx.service) {
       ctx.progress(`Reading signatures for ${depth === 0 ? 'the Safe' : address} at Safe’s Transaction Service`)
@@ -193,6 +195,7 @@ async function readSafeOnce(ctx: Context, address: Address, depth: number, path:
       }
       if (s.error) limits.push({ type: 'service-unavailable', safe: address, reason: s.error.reason, detail: s.error.detail })
       const nothingRead = s.error !== undefined && s.summary.transactions.read + s.summary.messages.read === 0
+      history = nothingRead ? null : s.history
       ownerList.forEach((o, i) => {
         const f = facts[i]
         if (f.kind === 'key') f.signatures = nothingRead ? null : (s.bySigner.get(o.toLowerCase()) ?? { byType: {} })
@@ -200,6 +203,7 @@ async function readSafeOnce(ctx: Context, address: Address, depth: number, path:
     } else {
       limits.push({ type: 'service-unavailable', safe: address, reason: 'failed', detail: 'not asked' })
       for (const f of facts) if (f.kind === 'key') f.signatures = null
+      history = null
     }
   }
 
@@ -228,6 +232,7 @@ async function readSafeOnce(ctx: Context, address: Address, depth: number, path:
     fallbackHandler: fallbackHandler.ok ? slotAddress(fallbackHandler.value) : null,
     balances,
     verdict,
+    rotation: rotationOf({ owners: ownerReports, history, official: official.proxy && official.singleton }),
     changes: changesFor(verdict),
     limits,
     service,
