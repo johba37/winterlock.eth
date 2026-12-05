@@ -15,7 +15,7 @@
    "member_leaves_hash": "0xe0d69dc3e4e19408b60ce46ceea36ce68ccaf360f7df8e47ed0b828191c42947",
    "member_p": "0x12e53b695676fce4f52747e9959da172",
    "member_s": 58642,
-   "owner": "0x025114265f9F23B0C8940ea52d7DCD97492C68E4",
+   "owner": "0x5f59F6BFcCf0c0407a737685Db4E09325726e725",
    "seed": "0x0000000000000000000000000000000000000000000000000000000000000000"
   },
   {
@@ -33,7 +33,7 @@
    "member_leaves_hash": "0xd184cd11efae6037f90f83f4d630f8c403018b478b4f9283f2860089e260e361",
    "member_p": "0x06da417f7dc7f80ecd343e12c2ca558a",
    "member_s": 55814,
-   "owner": "0x7A85D0e86f30bed4bCb8767B77cd41AA75cff08a",
+   "owner": "0x682ba0Eb68d7535e617bDa3ae35C3d0c6b297Cd2",
    "seed": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
   },
   {
@@ -51,7 +51,7 @@
    "member_leaves_hash": "0x68a30b5f395cd1b05cec39b45270d150af593aea13d80b21623080c3f6868813",
    "member_p": "0x5208bc2f10c7716a73a1c5bb4beda050",
    "member_s": 2130,
-   "owner": "0xF5f34E9Ad4e02452762ed5e3be551957A3a2f8DE",
+   "owner": "0xC85f11550d52cfB84d0Ad0700dAEA9557cDe9839",
    "seed": "0x000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f"
   },
   {
@@ -69,7 +69,7 @@
    "member_leaves_hash": "0x664821409b9dcd97fdcf8c24d0146f4a0ca4973d01524f549f2234186da00256",
    "member_p": "0xb6a451466d33cb0171146eba471b8d42",
    "member_s": 42166,
-   "owner": "0x043d6ea88260C880Ed60104C1d3fbD25C82fDf7e",
+   "owner": "0x27079449d60afD4D2122844A925568790787F303",
    "seed": "0xc58808780460990c5a5f2989894a58f0ee31d84bad3a5302d5720eb607675c19"
   }
  ],

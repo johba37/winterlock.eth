@@ -124,14 +124,15 @@ The app derives its keys by [ERC-8499](https://github.com/ethereum/ERCs/pull/217
 The core has a second stateless key type next to leanSphincs: leanSphincs-f over keccak256, key type `winterlock.eth/leanSPHINCS-f-keccak/b13` (decided by the user, 2026-12-04). leanSphincs stays the key of members and devices (D12, D15). Which type new keys get is not decided; it waits for a measurement on the board.
 - **What it is:** leanSphincs with a smaller FORS (20 trees of 512 leaves in place of 24 of 1,024), target sum 122 and one digest call: the leanSphincs-f of SPHINCs- (`docs/leanSphincs-f-keccak.md` there, commit `61b63f1`). Its signature is 4,660 bytes, leanSphincs' 5,684.
 - **Why:**
-  - **It fits Safe's Transaction Service.** A contract signature entry with it is 4,757 bytes (65 + 32 + 4,660), under the service's 5,000-byte limit. leanSphincs' entry for a message is 5,834 bytes and is refused (D14).
+  - **It fits Safe's Transaction Service.** A contract signature entry with it is 4,757 bytes (65 + 32 + 4,660), under the service's 5,000-byte limit. leanSphincs' entry for a message is 5,835 bytes and is refused (D14). (Corrected: this line first gave 5,834, owner v1's size.)
   - **It signs with less work:** about 37K Keccak-f permutations per signature against about 127K. It also verifies for less: 44k gas against 53k.
 - **What it costs:**
   - **Its signature limit is an estimate.** Upstream estimates 31,500 signatures for a key that keeps 2^13 leaves, and rates it at 20,000: sphincs.art's method, not a proof. leanSphincs' 210,000 at 2^10 leaves are proved in Lean (D12). D14 kept leanSphincs for that reason when leanSphincs-s was the alternative.
   - **A key takes eight times the work to make:** 2^13 leaves in place of 2^10.
 - **One seed, one scheme.** The two schemes make the same one-time keys from the same seed and sign different encodings with them, so a seed must never serve both. Under ERC-8499 each key type has its own seed: a root's two keys share nothing.
-- **Built:** the signer in the core with its key type, and the vendored verifier with its tests ("2026-12-04: leanSphincs-f, a second stateless key type" under Measurements).
-- **Not built:** an owner contract that takes this key, the app and its WebAssembly bindings, the board firmware, the Python signer. Until then nothing derives or uses a key of this type.
+- **Owners (decided by the user, 2026-12-04):** the app and the board sign with this key for the standard owner, SPHINCs-' `SphincsOwnerAccount`, and WinterlockOwner takes it too. One WinterlockOwner source serves both key types, so every leanSphincs owner address moves once. In the app without a board, the standard owner's key is the phrase's leanSphincs-f key. The work goes contracts and WebAssembly first, then the app, then the board.
+- **Built:** the signer in the core with its key type, and the vendored verifier with its tests ("2026-12-04: leanSphincs-f, a second stateless key type" under Measurements). Both owners, with the core's and the WebAssembly's side of them ("2026-12-04: owners for leanSphincs-f").
+- **Not built:** the app's flows, the board firmware, the Python signer. The contracts are deployed on Sepolia (2026-12-05).
 
 ## Constraints that every design must respect
 
@@ -1912,7 +1913,7 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
 
   The level a signer stores changes neither the key nor a signature; b changes the key, so it is in the key type. Upstream gives no signature limit for 2^10 kept leaves.
 - **The key type** `winterlock.eth/leanSPHINCS-f-keccak/b13` follows D15's naming. `derive::erc8499::stateless_f_key_seed` and `stateless_f_key` derive it from a phrase root or a device root; the seed differs from the same root's leanSphincs seed. The existing key types and every existing vector are unchanged.
-- **WinterlockOwner's message entry** would be 4,810 bytes with this key (its layout adds 53 bytes to the signature; 5,834 today). Computed: no owner takes this key yet.
+- **WinterlockOwner's message entry** would be 4,811 bytes with this key (its layout adds 54 bytes to the signature; 5,835 today). (Corrected: this line first gave 4,810, 53 and 5,834, from owner v1's layout, which has no device byte.) Measured since: "2026-12-04: owners for leanSphincs-f".
 - **The verifier** is SPHINCs-' `src/keccak/LeanSphincs-FAsm.sol` at `61b63f1`, vendored unchanged with a provenance header next to the first one and compiled the same way (via-IR, this repository's solc 0.8.28 and 1,000,000 runs; 3,890 bytes of runtime code). `StatelessVerifierF.t.sol`, 6 tests:
   - upstream's six known answers and four signatures that the core made for inputs outside `lsfk`'s vectors (three keys at b = 13, one of them the key of ERC-8499's first test phrase) verify;
   - another message, another key and one changed bit at each of 30 places of a signature don't;
@@ -1930,6 +1931,47 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
 - **Upstream's document and code agree** wherever a run here could check them: key generation (1,851,418 keccak256 calls, which are 1,908,762 permutations), 290 permutations per verification, 1,050 to load a key from its stored nodes, the signature's offsets, and the mean signing work (38.4K there, with the levels above the stored one hashed again for every signature; 38,358 here counted that way).
 - **Checks:** `core/check.sh` on all three targets (native with both keccak backends, WebAssembly under Node, the ESP32's no_std builds), with the new test file's 8 tests on the first two; clippy is clean and the workspace builds. The contracts build and 308 Forge tests pass, the three verifier suites (17 tests) among them. The six integration suites that load Kernel's and Safe's separately built artifacts (`setup.sh`) were not run: the checkout used here had no such build.
 - **Not done:** an owner contract, the app, the WebAssembly bindings, the board firmware, the Python signer; a run on the chip; the lifetime estimates, which are upstream's and were not derived again here.
+
+**2026-12-04: owners for leanSphincs-f** (D16; `contracts/src/safe/WinterlockOwner.sol`, `contracts/src/vendor/sphincs-minus/SphincsOwnerAccount.sol`, `contracts/script/DeploySafeOwner.s.sol`; `core/src/stateless.rs`, `core/src/owner.rs`, `core-wasm/src/lib.rs`; tests `contracts/test/WinterlockOwner.t.sol`, `integration/SafeWinterlockOwner.t.sol`, `integration/SafeStandardOwner.t.sol`, `StatelessSignerF.t.sol`, `OwnerFCore.t.sol`, `core/tests/owner_f.rs`, `app/test/f-keys.test.ts`)
+- **Decided by the user (2026-12-04):**
+  - the order: contracts and WebAssembly first, then the app, then the board firmware;
+  - in the app without a board, the standard owner's key is the phrase's leanSphincs-f key. Every device paired from the phrase holds it, recovery from the words gives the same owner, and a lost device means replacing that owner in the Safe;
+  - WinterlockOwner takes leanSphincs-f keys too, from one source for both key types, so every leanSphincs owner address moves once. The alternatives put to the user were a second copy of the contract, which would have kept the leanSphincs addresses, and leanSphincs-f with the standard owner only.
+- **WinterlockOwner:** the stateless signature's length is a constructor argument next to the stateless verifier (more than 1,024 bytes, less than 2^16). Each key type has its own implementation and factory, under the same salts. Its member key, device keys and trees are all of that key type. The digests, domains (v2) and layouts stay. Its message signature is 4,714 bytes with leanSphincs-f, so 4,811 as a Safe confirmation, under the Transaction Service's 5,000-byte cap; with leanSphincs it stays 5,738 and 5,835.
+- **The standard owner:** SPHINCs-' `src/SphincsOwnerAccount.sol` at `61b63f1`, vendored unchanged with a provenance header (MIT; the licence file is the verifier's).
+  - `StandardOwnerDeployment` deploys one per leanSphincs-f key through the deterministic deployment proxy. The salt is keccak256("Winterlock.standard-owner.v1"), and the init code is its creation code ‖ abi.encode(P ‖ 0^16, root ‖ 0^16, the leanSphincs-f verifier, 0), so its address depends on the key alone and is the same on every chain.
+  - With the frame module zero it only co-signs. Its key signs the hash it is asked about as is: the Safe's transaction hash, or the SafeMessage hash of a message. A Safe confirmation with it is 4,757 bytes.
+  - 1,704 bytes of runtime code with this repository's compiler settings; upstream's build of it has 1,462 (solc 0.8.33, via-IR, 200 runs). Vendored code is no longer linted (`[lint] ignore` in foundry.toml), so that it keeps upstream's form.
+- **Addresses,** each through the deterministic deployment proxy, the same on every chain, pinned at `b039c1e`:
+
+  | | leanSphincs | leanSphincs-f |
+  |---|---|---|
+  | Stateless verifier | `0x6Dc4DFBccDe0fbeC30b0a4078aB6f45496Fec254` (unchanged) | `0x12237e669217D01ab3257C641c86DadF5A273102` |
+  | Implementation | `0x2761Cc821AB7B69FCe4B19097976577E78D80514` (was `0x114caAB2…3bCdf`) | `0xdD73D630Ec2c943d5A8B4bF4a3EDc939DE793F66` |
+  | Factory | `0xb146298CaD008c528d000BC13cF363797058e623` (was `0x90835a46…fA7F`) | `0x4685EDe7A4F5778c58223619fb0A5d52dc302e9a` |
+
+  The shared WOTS verifier stays at `0x272138c7D3b508bd510bE5166fbE2461561e410D`. All five new contracts are deployed on Sepolia (2026-12-05, `DeploySafeOwner.s.sol` with `WINTERLOCK_KEY_TYPE` 0 and 1), with runtime code of 8,182 bytes per implementation, 1,563 per factory and 3,890 for the verifier, and `STATELESS_SIG_LEN` 5,684 and 4,660. Both key types together cost the deployer about 0.00002 Sepolia ETH at 0.0005 gwei. Standard owners are deployed per key, by their first use.
+- **What the move means:**
+  - Owners made with the earlier implementation keep working on-chain, but the app built from 102d703 and firmware 0.1.3 compute them, and a build from here computes the new ones. So a member's owner from here on is a new owner to add to its Safes.
+  - The board's firmware computes its member's owner address itself, so it needs a release with the new addresses. The leanSphincs-f firmware will be that release; the board's vectors here already have them.
+  - The exposure check pins WinterlockOwner's implementation and factory per version. It needs a new pinned version for these owners, for leanSphincs-f owners and for standard owners, and the published checker a new build, which is the user's to approve.
+- **The core and its WebAssembly:**
+  - `stateless` puts the two key types behind one `Signer`, so the owner's signing (device certificates, revocations, tree certificates, messages) takes a key of either type.
+  - `owner` has owner addresses per key type, the standard owner's init code and address, and its creation code. That code is pinned in `core/src/standard_owner_creation.hex`, which `signer/tools/pin_contracts.py` writes with the other pins.
+  - `core-wasm` makes leanSphincs-f member and device keys in steps, a node being 8 leaves. It restores them from their 1,024 cached nodes and gives the phrase's leanSphincs-f key seed, the secret an app keeps for a standard owner without keeping the phrase. It also gives raw signatures for the standard owner, message signatures, both owners' addresses, the standard owner's deployment calldata and the leanSphincs-f contracts.
+  - The Python signer stays with leanSphincs: its implementation's init code gains the length. The pins and the Solidity vectors now name the last commit that changed what they come from, not HEAD.
+- **Gas** (Forge, Prague pricing, Safe v1.5.0, transaction gas; leanSphincs, then leanSphincs-f):
+  - a 2-of-3 message check through the fallback handler: 197,602 and 171,483;
+  - enrolling a first tree: 251,810 and 210,490; certifyDevice 250,720 and 209,850; revokeDevice 249,440 and 208,510 (each at its EIP-7623 calldata floor);
+  - transfers don't change (255,463 and 255,511 for an ETH transfer, 2-of-3), since one-time keys sign them;
+  - deploying the implementation costs the same, 1,839,523 (8,182 bytes); the leanSphincs-f verifier 888,240 (3,890 bytes) against 928,746 (4,080).
+- **Checks:**
+  - Forge: 474 tests pass (391 before), 12 skipped. Every test of `WinterlockOwner.t.sol` and of `SafeWinterlockOwner.t.sol` (on Safe v1.4.1 and v1.5.0) runs again with leanSphincs-f keys.
+  - The test signer `test/utils/StatelessSignerF.sol` reproduces upstream's known answers at b = 10 and 12 and a signature the core made at b = 13, byte for byte.
+  - The standard owner's 9 tests pass on both releases: transfers, the signatures blob with two contract signatures (static parts first), messages through the fallback handler, a Safe with a leanSphincs-f WinterlockOwner next to it, and its code scanned for CALL, CREATE, SSTORE, LOG and SELFDESTRUCT before its metadata.
+  - `OwnerFCore.t.sol` takes the core's addresses and signatures (`core/examples/owner_f_fixture.rs`): the pinned leanSphincs-f contracts and both owners' addresses are the deployment scripts' own, and the owners accept the core's message signature, device certificate and standard-owner signature. The app's bindings reproduce the same bytes (`app/test/f-keys.test.ts`).
+  - Also: `core/check.sh` on all three targets, the Python signer's 196 tests, the board's logic tests with its regenerated vectors, and the app's 109 unit tests with its type check.
+- **Not done:** the app's flows; the board firmware; the exposure check's new version.
 
 ## Integration notes: Kernel v3.3
 

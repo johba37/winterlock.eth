@@ -60,7 +60,8 @@ pub const fn h20(s: &str) -> [u8; 20] {
     hex_const::<20>(s)
 }
 
-const fn hex_const<const N: usize>(s: &str) -> [u8; N] {
+/// N bytes from 2N hex digits at compile time (a pinned creation code).
+pub const fn hex_const<const N: usize>(s: &str) -> [u8; N] {
     const fn nib(c: u8) -> u8 {
         match c {
             b'0'..=b'9' => c - b'0',

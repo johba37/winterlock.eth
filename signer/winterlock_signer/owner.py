@@ -20,7 +20,7 @@ Addresses (script/DeploySafeOwner.s.sol, SafeOwnerDeployment), the same on every
   verifier        CREATE2(deterministic deployment proxy, VERIFIER_SALT, LeanSphincsAsm creation code)
   WOTS verifier   CREATE2(proxy, WOTS_VERIFIER_SALT, SharedWotsVerifier creation code)
   implementation  CREATE2(proxy, IMPLEMENTATION_SALT, WinterlockOwner creation code ‖
-                  abi.encode(params, verifier, WOTS verifier))
+                  abi.encode(params, verifier, WOTS verifier, STATELESS_SIG_LEN))
   factory         CREATE2(proxy, FACTORY_SALT, WinterlockOwnerFactory creation code ‖ abi.encode(implementation))
   member's owner  CREATE2(factory, KEY, Solady LibClone's init code of a clone of the implementation with KEY as its
                   immutable argument): WinterlockOwnerFactory.predict(KEY). Runtime code: 77 bytes,
@@ -88,8 +88,11 @@ def wots_verifier_address() -> str:
 
 
 def implementation_init_code(params=wots.PARAMS) -> bytes:
-    return IMPLEMENTATION_CREATION + abi.encode(["uint256", "address", "address"],
-                                                [params, verifier_address(), wots_verifier_address()])
+    """The leanSphincs implementation's init code. The contract takes either key type (D16) by its verifier and the
+    length of its signatures; this signer makes leanSphincs keys only, so it has the leanSphincs implementation."""
+    return IMPLEMENTATION_CREATION + abi.encode(["uint256", "address", "address", "uint256"],
+                                                [params, verifier_address(), wots_verifier_address(),
+                                                 STATELESS_SIG_LEN])
 
 
 @functools.lru_cache(maxsize=None)

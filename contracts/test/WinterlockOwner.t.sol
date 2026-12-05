@@ -13,6 +13,7 @@ import {ValidatorDeployment} from "../script/DeployValidator.s.sol";
 import {SafeOwnerDeployment} from "../script/DeploySafeOwner.s.sol";
 import {WotsParams, WotsKey, WotsSigner, WotsTree, Ops} from "./utils/WotsSigner.sol";
 import {StatelessKey, StatelessSigner} from "./utils/StatelessSigner.sol";
+import {StatelessSignerF} from "./utils/StatelessSignerF.sol";
 import {Member, DeviceKey, OwnerSigner, SafeTx, SafeHarness} from "./utils/SafeHarness.sol";
 
 /// Stands in for a Safe in the approved kind's tests: only signedMessages, which SignMessageLib sets in a real Safe
@@ -125,16 +126,32 @@ contract WinterlockOwnerTest is Test {
         return WotsParams(24, 431, 4, 0);
     }
 
+    /// The key type of the member key and device keys under test: leanSphincs here, leanSphincs-f in
+    /// WinterlockOwnerFTest, which runs every test of this contract again
+    function _keyType() internal pure virtual returns (uint256) {
+        return SafeOwnerDeployment.LEAN_SPHINCS;
+    }
+
+    function _testKey(string memory label) internal pure returns (StatelessKey memory) {
+        return _keyType() == SafeOwnerDeployment.LEAN_SPHINCS
+            ? StatelessSigner.testKey(label)
+            : StatelessSignerF.testKey(label);
+    }
+
+    function _sigLen() internal pure returns (uint256) {
+        return SafeOwnerDeployment.statelessSigLen(_keyType());
+    }
+
     function setUp() public {
         if (ValidatorDeployment.DEPLOYER.code.length == 0) {
             vm.etch(ValidatorDeployment.DEPLOYER, ValidatorDeployment.DEPLOYER_CODE);
         }
-        sk = StatelessSigner.testKey(LABEL);
-        laptopKey = StatelessSigner.testKey("laptop");
-        phoneKey = StatelessSigner.testKey("phone");
-        owner = WinterlockOwner(SafeOwnerDeployment.deploy(Ops.params(_p()), StatelessSigner.publicKey(sk)));
-        impl = WinterlockOwner(SafeOwnerDeployment.predictImplementation(Ops.params(_p())));
-        factory = WinterlockOwnerFactory(SafeOwnerDeployment.predictFactory(Ops.params(_p())));
+        sk = _testKey(LABEL);
+        laptopKey = _testKey("laptop");
+        phoneKey = _testKey("phone");
+        owner = WinterlockOwner(SafeOwnerDeployment.deploy(Ops.params(_p()), StatelessSigner.publicKey(sk), _keyType()));
+        impl = WinterlockOwner(SafeOwnerDeployment.predictImplementation(Ops.params(_p()), _keyType()));
+        factory = WinterlockOwnerFactory(SafeOwnerDeployment.predictFactory(Ops.params(_p()), _keyType()));
     }
 
     function _member() internal view returns (Member memory) {
@@ -219,12 +236,21 @@ contract WinterlockOwnerTest is Test {
         IWotsVerifier wots = owner.WOTS_VERIFIER();
         bytes32 key = StatelessSigner.publicKey(sk);
         bytes memory invalidConfig = abi.encodeWithSelector(WinterlockOwner.InvalidConfig.selector);
+        uint256 len = _sigLen();
         // 32-byte hashes need two slots per tree
-        assertEq(_create(_implInit(Ops.params(WotsParams(32, 560, 4, 0)), verifier, wots)), invalidConfig);
+        assertEq(_create(_implInit(Ops.params(WotsParams(32, 560, 4, 0)), verifier, wots, len)), invalidConfig);
         // no verifier code
-        assertEq(_create(_implInit(Ops.params(_p()), IStatelessVerifier(makeAddr("nothing")), wots)), invalidConfig);
-        assertEq(_create(_implInit(Ops.params(_p()), verifier, IWotsVerifier(makeAddr("nothing")))), invalidConfig);
-        assertEq(_create(_implInit(Ops.params(_p()), verifier, wots)), ""); // control
+        assertEq(
+            _create(_implInit(Ops.params(_p()), IStatelessVerifier(makeAddr("nothing")), wots, len)), invalidConfig
+        );
+        assertEq(_create(_implInit(Ops.params(_p()), verifier, IWotsVerifier(makeAddr("nothing")), len)), invalidConfig);
+        // no stateless signature length the verifier could take: 0, the WOTS+C chains alone, beyond 16 bits
+        assertEq(_create(_implInit(Ops.params(_p()), verifier, wots, 0)), invalidConfig);
+        assertEq(_create(_implInit(Ops.params(_p()), verifier, wots, 1024)), invalidConfig);
+        assertEq(_create(_implInit(Ops.params(_p()), verifier, wots, 1 << 16)), invalidConfig);
+        assertEq(_create(_implInit(Ops.params(_p()), verifier, wots, len)), ""); // control
+        assertEq(owner.STATELESS_SIG_LEN(), len);
+        assertEq(address(verifier), SafeOwnerDeployment.predictStatelessVerifier(_keyType()));
 
         bytes memory invalidImpl = abi.encodeWithSelector(WinterlockOwnerFactory.InvalidImplementation.selector);
         assertEq(_create(_factoryInit(address(owner))), invalidImpl); // a member's proxy
@@ -239,12 +265,12 @@ contract WinterlockOwnerTest is Test {
         assertEq(address(owner.WOTS_VERIFIER()), SafeOwnerDeployment.predictWotsVerifier());
     }
 
-    function _implInit(uint256 params, IStatelessVerifier verifier, IWotsVerifier wots)
+    function _implInit(uint256 params, IStatelessVerifier verifier, IWotsVerifier wots, uint256 statelessSigLen)
         internal
         pure
         returns (bytes memory)
     {
-        return abi.encodePacked(type(WinterlockOwner).creationCode, abi.encode(params, verifier, wots));
+        return abi.encodePacked(type(WinterlockOwner).creationCode, abi.encode(params, verifier, wots, statelessSigLen));
     }
 
     function _factoryInit(address implementation) internal pure returns (bytes memory) {
@@ -394,7 +420,7 @@ contract WinterlockOwnerTest is Test {
 
         // another parameter set: another implementation and factory, and an owner not deployed yet
         WotsParams memory p16 = WotsParams(16, 300, 4, 0);
-        WinterlockOwnerFactory f16 = SafeOwnerDeployment.deployShared(Ops.params(p16));
+        WinterlockOwnerFactory f16 = SafeOwnerDeployment.deployShared(Ops.params(p16), _keyType());
         address predicted = f16.predict(key);
         assertEq(predicted.code.length, 0);
         // what the member's signer computes before the owner exists: the tree (its seed) and the certificate (its
@@ -477,7 +503,7 @@ contract WinterlockOwnerTest is Test {
         vm.chainId(here);
         // another owner with the same member key (another parameter set)
         WinterlockOwner twin = WinterlockOwner(
-            SafeOwnerDeployment.deploy(Ops.params(WotsParams(16, 300, 4, 0)), StatelessSigner.publicKey(sk))
+            SafeOwnerDeployment.deploy(Ops.params(WotsParams(16, 300, 4, 0)), StatelessSigner.publicKey(sk), _keyType())
         );
         refused[1] = StatelessSigner.sign(sk, twin.deviceDigest(1, 1, laptop));
         // another device, another generation, another key
@@ -486,7 +512,7 @@ contract WinterlockOwnerTest is Test {
         refused[4] = StatelessSigner.sign(sk, owner.deviceDigest(1, 1, StatelessSigner.publicKey(phoneKey)));
         // signed by the device key itself, and by another key
         refused[5] = StatelessSigner.sign(laptopKey, owner.deviceDigest(1, 1, laptop));
-        refused[6] = StatelessSigner.sign(StatelessSigner.testKey("mallory"), owner.deviceDigest(1, 1, laptop));
+        refused[6] = StatelessSigner.sign(_testKey("mallory"), owner.deviceDigest(1, 1, laptop));
         // forged, and none
         refused[7] = OwnerSigner.deviceCertificate(_member(), d);
         refused[7][300] ^= 0x01;
@@ -537,7 +563,7 @@ contract WinterlockOwnerTest is Test {
         assertFalse(_revoke(1, 0, OwnerSigner.revocation(_member(), 1, 0)), "an earlier generation");
         assertFalse(_revoke(1, 1, OwnerSigner.revocation(_member(), 2, 1)), "for another device");
         assertFalse(_revoke(1, 1, StatelessSigner.sign(laptopKey, owner.revocationDigest(1, 1))), "by the device");
-        bytes memory mallory = StatelessSigner.sign(StatelessSigner.testKey("mallory"), owner.revocationDigest(1, 1));
+        bytes memory mallory = StatelessSigner.sign(_testKey("mallory"), owner.revocationDigest(1, 1));
         assertFalse(_revoke(1, 1, mallory), "by another key");
         // a device certificate is not a revocation
         assertFalse(_revoke(1, 1, OwnerSigner.deviceCertificate(_member(), _laptop(1, 1))), "a certificate");
@@ -754,7 +780,7 @@ contract WinterlockOwnerTest is Test {
         vm.chainId(here);
         // another owner contract with the same key (another parameter set)
         WinterlockOwner twin = WinterlockOwner(
-            SafeOwnerDeployment.deploy(Ops.params(WotsParams(16, 300, 4, 0)), StatelessSigner.publicKey(sk))
+            SafeOwnerDeployment.deploy(Ops.params(WotsParams(16, 300, 4, 0)), StatelessSigner.publicKey(sk), _keyType())
         );
         c[1] = StatelessSigner.sign(sk, twin.certificateDigest(safeA, 0, 0, root, h, 0));
         // another Safe, another device, another generation
@@ -762,8 +788,7 @@ contract WinterlockOwnerTest is Test {
         c[3] = StatelessSigner.sign(sk, owner.certificateDigest(safeA, 1, 0, root, h, 0));
         c[4] = StatelessSigner.sign(sk, owner.certificateDigest(safeA, 0, 1, root, h, 0));
         // another key
-        c[5] =
-            StatelessSigner.sign(StatelessSigner.testKey("mallory"), owner.certificateDigest(safeA, 0, 0, root, h, 0));
+        c[5] = StatelessSigner.sign(_testKey("mallory"), owner.certificateDigest(safeA, 0, 0, root, h, 0));
         // a message digest over the same words is not a certificate
         c[6] = StatelessSigner.sign(sk, owner.messageDigest(safeA, 0, 0, root));
         // a forged signature, and none
@@ -804,7 +829,7 @@ contract WinterlockOwnerTest is Test {
         uint64 maxStart = uint64(owner.MAX_START());
         _expectRefused(root, 4, maxStart + 1);
         vm.expectRevert(WinterlockOwner.InvalidCertificate.selector);
-        owner.enroll(safeA, 0, root, 4, 0, new bytes(5684)); // the verifier reverts on garbage: refused, not bubbled
+        owner.enroll(safeA, 0, root, 4, 0, new bytes(_sigLen())); // the verifier reverts on garbage: refused, not bubbled
         owner.enroll(safeA, 0, root, 40, maxStart, _certificate(safeA, root, 40, maxStart));
         (,, uint8 height, uint64 start,) = owner.tree(safeA, 0);
         assertEq(height, 40);
@@ -830,10 +855,10 @@ contract WinterlockOwnerTest is Test {
         sigs[1] = abi.encodePacked(uint8(0), uint8(0), safeA); // transaction kind, too short
         sigs[2] = abi.encodePacked(uint8(4), uint8(0), safeA, new bytes(2000)); // unknown kind
         sigs[3] = abi.encodePacked(uint8(2), uint8(0), safeA, new bytes(100)); // message, too short
-        sigs[4] = abi.encodePacked(uint8(2), uint8(0), safeA, new bytes(32 + 5684)); // message, wrong hash
+        sigs[4] = abi.encodePacked(uint8(2), uint8(0), safeA, new bytes(32 + _sigLen())); // message, wrong hash
         sigs[5] = abi.encodePacked(uint8(1), uint8(0), safeA, new bytes(320 + 1176 + 24 * H));
         sigs[6] = abi.encodePacked(uint8(0), uint8(4), safeA, new bytes(320 + 1176 + 24 * H)); // device 4
-        sigs[7] = abi.encodePacked(uint8(2), uint8(255), safeA, new bytes(32 + 5684)); // device 255
+        sigs[7] = abi.encodePacked(uint8(2), uint8(255), safeA, new bytes(32 + _sigLen())); // device 255
         sigs[8] = abi.encodePacked(uint8(0), uint8(1), safeA, new bytes(320 + 1176 + 24 * H)); // device 1, no tree
         sigs[9] = abi.encodePacked(uint8(3), address(stub)); // approved, too short
         sigs[10] = abi.encodePacked(uint8(3), address(stub), bytes32(0), uint8(0)); // approved, too long
@@ -1015,17 +1040,20 @@ contract WinterlockOwnerTest is Test {
     function test_deterministicAddress() public {
         uint256 params = Ops.params(_p());
         bytes32 key = StatelessSigner.publicKey(sk);
-        assertEq(address(owner), SafeOwnerDeployment.predict(params, key));
+        assertEq(address(owner), SafeOwnerDeployment.predict(params, key, _keyType()));
         assertEq(address(owner), factory.predict(key));
         assertEq(
             address(owner),
             LibClone.predictDeterministicAddress(address(impl), abi.encodePacked(key), key, address(factory))
         );
-        assertEq(SafeOwnerDeployment.deploy(params, key), address(owner)); // again: a no-op
+        assertEq(SafeOwnerDeployment.deploy(params, key, _keyType()), address(owner)); // again: a no-op
         assertTrue(
-            SafeOwnerDeployment.predict(params, keccak256("another key") | bytes32(uint256(1))) != address(owner)
+            SafeOwnerDeployment.predict(params, keccak256("another key") | bytes32(uint256(1)), _keyType())
+                != address(owner)
         );
-        assertTrue(SafeOwnerDeployment.predict(Ops.params(WotsParams(16, 300, 4, 0)), key) != address(owner));
+        assertTrue(
+            SafeOwnerDeployment.predict(Ops.params(WotsParams(16, 300, 4, 0)), key, _keyType()) != address(owner)
+        );
         assertGt(SafeOwnerDeployment.predictWotsVerifier().code.length, 0);
 
         // a fresh parameter set on two chains, from the same state: implementation, factory and owner
@@ -1043,9 +1071,60 @@ contract WinterlockOwnerTest is Test {
     }
 
     function _deployAll(uint256 params, bytes32 key) internal returns (address[3] memory a) {
-        a[2] = SafeOwnerDeployment.deploy(params, key);
-        a[0] = SafeOwnerDeployment.predictImplementation(params);
-        a[1] = SafeOwnerDeployment.predictFactory(params);
-        assertEq(a[2], SafeOwnerDeployment.predict(params, key));
+        a[2] = SafeOwnerDeployment.deploy(params, key, _keyType());
+        a[0] = SafeOwnerDeployment.predictImplementation(params, _keyType());
+        a[1] = SafeOwnerDeployment.predictFactory(params, _keyType());
+        assertEq(a[2], SafeOwnerDeployment.predict(params, key, _keyType()));
+    }
+}
+
+/// Every test of WinterlockOwnerTest again with the second key type, leanSphincs-f (D16): the member key and the device
+/// keys are leanSphincs-f keys, and the owner is a proxy of the leanSphincs-f implementation, with its own verifier and
+/// signature length (4,660 bytes, so a message signature of 4,714). Plus what keeps the two key types apart.
+contract WinterlockOwnerFTest is WinterlockOwnerTest {
+    function _keyType() internal pure override returns (uint256) {
+        return SafeOwnerDeployment.LEAN_SPHINCS_F;
+    }
+
+    /// The two key types have their own verifier, implementation, factory and owner for the same key words. The same
+    /// key words make the same public key in both schemes (one seed, one key generation), so a signature of the
+    /// other scheme must be refused for what it is: here a leanSphincs message signature, certificate and device
+    /// certificate by the member's own key words, which the leanSphincs-f owner refuses, while its own scheme's pass.
+    function test_keyTypesApart() public {
+        uint256 params = Ops.params(_p());
+        bytes32 key = StatelessSigner.publicKey(sk);
+        uint256 lean = SafeOwnerDeployment.LEAN_SPHINCS;
+        uint256 f = SafeOwnerDeployment.LEAN_SPHINCS_F;
+        assertTrue(
+            SafeOwnerDeployment.predictStatelessVerifier(lean) != SafeOwnerDeployment.predictStatelessVerifier(f)
+        );
+        assertTrue(SafeOwnerDeployment.predictImplementation(params, lean) != address(impl));
+        assertTrue(SafeOwnerDeployment.predictFactory(params, lean) != address(factory));
+        assertTrue(SafeOwnerDeployment.predict(params, key, lean) != address(owner));
+        assertEq(owner.MESSAGE_DOMAIN(), keccak256("Winterlock.safe-owner.message.v2"));
+
+        StatelessKey memory asLean = sk;
+        asLean.scheme = StatelessSigner.SCHEME;
+        bytes32 msgHash = keccak256("message");
+        bytes32 safeMsgHash = _safeMessageHash(safeA, msgHash);
+        Member memory m = Member(LABEL, asLean, owner);
+        bytes memory leanSig = OwnerSigner.messageSignature(m, safeA, msgHash, safeMsgHash);
+        assertEq(leanSig.length, 22 + 32 + 5684);
+        assertEq(owner.isValidSignature(safeMsgHash, leanSig), INVALID);
+        bytes memory own = _messageSig(owner, safeA, msgHash, safeMsgHash);
+        assertEq(own.length, 22 + 32 + 4660);
+        assertEq(owner.isValidSignature(safeMsgHash, own), MAGIC); // control
+
+        // the signatures first: making one calls the owner for its digest, which vm.expectRevert would take as the call
+        WotsKey memory t = _tree(safeA, 0);
+        bytes memory cert = OwnerSigner.certificate(m, t, safeA, 0);
+        bytes memory deviceCert = OwnerSigner.deviceCertificate(m, _laptop(1, 1));
+        bytes32 laptop = StatelessSigner.publicKey(laptopKey);
+        vm.expectRevert(WinterlockOwner.InvalidCertificate.selector);
+        owner.enroll(safeA, 0, t.root, uint8(H), 0, cert);
+        vm.expectRevert(WinterlockOwner.InvalidCertificate.selector);
+        owner.certifyDevice(1, 1, laptop, deviceCert);
+        assertTrue(_enroll(safeA, t, 0, OwnerSigner.certificate(_member(), t, safeA, 0))); // control
+        assertTrue(_certify(_laptop(1, 1))); // control
     }
 }
