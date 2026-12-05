@@ -104,7 +104,7 @@ if (found.kind === 'account') {
 
 What the page shows, and how, follows DESIGN.md: the public/private line, the signals, one contract at a time, the findings and their pages.
 
-`index.html` and `src/page/`: the form, the route `#/eth:0x...` (shareable: it loads a result directly), and the report. It takes any address with its network, an EIP-3770 address (`eth:0x...`) or a link from Safe's app: a Safe gets the full report, another address a short answer. When a check starts, the result is scrolled into view if it would start below the visible part of the page, as it does on a small screen. The RPC endpoint is set per network and kept in the browser only.
+`index.html` and `src/page/`: the form, the route `#/eth:0x...` (shareable: it loads a result directly), and the result. It takes any address with its network, an EIP-3770 address (`eth:0x...`) or a link from Safe's app. Each signer in a result opens in place, one contract at a time, at any depth: `#/eth:0xSafe/0xOwner/...`, from the report already read, with the path back at the top. When a check starts, the result is scrolled into view if it would start below the visible part of the page, as it does on a small screen. The RPC endpoint is set per network and kept in the browser only.
 
 It talks to two servers only, the RPC endpoint and, for a Safe, Safe's Transaction Service, and says so next to the form: both see which address was looked up. Its Content Security Policy (`vite.config.ts`) allows scripts, styles and fonts from the page itself only, with no inline script or style; `connect-src` is open to `https:` (and localhost) because the RPC endpoint is the reader's choice. It has the landing page's colours and fonts (`../fonts`, with their licences in `dist/fonts/`), light and dark.
 
@@ -119,4 +119,6 @@ npm run test:live        # read-only calls to public endpoints (EXPOSURE_LIVE=1)
 npx playwright test      # the built page in headless Chromium; EXPOSURE_LIVE=1 adds live Sepolia lookups
 ```
 
-The build is about 380 KB: 300 KB of script (95 KB compressed), 52 KB of fonts, 9 KB of style.
+`findings/`: one page per finding, plus what the check can't see. They are plain HTML, built as pages of their own (`vite.config.ts`, `rollupOptions.input`), with the same stylesheet and one small script, `src/page/finding.ts`: a result's finding links carry its route after the `#`, and the script turns that into the link back. `test/pages.test.ts` holds them to the result's wording rules.
+
+The build is about 490 KB: 337 KB of script (105 KB compressed), 52 KB of fonts, 21 KB of style, 73 KB of pages.

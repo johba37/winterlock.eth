@@ -39,6 +39,24 @@ test('loads under its CSP with nothing from other servers', async ({ page, baseU
   expect(w.errors).toEqual([])
 })
 
+test('a finding page under its CSP: opened on its own, and with the way back to a result', async ({ page, baseURL }) => {
+  const w = watch(page)
+  await page.goto('/findings/written-in.html')
+  expect(await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')).toContain("style-src 'self'")
+  await expect(page.locator('h1')).toHaveText('Written in at setup')
+  await expect(page.locator('#back')).toBeHidden()
+  await expect(page.locator('.case')).toHaveCount(3)
+  await page.goto('/findings/written-in.html#/sep:0xfAE87C85C189593f18bd71ffda9b8C19fA3ceEA6')
+  await expect(page.locator('#back')).toHaveText('Back to the result for 0xfAE8…eEA6')
+  await expect(page.locator('#back')).toHaveAttribute('href', '../#/sep:0xfAE87C85C189593f18bd71ffda9b8C19fA3ceEA6')
+  await expect(page.locator('.others a').first()).toHaveAttribute('href', 'signed-on-chain.html#/sep:0xfAE87C85C189593f18bd71ffda9b8C19fA3ceEA6')
+  // anything else after the # is ignored
+  await page.goto('/findings/written-in.html#/sep:0x1234')
+  await expect(page.locator('#back')).toBeHidden()
+  expect([...w.origins]).toEqual([baseURL])
+  expect(w.errors).toEqual([])
+})
+
 test('on a phone-sized screen, pressing Check brings the result into view', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 700 })
   // no network: the RPC endpoint refuses, and the result shows that
@@ -122,6 +140,16 @@ test.describe('live lookups on Sepolia', () => {
     await expect(page.locator('#result')).toContainText('holding the funds at an address whose key has never signed.')
     expect(new Set(w.origins)).toEqual(new Set([baseURL, 'https://ethereum-sepolia-rpc.publicnode.com']))
     expect(w.errors).toEqual([])
+  })
+
+  test('a Safe with a passkey owner: its findings link to their pages, and back', async ({ page }) => {
+    await page.goto('/#/sep:0xfAE87C85C189593f18bd71ffda9b8C19fA3ceEA6')
+    await expect(page.locator('#verdict')).toHaveText('Exposed', { timeout: 60_000 })
+    expect(await page.locator('.finds li').evaluateAll((ls) => ls.map((l) => l.getAttribute('data-finding')))).toEqual(['signed-on-chain', 'written-in'])
+    await page.locator('.finds li[data-finding="written-in"] a.ftitle').click()
+    await expect(page.locator('h1')).toHaveText('Written in at setup')
+    await page.locator('#back').click()
+    await expect(page.locator('#verdict')).toHaveText('Exposed', { timeout: 60_000 })
   })
 
   test('a Safe with a standard owner: protected', async ({ page }) => {

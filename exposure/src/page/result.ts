@@ -15,7 +15,8 @@ import { SIGNAL_OF_CLASS, SIGNAL_OF_VERDICT, type Signal, blockieEl, keyGlyph, s
 /** The landing page's contact section: the page is built to sit in the landing site's check/ folder. */
 const CONTACT = '../#contact'
 /** The finding pages, beside this page. */
-const findingHref = (id: string) => `findings/${id}.html`
+// a finding page gets the result's route, for its way back
+const findingHref = (id: string, back: string) => `findings/${id}.html${back}`
 
 export type View = { kind: 'safe'; report: SafeReport } | { kind: 'account'; report: AccountReport }
 
@@ -143,7 +144,7 @@ function findingsList(fs: Finding[], v: View, chain: Chain, top: Address, path: 
       return h(
         'li',
         { 'data-finding': f.id },
-        h('a', { href: findingHref(f.id), class: 'ftitle' }, explain.findingTitle(f.id)),
+        h('a', { href: findingHref(f.id, routeOf(chain, top, path)), class: 'ftitle' }, explain.findingTitle(f.id)),
         h('span', { class: 'fline' }, explain.findingLine(f, v.report.chainId, kind)),
         chips.length > 0 &&
           h(
@@ -166,7 +167,7 @@ function plate(v: View, chain: Chain, top: Address, path: Address[]): HTMLElemen
   const sig = signalOf(v)
   const title = titleOf(v)
   const findings = v.kind === 'safe' ? safeFindings(v.report) : accountFindings(v.report)
-  const links = [opener('evidence', 'The evidence in full'), opener('change', 'What would change this'), h('a', { href: findingHref('cant-see') }, 'What the check can’t see')]
+  const links = [opener('evidence', 'The evidence in full'), opener('change', 'What would change this'), h('a', { href: findingHref('cant-see', routeOf(chain, top, path)) }, 'What the check can’t see')]
   const main = h(
     'div',
     { class: 'answer' },
