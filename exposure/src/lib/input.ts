@@ -31,7 +31,7 @@ function prefixed(text: string): Parsed {
 /** The Safe a reader means. `fallback` is the network chosen beside the input, for a bare address. */
 export function parseSafeInput(input: string, fallback?: Chain | number): Parsed {
   let text = input.trim()
-  if (!text) return fail('Enter a Safe’s address, such as eth:0x…, or a link from Safe’s app.')
+  if (!text) return fail('Enter an address, such as eth:0x…, or a link from Safe’s app.')
   // this page's route, with or without the hash
   text = text.replace(/^#?\/?(?=[a-z0-9-]+:0x)/i, '')
   if (/^(https?:\/\/|app\.safe\.global\/)/i.test(text)) {

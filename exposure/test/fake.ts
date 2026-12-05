@@ -1,9 +1,15 @@
 // An offline chain and Safe Transaction Service for the tests: an EIP-1193 provider that answers
 // the reads the check makes, and a fetch that serves the service's pages.
 
-import { type Address, type Hex, createPublicClient, custom, decodeFunctionData, encodeFunctionResult, getAddress, keccak256, pad, parseAbi, toHex } from 'viem'
+import { type Address, type Hex, concat, createPublicClient, custom, decodeFunctionData, encodeFunctionData, encodeFunctionResult, encodePacked, getAddress, keccak256, pad, parseAbi, size, toHex } from 'viem'
 import { PASSKEY_FACTORIES, PASSKEY_SHARED_SIGNER, SENTINEL, SLOTS } from '../src/lib/known'
 import { WINTERLOCK_VERSIONS, ownerAddress, proxyRuntime } from '../src/lib/winterlock'
+import { readFileSync } from 'node:fs'
+
+/** The standard owner's builds and the verifiers' code (test/vectors/standard-owner.json). */
+export const STANDARD_VECTORS = JSON.parse(readFileSync(new URL('vectors/standard-owner.json', import.meta.url), 'utf8'))
+/** CBOR metadata as solc appends it (ipfs hash zeroed, solc 0.8.28), 51 bytes and their length. */
+export const METADATA = `a2646970667358221220${'00'.repeat(32)}64736f6c634300081c0033`
 
 /** The runtime code of SafeProxyFactory 1.4.1's proxies (read from the factory on Ethereum). */
 export const PROXY_141: Hex =
@@ -143,10 +149,37 @@ export class FakeChain {
     return this.set(address, { nonce })
   }
 
-  /** A Winterlock owner (v2 unless told) for a member key, at its real address. */
-  winterlock(key: Hex, version: 1 | 2 = 2): Address {
-    const v = WINTERLOCK_VERSIONS.find((x) => x.version === version)!
+  /** A Winterlock owner (v3 for leanSphincs keys unless told) for a member key, at its real address. */
+  winterlock(key: Hex, version: 1 | 2 | 3 = 3, keyType: 'leanSphincs' | 'leanSphincs-f' = 'leanSphincs'): Address {
+    const v = WINTERLOCK_VERSIONS.find((x) => x.version === version && x.keyType === keyType)!
     return this.set(ownerAddress(key, v), { code: proxyRuntime(v.implementation, key) })
+  }
+
+  /** A standard owner (SphincsOwnerAccount) of a known build with these immutables, its code ending in
+   * metadata; and, unless told otherwise, a known leanSphincs-f verifier of the same build at `verifier`. */
+  standard(
+    address: Address,
+    o: { build?: 'winterlock' | 'upstream'; key: Hex; verifier: Address; frameModule?: Address; verifierCode?: Hex | null },
+  ): Address {
+    const build = o.build ?? 'winterlock'
+    const t = STANDARD_VECTORS.owners[build]
+    const k = o.key.slice(2)
+    const words: Record<string, string> = {
+      pkSeed: `${k.slice(0, 32)}${'0'.repeat(32)}`,
+      pkRoot: `${k.slice(32)}${'0'.repeat(32)}`,
+      verifier: pad(o.verifier).slice(2),
+      frameModule: pad(o.frameModule ?? '0x0000000000000000000000000000000000000000').slice(2),
+    }
+    let code = t.code.slice(2) as string
+    for (const [name, offsets] of Object.entries(t.immutables) as [string, number[]][]) {
+      for (const off of offsets) code = code.slice(0, 2 * off) + words[name] + code.slice(2 * off + 64)
+    }
+    this.set(address, { code: `0x${code}${METADATA}` })
+    if (o.verifierCode !== null) {
+      const v = STANDARD_VECTORS.verifiers.find((x: any) => x.build === build && x.name === 'LeanSphincsFAsm')
+      this.set(o.verifier, { code: o.verifierCode ?? (`${v.code}${METADATA}` as Hex) })
+    }
+    return address
   }
 
   /** Safe's passkey signer from factory v0.2.1, with the factory answering for it. */
@@ -198,8 +231,19 @@ export class FakeChain {
   }
 }
 
+export interface ServiceTransaction {
+  safeTxHash?: Hex
+  nonce: number
+  isExecuted: boolean
+  isSuccessful?: boolean | null
+  to?: Address
+  data?: Hex | null
+  operation?: number
+  confirmations: { owner: Address; signatureType: string }[]
+}
+
 export interface ServiceSafe {
-  transactions?: { safeTxHash?: Hex; nonce: number; isExecuted: boolean; confirmations: { owner: Address; signatureType: string }[] }[]
+  transactions?: ServiceTransaction[]
   messages?: { messageHash?: Hex; confirmations: { owner: Address; signatureType: string }[] }[]
 }
 
@@ -208,6 +252,8 @@ export const SERVICE_URL = 'https://service.test/api'
 /** Safe's Transaction Service: the Safes it knows, paged as the real one pages them. */
 export class FakeService {
   safes = new Map<string, ServiceSafe>()
+  /** The Safes the service lists for an owner (lower case), as /v2/owners/{owner}/safes/ answers. */
+  owned = new Map<string, { address: Address; owners: Address[]; threshold: number }[]>()
   urls: string[] = []
   /** Answer 429 from this request number on (0-based). */
   rateLimitFrom = Infinity
@@ -226,6 +272,12 @@ export class FakeService {
       if (m[1] !== getAddress(m[1])) return new Response('{}', { status: 422 })
       return this.safes.has(m[1].toLowerCase()) ? Response.json({ address: m[1] }) : new Response('{"detail":"Not found."}', { status: 404 })
     }
+    m = /^\/v2\/owners\/(0x[0-9a-fA-F]{40})\/safes\/$/.exec(path)
+    if (m) {
+      const list = this.owned.get(m[1].toLowerCase()) ?? []
+      const limit = Math.min(200, Number(url.searchParams.get('limit') ?? 100))
+      return Response.json({ count: list.length, next: list.length > limit ? 'more' : null, previous: null, results: list.slice(0, limit) })
+    }
     m = /^\/v2\/safes\/(0x[0-9a-fA-F]{40})\/multisig-transactions\/$/.exec(path) ?? /^\/v1\/safes\/(0x[0-9a-fA-F]{40})\/messages\/$/.exec(path)
     if (!m) return new Response('not found', { status: 404 })
     const s = this.safes.get(m[1].toLowerCase()) ?? {}
@@ -236,4 +288,48 @@ export class FakeService {
     const next = offset + limit < list.length ? `${url.origin}${url.pathname}?limit=${limit}&offset=${offset + limit}` : null
     return Response.json({ count: list.length, next, previous: null, results })
   }
+}
+
+// --- Safe transactions that change owners, as the service lists them ---
+
+const OWNER_CALLS = parseAbi([
+  'function swapOwner(address prevOwner, address oldOwner, address newOwner)',
+  'function removeOwner(address prevOwner, address owner, uint256 _threshold)',
+  'function addOwnerWithThreshold(address owner, uint256 _threshold)',
+])
+const MULTISEND = parseAbi(['function multiSend(bytes transactions)'])
+/** Safe's MultiSendCallOnly 1.4.1. */
+export const MULTISEND_CALL_ONLY: Address = '0x9641d764fc13c8B624c04430C7356C1C7C8102e2'
+
+export interface InnerCall {
+  to: Address
+  data?: Hex
+  value?: bigint
+  operation?: number
+}
+
+export const swapOwner = (oldOwner: Address, newOwner: Address, prevOwner: Address = SENTINEL): Hex =>
+  encodeFunctionData({ abi: OWNER_CALLS, functionName: 'swapOwner', args: [prevOwner, oldOwner, newOwner] })
+export const removeOwner = (owner: Address, threshold: number, prevOwner: Address = SENTINEL): Hex =>
+  encodeFunctionData({ abi: OWNER_CALLS, functionName: 'removeOwner', args: [prevOwner, owner, BigInt(threshold)] })
+export const addOwner = (owner: Address, threshold: number): Hex => encodeFunctionData({ abi: OWNER_CALLS, functionName: 'addOwnerWithThreshold', args: [owner, BigInt(threshold)] })
+
+/** The to, data and operation of a Safe transaction that runs `calls` through multiSend. */
+export function multiSend(calls: InnerCall[]): { to: Address; data: Hex; operation: number } {
+  const packed = concat(calls.map((c) => encodePacked(['uint8', 'address', 'uint256', 'uint256', 'bytes'], [c.operation ?? 0, c.to, c.value ?? 0n, BigInt(size(c.data ?? '0x')), c.data ?? '0x'])))
+  return { to: MULTISEND_CALL_ONLY, data: encodeFunctionData({ abi: MULTISEND, functionName: 'multiSend', args: [packed] }), operation: 1 }
+}
+
+/** An executed transaction signed with keys by `signers`. */
+export function executed(nonce: number, signers: Address[], call: { to: Address; data?: Hex | null; operation?: number }, isSuccessful = true): ServiceTransaction {
+  return { nonce, isExecuted: true, isSuccessful, to: call.to, data: call.data ?? null, operation: call.operation ?? 0, confirmations: signers.map((owner) => ({ owner, signatureType: 'EOA' })) }
+}
+
+/** A payment by the Safe, and each signer replaced by a fresh key, in one multiSend. */
+export function payAndReplace(safe: Address, nonce: number, replaced: [Address, Address][], payee: Address = addr('payee')): ServiceTransaction {
+  return executed(
+    nonce,
+    replaced.map(([old]) => old),
+    multiSend([{ to: payee, value: 1n }, ...replaced.map(([old, fresh]) => ({ to: safe, data: swapOwner(old, fresh) }))]),
+  )
 }

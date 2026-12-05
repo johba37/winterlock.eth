@@ -1,14 +1,17 @@
 // Reading a Safe and its owners: chain reads through a viem client (any transport, so tests run
 // on a fake one), and owners' signatures from Safe's Transaction Service through SafeService
-// (any fetch). Every chain read is made at one block. The service is read only for a Safe with
-// a key owner that hasn't sent a transaction: for every other owner the chain already settles it.
+// (any fetch). Every chain read is made at one block. The service is read for a Safe with a key
+// owner that hasn't sent a transaction (for every other owner the chain already settles it), and
+// for a key looked up on its own, for the Safes it is an owner of.
 
 import { type Address, type Hex, type PublicClient, createPublicClient, custom, getAddress, isAddressEqual, keccak256, parseAbi, sliceHex } from 'viem'
 import type { Token } from './chains'
+import { publishedKey } from './devkeys'
 import { PASSKEY_FACTORIES, PASSKEY_SHARED_SIGNER, PROXY_CODE_HASHES, SENTINEL, SLOTS, officialSingleton } from './known'
-import { changesFor, classify, verdictOf } from './model'
+import { changesFor, classify, rotationOf, verdictOf } from './model'
 import { SafeService, type ServiceOptions } from './service'
-import type { Balances, Limit, OwnerFacts, OwnerReport, SafeReport } from './types'
+import type { AccountReport, AddressReport, Balances, Limit, OwnerFacts, OwnerReport, SafeReport, SigningHistory } from './types'
+import { standardOwnerOf, statelessVerifierOf } from './standard'
 import { winterlockOwnerOf } from './winterlock'
 
 const SAFE_ABI = parseAbi([
@@ -73,6 +76,36 @@ interface Context {
 
 /** Reads a Safe, its owners and (within the limits) the Safes among them, and gives the verdict. */
 export async function checkSafe(address: Address, options: CheckOptions): Promise<SafeReport> {
+  return readSafe(await contextFor(options), getAddress(address), 0, [])
+}
+
+/** Reads any address: a Safe gets the whole report, as checkSafe gives it; any other address is
+ * read as one signer, the way a Safe's owner is (a key by its transaction count, a contract by its
+ * code), with its balances. A key delegated with EIP-7702 is read as a key even if its delegate
+ * answers as a Safe: the key itself can still sign for the address. */
+export async function checkAddress(address: Address, options: CheckOptions): Promise<AddressReport> {
+  const ctx = await contextFor(options)
+  const a = getAddress(address)
+  const code = await settled(ctx.client.getCode({ address: a, blockNumber: ctx.blockNumber }))
+  if (!code.ok) throw new CheckError('rpc', `The RPC endpoint didn’t answer (${short(code.error)})`)
+  const c = (code.value ?? '0x').toLowerCase()
+  if (c !== '0x' && !c.startsWith('0xef0100')) {
+    try {
+      return { kind: 'safe', report: await readSafe(ctx, a, 0, []) }
+    } catch (e) {
+      if (!(e instanceof CheckError) || e.code !== 'not-a-safe') throw e
+    }
+  }
+  ctx.progress('Reading the address')
+  // a key, delegated or not, may also be an owner of Safes: the service lists them
+  const key = c === '0x' || c.startsWith('0xef0100')
+  const [facts, balances, signsFor] = await Promise.all([readOwner(ctx, a, a, 0, [], []), readBalances(ctx, a), key && ctx.service ? ctx.service.safesOf(a) : undefined])
+  const report: AccountReport = { chainId: ctx.chainId, address: a, block: ctx.blockNumber, facts, class: classify(facts), balances }
+  if (signsFor) report.signsFor = signsFor
+  return { kind: 'account', report }
+}
+
+async function contextFor(options: CheckOptions): Promise<Context> {
   // the caller's endpoint (and its batching and retries), with CCIP-Read (EIP-3668) off: the
   // contracts read here may be anyone's, and a revert with OffchainLookup would otherwise make
   // the client fetch a URL of the contract's choosing
@@ -89,7 +122,7 @@ export async function checkSafe(address: Address, options: CheckOptions): Promis
   if (chainId !== options.chainId) throw new CheckError('wrong-chain', `The RPC endpoint is for chain ${chainId}, not ${options.chainId}`)
   const lag = BigInt(Math.max(0, options.lag ?? 2))
   const service = options.service == null ? null : options.service instanceof SafeService ? options.service : new SafeService(options.service)
-  const ctx: Context = {
+  return {
     client,
     chainId,
     service,
@@ -101,7 +134,6 @@ export async function checkSafe(address: Address, options: CheckOptions): Promis
     cache: new Map(),
     progress,
   }
-  return readSafe(ctx, getAddress(address), 0, [])
 }
 
 function short(e: unknown): string {
@@ -183,6 +215,8 @@ async function readSafeOnce(ctx: Context, address: Address, depth: number, path:
 
   // the service, only if a key's class depends on it
   let service: SafeReport['service'] = null
+  // undefined: the service wasn't needed; null: it was, and nothing could be read
+  let history: SigningHistory | null | undefined
   if (facts.some((f) => f.kind === 'key' && f.nonce === 0)) {
     if (ctx.service) {
       ctx.progress(`Reading signatures for ${depth === 0 ? 'the Safe' : address} at Safe’s Transaction Service`)
@@ -193,6 +227,7 @@ async function readSafeOnce(ctx: Context, address: Address, depth: number, path:
       }
       if (s.error) limits.push({ type: 'service-unavailable', safe: address, reason: s.error.reason, detail: s.error.detail })
       const nothingRead = s.error !== undefined && s.summary.transactions.read + s.summary.messages.read === 0
+      history = nothingRead ? null : s.history
       ownerList.forEach((o, i) => {
         const f = facts[i]
         if (f.kind === 'key') f.signatures = nothingRead ? null : (s.bySigner.get(o.toLowerCase()) ?? { byType: {} })
@@ -200,6 +235,7 @@ async function readSafeOnce(ctx: Context, address: Address, depth: number, path:
     } else {
       limits.push({ type: 'service-unavailable', safe: address, reason: 'failed', detail: 'not asked' })
       for (const f of facts) if (f.kind === 'key') f.signatures = null
+      history = null
     }
   }
 
@@ -228,6 +264,7 @@ async function readSafeOnce(ctx: Context, address: Address, depth: number, path:
     fallbackHandler: fallbackHandler.ok ? slotAddress(fallbackHandler.value) : null,
     balances,
     verdict,
+    rotation: rotationOf({ owners: ownerReports, history, official: official.proxy && official.singleton }),
     changes: changesFor(verdict),
     limits,
     service,
@@ -257,11 +294,21 @@ async function readOwner(ctx: Context, safe: Address, owner: Address, depth: num
   if (!code.ok) return { kind: 'unread', error: short(code.error) }
   if (!nonce.ok) return { kind: 'unread', error: short(nonce.error) }
   const c = (code.value ?? '0x').toLowerCase() as Hex
-  if (c === '0x') return { kind: 'key', nonce: nonce.value }
+  // a key whose private key is published: anyone can sign for it
+  const published = publishedKey(owner)
+  const flag = published ? { published } : {}
+  if (c === '0x') return { kind: 'key', nonce: nonce.value, ...flag }
   // EIP-7702: 0xef0100 followed by the delegate's address
-  if (c.length === 2 + 23 * 2 && c.startsWith('0xef0100')) return { kind: 'delegated-key', nonce: nonce.value, delegate: getAddress(`0x${c.slice(8)}`) }
+  if (c.length === 2 + 23 * 2 && c.startsWith('0xef0100')) return { kind: 'delegated-key', nonce: nonce.value, delegate: getAddress(`0x${c.slice(8)}`), ...flag }
   const winterlock = winterlockOwnerOf(owner, c)
   if (winterlock) return { kind: 'winterlock', ...winterlock }
+  const standard = standardOwnerOf(c)
+  if (standard) {
+    const vc = await settled(client.getCode({ address: standard.verifier, blockNumber }))
+    if (!vc.ok) return { kind: 'unread', error: short(vc.error) }
+    const v = statelessVerifierOf((vc.value ?? '0x') as Hex)
+    return { kind: 'standard', ...standard, verifierKind: v && { name: v.name, scheme: v.scheme } }
+  }
   if (isAddressEqual(owner, PASSKEY_SHARED_SIGNER)) {
     const r = await settled(client.readContract({ address: owner, abi: SHARED_SIGNER_ABI, functionName: 'getConfiguration', args: [safe], blockNumber }))
     if (r.ok) return { kind: 'passkey-shared', configured: r.value.verifiers !== 0n, x: r.value.x, y: r.value.y }

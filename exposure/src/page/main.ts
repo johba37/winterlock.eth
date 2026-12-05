@@ -3,31 +3,16 @@
 // with textContent, never as markup.
 
 import './styles.css'
-import { type Address, createPublicClient, http } from 'viem'
+import { type Address, createPublicClient, getAddress, http, isAddress } from 'viem'
 import { CHAINS, type Chain, chainByShortName } from '../lib/chains'
 import * as explain from '../lib/explain'
 import { parseSafeInput, routeFor } from '../lib/input'
-import { nameOf } from '../lib/known'
-import { allLimits } from '../lib/model'
-import { CheckError, checkSafe } from '../lib/read'
-import type { OwnerClass, OwnerReport, SafeReport } from '../lib/types'
+import { CheckError, checkAddress } from '../lib/read'
+import type { AddressReport, OwnerClass } from '../lib/types'
+import { $, h } from './dom'
+import { type Signal, SIGNAL_OF_CLASS, blockieEl, keyGlyph, signalEl } from './draw'
+import { renderResult } from './result'
 
-type Child = Node | string | null | undefined | false
-
-/** The landing page's contact section: the page is built to sit in the landing site's check/ folder. */
-const CONTACT = '../#contact'
-
-function h(tag: string, props: Record<string, string | boolean | undefined> | null, ...children: Child[]): HTMLElement {
-  const el = document.createElement(tag)
-  for (const [k, v] of Object.entries(props ?? {})) {
-    if (v === undefined || v === false) continue
-    el.setAttribute(k, v === true ? '' : v)
-  }
-  for (const c of children) if (c !== null && c !== undefined && c !== false) el.append(c)
-  return el
-}
-
-const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T
 const form = $<HTMLFormElement>('lookup')
 const input = $<HTMLInputElement>('safe')
 const select = $<HTMLSelectElement>('chain')
@@ -86,101 +71,18 @@ function showPeers() {
   peers.replaceChildren(
     'The address you check goes to two places only: the RPC endpoint, ',
     h('code', null, host(rpcFor(c))),
-    ', and Safe’s Transaction Service, ',
+    ', and, for a Safe or a key, Safe’s Transaction Service, ',
     h('code', null, host(c.service)),
-    '. Each of them sees which Safe you looked up. The page sends nothing else and has no analytics.',
+    '. Each of them sees which address you looked up. The page sends nothing else, has no analytics, and never asks you to connect a wallet or to sign.',
   )
 }
 
-// --- the report ---
-
-function badge(c: OwnerClass): HTMLElement {
-  return h('span', { class: `badge ${c}`, title: explain.classMeaning(c) }, explain.classLabel(c))
-}
-
-function addressLink(chain: Chain, a: Address): HTMLElement {
-  return h('a', { href: `${chain.explorer}/address/${a}`, rel: 'noopener noreferrer', class: 'mono' }, a)
-}
-
-function ownersTable(r: SafeReport, chain: Chain): HTMLElement {
-  return h(
-    'table',
-    { class: 'owners' },
-    h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Owner'), h('th', { scope: 'col' }, 'Kind'), h('th', { scope: 'col' }, 'Class'), h('th', { scope: 'col' }, 'Evidence'))),
-    h('tbody', null, ...r.owners.map((o) => ownerRow(o, r, chain))),
-  )
-}
-
-function ownerRow(o: OwnerReport, r: SafeReport, chain: Chain): HTMLElement {
-  const evidence = h('td', { class: 'evidence' }, explain.ownerEvidence(o.facts, r.chainId))
-  if (o.facts.kind === 'safe') {
-    const inner = o.facts.report
-    evidence.append(
-      h(
-        'details',
-        { class: 'nested' },
-        h('summary', null, `Its owners, and its verdict: ${explain.verdictTitle(inner.verdict.kind)}`),
-        ...explain.verdictText(inner).map((t) => h('p', null, t)),
-        ownersTable(inner, chain),
-      ),
-    )
-  }
-  return h('tr', null, h('td', { class: 'addr' }, addressLink(chain, o.address)), h('td', null, explain.ownerKind(o.facts)), h('td', null, badge(o.class)), evidence)
-}
-
-function named(a: Address): string {
-  const n = nameOf(a)
-  return n ? `${a} (${n})` : a
-}
-
-function report(r: SafeReport, chain: Chain): Node[] {
-  const v = r.verdict
-  const out: Node[] = []
-  const safeLine = h('p', { class: 'safe-line' }, addressLink(chain, r.address), ` on ${chain.name}`, r.version ? `, Safe ${r.version}${r.l2 ? ' (L2)' : ''}` : '', `, read at block ${r.block}`)
-  out.push(h('div', { class: `verdict ${v.kind}` }, h('p', { class: 'kicker' }, 'Verdict'), h('h2', { id: 'verdict' }, explain.verdictTitle(v.kind)), safeLine, ...explain.verdictText(r).map((t) => h('p', null, t))))
-
-  const facts = h('dl', { class: 'facts' }, h('div', null, h('dt', null, 'Threshold'), h('dd', null, `${r.threshold} of ${r.owners.length}`)))
-  if (r.nonce !== null) facts.append(h('div', null, h('dt', null, 'Transactions executed'), h('dd', null, r.nonce.toString())))
-  if (r.balances) {
-    facts.append(h('div', null, h('dt', null, chain.native), h('dd', null, explain.amount(r.balances.native, 18))))
-    for (const t of r.balances.tokens) facts.append(h('div', null, h('dt', null, t.token.symbol), h('dd', null, t.balance === null ? 'not read' : explain.amount(t.balance, t.token.decimals))))
-  }
-  out.push(facts)
-
-  out.push(h('h3', null, 'Owners'), ownersTable(r, chain))
-
-  if (r.changes.length) {
-    out.push(h('h3', null, 'What would change the verdict'), h('ul', { class: 'plain' }, ...r.changes.map((c) => h('li', null, explain.changeText(c, v)))))
-    if (r.changes.some((c) => c.type === 'replace-owners' || c.type === 'raise-threshold')) {
-      out.push(h('p', { class: 'hint' }, 'Hash-based owners for Safe are at the research stage: Winterlock’s run on Sepolia only, and its contracts are not audited.'))
-    }
-  }
-
-  out.push(h('p', { class: 'talk' }, 'Want to talk this result through, or plan ahead for your Safe? ', h('a', { href: CONTACT }, 'Get in contact'), '.'))
-
-  const extras = h('ul', { class: 'plain' })
-  extras.append(h('li', null, r.modules.length ? `Modules: ${r.modules.map(named).join(', ')}${r.modulesComplete ? '' : ', and more'}.` : 'No module is enabled.'))
-  extras.append(h('li', null, r.guard ? `Guard: ${named(r.guard)}. A guard can refuse transactions; the check doesn’t read what it allows.` : 'No guard is set.'))
-  if (r.moduleGuard) extras.append(h('li', null, `Module guard: ${named(r.moduleGuard)}.`))
-  extras.append(h('li', null, r.fallbackHandler ? `Fallback handler: ${named(r.fallbackHandler)}.` : 'No fallback handler is set.'))
-  out.push(h('h3', null, 'Modules, guard and fallback handler'), extras)
-
-  const limits = h('ul', { class: 'plain' })
-  for (const l of allLimits(r)) limits.append(h('li', null, explain.limitText(l)))
-  limits.append(
-    h(
-      'li',
-      null,
-      r.service
-        ? `Safe’s Transaction Service: read ${r.service.transactions.read} of ${r.service.transactions.total} transactions and ${r.service.messages.read} of ${r.service.messages.total} messages for this Safe, in ${r.service.requests} requests.`
-        : r.limits.some((l) => l.type === 'service-unavailable')
-          ? 'Safe’s Transaction Service couldn’t be used for this Safe.'
-          : 'Safe’s Transaction Service wasn’t needed for this Safe: every owner was settled by the chain.',
-    ),
-  )
-  for (const s of explain.scopeNotes(r.chainId)) limits.append(h('li', null, s))
-  out.push(h('h3', null, 'What the check couldn’t see'), limits)
-  return out
+/** Brings the result into view when it starts below the fold: on a small screen the form fills it. */
+function reveal() {
+  const top = result.getBoundingClientRect().top
+  if (top >= 0 && top < window.innerHeight * 0.6) return
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  result.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
 }
 
 function failure(e: unknown, chain: Chain, address: Address): Node {
@@ -199,16 +101,29 @@ function failure(e: unknown, chain: Chain, address: Address): Node {
 // --- running a check ---
 
 let current = 0
+/** The last result, so that stepping through its signers needs no new reads. */
+let last: { key: string; report: AddressReport } | null = null
 
-async function run(chain: Chain, address: Address) {
+function show(r: AddressReport, path: Address[], chain: Chain) {
+  result.replaceChildren(...renderResult(r, path, chain))
+}
+
+async function run(chain: Chain, address: Address, path: Address[]) {
+  const key = `${chain.shortName}:${address}:${rpcFor(chain)}`
+  if (last && last.key === key) {
+    show(last.report, path, chain)
+    reveal()
+    return
+  }
   const id = ++current
   const status = h('p', { class: 'status', role: 'status' }, 'Starting')
   result.replaceChildren(status)
   result.setAttribute('aria-busy', 'true')
+  reveal()
   go.disabled = true
   try {
     const client = createPublicClient({ transport: http(rpcFor(chain), { batch: { batchSize: 40 }, retryCount: 1, timeout: 20_000 }) })
-    const r = await checkSafe(address, {
+    const r = await checkAddress(address, {
       client,
       chainId: chain.id,
       service: { url: chain.service },
@@ -218,7 +133,8 @@ async function run(chain: Chain, address: Address) {
       },
     })
     if (id !== current) return
-    result.replaceChildren(...report(r, chain))
+    last = { key, report: r }
+    show(r, path, chain)
   } catch (e) {
     if (id !== current) return
     result.replaceChildren(failure(e, chain, address))
@@ -232,27 +148,42 @@ async function run(chain: Chain, address: Address) {
 
 function fromHash() {
   const route = decodeURIComponent(location.hash)
-  if (!/^#\/?[a-z0-9-]+:/i.test(route)) return
-  const p = parseSafeInput(route)
+  if (!/^#\/?[a-z0-9-]+:/i.test(route)) {
+    document.body.classList.remove('showing')
+    return
+  }
+  // #/sep:0xTop/0xOwner/0xOwner...: the address looked up, then the way down its signers
+  const [head, ...rest] = route.replace(/^#\/?/, '').split('/')
+  const p = parseSafeInput(head)
   if (!p.ok) {
     formError.textContent = p.error
     formError.hidden = false
     return
   }
+  const path = rest.filter((x) => isAddress(x, { strict: false })).map((x) => getAddress(x))
   formError.hidden = true
+  document.body.classList.add('showing')
   input.value = `${p.chain.shortName}:${p.address}`
   select.value = p.chain.shortName
   showPeers()
-  void run(p.chain, p.address)
+  void run(p.chain, p.address, path)
 }
 
 // --- the page ---
 
 $('background').textContent = explain.BACKGROUND
+// the legend: each state a signer can show, with its signal
+const legend = (signal: Signal, label: string, meaning: string) => h('div', null, h('dt', null, signalEl(signal, 24, ''), label), h('dd', null, meaning))
 $('classes').replaceChildren(
-  ...(['exposed', 'not-known', 'hash-based', 'unknown'] as OwnerClass[]).map((c) => h('div', null, h('dt', null, explain.classLabel(c)), h('dd', null, explain.classMeaning(c)))),
+  legend('known', explain.classLabel('exposed'), explain.classMeaning('exposed')),
+  legend('private', explain.PRIVATE_KEY_KNOWN.label, explain.PRIVATE_KEY_KNOWN.meaning),
+  ...(['not-known', 'unknown', 'hash-based'] as OwnerClass[]).map((c) => legend(SIGNAL_OF_CLASS[c], explain.classLabel(c), explain.classMeaning(c))),
 )
-$('scope').replaceChildren(...explain.scopeNotes().map((s) => h('li', null, s)))
+// the drawings the static text refers to
+for (const el of document.querySelectorAll<HTMLElement>('[data-signal]')) el.replaceWith(signalEl(el.dataset.signal as Signal, Number(el.dataset.size ?? 24), ''))
+for (const el of document.querySelectorAll<HTMLElement>('[data-glyph]')) el.replaceWith(keyGlyph(el.dataset.glyph as 'ec' | 'hash'))
+for (const el of document.querySelectorAll<HTMLElement>('[data-blockie]')) el.replaceWith(blockieEl(el.dataset.blockie ?? '', Number(el.dataset.size ?? 20)))
+$('rotation-kinds').replaceChildren(...explain.ROTATION_LEGEND.map((k) => h('div', null, h('dt', null, explain.rotationTitle(k)), h('dd', null, explain.rotationMeaning(k)))))
 for (const c of CHAINS) select.append(h('option', { value: c.shortName }, c.testnet ? `${c.name} (testnet)` : c.name))
 select.value = CHAINS[0].shortName
 showPeers()

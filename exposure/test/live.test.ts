@@ -2,13 +2,14 @@
 // Skipped otherwise, so that npm test stays offline. A handful of RPC batches and service
 // requests per Safe.
 
-import { appendFileSync } from 'node:fs'
-import { createPublicClient, http, keccak256, concat, encodeAbiParameters, parseAbi, type Address } from 'viem'
+import { appendFileSync, readFileSync } from 'node:fs'
+import { createPublicClient, http, keccak256, concat, encodeAbiParameters, getAddress, parseAbi, zeroAddress, type Address } from 'viem'
 import { describe, expect, it } from 'vitest'
 import { chainByShortName } from '../src/lib/chains'
 import { PASSKEY_FACTORIES, PROXY_CODE_HASHES, PROXY_FACTORIES } from '../src/lib/known'
 import { allLimits } from '../src/lib/model'
 import { checkSafe } from '../src/lib/read'
+import { standardOwnerOf, statelessVerifierOf } from '../src/lib/standard'
 import type { SafeReport } from '../src/lib/types'
 
 const LIVE = process.env.EXPOSURE_LIVE === '1'
@@ -66,6 +67,29 @@ describe.skipIf(!LIVE)('live, Sepolia', () => {
   })
 })
 
+describe.skipIf(!LIVE)('live, Sepolia: rotation', () => {
+  it('0x6e2B...B2c9: 2 of 3 keys, each of the latest three transactions replaced its signers: rotating', async () => {
+    // the rotation rehearsal of 2026-12-04: a payment signed by A and B, then three transactions
+    // that each replaced both of their signers (the last one executed without Safe's service)
+    const r = await check('sep', '0x6e2B7cB71259E3Fc7CF87636E75bf85D9ba6B2c9')
+    log(`${summary(r)}\n  rotation: ${JSON.stringify(r.rotation)}`)
+    expect(r.owners.map((o) => [o.facts.kind, o.class])).toEqual(Array(3).fill(['key', 'not-known']))
+    expect(r.verdict.kind).toBe('exposed-as-owners-sign')
+    expect(r.rotation).toEqual({ kind: 'rotating', keyOwners: 3, exposedOwners: 0, signed: 4, streak: 3, complete: true })
+  })
+
+  it('0xA8B1...1Cc5: its ECDSA key signed and stayed: reusing', async () => {
+    const r = await check('sep', '0xA8B1581F7DDF0DE335828Ba68aEBb4C0D53A1Cc5')
+    log(`${summary(r)}\n  rotation: ${JSON.stringify(r.rotation)}`)
+    expect(r.rotation).toMatchObject({ kind: 'reusing', keyOwners: 1, exposedOwners: 1, streak: 0 })
+  })
+
+  it('0xA5dA...97E6: Winterlock owners only: no keys to rotate', async () => {
+    const r = await check('sep', '0xA5dA2Ab05Cb7EE8D3FBbB486Dee542dcCb5197E6')
+    expect(r.rotation).toMatchObject({ kind: 'no-keys', keyOwners: 0 })
+  })
+})
+
 describe.skipIf(!LIVE)("live, Sepolia: the landing page's Safes, with owner v1", () => {
   // owner v1 proxies (docs/decisions.md, 2026-11-05: proxy owners): protected
   for (const [address, owners] of [
@@ -89,6 +113,35 @@ describe.skipIf(!LIVE)("live, Sepolia: the landing page's Safes, with owner v1",
     log(summary(r))
     expect(r.owners.map((o) => (o.facts.kind === 'contract' ? o.facts.size : o.facts.kind))).toEqual([7114, 7114, 7114])
     expect(r.verdict).toMatchObject({ kind: 'cannot-tell', reasons: ['unknown-owners'] })
+  })
+})
+
+describe.skipIf(!LIVE)('live, Sepolia: the standard owner', () => {
+  const V = JSON.parse(readFileSync(new URL('vectors/standard-owner.json', import.meta.url), 'utf8'))
+
+  it('the recorded deployments of both builds, and the verifiers they name', async () => {
+    const { client: c } = client('sep')
+    for (const [build, o] of Object.entries(V.owners) as [string, { deployed: { address: Address; verifier: Address }[] }][]) {
+      for (const d of o.deployed) {
+        const s = standardOwnerOf((await c.getCode({ address: d.address }))!)
+        expect(s).toMatchObject({ build, verifier: getAddress(d.verifier), frameModule: zeroAddress })
+        expect(statelessVerifierOf((await c.getCode({ address: s!.verifier }))!)).toMatchObject({ build, name: 'LeanSphincsFAsm' })
+      }
+    }
+    for (const v of V.verifiers as { name: string; build: string; deployed: { address: Address }[] }[]) {
+      for (const d of v.deployed) expect(statelessVerifierOf((await c.getCode({ address: d.address }))!)).toMatchObject({ name: v.name, build: v.build })
+    }
+  })
+
+  it("0x4C24...c714: 2 of 2, an ECDSA key and a standard owner (the app's live run, 2026-12-05): protected", async () => {
+    const r = await check('sep', '0x4C242C29c0052717266bd647836472221819c714')
+    log(summary(r))
+    expect(r.owners.map((o) => [o.facts.kind, o.class])).toEqual([
+      ['key', 'exposed'],
+      ['standard', 'hash-based'],
+    ])
+    expect(r.owners[1].facts).toMatchObject({ build: 'winterlock', verifierKind: { name: 'LeanSphincsFAsm' } })
+    expect(r.verdict.kind).toBe('protected')
   })
 })
 

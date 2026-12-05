@@ -44,7 +44,7 @@ describe('reading what the reader typed', () => {
     expect(ok(routeFor(eth, A))).toBe(`eth:${A}`)
   })
   it("refuses what isn't an address", () => {
-    expect(err('')).toMatch(/Enter a Safe’s address/)
+    expect(err('')).toMatch(/Enter an address/)
     expect(err('0x1234', 1)).toMatch(/0x followed by 40/)
     expect(err(`sep:${A}00`)).toMatch(/0x followed by 40/)
     expect(err('vitalik.eth', 1)).toMatch(/0x followed by 40/)

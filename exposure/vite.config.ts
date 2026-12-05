@@ -1,5 +1,5 @@
 /// <reference types="vitest/config" />
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { defineConfig, type Plugin } from 'vite'
 
@@ -43,6 +43,15 @@ function fontLicences(): Plugin {
   }
 }
 
+// The pages: the check, and one page per finding (DESIGN.md, "Findings and their pages").
+const here = (p: string) => fileURLToPath(new URL(p, import.meta.url))
+const input = Object.fromEntries([
+  ['index', here('./index.html')],
+  ...readdirSync(here('./findings'))
+    .filter((f) => f.endsWith('.html'))
+    .map((f) => [`findings/${f.slice(0, -5)}`, here(`./findings/${f}`)]),
+])
+
 export default defineConfig({
   base: './',
   plugins: [csp(), fontLicences()],
@@ -51,6 +60,7 @@ export default defineConfig({
     assetsInlineLimit: 0,
     modulePreload: { polyfill: false },
     sourcemap: false,
+    rollupOptions: { input },
   },
   server: { fs: { allow: ['..'] } },
   test: {

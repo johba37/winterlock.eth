@@ -25,12 +25,24 @@ export interface OwnerSignatures {
 /** What the check found about an owner, before it is classified. */
 export type OwnerFacts =
   /** No code: an ECDSA key (or a contract not deployed yet). `signatures` is undefined when the
-   * service wasn't read, null when it couldn't be. */
-  | { kind: 'key'; nonce: number; signatures?: OwnerSignatures | null }
+   * service wasn't read, null when it couldn't be. `published`: its private key is published, in
+   * the list of that name (devkeys.ts). */
+  | { kind: 'key'; nonce: number; signatures?: OwnerSignatures | null; published?: string }
   /** An EOA with an EIP-7702 delegation: still an ECDSA key, and it signed the delegation. */
-  | { kind: 'delegated-key'; nonce: number; delegate: Address }
-  /** A Winterlock owner: owner v2, or the earlier owner v1. */
-  | { kind: 'winterlock'; version: 1 | 2; memberKey: Hex }
+  | { kind: 'delegated-key'; nonce: number; delegate: Address; published?: string }
+  /** A Winterlock owner: owner v3 (either stateless key type), or the earlier owners v2 and v1. */
+  | { kind: 'winterlock'; version: 1 | 2 | 3; keyType: 'leanSphincs' | 'leanSphincs-f'; memberKey: Hex }
+  /** The standard owner, SphincsOwnerAccount of SPHINCs- (standard.ts): a stateless key checked by
+   * the verifier it names, which is `verifierKind` when its code is a known leanSphincs verifier's
+   * (null otherwise), and a frame module (zero when there is none). */
+  | {
+      kind: 'standard'
+      build: 'winterlock' | 'upstream'
+      key: Hex
+      verifier: Address
+      verifierKind: { name: string; scheme: 'leanSphincs' | 'leanSphincs-f' } | null
+      frameModule: Address
+    }
   /** Safe's passkey signer: a P-256 key whose public key (x, y) is in the contract's code. */
   | { kind: 'passkey'; factoryVersion: string; x: bigint; y: bigint }
   /** Safe's shared passkey signer: the P-256 public key is in the Safe's storage, if configured. */
@@ -59,7 +71,7 @@ export type CannotTellReason =
   | 'unofficial-safe'
   /** The threshold is 0: the Safe was never set up. */
   | 'no-threshold'
-  /** Quantum-vulnerable owners plus owners this check couldn't classify reach the threshold. */
+  /** Elliptic-curve owners plus owners this check couldn't classify reach the threshold. */
   | 'unknown-owners'
   /** A module can act without the owners; this version doesn't analyse modules. */
   | 'modules'
@@ -69,7 +81,7 @@ export interface Verdict {
   threshold: number
   owners: number
   exposed: number
-  /** Quantum-vulnerable owners: exposed plus not known to be exposed. */
+  /** Elliptic-curve owners (their signatures rest on elliptic curves): exposed plus not known to be exposed. */
   vulnerable: number
   unknown: number
   hashBased: number
@@ -81,7 +93,7 @@ export interface Verdict {
 
 /** What would change the verdict, as facts; explain.ts words them. */
 export type Change =
-  /** With `count` of these `of` quantum-vulnerable or unclassified owners hash-based, the
+  /** With `count` of these `of` elliptic-curve or unclassified owners hash-based, the
    * threshold could no longer be reached by them alone. */
   | { type: 'replace-owners'; count: number; of: number }
   /** The same with the owners as they are and a threshold of `to` of `owners`. */
@@ -102,6 +114,52 @@ export type Limit =
   | { type: 'safes-cap'; safe: Address; owner: Address; maxSafes: number }
   | { type: 'cycle'; safe: Address; owner: Address }
   | { type: 'modules-page'; safe: Address; shown: number }
+
+/** An executed transaction of the Safe that carries at least one key signature, as Safe's
+ * Transaction Service lists it. */
+export interface SignedTransaction {
+  nonce: number
+  /** False when the transaction failed inside the Safe: its calls, owner changes included,
+   * did not happen. */
+  successful: boolean
+  /** The owners that signed it with a key (see EXPOSING_TYPES), in lower case. */
+  signers: string[]
+  /** The owners its calls remove from this Safe (removeOwner, swapOwner, also inside a
+   * multiSend), in lower case. */
+  removed: string[]
+}
+
+/** The Safe's signing history as far as the service was read. */
+export interface SigningHistory {
+  transactions: SignedTransaction[]
+  /** False when the service holds more transactions than were read, or stopped answering. */
+  complete: boolean
+}
+
+/** Whether a Safe replaces the owners that sign, or keeps them.
+ * - rotating: no owner is exposed, and the latest transactions each removed the owners that
+ *   signed them.
+ * - replaced: no owner is exposed, but that isn't the Safe's habit: only its latest transaction
+ *   removed its signers, or they were removed in another way.
+ * - reusing: an owner whose public key is known is still an owner.
+ * - unused: no owner is exposed, and no executed transaction with a key signature was found.
+ * - no-keys: no owner is a plain key, so there is nothing to replace.
+ * - unknown: the signing history couldn't be read, or this isn't an official Safe. */
+export type RotationKind = 'rotating' | 'replaced' | 'reusing' | 'unused' | 'no-keys' | 'unknown'
+
+export interface Rotation {
+  kind: RotationKind
+  /** Owners that are plain ECDSA keys, with or without an EIP-7702 delegation. */
+  keyOwners: number
+  /** Owners of any kind whose public key is known. */
+  exposedOwners: number
+  /** Executed transactions with a key signature that were read; null when none could be. */
+  signed: number | null
+  /** How many of the latest of them, in a row, removed every owner that signed them. */
+  streak: number | null
+  /** False when `signed` and `streak` cover only the latest part of the history. */
+  complete: boolean
+}
 
 export interface ServiceSummary {
   transactions: { read: number; total: number }
@@ -138,6 +196,8 @@ export interface SafeReport {
   /** Read for the looked-up Safe only. */
   balances: Balances | null
   verdict: Verdict
+  /** Whether the owners that sign are replaced; see RotationKind. */
+  rotation: Rotation
   changes: Change[]
   /** This Safe's own limits; nested Safes carry theirs (allLimits collects them). */
   limits: Limit[]
@@ -145,3 +205,31 @@ export interface SafeReport {
   service: ServiceSummary | null
   depth: number
 }
+
+/** An address that isn't a Safe, read as one signer, the way a Safe's owner is read: a key, a
+ * delegated key, a Winterlock or standard owner, a passkey signer, or a contract the check
+ * doesn't recognise. */
+/** The Safes Safe's Transaction Service lists with an address among their owners: the service's
+ * word, not read on the chain. */
+export interface SignsFor {
+  safes: { address: Address; threshold: number; owners: number }[]
+  /** How many the service lists: more than safes.length past one page. */
+  total: number
+  /** Set when the service couldn't be read; safes is then empty. */
+  error?: { reason: 'not-indexed' | 'rate-limited' | 'failed'; detail: string }
+}
+
+export interface AccountReport {
+  chainId: number
+  address: Address
+  /** The block every chain read was made at. */
+  block: bigint
+  facts: OwnerFacts
+  class: OwnerClass
+  balances: Balances | null
+  /** For a key (delegated or not), when a service was given: the Safes it is an owner of. */
+  signsFor?: SignsFor
+}
+
+/** What checkAddress found: a Safe, with the whole report, or another address. */
+export type AddressReport = { kind: 'safe'; report: SafeReport } | { kind: 'account'; report: AccountReport }

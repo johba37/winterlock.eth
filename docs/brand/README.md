@@ -19,6 +19,7 @@ The idea: a hash sign is a stretch of track. Two rails, two sleepers leaning in 
 - **Always draw the `#` with its parts:** the stencil breaks, the forward lean and the lamp. Without them it's just a hash sign.
 - **Use stencil lettering sparingly:** the wordmark and one-line headlines. It covers A–I, K–O, R–U, W, Y, space and full stop. Everything else is set in Atkinson Hyperlegible Next and Mono, already in `fonts/`.
 - **Set numbers like car numbers:** nonces, chain points and key-log entries go in mono, for example `NONCE 007` or `CAR 12`.
+- **The exposure check's signals are position lights** (exposure/DESIGN.md). Horizontal amber means a public key is known, horizontal red a private key, diagonal blue not known, and vertical green hash-based. Green appears nowhere else.
 - **The industrial details stay small:** a track rule under a kicker, rivets on a panel. Reading text sits on a plain background.
 
 ## Colours
@@ -34,5 +35,6 @@ The idea: a hash sign is a stretch of track. Two rails, two sleepers leaning in 
 | `--lamp-ink` | `#864C00` | `#F2A73C` | amber text (5.4:1, 9.2:1) |
 | `--lamp` | `#B36F05` | `#F2A73C` | amber fill, graphics only (3.2:1, 9.2:1) |
 | `--breach` | `#A62C1B` | `#FF8266` | warnings (5.5:1, 7.7:1) |
+| `--clear` | `#2E6B3F` | `#7FC98F` | the "clear" signal: hash-based, in the exposure check only (5.0:1, 9.5:1) |
 
 Contrast is against the background. All of the marks and lettering are original, drawn from rectangles and polygons.

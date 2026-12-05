@@ -1,8 +1,8 @@
-# Quantum exposure check for Safe
+# Public-key exposure check
 
-How a Safe's owners would stand against an attacker able to derive a private key from its public key. A small TypeScript library on viem, and a static lookup page built on it. It only reads: no wallet, no signature, no server of its own.
+How the keys that can sign for a wallet or a Safe would stand against an attacker able to derive a private key from its public key. A small TypeScript library on viem, and a static lookup page built on it. It only reads: no wallet, no signature, no server of its own.
 
-No computer able to derive private keys from public keys exists today, and nobody knows when one will. An ECDSA key is open to such an attack only once its public key is known, and its public key becomes known when it signs. The check says, for each owner of a Safe, whether that has happened as far as it can see, and what that means for the Safe's threshold. There is no score and no date: it says what it checked, what it found and what it couldn't check.
+Such an attacker could have a quantum computer, or a better classical attack on elliptic curves. The check doesn't say whether one exists; it says which keys would be open to one. An ECDSA key is open to such an attack only once its public key is known, and its public key becomes known when it signs. The check says, for each owner of a Safe, whether that has happened as far as it can see, and what that means for the Safe's threshold. Any other address is read as one signer. There is no score and no date: it says what it checked, what it found and what it couldn't check.
 
 ## The model
 
@@ -10,18 +10,20 @@ No computer able to derive private keys from public keys exists today, and nobod
 
 | Class | Owner | Evidence |
 |---|---|---|
-| **Exposed** (quantum-vulnerable) | A key (no code) that has sent a transaction on this network | its transaction count |
+| **Exposed** (elliptic-curve key) | A key (no code) that has sent a transaction on this network | its transaction count |
 | | A key with a signature that shows its public key on any of this Safe's transactions (executed or queued) or messages at Safe's Transaction Service | the service's `signatureType`: `EOA`, `ETH_SIGN` or `SECP256R1` |
 | | A key with an EIP-7702 delegation | signing the delegation showed its public key; the key still signs on its own |
+| | A key whose private key is published: the default accounts of Hardhat and Anvil, Ganache (`-d`) and Truffle Develop, the BIP-39 test phrase "abandon … about", the keys 1 to 10 (`src/lib/devkeys.ts`, each address derived again in `test/devkeys.test.ts`) | the list it is on; the result names it "Private key known" with the red signal, whether or not it has signed |
 | | Safe's passkey signer (`SafeWebAuthnSignerProxy` of factory v0.2.0 or v0.2.1) | its P-256 public key is in its code |
 | | Safe's shared passkey signer (v0.2.1), set up for this Safe | its P-256 public key is in the Safe's storage |
-| **Not known to be exposed** (quantum-vulnerable) | A key with no such evidence | none found. It may have signed on another network, for another Safe or off-chain: absence of evidence isn't safety |
-| **Hash-based** | A Winterlock owner, v2 or the earlier v1: a 77-byte clone of its version's pinned implementation at the address its version's pinned factory gives its member key | `winterlockOwnerOf`, a port of `member_key_of` in `core/src/owner.rs`, tested against the core's vectors (v2) and against the creation code the signer pinned for v1 (`test/vectors/owner-v1.json`, from commit 357c25f) |
-| **Can't tell** | Any other contract; the shared passkey signer not set up for this Safe; a Safe in a cycle, deeper than the depth limit or past the cap on Safes read; an owner the RPC endpoint didn't answer for | |
+| **Not known to be exposed** (elliptic-curve key) | A key with no such evidence | none found. It may have signed on another network, for another Safe or off-chain: absence of evidence isn't safety |
+| **Hash-based** | A Winterlock owner, v3 (for leanSphincs or leanSphincs-f keys) or the earlier v2 and v1: a 77-byte clone of its version's pinned implementation at the address its version's pinned factory gives its member key | `winterlockOwnerOf`, a port of `member_key_of` in `core/src/owner.rs`, tested against the core's vectors (v3), `contracts/test/fixtures/owner-f-core.json` (v3, leanSphincs-f), `test/vectors/owner-v2.json` (frozen from commit 3aaf162) and the creation code the signer pinned for v1 (`test/vectors/owner-v1.json`, from commit 357c25f) |
+| | A standard owner (`SphincsOwnerAccount` of the SPHINCS- project) of a known build, whose verifier has the code of a known leanSphincs verifier and which has no frame module | `standardOwnerOf` and `statelessVerifierOf` in `standard.ts`, tested against `test/vectors/standard-owner.json` (each build's code and its Sepolia deployments) |
+| **Can't tell** | Any other contract; a standard owner whose verifier isn't a known one, or which has a frame module; the shared passkey signer not set up for this Safe; a Safe in a cycle, deeper than the depth limit or past the cap on Safes read; an owner the RPC endpoint didn't answer for | |
 
 **A Safe among the owners** is read in turn, and counts by its own verdict: Exposed as exposed, Exposed as owners sign as not known to be exposed, Protected as hash-based, Can't tell as can't tell.
 
-**The verdict**, for a Safe with threshold t, where V is the quantum-vulnerable owners (exposed or not) and U the ones the check can't classify, in this order:
+**The verdict**, for a Safe with threshold t, where V is the owners that sign with elliptic-curve keys (exposed or not) and U the ones the check can't classify, in this order:
 
 1. **Can't tell** if the proxy or the singleton isn't one of Safe's official contracts on this network (the owners and threshold may then mean nothing), or the threshold is 0.
 2. **Exposed** if at least t owners are exposed: an attacker able to derive private keys could sign for them and move the funds without anyone signing. It stands whether or not modules are enabled.
@@ -31,12 +33,26 @@ No computer able to derive private keys from public keys exists today, and nobod
 
 The guard, the module guard (Safe 1.5.0) and the fallback handler are reported as information.
 
-**What would change the verdict** comes with it: how many of the vulnerable or unclassified owners would have to be hash-based for the threshold to be out of their reach ("with 2 of these 3 owners hash-based, the threshold could no longer be reached without a hash-based owner"), the threshold that would do the same with the owners as they are, the modules, and, for a protected Safe, what would undo it.
+**What would change the verdict** comes with it: how many of the elliptic-curve or unclassified owners would have to be hash-based for the threshold to be out of their reach ("with 2 of these 3 owners hash-based, the threshold could no longer be reached without a hash-based owner"), the threshold that would do the same with the owners as they are, the modules, and, for a protected Safe, what would undo it.
+
+**An address that isn't a Safe** is read as one signer and gets the class it would have as an owner, without a threshold or a rotation state: a key by its transaction count on this network, a key with an EIP-7702 delegation, a Winterlock or standard owner, a passkey signer, or a contract the check doesn't recognise ("Can't tell"). An address with no code and no transaction reads as "Not known to be exposed", with the note that a Safe or another smart account at that address isn't deployed on this network. For an exposed key the answer names what would change it, an address whose key has never signed, and says that the check doesn't judge whether that is needed today. For a key, delegated or not, the report also lists the Safes Safe's Transaction Service has with it as an owner (`signsFor`, the service's word): the finding "Same key elsewhere".
+
+**Key rotation** is reported next to the verdict. With owners that are plain keys, the best verdict is "Exposed as owners sign", and it is the same for a Safe that keeps its signers and for one that removes them as they sign. The rotation state tells the two apart, from the Safe's executed transactions at Safe's Transaction Service. For each one with a key signature (`EOA`, `ETH_SIGN` or `SECP256R1`) the check takes the owners that signed and the owners the transaction removes: a `removeOwner` or `swapOwner` call to the Safe, alone or inside a `multiSend` the Safe runs by delegatecall, decoded from the transaction's `to`, `data` and `operation`. A transaction that failed inside the Safe removes nobody. The streak is how many of the latest of these transactions, in a row, removed every owner that signed them. In this order:
+
+1. **Can't tell** if the Safe isn't made of Safe's official contracts.
+2. **Reuses its keys** if an owner of any kind is exposed: a key that has shown its public key is still an owner.
+3. **No plain keys to rotate** if no owner is a key.
+4. **Can't tell** if the service couldn't be read.
+5. **No key has signed yet** if no executed transaction with a key signature was found.
+6. **Rotates its keys** if the streak is 2 or more, or covers every such transaction read.
+7. **Keys replaced, not rotated** otherwise: only the latest transaction removed its signers (a one-time replacement), or the signers were removed in a way the history doesn't show.
+
+The present decides before the history does: "Rotates its keys" always means that no owner is known to be exposed, whatever was decoded. It is not a protection: from the moment an owner signs until the transaction is included, its public key is known while it can still sign. A rotation done by a module (a key held in the module and replaced with each operation) isn't seen: such a Safe is "Can't tell" by its module.
 
 ## What it reads, and its limits
 
 - **The chain**, through one RPC endpoint, all at one block (two behind the latest, so that every node behind a load balancer has it): the Safe's code and singleton (storage slot 0), owners, threshold, nonce, the first 10 modules, guard, module guard and fallback handler slots; each owner's code and transaction count; the passkey signer's configuration and its factory's `getSigner`; the Safe's native balance and its balances of the tokens in `src/lib/chains.ts`. JSON-RPC batches keep this to a few requests.
-- **Safe's Transaction Service**, only for a Safe with a key owner that hasn't sent a transaction (the chain settles every other owner): `GET /api/v1/safes/{address}/` (404 for a Safe it doesn't know; the lists below would answer an empty page), then `GET /api/v2/safes/{address}/multisig-transactions/` and `GET /api/v1/safes/{address}/messages/`, at most 5 pages of 200 each, one request every 600 ms.
+- **Safe's Transaction Service**, for a key looked up on its own: `GET /api/v2/owners/{address}/safes/`, one page of 200. For a Safe, only when it has a key owner that hasn't sent a transaction (the chain settles every other owner): `GET /api/v1/safes/{address}/` (404 for a Safe it doesn't know; the lists below would answer an empty page), then `GET /api/v2/safes/{address}/multisig-transactions/` and `GET /api/v1/safes/{address}/messages/`, at most 5 pages of 200 each, latest first (so the rotation state of a Safe with more than 1,000 transactions covers its latest 1,000), one request every 600 ms.
 - **Nesting:** Safes owning the Safe are followed 3 levels deep, 10 Safes in all; a cycle stops at the Safe already on the path.
 - **CCIP-Read is off** (EIP-3668): the check makes its own viem client on the caller's endpoint, so a contract it reads can't make it fetch a URL of the contract's choosing.
 - **Every limit hit is in the report** (`limits`): pages not read, the service unreachable, rate-limited or without a record of the Safe, Safes not read, modules beyond the first page.
@@ -48,6 +64,7 @@ The guard, the module guard (Safe 1.5.0) and the fallback handler are reported a
 Checked on 2026-11-16; `test/live.test.ts` re-checks the derived ones.
 
 - **Safe's Transaction Service** (6.14.0 on all six networks): paths, the 200-per-page cap and the `signatureType` values from its source (`safe-global/safe-transaction-service`, `safe-global/safe-eth-py`'s `SafeSignatureType`) and live answers. Reads need no API key and are allowed from any origin; without a key the service allows 2 requests per second (Safe's documentation) and 5,000 per window (its `X-RateLimit-Limit` header). A transaction is returned only if trusted, which every transaction with an owner's signature is.
+- **The transaction list, for the rotation state** (live Sepolia service, 2026-12-05): each transaction in the v2 list carries `nonce`, `isExecuted`, `isSuccessful`, `to`, `data` and `operation`, and the list comes latest nonce first. A transaction executed without the service still appears with its signers: the service reads them from the chain.
 - **Official Safes:** singleton addresses per network from `safe-global/safe-deployments` (1.0.0 to 1.5.0; 1.0.0 to 1.2.0 only on Ethereum and Gnosis). Proxy code: each official factory's proxy, deployed in an `eth_call` (`proxyCreationCode()` plus the singleton) on Ethereum; for 1.0.0 to 1.3.0 this matches the factory's `proxyRuntimeCode()`, and the factories' code hashes match safe-deployments'.
 - **Winterlock owner v1:** its implementation `0xC4Aa38F766020e66136cd6cb1c547CeCAd175f2e` and factory `0x13D4cB5F9A9D076dB123CE8Eb5f404e2FA01fEa5` derive from the creation code the Python signer pinned for v1 (`git show d2dda10:signer/winterlock_signer/contracts.json`), as `docs/decisions.md` records them. The v1 contract has hash-based paths only: one-time WOTS keys and the stateless verifier, no admin and no upgrade.
 - **Passkey signers:** factories, singletons and the shared signer from `safe-global/safe-modules-deployments` (`safe-passkey-module` v0.2.0, v0.2.1), the factories' `SINGLETON()` on Ethereum and Sepolia, and the contracts in `@safe-global/safe-passkey`.
@@ -56,28 +73,42 @@ Checked on 2026-11-16; `test/live.test.ts` re-checks the derived ones.
 
 ## The library
 
-`src/lib/`: no DOM and no framework (it type-checks against Node's types alone). The pure part (`model.ts`: classes, verdict, what would change; `winterlock.ts`; `input.ts`; `explain.ts`: the sentences) is separate from the reading (`read.ts`, `service.ts`), and both readers are injectable.
+`src/lib/`: no DOM and no framework (it type-checks against Node's types alone). The pure part (`model.ts`: classes, verdict, rotation, what would change; `winterlock.ts`; `input.ts`; `explain.ts`: the sentences) is separate from the reading (`read.ts`, `service.ts`), and both readers are injectable.
 
 ```ts
 import { createPublicClient, http } from 'viem'
-import { chainByShortName, checkSafe, explain } from './src/lib'
+import { chainByShortName, checkAddress, checkSafe, explain } from './src/lib'
 
 const chain = chainByShortName('sep')!
-const report = await checkSafe('0xA5dA2Ab05Cb7EE8D3FBbB486Dee542dcCb5197E6', {
+const options = {
   client: createPublicClient({ transport: http(chain.rpc, { batch: true }) }),
   chainId: chain.id,
   service: { url: chain.service },   // or null; `fetch` can be injected
   tokens: chain.tokens,
-})
+}
+const report = await checkSafe('0xA5dA2Ab05Cb7EE8D3FBbB486Dee542dcCb5197E6', options)
 report.verdict.kind                  // 'protected'
+report.rotation.kind                 // 'no-keys'
 explain.verdictText(report)          // the verdict in sentences
+
+// any address: a Safe gets the report above, another address is read as one signer
+const found = await checkAddress('0x8db6B632D743aef641146DC943acb64957155388', options)
+if (found.kind === 'account') {
+  found.report.class                 // 'exposed'
+  found.report.signsFor              // the Safes the service lists with it as an owner
+  explain.accountText(found.report)  // the answer in sentences
+}
 ```
+
+`checkSafe` throws a `CheckError` (`not-a-safe`, `no-contract`) for an address that isn't a Safe; `checkAddress` answers for it instead.
 
 ## The page
 
-`index.html` and `src/page/`: the form, the route `#/eth:0x...` (shareable: it loads a result directly), and the report. It takes an address with its network, an EIP-3770 address (`eth:0x...`) or a link from Safe's app. The RPC endpoint is set per network and kept in the browser only.
+What the page shows, and how, follows DESIGN.md: the public/private line, the signals, one contract at a time, the findings and their pages.
 
-It talks to two servers only, the RPC endpoint and Safe's Transaction Service, and says so next to the form: both see which Safe was looked up. Its Content Security Policy (`vite.config.ts`) allows scripts, styles and fonts from the page itself only, with no inline script or style; `connect-src` is open to `https:` (and localhost) because the RPC endpoint is the reader's choice. It has the landing page's colours and fonts (`../fonts`, with their licences in `dist/fonts/`), light and dark.
+`index.html` and `src/page/`: the form, the route `#/eth:0x...` (shareable: it loads a result directly), and the result. It takes any address with its network, an EIP-3770 address (`eth:0x...`) or a link from Safe's app. Each signer in a result opens in place, one contract at a time, at any depth: `#/eth:0xSafe/0xOwner/...`, from the report already read, with the path back at the top. When a check starts, the result is scrolled into view if it would start below the visible part of the page, as it does on a small screen. The RPC endpoint is set per network and kept in the browser only.
+
+It talks to two servers only, the RPC endpoint and, for a Safe or a key, Safe's Transaction Service, and says so next to the form: both see which address was looked up. Its Content Security Policy (`vite.config.ts`) allows scripts, styles and fonts from the page itself only, with no inline script or style; `connect-src` is open to `https:` (and localhost) because the RPC endpoint is the reader's choice. It has the landing page's colours and fonts (`../fonts`, with their licences in `dist/fonts/`), light and dark.
 
 The page is built to sit in a `check/` folder of the landing site (the repository's `index.html`): its links to Winterlock and to the contact section are relative (`../`, `../#contact`), and the landing page's check box opens `check/#/eth:0x...`.
 
@@ -90,4 +121,6 @@ npm run test:live        # read-only calls to public endpoints (EXPOSURE_LIVE=1)
 npx playwright test      # the built page in headless Chromium; EXPOSURE_LIVE=1 adds live Sepolia lookups
 ```
 
-The build is about 380 KB: 300 KB of script (95 KB compressed), 52 KB of fonts, 9 KB of style.
+`findings/`: one page per finding, plus what the check can't see. They are plain HTML, built as pages of their own (`vite.config.ts`, `rollupOptions.input`), with the same stylesheet and one small script, `src/page/finding.ts`: a result's finding links carry its route after the `#`, and the script turns that into the link back. `test/pages.test.ts` holds them to the result's wording rules.
+
+The build is about 490 KB: 337 KB of script (105 KB compressed), 52 KB of fonts, 21 KB of style, 73 KB of pages.
