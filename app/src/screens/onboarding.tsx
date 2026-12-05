@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useApp } from '../app'
 import { type MemberSession, memberSession } from '../core/client'
-import { type DeviceRecord, EARLIER_BUILD, wipe } from '../lib/db'
+import { type DeviceRecord, EARLIER_BUILD, KEYS_OWNERS_1, wipe } from '../lib/db'
 import { type PairQuestion, createDevice, pairDevice } from '../lib/flows'
 import { forgetWc } from '../lib/wc-state'
 import { isIOS, mayHoldKeys, persist } from '../lib/platform'
@@ -417,7 +417,7 @@ function NoAccount(props: { answer: (goOn: boolean) => void }) {
         <li>If you made it in this app on another device, and that device hasn’t sent its first transaction yet, pair this one too.</li>
         <li>If the words belong to another wallet, stop: keep that phrase out of this app, and create a new one here instead.</li>
         <li>
-          If you made it in an earlier version of this app, this one may make other keys from it. Its Safes are in the{' '}
+          If you made it in an earlier version of this app, this one may give it another owner. Its Safes are in the{' '}
           <a href={EARLIER_BUILD.url} target="_blank" rel="noopener noreferrer">
             earlier version
           </a>
@@ -446,11 +446,18 @@ export function EarlierKeys(props: { device: DeviceRecord }) {
   return (
     <Screen title="Keys of an earlier version" testid="earlier-keys">
       <Panel tone="warn">
-        <p>
-          The app makes its keys by ERC-8499, the proposed standard for hash-based keys from a recovery phrase, and since 27 November 2026 under key
-          types named winterlock.eth, as the standard now asks. This device was set up by an earlier version. Its keys don’t work in this version, and
-          your phrase now gives a new member key and a new owner.
-        </p>
+        {d.keys === KEYS_OWNERS_1 ? (
+          <p>
+            Since 5 December 2026 the app’s owner contract also takes a second key type, so every member’s owner has a new address. This device was set
+            up by an earlier version. Your phrase gives the same member key here, with a new owner, which your Safes add as a new owner.
+          </p>
+        ) : (
+          <p>
+            The app makes its keys by ERC-8499, the proposed standard for hash-based keys from a recovery phrase, and since 27 November 2026 under key
+            types named winterlock.eth, as the standard now asks. This device was set up by an earlier version. Its keys don’t work in this version, and
+            your phrase now gives a new member key and a new owner.
+          </p>
+        )}
         <p>
           Your Safes from before stay with the{' '}
           <a href={EARLIER_BUILD.url} target="_blank" rel="noopener noreferrer" data-testid="earlier-link">

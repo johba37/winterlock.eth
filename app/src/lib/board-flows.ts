@@ -43,7 +43,10 @@ export async function adoptBoard(env: Env, client: BoardClient, linkKind: 'seria
   if (s.state !== 'unlocked' || !s.memberKey || !s.owner) throw new Refused('The board isn’t set up.')
   if (id && (id.memberKey.toLowerCase() !== s.memberKey.toLowerCase() || id.owner !== s.owner)) throw new Error('The board reports another identity than it just gave: refusing.')
   const computed = getAddress(toHex(await env.core.call<Uint8Array>('ownerAddress', { memberKey: hexToBytes(s.memberKey) })))
-  if (computed !== s.owner) throw new Error(`The board’s owner address ${s.owner} isn’t its member key’s (${computed}): refusing.`)
+  if (computed !== s.owner)
+    throw new Error(
+      `The board’s owner address ${s.owner} isn’t its member key’s (${computed}): refusing. A board with firmware 0.1.3 or older computes the owners of an earlier version of the app: update its firmware.`,
+    )
   const key = await client.gasKey()
   const gasKey = toHex(key)
   key.fill(0)

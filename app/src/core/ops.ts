@@ -32,7 +32,7 @@ function zero(b: Uint8Array | undefined) {
 }
 
 export function deviceOps(w: typeof Wasm): Record<string, Op> {
-  // the device key, kept between calls (public key -> key)
+  // the device key and a standard owner's key, kept between calls (public key -> key)
   const keys = new Map<string, Wasm.StatelessKey>()
   const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
 
@@ -88,6 +88,24 @@ export function deviceOps(w: typeof Wasm): Record<string, Op> {
     },
     ownerAddress(a: { memberKey: Uint8Array }) {
       return w.owner_address(a.memberKey)
+    },
+    /** A standard owner's signature: its leanSphincs-f key's raw signature of the hash, which the owner checks as
+     * given (a SafeTx hash, or a SafeMessage hash). */
+    standardSign(a: { seed: Uint8Array; keptLeaves: Uint8Array; publicKey: Uint8Array; hash: Uint8Array }) {
+      const id = hex(a.publicKey)
+      let k = keys.get(id)
+      if (!k) {
+        k = w.StatelessKey.f_from_key_seed_cache(a.seed, a.keptLeaves, a.publicKey)
+        keys.set(id, k)
+      }
+      const sig = k.sign(a.hash)
+      if (!w.stateless_verify(a.publicKey, a.hash, sig)) throw new Error('the standard owner’s signature doesn’t verify')
+      return sig
+    },
+    /** The calldata that deploys the standard owner of a leanSphincs-f key through the deterministic deployment
+     * proxy, the proxy's address, and the owner's address. */
+    standardDeployment(a: { publicKey: Uint8Array }) {
+      return { data: w.standard_owner_deployment(a.publicKey), proxy: w.pinned_contracts_f().slice(80, 100), address: w.standard_owner_address(a.publicKey) }
     },
     memberKeyOf(a: { address: Uint8Array; code: Uint8Array }) {
       return w.member_key_of(a.address, a.code) ?? null
@@ -181,6 +199,18 @@ export function memberOps(w: typeof Wasm): Record<string, Op> {
       build(b, progress)
       key = b.finish()
       return { memberKey: key.public_key(), owner: key.owner(), gasKey: w.gas_key(seed) }
+    },
+    /** The phrase's leanSphincs-f key, of the member's standard owner: its own seed (secret), its kept nodes, its
+     * public key and the standard owner's address. */
+    standardKey(_a: unknown, progress) {
+      if (!seed) throw new Error('no phrase in this session')
+      const keySeed = w.phrase_f_key_seed(seed)
+      const b = w.KeyBuilder.f_from_key_seed(keySeed)
+      build(b, progress)
+      const k = b.finish()
+      const out = { seed: keySeed, keptLeaves: k.kept_leaves(), publicKey: k.public_key(), address: k.standard_owner() }
+      k.free()
+      return out
     },
     certifyDevice(a: { chain: number; device: number; generation: number; deviceKey: Uint8Array }) {
       if (!key) throw new Error('the member key isn’t derived')
