@@ -283,6 +283,8 @@ p { margin: 0; }
 .col:first-child .c-signer::after { left: calc(var(--rail) - 3px); }
 .col:last-child .c-signer::after { right: calc(100% - var(--rail) - 3px); }
 .c-signer > .sig { position: absolute; left: calc(var(--rail) - 15px); top: 1.25rem; }
+.c-signer .s-id { display: grid; gap: 0.1rem; justify-items: start; min-width: 0; }
+.c-signer .s-id.box { justify-self: start; max-width: 100%; margin: -0.5rem 0 0 -0.6rem; padding: 0.45rem 0.75rem 0.55rem 0.6rem; border: 2px solid var(--ink); border-radius: 10px; background: var(--surface); }
 .c-signer .who { display: inline-flex; align-items: center; gap: 0.4rem; font-size: 0.875rem; color: var(--glacier); }
 .c-signer span.who { color: var(--ink); }
 .c-signer .skind { font-weight: 700; margin-top: 0.2rem; }

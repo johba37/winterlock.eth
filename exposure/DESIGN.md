@@ -41,7 +41,7 @@ Each thing has one picture, the same everywhere.
    - A *key account* has no code. Its address is a fingerprint of one key's public key, and that key alone signs for it.
    - A *contract account* is code on the chain that decides who may sign, such as a Safe or a smart wallet.
 
-   Picture: blockie, short address, and what it holds. A contract account is drawn as a box.
+   Picture: blockie, short address, and what it holds. A contract account is drawn as a box, at the top and as a signer alike; a key is not.
 
 2. **Signer:** what an account accepts signatures from. That is a key, or another contract: a Winterlock owner, a standard owner, a nested Safe.
    - Safe calls its signers owners, so the page says "owner" for a Safe.

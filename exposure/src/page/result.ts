@@ -239,10 +239,16 @@ function column(c: Column, chainId: number): HTMLElement {
       { class: 'c-signer' },
       h('span', { class: 'lv-tag' }, 'Public, on the chain'),
       signalEl(c.signal, 30, c.label),
-      c.href ? h('a', { class: 'who', href: c.href, title: c.address }, ...who) : h('span', { class: 'who', title: c.address }, ...who),
-      h('span', { class: 'skind' }, explain.signerKind(f)),
-      h('span', { class: `sstate sig-${c.signal}` }, c.label),
-      h('span', { class: 'snote' }, explain.signerNote(f, chainId)),
+      // a signer with code is a contract account, drawn as a box like the account at the top; a
+      // key is not (DESIGN.md, "Five things")
+      h(
+        'div',
+        { class: `s-id${f.kind === 'key' ? '' : ' box'}` },
+        c.href ? h('a', { class: 'who', href: c.href, title: c.address }, ...who) : h('span', { class: 'who', title: c.address }, ...who),
+        h('span', { class: 'skind' }, explain.signerKind(f)),
+        h('span', { class: `sstate sig-${c.signal}` }, c.label),
+        h('span', { class: 'snote' }, explain.signerNote(f, chainId)),
+      ),
     ),
     h('div', { class: 'c-band' }, h('span', { class: 'lv-tag' }, 'Public, not on the chain'), atService > 0 && h('span', { class: 'sigchip' }, `${atService} ${atService === 1 ? 'signature' : 'signatures'}`, h('span', { class: 'src' }, 'Safe service'))),
     h('div', { class: 'c-line' }),
