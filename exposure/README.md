@@ -102,6 +102,8 @@ if (found.kind === 'account') {
 
 ## The page
 
+What the page shows, and how, follows DESIGN.md: the public/private line, the signals, one contract at a time, the findings and their pages.
+
 `index.html` and `src/page/`: the form, the route `#/eth:0x...` (shareable: it loads a result directly), and the report. It takes any address with its network, an EIP-3770 address (`eth:0x...`) or a link from Safe's app: a Safe gets the full report, another address a short answer. When a check starts, the result is scrolled into view if it would start below the visible part of the page, as it does on a small screen. The RPC endpoint is set per network and kept in the browser only.
 
 It talks to two servers only, the RPC endpoint and, for a Safe, Safe's Transaction Service, and says so next to the form: both see which address was looked up. Its Content Security Policy (`vite.config.ts`) allows scripts, styles and fonts from the page itself only, with no inline script or style; `connect-src` is open to `https:` (and localhost) because the RPC endpoint is the reader's choice. It has the landing page's colours and fonts (`../fonts`, with their licences in `dist/fonts/`), light and dark.
