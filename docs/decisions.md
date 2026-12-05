@@ -2010,6 +2010,11 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
     - On anvil, the `board`, `device-local`, `keys`, `standard-local`, `walletconnect` and `walletconnect-board` suites pass (26 tests).
     - `serial.spec.ts` passes against the 0.1.4 test image in QEMU.
 - **For the user's board:** `winterlock-board-push-0.1.4.bin`, the push-button build with diagnostics on the serial port, as before (409,664 bytes, sha256 `260e4dd03ca412bcb6bb659570f42645f7119b7d1a809aba491ec9437195614e`). In QEMU it boots and reports 0.1.4, blank, without test hooks. Not on the chip yet.
+- **The app published (decided by the user, 2026-12-05),** before the chip run, since the chip is at hand only on 7 December:
+  - Merged into main as `ace7d84`. Two clean builds in different folders gave the same `dist/` (21 files, 5.1 MB), and the app's 113 unit tests pass in it.
+  - Pinned on Pinata as a folder, IPFS hash `bafybeie67kooykw4jwab6fkqpldzkemidkfk52gy47ggyv6fivdxvx6kei`. All 45 blocks fetched back from Pinata matched their hashes and gave the same files.
+  - The user's `setContenthash` on winterlock.eth's resolver points app.winterlock.eth at it (transaction `0xa367467101275e2ce89c7394c57292ebf6633ac423a6b775157a4d20862917bd`, block 26,566,184, 55,641 gas). Right after it, `app.winterlock.eth.limo` served that hash, its 21 files equal to the build, and it loaded in headless Chromium.
+  - Until the board runs 0.1.4, the app refuses it and says to update its firmware. The build of `102d703` stays reachable as the earlier version.
 
 ## Integration notes: Kernel v3.3
 
