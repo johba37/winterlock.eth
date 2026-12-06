@@ -1,6 +1,6 @@
 # Winterlock signer app
 
-The signer without a terminal: a browser app for members of a Safe whose owners are Winterlock owner contracts (owner v2). It runs on desktop browsers and on phones, and signs with the Rust core (`core/`) compiled to WebAssembly. Design: [docs/notes/signer-app.md](../docs/notes/signer-app.md). First build: decisions.md, "2026-11-07: the signer app, first build".
+The signer without a terminal: a browser app for members of a Safe whose owners are Winterlock owner contracts: since 2026-12-06 the combined owner (`contracts/src/safe/CombinedOwner.sol`), whose main key is the phrase's leanSphincs-f key (the member key) and whose devices hold device keys, with one-time keys for transactions. It runs on desktop browsers and on phones, and signs with the Rust core (`core/`) compiled to WebAssembly. Design: [docs/notes/signer-app.md](../docs/notes/signer-app.md). First build: decisions.md, "2026-11-07: the signer app, first build".
 
 **Research prototype, Sepolia only.** The contracts are not audited.
 
@@ -99,7 +99,6 @@ npx playwright test e2e/live.spec.ts
 - `WINTERLOCK_ENV_FILE` needs `ALCHEMY_API_KEY` and `FRESH_EYES_GAS_KEY` (a funded Sepolia account). The run stops past 0.025 ETH.
 - `E2E_DIR` gets the run's state, the browser profiles, a throwaway phrase and test keys, and screenshots at phone and desktop sizes. Keep it out of the repository.
 - The Python signer plays the Safe's other member. It reads `SAFE_API_KEY` from the same file; the app uses no key.
-- `e2e/standard-live.spec.ts` does the standard owner live: set up and deployed from the app, in a fresh 2-of-2 Safe with an ECDSA test key, proposing and confirming through Safe's service. It stops past 0.002 ETH.
 
 ## Build
 

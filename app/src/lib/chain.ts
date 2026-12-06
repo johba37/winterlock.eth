@@ -29,22 +29,25 @@ import { SAFE_ABI } from './safe'
 
 export const MAX_TX_GAS = 16_777_216n
 
+/** The combined owner (contracts/src/safe/ICombinedOwner.sol): the functions the app calls. */
 export const OWNER_ABI = parseAbi([
-  'function KEY() view returns (bytes32)',
-  'function devices(uint8 device) view returns (bytes32 key, uint16 generation, bool active)',
+  'function mainKey() view returns (address verifier, bytes32 key, address checker, uint64 updates, uint16 generation)',
+  'function devices(uint8 device) view returns (address verifier, bytes32 key, uint16 generation, bool active)',
   'function tree(address safe, uint8 device) view returns (bytes32 root, uint128 seed, uint8 height, uint64 start, uint16 generation)',
-  'function certifyDevice(uint8 device, uint16 generation, bytes32 key, bytes signature)',
+  'function certifyDevice(uint8 device, uint16 generation, address verifier, bytes32 key, bytes signature)',
   'function revokeDevice(uint8 device, uint16 generation, bytes signature)',
   'function enroll(address safe, uint8 device, bytes32 root, uint8 height, uint64 start, bytes signature)',
   'function isValidSignature(bytes32 hash, bytes signature) view returns (bytes4)',
   'error InvalidCertificate()',
   'error InvalidRevocation()',
+  'error InvalidUpdate()',
 ])
 
+/** CombinedOwnerFactory: a member's owner for a first main key and its verifier. */
 export const FACTORY_ABI = parseAbi([
-  'function deploy(bytes32 key) returns (address owner)',
-  'function deployAndEnroll(bytes32 key, address safe, bytes32 root, uint8 height, uint64 start, bytes signature) returns (address owner)',
-  'function predict(bytes32 key) view returns (address)',
+  'function deploy(address verifier, bytes32 key) returns (address owner)',
+  'function deployAndEnroll(address verifier, bytes32 key, address safe, bytes32 root, uint8 height, uint64 start, bytes signature) returns (address owner)',
+  'function predict(address verifier, bytes32 key) view returns (address)',
   'function IMPLEMENTATION() view returns (address)',
 ])
 
@@ -80,7 +83,7 @@ export async function ctxFor(db: IDBDatabase, chainId: number): Promise<Ctx> {
 
 const checked = new Set<string>()
 
-/** ctxFor, after checking once that the pinned owner v2 contracts have code on the chain. */
+/** ctxFor, after checking once that the pinned contracts have code on the chain. */
 export async function usableCtx(db: IDBDatabase, core: Core, chainId: number): Promise<Ctx> {
   const ctx = await ctxFor(db, chainId)
   const id = `${chainId} ${ctx.rpcUrl}`
@@ -108,29 +111,64 @@ export function short(e: unknown): string {
   return stripUrls(String(m).split('\n')[0]).slice(0, 1000)
 }
 
-/** The pinned owner v2 contracts this chain lacks (by name). */
+/** The pinned contracts this chain lacks (by name). */
 export async function missingContracts(ctx: Ctx, core: Core): Promise<string[]> {
   const pinned = await core.call<Uint8Array[]>('pinned')
-  const names = ['stateless verifier', 'WOTS verifier', 'owner implementation', 'owner factory']
+  const names = ['leanSphincs-f verifier', 'WOTS verifier', 'verifier adapter', 'owner implementation', 'owner factory']
   const codes = await Promise.all(pinned.map((a) => ctx.client.getCode({ address: toHex(a) })))
   return names.filter((_, i) => !codes[i] || codes[i] === '0x')
 }
 
 export async function factoryAddress(core: Core): Promise<Address> {
-  return getAddress(toHex((await core.call<Uint8Array[]>('pinned'))[3]))
+  return getAddress(toHex((await core.call<Uint8Array[]>('pinned'))[4]))
+}
+
+/** The verifier of every key here: the leanSphincs-f verifier's adapter. */
+export async function adapterAddress(core: Core): Promise<Address> {
+  return getAddress(toHex((await core.call<Uint8Array[]>('pinned'))[2]))
 }
 
 // --- the owner contract ---
 
 export interface DeviceState {
+  verifier: Address
   key: Hex
   generation: number
   active: boolean
 }
 
 export async function readDevice(ctx: Ctx, owner: Address, device: number, blockNumber?: bigint): Promise<DeviceState> {
-  const [key, generation, active] = await ctx.client.readContract({ address: owner, abi: OWNER_ABI, functionName: 'devices', args: [device], blockNumber })
-  return { key, generation, active }
+  const [verifier, key, generation, active] = await ctx.client.readContract({ address: owner, abi: OWNER_ABI, functionName: 'devices', args: [device], blockNumber })
+  return { verifier, key, generation, active }
+}
+
+export interface MainKey {
+  verifier: Address
+  key: Hex
+  checker: Address
+  updates: number
+  /** device 0's generation, which a reset raises */
+  generation: number
+}
+
+export async function readMainKey(ctx: Ctx, owner: Address, blockNumber?: bigint): Promise<MainKey> {
+  const [verifier, key, checker, updates, generation] = await ctx.client.readContract({ address: owner, abi: OWNER_ABI, functionName: 'mainKey', blockNumber })
+  return { verifier, key, checker, updates: Number(updates), generation }
+}
+
+/**
+ * The main key's generation on a deployed owner, once it is checked that the main key is still the member key from the
+ * phrase with the adapter as its verifier. An update can replace it (the move to the protocol's key type, or a reset
+ * after a leak); this version of the app doesn't make updates, and refuses to sign as the main key after one.
+ */
+export async function mainGeneration(ctx: Ctx, core: Core, owner: Address, memberKey: Hex, blockNumber?: bigint): Promise<number> {
+  const m = await readMainKey(ctx, owner, blockNumber)
+  if (m.key.toLowerCase() !== memberKey.toLowerCase() || getAddress(m.verifier) !== (await adapterAddress(core))) {
+    throw new Error(
+      `Your owner's main key on ${ctx.chain.name} isn't the key of your phrase any more (it was updated to ${m.key} with verifier ${m.verifier}). This version of the app can't sign with it.`,
+    )
+  }
+  return m.generation
 }
 
 export interface OnchainTree {
@@ -146,23 +184,23 @@ export async function readTree(ctx: Ctx, owner: Address, safe: Address, device: 
   return { root: toHex(hexToBytes(root).slice(0, 24)), height, start: Number(start), generation }
 }
 
-/** Whether the member's owner exists here: the code at its address must be the v2 proxy of the
- * pinned implementation with this member key (cli.py's owner_deployed). */
+/** Whether the member's owner exists here: the code at its address must be the clone of the
+ * pinned implementation with this member key as its first main key (cli.py's owner_deployed). */
 export async function ownerDeployed(ctx: Ctx, core: Core, owner: Address, memberKey: Hex, blockNumber?: bigint): Promise<boolean> {
   const code = await ctx.client.getCode({ address: owner, blockNumber })
   if (!code || code === '0x') return false
-  const key = await core.call<Uint8Array | null>('memberKeyOf', { address: hexToBytes(owner), code: hexToBytes(code) })
+  const key = await core.call<Uint8Array | null>('mainKeyOf', { address: hexToBytes(owner), code: hexToBytes(code) })
   if (!key || toHex(key).toLowerCase() !== memberKey.toLowerCase()) {
     throw new Error(`The code at your owner address ${owner} isn't your owner contract: refusing.`)
   }
   return true
 }
 
-/** Whether `address` holds a Winterlock owner contract: a v2 proxy of the pinned implementation. */
+/** Whether `address` holds a Winterlock owner contract: a combined owner of the pinned implementation. */
 export async function isOwnerContract(ctx: Ctx, core: Core, address: Address): Promise<boolean> {
   const code = await ctx.client.getCode({ address })
   if (!code || code === '0x') return false
-  return !!(await core.call<Uint8Array | null>('memberKeyOf', { address: hexToBytes(address), code: hexToBytes(code) }))
+  return !!(await core.call<Uint8Array | null>('mainKeyOf', { address: hexToBytes(address), code: hexToBytes(code) }))
 }
 
 /** Why the Safe's own call (not its execTransaction) fails at the latest block, if it does: a

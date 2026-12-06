@@ -11,7 +11,25 @@ import { type Address, encodeFunctionData, getAddress, hexToBytes, padHex, parse
 import { privateKeyToAccount } from 'viem/accounts'
 import { type BoardClient, type BoardStatus, type BoardTree, type Identity, type Waiting } from '../board/client'
 import { chainById } from './chains'
-import { type Ctx, FACTORY_ABI, afterTx, OWNER_ABI, type OnchainTree, type SafeState, factoryAddress, isValidSignature, ownerDeployed, readFresh, readTree, safeState, sendFromGas, short, usableCtx } from './chain'
+import {
+  type Ctx,
+  FACTORY_ABI,
+  afterTx,
+  OWNER_ABI,
+  type OnchainTree,
+  type SafeState,
+  adapterAddress,
+  factoryAddress,
+  isValidSignature,
+  mainGeneration,
+  ownerDeployed,
+  readFresh,
+  readTree,
+  safeState,
+  sendFromGas,
+  short,
+  usableCtx,
+} from './chain'
 import { type BoardRecord, type Hex, type PendingEnrolment, getDevice, hasMember, putSetting, setting, writeStrict } from './db'
 import { type Env, type Proposed, type Rejected, type Step, type Transfer, keptCheck, nextNonce, refusePaymentToOwner, safeTxHash, service, serviceHas } from './flows'
 import { Refused } from './keylog'
@@ -27,9 +45,10 @@ const APPROVE_ABI = parseAbi(['function approveHash(bytes32 hashToApprove)'])
 export function boardMismatch(rec: BoardRecord, s: BoardStatus): string | null {
   if (s.state === 'blank') return 'This board is blank (erased, or new): recover it on the board with your 24 words.'
   if (s.state === 'damaged')
-    return 'The board’s storage is damaged: it signs nothing. Erase it from its menu, then recover it with your 24 words. If the board says “Older firmware”, it was set up before 0.1.4, for an owner this version doesn’t use: forget it here first, then recover it as a new board, which gives it a new owner.'
+    return 'The board’s storage is damaged: it signs nothing. Erase it from its menu, then recover it with your 24 words. If the board says “Older firmware”, it was set up by an earlier firmware, for an owner this version doesn’t use: forget it here first, then recover it as a new board, which gives it a new owner.'
   if (s.memberKey?.toLowerCase() !== rec.memberKey.toLowerCase()) return `This board holds another member key (owner ${s.owner}), not yours (owner ${rec.owner}).`
-  // firmware 0.1.4 gives a board that 0.1.3 set up the same member key with a new owner, once erased and recovered
+  // a firmware with new owners gives a board that an earlier one set up the same member key with a new owner, once
+  // erased and recovered (0.1.4); 0.1.5 gives it a new member key too, which the check above finds
   if (s.owner && s.owner.toLowerCase() !== rec.owner.toLowerCase())
     return `This board now gives your member key another owner (${s.owner}), not the one added here (${rec.owner}), as after “Older firmware”: forget the board here, and add it again.`
   return null
@@ -48,7 +67,7 @@ export async function adoptBoard(env: Env, client: BoardClient, linkKind: 'seria
   const computed = getAddress(toHex(await env.core.call<Uint8Array>('ownerAddress', { memberKey: hexToBytes(s.memberKey) })))
   if (computed !== s.owner)
     throw new Error(
-      `The board’s owner address ${s.owner} isn’t its member key’s (${computed}): refusing. A board with firmware 0.1.3 or older computes the owners of an earlier version of the app: update its firmware to 0.1.4 or newer, then erase it and recover it with your 24 words.`,
+      `The board’s owner address ${s.owner} isn’t its member key’s (${computed}): refusing. A board with firmware 0.1.4 or older computes the owners of an earlier version of the app: update its firmware to ${FIRMWARE} or newer, then erase it and recover it with your 24 words.`,
     )
   const key = await client.gasKey()
   const gasKey = toHex(key)
@@ -66,6 +85,22 @@ export async function adoptBoard(env: Env, client: BoardClient, linkKind: 'seria
   }
   await writeStrict(env.db, 'device', [rec])
   return rec
+}
+
+/** The first firmware whose owners are this version's: combined owners with leanSphincs-f keys. */
+export const FIRMWARE = '0.1.5'
+
+/**
+ * Refuses a board that an earlier version of the app added, for an owner this version doesn't compute (WinterlockOwner
+ * v2, with firmware up to 0.1.4): the core gives its member key another owner than the one recorded here.
+ */
+export async function requireCurrentOwner(env: Env, rec: BoardRecord): Promise<void> {
+  const computed = getAddress(toHex(await env.core.call<Uint8Array>('ownerAddress', { memberKey: hexToBytes(rec.memberKey) })))
+  if (computed !== getAddress(rec.owner)) {
+    throw new Refused(
+      `This board was added by an earlier version of the app, for an owner this version doesn’t use (${rec.owner}). Update its firmware to ${FIRMWARE} or newer, erase it and recover it with your 24 words, then forget it here (Board) and add it again: it gets a new owner, which your Safes add.`,
+    )
+  }
 }
 
 /** Setup on the board, with 32 random bytes from this browser mixed into the seed. */
@@ -120,6 +155,7 @@ const NO_TREE: OnchainTree = { root: null, height: 0, start: 0, generation: 0 }
 
 /** The Safe, the owner contract and its tree for the Safe, at one block (readFresh). */
 async function onChain(env: Env, ctx: Ctx, rec: BoardRecord, safe: Address) {
+  await requireCurrentOwner(env, rec)
   return readFresh(ctx, async (b) => {
     const state = await safeState(ctx, safe, b)
     const deployed = await ownerDeployed(ctx, env.core, rec.owner, rec.memberKey, b)
@@ -184,6 +220,10 @@ export async function boardEnrol(env: Env, rec: BoardRecord, client: BoardClient
     p = undefined
   }
   if (!p) {
+    // the board signs its trees' certificates at the main key's first generation, as its key
+    if (deployed && (await mainGeneration(ctx, env.core, rec.owner, rec.memberKey)) !== 0) {
+      throw new Refused('Your owner’s main key was reset on this network, and the board signs key trees only for its first generation: this version can’t enrol one here.')
+    }
     await checkBoard(rec, client)
     const mine = (await client.trees()).filter((t) => t.chain === chainId && t.safe.toLowerCase() === safe.toLowerCase())
     const needless = needlessEnrolment(state.nonce, onchain, mine)
@@ -218,9 +258,10 @@ export async function boardEnrol(env: Env, rec: BoardRecord, client: BoardClient
     })
   } else {
     to = await factoryAddress(env.core)
-    data = encodeFunctionData({ abi: FACTORY_ABI, functionName: 'deployAndEnroll', args: [rec.memberKey, safe, root32, p.height, BigInt(p.start), p.signature] })
+    const adapter = await adapterAddress(env.core)
+    data = encodeFunctionData({ abi: FACTORY_ABI, functionName: 'deployAndEnroll', args: [adapter, rec.memberKey, safe, root32, p.height, BigInt(p.start), p.signature] })
     const { result } = await ctx.client
-      .simulateContract({ account: rec.gasAddress, address: to, abi: FACTORY_ABI, functionName: 'deployAndEnroll', args: [rec.memberKey, safe, root32, p.height, BigInt(p.start), p.signature] })
+      .simulateContract({ account: rec.gasAddress, address: to, abi: FACTORY_ABI, functionName: 'deployAndEnroll', args: [adapter, rec.memberKey, safe, root32, p.height, BigInt(p.start), p.signature] })
       .catch((e) => {
         throw new Error(`deployAndEnroll would revert: ${short(e)}`)
       })
@@ -275,6 +316,7 @@ interface Prepared {
 async function prepare(env: Env, rec: BoardRecord, client: BoardClient, chainId: number, safe: Address, tx: SafeTx, step: Step, expect?: Hex): Promise<Prepared> {
   const ctx = await usableCtx(env.db, env.core, chainId)
   step('Checking the Safe, your owner and the board')
+  await requireCurrentOwner(env, rec)
   const state = await safeState(ctx, safe)
   if (!state.owners.some((o) => o.toLowerCase() === rec.owner.toLowerCase())) throw new Refused(`Your owner ${rec.owner} isn't an owner of this Safe.`)
   if (tx.nonce < BigInt(state.nonce)) throw new Refused(`Nonce ${tx.nonce} is used already (the Safe is at nonce ${state.nonce}).`)

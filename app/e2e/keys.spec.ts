@@ -1,12 +1,13 @@
 // The keys follow ERC-8499 (decisions.md, D15), end to end on a local chain (anvil with Sepolia's
 // chain id; local.ts):
 // - pairing the ERC's own test phrase, which no owner uses: the app asks first, and once told to go
-//   on it creates the owner that the Python reference names for that phrase (erc8499.py, through
-//   core/tests/vectors/erc8499.json), from the gas account the reference names;
+//   on it creates the combined owner that the core's fixture names for that phrase's key
+//   (contracts/test/fixtures/combined-core.json, which the contracts check), from the gas account
+//   the Python reference names (erc8499.py, through core/tests/vectors/erc8499.json);
 // - pairing it again in a second browser, now that the owner exists: the app shows the owner's full
 //   address and the device number, and pairs only once told to;
-// - a device that an earlier build set up (before ERC-8499, before the key types under winterlock.eth/, or before the
-//   owners moved): the app shows what it was and only forgets it.
+// - a device that an earlier build set up (before ERC-8499, before the key types under winterlock.eth/, or with
+//   WinterlockOwner v2): the app shows what it was and only forgets it.
 //
 // Needs anvil and the Python signer's virtualenv (local.ts). With E2E_PREVIEW=1 the app is the
 // production build. Spends nothing.
@@ -14,13 +15,15 @@
 import { type Browser, type BrowserContext, type Page, expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { type Address, getAddress } from 'viem'
-import { EARLIER_BUILD, KEYS, KEYS_OWNERS_1 } from '../src/lib/db'
+import { EARLIER_BUILD, KEYS, KEYS_OWNERS_2 } from '../src/lib/db'
 import { LocalChain, boardRecord, haveChainTools, shot, tid as t, useLocalRpc, waitDone } from './local'
 
 const BASE = `http://localhost:${process.env.E2E_PORT ?? 5190}`
 const VECTORS = JSON.parse(readFileSync(new URL('../../core/tests/vectors/erc8499.json', import.meta.url), 'utf8'))
-// seed 0: the all-zero entropy, the ERC's first test phrase
-const ZERO = VECTORS.keys[0]
+const FIXTURE = JSON.parse(readFileSync(new URL('../../contracts/test/fixtures/combined-core.json', import.meta.url), 'utf8'))
+// seed 0: the all-zero entropy, the ERC's first test phrase; its key and owner are the fixture's (an owner's address is
+// the same on every chain)
+const ZERO = { ...VECTORS.keys[0], member_key: FIXTURE.key, owner: getAddress(FIXTURE.owner) }
 const ABANDON = `${'abandon '.repeat(23)}art`
 
 const chain = new LocalChain()
@@ -62,7 +65,7 @@ test.describe.serial('ERC-8499 keys on a local chain', () => {
     await expect(t(page, 'pair-report')).toContainText('owner created')
     const rec = await boardRecord(page)
     expect(rec.keys).toBe(KEYS)
-    expect(KEYS).toBe('erc-8499/winterlock.eth/owners-2')
+    expect(KEYS).toBe('erc-8499/winterlock.eth/owners-3')
     expect(getAddress(rec.owner)).toBe(ZERO.owner)
     expect(rec.memberKey).toBe(ZERO.member_key)
     expect(getAddress(rec.gasAddress)).toBe(ZERO.gas_address)
@@ -100,11 +103,11 @@ test.describe.serial('ERC-8499 keys on a local chain', () => {
 
   test('a device from an earlier build is shown, linked to that build, and only forgotten', async () => {
     const rec = await boardRecord(page)
-    // what earlier builds stored: the same fields, with the owners before (the build of 102d703), the key types before
-    // winterlock.eth/ ('erc-8499', the build of 4cd616f) or before ERC-8499 (no `keys`)
+    // what earlier builds stored: the same fields, with WinterlockOwner v2 (the builds of ace7d84 and 102d703), the key
+    // types before winterlock.eth/ ('erc-8499', the build of 4cd616f) or before ERC-8499 (no `keys`)
     const { keys: _, ...beforeErc } = rec
-    expect(EARLIER_BUILD.commit).toBe('102d703')
-    for (const earlier of [{ ...rec, keys: KEYS_OWNERS_1 }, { ...rec, keys: 'erc-8499' }, beforeErc]) {
+    expect(EARLIER_BUILD.commit).toBe('ace7d84')
+    for (const earlier of [{ ...rec, keys: KEYS_OWNERS_2 }, { ...rec, keys: 'erc-8499/winterlock.eth' }, { ...rec, keys: 'erc-8499' }, beforeErc]) {
       await page.evaluate(
         (r) =>
           new Promise<void>((res, rej) => {

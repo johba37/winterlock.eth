@@ -18,10 +18,12 @@
 //! root, from which come its device key and its trees. The earlier derivation (`derive`'s own
 //! functions, the app's builds up to 494703c) isn't reachable from here.
 //!
-//! Key types (D15, D16): keys of the first stateless key type, leanSphincs, come from the functions
-//! without a key type, as before; those named `..._of_type` take the ERC-8499 key type as a string
-//! (`winterlock.eth/leanSPHINCS-keccak/b10` or `winterlock.eth/leanSPHINCS-f-keccak/b13`). A
-//! leanSphincs-f key also has a standard owner (SphincsOwnerAccount), which signs the hash as given.
+//! Owners and keys: a member's owner is a combined owner (CombinedOwner, `combined`). Its main key
+//! is the phrase's key, device 0; devices 1 to 3 hold device keys that the main key certifies, and
+//! each device's trees of one-time keys sign transactions. Every key here is of the key type
+//! leanSphincs-f (D16, `winterlock.eth/leanSPHINCS-f-keccak/b13`), checked on-chain by the
+//! leanSphincs-f verifier through its adapter (`combined::ADAPTER_F`). The earlier owners
+//! (WinterlockOwner v2, the standard owner) and the leanSphincs key type aren't reachable from here.
 //!
 //! Secrets: wrappers zero their own copies of seeds and roots when dropped. The core's leanSphincs key keeps
 //! its own copy, which this crate can't reach; the app holds the member key only in a worker it
@@ -32,10 +34,10 @@
 use wasm_bindgen::prelude::*;
 use winterlock_core::derive::{self, TreePlace, erc8499};
 use winterlock_core::keylog::{self, KeyLogStore, KeyUse, TreeRef};
-use winterlock_core::leansphincs::{self, Node};
+use winterlock_core::leansphincs::Node;
 use winterlock_core::safe::{Operation, SafeTx};
 use winterlock_core::stateless::{self, KeyType, Signer};
-use winterlock_core::{U256, keccak, leansphincs_f, owner, phrase, safe, wots};
+use winterlock_core::{U256, combined, keccak, leansphincs_f, owner, phrase, safe, wots};
 
 fn js(e: impl core::fmt::Display) -> JsError {
     JsError::new(&e.to_string())
@@ -66,34 +68,19 @@ fn device_root(device_seed: &[u8]) -> Result<erc8499::Root, JsError> {
     Ok(r)
 }
 
-/// The stateless key seed of a root, wiping the root.
-fn stateless_seed(root: erc8499::Root) -> Result<[u8; 32], JsError> {
-    stateless_seed_of(KeyType::LeanSphincs, root)
-}
-
-/// The stateless key seed of a root for a key type, wiping the root.
-fn stateless_seed_of(kt: KeyType, mut root: erc8499::Root) -> Result<[u8; 32], JsError> {
-    let k = match kt {
-        KeyType::LeanSphincs => erc8499::stateless_key_seed(&root),
-        KeyType::LeanSphincsF => erc8499::stateless_f_key_seed(&root),
-    };
+/// The leanSphincs-f key seed of a root, wiping the root.
+fn stateless_seed(mut root: erc8499::Root) -> Result<[u8; 32], JsError> {
+    let k = erc8499::stateless_f_key_seed(&root);
     wipe(&mut root);
     k.map_err(js)
 }
 
-/// The key type an ERC-8499 key type string names.
-fn key_type(name: &str) -> Result<KeyType, JsError> {
-    [KeyType::LeanSphincs, KeyType::LeanSphincsF]
-        .into_iter()
-        .find(|kt| kt.erc8499() == name)
-        .ok_or_else(|| JsError::new(&format!("not a stateless key type of Winterlock: {name}")))
-}
-
-/// A tree's secret seed from its device's random bytes.
+/// A tree's secret seed from its device's random bytes: its ERC-8499 context is the place's digest
+/// under the combined owner's domain.
 fn tree_secret(device_seed: &[u8], at: &TreePlace, height: u32, salt: &[u8]) -> Result<[u8; 32], JsError> {
     let salt = arr::<32>(salt, "salt")?;
     let mut root = device_root(device_seed)?;
-    let sk = erc8499::tree_secret_seed(&root, at, height, &salt).map_err(js);
+    let sk = erc8499::tree_secret_seed_in(&root, &combined::tree_place_digest(at), height, &salt).map_err(js);
     wipe(&mut root);
     sk
 }
@@ -149,20 +136,12 @@ pub fn gas_key(phrase_seed: &[u8]) -> Result<Vec<u8>, JsError> {
     Ok(k?.to_vec())
 }
 
-/// The kept part of a key being made: leanSphincs keeps its 2^10 leaves; leanSphincs-f at b = 13
-/// keeps the 1,024 nodes of level 3, 8 leaves each.
-enum Plan {
-    LeanSphincs(leansphincs::Plan),
-    LeanSphincsF(leansphincs_f::Plan),
-}
-
-/// Makes a stateless key (the member key or a device key) a few kept nodes at a time, so a worker
-/// can report progress between steps. A leanSphincs node is a leaf; a leanSphincs-f node is 8
-/// leaves, so its steps should be an eighth as long.
+/// Makes a leanSphincs-f key (the main key or a device key) a few kept nodes at a time, so a
+/// worker can report progress between steps: 1,024 nodes of level 3, 8 leaves each.
 #[wasm_bindgen]
 pub struct KeyBuilder {
     seed: [u8; 32],
-    plan: Plan,
+    plan: leansphincs_f::Plan,
     nodes: Vec<Node>,
     done: u32,
 }
@@ -175,46 +154,19 @@ impl Drop for KeyBuilder {
 
 #[wasm_bindgen]
 impl KeyBuilder {
-    fn with_seed(kt: KeyType, key_seed: [u8; 32]) -> Result<KeyBuilder, JsError> {
-        let (plan, count) = match kt {
-            KeyType::LeanSphincs => {
-                let p = leansphincs::plan(&key_seed, derive::STATELESS_B).map_err(js)?;
-                (Plan::LeanSphincs(p), p.count)
-            }
-            KeyType::LeanSphincsF => {
-                let p = leansphincs_f::plan(&key_seed, derive::STATELESS_F_B, leansphincs_f::DEFAULT_KEPT_LEVEL)
-                    .map_err(js)?;
-                (Plan::LeanSphincsF(p), p.count)
-            }
-        };
-        Ok(KeyBuilder { seed: key_seed, plan, nodes: vec![[0u8; 16]; count as usize], done: 0 })
+    fn with_seed(key_seed: [u8; 32]) -> Result<KeyBuilder, JsError> {
+        let plan = leansphincs_f::plan(&key_seed, derive::STATELESS_F_B, leansphincs_f::DEFAULT_KEPT_LEVEL).map_err(js)?;
+        Ok(KeyBuilder { seed: key_seed, plan, nodes: vec![[0u8; 16]; plan.count as usize], done: 0 })
     }
 
-    /// The member key of a recovery phrase's seed (leanSphincs).
+    /// The main key of a recovery phrase's seed.
     pub fn member(phrase_seed: &[u8]) -> Result<KeyBuilder, JsError> {
-        KeyBuilder::with_seed(KeyType::LeanSphincs, stateless_seed(phrase_root(phrase_seed)?)?)
+        KeyBuilder::with_seed(stateless_seed(phrase_root(phrase_seed)?)?)
     }
 
-    /// The device key of a device's random seed (leanSphincs).
+    /// The device key of a device's random seed.
     pub fn device(device_seed: &[u8]) -> Result<KeyBuilder, JsError> {
-        KeyBuilder::with_seed(KeyType::LeanSphincs, stateless_seed(device_root(device_seed)?)?)
-    }
-
-    /// The member key of `key_type` of a recovery phrase's seed.
-    pub fn member_of_type(key_type_name: &str, phrase_seed: &[u8]) -> Result<KeyBuilder, JsError> {
-        let kt = key_type(key_type_name)?;
-        KeyBuilder::with_seed(kt, stateless_seed_of(kt, phrase_root(phrase_seed)?)?)
-    }
-
-    /// The device key of `key_type` of a device's random seed.
-    pub fn device_of_type(key_type_name: &str, device_seed: &[u8]) -> Result<KeyBuilder, JsError> {
-        let kt = key_type(key_type_name)?;
-        KeyBuilder::with_seed(kt, stateless_seed_of(kt, device_root(device_seed)?)?)
-    }
-
-    /// A leanSphincs-f key from its own seed ([`phrase_f_key_seed`]).
-    pub fn f_from_key_seed(key_seed: &[u8]) -> Result<KeyBuilder, JsError> {
-        KeyBuilder::with_seed(KeyType::LeanSphincsF, arr(key_seed, "key seed")?)
+        KeyBuilder::with_seed(stateless_seed(device_root(device_seed)?)?)
     }
 
     /// The kept nodes to compute.
@@ -230,12 +182,8 @@ impl KeyBuilder {
     pub fn step(&mut self, n: u32) -> u32 {
         let end = (self.done + n).min(self.total());
         let (a, b) = (self.done as usize, end as usize);
-        match &self.plan {
-            Plan::LeanSphincs(p) => leansphincs::leaves(&p.p, &self.seed, p.first + self.done, &mut self.nodes[a..b]),
-            Plan::LeanSphincsF(p) => {
-                leansphincs_f::nodes(&p.p, &self.seed, p.level, p.first + self.done, &mut self.nodes[a..b])
-            }
-        }
+        let p = &self.plan;
+        leansphincs_f::nodes(&p.p, &self.seed, p.level, p.first + self.done, &mut self.nodes[a..b]);
         self.done = end;
         end
     }
@@ -246,100 +194,56 @@ impl KeyBuilder {
             return Err(JsError::new("the key's kept nodes aren't all done"));
         }
         let nodes = core::mem::take(&mut self.nodes);
-        let key = match &self.plan {
-            Plan::LeanSphincs(_) => stateless::Key::LeanSphincs(
-                leansphincs::Key::from_leaves(&self.seed, derive::STATELESS_B, nodes).map_err(js)?,
-            ),
-            Plan::LeanSphincsF(p) => stateless::Key::LeanSphincsF(
-                leansphincs_f::Key::from_nodes(&self.seed, derive::STATELESS_F_B, p.level, nodes).map_err(js)?,
-            ),
-        };
-        Ok(StatelessKey { key })
+        let k = leansphincs_f::Key::from_nodes(&self.seed, derive::STATELESS_F_B, self.plan.level, nodes).map_err(js)?;
+        Ok(StatelessKey { key: stateless::Key::LeanSphincsF(k) })
     }
 }
 
-/// The leanSphincs-f key seed of a recovery phrase's seed: the secret an app keeps to sign with the
-/// phrase's own leanSphincs-f key for its standard owner (D16), without keeping the phrase. It gives
-/// that key only; the phrase's other keys (the leanSphincs member key, the gas key) don't follow from it.
-#[wasm_bindgen]
-pub fn phrase_f_key_seed(phrase_seed: &[u8]) -> Result<Vec<u8>, JsError> {
-    Ok(stateless_seed_of(KeyType::LeanSphincsF, phrase_root(phrase_seed)?)?.to_vec())
-}
-
-/// A stateless key of either type: a member key (device 0), a device key, or the phrase's
-/// leanSphincs-f key of a standard owner.
+/// A leanSphincs-f key: the main key (device 0) or a device key.
 #[wasm_bindgen]
 pub struct StatelessKey {
     key: stateless::Key,
 }
 
 impl StatelessKey {
-    /// A key from its seed and its cached kept nodes, checked against the public key it must have
-    fn from_cache(kt: KeyType, mut key_seed: [u8; 32], kept: &[u8], public_key: &[u8]) -> Result<StatelessKey, JsError> {
-        let (b, count) = match kt {
-            KeyType::LeanSphincs => (derive::STATELESS_B, 1usize << derive::STATELESS_B),
-            KeyType::LeanSphincsF => {
-                (derive::STATELESS_F_B, 1usize << (derive::STATELESS_F_B - leansphincs_f::DEFAULT_KEPT_LEVEL))
-            }
-        };
-        if kept.len() != 16 * count {
-            wipe(&mut key_seed);
-            return Err(JsError::new("the kept nodes have the wrong size"));
-        }
-        let nodes: Vec<Node> = kept.chunks_exact(16).map(|c| c.try_into().unwrap()).collect();
-        let key = match kt {
-            KeyType::LeanSphincs => leansphincs::Key::from_leaves(&key_seed, b, nodes).map(stateless::Key::LeanSphincs),
-            KeyType::LeanSphincsF => leansphincs_f::Key::from_nodes(&key_seed, b, leansphincs_f::DEFAULT_KEPT_LEVEL, nodes)
-                .map(stateless::Key::LeanSphincsF),
-        };
-        wipe(&mut key_seed);
-        let key = key.map_err(js)?;
-        if key.public_key()[..] != *public_key {
-            return Err(JsError::new("the cached kept nodes give another public key"));
-        }
-        Ok(StatelessKey { key })
-    }
-
-    fn key_type_of(&self) -> KeyType {
-        self.key.key_type()
-    }
-
+    /// The owner of this key as the main key (the factory's clone for it and the adapter).
     fn own_owner(&self) -> Result<[u8; 20], JsError> {
-        owner::owner_address_of(self.key_type_of(), &self.key.public_key()).map_err(js)
+        combined::owner_address_f(&self.key.public_key()).map_err(js)
     }
 }
 
 #[wasm_bindgen]
 impl StatelessKey {
-    /// A leanSphincs device key from its seed and its cached kept leaves (public values), checked
-    /// against the public key it must have.
+    /// A device key from its seed and its cached kept nodes (public values), checked against the
+    /// public key it must have.
     pub fn device_from_cache(device_seed: &[u8], kept: &[u8], public_key: &[u8]) -> Result<StatelessKey, JsError> {
-        StatelessKey::from_cache(KeyType::LeanSphincs, stateless_seed(device_root(device_seed)?)?, kept, public_key)
-    }
-
-    /// The same for a device key of `key_type`.
-    pub fn device_from_cache_of_type(key_type_name: &str, device_seed: &[u8], kept: &[u8], public_key: &[u8]) -> Result<StatelessKey, JsError> {
-        let kt = key_type(key_type_name)?;
-        StatelessKey::from_cache(kt, stateless_seed_of(kt, device_root(device_seed)?)?, kept, public_key)
-    }
-
-    /// The phrase's leanSphincs-f key from its seed ([`phrase_f_key_seed`]) and its cached kept nodes.
-    pub fn f_from_key_seed_cache(key_seed: &[u8], kept: &[u8], public_key: &[u8]) -> Result<StatelessKey, JsError> {
-        StatelessKey::from_cache(KeyType::LeanSphincsF, arr(key_seed, "key seed")?, kept, public_key)
+        let mut key_seed = stateless_seed(device_root(device_seed)?)?;
+        let count = 1usize << (derive::STATELESS_F_B - leansphincs_f::DEFAULT_KEPT_LEVEL);
+        if kept.len() != 16 * count {
+            wipe(&mut key_seed);
+            return Err(JsError::new("the kept nodes have the wrong size"));
+        }
+        let nodes: Vec<Node> = kept.chunks_exact(16).map(|c| c.try_into().unwrap()).collect();
+        let key = leansphincs_f::Key::from_nodes(&key_seed, derive::STATELESS_F_B, leansphincs_f::DEFAULT_KEPT_LEVEL, nodes);
+        wipe(&mut key_seed);
+        let key = key.map_err(js)?;
+        if key.public_key()[..] != *public_key {
+            return Err(JsError::new("the cached kept nodes give another public key"));
+        }
+        Ok(StatelessKey { key: stateless::Key::LeanSphincsF(key) })
     }
 
     /// Its ERC-8499 key type.
     pub fn key_type(&self) -> String {
-        self.key_type_of().erc8499().into()
+        self.key.key_type().erc8499().into()
     }
 
-    /// root ‖ P: the member key in the owner's code, or a device key in its certificate.
+    /// root ‖ P: the main key in the owner's code, or a device key in its certificate.
     pub fn public_key(&self) -> Vec<u8> {
         self.key.public_key().to_vec()
     }
 
-    /// The kept nodes (16 KB of public values), to cache: a leanSphincs key's 1,024 leaves, a
-    /// leanSphincs-f key's 1,024 nodes of level 3.
+    /// The kept nodes (16 KB of public values) to cache: the 1,024 nodes of level 3.
     pub fn kept_leaves(&self) -> Vec<u8> {
         match &self.key {
             stateless::Key::LeanSphincs(k) => k.kept_leaves_bytes(),
@@ -347,41 +251,29 @@ impl StatelessKey {
         }
     }
 
-    /// The owner address of this key as a member key (the pinned v2 factory's proxy of its key type).
+    /// The owner address of this key as the main key, the same on every chain.
     pub fn owner(&self) -> Result<Vec<u8>, JsError> {
         Ok(self.own_owner()?.to_vec())
     }
 
-    /// The standard owner's address of this key: leanSphincs-f keys only.
-    pub fn standard_owner(&self) -> Result<Vec<u8>, JsError> {
-        if self.key_type_of() != KeyType::LeanSphincsF {
-            return Err(JsError::new("only a leanSphincs-f key has a standard owner"));
-        }
-        Ok(owner::standard_owner_address(&self.key.public_key()).map_err(js)?.to_vec())
-    }
-
-    /// Its stateless signature of a 32-byte digest as is, checked before it is returned: what the
-    /// standard owner verifies (a Safe's transaction hash, a SafeMessage hash). The app records it
-    /// against the key's budget before calling this.
-    pub fn sign(&self, digest: &[u8]) -> Result<Vec<u8>, JsError> {
-        owner::stateless_sign(&self.key, &arr(digest, "digest")?).map_err(js)
-    }
-
-    /// As the member key: the certificate of `device_key` as device `device` at `generation` on
-    /// `chain` (a stateless signature of the device digest, checked before it is returned).
-    pub fn certify_device(&self, chain: u64, device: u8, generation: u16, device_key: &[u8]) -> Result<Vec<u8>, JsError> {
+    /// As the main key, at its generation `main_generation` on `chain`: the certificate of
+    /// `device_key`, checked by the leanSphincs-f verifier's adapter, as device `device` at
+    /// `generation` (a key signature of the device digest, checked before it is returned).
+    pub fn certify_device(&self, chain: u64, main_generation: u16, device: u8, generation: u16, device_key: &[u8]) -> Result<Vec<u8>, JsError> {
         let own = self.own_owner()?;
-        owner::certify_device(&self.key, chain, &own, device, generation, &arr(device_key, "device key")?).map_err(js)
+        let dk = arr(device_key, "device key")?;
+        combined::certify_device(&self.key, chain, &own, main_generation, device, generation, &combined::ADAPTER_F, &dk).map_err(js)
     }
 
-    /// As the member key: the revocation of device `device` at `generation` on `chain`.
-    pub fn revoke_device(&self, chain: u64, device: u8, generation: u16) -> Result<Vec<u8>, JsError> {
+    /// As the main key, at its generation `main_generation`: the revocation of device `device` at
+    /// `generation` on `chain`.
+    pub fn revoke_device(&self, chain: u64, main_generation: u16, device: u8, generation: u16) -> Result<Vec<u8>, JsError> {
         let own = self.own_owner()?;
-        owner::revoke_device(&self.key, chain, &own, device, generation).map_err(js)
+        combined::revoke_device(&self.key, chain, &own, main_generation, device, generation).map_err(js)
     }
 
-    /// As the device's key: the certificate of a key tree (a stateless signature of the
-    /// certificate digest). The app records it before calling this.
+    /// As the device's key (the main key for device 0): the certificate of a key tree, a key
+    /// signature of the certificate digest. The app records it before calling this.
     #[allow(clippy::too_many_arguments)]
     pub fn certify_tree(
         &self,
@@ -394,25 +286,16 @@ impl StatelessKey {
         height: u32,
         start: u64,
     ) -> Result<Vec<u8>, JsError> {
-        let d = owner::certificate_digest(
-            chain,
-            &arr(owner_addr, "owner")?,
-            &arr(safe_addr, "safe")?,
-            device,
-            generation,
-            &arr(root, "root")?,
-            height,
-            start,
-        );
-        owner::stateless_sign(&self.key, &d).map_err(js)
+        let (o, sa, r) = (arr(owner_addr, "owner")?, arr(safe_addr, "safe")?, arr(root, "root")?);
+        combined::certify_tree(&self.key, chain, &o, &sa, device, generation, &r, height, start).map_err(js)
     }
 
-    /// As the device's key: a WinterlockOwner's signature data for a SafeMessage of `safe_addr`
-    /// (`message` is what the Safe hashes, an app's bytes32 for isValidSignature(bytes32, bytes)).
-    /// The app records it before calling this.
+    /// As the device's key: the owner's signature data for a SafeMessage of `safe_addr` (`message`
+    /// is what the Safe hashes, an app's bytes32 for isValidSignature(bytes32, bytes)). The app
+    /// records it before calling this.
     #[allow(clippy::too_many_arguments)]
     pub fn sign_message(&self, chain: u64, owner_addr: &[u8], safe_addr: &[u8], device: u8, generation: u16, message: &[u8]) -> Result<Vec<u8>, JsError> {
-        owner::sign_message(&self.key, chain, &arr(owner_addr, "owner")?, &arr(safe_addr, "safe")?, device, generation, message)
+        combined::sign_message(&self.key, chain, &arr(owner_addr, "owner")?, &arr(safe_addr, "safe")?, device, generation, message)
             .map_err(js)
     }
 }
@@ -462,7 +345,7 @@ impl TreeBuilder {
         }
         let at = place(chain, owner_addr, safe_addr, device, generation, start)?;
         let sk = tree_secret(device_seed, &at, height, salt)?;
-        Ok(TreeBuilder { seed: derive::tree_public_seed(&at), sk, height, leaves: vec![[0u8; wots::N]; 1 << height], done: 0 })
+        Ok(TreeBuilder { seed: combined::tree_seed(&at), sk, height, leaves: vec![[0u8; wots::N]; 1 << height], done: 0 })
     }
 
     pub fn total(&self) -> u32 {
@@ -605,7 +488,7 @@ pub fn sign_transaction(
     let at = place(chain, owner_addr, safe_addr, device, generation, start)?;
     let t = decode_tx(tx)?;
     let tree = wots::Tree::from_bytes(tree_cache).map_err(js)?;
-    if tree.seed != derive::tree_public_seed(&at) {
+    if tree.seed != combined::tree_seed(&at) {
         return Err(JsError::new("the tree cache is for another place"));
     }
     let hash = t.hash(chain, &at.safe);
@@ -645,7 +528,7 @@ pub fn tree_signature_use(
     let Some(nonce) = sig.nonce().to_u64() else { return Ok(None) };
     let Ok(k) = owner::key_index(nonce, start, sig.slot, height) else { return Ok(None) };
     let hash = safe::hash_of_words(chain, &at.safe, &sig.words);
-    if wots::verify_root(&derive::tree_public_seed(&at), k, &hash, sig.wots_sig, sig.path) != Some(root) {
+    if wots::verify_root(&combined::tree_seed(&at), k, &hash, sig.wots_sig, sig.path) != Some(root) {
         return Ok(None);
     }
     let mut out = k.to_be_bytes().to_vec();
@@ -657,38 +540,18 @@ pub fn tree_signature_use(
 
 // --- owners ---
 
-/// The owner address of a leanSphincs member key.
+/// The owner address of a leanSphincs-f main key: the pinned factory's clone for it and the adapter.
 #[wasm_bindgen]
-pub fn owner_address(member_key: &[u8]) -> Result<Vec<u8>, JsError> {
-    Ok(owner::owner_address(&arr(member_key, "member key")?).map_err(js)?.to_vec())
+pub fn owner_address(main_key: &[u8]) -> Result<Vec<u8>, JsError> {
+    Ok(combined::owner_address_f(&arr(main_key, "main key")?).map_err(js)?.to_vec())
 }
 
-/// The owner address of a member key of `key_type`.
-#[wasm_bindgen]
-pub fn owner_address_of_type(key_type_name: &str, member_key: &[u8]) -> Result<Vec<u8>, JsError> {
-    Ok(owner::owner_address_of(key_type(key_type_name)?, &arr(member_key, "member key")?).map_err(js)?.to_vec())
-}
-
-/// The standard owner's address of a leanSphincs-f key, the same on every chain.
-#[wasm_bindgen]
-pub fn standard_owner_address(key: &[u8]) -> Result<Vec<u8>, JsError> {
-    Ok(owner::standard_owner_address(&arr(key, "key")?).map_err(js)?.to_vec())
-}
-
-/// What deploys the standard owner of a leanSphincs-f key: the calldata for the deterministic
-/// deployment proxy (`owner::PROXY`), its salt then the owner's init code.
-#[wasm_bindgen]
-pub fn standard_owner_deployment(key: &[u8]) -> Result<Vec<u8>, JsError> {
-    let init = owner::standard_owner_init_code(&arr(key, "key")?).map_err(js)?;
-    Ok([&owner::STANDARD_OWNER_SALT[..], &init].concat())
-}
-
-/// The digest a tree certificate signs (the owner's `enroll` checks it): for a board's trees,
-/// device 0 (the member key) and generation 0.
+/// The digest a tree certificate signs (the owner's `enroll` checks it). For device 0 the
+/// generation is the main key's.
 #[wasm_bindgen]
 #[allow(clippy::too_many_arguments)]
 pub fn certificate_digest(chain: u64, owner_addr: &[u8], safe_addr: &[u8], device: u8, generation: u16, root: &[u8], height: u32, start: u64) -> Result<Vec<u8>, JsError> {
-    Ok(owner::certificate_digest(chain, &arr(owner_addr, "owner")?, &arr(safe_addr, "safe")?, device, generation, &arr(root, "root")?, height, start).to_vec())
+    Ok(combined::certificate_digest(chain, &arr(owner_addr, "owner")?, &arr(safe_addr, "safe")?, device, generation, &arr(root, "root")?, height, start).to_vec())
 }
 
 /// Whether `signature` is a stateless signature of `message` (32 bytes) by `public_key` (root ‖ P),
@@ -699,30 +562,28 @@ pub fn stateless_verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> 
     Ok(KeyType::of_sig_len(signature.len()).is_some_and(|kt| kt.verify(&pk, &m, signature)))
 }
 
-/// The member key in `code` if it is a v2 owner of the pinned leanSphincs implementation at `address`.
+/// Whether `key_signature` is a leanSphincs-f key's signature of `digest` as the owner takes it
+/// ([0x01] ‖ the signature), by `public_key`.
 #[wasm_bindgen]
-pub fn member_key_of(address: &[u8], code: &[u8]) -> Result<Option<Vec<u8>>, JsError> {
-    Ok(owner::member_key_of(&arr(address, "address")?, code).map(|k| k.to_vec()))
+pub fn key_signature_valid(public_key: &[u8], digest: &[u8], key_signature: &[u8]) -> Result<bool, JsError> {
+    Ok(combined::key_signature_valid(&arr(public_key, "public key")?, &arr(digest, "digest")?, key_signature))
 }
 
-/// The same for the pinned implementation of `key_type`.
+/// The first main key in `code` if it is the code of an owner of the pinned implementation at
+/// `address` whose first main key is a leanSphincs-f key (its verifier the adapter). An update
+/// since doesn't change the code: the owner's current main key is its `mainKey()`.
 #[wasm_bindgen]
-pub fn member_key_of_type(key_type_name: &str, address: &[u8], code: &[u8]) -> Result<Option<Vec<u8>>, JsError> {
-    Ok(owner::member_key_of_type(key_type(key_type_name)?, &arr(address, "address")?, code).map(|k| k.to_vec()))
+pub fn main_key_of(address: &[u8], code: &[u8]) -> Result<Option<Vec<u8>>, JsError> {
+    Ok(combined::first_main_key_of(&arr(address, "address")?, code)
+        .filter(|(verifier, _)| *verifier == combined::ADAPTER_F)
+        .map(|(_, k)| k.to_vec()))
 }
 
-/// The pinned shared contracts, 20 bytes each: stateless verifier, WOTS verifier,
-/// implementation, factory (the same on every chain).
+/// The pinned contracts, 20 bytes each and the same on every chain: the leanSphincs-f verifier, the
+/// WOTS verifier, the verifier's adapter, the combined owner's implementation and its factory.
 #[wasm_bindgen]
 pub fn pinned_contracts() -> Vec<u8> {
-    [owner::VERIFIER, owner::WOTS_VERIFIER, owner::IMPLEMENTATION, owner::FACTORY].concat()
-}
-
-/// The same for the leanSphincs-f key type (its verifier, the WOTS verifier, its implementation and
-/// factory), then the deterministic deployment proxy, which deploys standard owners.
-#[wasm_bindgen]
-pub fn pinned_contracts_f() -> Vec<u8> {
-    [owner::VERIFIER_F, owner::WOTS_VERIFIER, owner::IMPLEMENTATION_F, owner::FACTORY_F, owner::PROXY].concat()
+    [owner::VERIFIER_F, owner::WOTS_VERIFIER, combined::ADAPTER_F, combined::IMPLEMENTATION, combined::FACTORY].concat()
 }
 
 /// keccak256, for checks.

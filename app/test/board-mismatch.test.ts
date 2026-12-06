@@ -41,9 +41,9 @@ describe('boardMismatch', () => {
     expect(boardMismatch(rec, status({ owner: '0x00000000000000000000000000000000000000a1' }))).toBeNull()
   })
 
-  it('refuses a blank or damaged board, and names "Older firmware" from before 0.1.4', () => {
+  it('refuses a blank or damaged board, and names "Older firmware" from an earlier firmware', () => {
     expect(boardMismatch(rec, status({ state: 'blank', memberKey: null, owner: null }))).toMatch(/blank/)
-    expect(boardMismatch(rec, status({ state: 'damaged' }))).toMatch(/before 0\.1\.4, for an owner this version doesn’t use/)
+    expect(boardMismatch(rec, status({ state: 'damaged' }))).toMatch(/set up by an earlier firmware, for an owner this version doesn’t use/)
   })
 
   it('refuses another member key', () => {

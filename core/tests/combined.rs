@@ -137,6 +137,12 @@ fn signatures() {
     assert!(combined::certify_device(&k, CHAIN, &o, 0, 4, 1, &combined::ADAPTER_F, &K2).is_err());
     assert!(combined::certify_device(&k, CHAIN, &o, 0, 1, 1, &[0; 20], &K2).is_err(), "a verifier");
 
+    assert!(combined::key_signature_valid(&key, &d, &cert));
+    assert!(!combined::key_signature_valid(&key, &d, &cert[1..]), "the kind byte");
+    assert!(!combined::key_signature_valid(&K2, &d, &cert), "another key");
+    let mut claim = cert.clone();
+    claim[0] = combined::KEY_CLAIM;
+    assert!(!combined::key_signature_valid(&key, &d, &claim));
     let rev = combined::revoke_device(&k, CHAIN, &o, 0, 1, 1).unwrap();
     assert!(KeyType::LeanSphincsF.verify(&key, &combined::revocation_digest(CHAIN, &o, 0, 1, 1), &rev[1..]));
     assert!(combined::revoke_device(&k, CHAIN, &o, 0, 0, 0).is_err());

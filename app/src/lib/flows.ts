@@ -5,16 +5,17 @@ import { type Address, BaseError, encodeFunctionData, getAddress, hexToBytes, is
 import { privateKeyToAccount } from 'viem/accounts'
 import { CHAINS, chainById, enabledChains } from './chains'
 import {
+  adapterAddress,
   afterTx,
   type Ctx,
   FACTORY_ABI,
   OWNER_ABI,
   type SafeState,
   factoryAddress,
-  GasError,
   executionResult,
   isOwnerContract,
   isValidSignature,
+  mainGeneration,
   ownerDeployed,
   readDevice,
   readFresh,
@@ -30,7 +31,6 @@ import {
   type DeviceRecord,
   type HeldRecord,
   type Hex,
-  type StandardKey,
   type StatelessRecord,
   type TreeRecord,
   KEYS,
@@ -122,10 +122,12 @@ async function newDeviceKey(env: Env, step: Step) {
   return out
 }
 
-async function certifyWithMemberKey(env: Env, session: Session, chain: number, device: number, generation: number, publicKey: Hex): Promise<CertRecord> {
-  await recordStateless(env.db, { kind: 'device-cert', signer: 'member', chain, detail: `device ${device}, generation ${generation}, key ${publicKey}` })
-  const sig = await session.call<Uint8Array>('certifyDevice', { chain, device, generation, deviceKey: hexToBytes(publicKey) })
-  return { chain, device, generation, key: publicKey, signature: hex(sig), status: 'pending', at: Date.now() }
+/** The member key's certificate of this device's key, at the main key's generation `mainGen` on the chain (0 where the
+ * owner isn't deployed yet). */
+async function certifyWithMemberKey(env: Env, session: Session, chain: number, mainGen: number, device: number, generation: number, publicKey: Hex): Promise<CertRecord> {
+  await recordStateless(env.db, { kind: 'device-cert', signer: 'member', chain, detail: `main key generation ${mainGen}, device ${device}, generation ${generation}, key ${publicKey}` })
+  const sig = await session.call<Uint8Array>('certifyDevice', { chain, mainGeneration: mainGen, device, generation, deviceKey: hexToBytes(publicKey) })
+  return { chain, mainGeneration: mainGen, device, generation, key: publicKey, signature: hex(sig), status: 'pending', at: Date.now() }
 }
 
 /**
@@ -141,7 +143,7 @@ export async function createDevice(env: Env, session: Session, step: Step): Prom
     const out: CertRecord[] = []
     for (const c of enabledChains()) {
       step(`Your member key certifies this device on ${c.name}`)
-      out.push(await certifyWithMemberKey(env, session, c.id, 1, 1, k.publicKey))
+      out.push(await certifyWithMemberKey(env, session, c.id, 0, 1, 1, k.publicKey))
     }
     session.end()
     const rec: DeviceRecord = {
@@ -201,12 +203,14 @@ export async function pairDevice(
     const d = await derive(session, step)
     // the device number: the lowest one that isn't active on any enabled chain
     const gens = new Map<number, number[]>()
+    const mainGens = new Map<number, number>()
     const found: string[] = []
     for (const c of enabledChains()) {
       step(`Reading your devices on ${c.name}`)
       const ctx = await usableCtx(env.db, env.core, c.id)
       const deployed = await ownerDeployed(ctx, env.core, d.owner, d.memberKey)
       if (deployed) found.push(c.name)
+      mainGens.set(c.id, deployed ? await mainGeneration(ctx, env.core, d.owner, d.memberKey) : 0)
       const states = []
       for (let n = 1; n <= MAX_DEVICE; n++) states.push(deployed ? await readDevice(ctx, d.owner, n) : { key: '0x' as Hex, generation: 0, active: false })
       gens.set(c.id, states.map((s) => (s.active ? -1 : s.generation)))
@@ -223,14 +227,7 @@ export async function pairDevice(
     const out: CertRecord[] = []
     for (const c of enabledChains()) {
       step(`Your member key certifies this device on ${c.name}`)
-      out.push(await certifyWithMemberKey(env, session, c.id, device, gens.get(c.id)![device - 1] + 1, k.publicKey))
-    }
-    // a standard owner that the phrase's leanSphincs-f key already has somewhere: this device keeps its key too
-    const sk = await standardKeyOf(session, step)
-    let standard: StandardKey | undefined
-    for (const c of enabledChains()) {
-      step(`Looking for your standard owner on ${c.name}`)
-      if (await standardDeployed(await usableCtx(env.db, env.core, c.id), sk.address)) standard = sk
+      out.push(await certifyWithMemberKey(env, session, c.id, mainGens.get(c.id)!, device, gens.get(c.id)![device - 1] + 1, k.publicKey))
     }
     session.end()
     rec = {
@@ -244,7 +241,6 @@ export async function pairDevice(
       ...k,
       how: 'pair',
       createdAt: Date.now(),
-      ...(standard ? { standard } : {}),
     }
     await writeStrict(env.db, 'device', [rec])
     await writeStrict(env.db, 'certs', out)
@@ -257,8 +253,8 @@ export async function pairDevice(
 
 /**
  * Sends this device's pending certificates: creates the member's owner first where it doesn't
- * exist (the factory's deploy, as `device certify` does), then certifyDevice. Per chain, a line
- * of what happened.
+ * exist (the factory's deploy, with the member key as the first main key and the adapter as its
+ * verifier), then certifyDevice. Per chain, a line of what happened.
  */
 export async function submitCertificates(env: Env, dev: DeviceRecord, step: Step): Promise<string[]> {
   const report: string[] = []
@@ -268,11 +264,12 @@ export async function submitCertificates(env: Env, dev: DeviceRecord, step: Step
     try {
       const ctx = await usableCtx(env.db, env.core, c.id)
       let created: { blockNumber: bigint } | undefined
+      const adapter = await adapterAddress(env.core)
       if (!(await ownerDeployed(ctx, env.core, dev.owner, dev.memberKey))) {
         step(`Creating your owner contract on ${c.name}`)
         const factory = await factoryAddress(env.core)
-        const data = encodeFunctionData({ abi: FACTORY_ABI, functionName: 'deploy', args: [dev.memberKey] })
-        const { result } = await ctx.client.simulateContract({ account: gasAddressOf(dev.gasKey), address: factory, abi: FACTORY_ABI, functionName: 'deploy', args: [dev.memberKey] })
+        const data = encodeFunctionData({ abi: FACTORY_ABI, functionName: 'deploy', args: [adapter, dev.memberKey] })
+        const { result } = await ctx.client.simulateContract({ account: gasAddressOf(dev.gasKey), address: factory, abi: FACTORY_ABI, functionName: 'deploy', args: [adapter, dev.memberKey] })
         if (getAddress(result) !== dev.owner) throw new Error('The factory would create another owner: refusing.')
         const sent = await sendFromGas(ctx, dev.gasKey, factory, data, { onSent: (h) => step(`Creating your owner contract on ${c.name} (${h.slice(0, 10)}…)`) })
         if (!(await afterTx(sent.receipt, (b) => ownerDeployed(ctx, env.core, dev.owner, dev.memberKey, b)))) throw new Error(`The factory's deploy was mined (${sent.hash}), but there is no owner at ${dev.owner}.`)
@@ -290,8 +287,16 @@ export async function submitCertificates(env: Env, dev: DeviceRecord, step: Step
           `Device ${dev.device} on ${c.name} is at generation ${now.generation}${now.active ? ' with another key' : ''}, so this device's certificate (generation ${cert.generation}) no longer fits. Forget this device and pair it again with your phrase.`,
         )
       }
+      const mainGen = created
+        ? await afterTx(created, (b) => mainGeneration(ctx, env.core, dev.owner, dev.memberKey, b))
+        : await mainGeneration(ctx, env.core, dev.owner, dev.memberKey)
+      if (mainGen !== cert.mainGeneration) {
+        throw new Error(
+          `Your owner's main key on ${c.name} was reset since this device's certificate was signed (generation ${mainGen}, not ${cert.mainGeneration}), so the certificate no longer counts. Forget this device and pair it again with your phrase.`,
+        )
+      }
       step(`Certifying this device on ${c.name}`)
-      const data = encodeFunctionData({ abi: OWNER_ABI, functionName: 'certifyDevice', args: [dev.device, cert.generation, dev.publicKey, cert.signature] })
+      const data = encodeFunctionData({ abi: OWNER_ABI, functionName: 'certifyDevice', args: [dev.device, cert.generation, adapter, dev.publicKey, cert.signature] })
       await ctx.client.call({ account: gasAddressOf(dev.gasKey), to: dev.owner, data }).catch((e) => {
         throw new Error(`certifyDevice would revert: ${short(e)}`)
       })
@@ -371,11 +376,6 @@ export interface SafeView {
   ctx: Ctx
   state: SafeState
   isOwner: boolean
-  /** the member's owner that signs here, and whether the Safe has both of the member's owners */
-  as: SignAs | null
-  both: boolean
-  /** with the standard owner: whether it is deployed on this chain */
-  standardDeployed?: boolean
   device: DeviceOnChain
   tree: TreeRecord | null
   treeProblem?: string
@@ -403,9 +403,7 @@ export async function safeView(env: Env, dev: DeviceRecord, chainId: number, saf
     }
     return { state, tree, treeProblem }
   })
-  const { as, both } = signAs(dev, state.owners)
-  const view: SafeView = { ctx, state, isOwner: as !== null, as, both, device, tree, treeProblem }
-  if (as?.kind === 'standard') view.standardDeployed = await standardDeployed(ctx, as.owner)
+  const view: SafeView = { ctx, state, isOwner: isOwnerOf(state.owners, dev.owner), device, tree, treeProblem }
   if (tree) {
     view.capacity = 2 ** (tree.height - 1)
     view.left = tree.start + view.capacity - Math.max(state.nonce, tree.start)
@@ -526,7 +524,7 @@ export async function safeTxHash(core: Core, chainId: number, safe: Address, tx:
 }
 
 /** The Safe's pending transactions from Safe's service, each decoded and its hash checked here. */
-export async function queue(env: Env, dev: { owner: Hex; standard?: StandardKey }, chainId: number, safe: Address, fromNonce: number): Promise<QueueItem[]> {
+export async function queue(env: Env, dev: { owner: Hex }, chainId: number, safe: Address, fromNonce: number): Promise<QueueItem[]> {
   const items = await service(chainId).pending(safe, fromNonce)
   const out: QueueItem[] = []
   for (const s of items) {
@@ -544,7 +542,7 @@ export async function queue(env: Env, dev: { owner: Hex; standard?: StandardKey 
       service: s,
       decoding: decode(tx, safe),
       confirmations: (s.confirmations ?? []).length,
-      mine: (s.confirmations ?? []).some((c) => isMemberOwner(dev, c.owner)),
+      mine: (s.confirmations ?? []).some((c) => c.owner?.toLowerCase() === dev.owner.toLowerCase()),
     })
   }
   return out
@@ -554,10 +552,8 @@ interface Prepared {
   ctx: Ctx
   state: SafeState
   hash: Hex
-  /** the member's owner that signs */
-  as: SignAs
-  /** with the Winterlock owner: the device's key tree for the Safe */
-  tree?: TreeRecord
+  /** the device's key tree for the Safe */
+  tree: TreeRecord
 }
 
 /** A batch delegatecalls MultiSendCallOnly: its code on this chain must be Safe v1.4.1's
@@ -609,14 +605,12 @@ export async function refusePaymentToOwner(env: Env, ctx: Ctx, safe: Address, tx
   }
 }
 
-/** The checks before a one-time signature (cli.py's prepare), then the stale-log check. With the standard owner, the
- * same checks of the transaction; it has no key tree, and it is deployed first where it isn't yet. */
+/** The checks before a one-time signature (cli.py's prepare), then the stale-log check. */
 async function prepare(env: Env, dev: DeviceRecord, chainId: number, safe: Address, tx: SafeTx, step: Step, expect?: Hex): Promise<Prepared> {
   const ctx = await usableCtx(env.db, env.core, chainId)
   step('Checking the Safe and this device')
   const state = await safeState(ctx, safe)
-  const { as } = signAs(dev, state.owners)
-  if (!as) throw new Refused(dev.standard ? `Neither of your owners (${memberOwners(dev).join(', ')}) is an owner of this Safe.` : `Your owner ${dev.owner} isn't an owner of this Safe.`)
+  if (!isOwnerOf(state.owners, dev.owner)) throw new Refused(`Your owner ${dev.owner} isn't an owner of this Safe.`)
   if (tx.nonce < BigInt(state.nonce)) throw new Refused(`Nonce ${tx.nonce} is used already (the Safe is at nonce ${state.nonce}).`)
   const hash = await safeTxHash(env.core, chainId, safe, tx)
   if (expect && hash.toLowerCase() !== expect.toLowerCase()) throw new Refused(`The fields hash to ${hash}, not ${expect}: refusing.`)
@@ -627,16 +621,12 @@ async function prepare(env: Env, dev: DeviceRecord, chainId: number, safe: Addre
     args: [tx.to, tx.value, tx.data, tx.operation, tx.safeTxGas, tx.baseGas, tx.gasPrice, tx.gasToken, tx.refundReceiver, tx.nonce],
   })
   if (onchain.toLowerCase() !== hash.toLowerCase()) throw new Refused(`The Safe computes ${onchain} for these fields, not ${hash}: refusing.`)
-  for (const o of memberOwners(dev)) await refusePaymentToOwner(env, ctx, safe, tx, o)
+  await refusePaymentToOwner(env, ctx, safe, tx, getAddress(dev.owner))
   // a batch, from a dapp or from the queue, shows as its calls: the code it delegatecalls must be
   // the MultiSendCallOnly those calls were decoded for
   if (batchCalls(tx)) {
     step('Checking MultiSendCallOnly’s code')
     await checkMultiSend(ctx)
-  }
-  if (as.kind === 'standard') {
-    if (!(await standardDeployed(ctx, as.owner))) await deployStandard(env, dev, ctx, step)
-    return { ctx, state, hash, as }
   }
   const gen = await requireActive(env, dev, ctx)
   const tree = await signingTree(env, dev, ctx, safe, gen)
@@ -646,23 +636,13 @@ async function prepare(env: Env, dev: DeviceRecord, chainId: number, safe: Addre
   }
   step('Checking for signatures this browser doesn’t know (the stale-log check)')
   await staleLogCheck(env.db, env.core, tree, sources(ctx, service(chainId), safe, tree.start, tree.start + cap))
-  return { ctx, state, hash, as, tree }
+  return { ctx, state, hash, tree }
 }
 
-/** Signs a prepared transaction: a one-time key of the device's tree for the Winterlock owner, or the standard owner's
- * key (slot -1), recorded first like every stateless signature. */
+/** Signs a prepared transaction with a one-time key of the device's tree, recorded first. */
 async function sign(env: Env, dev: DeviceRecord, p: Prepared, tx: SafeTx, step: Step): Promise<{ data: Uint8Array; slot: number; signature: Hex }> {
-  if (p.as.kind === 'standard') {
-    const sk = dev.standard!
-    step('Your standard owner’s key signs')
-    await recordStateless(env.db, { kind: 'standard-sig', signer: 'standard', chain: p.ctx.chain.id, detail: `${p.as.owner} SafeTx ${p.hash} nonce ${tx.nonce}` })
-    const data = await env.core.call<Uint8Array>('standardSign', { seed: hexToBytes(sk.seed), keptLeaves: hexToBytes(sk.keptLeaves), publicKey: hexToBytes(sk.publicKey), hash: hexToBytes(p.hash) })
-    step('Your standard owner checks the signature')
-    if (!(await isValidSignature(p.ctx, p.as.owner, p.hash, data))) throw new Error('Your standard owner refuses the signature (isValidSignature): not sending it.')
-    return { data, slot: -1, signature: contractSignature(p.as.owner, data) }
-  }
   step('Recording the one-time key’s use, then signing')
-  const s = await recordThenSign(env.db, env.core, dev, p.tree!, encodeForCore(tx), Number(tx.nonce), p.hash)
+  const s = await recordThenSign(env.db, env.core, dev, p.tree, encodeForCore(tx), Number(tx.nonce), p.hash)
   step('Your owner contract checks the signature')
   if (!(await isValidSignature(p.ctx, dev.owner, p.hash, s.data))) throw new Error('Your owner contract refuses the signature (isValidSignature): not sending it.')
   return { ...s, signature: contractSignature(dev.owner, s.data) }
@@ -729,8 +709,8 @@ export async function proposeTx(env: Env, dev: DeviceRecord, chainId: number, sa
   const p = await prepare(env, dev, chainId, safe, tx, step)
   const s = await sign(env, dev, p, tx, step)
   step('Proposing it at Safe’s service')
-  await writerFor(chainById(chainId).service).propose(safe, tx, p.hash, p.as.owner, s.signature)
-  const note = await keptCheck(env, p.as, chainId, safe, p.hash, s.signature)
+  await writerFor(chainById(chainId).service).propose(safe, tx, p.hash, getAddress(dev.owner), s.signature)
+  const note = await keptCheck(env, dev, chainId, safe, p.hash, s.signature)
   return { hash: p.hash, nonce: Number(tx.nonce), slot: s.slot, note }
 }
 
@@ -752,13 +732,13 @@ export async function confirm(env: Env, dev: DeviceRecord, chainId: number, safe
   const rec = await service(chainId).transaction(hash)
   if (getAddress(rec.safe) !== getAddress(safe)) throw new Refused('That proposal is for another Safe.')
   const tx = fromService(rec)
-  const { as } = signAs(dev, (await safeState(ctx, safe)).owners)
+  const owner = getAddress(dev.owner)
+  const isOwner = isOwnerOf((await safeState(ctx, safe)).owners, owner)
   // the Safe counts an owner once: another device's valid confirmation is enough
   for (const c of rec.confirmations ?? []) {
-    if (!as || c.owner?.toLowerCase() !== as.owner.toLowerCase() || !c.signature) continue
+    if (!isOwner || c.owner?.toLowerCase() !== owner.toLowerCase() || !c.signature) continue
     const p = parseSignature(c.signature)
-    if (p.contract && (await isValidSignature(ctx, as.owner, hash, p.data))) {
-      if (as.kind === 'standard') return { note: 'Your standard owner already confirmed it: the Safe counts each owner once.' }
+    if (p.contract && (await isValidSignature(ctx, owner, hash, p.data))) {
       const d = signatureDevice(p.data)
       return { note: d === dev.device ? 'You already confirmed it from this device.' : `Your owner already confirmed it from device ${d}: the Safe counts each owner once.` }
     }
@@ -767,7 +747,7 @@ export async function confirm(env: Env, dev: DeviceRecord, chainId: number, safe
   const s = await sign(env, dev, p, tx, step)
   step('Sending the confirmation to Safe’s service')
   await writerFor(chainById(chainId).service).confirm(hash, s.signature)
-  const note = await keptCheck(env, p.as, chainId, safe, hash, s.signature)
+  const note = await keptCheck(env, dev, chainId, safe, hash, s.signature)
   return { note, slot: s.slot }
 }
 
@@ -919,118 +899,10 @@ export async function listApproved(env: Env, chainId: number, safe: Address, has
   }
 }
 
-// --- the standard owner ---
-
-/** The phrase's leanSphincs-f key in a member session, as stored. */
-async function standardKeyOf(session: Session, step: Step): Promise<StandardKey> {
-  step('Making your standard owner’s key from the phrase')
-  const k = await session.call<{ seed: Uint8Array; keptLeaves: Uint8Array; publicKey: Uint8Array; address: Uint8Array }>('standardKey', {}, (done, total) =>
-    step('Making your standard owner’s key from the phrase', { done, total }),
-  )
-  const out = { seed: hex(k.seed), keptLeaves: hex(k.keptLeaves), publicKey: hex(k.publicKey), address: getAddress(hex(k.address)), createdAt: Date.now() }
-  k.seed.fill(0)
-  return out
+/** Whether `owner` is among a Safe's `owners`. */
+export function isOwnerOf(owners: readonly string[], owner: string): boolean {
+  return owners.some((o) => o.toLowerCase() === owner.toLowerCase())
 }
-
-/** Whether the standard owner at `address` is deployed. Its address commits to its init code through CREATE2 (the
- * deterministic deployment proxy, the pinned salt, the pinned creation code with the key), so any code there is that
- * owner's. */
-export async function standardDeployed(ctx: Ctx, address: Address, blockNumber?: bigint): Promise<boolean> {
-  const code = await ctx.client.getCode({ address, blockNumber })
-  return !!code && code !== '0x'
-}
-
-/** Deploys this device's standard owner on a chain, paid by the gas account. */
-export async function deployStandard(env: Env, dev: DeviceRecord, ctx: Ctx, step: Step): Promise<{ hash: Hex; gasUsed: bigint }> {
-  const sk = dev.standard
-  if (!sk) throw new Refused('This device doesn’t hold a standard owner’s key.')
-  const d = await env.core.call<{ data: Uint8Array; proxy: Uint8Array; address: Uint8Array }>('standardDeployment', { publicKey: hexToBytes(sk.publicKey) })
-  const address = getAddress(hex(d.address))
-  const proxy = getAddress(hex(d.proxy))
-  if (address !== getAddress(sk.address)) throw new Error(`The core computes ${address} for this key, not ${sk.address}: refusing.`)
-  const proxyCode = await ctx.client.getCode({ address: proxy })
-  if (!proxyCode || proxyCode === '0x') throw new Error(`The deterministic deployment proxy ${proxy} isn’t on ${ctx.chain.name}: the standard owner can’t be deployed there.`)
-  const data = hex(d.data)
-  await ctx.client.call({ account: dev.gasAddress, to: proxy, data }).catch((e) => {
-    throw new Error(`Deploying the standard owner would revert: ${short(e)}`)
-  })
-  step(`Deploying your standard owner on ${ctx.chain.name}`)
-  const sent = await sendFromGas(ctx, dev.gasKey, proxy, data, { onSent: (h) => step(`Deploying your standard owner on ${ctx.chain.name} (${h.slice(0, 10)}…)`) })
-  if (!(await afterTx(sent.receipt, (b) => standardDeployed(ctx, address, b)))) throw new Error(`The deployment was mined (${sent.hash}), but ${address} holds no code.`)
-  return { hash: sent.hash, gasUsed: sent.receipt.gasUsed }
-}
-
-/**
- * Set up the standard owner on this device, with the phrase typed again: the phrase must give this device's member
- * key. The phrase's leanSphincs-f key is made and kept here (its own seed, not the phrase's), then the gas account
- * deploys the standard owner on each enabled chain where it can pay; elsewhere it does so before the owner's first
- * signature there. Per chain, a line of what happened.
- */
-export async function setupStandard(env: Env, dev: DeviceRecord, session: Session, step: Step): Promise<{ device: DeviceRecord; report: string[] }> {
-  let rec: DeviceRecord
-  try {
-    if (dev.standard) throw new Refused('This device holds your standard owner’s key already.')
-    const d = await derive(session, step)
-    if (d.memberKey.toLowerCase() !== dev.memberKey.toLowerCase()) {
-      throw new Refused(`That phrase gives another member (owner ${d.owner}), not yours (${getAddress(dev.owner)}): nothing was set up.`)
-    }
-    const standard = await standardKeyOf(session, step)
-    session.end()
-    rec = { ...dev, standard }
-    await writeStrict(env.db, 'device', [rec])
-  } finally {
-    session.end()
-  }
-  const report: string[] = []
-  for (const c of enabledChains()) {
-    try {
-      const ctx = await usableCtx(env.db, env.core, c.id)
-      if (await standardDeployed(ctx, rec.standard!.address)) {
-        report.push(`${c.name}: your standard owner is deployed already.`)
-        continue
-      }
-      const r = await deployStandard(env, rec, ctx, step)
-      report.push(`${c.name}: deployed your standard owner (${r.hash}, ${r.gasUsed.toLocaleString()} gas).`)
-    } catch (e) {
-      report.push(
-        e instanceof GasError
-          ? `${c.name}: not deployed yet, the gas account holds too little ETH. The app deploys it before its first signature there.`
-          : `${c.name}: not deployed (${short(e)}). The app tries again before its first signature there.`,
-      )
-    }
-  }
-  return { device: rec, report }
-}
-
-/** Which of a member's owners signs for it in a Safe. */
-export interface SignAs {
-  kind: 'winterlock' | 'standard'
-  owner: Address
-}
-
-/** The member's owners: its WinterlockOwner, and its standard owner where this device holds that key. */
-export function memberOwners(m: { owner: Hex; standard?: StandardKey }): Address[] {
-  return m.standard ? [getAddress(m.owner), getAddress(m.standard.address)] : [getAddress(m.owner)]
-}
-
-/** Whether `a` is one of the member's owners. */
-export function isMemberOwner(m: { owner: Hex; standard?: StandardKey }, a: string | null | undefined): boolean {
-  return !!a && memberOwners(m).some((o) => o.toLowerCase() === a.toLowerCase())
-}
-
-/** Which of the member's owners signs in a Safe with `owners`: the WinterlockOwner if it is one, else the standard
- * owner. `both` when the Safe has both, which count twice toward its threshold though one member holds them. */
-export function signAs(m: { owner: Hex; standard?: StandardKey }, owners: readonly string[]): { as: SignAs | null; both: boolean } {
-  const has = (a: string) => owners.some((o) => o.toLowerCase() === a.toLowerCase())
-  const w = has(m.owner)
-  const st = !!m.standard && has(m.standard.address)
-  const as: SignAs | null = w ? { kind: 'winterlock', owner: getAddress(m.owner) } : st ? { kind: 'standard', owner: getAddress(m.standard!.address) } : null
-  return { as, both: w && st }
-}
-
-/** What the Safe screen says when a member's two owners are both in a Safe. */
-export const BOTH_OWNERS =
-  'Both your Winterlock owner and your standard owner are owners of this Safe, so you count twice toward its threshold. The app signs with your Winterlock owner only. Ask your team to remove one of them.'
 
 // --- revoking ---
 
@@ -1047,6 +919,7 @@ export async function revokeDevice(env: Env, dev: DeviceRecord, session: Session
         report.push(`${c.name}: no owner there, so no device`)
         continue
       }
+      const mainGen = await mainGeneration(ctx, env.core, dev.owner, dev.memberKey)
       const s = await readDevice(ctx, dev.owner, target)
       if (s.generation === 0) {
         report.push(`${c.name}: device ${target} was never certified`)
@@ -1057,8 +930,8 @@ export async function revokeDevice(env: Env, dev: DeviceRecord, session: Session
         continue
       }
       step(`Your member key signs the revocation on ${c.name}`)
-      await recordStateless(env.db, { kind: 'revocation', signer: 'member', chain: c.id, detail: `device ${target}, generation ${s.generation}` })
-      const sig = await session.call<Uint8Array>('revokeDevice', { chain: c.id, device: target, generation: s.generation })
+      await recordStateless(env.db, { kind: 'revocation', signer: 'member', chain: c.id, detail: `main key generation ${mainGen}, device ${target}, generation ${s.generation}` })
+      const sig = await session.call<Uint8Array>('revokeDevice', { chain: c.id, mainGeneration: mainGen, device: target, generation: s.generation })
       const data = encodeFunctionData({ abi: OWNER_ABI, functionName: 'revokeDevice', args: [target, s.generation, hex(sig)] })
       await ctx.client.call({ account: dev.gasAddress, to: dev.owner, data }).catch((e) => {
         throw new Error(`revokeDevice would revert: ${short(e)}`)

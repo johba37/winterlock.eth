@@ -9,7 +9,7 @@ import { memberSession } from '../core/client'
 import { ctxFor, fmtEth, forgetContexts, rpcUrlFor, usableCtx } from '../lib/chain'
 import { CHAINS, chainById, enabledChains, safeUrl } from '../lib/chains'
 import { type CertRecord, type SafeRecord, certs, putSetting, safes, wipe } from '../lib/db'
-import { type DeviceOnChain, addSafe, deviceState, devicesOn, parseAddress, revokeDevice, setupStandard, standardDeployed, submitCertificates } from '../lib/flows'
+import { type DeviceOnChain, addSafe, deviceState, devicesOn, parseAddress, revokeDevice, submitCertificates } from '../lib/flows'
 import { persisted } from '../lib/platform'
 import { forgetWc } from '../lib/wc-state'
 import { Addr, ErrorLine, Explorer, Panel, Progress, Qr, Screen, go, useAction } from '../ui'
@@ -19,8 +19,6 @@ interface ChainStatus {
   name: string
   balance?: bigint
   state?: DeviceOnChain
-  /** with a standard owner's key on this device: whether that owner is deployed here */
-  standard?: boolean
   cert?: CertRecord
   error?: string
 }
@@ -40,7 +38,6 @@ function useChainStatus(reloadKey: number) {
           const ctx = await usableCtx(app.env.db, app.env.core, c.id)
           row.balance = await ctx.client.getBalance({ address: dev.gasAddress })
           row.state = await deviceState(app.env, dev, ctx)
-          if (dev.standard) row.standard = await standardDeployed(ctx, dev.standard.address)
         } catch (e) {
           row.error = short(e)
         }
@@ -51,7 +48,7 @@ function useChainStatus(reloadKey: number) {
     return () => {
       live = false
     }
-  }, [reloadKey, dev.publicKey, dev.standard?.address])
+  }, [reloadKey, dev.publicKey])
   return rows
 }
 
@@ -86,7 +83,6 @@ export function Home() {
       <Panel title={`Device ${dev.device} of your membership`}>
         <Addr label="Your owner address: the Safe’s owners add this" value={dev.owner} testid="owner-address" full />
       </Panel>
-      <StandardPanel rows={rows} />
       {rows === null && <p class="muted">Reading the chain…</p>}
       {rows?.map((r) => (
         <Panel key={r.chain} title={r.name} tone={r.state?.kind === 'active' ? 'plain' : 'warn'} testid={`chain-${r.chain}`}>
@@ -163,113 +159,6 @@ export function Home() {
           Settings
         </a>
       </nav>
-    </Screen>
-  )
-}
-
-/** The standard owner on the home screen: its address and where it is deployed, or how to set it up. */
-function StandardPanel(props: { rows: ChainStatus[] | null }) {
-  const dev = useDevice()
-  if (!dev.standard)
-    return (
-      <Panel title="Standard owner (optional)" testid="standard-panel">
-        <p class="small">
-          A second kind of owner for your Safes: the SPHINCS- project’s owner contract, SphincsOwnerAccount, with a leanSphincs-f key from your phrase.
-          It needs no device certificates or key trees, and each signature is about 4.7 KB. Use it in a Safe instead of your Winterlock owner, not next to it.
-        </p>
-        <button type="button" class="secondary" data-testid="go-standard" onClick={() => go('/standard')}>
-          Set up a standard owner
-        </button>
-      </Panel>
-    )
-  return (
-    <Panel title="Your standard owner" testid="standard-panel">
-      <Addr label="Standard owner address: a Safe’s owners can add this instead of your Winterlock owner" value={dev.standard.address} testid="standard-address" full />
-      {props.rows?.map(
-        (r) =>
-          r.standard !== undefined && (
-            <p key={r.chain} class="small" data-testid={`standard-${r.chain}`} data-deployed={String(r.standard)}>
-              {r.name}: {r.standard ? <span class="tag green">deployed</span> : <span class="tag amber">not deployed yet</span>}
-              {!r.standard && ' The app deploys it before its first signature there, paid by your gas account.'}
-            </p>
-          ),
-      )}
-      <p class="muted small">This device keeps its key. Your phrase gives it back; if you lose this device, replace this owner in your Safes.</p>
-    </Panel>
-  )
-}
-
-/** Set up the standard owner on this device: the phrase again, then its key and its deployment. */
-export function StandardSetup() {
-  const app = useApp()
-  const dev = useDevice()
-  const [text, setText] = useState('')
-  const [report, setReport] = useState<string[] | null>(null)
-  const area = useRef<HTMLTextAreaElement>(null)
-  const act = useAction()
-
-  async function submit(e: Event) {
-    e.preventDefault()
-    const typed = text
-    const r = await act.run(async (step) => {
-      const s = memberSession()
-      try {
-        step('Reading your phrase')
-        await s.call('fromPhrase', { text: typed })
-      } catch (err) {
-        s.end()
-        throw err
-      }
-      setText('')
-      if (area.current) area.current.value = ''
-      return setupStandard(app.env, dev, s, step)
-    })
-    if (r) {
-      setReport(r.report)
-      await app.reload()
-    }
-  }
-
-  return (
-    <Screen title="Standard owner" back="/" testid="standard-setup">
-      {report ? (
-        <Panel tone="ok" testid="standard-report">
-          {report.map((l) => (
-            <p key={l} class="small">
-              {l}
-            </p>
-          ))}
-          <button type="button" onClick={() => go('/')}>
-            Done
-          </button>
-        </Panel>
-      ) : (
-        <form class="panel" onSubmit={submit}>
-          <p>
-            Your standard owner is the SPHINCS- project’s owner contract (SphincsOwnerAccount) with your phrase’s leanSphincs-f key. Its address depends on
-            the key alone, the same on every network.
-          </p>
-          <ul class="small">
-            <li>This device keeps the key. A device you pair later gets it too, once the owner is deployed.</li>
-            <li>If you lose this device, replace this owner in your Safes: whoever has the device has the key.</li>
-            <li>Every signature uses the same key; it is rated for 20,000 signatures.</li>
-            <li>A Safe should have this owner or your Winterlock owner, not both: both would count you twice.</li>
-          </ul>
-          <p>Type your 24 words. The app makes the key from them, then forgets them.</p>
-          <label>
-            Recovery phrase
-            <textarea ref={area} data-testid="phrase-input" autocomplete="off" autocapitalize="none" spellcheck={false} value={text} disabled={act.busy} onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} />
-          </label>
-          <ErrorLine error={act.error} />
-          {act.busy ? (
-            <Progress step={act.step} started={act.started} />
-          ) : (
-            <button type="submit" data-testid="standard-submit" disabled={!text.trim()}>
-              Set up the standard owner
-            </button>
-          )}
-        </form>
-      )}
     </Screen>
   )
 }

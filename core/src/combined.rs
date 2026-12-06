@@ -282,6 +282,15 @@ pub fn key_signature(stateless_sig: &[u8]) -> Vec<u8> {
     s
 }
 
+/// Whether `key_signature` is a leanSphincs-f key's signature of `digest` as the owner takes it
+/// ([0x01][signature]), by `public_key`: what the adapter of the leanSphincs-f verifier accepts.
+pub fn key_signature_valid(public_key: &[u8; 32], digest: &[u8; 32], key_signature: &[u8]) -> bool {
+    match key_signature.split_first() {
+        Some((&KEY_SIGNATURE, sig)) => sig.len() == KeyType::LeanSphincsF.sig_bytes() && KeyType::LeanSphincsF.verify(public_key, digest, sig),
+        _ => false,
+    }
+}
+
 /// [0x02][device][safe][keccak256(message)][0x01][stateless signature of message_digest]
 pub fn message_signature_data(device: u8, safe: &[u8; 20], msg_hash: &[u8; 32], stateless_sig: &[u8]) -> Result<Vec<u8>, Error> {
     check_device(device)?;
