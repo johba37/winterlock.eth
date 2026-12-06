@@ -15,3 +15,5 @@ bench/safe/results-*.json
 bench/safe/__pycache__/
 bench/protocol/results-*.json
 bench/protocol/__pycache__/
+bench/combined/results-*.json
+bench/combined/__pycache__/

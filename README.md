@@ -99,6 +99,8 @@ On chains with Glamsterdam's pricing of new state (Sepolia since October 2026), 
 
 It ran on Sepolia on 2026-12-06 with a 1-of-1 Safe and a stand-in checker (`bench/protocol/trial.py`; "the protocol key owner, live on Sepolia"). The verifier is at `0xae98E4Dd5d1aDad296F4c8eE77Bd9cd53BD48BB6`, the owner's factory at `0x25BFbD0564A7b687Ac3508F3A4b50cb9536cebD4`. A research prototype: the app and the board don't make this key yet, since its parameters aren't locked.
 
+**The combined owner** (`src/safe/CombinedOwner.sol`; [design](docs/notes/combined-owner.md); docs/decisions.md, "2026-12-06: the combined owner") joins the two: a main key from the words, which an update replaces at the same address as the protocol key owner's does, and under it devices and one-time keys as in owner v2. A reset after a leak ends everything the old key certified. It ran on Sepolia on 2026-12-06 with a 1-of-1 Safe, from a leanSphincs-f main key to two protocol keys (`bench/combined/trial.py`). The implementation is at `0x85c416d75C20258Eb33450417AA54c81E86C74cC`, the factory at `0x5625B9e35a443A6c4D9c39c42E8b7A3105128d53`. Not in the app or on the board yet.
+
 **On this branch the signer is for v2 only.** v1's contracts stay deployed on Sepolia and keep working, and the earlier test Safes still have v1 owners; for them, use the signer at `main`.
 
 ## Signer
