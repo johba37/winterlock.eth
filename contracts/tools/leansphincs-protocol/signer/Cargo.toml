@@ -1,0 +1,17 @@
+[package]
+name        = "leansphincs-protocol-signer"
+version     = "0.1.0"
+edition     = "2024"
+publish     = false
+description = "Signs with leanVM's leanSPHINCS and records leanVM's own verdicts: the differential vectors of LeanSphincsProtocolVerifier"
+
+# Not a member of the root workspace (it is excluded there): its own Cargo.lock and target/.
+[workspace]
+
+[dependencies]
+# leanVM at the commit of the verify vectors (test/fixtures/leansphincs-protocol-verify.json)
+lean_sphincs = { git = "https://github.com/leanEthereum/leanVM", rev = "f26be5b12a353776deca4bd44c5834c9bc773691" }
+keccak256    = { git = "https://github.com/leanEthereum/leanVM", rev = "f26be5b12a353776deca4bd44c5834c9bc773691" }
+
+[profile.release]
+opt-level = 3

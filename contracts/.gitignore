@@ -13,3 +13,5 @@ bench/bundlers/results-multichain.json
 bench/bundlers/__pycache__/
 bench/safe/results-*.json
 bench/safe/__pycache__/
+bench/protocol/results-*.json
+bench/protocol/__pycache__/

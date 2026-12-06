@@ -49,7 +49,7 @@ This repository also holds the site published at winterlock.eth: a static `index
 | `docs/decisions.md` | Design decisions, gas measurements and open questions |
 | `docs/notes/` | Longer notes, such as the message-signing options on the Safe route |
 | `docs/ux/` | The MVP proposal for teams and a clickable mockup |
-| `contracts/` | The contracts: WOTS verifier, Kernel validator, Safe owner (EIP-1271) with its proxy factory, tests, gas benchmarks and testnet tooling |
+| `contracts/` | The contracts: WOTS verifier, Kernel validator, Safe owner (EIP-1271) with its proxy factory, the protocol key type's verifier and owner, tests, gas benchmarks and testnet tooling |
 | `signer/` | A minimal command-line signer for Safe members (Python) |
 | `core/` | The signer's cryptography and key rules in `no_std` Rust, for the browser and an ESP32 board, tested against the Python signer's vectors |
 | `core-wasm/` | The core's WebAssembly bindings for the app |
@@ -90,6 +90,13 @@ On chains with Glamsterdam's pricing of new state (Sepolia since October 2026), 
 - the stateless verifier `0x6Dc4DFBccDe0fbeC30b0a4078aB6f45496Fec254`, shared with v1
 
 **The contracts here have moved since** (`b039c1e`, D16): WinterlockOwner takes either stateless key type, leanSphincs or leanSphincs-f, so the leanSphincs implementation and factory have new addresses, next to those of leanSphincs-f and the standard owner (docs/decisions.md, "2026-12-04: owners for leanSphincs-f"). They are not deployed yet.
+
+**The protocol key owner** (`src/protocol/`; docs/decisions.md, "2026-12-05: a verifier for the protocol's leanSPHINCS" and "an owner for the protocol's key type") is a Safe owner whose key is leanVM's leanSPHINCS, the key type of EIP-8141's protocol verifier:
+- Before the fork, a contract verifier checks the key's signatures.
+- After the fork, the key can sign once to name a checker that asks the protocol (`HASCLAIM`), at the same owner address.
+- If the parameters change before then, the old key and a new one sign one update that replaces the key, again at the same address.
+
+It ran on Sepolia on 2026-12-06 with a 1-of-1 Safe and a stand-in checker (`bench/protocol/trial.py`; "the protocol key owner, live on Sepolia"). The verifier is at `0xae98E4Dd5d1aDad296F4c8eE77Bd9cd53BD48BB6`, the owner's factory at `0x25BFbD0564A7b687Ac3508F3A4b50cb9536cebD4`. A research prototype: the app and the board don't make this key yet, since its parameters aren't locked.
 
 **On this branch the signer is for v2 only.** v1's contracts stay deployed on Sepolia and keep working, and the earlier test Safes still have v1 owners; for them, use the signer at `main`.
 
