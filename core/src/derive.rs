@@ -235,10 +235,16 @@ pub mod erc8499 {
     /// The secret seed (wots::Prf's skSeed) of the tree of `height` at `at` with its `salt`, from
     /// the root of the device that holds it.
     pub fn tree_secret_seed(root: &Root, at: &TreePlace, height: u32, salt: &[u8; 32]) -> Result<[u8; 32], Error> {
+        tree_secret_seed_in(root, &tree_context(at), height, salt)
+    }
+
+    /// The same for a tree whose context is given: a CombinedOwner's tree takes its place's digest
+    /// under that owner's domain ([`crate::combined::tree_place_digest`]).
+    pub fn tree_secret_seed_in(root: &Root, context: &[u8; 32], height: u32, salt: &[u8; 32]) -> Result<[u8; 32], Error> {
         let mut kt = [0u8; TREE_KEY_TYPE_MAX];
         let key_type = tree_key_type(height, &mut kt)?;
         let mut out = [0u8; 32];
-        hbkd::stateful_seed_into(root, key_type, &tree_context(at), salt, ACCOUNT, &mut out)?;
+        hbkd::stateful_seed_into(root, key_type, context, salt, ACCOUNT, &mut out)?;
         Ok(out)
     }
 

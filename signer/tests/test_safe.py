@@ -127,3 +127,19 @@ class PinnedBytecode(unittest.TestCase):
                 built = abi.h2b(json.load(f)["bytecode"]["object"])
             self.assertEqual(keccak256(pinned), keccak256(built),
                              f"{name} changed: re-run signer/tools/pin_contracts.py (owner addresses change)")
+
+    def test_combined_matches_build(self):
+        """The combined owner's contracts, which the core predicts owners with and the app's local chain deploys"""
+        import json
+        import os
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        with open(os.path.join(root, "signer", "winterlock_signer", "contracts.json")) as f:
+            pins = json.load(f)
+        for name in ("CombinedOwner", "CombinedOwnerFactory", "StatelessVerifierAdapter"):
+            path = os.path.join(root, "contracts", "out", f"{name}.sol", f"{name}.json")
+            if not os.path.exists(path):
+                self.skipTest("contracts/ not built")
+            with open(path) as f:
+                built = json.load(f)["bytecode"]["object"]
+            self.assertEqual(pins[name]["creation_code"], built,
+                             f"{name} changed: re-run signer/tools/pin_contracts.py (owner addresses change)")
