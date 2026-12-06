@@ -15,7 +15,8 @@ use winterlock_board::ui::{Body, Frame as Pixels, Screen};
 use winterlock_board::{Board, Platform};
 use winterlock_core::keylog::KeyLogStore;
 use winterlock_core::safe::SafeTx;
-use winterlock_core::{leansphincs, owner, phrase, wots};
+use winterlock_core::derive::TreePlace;
+use winterlock_core::{combined, leansphincs_f, owner, phrase, wots};
 
 pub const SECTORS: usize = 128; // a 512 KB partition: plenty for the tests, quick to scan
 pub const PIN: &[u8] = &[2, 0, 2, 6];
@@ -131,7 +132,7 @@ impl TestPlatform {
 /// Whether a signature's path leads to tree `t`'s root.
 fn leads_to(s: &Signed, t: &winterlock_board::store::TreeEntry, owner_addr: &[u8; 20]) -> bool {
     let sig = owner::parse_tx_signature_data(&s.data).unwrap();
-    let seed = owner::tree_seed(t.chain, owner_addr, &t.safe, 0, 0, t.start);
+    let seed = combined::tree_seed(&TreePlace { chain: t.chain, owner: *owner_addr, safe: t.safe, device: 0, generation: 0, start: t.start });
     wots::verify_root(&seed, s.key_index, &s.hash, sig.wots_sig, sig.path) == Some(t.root)
 }
 
@@ -222,7 +223,7 @@ pub struct Enrolled {
 
 pub fn parse_enrolled(p: &[u8]) -> Enrolled {
     let mut r = Reader::new(p);
-    let e = Enrolled { chain: r.u64().unwrap(), safe: r.arr().unwrap(), start: r.u64().unwrap(), height: r.u8().unwrap(), root: r.arr().unwrap(), sig: r.take(leansphincs::SIG_BYTES).unwrap().to_vec() };
+    let e = Enrolled { chain: r.u64().unwrap(), safe: r.arr().unwrap(), start: r.u64().unwrap(), height: r.u8().unwrap(), root: r.arr().unwrap(), sig: r.take(1 + leansphincs_f::SIG_BYTES).unwrap().to_vec() };
     r.end().unwrap();
     e
 }

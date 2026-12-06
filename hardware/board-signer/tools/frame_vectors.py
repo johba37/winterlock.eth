@@ -73,7 +73,7 @@ def main():
         (bc.EV_BOOTED, 0, det("booted", 60)),
         (bc.A_ERROR, 7, bytes([10]) + bytes([26]) + b"delegate calls are refused"),
         (bc.A_SIGNED, 300, det("signed", 1801)),
-        (bc.A_ENROLLED, 301, det("enrolled", 61 + 5684)),
+        (bc.A_ENROLLED, 301, det("enrolled", 61 + 4661)),
         (bc.SIGN, 302, det("max", bc.MAX_PAYLOAD)),
     ]:
         frames.append({"type": ty, "id": ident, "payload": h(payload), "frame": h(bc.encode(ty, ident, payload))})
@@ -127,7 +127,9 @@ def main():
     st = bc.Board.parse_status(status)
     signed = bytes([1]) + struct.pack(">Q", 513) + det("hash", 32) + struct.pack(">H", 1758) + det("data", 1758)
     sg = bc.Board.parse_signed(bc.Frame(1, bc.A_SIGNED, 1, signed))
-    enrolled = (struct.pack(">Q", 11155111) + safe + struct.pack(">Q", 12) + bytes([10]) + root + det("cert", 5684))
+    # the certificate as the combined owner takes it: 0x01 ‖ a leanSphincs-f signature
+    enrolled = (struct.pack(">Q", 11155111) + safe + struct.pack(">Q", 12) + bytes([10]) + root + b"\x01"
+                + det("cert", 4660))
     en = bc.Board.parse_enrolled(bc.Frame(1, bc.A_ENROLLED, 1, enrolled))
     trees = struct.pack(">H", 2)
     for i in range(2):
@@ -136,6 +138,9 @@ def main():
 
     class OneTrees(bc.Board):
         def call(self, ty, payload=b"", timeout=60.0):
+            return bc.Frame(1, bc.A_TREES, 1, trees)
+
+        def short(self, ty, payload=b"", timeout=60.0, every=4.0):  # trees() asks again until answered
             return bc.Frame(1, bc.A_TREES, 1, trees)
     tr = OneTrees(fake_link()).trees()
     identity = member_key + owner + bytes([1])

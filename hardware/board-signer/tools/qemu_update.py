@@ -5,16 +5,16 @@ tree and key log when a newer image is written over the bootloader and the app, 
 PIN, reports the new version, holds the same tree with the same count of used keys, signs the transaction it signed
 before with the same key and signature, and signs a new one.
 
-With --other-keys, the newer image makes other keys from the same seed (0.1.3 or newer, whose key types start with
-winterlock.eth/, over 0.1.2 or older). With --other-owner, it makes the same member key but computes another owner
-(0.1.4 or newer, with the owner implementation of 2026-12-05, over 0.1.3). Either way, after the PIN it shows "Older
-firmware", reports damaged storage, erases when asked, and the same 24 words recover it with the member key and owner
-that erc8499.py gives the seed; it then enrols a tree and signs.
+With --other-keys, the newer image makes another member key and owner from the same seed: this firmware (0.1.5, a
+leanSphincs-f member key with the combined owner) over 0.1.4 or older. After the PIN it shows "Older firmware",
+reports damaged storage, erases when asked, and the same 24 words recover it with the member key that `lsfk` gives the
+seed and its combined owner (lsfk.py); it then enrols a tree and signs. (0.1.3 over 0.1.2 was such an update too, as
+was 0.1.4 over 0.1.3, which kept the member key and moved the owner.)
 
-Both images are test images (built with --features test-hooks, merged and padded to 4 MB).
+Both images are test images (built with --features test-hooks, merged and padded to 4 MB). Needs `lsfk` (LSFK=...).
 
 usage: signer/.venv/bin/python -I hardware/board-signer/tools/qemu_update.py OLD_TEST_IMAGE NEW_TEST_IMAGE [OUT_DIR]
-       [--other-keys | --other-owner]
+       [--other-keys]
 """
 import os
 import shutil
@@ -26,8 +26,9 @@ sys.path.insert(0, HERE)
 
 from qemu_flows import (BOB, CHAIN, PIN, SAFE, Qemu, check_signature, confirm, key_line, pin_keys,  # noqa: E402
                         recover, setup)
+import lsfk  # noqa: E402
 from board_client import encode_tx  # noqa: E402
-from winterlock_signer import erc8499, phrase  # noqa: E402
+from winterlock_signer import combined, owner, phrase  # noqa: E402
 from winterlock_signer import safe as safemod  # noqa: E402
 from winterlock_signer.abi import b2h, checksum  # noqa: E402
 
@@ -36,10 +37,9 @@ SIGNER = 0x110000
 
 
 def main():
-    flags = {a for a in sys.argv[1:] if a in ("--other-keys", "--other-owner")}
+    flags = {a for a in sys.argv[1:] if a == "--other-keys"}
     args = [a for a in sys.argv[1:] if a not in flags]
     other_keys = "--other-keys" in flags
-    other_owner = "--other-owner" in flags
     old_image, new_image = args[0], args[1]
     out = args[2] if len(args) > 2 else os.path.join(os.path.dirname(new_image), "qemu-update")
     os.makedirs(out, exist_ok=True)
@@ -47,6 +47,8 @@ def main():
     shutil.copyfile(old_image, flash)
     ledger = {}
     t0 = time.time()
+    # the old firmware's trees: owner v2's seeds when it is 0.1.4 or older under this firmware
+    old_seed = owner.tree_seed if other_keys else combined.tree_seed
 
     # --- the old firmware: set up, enrol, sign ---
     q = Qemu(flash, out, "1-old")
@@ -63,7 +65,7 @@ def main():
     rid = q.board.sign(CHAIN, SAFE, encode_tx(BOB, value=eth.value, nonce=0))
     confirm(q.board, rid)
     before = q.board.parse_signed(q.board.wait(rid, 120))
-    k = check_signature(ident, tree, eth, before, ledger)
+    k = check_signature(ident, tree, eth, before, ledger, old_seed)
     q.board.press("R")
     trees_before = q.board.trees()
     key_line(f"old firmware {old_version!r}: set up (owner {checksum(ident['owner'])}), a tree enrolled (root "
@@ -88,8 +90,8 @@ def main():
     assert st["version"] != old_version, "the new image reports the old version"
     assert st["owner"] == ident["owner"], "the same owner"
     s = q.board.press(pin_keys(PIN))
-    if other_keys or other_owner:
-        other(q, s, words, ident, ledger, st["version"], t0, same_member_key=other_owner)
+    if other_keys:
+        other(q, s, words, ident, ledger, st["version"], t0)
         return
     assert s[0] == "Winterlock", s
     trees_after = q.board.trees()
@@ -116,11 +118,11 @@ def main():
     key_line(f"the update kept the board's storage; {time.time() - t0:.0f} s")
 
 
-def other(q, s, words, ident, ledger, version, t0, same_member_key):
-    """The newer firmware makes other keys, or another owner, from the seed: it says so, erases when asked, and the
+def other(q, s, words, ident, ledger, version, t0):
+    """The newer firmware makes another member key and owner from the seed: it says so, erases when asked, and the
     words recover it."""
     assert s[0] == "Older firmware", s
-    assert s[1:5] == ["Made by firmware", "before 0.1.4, for", "another owner.", "It signs nothing."], s
+    assert s[1:5] == ["Made by firmware", "before 0.1.5, for", "another owner.", "It signs nothing."], s
     assert q.board.status()["state"] == "damaged"
     key_line(f"new firmware {version!r}: unlocked with the same PIN, then {s[0]!r}: {' '.join(s[1:5])}; "
              f"the app sees damaged storage")
@@ -133,12 +135,12 @@ def other(q, s, words, ident, ledger, version, t0, same_member_key):
     s = q.board.press("R")
     assert q.board.status()["state"] == "blank"
     seed = phrase.to_seed(" ".join(words))
-    mk, owner_addr = erc8499.identity_of(seed)
+    mk, owner_addr = lsfk.identity_of(seed)
     rident, s = recover(q, words)
     assert rident["member_key"] == mk and checksum(rident["owner"]) == owner_addr and rident["recovered"], rident
-    assert (rident["member_key"] == ident["member_key"]) == same_member_key and rident["owner"] != ident["owner"]
+    assert rident["member_key"] != ident["member_key"] and rident["owner"] != ident["owner"]
     key_line(f"  erased on the board; the same 24 words recovered it: member key {b2h(mk)}, owner {owner_addr} "
-             f"(erc8499.py's for the seed; was {checksum(ident['owner'])})")
+             f"(lsfk's key for the seed and its combined owner; was {checksum(ident['owner'])})")
     q.board.press("RR")
     rid = q.board.enrol(CHAIN, SAFE, 0)
     confirm(q.board, rid)

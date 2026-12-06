@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""End to end on a local chain, with the board's firmware in QEMU: the shared owner v2 contracts deployed through the
-deterministic deployment proxy, the board's owner created by the factory, a Safe v1.4.1 whose only owner is the board,
-and a parent Safe whose only owner is that Safe.
+"""End to end on a local chain, with the board's firmware in QEMU: the combined owner's shared contracts deployed
+through the deterministic deployment proxy, the board's owner created by the factory with its member key as the first
+main key, a Safe v1.4.1 whose only owner is the board, and a parent Safe whose only owner is that Safe.
 
   1. setup on the board; its member key and owner address come over the link
   2. the gas key comes over the link; the gas account is funded and pays everything below
@@ -29,7 +29,7 @@ sys.path.insert(0, HERE)
 import devchain  # noqa: E402
 from board_client import encode_tx  # noqa: E402
 from qemu_flows import PIN, Qemu, confirm, key_line, pin_keys, setup  # noqa: E402
-from winterlock_signer import abi, owner, safe as safemod  # noqa: E402
+from winterlock_signer import abi, combined, owner, safe as safemod  # noqa: E402
 from winterlock_signer.abi import b2h, checksum  # noqa: E402
 from winterlock_signer.ethtx import Account, send  # noqa: E402
 from winterlock_signer.keccak import keccak256  # noqa: E402
@@ -40,14 +40,9 @@ QUIET = dict(log=lambda *a: None)
 
 
 def deploy_shared(rpc, acct):
-    """The four shared contracts from the signer's pinned code, through the deterministic deployment proxy"""
-    for salt, init in ((owner.VERIFIER_SALT, owner.VERIFIER_CREATION),
-                       (owner.WOTS_VERIFIER_SALT, owner.WOTS_VERIFIER_CREATION),
-                       (owner.IMPLEMENTATION_SALT, owner.implementation_init_code()),
-                       (owner.FACTORY_SALT, owner.factory_init_code())):
+    """The five shared contracts from the signer's pinned code, through the deterministic deployment proxy"""
+    for salt, init, a in combined.shared_contracts():
         send(rpc, acct, owner.PROXY, salt + init, gas=30_000_000, **QUIET)
-    for a in (owner.verifier_address(), owner.wots_verifier_address(), owner.implementation_address(),
-              owner.factory_address()):
         assert rpc.code(a), f"nothing at {a}"
 
 
@@ -70,8 +65,8 @@ def main():
         cid = rpc.chain_id()
         deploy_shared(rpc, funder)
         release = devchain.safe_release(rpc, funder, build=SAFE_141)
-        key_line(f"anvil chain {cid}: owner v2 contracts at the pinned addresses (factory {owner.factory_address()}); "
-                 "Safe v1.4.1 deployed")
+        key_line(f"anvil chain {cid}: the combined owner's contracts at the pinned addresses (factory "
+                 f"{combined.factory_address()}); Safe v1.4.1 deployed")
 
         # 1. setup on the board
         q = Qemu(flash, out, "e2e")
@@ -80,10 +75,12 @@ def main():
         q.board.press("RR")
         owner_addr = checksum(ident["owner"])
         key = ident["member_key"]
-        predicted = abi.dec_addr(rpc.eth_call(owner.factory_address(), abi.calldata("predict(bytes32)", ["bytes32"],
-                                                                                     [key])))
+        first = [combined.adapter_address(), key]
+        predicted = abi.dec_addr(rpc.eth_call(combined.factory_address(),
+                                              abi.calldata("predict(address,bytes32)", ["address", "bytes32"], first)))
         assert predicted == owner_addr, (predicted, owner_addr)
-        send(rpc, funder, owner.factory_address(), abi.calldata("deploy(bytes32)", ["bytes32"], [key]), **QUIET)
+        send(rpc, funder, combined.factory_address(),
+             abi.calldata("deploy(address,bytes32)", ["address", "bytes32"], first), **QUIET)
         assert rpc.code(owner_addr)
         key_line(f"board set up; the factory deployed its owner at {owner_addr} (the address the board computed)")
 

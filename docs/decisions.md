@@ -121,7 +121,7 @@ The app derives its keys by [ERC-8499](https://github.com/ethereum/ERCs/pull/217
 - **The command-line signer keeps the earlier derivation** (the phrase's entropy under Keccak labels, member.py) for the homes it has; its vectors stay in `keys.json`.
 
 **D16. leanSphincs-f, a second stateless key type** (2026-12-04)
-The core has a second stateless key type next to leanSphincs: leanSphincs-f over keccak256, key type `winterlock.eth/leanSPHINCS-f-keccak/b13` (decided by the user, 2026-12-04). leanSphincs stays the key of members and devices (D12, D15). Which type new keys get is not decided; it waits for a measurement on the board.
+The core has a second stateless key type next to leanSphincs: leanSphincs-f over keccak256, key type `winterlock.eth/leanSPHINCS-f-keccak/b13` (decided by the user, 2026-12-04). leanSphincs stays the key of members and devices (D12, D15). Which type new keys get is not decided; it waits for a measurement on the board. **Proposed on 2026-12-06, waiting for the user's word:** with the combined owner, new members' and devices' keys are leanSphincs-f, on branch `combined-app` ("2026-12-06: the combined owner in the app and the board" under Measurements).
 - **What it is:** leanSphincs with a smaller FORS (20 trees of 512 leaves in place of 24 of 1,024), target sum 122 and one digest call: the leanSphincs-f of SPHINCs- (`docs/leanSphincs-f-keccak.md` there, commit `61b63f1`). Its signature is 4,660 bytes, leanSphincs' 5,684.
 - **Why:**
   - **It fits Safe's Transaction Service.** A contract signature entry with it is 4,757 bytes (65 + 32 + 4,660), under the service's 5,000-byte limit. leanSphincs' entry for a message is 5,835 bytes and is refused (D14). (Corrected: this line first gave 5,834, owner v1's size.)
@@ -131,8 +131,8 @@ The core has a second stateless key type next to leanSphincs: leanSphincs-f over
   - **A key takes eight times the work to make:** 2^13 leaves in place of 2^10.
 - **One seed, one scheme.** The two schemes make the same one-time keys from the same seed and sign different encodings with them, so a seed must never serve both. Under ERC-8499 each key type has its own seed: a root's two keys share nothing.
 - **Owners (decided by the user, 2026-12-04):** the app and the board sign with this key for the standard owner, SPHINCs-' `SphincsOwnerAccount`, and WinterlockOwner takes it too. One WinterlockOwner source serves both key types, so every leanSphincs owner address moves once. In the app without a board, the standard owner's key is the phrase's leanSphincs-f key. The work goes contracts and WebAssembly first, then the app, then the board.
-- **Built:** the signer in the core with its key type, and the vendored verifier with its tests ("2026-12-04: leanSphincs-f, a second stateless key type" under Measurements). Both owners, with the core's and the WebAssembly's side of them ("2026-12-04: owners for leanSphincs-f"). The app's standard owner, opt-in ("2026-12-05: the standard owner in the app").
-- **Not built:** the board firmware, the Python signer. The contracts are deployed on Sepolia (2026-12-05).
+- **Built:** the signer in the core with its key type, and the vendored verifier with its tests ("2026-12-04: leanSphincs-f, a second stateless key type" under Measurements). Both owners, with the core's and the WebAssembly's side of them ("2026-12-04: owners for leanSphincs-f"). The app's standard owner, opt-in ("2026-12-05: the standard owner in the app"), which the user dropped on 2026-12-06 for the combined owner.
+- **Not built:** the Python signer's leanSphincs-f (the board's tools use `lsfk`). The contracts are deployed on Sepolia (2026-12-05). The board firmware, 0.1.5, is on branch `combined-app`.
 
 ## Constraints that every design must respect
 
@@ -2182,7 +2182,7 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
 - **Code size:** `CombinedOwner.sol` alone is compiled with 200 optimizer runs (8,747 bytes; a transfer costs about 185 gas more).
   - At 1,000,000 runs it was 10,302 bytes, and its deployment on Sepolia used 16,152,631 gas of the 16,777,216 cap (EIP-7825), nearly all for its new state (EIP-8037).
   - The factory and the tests import `ICombinedOwner`, and the tests deploy the owner from its artifact, so the 200-run setting stays with the one file and the tests run the deployed bytecode.
-  - The bytecode fixes every member's address; to be confirmed by the user before the app adopts the owner.
+  - The bytecode fixes every member's address; to be confirmed by the user before the app adopts the owner. Confirmed by the user on 2026-12-06.
 - **Tests:**
   - 10 unit tests, among them the adapter, devices with their verifiers, keep and reset (with a certificate and a revocation signed before a same-key reset and refused after it), the update's signatures (a device key can't update, the digest binds `reset` and the count), and claims.
   - 6 Safe tests each on v1.4.1 and v1.5.0: one-time keys of the main key and of a device; the move from leanSphincs-f to the protocol key type with keep and with reset; an app's message; transfers after the freeze.
@@ -2213,6 +2213,43 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - An earlier run the same day, before the review, used the 1,000,000-run build (implementation `0x587f9276EF104801d2C8c33f7229C264195D626c`, Safe `0x914Ac626F16255165949E4B386116B06B9d3ED8B`); its owner certifies devices with the old digest and is superseded.
   - Gas paid for the run: 0.0000014 ETH, at Sepolia's gas prices that day.
 - **Trial tooling:** `bench/combined/rawtx.py` signs the trial's transactions in-process and sends them raw. `bench/safe/live.py` passes the deployer's key and the RPC URL to `cast` as arguments, which other users of the host can read in the process list.
+
+**2026-12-06: the combined owner in the app and the board** (`core/src/combined.rs`, `core/src/derive.rs`, `core-wasm/src/lib.rs`; `app/src/lib/flows.ts`, `board-flows.ts`, `chain.ts`, `db.ts`, `app/src/core/ops.ts`, `app/src/board/client.ts`; `hardware/board-signer/logic/src/keys.rs`, `board.rs`; `signer/winterlock_signer/combined.py`, `hardware/board-signer/tools/lsfk.py`; tests `core/tests/combined.rs`, `contracts/test/CombinedCore.t.sol`, `app/test/combined.test.ts`, `signer/tests/test_combined.py`, `hardware/board-signer/logic/tests/flows.rs`, `vectors.rs`; branch `combined-app`)
+
+- **Decided by the user (2026-12-06):**
+  - the app and the board move from WinterlockOwner v2 to the combined owner, inside v2's flow: the phrase's key is the main key (device 0, the "member key" on screen), devices 1 to 3 hold device keys, one-time keys as before;
+  - no screens of the main key's own; the update's screens wait until the protocol's parameters are fixed, or for a leak;
+  - the opt-in standard owner (`SphincsOwnerAccount`) leaves the core, the WebAssembly and the app; its vendored contract stays in `contracts/`;
+  - the 200-run build of `CombinedOwner.sol`, whose bytecode fixes the members' addresses.
+- **The key type, waiting for the user's word:** the phrase's key and the device keys are leanSphincs-f, not leanSphincs (D16 left this open until a measurement on the board). My reasons:
+  - the Sepolia trial ran on it, and its adapter is deployed;
+  - it verifies for less (D16: 44k gas against 53k);
+  - an app's message fits Safe's Transaction Service: the entry is 4,812 bytes (65 + 32 + 4,715), under its 5,000-byte limit.
+  - What it costs: its signature limit is an estimate (20,000 per key, against leanSphincs' proved 210,000; D16), and the board makes its key from eight times the leaves (about 1.5 min at setup and at recovery, scaled from leanSphincs' 11.7 s; not measured on the chip).
+  - Keeping leanSphincs instead needs an adapter for its verifier, and its message entry stays over the service's limit (D14).
+- **What changed:**
+  - **The core:** `combined.rs` has the owner's pinned addresses (the adapter, the implementation, the factory), the proxy's code and address, the digests, the signature layouts and the signing, and `key_signature_valid`. `erc8499::tree_secret_seed_in` takes the tree place's digest under the combined owner's domain as the tree's context.
+  - **The WebAssembly:** keys are leanSphincs-f; the owner, certificates, revocations, trees and messages are the combined owner's. v2's and the standard owner's functions are gone from it.
+  - **The app:** the gas account deploys the owner through the factory with the adapter and the phrase's key. Device certificates and revocations name the main key's generation, which the app reads from the owner first. A device's record is marked `erc-8499/winterlock.eth/owners-3`; a device of the build before (`ace7d84`) shows the earlier-version screen, which links to that build. The app refuses a board whose recorded owner isn't the combined owner of its member key.
+  - **The board, firmware 0.1.5:** the member key is leanSphincs-f, made on both cores; its 1,024 nodes of level 3 are kept in flash (16 KiB, as the leaves were, so the storage format stays 1). The owner address, tree seeds and the certificate's digest are the combined owner's, and a certificate is 0x01 ‖ the signature (4,661 bytes). A board set up by 0.1.4 or older shows "Older firmware" ("Made by firmware before 0.1.5, for another owner. It signs nothing.") and recovers from its words with the new key and owner.
+  - **The Python side:** `combined.py` (the pinned addresses, the owner, a tree's place and seed, the certificate digest), an implementation of its own for the board's tools. The Python signer has no leanSphincs-f, so the tools use `lsfk`, the reference the core's leanSphincs-f is checked against (`hardware/board-signer/tools/lsfk.py`). The command-line signer stays on owner v2.
+  - `frame_vectors.py` ran no more since 5cd594e (its stand-in didn't answer `trees()`' new retry); fixed.
+- **Checks:**
+  - **The core:** 6 tests against the Sepolia trial's vectors. Its fixture (a device certificate and revocation, a device's tree certificate, a transfer by one of its keys, an app's message) is accepted by the contracts at the pinned addresses (`CombinedCore.t.sol`).
+  - **Python:** the addresses, an owner and a tree seed agree with the core's (`test_combined.py`); the signer's 200 tests.
+  - **The board's logic:** flows, power cuts and units, with and without the test hooks; the board's outputs byte for byte against the Python signer and `lsfk` (`board_flows.json`); clippy.
+  - **The firmware:** the release checks (the release image is 367,008 bytes). In QEMU: `qemu_flows.py` (60 s; heap peak 109,684 of 180,224 bytes), `qemu_update.py --other-keys` from a 0.1.4 test image built from main (43 s), and `anvil_e2e.py`: the factory deploys the owner at the address the board computed, the board's certificate enrols (210,700 gas), and a transfer and a nested approval execute.
+  - **The app:** 110 unit tests and the type check. On anvil: `device-local`, `keys`, `bench`, `board`, `walletconnect` and `walletconnect-board` (25), and `serial.spec.ts` against the 0.1.5 test image in QEMU.
+- **Live on Sepolia** (`live.spec.ts`, 15 steps, throwaway keys, 2026-12-06): member A's combined owner `0x503322a270a3f146aae1544Fa4C8e98426cDae26`, created by the factory's `deploy` from the app's gas account (369,233 gas), in a 2-of-3 SafeL2 v1.4.1 `0xa6bC1F791b63ca41E91A382ca5389B5bc6Dd90C2` with an owner v2 member (the Python signer) and an ECDSA test key.
+  - Device certificates (374,482 gas), enrolments (328,600), transfers proposed and confirmed through Safe's service and executed (about 310,300 gas each).
+  - A revocation while the revoked device's confirmation was pending (322,456 gas): its confirmation stopped counting (`isValidSignature` 0x1626ba7e before, 0xffffffff after), and the other device confirmed again and executed.
+  - The copied browser refused once the original had signed again; the revoked device was paired again at generation 2 (326,552 gas).
+  - The run spent 0.0025 ETH, the value it moved included.
+- **Not done:**
+  - the chip: 0.1.5's times (making the key, a signature) are estimates;
+  - v2's and the standard owner's code in the core, which the command-line signer's vectors and `esp32-core-check` still use;
+  - the exposure check, which doesn't know the combined owner yet;
+  - the update's screens (above).
 
 ## Integration notes: Kernel v3.3
 

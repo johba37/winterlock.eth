@@ -4,10 +4,11 @@ with the Python signer: setup, a restart and unlock, enrolment, an ETH transfer,
 fields, an execTransaction on a parent Safe, a call that isn't decoded, a refused delegate call, QEMU killed in the middle of a key log write (twice: after
 the record's header, and after the whole record) and started again from the same flash image, three wrong PINs that
 erase the board, and a recovery from the words. The release image is booted too: it starts, and refuses the test
-hooks' message types.
+hooks' message types. The member key is leanSphincs-f, which `lsfk` makes and checks (lsfk.py); the owner is the
+combined owner (the Python signer's combined.py).
 
-Needs Espressif's QEMU (QEMU=...) and the test image (firmware built with --features test-hooks, merged and padded
-to 4 MB with the partition table); the Python signer's virtualenv for the checks.
+Needs Espressif's QEMU (QEMU=...), `lsfk` (LSFK=...) and the test image (firmware built with --features test-hooks,
+merged and padded to 4 MB with the partition table); the Python signer's virtualenv for the checks.
 
 usage: signer/.venv/bin/python -I hardware/board-signer/tools/qemu_flows.py TEST_IMAGE [RELEASE_IMAGE] [OUT_DIR]
 """
@@ -23,8 +24,9 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, os.path.join(ROOT, "signer"))
 sys.path.insert(0, HERE)
 
+import lsfk  # noqa: E402
 from board_client import (TEST_BUTTONS, Board, BoardError, TcpLink, encode_tx)  # noqa: E402
-from winterlock_signer import erc8499, leansphincs, owner, phrase, safe as safemod, wots  # noqa: E402
+from winterlock_signer import combined, erc8499, owner, phrase, safe as safemod, wots  # noqa: E402
 from winterlock_signer.abi import b2h, calldata, checksum  # noqa: E402
 from winterlock_signer.keccak import keccak256  # noqa: E402
 
@@ -154,9 +156,10 @@ def parse_tx_sig(data):
     return slot, device, safe, words, sig, path
 
 
-def check_signature(ident, tree, st: safemod.SafeTx, signed, ledger):
+def check_signature(ident, tree, st: safemod.SafeTx, signed, ledger, tree_seed=combined.tree_seed):
     """What the owner contract checks, in Python: the SafeTx words hash to the Safe's hash, and the WOTS signature
-    and path lead to the enrolled root."""
+    and path lead to the enrolled root. `tree_seed`: the owner's, the combined owner's unless an earlier firmware's
+    (owner v2's: owner.tree_seed, for 0.1.4 and older)."""
     owner_addr = checksum(ident["owner"])
     safe_addr = checksum(SAFE)
     slot, device, safe, words, sig, path = parse_tx_sig(signed["data"])
@@ -166,7 +169,7 @@ def check_signature(ident, tree, st: safemod.SafeTx, signed, ledger):
     assert h == signed["hash"] == safemod.SafeTx.hash(st, CHAIN, safe_addr)
     k = owner.key_index(st.nonce, tree["start"], slot, tree["height"])
     assert k == signed["key_index"]
-    tseed = owner.tree_seed(CHAIN, owner_addr, safe_addr, 0, 0, tree["start"])
+    tseed = tree_seed(CHAIN, owner_addr, safe_addr, 0, 0, tree["start"])
     assert wots.verify_root(tseed, k, h, sig, path) == tree["root"], "the signature leads to the enrolled root"
     prior = ledger.setdefault((tree["root"], k), h)
     assert prior == h, f"one-time key {k} signed two hashes"
@@ -191,12 +194,12 @@ def main():
     words, ident, s = setup(q, os.urandom(32))
     seed = phrase.to_seed(" ".join(words))
     root = erc8499.phrase_root(seed)  # the keys follow ERC-8499 (decisions.md, D15)
-    mk = erc8499.stateless_key(root).public_key
-    assert ident["member_key"] == mk, "the member key is the Python signer's for these words"
-    owner_addr = owner.owner_address(mk)
+    mk = lsfk.public_key(lsfk.key_seed(root))
+    assert ident["member_key"] == mk, "the member key is lsfk's for these words"
+    owner_addr = combined.owner_address(mk)
     assert checksum(ident["owner"]) == owner_addr
     key_line("setup: 24 words shown, 3 checked; member key", b2h(mk)[:18] + "...", "owner", owner_addr,
-             "(Python signer agrees)")
+             "(lsfk and the Python signer agree)")
     key_line("setup screen after:", s[0], "/", s[1].strip())
     s = q.board.press("RR")
     assert s[0] == "Winterlock", s
@@ -223,10 +226,10 @@ def main():
     t = time.time()
     pages, s = confirm(q.board, rid)
     e = q.board.parse_enrolled(q.board.wait(rid, 900))
-    digest = owner.certificate_digest(CHAIN, owner_addr, checksum(SAFE), 0, 0, e["root"], e["height"], e["start"])
-    assert leansphincs.verify(mk, digest, e["signature"]), "the certificate verifies in Python"
+    digest = combined.certificate_digest(CHAIN, owner_addr, checksum(SAFE), 0, 0, e["root"], e["height"], e["start"])
+    assert lsfk.key_signature_valid(mk, digest, e["signature"]), "the certificate verifies"
     key_line(f"enrol: tree root {b2h(e['root'])}, height {e['height']}, start {e['start']}; certificate "
-             f"({len(e['signature'])} bytes) verifies in Python; {time.time() - t:.1f} s in QEMU, pages included")
+             f"({len(e['signature'])} bytes) verifies (lsfk); {time.time() - t:.1f} s in QEMU, pages included")
     q.board.press("R")
     tree = {"root": e["root"], "start": e["start"], "height": e["height"]}
 
@@ -383,8 +386,8 @@ def main():
     rid = q.board.enrol(CHAIN, SAFE, 9)
     confirm(q.board, rid)
     e2 = q.board.parse_enrolled(q.board.wait(rid, 900))
-    d2 = owner.certificate_digest(CHAIN, owner_addr, checksum(SAFE), 0, 0, e2["root"], 10, 9)
-    assert leansphincs.verify(mk, d2, e2["signature"])
+    d2 = combined.certificate_digest(CHAIN, owner_addr, checksum(SAFE), 0, 0, e2["root"], 10, 9)
+    assert lsfk.key_signature_valid(mk, d2, e2["signature"])
     q.board.press("R")
     t9 = safemod.SafeTx(to=checksum(BOB), value=1, nonce=9)
     rid = q.board.sign(CHAIN, SAFE, encode_tx(BOB, value=1, nonce=9))

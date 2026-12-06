@@ -49,7 +49,7 @@ describe('the virtual board through the board client', () => {
     const { t, c, booted } = await connected(store)
     expect(booted).toEqual(['blank'])
     const s0 = await c.status()
-    expect([s0.state, s0.testHooks, s0.version, s0.storageSize]).toEqual(['blank', false, '0.1.4 virtual', 0x2f0000])
+    expect([s0.state, s0.testHooks, s0.version, s0.storageSize]).toEqual(['blank', false, '0.1.5 virtual', 0x2f0000])
 
     // --- setup: the words on the board, three asked back, a PIN twice ---
     const appRandom = crypto.getRandomValues(new Uint8Array(32))
@@ -89,7 +89,7 @@ describe('the virtual board through the board client', () => {
     expect(enrolPages[0]).toMatch(/^Enrol key tree/)
     expect([e.chain, e.safe, e.start, e.height]).toEqual([CHAIN, SAFE, 0, 10])
     const digest = wasm.certificate_digest(BigInt(CHAIN), hexToBytes(id.owner), hexToBytes(SAFE), 0, 0, hexToBytes(e.root), 10, 0n)
-    expect(wasm.stateless_verify(hexToBytes(id.memberKey), digest, e.signature), 'the member key signed the certificate').toBe(true)
+    expect(wasm.key_signature_valid(hexToBytes(id.memberKey), digest, e.signature), 'the member key signed the certificate, as the combined owner takes it').toBe(true)
     // the certificate's record and the tree were stored before ENROLLED left
     const enrolled = t.sent.find((x) => x.bytes[5] === T.A_ENROLLED)!
     expect(enrolled.saves).toBeGreaterThan(0)

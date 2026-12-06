@@ -46,13 +46,13 @@ A transaction is the app's encoding of a SafeTx's fields (as core-wasm's): to (2
 | 0x82 | IDENTITY | member key (32), owner address (20), how (1: 0 setup, 1 recovery) |
 | 0x84 | GAS_KEY | the gas account's private key (32) |
 | 0x85 | TREES | count (2), then for each: chain (8), Safe (20), start (8), height (1), root (24), keys used (2), certified (1) |
-| 0x86 | ENROLLED | chain (8), Safe (20), start (8), height (1), root (24), the member key's stateless signature of the tree certificate (5,684) |
+| 0x86 | ENROLLED | chain (8), Safe (20), start (8), height (1), root (24), the member key's signature of the tree certificate as the combined owner takes it (4,661: 0x01, then the leanSphincs-f signature of 4,660) |
 | 0x87 | SIGNED | slot (1), key index (8), SafeTx hash (32), length (2), the owner signature data (`[slot][device 0][Safe][SafeTx: 320][WOTS: 1,176][path: 240]`, 1,758 bytes) |
 | 0x88 | DONE | none |
 | 0x8F | ERROR | code (1), text (1-byte length, ASCII: a fixed sentence) |
 | 0xA0 | BOOTED (event, id 0) | as STATUS: sent once when the board starts |
 
-ENROLLED carries what the owner contract's `enroll(safe, 0, root ‖ 8 zero bytes, height, start, signature)` takes; the app sends it from the gas account. SIGNED's data is the contract signature for Safe's signature blob (`r` = the owner, `v` = 0, then the length and the data).
+ENROLLED carries what the combined owner's `enroll(safe, 0, root ‖ 8 zero bytes, height, start, signature)` takes; the app sends it from the gas account. SIGNED's data is the contract signature for Safe's signature blob (`r` = the owner, `v` = 0, then the length and the data).
 
 **Error codes:** 1 unknown type, 2 bad payload, 3 bad version, 4 busy, 5 locked (the PIN hasn't been entered since the start), 6 not set up, 7 already set up (erase first), 8 rejected (the member said no), 9 cancelled, 10 refused (the board's rules: a delegate call, no key tree for the Safe, a nonce outside the tree, both keys of a nonce used, a parent that doesn't match), 11 storage failed (nothing was signed), 12 storage full, 13 storage damaged.
 
