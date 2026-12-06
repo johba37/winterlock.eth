@@ -2149,6 +2149,21 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - Safe's Transaction Service and app: the trial sends `execTransaction` itself. The Safe can be viewed read-only in app.safe.global.
   - The app and the board.
 
+**2026-12-06: Safe and Kernel after a freeze, and a page about it** (`contracts/test/integration/SafeWinterlockOwner.t.sol` and `KernelWinterlock.t.sol`, sections "the freeze"; `freeze/index.html`)
+
+- **The question:** what happens to Safes if a hard fork refuses secp256k1 signatures and removes `ecRecover`, as the draft EIP-8425 (27 September 2026) proposes. After the fork, a call to address 1 succeeds and returns no data. The tests mock exactly that (`vm.mockCall(address(1), "", "")`) on Safe v1.4.1 and v1.5.0, with both of Winterlock's key types.
+- **What the Safe tests show:**
+  - A 2-of-3 Safe with key owners executes before the freeze and reverts with GS026 after it, whichever two owners sign. One approved hash plus an ECDSA signature is still refused. Two approved hashes (`approveHash` from the owners' addresses, which need no `ecRecover`) execute: the Safe comes back once enough owners have recovered their own addresses.
+  - A 2-of-3 Safe with Winterlock owners executes after the freeze as before.
+  - A 2-of-3 Safe with two key owners and one Winterlock owner is refused with the Winterlock owner plus an ECDSA signature, and executes with the Winterlock owner plus one approved hash. It is locked until one key owner recovers, unless the hash-based owners alone meet the threshold.
+- **What the Kernel tests show** (Kernel v3.3, EntryPoint v0.7):
+  - An account whose root validator is Kernel's ECDSA validator executes an operation before the freeze. After it, Solady's `recover` reverts on the empty answer and the EntryPoint refuses the next operation ("AA23 reverted", `InvalidSignature`).
+  - The same validator is also the account's root hook, which lets the owner's own address call `execute` directly. That call executes after the freeze, so the account comes back once its owner recovers that address. A stranger's call is refused.
+  - An account with Winterlock as its root validator executes after the freeze as before.
+- **Passkey accounts, from their code and the draft:** Coinbase Smart Wallet stores a passkey owner's public key, and Safe's passkey signer is created with it, so the key is known from setup. EIP-8425 keeps the P-256 precompile, and Coinbase's WebAuthn library falls back to checking P-256 in contract code, which removing a precompile doesn't touch. Seed recovery doesn't apply to passkeys. Not tested here.
+- **Not tried:** who sends the transaction after the freeze. Only accounts on a new kind of key can, and the tests send from a plain address (and bundle from one). Modules, which can move an account's funds without its owners, are left out.
+- **The page:** `freeze/` on winterlock.eth walks six kinds of account (two key accounts, a passkey account, three kinds of Safe or smart account) through four steps: the first thefts, the chain running on, the freeze, the queue of recovery proofs. It is a scenario, not a plan. It cites Vitalik Buterin's 2024 post on a quantum-emergency hard fork, EIP-8425 as of 6 December 2026, the DAO fork, these tests, and its own arithmetic: at 60 million gas a block and EIP-8425's floor of 14,269,590 gas for a recovery transaction, four recoveries fit a block, about 28,800 a day. Its marks are the exposure check's signal lights, and its wording follows the check's rules (`exposure/DESIGN.md`).
+
 ## Integration notes: Kernel v3.3
 
 These come from `contracts/test/integration/KernelWinterlock.t.sol`, which has 13 tests.

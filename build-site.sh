@@ -2,6 +2,7 @@
 # Assembles the landing site as it is published at winterlock.eth:
 #   index.html, fonts/, img/   the landing page
 #   check/                     the exposure check (exposure/), built
+#   freeze/                    the freeze, a scenario page
 # Usage: ./build-site.sh [out-dir]   (default: site-dist, which must not exist yet)
 # Needs Node and npm. The result is the folder to pin to IPFS; nothing else in the repository
 # belongs in it.
@@ -17,5 +18,6 @@ mkdir -p "$out"
 cp "$here/index.html" "$out/"
 cp -r "$here/fonts" "$out/fonts"
 cp -r "$here/img" "$out/img"
+cp -r "$here/freeze" "$out/freeze"
 cp -r "$here/exposure/dist" "$out/check"
 echo "site in $out: $(find "$out" -type f | wc -l) files, $(du -sh "$out" | cut -f1)"

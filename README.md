@@ -31,7 +31,7 @@ signer/winterlock-signer --home ~/.winterlock-laptop device new --owner 0x... --
 signer/winterlock-signer device certify --device 1 --key 0x... --chain sepolia             # on the phrase's home: compare the code
 ```
 
-This repository also holds the site published at winterlock.eth: a static `index.html` with two self-hosted fonts and three images, and the exposure check (`exposure/`, built) in its `check/` folder. The landing page makes no requests to other servers, so it works from any IPFS gateway or from `ipfs://` in Brave. Its check box opens the exposure check, which reads a wallet or Safe from an RPC endpoint and Safe's Transaction Service and from nowhere else.
+This repository also holds the site published at winterlock.eth: a static `index.html` with two self-hosted fonts and three images, a static scenario page in `freeze/`, and the exposure check (`exposure/`, built) in its `check/` folder. The landing page and the scenario page make no requests to other servers, so it works from any IPFS gateway or from `ipfs://` in Brave. Its check box opens the exposure check, which reads a wallet or Safe from an RPC endpoint and Safe's Transaction Service and from nowhere else.
 
 ## Files
 
@@ -39,7 +39,8 @@ This repository also holds the site published at winterlock.eth: a static `index
 |---|---|
 | `index.html` | The landing page: markup, styles and the check box's script |
 | `img/` | The landing page's images: the board's screen, the app and Safe's app |
-| `build-site.sh` | Assembles the published site: `index.html`, `fonts/`, `img/` and the built exposure check in `check/` |
+| `freeze/` | The freeze, a scenario page: what would happen to six kinds of account if private keys could be computed from public keys, step by step, with its sources |
+| `build-site.sh` | Assembles the published site: `index.html`, `fonts/`, `img/`, `freeze/` and the built exposure check in `check/` |
 | `fonts/` | Atkinson Hyperlegible Next and Mono (variable, Latin subset) with their SIL Open Font License texts |
 | `docs/brand/` | The look: mark, lockups, colours, and the stencil lettering generator |
 | `docs/overview.md` | Winterlock in one page: how it works, numbers, what's live, terms |
@@ -224,7 +225,7 @@ Served from the repository's root, the landing page shows too, but its check box
 
 ## Publish to winterlock.eth
 
-1. **Pin the site to IPFS.** `build-site.sh` assembles it in an empty folder, so nothing else in the repository (the contracts, the signer, local tool folders) is published: `index.html`, `fonts/`, `img/` and the exposure check, built, in `check/`. Upload that folder to a pinning service such as Fleek, Pinata, Filebase or 4EVERLAND, or add it with a local node:
+1. **Pin the site to IPFS.** `build-site.sh` assembles it in an empty folder, so nothing else in the repository (the contracts, the signer, local tool folders) is published: `index.html`, `fonts/`, `img/`, the freeze scenario in `freeze/` and the exposure check, built, in `check/`. Upload that folder to a pinning service such as Fleek, Pinata, Filebase or 4EVERLAND, or add it with a local node:
    ```sh
    ./build-site.sh && ipfs add -r --cid-version 1 site-dist
    ```

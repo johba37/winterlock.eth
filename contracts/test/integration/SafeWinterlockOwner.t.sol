@@ -1012,6 +1012,97 @@ abstract contract SafeWinterlockOwnerTest is Test {
         assertTrue(ok, "measured transaction failed");
         return vm.lastCallGas().gasTotalUsed;
     }
+
+    // --- the freeze: EIP-8425 (Draft, 2026-09-27) refuses secp256k1 transactions and removes the ecRecover precompile ---
+
+    /// After the freeze a call to the ecRecover precompile (address 1) succeeds and returns nothing, as a call to an
+    /// account without code does: "Contracts relying on ecRecover must handle empty return data" (EIP-8425).
+    function _freeze() internal {
+        vm.mockCall(address(1), bytes(""), bytes(""));
+        (bool ok, bytes memory ret) =
+            address(1).staticcall(abi.encode(keccak256("m"), uint8(27), bytes32(uint256(1)), bytes32(uint256(2))));
+        assertTrue(ok);
+        assertEq(ret.length, 0, "ecRecover returns nothing");
+    }
+
+    /// Owner `who`'s approval of the hash on the Safe, as a signature: r = the owner, s = 0, v = 1 (no ecRecover)
+    function _approval(address who) internal pure returns (OwnerSignature memory a) {
+        a.owner = who;
+        a.data = abi.encodePacked(uint256(uint160(who)), bytes32(0), uint8(1));
+    }
+
+    /// A Safe of hash-based owners executes after the freeze as before: its owners' checks call no ecRecover. (On a
+    /// network the transaction must then come from an account whose own signature isn't secp256k1.)
+    function test_freezeHashBasedOwnersKeepWorking() public {
+        _freeze();
+        SafeTx memory t = SafeHarness.transfer(recipient, 1 ether, 0);
+        uint256 before = recipient.balance;
+        assertTrue(safe.exec(t, _signed(safe, t, 0, 1)));
+        assertEq(recipient.balance, before + 1 ether);
+    }
+
+    /// A Safe whose owners are elliptic-curve keys: their signatures execute before the freeze. After it ecRecover
+    /// returns nothing and the Safe refuses whatever the keys sign. It executes again once its owners' addresses act
+    /// otherwise: EIP-8425's recovery puts code at an owner's own address, modelled here by that address calling, and
+    /// an owner's approval of the hash (v = 1) needs no ecRecover.
+    function test_freezeKeyOwnersLockedUntilRecovered() public {
+        uint256[3] memory pk = [uint256(0xA11CE), 0xB0B, 0xCA401];
+        address[] memory list = new address[](3);
+        for (uint256 i; i < 3; ++i) {
+            list[i] = vm.addr(pk[i]);
+        }
+        ISafe s = SafeHarness.createSafe(rel, list, 2, 7);
+        vm.deal(address(s), 10 ether);
+
+        SafeTx memory t = SafeHarness.transfer(recipient, 1 ether, 0);
+        bytes32 h = s.hash(t);
+        assertTrue(s.exec(t, SafeHarness.pack(SafeHarness.ecdsa(pk[0], h), SafeHarness.ecdsa(pk[1], h))));
+
+        _freeze();
+        t.nonce = 1;
+        h = s.hash(t);
+        _execExpectRevert(s, t, SafeHarness.pack(SafeHarness.ecdsa(pk[0], h), SafeHarness.ecdsa(pk[1], h)), "GS026");
+        _execExpectRevert(s, t, SafeHarness.pack(SafeHarness.ecdsa(pk[1], h), SafeHarness.ecdsa(pk[2], h)), "GS026");
+
+        vm.prank(list[0]);
+        s.approveHash(h);
+        _execExpectRevert(s, t, SafeHarness.pack(_approval(list[0]), SafeHarness.ecdsa(pk[1], h)), "GS026");
+        vm.prank(list[1]);
+        s.approveHash(h);
+        uint256 before = recipient.balance;
+        assertTrue(s.exec(t, SafeHarness.pack(_approval(list[0]), _approval(list[1]))));
+        assertEq(recipient.balance, before + 1 ether);
+    }
+
+    /// A Safe of two elliptic-curve keys and one hash-based owner, 2 of 3: before the freeze the two keys alone can
+    /// sign. After it the hash-based owner alone can't reach the threshold, so the Safe is locked until one key owner's
+    /// address is recovered and approves.
+    function test_freezeMixedOwnersNeedTheThreshold() public {
+        uint256[2] memory pk = [uint256(0xD0E), 0xF00D];
+        address[] memory list = new address[](3);
+        list[0] = vm.addr(pk[0]);
+        list[1] = vm.addr(pk[1]);
+        list[2] = address(owners[0]);
+        ISafe s = SafeHarness.createSafe(rel, list, 2, 8);
+        vm.deal(address(s), 10 ether);
+        _enrol(0, address(s), 0);
+
+        SafeTx memory t = SafeHarness.transfer(recipient, 1 ether, 0);
+        bytes32 h = s.hash(t);
+        assertTrue(s.exec(t, SafeHarness.pack(SafeHarness.ecdsa(pk[0], h), SafeHarness.ecdsa(pk[1], h))));
+
+        _freeze();
+        t.nonce = 1;
+        h = s.hash(t);
+        OwnerSignature memory hashBased = _sign(0, s, t, 0);
+        _execExpectRevert(s, t, SafeHarness.pack(hashBased, SafeHarness.ecdsa(pk[0], h)), "GS026");
+
+        vm.prank(list[0]);
+        s.approveHash(h);
+        uint256 before = recipient.balance;
+        assertTrue(s.exec(t, SafeHarness.pack(hashBased, _approval(list[0]))));
+        assertEq(recipient.balance, before + 1 ether);
+    }
 }
 
 contract SafeWinterlockOwnerV141Test is SafeWinterlockOwnerTest {
