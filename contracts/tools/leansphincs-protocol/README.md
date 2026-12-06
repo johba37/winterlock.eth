@@ -24,7 +24,9 @@ being committed: write it into `test/fixtures/` under another name and name it i
 ## The owner's signatures
 
 `ProtocolKeyOwner` (`src/protocol/`) is tested with keys of that type (`test/ProtocolKeyOwner.t.sol`,
-`test/integration/SafeProtocolKeyOwner.t.sol`). Forge can't sign with them, so the signatures come from
+`test/integration/SafeProtocolKeyOwner.t.sol`), and so is `CombinedOwner` (`src/safe/`), whose main key moves to that
+type (`test/CombinedOwner.t.sol`, `test/integration/SafeCombinedOwner.t.sol`). Forge can't sign with them, so the
+signatures come from
 `test/fixtures/leansphincs-protocol-owner.json`, which `owner-fixture.sh` writes with `signer/` ("owner" mode). A
 digest binds the owner's address, which depends only on the order of the tests' deployments; a test that lacks a
 signature logs `SIGN <key>:<digest>` and fails. After a change to a digest or to that order:
@@ -35,7 +37,8 @@ signature logs `SIGN <key>:<digest>` and fails. After a change to a digest or to
 
 ## Keys for a live trial
 
-`bench/protocol/trial.py` runs the owner on Sepolia with keys that must not follow from public labels. The signer's
+`bench/protocol/trial.py` runs the owner on Sepolia with keys that must not follow from public labels, and
+`bench/combined/trial.py` the combined owner, whose main key moves to protocol key 0 of the same tag. The signer's
 `tagged` mode derives key i from a secret tag, which it reads from `LEANSPHINCS_KEY_TAG` and never from its arguments,
 and prints the public key and its signatures of the given digests as JSON:
 
