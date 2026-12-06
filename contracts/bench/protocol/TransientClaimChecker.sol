@@ -23,6 +23,8 @@ contract TransientClaimChecker is IClaimChecker {
 
     error InvalidProof();
 
+    // a verifier without code accepts no proof, so a checker of the zero address makes no claim
+    // forge-lint: disable-next-item(missing-zero-check)
     constructor(address verifier) {
         VERIFIER = verifier;
     }
@@ -37,6 +39,8 @@ contract TransientClaimChecker is IClaimChecker {
     }
 
     /// Proves (key, message), then calls `target` with `data` and returns what it returned, or reverts as it reverted
+    // any target: the call is the caller's, and the checker holds nothing
+    // forge-lint: disable-next-item(missing-zero-check)
     function proveAndCall(bytes32 key, bytes32 message, bytes calldata proof, address target, bytes calldata data)
         external
         returns (bytes memory result)
