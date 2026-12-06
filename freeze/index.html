@@ -8,6 +8,7 @@
 <meta property="og:title" content="The freeze, step by step">
 <meta property="og:description" content="What would happen to accounts and Safes if private keys could be computed from public keys before Ethereum moved off elliptic-curve keys. A scenario, not a plan.">
 <meta name="color-scheme" content="light dark">
+<script>document.documentElement.classList.add("js")</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22 width=%2232%22 height=%2232%22 role=%22img%22 aria-label=%22Winterlock Permanent Way mark: a stencilled hash sign that is also a stretch of track%22%3E%3Cstyle%3E.ink%7Bfill:#131517%7D.lamp%7Bfill:#B36F05%7D.ink-s%7Bstroke:#131517;fill:none%7D.lamp-s%7Bstroke:#B36F05;fill:none%7D.muted%7Bfill:#4E5458%7D.acc%7Bfill:#19566E%7D%40media (prefers-color-scheme:dark)%7B.ink%7Bfill:#EFEAE0%7D.lamp%7Bfill:#F2A73C%7D.ink-s%7Bstroke:#EFEAE0%7D.lamp-s%7Bstroke:#F2A73C%7D.muted%7Bfill:#A6A196%7D.acc%7Bfill:#86C0D4%7D%7D%3C/style%3E%3Cpath class=%22ink%22 d=%22M1 7.6H31V12.4H1ZM1 19.6H31V24.4H1ZM10.88 1.5H15.88L14.33 6.2H9.33ZM6.83 13.8H11.83L10.37 18.2H5.37ZM2.87 25.8H7.87L6.31 30.5H1.31ZM20.68 1.5H25.68L24.13 6.2H19.13ZM12.67 25.8H17.67L16.11 30.5H11.11Z%22/%3E%3Cpath class=%22lamp%22 d=%22M16.63 13.8H21.63L20.17 18.2H15.17Z%22/%3E%3C/svg%3E%0A">
 <style>
 @font-face {
@@ -149,6 +150,9 @@ footer a { color: var(--slate); }
 .c-ink { color: var(--ink); }
 /* each cell names its step: read out on wide screens, shown on narrow ones */
 .nb { white-space: nowrap; }
+.gist, .toggle, .colheads { display: none; }
+.sources summary { cursor: pointer; }
+.sources summary h2 { display: inline; }
 .at { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
 .legend { list-style: none; margin: 1.25rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.6rem 1.75rem; font-size: 0.9rem; color: var(--slate); }
@@ -174,6 +178,36 @@ footer a { color: var(--slate); }
   .corner { display: none; }
   .row.steps > :nth-child(2) { border-top: 0; }
   .at { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; display: block; margin-bottom: 0.3rem; font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--slate); }
+}
+/* Narrow screens with script: the grid kept, small. Steps as a short list; each kind of account as one row of
+   four signal lights under step heads that stay in view; its text opens on request. Without script, the cards above. */
+@media (max-width: 60rem) {
+  .js .gist { display: block; }
+  .js .step:not(.open) > p:not(.gist) { display: none; }
+  .js .toggle { display: block; justify-self: start; margin: 0; padding: 0.35rem 0; border: 0; background: none; font: inherit; font-size: 0.9rem; font-weight: 600; color: var(--glacier); cursor: pointer; }
+  .js .toggle::after { content: " \25BE"; }
+  .js .toggle[aria-expanded="true"]::after { content: " \25B4"; }
+  .js .row.steps { row-gap: 0; }
+  .js .step { display: grid; grid-template-columns: 2.25rem minmax(0, 1fr); column-gap: 0.85rem; row-gap: 0.3rem; align-items: start; padding-block: 0.9rem; }
+  .js .step > * { grid-column: 2; }
+  .js .step > .step-icon { grid-column: 1; grid-row: 1 / span 3; width: 2.25rem; height: 2.25rem; margin: 0.1rem 0 0; }
+  .js .row.chain { display: none; }
+  .js .colheads { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); position: sticky; top: 0; z-index: 2; margin-top: 0.75rem; padding: 0.5rem 0.75rem 0.45rem; background: var(--bg); border-bottom: 2px solid var(--ink); }
+  .js .colheads span { display: flex; flex-direction: column; align-items: center; gap: 0.15rem; font-family: var(--mono); font-size: 0.68rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--slate); }
+  .js .colheads span:nth-child(3) { border-left: 3px solid var(--ink); }
+  .js .colheads b { color: var(--ink); }
+  .js .col-icon { width: 1.7rem; height: 1.7rem; color: var(--ink); }
+  .js .row:not(.steps):not(.open) { grid-template-columns: repeat(4, minmax(0, 1fr)); padding: 0.8rem 0.75rem 0.5rem; }
+  .js .row:not(.steps):not(.open) > * { padding: 0; border: 0; }
+  .js .row:not(.steps):not(.open) > .lane { grid-column: 1 / -1; margin-bottom: 0.65rem; }
+  .js .row:not(.steps):not(.open) .lane p, .js .row:not(.steps):not(.open) .say { display: none; }
+  .js .row:not(.steps):not(.open) .at { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .js .row:not(.steps):not(.open) > .cell { display: flex; justify-content: center; padding: 0.2rem 0.2rem 0.3rem; }
+  .js .row:not(.steps):not(.open) > .cell:nth-child(4) { border-left: 3px solid var(--ink); }
+  .js .row:not(.steps):not(.open) .state { flex-direction: column; gap: 0.3rem; margin: 0; text-align: center; font-size: 0.66rem; letter-spacing: 0.03em; line-height: 1.25; }
+  .js .row:not(.steps):not(.open) .state .sig { width: 1.15rem; height: 1.15rem; }
+  .js .row:not(.steps) > .toggle { grid-column: 1 / -1; margin-top: 0.4rem; border: 0; }
+  .js .row.open > .toggle { padding: 0.6rem 1rem; }
 }
 @media (max-width: 520px) {
   body { font-size: 1.0625rem; }
@@ -221,84 +255,105 @@ footer a { color: var(--slate); }
         <svg class="step-icon" viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="10" r="6"/><path d="M15 10H37M30 10V15M35 10V16"/><g stroke-dasharray="3.2 3"><circle cx="9" cy="29" r="6"/><path d="M15 29H37M30 29V34M35 29V35"/></g></g></svg>
         <span class="num">Step 01</span>
         <h2 id="s1">It starts quietly</h2>
+        <p class="gist">Keys whose public key is known get computed, the largest accounts first.</p>
         <p>Each key costs time or money to compute, so the largest accounts whose public key is known go first. A computed key signs exactly as the owner does: nobody can tell a theft from a transfer.</p>
+        <button class="toggle" type="button" aria-expanded="false" data-more="More" data-less="Less">More</button>
       </section>
       <section class="step" aria-labelledby="s2">
         <svg class="step-icon" viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="13" width="7.5" height="14" rx="1"/><rect x="12.5" y="13" width="7.5" height="14" rx="1"/><rect x="23.5" y="13" width="7.5" height="14" rx="1"/><path d="M9 20H12.5M20 20H23.5M31 20H38M35 16.5L38.5 20L35 23.5"/></g></svg>
         <span class="num">Step 02</span>
         <h2 id="s2">The chain keeps running</h2>
+        <p class="gist">No off switch: nothing in the protocol stops the thefts until a fork is ready.</p>
         <p>There is no off switch: blocks keep coming. Even halting finality would take the keys behind about a third of all staked ETH. Nothing in the protocol stops the thefts until a fork is ready.</p>
+        <button class="toggle" type="button" aria-expanded="false" data-more="More" data-less="Less">More</button>
       </section>
       <section class="step" aria-labelledby="s3">
         <svg class="step-icon" viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g><path d="M20 3V37M15 5L20 10L25 5M15 35L20 30L25 35"/></g><g transform="rotate(60 20 20)"><path d="M20 3V37M15 5L20 10L25 5M15 35L20 30L25 35"/></g><g transform="rotate(120 20 20)"><path d="M20 3V37M15 5L20 10L25 5M15 35L20 30L25 35"/></g></g></svg>
         <span class="num">Step 03 · The fork</span>
         <h2 id="s3">The freeze</h2>
+        <p class="gist">A hard fork refuses ordinary accounts’ signatures. No rollback in the current draft.</p>
         <p>A hard fork refuses the signatures ordinary accounts use (secp256k1) from a set time on, and removes ecRecover, the check contracts use for them. The current draft, <span class="nb">EIP-8425</span>, does not roll back: what was taken before is very likely gone.</p>
         <p class="when">When, our estimate: days after the thefts are recognised, if the fork is built and tested beforehand; weeks to months as things stand.</p>
+        <button class="toggle" type="button" aria-expanded="false" data-more="More" data-less="Less">More</button>
       </section>
       <section class="step" aria-labelledby="s4">
         <svg class="step-icon" viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="20" r="3.5"/><circle cx="14" cy="20" r="3.5"/><circle cx="23" cy="20" r="3.5"/><path d="M29.5 3V13.5M29.5 26.5V37"/><circle cx="35.5" cy="20" r="3.5"/></g></svg>
         <span class="num">Step 04</span>
         <h2 id="s4">The queue</h2>
+        <p class="gist">Frozen accounts come back one at a time, each with a proof: by the draft’s numbers, about 29,000 a day.</p>
         <p>Frozen accounts come back one at a time, each with a proof that its owner knows the recovery phrase. By the draft’s numbers a proof is 223 KB and its transaction about 14.3 million gas: at today’s block size (60 million gas) four fill a block, some 29,000 accounts a day. A million accounts take about five weeks.</p>
         <p class="when">An account made from an imported private key can’t make the proof, and a hardware wallet may have no prover.</p>
+        <button class="toggle" type="button" aria-expanded="false" data-more="More" data-less="Less">More</button>
       </section>
     </div>
 
-    <div class="row">
+    <div class="colheads" aria-hidden="true">
+      <span><svg class="col-icon" viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="10" r="6"/><path d="M15 10H37M30 10V15M35 10V16"/><g stroke-dasharray="3.2 3"><circle cx="9" cy="29" r="6"/><path d="M15 29H37M30 29V34M35 29V35"/></g></g></svg><b>1</b> Quietly</span>
+      <span><svg class="col-icon" viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="13" width="7.5" height="14" rx="1"/><rect x="12.5" y="13" width="7.5" height="14" rx="1"/><rect x="23.5" y="13" width="7.5" height="14" rx="1"/><path d="M9 20H12.5M20 20H23.5M31 20H38M35 16.5L38.5 20L35 23.5"/></g></svg><b>2</b> Running</span>
+      <span><svg class="col-icon" viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g><path d="M20 3V37M15 5L20 10L25 5M15 35L20 30L25 35"/></g><g transform="rotate(60 20 20)"><path d="M20 3V37M15 5L20 10L25 5M15 35L20 30L25 35"/></g><g transform="rotate(120 20 20)"><path d="M20 3V37M15 5L20 10L25 5M15 35L20 30L25 35"/></g></g></svg><b>3</b> Freeze</span>
+      <span><svg class="col-icon" viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="20" r="3.5"/><circle cx="14" cy="20" r="3.5"/><circle cx="23" cy="20" r="3.5"/><path d="M29.5 3V13.5M29.5 26.5V37"/><circle cx="35.5" cy="20" r="3.5"/></g></svg><b>4</b> Queue</span>
+    </div>
+
+    <div class="row chain">
       <div class="lane"><h3>The chain</h3></div>
-      <div class="cell"><span class="at">Step 01 · It starts quietly</span>Blocks as usual. Thefts look like ordinary transfers.</div>
-      <div class="cell"><span class="at">Step 02 · The chain keeps running</span>Blocks keep coming, and so do thefts.</div>
-      <div class="cell"><span class="at">Step 03 · The freeze</span>Ordinary accounts’ signatures refused, ecRecover gone. No rollback in the current draft.</div>
-      <div class="cell"><span class="at">Step 04 · The queue</span>Recovery proofs, four to a block at today’s 60 million gas.</div>
+      <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="say">Blocks as usual. Thefts look like ordinary transfers.</span></div>
+      <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="say">Blocks keep coming, and so do thefts.</span></div>
+      <div class="cell"><span class="at">Step 03 · The freeze</span><span class="say">Ordinary accounts’ signatures refused, ecRecover gone. No rollback in the current draft.</span></div>
+      <div class="cell"><span class="at">Step 04 · The queue</span><span class="say">Recovery proofs, four to a block at today’s 60 million gas.</span></div>
     </div>
 
     <div class="row">
       <div class="lane"><h3><svg class="sig c-lamp" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Key account that has signed</h3><p>It has sent a transaction or signed a message, so its public key is known: exposed, in the check’s words. An account upgraded with <span class="nb">EIP-7702</span> belongs here too: its delegation takes no power from the key.</p></div>
-      <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Can be taken</span>Its private key can be computed from the public key.</div>
-      <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Can be taken</span>Until the freeze.</div>
-      <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state c-slate"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg>Frozen</span>Its own key can no longer sign: what’s left can’t move, and what was taken stays taken. The exception is an <span class="nb">EIP-7702</span> delegation: it stays callable, so any other key its code accepts keeps working, a thief’s included, until the owner’s proof replaces that code.</div>
-      <div class="cell"><span class="at">Step 04 · The queue</span><span class="state c-ink"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg>Back after a proof</span>A proof of its recovery phrase puts new wallet code, with a new kind of key, at the same address. With only a private key and no phrase, there is no way back. Nor if a thief put wallet code on the address before the freeze: the draft ends recovery there.</div>
+      <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Can be taken</span><span class="say">Its private key can be computed from the public key.</span></div>
+      <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Can be taken</span><span class="say">Until the freeze.</span></div>
+      <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state c-slate"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg>Frozen</span><span class="say">Its own key can no longer sign: what’s left can’t move, and what was taken stays taken. The exception is an <span class="nb">EIP-7702</span> delegation: it stays callable, so any other key its code accepts keeps working, a thief’s included, until the owner’s proof replaces that code.</span></div>
+      <div class="cell"><span class="at">Step 04 · The queue</span><span class="state c-ink"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg>Back after a proof</span><span class="say">A proof of its recovery phrase puts new wallet code, with a new kind of key, at the same address. With only a private key and no phrase, there is no way back. Nor if a thief put wallet code on the address before the freeze: the draft ends recovery there.</span></div>
+      <button class="toggle" type="button" aria-expanded="false" data-more="What happens, step by step" data-less="Show less">What happens, step by step</button>
     </div>
 
     <div class="row">
       <div class="lane"><h3><svg class="sig c-glacier" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="0.5" width="4" height="15" rx="1" fill="currentColor" transform="rotate(45 8 8)"/></svg>Key account that has never signed</h3><p>No transaction sent, no message signed: only its address is known, and that is a hash.</p></div>
-      <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state c-glacier"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="0.5" width="4" height="15" rx="1" fill="currentColor" transform="rotate(45 8 8)"/></svg>Not known</span>No public key to compute from.</div>
-      <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state c-glacier"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="0.5" width="4" height="15" rx="1" fill="currentColor" transform="rotate(45 8 8)"/></svg>Not known</span>Until it signs anything: the first signature reveals the key.</div>
-      <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state c-slate"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg>Frozen</span>Frozen like every key account, with all it holds.</div>
-      <div class="cell"><span class="at">Step 04 · The queue</span><span class="state c-ink"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg>Back after a proof</span>The same queue and the same proof. Until then it holds only while it never signs.</div>
+      <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state c-glacier"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="0.5" width="4" height="15" rx="1" fill="currentColor" transform="rotate(45 8 8)"/></svg>Not known</span><span class="say">No public key to compute from.</span></div>
+      <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state c-glacier"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="0.5" width="4" height="15" rx="1" fill="currentColor" transform="rotate(45 8 8)"/></svg>Not known</span><span class="say">Until it signs anything: the first signature reveals the key.</span></div>
+      <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state c-slate"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg>Frozen</span><span class="say">Frozen like every key account, with all it holds.</span></div>
+      <div class="cell"><span class="at">Step 04 · The queue</span><span class="state c-ink"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg>Back after a proof</span><span class="say">The same queue and the same proof. Until then it holds only while it never signs.</span></div>
+      <button class="toggle" type="button" aria-expanded="false" data-more="What happens, step by step" data-less="Show less">What happens, step by step</button>
     </div>
 
     <div class="row">
       <div class="lane"><h3><svg class="sig c-lamp" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Smart account with a passkey</h3><p>A passkey signs for it. A passkey is an elliptic-curve key too, on another curve (<span class="nb">P-256</span>); this row assumes the same method computes it. The account stores the passkey’s public key from the day it’s set up, signed or not.</p></div>
-      <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Can be taken</span>Its private key can be computed from the stored public key.</div>
-      <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Can be taken</span>And past the freeze.</div>
-      <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Not frozen</span>The draft keeps passkey (<span class="nb">P-256</span>) checks, and some of these accounts, Coinbase Smart Wallet among them, can check passkeys in their own code, which removing a precompile doesn’t touch. A computed key keeps signing.</div>
-      <div class="cell"><span class="at">Step 04 · The queue</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Can still be taken</span>The recovery proof is for keys made from a recovery phrase, and a passkey isn’t one. The draft’s answer is a second signature of another kind, required with the passkey’s, and required before the passkey’s key is computed: after that, a thief can change the account’s rules too.</div>
+      <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Can be taken</span><span class="say">Its private key can be computed from the stored public key.</span></div>
+      <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Can be taken</span><span class="say">And past the freeze.</span></div>
+      <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Not frozen</span><span class="say">The draft keeps passkey (<span class="nb">P-256</span>) checks, and some of these accounts, Coinbase Smart Wallet among them, can check passkeys in their own code, which removing a precompile doesn’t touch. A computed key keeps signing.</span></div>
+      <div class="cell"><span class="at">Step 04 · The queue</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Can still be taken</span><span class="say">The recovery proof is for keys made from a recovery phrase, and a passkey isn’t one. The draft’s answer is a second signature of another kind, required with the passkey’s, and required before the passkey’s key is computed: after that, a thief can change the account’s rules too.</span></div>
+      <button class="toggle" type="button" aria-expanded="false" data-more="What happens, step by step" data-less="Show less">What happens, step by step</button>
     </div>
 
     <div class="row">
       <div class="lane"><h3><svg class="sig c-lamp" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Safe or smart account with key owners</h3><p>Its owners are key accounts. Every owner who has signed for it has a known public key.</p></div>
-      <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Can be taken</span>Once enough owners’ keys to meet the threshold can be computed.</div>
-      <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Can be taken</span>Until the freeze.</div>
-      <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state c-slate"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg>Locked · tested</span>It checks its owners with ecRecover, so no owner’s signature counts any more.</div>
-      <div class="cell"><span class="at">Step 04 · The queue</span><span class="state c-ink"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg>Back after proofs</span>Once enough owners have recovered their own addresses and act from them; that last part is tested. Safe and Kernel allow it; an account that only takes signatures has no way back.</div>
+      <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Can be taken</span><span class="say">Once enough owners’ keys to meet the threshold can be computed.</span></div>
+      <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Can be taken</span><span class="say">Until the freeze.</span></div>
+      <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state c-slate"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg>Locked · tested</span><span class="say">It checks its owners with ecRecover, so no owner’s signature counts any more.</span></div>
+      <div class="cell"><span class="at">Step 04 · The queue</span><span class="state c-ink"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg>Back after proofs</span><span class="say">Once enough owners have recovered their own addresses and act from them; that last part is tested. Safe and Kernel allow it; an account that only takes signatures has no way back.</span></div>
+      <button class="toggle" type="button" aria-expanded="false" data-more="What happens, step by step" data-less="Show less">What happens, step by step</button>
     </div>
 
     <div class="row">
       <div class="lane"><h3><svg class="sig c-lamp" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg><svg class="sig c-clear" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Safe whose threshold needs a hash-based owner</h3><p>Key owners and at least one hash-based owner; the key owners can’t meet the threshold alone.</p></div>
-      <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state c-clear"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Keys alone can’t sign</span>Computed keys don’t meet the threshold.</div>
-      <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state c-clear"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Keys alone can’t sign</span>Still, until the freeze.</div>
-      <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state c-slate"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg>Locked · tested</span>Unless the hash-based owners alone meet the threshold.</div>
-      <div class="cell"><span class="at">Step 04 · The queue</span><span class="state c-ink"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg>Back after proofs</span>Once enough key owners have recovered their addresses and act from them; that last part is tested.</div>
+      <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state c-clear"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Keys alone can’t sign</span><span class="say">Computed keys don’t meet the threshold.</span></div>
+      <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state c-clear"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Keys alone can’t sign</span><span class="say">Still, until the freeze.</span></div>
+      <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state c-slate"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg>Locked · tested</span><span class="say">Unless the hash-based owners alone meet the threshold.</span></div>
+      <div class="cell"><span class="at">Step 04 · The queue</span><span class="state c-ink"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg>Back after proofs</span><span class="say">Once enough key owners have recovered their addresses and act from them; that last part is tested.</span></div>
+      <button class="toggle" type="button" aria-expanded="false" data-more="What happens, step by step" data-less="Show less">What happens, step by step</button>
     </div>
 
     <div class="row">
       <div class="lane"><h3><svg class="sig c-clear" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Safe or smart account with hash-based owners only</h3><p>Every owner checks a hash-based signature. Winterlock’s owners are this kind: test networks only, unaudited.</p></div>
-      <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state c-clear"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Nothing to compute</span>Elliptic-curve keys give nothing to sign with.</div>
-      <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state c-clear"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Nothing to compute</span>The same.</div>
-      <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state c-clear"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Keeps working · tested</span>No ecRecover in its owners’ checks. Someone with an account on a new kind of key has to send the transaction and pay for it.</div>
-      <div class="cell"><span class="at">Step 04 · The queue</span><span class="state c-clear"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>No proof needed</span>Nothing to recover.</div>
+      <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state c-clear"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Nothing to compute</span><span class="say">Elliptic-curve keys give nothing to sign with.</span></div>
+      <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state c-clear"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Nothing to compute</span><span class="say">The same.</span></div>
+      <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state c-clear"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Keeps working · tested</span><span class="say">No ecRecover in its owners’ checks. Someone with an account on a new kind of key has to send the transaction and pay for it.</span></div>
+      <div class="cell"><span class="at">Step 04 · The queue</span><span class="state c-clear"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>No proof needed</span><span class="say">Nothing to recover.</span></div>
+      <button class="toggle" type="button" aria-expanded="false" data-more="What happens, step by step" data-less="Show less">What happens, step by step</button>
     </div>
   </div>
 
@@ -320,8 +375,8 @@ footer a { color: var(--slate); }
     <a class="button primary" href="../check/">Check an address</a>
   </section>
 
-  <section class="sources" aria-labelledby="sources-title">
-    <h2 id="sources-title" class="num">What this rests on</h2>
+  <details class="sources" open>
+    <summary><h2 id="sources-title" class="num">What this rests on</h2></summary>
     <ol>
       <li>Vitalik Buterin, <a href="https://ethresear.ch/t/how-to-hard-fork-to-save-most-users-funds-in-a-quantum-emergency/18901" rel="noopener noreferrer">“How to hard-fork to save most users’ funds in a quantum emergency”</a>, ethresear.ch, 9 March 2024. Its first step was a rollback: “Revert all blocks after the first block where it’s clear that large-scale theft is happening.”</li>
       <li><a href="https://eips.ethereum.org/EIPS/eip-8425" rel="noopener noreferrer">EIP-8425, “Quantum Freeze and Account Recovery”</a>, a draft created 27 September 2026, as it stood on 6 December: secp256k1 signatures refused, ecRecover removed, recovery by a proof of the wallet seed. A proof is 222,668 bytes; verifying it costs 2,000,000 gas, and its bytes bring the transaction to about 14.3 million. Proving took 17 min 38 s and 7 GB on an Apple M2 Max; a hardware wallet may have no prover. It keeps P-256 checks: “P-256 alone remains vulnerable to quantum forgery.” Existing EIP-7702 delegations “remain callable”. “Users may be unable to withdraw assets if the only withdrawal path relies on ecRecover.” Activating it is “a separate decision”, <a href="https://ethereum-magicians.org/t/eip-8425-quantum-freeze-and-account-recovery/29770" rel="noopener noreferrer">disputed in its discussion</a>.</li>
@@ -332,7 +387,7 @@ footer a { color: var(--slate); }
       <li>The rows about Safes and smart accounts leave out modules, which can move an account’s funds without its owners.</li>
       <li>Our estimates: which keys go first, and how long a fork takes.</li>
     </ol>
-  </section>
+  </details>
 </main>
 
 <footer>
@@ -345,5 +400,13 @@ footer a { color: var(--slate); }
   </div>
 </footer>
 
+<script>
+for (const b of document.querySelectorAll("button.toggle")) b.addEventListener("click", () => {
+  const box = b.closest(".row, .step"), open = box.classList.toggle("open");
+  b.setAttribute("aria-expanded", open);
+  b.textContent = open ? b.dataset.less : b.dataset.more;
+});
+if (matchMedia("(max-width: 60rem)").matches) document.querySelector("details.sources").removeAttribute("open");
+</script>
 </body>
 </html>
