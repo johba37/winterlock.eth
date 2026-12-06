@@ -2,7 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {LibClone} from "solady/utils/LibClone.sol";
-import {CombinedOwner} from "./CombinedOwner.sol";
+import {ICombinedOwner} from "./ICombinedOwner.sol";
 
 /// @title CombinedOwnerFactory
 /// @notice Creates CombinedOwners as minimal proxies of one implementation: an ERC-1167 proxy with the first main key's
@@ -14,14 +14,14 @@ import {CombinedOwner} from "./CombinedOwner.sol";
 ///         Status: research prototype. Unaudited. Not for real funds. Testnet only.
 contract CombinedOwnerFactory {
     /// The implementation every owner from this factory delegates to
-    CombinedOwner public immutable IMPLEMENTATION;
+    ICombinedOwner public immutable IMPLEMENTATION;
 
     event OwnerCreated(address indexed owner, address verifier, bytes32 indexed key);
 
     error InvalidImplementation();
     error InvalidKey();
 
-    constructor(CombinedOwner implementation) {
+    constructor(ICombinedOwner implementation) {
         // an implementation, not a proxy of one: its IMPLEMENTATION is itself
         if (address(implementation).code.length == 0 || implementation.IMPLEMENTATION() != address(implementation)) {
             revert InvalidImplementation();
@@ -63,6 +63,6 @@ contract CombinedOwnerFactory {
         bytes calldata signature
     ) external returns (address owner) {
         owner = deploy(verifier, key);
-        CombinedOwner(owner).enroll(safe, 0, root, height, start, signature);
+        ICombinedOwner(owner).enroll(safe, 0, root, height, start, signature);
     }
 }

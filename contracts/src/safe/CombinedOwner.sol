@@ -5,6 +5,7 @@ import {IClaimChecker} from "../protocol/IClaimChecker.sol";
 import {ProofCheck} from "../protocol/ProofCheck.sol";
 import {IWotsVerifier} from "../interfaces/IWotsVerifier.sol";
 import {WotsVerifier} from "../WotsVerifier.sol";
+import {ICombinedOwner} from "./ICombinedOwner.sol";
 
 /// The one Safe function the approved kind reads (Safe v1.3.0 to v1.5.0): set by SignMessageLib.signMessage
 interface ISafeSignedMessages {
@@ -50,7 +51,9 @@ interface ISafeSignedMessages {
 /// Devices. certifyDevice(device, generation, verifier, key, signature) and revokeDevice(device, generation, signature),
 ///   signed by the main key, as in v2 with the device's verifier added: the generation of a certificate is the stored
 ///   one plus one, so an old certificate can't come back; what a device signed or certified counts only while it is
-///   active at the generation it was signed under. The main key is device 0, at its own generation.
+///   active at the generation it was signed under. The main key is device 0, at its own generation. Certificates and
+///   revocations also bind the main key's generation, so a reset ends those signed but not yet sent, even when it
+///   keeps the key.
 ///
 /// Nonce binding (D2, D4), signatures and enrolment as in WinterlockOwner v2 (its notice), with the key signatures in
 ///   the form above:
@@ -65,7 +68,7 @@ interface ISafeSignedMessages {
 ///
 /// @dev Status: research prototype. Unaudited. Not for real funds. Testnet only. Hash sizes up to 24 bytes (one slot
 ///      per tree). Supports Safe v1.3.0 and later (EIP-712 domain with chain id); checked against v1.4.1 and v1.5.0.
-contract CombinedOwner {
+contract CombinedOwner is ICombinedOwner {
     /// Keys per nonce: slot 0 signs, slot 1 is reserved for a replacement or cancellation (D4).
     uint256 public constant SLOTS = 2;
     /// Largest operation tree.
@@ -165,18 +168,6 @@ contract CombinedOwner {
         uint16 generation;
     }
 
-    event Updated(uint64 indexed updates, address verifier, bytes32 key, address checker, bool reset);
-    event DeviceCertified(uint8 indexed device, uint16 generation, address verifier, bytes32 key);
-    event DeviceRevoked(uint8 indexed device, uint16 generation);
-    event Enrolled(
-        address indexed safe, uint8 indexed device, uint16 generation, bytes32 root, uint8 height, uint64 start
-    );
-
-    error InvalidConfig();
-    error InvalidUpdate();
-    error InvalidCertificate();
-    error InvalidRevocation();
-
     /// The implementation, for one WOTS parameter set. The members' main keys come with their proxies
     /// (CombinedOwnerFactory).
     constructor(uint256 params, IWotsVerifier wotsVerifier) {
@@ -260,19 +251,23 @@ contract CombinedOwner {
             keccak256(abi.encode(UPDATE_DOMAIN, block.chainid, address(this), updates, verifier, key, checker, reset));
     }
 
-    /// What the main key signs to certify `key`, checked by `verifier`, as device `device`'s key from `generation` on,
-    /// on this chain
-    function deviceDigest(uint8 device, uint16 generation, address verifier, bytes32 key)
+    /// What the main key, at its generation `mainGeneration`, signs to certify `key`, checked by `verifier`, as device
+    /// `device`'s key from `generation` on, on this chain
+    function deviceDigest(uint16 mainGeneration, uint8 device, uint16 generation, address verifier, bytes32 key)
         public
         view
         returns (bytes32)
     {
-        return keccak256(abi.encode(DEVICE_DOMAIN, block.chainid, address(this), device, generation, verifier, key));
+        return keccak256(
+            abi.encode(DEVICE_DOMAIN, block.chainid, address(this), mainGeneration, device, generation, verifier, key)
+        );
     }
 
-    /// What the main key signs to revoke device `device` at `generation` on this chain
-    function revocationDigest(uint8 device, uint16 generation) public view returns (bytes32) {
-        return keccak256(abi.encode(REVOCATION_DOMAIN, block.chainid, address(this), device, generation));
+    /// What the main key, at its generation `mainGeneration`, signs to revoke device `device` at `generation` on this
+    /// chain
+    function revocationDigest(uint16 mainGeneration, uint8 device, uint16 generation) public view returns (bytes32) {
+        return
+            keccak256(abi.encode(REVOCATION_DOMAIN, block.chainid, address(this), mainGeneration, device, generation));
     }
 
     /// What the device's key (the main key for device 0) signs to certify an operation tree of `device`, at
@@ -358,7 +353,8 @@ contract CombinedOwner {
     /// @param generation the device's stored generation plus one
     /// @param verifier the device key's verifier (it must have code)
     /// @param key the device's key, not zero
-    /// @param signature the main key's signature or claim of deviceDigest(device, generation, verifier, key)
+    /// @param signature the main key's signature or claim of deviceDigest(its generation, device, generation, verifier,
+    ///        key)
     function certifyDevice(uint8 device, uint16 generation, address verifier, bytes32 key, bytes calldata signature)
         external
     {
@@ -366,7 +362,9 @@ contract CombinedOwner {
         Device storage d = _devices[device];
         if (generation != (d.state & GENERATION_MASK) + 1) revert InvalidCertificate();
         MainKey memory m = _mainKey();
-        if (!_authorized(0, m.verifier, m.key, deviceDigest(device, generation, verifier, key), signature)) {
+        if (!_authorized(
+                0, m.verifier, m.key, deviceDigest(m.generation, device, generation, verifier, key), signature
+            )) {
             revert InvalidCertificate();
         }
         d.key = key;
@@ -378,14 +376,14 @@ contract CombinedOwner {
 
     /// Revokes device `device`, active at `generation`: its trees and its message signatures stop verifying. Anyone
     /// may send it; only a revocation of the main key counts.
-    /// @param signature the main key's signature or claim of revocationDigest(device, generation)
+    /// @param signature the main key's signature or claim of revocationDigest(its generation, device, generation)
     function revokeDevice(uint8 device, uint16 generation, bytes calldata signature) external {
         if (device == 0 || device > MAX_DEVICE) revert InvalidRevocation();
         Device storage d = _devices[device];
         uint256 state = d.state;
         if (state & (GENERATION_MASK | ACTIVE) != generation | ACTIVE) revert InvalidRevocation();
         MainKey memory m = _mainKey();
-        if (!_authorized(0, m.verifier, m.key, revocationDigest(device, generation), signature)) {
+        if (!_authorized(0, m.verifier, m.key, revocationDigest(m.generation, device, generation), signature)) {
             revert InvalidRevocation();
         }
         d.state = state ^ ACTIVE;

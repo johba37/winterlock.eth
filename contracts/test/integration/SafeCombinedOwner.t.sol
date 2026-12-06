@@ -5,7 +5,6 @@ import {console} from "forge-std/Test.sol";
 import {ISafe} from "safe-v1.5.0/interfaces/ISafe.sol";
 
 import {WinterlockOwner} from "../../src/safe/WinterlockOwner.sol";
-import {CombinedOwner} from "../../src/safe/CombinedOwner.sol";
 import {SafeOwnerDeployment} from "../../script/DeploySafeOwner.s.sol";
 import {WotsKey, Ops} from "../utils/WotsSigner.sol";
 import {StatelessKey, StatelessSigner} from "../utils/StatelessSigner.sol";
@@ -208,6 +207,11 @@ abstract contract SafeCombinedOwnerTest is CombinedOwnerBase {
         digest = _updateDigest(protocolVerifier, _pk(0), address(checker), true);
         cd = _updateCall(protocolVerifier, _pk(0), address(checker), true, _signed(0, digest), "");
         _log("update, reset with the same key (one signature, one device active)", _gas(address(owner), cd), cd.length);
+
+        // the leak case: a reset to another key, which signs too; no device is active any more
+        digest = _updateDigest(protocolVerifier, _pk(1), address(0), true);
+        cd = _updateCall(protocolVerifier, _pk(1), address(0), true, _signed(0, digest), _signed(1, digest));
+        _log("update, reset to another protocol key (two signatures)", _gas(address(owner), cd), cd.length);
     }
 
     /// A 1-of-1 Safe of the same release with a WinterlockOwner v2 of a leanSphincs-f key, enrolled; the gas of its

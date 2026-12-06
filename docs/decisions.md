@@ -2164,6 +2164,56 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
 - **Not tried:** who sends the transaction after the freeze. Only accounts on a new kind of key can, and the tests send from a plain address (and bundle from one). Modules, which can move an account's funds without its owners, are left out.
 - **The page:** `freeze/` on winterlock.eth walks six kinds of account (two key accounts, a passkey account, three kinds of Safe or smart account) through four steps: the first thefts, the chain running on, the freeze, the queue of recovery proofs. It is a scenario, not a plan. It cites Vitalik Buterin's 2024 post on a quantum-emergency hard fork, EIP-8425 as of 6 December 2026, the DAO fork, these tests, and its own arithmetic: at 60 million gas a block and EIP-8425's floor of 14,269,590 gas for a recovery transaction, four recoveries fit a block, about 28,800 a day. Its marks are the exposure check's signal lights, and its wording follows the check's rules (`exposure/DESIGN.md`).
 
+**2026-12-06: the combined owner** (`contracts/src/safe/CombinedOwner.sol`, `ICombinedOwner.sol`, `CombinedOwnerFactory.sol`, `contracts/src/protocol/StatelessVerifierAdapter.sol`; design `docs/notes/combined-owner.md`; tests `contracts/test/CombinedOwner.t.sol`, `integration/SafeCombinedOwner.t.sol`, `utils/CombinedOwnerHarness.sol`; trial `contracts/bench/combined/`)
+
+- **Why:** a member's owner should keep its address and its place in the Safe when the key type's parameters change, with the phrase offline and everyday signing on devices.
+  - `ProtocolKeyOwner` can replace its key at the same address, but it has no devices and no one-time keys.
+  - `WinterlockOwner` v2 has both, but its key type is fixed in its implementation and its key in its address.
+- **Decided by the user (2026-12-06):** build one owner with a replaceable main key and one-time device keys under it. Contracts first, then a Sepolia trial; the app, the board and the exposure check after that.
+- **The owner** (details and the reasons in the design note):
+  - **The main key** is a verifier and a key, plus an optional checker, as in `ProtocolKeyOwner`. It is device 0.
+    - The first main key is in the proxy's code, so the address follows from it and its verifier.
+    - `update(verifier, key, checker, reset, signature, newSignature)`: the current main key signs, and a new key or verifier signs the same digest.
+    - With `reset` false (new parameters, or naming a checker), the devices and all trees stay. With `reset` true (a leak), the main key's generation grows by one and every device is revoked, so everything the old key certified ends.
+  - **Devices** as in v2, except that each device's certificate names its verifier, which the owner stores with the device. Certificates and revocations also bind the main key's generation, so a reset ends those signed and not yet sent, even when it keeps the key (a gap found in review).
+  - **One-time keys:** v2's code unchanged (trees per Safe and device, the nonce binding, the shared WOTS verifier). `WotsVerifier` is unchanged.
+  - **Every key is called the way EIP-8141 calls a contract verifier** (`ProofCheck`). A verifier with SPHINCs-' interface, such as leanSphincs-f's, is reached through `StatelessVerifierAdapter`.
+  - **Claims:** once a checker is named, a claim stands in for the main key's signature everywhere except updates. Device keys' claims never count. What a wrong checker certified outlasts it; the remedy is a reset.
+- **Code size:** `CombinedOwner.sol` alone is compiled with 200 optimizer runs (8,747 bytes; a transfer costs about 185 gas more).
+  - At 1,000,000 runs it was 10,302 bytes, and its deployment on Sepolia used 16,152,631 gas of the 16,777,216 cap (EIP-7825), nearly all for its new state (EIP-8037).
+  - The factory and the tests import `ICombinedOwner`, and the tests deploy the owner from its artifact, so the 200-run setting stays with the one file and the tests run the deployed bytecode.
+  - The bytecode fixes every member's address; to be confirmed by the user before the app adopts the owner.
+- **Tests:**
+  - 10 unit tests, among them the adapter, devices with their verifiers, keep and reset (with a certificate and a revocation signed before a same-key reset and refused after it), the update's signatures (a device key can't update, the digest binds `reset` and the count), and claims.
+  - 6 Safe tests each on v1.4.1 and v1.5.0: one-time keys of the main key and of a device; the move from leanSphincs-f to the protocol key type with keep and with reset; an app's message; transfers after the freeze.
+  - The protocol key's signatures come from the same fixture as `ProtocolKeyOwner`'s; `owner-fixture.sh` now also runs these tests. The whole suite passes (535 tests).
+- **Gas** (each call a transaction of its own): Forge under today's mainnet rules (Prague and Osaka give the same; 1-of-1 Safe v1.4.1, trees of height 4), and Sepolia under Glamsterdam's (trial below; trees of height 10, transfers to an existing address):
+
+  | Transaction | Forge gas | Sepolia gas | Calldata (bytes, Forge / Sepolia) |
+  |---|---:|---:|---:|
+  | Transfer, one-time key of the main key | 155,018 | 187,993 | 2,116 / 2,244 |
+  | Transfer, one-time key of a device | 155,110 | 188,063 | 2,116 / 2,244 |
+  | Transfer, v2 member key's tree, for comparison | 152,729 | | 2,116 |
+  | Enrol the main key's tree, leanSphincs-f | 210,760 | 328,600 | 4,900 |
+  | Certify a device, leanSphincs-f | 210,650 | 374,482 | 4,868 |
+  | Update, leanSphincs-f to the protocol key, keep (two signatures) | 519,940 | 826,264 | 12,676 |
+  | Enrol the main key's tree, protocol key | 333,430 | 525,208 | 7,972 |
+  | Update, reset with the same key (one signature) | 334,440 | 527,256 | 8,004 |
+  | Update, reset to another protocol key (two signatures) | 642,370 | 1,022,872 | 15,748 |
+
+  - A transfer costs about 2,300 gas more than v2's member-key transfer: one cold storage read (the main key's generation, or the device's state) and the build for size.
+  - The adapter costs nothing measurable: a leanSphincs-f verification sent as a transaction used 209,180 gas through it and 210,510 directly, since the raw encoding saves more calldata than the extra call costs.
+
+- **On Sepolia (2026-12-06):** a 1-of-1 SafeL2 v1.4.1, `0x2C329ABA3982b5F717e99b29990cbB30304d52a1`, whose owner `0xF0d7eDA301c266c7AC3BCd570305D3B39104EB0e` started with a leanSphincs-f main key. Every step passed:
+  - transfers by the main key's tree and by a device's (the board's), a replayed signature refused, and an app's message signed by the device key (`isValidSignature` through the Safe);
+  - the main key moved to leanVM's leanSPHINCS (protocol key 0) with keep; both trees made before it then signed transfers;
+  - a reset with the same key: both trees refused, and a device certificate the key signed before the reset refused after it; a new tree of the new generation signed;
+  - the leak case, a reset to protocol key 1 that both keys signed: the previous tree refused, a tree of key 1 signed.
+  - Contracts: the implementation `0x85c416d75C20258Eb33450417AA54c81E86C74cC` (13,757,348 gas to deploy), the factory `0x5625B9e35a443A6c4D9c39c42E8b7A3105128d53`, the adapter for the leanSphincs-f verifier `0xDba932c1D13f052770414C47D6d6c35a2348529f`, and the protocol trial's verifier `0xae98E4Dd5d1aDad296F4c8eE77Bd9cd53BD48BB6`.
+  - An earlier run the same day, before the review, used the 1,000,000-run build (implementation `0x587f9276EF104801d2C8c33f7229C264195D626c`, Safe `0x914Ac626F16255165949E4B386116B06B9d3ED8B`); its owner certifies devices with the old digest and is superseded.
+  - Gas paid for the run: 0.0000014 ETH, at Sepolia's gas prices that day.
+- **Trial tooling:** `bench/combined/rawtx.py` signs the trial's transactions in-process and sends them raw. `bench/safe/live.py` passes the deployer's key and the RPC URL to `cast` as arguments, which other users of the host can read in the process list.
+
 ## Integration notes: Kernel v3.3
 
 These come from `contracts/test/integration/KernelWinterlock.t.sol`, which has 13 tests.

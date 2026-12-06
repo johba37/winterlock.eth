@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Sepolia trial of the combined owner (docs/notes/combined-owner.md): a 1-of-1 Safe v1.4.1 (SafeL2) whose owner is a
-CombinedOwner with a leanSphincs-f main key, a device, and the main key's move to the protocol key type.
+CombinedOwner with a leanSphincs-f main key, a device, the main key's move to the protocol key type, and the resets.
 
-  keys       the leanSphincs-f main key and device key, and protocol key 0, of the trial's secret tag
+  keys       the leanSphincs-f main key and two device keys, and protocol keys 0 and 1, of the trial's secret tag
   deploy     the adapter for the leanSphincs-f verifier, the owner's implementation and factory, the protocol key type's
              verifier (the protocol trial's, if deployed), and the owner of the main key
   safe       the Safe, funded with 0.001 ETH
@@ -13,14 +13,18 @@ CombinedOwner with a leanSphincs-f main key, a device, and the main key's move t
   message    an app's message through the Safe's fallback handler, signed by the board's key (eth_call)
   keep       the main key moves to protocol key 0 and keeps what it certified: two signatures
   kept       nonce 2 by the board's tree and nonce 3 by the main key's tree, both made before the update
-  reset      protocol key 0 resets (the same key): the main key's generation becomes 1, the board is revoked
+  reset      protocol key 0 resets (the same key): the main key's generation becomes 1, the board is revoked; a
+             certificate of a second device that the key signed before the reset is refused after it (eth_call)
   ended      nonce 4: refused by the board's tree and by the main key's old tree (eth_call)
   renew      protocol key 0 enrols a tree of generation 1; nonce 4 by it
+  leak       the case of a leaked main key: a reset to protocol key 1, which signs too; generation 2
+  recover    nonce 5: refused by the main key's tree of generation 1 (eth_call); protocol key 1 enrols a tree of
+             generation 2, and nonce 5 by it
   balance    balances and what the trial spent
 Each transfer sends 0.0001 ETH back to the deployer. Each one-time key signs one SafeTx only (keys_used).
 
 Keys: the leanSphincs-f keys and the trees derive from keccak256("winterlock.combined-trial" | PROTOCOL_KEY_TAG) in
-CombinedSignerHelper on a LOCAL anvil; protocol key 0 is the protocol trial's key 0 (bench/protocol/trial.py), from
+CombinedSignerHelper on a LOCAL anvil; protocol keys 0 and 1 are the protocol trial's (bench/protocol/trial.py), from
 leanVM's signer with the tag in its environment. PROTOCOL_KEY_TAG, the deployer's key and the Alchemy key are in
 bench/bundlers/.env (git-ignored); none is printed, and none is put on a command line: transactions are signed in this
 process (rawtx.py).
@@ -68,10 +72,12 @@ UPDATE_TYPES = ["address", "bytes32", "address", "uint256", "bytes", "bytes"]
 ENROLL_SIG = "enroll(address,uint8,bytes32,uint8,uint64,bytes)"
 ENROLL_TYPES = ["address", "uint256", "bytes32", "uint256", "uint256", "bytes"]
 GS024 = "4753303234"  # "GS024", Safe's "invalid contract signature", as hex in a revert's data
+INVALID_CERTIFICATE = keccak256(b"InvalidCertificate()")[:4].hex()
 VALUE = 10**14  # 0.0001 ETH a transfer
 FUND = 10**15  # 0.001 ETH
 ANVIL_PORT = 8553
 BOARD = 1
+LAPTOP = 2
 
 
 def log(*a):
@@ -156,11 +162,11 @@ def helper():
     return _helper
 
 
-def protocol_sign(digests):
-    """Protocol key 0's public key and its signatures of `digests` as the owner takes them: [0x01][signature]"""
+def protocol_sign(digests, index=0):
+    """Protocol key `index`'s public key and its signatures of `digests` as the owner takes them: [0x01][signature]"""
     if not TAG:
         raise SystemExit("PROTOCOL_KEY_TAG missing: source bench/bundlers/.env first")
-    out = subprocess.run([SIGNER, "tagged", "0"] + [L.b2h(d) for d in digests], capture_output=True, text=True,
+    out = subprocess.run([SIGNER, "tagged", str(index)] + [L.b2h(d) for d in digests], capture_output=True, text=True,
                          env={**os.environ, "LEANSPHINCS_KEY_TAG": TAG})
     if out.returncode != 0:
         raise RuntimeError(L.redact(f"signer failed: {out.stderr.strip()[-400:]}"))
@@ -193,6 +199,19 @@ def update_digest(owner, verifier, key, checker, reset):
     return digest_of(owner, "updateDigest(uint64,address,bytes32,address,bool)",
                      ["uint256", "address", "bytes32", "address", "uint256"],
                      [updates, verifier, key, checker, int(reset)])
+
+
+def device_digest(owner, device, generation, verifier, key):
+    """What the main key, at its current generation, signs to certify a device key"""
+    return digest_of(owner, "deviceDigest(uint16,uint8,uint16,address,bytes32)",
+                     ["uint256", "uint256", "uint256", "address", "bytes32"],
+                     [main_key(owner)["generation"], device, generation, verifier, key])
+
+
+def certify_calldata(device, generation, verifier, key, signature):
+    return L.calldata("certifyDevice(uint8,uint16,address,bytes32,bytes)",
+                      ["uint256", "uint256", "address", "bytes32", "bytes"],
+                      [device, generation, verifier, key, signature])
 
 
 def tree_seed(owner, safe, device, generation, start=0):
@@ -250,6 +269,18 @@ def refused(to, data, what):
     raise AssertionError(f"{what}: accepted")
 
 
+def rejected(to, data, selector, what):
+    """eth_call that must revert with the owner's error `selector` (hex, 4 bytes)"""
+    try:
+        L.eth_call(to, data, sender=L.env("DEPLOYER_ADDRESS"))
+    except L.RpcError as e:
+        msg = str(e)
+        assert selector in msg, f"{what}: reverted, but not with 0x{selector}: {msg[:300]}"
+        log(f"  {what}: refused (0x{selector})")
+        return "0x" + selector
+    raise AssertionError(f"{what}: accepted")
+
+
 def sign_transfer(st, tree_name, nonce):
     """A transfer at `nonce` signed by the tree `tree_name` (st["trees"]), slot 0; each key signs one SafeTx only"""
     safe, owner = st["safe"]["address"], st["contracts"]["owner"]
@@ -297,8 +328,11 @@ def enrol(st, name, tree_name, label, device, generation, sign):
 def step_keys(st):
     h = helper()
     pk, _ = protocol_sign([])
-    st["keys"] = dict(main=h.public_key("main"), board=h.public_key("board"), protocol=pk)
-    log(f"  main {st['keys']['main']}, board {st['keys']['board']}, protocol key 0 {pk}")
+    pk1, _ = protocol_sign([], 1)
+    st["keys"] = dict(main=h.public_key("main"), board=h.public_key("board"), laptop=h.public_key("laptop"),
+                      protocol=pk, protocol1=pk1)
+    log(f"  main {st['keys']['main']}, board {st['keys']['board']}, laptop {st['keys']['laptop']}, protocol key 0 "
+        f"{pk}, protocol key 1 {pk1}")
 
 
 def step_deploy(st):
@@ -363,12 +397,9 @@ def step_transfer(st):
 def step_device(st):
     owner = st["contracts"]["owner"]
     adapter, board = st["contracts"]["adapter"], st["keys"]["board"]
-    d = digest_of(owner, "deviceDigest(uint8,uint16,address,bytes32)", ["uint256", "uint256", "address", "bytes32"],
-                  [BOARD, 1, adapter, board])
-    cd = L.calldata("certifyDevice(uint8,uint16,address,bytes32,bytes)",
-                    ["uint256", "uint256", "address", "bytes32", "bytes"],
-                    [BOARD, 1, adapter, board, helper().sign("main", d)])
-    transact(st, "certify_board", owner, cd, device_digest=L.b2h(d))
+    d = device_digest(owner, BOARD, 1, adapter, board)
+    transact(st, "certify_board", owner, certify_calldata(BOARD, 1, adapter, board, helper().sign("main", d)),
+             device_digest=L.b2h(d))
     dev = device_of(owner, BOARD)
     assert (dev["verifier"], dev["key"], dev["generation"], dev["active"]) == (adapter, board, 1, True), dev
     enrol(st, "enrol_board", "board1", "board", BOARD, 1, lambda dg: helper().sign("board", dg))
@@ -421,7 +452,12 @@ def step_reset(st):
     c = st["contracts"]
     pk = st["keys"]["protocol"]
     d = update_digest(c["owner"], c["protocol_verifier"], pk, L.ZERO, True)
-    _, (sig,) = protocol_sign([d])
+    # signed before the reset and never sent: a certificate of a second device
+    laptop = st["keys"]["laptop"]
+    unsent = device_digest(c["owner"], LAPTOP, 1, c["adapter"], laptop)
+    _, (sig, unsent_sig) = protocol_sign([d, unsent])
+    unsent_cd = certify_calldata(LAPTOP, 1, c["adapter"], laptop, unsent_sig)
+    L.eth_call(c["owner"], unsent_cd, sender=L.env("DEPLOYER_ADDRESS"))  # it would count before the reset
     cd = L.calldata(UPDATE_SIG, UPDATE_TYPES, [c["protocol_verifier"], pk, L.ZERO, 1, sig, b""])
     transact(st, "update_reset", c["owner"], cd, update_digest=L.b2h(d))
     m = main_key(c["owner"])
@@ -429,6 +465,8 @@ def step_reset(st):
     dev = device_of(c["owner"], BOARD)
     assert not dev["active"] and dev["generation"] == 1, dev
     log("  the main key is at generation 1; the board is revoked")
+    st["checks"]["unsent_certificate_after_reset"] = rejected(
+        c["owner"], unsent_cd, INVALID_CERTIFICATE, "a device certificate signed before the reset, sent after it")
 
 
 def step_ended(st):
@@ -444,6 +482,29 @@ def step_renew(st):
     run_transfer(st, "transfer_main_tree_generation_1", "main1", 4)
 
 
+def step_leak(st):
+    c = st["contracts"]
+    pk, pk1 = st["keys"]["protocol"], st["keys"]["protocol1"]
+    d = update_digest(c["owner"], c["protocol_verifier"], pk1, L.ZERO, True)
+    _, (old,) = protocol_sign([d])
+    _, (new,) = protocol_sign([d], 1)
+    cd = L.calldata(UPDATE_SIG, UPDATE_TYPES, [c["protocol_verifier"], pk1, L.ZERO, 1, old, new])
+    transact(st, "update_reset_new_key", c["owner"], cd, update_digest=L.b2h(d))
+    m = main_key(c["owner"])
+    assert (m["key"], m["updates"], m["generation"]) == (pk1, 3, 2), m
+    assert m["key"] != pk
+    log("  protocol key 1 is the main key, at generation 2")
+
+
+def step_recover(st):
+    safe = st["safe"]["address"]
+    t, _, blob = sign_transfer(st, "main1", 5)
+    st["checks"]["main1_after_leak"] = refused(safe, exec_calldata(t, blob),
+                                               "nonce 5 by the main key's tree of generation 1")
+    enrol(st, "enrol_main_protocol_key_1", "main2", "main", 0, 2, lambda d: protocol_sign([d], 1)[1][0])
+    run_transfer(st, "transfer_main_tree_generation_2", "main2", 5)
+
+
 def step_balance(st):
     safe = st["safe"]["address"]
     st["balances_wei"] = {"deployer": L.balance(L.env("DEPLOYER_ADDRESS")), "safe": L.balance(safe)}
@@ -456,7 +517,8 @@ def step_balance(st):
 
 STEPS = {"keys": step_keys, "deploy": step_deploy, "safe": step_safe, "enrol": step_enrol, "transfer": step_transfer,
          "device": step_device, "board": step_board, "message": step_message, "keep": step_keep, "kept": step_kept,
-         "reset": step_reset, "ended": step_ended, "renew": step_renew, "balance": step_balance}
+         "reset": step_reset, "ended": step_ended, "renew": step_renew, "leak": step_leak, "recover": step_recover,
+         "balance": step_balance}
 REPEATABLE = {"keys", "deploy", "safe", "message", "balance"}
 
 

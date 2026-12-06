@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {CombinedOwner} from "../../src/safe/CombinedOwner.sol";
+import {ICombinedOwner} from "../../src/safe/ICombinedOwner.sol";
 import {CombinedOwnerFactory} from "../../src/safe/CombinedOwnerFactory.sol";
 import {StatelessVerifierAdapter} from "../../src/protocol/StatelessVerifierAdapter.sol";
 import {IStatelessVerifier} from "../../src/interfaces/IStatelessVerifier.sol";
@@ -29,6 +29,9 @@ abstract contract CombinedOwnerBase is ProtocolKeyFixture {
     bytes4 internal constant INVALID = 0xffffffff;
     uint8 internal constant BOARD = 1;
     uint8 internal constant LAPTOP = 2;
+    /// The implementation's artifact: CombinedOwner is compiled with 200 optimizer runs (foundry.toml), and only from
+    /// its artifact does a test get that build
+    string internal constant OWNER_ARTIFACT = "CombinedOwner.sol:CombinedOwner";
 
     IWotsVerifier internal wots;
     /// The leanSphincs-f verifier (SPHINCs-' interface), and it called as EIP-8141 calls a verifier
@@ -36,10 +39,10 @@ abstract contract CombinedOwnerBase is ProtocolKeyFixture {
     StatelessVerifierAdapter internal adapter;
     /// leanVM's leanSPHINCS, the protocol key type
     address internal protocolVerifier;
-    CombinedOwner internal impl;
+    ICombinedOwner internal impl;
     CombinedOwnerFactory internal factory;
     MockClaimChecker internal checker;
-    CombinedOwner internal owner;
+    ICombinedOwner internal owner;
     StatelessKey internal mainSk;
     StatelessKey internal boardSk;
     StatelessKey internal laptopSk;
@@ -59,13 +62,14 @@ abstract contract CombinedOwnerBase is ProtocolKeyFixture {
         verifierF = SafeOwnerDeployment.deployVerifierF();
         protocolVerifier = _deployVerifier();
         adapter = new StatelessVerifierAdapter(IStatelessVerifier(verifierF));
-        impl = new CombinedOwner(Ops.params(_p()), wots);
+        // from its artifact, which has settings of its own (foundry.toml); at the address `new` would give
+        impl = ICombinedOwner(vm.deployCode(OWNER_ARTIFACT, abi.encode(Ops.params(_p()), wots)));
         factory = new CombinedOwnerFactory(impl);
         checker = new MockClaimChecker();
         mainSk = StatelessSignerF.testKey("combined owner: main");
         boardSk = StatelessSignerF.testKey("combined owner: board");
         laptopSk = StatelessSignerF.testKey("combined owner: laptop");
-        owner = CombinedOwner(factory.deploy(address(adapter), _pub(mainSk)));
+        owner = ICombinedOwner(factory.deploy(address(adapter), _pub(mainSk)));
     }
 
     function _pub(StatelessKey memory sk) internal pure returns (bytes32) {
@@ -89,7 +93,7 @@ abstract contract CombinedOwnerBase is ProtocolKeyFixture {
         bytes memory oldSig,
         bytes memory newSig
     ) internal pure returns (bytes memory) {
-        return abi.encodeCall(CombinedOwner.update, (verifier, key, chk, reset, oldSig, newSig));
+        return abi.encodeCall(ICombinedOwner.update, (verifier, key, chk, reset, oldSig, newSig));
     }
 
     /// The update digest for the owner's next update
@@ -113,12 +117,22 @@ abstract contract CombinedOwnerBase is ProtocolKeyFixture {
         view
         returns (bytes memory)
     {
-        return abi.encodeCall(CombinedOwner.certifyDevice, (device, generation, address(adapter), _pub(sk), sig));
+        return abi.encodeCall(ICombinedOwner.certifyDevice, (device, generation, address(adapter), _pub(sk), sig));
     }
 
-    /// What the main key signs to certify a leanSphincs-f device key
+    /// The main key's generation
+    function _mainGeneration() internal view returns (uint16 generation) {
+        (,,,, generation) = owner.mainKey();
+    }
+
+    /// What the main key, at its current generation, signs to certify a leanSphincs-f device key
     function _deviceDigest(uint8 device, uint16 generation, StatelessKey memory sk) internal view returns (bytes32) {
-        return owner.deviceDigest(device, generation, address(adapter), _pub(sk));
+        return owner.deviceDigest(_mainGeneration(), device, generation, address(adapter), _pub(sk));
+    }
+
+    /// What the main key, at its current generation, signs to revoke `device` at `generation`
+    function _revocationDigest(uint8 device, uint16 generation) internal view returns (bytes32) {
+        return owner.revocationDigest(_mainGeneration(), device, generation);
     }
 
     /// The first main key certifies `sk` as `device` at `generation`
@@ -155,7 +169,7 @@ abstract contract CombinedOwnerBase is ProtocolKeyFixture {
         returns (bytes memory)
     {
         // forge-lint: disable-next-line(unsafe-typecast)
-        return abi.encodeCall(CombinedOwner.enroll, (safe, device, t.root, uint8(t.height), start, sig));
+        return abi.encodeCall(ICombinedOwner.enroll, (safe, device, t.root, uint8(t.height), start, sig));
     }
 
     function _enroll(address safe, uint8 device, WotsKey memory t, uint64 start, bytes memory sig)

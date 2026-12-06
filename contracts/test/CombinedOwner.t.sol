@@ -2,7 +2,7 @@
 pragma solidity ^0.8.24;
 
 import {console} from "forge-std/Test.sol";
-import {CombinedOwner} from "../src/safe/CombinedOwner.sol";
+import {ICombinedOwner} from "../src/safe/ICombinedOwner.sol";
 import {CombinedOwnerFactory} from "../src/safe/CombinedOwnerFactory.sol";
 import {StatelessVerifierAdapter} from "../src/protocol/StatelessVerifierAdapter.sol";
 import {IWotsVerifier} from "../src/interfaces/IWotsVerifier.sol";
@@ -83,7 +83,7 @@ contract CombinedOwnerTest is CombinedOwnerBase {
     function _refusedUpdate(bytes memory cd) internal {
         (bool ok, bytes memory ret) = address(owner).call(cd);
         assertFalse(ok, "update taken");
-        assertEq(ret, abi.encodeWithSelector(CombinedOwner.InvalidUpdate.selector));
+        assertEq(ret, abi.encodeWithSelector(ICombinedOwner.InvalidUpdate.selector));
     }
 
     function _call(bytes memory cd) internal returns (bool ok) {
@@ -122,8 +122,8 @@ contract CombinedOwnerTest is CombinedOwnerBase {
     /// The implementation checks the parameter set and the WOTS verifier; the factory checks the implementation and
     /// the first main key; the adapter needs a verifier. Created with CREATE, as in WinterlockOwnerTest.
     function test_constructorChecks() public {
-        bytes memory invalidConfig = abi.encodeWithSelector(CombinedOwner.InvalidConfig.selector);
-        bytes memory code = type(CombinedOwner).creationCode;
+        bytes memory invalidConfig = abi.encodeWithSelector(ICombinedOwner.InvalidConfig.selector);
+        bytes memory code = vm.getCode(OWNER_ARTIFACT);
         // 32-byte hashes need two slots per tree
         assertEq(
             _create(abi.encodePacked(code, abi.encode(Ops.params(WotsParams(32, 560, 4, 0)), wots))), invalidConfig
@@ -170,7 +170,7 @@ contract CombinedOwnerTest is CombinedOwnerBase {
         (,,, active) = impl.devices(0);
         assertFalse(active);
         bytes32 digest = impl.updateDigest(0, address(adapter), _pub(mainSk), address(0), false);
-        vm.expectRevert(CombinedOwner.InvalidUpdate.selector);
+        vm.expectRevert(ICombinedOwner.InvalidUpdate.selector);
         impl.update(address(adapter), _pub(mainSk), address(0), false, _signF(mainSk, digest), "");
     }
 
@@ -242,32 +242,30 @@ contract CombinedOwnerTest is CombinedOwnerBase {
         assertFalse(_call(_certifyCall(0, 1, laptopSk, sig)));
         assertFalse(_call(_certifyCall(4, 1, laptopSk, sig)));
         assertFalse(
-            _call(abi.encodeCall(CombinedOwner.certifyDevice, (LAPTOP, 1, makeAddr("nothing"), _pub(laptopSk), sig)))
+            _call(abi.encodeCall(ICombinedOwner.certifyDevice, (LAPTOP, 1, makeAddr("nothing"), _pub(laptopSk), sig)))
         );
-        assertFalse(_call(abi.encodeCall(CombinedOwner.certifyDevice, (LAPTOP, 1, address(adapter), bytes32(0), sig))));
+        assertFalse(_call(abi.encodeCall(ICombinedOwner.certifyDevice, (LAPTOP, 1, address(adapter), bytes32(0), sig))));
         // the certificate names the verifier
         assertFalse(
-            _call(abi.encodeCall(CombinedOwner.certifyDevice, (LAPTOP, 1, protocolVerifier, _pub(laptopSk), sig)))
+            _call(abi.encodeCall(ICombinedOwner.certifyDevice, (LAPTOP, 1, protocolVerifier, _pub(laptopSk), sig)))
         );
         // a device key can't certify another
         assertFalse(_call(_certifyCall(LAPTOP, 1, laptopSk, _signF(boardSk, _deviceDigest(LAPTOP, 1, laptopSk)))));
         assertTrue(_call(_certifyCall(LAPTOP, 1, laptopSk, sig))); // control
 
-        bytes memory revocation = _signF(mainSk, owner.revocationDigest(BOARD, 1));
-        assertFalse(_call(abi.encodeCall(CombinedOwner.revokeDevice, (BOARD, 2, revocation))), "not at generation 2");
+        bytes memory revocation = _signF(mainSk, _revocationDigest(BOARD, 1));
+        assertFalse(_call(abi.encodeCall(ICombinedOwner.revokeDevice, (BOARD, 2, revocation))), "not at generation 2");
         assertFalse(
             _call(
-                abi.encodeCall(
-                    CombinedOwner.revokeDevice, (BOARD, 1, _signF(boardSk, owner.revocationDigest(BOARD, 1)))
-                )
+                abi.encodeCall(ICombinedOwner.revokeDevice, (BOARD, 1, _signF(boardSk, _revocationDigest(BOARD, 1))))
             ),
             "by the device itself"
         );
-        assertTrue(_call(abi.encodeCall(CombinedOwner.revokeDevice, (BOARD, 1, revocation))));
+        assertTrue(_call(abi.encodeCall(ICombinedOwner.revokeDevice, (BOARD, 1, revocation))));
         (v, k, g, active) = owner.devices(BOARD);
         assertEq(g, 1);
         assertFalse(active);
-        assertFalse(_call(abi.encodeCall(CombinedOwner.revokeDevice, (BOARD, 1, revocation))), "revoked already");
+        assertFalse(_call(abi.encodeCall(ICombinedOwner.revokeDevice, (BOARD, 1, revocation))), "revoked already");
         assertTrue(_certifyF(BOARD, 2, boardSk));
         (,, g, active) = owner.devices(BOARD);
         assertEq(g, 2);
@@ -344,7 +342,7 @@ contract CombinedOwnerTest is CombinedOwnerBase {
         bytes memory cd =
             _updateCall(protocolVerifier, _pk(0), address(0), false, _signF(mainSk, digest), _signed(0, digest));
         vm.expectEmit(address(owner));
-        emit CombinedOwner.Updated(1, protocolVerifier, _pk(0), address(0), false);
+        emit ICombinedOwner.Updated(1, protocolVerifier, _pk(0), address(0), false);
         assertTrue(_call(cd));
         _assertMainKey(protocolVerifier, _pk(0), address(0), 1, 0);
         _checkKept(mainTree, boardTree, oldMessage);
@@ -377,6 +375,10 @@ contract CombinedOwnerTest is CombinedOwnerBase {
     /// revoked and its trees end. Devices come back at their next generation, the main key's trees at its new one.
     function test_updateResets() public {
         (WotsKey memory mainTree, WotsKey memory boardTree) = _boardAndTrees();
+        // signed before the reset and never sent: a certificate of a second device and a revocation of the board's
+        // next generation
+        bytes memory unsentCertificate = _signF(mainSk, _deviceDigest(LAPTOP, 1, laptopSk));
+        bytes memory unsentRevocation = _signF(mainSk, _revocationDigest(BOARD, 2));
         bytes32 digest = _updateDigest(address(adapter), _pub(mainSk), address(0), true);
         assertTrue(_call(_updateCall(address(adapter), _pub(mainSk), address(0), true, _signF(mainSk, digest), "")));
         _assertMainKey(address(adapter), _pub(mainSk), address(0), 1, 1);
@@ -392,7 +394,20 @@ contract CombinedOwnerTest is CombinedOwnerBase {
         assertFalse(_certifyF(BOARD, 1, boardSk), "the old certificate");
         assertTrue(_certifyF(BOARD, 2, boardSk));
         assertFalse(_txValid(boardTree, BOARD, 0, safeA, 0), "a tree of generation 1");
+        _checkUnsentAfterReset(unsentCertificate, unsentRevocation);
         _checkMainTreesAfterReset(mainTree);
+    }
+
+    /// A reset with the same key ends what the main key signed before it and nobody sent yet
+    function _checkUnsentAfterReset(bytes memory certificate, bytes memory revocation) internal {
+        assertFalse(_call(_certifyCall(LAPTOP, 1, laptopSk, certificate)), "a certificate signed before the reset");
+        assertFalse(
+            _call(abi.encodeCall(ICombinedOwner.revokeDevice, (BOARD, 2, revocation))), "a revocation signed before it"
+        );
+        assertTrue(_certifyF(LAPTOP, 1, laptopSk), "signed after it");
+        assertTrue(
+            _call(abi.encodeCall(ICombinedOwner.revokeDevice, (BOARD, 2, _signF(mainSk, _revocationDigest(BOARD, 2)))))
+        );
     }
 
     function _checkMainTreesAfterReset(WotsKey memory mainTree) internal {
@@ -476,8 +491,8 @@ contract CombinedOwnerTest is CombinedOwnerBase {
         checker.set(key, next, true);
         _refusedUpdate(_updateCall(address(adapter), key, address(0), false, claim, ""));
 
-        checker.set(key, owner.revocationDigest(BOARD, 1), true);
-        assertTrue(_call(abi.encodeCall(CombinedOwner.revokeDevice, (BOARD, 1, claim))));
+        checker.set(key, _revocationDigest(BOARD, 1), true);
+        assertTrue(_call(abi.encodeCall(ICombinedOwner.revokeDevice, (BOARD, 1, claim))));
         (,,, bool active) = owner.devices(BOARD);
         assertFalse(active);
     }

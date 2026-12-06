@@ -19,7 +19,8 @@ contract CombinedSignerHelper {
     uint256 internal constant KEPT = 10;
     uint256 internal constant SLOTS = 2;
 
-    bytes32 internal constant SAFE_DOMAIN_TYPEHASH = keccak256("EIP712Domain(uint256 chainId,address verifyingContract)");
+    bytes32 internal constant SAFE_DOMAIN_TYPEHASH =
+        keccak256("EIP712Domain(uint256 chainId,address verifyingContract)");
     bytes32 internal constant SAFE_TX_TYPEHASH = keccak256(
         "SafeTx(address to,uint256 value,bytes data,uint8 operation,uint256 safeTxGas,uint256 baseGas,uint256 gasPrice,address gasToken,address refundReceiver,uint256 nonce)"
     );
@@ -42,8 +43,9 @@ contract CombinedSignerHelper {
         uint64 start,
         uint128 seed
     ) internal pure returns (WotsKey memory) {
-        bytes32 skSeed =
-            keccak256(abi.encode("winterlock.combined-trial.ops", tag, label, device, generation, chainId, safe, start));
+        bytes32 skSeed = keccak256(
+            abi.encode("winterlock.combined-trial.ops", tag, label, device, generation, chainId, safe, start)
+        );
         return WotsTree.create(_p(), seed, skSeed, HEIGHT, REAL);
     }
 
@@ -100,6 +102,8 @@ contract CombinedSignerHelper {
         hash = safeTxHash(chainId, safe, words);
         WotsKey memory t = _tree(tag, label, device, generation, chainId, safe, start, seed);
         uint256 keyIndex = (nonce - start) * SLOTS + slot;
+        // the signature's bytes, not hashed; the WOTS signature and the path have lengths the parameters fix
+        // forge-lint: disable-next-item(encode-packed-collision)
         data = abi.encodePacked(
             // forge-lint: disable-next-line(unsafe-typecast)
             uint8(slot),
