@@ -6,12 +6,14 @@ import {ISafe} from "safe-v1.5.0/interfaces/ISafe.sol";
 
 import {ProtocolKeyOwner} from "../../src/protocol/ProtocolKeyOwner.sol";
 import {ProtocolKeyOwnerFactory} from "../../src/protocol/ProtocolKeyOwnerFactory.sol";
+import {TransientClaimChecker} from "../../bench/protocol/TransientClaimChecker.sol";
 import {ProtocolKeyFixture, MockClaimChecker} from "../utils/ProtocolKeyFixture.sol";
 import {SafeHarness, SafeRelease, SafeTx, OwnerSignature, IERC1271} from "../utils/SafeHarness.sol";
 
 /// A ProtocolKeyOwner (leanVM's leanSPHINCS key, its contract verifier) as the owner of a Safe, on Safe v1.4.1 and
 /// v1.5.0: a transfer signed through the contract verifier, the same after the key named a checker but as a claim (a
-/// mock checker standing in for HASCLAIM), and an app's message through the fallback handler.
+/// mock checker standing in for HASCLAIM, and the Sepolia trial's checker, which proves the claim first), and an app's
+/// message through the fallback handler.
 abstract contract SafeProtocolKeyOwnerTest is ProtocolKeyFixture {
     using SafeHarness for ISafe;
 
@@ -88,6 +90,52 @@ abstract contract SafeProtocolKeyOwnerTest is ProtocolKeyFixture {
             vm.lastCallGas().gasTotalUsed
         );
         assertEq(recipient.balance, 1 ether);
+    }
+
+    /// The Sepolia trial's checker (bench/protocol/TransientClaimChecker.sol): once the key named it, a transfer with
+    /// the one-byte claim executes when the same call first proves the key's signature through the contract verifier,
+    /// as a proof frame would before the sender frame; without the proof, or with a proof of one bit off, it doesn't.
+    /// (A Forge test is one transaction, so the claim outlives the call here; on a network it ends with the transaction.)
+    function test_transientChecker() public {
+        TransientClaimChecker transient = new TransientClaimChecker(verifier);
+        owner.update(
+            verifier, pk0, address(transient), _signed(0, owner.updateDigest(0, verifier, pk0, address(transient))), ""
+        );
+        SafeTx memory t = SafeHarness.transfer(recipient, 1 ether, 0);
+        bytes32 digest = owner.messageDigest(safe.hash(t));
+        bytes memory exec = abi.encodeWithSignature(
+            "execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)",
+            t.to,
+            t.value,
+            t.data,
+            t.operation,
+            t.safeTxGas,
+            t.baseGas,
+            t.gasPrice,
+            t.gasToken,
+            t.refundReceiver,
+            _one(hex"02")
+        );
+        assertFalse(transient.hasClaim(pk0, digest));
+        vm.expectRevert(bytes("GS024"));
+        safe.exec(t, _one(hex"02"));
+
+        bytes memory signed = _signed(0, digest);
+        bytes memory proof = new bytes(signed.length - 1); // the bare signature, without the kind byte
+        for (uint256 i; i < proof.length; ++i) {
+            proof[i] = signed[i + 1];
+        }
+        proof[100] ^= 0x01;
+        vm.expectRevert(TransientClaimChecker.InvalidProof.selector);
+        transient.proveAndCall(pk0, digest, proof, address(safe), exec);
+        proof[100] ^= 0x01;
+        bytes memory result = transient.proveAndCall(pk0, digest, proof, address(safe), exec);
+        assertTrue(abi.decode(result, (bool)));
+        assertEq(recipient.balance, 1 ether);
+        console.log(
+            string.concat("Safe ", _version(), ": proveAndCall with the claim, transaction gas"),
+            vm.lastCallGas().gasTotalUsed
+        );
     }
 
     /// An app asks the Safe isValidSignature(appHash, ...): the fallback handler wraps it in a SafeMessage, the owner

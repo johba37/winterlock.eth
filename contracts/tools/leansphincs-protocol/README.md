@@ -32,3 +32,13 @@ signature logs `SIGN <key>:<digest>` and fails. After a change to a digest or to
 ```
 ./owner-fixture.sh    # runs the owner tests, signs what they ask for, until they ask for nothing new
 ```
+
+## Keys for a live trial
+
+`bench/protocol/trial.py` runs the owner on Sepolia with keys that must not follow from public labels. The signer's
+`tagged` mode derives key i from a secret tag, which it reads from `LEANSPHINCS_KEY_TAG` and never from its arguments,
+and prints the public key and its signatures of the given digests as JSON:
+
+```
+LEANSPHINCS_KEY_TAG=0x<32 bytes> signer/target/release/leansphincs-protocol-signer tagged <i> [<digest> ...]
+```

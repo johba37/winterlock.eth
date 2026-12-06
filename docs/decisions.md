@@ -2080,11 +2080,12 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
     - Naming a checker: claims count for exactly the key and digest the checker vouches for. The update can't be sent twice, and the signature path stays. A claim doesn't authorize an update, even one the checker vouches for. A halting checker costs 63,422 gas in the owner's frame.
     - Replacing the key: refused without the new key's signature, and with a verifier the new key can't sign through. After it, the old key neither signs nor updates, the new one signs, and the address stays.
     - What an update must carry.
-  - **Six Safe tests,** on v1.4.1 and v1.5.0, with a 1-of-1 Safe of the owner:
+  - **Eight Safe tests,** on v1.4.1 and v1.5.0, with a 1-of-1 Safe of the owner:
     - A transfer signed through the contract verifier, which is refused at the next nonce.
     - The same transfer as a claim, after the key named a mock checker; without the claim it is refused.
+    - The same with the Sepolia trial's checker (next entry): the claim counts once the same call has proved the signature, and a proof one bit off is refused.
     - An app's message through the fallback handler.
-  - **Signatures** come from leanVM's signer: 13 of them, by 2 keys, written by `owner-fixture.sh`.
+  - **Signatures** come from leanVM's signer: 14 of them, by 2 keys, written by `owner-fixture.sh`.
   - **The whole Forge suite:** 497 tests pass, 12 are skipped (the live-network ones), none fail. Lint is clean on the new files.
 - **Gas:**
   - `isValidSignature` with a signature: 107,391 in the owner's frame, the verifier's 95.5K among it.
@@ -2101,9 +2102,52 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - What `HASCLAIM` does outside a frame transaction is unspecified.
   - The tests' checker is a mock.
 - **Not done:**
-  - A deployment.
   - The app and the board: the key from the words, which waits for locked parameters.
   - The owner as an EIP-8141 sender.
+  - The deployment on Sepolia: the next entry.
+
+**2026-12-06: the protocol key owner, live on Sepolia** (`contracts/bench/protocol/trial.py`, `TransientClaimChecker.sol`; signer `tagged` mode)
+
+- **What ran:** a 1-of-1 Safe v1.4.1 (SafeL2) whose owner is a `ProtocolKeyOwner`, with two leanVM leanSPHINCS keys. Every step passed:
+  - A transfer signed by key 0 through the contract verifier executed. Its signatures were refused at the next nonce (GS024).
+  - The Safe accepted an app's message through its fallback handler (`0x1626ba7e`) and refused another message, both by `eth_call`.
+  - Key 0 named the trial's checker.
+  - A transfer with the one-byte claim was refused on its own. It executed when the checker proved key 0's signature first, in the same transaction.
+  - Keys 0 and 1 signed one update, and key 1 replaced key 0. The owner kept its address and its place in the Safe.
+  - After that, key 0's signature was refused and key 1's transfer executed. The Safe is at nonce 3.
+- **The trial's checker,** `TransientClaimChecker`, stands in for the one a key names after the fork.
+  - `prove` checks the key's signature through the contract verifier. The claim then holds for the rest of the transaction, in transient storage, as a proof frame's claim holds until the transaction ends.
+  - `proveAndCall` proves and then calls the Safe, in place of the frames that follow the proof frame.
+  - Unlike the tests' mock, nobody can set its answers, so naming it on a public network is safe.
+- **Keys:** owner key i comes from the secret `PROTOCOL_KEY_TAG` in `bench/bundlers/.env` (git-ignored), through leanVM's signer in `tagged` mode. The fixture's keys come from public labels, so anyone could sign with them.
+- **Addresses** (Sepolia; the shared contracts by CREATE2 through the deterministic deployment proxy, salts `Winterlock.protocol-trial.<name>.v1`):
+  - Contract verifier `0xae98E4Dd5d1aDad296F4c8eE77Bd9cd53BD48BB6`
+  - Owner implementation `0xB7902e67b13A1E359DB79D1B61E3C228EeBB15dC`, factory `0x25BFbD0564A7b687Ac3508F3A4b50cb9536cebD4`
+  - Trial checker `0xfA43036671a071652AE5a26A1BF246Ef763b05f9`
+  - Owner `0xef7771e890617ccf50Ff7FF8E01F69666Be4439E`, Safe `0xE47655A6F06bDF1E9D3ab09e7ec39329078ac529`
+- **Gas on Sepolia,** which runs Glamsterdam:
+
+  | Transaction | Gas | Calldata |
+  |---|---:|---:|
+  | Verifier, deployed (1,661 bytes of code) | 2,774,553 | |
+  | Implementation (3,556 bytes) | 5,707,316 | |
+  | Factory | 1,945,212 | |
+  | Trial checker | 1,917,326 | |
+  | The owner (a clone) | 369,198 | |
+  | The Safe | 1,260,461 | |
+  | Transfer, signed by key 0 (`0x5099…8241`) | 541,592 | 8,228 bytes |
+  | Naming the checker (`0x16a2…a601`) | 580,789 | 7,972 bytes |
+  | Transfer with the claim, through `proveAndCall` (`0xbbba…9ba3`) | 560,024 | 8,516 bytes |
+  | Replacing the key, two signatures (`0xc9b3…ad80`) | 1,020,824 | 15,716 bytes |
+  | Transfer, signed by key 1 (`0xa53f…dc7a`) | 541,592 | 8,228 bytes |
+
+  - The three transfers and the replacement each paid exactly 15,000 plus 64 per calldata byte. That is Glamsterdam's calldata floor (EIP-7976), so their execution doesn't show. Under today's mainnet rules Forge measures the signed transfer at 352,776.
+  - Naming the checker is above its floor (525,208) because it writes the owner's first storage, which Glamsterdam's state pricing charges more for.
+  - The trial paid 0.0000174 ETH in gas, at about 0.001 gwei. The deployer has 0.0361 ETH left.
+- **Not tried:**
+  - A real checker and proof frames: no network runs them yet.
+  - Safe's Transaction Service and app: the trial sends `execTransaction` itself. The Safe can be viewed read-only in app.safe.global.
+  - The app and the board.
 
 ## Integration notes: Kernel v3.3
 

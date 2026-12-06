@@ -2,6 +2,7 @@
 //!
 //! usage: leansphincs-protocol-signer diff <keys> <messages per key> <flips per signature> <out.json>
 //!        leansphincs-protocol-signer owner <out.json> <keys> [<key>:<digest> ...]
+//!        LEANSPHINCS_KEY_TAG=<32 bytes hex> leansphincs-protocol-signer tagged <key> [<digest> ...]
 //!
 //! `diff` writes, for each signature and for copies of it with one bit of the input flipped, the verifier's input
 //! (key | message | signature) and leanVM's own `verify` verdict: test/LeanSphincsProtocolVerifier.t.sol checks that
@@ -10,6 +11,11 @@
 //! `owner` writes the public keys of the first <keys> owner keys and their signatures of the given digests (32 bytes,
 //! hex): test/ProtocolKeyOwner.t.sol and test/integration/SafeProtocolKeyOwner.t.sol take their signatures from it.
 //! owner-fixture.sh asks the tests which digests they need.
+//!
+//! `tagged` prints, as JSON on stdout, the public key of key <key> of a secret tag and its signatures of the given
+//! digests, each checked with leanVM's `verify`: for live trials (bench/protocol/live.py), whose keys must not follow
+//! from public labels. Key i's secret is keccak256("leansphincs protocol vectors, tagged key" | tag | BE32(i)); the tag
+//! comes from the environment, never from the arguments.
 //!
 //! Everything is derived from fixed labels, so a run is reproducible: key i's secret is
 //! keccak256("leansphincs protocol vectors, key" | BE32(i)) (an owner key's: "..., owner key"), message j of key i
@@ -54,9 +60,11 @@ fn main() {
     match args.get(1).map(String::as_str) {
         Some("diff") if args.len() == 6 => diff(&args[2..]),
         Some("owner") if args.len() >= 4 => owner(&args[2..]),
+        Some("tagged") if args.len() >= 3 => tagged(&args[2..]),
         _ => panic!(
             "usage: leansphincs-protocol-signer diff <keys> <messages per key> <flips per signature> <out.json>\n       \
-             leansphincs-protocol-signer owner <out.json> <keys> [<key>:<digest> ...]"
+             leansphincs-protocol-signer owner <out.json> <keys> [<key>:<digest> ...]\n       \
+             LEANSPHINCS_KEY_TAG=<32 bytes hex> leansphincs-protocol-signer tagged <key> [<digest> ...]"
         ),
     }
 }
@@ -110,6 +118,41 @@ fn owner(args: &[String]) {
     );
     std::fs::write(&args[0], doc).unwrap();
     eprintln!("{keys} keys, {} signatures", signatures.len());
+}
+
+/// A tagged key's public key and its signatures of the given digests, as JSON on stdout
+fn tagged(args: &[String]) {
+    let tag = parse_hex32(
+        &std::env::var("LEANSPHINCS_KEY_TAG").expect("LEANSPHINCS_KEY_TAG: 32 bytes of hex"),
+    );
+    let index: u32 = args[0].parse().unwrap();
+    let mut data = b"leansphincs protocol vectors, tagged key".to_vec();
+    data.extend_from_slice(&tag);
+    data.extend_from_slice(&index.to_be_bytes());
+    let sk = keccak256::hash(&data);
+    let pk = key_gen(&sk);
+    let signatures: Vec<String> = args[1..]
+        .iter()
+        .map(|d| {
+            let digest = parse_hex32(d);
+            let sig = sign(&sk, &digest).to_bytes();
+            assert!(verify(
+                &pk,
+                &digest,
+                &LeanSphincsSignature::from_bytes(&sig)
+            ));
+            format!(
+                "{{\"digest\":\"{}\",\"signature\":\"{}\"}}",
+                hex(&digest),
+                hex(&sig)
+            )
+        })
+        .collect();
+    println!(
+        "{{\"commit\":\"{COMMIT}\",\"index\":{index},\"key\":\"{}\",\"signatures\":[{}]}}",
+        hex(&pk.to_bytes()),
+        signatures.join(",")
+    );
 }
 
 /// Signatures with and without a flipped bit, and leanVM's verdicts
