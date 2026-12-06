@@ -451,4 +451,76 @@ contract KernelWinterlockTest is Test {
         assertEq(recipient.balance, 0);
         assertEq(ep.getNonce(account, lane) & type(uint64).max, 0, "lane unused");
     }
+
+    // --- the freeze: ecRecover removed, as the draft EIP-8425 proposes ---
+
+    /// After the freeze a call to address 1 succeeds and returns no data
+    function _freeze() internal {
+        vm.mockCall(address(1), bytes(""), bytes(""));
+        (bool ok, bytes memory ret) =
+            address(1).staticcall(abi.encode(keccak256("m"), uint8(27), bytes32(uint256(1)), bytes32(uint256(2))));
+        assertTrue(ok);
+        assertEq(ret.length, 0, "ecRecover returns nothing");
+    }
+
+    /// A Kernel account whose root validator is Kernel's ECDSA validator, owned by OWNER_PK's address
+    function _ecdsaAccount() internal returns (address account) {
+        bytes memory init = abi.encodeCall(
+            Kernel.initialize,
+            (
+                ValidatorLib.validatorToIdentifier(KernelValidator(address(ecdsa))),
+                IHook(address(0)),
+                abi.encodePacked(vm.addr(OWNER_PK)),
+                hex"",
+                new bytes[](0)
+            )
+        );
+        account = address(factory.createAccount(init, bytes32(0)));
+        vm.deal(account, 10 ether);
+    }
+
+    /// An account whose owner is an elliptic-curve key: its operations execute before the freeze. After it the
+    /// validator's ecRecover returns nothing and Solady's recover reverts, so the EntryPoint refuses whatever the key
+    /// signs. Kernel's ECDSA validator is also the root hook, which lets the owner's own address call the account
+    /// directly: once EIP-8425's recovery has put code at the owner's address (modelled here by that address
+    /// calling), the account moves again. Nobody else can call it.
+    function test_freezeEcdsaRootLockedUntilOwnerRecovers() public {
+        address account = _ecdsaAccount();
+        PackedUserOperation memory op = Ops.build(account, ep.getNonce(account, 0), _transfer(1 ether), 400_000);
+        _ecdsaSign(op);
+        _send(op);
+        assertEq(recipient.balance, 1 ether);
+
+        _freeze();
+        op = Ops.build(account, ep.getNonce(account, 0), _transfer(1 ether), 400_000);
+        _ecdsaSign(op);
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                IEntryPoint.FailedOpWithRevert.selector, 0, "AA23 reverted", abi.encodeWithSelector(0x8baa579f)
+            )
+        );
+        _send(op);
+        assertEq(recipient.balance, 1 ether);
+
+        bytes memory transfer = ExecLib.encodeSingle(recipient, 1 ether, "");
+        vm.prank(makeAddr("stranger"));
+        vm.expectRevert("ECDSAValidator: sender is not owner");
+        Kernel(payable(account)).execute(ExecMode.wrap(bytes32(0)), transfer);
+
+        vm.prank(vm.addr(OWNER_PK));
+        Kernel(payable(account)).execute(ExecMode.wrap(bytes32(0)), transfer);
+        assertEq(recipient.balance, 2 ether);
+    }
+
+    /// An account with Winterlock as its root validator executes after the freeze as before: neither the validator nor
+    /// the EntryPoint calls ecRecover. (On a network the bundler must then send from an account whose own signature
+    /// isn't secp256k1.)
+    function test_freezeHashBasedRootKeepsWorking() public {
+        address account = _deploy();
+        _freeze();
+        PackedUserOperation memory op = Ops.build(account, ep.getNonce(account, 0), _transfer(1 ether), 400_000);
+        _wotsSign(op, 0);
+        _send(op);
+        assertEq(recipient.balance, 2 ether);
+    }
 }
