@@ -2149,6 +2149,16 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - Safe's Transaction Service and app: the trial sends `execTransaction` itself. The Safe can be viewed read-only in app.safe.global.
   - The app and the board.
 
+**2026-12-06: Safe after a freeze, and a page about it** (`contracts/test/integration/SafeWinterlockOwner.t.sol`, section "the freeze"; `freeze/index.html`)
+
+- **The question:** what happens to Safes if a hard fork refuses secp256k1 signatures and removes `ecRecover`, as the draft EIP-8425 (27 September 2026) proposes. After the fork, a call to address 1 succeeds and returns no data. The tests mock exactly that (`vm.mockCall(address(1), "", "")`) on Safe v1.4.1 and v1.5.0, with both of Winterlock's key types.
+- **What the tests show:**
+  - A 2-of-3 Safe with key owners executes before the freeze and reverts with GS026 after it, whichever two owners sign. One approved hash plus an ECDSA signature is still refused. Two approved hashes (`approveHash` from the owners' addresses, which need no `ecRecover`) execute: the Safe comes back once enough owners have recovered their own addresses.
+  - A 2-of-3 Safe with Winterlock owners executes after the freeze as before.
+  - A 2-of-3 Safe with two key owners and one Winterlock owner is refused with the Winterlock owner plus an ECDSA signature, and executes with the Winterlock owner plus one approved hash. It is locked until one key owner recovers, unless the hash-based owners alone meet the threshold.
+- **Not tried:** who sends the transaction after the freeze. Only accounts on a new kind of key can, and the tests send from a plain address. Modules, which can move a Safe's funds without its owners, are left out.
+- **The page:** `freeze/` on winterlock.eth walks six kinds of account through four steps: the first thefts, the chain running on, the freeze, the queue of recovery proofs. It is a scenario, not a plan. It cites Vitalik Buterin's 2024 post on a quantum-emergency hard fork, EIP-8425 as of 6 December 2026, the DAO fork, these tests, and its own arithmetic: at 60 million gas a block and EIP-8425's floor of 14,269,590 gas for a recovery transaction, four recoveries fit a block, about 28,800 a day. Its marks are the exposure check's signal lights, and its wording follows the check's rules (`exposure/DESIGN.md`).
+
 ## Integration notes: Kernel v3.3
 
 These come from `contracts/test/integration/KernelWinterlock.t.sol`, which has 13 tests.

@@ -1,0 +1,333 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The freeze: if private keys could be computed before Ethereum moved · Winterlock</title>
+<meta name="description" content="A scenario, step by step: what would happen to accounts and Safes if private keys could be computed from public keys before Ethereum moved off elliptic-curve keys.">
+<meta property="og:title" content="The freeze, step by step">
+<meta property="og:description" content="What would happen to accounts and Safes if private keys could be computed from public keys before Ethereum moved off elliptic-curve keys. A scenario, not a plan.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22 width=%2232%22 height=%2232%22 role=%22img%22 aria-label=%22Winterlock Permanent Way mark: a stencilled hash sign that is also a stretch of track%22%3E%3Cstyle%3E.ink%7Bfill:#131517%7D.lamp%7Bfill:#B36F05%7D.ink-s%7Bstroke:#131517;fill:none%7D.lamp-s%7Bstroke:#B36F05;fill:none%7D.muted%7Bfill:#4E5458%7D.acc%7Bfill:#19566E%7D%40media (prefers-color-scheme:dark)%7B.ink%7Bfill:#EFEAE0%7D.lamp%7Bfill:#F2A73C%7D.ink-s%7Bstroke:#EFEAE0%7D.lamp-s%7Bstroke:#F2A73C%7D.muted%7Bfill:#A6A196%7D.acc%7Bfill:#86C0D4%7D%7D%3C/style%3E%3Cpath class=%22ink%22 d=%22M1 7.6H31V12.4H1ZM1 19.6H31V24.4H1ZM10.88 1.5H15.88L14.33 6.2H9.33ZM6.83 13.8H11.83L10.37 18.2H5.37ZM2.87 25.8H7.87L6.31 30.5H1.31ZM20.68 1.5H25.68L24.13 6.2H19.13ZM12.67 25.8H17.67L16.11 30.5H11.11Z%22/%3E%3Cpath class=%22lamp%22 d=%22M16.63 13.8H21.63L20.17 18.2H15.17Z%22/%3E%3C/svg%3E%0A">
+<style>
+@font-face {
+  font-family: "Atkinson Next";
+  src: url("../fonts/atkinson-next.woff2") format("woff2-variations"), url("../fonts/atkinson-next.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Atkinson Mono";
+  src: url("../fonts/atkinson-mono.woff2") format("woff2-variations"), url("../fonts/atkinson-mono.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --bg: #E3E5E4;
+  --surface: #F0F1EF;
+  --ink: #131517;
+  --slate: #4E5458;
+  --frost: #B4BAB9;
+  --glacier: #19566E;
+  --lamp: #B36F05;
+  --lamp-ink: #864C00;
+  --band: rgba(179, 111, 5, 0.14);
+  --breach: #A62C1B;
+  --on-ink: #E3E5E4;
+
+  --sans: "Atkinson Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Atkinson Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111315;
+    --surface: #1B1E21;
+    --ink: #EFEAE0;
+    --slate: #A6A196;
+    --frost: #34383C;
+    --glacier: #86C0D4;
+    --lamp: #F2A73C;
+    --lamp-ink: #F2A73C;
+    --band: rgba(242, 167, 60, 0.13);
+    --breach: #FF8266;
+    --on-ink: #111315;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 1.125rem;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+a { color: var(--glacier); text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--lamp); outline-offset: 3px; border-radius: 4px; }
+code { font-family: var(--mono); font-size: 0.92em; }
+h1, h2, h3 { margin: 0; }
+p { margin: 0; }
+
+.wrap { max-width: 72rem; margin: 0 auto; padding-inline: 1.5rem; }
+
+/* Masthead */
+.masthead { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding-top: 1.5rem; }
+.wordmark { display: inline-flex; align-items: flex-end; gap: 0.45rem; color: var(--ink); text-decoration: none; }
+.wm-mark { width: 1.6rem; height: 1.6rem; flex: none; align-self: center; }
+.wm-word { height: 1.05rem; width: auto; }
+.wm-eth { height: 0.55rem; width: auto; color: var(--lamp-ink); margin-left: -0.15rem; }
+.masthead nav { display: flex; gap: 1.5rem; font-size: 1rem; }
+.masthead nav a { color: var(--ink); text-decoration: none; white-space: nowrap; }
+.masthead nav a:hover { text-decoration: underline; }
+
+.kicker { margin: 0; font-weight: 800; font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--slate); }
+.trackrule { height: 14px; margin: 0.8rem 0 1.6rem; max-width: 30rem;
+  background: linear-gradient(var(--ink), var(--ink)) 0 3px / 100% 2px no-repeat,
+              linear-gradient(var(--ink), var(--ink)) 0 9px / 100% 2px no-repeat,
+              repeating-linear-gradient(-70deg, transparent 0 10px, var(--slate) 10px 13px); }
+.button {
+  display: inline-block;
+  padding: 0.7rem 1.15rem;
+  border-radius: 8px;
+  border: 1.5px solid var(--ink);
+  font-size: 1rem;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--ink);
+  line-height: 1.2;
+}
+.button:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.button.primary { background: var(--ink); color: var(--on-ink); }
+.button.primary:hover { background: color-mix(in srgb, var(--ink) 86%, var(--glacier)); }
+footer { border-top: 1px solid var(--frost); padding: 2.25rem 0 3rem; font-size: 0.9375rem; color: var(--slate); }
+footer .wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.6rem 2rem; }
+footer p { max-width: 44rem; }
+footer .links { display: flex; gap: 1.25rem; align-items: start; }
+footer a { color: var(--slate); }
+
+:root { --clear: #2E6B3F; }
+@media (prefers-color-scheme: dark) { :root { --clear: #7FC98F; } }
+.masthead nav a[aria-current] { text-decoration: underline; text-decoration-thickness: 2px; }
+
+.page-head { padding-block: 3.5rem 2.5rem; max-width: 52rem; }
+.page-head h1 { font-size: clamp(2.5rem, 5.4vw, 4.1rem); font-weight: 300; line-height: 1.02; letter-spacing: -0.035em; }
+.lede { margin-top: 1.25rem; font-size: 1.3125rem; line-height: 1.5; }
+.note { margin-top: 1rem; font-size: 1rem; color: var(--slate); }
+.num { font-family: var(--mono); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--slate); }
+
+/* The board: steps across, kinds of account down */
+.board { border: 1px solid var(--frost); background: var(--surface); }
+.row { display: grid; grid-template-columns: 13rem repeat(4, minmax(0, 1fr)); }
+.row + .row { border-top: 1px solid var(--frost); }
+.row.steps { border-bottom: 2px solid var(--ink); }
+.row.steps + .row { border-top: 0; }
+.row > * { padding: 1.1rem 1rem; min-width: 0; }
+.row > * + * { border-left: 1px solid var(--frost); }
+.row > :nth-child(4) { border-left: 4px solid var(--ink); }
+.corner { display: flex; align-items: flex-end; }
+.step { display: flex; flex-direction: column; gap: 0.5rem; }
+.step-icon { width: 2.75rem; height: 2.75rem; color: var(--ink); margin-bottom: 0.25rem; }
+.step h2 { font-size: 1.2rem; line-height: 1.2; }
+.step p, .cell { font-size: 0.95rem; line-height: 1.45; }
+.step .when { font-size: 0.82rem; color: var(--slate); }
+.lane h3 { display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center; font-size: 1rem; line-height: 1.3; }
+.lane p { margin-top: 0.4rem; font-size: 0.82rem; line-height: 1.4; color: var(--slate); }
+.state { display: flex; gap: 0.4rem; align-items: center; margin-bottom: 0.35rem; font-family: var(--mono); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; }
+.sig { width: 1rem; height: 1rem; flex: none; }
+.c-lamp { color: var(--lamp); }
+.c-breach { color: var(--breach); }
+.c-glacier { color: var(--glacier); }
+.c-clear { color: var(--clear); }
+.c-slate { color: var(--slate); }
+.c-ink { color: var(--ink); }
+/* each cell names its step: read out on wide screens, shown on narrow ones */
+.at { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+.legend { list-style: none; margin: 1.25rem 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.6rem 1.75rem; font-size: 0.9rem; color: var(--slate); }
+.legend li { display: flex; gap: 0.45rem; align-items: center; }
+
+.cta { margin-top: 3rem; display: flex; flex-wrap: wrap; gap: 1.5rem 3rem; align-items: center; justify-content: space-between; padding: 1.75rem 2rem; background: var(--surface); border: 1px solid var(--frost); }
+.cta > div { flex: 1 1 28rem; }
+.cta h2 { font-size: 1.6rem; line-height: 1.2; }
+.cta p { margin-top: 0.4rem; }
+.cta .small { font-size: 0.9rem; color: var(--slate); }
+
+.sources { margin: 3rem 0 4rem; max-width: 56rem; font-size: 0.9rem; color: var(--slate); }
+.sources ol { margin: 0.75rem 0 0; padding-left: 1.25rem; display: grid; gap: 0.5rem; }
+
+/* Narrow screens: the four steps first, then each kind of account as a card through them */
+@media (max-width: 60rem) {
+  .board { border: 0; background: none; display: grid; gap: 1rem; }
+  .row { grid-template-columns: 1fr; border: 1px solid var(--frost); background: var(--surface); }
+  .row + .row, .row.steps + .row { border-top: 1px solid var(--frost); }
+  .row.steps { border-bottom: 1px solid var(--frost); }
+  .row > * + * { border-left: 0; border-top: 1px solid var(--frost); }
+  .row > :nth-child(4) { border-left: 0; border-top: 3px solid var(--ink); }
+  .corner { display: none; }
+  .row.steps > :nth-child(2) { border-top: 0; }
+  .at { position: static; width: auto; height: auto; overflow: visible; clip: auto; white-space: normal; display: block; margin-bottom: 0.3rem; font-family: var(--mono); font-size: 0.7rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--slate); }
+}
+@media (max-width: 520px) {
+  body { font-size: 1.0625rem; }
+  .wrap { padding-inline: 1rem; }
+  .masthead nav { gap: 1rem; }
+  .masthead nav a.opt { display: none; }
+  .lede { font-size: 1.1875rem; }
+  .cta { padding: 1.25rem 1rem; }
+  footer .wrap { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<header class="wrap masthead">
+  <a class="wordmark" href="../" aria-label="winterlock.eth"><svg class="wm-mark" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/><path fill="var(--lamp)" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/></svg><svg class="wm-word" viewBox="0 0 130.4 20" aria-hidden="true"><path fill="currentColor" d="M0 0L3.6 0L3.6 20L2.4 20L0 17.6ZM16 17.6L13.6 20L12.4 20L12.4 0L16 0ZM4.9 20L4.9 16.4L6.2 16.4L6.2 7L9.8 7L9.8 16.4L11.1 16.4L11.1 20ZM18.2 0L21.8 0L21.8 20L18.2 20ZM24 0L28 0L37 20L33 20ZM24 3.17L27.6 11.17L27.6 20L24 20ZM37 16.83L33.4 8.83L33.4 0L37 0ZM39.2 0L50.2 0L50.2 3.6L39.2 3.6ZM42.9 4.9L46.5 4.9L46.5 20L42.9 20ZM52.4 0L56 0L56 20L52.4 20ZM57.3 0L62.4 0L62.4 3.6L57.3 3.6ZM57.3 8.2L61.2 8.2L61.2 11.8L57.3 11.8ZM57.3 16.4L62.4 16.4L62.4 20L57.3 20ZM64.6 0L68.2 0L68.2 20L64.6 20ZM69.5 0L74.2 0L76.6 2.4L76.6 10.6L75.4 11.8L69.5 11.8L69.5 8.2L73 8.2L73 3.6L69.5 3.6ZM70 13.1L73.8 13.1L76.6 20L72.8 20ZM78.8 0L82.4 0L82.4 20L78.8 20ZM83.7 16.4L88.8 16.4L88.8 20L83.7 20ZM96.35 0L93.4 0L91 2.4L91 17.6L93.4 20L96.35 20L96.35 16.4L94.6 16.4L94.6 3.6L96.35 3.6ZM97.65 3.6L99.4 3.6L99.4 16.4L97.65 16.4L97.65 20L100.6 20L103 17.6L103 2.4L100.6 0L97.65 0ZM110.55 0L107.6 0L105.2 2.4L105.2 17.6L107.6 20L110.55 20L110.55 16.4L108.8 16.4L108.8 3.6L110.55 3.6ZM111.85 0L113.8 0L116.2 2.4L116.2 6L112.6 6L112.6 3.6L111.85 3.6ZM111.85 16.4L112.6 16.4L112.6 14L116.2 14L116.2 17.6L113.8 20L111.85 20ZM118.4 0L122 0L122 20L118.4 20ZM123.3 6.4L126.1 0L130.4 0L126.4 10L130.4 20L126.1 20L123.3 13.6Z"/></svg><svg class="wm-eth" viewBox="0 0 43.2 20" aria-hidden="true"><path fill="currentColor" d="M0 16.4L3.6 16.4L3.6 20L0 20ZM5.8 0L9.4 0L9.4 20L5.8 20ZM10.7 0L15.8 0L15.8 3.6L10.7 3.6ZM10.7 8.2L14.6 8.2L14.6 11.8L10.7 11.8ZM10.7 16.4L15.8 16.4L15.8 20L10.7 20ZM18 0L29 0L29 3.6L18 3.6ZM21.7 4.9L25.3 4.9L25.3 20L21.7 20ZM31.2 0L34.8 0L34.8 8.2L38.3 8.2L38.3 11.8L34.8 11.8L34.8 20L31.2 20ZM39.6 0L43.2 0L43.2 20L39.6 20Z"/></svg></a>
+  <nav aria-label="Project links">
+    <a href="../check/">Check a wallet</a>
+    <a class="opt" href="./" aria-current="page">The freeze</a>
+    <a class="opt" href="../#app">Testnet app</a>
+    <a href="../#contact">Contact</a>
+    <a class="opt" href="https://github.com/johba37/winterlock.eth" rel="noopener noreferrer">GitHub</a>
+  </nav>
+</header>
+
+<main class="wrap">
+  <header class="page-head">
+    <p class="kicker">A scenario</p>
+    <div class="trackrule" aria-hidden="true"></div>
+    <h1>The freeze</h1>
+    <p class="lede">What would happen to an account if someone could compute private keys from public keys before Ethereum has moved off elliptic-curve keys: step by step, for six kinds of account.</p>
+    <p class="note">A scenario, not a plan. Nothing below has been adopted, and whether to freeze at all is disputed. It follows the published proposals as of 6 December 2026, our tests of Safe, and our own estimates where marked. The proposals are still changing.</p>
+  </header>
+
+  <div class="board" role="region" aria-label="Six kinds of account through four steps">
+    <div class="row steps">
+      <div class="corner"><span class="num">Account ↓ · Time →</span></div>
+      <section class="step" aria-labelledby="s1">
+        <svg class="step-icon" viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="9" cy="10" r="6"/><path d="M15 10H37M30 10V15M35 10V16"/><g stroke-dasharray="3.2 3"><circle cx="9" cy="29" r="6"/><path d="M15 29H37M30 29V34M35 29V35"/></g></g></svg>
+        <span class="num">Step 01</span>
+        <h2 id="s1">It starts quietly</h2>
+        <p>Each key costs time or money to compute, so the largest accounts whose public key is known go first. A computed key signs exactly as the owner does: nobody can tell a theft from a transfer.</p>
+      </section>
+      <section class="step" aria-labelledby="s2">
+        <svg class="step-icon" viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><rect x="1.5" y="13" width="7.5" height="14" rx="1"/><rect x="12.5" y="13" width="7.5" height="14" rx="1"/><rect x="23.5" y="13" width="7.5" height="14" rx="1"/><path d="M9 20H12.5M20 20H23.5M31 20H38M35 16.5L38.5 20L35 23.5"/></g></svg>
+        <span class="num">Step 02</span>
+        <h2 id="s2">The chain keeps running</h2>
+        <p>There is no off switch: blocks keep coming. Even halting finality would take the keys behind about a third of all staked ETH. Nothing in the protocol stops the thefts until a fork is ready.</p>
+      </section>
+      <section class="step" aria-labelledby="s3">
+        <svg class="step-icon" viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g><path d="M20 3V37M15 5L20 10L25 5M15 35L20 30L25 35"/></g><g transform="rotate(60 20 20)"><path d="M20 3V37M15 5L20 10L25 5M15 35L20 30L25 35"/></g><g transform="rotate(120 20 20)"><path d="M20 3V37M15 5L20 10L25 5M15 35L20 30L25 35"/></g></g></svg>
+        <span class="num">Step 03 · The fork</span>
+        <h2 id="s3">The freeze</h2>
+        <p>A hard fork refuses the signatures ordinary accounts use (secp256k1) from a set time on, and removes ecRecover, the check contracts use for them. The current draft, EIP-8425, does not roll back: what was taken before is very likely gone.</p>
+        <p class="when">When, our estimate: days after the thefts are recognised, if the fork is built and tested beforehand; weeks to months as things stand.</p>
+      </section>
+      <section class="step" aria-labelledby="s4">
+        <svg class="step-icon" viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="20" r="3.5"/><circle cx="14" cy="20" r="3.5"/><circle cx="23" cy="20" r="3.5"/><path d="M29.5 3V13.5M29.5 26.5V37"/><circle cx="35.5" cy="20" r="3.5"/></g></svg>
+        <span class="num">Step 04</span>
+        <h2 id="s4">The queue</h2>
+        <p>Frozen accounts come back one at a time, each with a proof that its owner knows the recovery phrase. By the draft’s numbers a proof is 223 KB and its transaction about 14.3 million gas: at today’s block size (60 million gas) four fill a block, some 29,000 accounts a day. A million accounts take about five weeks.</p>
+        <p class="when">An account made from an imported private key can’t make the proof, and a hardware wallet may have no prover.</p>
+      </section>
+    </div>
+
+    <div class="row">
+      <div class="lane"><h3>The chain</h3></div>
+      <div class="cell"><span class="at">Step 01 · It starts quietly</span>Blocks as usual. Thefts look like ordinary transfers.</div>
+      <div class="cell"><span class="at">Step 02 · The chain keeps running</span>Blocks keep coming, and so do thefts.</div>
+      <div class="cell"><span class="at">Step 03 · The freeze</span>Ordinary accounts’ signatures refused, ecRecover gone. No rollback in the current draft.</div>
+      <div class="cell"><span class="at">Step 04 · The queue</span>Recovery proofs, four to a block at today’s 60 million gas.</div>
+    </div>
+
+    <div class="row">
+      <div class="lane"><h3><svg class="sig c-lamp" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Key account that has signed</h3><p>No code; it has sent a transaction or signed a message, so its public key is known: exposed, in the check’s words.</p></div>
+      <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Can be taken</span>Its private key can be computed from the public key.</div>
+      <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Can be taken</span>Until the freeze.</div>
+      <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state c-slate"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg>Frozen</span>What’s left can’t move. What was taken stays taken.</div>
+      <div class="cell"><span class="at">Step 04 · The queue</span><span class="state c-ink"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg>Back after a proof</span>A proof of its recovery phrase puts new wallet code, with a new kind of key, at the same address. With only a private key and no phrase, there is no way back.</div>
+    </div>
+
+    <div class="row">
+      <div class="lane"><h3><svg class="sig c-glacier" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="0.5" width="4" height="15" rx="1" fill="currentColor" transform="rotate(45 8 8)"/></svg>Key account that has never signed</h3><p>No transaction sent, no message signed: only its address is known, and that is a hash.</p></div>
+      <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state c-glacier"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="0.5" width="4" height="15" rx="1" fill="currentColor" transform="rotate(45 8 8)"/></svg>Not known</span>No public key to compute from.</div>
+      <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state c-glacier"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="0.5" width="4" height="15" rx="1" fill="currentColor" transform="rotate(45 8 8)"/></svg>Not known</span>Until it signs anything: the first signature reveals the key.</div>
+      <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state c-slate"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg>Frozen</span>Frozen like every key account, with all it holds.</div>
+      <div class="cell"><span class="at">Step 04 · The queue</span><span class="state c-ink"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg>Back after a proof</span>The same queue and the same proof. Until then it holds only while it never signs.</div>
+    </div>
+
+    <div class="row">
+      <div class="lane"><h3><svg class="sig c-lamp" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Safe with key owners</h3><p>Its owners are key accounts. Every owner who has signed for it has a known public key.</p></div>
+      <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Can be taken</span>Once enough owners’ keys to meet the threshold can be computed.</div>
+      <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state c-breach"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Can be taken</span>Until the freeze.</div>
+      <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state c-slate"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg>Locked · tested</span>The Safe checks its owners with ecRecover, so no owner’s signature counts any more.</div>
+      <div class="cell"><span class="at">Step 04 · The queue</span><span class="state c-ink"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg>Back after proofs · tested</span>Once enough owners have recovered their own addresses and approve from them.</div>
+    </div>
+
+    <div class="row">
+      <div class="lane"><h3><svg class="sig c-lamp" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg><svg class="sig c-clear" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Safe whose threshold needs a hash-based owner</h3><p>Key owners and at least one hash-based owner; the key owners can’t meet the threshold alone.</p></div>
+      <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state c-clear"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Keys alone can’t sign</span>Computed keys don’t meet the threshold.</div>
+      <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state c-clear"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Keys alone can’t sign</span>Still, until the freeze.</div>
+      <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state c-slate"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg>Locked · tested</span>Unless the hash-based owners alone meet the threshold.</div>
+      <div class="cell"><span class="at">Step 04 · The queue</span><span class="state c-ink"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg>Back after proofs · tested</span>Once enough key owners have recovered their addresses.</div>
+    </div>
+
+    <div class="row">
+      <div class="lane"><h3><svg class="sig c-clear" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Safe with hash-based owners only</h3><p>Every owner checks a hash-based signature. Winterlock’s owners are this kind: test networks only, unaudited.</p></div>
+      <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state c-clear"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Nothing to compute</span>Elliptic-curve keys give nothing to sign with.</div>
+      <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state c-clear"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Nothing to compute</span>The same.</div>
+      <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state c-clear"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Keeps working · tested</span>No ecRecover in its owners’ checks. Someone with an account on a new kind of key has to send the transaction and pay for it.</div>
+      <div class="cell"><span class="at">Step 04 · The queue</span><span class="state c-clear"><svg class="sig" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>No proof needed</span>Nothing to recover.</div>
+    </div>
+  </div>
+
+  <ul class="legend" aria-label="What the marks mean">
+    <li><svg class="sig c-lamp" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Public key known (exposed)</li>
+    <li><svg class="sig c-breach" viewBox="0 0 16 16" aria-hidden="true"><rect x="1" y="6" width="14" height="4" rx="1" fill="currentColor"/></svg>Private key can be computed</li>
+    <li><svg class="sig c-glacier" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="0.5" width="4" height="15" rx="1" fill="currentColor" transform="rotate(45 8 8)"/></svg>Public key not known</li>
+    <li><svg class="sig c-clear" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>Hash-based</li>
+    <li><svg class="sig c-slate" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2" width="12" height="12" rx="1" fill="none" stroke="currentColor" stroke-width="2"/></svg>Frozen or locked</li>
+    <li><svg class="sig c-ink" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="currentColor"/></svg>Back, with a new kind of key</li>
+  </ul>
+
+  <section class="cta" aria-labelledby="cta-title">
+    <div>
+      <h2 id="cta-title">What could be taken from an account today?</h2>
+      <p>The check shows who can sign for an address, and which of their public keys are already known.</p>
+      <p class="small">Winterlock’s hash-based owners run on test networks only and are unaudited. Don’t move funds to them.</p>
+    </div>
+    <a class="button primary" href="../check/">Check an address</a>
+  </section>
+
+  <section class="sources" aria-labelledby="sources-title">
+    <h2 id="sources-title" class="num">What this rests on</h2>
+    <ol>
+      <li>Vitalik Buterin, <a href="https://ethresear.ch/t/how-to-hard-fork-to-save-most-users-funds-in-a-quantum-emergency/18901" rel="noopener noreferrer">“How to hard-fork to save most users’ funds in a quantum emergency”</a>, ethresear.ch, 9 March 2024. Its first step was a rollback: “Revert all blocks after the first block where it’s clear that large-scale theft is happening.”</li>
+      <li><a href="https://eips.ethereum.org/EIPS/eip-8425" rel="noopener noreferrer">EIP-8425, “Quantum Freeze and Account Recovery”</a>, a draft of 27 September 2026: secp256k1 signatures refused, ecRecover removed, recovery by a proof of the wallet seed. A proof is 222,668 bytes; verifying it costs 2,000,000 gas, and its bytes bring the transaction to about 14.3 million. Proving took 17 min 38 s and 7 GB on an Apple M2 Max; a hardware wallet may have no prover. “Users may be unable to withdraw assets if the only withdrawal path relies on ecRecover.” Activating it is “a separate decision”, <a href="https://ethereum-magicians.org/t/eip-8425-quantum-freeze-and-account-recovery/29770" rel="noopener noreferrer">disputed in its discussion</a>.</li>
+      <li>The DAO, 2016: drained from 17 June, forked on 20 July at block 1,920,000 by moving the funds, with no rollback. Part of the network stayed on the old chain.</li>
+      <li>Safe v1.4.1 and v1.5.0, tested by us with ecRecover removed: key owners locked, approvals from recovered owner addresses, hash-based owners unaffected (<a href="https://github.com/johba37/winterlock.eth/blob/main/contracts/test/integration/SafeWinterlockOwner.t.sol" rel="noopener noreferrer">the tests</a>, “the freeze”).</li>
+      <li>The queue: 60 million gas a block on Ethereum today ÷ 14,269,590 gas for the smallest recovery transaction (the draft’s own figure, set by its 222,760 bytes) = 4 a block, × 7,200 blocks a day ≈ 28,800. The draft defines no batched proofs; the 2024 post proposes them.</li>
+      <li>The rows about Safes leave out modules, which can move a Safe’s funds without its owners.</li>
+      <li>Our estimates: which keys go first, and how long a fork takes.</li>
+    </ol>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Winterlock is an independent community initiative and is not affiliated with Safe or the Safe Ecosystem Foundation. This page loads nothing from other servers: no trackers, no external fonts or scripts.</p>
+    <div class="links">
+      <a href="https://github.com/johba37/winterlock.eth" rel="noopener noreferrer">Source</a>
+      <a href="https://pq.ethereum.org" rel="noopener noreferrer">Ethereum PQ roadmap</a>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>
