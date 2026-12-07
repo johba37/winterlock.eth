@@ -125,17 +125,4 @@ theorem checked {sevm : Sevm} {pre post : Devm}
   obtain ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12⟩ := checks image fresh hL run
   exact ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12⟩
 
-/-- **The specification's value.** On a call that passed the checks, `sharedComputeRoot` with keccak256 returns
-`resultOf`. -/
-theorem spec_value {sevm : Sevm} (hc : Checked sevm) :
-    sharedComputeRoot Hk (cdWord sevm 4) (seedOf sevm) (kiOf sevm) (msgOf sevm) (sigOf sevm) =
-      .word (resultOf sevm) := by
-  sorry
-
-/-- D6 hashes with keccak256 only, so any `Hashes` with the same keccak256 gives the same result. -/
-theorem sharedComputeRoot_hk {H : Hashes} (hk : H.keccak256 = keccakWords) {sevm : Sevm} (hc : Checked sevm) :
-    sharedComputeRoot H (cdWord sevm 4) (seedOf sevm) (kiOf sevm) (msgOf sevm) (sigOf sevm) =
-      sharedComputeRoot Hk (cdWord sevm 4) (seedOf sevm) (kiOf sevm) (msgOf sevm) (sigOf sevm) := by
-  sorry
-
 end WotsEvm

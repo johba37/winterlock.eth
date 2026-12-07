@@ -1,4 +1,4 @@
-# The one-time verifier's bytecode in Lean: work in progress
+# The one-time verifier's bytecode in Lean
 
 This is the bytecode half of the proof planned in `../wots/README.md`. The object is `WotsVerifierD6`'s runtime:
 - 1,010 bytes, SHA-256 `337db526f43616a0a2dd50a1dade18abb7c26f94270e88aec08cb0c27489280c`;
@@ -21,7 +21,7 @@ code runs on Jaune's EVM, and Blanc lifts the bytes. Both are pinned in `lake-ma
 |---|---|
 | Certificate of the bytes | **checked.** `Blanc.Lift.WotsVerifierD6.cert_check : Cert.check code cert = true`, decided by the kernel; axioms `propext`, `Classical.choice`, `Quot.sound` |
 | Input checks of every successful call | **proved.** `WotsEvm.checks` (`WotsEvm/Checks.lean`); axioms `propext`, `Classical.choice`, `Quot.sound` |
-| What a successful call returns (`WotsEvm.returns`) | **in progress.** The theorem is stated and assembled from the four loops' contracts (`WotsEvm/Inv.lean`). Proved: the digit-sum loop (`WotsEvm/DigitSum.lean`, `WotsEvm/Digits.lean`). Open (`sorry`): the chain loop and its step loop, the Merkle climb, the walk from the checks to the first loop, the hash and calldata lemmas, and the specification's value at D6 |
+| What a successful call returns | **proved.** `WotsEvm.returns` (`WotsEvm/Main.lean`); axioms `propext`, `Classical.choice`, `Quot.sound` |
 | Liveness: a call the specification accepts succeeds, with its exact gas (Blanc's `Exact` bridge) | not started |
 
 ### What `WotsEvm.checks` states
@@ -64,7 +64,7 @@ invalid, so no call succeeds there and the statements hold trivially.
 Gas does not enter these statements: they are about calls that succeed, whatever they cost. Proving that a call
 succeeds, with its exact gas, would depend on the fork's gas schedule.
 
-### What `WotsEvm.returns` will state
+### What `WotsEvm.returns` states
 
 For a successful execution under the same premises as `checks`, with `H` any `Hashes` whose keccak256 is
 `keccakWords` (keccak256 over the words' big-endian bytes, Jaune's `Bytes.keccak`): the frame's output is the 32-byte
@@ -73,6 +73,21 @@ word `w` with `sharedComputeRoot H params seed keyIndex message sig = .word w`, 
 - `sig` is the `bytes` argument as the ABI lays it out (`WotsEvm.sigOf`).
 
 The specification's reverts never return a word, so a call the specification rejects cannot succeed.
+
+**What it does not say:**
+- **Liveness:** that a call the specification accepts succeeds. A call could still fail, for example by running out
+  of gas; the theorem speaks only of calls that succeed.
+- **Strictness:** the code is stricter than the specification on inputs the ABI rules out. It rejects a seed of
+  2^128 or more, value sent, another selector, and `bytes` offsets or lengths outside the calldata (`checks`). On
+  those inputs the specification may return a word, and the theorem claims nothing.
+- **What it rests on:**
+  - the EVM as Jaune defines it;
+  - keccak256 as Jaune's `Bytes.keccak` computes it;
+  - the Lean kernel.
+- **Which bytes:** `code` is the certificate's copy of the hex file named above. That the Sepolia contract has these
+  bytes was checked outside Lean, with `eth_getCode` and the SHA-256 above.
+- **Security:** nothing about WOTS+ or the Merkle tree as cryptography. The specification's own properties are
+  proved in `../wots`.
 
 **How it is put together:**
 - **Contracts:** each of the four loops has an invariant, saying what the stack and memory hold at its head in the
@@ -88,8 +103,8 @@ internal calls, no external calls.
   producer is not trusted.
 - **What it gives:** a checked certificate lets Blanc's theorems carry facts about the lifted program over to Jaune's
   execution of the bytes.
-- **What it does not give:** a checked certificate says nothing yet about what the code computes. That is the part
-  not started.
+- **What it does not give:** by itself, a checked certificate says nothing about what the code computes. That is
+  what `checks` and `returns` add.
 
 ## Files
 
@@ -107,6 +122,8 @@ internal calls, no external calls.
 - `WotsEvm/Digits.lean`, `WotsEvm/DigitSum.lean`: the digest's digits and the digit-sum loop.
 - `WotsEvm/Chain.lean`, `WotsEvm/Climb.lean`, `WotsEvm/Start.lean`: the chain loops, the Merkle climb, the walk to the
   first loop.
+- `WotsEvm/Spec6.lean`: the specification's value at D6 (`spec_value`), and that only keccak256 matters
+  (`sharedComputeRoot_hk`).
 - `WotsEvm/Main.lean`: `WotsEvm.returns`.
 - `WotsEvm.lean`: the proof's root. `test/axioms.lean` prints the axioms of the results.
 
@@ -125,4 +142,8 @@ and Blanc's heavier files take several GiB each.
 - `WotsD6.Check`: 7 seconds;
 - Blanc's execution and loop toolkit (`Blanc.Lift.Sound`, `Exact`, `ExactWalk`, `Loop`, `WalkKitSupport`), 129 more
   files: 6 minutes;
-- largest resident size of a single Lean process: 2.0 GiB, shared library files included.
+- largest resident size of a single Lean process: 2.0 GiB, shared library files included;
+- the proof files themselves: under a minute in all, peak under 0.5 GiB.
+
+Some proof shapes blow up. `simp` over terms with a concrete range such as `List.range 48` ran checks into their
+memory fences, so the proofs rewrite step by step (`rw`, with exponent equalities proved by `omega`).

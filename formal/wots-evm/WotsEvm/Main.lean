@@ -2,6 +2,7 @@ import WotsEvm.Start
 import WotsEvm.DigitSum
 import WotsEvm.Chain
 import WotsEvm.Climb
+import WotsEvm.Spec6
 
 /-!
 # What every successful call returns
