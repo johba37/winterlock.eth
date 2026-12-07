@@ -1,8 +1,8 @@
 //! The combined owner (CombinedOwner): its addresses from the pinned creation code, and its digests,
 //! tree seed and owner addresses as the owner deployed on Sepolia computes them. Those answers came
 //! from eth_call on 2026-12-07 to the owner of the trial's main key and to the factory, both on
-//! WotsVerifierD6 (docs/decisions.md, "2026-12-07: the combined owner on WotsVerifierD6"), so they
-//! are the contract's own.
+//! WotsVerifierD6 v3 (docs/decisions.md, "2026-12-07: WotsVerifierD6 v3 under the combined owner"),
+//! so they are the contract's own.
 
 mod common;
 
@@ -19,7 +19,7 @@ use winterlock_core::{combined, leansphincs_f, owner, safe, wots};
 const CHAIN: u64 = 11155111;
 /// The owner of the trial's main key; the trial's Safe and the protocol trial's verifier of
 /// leanVM's leanSPHINCS, from the first trial (2026-12-06), as inputs
-const OWNER: [u8; 20] = h20("660a98F4aCC6000f02d3F4B225EbB7aDf2bC0198");
+const OWNER: [u8; 20] = h20("CdC9AAd9bA5997e979e97C9fef6C8dC1F7E87d0D");
 const SAFE: [u8; 20] = h20("2C329ABA3982b5F717e99b29990cbB30304d52a1");
 const PROTOCOL_VERIFIER: [u8; 20] = h20("ae98E4Dd5d1aDad296F4c8eE77Bd9cd53BD48BB6");
 /// Its first main key, the trial's leanSphincs-f key "main"
@@ -42,7 +42,7 @@ fn domains() {
         (combined::CERTIFICATE_DOMAIN, "Winterlock.combined-owner.certificate.v1"),
         (combined::MESSAGE_DOMAIN, "Winterlock.combined-owner.message.v1"),
         (combined::TREE_SEED_DOMAIN, "Winterlock.combined-owner.tree-seed.v1"),
-        (combined::WOTS_VERIFIER_D6_SALT, "Winterlock.wots-verifier-d6.v1"),
+        (combined::WOTS_VERIFIER_D6_SALT, "Winterlock.wots-verifier-d6.v3"),
         (combined::ADAPTER_SALT, "Winterlock.stateless-verifier-adapter.v1"),
         (combined::IMPLEMENTATION_SALT, "Winterlock.combined-owner.implementation.v1"),
         (combined::FACTORY_SALT, "Winterlock.combined-owner.factory.v1"),
@@ -74,10 +74,10 @@ fn contracts() {
 fn owners() {
     assert_eq!(combined::owner_address(&combined::ADAPTER_F, &TRIAL_MAIN).unwrap(), OWNER);
     assert_eq!(combined::owner_address_f(&TRIAL_MAIN).unwrap(), OWNER);
-    assert_eq!(combined::owner_address(&combined::ADAPTER_F, &K2).unwrap(), h20("ee9A20810a87e6F1749f2cF58163b5B6E52bd070"));
+    assert_eq!(combined::owner_address(&combined::ADAPTER_F, &K2).unwrap(), h20("a6472b5D5e05106F48c6a09A6195E6Fb25234104"));
     // eth_getCode of the owner
     let code = bytes(&serde_json::Value::String(
-        "0x363d3d373d3d3d363d7360f7eb18d4472d51a4b2b5849c57c98868e689ac5af43d82803e903d91602b57fd5bf3dba932c1d13f052770414c47d6d6c35a2348529ffcc7e5fc494dc3f6122bf4d88fd5e45b716fbf2752686708ef0a7124b552b789".into(),
+        "0x363d3d373d3d3d363d73cd9685c872d2a9bbb66d45177504f0e7f4da11065af43d82803e903d91602b57fd5bf3dba932c1d13f052770414c47d6d6c35a2348529ffcc7e5fc494dc3f6122bf4d88fd5e45b716fbf2752686708ef0a7124b552b789".into(),
     ));
     assert_eq!(code, combined::proxy_runtime(&combined::IMPLEMENTATION, &combined::ADAPTER_F, &TRIAL_MAIN));
     assert_eq!(combined::first_main_key_of(&OWNER, &code), Some((combined::ADAPTER_F, TRIAL_MAIN)));
@@ -94,29 +94,29 @@ fn owners() {
 fn digests() {
     assert_eq!(
         combined::update_digest(CHAIN, &OWNER, 3, &PROTOCOL_VERIFIER, &K1, &CHECKER, true),
-        h32("8357025fd56374252eb353deaf9be1413f7a8b1c8197351b1a369baaade21bc3")
+        h32("bb3aa4f962cf777255fafc285bd65e9e743d19af92735a80e9a537e52cd7ba42")
     );
     assert_eq!(
         combined::update_digest(CHAIN, &OWNER, 0, &combined::ADAPTER_F, &K1, &[0; 20], false),
-        h32("9ecbed273aff5cdca48caed02ddfcfc85f4011618dcaab29960494f29f5e33a9")
+        h32("d67698a7f481ad60666d113c0116486ade8a3d8a1b87be5fe6ca137e6bbe4d1c")
     );
     assert_eq!(
         combined::device_digest(CHAIN, &OWNER, 2, 1, 3, &combined::ADAPTER_F, &K2),
-        h32("9d5c5a253c24e95024d4f671d7630e632c3ff80214762a213a1db55dd20c0557")
+        h32("8aadfa6d4b6dd63aaf3a9082b76746fc4afdc8655385b33b8d92f1445a0930d0")
     );
-    assert_eq!(combined::revocation_digest(CHAIN, &OWNER, 2, 1, 3), h32("276757d83594cdec0ab5f6a08b7781b9d6d39d30f8733dd9853e3b7afbb94916"));
+    assert_eq!(combined::revocation_digest(CHAIN, &OWNER, 2, 1, 3), h32("e968ec582354ea73f357ea83c45e9a1896ccee7cc88d56c301b2e60f5829fb2f"));
     let root: wots::Value = h32("0d0d0d0d0d0d0d0d0e0e0e0e0e0e0e0e0f0f0f0f0f0f0f0f0000000000000000")[..24].try_into().unwrap();
     assert_eq!(
         combined::certificate_digest(CHAIN, &OWNER, &SAFE, 2, 3, &root, 10, 5),
-        h32("950dd2a67e010cb4cc389352a492d5e24692582064b069aecde3605f917dcd97")
+        h32("800b467905bf891e71e8cf4c316561370e7f8855761685068c34bee5f0e669f2")
     );
     assert_eq!(
         combined::message_digest(CHAIN, &OWNER, &SAFE, 1, 3, &[0x42; 32]),
-        h32("e924db72df8f86fe0e7c0bf0f6e8fdd3d6b9af6cf669868156215c4a2f15ff1f")
+        h32("59706339d6161fa1146ee169ceb78c4a5a3cce6a442df2f08426b16acc3ee5d7")
     );
     let at = TreePlace { chain: CHAIN, owner: OWNER, safe: SAFE, device: 1, generation: 3, start: 5 };
     // treeSeed returns the first 16 bytes as a uint128
-    assert_eq!(u128::from_be_bytes(combined::tree_seed(&at)), 279_174_945_722_734_306_252_736_040_659_302_488_197);
+    assert_eq!(u128::from_be_bytes(combined::tree_seed(&at)), 267_501_873_557_086_674_113_415_407_474_151_947_419);
     assert_eq!(combined::tree_seed(&at)[..], combined::tree_place_digest(&at)[..16]);
     // another domain than v2's for the same place
     assert_ne!(combined::tree_place_digest(&at), owner::tree_place_digest(CHAIN, &OWNER, &SAFE, 1, 3, 5));

@@ -29,16 +29,16 @@ QUIET = dict(log=lambda *a: None)
 # the salts and addresses the core pins (core/src/combined.rs, core/src/owner.rs), and DeploySafeOwner.s.sol's and
 # DeployCombinedOwner.s.sol's salts
 VERIFIER_F_SALT = keccak256(b"Winterlock.stateless-verifier-f.v1")
-WOTS_VERIFIER_D6_SALT = keccak256(b"Winterlock.wots-verifier-d6.v1")
+WOTS_VERIFIER_D6_SALT = keccak256(b"Winterlock.wots-verifier-d6.v3")
 ADAPTER_SALT = keccak256(b"Winterlock.stateless-verifier-adapter.v1")
 IMPLEMENTATION_SALT = keccak256(b"Winterlock.combined-owner.implementation.v1")
 FACTORY_SALT = keccak256(b"Winterlock.combined-owner.factory.v1")
 PINNED = {
     "verifier_f": "0x12237e669217D01ab3257C641c86DadF5A273102",
-    "wots_verifier": "0x23D0171DBC4384F61Ac31e66D53c107D494580D5",
+    "wots_verifier": "0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2",
     "adapter": "0xDba932c1D13f052770414C47D6d6c35a2348529f",
-    "implementation": "0x60F7EB18d4472D51A4B2B5849c57c98868E689aC",
-    "factory": "0xa0c4090e3e9aC466F3BFE57C74173691C67c9EEc",
+    "implementation": "0xCD9685C872d2a9BBB66d45177504f0e7F4dA1106",
+    "factory": "0xAac3ef1FA8e9F5bCd2Ec9B781A40688dbE2eC9c9",
 }
 
 
