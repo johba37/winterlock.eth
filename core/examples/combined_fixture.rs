@@ -59,7 +59,7 @@ fn main() {
         "key": encode0x(&key),
         "deviceKey": encode0x(&device_key),
         "verifier": encode0x(&owner::VERIFIER_F),
-        "wotsVerifier": encode0x(&owner::WOTS_VERIFIER),
+        "wotsVerifier": encode0x(&combined::WOTS_VERIFIER_D6),
         "adapter": encode0x(&combined::ADAPTER_F),
         "implementation": encode0x(&combined::IMPLEMENTATION),
         "factory": encode0x(&combined::FACTORY),

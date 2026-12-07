@@ -40,7 +40,7 @@ contract CombinedCoreTest is Test {
     /// The core's pinned verifiers, adapter, implementation and factory, and the owner's address for the key
     function test_addresses() public view {
         assertEq(vm.parseJsonAddress(json, ".verifier"), SafeOwnerDeployment.predictVerifierF());
-        assertEq(vm.parseJsonAddress(json, ".wotsVerifier"), SafeOwnerDeployment.predictWotsVerifier());
+        assertEq(vm.parseJsonAddress(json, ".wotsVerifier"), CombinedOwnerDeployment.predictWotsVerifierD6());
         assertEq(vm.parseJsonAddress(json, ".adapter"), CombinedOwnerDeployment.predictAdapter());
         assertEq(vm.parseJsonAddress(json, ".implementation"), CombinedOwnerDeployment.predictImplementation(_params()));
         assertEq(vm.parseJsonAddress(json, ".factory"), CombinedOwnerDeployment.predictFactory(_params()));

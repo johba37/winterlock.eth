@@ -20,11 +20,11 @@ class Combined(unittest.TestCase):
     def test_pins(self):
         """The addresses core/src/combined.rs and owner.rs pin, from the pinned creation codes"""
         f = self.f
-        got = [combined.verifier_f_address(), combined.adapter_address(), combined.implementation_address(),
-               combined.factory_address()]
-        want = [f["verifier"], f["adapter"], f["implementation"], f["factory"]]
+        got = [combined.verifier_f_address(), combined.wots_verifier_d6_address(), combined.adapter_address(),
+               combined.implementation_address(), combined.factory_address()]
+        want = [f["verifier"], f["wotsVerifier"], f["adapter"], f["implementation"], f["factory"]]
         self.assertEqual([a.lower() for a in got], [a.lower() for a in want])
-        self.assertEqual([a for _, _, a in combined.shared_contracts()][2:], got[1:])
+        self.assertEqual([a for _, _, a in combined.shared_contracts()], got)
 
     def test_domains(self):
         self.assertEqual(combined.CERTIFICATE_DOMAIN.hex(),

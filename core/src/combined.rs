@@ -57,6 +57,8 @@ pub const MESSAGE_DOMAIN: [u8; 32] = h32("18f7c69615966948ba2f23c3b7e756c6149ab0
 /// keccak256("Winterlock.combined-owner.tree-seed.v1")
 pub const TREE_SEED_DOMAIN: [u8; 32] = h32("8e4553be6b26fb9ef4456c94f4c1644937e0fbc04951601a5bbc1f5b6048fe26");
 
+/// keccak256("Winterlock.wots-verifier-d6.v1")
+pub const WOTS_VERIFIER_D6_SALT: [u8; 32] = h32("dd99206be029c6563b6ae4afb3de0666ec4f998d90adb675e3452d027c57a057");
 /// keccak256("Winterlock.stateless-verifier-adapter.v1")
 pub const ADAPTER_SALT: [u8; 32] = h32("3ffc90a1db55001aa3ac3ac12040f06b7115e1884f5d4f734a5ad4348cdc176b");
 /// keccak256("Winterlock.combined-owner.implementation.v1")
@@ -65,13 +67,15 @@ pub const IMPLEMENTATION_SALT: [u8; 32] = h32("8428e445946a5ba2babaca74ca17cfef3
 pub const FACTORY_SALT: [u8; 32] = h32("c6c104aea8920f68fedd15eebcf4d6c4ef194ca76da3138afaaff10547edbdd5");
 
 /// The pinned contracts (signer/winterlock_signer/contracts.json), deployed through the
-/// deterministic deployment proxy and the same on every chain: the adapter of the leanSphincs-f
-/// verifier ([`crate::owner::VERIFIER_F`]), the implementation for WOTS parameter set D6 and the
-/// shared WOTS verifier ([`crate::owner::WOTS_VERIFIER`]), and its factory. The tests derive them
-/// from the pinned creation code.
+/// deterministic deployment proxy and the same on every chain: the D6 WOTS verifier
+/// (WotsVerifierD6), the adapter of the leanSphincs-f verifier ([`crate::owner::VERIFIER_F`]), the
+/// implementation for WOTS parameter set D6 and that verifier, and its factory. The tests derive
+/// them from the pinned creation code. Since 2026-12-07; the first build's implementation
+/// (0x85c4…74cC, with the shared WOTS verifier) and factory (0x5625…8d53) aren't the app's any more.
+pub const WOTS_VERIFIER_D6: [u8; 20] = h20("23D0171DBC4384F61Ac31e66D53c107D494580D5");
 pub const ADAPTER_F: [u8; 20] = h20("Dba932c1D13f052770414C47D6d6c35a2348529f");
-pub const IMPLEMENTATION: [u8; 20] = h20("85c416d75C20258Eb33450417AA54c81E86C74cC");
-pub const FACTORY: [u8; 20] = h20("5625B9e35a443A6c4D9c39c42E8b7A3105128d53");
+pub const IMPLEMENTATION: [u8; 20] = h20("60F7EB18d4472D51A4B2B5849c57c98868E689aC");
+pub const FACTORY: [u8; 20] = h20("a0c4090e3e9aC466F3BFE57C74173691C67c9EEc");
 
 /// A member's owner: the ERC-1167 proxy (45 bytes), then the first main key's verifier and key
 pub const OWNER_CODE_BYTES: usize = 45 + 20 + 32;
@@ -82,6 +86,11 @@ const CLONE_TAIL: [u8; 15] = [0x5a, 0xf4, 0x3d, 0x82, 0x80, 0x3e, 0x90, 0x3d, 0x
 const INIT_HEAD: [u8; 7] = [0x3d, 0x81, 0x60, 0x0a, 0x3d, 0x39, 0xf3];
 
 // --- addresses ---
+
+/// The D6 WOTS verifier's address: its creation code, no constructor arguments.
+pub fn wots_verifier_d6_address(creation: &[u8]) -> [u8; 20] {
+    create2(&crate::owner::PROXY, &WOTS_VERIFIER_D6_SALT, &keccak256(creation))
+}
 
 /// The adapter's address for `verifier`: creation code ‖ abi.encode(verifier).
 pub fn adapter_address(creation: &[u8], verifier: &[u8; 20]) -> [u8; 20] {
