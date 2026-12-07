@@ -1,0 +1,112 @@
+# WotsVerifier in Lean
+
+A specification of the one-time verifier (`contracts/src/WotsVerifier.sol`, deployed as `SharedWotsVerifier`), and
+machine-checked proofs of properties of that specification, in Lean 4.
+
+**Status.** Steps 1 and 2 below are done. Step 3, a proof that the deployed bytecode computes the specification, has
+not started. Until it is done, nothing here says the contract is correct. Its agreement with the specification has
+only been tested.
+
+| Step | What | State |
+|---|---|---|
+| 1 | Specification of `computeRoot` (`Wots/Spec.lean`) | written; tested against the deployed bytecode and the Python signer |
+| 2 | Properties of the specification (`Wots/Properties.lean`) | proved |
+| 3 | The deployed bytecode computes the specification | not started |
+| 4 | Security of the scheme | out of reach: it rests on the hash functions (see below) |
+
+## The object
+
+`test/SharedWotsVerifier.runtime.hex` is the runtime code at `0x272138c7D3b508bd510bE5166fbE2461561e410D` on
+Sepolia, read at block 12,289,839:
+- 2,484 bytes, SHA-256 of the file `b9614f89ed4ab6f7e49288b936985936fd3dd2e8913463ba7749966662a014f9`;
+- byte for byte the build of main `26e4ac7`: solc 0.8.28, optimizer at 1,000,000 runs, legacy code generation (not
+  via IR), EVM version prague, no metadata hash.
+
+The legacy pipeline produces no Yul for the contract as a whole, so step 3 has to be about the bytecode itself.
+
+## Step 1: the specification
+
+`Wots/Spec.lean` depends on nothing but Lean's core library. It covers:
+- the parameter word and the inputs the verifier refuses;
+- the tweak, the digest, the message and checksum digits, and the target sum;
+- the chains, the leaf and the climb up the tree;
+- the deployed function `sharedComputeRoot`, which splits `sig` into signature and path.
+
+Words are natural numbers. The two hash functions are parameters (`Hashes`), so nothing about keccak256 or SHA-256 is
+assumed.
+
+**Differential test.** `test/gen_cases.py` builds random calls across all 18 parameter sets (n ∈ {16, 24, 32},
+log₂ w ∈ {2, 4, 8}, keccak256 or SHA-256). The cases cover:
+- checksum encoding, target-sum hits and target-sum misses;
+- paths of 0 to 69 levels and key indices up to 2⁶⁴ − 1;
+- parameter words, key indices, lengths and seeds that must revert;
+- 8 real D6 signatures from the Python signer, under a tree of height 3.
+
+For each case the expected result comes from the deployed runtime code, run on a local anvil (Foundry 1.9.0, Prague).
+For D6 the Python verifier must also agree, and real signatures must give their tree's root.
+`WotsTest/Main.lean` then evaluates the specification on every case with executable keccak256 and SHA-256.
+These are for the test only; no proof uses them.
+
+Results so far:
+- seed 1, 6 cases per set: 362 of 362 agree;
+- seed 2, 40 cases per set: 2,198 of 2,198 agree (1,449 roots, 721 zeros, 28 reverts).
+
+Two behaviours of the contract that the specification keeps:
+- **Bits 24..31 of the parameter word are not read.** Words that differ only there are the same parameter set.
+- **The verifier does not bound the path length.** The level goes into the tweak with a bitwise or, so from level 256
+  it spills into the chain-index byte, and from level 65,536 into the index. This only matters for paths far longer
+  than any caller accepts: the combined owner allows at most 40 levels. `fields_fit` states the bound.
+
+## Step 2: what is proved
+
+These theorems are in `Wots/Properties.lean`. Lean 4.22.0 and mathlib v4.22.0 check them.
+
+| Theorem | Statement, in words |
+|---|---|
+| `no_domination` | Take two digests that the verifier accepts, under any valid parameter set, with different codewords. Then at some chain the second codeword's digit is lower than the first's. So a signature for a new digest needs a chain value from before the one an earlier signature revealed: it cannot be made from that signature by hashing forward. Checksum encoding gets this from the checksum, target-sum encoding from the fixed sum. |
+| `trunc_eq_of_codeword_eq` | Equal codewords come only from digests that are equal in the `n` bytes the verifier keeps. The codeword is those bytes in base `w`. |
+| `steps_constant` | With a target sum, the code hashes `len1 · (w − 1) − T` chain steps for every signature, accepted or not. This is the gas claim in the contract's header. The theorem is about `hashedDigits`, which restates `_encode`'s substitute digits. That the bytecode does the same is step 3. |
+| `tweak_injective` | Two tweaks are equal only if all their fields are, while type, chain index and step fit a byte and the index fits 64 bits. |
+| `fields_fit`, `Params.chains_le` | For every valid parameter set, chain indices stay below 133 and digits below `w ≤ 256`. So every tweak of a verification keeps its fields in range, for paths of at most 255 levels. |
+
+`lake env lean test/axioms.lean` lists the axioms each theorem depends on. Each depends only on Lean's three standard
+axioms (`propext`, `Classical.choice`, `Quot.sound`). There is no `sorry`, no `native_decide` or `bv_decide` (both
+would trust the compiler), and no added axiom.
+
+## What is not proved, and what is assumed
+
+- **That the contract computes the specification.** This is step 3. Until then it is tested, not proved.
+- **That the specification is what we mean.** No proof can show this. The specification is short, follows the
+  contract's header, and agrees with the deployed code and the Python signer on every tested case.
+- **The security of the scheme.**
+  - It rests on properties of keccak256 or SHA-256 truncated to `n` bytes: hard to invert along a chain, and hard to
+    find collisions for the digest, the leaf or a tree node.
+  - The theorems hold for any hash function, so they assume none of this. They also prove none of it.
+  - `no_domination` is the combinatorial step that turns "chains cannot be inverted" into "a one-time signature cannot
+    be reused for another message". The rest of a security argument is not here.
+- **That each key signs once.** This is the owner contract's job, outside this work.
+
+## Running it
+
+```sh
+cd formal/wots
+lake exe cache get        # prebuilt mathlib; do not build mathlib from source
+lake build                # specification and proofs
+lake env lean test/axioms.lean
+
+# differential test: needs anvil and the signer's keccak backend (signer/requirements.txt)
+lake build wots-test
+python test/gen_cases.py 6 1 > test/cases.json
+.lake/build/bin/wots-test test/cases.json
+```
+
+## Step 3, planned
+
+The plan is to prove that the 2,484 bytes above compute `sharedComputeRoot`:
+- **Theorem:** for every calldata, if the call returns, its 32 bytes are the specification's result; every input the
+  specification refuses reverts.
+- **Semantics:** an executable EVM semantics in Lean.
+- **Hashes:** uninterpreted functions, as here.
+- **Gas:** the statement covers calls that return. Running out of gas is a revert.
+- **SHA-256:** the code ignores a failed call to the precompile, which is safe because such a call leaves less than
+  1/64 of the gas. Step 3 must either prove this or name it as an assumption.
