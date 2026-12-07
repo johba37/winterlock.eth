@@ -6,7 +6,7 @@ import Blanc.WordArithmetic
 # From the first instruction to the digit-sum loop
 
 After the input checks (`WotsEvm.checks` walks the same code), the code hashes the message digest and enters the
-digit-sum loop with `Inv3 0`.
+digit-sum loop with `InvDigit 0`.
 -/
 
 namespace WotsEvm
@@ -16,7 +16,7 @@ open Jaune Blanc Blanc.Lift Blanc.Lift.WotsVerifierD6 Wots
 theorem start {sevm : Sevm} {pre post : Devm}
     (image : sevm.code = code) (fresh : Exec.FreshEntry sevm pre) (hL : sevm.data.length < 2 ^ 64)
     (run : Exec 0 sevm pre (.ok post)) :
-    ∃ d, Inv3 sevm pre 0 d ∧ SFunc.RunCut prog sevm [] d t_01b0_c3 (.done (.halted post)) := by
+    ∃ d, InvDigit sevm pre 0 d ∧ SFunc.RunCut prog sevm [] d t_01b5_c1 (.done (.halted post)) := by
   have hc := checked image fresh hL run
   obtain ⟨f, hf, srun⟩ := lift_sound_noExec cert_check image noExec run
   have hf0 : prog[0]? = some t_0000_c0 := rfl
@@ -79,7 +79,7 @@ theorem start {sevm : Sevm} {pre post : Devm}
   rcases ric_branch runC with ⟨-, _, runC⟩ | ⟨h11, _, runC⟩
   · exact (runC.false_of_noOk (by decide)).elim
   unfold t_0136_c0 at runC
-  winv 35 at runC
+  winv 38 at runC
   -- numerals
   have n0 : (Bytes.toB256 []).toNat = 0 := by decide
   have n32 : (Bytes.toB256 [32]).toNat = 32 := by decide
@@ -87,7 +87,8 @@ theorem start {sevm : Sevm} {pre post : Devm}
   have n64 : (Bytes.toB256 [64]).toNat = 64 := by decide
   have n96 : (Bytes.toB256 [96]).toNat = 96 := by decide
   have n128 : (Bytes.toB256 [128]).toNat = 128 := by decide
-  rw [n0, n32, n56, n64, n96, n128] at runC
+  have n1664 : (Bytes.toB256 [6, 128]).toNat = 1664 := by decide
+  rw [n0, n32, n56, n64, n96, n128, n1664] at runC
   -- the inputs
   have hs : Sevm.dataWord sevm (Bytes.toB256 [36]) = Nat.toB256 (seedOf sevm) := (toB256_toNat _).symm
   have hk : Sevm.dataWord sevm (Bytes.toB256 [68]) = Nat.toB256 (kiOf sevm) := (toB256_toNat _).symm
@@ -152,14 +153,18 @@ theorem start {sevm : Sevm} {pre post : Devm}
       Nat.mod_eq_of_lt (by omega)]
   rw [eS, eK, eB, eT, eP] at runC
   -- the digest
-  have hwf : Mem.Wf ((((Mem.empty.write 64 (Bytes.toB256 [128]).toBytes).write 0
+  -- the free memory pointer, the expansion to 0x6a0, then the digest's input
+  have hwf0 : Mem.Wf ((Mem.empty.write 64 (Bytes.toB256 [128]).toBytes).write 1664 (Bytes.toB256 []).toBytes) :=
+    (Mem.wf_empty.write _ _).write _ _
+  have hr0 := (Mem.reads_empty.write Mem.wf_empty 64 (Bytes.toB256 [128]).toBytes).write
+    (Mem.wf_empty.write _ _) 1664 (Bytes.toB256 []).toBytes
+  have hwf : Mem.Wf ((((((Mem.empty.write 64 (Bytes.toB256 [128]).toBytes).write 1664 (Bytes.toB256 []).toBytes).write 0
       (Nat.toB256 (tweak (seedOf sevm) typeDigest (kiOf sevm) 0 0)).toBytes).write 32
-      (Nat.toB256 (valueAt p6 (sigOf sevm) 0)).toBytes).write 64 (Nat.toB256 (msgOf sevm)).toBytes) :=
-    (((Mem.wf_empty.write _ _).write _ _).write _ _).write _ _
-  have hr := ((((Mem.reads_empty.write Mem.wf_empty 64 (Bytes.toB256 [128]).toBytes).write
-    (Mem.wf_empty.write _ _) 0 (Nat.toB256 (tweak (seedOf sevm) typeDigest (kiOf sevm) 0 0)).toBytes).write
-    ((Mem.wf_empty.write _ _).write _ _) 32 (Nat.toB256 (valueAt p6 (sigOf sevm) 0)).toBytes).write
-    (((Mem.wf_empty.write _ _).write _ _).write _ _) 64 (Nat.toB256 (msgOf sevm)).toBytes)
+      (Nat.toB256 (valueAt p6 (sigOf sevm) 0)).toBytes).write 64 (Nat.toB256 (msgOf sevm)).toBytes)) :=
+    ((hwf0.write _ _).write _ _).write _ _
+  have hr := ((hr0.write hwf0 0 (Nat.toB256 (tweak (seedOf sevm) typeDigest (kiOf sevm) 0 0)).toBytes).write
+    (hwf0.write _ _) 32 (Nat.toB256 (valueAt p6 (sigOf sevm) 0)).toBytes).write
+    ((hwf0.write _ _).write _ _) 64 (Nat.toB256 (msgOf sevm)).toBytes
   have hd := hash_mask hr 0 [tweak (seedOf sevm) typeDigest (kiOf sevm) 0 0, valueAt p6 (sigOf sevm) 0, msgOf sevm]
     (by
       intro j hj
@@ -174,12 +179,12 @@ theorem start {sevm : Sevm} {pre post : Devm}
       | 2, _ =>
         rw [sliceD_word_same]
         rfl)
-  have hd' : ((((((Mem.empty.write 64 (Bytes.toB256 [128]).toBytes).write 0
+  have hd' : (((((((Mem.empty.write 64 (Bytes.toB256 [128]).toBytes).write 1664 (Bytes.toB256 []).toBytes).write 0
       (Nat.toB256 (tweak (seedOf sevm) typeDigest (kiOf sevm) 0 0)).toBytes).write 32
       (Nat.toB256 (valueAt p6 (sigOf sevm) 0)).toBytes).write 64 (Nat.toB256 (msgOf sevm)).toBytes).read 0 96).1.keccak
       &&& maskD6) = Nat.toB256 (dgOf sevm) := hd
   rw [hd'] at runC
-  rw [t_01b0_c0_eq, show Bytes.toB256 [] = Nat.toB256 0 by decide] at runC
+  rw [t_01b5_c0_eq, show Bytes.toB256 [] = Nat.toB256 0 by decide] at runC
   refine ⟨_, ⟨by omega, _, _, ?_, rfl⟩, runC⟩
   exact Mem.Wf.extend hwf 0 96
 

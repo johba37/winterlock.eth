@@ -3,10 +3,10 @@ import WotsEvm.Lemmas
 import WotsEvm.Digits
 
 /-!
-# The digit sum (entry 3, pc `0x1b0`)
+# The digit sum (entry 1, pc `0x1b5`)
 
-One iteration from `Inv3 i`, for `i < 48`, adds digit `i` (back to the head with `Inv3 (i + 1)`). At `i = 48` it
-compares the sum with 431 and enters the chain loop with `Inv6 0`.
+One iteration from `InvDigit i`, for `i < 48`, adds digit `i` (back to the head with `InvDigit (i + 1)`). At `i = 48`
+it compares the sum with 431 and enters the chain loop with `InvChain 0`.
 -/
 
 namespace WotsEvm
@@ -14,18 +14,18 @@ namespace WotsEvm
 open Jaune Blanc Blanc.Lift Blanc.Lift.WotsVerifierD6 Wots
 
 theorem digit_step {sevm : Sevm} {b d : Devm} {i : Nat} {r : Seg} (_hc : Checked sevm)
-    (hchain : ChainOK sevm b) (hI : Inv3 sevm b i d) (run : SFunc.RunCut prog sevm [3] d t_01b0_c3 r) :
-    Seg.LoopPost 3 (fun d => ∃ i, Inv3 sevm b i d) (Final sevm) r := by
+    (hchain : ChainOK sevm b) (hI : InvDigit sevm b i d) (run : SFunc.RunCut prog sevm [1] d t_01b5_c1 r) :
+    Seg.LoopPost 1 (fun d => ∃ i, InvDigit sevm b i d) (Final sevm) r := by
   obtain ⟨hi, M, G, hM, rfl⟩ := hI
   have n48 : (Bytes.toB256 [48]).toNat = 48 := by decide
-  unfold t_01b0_c3 at run
+  unfold t_01b5_c1 at run
   winv at run
   rcases ric_branch run with ⟨hz, _, run⟩ | ⟨hnz, _, run⟩
   · -- `i < 48`: add digit `i` and go round
     have hlt : i < 48 := by
       have h := B256.ltCheck_ne_zero_iff.mp (B256.eqCheck_eq_zero_iff.mp hz)
       rwa [B256.lt_iff_toNat_lt_toNat, B256.toNat_toB256_of_lt (by omega), n48] at h
-    unfold t_01ba_c3 at run
+    unfold t_01bf_c1 at run
     winv at run
     obtain ⟨G', rfl⟩ := ric_jumpCut (by decide) run
     have e_i : Nat.toB256 i + Bytes.toB256 [1] = Nat.toB256 (i + 1) := by
@@ -57,8 +57,8 @@ theorem digit_step {sevm : Sevm} {b d : Devm} {i : Nat} {r : Seg} (_hc : Checked
       rw [B256.lt_iff_toNat_lt_toNat, B256.toNat_toB256_of_lt (by omega), n48] at h
       omega
     subst h48
-    unfold t_01d4_c3 at run
-    winv 7 at run
+    unfold t_01d9_c1 at run
+    winv 14 at run
     have hds := dsum_le (sevm := sevm) (i := 48) (le_refl _)
     have ehit : (Bytes.toB256 [1, 175] =? Nat.toB256 (dsumOf sevm 48)) = Nat.toB256 (hitOf sevm) := by
       unfold hitOf
@@ -74,17 +74,29 @@ theorem digit_step {sevm : Sevm} {b d : Devm} {i : Nat} {r : Seg} (_hc : Checked
           exact h (acceptedOf_iff.mpr e.symm)
         rw [B256.eqCheck_eq_zero_iff.mpr hne]
         decide
-    have enot : (Nat.toB256 (hitOf sevm) =? 0) = Nat.toB256 (1 - hitOf sevm) := by
-      unfold hitOf
-      split <;> decide
-    rw [ehit, enot, show Bytes.toB256 [] = Nat.toB256 0 by decide, t_01dd_c3_eq] at run
+    -- the digits the chains start from, chosen without a branch
+    have emiss : Bytes.toB256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 176, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] = Nat.toB256 missWord := by decide
+    have edd : Bytes.toB256 [255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 176, 0, 0, 0, 0,
+          0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0] * (Nat.toB256 (hitOf sevm) =? 0) +
+        Nat.toB256 (hitOf sevm) * Nat.toB256 (dgOf sevm) = Nat.toB256 (ddOf sevm) := by
+      rw [emiss]
+      unfold hitOf ddOf
+      by_cases h : acceptedOf sevm = true
+      · simp only [h, ↓reduceIte]
+        rw [show (Nat.toB256 1 =? 0) = Nat.toB256 0 by decide, Nat.toB256_mul_toB256, Nat.toB256_mul_toB256,
+          Nat.toB256_add_toB256, Nat.mul_zero, Nat.zero_add, Nat.one_mul]
+      · simp only [h, Bool.false_eq_true, ↓reduceIte]
+        rw [show (Nat.toB256 0 =? 0) = Nat.toB256 1 by decide, Nat.toB256_mul_toB256, Nat.toB256_mul_toB256,
+          Nat.toB256_add_toB256, Nat.mul_one, Nat.zero_mul, Nat.add_zero]
+    rw [ehit, edd, show Bytes.toB256 [] = Nat.toB256 0 by decide, t_0209_c1_eq] at run
     obtain ⟨post, rfl, hout⟩ := hchain 0 _ r
       ⟨by omega, M, M.data.toList, _, hM, Mem.reads_data M, fun j hj => absurd hj (by omega), rfl⟩ run
     exact ⟨post, rfl, hout⟩
 
 theorem digit_ok {sevm : Sevm} {b : Devm} (hc : Checked sevm) (hchain : ChainOK sevm b) : DigitOK sevm b :=
   fun i d r hI run =>
-    SFunc.RunCutP.loop (k := 3) (C := []) prog_3 (by decide) (fun d => ∃ i, Inv3 sevm b i d) (Final sevm)
+    SFunc.RunCutP.loop (k := 1) (C := []) prog_1 (by decide) (fun d => ∃ i, InvDigit sevm b i d) (Final sevm)
       (fun _ ⟨_, hI⟩ _ run => digit_step hc hchain hI run) d r ⟨i, hI⟩ run
 
 end WotsEvm

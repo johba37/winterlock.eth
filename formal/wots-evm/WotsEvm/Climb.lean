@@ -2,10 +2,13 @@ import WotsEvm.Inv
 import WotsEvm.Lemmas
 
 /-!
-# The Merkle climb (entry 7, pc `0x2fd`)
+# The Merkle climb (entry 5, pc `0x311`)
 
-One iteration from `Inv7 l` either climbs one level (back to the head with `Inv7 (l + 1)`) or, at `l = nLOf`,
-returns `node * hit` (`Final`).
+One iteration from `InvClimb l` either climbs one level (back to the head with `InvClimb (l + 1)`) or, at
+`l = nLOf`, returns `node * hit` (`Final`, through entry 4).
+
+The body has no branch: bit `l` of the key index picks the addresses of the two children, `0x20 + 32 bit` for the
+node so far and `0x40 - 32 bit` for the sibling. The proof splits on the bit over memory contents.
 -/
 
 namespace WotsEvm
@@ -162,9 +165,80 @@ theorem hash3 {M : Mem} (hM : Mem.Wf M) (t a c : Nat) :
     exact k
   | n + 3, h => exact absurd h (by simp only [List.length_cons, List.length_nil]; omega)
 
-theorem climb_step {sevm : Sevm} {b d : Devm} {l : Nat} {r : Seg} (hc : Checked sevm) (hI : Inv7 sevm b l d)
-    (run : SFunc.RunCut prog sevm [7, 6, 3] d t_02fd_c7 r) :
-    Seg.LoopPost 7 (fun d => ∃ l, Inv7 sevm b l d) (Final sevm) r := by
+/-- The node hash with the children in the other order: the right child written at `0x40` first, then the left
+child at `0x20`. -/
+theorem climb_hash3_swap {M : Mem} (hM : Mem.Wf M) (t a c : Nat) :
+    ((((M.write 0 (Nat.toB256 t).toBytes).write 64 (Nat.toB256 c).toBytes).write 32
+      (Nat.toB256 a).toBytes).read 0 96).1.keccak &&& maskD6 = Nat.toB256 (p6.trunc (p6.hash Hk [t, a, c])) := by
+  have h1 := hM.write 0 (Nat.toB256 t).toBytes
+  have h2 := h1.write 64 (Nat.toB256 c).toBytes
+  have hr := (((Mem.reads_data M).write hM 0 (Nat.toB256 t).toBytes).write h1 64 (Nat.toB256 c).toBytes).write h2
+    32 (Nat.toB256 a).toBytes
+  refine hash_mask hr 0 [t, a, c] ?_
+  have L : ∀ w : B256, w.toBytes.length = 32 := fun _ => rfl
+  intro j hj
+  match j, hj with
+  | 0, _ =>
+    rw [show 0 + 32 * 0 = 0 from rfl, Bytes.sliceD_writeAt_before _ _ 0 32 32 (by omega),
+      Bytes.sliceD_writeAt_before _ _ 0 32 64 (by omega)]
+    have k := Bytes.sliceD_writeAt M.data.toList (Nat.toB256 t).toBytes 0
+    rw [L] at k
+    exact k
+  | 1, _ =>
+    rw [show 0 + 32 * 1 = 32 from rfl]
+    have k := Bytes.sliceD_writeAt (Bytes.writeAt (Bytes.writeAt M.data.toList 0 (Nat.toB256 t).toBytes) 64
+      (Nat.toB256 c).toBytes) (Nat.toB256 a).toBytes 32
+    rw [L] at k
+    exact k
+  | 2, _ =>
+    have La := L (Nat.toB256 a)
+    rw [show 0 + 32 * 2 = 64 from rfl, Bytes.sliceD_writeAt_after _ _ 64 32 32 (by omega)]
+    have k := Bytes.sliceD_writeAt (Bytes.writeAt M.data.toList 0 (Nat.toB256 t).toBytes) (Nat.toB256 c).toBytes 64
+    rw [L] at k
+    exact k
+  | n + 3, h => exact absurd h (by simp only [List.length_cons, List.length_nil]; omega)
+
+/-- Bit 5 of `k << 5` (in 256 bits) is bit 0 of `k`. -/
+theorem climb_bit (k : Nat) : (k <<< 5) % 2 ^ 256 &&& 2 ^ 5 = 2 ^ 5 * (k % 2) := by
+  apply Nat.eq_of_testBit_eq
+  intro i
+  rw [Nat.testBit_and, Nat.testBit_mod_two_pow, Nat.testBit_shiftLeft, Nat.testBit_two_pow]
+  rcases Nat.mod_two_eq_zero_or_one k with h | h
+  · rw [h, Nat.mul_zero, Nat.zero_testBit]
+    by_cases hi : 5 = i
+    · subst hi
+      have h0 : k.testBit 0 = false := by rw [Nat.testBit_zero, h]; rfl
+      rw [Nat.sub_self, h0]
+      rfl
+    · simp only [hi, decide_false, Bool.and_false]
+  · rw [h, Nat.mul_one, Nat.testBit_two_pow]
+    by_cases hi : 5 = i
+    · subst hi
+      have h0 : k.testBit 0 = true := by rw [Nat.testBit_zero, h]; rfl
+      rw [Nat.sub_self, h0]
+      rfl
+    · simp only [hi, decide_false, Bool.and_false]
+
+/-- The code's child offset `and(shl(5, idx), 32)` is `32 * (idx % 2)`. -/
+theorem climb_off {k : Nat} (hk : k < 2 ^ 256) :
+    (Nat.toB256 k <<< (Bytes.toB256 [5]).toNat &&& Bytes.toB256 [32]).toNat = 32 * (k % 2) := by
+  rw [Blanc.B256.toNat_and, B256.toNat_shiftLeft, B256.toNat_toB256_of_lt hk,
+    show (Bytes.toB256 [5]).toNat = 5 by decide, show (Bytes.toB256 [32]).toNat = 2 ^ 5 by decide, climb_bit]
+  rfl
+
+theorem climb_off_even {k : Nat} (hk : k < 2 ^ 256) (h : k % 2 = 0) :
+    (Nat.toB256 k <<< (Bytes.toB256 [5]).toNat &&& Bytes.toB256 [32]) = Bytes.toB256 [] := by
+  apply B256.toNat_inj
+  rw [climb_off hk, h, show (Bytes.toB256 []).toNat = 0 by decide]
+
+theorem climb_off_odd {k : Nat} (hk : k < 2 ^ 256) (h : k % 2 = 1) :
+    (Nat.toB256 k <<< (Bytes.toB256 [5]).toNat &&& Bytes.toB256 [32]) = Bytes.toB256 [32] := by
+  apply B256.toNat_inj
+  rw [climb_off hk, h, show (Bytes.toB256 [32]).toNat = 32 by decide]
+
+theorem climb_step {sevm : Sevm} {b d : Devm} {l : Nat} {r : Seg} (hc : Checked sevm) (hI : InvClimb sevm b l d)
+    (run : SFunc.RunCut prog sevm [5, 3, 1] d t_0311_c5 r) :
+    Seg.LoopPost 5 (fun d => ∃ l, InvClimb sevm b l d) (Final sevm) r := by
   obtain ⟨hl, M, G, hM, rfl⟩ := hI
   have hlen := hc.len_lt
   have hki := hc.ki_lt
@@ -172,9 +246,8 @@ theorem climb_step {sevm : Sevm} {b d : Devm} {l : Nat} {r : Seg} (hc : Checked 
   have hnL64 : nLOf sevm < 2 ^ 64 := by omega
   have n0 : (Bytes.toB256 []).toNat = 0 := by decide
   have n32 : (Bytes.toB256 [32]).toNat = 32 := by decide
-  have n64 : (Bytes.toB256 [64]).toNat = 64 := by decide
   have n96 : (Bytes.toB256 [96]).toNat = 96 := by decide
-  unfold t_02fd_c7 at run
+  unfold t_0311_c5 at run
   winv at run
   rcases ric_branch run with ⟨hz, _, run⟩ | ⟨hnz, _, run⟩
   · -- `l = nLOf`: return `node * hit`
@@ -183,10 +256,10 @@ theorem climb_step {sevm : Sevm} {b d : Devm} {l : Nat} {r : Seg} (hc : Checked 
       rw [B256.lt_iff_toNat_lt_toNat, B256.toNat_toB256_of_lt (by omega),
         B256.toNat_toB256_of_lt (by omega)] at h
       omega
-    unfold t_0306_c7 at run
+    unfold t_031a_c5 at run
     winv at run
     obtain ⟨_, run⟩ := ric_jump (by decide) prog_4 run
-    unfold t_03db_c4 at run
+    unfold t_03de_c4 at run
     winv at run
     obtain ⟨post, rfl, hout⟩ := ric_return run
     rw [n0, n32, Mem.read_write_word_of_wf hM] at hout
@@ -208,7 +281,7 @@ theorem climb_step {sevm : Sevm} {b d : Devm} {l : Nat} {r : Seg} (hc : Checked 
     have hki1 : kiOf sevm >>> (l + 1) < 2 ^ 256 := by
       rw [Nat.shiftRight_eq_div_pow]
       exact Nat.lt_of_le_of_lt (Nat.div_le_self _ _) (by omega)
-    unfold t_030b_c7 at run
+    unfold t_031f_c5 at run
     winv at run
     have e_addr : Nat.toB256 (offOf sevm) + Nat.toB256 l * Bytes.toB256 [24] + Bytes.toB256 [4, 188] =
         Nat.toB256 (offOf sevm + 36 + (1176 + 24 * l)) := by
@@ -223,48 +296,35 @@ theorem climb_step {sevm : Sevm} {b d : Devm} {l : Nat} {r : Seg} (hc : Checked 
       apply B256.toNat_inj
       rw [B256.toNat_shiftRight, show (Bytes.toB256 [1]).toNat = 1 by decide, B256.toNat_toB256_of_lt hki0,
         B256.toNat_toB256_of_lt hki1, Nat.shiftRight_add]
-    have hand : (Nat.toB256 (kiOf sevm >>> l) &&& Bytes.toB256 [1]).toNat = kiOf sevm >>> l % 2 := by
-      rw [Blanc.B256.toNat_and, B256.toNat_toB256_of_lt hki0, show (Bytes.toB256 [1]).toNat = 1 by decide,
-        Nat.and_one_is_mod]
-    rw [e_addr, e_sib, e_l1, node_tweak_eq hc.seed_lt hki (by omega), e_idx, n0] at run
-    rcases ric_branch run with ⟨hz2, _, run⟩ | ⟨hnz2, _, run⟩
-    · -- bit `l` is 1: the node so far is the right child
-      have hbit : kiOf sevm >>> l % 2 ≠ 0 := by
-        intro h0
-        apply B256.eqCheck_eq_zero_iff.mp hz2
-        apply B256.toNat_inj
-        rw [hand, h0, n0]
-      unfold t_038f_c7 at run
-      winv at run
-      obtain ⟨_, run⟩ := ric_jump (by decide) prog_2 run
-      unfold t_03a4_c2 at run
-      winv at run
-      have e_node : Nat.toB256 (p6.trunc (p6.hash Hk [tweak (seedOf sevm) typeNode (kiOf sevm >>> (l + 1)) 0 (l + 1),
-          valueAt p6 (sigOf sevm) (1176 + 24 * l), nodeAt sevm l])) = Nat.toB256 (nodeAt sevm (l + 1)) := by
-        rw [nodeAt_succ hlt, ite_eq_right hbit]
-        rfl
-      rw [n0, n32, n64, n96, hash3 hM, e_node, e_l1] at run
-      obtain ⟨G', rfl⟩ := ric_jumpCut (by decide) run
-      refine ⟨l + 1, by omega, _, G', ?_, rfl⟩
-      exact Mem.Wf.extend (((hM.write _ _).write _ _).write _ _) 0 96
-    · -- bit `l` is 0: the node so far is the left child
-      have hbit : kiOf sevm >>> l % 2 = 0 := by
-        have h := congrArg B256.toNat (B256.eqCheck_ne_zero_iff.mp hnz2)
-        rwa [hand, n0] at h
-      unfold t_039b_c7 at run
-      winv at run
+    rw [e_addr, e_sib, e_l1, node_tweak_eq hc.seed_lt hki (by omega), e_idx, n0, n96] at run
+    rcases Nat.mod_two_eq_zero_or_one (kiOf sevm >>> l) with hbit | hbit1
+    · -- bit `l` is 0: the node so far is the left child, at `0x20`
+      have a32 : (Bytes.toB256 [32] + Bytes.toB256 []).toNat = 32 := by decide
+      have a64 : (Bytes.toB256 [64] - Bytes.toB256 []).toNat = 64 := by decide
       have e_node : Nat.toB256 (p6.trunc (p6.hash Hk [tweak (seedOf sevm) typeNode (kiOf sevm >>> (l + 1)) 0 (l + 1),
           nodeAt sevm l, valueAt p6 (sigOf sevm) (1176 + 24 * l)])) = Nat.toB256 (nodeAt sevm (l + 1)) := by
         rw [nodeAt_succ hlt, ite_eq_left hbit]
         rfl
-      rw [n0, n32, n64, n96, hash3 hM, e_node, e_l1] at run
+      rw [climb_off_even hki0 hbit, a32, a64, hash3 hM, e_node] at run
+      obtain ⟨G', rfl⟩ := ric_jumpCut (by decide) run
+      refine ⟨l + 1, by omega, _, G', ?_, rfl⟩
+      exact Mem.Wf.extend (((hM.write _ _).write _ _).write _ _) 0 96
+    · -- bit `l` is 1: the node so far is the right child, at `0x40`
+      have hbit : kiOf sevm >>> l % 2 ≠ 0 := by omega
+      have a64 : (Bytes.toB256 [32] + Bytes.toB256 [32]).toNat = 64 := by decide
+      have a32 : (Bytes.toB256 [64] - Bytes.toB256 [32]).toNat = 32 := by decide
+      have e_node : Nat.toB256 (p6.trunc (p6.hash Hk [tweak (seedOf sevm) typeNode (kiOf sevm >>> (l + 1)) 0 (l + 1),
+          valueAt p6 (sigOf sevm) (1176 + 24 * l), nodeAt sevm l])) = Nat.toB256 (nodeAt sevm (l + 1)) := by
+        rw [nodeAt_succ hlt, ite_eq_right hbit]
+        rfl
+      rw [climb_off_odd hki0 hbit1, a64, a32, climb_hash3_swap hM, e_node] at run
       obtain ⟨G', rfl⟩ := ric_jumpCut (by decide) run
       refine ⟨l + 1, by omega, _, G', ?_, rfl⟩
       exact Mem.Wf.extend (((hM.write _ _).write _ _).write _ _) 0 96
 
 theorem climb_ok {sevm : Sevm} {b : Devm} (hc : Checked sevm) : ClimbOK sevm b :=
   fun l d r hI run =>
-    SFunc.RunCutP.loop (k := 7) (C := [6, 3]) prog_7 (by decide) (fun d => ∃ l, Inv7 sevm b l d) (Final sevm)
+    SFunc.RunCutP.loop (k := 5) (C := [3, 1]) prog_5 (by decide) (fun d => ∃ l, InvClimb sevm b l d) (Final sevm)
       (fun _ ⟨_, hI⟩ _ run => climb_step hc hI run) d r ⟨l, hI⟩ run
 
 end WotsEvm

@@ -1,9 +1,13 @@
 # The one-time verifier's bytecode in Lean
 
 This is the bytecode half of the proof planned in `../wots/README.md`. The object is `WotsVerifierD6`'s runtime:
-- 1,010 bytes, SHA-256 `337db526f43616a0a2dd50a1dade18abb7c26f94270e88aec08cb0c27489280c`;
+- 1,013 bytes, SHA-256 `98a8acfc1e71d80a20ffbbc9560c8f60ae357317f8cce05b7461f764e1d6ae14`;
 - stored in `../wots/test/WotsVerifierD6.runtime.hex`;
-- the same bytes as the code at `0x23D0171DBC4384F61Ac31e66D53c107D494580D5` on Sepolia.
+- built from `contracts/src/WotsVerifierD6.sol` with the repository's settings; not deployed yet.
+
+An earlier version of the same contract (1,010 bytes, SHA-256 `337db526…80c`, on Sepolia at
+`0x23D0171DBC4384F61Ac31e66D53c107D494580D5`) had a branch in two loop bodies. It was changed so that every loop
+iteration costs the same gas, for the exact-gas proof; the theorems below are about the 1,013 bytes.
 
 The goal is to relate it to the specification `../wots/Wots/Spec.lean`, compiled here as the library `WotsSpec`. The
 code runs on Jaune's EVM, and Blanc lifts the bytes. Both are pinned in `lake-manifest.json`:
@@ -84,8 +88,8 @@ The specification's reverts never return a word, so a call the specification rej
   - the EVM as Jaune defines it;
   - keccak256 as Jaune's `Bytes.keccak` computes it;
   - the Lean kernel.
-- **Which bytes:** `code` is the certificate's copy of the hex file named above. That the Sepolia contract has these
-  bytes was checked outside Lean, with `eth_getCode` and the SHA-256 above.
+- **Which bytes:** `code` is the certificate's copy of the hex file named above. That a deployed contract has these
+  bytes must be checked outside Lean, with `eth_getCode` and the SHA-256 above.
 - **Security:** nothing about WOTS+ or the Merkle tree as cryptography. The specification's own properties are
   proved in `../wots`.
 
@@ -97,7 +101,7 @@ The specification's reverts never return a word, so a call the specification rej
 - **The first pass:** the lifter's copies of loop heads for a loop's first pass are the same trees as the loop's
   entry (`rfl`), so no first iteration is treated separately.
 
-The certificate is Blanc's map of the code: 8 entries, 838 nodes, 4 loop heads (pc 0x1b0, 0x1dd, 0x254, 0x2fd), no
+The certificate is Blanc's map of the code: 6 entries, 931 nodes, 4 loop heads (pc 0x1b5, 0x209, 0x26c, 0x311), no
 internal calls, no external calls.
 - **Who checks it:** Blanc's untrusted producer generates it. The Lean kernel checks it against the bytes, so the
   producer is not trusted.

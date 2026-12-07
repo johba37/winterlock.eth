@@ -125,8 +125,13 @@ unaudited. `WotsVerifier.sol` is unchanged.
 **How it is written:** one block of assembly, with:
 - no internal functions;
 - fixed memory addresses;
-- each digit computed where it is used;
-- no precompile calls.
+- no precompile calls;
+- memory expanded to its final size once, before the loops;
+- no branch inside a loop body: the digits of a miss are chosen once, by arithmetic, and the climb orders each node
+  pair by arithmetic on the address.
+
+So every iteration of a loop costs the same gas, and the gas of a call depends only on the number of path levels. The
+proof of exact gas in `../wots-evm` relies on that.
 
 It keeps the selector and calldata of `IWotsVerifier.computeRoot`, and it reverts on any parameter word that does not
 read as D6.
@@ -135,18 +140,19 @@ read as D6.
 
 | | deployed `SharedWotsVerifier` | `WotsVerifierD6` |
 |---|---|---|
-| runtime bytes | 2,484 | 1,010 |
-| Blanc's lift: entries / internal calls / returns | 50 / 36 / 17 | 8 / 0 / 0 |
-| Blanc's lift: nodes / loops / external calls | 2,268 / 10 / 4 | 838 / 4 / 0 |
-| gas inside the verifier, real signature, path of 3 / 20 / 40 | 52,938 / 57,902 / 63,742 | 52,071 / 56,712 / 62,172 |
+| runtime bytes | 2,484 | 1,013 |
+| Blanc's lift: entries / internal calls / returns | 50 / 36 / 17 | 6 / 0 / 0 |
+| Blanc's lift: nodes / loops / external calls | 2,268 / 10 / 4 | 931 / 4 / 0 |
+| gas inside the verifier, real signature, path of 3 / 20 / 40 | 52,938 / 57,902 / 63,742 | 50,626 / 55,063 / 60,283 |
 
 - **Build:** the runtime in `test/WotsVerifierD6.runtime.hex` comes from the repository's settings. The same settings
   rebuild `SharedWotsVerifier` byte for byte as deployed.
 - **Lift counts:** from Blanc's untrusted producer, `scripts/lift/lift.py` at Blanc commit 251128d (main, 2026-11-15). Its self-check
   passes for both codes.
 - **Gas:** measured on anvil through a call meter, with the cost of the call itself removed.
-- **Gas, hit against miss:** a digest that misses the target sum costs about 2,000 gas more than a hit (about 3,000 in
-  the deployed verifier). So an estimate made with a dummy signature covers a real one.
+- **Gas, hit against miss:** in the deployed verifier a digest that misses the target sum costs about 3,000 gas more
+  than a hit. In `WotsVerifierD6` a hit and a miss cost the same: 49,843 + 261 per path level in every measured call.
+  So an estimate made with a dummy signature is exact for a real one with the same path length.
 
 **Same results:** `test/diff_d6.py` runs both codes on anvil. For every call whose parameter word reads as D6 they
 must return the same 32 bytes or both revert; revert data is not compared. The calls cover:

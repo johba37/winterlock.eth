@@ -9,7 +9,7 @@ namespace Blanc.Lift.WotsVerifierD6
 
 open Jaune
 
-/-- Depth 10 covers all 1010 runtime byte positions. -/
+/-- Depth 10 covers all 1013 runtime byte positions. -/
 def codeTries : CodeTries code 10 :=
   CodeTries.ofCode code 10 (by decide +kernel) (by decide +kernel)
 
@@ -19,37 +19,27 @@ theorem entry_0 :
   decide +kernel
 
 theorem entry_1 :
-    checkNode code (Cert.entries cert) 0 0x20a [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_020a_c1 = true := by
+    checkNode code (Cert.entries cert) 0 0x1b5 [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_01b5_c1 = true := by
   rw [← checkNodeT_eq codeTries]
   decide +kernel
 
 theorem entry_2 :
-    checkNode code (Cert.entries cert) 0 0x3a4 [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_03a4_c2 = true := by
+    checkNode code (Cert.entries cert) 0 0x26c [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_026c_c2 = true := by
   rw [← checkNodeT_eq codeTries]
   decide +kernel
 
 theorem entry_3 :
-    checkNode code (Cert.entries cert) 0 0x1b0 [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_01b0_c3 = true := by
+    checkNode code (Cert.entries cert) 0 0x209 [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_0209_c3 = true := by
   rw [← checkNodeT_eq codeTries]
   decide +kernel
 
 theorem entry_4 :
-    checkNode code (Cert.entries cert) 0 0x3db [.unk, .unk, .unk, .unk, .unk, .unk, .unk] t_03db_c4 = true := by
+    checkNode code (Cert.entries cert) 0 0x3de [.unk, .unk, .unk, .unk, .unk, .unk, .unk] t_03de_c4 = true := by
   rw [← checkNodeT_eq codeTries]
   decide +kernel
 
 theorem entry_5 :
-    checkNode code (Cert.entries cert) 0 0x254 [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_0254_c5 = true := by
-  rw [← checkNodeT_eq codeTries]
-  decide +kernel
-
-theorem entry_6 :
-    checkNode code (Cert.entries cert) 0 0x1dd [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_01dd_c6 = true := by
-  rw [← checkNodeT_eq codeTries]
-  decide +kernel
-
-theorem entry_7 :
-    checkNode code (Cert.entries cert) 0 0x2fd [.unk, .unk, .unk, .unk, .unk, .unk, .unk] t_02fd_c7 = true := by
+    checkNode code (Cert.entries cert) 0 0x311 [.unk, .unk, .unk, .unk, .unk, .unk, .unk] t_0311_c5 = true := by
   rw [← checkNodeT_eq codeTries]
   decide +kernel
 
@@ -60,14 +50,12 @@ theorem cert_check : Cert.check code cert = true := by
   rw [List.all_eq_true]
   intro p hp
   simp only [cert, List.mem_cons, List.not_mem_nil, or_false] at hp
-  rcases hp with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hp with rfl | rfl | rfl | rfl | rfl | rfl
   · exact entry_0
   · exact entry_1
   · exact entry_2
   · exact entry_3
   · exact entry_4
   · exact entry_5
-  · exact entry_6
-  · exact entry_7
 
 end Blanc.Lift.WotsVerifierD6

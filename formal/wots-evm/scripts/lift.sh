@@ -6,7 +6,7 @@
 # Usage, from formal/wots-evm after `lake update`: scripts/lift.sh [report-dir]
 set -eu
 HEX=../wots/test/WotsVerifierD6.runtime.hex
-SHA=337db526f43616a0a2dd50a1dade18abb7c26f94270e88aec08cb0c27489280c
+SHA=98a8acfc1e71d80a20ffbbc9560c8f60ae357317f8cce05b7461f764e1d6ae14
 REPORT=${1:-$(mktemp -d)}
 mkdir -p WotsD6
 python3 -I -B .lake/packages/blanc/scripts/lift/lift.py --blanc-root .lake/packages/blanc \

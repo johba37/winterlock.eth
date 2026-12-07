@@ -3,11 +3,12 @@ import WotsEvm.Lemmas
 import WotsEvm.Digits
 
 /-!
-# The chains (entry 6, pc `0x1dd`) and their steps (entry 5, pc `0x254`)
+# The chains (entry 3, pc `0x1e2`) and their steps (entry 2, pc `0x254`)
 
-One iteration of the chain loop from `Inv6 i`, for `i < 48`, picks chain `i`'s digit (or the dummy digit), loads
-its start value and runs the step loop from `Inv5 i (aEff i)`, which ends back at the chain head with `Inv6 (i + 1)`.
-At `i = 48` it hashes the leaf and enters the climb with `Inv7 0`.
+One iteration of the chain loop from `InvChain i`, for `i < 48`, takes chain `i`'s digit from the word `ddOf`
+(the digest on a hit, the miss constant otherwise, chosen once before the loop), which is `aEff i`, loads its start
+value and runs the step loop from `InvStep i (aEff i)`, which ends back at the chain head with `InvChain (i + 1)`.
+At `i = 48` it hashes the leaf and enters the climb with `InvClimb 0`.
 -/
 
 namespace WotsEvm
@@ -156,55 +157,55 @@ theorem aEff_le {i : Nat} (hi : i < 48) : aEff sevm i ≤ 15 := by
     exact Nat.le_of_lt_succ (Nat.mod_lt _ (by norm_num))
   all_goals omega
 
-/-- The code's digit `and(shr(sub(252, shl(2, i)), d), 15)` is `aEff` when the digest is accepted. -/
-theorem w_digit {i : Nat} (hi : i < 48) (hA : acceptedOf sevm = true) :
-    (Nat.toB256 (dgOf sevm) >>> (Bytes.toB256 [252] - Nat.toB256 i <<< (Bytes.toB256 [2]).toNat).toNat &&&
-      Bytes.toB256 [15]) = Nat.toB256 (aEff sevm i) := by
+/-- The digits of the code's miss constant `0xff…fb00…0`: 15 for the first 28 chains, 11 for chain 28, 0 after. -/
+private theorem chain_missDigit :
+    ∀ i, i < 48 → missWord / 2 ^ (252 - 4 * i) % 16 = if i < 28 then 15 else if i = 28 then 11 else 0 := by
+  decide +kernel
+
+/-- Digit `i` of the word the chains take their digits from is `aEff i`. -/
+theorem chain_ddDigit {i : Nat} (hi : i < 48) : ddOf sevm / 2 ^ (252 - 4 * i) % 16 = aEff sevm i := by
+  unfold ddOf aEff
+  cases hA : acceptedOf sevm
+  · have hA' : ¬ (false = true) := Bool.false_ne_true
+    rw [ite_eq_right hA', ite_eq_right hA']
+    exact chain_missDigit i hi
+  · rw [ite_eq_left rfl, ite_eq_left rfl, digit_eq hi]
+
+theorem chain_ddOf_lt : ddOf sevm < 2 ^ 256 := by
+  unfold ddOf
+  split
+  · exact dgOf_lt
+  · unfold missWord
+    decide
+
+/-- The code's tweak field `and(shl(40, shr(sub(252, shl(2, i)), digits)), 0xF0000000000)` (the compiler fused the
+digit's `and(…, 15)` with its shift into place) is chain `i`'s digit `aEff i` shifted into place. -/
+theorem chain_tweakDigit {i : Nat} (hi : i < 48) :
+    (Nat.toB256 (ddOf sevm) >>> (Bytes.toB256 [252] - Nat.toB256 i <<< (Bytes.toB256 [2]).toNat).toNat <<<
+        (Bytes.toB256 [40]).toNat &&& Bytes.toB256 [15, 0, 0, 0, 0, 0]) =
+      Nat.toB256 (aEff sevm i) <<< (Bytes.toB256 [40]).toNat := by
   apply B256.toNat_inj
   have n2 : (Bytes.toB256 [2]).toNat = 2 := by decide
+  have n40 : (Bytes.toB256 [40]).toNat = 40 := by decide
   have n252 : (Bytes.toB256 [252]).toNat = 252 := by decide
-  have n15 : (Bytes.toB256 [15]).toNat = 2 ^ 4 - 1 := by decide
-  have hdg := dgOf_lt (sevm := sevm)
+  have nF : (Bytes.toB256 [15, 0, 0, 0, 0, 0]).toNat = (2 ^ 4 - 1) <<< 40 := by decide
+  have hdd := chain_ddOf_lt (sevm := sevm)
   have hsh : (Nat.toB256 i <<< (Bytes.toB256 [2]).toNat).toNat = 4 * i := by
     rw [n2, B256.toNat_shiftLeft, B256.toNat_toB256_of_lt (by omega), Nat.shiftLeft_eq]
     omega
   have hsub : (Bytes.toB256 [252] - Nat.toB256 i <<< (Bytes.toB256 [2]).toNat).toNat = 252 - 4 * i := by
     rw [B256.toNat_sub_eq_of_le _ _ (B256.le_iff_toNat_le_toNat.mpr (by rw [hsh, n252]; omega)), hsh, n252]
-  have ha : aEff sevm i = dgOf sevm / 2 ^ (252 - 4 * i) % 16 := by
-    unfold aEff
-    rw [ite_eq_left hA, digit_eq hi]
-  have hm : dgOf sevm / 2 ^ (252 - 4 * i) % 16 < 16 := Nat.mod_lt _ (by norm_num)
-  rw [Blanc.B256.toNat_and, B256.toNat_shiftRight, hsub, n15, B256.toNat_toB256_of_lt hdg, ha,
-    B256.toNat_toB256_of_lt (by omega), Nat.shiftRight_eq_div_pow, Nat.and_two_pow_sub_one_eq_mod]
-
-/-- The code's dummy digit `add(mul(lt(i, 28), 15), mul(eq(i, 28), 11))` is `aEff` when the digest is not
-accepted. -/
-theorem w_dummy {i : Nat} (hi : i < 48) (hA : acceptedOf sevm = false) :
-    B256.ltCheck (Nat.toB256 i) (Bytes.toB256 [28]) * Bytes.toB256 [15] +
-      B256.eqCheck (Nat.toB256 i) (Bytes.toB256 [28]) * Bytes.toB256 [11] = Nat.toB256 (aEff sevm i) := by
-  have hA' : ¬ (acceptedOf sevm = true) := by rw [hA]; decide
-  have hlt28 : Nat.toB256 i < Bytes.toB256 [28] ↔ i < 28 := by
-    rw [B256.lt_iff_toNat_lt_toNat, B256.toNat_toB256_of_lt (by omega),
-      show (Bytes.toB256 [28]).toNat = 28 by decide]
-  have heq28 : Nat.toB256 i = Bytes.toB256 [28] ↔ i = 28 := by
-    rw [show Bytes.toB256 [28] = Nat.toB256 28 by decide]
-    constructor
-    · intro h
-      have h' := congrArg B256.toNat h
-      rwa [B256.toNat_toB256_of_lt (by omega), B256.toNat_toB256_of_lt (by omega)] at h'
-    · rintro rfl
-      rfl
-  unfold aEff B256.ltCheck B256.eqCheck
-  rw [ite_eq_right hA']
-  by_cases h1 : i < 28
-  · rw [ite_eq_left (hlt28.mpr h1), ite_eq_right (fun h => by have := heq28.mp h; omega), ite_eq_left h1]
-    decide
-  · rw [ite_eq_right (fun h => h1 (hlt28.mp h)), ite_eq_right h1]
-    by_cases h2 : i = 28
-    · rw [ite_eq_left (heq28.mpr h2), ite_eq_left h2]
-      decide
-    · rw [ite_eq_right (fun h => h2 (heq28.mp h)), ite_eq_right h2]
-      decide
+  have ha : ddOf sevm / 2 ^ (252 - 4 * i) % 2 ^ 4 = aEff sevm i := chain_ddDigit hi
+  have ha16 : aEff sevm i < 16 := by have := aEff_le (sevm := sevm) hi; omega
+  have hq : ddOf sevm / 2 ^ (252 - 4 * i) < 2 ^ 192 := by
+    have hp : 2 ^ 64 ≤ 2 ^ (252 - 4 * i) := Nat.pow_le_pow_right (by norm_num) (by omega)
+    calc ddOf sevm / 2 ^ (252 - 4 * i) ≤ ddOf sevm / 2 ^ 64 := Nat.div_le_div_left hp (by positivity)
+      _ < 2 ^ 192 := by rw [Nat.div_lt_iff_lt_mul (by positivity)]; omega
+  rw [Blanc.B256.toNat_and, B256.toNat_shiftLeft, B256.toNat_shiftLeft, B256.toNat_shiftRight, hsub, n40, nF,
+    B256.toNat_toB256_of_lt hdd, B256.toNat_toB256_of_lt (show aEff sevm i < 2 ^ 256 by omega), Nat.shiftRight_eq_div_pow,
+    Nat.mod_eq_of_lt (show (ddOf sevm / 2 ^ (252 - 4 * i)) <<< 40 < 2 ^ 256 by rw [Nat.shiftLeft_eq]; omega),
+    Nat.mod_eq_of_lt (show aEff sevm i <<< 40 < 2 ^ 256 by rw [Nat.shiftLeft_eq]; omega),
+    ← Nat.shiftLeft_and_distrib, Nat.and_two_pow_sub_one_eq_mod, ha]
 
 /-- The code's public-key tweak `or(base, shl(120, 1))`. -/
 theorem w_pk (hc : Checked sevm) :
@@ -238,17 +239,18 @@ theorem w_levels (hc : Checked sevm) :
 
 end Helpers
 
-theorem inner_step {sevm : Sevm} {b d : Devm} {i j : Nat} {r : Seg} (hc : Checked sevm) (hI : Inv5 sevm b i j d)
-    (run : SFunc.RunCut prog sevm [5, 6, 3] d t_0254_c5 r) :
-    Seg.LoopPost 5 (fun d => ∃ j, Inv5 sevm b i j d) (fun r => ∃ d', r = .at 6 d' ∧ Inv6 sevm b (i + 1) d') r := by
+theorem inner_step {sevm : Sevm} {b d : Devm} {i j : Nat} {r : Seg} (hc : Checked sevm)
+    (hI : InvStep sevm b i j d) (run : SFunc.RunCut prog sevm [2, 3, 1] d t_026c_c2 r) :
+    Seg.LoopPost 2 (fun d => ∃ j, InvStep sevm b i j d)
+      (fun r => ∃ d', r = .at 3 d' ∧ InvChain sevm b (i + 1) d') r := by
   obtain ⟨hi, hja, hj, M, img, G, hM, hR, hE, hV, rfl⟩ := hI
-  unfold t_0254_c5 at run
+  unfold t_026c_c2 at run
   winv at run
   rcases ric_branch run with ⟨hz, _, run⟩ | ⟨hnz, _, run⟩
   · -- `t < tEnd`: one step of the chain
     have hlt : j < 15 := (tw_lt_iff hc (by omega) (by omega) (by omega)).mp
       (B256.ltCheck_ne_zero_iff.mp (B256.eqCheck_eq_zero_iff.mp hz))
-    unfold t_025d_c5 at run
+    unfold t_0275_c2 at run
     winv at run
     obtain ⟨G', rfl⟩ := ric_jumpCut (by decide) run
     have c0 : (Bytes.toB256 []).toNat = 0 := by decide
@@ -299,21 +301,21 @@ theorem inner_step {sevm : Sevm} {b d : Devm} {i j : Nat} {r : Seg} (hc : Checke
       rw [tw_lt_iff hc (by omega) (by omega) (by omega)] at h
       omega
     subst hj15
-    unfold t_0298_c5 at run
+    unfold t_02b0_c2 at run
     winv at run
     obtain ⟨G', rfl⟩ := ric_jumpCut (by decide) run
     have c32 : (Bytes.toB256 [32]).toNat = 32 := by decide
     rw [← endOf_eq] at hV
     have hv : Bytes.toB256 (M.read 32 32).1 = Nat.toB256 (endOf sevm i) := by
       rw [hR.read 32 32, hV, B256.toB256_toBytes]
-    have haddr : (Bytes.toB256 [160] + Nat.toB256 i <<< (Bytes.toB256 [5]).toNat).toNat = 160 + 32 * i := by
+    have haddr : (Nat.toB256 i <<< (Bytes.toB256 [5]).toNat + Bytes.toB256 [160]).toNat = 160 + 32 * i := by
       have n5 : (Bytes.toB256 [5]).toNat = 5 := by decide
       have n160 : (Bytes.toB256 [160]).toNat = 160 := by decide
       rw [B256.toNat_add_mod, B256.toNat_shiftLeft, n5, n160, B256.toNat_toB256_of_lt (show i < 2 ^ 256 by omega),
         Nat.shiftLeft_eq]
       omega
-    have e_i : Nat.toB256 i + Bytes.toB256 [1] = Nat.toB256 (i + 1) := by
-      rw [show Bytes.toB256 [1] = Nat.toB256 1 by decide, Nat.toB256_add_toB256]
+    have e_i : Bytes.toB256 [1] + Nat.toB256 i = Nat.toB256 (i + 1) := by
+      rw [show Bytes.toB256 [1] = Nat.toB256 1 by decide, Nat.toB256_add_toB256, Nat.add_comm]
     have hEnds : EndsIn sevm (Bytes.writeAt img (160 + 32 * i) (Nat.toB256 (endOf sevm i)).toBytes) (i + 1) := by
       intro k hk
       rcases Nat.lt_succ_iff_lt_or_eq.mp hk with hk | rfl
@@ -330,99 +332,63 @@ theorem inner_step {sevm : Sevm} {b d : Devm} {i j : Nat} {r : Seg} (hc : Checke
 
 theorem inner_ok {sevm : Sevm} {b : Devm} (hc : Checked sevm) : InnerOK sevm b :=
   fun i j d r hI run =>
-    SFunc.RunCutP.loop (k := 5) (C := [6, 3]) prog_5 (by decide) (fun d => ∃ j, Inv5 sevm b i j d)
-      (fun r => ∃ d', r = .at 6 d' ∧ Inv6 sevm b (i + 1) d')
+    SFunc.RunCutP.loop (k := 2) (C := [3, 1]) prog_2 (by decide) (fun d => ∃ j, InvStep sevm b i j d)
+      (fun r => ∃ d', r = .at 3 d' ∧ InvChain sevm b (i + 1) d')
       (fun _ ⟨_, hI⟩ _ run => inner_step hc hI run) d r ⟨j, hI⟩ run
 
-/-- The join (entry 1, pc `0x20a`): with chain `i`'s digit on the stack, load the start value and run the step loop,
-which ends at the chain head with `Inv6 (i + 1)`. -/
-theorem join_step {sevm : Sevm} {b : Devm} {i : Nat} {M : Mem} {img : Bytes} {G : Nat} {r : Seg}
-    (hc : Checked sevm) (hinner : InnerOK sevm b) (hi : i < 48) (hM : Mem.Wf M) (hR : Mem.Reads M img)
-    (hE : EndsIn sevm img i)
-    (run : SFunc.RunCut prog sevm [6, 3]
-      (St b (Nat.toB256 (aEff sevm i) :: Nat.toB256 (1 - hitOf sevm) :: Nat.toB256 i :: Nat.toB256 (hitOf sevm) ::
-        Nat.toB256 (dgOf sevm) :: tailOf sevm) M G) t_020a_c1 r) :
-    Seg.LoopPost 6 (fun d => ∃ i, Inv6 sevm b i d) (Final sevm) r := by
-  have ha := aEff_le (sevm := sevm) hi
-  unfold t_020a_c1 at run
-  winv 30 at run
-  have c32 : (Bytes.toB256 [32]).toNat = 32 := by decide
-  have e_addr : Nat.toB256 (offOf sevm) + Bytes.toB256 [24] * (Nat.toB256 i + Bytes.toB256 [1]) + Bytes.toB256 [36] =
-      Nat.toB256 (offOf sevm + 36 + 24 * (i + 1)) := by
-    rw [show Bytes.toB256 [24] = Nat.toB256 24 by decide, show Bytes.toB256 [1] = Nat.toB256 1 by decide,
-      show Bytes.toB256 [36] = Nat.toB256 36 by decide, Nat.toB256_add_toB256 i 1, Nat.toB256_mul_toB256,
-      Nat.toB256_add_toB256, Nat.toB256_add_toB256]
-    exact congrArg Nat.toB256 (by omega)
-  have hv : Sevm.dataWord sevm (Nat.toB256 (offOf sevm + 36 + 24 * (i + 1))) &&& maskD6 =
-      Nat.toB256 (startOf sevm i) :=
-    cd_value hc (by have := hc.len_ge; omega)
-  rw [w_ti hc (by omega), w_tEnd hc (by omega), w_t hc (by omega) (by omega), c32, e_addr, hv, t_0254_c1_eq] at run
-  have hW : Mem.Wf (M.write 32 (Nat.toB256 (startOf sevm i)).toBytes) := Mem.Wf.write hM 32 _
-  have hRd : Mem.Reads (M.write 32 (Nat.toB256 (startOf sevm i)).toBytes)
-      (Bytes.writeAt img 32 (Nat.toB256 (startOf sevm i)).toBytes) := Mem.Reads.write hM hR 32 _
-  have hEnds : EndsIn sevm (Bytes.writeAt img 32 (Nat.toB256 (startOf sevm i)).toBytes) i := by
-    intro k hk
-    rw [Bytes.readWord_writeAt_of_disjoint img (160 + 32 * k) 32 _ (Or.inr (by omega))]
-    exact hE k hk
-  have hSl : (Bytes.writeAt img 32 (Nat.toB256 (startOf sevm i)).toBytes).sliceD 32 32 0 =
-      (Nat.toB256 (chain Hk p6 (seedOf sevm) (kiOf sevm) i (aEff sevm i) (startOf sevm i)
-        (aEff sevm i - aEff sevm i))).toBytes := by
-    rw [Nat.sub_self, chain_zero]
-    exact slice_write_self img 32 _
-  obtain ⟨d', rfl, h6⟩ := hinner i (aEff sevm i) _ r ⟨hi, le_refl _, ha, _, _, _, hW, hRd, hEnds, hSl, rfl⟩ run
-  exact ⟨i + 1, h6⟩
-
 theorem chain_step {sevm : Sevm} {b d : Devm} {i : Nat} {r : Seg} (hc : Checked sevm)
-    (hclimb : ClimbOK sevm b) (hinner : InnerOK sevm b) (hI : Inv6 sevm b i d)
-    (run : SFunc.RunCut prog sevm [6, 3] d t_01dd_c6 r) :
-    Seg.LoopPost 6 (fun d => ∃ i, Inv6 sevm b i d) (Final sevm) r := by
+    (hclimb : ClimbOK sevm b) (hinner : InnerOK sevm b) (hI : InvChain sevm b i d)
+    (run : SFunc.RunCut prog sevm [3, 1] d t_0209_c3 r) :
+    Seg.LoopPost 3 (fun d => ∃ i, InvChain sevm b i d) (Final sevm) r := by
   obtain ⟨hi, M, img, G, hM, hR, hE, rfl⟩ := hI
   have n48 : (Bytes.toB256 [48]).toNat = 48 := by decide
-  unfold t_01dd_c6 at run
+  unfold t_0209_c3 at run
   winv at run
   rcases ric_branch run with ⟨hz, _, run⟩ | ⟨hnz, _, run⟩
-  · have hlt : i < 48 := by
+  · -- `i < 48`: chain `i`'s digit and start value, then its steps
+    have hlt : i < 48 := by
       have h := B256.ltCheck_ne_zero_iff.mp (B256.eqCheck_eq_zero_iff.mp hz)
       rwa [B256.lt_iff_toNat_lt_toNat, B256.toNat_toB256_of_lt (by omega), n48] at h
-    unfold t_01e7_c6 at run
-    winv at run
-    rcases ric_branchTo (by decide) prog_1 run with ⟨hz2, _, run⟩ | ⟨hnz2, _, run⟩
-    · -- not accepted: the dummy digit
-      have hA : acceptedOf sevm = false := by
-        have h := B256.eqCheck_eq_zero_iff.mp hz2
-        cases hA : acceptedOf sevm
-        · rfl
-        · exfalso
-          apply h
-          unfold hitOf
-          rw [hA]
-          decide
-      unfold t_01f9_c6 at run
-      winv 13 at run
-      rw [w_dummy hlt hA] at run
-      exact join_step hc hinner hlt hM hR hE run
-    · -- accepted: the message digit
-      have hA : acceptedOf sevm = true := by
-        have h := B256.eqCheck_ne_zero_iff.mp hnz2
-        cases hA : acceptedOf sevm
-        · exfalso
-          unfold hitOf at h
-          rw [hA] at h
-          exact absurd h (by decide)
-        · rfl
-      rw [w_digit hlt hA] at run
-      exact join_step hc hinner hlt hM hR hE run
+    have ha := aEff_le (sevm := sevm) hlt
+    unfold t_0213_c3 at run
+    winv 37 at run
+    have c32 : (Bytes.toB256 [32]).toNat = 32 := by decide
+    have e_addr : Nat.toB256 (offOf sevm) + Bytes.toB256 [24] * (Nat.toB256 i + Bytes.toB256 [1]) +
+        Bytes.toB256 [36] = Nat.toB256 (offOf sevm + 36 + 24 * (i + 1)) := by
+      rw [show Bytes.toB256 [24] = Nat.toB256 24 by decide, show Bytes.toB256 [1] = Nat.toB256 1 by decide,
+        show Bytes.toB256 [36] = Nat.toB256 36 by decide, Nat.toB256_add_toB256 i 1, Nat.toB256_mul_toB256,
+        Nat.toB256_add_toB256, Nat.toB256_add_toB256]
+      exact congrArg Nat.toB256 (by omega)
+    have hv : Sevm.dataWord sevm (Nat.toB256 (offOf sevm + 36 + 24 * (i + 1))) &&& maskD6 =
+        Nat.toB256 (startOf sevm i) :=
+      cd_value hc (by have := hc.len_ge; omega)
+    rw [chain_tweakDigit hlt, w_ti hc (by omega), w_tEnd hc (by omega), w_t hc (by omega) (by omega), c32, e_addr, hv,
+      t_026c_c3_eq] at run
+    have hW : Mem.Wf (M.write 32 (Nat.toB256 (startOf sevm i)).toBytes) := Mem.Wf.write hM 32 _
+    have hRd : Mem.Reads (M.write 32 (Nat.toB256 (startOf sevm i)).toBytes)
+        (Bytes.writeAt img 32 (Nat.toB256 (startOf sevm i)).toBytes) := Mem.Reads.write hM hR 32 _
+    have hEnds : EndsIn sevm (Bytes.writeAt img 32 (Nat.toB256 (startOf sevm i)).toBytes) i := by
+      intro k hk
+      rw [Bytes.readWord_writeAt_of_disjoint img (160 + 32 * k) 32 _ (Or.inr (by omega))]
+      exact hE k hk
+    have hSl : (Bytes.writeAt img 32 (Nat.toB256 (startOf sevm i)).toBytes).sliceD 32 32 0 =
+        (Nat.toB256 (chain Hk p6 (seedOf sevm) (kiOf sevm) i (aEff sevm i) (startOf sevm i)
+          (aEff sevm i - aEff sevm i))).toBytes := by
+      rw [Nat.sub_self, chain_zero]
+      exact slice_write_self img 32 _
+    obtain ⟨d', rfl, hC⟩ := hinner i (aEff sevm i) _ r ⟨hlt, le_refl _, ha, _, _, _, hW, hRd, hEnds, hSl, rfl⟩ run
+    exact ⟨i + 1, hC⟩
   · -- `i = 48`: hash the leaf and enter the climb
     have h48 : i = 48 := by
       have h := B256.ltCheck_eq_zero_iff.mp (B256.eqCheck_ne_zero_iff.mp hnz)
       rw [B256.lt_iff_toNat_lt_toNat, B256.toNat_toB256_of_lt (by omega), n48] at h
       omega
     subst h48
-    unfold t_02b1_c6 at run
-    winv 23 at run
+    unfold t_02c6_c3 at run
+    winv 22 at run
     have c128 : (Bytes.toB256 [128]).toNat = 128 := by decide
     have c1568 : (Bytes.toB256 [6, 32]).toNat = 32 * 49 := by decide
-    rw [c128, c1568, w_pk hc, t_02fd_c6_eq] at run
+    rw [c128, c1568, w_pk hc, t_0311_c3_eq] at run
     have hR1 := Mem.Reads.write hM hR 128 (Nat.toB256 (tweak (seedOf sevm) typePk (kiOf sevm) 0 0)).toBytes
     have hw : ∀ j (h : j < (tweak (seedOf sevm) typePk (kiOf sevm) 0 0 :: (List.range 48).map (endOf sevm)).length),
         (Bytes.writeAt img 128 (Nat.toB256 (tweak (seedOf sevm) typePk (kiOf sevm) 0 0)).toBytes).sliceD
@@ -454,7 +420,7 @@ theorem chain_step {sevm : Sevm} {b d : Devm} {i : Nat} {r : Seg} (hc : Checked 
 theorem chain_ok {sevm : Sevm} {b : Devm} (hc : Checked sevm) (hclimb : ClimbOK sevm b)
     (hinner : InnerOK sevm b) : ChainOK sevm b :=
   fun i d r hI run =>
-    SFunc.RunCutP.loop (k := 6) (C := [3]) prog_6 (by decide) (fun d => ∃ i, Inv6 sevm b i d) (Final sevm)
+    SFunc.RunCutP.loop (k := 3) (C := [1]) prog_3 (by decide) (fun d => ∃ i, InvChain sevm b i d) (Final sevm)
       (fun _ ⟨_, hI⟩ _ run => chain_step hc hclimb hinner hI run) d r ⟨i, hI⟩ run
 
 end WotsEvm
