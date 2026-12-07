@@ -31,7 +31,7 @@ signer/winterlock-signer --home ~/.winterlock-laptop device new --owner 0x... --
 signer/winterlock-signer device certify --device 1 --key 0x... --chain sepolia             # on the phrase's home: compare the code
 ```
 
-This repository also holds the site published at winterlock.eth: a static `index.html` with two self-hosted fonts and three images, a static scenario page in `freeze/`, a static page in `proof/` on which parts of the core are proved in Lean, and the exposure check (`exposure/`, built) in its `check/` folder. The landing page and the static pages make no requests to other servers, so it works from any IPFS gateway or from `ipfs://` in Brave. Its check box opens the exposure check, which reads a wallet or Safe from an RPC endpoint and Safe's Transaction Service and from nowhere else.
+This repository also holds the site published at winterlock.eth: a static `index.html` with two self-hosted fonts and three images, a static scenario page in `freeze/`, a static page in `proof/` that shows which parts of the core have a proof in Lean, and the exposure check (`exposure/`, built) in its `check/` folder. The landing page and the static pages make no requests to other servers, so it works from any IPFS gateway or from `ipfs://` in Brave. Its check box opens the exposure check, which reads a wallet or Safe from an RPC endpoint and Safe's Transaction Service and from nowhere else.
 
 ## Files
 

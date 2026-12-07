@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Proofs: Winterlock's core, piece by piece · Winterlock</title>
-<meta name="description" content="Which parts of Winterlock's on-chain core have a machine-checked proof, and what each proof states. Three of eight pieces are proved: the one-time signature verifier and its specification.">
+<meta name="description" content="Which parts of Winterlock's on-chain core have a machine-checked proof, and what each proof states. Three of eight pieces have one: the one-time signature verifier's bytecode, and five properties of its specification.">
 <meta property="og:title" content="Proving Winterlock's core, piece by piece">
 <meta property="og:description" content="Three of eight pieces are proved in Lean: the one-time verifier's bytecode computes its specification, at an exact gas cost.">
 <meta name="color-scheme" content="light dark">
@@ -87,6 +87,11 @@ p { margin: 0; }
 .masthead nav { display: flex; gap: 1.5rem; font-size: 1rem; }
 .masthead nav a { color: var(--ink); text-decoration: none; white-space: nowrap; }
 .masthead nav a:hover { text-decoration: underline; }
+/* between the phone layout and room for every link, the links wrap under the wordmark */
+@media (min-width: 521px) and (max-width: 48rem) {
+  .masthead { flex-wrap: wrap; row-gap: 0.6rem; }
+  .masthead nav { flex-wrap: wrap; gap: 0.4rem 1.25rem; }
+}
 .masthead nav a[aria-current] { text-decoration: underline; text-decoration-thickness: 2px; }
 
 .kicker { margin: 0; font-weight: 800; font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--slate); }
@@ -101,6 +106,8 @@ p { margin: 0; }
 .tally { text-align: right; }
 .tally b { display: block; font-weight: 300; font-size: clamp(3.5rem, 8vw, 6rem); line-height: 1; letter-spacing: -0.04em; color: var(--clear); }
 .tally span { font-size: 1rem; color: var(--slate); }
+.caveats { grid-column: 1 / -1; display: grid; gap: 0.6rem; max-width: 50rem; font-size: 1rem; color: var(--slate); }
+.caveats .app { color: var(--ink); border-left: 4px solid var(--lamp); padding-left: 0.8rem; }
 
 /* The puzzle */
 .board { position: relative; margin-bottom: 0.75rem; }
@@ -204,17 +211,22 @@ footer a { color: var(--slate); }
       <p class="kicker">Machine-checked proofs</p>
       <div class="trackrule" aria-hidden="true"></div>
       <h1>Proving the core, piece by piece</h1>
-      <p class="lede">Winterlock's on-chain core decides whether a signature counts for a Safe. We are proving it in Lean, one piece at a time. A piece turns green when a proof checked by Lean's kernel covers it, and the page says exactly what that proof states.</p>
+      <p class="lede">Winterlock's on-chain core is the set of contracts that decide whether a signature counts as an owner's confirmation in a Safe. The aim is to prove all of it in Lean. This page shows how far that is: a piece turns green when a proof checked by Lean's kernel covers it, and the page says exactly what that proof states.</p>
     </div>
     <p class="tally"><b>3 of 8</b><span>pieces proved, as of 7 December 2026</span></p>
+    <div class="caveats">
+      <p class="app"><b>The published testnet app does not use the proved verifier yet:</b> as of 7 December 2026 its owners call the earlier 2,484-byte one.</p>
+      <p>The pieces are not equal in size. The three green ones are all about the one-time verifier, 1,013 bytes. The owner contract, which holds the rules, is 8,747 bytes, the key verifier 3,890 and the factory 1,711. None of those has a proof yet, or a date for one.</p>
+      <p>A green piece is about exact bytes. When the code changes, the piece goes back to grey until the proof is redone.</p>
+    </div>
   </header>
 
-  <div class="board" id="board"><svg id="puzzle" role="img" aria-label="A puzzle of eight pieces. Green, proved: the one-time scheme's specification, the one-time verifier's answer, and its exact gas. Not proved yet: the main key's verifier, the owner's signature checks, replacing the main key, devices, and the factory."></svg></div>
+  <div class="board" id="board"><svg id="puzzle" role="img" aria-label="A puzzle of eight pieces. Green, proved: five properties of the one-time verifier's specification, that the verifier returns what the specification gives, and its exact gas. Not proved yet: the key verifier, which signatures the owner counts, replacing the main key, devices and their trees, and the factory with the proxy."></svg></div>
   <p class="legend"><span><span class="sw g"></span>proved in Lean</span><span><span class="sw n"></span>not proved yet</span><span>Select a piece for what it covers.</span></p>
 
   <section aria-labelledby="h-pieces">
     <h2 id="h-pieces">The eight pieces</h2>
-    <p class="intro">Together they are the contracts of the combined owner, the Safe owner the testnet app sets up: a main key from the recovery phrase, device keys, and one-time keys for transactions. Safe's own contracts, the signing devices and the app are not part of this puzzle.</p>
+    <p class="intro">Together they are the contracts of the combined owner, the Safe owner Winterlock's testnet app sets up: a main key from the recovery phrase, device keys, and one-time keys for transactions. Safe's own contracts, any other verifier or checker a later update of the main key may name, the signing devices and the app are not part of this puzzle.</p>
     <ul class="pieces" id="list"></ul>
   </section>
 
@@ -227,7 +239,7 @@ footer a { color: var(--slate); }
           <li><b>Every call that returns, returns the value the verifier's Lean specification gives,</b> and passed all of the verifier's input checks.</li>
           <li><b>Under the rules from Shanghai on, every call that passes the input checks and has enough gas runs to the end</b> and uses exactly 49,843 gas plus 261 per level of the Merkle path inside the verifier.</li>
         </ul>
-        <p class="note">The verifier computes a root; the owner contract compares it with the stored one. A call returns a root for any well-formed input, valid signature or not.</p>
+        <p class="note">The verifier computes a root; the owner contract compares it with the stored one. Given enough gas, a call returns a root for any input that passes the checks, valid signature or not.</p>
       </div>
       <div>
         <p>The gas inside the verifier, for L levels of Merkle path:</p>
@@ -241,10 +253,11 @@ footer a { color: var(--slate); }
     <h2 id="h-not">What green does not mean</h2>
     <ul class="notlist cols">
       <li><b>The specification is ours.</b> It is our own statement in Lean of what the verifier should compute. Properties of it are proved; that it is the scheme we intend rests on reading it.</li>
-      <li><b>The grey pieces are tested, not proved.</b> So are the two earlier verifiers on Sepolia, of 2,484 and 1,010 bytes. As of 7 December 2026, the published app's owner still uses the 2,484-byte one.</li>
+      <li><b>The grey pieces are tested, not proved.</b> So are the two earlier one-time verifiers on Sepolia, of 2,484 and 1,010 bytes.</li>
       <li><b>Nothing about security.</b> The proofs are about what the code computes. They say nothing about the security of the signature scheme or of keccak256.</li>
       <li><b>A model of the EVM.</b> The proofs are about the EVM as Jaune defines it in Lean. That Jaune matches the Ethereum clients is not proved; the gas measured on anvil agrees with the proved figure. Nothing is stated about calls with less gas.</li>
       <li><b>Not audited.</b> The contracts are a research prototype for testnets.</li>
+      <li><b>All eight green would still mean only this:</b> the code computes what our specifications say, in a model of the EVM. Not the security of the schemes, not Safe's contracts, not the devices or the app, and not an audit.</li>
     </ul>
   </section>
 
@@ -273,7 +286,7 @@ lake env lean test/axioms.lean</code></pre>
   <section aria-labelledby="h-made" class="made">
     <h2 id="h-made">How it was made</h2>
     <p>The three green pieces took one day, 7 December 2026. A smaller verifier for parameter set D6 was written for the proof, and then changed so that every loop step costs the same gas, which is what makes the exact figure possible. In our measurements it is also cheaper than both earlier versions: at 3 levels about 1,450 gas less than the first D6 version and about 2,300 less than the 2,484-byte one.</p>
-    <p>The proof was written by Claude. Lean's kernel checked every step, so the proofs need no trust in the writer. What still needs a human reader is short: the statements, the specification, and the EVM model's definition. It builds on <a href="https://github.com/skbaek/jaune">Jaune</a>, an EVM model in Lean, and <a href="https://github.com/skbaek/blanc">Blanc</a>, which lifts bytecode into Lean, both by skbaek.</p>
+    <p>The proof was written by Claude, an AI model by Anthropic. Lean's kernel checked every step, so the proofs need no trust in the writer. What still needs a human reader is short: the statements, the specification, and the EVM model's definition. It builds on <a href="https://github.com/skbaek/jaune">Jaune</a>, an EVM model in Lean, and <a href="https://github.com/skbaek/blanc">Blanc</a>, which lifts bytecode into Lean, both by skbaek.</p>
   </section>
 </main>
 
@@ -290,25 +303,25 @@ lake env lean test/axioms.lean</code></pre>
 <script>
 {
   const pieces = [
-    { id: "scheme", t: "One-time scheme", s: "specification", h: "The one-time scheme, specified", ok: true,
-      body: "A specification in Lean of what the one-time verifier computes: WOTS+ chains with a target sum, a leaf, and a Merkle path. Properties of it are proved, such as: no two accepted messages have digits where one is everywhere at or above the other, which is what keeps one signature from being turned into another by hashing further.",
-      thm: "formal/wots: Wots/Spec.lean, Wots/Properties.lean" },
-    { id: "answer", t: "One-time verifier", s: "right answer", h: "One-time verifier: the right answer", ok: true,
+    { id: "spec", t: "Specification", s: "5 properties", h: "The specification of the one-time verifier, and five properties of it", ok: true,
+      body: "Our specification in Lean of what the one-time verifier computes: WOTS+ chains with a target sum, a leaf, and a Merkle path. A specification can't be proved; these five properties of it are.\n\nWhen two digests both hit the target sum and their digits differ, each has a digit below the other's on some chain. So making one's signature from the other's needs a value earlier on a chain, which hashing further does not give. Equal digits mean equal digests, in the bytes the verifier keeps. Every digest takes the same number of hashing steps, valid signature or not. Different positions in the chains get different tweaks, and the values a verification uses fit the tweak's fields.\n\nThese are properties of the encoding. None is a security proof.",
+      thm: "formal/wots: Wots/Spec.lean; Wots/Properties.lean: no_domination, trunc_eq_of_codeword_eq, steps_constant, tweak_injective, fields_fit" },
+    { id: "answer", t: "One-time verifier", s: "matches its specification", h: "One-time verifier: it returns what the specification gives", ok: true,
       body: "For the 1,013 bytes on Sepolia: every call that returns passed all of the verifier's input checks, and returns the value the specification gives for that input.",
       thm: "WotsEvm.checks, WotsEvm.returns" },
     { id: "gas", t: "One-time verifier", s: "exact gas", h: "One-time verifier: it finishes, at an exact gas cost", ok: true,
       body: "Under the rules from Shanghai on, every call that passes the input checks and has enough gas runs to the end and uses exactly 49,843 gas plus 261 per Merkle level inside the verifier.",
       thm: "WotsEvm.succeeds" },
-    { id: "mainkey", t: "Main key verifier", s: "leanSPHINCS-f", h: "The main key's verifier (leanSPHINCS-f)", ok: false,
-      body: "The owner checks the main key's signatures with a separate verifier for leanSPHINCS-f, a hash-based scheme of the SPHINCS family. A proof would need its own specification and a proof like the one-time verifier's." },
+    { id: "keys", t: "Key verifier", s: "leanSphincs-f", h: "The key verifier (leanSphincs-f) and its adapter", ok: false,
+      body: "The app's main keys and device keys are leanSphincs-f keys, a hash-based scheme of the SPHINCS family. It is not EIP-8141's leanSPHINCS, which has other parameters. Their signatures are checked by Nicolas Consigny's verifier for it, 3,890 bytes, copied without changes from his SPHINCs- repository, through a 371-byte adapter of ours. A proof would need a specification of the scheme, and a proof like the one-time verifier's for both contracts." },
     { id: "sigs", t: "Owner", s: "signatures", h: "The owner: which signatures count", ok: false,
-      body: "What Safe asks the owner: does this signature count? A one-time signature should count only for the Safe transaction it signed, bound to the Safe's nonce, from an enrolled tree of an active device; a message needs a key's signature." },
+      body: "What Safe asks the owner: does this signature count? A one-time signature should count only for the Safe transaction it signed, bound to the Safe's nonce, from an enrolled tree of an active device. A message counts with a key's signature, or when the Safe has approved it on-chain. Once an update has named a checker contract, the main key's signature may also be a claim that the checker confirms (EIP-8141)." },
     { id: "update", t: "Owner", s: "main key", h: "The owner: replacing the main key", ok: false,
-      body: "Replacing the main key at the same address: the current key and the new key both sign, and a reset ends everything the old key certified." },
-    { id: "devices", t: "Owner", s: "devices", h: "The owner: certifying and revoking devices", ok: false,
-      body: "Device keys, certified and revoked by the main key: an old certificate can't come back, and what a revoked device signed stops counting." },
-    { id: "factory", t: "Factory", s: "addresses", h: "The factory: each owner at its address", ok: false,
-      body: "The factory creates each member's owner with CREATE2, at the address its first main key gives." }
+      body: "Replacing the main key at the same address: the current key and the new key both sign. With a reset, everything the old key certified ends." },
+    { id: "devices", t: "Owner", s: "devices, trees", h: "The owner: devices and their trees", ok: false,
+      body: "Device keys, certified and revoked by the main key: an old certificate can't come back, and what a device signed counts only while it is active at the generation it signed under. A tree of one-time keys is stored only with a certificate of its device's key, and within a generation its start nonces only grow." },
+    { id: "factory", t: "Factory, proxy", s: "addresses", h: "The factory and the proxy: each owner at its address", ok: false,
+      body: "Each person's owner is a 97-byte proxy with its first main key and that key's verifier appended, created by the factory with CREATE2 at the address that key gives. It runs the one implementation's code." }
   ];
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
@@ -318,7 +331,7 @@ lake env lean test/axioms.lean</code></pre>
       <div>
         <h3>${esc(p.h)}</h3>
         <p class="state">${p.ok ? "Proved" : "Not proved yet"}</p>
-        <p>${esc(p.body)}</p>
+        ${p.body.split("\n\n").map(x => `<p>${esc(x)}</p>`).join("")}
         ${p.thm ? `<p class="thm">In Lean: <code>${esc(p.thm)}</code></p>` : ""}
       </div>
     </li>`).join("");
@@ -364,7 +377,12 @@ lake env lean test/axioms.lean</code></pre>
         <text class="st" x="${cx}" y="${cy + fs * 1.7}" text-anchor="middle" font-size="${fs - 2}">${p.ok ? "proved" : "not yet"}</text>
       </a>`;
     }).join("");
+    for (const t of svg.querySelectorAll("text")) {
+      const w = t.getComputedTextLength(), room = cw - 28;
+      if (w > room) t.setAttribute("font-size", (parseFloat(t.getAttribute("font-size")) * room / w).toFixed(1));
+    }
   };
+  if (document.fonts) document.fonts.ready.then(draw);
   const ro = new ResizeObserver(draw);
   ro.observe(document.getElementById("board"));
 
