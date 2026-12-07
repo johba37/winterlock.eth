@@ -126,8 +126,11 @@ internal calls, no external calls.
 in that same result (Blanc's `Exec.result_unique`). Its output is the word `w` with `sharedComputeRoot H params seed
 keyIndex message sig = .word w`, as in `returns`, and it leaves exactly `g` gas.
 
-So on these forks, the input checks of `checks` are exactly the conditions under which a call with enough gas
-succeeds. The gas a call uses inside the verifier is `49,843 + 261 · L`: the same for every signature of a given path
+"Succeeds" means the call runs to the end and returns a value, not that a signature is valid: for any well-formed
+input the verifier returns a root, and the owner contract compares it with the stored one.
+
+So on these forks, the input checks of `checks` are exactly the conditions under which a call with enough gas runs
+to the end. The gas a call uses inside the verifier is `49,843 + 261 · L`: the same for every signature of a given path
 length, whether its digest hits the target sum or not.
 
 **What it does not say:**

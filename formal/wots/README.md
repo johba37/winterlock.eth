@@ -8,9 +8,12 @@ not started. Until it is done, nothing here says the deployed contract is correc
 specification has only been tested.
 
 For a second, smaller verifier, `WotsVerifierD6` (below; not deployed), step 3 is done in `../wots-evm`: its bytecode
-returns the specification's result on every call that succeeds; and on a fork with `PUSH0`, every call that passes
-its input checks and has 49,843 gas plus 261 per path level succeeds and uses exactly that gas. Both statements are about
-the EVM as the Lean model Jaune defines it; `../wots-evm/README.md` lists their premises.
+returns the specification's value on every call that returns; and on a fork with `PUSH0`, every call that passes its
+input checks and has enough gas runs to the end, returns a value and uses exactly 49,843 gas plus 261 per path level
+inside the verifier. Both statements are about the EVM as the Lean model Jaune defines it; `../wots-evm/README.md`
+lists their premises. The value is a root for any well-formed input, valid signature or not: the owner contract
+compares it with the stored root. The proofs are about what the code computes, not about the security of the scheme
+or of keccak256.
 
 | Step | What | State |
 |---|---|---|
