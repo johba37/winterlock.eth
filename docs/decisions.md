@@ -2245,6 +2245,11 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - A revocation while the revoked device's confirmation was pending (322,456 gas): its confirmation stopped counting (`isValidSignature` 0x1626ba7e before, 0xffffffff after), and the other device confirmed again and executed.
   - The copied browser refused once the original had signed again; the revoked device was paired again at generation 2 (326,552 gas).
   - The run spent 0.0025 ETH, the value it moved included.
+- **The app published (decided by the user, 2026-12-07),** after the chip's run of both key types and with firmware 0.1.5 on the user's board:
+  - Merged into main as `2826e6a`. Two clean builds in different folders gave the same `dist/` (21 files), and the app's 110 unit tests pass in it.
+  - Pinned on Pinata as a folder, IPFS hash `bafybeietxefhe4a6sjejped3se7fg5ig7huace3sjgtkyyz4ibfp2b4c5q`. All 43 blocks fetched back from Pinata matched their hashes and gave the same files.
+  - The user's `setContenthash` on winterlock.eth's resolver points app.winterlock.eth at it (transaction `0x2d642f52158f0d257d3ce808c401ce03a86b8a4af57e3bd3eccc7840990a752f`, block 26,577,827, 55,641 gas). Right after it, `app.winterlock.eth.limo` served that hash, its 21 files equal to the build, and it loaded in headless Chromium.
+  - Devices that the build of `ace7d84` set up show the earlier-version screen with a link to that build. A board on 0.1.4 or older shows "Older firmware" and recovers from its words on 0.1.5.
 - **Not done:**
   - the chip: 0.1.5's own times on both cores (the bench measured one core on 2026-12-07);
   - v2's and the standard owner's code in the core, which the command-line signer's vectors and `esp32-core-check` still use;
