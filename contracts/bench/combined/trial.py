@@ -57,9 +57,10 @@ if TAG:
 
 # Sepolia addresses of what this trial builds on (docs/decisions.md, "owners for leanSphincs-f")
 F_VERIFIER = "0x12237e669217D01ab3257C641c86DadF5A273102"
-WOTS_VERIFIER = "0x272138c7D3b508bd510bE5166fbE2461561e410D"
-V2_IMPLEMENTATION_F = "0xdD73D630Ec2c943d5A8B4bF4a3EDc939DE793F66"  # for the WOTS parameter set, PARAMS()
+# the D6 WOTS verifier (WotsVerifierD6) since 2026-12-07; Saturday's run used the shared one, 0x2721…410D
+WOTS_PARAMS_D6 = 0x1AF00000418
 SALT = dict(
+    wots_d6=keccak256(b"Winterlock.wots-verifier-d6.v1"),
     adapter=keccak256(b"Winterlock.stateless-verifier-adapter.v1"),
     implementation=keccak256(b"Winterlock.combined-owner.implementation.v1"),
     factory=keccak256(b"Winterlock.combined-owner.factory.v1"),
@@ -336,13 +337,13 @@ def step_keys(st):
 
 
 def step_deploy(st):
-    for a in (F_VERIFIER, WOTS_VERIFIER, V2_IMPLEMENTATION_F):
-        assert L.code_size(a), f"no code at {a}"
-    params = L.dec_uint(L.call(V2_IMPLEMENTATION_F, "PARAMS()"))
+    assert L.code_size(F_VERIFIER), f"no code at {F_VERIFIER}"
+    params = WOTS_PARAMS_D6
+    wots_verifier = deploy(st, "deploy_wots_d6", SALT["wots_d6"], artifact("WotsVerifierD6.sol", "WotsVerifierD6"))
     adapter = deploy(st, "deploy_adapter", SALT["adapter"],
                      artifact("StatelessVerifierAdapter.sol", "StatelessVerifierAdapter") + L.word(F_VERIFIER))
     impl_init = artifact("CombinedOwner.sol", "CombinedOwner") + L.encode(["uint256", "address"],
-                                                                          [params, WOTS_VERIFIER])
+                                                                          [params, wots_verifier])
     implementation = deploy(st, "deploy_implementation", SALT["implementation"], impl_init)
     factory = deploy(st, "deploy_factory", SALT["factory"],
                      artifact("CombinedOwnerFactory.sol", "CombinedOwnerFactory") + L.word(implementation))
@@ -353,8 +354,8 @@ def step_deploy(st):
     if not L.code_size(owner):
         transact(st, "deploy_owner", factory, L.calldata("deploy(address,bytes32)", ["address", "bytes32"],
                                                          [adapter, main]), address=owner)
-    st["contracts"] = dict(adapter=adapter, implementation=implementation, factory=factory,
-                           protocol_verifier=protocol_verifier, owner=owner, wots_params=str(params))
+    st["contracts"] = dict(wots_verifier=wots_verifier, adapter=adapter, implementation=implementation,
+                           factory=factory, protocol_verifier=protocol_verifier, owner=owner, wots_params=str(params))
     m = main_key(owner)
     assert (m["verifier"], m["key"], m["updates"], m["generation"]) == (adapter, main, 0, 0), m
     log(f"  contracts: {st['contracts']}")

@@ -15,6 +15,7 @@ KEY_SIGNATURE = 0x01
 CERTIFICATE_DOMAIN = keccak256(b"Winterlock.combined-owner.certificate.v1")
 TREE_SEED_DOMAIN = keccak256(b"Winterlock.combined-owner.tree-seed.v1")
 VERIFIER_F_SALT = keccak256(b"Winterlock.stateless-verifier-f.v1")
+WOTS_VERIFIER_D6_SALT = keccak256(b"Winterlock.wots-verifier-d6.v1")
 ADAPTER_SALT = keccak256(b"Winterlock.stateless-verifier-adapter.v1")
 IMPLEMENTATION_SALT = keccak256(b"Winterlock.combined-owner.implementation.v1")
 FACTORY_SALT = keccak256(b"Winterlock.combined-owner.factory.v1")
@@ -32,6 +33,12 @@ def verifier_f_address() -> str:
     return owner.create2(VERIFIER_F_SALT, _creation("LeanSphincsFAsm"))
 
 
+@functools.lru_cache(maxsize=None)
+def wots_verifier_d6_address() -> str:
+    """The D6 WOTS verifier (WotsVerifierD6): its creation code, no constructor arguments"""
+    return owner.create2(WOTS_VERIFIER_D6_SALT, _creation("WotsVerifierD6"))
+
+
 def adapter_init_code() -> bytes:
     """The leanSphincs-f verifier's StatelessVerifierAdapter: creation code ‖ abi.encode(verifier)"""
     return _creation("StatelessVerifierAdapter") + word(verifier_f_address())
@@ -43,8 +50,8 @@ def adapter_address() -> str:
 
 
 def implementation_init_code(params=wots.PARAMS) -> bytes:
-    """creation code ‖ abi.encode(params, the shared WOTS verifier)"""
-    return _creation("CombinedOwner") + abi.encode(["uint256", "address"], [params, owner.wots_verifier_address()])
+    """creation code ‖ abi.encode(params, the D6 WOTS verifier); the implementation takes parameter set D6 only"""
+    return _creation("CombinedOwner") + abi.encode(["uint256", "address"], [params, wots_verifier_d6_address()])
 
 
 @functools.lru_cache(maxsize=None)
@@ -64,9 +71,9 @@ def factory_address(params=wots.PARAMS) -> str:
 
 def shared_contracts(params=wots.PARAMS):
     """(salt, init code, address) of the shared contracts, in the order they deploy through the deterministic
-    deployment proxy: the leanSphincs-f verifier, the WOTS verifier, the adapter, the implementation, the factory"""
+    deployment proxy: the leanSphincs-f verifier, the D6 WOTS verifier, the adapter, the implementation, the factory"""
     return [(VERIFIER_F_SALT, _creation("LeanSphincsFAsm"), verifier_f_address()),
-            (owner.WOTS_VERIFIER_SALT, owner.WOTS_VERIFIER_CREATION, owner.wots_verifier_address()),
+            (WOTS_VERIFIER_D6_SALT, _creation("WotsVerifierD6"), wots_verifier_d6_address()),
             (ADAPTER_SALT, adapter_init_code(), adapter_address()),
             (IMPLEMENTATION_SALT, implementation_init_code(params), implementation_address(params)),
             (FACTORY_SALT, factory_init_code(params), factory_address(params))]

@@ -99,7 +99,7 @@ export function deviceOps(w: typeof Wasm): Record<string, Op> {
     checkCode(a: { owner: Uint8Array; device: number; key: Uint8Array }) {
       return w.check_code(a.owner, a.device, a.key)
     },
-    /** The pinned contracts: the leanSphincs-f verifier, the WOTS verifier, the verifier's adapter, the combined
+    /** The pinned contracts: the leanSphincs-f verifier, the D6 WOTS verifier, the verifier's adapter, the combined
      * owner's implementation and its factory. */
     pinned() {
       const b = w.pinned_contracts()

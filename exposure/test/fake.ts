@@ -3,6 +3,7 @@
 
 import { type Address, type Hex, concat, createPublicClient, custom, decodeFunctionData, encodeFunctionData, encodeFunctionResult, encodePacked, getAddress, keccak256, pad, parseAbi, size, toHex } from 'viem'
 import { PASSKEY_FACTORIES, PASSKEY_SHARED_SIGNER, SENTINEL, SLOTS } from '../src/lib/known'
+import { COMBINED_ABI, COMBINED_BUILDS, type CombinedBuild, combinedOwnerAddress, combinedRuntime } from '../src/lib/combined'
 import { WINTERLOCK_VERSIONS, ownerAddress, proxyRuntime } from '../src/lib/winterlock'
 import { readFileSync } from 'node:fs'
 
@@ -34,6 +35,9 @@ const PASSKEY_FACTORY_ABI = parseAbi(['function getSigner(uint256 x, uint256 y, 
 const SHARED_SIGNER_ABI = parseAbi(['function getConfiguration(address account) view returns ((uint256 x, uint256 y, uint176 verifiers) signer)'])
 
 type Call = (data: Hex) => Hex
+
+/** The adapter of the leanSphincs-f verifier that the app's combined owners name. */
+export const ADAPTER_F: Address = '0xDba932c1D13f052770414C47D6d6c35a2348529f'
 
 export interface Account {
   code?: Hex
@@ -153,6 +157,35 @@ export class FakeChain {
   winterlock(key: Hex, version: 1 | 2 | 3 = 3, keyType: 'leanSphincs' | 'leanSphincs-f' = 'leanSphincs'): Address {
     const v = WINTERLOCK_VERSIONS.find((x) => x.version === version && x.keyType === keyType)!
     return this.set(ownerAddress(key, v), { code: proxyRuntime(v.implementation, key) })
+  }
+
+  /** A combined owner whose first main key is (verifier, key); `main` is mainKey() if an update
+   * changed it, `devices` the device keys by number (devices() answers inactive for the others). */
+  combined(
+    key: Hex,
+    o: {
+      verifier?: Address
+      build?: CombinedBuild
+      main?: { verifier: Address; key: Hex; checker?: Address; updates?: number; generation?: number }
+      devices?: Record<number, { verifier: Address; key: Hex; generation?: number; active?: boolean }>
+    } = {},
+  ): Address {
+    const verifier = o.verifier ?? ADAPTER_F
+    const build = o.build ?? COMBINED_BUILDS[0]
+    const main = o.main ?? { verifier, key }
+    const zero = '0x0000000000000000000000000000000000000000'
+    return this.set(combinedOwnerAddress(verifier, key, build), {
+      code: combinedRuntime(build.implementation, verifier, key),
+      call: (data) => {
+        const { functionName, args } = decodeFunctionData({ abi: COMBINED_ABI, data })
+        if (functionName === 'mainKey')
+          return encodeFunctionResult({ abi: COMBINED_ABI, functionName, result: [main.verifier, main.key, main.checker ?? zero, BigInt(main.updates ?? 0), main.generation ?? 0] })
+        const n = Number(args[0])
+        if (n === 0) return encodeFunctionResult({ abi: COMBINED_ABI, functionName, result: [main.verifier, main.key, main.generation ?? 0, true] })
+        const d = o.devices?.[n]
+        return encodeFunctionResult({ abi: COMBINED_ABI, functionName, result: d ? [d.verifier, d.key, d.generation ?? 1, d.active ?? true] : [zero, pad('0x00'), 0, false] })
+      },
+    })
   }
 
   /** A standard owner (SphincsOwnerAccount) of a known build with these immutables, its code ending in

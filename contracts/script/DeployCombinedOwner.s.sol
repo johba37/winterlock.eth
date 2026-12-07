@@ -5,19 +5,20 @@ import {Vm} from "forge-std/Vm.sol";
 import {LibClone} from "solady/utils/LibClone.sol";
 import {ValidatorDeployment} from "./DeployValidator.s.sol";
 import {SafeOwnerDeployment} from "./DeploySafeOwner.s.sol";
+import {WotsVerifierD6} from "../src/WotsVerifierD6.sol";
 
 /// @notice Members' combined owners (CombinedOwner) at the same address on every chain, as the app pins them
 ///         (core/src/combined.rs) and as the Sepolia trial deployed them (bench/combined/trial.py):
-///         - once per chain, the leanSphincs-f verifier and the shared WOTS verifier as SafeOwnerDeployment deploys
-///           them;
-///         - the leanSphincs-f verifier's StatelessVerifierAdapter, the CombinedOwner implementation for the WOTS
-///           parameter set and its CombinedOwnerFactory, each with CREATE2 through the deterministic deployment proxy
-///           and a fixed salt;
+///         - once per chain, the leanSphincs-f verifier as SafeOwnerDeployment deploys it;
+///         - the D6 WOTS verifier (WotsVerifierD6), the leanSphincs-f verifier's StatelessVerifierAdapter, the
+///           CombinedOwner implementation for WOTS parameter set D6 and its CombinedOwnerFactory, each with CREATE2
+///           through the deterministic deployment proxy and a fixed salt;
 ///         - per member, the factory's clone of the implementation with the first main key and its verifier in its
 ///           code, with CREATE2 and the key as the salt.
 ///         Each comes from its build artifact: CombinedOwner.sol is built with settings of its own (foundry.toml), and
 ///         a file that imported it would build it with this file's.
 library CombinedOwnerDeployment {
+    bytes32 internal constant WOTS_D6_SALT = keccak256("Winterlock.wots-verifier-d6.v1");
     bytes32 internal constant ADAPTER_SALT = keccak256("Winterlock.stateless-verifier-adapter.v1");
     bytes32 internal constant IMPLEMENTATION_SALT = keccak256("Winterlock.combined-owner.implementation.v1");
     bytes32 internal constant FACTORY_SALT = keccak256("Winterlock.combined-owner.factory.v1");
@@ -26,6 +27,21 @@ library CombinedOwnerDeployment {
     string internal constant FACTORY_ARTIFACT = "CombinedOwnerFactory.sol:CombinedOwnerFactory";
 
     Vm private constant VM = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
+
+    /// The D6 WOTS verifier: its creation code (no constructor arguments), built with the repository's settings, whose
+    /// runtime bytes the formal verification is about (formal/wots)
+    function wotsVerifierD6InitCode() internal pure returns (bytes memory) {
+        return type(WotsVerifierD6).creationCode;
+    }
+
+    function predictWotsVerifierD6() internal pure returns (address) {
+        return ValidatorDeployment._create2(WOTS_D6_SALT, wotsVerifierD6InitCode());
+    }
+
+    /// Deploys the D6 WOTS verifier unless it exists; returns its address either way
+    function deployWotsVerifierD6() internal returns (address) {
+        return ValidatorDeployment._deploy(WOTS_D6_SALT, wotsVerifierD6InitCode());
+    }
 
     /// The adapter of the leanSphincs-f verifier: creation code ‖ abi.encode(verifier)
     function adapterInitCode() internal view returns (bytes memory) {
@@ -36,10 +52,9 @@ library CombinedOwnerDeployment {
         return ValidatorDeployment._create2(ADAPTER_SALT, adapterInitCode());
     }
 
-    /// The implementation: creation code ‖ abi.encode(params, the shared WOTS verifier)
+    /// The implementation: creation code ‖ abi.encode(params, the D6 WOTS verifier)
     function implementationInitCode(uint256 params) internal view returns (bytes memory) {
-        return
-            abi.encodePacked(VM.getCode(OWNER_ARTIFACT), abi.encode(params, SafeOwnerDeployment.predictWotsVerifier()));
+        return abi.encodePacked(VM.getCode(OWNER_ARTIFACT), abi.encode(params, predictWotsVerifierD6()));
     }
 
     function predictImplementation(uint256 params) internal view returns (address) {
@@ -66,7 +81,7 @@ library CombinedOwnerDeployment {
     /// factory
     function deployShared(uint256 params) internal returns (address factory) {
         SafeOwnerDeployment.deployVerifierF();
-        SafeOwnerDeployment.deployWotsVerifier();
+        deployWotsVerifierD6();
         ValidatorDeployment._deploy(ADAPTER_SALT, adapterInitCode());
         address implementation = ValidatorDeployment._deploy(IMPLEMENTATION_SALT, implementationInitCode(params));
         factory = ValidatorDeployment._deploy(FACTORY_SALT, factoryInitCode(implementation));

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """For the app's runs on a local chain (e2e/local.ts): deploys the combined owner's shared contracts at their pinned
 addresses (core: combined.rs) through the deterministic deployment proxy, from the pinned creation code
-(signer/winterlock_signer/contracts.json): the leanSphincs-f verifier, the shared WOTS verifier, the verifier's
+(signer/winterlock_signer/contracts.json): the leanSphincs-f verifier, the D6 WOTS verifier, the verifier's
 StatelessVerifierAdapter, the CombinedOwner implementation and its factory; then a Safe v1.4.1 release (SafeL2, proxy
 factory, fallback handler) on the anvil at RPC_URL. Prints their addresses as JSON. Pays with anvil's first default
 account.
@@ -29,15 +29,16 @@ QUIET = dict(log=lambda *a: None)
 # the salts and addresses the core pins (core/src/combined.rs, core/src/owner.rs), and DeploySafeOwner.s.sol's and
 # DeployCombinedOwner.s.sol's salts
 VERIFIER_F_SALT = keccak256(b"Winterlock.stateless-verifier-f.v1")
+WOTS_VERIFIER_D6_SALT = keccak256(b"Winterlock.wots-verifier-d6.v1")
 ADAPTER_SALT = keccak256(b"Winterlock.stateless-verifier-adapter.v1")
 IMPLEMENTATION_SALT = keccak256(b"Winterlock.combined-owner.implementation.v1")
 FACTORY_SALT = keccak256(b"Winterlock.combined-owner.factory.v1")
 PINNED = {
     "verifier_f": "0x12237e669217D01ab3257C641c86DadF5A273102",
-    "wots_verifier": owner.wots_verifier_address(),
+    "wots_verifier": "0x23D0171DBC4384F61Ac31e66D53c107D494580D5",
     "adapter": "0xDba932c1D13f052770414C47D6d6c35a2348529f",
-    "implementation": "0x85c416d75C20258Eb33450417AA54c81E86C74cC",
-    "factory": "0x5625B9e35a443A6c4D9c39c42E8b7A3105128d53",
+    "implementation": "0x60F7EB18d4472D51A4B2B5849c57c98868E689aC",
+    "factory": "0xa0c4090e3e9aC466F3BFE57C74173691C67c9EEc",
 }
 
 
@@ -54,7 +55,7 @@ def main():
     acct = Account(devchain.ANVIL_KEY)
     deploys = (
         ("verifier_f", VERIFIER_F_SALT, creation("LeanSphincsFAsm")),
-        ("wots_verifier", owner.WOTS_VERIFIER_SALT, owner.WOTS_VERIFIER_CREATION),
+        ("wots_verifier", WOTS_VERIFIER_D6_SALT, creation("WotsVerifierD6")),
         ("adapter", ADAPTER_SALT, creation("StatelessVerifierAdapter") + word(PINNED["verifier_f"])),
         ("implementation", IMPLEMENTATION_SALT,
          creation("CombinedOwner") + word(wots.PARAMS) + word(PINNED["wots_verifier"])),

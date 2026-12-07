@@ -580,10 +580,11 @@ pub fn main_key_of(address: &[u8], code: &[u8]) -> Result<Option<Vec<u8>>, JsErr
 }
 
 /// The pinned contracts, 20 bytes each and the same on every chain: the leanSphincs-f verifier, the
-/// WOTS verifier, the verifier's adapter, the combined owner's implementation and its factory.
+/// D6 WOTS verifier (WotsVerifierD6), the verifier's adapter, the combined owner's implementation and
+/// its factory.
 #[wasm_bindgen]
 pub fn pinned_contracts() -> Vec<u8> {
-    [owner::VERIFIER_F, owner::WOTS_VERIFIER, combined::ADAPTER_F, combined::IMPLEMENTATION, combined::FACTORY].concat()
+    [owner::VERIFIER_F, combined::WOTS_VERIFIER_D6, combined::ADAPTER_F, combined::IMPLEMENTATION, combined::FACTORY].concat()
 }
 
 /// keccak256, for checks.

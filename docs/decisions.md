@@ -2253,7 +2253,7 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
 - **Not done:**
   - the chip: 0.1.5's own times on both cores (the bench measured one core on 2026-12-07);
   - v2's and the standard owner's code in the core, which the command-line signer's vectors and `esp32-core-check` still use;
-  - the exposure check, which doesn't know the combined owner yet;
+  - the exposure check: it knows the combined owner since 2026-12-07 (`exposure/src/lib/combined.ts`): hash-based when its main key and every active device key name the leanSphincs-f adapter and it names no checker, "can't tell" otherwise;
   - the update's screens (above).
 
 **2026-12-07: both stateless key types on the chip** (`hardware/esp32-stateless-bench`, `runs/2026-12-07-esp32-v1.0.log`)
@@ -2273,6 +2273,51 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
 - **The core's signer runs at 10,138 to 10,160 permutations per second,** faster than the rates the estimates used (8,400 to 8,630, leanVM's signer on 2026-11-24). leanSphincs' key took 23.3 s, as in the core check.
 - **Firmware 0.1.5** makes its leanSphincs-f key on both cores: about half of 186.6 s, as its progress note says (about 1.5 min). Not timed here.
 - **Not measured:** 0.1.5's own times on both cores; a second chip.
+
+**2026-12-07: the combined owner on WotsVerifierD6** (`contracts/src/WotsVerifierD6.sol`, `contracts/src/safe/CombinedOwner.sol`, `contracts/script/DeployCombinedOwner.s.sol`; `core/src/combined.rs`, `core-wasm/src/lib.rs`; `signer/winterlock_signer/combined.py`; `app/src/lib/db.ts`, `board-flows.ts`, `app/src/screens/onboarding.tsx`; `hardware/board-signer/logic/src/board.rs`, `keys.rs`; `exposure/src/lib/combined.ts`; tests `contracts/test/WotsVerifierD6.t.sol`, `CombinedOwner.t.sol`, `CombinedCore.t.sol`, `core/tests/combined.rs`, `hardware/board-signer/logic/tests/flows.rs`, `exposure/test/combined.test.ts`; branch `combined-d6`)
+
+- **Decided by the user (2026-12-07):** the combined owner checks its one-time keys with WotsVerifierD6, a verifier for parameter set D6 only, written so that its bytecode can be proved correct (branch `formal-wots`, `formal/wots`). The owner's other code doesn't change.
+- **WotsVerifierD6** (from `formal-wots` at `fe13aa8`, unchanged; 1,010 bytes of runtime code, sha256 `337db526f43616a0a2dd50a1dade18abb7c26f94270e88aec08cb0c27489280c` with the repository's compiler settings):
+  - It answers `computeRoot(params, seed, keyIndex, message, signature ‖ path)` as SharedWotsVerifier does, from its fallback, for D6 (`0x1af00000418`: n = 24 bytes, w = 16, keccak256, target sum 431). It reverts for any other set, and doesn't read bits 24 to 31 of `params`.
+  - It has no calls and four loops. It is a plain contract, deployed once per chain through the deterministic deployment proxy with the salt `keccak256("Winterlock.wots-verifier-d6.v1")`.
+- **The owner:** the implementation takes D6 only (`PARAMS_D6`; another set would make every one-time signature invalid) and is built with WotsVerifierD6. Its creation code changed, so the implementation, the factory and every member's owner address moved. The adapter and the leanSphincs-f verifier stay.
+- **Tests:**
+  - `WotsVerifierD6.t.sol` (11 tests, fuzzed): both verifiers on the same calls, either both reverting or both returning the same root. It covers real D6 signatures with paths up to 40 levels, every key of a full tree of height 4, tampered signatures and paths, a target-sum miss, malformed lengths, set bits 24 to 31, other parameter sets, other calldata and a call with value.
+  - The implementation refuses other sets: 32-byte hashes, SHA-256, a checksum, and D6 with bit 24 set.
+  - The whole forge suite passes.
+- **Gas:** WotsVerifierD6 costs about 870 gas less than SharedWotsVerifier at path 3, and about 1,600 less at path 40 (each warm, real signature). A random dummy signature costs about 2,000 more than a real one, so an estimate made with one covers the real signature.
+
+  | Path length | WotsVerifierD6 | SharedWotsVerifier | A dummy, WotsVerifierD6 |
+  |---:|---:|---:|---:|
+  | 3 | 55,215 | 56,083 | 57,231 |
+  | 20 | 59,999 | 61,189 | 62,015 |
+  | 40 | 65,630 | 67,201 | 67,647 |
+
+- **In a Safe** (Forge, a 1-of-1 Safe v1.4.1, as in "2026-12-06: the combined owner"): a transfer by a one-time key of the main key costs 154,132 gas (155,018 before), by a device's 154,224 (155,110). That is 1,403 gas over v2's member-key transfer (152,729), where it was 2,289. Enrolments, certificates and updates don't call the WOTS verifier, and cost the same.
+- **On Sepolia (2026-12-07):** WotsVerifierD6 `0x23D0171DBC4384F61Ac31e66D53c107D494580D5` (its code there has the build's sha256), the implementation `0x60F7EB18d4472D51A4B2B5849c57c98868E689aC` (13,752,582 gas), the factory `0xa0c4090e3e9aC466F3BFE57C74173691C67c9EEc` (2,865,256), and the owner of the trial's main key `0x660a98F4aCC6000f02d3F4B225EbB7aDf2bC0198` (369,233). The core's tests take their digests, the tree seed and the proxy's code from that owner.
+- **Live on Sepolia** (`live.spec.ts`, 15 steps, throwaway keys): member A's owner `0xd2EEEd9b8BBBBe948d0164FEE17044232002Bea9`, on the D6 implementation. It sits in a 2-of-3 SafeL2 v1.4.1, `0x94aB28B59fb9A1f9b3Bdc4E78D834f212BEc955B`, with an owner v2 member (the Python signer) and an ECDSA test key.
+  - Every step passed, at the gas of 2026-12-06: the owner 369,233, device certificates about 374,350, enrolments 328,600. A revocation cost 322,456, and a2's confirmation read 0x1626ba7e before it and 0xffffffff after. Pairing again at generation 2 cost 326,552.
+  - Transfers cost 312,197 to 312,253 gas, about 1,900 more than on 2026-12-06 (about 310,300). Most likely this is because the Safe's other signer is an owner v2, whose one-time keys the shared WOTS verifier checks: each execution now calls two verifier contracts cold, where before it called one twice. In a Safe whose hash-based members are all combined owners, the saving above applies.
+  - The run spent 0.0025 ETH, the value it moved included. The funding account first got 0.005 Sepolia ETH from the deployer (`0xc0893c1d2fabc596cc626d0dd5bf5c5bdb77811e08be2bd58aac939e046e1e04`).
+  - **A first run** (Safe `0xCaa10f6967b8937bC3a422bFdA80F1aE3560b2fD`, owner `0x6F296c8920f84Dd75cF3a09c2d2397Cc8e1671c7`) passed 14 of the 15 steps. In the last one, a2 was certified again at generation 2 and then read from a node a block behind, which still had the revoked key. So the screen said "replaced" and told the member to forget the device and pair again, which would have spent another generation. The chain had the device active, and a2's profile showed "active" when it was opened again.
+  - **Fixed:** the device's state is now read with `readFresh`, as the Safe and tree views are, so it never comes from a block older than one that mined this app's transaction. The second run's step 3 failed once at first, with "Transaction creation failed." 0.8 s after the script funded the gas account (most likely the same lag, for the balance). Resumed, it passed.
+- **What moved with it:**
+  - the core's pins (`combined::WOTS_VERIFIER_D6`, `IMPLEMENTATION`, `FACTORY`), the forge fixture, the Python signer, the WebAssembly's pinned contracts and the app's local chain;
+  - **the app:** its key store is marked `owners-4`. A device that the build of 2826e6a set up shows the earlier-version screen, with a link to that build; the phrase gives it the same member key with a new owner. The app needs firmware 0.1.6.
+  - **firmware 0.1.6:** the same member key, with the new owner. A board set up by 0.1.5 shows "Older firmware" once its PIN is in, and gets the new owner when it is erased and recovered from its 24 words. Safes that the earlier owner joined need the new one added.
+  - **the exposure check** knows both builds: an owner of either is judged the same way, and the evidence names its build.
+- **Checks:**
+  - **Contracts:** the whole forge suite passes.
+  - **Core, Python and vectors:** the core's tests (the Sepolia owner's answers above); the Python signer's pins against the fixture; the core's vectors (only their pinned commit moved); the board's known answers regenerated with `lsfk` at 61b63f1.
+  - **The board's logic:** flows (the earlier-owner test now uses 0.1.5's real owner), power cuts, vectors.
+  - **In QEMU** (Espressif 9.2.2): `qemu_flows.py` on the 0.1.6 images (47 s), and `qemu_update.py --other-owner`, new, from a 0.1.5 test image built from `c5bd48b` (38 s): "Older firmware", erased, recovered with the same member key and the new owner, then a new tree and a transfer. Also `anvil_e2e.py`: the factory deploys the owner at the address the board computed, the board's certificate enrols (210,760 gas), and a transfer and a nested approval execute.
+  - **The app:** 110 unit tests and the type check; 27 e2e tests on anvil, `serial.spec.ts` against the 0.1.6 test image among them.
+  - **The exposure check:** 212 offline tests, and its live test reads one owner of each build: `0x5033…ae26` (first build) and `0xd2EE…Bea9` (D6), both hash-based, both Safes protected.
+- **Not done:**
+  - the merge, and publishing the app and the check;
+  - the user's board, set up on 0.1.5: it needs 0.1.6, then an erase and a recovery from its words, and its Safes need the new owner added;
+  - the app's first transaction right after its gas account is funded can meet the same lag. The message it shows, viem's "Transaction creation failed.", doesn't say so;
+  - the proof covers WotsVerifierD6's bytecode, not the owner.
 
 ## Integration notes: Kernel v3.3
 
