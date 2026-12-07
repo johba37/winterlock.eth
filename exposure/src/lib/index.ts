@@ -10,6 +10,7 @@ export { CheckError, type CheckErrorCode, type CheckOptions, checkAddress, check
 export { SafeService, type ServiceOptions, type ServiceRead } from './service'
 export * from './types'
 export { STANDARD_OWNER_BUILDS, STATELESS_VERIFIERS, type StandardOwner, standardOwnerOf, statelessVerifierOf } from './standard'
+export { COMBINED_FACTORY, COMBINED_IMPLEMENTATION, COMBINED_VERIFIERS, type CombinedVerifier, combinedHashBased, combinedOwnerAddress, combinedOwnerOf, combinedUnknowns, combinedVerifierOf } from './combined'
 export { WINTERLOCK_FACTORY, WINTERLOCK_IMPLEMENTATION, WINTERLOCK_VERSIONS, type WinterlockKeyType, type WinterlockVersion, memberKeyOf, ownerAddress, winterlockOwnerOf } from './winterlock'
 export { FINDING_ORDER, type Finding, type FindingId, type FindingItem, type Way, accountFindings, safeFindings } from './findings'
 export * as explain from './explain'

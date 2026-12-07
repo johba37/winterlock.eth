@@ -2253,7 +2253,7 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
 - **Not done:**
   - the chip: 0.1.5's own times on both cores (the bench measured one core on 2026-12-07);
   - v2's and the standard owner's code in the core, which the command-line signer's vectors and `esp32-core-check` still use;
-  - the exposure check, which doesn't know the combined owner yet;
+  - the exposure check: it knows the combined owner since 2026-12-07 (`exposure/src/lib/combined.ts`): hash-based when its main key and every active device key name the leanSphincs-f adapter and it names no checker, "can't tell" otherwise;
   - the update's screens (above).
 
 **2026-12-07: both stateless key types on the chip** (`hardware/esp32-stateless-bench`, `runs/2026-12-07-esp32-v1.0.log`)

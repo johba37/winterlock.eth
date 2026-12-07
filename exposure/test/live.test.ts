@@ -143,6 +143,19 @@ describe.skipIf(!LIVE)('live, Sepolia: the standard owner', () => {
     expect(r.owners[1].facts).toMatchObject({ build: 'winterlock', verifierKind: { name: 'LeanSphincsFAsm' } })
     expect(r.verdict.kind).toBe('protected')
   })
+
+  it("0xa6bC...90C2: 2 of 3, a combined owner, an owner v2 and an ECDSA key (the app's live run, 2026-12-06): protected", async () => {
+    const r = await check('sep', '0xa6bC1F791b63ca41E91A382ca5389B5bc6Dd90C2')
+    log(summary(r))
+    const combined = r.owners.find((o) => o.address === '0x503322a270a3f146aae1544Fa4C8e98426cDae26')
+    expect(combined).toMatchObject({ class: 'hash-based', facts: { kind: 'combined', main: { verifierKind: { scheme: 'leanSphincs-f' }, updates: 0 } } })
+    if (combined?.facts.kind !== 'combined') throw new Error('not a combined owner')
+    // the live run paired a device, revoked it and paired it again at generation 2
+    expect(combined.facts.devices.length).toBeGreaterThan(0)
+    for (const d of combined.facts.devices) expect(d.verifierKind?.scheme).toBe('leanSphincs-f')
+    expect(r.owners.map((o) => o.facts.kind).sort()).toEqual(['combined', 'key', 'winterlock'])
+    expect(r.verdict.kind).toBe('protected')
+  })
 })
 
 describe.skipIf(!LIVE)('live, Ethereum', () => {

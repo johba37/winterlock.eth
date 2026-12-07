@@ -146,7 +146,8 @@ test.describe('live lookups on Sepolia', () => {
     // Signs for: the Safe the service lists, which opens as a result of its own
     await expect(page.locator('.finds li[data-finding="same-key"] .fline')).toHaveText('It is also an owner of 1 Safe on Sepolia, by Safe’s Transaction Service. Whatever is known of its public key is known there too.')
     await expect(page.locator('.sf-list li')).toHaveCount(1)
-    await expect(page.locator('.sf-list li')).toContainText('A Safe that needs 1 of its 3 owners')
+    // the user's test Safe gains owners as boards are added
+    await expect(page.locator('.sf-list li')).toContainText(/A Safe that needs 1 of its \d+ owners/)
     await page.locator('.sf-list a').click()
     await expect(page).toHaveURL(/#\/sep:0xb0ad7064b7fa1FFF27611DC800CF85D70C861075$/)
     await expect(page.locator('#verdict')).toHaveText('Exposed', { timeout: 60_000 })

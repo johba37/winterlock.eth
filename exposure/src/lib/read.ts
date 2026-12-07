@@ -6,6 +6,7 @@
 
 import { type Address, type Hex, type PublicClient, createPublicClient, custom, getAddress, isAddressEqual, keccak256, parseAbi, sliceHex } from 'viem'
 import type { Token } from './chains'
+import { COMBINED_ABI, COMBINED_DEVICES, combinedOwnerOf, combinedVerifierOf } from './combined'
 import { publishedKey } from './devkeys'
 import { PASSKEY_FACTORIES, PASSKEY_SHARED_SIGNER, PROXY_CODE_HASHES, SENTINEL, SLOTS, officialSingleton } from './known'
 import { changesFor, classify, rotationOf, verdictOf } from './model'
@@ -285,6 +286,28 @@ async function readBalances(ctx: Context, address: Address): Promise<Balances | 
   }
 }
 
+/** A combined owner's main key now and its active device keys, read at the context's block. */
+async function readCombined(ctx: Context, owner: Address): Promise<OwnerFacts> {
+  const { client, blockNumber } = ctx
+  const [main, ...devices] = await Promise.all([
+    settled(client.readContract({ address: owner, abi: COMBINED_ABI, functionName: 'mainKey', blockNumber })),
+    ...COMBINED_DEVICES.map((d) => settled(client.readContract({ address: owner, abi: COMBINED_ABI, functionName: 'devices', args: [d], blockNumber }))),
+  ])
+  if (!main.ok) return { kind: 'unread', error: short(main.error) }
+  const [verifier, key, checker, updates, generation] = main.value
+  const active: (OwnerFacts & { kind: 'combined' })['devices'] = []
+  for (const [i, d] of devices.entries()) {
+    if (!d.ok) return { kind: 'unread', error: short(d.error) }
+    const [dv, dk, dg, on] = d.value
+    if (on) active.push({ device: COMBINED_DEVICES[i], verifier: getAddress(dv), verifierKind: combinedVerifierOf(dv), key: dk, generation: dg })
+  }
+  return {
+    kind: 'combined',
+    main: { verifier: getAddress(verifier), verifierKind: combinedVerifierOf(verifier), key, generation, checker: getAddress(checker), updates: Number(updates) },
+    devices: active,
+  }
+}
+
 async function readOwner(ctx: Context, safe: Address, owner: Address, depth: number, path: readonly Address[], limits: Limit[]): Promise<OwnerFacts> {
   const { client, blockNumber } = ctx
   const [code, nonce] = await Promise.all([
@@ -302,6 +325,7 @@ async function readOwner(ctx: Context, safe: Address, owner: Address, depth: num
   if (c.length === 2 + 23 * 2 && c.startsWith('0xef0100')) return { kind: 'delegated-key', nonce: nonce.value, delegate: getAddress(`0x${c.slice(8)}`), ...flag }
   const winterlock = winterlockOwnerOf(owner, c)
   if (winterlock) return { kind: 'winterlock', ...winterlock }
+  if (combinedOwnerOf(owner, c)) return readCombined(ctx, owner)
   const standard = standardOwnerOf(c)
   if (standard) {
     const vc = await settled(client.getCode({ address: standard.verifier, blockNumber }))
