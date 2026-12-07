@@ -3,7 +3,10 @@
 This is the bytecode half of the proof planned in `../wots/README.md`. The object is `WotsVerifierD6`'s runtime:
 - 1,013 bytes, SHA-256 `98a8acfc1e71d80a20ffbbc9560c8f60ae357317f8cce05b7461f764e1d6ae14`;
 - stored in `../wots/test/WotsVerifierD6.runtime.hex`;
-- built from `contracts/src/WotsVerifierD6.sol` with the repository's settings; not deployed yet.
+- built from `contracts/src/WotsVerifierD6.sol` with the repository's settings;
+- on Sepolia at `0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2` (CREATE2 through the deterministic deployment proxy, salt
+  `keccak256("Winterlock.wots-verifier-d6.v3")`). Its `eth_getCode` was checked equal to the hex file; on mainnet it is
+  not deployed.
 
 An earlier version of the same contract (1,010 bytes, SHA-256 `337db526…80c`, on Sepolia at
 `0x23D0171DBC4384F61Ac31e66D53c107D494580D5`) had a branch in two loop bodies. It was changed so that every loop

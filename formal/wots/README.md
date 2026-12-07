@@ -7,7 +7,7 @@ machine-checked proofs of properties of that specification, in Lean 4.
 not started. Until it is done, nothing here says the deployed contract is correct. Its agreement with the
 specification has only been tested.
 
-For a second, smaller verifier, `WotsVerifierD6` (below; not deployed), step 3 is done in `../wots-evm`: its bytecode
+For a second, smaller verifier, `WotsVerifierD6` (below; on Sepolia, not on mainnet), step 3 is done in `../wots-evm`: its bytecode
 returns the specification's value on every call that returns; and on a fork with `PUSH0`, every call that passes its
 input checks and has enough gas runs to the end, returns a value and uses exactly 49,843 gas plus 261 per path level
 inside the verifier. Both statements are about the EVM as the Lean model Jaune defines it; `../wots-evm/README.md`
@@ -127,8 +127,8 @@ python test/gen_cases.py 6 1 > test/cases.json
 ## A prototype for a smaller proof: `WotsVerifierD6`
 
 `contracts/src/WotsVerifierD6.sol` is a second verifier: `SharedWotsVerifier.computeRoot` for parameter set D6 only.
-D6 is n = 24, w = 16, keccak256, target sum 431, the set the owner contracts use. It is a prototype, not deployed and
-unaudited. `WotsVerifier.sol` is unchanged.
+D6 is n = 24, w = 16, keccak256, target sum 431, the set the owner contracts use. It is deployed on Sepolia only (the
+address is in `../wots-evm/README.md`) and unaudited. `WotsVerifier.sol` is unchanged.
 
 **How it is written:** one block of assembly, with:
 - no internal functions;
