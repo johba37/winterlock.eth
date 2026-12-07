@@ -190,9 +190,13 @@ length, whether its digest hits the target sum or not.
 ## Building
 
 ```
-lake update     # fetches Blanc, Jaune and mathlib; mathlib's own hook downloads its prebuilt files
+lake exe cache get              # mathlib's prebuilt files; Blanc, Jaune and mathlib at the manifest's commits
 LEAN_NUM_THREADS=1 lake build
+lake env lean test/axioms.lean  # the axioms of each result
 ```
+
+Run as above in a fresh clone on 7 December 2026: 18 minutes in all, of which 90 seconds for mathlib's files, and at
+most 4.4 GiB of memory in a 10 GiB cgroup. `lake update` is not needed, and it would re-resolve the manifest.
 
 **Memory:** `LEAN_NUM_THREADS=1` makes Lake compile one file at a time. Without it Lake runs one Lean process per core,
 and Blanc's heavier files take several GiB each.
