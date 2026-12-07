@@ -5,8 +5,12 @@ This is the bytecode half of the proof planned in `../wots/README.md`. The objec
 - stored in `../wots/test/WotsVerifierD6.runtime.hex`;
 - built from `contracts/src/WotsVerifierD6.sol` with the repository's settings;
 - on Sepolia at `0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2` (CREATE2 through the deterministic deployment proxy, salt
-  `keccak256("Winterlock.wots-verifier-d6.v3")`). Its `eth_getCode` was checked equal to the hex file; on mainnet it is
-  not deployed.
+  `keccak256("Winterlock.wots-verifier-d6.v3")`); on mainnet it is not deployed. That the contract at this address has
+  these bytes is a check outside Lean, which anyone can repeat: `eth_getCode` at the address, then the SHA-256 above.
+  It was done on 2026-12-07.
+
+The proof covers these bytes only. The owner contracts that call the verifier and compare its result with a stored
+root are not proved.
 
 An earlier version of the same contract (1,010 bytes, SHA-256 `337db526…80c`, on Sepolia at
 `0x23D0171DBC4384F61Ac31e66D53c107D494580D5`) had a branch in two loop bodies. It was changed so that every loop
