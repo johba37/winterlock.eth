@@ -11,7 +11,7 @@ only been tested.
 |---|---|---|
 | 1 | Specification of `computeRoot` (`Wots/Spec.lean`) | written; tested against the deployed bytecode and the Python signer |
 | 2 | Properties of the specification (`Wots/Properties.lean`) | proved |
-| 3 | The deployed bytecode computes the specification | not started |
+| 3 | The deployed bytecode computes the specification | not started; a smaller D6-only verifier is prototyped for it (below) |
 | 4 | Security of the scheme | out of reach: it rests on the hash functions (see below) |
 
 ## The object
@@ -115,6 +115,56 @@ lake build wots-test
 python test/gen_cases.py 6 1 > test/cases.json
 .lake/build/bin/wots-test test/cases.json
 ```
+
+## A prototype for a smaller proof: `WotsVerifierD6`
+
+`contracts/src/WotsVerifierD6.sol` is a second verifier: `SharedWotsVerifier.computeRoot` for parameter set D6 only.
+D6 is n = 24, w = 16, keccak256, target sum 431, the set the owner contracts use. It is a prototype, not deployed and
+unaudited. `WotsVerifier.sol` is unchanged.
+
+**How it is written:** one block of assembly, with:
+- no internal functions;
+- fixed memory addresses;
+- each digit computed where it is used;
+- no precompile calls.
+
+It keeps the selector and calldata of `IWotsVerifier.computeRoot`, and it reverts on any parameter word that does not
+read as D6.
+
+**Against the deployed verifier:**
+
+| | deployed `SharedWotsVerifier` | `WotsVerifierD6` |
+|---|---|---|
+| runtime bytes | 2,484 | 1,010 |
+| Blanc's lift: entries / internal calls / returns | 50 / 36 / 17 | 8 / 0 / 0 |
+| Blanc's lift: nodes / loops / external calls | 2,268 / 10 / 4 | 838 / 4 / 0 |
+| gas inside the verifier, real signature, path of 3 / 20 / 40 | 52,938 / 57,902 / 63,742 | 52,071 / 56,712 / 62,172 |
+
+- **Build:** the runtime in `test/WotsVerifierD6.runtime.hex` comes from the repository's settings. The same settings
+  rebuild `SharedWotsVerifier` byte for byte as deployed.
+- **Lift counts:** from Blanc's untrusted producer, `scripts/lift/lift.py` at Blanc main, 2026-11-30. Its self-check
+  passes for both codes.
+- **Gas:** measured on anvil through a call meter, with the cost of the call itself removed.
+- **Gas, hit against miss:** a digest that misses the target sum costs about 2,000 gas more than a hit (about 3,000 in
+  the deployed verifier). So an estimate made with a dummy signature covers a real one.
+
+**Same results:** `test/diff_d6.py` runs both codes on anvil. For every call whose parameter word reads as D6 they
+must return the same 32 bytes or both revert; revert data is not compared. The calls cover:
+- real signatures of the Python signer, with paths of 3, 20 and 40 levels;
+- digests that hit the target sum, with random chain values and paths of 0 to 69 levels, and digests that miss it;
+- every revert condition;
+- 16 kinds of malformed calldata: short, wrong selector, bad offsets and lengths, a value transfer.
+
+Results:
+- seed 3, 200 per kind: 454 of 454 calls agree, and 8 other parameter words revert in the prototype;
+- seed 4, 1,000 per kind: 2,054 of 2,054 agree;
+- the Lean specification agrees with the prototype on all 438 and 2,038 well-formed D6 cases of the two runs.
+
+**What it changes:**
+- It is a new contract at a new address, and the combined owner takes the verifier's address in its constructor. So
+  adopting it changes the owner implementation's bytecode and address.
+- Owners already deployed keep the old verifier.
+- It covers D6 only.
 
 ## Step 3, planned
 
