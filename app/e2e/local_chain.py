@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""For the app's runs on a local chain (e2e/board.spec.ts): deploys owner v2's four shared contracts at their pinned
-addresses (through the deterministic deployment proxy, from the Python signer's pinned code, as anvil_e2e.py does), the
-leanSphincs-f verifier that standard owners call, and a Safe v1.4.1 release (SafeL2, proxy factory, fallback handler) on the anvil at RPC_URL, and prints their addresses as
-JSON. Pays with anvil's first default account.
+"""For the app's runs on a local chain (e2e/local.ts): deploys the combined owner's shared contracts at their pinned
+addresses (core: combined.rs) through the deterministic deployment proxy, from the pinned creation code
+(signer/winterlock_signer/contracts.json): the leanSphincs-f verifier, the shared WOTS verifier, the verifier's
+StatelessVerifierAdapter, the CombinedOwner implementation and its factory; then a Safe v1.4.1 release (SafeL2, proxy
+factory, fallback handler) on the anvil at RPC_URL. Prints their addresses as JSON. Pays with anvil's first default
+account.
 
 usage: signer/.venv/bin/python -I app/e2e/local_chain.py RPC_URL
 """
@@ -16,7 +18,7 @@ sys.path.insert(0, os.path.join(ROOT, "signer"))
 sys.path.insert(0, os.path.join(ROOT, "signer", "tools"))
 
 import devchain  # noqa: E402
-from winterlock_signer import owner  # noqa: E402
+from winterlock_signer import owner, wots  # noqa: E402
 from winterlock_signer.abi import h2b  # noqa: E402
 from winterlock_signer.ethtx import Account, send  # noqa: E402
 from winterlock_signer.keccak import keccak256  # noqa: E402
@@ -24,29 +26,47 @@ from winterlock_signer.rpc import Rpc  # noqa: E402
 
 SAFE_141 = os.environ.get("SAFE_141_BUILD", "/home/johba/winterlock.eth/contracts/lib/safe-smart-account-v1.4.1/build/forge-out")
 QUIET = dict(log=lambda *a: None)
-# the leanSphincs-f verifier (DeploySafeOwner.s.sol's VERIFIER_F_SALT; core: owner::VERIFIER_F)
+# the salts and addresses the core pins (core/src/combined.rs, core/src/owner.rs), and DeploySafeOwner.s.sol's and
+# DeployCombinedOwner.s.sol's salts
 VERIFIER_F_SALT = keccak256(b"Winterlock.stateless-verifier-f.v1")
-VERIFIER_F = "0x12237e669217D01ab3257C641c86DadF5A273102"
+ADAPTER_SALT = keccak256(b"Winterlock.stateless-verifier-adapter.v1")
+IMPLEMENTATION_SALT = keccak256(b"Winterlock.combined-owner.implementation.v1")
+FACTORY_SALT = keccak256(b"Winterlock.combined-owner.factory.v1")
+PINNED = {
+    "verifier_f": "0x12237e669217D01ab3257C641c86DadF5A273102",
+    "wots_verifier": owner.wots_verifier_address(),
+    "adapter": "0xDba932c1D13f052770414C47D6d6c35a2348529f",
+    "implementation": "0x85c416d75C20258Eb33450417AA54c81E86C74cC",
+    "factory": "0x5625B9e35a443A6c4D9c39c42E8b7A3105128d53",
+}
+
+
+def creation(name):
+    return h2b(owner._PINNED[name]["creation_code"])
+
+
+def word(v):
+    return (int(v, 16) if isinstance(v, str) else v).to_bytes(32, "big")
 
 
 def main():
     rpc = Rpc(sys.argv[1], timeout=600)
     acct = Account(devchain.ANVIL_KEY)
-    for salt, init in ((owner.VERIFIER_SALT, owner.VERIFIER_CREATION),
-                       (owner.WOTS_VERIFIER_SALT, owner.WOTS_VERIFIER_CREATION),
-                       (owner.IMPLEMENTATION_SALT, owner.implementation_init_code()),
-                       (owner.FACTORY_SALT, owner.factory_init_code())):
+    deploys = (
+        ("verifier_f", VERIFIER_F_SALT, creation("LeanSphincsFAsm")),
+        ("wots_verifier", owner.WOTS_VERIFIER_SALT, owner.WOTS_VERIFIER_CREATION),
+        ("adapter", ADAPTER_SALT, creation("StatelessVerifierAdapter") + word(PINNED["verifier_f"])),
+        ("implementation", IMPLEMENTATION_SALT,
+         creation("CombinedOwner") + word(wots.PARAMS) + word(PINNED["wots_verifier"])),
+        ("factory", FACTORY_SALT, creation("CombinedOwnerFactory") + word(PINNED["implementation"])),
+    )
+    for name, salt, init in deploys:
+        assert owner.create2(salt, init).lower() == PINNED[name].lower(), f"the {name} moved: re-pin the core"
         send(rpc, acct, owner.PROXY, salt + init, gas=30_000_000, **QUIET)
-    pinned = [owner.verifier_address(), owner.wots_verifier_address(), owner.implementation_address(),
-              owner.factory_address()]
-    verifier_f = h2b(owner._PINNED["LeanSphincsFAsm"]["creation_code"])
-    send(rpc, acct, owner.PROXY, VERIFIER_F_SALT + verifier_f, gas=30_000_000, **QUIET)
-    assert owner.create2(VERIFIER_F_SALT, verifier_f).lower() == VERIFIER_F.lower(), "the leanSphincs-f verifier moved"
-    pinned.append(VERIFIER_F)
-    for a in pinned:
-        assert rpc.code(a), f"nothing at {a}"
+        assert rpc.code(PINNED[name]), f"nothing at {name} {PINNED[name]}"
     release = devchain.safe_release(rpc, acct, build=SAFE_141)
-    print(json.dumps({"chainId": rpc.chain_id(), "factory": owner.factory_address(), "safe": release}))
+    print(json.dumps({"chainId": rpc.chain_id(), "factory": PINNED["factory"], "adapter": PINNED["adapter"],
+                      "safe": release}))
 
 
 if __name__ == "__main__":

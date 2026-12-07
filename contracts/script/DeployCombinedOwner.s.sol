@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+import {Vm} from "forge-std/Vm.sol";
+import {LibClone} from "solady/utils/LibClone.sol";
+import {ValidatorDeployment} from "./DeployValidator.s.sol";
+import {SafeOwnerDeployment} from "./DeploySafeOwner.s.sol";
+
+/// @notice Members' combined owners (CombinedOwner) at the same address on every chain, as the app pins them
+///         (core/src/combined.rs) and as the Sepolia trial deployed them (bench/combined/trial.py):
+///         - once per chain, the leanSphincs-f verifier and the shared WOTS verifier as SafeOwnerDeployment deploys
+///           them;
+///         - the leanSphincs-f verifier's StatelessVerifierAdapter, the CombinedOwner implementation for the WOTS
+///           parameter set and its CombinedOwnerFactory, each with CREATE2 through the deterministic deployment proxy
+///           and a fixed salt;
+///         - per member, the factory's clone of the implementation with the first main key and its verifier in its
+///           code, with CREATE2 and the key as the salt.
+///         Each comes from its build artifact: CombinedOwner.sol is built with settings of its own (foundry.toml), and
+///         a file that imported it would build it with this file's.
+library CombinedOwnerDeployment {
+    bytes32 internal constant ADAPTER_SALT = keccak256("Winterlock.stateless-verifier-adapter.v1");
+    bytes32 internal constant IMPLEMENTATION_SALT = keccak256("Winterlock.combined-owner.implementation.v1");
+    bytes32 internal constant FACTORY_SALT = keccak256("Winterlock.combined-owner.factory.v1");
+    string internal constant ADAPTER_ARTIFACT = "StatelessVerifierAdapter.sol:StatelessVerifierAdapter";
+    string internal constant OWNER_ARTIFACT = "CombinedOwner.sol:CombinedOwner";
+    string internal constant FACTORY_ARTIFACT = "CombinedOwnerFactory.sol:CombinedOwnerFactory";
+
+    Vm private constant VM = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
+
+    /// The adapter of the leanSphincs-f verifier: creation code ‖ abi.encode(verifier)
+    function adapterInitCode() internal view returns (bytes memory) {
+        return abi.encodePacked(VM.getCode(ADAPTER_ARTIFACT), abi.encode(SafeOwnerDeployment.predictVerifierF()));
+    }
+
+    function predictAdapter() internal view returns (address) {
+        return ValidatorDeployment._create2(ADAPTER_SALT, adapterInitCode());
+    }
+
+    /// The implementation: creation code ‖ abi.encode(params, the shared WOTS verifier)
+    function implementationInitCode(uint256 params) internal view returns (bytes memory) {
+        return
+            abi.encodePacked(VM.getCode(OWNER_ARTIFACT), abi.encode(params, SafeOwnerDeployment.predictWotsVerifier()));
+    }
+
+    function predictImplementation(uint256 params) internal view returns (address) {
+        return ValidatorDeployment._create2(IMPLEMENTATION_SALT, implementationInitCode(params));
+    }
+
+    /// The factory: creation code ‖ abi.encode(implementation)
+    function factoryInitCode(address implementation) internal view returns (bytes memory) {
+        return abi.encodePacked(VM.getCode(FACTORY_ARTIFACT), abi.encode(implementation));
+    }
+
+    function predictFactory(uint256 params) internal view returns (address) {
+        return ValidatorDeployment._create2(FACTORY_SALT, factoryInitCode(predictImplementation(params)));
+    }
+
+    /// A member's owner for a first main key of leanSphincs-f
+    function predict(uint256 params, bytes32 key) internal view returns (address) {
+        return LibClone.predictDeterministicAddress(
+            predictImplementation(params), abi.encodePacked(predictAdapter(), key), key, predictFactory(params)
+        );
+    }
+
+    /// Deploys whatever of the verifiers, the adapter, the implementation and the factory is missing; returns the
+    /// factory
+    function deployShared(uint256 params) internal returns (address factory) {
+        SafeOwnerDeployment.deployVerifierF();
+        SafeOwnerDeployment.deployWotsVerifier();
+        ValidatorDeployment._deploy(ADAPTER_SALT, adapterInitCode());
+        address implementation = ValidatorDeployment._deploy(IMPLEMENTATION_SALT, implementationInitCode(params));
+        factory = ValidatorDeployment._deploy(FACTORY_SALT, factoryInitCode(implementation));
+    }
+}

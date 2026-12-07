@@ -10,7 +10,7 @@ import type { Env } from './lib/flows'
 import { resumeWc } from './lib/wc-state'
 import { BoardDock, BoardHome, BoardInfo, BoardStart } from './screens/board'
 import { Create, EarlierKeys, Install, Pair, Welcome } from './screens/onboarding'
-import { Devices, Home, Join, Revoke, Settings, StandardSetup } from './screens/member'
+import { Devices, Home, Join, Revoke, Settings } from './screens/member'
 import { DappBar, DappsScreen } from './screens/dapps'
 import { SafeScreen, Send, TxScreen } from './screens/safe'
 import { Screen } from './ui'
@@ -159,7 +159,6 @@ function page(path: string, device: DeviceRecord | null, board: BoardRecord | nu
   if (p[0] === 'join') return <Join />
   if (p[0] === 'devices') return <Devices />
   if (p[0] === 'revoke' && p[1]) return <Revoke target={Number(p[1])} />
-  if (p[0] === 'standard') return <StandardSetup />
   if (p[0] === 'settings') return <Settings />
   if (p[0] === 'safe' && p[1] && p[2]) return safePage(p)
   return <Home />

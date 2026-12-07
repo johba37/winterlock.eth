@@ -2,11 +2,12 @@
 // rest (docs/notes/signer-app.md, decision 3): the device's own screen lock protects it.
 //
 // Stores:
-//   device     "this": the member's owner, this device's number, seed and key, the gas key, which
-//              derivation and owner contracts made them (KEYS; another value, or none, is from an
-//              earlier build), and the standard owner's key if the member set one up on this device;
-//              or, with a board, the board's member key and owner and the gas key it gave
-//   certs      device certificates this device holds, per chain (signed by the member key)
+//   device     "this": the member's owner, this device's number, seed and key, the gas key, and
+//              which derivation and owner contracts made them (KEYS; another value, or none, is
+//              from an earlier build); or, with a board, the board's member key and owner and the
+//              gas key it gave
+//   certs      device certificates this device holds, per chain (signed by the member key, the
+//              combined owner's main key)
 //   trees      key trees: where they belong, the salt (secret), the root, the public cache
 //   uses       the key log: one record per one-time key used, unique per (chain, Safe, root, key)
 //   stateless  stateless signatures, recorded before they are made (they count against a budget)
@@ -25,34 +26,25 @@ export type Hex = `0x${string}`
 export const DB_NAME = 'winterlock'
 export const DB_VERSION = 2
 
-/** The derivation this build's keys follow and the owner contracts it computes: ERC-8499 (core: derive::erc8499) with
- * key types that start with winterlock.eth/, and WinterlockOwner from one source for both stateless key types, since
- * 2026-12-05 ('/owners-2'). Earlier builds wrote 'erc-8499/winterlock.eth' (the same keys, with owners of the
- * implementation before, 2026-11-27 to the build of 102d703), 'erc-8499' (ERC-8499 under key types without that
- * prefix, 2026-11-14 to the build of 4cd616f) or nothing (keys from the phrase's entropy, before ERC-8499). */
-export const KEYS = 'erc-8499/winterlock.eth/owners-2'
+/** The derivation this build's keys follow and the owner contracts it computes: ERC-8499 (core: derive::erc8499) under
+ * the key type winterlock.eth/leanSPHINCS-f-keccak/b13, and the combined owner (CombinedOwner), whose main key is the
+ * phrase's key ('/owners-3'). Earlier builds wrote 'erc-8499/winterlock.eth/owners-2' (leanSphincs keys under
+ * winterlock.eth/leanSPHINCS-keccak/b10 with WinterlockOwner v2, 2026-12-05, the build of ace7d84),
+ * 'erc-8499/winterlock.eth' (the same keys with v2's owners before, 2026-11-27 to the build of 102d703), 'erc-8499'
+ * (ERC-8499 under key types without that prefix, 2026-11-14 to the build of 4cd616f) or nothing (keys from the
+ * phrase's entropy, before ERC-8499). */
+export const KEYS = 'erc-8499/winterlock.eth/owners-3'
 
-/** What a build of 102d703 wrote: the same keys as this build's, with the owners of the earlier implementation. */
-export const KEYS_OWNERS_1 = 'erc-8499/winterlock.eth'
+/** What the build of ace7d84 wrote: leanSphincs keys with WinterlockOwner v2. */
+export const KEYS_OWNERS_2 = 'erc-8499/winterlock.eth/owners-2'
 
 /** The last build before these owners, which still opens the Safes of devices it set up (and itself links to the
  * build before for older ones). */
 export const EARLIER_BUILD = {
-  commit: '102d703',
-  cid: 'bafybeig64qtfsk425yfqmaxogls2bmwfzhpukdehlareacx6spufnaiyla',
-  url: 'https://bafybeig64qtfsk425yfqmaxogls2bmwfzhpukdehlareacx6spufnaiyla.ipfs.inbrowser.link/',
+  commit: 'ace7d84',
+  cid: 'bafybeie67kooykw4jwab6fkqpldzkemidkfk52gy47ggyv6fivdxvx6kei',
+  url: 'https://bafybeie67kooykw4jwab6fkqpldzkemidkfk52gy47ggyv6fivdxvx6kei.ipfs.inbrowser.link/',
 } as const
-
-/** A standard owner's key on this device: the phrase's leanSphincs-f key (key type
- * winterlock.eth/leanSPHINCS-f-keccak/b13), for upstream's SphincsOwnerAccount at `address`, the same on every chain.
- * `seed` is the key's own seed (secret), not the phrase's; `keptLeaves` its 1,024 kept nodes (public). */
-export interface StandardKey {
-  seed: Hex
-  keptLeaves: Hex
-  publicKey: Hex
-  address: Hex
-  createdAt: number
-}
 
 export interface DeviceRecord {
   id: 'this'
@@ -68,8 +60,6 @@ export interface DeviceRecord {
   keptLeaves: Hex
   how: 'create' | 'pair'
   createdAt: number
-  /** the standard owner's key, if the member set it up on this device (or pairing found it in use) */
-  standard?: StandardKey
 }
 
 /** With a board (docs/notes/signer-app.md, decision 7): the board holds the member key, its key
@@ -101,6 +91,8 @@ export interface PendingEnrolment {
 
 export interface CertRecord {
   chain: number
+  /** the main key's generation the certificate binds (0 for an owner not yet deployed) */
+  mainGeneration: number
   device: number
   generation: number
   key: Hex
@@ -140,8 +132,8 @@ export interface UseRecord {
 
 export interface StatelessRecord {
   id?: number
-  kind: 'device-cert' | 'revocation' | 'tree-cert' | 'standard-sig'
-  signer: 'member' | 'device' | 'standard'
+  kind: 'device-cert' | 'revocation' | 'tree-cert'
+  signer: 'member' | 'device'
   chain: number
   detail: string
   at: number

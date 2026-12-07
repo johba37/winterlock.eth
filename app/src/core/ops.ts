@@ -4,9 +4,11 @@
 // Two kinds of worker run these:
 //   the device worker   long-lived: device keys, key trees, tree certificates, the key log's
 //                       one-time signatures, hashes and checks
-//   a member session    short-lived: it holds the recovery phrase's seed and the member key, and
-//                       the app terminates it as soon as the member key has signed, which discards
-//                       its whole WebAssembly memory
+//   a member session    short-lived: it holds the recovery phrase's seed and the member key (the
+//                       combined owner's main key), and the app terminates it as soon as the member
+//                       key has signed, which discards its whole WebAssembly memory
+//
+// Every key is a leanSphincs-f key; a member's owner is a combined owner (core-wasm's lib.rs).
 
 import type * as Wasm from '../wasm/core.js'
 
@@ -32,7 +34,7 @@ function zero(b: Uint8Array | undefined) {
 }
 
 export function deviceOps(w: typeof Wasm): Record<string, Op> {
-  // the device key and a standard owner's key, kept between calls (public key -> key)
+  // the device key, kept between calls (public key -> key)
   const keys = new Map<string, Wasm.StatelessKey>()
   const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('')
 
@@ -80,42 +82,28 @@ export function deviceOps(w: typeof Wasm): Record<string, Op> {
     safeTxHash(a: { chain: number; safe: Uint8Array; tx: Uint8Array }) {
       return w.safe_tx_hash(BigInt(a.chain), a.safe, a.tx)
     },
-    /** Whether a board's tree certificate is the member key's signature of the digest the owner
-     * contract checks (device 0, generation 0). */
-    certificateValid(a: { memberKey: Uint8Array; chain: number; owner: Uint8Array; safe: Uint8Array; root: Uint8Array; height: number; start: number; signature: Uint8Array }) {
-      const d = w.certificate_digest(BigInt(a.chain), a.owner, a.safe, 0, 0, a.root, a.height, BigInt(a.start))
-      return w.stateless_verify(a.memberKey, d, a.signature)
+    /** Whether a board's tree certificate is the member key's signature, as the owner takes it, of the digest the
+     * owner contract checks: device 0, at the main key's generation. */
+    certificateValid(a: { memberKey: Uint8Array; chain: number; owner: Uint8Array; safe: Uint8Array; generation?: number; root: Uint8Array; height: number; start: number; signature: Uint8Array }) {
+      const d = w.certificate_digest(BigInt(a.chain), a.owner, a.safe, 0, a.generation ?? 0, a.root, a.height, BigInt(a.start))
+      return w.key_signature_valid(a.memberKey, d, a.signature)
     },
     ownerAddress(a: { memberKey: Uint8Array }) {
       return w.owner_address(a.memberKey)
     },
-    /** A standard owner's signature: its leanSphincs-f key's raw signature of the hash, which the owner checks as
-     * given (a SafeTx hash, or a SafeMessage hash). */
-    standardSign(a: { seed: Uint8Array; keptLeaves: Uint8Array; publicKey: Uint8Array; hash: Uint8Array }) {
-      const id = hex(a.publicKey)
-      let k = keys.get(id)
-      if (!k) {
-        k = w.StatelessKey.f_from_key_seed_cache(a.seed, a.keptLeaves, a.publicKey)
-        keys.set(id, k)
-      }
-      const sig = k.sign(a.hash)
-      if (!w.stateless_verify(a.publicKey, a.hash, sig)) throw new Error('the standard owner’s signature doesn’t verify')
-      return sig
-    },
-    /** The calldata that deploys the standard owner of a leanSphincs-f key through the deterministic deployment
-     * proxy, the proxy's address, and the owner's address. */
-    standardDeployment(a: { publicKey: Uint8Array }) {
-      return { data: w.standard_owner_deployment(a.publicKey), proxy: w.pinned_contracts_f().slice(80, 100), address: w.standard_owner_address(a.publicKey) }
-    },
-    memberKeyOf(a: { address: Uint8Array; code: Uint8Array }) {
-      return w.member_key_of(a.address, a.code) ?? null
+    /** The first main key in an owner's code, if it is a combined owner of the pinned implementation at that address
+     * with a leanSphincs-f key; null otherwise. */
+    mainKeyOf(a: { address: Uint8Array; code: Uint8Array }) {
+      return w.main_key_of(a.address, a.code) ?? null
     },
     checkCode(a: { owner: Uint8Array; device: number; key: Uint8Array }) {
       return w.check_code(a.owner, a.device, a.key)
     },
+    /** The pinned contracts: the leanSphincs-f verifier, the WOTS verifier, the verifier's adapter, the combined
+     * owner's implementation and its factory. */
     pinned() {
       const b = w.pinned_contracts()
-      return [0, 1, 2, 3].map((i) => b.slice(20 * i, 20 * i + 20))
+      return [0, 1, 2, 3, 4].map((i) => b.slice(20 * i, 20 * i + 20))
     },
     parsePhrase(a: { text: string }) {
       // only whether it parses, and the core's reason if not; the seed stays here
@@ -200,25 +188,14 @@ export function memberOps(w: typeof Wasm): Record<string, Op> {
       key = b.finish()
       return { memberKey: key.public_key(), owner: key.owner(), gasKey: w.gas_key(seed) }
     },
-    /** The phrase's leanSphincs-f key, of the member's standard owner: its own seed (secret), its kept nodes, its
-     * public key and the standard owner's address. */
-    standardKey(_a: unknown, progress) {
-      if (!seed) throw new Error('no phrase in this session')
-      const keySeed = w.phrase_f_key_seed(seed)
-      const b = w.KeyBuilder.f_from_key_seed(keySeed)
-      build(b, progress)
-      const k = b.finish()
-      const out = { seed: keySeed, keptLeaves: k.kept_leaves(), publicKey: k.public_key(), address: k.standard_owner() }
-      k.free()
-      return out
-    },
-    certifyDevice(a: { chain: number; device: number; generation: number; deviceKey: Uint8Array }) {
+    /** The member key's certificate of a device key, at the main key's generation on that chain. */
+    certifyDevice(a: { chain: number; mainGeneration: number; device: number; generation: number; deviceKey: Uint8Array }) {
       if (!key) throw new Error('the member key isn’t derived')
-      return key.certify_device(BigInt(a.chain), a.device, a.generation, a.deviceKey)
+      return key.certify_device(BigInt(a.chain), a.mainGeneration, a.device, a.generation, a.deviceKey)
     },
-    revokeDevice(a: { chain: number; device: number; generation: number }) {
+    revokeDevice(a: { chain: number; mainGeneration: number; device: number; generation: number }) {
       if (!key) throw new Error('the member key isn’t derived')
-      return key.revoke_device(BigInt(a.chain), a.device, a.generation)
+      return key.revoke_device(BigInt(a.chain), a.mainGeneration, a.device, a.generation)
     },
     forget() {
       zero(seed)

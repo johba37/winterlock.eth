@@ -3,14 +3,14 @@
 //!
 //! - **Setup:** the seed from the board's randomness hashed with the app's; the 24 words, four a
 //!   page; three of them asked back, each picked from four; a PIN of 4 to 8 digits, twice; the
-//!   member key (its leaves on both cores), written to flash; the member key and owner address to
-//!   the app.
+//!   member key (its kept nodes on both cores), written to flash; the member key and owner address
+//!   to the app. The member key is the combined owner's main key (device 0).
 //! - **Unlock:** the PIN at every start, each try counted in flash before it is checked; three
 //!   wrong in a row erase the seed and the key log.
 //! - **Recovery:** the 24 words letter by letter (four letters pick a word), the checksum, a PIN.
 //!   A recovered board has no key trees until it enrols new ones.
 //! - **Enrol:** a height-10 key tree for a Safe and chain from a fresh salt, kept with its leaves;
-//!   the member key signs its certificate.
+//!   the member key signs its certificate, at the main key's first generation.
 //! - **Confirm a transaction:** from its fields, decoded on the board; recorded in the key log,
 //!   read back, then signed.
 //! - **The gas key** to the app, once unlocked. **Erase** from the menu.
@@ -22,10 +22,10 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use embedded_storage::nor_flash::NorFlash;
-use winterlock_core::derive::{self, TreePlace};
+use winterlock_core::derive::TreePlace;
 use winterlock_core::keylog::{self, Refused};
 use winterlock_core::safe::SafeTx;
-use winterlock_core::{U256, leansphincs, owner, phrase, wots};
+use winterlock_core::{U256, combined, leansphincs_f, owner, phrase, wots};
 
 use crate::decode::{self, Action, Decoded};
 use crate::input::Button;
@@ -37,13 +37,13 @@ use crate::ui::{self, Body, Screen, address_lines, chain_name, short_address, wr
 
 /// Wrong PINs in a row that erase the board.
 pub const PIN_TRIES: u8 = 3;
-/// What a board set up by a firmware before 0.1.4 shows once its PIN is entered. Before 0.1.3 the
-/// key types had no definer's name (keys.rs), so this firmware makes another member key from the
-/// same seed. 0.1.3 made the same member key, but computed the owner of the implementation before
-/// 2026-12-05, and key trees are seeded with the owner. Either way the board was set up for
-/// another owner and signs nothing for it. Erasing it and recovering from the 24 words gives the
-/// seed this firmware's member key and owner.
-pub const EARLIER_KEYS: &str = "Made by firmware before 0.1.4, for another owner.";
+/// What a board set up by a firmware before 0.1.5 shows once its PIN is entered. 0.1.4 and older
+/// made a member key of another key type (leanSphincs) for WinterlockOwner v2, before 0.1.3 under
+/// key types without the definer's name (keys.rs); 0.1.3 also computed the owner of the
+/// implementation before 2026-12-05. Key trees are seeded with the owner. Either way the board was
+/// set up for another owner and signs nothing for it. Erasing it and recovering from the 24 words
+/// gives the seed this firmware's member key and owner.
+pub const EARLIER_KEYS: &str = "Made by firmware before 0.1.5, for another owner.";
 pub const PIN_MIN: usize = 4;
 pub const PIN_MAX: usize = 8;
 /// The height of the board's key trees: 1,024 one-time keys, 512 nonces.
@@ -53,8 +53,12 @@ pub const CHECKS: usize = 3;
 pub const CHOICES: usize = 4;
 /// Randomizer candidates per core per round of a stateless signature.
 const GRIND_CHUNK: u64 = 2048;
-/// Rounds of member key and tree leaves (each split between the cores), for the progress bar.
+/// Rounds of the member key's nodes and of tree leaves (each split between the cores), for the
+/// progress bar.
 const LEAF_ROUNDS: usize = 16;
+/// The randomizer candidates a member key's signature tries on average: one in 2^(26 - 13) puts
+/// its leaf in the kept subtree.
+const GRIND_MEAN: u64 = 1 << (leansphincs_f::H - keys::MEMBER_B);
 
 // --- the PIN pad ---
 
@@ -263,7 +267,7 @@ struct SetupCtx {
 /// or restarts.
 struct Session {
     root: SecretRoot,
-    key: leansphincs::Key,
+    key: leansphincs_f::Key,
 }
 
 /// The board.
@@ -840,15 +844,15 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             let seed = Secret(self.store.seed()?);
             let root = SecretRoot(keys::root(&seed.0).map_err(|_| StoreError::Damaged)?);
             drop(seed);
-            let leaves = self.store.member_leaves()?;
-            let key = keys::member_key(&root.0, leaves).map_err(|_| StoreError::Damaged)?;
-            // the records read back whole, so another member key means another derivation: an
-            // earlier firmware's (keys.rs), whose trees this one would sign wrongly as well. Another
-            // owner means an earlier firmware's owner contract (0.1.3 and older), which seeds the
-            // trees too.
+            let nodes = self.store.member_leaves()?;
+            let key = keys::member_key(&root.0, nodes).map_err(|_| StoreError::Damaged)?;
+            // the records read back whole, so another member key means another derivation or key
+            // type: an earlier firmware's (keys.rs; 0.1.4 and older), whose trees this one would
+            // sign wrongly as well. Another owner means an earlier firmware's owner contract (0.1.3
+            // and older), which seeds the trees too.
             let id = self.store.identity();
             let pk = key.public_key();
-            if Some(pk) != id.map(|i| i.member_key) || owner::owner_address(&pk).ok() != id.map(|i| i.owner) {
+            if Some(pk) != id.map(|i| i.member_key) || combined::owner_address_f(&pk).ok() != id.map(|i| i.owner) {
                 return Ok(None);
             }
             Ok(Some(Session { root, key }))
@@ -893,21 +897,24 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
 
     // --- heavy work, on both cores ---
 
-    /// The member key's 1,024 leaves.
-    fn member_leaves(&mut self, root: &keys::Root, title: &str) -> Vec<leansphincs::Node> {
+    /// The member key's 1,024 kept nodes, 8 leaves each.
+    fn member_nodes(&mut self, root: &keys::Root, title: &str) -> Vec<leansphincs_f::Node> {
         let (plan, ks) = keys::member_plan(root);
         let ks = Secret(ks);
         let n = plan.count as usize;
-        let mut leaves = vec![[0u8; 16]; n];
+        let mut nodes = vec![[0u8; 16]; n];
         let per = n / LEAF_ROUNDS;
         for r in 0..LEAF_ROUNDS {
             let first = plan.first + (r * per) as u32;
-            let (a, b) = leaves[r * per..(r + 1) * per].split_at_mut(per / 2);
-            let p = plan.p;
-            self.platform.both(&mut || leansphincs::leaves(&p, &ks.0, first, a), &mut || leansphincs::leaves(&p, &ks.0, first + (per / 2) as u32, b));
-            self.progress(title, "Making the member key", (r + 1) as u32, LEAF_ROUNDS as u32, "about 12 s");
+            let (a, b) = nodes[r * per..(r + 1) * per].split_at_mut(per / 2);
+            let (p, level) = (plan.p, plan.level);
+            self.platform.both(
+                &mut || leansphincs_f::nodes(&p, &ks.0, level, first, a),
+                &mut || leansphincs_f::nodes(&p, &ks.0, level, first + (per / 2) as u32, b),
+            );
+            self.progress(title, "Making the member key", (r + 1) as u32, LEAF_ROUNDS as u32, "about 1.5 min");
         }
-        leaves
+        nodes
     }
 
     /// A key tree's leaves.
@@ -927,7 +934,8 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
 
     /// A stateless signature by the member key, spread over both cores: the randomizer search in
     /// rounds (the least hit wins, as on one core), then the FORS trees in two halves. Verified
-    /// before it is returned.
+    /// before it is returned. The owner takes it after the key-signature byte
+    /// ([`combined::KEY_SIGNATURE`]).
     fn stateless_sign(&mut self, m: &[u8; 32]) -> Result<Vec<u8>, &'static str> {
         let Board { platform, session, screen, .. } = self;
         let key = &session.as_ref().ok_or("locked")?.key;
@@ -940,12 +948,12 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 break i;
             }
             round += 1;
-            // about 65,536 candidates on average: the bar fills to 3/4 at twice that
-            let done = (round * 2 * GRIND_CHUNK).min(3 * 65_536) as u32;
+            // GRIND_MEAN candidates on average: the bar fills to 3/4 at twice that
+            let done = (round * 2 * GRIND_CHUNK).min(3 * GRIND_MEAN) as u32;
             *screen = Screen {
                 title: "Signing".into(),
                 corner: String::new(),
-                body: Body::Progress { text: "The member key signs".into(), done, total: 4 * 65_536, note: "about 10 to 30 s".into() },
+                body: Body::Progress { text: "The member key signs".into(), done, total: 4 * GRIND_MEAN as u32, note: "about 3 to 10 s".into() },
                 left: String::new(),
                 right: String::new(),
             };
@@ -953,11 +961,12 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             platform.show(screen, &f);
         };
         let (mut fa, mut fb) = (Ok(Vec::new()), Ok(Vec::new()));
-        platform.both(&mut || fa = key.fors_part(m, i, 0..12), &mut || fb = key.fors_part(m, i, 12..24));
+        let half = leansphincs_f::K / 2;
+        platform.both(&mut || fa = key.fors_part(m, i, 0..half), &mut || fb = key.fors_part(m, i, half..leansphincs_f::K));
         let mut fors = fa.map_err(|_| "FORS")?;
         fors.extend(fb.map_err(|_| "FORS")?);
         let sig = key.finish(m, i, &fors).map_err(|_| "finish")?;
-        if !leansphincs::verify(&key.public_key(), m, &sig) {
+        if !leansphincs_f::verify(&key.public_key(), m, &sig) {
             return Err("the stateless signature failed its own verification");
         }
         Ok(sig)
@@ -977,8 +986,8 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 return self.result("Failed", "The member key could not be made.");
             }
         };
-        let leaves = self.member_leaves(&root.0, title);
-        let key = match keys::member_key(&root.0, leaves) {
+        let nodes = self.member_nodes(&root.0, title);
+        let key = match keys::member_key(&root.0, nodes) {
             Ok(k) => k,
             Err(_) => {
                 pin.fill(0);
@@ -987,11 +996,11 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             }
         };
         let pk = key.public_key();
-        let owner = owner::owner_address(&pk).expect("a member key has both halves nonzero");
+        let owner = combined::owner_address_f(&pk).expect("a member key has both halves nonzero");
         let salt = self.random32();
         let check = keys::pin_check(&salt, &pin);
         pin.fill(0);
-        if let Err(e) = self.store.setup(&seed.0, ctx.how, &pk, key.kept_leaves(), &salt, &check, &owner) {
+        if let Err(e) = self.store.setup(&seed.0, ctx.how, &pk, key.kept_nodes(), &salt, &check, &owner) {
             self.setup = Some(ctx);
             return self.storage_failed(None, e);
         }
@@ -1016,7 +1025,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             Err(_) => return self.fail_flow(job.id, "the key tree could not be made"),
         };
         drop(root);
-        let tseed = derive::tree_public_seed(&place);
+        let tseed = combined::tree_seed(&place);
         let leaves = self.tree_leaves(&tseed, &sk.0, TREE_HEIGHT);
         let tree = match wots::Tree::from_leaves(&tseed, TREE_HEIGHT as u32, TREE_HEIGHT as u32, leaves, Vec::new()) {
             Ok(t) => t,
@@ -1029,12 +1038,13 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
         };
         let root = tree.root;
         drop(tree); // 49 KB the signature can use
-        let digest = owner::certificate_digest(job.chain, &owner_addr, &job.safe, 0, 0, &root, TREE_HEIGHT as u32, job.start);
+        // device 0 at the main key's first generation: the board's key is the owner's first main key
+        let digest = combined::certificate_digest(job.chain, &owner_addr, &job.safe, 0, 0, &root, TREE_HEIGHT as u32, job.start);
         if let Err(e) = self.store.record_certificate(i, &digest) {
             return self.storage_failed(Some(job.id), e);
         }
         let sig = match self.stateless_sign(&digest) {
-            Ok(s) => s,
+            Ok(s) => combined::key_signature(&s),
             Err(why) => return self.fail_flow(job.id, why),
         };
         let mut w = Writer::new();
@@ -1065,7 +1075,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
         self.progress("Signing", "Signing", 1, 2, "");
         let owner_addr = self.store.identity().expect("set up").owner;
         let place = TreePlace { chain: t.chain, owner: owner_addr, safe: t.safe, device: 0, generation: 0, start: t.start };
-        let tseed = derive::tree_public_seed(&place);
+        let tseed = combined::tree_seed(&place);
         let tree = match self.store.tree_leaves(job.tree) {
             Ok(l) => wots::Tree::from_leaves(&tseed, t.height as u32, t.height as u32, l, Vec::new()).ok().filter(|x| x.root == t.root),
             Err(e) => return self.storage_failed(Some(job.id), e),
@@ -1157,7 +1167,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 match phase {
                     Phase::Blank => return self.fail(id, Fail::new(Code::NotSetUp, "the board isn't set up")),
                     Phase::Damaged(EARLIER_KEYS) => {
-                        return self.fail(id, Fail::new(Code::Damaged, "the board was set up by a firmware before 0.1.4, for another owner: erase it"));
+                        return self.fail(id, Fail::new(Code::Damaged, "the board was set up by a firmware before 0.1.5, for another owner: erase it"));
                     }
                     Phase::Damaged(_) => return self.fail(id, Fail::new(Code::Damaged, "the board's storage is damaged: erase it")),
                     Phase::Ready => {}

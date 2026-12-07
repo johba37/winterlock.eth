@@ -3,7 +3,7 @@
 // waiting.
 
 import { useEffect, useState } from 'preact/hooks'
-import type { Address } from 'viem'
+import { type Address, getAddress } from 'viem'
 import { useApp, useMember } from '../app'
 import { link } from '../board/link'
 import { ctxFor, safeState } from '../lib/chain'
@@ -11,7 +11,7 @@ import { chainById } from '../lib/chains'
 import { type DappInfo, txFor } from '../lib/dapp'
 import { type DappTxRecord, all } from '../lib/db'
 import { boardProposeTx } from '../lib/board-flows'
-import { execute, memberOwners, proposeTx, serviceHas } from '../lib/flows'
+import { execute, proposeTx, serviceHas } from '../lib/flows'
 import { decode, tokensOf } from '../lib/safe'
 import { type DappDone, type DappProposal, type DappRequest, PROJECT_ID, noteExecution, useWc, wcMode, wcModule } from '../lib/wc-state'
 import { ErrorLine, Explorer, Panel, Progress, Screen, useAction } from '../ui'
@@ -181,7 +181,7 @@ function ProposalCard(props: { p: DappProposal; chain: number; safe: Address }) 
   async function approve() {
     await act.run(async (step) => {
       step('Connecting the dapp')
-      await (await wcModule()).approve(props.p.id, memberOwners(member), { chain: props.chain, safe: props.safe })
+      await (await wcModule()).approve(props.p.id, [getAddress(member.owner)], { chain: props.chain, safe: props.safe })
       return true
     })
   }

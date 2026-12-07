@@ -292,7 +292,7 @@ export function BoardStart() {
           {st.state === 'locked' && <p data-testid="enter-pin">Enter your PIN on the board: left and right change the digit, both held take it.</p>}
           {st.state === 'damaged' && (
             <p>
-              It signs nothing. Erase it from its menu (hold both buttons), then recover it from your 24 words. If the board says “Older firmware”, it was set up before 0.1.4, for an owner this version doesn’t use: forget it here first, then recover it as a new board, which gives it a new owner.
+              It signs nothing. Erase it from its menu (hold both buttons), then recover it from your 24 words. If the board says “Older firmware”, it was set up by an earlier firmware, for an owner this version doesn’t use: forget it here first, then recover it as a new board, which gives it a new owner.
             </p>
           )}
           {st.state === 'unlocked' && st.owner && <Addr label="Its owner address" value={st.owner} full />}

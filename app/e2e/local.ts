@@ -1,5 +1,5 @@
 // A local chain for the board runs (board.spec.ts, serial.spec.ts): anvil with Sepolia's chain id,
-// owner v2's shared contracts at their pinned addresses and a Safe v1.4.1 release (local_chain.py),
+// the combined owner's shared contracts at their pinned addresses and a Safe v1.4.1 release (local_chain.py),
 // Safes made by script, and the app's steps that both runs share. Spends nothing.
 //
 // Needs Foundry's anvil (ANVIL, default ~/.foundry/bin/anvil), the Python signer's virtualenv
@@ -33,7 +33,7 @@ export const SAFE_ABI = parseAbi([
   'function approveHash(bytes32 hashToApprove)',
 ])
 const FACTORY_ABI = parseAbi(['function createProxyWithNonce(address singleton, bytes initializer, uint256 saltNonce) returns (address proxy)'])
-export const OWNER_FACTORY = parseAbi(['function predict(bytes32 key) view returns (address)'])
+export const OWNER_FACTORY = parseAbi(['function predict(address verifier, bytes32 key) view returns (address)'])
 
 export function freePort(): Promise<number> {
   return new Promise((res) => {
@@ -46,7 +46,9 @@ export function freePort(): Promise<number> {
 }
 
 export interface Deployed {
+  /** the combined owner's factory and the leanSphincs-f verifier's adapter */
   factory: Address
+  adapter: Address
   safe: { singleton: Address; factory: Address; fallback_handler: Address }
 }
 

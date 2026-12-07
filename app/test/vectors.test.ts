@@ -20,35 +20,8 @@ describe('vectors', () => {
     }
   })
 
-  it('member key, owner address', () => {
-    const k = vec('erc8499.json').keys[3]
-    const b = wasm.KeyBuilder.member(hexBytes(k.seed))
-    while (b.done() < b.total()) b.step(64)
-    const mk = b.finish()
-    expect(toHex(mk.public_key())).toBe(k.member_key)
-    expect(getAddress(toHex(mk.owner()))).toBe(k.owner)
-    expect(getAddress(toHex(wasm.owner_address(hexBytes(k.member_key))))).toBe(k.owner)
-    // not the earlier derivation's owner for the same words
-    expect(getAddress(toHex(mk.owner()))).not.toBe(vec('keys.json').keys[3].owner)
-  })
-
-  it('device key from the device’s random bytes, and back from its cached leaves', () => {
-    const k = vec('erc8499.json').keys[2]
-    const b = wasm.KeyBuilder.device(hexBytes(k.seed))
-    while (b.done() < b.total()) b.step(64)
-    const dk = b.finish()
-    expect(toHex(dk.public_key())).toBe(k.device_key)
-    const again = wasm.StatelessKey.device_from_cache(hexBytes(k.seed), dk.kept_leaves(), dk.public_key())
-    expect(toHex(again.public_key())).toBe(k.device_key)
-    expect(() => wasm.StatelessKey.device_from_cache(hexBytes(vec('erc8499.json').keys[1].seed), dk.kept_leaves(), dk.public_key())).toThrow()
-  })
-
-  it('a key tree from the device’s random bytes', () => {
-    const t = vec('erc8499.json').small_tree
-    const b = new wasm.TreeBuilder(hexBytes(t.device_random), BigInt(t.chain), hexBytes(t.owner), hexBytes(t.safe), t.device, t.gen, BigInt(t.start), hexBytes(t.salt), t.height)
-    while (b.done() < b.total()) b.step(4)
-    expect(toHex(wasm.tree_root(b.finish()))).toBe(t.tree_root)
-  })
+  // the member key, the device key, their owner and trees are the combined owner's with leanSphincs-f keys, which the
+  // Python signer doesn't make: combined.test.ts checks them against the core's fixture that the contracts check
 
   it('SafeTx hashes from the app encoding of the fields', () => {
     for (const c of vec('safe.json').cases) {
@@ -75,22 +48,6 @@ describe('vectors', () => {
       expect(toHex(wasm.phrase_to_seed(r.words))).toBe(r.seed)
     }
     expect(() => wasm.phrase_to_seed('abandon abandon')).toThrow(/24 words/)
-  })
-
-  it('a transaction signature is recognised as its tree’s', () => {
-    const l = vec('owner.json').layouts.tx
-    const p = l.tree
-    const r = wasm.tree_signature_use(hexBytes(l.data), BigInt(p.chain), hexBytes(p.owner), hexBytes(p.safe), 2, p.gen, BigInt(p.start), 6, hexBytes(l.root))
-    // the vector's data names device 2 but its tree is device 0's: not this device's tree
-    expect(r).toBeUndefined()
-    const r0 = wasm.tree_signature_use(hexBytes(l.data), BigInt(p.chain), hexBytes(p.owner), hexBytes(p.safe), 0, p.gen, BigInt(p.start), 6, hexBytes(l.root))
-    expect(r0).toBeUndefined()
-    // with the device byte set to the tree's device it is the tree's
-    const d = hexBytes(l.data)
-    d[1] = 0
-    const r1 = wasm.tree_signature_use(d, BigInt(p.chain), hexBytes(p.owner), hexBytes(p.safe), 0, p.gen, BigInt(p.start), 6, hexBytes(l.root))!
-    expect(Number(new DataView(r1.buffer, r1.byteOffset).getBigUint64(0))).toBe(l.key_index)
-    expect(toHex(r1.slice(17, 49))).toBe(l.hash)
   })
 })
 

@@ -1,0 +1,51 @@
+winterlock-esp32-stateless-bench 0.1.0
+winterlock-core: leansphincs_f and leansphincs, keccak256 over tiny-keccak's Keccak-f
+chip: ESP32 (Esp32D0wdq6), Xtensa LX6, 2 cores, silicon revision v1.0
+cpu clock: 240 MHz set, 240 MHz measured against the APB timer; one core used
+heap: 180224 bytes
+starts in 10 s; the run takes about 7 minutes, more than 3 of them for the leanSphincs-f key
+
+keccak256: one permutation per hash of 64 bytes
+  hash chain                     9940 perm/s  PASS
+
+leanSphincs-f, b = 13, stored from level 3: k = 20, a = 9, target sum 122; signature 4660 bytes
+  making the key, 1024 nodes of level 3 in parts of 64: ................
+  key generation                186557.4 ms   1908762 perm   10231 perm/s  PASS
+  key from its stored nodes        104.4 ms      1050 perm   10053 perm/s  PASS
+  signature 0                     2971.7 ms     30113 perm   10133 perm/s  PASS
+  verification                      29.4 ms       290 perm    9855 perm/s  PASS
+  signature 1                     3751.6 ms     37984 perm   10124 perm/s  PASS
+  signature 2                     3153.5 ms     32001 perm   10147 perm/s  PASS
+  signature 3                     4408.0 ms     44759 perm   10153 perm/s  PASS
+  signature 4                     4099.9 ms     41477 perm   10116 perm/s  PASS
+  signature 5                     5170.6 ms     52507 perm   10154 perm/s  PASS
+  signature 6                     4459.7 ms     45246 perm   10145 perm/s  PASS
+  signature 7                     3391.2 ms     34315 perm   10118 perm/s  PASS
+  signatures: mean 3925.8 ms, max 5170.6 ms, mean 39800 perm, 10138 perm/s
+  at this rate, the mean over 1000 messages (37083 perm): 3657.7 ms
+
+leanSphincs, b = 10, its leaves stored: k = 24, a = 10, target sum 120; signature 5684 bytes
+  making the key, 1024 leaves in parts of 64: ................
+  key generation                 23322.8 ms    238624 perm   10231 perm/s  PASS
+  key from its stored leaves       105.0 ms      1056 perm   10051 perm/s  PASS
+  signature 0                     9283.4 ms     94304 perm   10158 perm/s  PASS
+  verification                      36.1 ms       355 perm    9824 perm/s  PASS
+  signature 1                    10860.9 ms    110415 perm   10166 perm/s  PASS
+  signature 2                     7784.9 ms     78945 perm   10140 perm/s  PASS
+  signature 3                    12623.1 ms    128301 perm   10163 perm/s  PASS
+  signature 4                     7925.6 ms     80445 perm   10149 perm/s  PASS
+  signature 5                    10839.3 ms    110204 perm   10167 perm/s  PASS
+  signature 6                     6739.2 ms     68303 perm   10135 perm/s  PASS
+  signature 7                    15880.0 ms    161621 perm   10177 perm/s  PASS
+  signatures: mean 10242.0 ms, max 15880.0 ms, mean 104067 perm, 10160 perm/s
+  at this rate, the mean over 1000 messages (125995 perm): 12400.1 ms
+
+memory
+  heap: peak 55076 of 180224 bytes, 0 in use now
+  stack: peak 5340 of 112360 bytes
+
+run took 326 s
+RESULT winterlock-esp32-stateless-bench 0.1.0 rev=v1.0 mhz=240 checks=PASS keccak=tiny-keccak perm_s=9940 heap_peak=55076 stack_peak=5340
+RESULT leansphincs-f-b13 key_ms=186557 key_perm=1908762 load_ms=104 sign_mean_ms=3926 sign_max_ms=5171 sign_mean_perm=39800 sign_perm_s=10138 verify_ms=29 signatures=8 mean_of_1000_ms=3658
+RESULT leansphincs-b10 key_ms=23323 key_perm=238624 load_ms=105 sign_mean_ms=10242 sign_max_ms=15880 sign_mean_perm=104067 sign_perm_s=10160 verify_ms=36 signatures=8 mean_of_1000_ms=12400
+done. Press EN to run again.

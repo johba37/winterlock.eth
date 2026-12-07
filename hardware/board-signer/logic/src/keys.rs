@@ -9,11 +9,13 @@
 //!   phrase           the seed's 24 BIP-39 words (core::phrase)
 //!   root             HKDF-Extract("HBKD/v1", BIP-39 seed of the 24 words, no passphrase): made
 //!                    at setup, recovery and unlock (PBKDF2, 2,048 rounds), kept for the session
-//!   member key       leanSphincs-keccak, b = 10: the root's stateless key of type
-//!                    winterlock.eth/leanSPHINCS-keccak/b10, account 0
+//!   member key       leanSphincs-f-keccak, b = 13: the root's stateless key of type
+//!                    winterlock.eth/leanSPHINCS-f-keccak/b13, account 0; the combined owner's main
+//!                    key (CombinedOwner), its 1,024 nodes of level 3 kept
 //!   tree secret seed the root's stateful key of type winterlock.eth/wots-d6-keccak/tree-h<height>;
-//!                    context: the tree's place (chain, owner, Safe, device 0, generation, start),
-//!                    instance: the tree's random salt
+//!                    context: the digest of the tree's place (chain, owner, Safe, device 0,
+//!                    generation, start) under the combined owner's tree-seed domain, instance: the
+//!                    tree's random salt
 //!   gas key          the root's application secret "winterlock.eth/gas"
 //! ```
 //!
@@ -25,19 +27,26 @@
 //! trees. A board set up before shows that once its PIN is in (board.rs, `EARLIER_KEYS`) and signs
 //! nothing until it is erased; recovering from its 24 words then gives it this firmware's keys.
 //!
+//! Since 0.1.5 (2026-12-06) the member key is of the key type leanSphincs-f and the owner is the
+//! combined owner; 0.1.4 made a leanSphincs member key for WinterlockOwner v2. Such a board shows
+//! "Older firmware" too, and recovering from its 24 words gives it this firmware's key and owner.
+//!
 //! The PIN's check value is here too, since it is the only other hash of a secret the board keeps.
 
 use winterlock_core::abi::label_hash;
 use winterlock_core::derive::{self, TreePlace, erc8499};
-use winterlock_core::{Error, leansphincs, phrase};
+use winterlock_core::{Error, combined, leansphincs_f, phrase};
 
 /// A root: 64 bytes.
 pub type Root = erc8499::Root;
 
 pub const SEED_LABEL: &[u8] = b"winterlock.board.seed.v1";
 pub const PIN_LABEL: &[u8] = b"winterlock.board.pin.v1";
-/// The member key's kept-subtree height.
-pub const MEMBER_B: u32 = derive::STATELESS_B;
+/// The member key's kept-subtree height, and the level of its nodes the board keeps.
+pub const MEMBER_B: u32 = derive::STATELESS_F_B;
+pub const MEMBER_LEVEL: u32 = leansphincs_f::DEFAULT_KEPT_LEVEL;
+/// The member key's kept nodes: 1,024, 16 bytes each.
+pub const MEMBER_NODES: usize = 1 << (MEMBER_B - MEMBER_LEVEL);
 
 /// The seed of a new board: the board's randomness hashed with the app's, so neither side alone
 /// sets it.
@@ -63,23 +72,24 @@ pub fn root(seed: &[u8; 32]) -> Result<Root, Error> {
     erc8499::phrase_root(seed)
 }
 
-/// What the member key's leaves are made from: the leanSphincs plan of the root's stateless key.
-pub fn member_plan(root: &Root) -> (leansphincs::Plan, [u8; 32]) {
-    let ks = erc8499::stateless_key_seed(root).expect("the key type and its length are constants");
-    (leansphincs::plan(&ks, MEMBER_B).expect("b = 10"), ks)
+/// What the member key's kept nodes are made from: the leanSphincs-f plan of the root's stateless
+/// key.
+pub fn member_plan(root: &Root) -> (leansphincs_f::Plan, [u8; 32]) {
+    let ks = erc8499::stateless_f_key_seed(root).expect("the key type and its length are constants");
+    (leansphincs_f::plan(&ks, MEMBER_B, MEMBER_LEVEL).expect("b = 13, level 3"), ks)
 }
 
-/// The member key from its kept leaves (made at setup, or read from flash).
-pub fn member_key(root: &Root, leaves: alloc::vec::Vec<leansphincs::Node>) -> Result<leansphincs::Key, Error> {
-    let mut ks = erc8499::stateless_key_seed(root)?;
-    let key = leansphincs::Key::from_leaves(&ks, MEMBER_B, leaves);
+/// The member key from its kept nodes (made at setup, or read from flash).
+pub fn member_key(root: &Root, nodes: alloc::vec::Vec<leansphincs_f::Node>) -> Result<leansphincs_f::Key, Error> {
+    let mut ks = erc8499::stateless_f_key_seed(root)?;
+    let key = leansphincs_f::Key::from_nodes(&ks, MEMBER_B, MEMBER_LEVEL, nodes);
     ks.fill(0);
     key
 }
 
 /// A key tree's secret seed.
 pub fn tree_secret(root: &Root, at: &TreePlace, height: u8, salt: &[u8; 32]) -> Result<[u8; 32], Error> {
-    erc8499::tree_secret_seed(root, at, height as u32, salt)
+    erc8499::tree_secret_seed_in(root, &combined::tree_place_digest(at), height as u32, salt)
 }
 
 /// The gas account's private key.

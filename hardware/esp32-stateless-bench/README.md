@@ -1,6 +1,6 @@
 # The two stateless key types on an ESP32
 
-A firmware for a classic ESP32 that times `winterlock-core`'s two stateless key types in one run on one chip: leanSphincs-f at b = 13, the second key type ([D16](../../docs/decisions.md)), and leanSphincs at b = 10, the first. It answers one question: what do a key and a signature of each type cost a hardware signer? It holds no secret: the seeds are public test values. It has not run on the chip yet ([Runs](#runs)).
+A firmware for a classic ESP32 that times `winterlock-core`'s two stateless key types in one run on one chip: leanSphincs-f at b = 13, the second key type ([D16](../../docs/decisions.md)), and leanSphincs at b = 10, the first. It answers one question: what do a key and a signature of each type cost a hardware signer? It holds no secret: the seeds are public test values. On the chip, one core: a leanSphincs-f key in 3.1 minutes and a signature in 3.9 s on average; a leanSphincs key in 23 s and a signature in 10 s ([Runs](#runs)).
 
 | | leanSphincs-f | leanSphincs |
 |---|---|---|
@@ -86,16 +86,23 @@ QEMU's times say nothing about the chip.
 
 ## Runs
 
-**On the chip:** not run yet.
+**On the chip, 2026-12-07** ([log](runs/2026-12-07-esp32-v1.0.log)): an ESP32-D0WDQ6, silicon revision v1.0, 240 MHz measured, one core. Every check passes: the chip gives the PC's keys, signatures and permutation counts for both key types. The run took 326 s.
 
 | | leanSphincs-f, b = 13 | leanSphincs, b = 10 |
 |---|---|---|
-| Key generation | not run yet | not run yet |
-| The key from what is stored | not run yet | not run yet |
-| Eight signatures: mean | not run yet | not run yet |
-| slowest | not run yet | not run yet |
-| Rate while signing, permutations per second | not run yet | not run yet |
-| At that rate, the mean count of 1,000 messages | not run yet | not run yet |
-| Verification | not run yet | not run yet |
+| Key generation | 186.6 s | 23.3 s |
+| The key from what is stored | 104 ms | 105 ms |
+| Eight signatures: mean | 3.9 s | 10.2 s |
+| slowest | 5.2 s | 15.9 s |
+| Rate while signing, permutations per second | 10,138 | 10,160 |
+| At that rate, the mean count of 1,000 messages | 3.7 s | 12.4 s |
+| Verification | 29 ms | 36 ms |
+
+- **leanSphincs-f takes eight times as long to make a key and about a third of the time to sign.** The board signer makes its key on both cores, which should take about half of the 186.6 s; that isn't measured here.
+- **The core's signer runs at 10,138 to 10,160 permutations per second,** above the bare hash chain's 9,940 and above the 8,400 to 8,630 of leanVM's signer in [esp32-leansphincs-bench](../esp32-leansphincs-bench/README.md#runs).
+- **Memory:** heap peak 55,076 of 180,224 bytes, stack peak 5,340 of 112,360, as in QEMU.
+- **Not measured:** both cores, the board signer's own times.
+
+The log is the serial output from the firmware's name to `done.`, as a script read it from the port.
 
 **QEMU, 2026-12-04** ([log](runs/2026-12-04-qemu.log)): every check passes. The emulated chip gives the PC's keys, signatures and permutation counts for both key types. Heap peak 55,076 of 180,224 bytes, stack peak 5,340 of 112,360.

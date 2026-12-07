@@ -3,7 +3,7 @@
 //! ```text
 //!   FORMAT   "WLBS", format 1, partition size        always the first record, at offset 0
 //!   SEED     the seed, how it came (setup, recovery)  in the first 4 KB sector, erased first
-//!   MEMBER   the member key, its 1,024 kept leaves     so the 11.7 s derivation happens once
+//!   MEMBER   the member key, its 1,024 kept nodes      so the key's derivation happens once
 //!   PIN      a 32-byte salt, the PIN's check value
 //!   READY    the owner address                         setup is complete
 //!   PIN_TRY  a PIN was entered (written before it is checked)
@@ -59,10 +59,7 @@ pub const UNLOCK_RESERVE: u32 = 8 * 1024;
 const TREE_FIXED: usize = 8 + 20 + 8 + 1 + 32 + 24;
 const USE_LEN: usize = 8 + 20 + 24 + 8 + 8 + 1 + 8 + 32;
 const CERT_LEN: usize = 8 + 20 + 24 + 32;
-const MEMBER_LEAVES: usize = 16 << keys_b();
-const fn keys_b() -> u32 {
-    crate::keys::MEMBER_B
-}
+const MEMBER_LEAVES: usize = 16 * crate::keys::MEMBER_NODES;
 
 /// How the seed came to the board.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

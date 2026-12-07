@@ -14,12 +14,17 @@ use winterlock_board::input::Button::{Both, Left, Right};
 use winterlock_board::proto::{Code, ty};
 use winterlock_board::store::Phase;
 use winterlock_core::safe::{Operation, SafeTx};
-use winterlock_core::derive::erc8499;
-use winterlock_core::{U256, leansphincs, owner, phrase, safe, wots};
+use winterlock_core::derive::{TreePlace, erc8499};
+use winterlock_core::{U256, combined, leansphincs_f, owner, phrase, safe, wots};
 
-/// The member key of a seed under ERC-8499, as the core makes it (keys.rs).
-fn member_key(seed: &[u8; 32]) -> leansphincs::Key {
-    erc8499::stateless_key(&erc8499::phrase_root(seed).unwrap()).unwrap()
+/// The member key of a seed under ERC-8499, as the core makes it (keys.rs): leanSphincs-f.
+fn member_key(seed: &[u8; 32]) -> leansphincs_f::Key {
+    erc8499::stateless_f_key(&erc8499::phrase_root(seed).unwrap()).unwrap()
+}
+
+/// The seed of the board's tree for SAFE on CHAIN from `start`: device 0 at the main key's first generation.
+fn tree_seed(owner_addr: &[u8; 20], start: u64) -> wots::Seed {
+    combined::tree_seed(&TreePlace { chain: CHAIN, owner: *owner_addr, safe: SAFE, device: 0, generation: 0, start })
 }
 
 const CHAIN: u64 = 42161;
@@ -84,7 +89,7 @@ fn verify(e: &Enrolled, owner_addr: &[u8; 20], tx: &SafeTx, s: &Signed) {
     assert_eq!(h, s.hash);
     let nonce = tx.nonce.to_u64().unwrap();
     assert_eq!(owner::key_index(nonce, e.start, s.slot, e.height as u32), Ok(s.key_index));
-    let seed = owner::tree_seed(CHAIN, owner_addr, &SAFE, 0, 0, e.start);
+    let seed = tree_seed(owner_addr, e.start);
     assert_eq!(wots::verify_root(&seed, s.key_index, &h, sig.wots_sig, sig.path), Some(e.root));
 }
 
@@ -97,15 +102,15 @@ fn setup_gives_the_identity_of_its_words() {
     let seed = phrase::to_seed(&text).expect("24 words with a good checksum");
     let key = member_key(&seed);
     assert_eq!(key.public_key(), id.member_key);
-    assert_eq!(owner::owner_address(&id.member_key).unwrap(), id.owner);
+    assert_eq!(combined::owner_address_f(&id.member_key).unwrap(), id.owner);
     assert_eq!(id.how, 0);
     // the seed came from both sides' randomness, under the board's label
     let mut board_random = [0u8; 32];
     TestPlatform::new(Shared::new(), ledger()).random_first(&mut board_random);
     assert_eq!(seed, winterlock_board::keys::mix_seed(&board_random, &[9; 32]));
-    // the certificate verifies under the member key, for this Safe, chain and start
-    let digest = owner::certificate_digest(CHAIN, &id.owner, &SAFE, 0, 0, &e.root, 10, 0);
-    assert!(leansphincs::verify(&id.member_key, &digest, &e.sig));
+    // the certificate verifies under the member key as the owner takes it, for this Safe, chain and start
+    let digest = combined::certificate_digest(CHAIN, &id.owner, &SAFE, 0, 0, &e.root, 10, 0);
+    assert!(combined::key_signature_valid(&id.member_key, &digest, &e.sig));
     assert_eq!((e.chain, e.safe, e.start, e.height), (CHAIN, SAFE, 0, 10));
     // the gas key is the core's
     request(&mut b, ty::GAS_KEY, 3, &[]);
@@ -471,13 +476,14 @@ fn erase_from_the_menu() {
 fn keys_of_an_earlier_firmware_are_refused() {
     use winterlock_board::keys;
     use winterlock_board::store::{How, Store};
+    // 0.1.4's member key: leanSphincs under winterlock.eth/leanSPHINCS-keccak/b10, with its kept leaves (16 KB, as many
+    // bytes as this firmware's kept nodes) and its WinterlockOwner v2. Before 0.1.3 the key type had no definer's
+    // name: another member key again, the same case.
     let seed = [0x3C; 32];
-    let root = erc8499::phrase_root(&seed).unwrap();
-    let mut old_seed = [0u8; 32];
-    winterlock_core::hbkd::stateless_seed_into(&root, "leanSphincs-keccak/wambsgans-keccak/b10", 0, &mut old_seed).unwrap();
-    let old = leansphincs::Key::new(&old_seed, 10).unwrap();
+    let old = erc8499::stateless_key(&erc8499::phrase_root(&seed).unwrap()).unwrap();
     assert_ne!(old.public_key(), member_key(&seed).public_key());
     let old_owner = owner::owner_address(&old.public_key()).unwrap();
+    assert_ne!(old_owner, combined::owner_address_f(&member_key(&seed).public_key()).unwrap());
     let flash = Shared::new();
     {
         let (mut store, _) = Store::open(flash.clone()).unwrap();
@@ -489,7 +495,7 @@ fn keys_of_an_earlier_firmware_are_refused() {
     assert_eq!(title(&b), "Enter PIN");
     enter_pin(&mut b, PIN);
     assert_eq!(title(&b), "Older firmware");
-    let lines = ["Made by firmware", "before 0.1.4, for", "another owner.", "It signs nothing."];
+    let lines = ["Made by firmware", "before 0.1.5, for", "another owner.", "It signs nothing."];
     assert_eq!(text(&b)[1..5], lines);
     assert!(lines.iter().all(|x| x.len() <= winterlock_board::ui::COLS));
     // the app sees a damaged board, and requests are refused with the reason
@@ -499,7 +505,7 @@ fn keys_of_an_earlier_firmware_are_refused() {
     request(&mut b, ty::ENROL, 71, &enrol_payload(CHAIN, &SAFE, 0));
     let (code, why) = parse_error(&answer(&b, 71).unwrap().payload);
     assert_eq!(code, Code::Damaged as u8);
-    assert!(why.contains("before 0.1.4"), "{why}");
+    assert!(why.contains("before 0.1.5"), "{why}");
     // other buttons keep the screen; holding both asks, and erases
     b.button(Right);
     assert_eq!(title(&b), "Older firmware");
@@ -531,32 +537,32 @@ fn keys_of_an_earlier_firmware_are_refused() {
     unlock(&mut b, PIN);
 }
 
-/// A board that firmware 0.1.3 set up: this firmware's member key, but the owner of the
-/// implementation before 2026-12-05, which seeds its key trees. Once the PIN is in, the board says
-/// so, signs nothing, and erases when asked; the same words then recover it with this firmware's
-/// owner.
+/// A board set up for this firmware's member key but another owner (as 0.1.3 computed the owner of
+/// the implementation before 2026-12-05), which seeds its key trees. Once the PIN is in, the board
+/// says so, signs nothing, and erases when asked; the same words then recover it with this
+/// firmware's owner.
 #[test]
 fn an_owner_of_an_earlier_firmware_is_refused() {
     use winterlock_board::keys;
     use winterlock_board::store::{How, Store};
     let seed = [0x3D; 32];
     let key = member_key(&seed);
-    let owner_now = owner::owner_address(&key.public_key()).unwrap();
-    // what 0.1.3 computed for this member key (board_flows.json before 07fd892)
+    let owner_now = combined::owner_address_f(&key.public_key()).unwrap();
+    // another owner for this member key
     let earlier_owner = [0x0B; 20];
     assert_ne!(earlier_owner, owner_now);
     let flash = Shared::new();
     {
         let (mut store, _) = Store::open(flash.clone()).unwrap();
         let salt = [0x12; 32];
-        store.setup(&seed, How::Setup, &key.public_key(), key.kept_leaves(), &salt, &keys::pin_check(&salt, PIN), &earlier_owner).unwrap();
+        store.setup(&seed, How::Setup, &key.public_key(), key.kept_nodes(), &salt, &keys::pin_check(&salt, PIN), &earlier_owner).unwrap();
     }
     let l = ledger();
     let mut b = boot(flash.clone(), l.clone());
     assert_eq!(title(&b), "Enter PIN");
     enter_pin(&mut b, PIN);
     assert_eq!(title(&b), "Older firmware");
-    assert_eq!(text(&b)[1..5], ["Made by firmware", "before 0.1.4, for", "another owner.", "It signs nothing."]);
+    assert_eq!(text(&b)[1..5], ["Made by firmware", "before 0.1.5, for", "another owner.", "It signs nothing."]);
     request(&mut b, ty::STATUS, 80, &[]);
     let st = &answer(&b, 80).unwrap().payload;
     assert_eq!(st[2 + st[1] as usize], 3);
@@ -634,8 +640,8 @@ fn both_cores_give_the_same_bytes() {
     let e = parse_enrolled(&answer(&b, 2).unwrap().payload);
     // the certificate is the one the core makes on one core
     let key = member_key(&seed);
-    let digest = owner::certificate_digest(CHAIN, &id.owner, &SAFE, 0, 0, &e.root, 10, 0);
-    assert_eq!(e.sig, key.sign(&digest));
+    let digest = combined::certificate_digest(CHAIN, &id.owner, &SAFE, 0, 0, &e.root, 10, 0);
+    assert_eq!(e.sig, combined::key_signature(&key.sign(&digest).unwrap()));
 }
 
 impl TestPlatform {

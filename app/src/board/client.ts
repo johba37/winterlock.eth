@@ -196,7 +196,8 @@ export function parseTrees(p: Uint8Array): BoardTree[] {
 export function parseEnrolled(p: Uint8Array): Enrolled {
   const r = new Reader(p)
   const e = { chain: Number(r.u64()), safe: getAddress(hex(r.take(20))), start: Number(r.u64()), height: r.u8(), root: hex(r.take(24)), signature: r.take(r.rest()) }
-  if (e.signature.length !== 5684) throw new Error(`a tree certificate is 5,684 bytes, not ${e.signature.length}`)
+  // the main key's signature as the combined owner takes it: 0x01 ‖ a leanSphincs-f signature (4,660 bytes)
+  if (e.signature.length !== 4661 || e.signature[0] !== 1) throw new Error(`a tree certificate is 0x01 and 4,660 bytes, not ${e.signature.length} bytes`)
   return e
 }
 

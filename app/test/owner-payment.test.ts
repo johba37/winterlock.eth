@@ -30,7 +30,7 @@ const ctx: Ctx = {
   }) as unknown as Ctx['client'],
 }
 const env = {
-  core: { call: async (op: string, a: { code: Uint8Array }) => (op === 'memberKeyOf' && a.code[0] === 1 ? new Uint8Array(32) : null) },
+  core: { call: async (op: string, a: { code: Uint8Array }) => (op === 'mainKeyOf' && a.code[0] === 1 ? new Uint8Array(32) : null) },
 } as unknown as Env
 
 const eth = (to: Address, value = 10n ** 16n) => safeTx({ to, value, nonce: 4n })
