@@ -4,14 +4,19 @@ A specification of the one-time verifier (`contracts/src/WotsVerifier.sol`, depl
 machine-checked proofs of properties of that specification, in Lean 4.
 
 **Status.** Steps 1 and 2 below are done. Step 3, a proof that the deployed bytecode computes the specification, has
-not started. Until it is done, nothing here says the contract is correct. Its agreement with the specification has
-only been tested.
+not started. Until it is done, nothing here says the deployed contract is correct. Its agreement with the
+specification has only been tested.
+
+For a second, smaller verifier, `WotsVerifierD6` (below; not deployed), step 3 is done in `../wots-evm`: its bytecode
+returns the specification's result on every call that succeeds; and on a fork with `PUSH0`, every call that passes
+its input checks and has 49,843 gas plus 261 per path level succeeds and uses exactly that gas. Both statements are about
+the EVM as the Lean model Jaune defines it; `../wots-evm/README.md` lists their premises.
 
 | Step | What | State |
 |---|---|---|
 | 1 | Specification of `computeRoot` (`Wots/Spec.lean`) | written; tested against the deployed bytecode and the Python signer |
 | 2 | Properties of the specification (`Wots/Properties.lean`) | proved |
-| 3 | The deployed bytecode computes the specification | not started; a smaller D6-only verifier is prototyped for it (below) |
+| 3 | The deployed bytecode computes the specification | not started; for the D6-only verifier below, proved in `../wots-evm` |
 | 4 | Security of the scheme | out of reach: it rests on the hash functions (see below) |
 
 ## The object

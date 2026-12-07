@@ -26,7 +26,7 @@ code runs on Jaune's EVM, and Blanc lifts the bytes. Both are pinned in `lake-ma
 | Certificate of the bytes | **checked.** `Blanc.Lift.WotsVerifierD6.cert_check : Cert.check code cert = true`, decided by the kernel; axioms `propext`, `Classical.choice`, `Quot.sound` |
 | Input checks of every successful call | **proved.** `WotsEvm.checks` (`WotsEvm/Checks.lean`); axioms `propext`, `Classical.choice`, `Quot.sound` |
 | What a successful call returns | **proved.** `WotsEvm.returns` (`WotsEvm/Main.lean`); axioms `propext`, `Classical.choice`, `Quot.sound` |
-| Liveness: a call the specification accepts succeeds, with its exact gas (Blanc's `Exact` bridge) | not started |
+| Liveness: every call that passes the input checks succeeds, with its exact gas | **proved.** `WotsEvm.succeeds` (`WotsEvm/Live.lean`); axioms `propext`, `Classical.choice`, `Quot.sound` |
 
 ### What `WotsEvm.checks` states
 
@@ -65,8 +65,10 @@ theorem needs a fork without state gas, but `lift_sound_noExec` needs none for a
 instruction, and the kernel decides that this program has none (`WotsEvm.noExec`). On forks before Shanghai, `PUSH0` is
 invalid, so no call succeeds there and the statements hold trivially.
 
-Gas does not enter these statements: they are about calls that succeed, whatever they cost. Proving that a call
-succeeds, with its exact gas, would depend on the fork's gas schedule.
+Gas does not enter `checks` and `returns`: they are about calls that succeed, whatever they cost. `succeeds` needs a
+fork with `PUSH0` (Shanghai and later) and the shifts (Constantinople and later). Its gas figure is the same on all of
+those forks: Jaune moves no gas number of an instruction this code uses between them (its fork gas schedule covers
+account access, calls, creation, refunds and transaction costs only).
 
 ### What `WotsEvm.returns` states
 
@@ -79,8 +81,7 @@ word `w` with `sharedComputeRoot H params seed keyIndex message sig = .word w`, 
 The specification's reverts never return a word, so a call the specification rejects cannot succeed.
 
 **What it does not say:**
-- **Liveness:** that a call the specification accepts succeeds. A call could still fail, for example by running out
-  of gas; the theorem speaks only of calls that succeed.
+- **Liveness:** that a call succeeds. That is `succeeds`, below.
 - **Strictness:** the code is stricter than the specification on inputs the ABI rules out. It rejects a seed of
   2^128 or more, value sent, another selector, and `bytes` offsets or lengths outside the calldata (`checks`). On
   those inputs the specification may return a word, and the theorem claims nothing.
@@ -110,6 +111,44 @@ internal calls, no external calls.
 - **What it does not give:** by itself, a checked certificate says nothing about what the code computes. That is
   what `checks` and `returns` add.
 
+### What `WotsEvm.succeeds` states
+
+**Premises:**
+- the executing code is these bytes;
+- the frame starts with an empty stack and memory;
+- the calldata is shorter than 2^64 bytes;
+- the inputs pass the code's checks: every conclusion of `checks` holds (`Checked`);
+- the fork has `PUSH0` and the shifts (`Ready`);
+- the frame has `g + 49,843 + 261 · L` gas, for some `g`, where `L` is the number of path nodes: the `bytes`
+  argument's length less 1,176, divided by 24.
+
+**Conclusions:** there is a successful execution `Exec 0 sevm pre (.ok post)`, and every execution of the frame ends
+in that same result (Blanc's `Exec.result_unique`). Its output is the word `w` with `sharedComputeRoot H params seed
+keyIndex message sig = .word w`, as in `returns`, and it leaves exactly `g` gas.
+
+So on these forks, the input checks of `checks` are exactly the conditions under which a call with enough gas
+succeeds. The gas a call uses inside the verifier is `49,843 + 261 · L`: the same for every signature of a given path
+length, whether its digest hits the target sum or not.
+
+**What it does not say:**
+- **Calls with less gas:** the theorem says nothing about a call given less than `49,843 + 261 · L`.
+- **The cost of the call itself:** the gas is the frame's own. The calling instruction's cost, memory for the
+  arguments and the transaction's intrinsic cost are outside it.
+- **Inputs the code rejects:** that no call with them succeeds follows from `checks`; how they fail and what they
+  cost is not stated.
+
+**Proof:**
+- **Forward contracts:** each loop has a forward contract (`WotsEvm/LiveInv.lean`): from a state satisfying its
+  invariant, with exactly the gas the rest of the call needs, there is a run to the end. The invariants are the safety
+  invariants with the memory's size (1,696 bytes, fixed after the start) and the remaining gas added.
+- **Steps:** each loop iteration is walked forward once, with its gas: a digit-sum iteration 89, a chain step 118,
+  a chain's set-up and exit 213, a climb level 261 (`LiveDigit`, `LiveChain`, `LiveClimb`); the start 708
+  (`LiveStart`). Blanc's loop rule (`SFunc.RunExactCut.iterate`) turns an iteration into the contract.
+- **The total** (`LiveGas`): chain `i` takes `15 - aᵢ` steps, where `aᵢ` is nibble `i` of the digest on a hit and of
+  a fixed word on a miss. Both sets of 48 nibbles add up to 431, so the chains take 289 steps in all.
+- **Lifting:** Blanc's exact-gas lifter `lift_exact_noExec` turns the run into Jaune's execution. It needs the
+  certificate's jump destinations checked (`WotsEvm/Jumps.lean`, one kernel decision per entry).
+
 ## Files
 
 - `WotsD6/Cert.lean`, `WotsD6/Check.lean`: generated by `scripts/lift.sh`, not edited by hand. The script runs Blanc's
@@ -129,6 +168,13 @@ internal calls, no external calls.
 - `WotsEvm/Spec6.lean`: the specification's value at D6 (`spec_value`), and that only keccak256 matters
   (`sharedComputeRoot_hk`).
 - `WotsEvm/Main.lean`: `WotsEvm.returns`.
+- `WotsEvm/Fwd.lean`: forward steps Blanc does not state, and a walker for straight runs of instructions.
+- `WotsEvm/LiveInv.lean`: gas per part of the code, the forward invariants and contracts.
+- `WotsEvm/LiveStart.lean`, `WotsEvm/LiveDigit.lean`, `WotsEvm/LiveChain.lean`, `WotsEvm/LiveClimb.lean`: the
+  forward runs.
+- `WotsEvm/LiveGas.lean`: the total gas.
+- `WotsEvm/Jumps.lean`: the certificate's jump destinations.
+- `WotsEvm/Live.lean`: `WotsEvm.succeeds`.
 - `WotsEvm.lean`: the proof's root. `test/axioms.lean` prints the axioms of the results.
 
 ## Building
