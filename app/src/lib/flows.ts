@@ -325,13 +325,15 @@ export interface DeviceOnChain {
   text: string
 }
 
-/** Whether this device signs on a chain, in words (cli.py's device_state). */
+/** Whether this device signs on a chain, in words (cli.py's device_state). Read no older than a
+ * transaction this app saw mined (readFresh): right after pairing again, a node a block behind
+ * showed the revoked key, and the device read as replaced (live run, 2026-12-07). */
 export async function deviceState(env: Env, dev: DeviceRecord, ctx: Ctx): Promise<DeviceOnChain> {
   const cert = await get<CertRecord>(env.db, 'certs', ctx.chain.id)
-  if (!(await ownerDeployed(ctx, env.core, dev.owner, dev.memberKey))) {
+  const s = await readFresh(ctx, async (b) => ((await ownerDeployed(ctx, env.core, dev.owner, dev.memberKey, b)) ? readDevice(ctx, dev.owner, dev.device, b) : null))
+  if (!s) {
     return { kind: cert?.status === 'pending' ? 'pending' : 'no-owner', generation: 0, text: `Your owner contract doesn't exist on ${ctx.chain.name} yet.` }
   }
-  const s = await readDevice(ctx, dev.owner, dev.device)
   const mine = s.key.toLowerCase() === dev.publicKey.toLowerCase()
   if (mine && s.active) return { kind: 'active', generation: s.generation, text: `Device ${dev.device}, active at generation ${s.generation}.` }
   if (mine) return { kind: 'revoked', generation: s.generation, text: `This device was REVOKED on ${ctx.chain.name}: it signs nothing there. To use it again, forget it here and pair it again with your phrase.` }
