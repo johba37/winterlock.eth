@@ -142,7 +142,7 @@ read as D6.
 
 - **Build:** the runtime in `test/WotsVerifierD6.runtime.hex` comes from the repository's settings. The same settings
   rebuild `SharedWotsVerifier` byte for byte as deployed.
-- **Lift counts:** from Blanc's untrusted producer, `scripts/lift/lift.py` at Blanc main, 2026-11-30. Its self-check
+- **Lift counts:** from Blanc's untrusted producer, `scripts/lift/lift.py` at Blanc commit 251128d (main, 2026-11-15). Its self-check
   passes for both codes.
 - **Gas:** measured on anvil through a call meter, with the cost of the call itself removed.
 - **Gas, hit against miss:** a digest that misses the target sum costs about 2,000 gas more than a hit (about 3,000 in
