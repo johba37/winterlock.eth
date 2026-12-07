@@ -78,6 +78,37 @@ theorem rxc_keccak {i sz v : B256} {c : Nat}
 
 end Steps
 
+/-! ## Memory at its final size
+
+From the start on, memory has 1,696 bytes (0x6a0, 53 words) and every access lies inside it: no access expands it
+and no write changes its size. -/
+
+section Covered
+
+variable {b : Devm} {S : List B256} {M : Mem} {G : Nat}
+
+/-- An `MSTORE` or `MLOAD` inside the memory costs 3. -/
+theorem mem_charge (hs : M.size = 1696) {i : Nat} (hi : i + 32 ≤ 1696) :
+    gVerylow + (St b S M G).extCost [⟨i, 32⟩] = 3 :=
+  charge_covered hs (by decide) hi
+
+/-- A `KECCAK256` of `sz` bytes inside the memory costs `30 + 6` per word. -/
+theorem keccak_charge (hs : M.size = 1696) {i sz : Nat} (hi : i + sz ≤ 1696) :
+    gKeccak256 + gasKeccak256Word * ceilDiv sz 32 + (St b S M G).extCost [⟨i, sz⟩] = 30 + 6 * ceilDiv sz 32 := by
+  rw [St.extCost_eq hs, memExtSize_of_le (by decide) hi, Nat.sub_self]
+  rfl
+
+/-- Writing a word inside the memory keeps its size. -/
+theorem size_write (hs : M.size = 1696) {i : Nat} (hi : i + 32 ≤ 1696) (v : B256) :
+    (M.write i v.toBytes).size = 1696 := by
+  rw [Mem.size_write_of_size hs (by decide) (B256.length_toBytes v), memExtSize_of_le (by decide) hi]
+
+/-- Reading inside the memory leaves it as it is. -/
+theorem read_self (hs : M.size = 1696) {i sz : Nat} (hi : i + sz ≤ 1696) : (M.read i sz).2 = M :=
+  Mem.read_snd_eq_self (by rw [hs]; exact memExtSize_of_le (by decide) hi)
+
+end Covered
+
 /-- One straight-line forward step under a cut (see the module doc). -/
 macro "cstep" : tactic => `(tactic| first
   | refine rxc_dest ?_
