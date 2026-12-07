@@ -7,6 +7,7 @@
 // boards they drive the reset and BOOT lines (only the real board can tell how each system's
 // driver toggles them on open).
 
+import { chooseInWindow, inPanel } from '../lib/extension'
 import type { Transport, TransportEvents } from './transport'
 
 export const CHIPS: { usbVendorId: number; usbProductId: number; name: string }[] = [
@@ -42,14 +43,36 @@ export function chipName(info: SerialPortInfo): string {
   return c ? c.name : info.usbVendorId === undefined ? 'a serial port' : `USB ${hex4(info.usbVendorId)}:${hex4(info.usbProductId)}`
 }
 
-/** The browser's port chooser (needs a click): the usual chips, or every port. */
+/** The browser's port chooser (needs a click): the usual chips, or every port. In the extension's
+ * side panel, where the browser shows no chooser, the extension's chooser window asks instead
+ * (lib/extension.ts), and the port is taken from those the extension may use. */
 export async function choosePort(allPorts = false): Promise<SerialPort> {
+  if (await inPanel()) return chosenElsewhere(allPorts)
+  return requestPort(allPorts)
+}
+
+/** The chooser, in this page. */
+export async function requestPort(allPorts = false): Promise<SerialPort> {
   try {
     return await serial().requestPort(allPorts ? {} : { filters: CHIPS.map(({ usbVendorId, usbProductId }) => ({ usbVendorId, usbProductId })) })
   } catch (e) {
     if ((e as Error)?.name === 'NotFoundError') throw new Error(NOT_LISTED)
     throw e
   }
+}
+
+async function chosenElsewhere(allPorts: boolean): Promise<SerialPort> {
+  const before = new Set(await serial().getPorts())
+  const info = await chooseInWindow(allPorts, NOT_LISTED)
+  const same = (p: SerialPort) => {
+    const i = p.getInfo()
+    return i.usbVendorId === info.usbVendorId && i.usbProductId === info.usbProductId
+  }
+  const ports = (await serial().getPorts()).filter(same)
+  // a port allowed just now comes first: two boards with the same chip differ only in that
+  const port = ports.find((p) => !before.has(p)) ?? ports[0]
+  if (!port) throw new Error('The port chosen in the window isn’t among this extension’s ports: try again.')
+  return port
 }
 
 /** Ports this site was allowed before, connected now. */

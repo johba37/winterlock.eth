@@ -14,6 +14,8 @@ const out = process.env.E2E_DIR ? `${process.env.E2E_DIR}/preview-dist` : 'node_
 
 export default defineConfig({
   testDir: 'e2e',
+  // the extension's test runs its own browser: playwright.extension.config.ts
+  testIgnore: 'extension.spec.ts',
   timeout: 15 * 60_000,
   workers: 1,
   fullyParallel: false,
