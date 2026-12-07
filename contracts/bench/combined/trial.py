@@ -60,7 +60,7 @@ F_VERIFIER = "0x12237e669217D01ab3257C641c86DadF5A273102"
 # the D6 WOTS verifier (WotsVerifierD6) since 2026-12-07; Saturday's run used the shared one, 0x2721…410D
 WOTS_PARAMS_D6 = 0x1AF00000418
 SALT = dict(
-    wots_d6=keccak256(b"Winterlock.wots-verifier-d6.v1"),
+    wots_d6=keccak256(b"Winterlock.wots-verifier-d6.v3"),
     adapter=keccak256(b"Winterlock.stateless-verifier-adapter.v1"),
     implementation=keccak256(b"Winterlock.combined-owner.implementation.v1"),
     factory=keccak256(b"Winterlock.combined-owner.factory.v1"),
