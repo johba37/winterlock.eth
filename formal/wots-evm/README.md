@@ -21,14 +21,13 @@ code runs on Jaune's EVM, and Blanc lifts the bytes. Both are pinned in `lake-ma
 |---|---|
 | Certificate of the bytes | **checked.** `Blanc.Lift.WotsVerifierD6.cert_check : Cert.check code cert = true`, decided by the kernel; axioms `propext`, `Classical.choice`, `Quot.sound` |
 | Input checks of every successful call | **proved.** `WotsEvm.checks` (`WotsEvm/Checks.lean`); axioms `propext`, `Classical.choice`, `Quot.sound` |
-| What a successful call returns (the four loops against the specification) | not started |
+| What a successful call returns (`WotsEvm.returns`) | **in progress.** The theorem is stated and assembled from the four loops' contracts (`WotsEvm/Inv.lean`). Proved: the digit-sum loop (`WotsEvm/DigitSum.lean`, `WotsEvm/Digits.lean`). Open (`sorry`): the chain loop and its step loop, the Merkle climb, the walk from the checks to the first loop, the hash and calldata lemmas, and the specification's value at D6 |
 | Liveness: a call the specification accepts succeeds, with its exact gas (Blanc's `Exact` bridge) | not started |
 
 ### What `WotsEvm.checks` states
 
 **Premises:**
 - the executing code is these bytes;
-- the fork is Prague, Osaka, BPO1 or BPO2, Blanc's covered forks;
 - the frame starts with an empty stack and memory, as every call frame does;
 - the calldata is shorter than 2^64 bytes;
 - Jaune's execution of the frame succeeds: `Exec 0 sevm pre (.ok post)`.
@@ -48,7 +47,7 @@ So every call that fails one of these checks reverts, which is the revert half o
 input. It says nothing yet about what a call that passes them returns.
 
 **Proof:**
-- **From execution to the lifted program:** Blanc's `lift_sound_noStateGas` with the checked certificate turns the
+- **From execution to the lifted program:** Blanc's `lift_sound_noExec` with the checked certificate turns the
   execution into a run of the lifted program.
 - **The walk:** Blanc's inversion steps walk that run from the first instruction through the eleven checks. A revert
   branch has no successful run.
@@ -57,9 +56,31 @@ input. It says nothing yet about what a call that passes them returns.
 
 ### Forks
 
-Blanc's soundness theorem needs a fork without state gas: Prague, Osaka, BPO1 and BPO2. Amsterdam (Glamsterdam) is not
-covered. So the results say nothing about a chain that runs Amsterdam, as Sepolia does at the time of writing, until
-Blanc covers it.
+The results hold on every fork Jaune models, from Frontier to Amsterdam (Glamsterdam). Blanc's general soundness
+theorem needs a fork without state gas, but `lift_sound_noExec` needs none for a program with no call-family
+instruction, and the kernel decides that this program has none (`WotsEvm.noExec`). On forks before Shanghai, `PUSH0` is
+invalid, so no call succeeds there and the statements hold trivially.
+
+Gas does not enter these statements: they are about calls that succeed, whatever they cost. Proving that a call
+succeeds, with its exact gas, would depend on the fork's gas schedule.
+
+### What `WotsEvm.returns` will state
+
+For a successful execution under the same premises as `checks`, with `H` any `Hashes` whose keccak256 is
+`keccakWords` (keccak256 over the words' big-endian bytes, Jaune's `Bytes.keccak`): the frame's output is the 32-byte
+word `w` with `sharedComputeRoot H params seed keyIndex message sig = .word w`, where:
+- `params`, `seed`, `keyIndex` and `message` are calldata words 0 to 3;
+- `sig` is the `bytes` argument as the ABI lays it out (`WotsEvm.sigOf`).
+
+The specification's reverts never return a word, so a call the specification rejects cannot succeed.
+
+**How it is put together:**
+- **Contracts:** each of the four loops has an invariant, saying what the stack and memory hold at its head in the
+  specification's terms. Each has a contract, saying what every run of the loop ends with.
+- **Steps:** each loop's step is proved once. Blanc's loop rule turns the step into the contract.
+- **Assembly:** the main theorem chains the contracts.
+- **The first pass:** the lifter's copies of loop heads for a loop's first pass are the same trees as the loop's
+  entry (`rfl`), so no first iteration is treated separately.
 
 The certificate is Blanc's map of the code: 8 entries, 838 nodes, 4 loop heads (pc 0x1b0, 0x1dd, 0x254, 0x2fd), no
 internal calls, no external calls.
@@ -78,6 +99,15 @@ internal calls, no external calls.
 - `WotsEvm/Steps.lean`: an inversion step Blanc states without its value (`SLT`).
 - `WotsEvm/Words.lean`: words as numbers (shifts, the sign bit, signed less-than, comparison results).
 - `WotsEvm/Checks.lean`: the input checks of every successful call.
+- `WotsEvm/Bridge.lean`: the values a call works with, named once (inputs, digest, digits, chain ends, leaf, path,
+  result), and `Checked`, the input facts.
+- `WotsEvm/Lemmas.lean`: masks as the specification's truncation, keccak256 of words in memory, values read from the
+  `bytes` argument.
+- `WotsEvm/Inv.lean`: the loops' invariants and contracts.
+- `WotsEvm/Digits.lean`, `WotsEvm/DigitSum.lean`: the digest's digits and the digit-sum loop.
+- `WotsEvm/Chain.lean`, `WotsEvm/Climb.lean`, `WotsEvm/Start.lean`: the chain loops, the Merkle climb, the walk to the
+  first loop.
+- `WotsEvm/Main.lean`: `WotsEvm.returns`.
 - `WotsEvm.lean`: the proof's root. `test/axioms.lean` prints the axioms of the results.
 
 ## Building
