@@ -57,7 +57,8 @@ describe('recognising a combined owner', () => {
   it('the first build’s owner of the Sepolia trial’s main key, as its factory predicted it (2026-12-06)', () => {
     const main: Hex = '0xfcc7e5fc494dc3f6122bf4d88fd5e45b716fbf2752686708ef0a7124b552b789'
     expect(combinedOwnerAddress(ADAPTER_F, main, COMBINED_BUILDS[1])).toBe('0xF0d7eDA301c266c7AC3BCd570305D3B39104EB0e')
-    expect(combinedOwnerAddress(ADAPTER_F, main)).toBe('0x660a98F4aCC6000f02d3F4B225EbB7aDf2bC0198')
+    // and the current build's, deployed on 2026-12-07
+    expect(combinedOwnerAddress(ADAPTER_F, main)).toBe('0xCdC9AAd9bA5997e979e97C9fef6C8dC1F7E87d0D')
   })
 
   it('refuses other code and other addresses', () => {

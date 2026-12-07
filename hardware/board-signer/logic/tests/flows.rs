@@ -495,7 +495,7 @@ fn keys_of_an_earlier_firmware_are_refused() {
     assert_eq!(title(&b), "Enter PIN");
     enter_pin(&mut b, PIN);
     assert_eq!(title(&b), "Older firmware");
-    let lines = ["Made by firmware", "before 0.1.6, for", "another owner.", "It signs nothing."];
+    let lines = ["Made by firmware", "before 0.1.7, for", "another owner.", "It signs nothing."];
     assert_eq!(text(&b)[1..5], lines);
     assert!(lines.iter().all(|x| x.len() <= winterlock_board::ui::COLS));
     // the app sees a damaged board, and requests are refused with the reason
@@ -505,7 +505,7 @@ fn keys_of_an_earlier_firmware_are_refused() {
     request(&mut b, ty::ENROL, 71, &enrol_payload(CHAIN, &SAFE, 0));
     let (code, why) = parse_error(&answer(&b, 71).unwrap().payload);
     assert_eq!(code, Code::Damaged as u8);
-    assert!(why.contains("before 0.1.6"), "{why}");
+    assert!(why.contains("before 0.1.7"), "{why}");
     // other buttons keep the screen; holding both asks, and erases
     b.button(Right);
     assert_eq!(title(&b), "Older firmware");
@@ -564,7 +564,7 @@ fn an_owner_of_an_earlier_firmware_is_refused() {
     assert_eq!(title(&b), "Enter PIN");
     enter_pin(&mut b, PIN);
     assert_eq!(title(&b), "Older firmware");
-    assert_eq!(text(&b)[1..5], ["Made by firmware", "before 0.1.6, for", "another owner.", "It signs nothing."]);
+    assert_eq!(text(&b)[1..5], ["Made by firmware", "before 0.1.7, for", "another owner.", "It signs nothing."]);
     request(&mut b, ty::STATUS, 80, &[]);
     let st = &answer(&b, 80).unwrap().payload;
     assert_eq!(st[2 + st[1] as usize], 3);

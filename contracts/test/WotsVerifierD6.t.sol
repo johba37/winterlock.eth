@@ -197,7 +197,9 @@ contract WotsVerifierD6Test is Test {
     }
 
     /// Gas for a real signature at path lengths 3, 20 and 40, both verifiers warm, and for a random dummy signature,
-    /// which misses the target sum: the dummy costs at least as much, so an estimate made with it covers the real one
+    /// which misses the target sum. Inside the verifier both cost exactly 49,843 + 261 per path level (the traces'
+    /// frames; formal/wots-evm, `WotsEvm.succeeds`), so an estimate made with a dummy covers the real one. Measured
+    /// from here they can differ by a gas, from this test's own memory.
     function test_gas() public {
         uint256[3] memory heights = [uint256(3), 20, 40];
         bytes32 m = keccak256("gas");
@@ -223,7 +225,7 @@ contract WotsVerifierD6Test is Test {
             emit log_named_uint(string.concat(at, ", real: SharedWotsVerifier"), gShared);
             emit log_named_uint(string.concat(at, ", dummy: WotsVerifierD6"), gDummy);
             assertLt(gD6, gShared, "WotsVerifierD6 costs more");
-            assertGe(gDummy, gD6, "a dummy costs less than a real signature");
+            assertApproxEqAbs(gDummy, gD6, 2, "a dummy and a real signature cost different gas");
         }
     }
 }

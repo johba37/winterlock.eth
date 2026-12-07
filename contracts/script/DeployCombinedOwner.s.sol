@@ -18,7 +18,7 @@ import {WotsVerifierD6} from "../src/WotsVerifierD6.sol";
 ///         Each comes from its build artifact: CombinedOwner.sol is built with settings of its own (foundry.toml), and
 ///         a file that imported it would build it with this file's.
 library CombinedOwnerDeployment {
-    bytes32 internal constant WOTS_D6_SALT = keccak256("Winterlock.wots-verifier-d6.v1");
+    bytes32 internal constant WOTS_D6_SALT = keccak256("Winterlock.wots-verifier-d6.v3");
     bytes32 internal constant ADAPTER_SALT = keccak256("Winterlock.stateless-verifier-adapter.v1");
     bytes32 internal constant IMPLEMENTATION_SALT = keccak256("Winterlock.combined-owner.implementation.v1");
     bytes32 internal constant FACTORY_SALT = keccak256("Winterlock.combined-owner.factory.v1");

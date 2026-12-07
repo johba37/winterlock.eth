@@ -36,6 +36,12 @@
 //! member key, with another owner and so other trees. A board set up by 0.1.5 shows "Older
 //! firmware" as well; erased and recovered from its 24 words it gets the new owner.
 //!
+//! Since 0.1.7 (2026-12-07) the combined owner is built on WotsVerifierD6's third version (v3), the
+//! verifier bytes that the machine-checked proof in formal/wots-evm is about, so its implementation,
+//! its factory and every owner address moved again: the same seed gives the same member key as 0.1.5 and 0.1.6, with another owner. A
+//! board set up by either shows "Older firmware" and is recovered the same way. 0.1.6 ran only in
+//! tests and was never released.
+//!
 //! The PIN's check value is here too, since it is the only other hash of a secret the board keeps.
 
 use winterlock_core::abi::label_hash;
