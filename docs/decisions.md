@@ -121,7 +121,7 @@ The app derives its keys by [ERC-8499](https://github.com/ethereum/ERCs/pull/217
 - **The command-line signer keeps the earlier derivation** (the phrase's entropy under Keccak labels, member.py) for the homes it has; its vectors stay in `keys.json`.
 
 **D16. leanSphincs-f, a second stateless key type** (2026-12-04)
-The core has a second stateless key type next to leanSphincs: leanSphincs-f over keccak256, key type `winterlock.eth/leanSPHINCS-f-keccak/b13` (decided by the user, 2026-12-04). leanSphincs stays the key of members and devices (D12, D15). Which type new keys get is not decided; it waits for a measurement on the board. **Proposed on 2026-12-06, waiting for the user's word:** with the combined owner, new members' and devices' keys are leanSphincs-f, on branch `combined-app` ("2026-12-06: the combined owner in the app and the board" under Measurements).
+The core has a second stateless key type next to leanSphincs: leanSphincs-f over keccak256, key type `winterlock.eth/leanSPHINCS-f-keccak/b13` (decided by the user, 2026-12-04). leanSphincs stays the key of members and devices (D12, D15). Which type new keys get waited for a measurement on the board. **Since 2026-12-07, leanSphincs-f:** with the combined owner, new members' and devices' keys are leanSphincs-f (proposed on 2026-12-06, "2026-12-06: the combined owner in the app and the board" under Measurements). The user asked to publish the app with it on 2026-12-07, after the chip's run: a key in 3.1 minutes on one core, a signature in 3.9 s on average ("2026-12-07: both stateless key types on the chip").
 - **What it is:** leanSphincs with a smaller FORS (20 trees of 512 leaves in place of 24 of 1,024), target sum 122 and one digest call: the leanSphincs-f of SPHINCs- (`docs/leanSphincs-f-keccak.md` there, commit `61b63f1`). Its signature is 4,660 bytes, leanSphincs' 5,684.
 - **Why:**
   - **It fits Safe's Transaction Service.** A contract signature entry with it is 4,757 bytes (65 + 32 + 4,660), under the service's 5,000-byte limit. leanSphincs' entry for a message is 5,835 bytes and is refused (D14). (Corrected: this line first gave 5,834, owner v1's size.)
@@ -1921,12 +1921,12 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - the two key types' verifiers refuse each other's signatures.
   - From a calling contract with the verifier warm, a verification costs up to 48,160 gas (leanSphincs: 57,145). Upstream measures 43,479–44,546 in the verifier's own frame with solc 0.8.33 and 200 runs.
 - **On Sepolia,** upstream's deployed verifier (`0xd75974064757B7C3C7988AbD38B3D722E0d8011B`) accepts the same four core-made signatures and refuses each with one bit changed (`eth_call`, block 12,270,060).
-- **Estimates for the ESP32, not run on the chip.** At the rates of the earlier runs (9,464 hashes per second bare; 8,400 to 8,630 permutations per second while signing; 10,241 while making the member key's leaves):
+- **Estimates for the ESP32, made before the chip's run** (measured on 2026-12-07: "2026-12-07: both stateless key types on the chip"). At the rates of the earlier runs (9,464 hashes per second bare; 8,400 to 8,630 permutations per second while signing; 10,241 while making the member key's leaves):
   - a signature takes about 4 to 4.5 s on one core on average, about 3 s at the least and 11 s at the most of the 1,000;
   - a key takes about 3.1 to 3.4 minutes on one core, and about half of that on both;
   - a key from its stored nodes takes 1,050 permutations, about 0.1 s.
   - The first key type on the chip: 15.3 s as the mean of four signatures, 23.3 s for a key on one core.
-  - A firmware to measure both key types in one run is in `hardware/esp32-stateless-bench`: key generation, the key from its stored nodes, eight signatures and a verification for each, every result checked against a PC's. It passes in QEMU (2026-12-04) and has not run on the chip.
+  - A firmware to measure both key types in one run is in `hardware/esp32-stateless-bench`: key generation, the key from its stored nodes, eight signatures and a verification for each, every result checked against a PC's. It passes in QEMU (2026-12-04) and on the chip (2026-12-07).
 - **The first key type's count is 126K, not 142K.** By the same counter its mean over the 1,000 messages is 126,477, and 127,926 with the expected search. The entry of 2026-11-24 gave 142K for it, which is the 2^24 set's count; that line is corrected there.
 - **Upstream's document and code agree** wherever a run here could check them: key generation (1,851,418 keccak256 calls, which are 1,908,762 permutations), 290 permutations per verification, 1,050 to load a key from its stored nodes, the signature's offsets, and the mean signing work (38.4K there, with the levels above the stored one hashed again for every signature; 38,358 here counted that way).
 - **Checks:** `core/check.sh` on all three targets (native with both keccak backends, WebAssembly under Node, the ESP32's no_std builds), with the new test file's 8 tests on the first two; clippy is clean and the workspace builds. The contracts build and 308 Forge tests pass, the three verifier suites (17 tests) among them. The six integration suites that load Kernel's and Safe's separately built artifacts (`setup.sh`) were not run: the checkout used here had no such build.
@@ -2221,11 +2221,11 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - no screens of the main key's own; the update's screens wait until the protocol's parameters are fixed, or for a leak;
   - the opt-in standard owner (`SphincsOwnerAccount`) leaves the core, the WebAssembly and the app; its vendored contract stays in `contracts/`;
   - the 200-run build of `CombinedOwner.sol`, whose bytecode fixes the members' addresses.
-- **The key type, waiting for the user's word:** the phrase's key and the device keys are leanSphincs-f, not leanSphincs (D16 left this open until a measurement on the board). My reasons:
+- **The key type** (the user asked to publish the app with it on 2026-12-07): the phrase's key and the device keys are leanSphincs-f, not leanSphincs (D16 left this open until a measurement on the board). My reasons:
   - the Sepolia trial ran on it, and its adapter is deployed;
   - it verifies for less (D16: 44k gas against 53k);
   - an app's message fits Safe's Transaction Service: the entry is 4,812 bytes (65 + 32 + 4,715), under its 5,000-byte limit.
-  - What it costs: its signature limit is an estimate (20,000 per key, against leanSphincs' proved 210,000; D16), and the board makes its key from eight times the leaves (about 1.5 min at setup and at recovery, scaled from leanSphincs' 11.7 s; not measured on the chip).
+  - What it costs: its signature limit is an estimate (20,000 per key, against leanSphincs' proved 210,000; D16), and the board makes its key from eight times the leaves (186.6 s on one core, measured on 2026-12-07; about half of that on the board's two cores, at setup and at recovery).
   - Keeping leanSphincs instead needs an adapter for its verifier, and its message entry stays over the service's limit (D14).
 - **What changed:**
   - **The core:** `combined.rs` has the owner's pinned addresses (the adapter, the implementation, the factory), the proxy's code and address, the digests, the signature layouts and the signing, and `key_signature_valid`. `erc8499::tree_secret_seed_in` takes the tree place's digest under the combined owner's domain as the tree's context.
@@ -2246,10 +2246,28 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - The copied browser refused once the original had signed again; the revoked device was paired again at generation 2 (326,552 gas).
   - The run spent 0.0025 ETH, the value it moved included.
 - **Not done:**
-  - the chip: 0.1.5's times (making the key, a signature) are estimates;
+  - the chip: 0.1.5's own times on both cores (the bench measured one core on 2026-12-07);
   - v2's and the standard owner's code in the core, which the command-line signer's vectors and `esp32-core-check` still use;
   - the exposure check, which doesn't know the combined owner yet;
   - the update's screens (above).
+
+**2026-12-07: both stateless key types on the chip** (`hardware/esp32-stateless-bench`, `runs/2026-12-07-esp32-v1.0.log`)
+
+- **The run:** the user's ESP32-D0WDQ6, silicon revision v1.0, 240 MHz measured, one core, tiny-keccak's Keccak-f. Every check passes: the chip gives the PC's keys, signatures and permutation counts for both key types. The run took 326 s.
+
+  | | leanSphincs-f, b = 13 | leanSphincs, b = 10 |
+  |---|---|---|
+  | Key generation | 186.6 s | 23.3 s |
+  | The key from what is stored | 104 ms | 105 ms |
+  | Eight signatures: mean | 3.9 s | 10.2 s |
+  | slowest | 5.2 s | 15.9 s |
+  | At the signing rate, the mean count of 1,000 messages | 3.7 s | 12.4 s |
+  | Verification | 29 ms | 36 ms |
+
+- **The estimates of 2026-12-04 held for leanSphincs-f:** 3.1 minutes for a key (estimated 3.1 to 3.4) and 3.7 s for a signature at the mean count (estimated 4 to 4.5 s).
+- **The core's signer runs at 10,138 to 10,160 permutations per second,** faster than the rates the estimates used (8,400 to 8,630, leanVM's signer on 2026-11-24). leanSphincs' key took 23.3 s, as in the core check.
+- **Firmware 0.1.5** makes its leanSphincs-f key on both cores: about half of 186.6 s, as its progress note says (about 1.5 min). Not timed here.
+- **Not measured:** 0.1.5's own times on both cores; a second chip.
 
 ## Integration notes: Kernel v3.3
 
