@@ -17,8 +17,11 @@ open Jaune Blanc Blanc.Lift Blanc.Lift.WotsVerifierD6
 /-- The 32-byte calldata word at byte offset `k` (zero past the end), as a number. -/
 def cdWord (sevm : Sevm) (k : Nat) : Nat := (Sevm.dataWord sevm (Nat.toB256 k)).toNat
 
+/-- The program has no call-family instruction, so Blanc's lifting theorem holds on every fork. -/
+theorem noExec : ProgNoExec prog := progNoExec_of_all (by decide +kernel)
+
 theorem checks {sevm : Sevm} {pre post : Devm}
-    (image : sevm.code = code) (fork : CoveredFork sevm.benvStat.fork)
+    (image : sevm.code = code)
     (fresh : Exec.FreshEntry sevm pre) (hL : sevm.data.length < 2 ^ 64)
     (run : Exec 0 sevm pre (.ok post)) :
     sevm.value = 0 ∧
@@ -33,7 +36,7 @@ theorem checks {sevm : Sevm} {pre post : Devm}
     cdWord sevm 132 + cdWord sevm (cdWord sevm 132 + 4) + 36 ≤ sevm.data.length ∧
     1176 ≤ cdWord sevm (cdWord sevm 132 + 4) ∧
     (cdWord sevm (cdWord sevm 132 + 4) - 1176) % 24 = 0 := by
-  obtain ⟨f, hf, srun⟩ := lift_sound_noStateGas cert_check image fork.rules_stateGas_none run
+  obtain ⟨f, hf, srun⟩ := lift_sound_noExec cert_check image noExec run
   have hf0 : prog[0]? = some t_0000_c0 := rfl
   rw [hf0] at hf
   cases hf
