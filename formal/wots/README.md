@@ -57,6 +57,22 @@ Two behaviours of the contract that the specification keeps:
   it spills into the chain-index byte, and from level 65,536 into the index. This only matters for paths far longer
   than any caller accepts: the combined owner allows at most 40 levels. `fields_fit` states the bound.
 
+One behaviour that the specification cannot express, because it lies below it:
+- **The SHA-256 path ignores whether its precompile call succeeded.**
+  - **What a failed call does:** in a chain step the call writes its output over the value it reads (line 256), so a
+    failed call leaves the value where it was. That is a skipped step, which is what a forger wants: a value from a
+    later position passes for a lower digit.
+  - **Why it does not happen:** the precompile fails only when it runs out of gas, and the 63/64 rule then leaves the
+    caller too little gas to finish. Step 3 must state this as two explicit facts:
+    - gas only goes down within the call, and every later hash call costs at least as much as the failed one, so no
+      hash call succeeds after one has failed for gas;
+    - the rest of the function after any failed call costs more than the 1/64 of the gas that is left.
+  - **A chain without a precompile at address 2** is a separate case. There the call succeeds without writing, so
+    every "hash" is the old memory, and the result depends only on the tweaks. This fails closed: a stored root comes
+    from a signer that used real SHA-256, so it does not match.
+  - **Who this concerns:** neither case touches the deployed combined owner. It uses parameter set D6 (keccak256,
+    n = 24, w = 16, target sum 431), so a proof for keccak256 with a target sum already covers what is in use.
+
 ## Step 2: what is proved
 
 These theorems are in `Wots/Properties.lean`. Lean 4.22.0 and mathlib v4.22.0 check them.
