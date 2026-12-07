@@ -128,13 +128,17 @@ contract CombinedOwner is ICombinedOwner {
     /// burns what it was given, so it gets this much and not the rest of the transaction's gas.
     uint256 internal constant CHECKER_GAS = 50_000;
 
-    /// Packed WOTS parameter set (WotsVerifier.encodeParams)
+    /// WOTS parameter set D6 (WotsVerifier.encodeParams(24, 4, 0, 431): n = 24 bytes, w = 16, keccak256, target sum
+    /// 431), the only one WotsVerifierD6 checks; the implementation takes no other
+    uint256 internal constant PARAMS_D6 = 0x1af00000418;
+
+    /// Packed WOTS parameter set (WotsVerifier.encodeParams): D6
     uint256 public immutable PARAMS;
     /// Hash size in bytes (16 or 24)
     uint256 public immutable N;
     /// WOTS signature length for this parameter set
     uint256 internal immutable SIG_LEN;
-    /// Verifier of WOTS signatures and their tree paths (SharedWotsVerifier), shared by all owners
+    /// Verifier of WOTS signatures and their tree paths (WotsVerifierD6), shared by all owners
     IWotsVerifier public immutable WOTS_VERIFIER;
     /// This implementation's own address. In a member's proxy, which runs this code by DELEGATECALL, address(this) is
     /// the proxy's instead.
@@ -168,11 +172,11 @@ contract CombinedOwner is ICombinedOwner {
         uint16 generation;
     }
 
-    /// The implementation, for one WOTS parameter set. The members' main keys come with their proxies
+    /// The implementation, for WOTS parameter set D6 and WotsVerifierD6, which reverts for any other set: with
+    /// another, every one-time signature would count as invalid. The members' main keys come with their proxies
     /// (CombinedOwnerFactory).
     constructor(uint256 params, IWotsVerifier wotsVerifier) {
-        WotsVerifier.checkParams(params);
-        if (params & 0xff > 24 || address(wotsVerifier).code.length == 0) revert InvalidConfig();
+        if (params != PARAMS_D6 || address(wotsVerifier).code.length == 0) revert InvalidConfig();
         PARAMS = params;
         N = params & 0xff;
         SIG_LEN = WotsVerifier.sigBytes(params);
@@ -467,7 +471,7 @@ contract CombinedOwner is ICombinedOwner {
     }
 
     /// Whether `sig` ([WOTS signature][path]) is key `keyIndex`'s signature of `hash` under the packed tree `word`,
-    /// as the shared WOTS verifier computes it. The caller has checked the lengths; a call that reverts all the same
+    /// as the WOTS verifier computes it. The caller has checked the lengths; a call that reverts all the same
     /// counts as an invalid signature.
     function _wotsSigned(uint256 word, uint128 seed, uint256 keyIndex, bytes32 hash, bytes calldata sig)
         internal
