@@ -1,9 +1,9 @@
 // The check's sentences, separate from the page so that another checker can reuse them or write
 // its own. Plain strings: no markup. The typographic apostrophe is deliberate.
 
-import { type Address, formatUnits } from 'viem'
+import { type Address, formatUnits, isAddressEqual } from 'viem'
 import { chainById } from './chains'
-import { combinedHashBased, combinedUnknowns } from './combined'
+import { COMBINED_IMPLEMENTATION, combinedHashBased, combinedUnknowns } from './combined'
 import { nameOf } from './known'
 import type { Finding, FindingId } from './findings'
 import { exposingCount, nestedClass } from './model'
@@ -25,11 +25,12 @@ function combinedSchemes(f: Combined): string {
 function combinedEvidence(f: Combined): string {
   const by = (k: CombinedKey) => (k.verifierKind ? `checked by ${k.verifierKind.name} (${k.verifierKind.scheme})` : `checked by ${k.verifier}, a verifier this check doesn’t know`)
   const m = f.main
+  const which = isAddressEqual(f.implementation, COMBINED_IMPLEMENTATION) ? '' : ' (its first build, of 6 December 2026)'
   const out = [
-    `Its code is a Winterlock combined owner of the pinned implementation. Its main key, ${m.key.slice(0, 10)}…, is ${m.updates === 0 ? 'the one it was created with' : `the one it was updated to (${plural(m.updates, 'update')})`}, ${by(m)}.`,
+    `Its code is a Winterlock combined owner of the pinned implementation${which}. Its main key, ${m.key.slice(0, 10)}…, is ${m.updates === 0 ? 'the one it was created with' : `the one it was updated to (${plural(m.updates, 'update')})`}, ${by(m)}.`,
     f.devices.length === 0
       ? 'It has no device keys.'
-      : `${f.devices.length === 1 ? 'One device key' : `${f.devices.length} device keys`}: ${f.devices.map((d) => `device ${d.device}, ${by(d)}`).join('; ')}. Their one-time keys are checked by the implementation’s WOTS verifier.`,
+      : `${f.devices.length === 1 ? 'One device key' : `${f.devices.length} device keys`}: ${f.devices.map((d) => `device ${d.device}, ${by(d)}`).join('; ')}. Their one-time keys are checked by the implementation’s WOTS verifier, ${f.wotsVerifier}.`,
   ]
   const u = combinedUnknowns(f)
   if (u.checker) out.push(`Its main key names a checker, ${m.checker}: the checker’s answer counts as the main key’s signature, and this check doesn’t analyse it.`)

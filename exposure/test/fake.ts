@@ -3,7 +3,7 @@
 
 import { type Address, type Hex, concat, createPublicClient, custom, decodeFunctionData, encodeFunctionData, encodeFunctionResult, encodePacked, getAddress, keccak256, pad, parseAbi, size, toHex } from 'viem'
 import { PASSKEY_FACTORIES, PASSKEY_SHARED_SIGNER, SENTINEL, SLOTS } from '../src/lib/known'
-import { COMBINED_ABI, COMBINED_IMPLEMENTATION, combinedOwnerAddress, combinedRuntime } from '../src/lib/combined'
+import { COMBINED_ABI, COMBINED_BUILDS, type CombinedBuild, combinedOwnerAddress, combinedRuntime } from '../src/lib/combined'
 import { WINTERLOCK_VERSIONS, ownerAddress, proxyRuntime } from '../src/lib/winterlock'
 import { readFileSync } from 'node:fs'
 
@@ -165,15 +165,17 @@ export class FakeChain {
     key: Hex,
     o: {
       verifier?: Address
+      build?: CombinedBuild
       main?: { verifier: Address; key: Hex; checker?: Address; updates?: number; generation?: number }
       devices?: Record<number, { verifier: Address; key: Hex; generation?: number; active?: boolean }>
     } = {},
   ): Address {
     const verifier = o.verifier ?? ADAPTER_F
+    const build = o.build ?? COMBINED_BUILDS[0]
     const main = o.main ?? { verifier, key }
     const zero = '0x0000000000000000000000000000000000000000'
-    return this.set(combinedOwnerAddress(verifier, key), {
-      code: combinedRuntime(COMBINED_IMPLEMENTATION, verifier, key),
+    return this.set(combinedOwnerAddress(verifier, key, build), {
+      code: combinedRuntime(build.implementation, verifier, key),
       call: (data) => {
         const { functionName, args } = decodeFunctionData({ abi: COMBINED_ABI, data })
         if (functionName === 'mainKey')

@@ -10,6 +10,8 @@
 // key's signature (an EIP-8141 claim); the main key certifies up to three device keys, each with a
 // verifier of its own. Their one-time keys are checked by the implementation's WOTS verifier, which
 // the implementation pins. So the check reads mainKey() and devices(1..3) and judges each verifier.
+// Two builds: the app's since 2026-12-07, whose one-time keys WotsVerifierD6 checks, and the first,
+// with the shared WOTS verifier, for the owners the app made before.
 // It knows the verifiers the app uses: the adapter of the leanSphincs-f verifier, a CREATE2
 // deployment of pinned creation code (test/combined.test.ts derives its address).
 
@@ -17,9 +19,30 @@ import { type Address, type Hex, getAddress, getContractAddress, isAddressEqual,
 import type { OwnerFacts } from './types'
 import type { WinterlockKeyType } from './winterlock'
 
-/** The pinned contracts (core/src/combined.rs), the same on every chain. */
-export const COMBINED_IMPLEMENTATION: Address = '0x85c416d75C20258Eb33450417AA54c81E86C74cC'
-export const COMBINED_FACTORY: Address = '0x5625B9e35a443A6c4D9c39c42E8b7A3105128d53'
+/** A build of the combined owner: its implementation, its factory, and the WOTS verifier the
+ * implementation pins for one-time keys. */
+export interface CombinedBuild {
+  implementation: Address
+  factory: Address
+  wotsVerifier: { name: string; address: Address }
+}
+
+/** The pinned contracts (core/src/combined.rs), the same on every chain: the current build first,
+ * then the first build (2026-12-06, the app's owners until 2026-12-07). */
+export const COMBINED_BUILDS: readonly CombinedBuild[] = [
+  {
+    implementation: '0x60F7EB18d4472D51A4B2B5849c57c98868E689aC',
+    factory: '0xa0c4090e3e9aC466F3BFE57C74173691C67c9EEc',
+    wotsVerifier: { name: 'WotsVerifierD6', address: '0x23D0171DBC4384F61Ac31e66D53c107D494580D5' },
+  },
+  {
+    implementation: '0x85c416d75C20258Eb33450417AA54c81E86C74cC',
+    factory: '0x5625B9e35a443A6c4D9c39c42E8b7A3105128d53',
+    wotsVerifier: { name: 'SharedWotsVerifier', address: '0x272138c7D3b508bd510bE5166fbE2461561e410D' },
+  },
+]
+export const COMBINED_IMPLEMENTATION: Address = COMBINED_BUILDS[0].implementation
+export const COMBINED_FACTORY: Address = COMBINED_BUILDS[0].factory
 
 export interface CombinedVerifier {
   name: string
@@ -50,23 +73,24 @@ export function combinedRuntime(implementation: Address, verifier: Address, key:
   return `0x${CLONE_HEAD}${hex(implementation)}${CLONE_TAIL}${hex(verifier)}${hex(key)}`
 }
 
-/** CombinedOwnerFactory.predict(verifier, key) with the pinned contracts. */
-export function combinedOwnerAddress(verifier: Address, key: Hex): Address {
-  const init: Hex = `0x61${OWNER_CODE_BYTES.toString(16).padStart(4, '0')}${INIT_HEAD}${hex(combinedRuntime(COMBINED_IMPLEMENTATION, verifier, key))}`
-  return getContractAddress({ opcode: 'CREATE2', from: COMBINED_FACTORY, salt: key, bytecodeHash: keccak256(init) })
+/** CombinedOwnerFactory.predict(verifier, key) with a build's contracts (the current one unless given). */
+export function combinedOwnerAddress(verifier: Address, key: Hex, build: CombinedBuild = COMBINED_BUILDS[0]): Address {
+  const init: Hex = `0x61${OWNER_CODE_BYTES.toString(16).padStart(4, '0')}${INIT_HEAD}${hex(combinedRuntime(build.implementation, verifier, key))}`
+  return getContractAddress({ opcode: 'CREATE2', from: build.factory, salt: key, bytecodeHash: keccak256(init) })
 }
 
-/** The first main key (verifier, key) if `code` is a combined owner of the pinned implementation at
- * `address`, or null. An update since doesn't change the code: the main key now is mainKey()'s. */
-export function combinedOwnerOf(address: Address, code: Hex): { verifier: Address; key: Hex } | null {
+/** The first main key (verifier, key) and the build if `code` is a combined owner of a pinned
+ * implementation at `address`, or null. An update since doesn't change the code: the main key now is
+ * mainKey()'s. */
+export function combinedOwnerOf(address: Address, code: Hex): { verifier: Address; key: Hex; build: CombinedBuild } | null {
   const c = hex(code)
   if (c.length !== OWNER_CODE_BYTES * 2) return null
   const verifier = getAddress(`0x${c.slice(ARGS_OFFSET * 2, ARGS_OFFSET * 2 + 40)}`)
   const key: Hex = `0x${c.slice(ARGS_OFFSET * 2 + 40)}`
   if (/^0x0{40}$/.test(verifier) || /^0x0{64}$/.test(key)) return null
-  if (c !== hex(combinedRuntime(COMBINED_IMPLEMENTATION, verifier, key))) return null
-  if (!isAddressEqual(combinedOwnerAddress(verifier, key), address)) return null
-  return { verifier, key }
+  const build = COMBINED_BUILDS.find((b) => c === hex(combinedRuntime(b.implementation, verifier, key)))
+  if (!build || !isAddressEqual(combinedOwnerAddress(verifier, key, build), address)) return null
+  return { verifier, key, build }
 }
 
 /** CombinedOwner's views that the check reads (contracts/src/safe/ICombinedOwner.sol). */

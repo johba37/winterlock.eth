@@ -41,11 +41,14 @@ export type OwnerFacts =
   | { kind: 'delegated-key'; nonce: number; delegate: Address; published?: string }
   /** A Winterlock owner: owner v3 (either stateless key type), or the earlier owners v2 and v1. */
   | { kind: 'winterlock'; version: 1 | 2 | 3; keyType: 'leanSphincs' | 'leanSphincs-f'; memberKey: Hex }
-  /** A combined owner (combined.ts): its main key now, which an update may have replaced, with the
-   * checker it names for claims (zero when none) and its count of updates; and its active device
-   * keys (devices 1 to 3). Each key's `verifierKind` names its verifier when the check knows it. */
+  /** A combined owner (combined.ts): the implementation of its build and the WOTS verifier that
+   * implementation pins; its main key now, which an update may have replaced, with the checker it
+   * names for claims (zero when none) and its count of updates; and its active device keys (devices
+   * 1 to 3). Each key's `verifierKind` names its verifier when the check knows it. */
   | {
       kind: 'combined'
+      implementation: Address
+      wotsVerifier: string
       main: CombinedKey & { checker: Address; updates: number }
       devices: (CombinedKey & { device: number })[]
     }

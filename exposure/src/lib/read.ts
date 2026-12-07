@@ -6,7 +6,7 @@
 
 import { type Address, type Hex, type PublicClient, createPublicClient, custom, getAddress, isAddressEqual, keccak256, parseAbi, sliceHex } from 'viem'
 import type { Token } from './chains'
-import { COMBINED_ABI, COMBINED_DEVICES, combinedOwnerOf, combinedVerifierOf } from './combined'
+import { COMBINED_ABI, COMBINED_DEVICES, type CombinedBuild, combinedOwnerOf, combinedVerifierOf } from './combined'
 import { publishedKey } from './devkeys'
 import { PASSKEY_FACTORIES, PASSKEY_SHARED_SIGNER, PROXY_CODE_HASHES, SENTINEL, SLOTS, officialSingleton } from './known'
 import { changesFor, classify, rotationOf, verdictOf } from './model'
@@ -287,7 +287,7 @@ async function readBalances(ctx: Context, address: Address): Promise<Balances | 
 }
 
 /** A combined owner's main key now and its active device keys, read at the context's block. */
-async function readCombined(ctx: Context, owner: Address): Promise<OwnerFacts> {
+async function readCombined(ctx: Context, owner: Address, build: CombinedBuild): Promise<OwnerFacts> {
   const { client, blockNumber } = ctx
   const [main, ...devices] = await Promise.all([
     settled(client.readContract({ address: owner, abi: COMBINED_ABI, functionName: 'mainKey', blockNumber })),
@@ -303,6 +303,8 @@ async function readCombined(ctx: Context, owner: Address): Promise<OwnerFacts> {
   }
   return {
     kind: 'combined',
+    implementation: build.implementation,
+    wotsVerifier: build.wotsVerifier.name,
     main: { verifier: getAddress(verifier), verifierKind: combinedVerifierOf(verifier), key, generation, checker: getAddress(checker), updates: Number(updates) },
     devices: active,
   }
@@ -325,7 +327,8 @@ async function readOwner(ctx: Context, safe: Address, owner: Address, depth: num
   if (c.length === 2 + 23 * 2 && c.startsWith('0xef0100')) return { kind: 'delegated-key', nonce: nonce.value, delegate: getAddress(`0x${c.slice(8)}`), ...flag }
   const winterlock = winterlockOwnerOf(owner, c)
   if (winterlock) return { kind: 'winterlock', ...winterlock }
-  if (combinedOwnerOf(owner, c)) return readCombined(ctx, owner)
+  const combined = combinedOwnerOf(owner, c)
+  if (combined) return readCombined(ctx, owner, combined.build)
   const standard = standardOwnerOf(c)
   if (standard) {
     const vc = await settled(client.getCode({ address: standard.verifier, blockNumber }))

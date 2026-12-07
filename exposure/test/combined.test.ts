@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { type Hex, concat, encodeAbiParameters, getAddress, getContractAddress, keccak256, toHex } from 'viem'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { COMBINED_FACTORY, COMBINED_IMPLEMENTATION, COMBINED_VERIFIERS, combinedOwnerAddress, combinedOwnerOf, combinedRuntime } from '../src/lib/combined'
+import { COMBINED_BUILDS, COMBINED_FACTORY, COMBINED_IMPLEMENTATION, COMBINED_VERIFIERS, combinedOwnerAddress, combinedOwnerOf, combinedRuntime } from '../src/lib/combined'
 import { ownerEvidence } from '../src/lib/explain'
 import { safeFindings } from '../src/lib/findings'
 import { checkSafe } from '../src/lib/read'
@@ -23,6 +23,8 @@ describe('recognising a combined owner', () => {
   it('pins the same contracts as the core', () => {
     expect(getAddress(fx.implementation)).toBe(COMBINED_IMPLEMENTATION)
     expect(getAddress(fx.factory)).toBe(COMBINED_FACTORY)
+    expect(getAddress(fx.wotsVerifier)).toBe(COMBINED_BUILDS[0].wotsVerifier.address)
+    expect(COMBINED_BUILDS.map((b) => b.wotsVerifier.name)).toEqual(['WotsVerifierD6', 'SharedWotsVerifier'])
     expect(getAddress(fx.adapter)).toBe(ADAPTER_F)
     expect(Object.keys(COMBINED_VERIFIERS)).toEqual([fx.adapter.toLowerCase()])
   })
@@ -38,7 +40,24 @@ describe('recognising a combined owner', () => {
     expect(owner).toBe(getAddress(fx.owner))
     const code = combinedRuntime(COMBINED_IMPLEMENTATION, ADAPTER_F, KEY)
     expect((code.length - 2) / 2).toBe(97)
-    expect(combinedOwnerOf(owner, code)).toEqual({ verifier: ADAPTER_F, key: KEY })
+    expect(combinedOwnerOf(owner, code)).toEqual({ verifier: ADAPTER_F, key: KEY, build: COMBINED_BUILDS[0] })
+  })
+
+  it('knows the first build: the owner of the same key there, with its own code and address', () => {
+    const first = COMBINED_BUILDS[1]
+    const owner = combinedOwnerAddress(ADAPTER_F, KEY, first)
+    expect(owner).not.toBe(getAddress(fx.owner))
+    const code = combinedRuntime(first.implementation, ADAPTER_F, KEY)
+    expect(combinedOwnerOf(owner, code)).toEqual({ verifier: ADAPTER_F, key: KEY, build: first })
+    // a build's code at the other build's address
+    expect(combinedOwnerOf(getAddress(fx.owner), code)).toBeNull()
+    expect(combinedOwnerOf(owner, combinedRuntime(COMBINED_IMPLEMENTATION, ADAPTER_F, KEY))).toBeNull()
+  })
+
+  it('the first build’s owner of the Sepolia trial’s main key, as its factory predicted it (2026-12-06)', () => {
+    const main: Hex = '0xfcc7e5fc494dc3f6122bf4d88fd5e45b716fbf2752686708ef0a7124b552b789'
+    expect(combinedOwnerAddress(ADAPTER_F, main, COMBINED_BUILDS[1])).toBe('0xF0d7eDA301c266c7AC3BCd570305D3B39104EB0e')
+    expect(combinedOwnerAddress(ADAPTER_F, main)).toBe('0x660a98F4aCC6000f02d3F4B225EbB7aDf2bC0198')
   })
 
   it('refuses other code and other addresses', () => {
@@ -51,7 +70,7 @@ describe('recognising a combined owner', () => {
     // another verifier gives another address
     const other = combinedRuntime(COMBINED_IMPLEMENTATION, addr('verifier'), KEY)
     expect(combinedOwnerOf(owner, other)).toBeNull()
-    expect(combinedOwnerOf(combinedOwnerAddress(addr('verifier'), KEY), other)).toEqual({ verifier: addr('verifier'), key: KEY })
+    expect(combinedOwnerOf(combinedOwnerAddress(addr('verifier'), KEY), other)).toEqual({ verifier: addr('verifier'), key: KEY, build: COMBINED_BUILDS[0] })
   })
 })
 
@@ -83,12 +102,28 @@ describe('reading a combined owner', () => {
     ])
     expect(combined(r, 0)).toEqual({
       kind: 'combined',
+      implementation: COMBINED_IMPLEMENTATION,
+      wotsVerifier: 'WotsVerifierD6',
       main: { verifier: ADAPTER_F, verifierKind: { name: 'StatelessVerifierAdapter for LeanSphincsFAsm', scheme: 'leanSphincs-f' }, key: KEY, generation: 0, checker: '0x0000000000000000000000000000000000000000', updates: 0 },
       devices: [{ device: 1, verifier: ADAPTER_F, verifierKind: { name: 'StatelessVerifierAdapter for LeanSphincsFAsm', scheme: 'leanSphincs-f' }, key: DEVICE_KEY, generation: 1 }],
     })
     expect(r.verdict.kind).toBe('protected')
     expect(ways(r)).toEqual([])
-    expect(ownerEvidence(r.owners[0].facts, chain.chainId)).toContain('it signs with hash-based keys only')
+    const e = ownerEvidence(r.owners[0].facts, chain.chainId)
+    expect(e).toContain('it signs with hash-based keys only')
+    expect(e).toContain('combined owner of the pinned implementation. ')
+    expect(e).toContain('checked by the implementation’s WOTS verifier, WotsVerifierD6.')
+  })
+
+  it('an owner of the first build: hash-based too, its build named', async () => {
+    const o = chain.combined(KEY, { build: COMBINED_BUILDS[1], devices: { 1: { verifier: ADAPTER_F, key: DEVICE_KEY } } })
+    chain.safe(SAFE, { owners: [o], threshold: 1 })
+    const r = await run()
+    expect(r.owners[0].class).toBe('hash-based')
+    expect([combined(r, 0).implementation, combined(r, 0).wotsVerifier]).toEqual([COMBINED_BUILDS[1].implementation, 'SharedWotsVerifier'])
+    const e = ownerEvidence(r.owners[0].facts, chain.chainId)
+    expect(e).toContain('of the pinned implementation (its first build, of 6 December 2026)')
+    expect(e).toContain('WOTS verifier, SharedWotsVerifier.')
   })
 
   it('a revoked device doesn’t count', async () => {
