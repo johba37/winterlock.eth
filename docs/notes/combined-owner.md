@@ -48,7 +48,7 @@ Device certificates and revocations bind the main key's generation as well as th
 
 **4. The first main key may be the app's leanSphincs-f key.** The factory deploys the owner with the adapter and the phrase's leanSphincs-f key as its first main key. The tests move it to the protocol key type (leanVM's leanSPHINCS) both with and without a reset, on Safe v1.4.1 and v1.5.0.
 
-**5. WotsVerifier stays unchanged.** The owner calls the shared WOTS verifier exactly as v2 does, with the same encoding, the same parameter set and the same tree layout. Since 2026-12-07 it calls WotsVerifierD6 instead (docs/decisions.md, "2026-12-07: the combined owner on WotsVerifierD6"). WotsVerifierD6 has the same interface and gives the same root for parameter set D6, the only set the implementation takes. It was written so that its bytecode can be proved correct (branch `formal-wots`).
+**5. WotsVerifier stays unchanged.** The owner calls the shared WOTS verifier exactly as v2 does, with the same encoding, the same parameter set and the same tree layout. Since 2026-12-07 it calls WotsVerifierD6 instead (docs/decisions.md, "2026-12-07: the combined owner on WotsVerifierD6"), in its third version, v3, since the same day ("2026-12-07: WotsVerifierD6 v3 under the combined owner"). WotsVerifierD6 has the same interface and gives the same root for parameter set D6, the only set the implementation takes. It was written so that its bytecode can be proved correct. For v3's bytes, `formal/wots-evm` (branch `formal-wots`) proves that every successful call returns the specification's root, and that every call that passes the input checks succeeds, at 49,843 gas plus 261 per path level. The verifier computes the root; the owner compares it, and the proof doesn't cover the owner.
 
 ## Other choices
 
@@ -77,7 +77,7 @@ Device certificates and revocations bind the main key's generation as well as th
   - one word each for the checker and the key;
   - two words per device: its key, and its verifier, active flag and generation;
   - one word per Safe and device for its tree, as in v2.
-- **What an audit would cover:** this owner and its factory, `WotsVerifierD6` (whose bytecode the proof on branch `formal-wots` is about), and one stateless verifier with the adapter (leanSphincs-f). The protocol's verifier joins when a main key moves to it.
+- **What an audit would cover:** this owner and its factory, `WotsVerifierD6` v3 (whose bytecode the proof in `formal/wots-evm`, branch `formal-wots`, is about), and one stateless verifier with the adapter (leanSphincs-f). The protocol's verifier joins when a main key moves to it.
 
 ## Limits
 

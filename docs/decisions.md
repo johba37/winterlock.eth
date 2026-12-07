@@ -2319,6 +2319,34 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - the app's first transaction right after its gas account is funded can meet the same lag. The message it shows, viem's "Transaction creation failed.", doesn't say so;
   - the proof covers WotsVerifierD6's bytecode, not the owner.
 
+**2026-12-07: WotsVerifierD6 v3 under the combined owner** (`contracts/src/WotsVerifierD6.sol`, `contracts/script/DeployCombinedOwner.s.sol`; `core/src/combined.rs`; `signer/winterlock_signer/combined.py`, `contracts.json`; `app/src/lib/board-flows.ts`, `db.ts`; `hardware/board-signer/logic/src/board.rs`, `keys.rs`; `exposure/src/lib/combined.ts`; tests `contracts/test/WotsVerifierD6.t.sol`, `core/tests/combined.rs`, `hardware/board-signer/logic/tests/flows.rs`, `exposure/test/combined.test.ts`, `live.test.ts`; branch `combined-d6v3`)
+
+- **Decided by the user (2026-12-07):** new bytes, a new deployment and new owner addresses are fine if they make the proof of the verifier's gas easier. The verifier's third version (v3, from `formal-wots` at `cb91d06`) changes WotsVerifierD6 so that every loop iteration costs the same gas:
+  - memory is expanded to its final size before the loops (`mstore(0x680, 0)`);
+  - a digest that misses the target sum takes its digits from one word chosen by arithmetic, without a branch. They add up to 431 too, so a miss costs what a hit costs;
+  - the climb stores the node and its sibling at addresses computed from the index bit, without a branch.
+- **The bytes:** 1,013 bytes of runtime code, sha256 `98a8acfc1e71d80a20ffbbc9560c8f60ae357317f8cce05b7461f764e1d6ae14`, with the repository's compiler settings. The selector, the calldata and the results are unchanged. `formal/wots-evm` proves on these bytes that every successful call returns the specification's root (`WotsEvm.returns`), and that every call that passes the input checks succeeds and uses exactly 49,843 + 261 gas per path level (`WotsEvm.succeeds`). The proof covers the verifier, not the owner: the verifier computes a root, and the owner compares it.
+- **On Sepolia (2026-12-07),** through the deterministic deployment proxy with the salt `keccak256("Winterlock.wots-verifier-d6.v3")`:
+  - WotsVerifierD6 v3 `0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2` (1,776,766 gas). The wl-lean session checked that its code equals the proved runtime and recomputed the address;
+  - the implementation `0xCD9685C872d2a9BBB66d45177504f0e7F4dA1106` (13,752,582 gas; `PARAMS` D6, `WOTS_VERIFIER` v3), the factory `0xAac3ef1FA8e9F5bCd2Ec9B781A40688dbE2eC9c9` (2,865,256) and the owner of the trial's main key `0xCdC9AAd9bA5997e979e97C9fef6C8dC1F7E87d0D` (369,233). The core's tests take their digests, the tree seed and the proxy's code from that owner.
+  - The build on the first version (`0x23D0…80D5`, implementation `0x60F7…89aC`) was only used by the live runs' Safes. Nothing refers to it any more.
+- **Gas** (Forge, warm, a real signature, with the call): 53,760 / 58,340 / 63,731 at path lengths 3 / 20 / 40, against v1's 55,215 / 59,999 / 65,630 and SharedWotsVerifier's 56,083 / 61,189 / 67,201. Inside the verifier, a real and a dummy signature cost the same: 50,626 at path 3 and 55,063 at path 20, as the proof says. An estimate made with a dummy therefore covers the real signature exactly.
+- **What moved with it:**
+  - the core's pins, the forge fixture, the Python signer's pins (at `743c925`) and the app's local chain;
+  - **firmware 0.1.7:** the member key of 0.1.5 and 0.1.6, with the new owner. A board set up by 0.1.5 or 0.1.6 shows "Older firmware" ("Made by firmware before 0.1.7, for another owner.") once its PIN is in, and gets the new owner when it is erased and recovered from its 24 words. 0.1.6 ran only in tests and was never released;
+  - **the app** needs firmware 0.1.7. Its key store keeps the name `owners-4`: only unpublished builds from `c6b07f2` wrote it, on the first version. The published build (`2826e6a`, `owners-3`) stays the earlier build that the app links to;
+  - **the exposure check** knows the v3 build in place of the first-version one, and the first build (2026-12-06) as before.
+- **Checks:**
+  - **Contracts:** the whole forge suite passes (546 tests). `WotsVerifierD6.t.sol` now requires a dummy and a real signature to cost the same, within 2 gas measured from the test.
+  - **Core, Python and vectors:** the core's tests, `CombinedCore.t.sol`, the Python signer (200), the board's known answers regenerated with `lsfk` at 61b63f1.
+  - **The board:** its logic tests; in QEMU, `qemu_flows.py` on the 0.1.7 images (46 s), and `qemu_update.py --other-owner` from a 0.1.5 test image (35 s) and from a 0.1.6 one (36 s); `anvil_e2e.py`: enrol 210,670 gas, a transfer 224,916, a nested approval.
+  - **The app:** 110 unit tests and the type check; 26 e2e tests on anvil, `serial.spec.ts` against the 0.1.7 test image among them.
+  - **Live on Sepolia** (`live.spec.ts`, 15 steps, throwaway keys): member A's owner `0xd2Fa132B6506914Fa75DE683920f96359E662692`, on the v3 implementation, in a 2-of-3 SafeL2 v1.4.1, `0x939253504030faaA5ccDf1545b0F63195A806f9c`, with an owner v2 member (the Python signer) and an ECDSA test key. Every step passed. Transfers cost 310,588 to 310,646 gas, about 1,600 less than on the first version (312,197 to 312,253). The owner, the certificates, the enrolments, the revocation and pairing again cost what they did. The run spent 0.0025 ETH, the value it moved included. The funding account first got 0.005 Sepolia ETH from the deployer (`0x91eafb75c931eb9c1bb1b85fbe7a1c5c18c66035566243bfb3cdad9769de8813`).
+  - **The exposure check:** type checks, 212 offline tests, the live test (it finds `0xd2Fa…2692` hash-based and its Safe protected, and the first build's owner as before) and 12 e2e tests.
+- **Not done:**
+  - the merges of `combined-d6v3` and `formal-wots`, and publishing the app and the check;
+  - the user's board, set up on 0.1.5: it needs 0.1.7, then an erase and a recovery from its words, and its Safes need the new owner added.
+
 ## Integration notes: Kernel v3.3
 
 These come from `contracts/test/integration/KernelWinterlock.t.sol`, which has 13 tests.
