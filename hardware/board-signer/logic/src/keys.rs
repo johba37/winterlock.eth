@@ -31,6 +31,11 @@
 //! combined owner; 0.1.4 made a leanSphincs member key for WinterlockOwner v2. Such a board shows
 //! "Older firmware" too, and recovering from its 24 words gives it this firmware's key and owner.
 //!
+//! Since 0.1.6 (2026-12-07) the combined owner checks one-time signatures with WotsVerifierD6, so
+//! its implementation, its factory and every owner address moved: the same seed gives 0.1.5's
+//! member key, with another owner and so other trees. A board set up by 0.1.5 shows "Older
+//! firmware" as well; erased and recovered from its 24 words it gets the new owner.
+//!
 //! The PIN's check value is here too, since it is the only other hash of a secret the board keeps.
 
 use winterlock_core::abi::label_hash;
