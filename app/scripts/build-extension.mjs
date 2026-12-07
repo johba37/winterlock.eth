@@ -14,7 +14,7 @@ const manifest = JSON.parse(readFileSync('extension/manifest.json', 'utf8'))
 let commit = 'unknown'
 try {
   commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim()
-  if (execFileSync('git', ['status', '--porcelain', '--', '.'], { encoding: 'utf8' }).trim()) commit += '+changes'
+  if (execFileSync('git', ['status', '--porcelain', '--untracked-files=no', '--', '.'], { encoding: 'utf8' }).trim()) commit += '+changes'
 } catch {
   /* not a checkout */
 }
