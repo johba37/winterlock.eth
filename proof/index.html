@@ -226,7 +226,7 @@ footer a { color: var(--slate); }
 
   <section aria-labelledby="h-pieces">
     <h2 id="h-pieces">The eight pieces</h2>
-    <p class="intro">Together they are the contracts of the combined owner, the Safe owner Winterlock's testnet app sets up: a main key from the recovery phrase, device keys, and one-time keys for transactions. Safe's own contracts, any other verifier or checker a later update of the main key may name, the signing devices and the app are not part of this puzzle.</p>
+    <p class="intro">Together they are the contracts of the combined owner, the Safe owner Winterlock's testnet app sets up: a main key from the recovery phrase, device keys, and one-time keys for transactions. Safe's own contracts, any other verifier or checker that a later update or device certificate may name, the signing devices and the app are not part of this puzzle.</p>
     <ul class="pieces" id="list"></ul>
   </section>
 
@@ -304,7 +304,7 @@ lake env lean test/axioms.lean</code></pre>
 {
   const pieces = [
     { id: "spec", t: "Specification", s: "5 properties", h: "The specification of the one-time verifier, and five properties of it", ok: true,
-      body: "Our specification in Lean of what the one-time verifier computes: WOTS+ chains with a target sum, a leaf, and a Merkle path. A specification can't be proved; these five properties of it are.\n\nWhen two digests both hit the target sum and their digits differ, each has a digit below the other's on some chain. So making one's signature from the other's needs a value earlier on a chain, which hashing further does not give. Equal digits mean equal digests, in the bytes the verifier keeps. Every digest takes the same number of hashing steps, valid signature or not. Different positions in the chains get different tweaks, and the values a verification uses fit the tweak's fields.\n\nThese are properties of the encoding. None is a security proof.",
+      body: "Our specification in Lean of what the one-time verifier computes: WOTS+ chains with a target sum, a leaf, and a Merkle path. A specification can't be proved; these five properties of it are.\n\nWhen two digests both hit the target sum and their digits differ, each has a digit below the other's on some chain. So making one's signature from the other's needs a value earlier on a chain, which hashing further does not give. Equal digits mean equal digests, in the bytes the verifier keeps. With a target sum, as D6 has, every digest takes the same number of chain steps, whether it hits the sum or not. Different positions in the chains get different tweaks, and the values a verification uses fit the tweak's fields.\n\nThese are properties of the encoding. None is a security proof.",
       thm: "formal/wots: Wots/Spec.lean; Wots/Properties.lean: no_domination, trunc_eq_of_codeword_eq, steps_constant, tweak_injective, fields_fit" },
     { id: "answer", t: "One-time verifier", s: "matches its specification", h: "One-time verifier: it returns what the specification gives", ok: true,
       body: "For the 1,013 bytes on Sepolia: every call that returns passed all of the verifier's input checks, and returns the value the specification gives for that input.",
@@ -313,7 +313,7 @@ lake env lean test/axioms.lean</code></pre>
       body: "Under the rules from Shanghai on, every call that passes the input checks and has enough gas runs to the end and uses exactly 49,843 gas plus 261 per Merkle level inside the verifier.",
       thm: "WotsEvm.succeeds" },
     { id: "keys", t: "Key verifier", s: "leanSphincs-f", h: "The key verifier (leanSphincs-f) and its adapter", ok: false,
-      body: "The app's main keys and device keys are leanSphincs-f keys, a hash-based scheme of the SPHINCS family. It is not EIP-8141's leanSPHINCS, which has other parameters. Their signatures are checked by Nicolas Consigny's verifier for it, 3,890 bytes, copied without changes from his SPHINCs- repository, through a 371-byte adapter of ours. A proof would need a specification of the scheme, and a proof like the one-time verifier's for both contracts." },
+      body: "The app's main keys and device keys are keys of leanSphincs-f, a hash-based scheme of the SPHINCS family. It is not EIP-8141's leanSPHINCS, which has other parameters. Their signatures are checked by Nicolas Consigny's verifier for it, 3,890 bytes, copied without changes from the SPHINCs- repository, through a 371-byte adapter of ours. A proof would need a specification of the scheme, and a proof like the one-time verifier's for both contracts." },
     { id: "sigs", t: "Owner", s: "signatures", h: "The owner: which signatures count", ok: false,
       body: "What Safe asks the owner: does this signature count? A one-time signature should count only for the Safe transaction it signed, bound to the Safe's nonce, from an enrolled tree of an active device. A message counts with a key's signature, or when the Safe has approved it on-chain. Once an update has named a checker contract, the main key's signature may also be a claim that the checker confirms (EIP-8141)." },
     { id: "update", t: "Owner", s: "main key", h: "The owner: replacing the main key", ok: false,
@@ -321,7 +321,7 @@ lake env lean test/axioms.lean</code></pre>
     { id: "devices", t: "Owner", s: "devices, trees", h: "The owner: devices and their trees", ok: false,
       body: "Device keys, certified and revoked by the main key: an old certificate can't come back, and what a device signed counts only while it is active at the generation it signed under. A tree of one-time keys is stored only with a certificate of its device's key, and within a generation its start nonces only grow." },
     { id: "factory", t: "Factory, proxy", s: "addresses", h: "The factory and the proxy: each owner at its address", ok: false,
-      body: "Each person's owner is a 97-byte proxy with its first main key and that key's verifier appended, created by the factory with CREATE2 at the address that key gives. It runs the one implementation's code." }
+      body: "Each person's owner is a 97-byte proxy: 45 bytes of code, then its first main key and that key's verifier. The factory creates it with CREATE2, at an address that follows from those two and the factory. It runs the one implementation's code." }
   ];
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
