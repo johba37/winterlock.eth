@@ -2274,6 +2274,24 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
 - **Firmware 0.1.5** makes its leanSphincs-f key on both cores: about half of 186.6 s, as its progress note says (about 1.5 min). Not timed here.
 - **Not measured:** 0.1.5's own times on both cores; a second chip.
 
+**2026-12-07: freeze or fork, a page for users** (`freeze-or-fork/index.html`; branch `freeze-or-fork`)
+
+- **Why:** a page to share with worried users that answers "what happens to my ETH, and where should it wait?" in one screen.
+- **Decided by the user (2026-12-07):**
+  - **A tree:** Ethereum at the top, two branches, the freeze and the fork, each opening for more, and both ending at the same place: a Safe with hash-based owners.
+  - **The fork is the planned protocol fork** (EIP-8141, scheduled for Hegotá), as the owners use the word ("before the fork, after the fork"). It is not a chain split: nobody in EIP-8425's discussion raises one.
+  - **The ending is a destination, not an order:** the owners are on test networks and unaudited, so the page says where both lines end and what to do before either, and repeats "Don't move funds to them yet."
+  - **A sign-up call to action** for release news.
+- **The page:**
+  - The short answer first: ethereum.org's own ("For now, there is nothing you need to do"), then which way comes first, then where both end.
+  - The tree is drawn as track, two rails as in the mark, splitting at "Which comes first?" and joining at the destination. The branches are `<details>`, so they open without script. On narrow screens the track becomes one line and the branches stack, with "or" between them.
+  - The destination says what was tested: the freeze on Safe v1.4.1 and v1.5.0 with hash-based owners, and the combined owner's move to the protocol's key type on Sepolia, with a stand-in for the protocol's check.
+  - "Before either happens": the check, the recovery phrase (the freeze's only way back), and the sign-up.
+  - "What's being discussed", as of 7 December 2026, each item from a primary source: the Foundation's goal of 2 December, frame transactions in Hegotá, EIP-8425 and its discussion, EIP-8298, dormant accounts.
+  - The check's words apply: no "safe" or "secure", no urgency, no dates for a break. "Freeze or fork" takes "The freeze"'s place in the masthead; the freeze page stays linked from this page and from the check box.
+- **The sign-up channel: a Telegram announcement channel.** It is a link, so the site still loads nothing from other servers and keeps no list of addresses. Email needs a form service and consent handling; Discord suits conversation more than announcements, and its direct messages are where impersonators work.
+- **Not done:** the channel itself. The button points to `#todo-telegram-channel` until it exists. The page has not been looked at in a browser yet.
+
 ## Integration notes: Kernel v3.3
 
 These come from `contracts/test/integration/KernelWinterlock.t.sol`, which has 13 tests.
