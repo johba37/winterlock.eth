@@ -50,4 +50,7 @@ and Blanc's heavier files take several GiB each.
 
 **Measured on one host, one file at a time, inside a 10 GiB cgroup:**
 - the Blanc and Jaune files under the certificate check: 9 minutes, peak 2.5 GiB for the whole cgroup;
-- `WotsD6.Check`: 7 seconds.
+- `WotsD6.Check`: 7 seconds;
+- Blanc's execution and loop toolkit (`Blanc.Lift.Sound`, `Exact`, `ExactWalk`, `Loop`, `WalkKitSupport`), 129 more
+  files: 6 minutes;
+- largest resident size of a single Lean process: 2.0 GiB, shared library files included.
