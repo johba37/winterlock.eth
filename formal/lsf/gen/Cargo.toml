@@ -1,0 +1,16 @@
+[package]
+name        = "lsf-gen"
+version     = "0.1.0"
+edition     = "2024"
+description = "Cases for the differential test of the leanSphincs-f specification (formal/lsf): calls with the Rust core's verdicts."
+license     = "MIT"
+publish     = false
+
+[dependencies]
+winterlock-core = { path = "../../../core" }
+
+# Its own workspace, Cargo.lock and target/, outside the root workspace.
+[workspace]
+
+[profile.release]
+opt-level = 3
