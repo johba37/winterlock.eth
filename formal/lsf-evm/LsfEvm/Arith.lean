@@ -239,7 +239,7 @@ syntax "norm_words" (Lean.Parser.Tactic.location)? : tactic
 macro_rules
   | `(tactic| norm_words $[$loc]?) =>
     `(tactic| simp (disch := first | omega | (simp only [List.length_cons, List.length_nil]; omega)) only [lit_eq, Bytes.toNat, Bytes.toNat.aux, toNat_toB256', add_eq, mul_eq, shl_eq, shr_eq, and_eq,
-    sub_eq, dataWord_eq, keccak_eq, byte_eq, eqCheck_eq, ltCheck_eq, List.length_cons, List.length_nil,
+    sub_eq, div_eq, mod_eq, dataWord_eq, keccak_eq, byte_eq, eqCheck_eq, ltCheck_eq, List.length_cons, List.length_nil,
     UInt8.reduceToNat, Nat.reduceMul, Nat.reduceAdd, Nat.reduceSub, Nat.reduceMod, Nat.reduceDiv, Nat.reducePow,
     Nat.reduceLT, Nat.reduceGT, Nat.reduceLeDiff, Nat.reduceEqDiff, ↓reduceIte, Nat.zero_mul, Nat.zero_add, Nat.add_zero,
     Nat.mul_one, Nat.one_mul, Nat.div_one, Nat.pow_zero, and_1, and_3, and_511, and_6, and_128, and_3fe00, and_ff0000,
