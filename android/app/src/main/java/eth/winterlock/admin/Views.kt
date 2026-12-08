@@ -18,6 +18,8 @@ import android.widget.TextView
 internal object Ink {
     const val TEXT = 0xFF1B1F24.toInt()
     const val DIM = 0xFF5F6B7A.toInt()
+    /** Letters still to type: a hint, lighter than [DIM] */
+    const val FAINT = 0xFF9AA4AF.toInt()
     const val PAPER = 0xFFF7F6F2.toInt()
     const val ACCENT = 0xFF1D4E89.toInt()
     const val WARN = 0xFF8A4300.toInt()

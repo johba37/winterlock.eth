@@ -2,6 +2,9 @@ package eth.winterlock.admin
 
 import android.content.Context
 import android.graphics.Typeface
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.ForegroundColorSpan
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
@@ -13,18 +16,17 @@ import eth.winterlock.admin.core.wordsStarting
 
 /**
  * Words typed on the app's own keys, never the system keyboard, which may learn and keep what is
- * typed. One word after another: a letter key is live only if some word of the list goes on with
- * it, and a word is taken when it is picked from the suggestions or when the letters typed fit
- * only one word. ⌫ on an empty word goes back to the one before.
+ * typed. The rules are [WordEntry]'s: a letter key is live only if it goes somewhere, and once the
+ * letters typed fit only one word, it shows in full, its letters still to type dimmed, until it is
+ * typed out, tapped, or followed by the next word's first letter. ⌫ on an empty word goes back to
+ * the one before.
  */
 internal class WordPad(
     private val ctx: Context,
     private val labels: List<String>,
     private val onDone: (List<String>) -> Unit,
 ) {
-    private val words = MutableList(labels.size) { "" }
-    private var at = 0
-    private val typed = StringBuilder()
+    private val e = WordEntry(labels.size, ::wordsStarting)
 
     private val prompt = TextView(ctx).apply { textSize = 15f; setTextColor(Ink.DIM) }
     private val entry = TextView(ctx).apply {
@@ -76,43 +78,34 @@ internal class WordPad(
         setOnClickListener { onClick() }
     }
 
-    private fun letter(c: Char) {
-        typed.append(c)
-        val fits = wordsStarting(typed.toString(), 2u)
-        if (fits.size == 1) take(fits[0]) else refresh()
-    }
+    private fun letter(c: Char) = then { e.letter(c) }
 
-    private fun back() {
-        if (typed.isNotEmpty()) {
-            typed.setLength(typed.length - 1)
-        } else if (at > 0) {
-            at -= 1
-            words[at] = ""
-        }
-        refresh()
-    }
+    private fun back() = then { e.back() }
 
-    private fun take(word: String) {
-        words[at] = word
-        typed.setLength(0)
-        at += 1
-        if (at == labels.size) {
-            onDone(words.toList())
-            return
-        }
-        refresh()
+    private fun take(word: String) = then { e.take(word) }
+
+    private fun then(step: () -> Unit) {
+        step()
+        if (e.finished) onDone(e.words.toList()) else refresh()
     }
 
     private fun refresh() {
-        prompt.text = "${labels[at]} (${at + 1} of ${labels.size})"
-        entry.text = if (typed.isEmpty()) "·" else typed.toString()
+        prompt.text = "${labels[e.at]} (${e.at + 1} of ${labels.size})"
+        val f = e.found
+        entry.text = when {
+            f != null -> SpannableString(f).apply {
+                setSpan(ForegroundColorSpan(Ink.FAINT), e.typed.length, f.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            e.typed.isEmpty() -> "·"
+            else -> e.typed
+        }
         suggestions.removeAllViews()
-        if (typed.isNotEmpty()) {
-            for (w in wordsStarting(typed.toString(), 4u)) {
+        if (e.typed.isNotEmpty()) {
+            for (w in wordsStarting(e.typed, 4u)) {
                 suggestions.addView(key(w) { take(w) }.apply { textSize = 15f }, LinearLayout.LayoutParams(0, MATCH_PARENT, 1f))
             }
         }
-        for ((c, b) in letters) b.isEnabled = wordsStarting(typed.toString() + c, 1u).isNotEmpty()
-        done.text = words.take(at).mapIndexed { i, w -> "${labels[i]}: $w" }.joinToString("\n")
+        for ((c, b) in letters) b.isEnabled = e.live(c)
+        done.text = e.words.take(e.at).mapIndexed { i, w -> "${labels[i]}: $w" }.joinToString("\n")
     }
 }

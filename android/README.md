@@ -17,7 +17,8 @@ networks only.
   (`ur:winterlock-admin-key`: the key and the owner's address) and the owner's address, with its
   first 8 and last 8 characters set apart.
 - **My words.** Typed on the app's own keys, never the system keyboard, which can learn what is
-  typed. Four letters are always enough. They can also come from a SeedQR, the standard kind
+  typed. Four letters are always enough. Once the letters fit one word, it shows in full and
+  takes the rest of its letters too, so typing a whole word never runs into the next one. They can also come from a SeedQR, the standard kind
   (digits) or the compact one (21 by 21).
 - **Sign.** Scan a request (`ur:winterlock-admin-request`). The phone shows it in plain words: the
   slot and the device key with its five-word check code, or the update. It also shows whether the
