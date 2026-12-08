@@ -193,99 +193,31 @@ function cameraNote(text) {
   $("camera").querySelector("p").textContent = text;
 }
 
-// Three ways to get a picture's pixels, tried in this order on a read that gets only blank frames
-// (one shade): Firefox on Android, for one, gives a 2D canvas the page reads back nothing of the
-// video it decodes in hardware. Each takes (source, width, height) and gives RGBA, top row first.
-function canvasGrab(readOften) {
-  const c = document.createElement("canvas");
-  const g = c.getContext("2d", { willReadFrequently: readOften });
-  return (source, w, h) => {
-    c.width = w;
-    c.height = h;
-    g.drawImage(source, 0, 0, w, h);
-    return g.getImageData(0, 0, w, h).data;
-  };
-}
-function webglGrab() {
-  let gl = null;
-  let c = null;
-  const setUp = () => {
-    c = document.createElement("canvas");
-    gl = c.getContext("webgl", { premultipliedAlpha: false, antialias: false });
-    if (!gl) throw new Error("no WebGL");
-    const shader = (type, src) => {
-      const sh = gl.createShader(type);
-      gl.shaderSource(sh, src);
-      gl.compileShader(sh);
-      return sh;
-    };
-    const prog = gl.createProgram();
-    // drawn upside down, so that readPixels, which starts at the bottom row, gives the top row first
-    gl.attachShader(prog, shader(gl.VERTEX_SHADER, "attribute vec2 p; varying vec2 t; void main() { t = vec2((p.x + 1.0) / 2.0, (p.y + 1.0) / 2.0); gl_Position = vec4(p, 0.0, 1.0); }"));
-    gl.attachShader(prog, shader(gl.FRAGMENT_SHADER, "precision mediump float; uniform sampler2D s; varying vec2 t; void main() { gl_FragColor = texture2D(s, t); }"));
-    gl.linkProgram(prog);
-    gl.useProgram(prog);
-    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
-    const at = gl.getAttribLocation(prog, "p");
-    gl.enableVertexAttribArray(at);
-    gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
-    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
-    for (const [k, v] of [[gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE], [gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
-  };
-  return (source, w, h) => {
-    if (!gl) setUp();
-    c.width = w;
-    c.height = h;
-    gl.viewport(0, 0, w, h);
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, source);
-    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    const out = new Uint8Array(w * h * 4);
-    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, out);
-    return out;
-  };
-}
-const WAYS = ["the 2D canvas", "an accelerated 2D canvas", "WebGL"];
-const grabs = [canvasGrab(true), canvasGrab(false), webglGrab()];
-// ?grab=1 or 2 starts at a later way: for testing them
-const firstWay = Math.min(2, Number(new URLSearchParams(location.search).get("grab")) || 0);
-
-// What the reader has had since it started: frames, blank ones, ones with a QR code, codes that
-// didn't fit, and the way it reads frames. A way that gives 8 blank frames in a row before any
-// frame with a picture is followed by the next.
+// What the reader has had since it started: frames, blank ones (one shade: a browser that won't let
+// the page read its video gives these), ones with a QR code, and codes that didn't fit.
 let seen = null;
 function startSeen() {
-  seen = { frames: 0, blank: 0, coded: 0, refused: 0, why: "", way: firstWay, run: 0, pictured: false, failed: "" };
+  seen = { frames: 0, blank: 0, coded: 0, refused: 0, why: "" };
 }
 function seenText() {
   let t = `${seen.frames} frames read, ${seen.coded} with a QR code`;
   if (seen.blank) t += `, ${seen.blank} blank`;
   if (seen.refused) t += `; ${seen.refused} codes didn't fit (${seen.why})`;
-  return `${t}; through ${WAYS[seen.way]}`;
-}
-function grab(source, w, h) {
-  for (;;) {
-    try {
-      return grabs[seen.way](source, w, h);
-    } catch (e) {
-      // a way this browser doesn't have: the next one
-      seen.failed = `${WAYS[seen.way]}: ${e.message}`;
-      if (seen.way === WAYS.length - 1) throw e;
-      seen.way++;
-    }
-  }
+  return t;
 }
 
 // One picture (a video's current frame, or an image) through the QR reader: scaled down to at most
 // `max` pixels a side, grey, then scanned. True when `onText` says it has what it needs. Every few
 // frames, the panel's second picture shows what the reader got.
-const shot = document.createElement("canvas");
+const frame = document.createElement("canvas");
+const fg = frame.getContext("2d", { willReadFrequently: true });
 function scanPicture(source, w, h, max, onText) {
   const s = Math.min(1, max / Math.max(w, h));
-  const fw = Math.max(1, Math.round(w * s));
-  const fh = Math.max(1, Math.round(h * s));
-  const rgba = grab(source, fw, fh);
-  const grey = new Uint8Array(fw * fh);
+  frame.width = Math.max(1, Math.round(w * s));
+  frame.height = Math.max(1, Math.round(h * s));
+  fg.drawImage(source, 0, 0, frame.width, frame.height);
+  const rgba = fg.getImageData(0, 0, frame.width, frame.height).data;
+  const grey = new Uint8Array(frame.width * frame.height);
   let lo = 255;
   let hi = 0;
   for (let i = 0, j = 0; j < grey.length; i += 4, j++) {
@@ -295,26 +227,14 @@ function scanPicture(source, w, h, max, onText) {
     if (v > hi) hi = v;
   }
   seen.frames++;
-  if (hi - lo < 24) {
-    seen.blank++;
-    if (!seen.pictured && ++seen.run >= 8 && seen.way < WAYS.length - 1) {
-      seen.way++;
-      seen.run = 0;
-    }
-  } else {
-    seen.pictured = true;
-    seen.run = 0;
-  }
+  if (hi - lo < 24) seen.blank++;
   if (seen.frames % 3 === 1) {
-    shot.width = fw;
-    shot.height = fh;
-    shot.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, fw * fh * 4), fw, fh), 0, 0);
     const pv = $("seen-frame");
     pv.width = 240;
-    pv.height = Math.round((240 * fh) / fw);
-    pv.getContext("2d").drawImage(shot, 0, 0, pv.width, pv.height);
+    pv.height = Math.round((240 * frame.height) / frame.width);
+    pv.getContext("2d").drawImage(frame, 0, 0, pv.width, pv.height);
   }
-  const texts = scan(grey, fw, fh);
+  const texts = scan(grey, frame.width, frame.height);
   if (texts.length) seen.coded++;
   for (const text of texts) if (onText(text)) return true;
   return false;
@@ -382,7 +302,7 @@ async function readFile(f, onText) {
     URL.revokeObjectURL(url);
     cameraNote(
       seen.frames && seen.blank > 0.9 * seen.frames
-        ? `This browser gave the page blank frames by every way it has: it plays the video but doesn't let the page read it (${seenText()}${seen.failed ? `; ${seen.failed}` : ""}). Try another browser, or open the video on another computer.`
+        ? `This browser gave the page blank frames: it plays the video but doesn't let the page read it (${seenText()}). Firefox on Android does this; Chrome there reads it.`
         : `The video ended before every part was in: ${seenText()}. ` +
             (seen.coded ? "Film the code for longer." : "No QR code was found: film the phone's screen from closer, without glare."),
     );

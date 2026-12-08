@@ -55,7 +55,8 @@ No Google services.
   - checks the answer's signatures, and whether it answers the request shown.
 
   QR codes are made and read in Rust (`qrcode`, `rqrr`), so the page has no JavaScript
-  dependencies.
+  dependencies. Firefox for Android (and Fennec) play a video but give the page blank frames of
+  it, through a 2D canvas and through WebGL alike; Chrome on Android reads them.
 
 ## Build
 
