@@ -2363,7 +2363,8 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - "What's being discussed", as of 7 December 2026, each item from a primary source: the Foundation's goal of 2 December, frame transactions in Hegotá, EIP-8425 and its discussion, EIP-8298, dormant accounts.
   - The check's words apply: no "safe" or "secure", no urgency, no dates for a break. "Freeze or fork" takes "The freeze"'s place in the masthead; the freeze page stays linked from this page and from the check box.
 - **The sign-up channel: a Telegram announcement channel.** It is a link, so the site still loads nothing from other servers and keeps no list of addresses. Email needs a form service and consent handling; Discord suits conversation more than announcements, and its direct messages are where impersonators work.
-- **Not done:** the channel itself. The button points to `#todo-telegram-channel` until it exists. The page has not been looked at in a browser yet.
+- **The channel** (2026-12-08): "Winterlock.eth", a private channel; the button points to its invite link, `https://t.me/+GKAAp6racJ85ZDIy`. A public name would let people check they are in the real channel; open. Admins: two-step verification, no discussion group, no signatures.
+- **Not done:** the page has not been looked at in a browser yet.
 
 **2026-12-08: LeanSphincsFVerifier, the key verifier under the combined owner** (`contracts/script/DeployCombinedOwner.s.sol`; `core/src/combined.rs`; `core-wasm/src/lib.rs`; `signer/winterlock_signer/combined.py`, `contracts.json`; `app/src/lib/chain.ts`, `flows.ts`, `board-flows.ts`, `db.ts`; `hardware/board-signer/logic/src/board.rs`, `keys.rs`; `exposure/src/lib/combined.ts`; tests `contracts/test/CombinedCore.t.sol`, `core/tests/combined.rs`, `hardware/board-signer/logic/tests/flows.rs`, `exposure/test/combined.test.ts`, `live.test.ts`; branch `combined-lsfv`)
 
