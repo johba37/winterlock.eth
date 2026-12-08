@@ -23,6 +23,13 @@ contract RefundToken {
     }
 }
 
+/// A contract that refuses every call
+contract Refuser {
+    fallback() external payable {
+        revert("refused");
+    }
+}
+
 /// Safe's refund with a CombinedOwner as the only owner of a Safe, on Safe v1.4.1 and v1.5.0. A SafeTx carries
 /// safeTxGas, baseGas, gasPrice, gasToken and refundReceiver; with a gas price the Safe pays
 /// (gas of the inner call + baseGas) x price to the receiver, or to whoever sent the transaction if none is named. The
@@ -34,7 +41,9 @@ contract RefundToken {
 ///   is paid for through baseGas, which the signer sets;
 /// - in ETH the price is the lower of the signed price and the transaction's own, in a token the signed price;
 /// - a relayer that changes a refund field gets nothing: the signature is for the fields as signed;
-/// - a Safe that can't pay makes the whole transaction fail, and the signature stays good for a later try.
+/// - a Safe that can't pay makes the whole transaction fail, and the signature stays good for a later try;
+/// - an inner call that fails doesn't fail it: the Safe pays the refund and the nonce moves;
+/// - a fixed amount can be quoted in a token of 6 decimals, through baseGas at 1 unit per gas.
 ///
 /// Forge runs each top-level call as a transaction of its own (isolate, the default), so the gas figures include
 /// intrinsic gas and the calldata floor.
@@ -217,6 +226,30 @@ abstract contract SafeCombinedOwnerRefundTest is CombinedOwnerBase {
         assertEq(feeAccount.balance, feeBefore, "no ETH to the receiver");
     }
 
+    /// A fixed amount in a token of 6 decimals, as a relayer would quote it. At 1 unit per gas the Safe pays
+    /// (inner call + baseGas) units, so baseGas = the amount - the inner call's gas, and the Safe pays the amount
+    /// quoted. An error in the estimate of the inner call moves it by one unit (a millionth of a coin) per gas, and
+    /// no amount below the inner call's gas in units can be quoted.
+    function test_fixedAmountInAToken() public {
+        WotsKey memory t = _ready();
+        RefundToken token = new RefundToken(address(safe), 1e12);
+        // the inner call's gas, from a first transaction at baseGas 0: the Safe pays just that many units
+        SafeTx memory st = _refundTx(0, 1, address(token), feeAccount);
+        (bool ok,,) = _relay(SafeHarness.execCalldata(st, _sign(t, st)));
+        assertTrue(ok, "transfer failed");
+        uint256 inner = token.balanceOf(feeAccount);
+        assertGt(inner, 0, "no refund");
+        assertLe(inner, SAFE_TX_GAS, "the inner call is within safeTxGas");
+
+        uint256 quote = 600_000; // 0.60 of a coin with 6 decimals
+        st = _refundTx(quote - inner, 1, address(token), feeAccount);
+        (bool ok1,, uint256 gasUsed) = _relay(SafeHarness.execCalldata(st, _sign(t, st)));
+        assertTrue(ok1, "transfer at the quote failed");
+        assertEq(token.balanceOf(feeAccount) - inner, quote, "the Safe paid the amount quoted");
+        console.log(string.concat("Safe ", _version(), ", a transfer with a refund in a token (a minimal one)"));
+        console.log(string.concat("  transaction gas ", vm.toString(gasUsed), ", paid ", vm.toString(quote), " units"));
+    }
+
     // --- what a relayer can't do ---
 
     /// The signature is for the refund fields as signed: with another receiver, baseGas, price or token the Safe
@@ -271,6 +304,28 @@ abstract contract SafeCombinedOwnerRefundTest is CombinedOwnerBase {
         assertTrue(ok, "the same signature failed with funds");
         assertEq(recipient.balance, recipientBefore + 1 gwei);
         assertGt(feeAccount.balance, feeBefore, "no refund");
+    }
+
+    /// With a refund set, an inner call that fails doesn't fail the transaction: the Safe reports false, moves its
+    /// nonce and pays the refund. The one-time key is used up, so whoever signs simulates the inner call first.
+    function test_failingInnerCallStillPays() public {
+        WotsKey memory t = _ready();
+        Refuser refuser = new Refuser();
+        SafeTx memory st = SafeHarness.call(address(refuser), hex"01", safe.nonce());
+        st.safeTxGas = SAFE_TX_GAS;
+        st.baseGas = 150_000;
+        st.gasPrice = CAP;
+        st.refundReceiver = feeAccount;
+        bytes memory cd = SafeHarness.execCalldata(st, _sign(t, st));
+        uint256 nonce = safe.nonce();
+        uint256 feeBefore = feeAccount.balance;
+
+        (bool ok, bytes memory ret,) = _relay(cd);
+        assertTrue(ok, "the transaction failed");
+        assertFalse(abi.decode(ret, (bool)), "the Safe reported success");
+        assertEq(safe.nonce(), nonce + 1, "the nonce didn't move");
+        assertGt(feeAccount.balance - feeBefore, 150_000 * TX_PRICE, "no refund for the failed call");
+        _refused(cd); // the signature went with the nonce
     }
 }
 
