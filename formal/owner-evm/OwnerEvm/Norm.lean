@@ -144,6 +144,26 @@ theorem and_sel (x : Nat) :
     x &&& 115792089210356248756420345214020892766250353992003419616917011526809519390720 =
       x / 2 ^ 224 % 2 ^ 32 * 2 ^ 224 := and_mask x 32 224
 
+/-- A Safe's address, shifted to its place in a tree's key. -/
+theorem shl8_and_safe (x : Nat) :
+    x * 256 % 115792089237316195423570985008687907853269984665640564039457584007913129639936 &&&
+        374144419156711147060143317175368453031918731001600 = x % 2 ^ 160 * 256 := by
+  have h := and_mask (x * 256 % 115792089237316195423570985008687907853269984665640564039457584007913129639936)
+    160 8
+  simp only [Nat.reducePow, Nat.reduceSub, Nat.reduceMul] at h ⊢
+  rw [h]
+  omega
+
+/-- A setting, shifted to its place in a tree's word. -/
+theorem shl40_and_setting (x : Nat) :
+    x * 1099511627776 % 115792089237316195423570985008687907853269984665640564039457584007913129639936 &&&
+        18446742974197923840 = x % 2 ^ 24 * 1099511627776 := by
+  have h := and_mask
+    (x * 1099511627776 % 115792089237316195423570985008687907853269984665640564039457584007913129639936) 24 40
+  simp only [Nat.reducePow, Nat.reduceSub, Nat.reduceMul] at h ⊢
+  rw [h]
+  omega
+
 /-- A storage read through the bookkeeping of earlier loads. -/
 theorem getStorVal_afterSload' (sevm : Sevm) (b : Devm) (k : B256) (a : Adr) (k' : B256) :
     (afterSload sevm b k).getStorVal a k' = b.getStorVal a k' := afterSload_getStorVal sevm b k a k'
@@ -160,7 +180,7 @@ macro_rules
     Nat.reducePow, Nat.reduceLT, Nat.reduceGT, Nat.reduceLeDiff, Nat.reduceEqDiff, ↓reduceIte, Nat.zero_mul,
     Nat.zero_add, Nat.add_zero, Nat.mul_one, Nat.one_mul, Nat.div_one, Nat.pow_zero, mod_of_lt, Nat.mul_div_cancel,
     Nat.reduceAnd, zero_b256, flag_mod, kec_mod, Hk_mod, cdw_mod, sto_mod, ownerOf_mod, chainOf_mod,
-    getStorVal_afterSload', getStorVal_eq_sto, sto_afterSload, owner_eq, chain_eq, and_160, and_hi160, and_24, and_32, and_8, and_64, and_root,
+    getStorVal_afterSload', getStorVal_eq_sto, sto_afterSload, owner_eq, chain_eq, and_160, and_hi160, shl8_and_safe, shl40_and_setting, and_24, and_32, and_8, and_64, and_root,
     and_sel, word_eq_zero, word_ne_zero, flag_zero, flag_nonzero, flag_one, ne_eq, not_not] $[$loc]?)
 
 end OwnerEvm

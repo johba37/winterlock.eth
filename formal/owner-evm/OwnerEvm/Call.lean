@@ -78,6 +78,13 @@ theorem Sound.verify_new {w : Owner.World} {e : Owner.Env} {sevm : Sevm} {pre b 
   rw [sound.owner]
   exact sound.verify_of same ⟨ver, key⟩ (.admin (ownerOf sevm) (σ 0 % 2 ^ 24 + 1) op) ans hout
 
+/-- A slot key's verifier answered 1 to the digest of a message. -/
+theorem Sound.verify_key {w : Owner.World} {e : Owner.Env} {sevm : Sevm} {pre b : Devm} (sound : Sound w e sevm pre)
+    (same : SameContracts pre b) (ver key : Nat) (m : Owner.Signed) {sig out : Bytes}
+    (ans : StaticAnswered sevm b (Nat.toB256 ver).toAdr (toU8 (be 32 key) ++ (toU8 (be 32 (digest m)) ++ sig)) out)
+    (hout : out = toU8 (be 32 1)) : w.verify ⟨ver, key⟩ m (sig.map UInt8.toNat) = true :=
+  sound.verify_of same ⟨ver, key⟩ m ans hout
+
 /-- An update to the admin key itself needs no second signature. -/
 theorem newKeyOk_same {w : Owner.World} {s : Owner.State} {m : Owner.Signed} {ver key : Nat} {reset : Bool}
     (h1 : ver = s.admin.verifier) (h2 : key = s.admin.key) :

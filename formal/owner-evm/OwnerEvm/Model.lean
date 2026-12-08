@@ -136,4 +136,78 @@ theorem stateOf_update {σ σ' : Nat → Nat} {ver key W : Nat} {R : Prop} [Deci
     · rw [if_pos hsafe, if_pos hsafe, etree safe i hsafe]
     · rw [if_neg hsafe, if_neg hsafe]
 
+/-- `enroll`: the tree's word is written; the slot holds a key, the first nonce obeys the rule, and the slot key's
+verifier accepted the tree's digest. `K` is the tree's storage key and `W` its new word, as the code computes
+them. -/
+theorem step_enrol {w : World} {e : Env} {σ σ' : Nat → Nat} {safe s root height start K W : Nat} {sig : Sig}
+    (hs : 1 ≤ s ∧ s ≤ 3) (hsafe : safe < 2 ^ 160) (hroot : root % 2 ^ 64 = 0) (hroot' : root < 2 ^ 256)
+    (hheight : 1 ≤ height ∧ height ≤ 40) (hstart : start < 2 ^ 32) (hset : ¬σ (s * 2) % 2 ^ 24 = 0)
+    (hK : K = 2 ^ 255 + safe * 2 ^ 8 + s)
+    (hold : ¬σ K / 2 ^ 40 % 2 ^ 24 = σ (s * 2) % 2 ^ 24 ∨ σ K / 2 ^ 8 % 2 ^ 32 < start)
+    (hver : w.verify ⟨σ (s * 2) / 2 ^ 96, σ (s * 2 + 1)⟩
+      (.tree e.chain e.owner safe ⟨s - 1, by omega⟩ (σ (s * 2) % 2 ^ 24) root height start) sig = true)
+    (hW : W = root + σ (s * 2) % 2 ^ 24 * 2 ^ 40 + start * 2 ^ 8 + height)
+    (hσ' : ∀ k, σ' k = if k % 2 ^ 256 = K % 2 ^ 256 then W % 2 ^ 256 else σ k) :
+    ∃ c, step w e (stateOf σ) c = some (stateOf σ') := by
+  subst hK
+  have htk : treeKey safe ⟨s - 1, by omega⟩ = 2 ^ 255 + safe * 2 ^ 8 + s := by
+    unfold treeKey
+    simp only []
+    omega
+  have hslot : (stateOf σ).slots ⟨s - 1, by omega⟩ =
+      some ⟨⟨σ (s * 2) / 2 ^ 96, σ (s * 2 + 1)⟩, σ (s * 2) % 2 ^ 24⟩ := by
+    have e2 : 2 * (s - 1 + 1) = s * 2 := by omega
+    show heldOf (σ (2 * (s - 1 + 1))) (σ (2 * (s - 1 + 1) + 1)) = _
+    rw [e2]
+    unfold heldOf
+    rw [if_neg hset]
+  have hstartOk : startOk ((stateOf σ).trees safe ⟨s - 1, by omega⟩) (σ (s * 2) % 2 ^ 24) start = true := by
+    show startOk (if safe < 2 ^ 160 then treeOf (σ (treeKey safe ⟨s - 1, by omega⟩)) else none) _ _ = true
+    rw [if_pos hsafe, htk]
+    unfold treeOf
+    split
+    · rfl
+    · show decide _ = true
+      rw [decide_eq_true_eq]
+      rcases hold with h | h
+      · exact .inl h
+      · exact .inr h
+  have hother : ∀ k, k < 2 ^ 255 → σ' k = σ k := by
+    intro k hk
+    rw [hσ', if_neg (by omega)]
+  have hstate : stateOf σ' = { stateOf σ with
+      trees := setTree (stateOf σ).trees safe ⟨s - 1, by omega⟩ ⟨root, σ (s * 2) % 2 ^ 24, start, height⟩ } := by
+    simp only [stateOf, State.mk.injEq, Key.mk.injEq]
+    refine ⟨⟨by rw [hother 0 (by omega)], hother 1 (by omega)⟩, by rw [hother 0 (by omega)], ?_, ?_⟩
+    · funext j
+      have hj := j.isLt
+      rw [hother _ (by omega), hother _ (by omega)]
+    · funext safe' j
+      unfold Owner.setTree
+      beta_reduce
+      by_cases hsafe' : safe' < 2 ^ 160
+      · rw [if_pos hsafe', if_pos hsafe']
+        by_cases hsame : safe' = safe ∧ j = ⟨s - 1, by omega⟩
+        · rw [if_pos hsame, hsame.1, hsame.2, htk, hσ', if_pos rfl]
+          unfold treeOf
+          rw [if_neg (by omega)]
+          simp only [Option.some.injEq, Tree.mk.injEq]
+          refine ⟨by omega, by omega, by omega, by omega⟩
+        · rw [if_neg hsame, hσ', if_neg]
+          have h1 := treeKey_ge safe' j
+          have h2 := treeKey_lt j hsafe'
+          intro heq
+          apply hsame
+          apply treeKey_inj
+          rw [htk]
+          omega
+      · rw [if_neg hsafe', if_neg hsafe', if_neg (fun h => hsafe' (by rw [h.1]; exact hsafe))]
+  refine ⟨.enrol safe ⟨s - 1, by omega⟩ root height start sig, ?_⟩
+  show (match (stateOf σ).slots ⟨s - 1, by omega⟩ with
+    | none => none
+    | some h => _) = _
+  rw [hslot]
+  show (if _ then some _ else none) = _
+  rw [if_pos ⟨by omega, hstartOk, hver⟩, hstate]
+
 end OwnerEvm
