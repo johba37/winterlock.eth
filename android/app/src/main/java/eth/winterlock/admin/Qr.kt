@@ -21,7 +21,9 @@ import com.google.zxing.EncodeHintType
 import com.google.zxing.PlanarYUVLuminanceSource
 import com.google.zxing.ReaderException
 import com.google.zxing.ResultMetadataType
+import com.google.zxing.common.BitMatrix
 import com.google.zxing.common.HybridBinarizer
+import com.google.zxing.multi.qrcode.QRCodeMultiReader
 import com.google.zxing.qrcode.QRCodeReader
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
@@ -30,10 +32,15 @@ import java.util.concurrent.Executors
 /** A QR code read: its text, and the raw bytes of its byte-mode parts (a CompactSeedQR's). */
 internal class QrCode(val text: String, val bytes: ByteArray?)
 
+/** A QR code's modules, with a quiet zone of 2. Upper-case UR text goes in alphanumeric mode. */
+internal fun qrMatrix(text: String, level: ErrorCorrectionLevel = ErrorCorrectionLevel.L): BitMatrix {
+    val hints = mapOf(EncodeHintType.ERROR_CORRECTION to level, EncodeHintType.MARGIN to 2)
+    return QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, hints)
+}
+
 /** One module a pixel; the view scales it up without smoothing. */
 internal fun qrBitmap(text: String, level: ErrorCorrectionLevel = ErrorCorrectionLevel.L): Bitmap {
-    val hints = mapOf(EncodeHintType.ERROR_CORRECTION to level, EncodeHintType.MARGIN to 2)
-    val m = QRCodeWriter().encode(text, BarcodeFormat.QR_CODE, 0, 0, hints)
+    val m = qrMatrix(text, level)
     val px = IntArray(m.width * m.height) { i -> if (m.get(i % m.width, i / m.width)) 0xFF000000.toInt() else -1 }
     return Bitmap.createBitmap(px, m.width, m.height, Bitmap.Config.ARGB_8888)
 }
@@ -86,8 +93,7 @@ internal class Animation(
 internal class Scanner(private val activity: ComponentActivity, private val onCode: (QrCode) -> Unit) {
     val view = PreviewView(activity)
     private val thread = Executors.newSingleThreadExecutor()
-    private val reader = QRCodeReader()
-    private val hints = mapOf(DecodeHintType.TRY_HARDER to true)
+    private val reader = LumaReader()
     private var provider: ProcessCameraProvider? = null
     @Volatile private var stopped = false
 
@@ -119,17 +125,40 @@ internal class Scanner(private val activity: ComponentActivity, private val onCo
         val plane = image.planes[0]
         val buffer = plane.buffer
         val luma = ByteArray(buffer.remaining()).also { buffer.get(it) }
-        val source = PlanarYUVLuminanceSource(luma, plane.rowStride, image.height, 0, 0, image.width, image.height, false)
+        val code = reader.read(luma, plane.rowStride, image.width, image.height) ?: return
+        ContextCompat.getMainExecutor(activity).execute { if (!stopped) onCode(code) }
+    }
+}
+
+/**
+ * Reads a QR code from a camera frame's luminance plane: `width` by `height` pixels in rows of
+ * `rowStride` bytes (a camera's rows can be longer than the picture). No Android classes, so the
+ * unit tests run it.
+ */
+internal class LumaReader {
+    private val reader = QRCodeReader()
+    private val multi = QRCodeMultiReader()
+    private val hints = mapOf(DecodeHintType.TRY_HARDER to true)
+
+    fun read(luma: ByteArray, rowStride: Int, width: Int, height: Int): QrCode? {
+        if (rowStride < width || luma.size < rowStride * (height - 1) + width) return null
+        val bitmap = BinaryBitmap(HybridBinarizer(PlanarYUVLuminanceSource(luma, rowStride, height, 0, 0, width, height, false)))
+        // The plain reader takes the first three finder patterns it likes, and some codes' data
+        // looks like one: two of 27 answer parts in the tests. The multi reader tries other
+        // triples, so it reads those too.
         val result = try {
-            reader.decode(BinaryBitmap(HybridBinarizer(source)), hints)
+            reader.decode(bitmap, hints)
         } catch (e: ReaderException) {
-            null
+            try {
+                multi.decodeMultiple(bitmap, hints).firstOrNull()
+            } catch (e: ReaderException) {
+                null
+            }
         } finally {
             reader.reset()
-        } ?: return
+        } ?: return null
         val segments = result.resultMetadata?.get(ResultMetadataType.BYTE_SEGMENTS) as? List<*>
         val bytes = segments?.filterIsInstance<ByteArray>()?.fold(ByteArray(0)) { a, b -> a + b }
-        val code = QrCode(result.text ?: "", bytes)
-        ContextCompat.getMainExecutor(activity).execute { if (!stopped) onCode(code) }
+        return QrCode(result.text ?: "", bytes)
     }
 }

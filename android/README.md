@@ -43,7 +43,15 @@ No Google services.
   computer's library for the unit tests, and generates the Kotlin bindings into `app/build/rust`.
   Gradle runs it before each build.
 - `app/`: the Kotlin app (Views, CameraX, ZXing, JNA). Its minimum is Android 6 (API 23).
-- `rust/fixtures/`: a request written by the Rust tests and read by the Kotlin ones.
+- `rust/fixtures/`: a request (its text, and its QR modules as the test tool draws them), written
+  by the Rust tests and read by the Kotlin ones.
+- `testtool/`: the computer's side, for testing. A web page over a wasm crate that:
+  - makes requests as QR codes;
+  - reads the phone's setup code and animated answer, through the camera or pasted text;
+  - checks the answer's signatures, and whether it answers the request shown.
+
+  QR codes are made and read in Rust (`qrcode`, `rqrr`), so the page has no JavaScript
+  dependencies.
 
 ## Build
 
@@ -58,6 +66,19 @@ echo "sdk.dir=$HOME/Android/Sdk" > local.properties
 ./gradlew lintDebug
 cargo test -p winterlock-core -p winterlock-admin   # from the repository's root
 ```
+
+The test tool:
+
+```sh
+android/testtool/build.sh       # www/pkg; needs wasm-bindgen-cli 0.2.130
+python3 -m http.server --bind 127.0.0.1 8548 --directory android/testtool/www
+```
+
+A camera needs a secure context. localhost is one, and an SSH tunnel to it counts as one too. To
+try the page without a phone, run
+`DEMO_DIR=dir cargo test -p winterlock-admin-tool demo -- --ignored`. It writes what a phone would
+show: its setup code, a request, the answer's parts, and the animated answer as a Y4M video, which
+Chromium can use as a fake camera (`--use-file-for-fake-video-capture`).
 
 Install on a phone with USB debugging: `adb install app/build/outputs/apk/debug/app-debug.apk`.
 Then turn the phone's network off for good.

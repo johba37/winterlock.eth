@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Winterlock admin: test tool</title>
+<link rel="stylesheet" href="tool.css">
+</head>
+<body>
+<header>
+  <h1>Admin app: test tool</h1>
+  <p>The computer's side of the offline admin phone: requests out as QR codes, the phone's answers in.
+  It runs in this browser, and nothing leaves it.</p>
+  <p class="warn">Provisional messages: no contract checks them yet. Test networks only.</p>
+</header>
+
+<main>
+<section id="key">
+  <h2><span>1</span> The phone's admin key</h2>
+  <p>The QR code the phone shows after new words, or under “Show the admin key's QR code”.</p>
+  <div class="row">
+    <button data-scan="key">Scan with the camera</button>
+    <button class="quiet" data-paste="key">Paste its text</button>
+  </div>
+  <textarea id="key-text" rows="2" hidden placeholder="UR:WINTERLOCK-ADMIN-KEY/…"></textarea>
+  <dl id="key-out" hidden></dl>
+</section>
+
+<section id="request">
+  <h2><span>2</span> A request</h2>
+  <div class="form">
+    <label>Owner <input id="owner" placeholder="0x… (from step 1)" spellcheck="false"></label>
+    <label>Number <input id="number" value="0" inputmode="numeric"></label>
+    <label>Operation
+      <select id="kind">
+        <option value="set">Add a device key to a slot</option>
+        <option value="empty">Empty a slot</option>
+        <option value="reset">Keep the admin key, empty every slot</option>
+        <option value="new-words">New words made on the phone</option>
+        <option value="update">Hand the admin key to another key</option>
+      </select>
+    </label>
+    <label data-for="set empty">Slot
+      <select id="slot"><option>1</option><option>2</option><option>3</option></select>
+    </label>
+    <label data-for="set update">Verifier <input id="verifier" spellcheck="false"></label>
+    <label data-for="set update">Key
+      <span class="with"><input id="keyhex" placeholder="0x… (32 bytes)" spellcheck="false"><button class="quiet" id="random">Random test key</button></span>
+    </label>
+    <label data-for="new-words update" class="check"><input type="checkbox" id="reset"> Also empty every slot</label>
+  </div>
+  <div class="row"><button id="make">Show the request</button></div>
+  <p id="request-error" class="error" hidden></p>
+  <div id="request-out" hidden>
+    <canvas id="request-qr"></canvas>
+    <p id="request-code" class="code" hidden></p>
+    <details><summary>Its text</summary><code id="request-text"></code></details>
+  </div>
+</section>
+
+<section id="answer">
+  <h2><span>3</span> The phone's answer</h2>
+  <p>The animated QR code. Keep the camera on it until every part is in.</p>
+  <div class="row">
+    <button data-scan="answer">Scan with the camera</button>
+    <button class="quiet" data-paste="answer">Paste its parts</button>
+  </div>
+  <textarea id="answer-text" rows="4" hidden placeholder="one part a line"></textarea>
+  <div id="progress" hidden><div class="bar"><i></i></div><span></span></div>
+  <dl id="answer-out" hidden></dl>
+</section>
+</main>
+
+<div id="camera" hidden>
+  <video playsinline muted></video>
+  <p></p>
+  <button class="quiet" id="camera-stop">Stop the camera</button>
+</div>
+
+<script type="module" src="tool.js"></script>
+</body>
+</html>
