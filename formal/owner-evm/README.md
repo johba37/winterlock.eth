@@ -27,7 +27,8 @@ model's state (`stateOf`). Then, given `Sound`, one of two things holds:
    the model counts in the state before (`Owner.counts w e (stateOf before) q = true`). The query is about the hash
    asked (`asked`: the first argument, or for Safe's older form the keccak256 of the 66 bytes passed), and that
    hash is Safe's EIP-712 hash, on this chain and for the query's Safe, of a transaction with the query's nonce or
-   of a message (`About`). This is the case for both forms of `isValidSignature`.
+   of a message (`About`). The query's Safe is the one its signature names; who calls is not part of the
+   statement. This is the case for both forms of `isValidSignature`.
 
 A call with any other selector does not succeed (`selector_cases`).
 
@@ -62,6 +63,9 @@ All theorems depend only on Lean's three standard axioms (`propext`, `Classical.
 - The proxy: the ERC-1167 bytes that forward to these, and the creation code that stores the first admin key,
   are outside the proof.
 - Logs (the events) are not described.
+- **One call at a time.** That the model's properties hold for the owner's storage over time is a step outside
+  Lean: it also needs the proxy to start each owner as the model does and to pass every call to these bytes,
+  `Sound` at every call with the same model world, and that nothing else changes this storage.
 - The verifiers: what they accept is the assumption `Sound`, not a theorem here. `../wots-evm` proves facts about
   WotsVerifierD6's bytes on their own.
 - Hashing is the EVM model's keccak256; nothing is assumed or proved about collisions.
