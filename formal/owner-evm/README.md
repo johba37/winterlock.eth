@@ -72,11 +72,14 @@ All theorems depend only on Lean's three standard axioms (`propext`, `Classical.
 
 ## Building
 
-Same pins as `../wots-evm` and `../lsf-evm`: Lean 4.35.0, Blanc `251128d`, Jaune `730aae6`.
+Same pins as `../wots-evm` and `../lsf-evm`: Lean 4.35.0, Blanc `251128d`, Jaune `730aae6`. In a fresh clone of main
+0a8ed36 on 8 December 2026, on one core: about 18 minutes in all (Blanc and Jaune compiled, mathlib fetched), at
+most 7.1 GiB of memory, and the axioms test prints Lean's three standard axioms for each result.
 
 ```sh
 cd formal/owner-evm
-lake build                          # checks the certificate and the proof; under 3 minutes once Blanc is built
+lake exe cache get                  # prebuilt mathlib
+LEAN_NUM_THREADS=1 lake build       # checks the certificate and the proof; under 3 minutes once Blanc is built
 lake env lean test/axioms.lean      # prints the axioms of the main theorems
 scripts/lift.sh                     # regenerates the certificate from the hex
 ```
