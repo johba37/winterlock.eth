@@ -104,6 +104,7 @@ npx playwright test e2e/live.spec.ts
 
 ```sh
 npm run build       # WebAssembly, type check, then dist/
+npm run extension   # the same, as a Chromium extension in dist-extension/ (extension/README.md)
 ```
 
 `dist/` is a static site. Its Content Security Policy allows scripts only from the app itself; nothing loads from another server at run time, and there is no analytics. RPC endpoints, Safe's service and, for dapps, Reown's WalletConnect relay are the only network peers.

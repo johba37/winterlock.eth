@@ -1,0 +1,19 @@
+{
+  "manifest_version": 3,
+  "name": "Winterlock",
+  "version": "0.1.0",
+  "description": "Sign for a Safe with Winterlock's hash-based owners, from the Winterlock board. Research prototype, testnet only.",
+  "minimum_chrome_version": "116",
+  "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
+  "action": {
+    "default_title": "Open Winterlock",
+    "default_icon": { "16": "icons/icon-16.png", "32": "icons/icon-32.png" }
+  },
+  "side_panel": { "default_path": "index.html" },
+  "background": { "service_worker": "background.js" },
+  "permissions": ["sidePanel"],
+  "content_security_policy": {
+    "extension_pages": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:* wss://relay.walletconnect.org; base-uri 'none'; form-action 'none'; object-src 'none'"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA+0zFm+g0lIVYQ9GX+xOivTtXOvitOPPzpQfIYlZNl0Lb1XB7ylxSsOc5EYlWaC5c5ZzCSP3kuWEOtNAUhetKynt9My5h2eTukNh2JdkdEOXufnaYFVE7SEP+G6wzRVQsPjrQJkn4h5QzyYr7oGd4+SRCe2Jp3mg3yWXGopZcY/kqnh0czv5r62oMcyjfVcRO3CwyS0V/CR3tof66FrVPoXL1lXUHG5r3QGgun+Ymjr+ar6oonF91EH0NGA16vFbSsQU9BuGeoftQ8EVwrdF8CSmDERyu34/MLrnVeiCWRwe7e4flM5cOIzFOsgsLahLwheAFPMmGP4jaGDJ3wxQnzwIDAQAB"
+}

@@ -49,11 +49,26 @@
 //! up by 0.1.7 or older shows "Older firmware" and is recovered the same way. 0.1.7 ran only in
 //! tests and was never released.
 //!
+//! Since 0.2.0 (2026-12-08) a board can instead be set up as the admin device of AdminOwner
+//! (contracts/src/safe/AdminOwner.sol; the core's `admin`), with 12 words:
+//!
+//! ```text
+//!   seed             the first 16 bytes of the mixed seed at setup; or the 12 words' entropy
+//!   phrase           the seed's 12 BIP-39 words (core::phrase, to_phrase_12)
+//!   root             HKDF-Extract("HBKD/v1", BIP-39 seed of the 12 words, no passphrase)
+//!   admin key        the root's leanSphincs-f key, made as the member key is made from its root
+//!                    (the same key type, b = 13, account 0): the core's admin::admin_key(seed)
+//!   owner            admin::owner_address of the admin key: AdminOwner's address for it, which
+//!                    moves while AdminOwner's bytes do (admin::OWNER_CODE)
+//! ```
+//!
+//! An admin device has no key trees and no gas key: it signs admin operations only.
+//!
 //! The PIN's check value is here too, since it is the only other hash of a secret the board keeps.
 
 use winterlock_core::abi::label_hash;
 use winterlock_core::derive::{self, TreePlace, erc8499};
-use winterlock_core::{Error, combined, leansphincs_f, phrase};
+use winterlock_core::{Error, admin, combined, leansphincs_f, phrase};
 
 /// A root: 64 bytes.
 pub type Root = erc8499::Root;
@@ -85,12 +100,41 @@ pub fn seed_of_indices(ix: &[u16; phrase::WORDS]) -> Result<[u8; 32], phrase::Ph
     phrase::from_words(&words)
 }
 
+/// An admin device's seed: the first 16 bytes of the 32 it was made or kept as.
+pub fn admin_seed(seed: &[u8; 32]) -> [u8; 16] {
+    seed[..16].try_into().unwrap()
+}
+
+/// An admin seed's 12 words, as indices into the BIP-39 English list.
+pub fn phrase_indices_12(seed: &[u8; 16]) -> [u16; phrase::WORDS_12] {
+    let words = phrase::to_phrase_12(seed);
+    core::array::from_fn(|i| phrase::index_of(words[i]).expect("a word of the list"))
+}
+
+/// The seed 12 words encode, if their checksum matches.
+pub fn seed_of_indices_12(ix: &[u16; phrase::WORDS_12]) -> Result<[u8; 16], phrase::PhraseError> {
+    let list = phrase::wordlist();
+    let words: [&str; phrase::WORDS_12] = core::array::from_fn(|i| list[ix[i] as usize]);
+    phrase::from_words_12(&words)
+}
+
+/// An admin seed's root: PBKDF2 over its 12 words, then HKDF-Extract. Its stateless key
+/// ([`member_key`]) is the admin key.
+pub fn admin_root(seed: &[u8; 16]) -> Result<Root, Error> {
+    erc8499::phrase_root_12(seed)
+}
+
+/// The owner an admin key is the first admin key of.
+pub fn admin_owner(key: &[u8; 32]) -> Result<[u8; 20], Error> {
+    admin::owner_address(&admin::KeyRef::f(*key))
+}
+
 /// The seed's root: PBKDF2 over its 24 words, then HKDF-Extract.
 pub fn root(seed: &[u8; 32]) -> Result<Root, Error> {
     erc8499::phrase_root(seed)
 }
 
-/// What the member key's kept nodes are made from: the leanSphincs-f plan of the root's stateless
+/// What the member key's (or the admin key's) kept nodes are made from: the leanSphincs-f plan of the root's stateless
 /// key.
 pub fn member_plan(root: &Root) -> (leansphincs_f::Plan, [u8; 32]) {
     let ks = erc8499::stateless_f_key_seed(root).expect("the key type and its length are constants");

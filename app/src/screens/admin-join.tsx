@@ -1,0 +1,152 @@
+// Joining a Safe with this browser's key under an AdminOwner (lib/admin-join.ts): the Safe's owners
+// add the member's owner; then this browser makes a key tree for the Safe, and the relayer sets the
+// owner up on the chain and enrols the tree, paid back by the Safe's next transaction through it.
+
+import { useEffect, useState } from 'preact/hooks'
+import { type Address, getAddress, isAddress } from 'viem'
+import { useApp } from '../app'
+import { type JoinState, askToJoin, joinState } from '../lib/admin-join'
+import { ctxFor, short } from '../lib/chain'
+import { chainById, enabledChains } from '../lib/chains'
+import { relayerUrl } from '../lib/relayer'
+import { ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
+import { useAdminDevice } from './admin'
+import { OwnerAddress } from './setup'
+
+const POLL_MS = { listed: 15_000, setup: 5_000 }
+
+export function AdminJoin(props: { safe?: string }) {
+  const { env } = useApp()
+  const dev = useAdminDevice()
+  const chain = enabledChains()[0]
+  const [draft, setDraft] = useState(props.safe ?? '')
+  const [safe, setSafe] = useState<Address | null>(props.safe && isAddress(props.safe) ? getAddress(props.safe) : null)
+  const [state, setState] = useState<JoinState | null>(null)
+  const [readError, setReadError] = useState<string | null>(null)
+  const [relayer, setRelayer] = useState('')
+  const act = useAction()
+
+  async function read(at: Address) {
+    try {
+      setState(await joinState(env, dev, await ctxFor(env.db, chain.id), at))
+      setReadError(null)
+    } catch (e) {
+      setReadError(short(e))
+    }
+  }
+
+  useEffect(() => {
+    relayerUrl(env.db).then(setRelayer)
+  }, [])
+
+  // read on arrival, then again while something is under way elsewhere: the Safe's owners adding
+  // the owner, or the relayer's setup
+  useEffect(() => {
+    if (!safe) return
+    if (!state) {
+      read(safe)
+      return
+    }
+    const wait = state.kind === 'not-listed' ? POLL_MS.listed : state.kind === 'setup' && (state.setup.status === 'waiting' || state.setup.status === 'sent' || state.setup.status === 'included') ? POLL_MS.setup : 0
+    if (!wait) return
+    const t = setTimeout(() => read(safe), wait)
+    return () => clearTimeout(t)
+  }, [safe, state])
+
+  function check(e: Event) {
+    e.preventDefault()
+    const v = draft.trim()
+    if (!isAddress(v, { strict: false })) {
+      setReadError('That isn’t an address.')
+      return
+    }
+    setState(null)
+    setSafe(getAddress(v))
+    go(`/join/${getAddress(v)}`)
+  }
+
+  async function ask() {
+    const r = await act.run(async (step) => askToJoin(env, dev, await ctxFor(env.db, chain.id), safe!, step))
+    if (r) setState({ kind: 'setup', setup: r })
+  }
+
+  return (
+    <Screen title="Join a Safe" back="/" testid="admin-join">
+      <form class="actions" onSubmit={check}>
+        <label class="small" for="join-safe">
+          The Safe’s address on {chain.name}
+        </label>
+        <input id="join-safe" data-testid="join-safe-input" autocomplete="off" placeholder="0x…" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} />
+        <button type="submit" data-testid="join-check">
+          Check
+        </button>
+      </form>
+      <ErrorLine error={readError} />
+      {safe && !state && !readError && <p class="muted">Reading the Safe…</p>}
+      {safe && state && (
+        <div data-testid="join-state" data-state={state.kind === 'setup' ? `setup-${state.setup.status}` : state.kind}>
+          {state.kind === 'not-listed' && (
+            <Panel title="Your Safe’s owners add your owner first">
+              <OwnerAddress address={dev.owner} />
+              <p>
+                In their wallet, one of the Safe’s owners adds this address as an owner (in Safe{'{'}Wallet{'}'}: Settings, then Setup, then Add new signer), and as many owners as the Safe needs sign that. <strong>Compare the first and last 8 characters</strong> with the ones you wrote down.
+              </p>
+              <p class="muted small">This page looks again every 15 seconds.</p>
+              <button type="button" class="secondary" onClick={() => read(safe)}>
+                Look again now
+              </button>
+            </Panel>
+          )}
+          {state.kind === 'removed' && (
+            <Panel title="Your admin key took this browser out" tone="warn">
+              <p>On {chain.name}, slot {dev.slot} no longer holds this browser’s key. It can’t join Safes there.</p>
+            </Panel>
+          )}
+          {state.kind === 'ready' && (
+            <Panel title="Your owner is an owner of this Safe">
+              <p>This browser makes a key tree for the Safe: one-time keys for its next 512 transactions. The relayer then sets up your owner on {chain.name} and enrols the tree.</p>
+              <p class="muted small">
+                The relayer pays for this first setup. The Safe pays it back with its next transaction through the relayer. The Safe needs at least 0.001 ETH for that. Relayer: <code>{relayer}</code>
+              </p>
+              <button type="button" data-testid="join-ask" disabled={act.busy} onClick={ask}>
+                Set up this browser for the Safe
+              </button>
+            </Panel>
+          )}
+          {state.kind === 'setup' && <SetupPanel state={state} explorer={chainById(chain.id).explorer} onAgain={ask} busy={act.busy} />}
+          {state.kind === 'joined' && (
+            <Panel title="This browser signs for this Safe" tone="ok">
+              <p>
+                Its key tree covers the Safe’s nonces {state.tree.start} to {state.tree.start + 2 ** (state.tree.height - 1) - 1}.
+              </p>
+            </Panel>
+          )}
+        </div>
+      )}
+      <Progress step={act.step} started={act.started} />
+      <ErrorLine error={act.error} />
+    </Screen>
+  )
+}
+
+function SetupPanel(props: { state: Extract<JoinState, { kind: 'setup' }>; explorer: string; onAgain: () => void; busy: boolean }) {
+  const s = props.state.setup
+  if (s.status === 'refused')
+    return (
+      <Panel title="The relayer didn’t set it up" tone="warn">
+        <p data-testid="setup-reason">{s.reason}</p>
+        <button type="button" data-testid="join-ask" disabled={props.busy} onClick={props.onAgain}>
+          Ask again
+        </button>
+      </Panel>
+    )
+  return (
+    <Panel title={s.status === 'included' ? 'Set up: reading the chain' : 'The relayer is setting up your owner'}>
+      <p>
+        {s.status === 'waiting' && 'It sends the transaction shortly.'}
+        {s.status === 'sent' && 'Its transaction is waiting to be included.'}
+        {s.status === 'included' && 'Its transaction is included.'} {s.txHash && <Explorer base={props.explorer} tx={s.txHash} />}
+      </p>
+    </Panel>
+  )
+}

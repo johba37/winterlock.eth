@@ -46,12 +46,13 @@ export class VBoard {
     await this.press('B', via)
   }
 
-  /** Setup on the board: reads the words, picks the three asked, sets the PIN twice. */
-  async setup(pin = PIN): Promise<string[]> {
+  /** Setup on the board: reads the words (24, or 12 for an admin device), picks the three asked,
+   * sets the PIN twice. */
+  async setup(pin = PIN, count: 24 | 12 = 24): Promise<string[]> {
     await this.until('New board')
     await this.press('R')
     const words: string[] = []
-    for (let p = 0; p < 6; p++) {
+    for (let p = 0; p < count / 4; p++) {
       expect(await this.title()).toBe('Your words')
       for (const l of (await this.lines()).slice(1, 5)) words.push(l.trim().split(/\s+/)[1])
       await this.press('R', p % 2 ? 'key' : 'click')
@@ -82,7 +83,7 @@ export class VBoard {
   /** Steps through a request's pages and holds both on the last (and again if it asks). Returns
    * each page's first line. */
   async confirm(): Promise<string[]> {
-    await this.until(/^(Send|Approve|Execute|NOT DECODED|Cancel|Enrol key tree)$/)
+    await this.until(/^(Send|Approve|Execute|NOT DECODED|Cancel|Enrol key tree|Admin operation)$/)
     const seen = [(await this.lines())[0]]
     for (let i = 0; i < 20 && !/hold both: (sign|enrol)$/.test((await this.lines()).at(-1)!); i++) {
       await this.press('R')

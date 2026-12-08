@@ -26,6 +26,7 @@ const status = (s: Partial<BoardStatus>): BoardStatus => ({
   busy: false,
   testHooks: false,
   recovered: false,
+  admin: false,
   memberKey: rec.memberKey,
   owner: rec.owner,
   trees: 0,

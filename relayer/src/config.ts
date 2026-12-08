@@ -52,6 +52,24 @@ export interface Limits {
   readsPerIp: number
   /** transactions waiting per Safe */
   waitingPerSafe: number
+  /** setups asked for per minute and client address */
+  setupsPerIp: number
+}
+
+/**
+ * The first setup of a member's owner on a chain, which the relayer pays for (setup.ts): the
+ * owner's creation, its admin operations and the enrolment of a device's key tree for a Safe, in one
+ * transaction. Its gas is added to the Safe's next transaction through the relayer.
+ */
+export interface SetupTerms {
+  /** setups a day on all chains; 0 turns them off */
+  perDay: number
+  /** what the Safe must hold in ETH, in wei */
+  minSafeBalance: bigint
+  /** the most gas one setup may take */
+  maxGas: bigint
+  /** the most admin operations before the enrolment */
+  maxOperations: number
 }
 
 export interface Config {
@@ -72,6 +90,7 @@ export interface Config {
   /** whether X-Forwarded-For names the client (only behind a proxy of our own) */
   trustProxy: boolean
   limits: Limits
+  setup: SetupTerms
   chains: Map<number, ChainConfig>
 }
 
@@ -100,7 +119,10 @@ export const DEFAULT_LIMITS: Limits = {
   handInsPerSafe: 6,
   readsPerIp: 240,
   waitingPerSafe: 4,
+  setupsPerIp: 6,
 }
+
+export const DEFAULT_SETUP: SetupTerms = { perDay: 20, minSafeBalance: 10n ** 15n, maxGas: 3_000_000n, maxOperations: 4 }
 
 /** Dollars as millionths: "0.50" → 500000n. */
 export function parseUsd(s: string): bigint {
@@ -140,6 +162,11 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): Config {
     maxWaitSeconds: Number(env.RELAYER_MAX_WAIT_SECONDS ?? 7 * 24 * 3600),
     trustProxy: env.RELAYER_TRUST_PROXY === '1',
     limits: DEFAULT_LIMITS,
+    setup: {
+      ...DEFAULT_SETUP,
+      perDay: Number(env.RELAYER_SETUPS_PER_DAY ?? DEFAULT_SETUP.perDay),
+      minSafeBalance: env.RELAYER_SETUP_MIN_SAFE_WEI ? BigInt(env.RELAYER_SETUP_MIN_SAFE_WEI) : DEFAULT_SETUP.minSafeBalance,
+    },
     chains,
   }
 }

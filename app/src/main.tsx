@@ -1,5 +1,12 @@
 import { render } from 'preact'
 import { App } from './app'
+import { CAMERA_ROUTE, CHOOSE_ROUTE } from './lib/extension'
+import { AllowCamera } from './screens/allow-camera'
+import { ChoosePort } from './screens/choose-port'
 import './styles.css'
 
-render(<App />, document.getElementById('app')!)
+// the extension's chooser and camera windows show only their button (lib/extension.ts)
+const inExtension = location.protocol === 'chrome-extension:'
+const chooser = inExtension && location.hash.startsWith(`#${CHOOSE_ROUTE}`)
+const camera = inExtension && location.hash.startsWith(`#${CAMERA_ROUTE}`)
+render(chooser ? <ChoosePort /> : camera ? <AllowCamera /> : <App />, document.getElementById('app')!)

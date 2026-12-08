@@ -1,13 +1,16 @@
 // The sender: per chain, one transaction of its own in flight at a time. A waiting transaction is
 // sent when it is the Safe's next, it would execute, and its refund covers today's gas and what the
 // relayer keeps; otherwise it waits, and the relayer never asks anyone to sign again. A sent one is
-// followed until it is included, or replaced with higher fees if it sits.
+// followed until it is included, or replaced with higher fees if it sits. A member's first setup
+// (setup.ts) goes the same way, ahead of the Safe transactions: the relayer pays for it, and the
+// Safe's next transaction pays it back; the debt is settled when that one is included.
 
 import { type Hex, decodeAbiParameters, isAddressEqual, toEventSelector } from 'viem'
 import { SAFE_ABI, execCalldata } from '../../app/src/lib/safe.ts'
+import { MULTICALL3 } from './admin-owner.ts'
 import { MAX_TX_GAS, estimateExec, ethUsd, explain, gasPrice, pinned, readSafe, revertReason, simulateExec } from './chain.ts'
 import type { Chain, Relayer } from './relayer.ts'
-import type { Record } from './store.ts'
+import type { Record, SetupRecord } from './store.ts'
 import { covers } from './terms.ts'
 
 const SUCCESS = toEventSelector(SAFE_ABI.find((x) => x.type === 'event' && x.name === 'ExecutionSuccess')!)
@@ -77,7 +80,11 @@ export class Sender {
     const { store } = this.r
     const id = this.chain.config.id
     for (const rec of store.withStatus(id, 'sent')) await this.follow(rec)
-    if (store.withStatus(id, 'sent').length) return
+    for (const rec of store.setupsWithStatus(id, 'sent')) await this.followSetup(rec)
+    if (store.withStatus(id, 'sent').length || store.setupsWithStatus(id, 'sent').length) return
+    for (const rec of store.setupsWithStatus(id, 'waiting')) {
+      if (await this.trySendSetup(rec)) return
+    }
     const firstPerSafe = new Map<string, Record>()
     for (const rec of store.withStatus(id, 'waiting')) {
       const k = rec.safe.toLowerCase()
@@ -187,6 +194,7 @@ export class Sender {
           gasCost: receipt.gasUsed * receipt.effectiveGasPrice,
           elsewhere: false,
         })
+        this.settle(rec)
         return
       }
       // reverted: most likely someone else executed it first
@@ -248,6 +256,7 @@ export class Sender {
         elsewhere: !ours,
         ...(gasCost !== undefined ? { gasCost } : {}),
       })
+      if (ours) this.settle(rec)
       return
     }
     // not found: a node behind the others may not have the log yet, so look again for a while
@@ -257,6 +266,100 @@ export class Sender {
     }
     if (this.o.now() - rec.updatedAt < FIND_GRACE_MS) return
     this.refuse(rec, why ? `${why}, and the Safe's nonce ${rec.tx.nonce} went to another transaction` : `the Safe's nonce ${rec.tx.nonce} went to another transaction`)
+  }
+
+  /** The Safe's debt for setups, paid by `rec`'s refund. */
+  private settle(rec: Record) {
+    if (rec.debt > 0n) this.r.store.settleDebt(rec.chain, rec.safe, rec.id, this.o.now())
+  }
+
+  // --- setups ---
+
+  /** Sends a setup if it still executes; true if it was sent. One that doesn't is refused: it asks
+   * for nothing signed that could wait, and the member may ask again. */
+  private async trySendSetup(rec: SetupRecord): Promise<boolean> {
+    const { config: c } = this.chain
+    const { view: client } = await pinned(this.chain.client)
+    const { sender, store } = this.r
+    const now = this.o.now()
+    if (now - rec.createdAt > this.r.config.maxWaitSeconds * 1000) {
+      store.updateSetup(rec.id, { status: 'refused', reason: 'the relayer stopped trying to send it' }, now)
+      return false
+    }
+    let gas: bigint
+    try {
+      gas = await client.estimateGas({ account: sender.address, to: MULTICALL3, data: rec.data })
+    } catch (e) {
+      store.updateSetup(rec.id, { status: 'refused', reason: `it fails at the latest block: ${explain(revertReason(e))}` }, now)
+      return false
+    }
+    if (gas > this.r.config.setup.maxGas) {
+      store.updateSetup(rec.id, { status: 'refused', reason: `it takes ${gas} gas now, more than a setup may` }, now)
+      return false
+    }
+    const price = await gasPrice(client)
+    const limit = min((gas * this.o.gasMarginPercent) / 100n, MAX_TX_GAS)
+    const maxFee = 2n * price.baseFee + price.tip
+    const balance = await client.getBalance({ address: sender.address })
+    if (balance < limit * maxFee) {
+      this.o.log(`sender ${c.name}: the sending account ${sender.address} holds too little ETH (${balance} wei)`)
+      if (rec.reason !== 'the relayer’s sending account is low on ETH') store.updateSetup(rec.id, { reason: 'the relayer’s sending account is low on ETH' }, now)
+      return false
+    }
+    const counted = await this.chain.client.getTransactionCount({ address: sender.address, blockTag: 'pending' })
+    const nonce = Math.max(counted, this.next)
+    const txHash = await this.broadcastSetup(rec, nonce, limit, maxFee, price.tip)
+    this.next = nonce + 1
+    store.updateSetup(rec.id, { status: 'sent', reason: '', txHashes: [...rec.txHashes, txHash], senderNonce: nonce, maxFee, tip: price.tip, sentAt: now }, now)
+    this.o.log(`sender ${c.name}: sent setup ${rec.id} as ${txHash}`)
+    return true
+  }
+
+  private async broadcastSetup(rec: SetupRecord, nonce: number, gas: bigint, maxFee: bigint, tip: bigint): Promise<Hex> {
+    const raw = await this.r.sender.signTransaction({ type: 'eip1559', chainId: this.chain.config.id, nonce, to: MULTICALL3, data: rec.data, gas, maxFeePerGas: maxFee, maxPriorityFeePerGas: tip, value: 0n })
+    return this.chain.client.sendRawTransaction({ serializedTransaction: raw })
+  }
+
+  /** A sent setup: one of its transactions included, or still pending (and perhaps stuck). */
+  private async followSetup(rec: SetupRecord) {
+    const { client, config: c } = this.chain
+    for (const hash of [...rec.txHashes].reverse()) {
+      const receipt = await client.getTransactionReceipt({ hash }).catch(() => null)
+      if (!receipt) continue
+      const gasCost = receipt.gasUsed * receipt.effectiveGasPrice
+      if (receipt.status === 'success') {
+        this.r.store.updateSetup(rec.id, { status: 'included', reason: '', txHashes: [...rec.txHashes.filter((h) => h !== hash), hash], gasCost })
+        this.o.log(`sender ${c.name}: setup ${rec.id} included in ${hash} (${receipt.gasUsed} gas)`)
+      } else {
+        // most likely someone sent the same calls first; the Safe owes nothing for a failed one
+        this.r.store.updateSetup(rec.id, { status: 'refused', reason: `the relayer's transaction ${hash} reverted: its calls failed at their block` })
+      }
+      return
+    }
+    const mined = await client.getTransactionCount({ address: this.r.sender.address, blockTag: 'latest' })
+    if (rec.senderNonce !== undefined && mined > rec.senderNonce) {
+      // the nonce was used, and none of its transactions has a receipt yet: a node behind the others
+      if (rec.sentAt !== undefined && this.o.now() - rec.sentAt > FIND_GRACE_MS) this.r.store.updateSetup(rec.id, { status: 'refused', reason: 'its nonce went to another of the relayer’s transactions' })
+      return
+    }
+    if (rec.sentAt !== undefined && this.o.now() - rec.sentAt > this.o.stuckMs) await this.bumpSetup(rec)
+  }
+
+  /** Sends a setup again at the same nonce with fees at least 25% higher. */
+  private async bumpSetup(rec: SetupRecord) {
+    const { client, config: c } = this.chain
+    if (rec.senderNonce === undefined || rec.maxFee === undefined || rec.tip === undefined) return
+    const price = await gasPrice(client)
+    const tip = max((rec.tip * 125n) / 100n, price.tip)
+    const maxFee = max((rec.maxFee * 125n) / 100n, 2n * price.baseFee + tip)
+    const limit = min((rec.gas * this.o.gasMarginPercent) / 100n, MAX_TX_GAS)
+    try {
+      const txHash = await this.broadcastSetup(rec, rec.senderNonce, limit, maxFee, tip)
+      this.r.store.updateSetup(rec.id, { txHashes: [...rec.txHashes, txHash], maxFee, tip, sentAt: this.o.now() })
+      this.o.log(`sender ${c.name}: sent setup ${rec.id} again with higher fees as ${txHash}`)
+    } catch (e) {
+      this.o.log(`sender ${c.name}: sending setup ${rec.id} again failed: ${revertReason(e)}`)
+    }
   }
 
   private async findExecution(rec: Record): Promise<Execution | null> {

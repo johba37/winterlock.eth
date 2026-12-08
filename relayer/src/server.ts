@@ -5,12 +5,15 @@
 //   POST /quote               → the refund fields, the SafeTx hash to sign, the total
 //   POST /transactions        a signed SafeTx → its id (the SafeTx hash) and status
 //   GET  /transactions/{id}   waiting, sent, included or refused, with the reason
+//   POST /setup               a member's owner's first setup on a chain, paid by the relayer → its id
+//   GET  /setup/{id}          waiting, sent, included or refused
 
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http'
 import { getAddress, isAddress } from 'viem'
 import { Refused, Unavailable } from './errors.ts'
 import { handIn } from './handin.ts'
 import { RateLimit } from './limits.ts'
+import { setup, setupView } from './setup.ts'
 import { safeTxJson } from './parse.ts'
 import { quote } from './quote.ts'
 import type { Relayer } from './relayer.ts'
@@ -66,11 +69,14 @@ function readBody(req: IncomingMessage): Promise<unknown> {
   })
 }
 
-function clientIp(req: IncomingMessage, trustProxy: boolean): string {
+/** The client's address, for the limits. Behind our own proxy (one hop: nginx on the droplet,
+ * through the SSH tunnel) it is the last X-Forwarded-For entry, the one that proxy saw: entries
+ * before it come from the client and can say anything. */
+export function clientIp(req: Pick<IncomingMessage, 'headers' | 'socket'>, trustProxy: boolean): string {
   if (trustProxy) {
     const f = req.headers['x-forwarded-for']
-    const first = (Array.isArray(f) ? f[0] : f)?.split(',')[0]?.trim()
-    if (first) return first
+    const last = (Array.isArray(f) ? f.join(',') : f)?.split(',').at(-1)?.trim()
+    if (last) return last
   }
   return req.socket.remoteAddress ?? 'unknown'
 }
@@ -108,6 +114,7 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
           feeAccount: r.config.feeAccount,
           feeUsd: r.config.pricing.feeUsd.toString(),
           usdDecimals: 6,
+          setup: { perDay: r.config.setup.perDay, minSafeBalance: r.config.setup.minSafeBalance.toString() },
         },
         cors,
       )
@@ -117,6 +124,16 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
       if (!limit.take(`read:${ip}`, L.readsPerIp)) return over()
       const rec = r.store.get(m[1] as `0x${string}`)
       return rec ? send(res, 200, view(rec), cors) : send(res, 404, { error: 'no such transaction here' }, cors)
+    }
+    const ms = /^\/setup\/(0x[0-9a-fA-F]{64})$/.exec(url.pathname)
+    if (req.method === 'GET' && ms) {
+      if (!limit.take(`read:${ip}`, L.readsPerIp)) return over()
+      const rec = r.store.getSetup(ms[1] as `0x${string}`)
+      return rec ? send(res, 200, setupView(rec), cors) : send(res, 404, { error: 'no such setup here' }, cors)
+    }
+    if (req.method === 'POST' && url.pathname === '/setup') {
+      if (!limit.take(`setup:${ip}`, L.setupsPerIp)) return over()
+      return send(res, 200, setupView(await setup(r, await readBody(req))), cors)
     }
     if (req.method === 'POST' && (url.pathname === '/quote' || url.pathname === '/transactions')) {
       const isQuote = url.pathname === '/quote'

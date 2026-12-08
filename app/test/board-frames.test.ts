@@ -76,6 +76,7 @@ describe('board frames (the Python client’s vectors)', () => {
       busy: ps.busy,
       testHooks: ps.test_hooks,
       recovered: ps.recovered,
+      admin: ps.admin,
       memberKey: ps.member_key,
       owner: ps.owner,
       trees: ps.trees,

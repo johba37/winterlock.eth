@@ -2,7 +2,9 @@
 # Builds the WebAssembly the app runs into src/wasm/:
 #   core.js, core_bg.wasm     the core's bindings (core-wasm/)
 #   board.js, board_bg.wasm   the virtual board: the board signer's logic (hardware/board-signer/wasm/)
-# Needs the wasm32-unknown-unknown target and wasm-bindgen-cli 0.2.130, the version both crates pin.
+#   admin.js, admin_bg.wasm   the computer's side of the admin phone: requests, answers, QR codes
+#                             (android/testtool/), loaded only by the admin screens
+# Needs the wasm32-unknown-unknown target and wasm-bindgen-cli 0.2.130, the version the crates pin.
 # FEATURES=sha3 builds the core with RustCrypto's Keccak-f instead of tiny-keccak.
 set -euo pipefail
 here="$(cd "$(dirname "$0")/.." && pwd)"
@@ -36,3 +38,7 @@ board="$here/../hardware/board-signer/wasm"
 wasm-bindgen --target web --out-dir "$here/src/wasm" --out-name board \
   "$root/target/wasm32-unknown-unknown/release/winterlock_board_wasm.wasm"
 echo "built src/wasm/board_bg.wasm: $(wc -c < "$here/src/wasm/board_bg.wasm") bytes"
+(cd "$root" && cargo build --quiet --release -p winterlock-admin-tool --lib --target wasm32-unknown-unknown)
+wasm-bindgen --target web --out-dir "$here/src/wasm" --out-name admin \
+  "$root/target/wasm32-unknown-unknown/release/winterlock_admin_tool.wasm"
+echo "built src/wasm/admin_bg.wasm: $(wc -c < "$here/src/wasm/admin_bg.wasm") bytes"

@@ -3,7 +3,8 @@
 // Gas can't be measured before the signatures exist, and asking an owner to sign twice is out of
 // the question (a nonce has two one-time keys), so the quote estimates: the inner call by Safe's
 // SimulateTxAccessor at the latest block, the rest from the app's gas table (refund-gas.ts) with
-// stand-ins of the signatures of the right size.
+// stand-ins of the signatures of the right size. A Safe that owes the relayer for a setup (setup.ts)
+// pays it with this refund too: the debt is added to the total, and to what the refund pays at least.
 
 import { type Address, decodeFunctionData, isAddressEqual, zeroAddress } from 'viem'
 import { GAS, baseGasFor } from '../../app/src/lib/refund-gas.ts'
@@ -13,7 +14,7 @@ import type { GasRules } from './config.ts'
 import { Refused } from './errors.ts'
 import * as p from './parse.ts'
 import { type Relayer, chainOf } from './relayer.ts'
-import { type Currency, ETH_DECIMALS, USD_DECIMALS, fieldsFor, mostPaid, totalFor } from './terms.ts'
+import { type Currency, ETH_DECIMALS, USD_DECIMALS, fieldsFor, mostPaid, totalFor, weiToUsd } from './terms.ts'
 
 /**
  * The gas a transaction will use: the gas table's count besides the inner call (baseGasFor, which
@@ -50,6 +51,8 @@ export interface Quote {
   totalText: string
   /** the fee within it */
   fee: string
+  /** the Safe's debt for its setup within it, in the same unit ("0" if none) */
+  debt: string
   signers: Address[]
   estimate: { gas: string; callGas: string; gasPrice: string; ethUsd: string }
 }
@@ -128,6 +131,7 @@ export async function quote(r: Relayer, body: unknown): Promise<Quote> {
     ]),
   ])
   const out = outflows(inner, c.usdc)
+  const debtWei = r.store.debtOf(c.id, s.address)
 
   const terms = (currency: Currency) => {
     const token = currency === 'USDC' ? c.usdc : zeroAddress
@@ -138,13 +142,14 @@ export async function quote(r: Relayer, body: unknown): Promise<Quote> {
     const outside = baseGasFor(draft, safe, signers.map((o) => ({ owner: o.address, kind: o.kind })), { l2: s.l2, firstNonce, receiverSends: false, inner: sim.estimate, receiverEmpty })
     const gas = gasEstimate(outside, sim.estimate, { token: currency === 'USDC', firstNonce, receiverEmpty, rules: c.gasRules })
     const t = totalFor(gas, price.price, usd, currency, r.config.pricing)
-    // what baseGas holds even if the call uses no gas: the fee and the gas besides the call
+    const debt = currency === 'USDC' ? weiToUsd(debtWei, usd) : debtWei
+    // what baseGas holds even if the call uses no gas: the fee, the gas besides the call, the debt
     const outer = gasEstimate(outside, 0n, { token: currency === 'USDC', firstNonce, receiverEmpty, rules: c.gasRules })
-    const least = totalFor(outer, price.price, usd, currency, r.config.pricing).total
-    const tx: SafeTx = { ...inner, ...fieldsFor(t.total, safeTxGas, token, r.config.feeAccount, least), nonce }
+    const least = totalFor(outer, price.price, usd, currency, r.config.pricing).total + debt
+    const tx: SafeTx = { ...inner, ...fieldsFor(t.total + debt, safeTxGas, token, r.config.feeAccount, least), nonce }
     const most = mostPaid(tx)
     const enough = currency === 'USDC' ? balances[0] >= out.usdc + most : balances[1] >= out.eth + most
-    return { currency, token, gas, fee: t.fee, tx, most, enough }
+    return { currency, token, gas, fee: t.fee, debt, tx, most, enough }
   }
 
   const usdcTerms = terms('USDC')
@@ -166,6 +171,7 @@ export async function quote(r: Relayer, body: unknown): Promise<Quote> {
     total: chosen.most.toString(),
     totalText: `${formatUnits(chosen.most, decimals)} ${chosen.currency}`,
     fee: chosen.fee.toString(),
+    debt: chosen.debt.toString(),
     signers: signers.map((o) => o.address),
     estimate: { gas: chosen.gas.toString(), callGas: sim.estimate.toString(), gasPrice: price.price.toString(), ethUsd: usd.toString() },
   }

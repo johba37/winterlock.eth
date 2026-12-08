@@ -89,7 +89,7 @@ impl KeyRef {
         *self == KeyRef::NONE
     }
 
-    fn check(&self) -> Result<(), Error> {
+    pub(crate) fn check(&self) -> Result<(), Error> {
         if (self.verifier == [0; 20]) != (self.key == [0; 32]) {
             return Err(Error::Invalid("a key and its verifier are both set, or both zero"));
         }

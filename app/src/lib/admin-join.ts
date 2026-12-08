@@ -1,0 +1,147 @@
+// Joining a Safe with this browser's key under an AdminOwner: once the Safe lists the owner, the
+// browser makes a key tree for the Safe and enrols it with its slot's key. On a chain where the
+// owner doesn't exist yet, or hasn't applied every admin operation the app holds, the relayer pays
+// for the whole setup in one transaction (relayer/src/setup.ts) and adds it to the Safe's next
+// transaction through it.
+//
+// The tree and the enroll call are recorded before the relayer sees them and are sent again as
+// they are: a tree made again (with a new salt) after its enrolment went out would never be the
+// enrolled one.
+
+import { type Address, bytesToHex, getAddress, hexToBytes, isAddressEqual } from 'viem'
+import { catchUp, readAdminTree, readOwner, sameKey } from './admin-chain'
+import { type Ctx, safeState } from './chain'
+import { type AdminDeviceRecord, type Hex, type TreeRecord, ops, putSetting, putTree, setting, treeId, treesFor, writeStrict } from './db'
+import { TREE_HEIGHT, type Step } from './flows'
+import type { Core } from './keylog'
+import { type SetupView, askSetup, relayerUrl, setupStatus } from './relayer'
+
+interface Env {
+  db: IDBDatabase
+  core: Core
+}
+
+/** Where a Safe stands for this browser on one chain. */
+export type JoinState =
+  | { kind: 'not-listed' }
+  | { kind: 'removed' }
+  | { kind: 'joined'; tree: TreeRecord }
+  | { kind: 'setup'; setup: SetupView }
+  | { kind: 'ready' }
+
+/** The Safes this browser has joined or is joining. */
+export interface JoinedSafe {
+  chain: number
+  safe: Address
+  at: number
+}
+
+export async function joinedSafes(db: IDBDatabase): Promise<JoinedSafe[]> {
+  return (await setting<JoinedSafe[] | null>(db, 'adminSafes')) ?? []
+}
+
+async function addSafe(db: IDBDatabase, chain: number, safe: Address) {
+  const list = await joinedSafes(db)
+  if (!list.some((s) => s.chain === chain && isAddressEqual(s.safe, safe))) await putSetting(db, 'adminSafes', [...list, { chain, safe: getAddress(safe), at: Date.now() }])
+}
+
+const pendingKey = (chain: number, safe: Address) => `adminSetup:${chain}:${safe.toLowerCase()}`
+
+/** This device's trees for the Safe, under its slot and setting; the newest last. */
+async function myTrees(db: IDBDatabase, dev: AdminDeviceRecord, chain: number, safe: Address): Promise<TreeRecord[]> {
+  return (await treesFor(db, chain, safe)).filter((t) => t.device === dev.slot && t.generation === dev.setting && isAddressEqual(t.owner, dev.owner))
+}
+
+/** What this browser has on the Safe now: one read of the chain and of the relayer. */
+export async function joinState(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe: Address): Promise<JoinState> {
+  const chain = ctx.chain.id
+  const s = await safeState(ctx, safe)
+  if (!s.owners.some((o) => isAddressEqual(o, dev.owner))) return { kind: 'not-listed' }
+  const st = await readOwner(ctx, env.core, dev.owner)
+  if (st.exists && st.counter >= dev.setting) {
+    const slot = st.slots[dev.slot]
+    if (!slot || slot.setting !== dev.setting || !sameKey(slot.key, { verifier: slot.key.verifier, key: dev.publicKey })) return { kind: 'removed' }
+    const onchain = await readAdminTree(ctx, env.core, dev.owner, safe, dev.slot)
+    if (onchain && onchain.setting === dev.setting) {
+      const tree = (await myTrees(env.db, dev, chain, safe)).find((t) => t.root.toLowerCase().startsWith(onchain.root.toLowerCase()))
+      if (tree) return { kind: 'joined', tree }
+    }
+  }
+  const pending = await setting<{ id: Hex; relayer: string } | null>(env.db, pendingKey(chain, safe))
+  // a setup asked for: its state, refused ones included (they may be asked for again)
+  if (pending) return { kind: 'setup', setup: await setupStatus(pending.relayer, pending.id) }
+  return { kind: 'ready' }
+}
+
+/**
+ * Asks the relayer to set this browser up on the Safe: the tree (made and recorded first, or the
+ * one recorded), its enroll call (recorded), and the admin operations the chain is missing.
+ */
+export async function askToJoin(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe: Address, step: Step): Promise<SetupView> {
+  const chain = ctx.chain.id
+  safe = getAddress(safe)
+  const s = await safeState(ctx, safe)
+  if (!s.owners.some((o) => isAddressEqual(o, dev.owner))) throw new Error('The Safe doesn’t list your owner yet.')
+  let tree = (await myTrees(env.db, dev, chain, safe)).at(-1)
+  if (!tree) {
+    const start = s.nonce
+    const salt = crypto.getRandomValues(new Uint8Array(32))
+    const built = await env.core.call<{ cache: Uint8Array; root: Uint8Array }>(
+      'adminBuildTree',
+      { seed: hexToBytes(dev.seed), chain, owner: hexToBytes(dev.owner), safe: hexToBytes(safe), slot: dev.slot, setting: dev.setting, start, salt, height: TREE_HEIGHT },
+      (done, total) => step('Making a key tree for this Safe', { done, total }),
+    )
+    tree = {
+      id: treeId(chain, safe, bytesToHex(built.root)),
+      chain,
+      safe,
+      owner: dev.owner,
+      device: dev.slot,
+      generation: dev.setting,
+      start,
+      height: TREE_HEIGHT,
+      salt: bytesToHex(salt),
+      root: bytesToHex(built.root),
+      cache: bytesToHex(built.cache),
+      createdAt: Date.now(),
+    }
+    salt.fill(0)
+    await putTree(env.db, tree)
+  }
+  await addSafe(env.db, chain, safe)
+
+  const key = `enroll:${tree.id}`
+  let enroll = await setting<Hex | null>(env.db, key)
+  if (!enroll) {
+    step('This browser’s key signs the key tree')
+    await writeStrict(env.db, 'stateless', [{ kind: 'tree-cert', signer: 'device', chain, detail: `${safe} slot ${dev.slot} setting ${dev.setting} root ${tree.root} start ${tree.start} height ${tree.height}`, at: Date.now() }])
+    enroll = bytesToHex(
+      await env.core.call<Uint8Array>('adminEnrollCall', {
+        seed: hexToBytes(dev.seed),
+        keptLeaves: hexToBytes(dev.keptLeaves),
+        publicKey: hexToBytes(dev.publicKey),
+        chain,
+        owner: hexToBytes(dev.owner),
+        safe: hexToBytes(safe),
+        slot: dev.slot,
+        setting: dev.setting,
+        root: hexToBytes(tree.root),
+        height: tree.height,
+        start: tree.start,
+      }),
+    ) as Hex
+    await putSetting(env.db, key, enroll)
+  }
+
+  step('Reading your owner on this chain')
+  const st = await readOwner(ctx, env.core, dev.owner)
+  const list = await ops(env.db)
+  const operations = catchUp(list, st.counter)
+  if (st.counter + operations.length < dev.setting) throw new Error(`This browser lacks the signed admin operations ${st.counter + operations.length + 1} to ${dev.setting}, which this chain hasn’t applied yet.`)
+
+  step('Asking the relayer to set up your owner on this Safe')
+  const url = await relayerUrl(env.db)
+  const setup = await askSetup(url, { chainId: chain, safe, firstAdmin: dev.firstAdmin, operations, enroll })
+  await putSetting(env.db, pendingKey(chain, safe), { id: setup.id, relayer: url })
+  return setup
+}

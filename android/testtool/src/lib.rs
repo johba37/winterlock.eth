@@ -1,6 +1,7 @@
-//! The computer's side of the admin app, for testing it: a request as a QR code, the phone's
-//! setup code and animated answer read back, and the answer's signatures checked. The page in
-//! `www/` calls it as wasm. The messages are the core's (`winterlock_core::admin`, provisional).
+//! The computer's side of the admin app: a request as a QR code, the phone's setup code and
+//! animated answer read back, the answer's signatures checked, and the call that applies it. The
+//! test page in `www/` and the app (app/, its admin screens) call it as wasm. The messages are the
+//! core's (`winterlock_core::admin`).
 //!
 //! The functions work on plain Rust types (and are tested natively); the `#[wasm_bindgen]`
 //! wrappers only turn their errors into JavaScript ones.
@@ -9,7 +10,7 @@ use std::fmt::Write as _;
 
 use wasm_bindgen::prelude::*;
 use winterlock_core::admin::{self, Ask, KeyRef, Op};
-use winterlock_core::{hex, phrase};
+use winterlock_core::{admin_owner, hex, phrase};
 
 pub const REQUEST_TYPE: &str = "winterlock-admin-request";
 pub const SIGNATURE_TYPE: &str = "winterlock-admin-signature";
@@ -48,6 +49,14 @@ pub fn make_request(owner: &str, number: &str, kind: &str, slot: u8, verifier: &
     Ok(ur::ur::encode(&cbor, &ur::Type::Custom(REQUEST_TYPE)).to_uppercase())
 }
 
+/// A request's CBOR from its QR text, as a board takes it (ADMIN_SIGN): the same bytes the phone
+/// reads, checked as the phone checks them.
+pub fn request_cbor(text: &str) -> R<Vec<u8>> {
+    let cbor = single_part(text, REQUEST_TYPE)?;
+    admin::Request::from_cbor(&cbor).map_err(|e| e.to_string())?;
+    Ok(cbor)
+}
+
 /// The pairing check code the phone shows for a slot that gets `key`.
 pub fn check_code(owner: &str, slot: u8, key: &str) -> R<String> {
     Ok(phrase::check_code_text(&bytes::<20>(owner, "the owner")?, slot, &bytes::<32>(key, "the key")?))
@@ -76,7 +85,12 @@ fn single_part(text: &str, ur_type: &str) -> R<Vec<u8>> {
 /// The phone's setup code, as JSON: the admin key, the owner it gives, and whether the owner
 /// written in the code is that one.
 pub fn read_admin_key(text: &str) -> R<String> {
-    let info = admin::AdminKeyInfo::from_cbor(&single_part(text, KEY_TYPE)?).map_err(|e| e.to_string())?;
+    read_admin_key_cbor(&single_part(text, KEY_TYPE)?)
+}
+
+/// The same from the setup code's bytes, as a board sends them (ADMIN_INFO).
+pub fn read_admin_key_cbor(cbor: &[u8]) -> R<String> {
+    let info = admin::AdminKeyInfo::from_cbor(cbor).map_err(|e| e.to_string())?;
     let computed = admin::owner_address(&info.key).map_err(|e| e.to_string())?;
     Ok(format!(
         r#"{{"verifier":"{}","key":"{}","owner":"{}","ownerMatches":{}}}"#,
@@ -128,6 +142,43 @@ impl Collector {
     pub fn result(&self) -> R<String> {
         describe(self.whole.as_ref().ok_or("not every part is in yet")?)
     }
+
+    /// The call that applies the answer, as [`answer_call`]; an error until every part is in.
+    pub fn call(&self) -> R<String> {
+        answer_call(self.whole.as_ref().ok_or("not every part is in yet")?)
+    }
+}
+
+/// The call that applies an answer whose signatures hold, as JSON: the owner, the operation's
+/// number, the admin key that signed, and the calldata (setSlot or update) for the owner. The
+/// caller sends it only to a chain where the owner's counter is the number less one and its admin
+/// key is the signer; the owner checks both again.
+pub fn answer_call(cbor: &[u8]) -> R<String> {
+    let resp = admin::Response::from_cbor(cbor).map_err(|e| e.to_string())?;
+    let checked = admin::check(&resp).map_err(|e| e.to_string())?;
+    if !checked.signature {
+        return Err("the admin key's signature doesn't hold".into());
+    }
+    let call = match resp.op {
+        Op::Set { slot, key } => admin_owner::set_slot_call(slot, &key, &resp.signature),
+        Op::Update { key, reset } => {
+            let new = match (checked.new_key, &resp.new_key_signature) {
+                (None, _) => &[][..],
+                (Some(true), Some(s)) => &s[..],
+                _ => return Err("the new admin key's signature is missing or doesn't hold".into()),
+            };
+            admin_owner::update_call(&key, reset, &resp.signature, new)
+        }
+    }
+    .map_err(|e| e.to_string())?;
+    Ok(format!(
+        r#"{{"owner":"{}","number":"{}","signer":{{"verifier":"{}","key":"{}"}},"call":"{}"}}"#,
+        h(&resp.owner),
+        resp.number,
+        h(&resp.signer.verifier),
+        h(&resp.signer.key),
+        h(&call)
+    ))
 }
 
 /// An answer's fields and what its signatures say, as JSON.
@@ -195,6 +246,11 @@ pub fn make_request_js(owner: &str, number: &str, kind: &str, slot: u8, verifier
     js(make_request(owner, number, kind, slot, verifier, key, reset))
 }
 
+#[wasm_bindgen(js_name = requestCbor)]
+pub fn request_cbor_js(text: &str) -> Result<Vec<u8>, JsError> {
+    request_cbor(text).map_err(|e| JsError::new(&e))
+}
+
 #[wasm_bindgen(js_name = checkCode)]
 pub fn check_code_js(owner: &str, slot: u8, key: &str) -> Result<String, JsError> {
     js(check_code(owner, slot, key))
@@ -214,6 +270,23 @@ pub fn verifier_f() -> String {
 #[wasm_bindgen(js_name = readAdminKey)]
 pub fn read_admin_key_js(text: &str) -> Result<String, JsError> {
     js(read_admin_key(text))
+}
+
+#[wasm_bindgen(js_name = readAdminKeyCbor)]
+pub fn read_admin_key_cbor_js(cbor: &[u8]) -> Result<String, JsError> {
+    js(read_admin_key_cbor(cbor))
+}
+
+/// An answer's bytes, as a board sends them (ADMIN_SIGNED): what [`describe`] says of it.
+#[wasm_bindgen(js_name = describeAnswer)]
+pub fn describe_js(cbor: &[u8]) -> Result<String, JsError> {
+    js(describe(cbor))
+}
+
+/// An answer's bytes: the call that applies it, as [`answer_call`].
+#[wasm_bindgen(js_name = answerCall)]
+pub fn answer_call_js(cbor: &[u8]) -> Result<String, JsError> {
+    js(answer_call(cbor))
 }
 
 #[wasm_bindgen(js_name = qrModules)]
@@ -244,6 +317,10 @@ impl AnswerJs {
     pub fn result(&self) -> Result<String, JsError> {
         js(self.0.result())
     }
+
+    pub fn call(&self) -> Result<String, JsError> {
+        js(self.0.call())
+    }
 }
 
 #[cfg(test)]
@@ -267,6 +344,11 @@ mod tests {
         assert!(make_request(&owner, "16777216", "new-words", 0, "", "", true).is_err());
         assert_eq!(admin::Request::from_cbor(&single_part(&words, REQUEST_TYPE).unwrap()).unwrap().ask, Ask::UpdateToNewWords { reset: true });
         assert_eq!(check_code(&owner, 3, &key).unwrap(), phrase::check_code_text(&[0x11; 20], 3, &[0x42; 32]));
+        // a board takes the request's bytes: the CBOR inside the code, upper or lower case
+        let want = admin::Request { owner: [0x11; 20], number: 9, ask: Ask::Op(Op::Set { slot: 3, key: KeyRef::f([0x42; 32]) }) }.to_cbor();
+        assert_eq!(request_cbor(&text).unwrap(), want);
+        assert_eq!(request_cbor(&text.to_lowercase()).unwrap(), want);
+        assert!(request_cbor("UR:WINTERLOCK-ADMIN-KEY/AEAE").is_err());
     }
 
     /// What the phone would show, as text, to try the page without a phone: its setup code, a
@@ -358,6 +440,7 @@ mod tests {
         let info = admin::admin_key_info(&admin_key).unwrap();
         let read = read_admin_key(&ur::ur::encode(&info.to_cbor(), &ur::Type::Custom(KEY_TYPE)).to_uppercase()).unwrap();
         assert!(read.contains(r#""ownerMatches":true"#), "{read}");
+        assert_eq!(read_admin_key_cbor(&info.to_cbor()).unwrap(), read);
 
         let req = admin::Request { owner: info.owner, number: 4, ask: Ask::Op(Op::Set { slot: 2, key: KeyRef::f([0x42; 32]) }) };
         let resp = admin::sign(&admin_key, &req, None).unwrap();
@@ -380,10 +463,25 @@ mod tests {
         for want in [r#""kind":"set","slot":2"#, r#""isFirstAdminKey":true"#, r#""signature":{"bytes":4660,"valid":true}"#, r#""newKeySignature":null"#] {
             assert!(out.contains(want), "{want} in {out}");
         }
-        // an answer altered on the way fails its check
+        // the call that applies it: setSlot(2, the key verifier, 0x42…42, the signature)
+        let call = c.call().unwrap();
+        let want = admin_owner::set_slot_call(2, &KeyRef::f([0x42; 32]), &resp.signature).unwrap();
+        assert!(call.contains(&format!(r#""call":"{}""#, hex::encode0x(&want))), "{call}");
+        assert!(call.contains(r#""number":"4""#) && call.contains(&hex::encode0x(&info.key.key)), "{call}");
+        // an answer altered on the way fails its check, and gives no call
         let mut bad = resp.clone();
         bad.number = 5;
         assert!(describe(&bad.to_cbor()).unwrap().contains(r#""valid":false"#));
+        assert!(answer_call(&bad.to_cbor()).is_err());
+        // an update to another key needs that key's signature too
+        let up = admin::Request { owner: info.owner, number: 5, ask: Ask::Op(Op::Update { key: KeyRef::f([0x42; 32]), reset: false }) };
+        assert!(answer_call(&admin::sign(&admin_key, &up, None).unwrap().to_cbor()).is_err());
+        let next = admin::admin_key(&[2; 16]).unwrap();
+        let words = admin::Request { owner: info.owner, number: 5, ask: Ask::UpdateToNewWords { reset: true } };
+        let both = admin::sign(&admin_key, &words, Some(&next)).unwrap();
+        let call = answer_call(&both.to_cbor()).unwrap();
+        let want = admin_owner::update_call(&KeyRef::f(next.public_key()), true, &both.signature, both.new_key_signature.as_ref().unwrap()).unwrap();
+        assert!(call.contains(&hex::encode0x(&want)), "{call}");
         // another kind of code is refused
         assert!(Collector::default().take("UR:WINTERLOCK-ADMIN-REQUEST/AEAE").is_err());
     }

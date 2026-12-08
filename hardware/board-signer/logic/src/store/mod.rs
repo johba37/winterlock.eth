@@ -2,8 +2,10 @@
 //!
 //! ```text
 //!   FORMAT   "WLBS", format 1, partition size        always the first record, at offset 0
-//!   SEED     the seed, how it came (setup, recovery)  in the first 4 KB sector, erased first
-//!   MEMBER   the member key, its 1,024 kept nodes      so the key's derivation happens once
+//!   SEED     the seed, how it came (setup, recovery)  in the first 4 KB sector, erased first;
+//!            32 bytes for a member's board, 16 for an admin device's (since 0.2.0)
+//!   MEMBER   the board's stateless key (the member key, or the admin key), its 1,024 kept nodes,
+//!            so the key's derivation happens once
 //!   PIN      a 32-byte salt, the PIN's check value
 //!   READY    the owner address                         setup is complete
 //!   PIN_TRY  a PIN was entered (written before it is checked)
@@ -11,6 +13,7 @@
 //!   TREE     a key tree: chain, Safe, start, height, salt, root, and its 1,024 leaves
 //!   CERT     the member key is about to sign a tree's certificate (a stateless signature)
 //!   USE      a one-time key signs a hash (the key log)
+//!   ADMIN    the admin key signs an operation: its number and digest (an admin device only)
 //!   WIPE     the board is being erased
 //! ```
 //!
@@ -19,6 +22,10 @@
 //! board erases itself. After READY, a torn record (a power cut while it was written) is skipped:
 //! only the last write before a cut can be torn, and nothing that depends on a record is done
 //! until the record has been written and read back.
+//!
+//! An admin device (since 0.2.0) has no key trees; its ADMIN records are the log of what its admin
+//! key signed, one operation per number (formal/owner, the assumption `Sound`): it signs an
+//! operation again, and refuses a different one under a number it has used.
 //!
 //! The tree's leaves are kept (24 KB per tree) so a signature needs only the 1,023 node hashes
 //! above them (about 0.1 s on the board), not the 42 s it takes to make the leaves again. The
@@ -47,6 +54,7 @@ pub mod rec {
     pub const TREE: u8 = 0x20;
     pub const CERT: u8 = 0x21;
     pub const USE: u8 = 0x22;
+    pub const ADMIN: u8 = 0x23;
     pub const WIPE: u8 = 0x30;
 }
 
@@ -59,7 +67,35 @@ pub const UNLOCK_RESERVE: u32 = 8 * 1024;
 const TREE_FIXED: usize = 8 + 20 + 8 + 1 + 32 + 24;
 const USE_LEN: usize = 8 + 20 + 24 + 8 + 8 + 1 + 8 + 32;
 const CERT_LEN: usize = 8 + 20 + 24 + 32;
+const ADMIN_LEN: usize = 8 + 32;
 const MEMBER_LEAVES: usize = 16 * crate::keys::MEMBER_NODES;
+
+/// What the board is: a member's signer for the combined owner (24 words), or the admin device of
+/// AdminOwner (12 words, since 0.2.0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[repr(u8)]
+pub enum Role {
+    Member = 0,
+    Admin = 1,
+}
+
+impl Role {
+    /// The words of its phrase.
+    pub const fn words(self) -> usize {
+        match self {
+            Role::Member => 24,
+            Role::Admin => 12,
+        }
+    }
+
+    /// The bytes of its seed.
+    pub const fn seed_len(self) -> usize {
+        match self {
+            Role::Member => 32,
+            Role::Admin => 16,
+        }
+    }
+}
 
 /// How the seed came to the board.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,9 +152,11 @@ pub enum Opened {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Identity {
+    /// The board's stateless key: the member key, or the admin key.
     pub member_key: [u8; 32],
     pub owner: [u8; 20],
     pub how: How,
+    pub role: Role,
 }
 
 /// A key tree the board made.
@@ -168,6 +206,7 @@ struct Reading {
     next_at: u32,
     seed_at: Option<u32>,
     how: How,
+    role: Role,
     member: Option<(u32, [u8; 32])>,
     pin: Option<([u8; 32], [u8; 32])>,
     owner: Option<[u8; 20]>,
@@ -177,6 +216,7 @@ struct Reading {
     damaged: Option<&'static str>,
     tries: u8,
     trees: Vec<TreeEntry>,
+    admin: Vec<(u64, [u8; 32])>,
     stateless: u32,
 }
 
@@ -193,7 +233,7 @@ impl Reading {
             }
             let ok_len = match f.ty {
                 rec::FORMAT => len == 10 && h[..4] == FORMAT_MAGIC && u16::from_be_bytes([h[4], h[5]]) == FORMAT_VERSION,
-                rec::SEED => len == 33 && h[32] <= 1,
+                rec::SEED => (len == 33 || len == 17) && h[len - 1] <= 1,
                 rec::MEMBER => len == 32 + MEMBER_LEAVES,
                 rec::PIN => len == 64,
                 rec::READY => len == 20,
@@ -208,7 +248,8 @@ impl Reading {
                 rec::FORMAT => self.next = rec::SEED,
                 rec::SEED => {
                     self.seed_at = Some(f.payload());
-                    self.how = if h[32] == 1 { How::Recovered } else { How::Setup };
+                    self.how = if h[len - 1] == 1 { How::Recovered } else { How::Setup };
+                    self.role = if len == 17 { Role::Admin } else { Role::Member };
                     self.next = rec::MEMBER;
                 }
                 rec::MEMBER => {
@@ -234,6 +275,16 @@ impl Reading {
             rec::PIN_TRY if len == 0 => self.tries = self.tries.saturating_add(1),
             rec::PIN_OK if len == 0 => self.tries = 0,
             rec::WIPE if len == 0 => self.wipe = true,
+            rec::TREE | rec::CERT | rec::USE if self.role == Role::Admin => bad(self, "a key tree record on an admin device"),
+            rec::ADMIN if self.role != Role::Admin => bad(self, "an admin operation on a member's board"),
+            rec::ADMIN if len == ADMIN_LEN => {
+                let number = be64(h);
+                if self.admin.iter().any(|&(n, _)| n == number) {
+                    return bad(self, "an admin operation's number recorded twice");
+                }
+                self.admin.push((number, h[8..40].try_into().unwrap()));
+                self.stateless += 1;
+            }
             rec::TREE if len >= TREE_FIXED => {
                 let height = h[36];
                 if height == 0 || height > MAX_HEIGHT || len != TREE_FIXED + wots::N * (1usize << height) {
@@ -295,6 +346,8 @@ pub struct Store<F> {
     pin: Option<([u8; 32], [u8; 32])>,
     tries: u8,
     trees: Vec<TreeEntry>,
+    /// The admin operations signed: (number, digest), in the order recorded.
+    admin: Vec<(u64, [u8; 32])>,
     stateless: u32,
 }
 
@@ -308,6 +361,7 @@ impl<F: NorFlash> Store<F> {
             next_at: 0,
             seed_at: None,
             how: How::Setup,
+            role: Role::Member,
             member: None,
             pin: None,
             owner: None,
@@ -317,6 +371,7 @@ impl<F: NorFlash> Store<F> {
             damaged: None,
             tries: 0,
             trees: Vec::new(),
+            admin: Vec::new(),
             stateless: 0,
         };
         let scanned = log.scan(|f, h| r.visit(f, h))?;
@@ -329,6 +384,7 @@ impl<F: NorFlash> Store<F> {
             pin: None,
             tries: 0,
             trees: Vec::new(),
+            admin: Vec::new(),
             stateless: 0,
         };
         let empty = scanned.records == 0 && scanned.skipped == 0 && store.log.borrow().end() == 0;
@@ -349,10 +405,11 @@ impl<F: NorFlash> Store<F> {
         };
         store.seed_at = Some(seed_at);
         store.member_at = Some(member_at);
-        store.identity = Some(Identity { member_key, owner, how: r.how });
+        store.identity = Some(Identity { member_key, owner, how: r.how, role: r.role });
         store.pin = r.pin;
         store.tries = r.tries;
         store.trees = r.trees;
+        store.admin = r.admin;
         store.stateless = r.stateless;
         store.phase = match r.damaged {
             Some(why) => Phase::Damaged(why),
@@ -379,6 +436,7 @@ impl<F: NorFlash> Store<F> {
         self.pin = None;
         self.tries = 0;
         self.trees.clear();
+        self.admin.clear();
         self.stateless = 0;
     }
 
@@ -438,7 +496,34 @@ impl<F: NorFlash> Store<F> {
         &self.trees
     }
 
-    /// Stateless signatures recorded (tree certificates).
+    /// The admin operations signed: (number, digest), in the order recorded.
+    pub fn admin_ops(&self) -> &[(u64, [u8; 32])] {
+        &self.admin
+    }
+
+    /// The digest the admin key signed under `number`, if it signed one.
+    pub fn admin_op(&self, number: u64) -> Option<[u8; 32]> {
+        self.admin.iter().find(|&&(n, _)| n == number).map(|&(_, d)| d)
+    }
+
+    /// Records that the admin key is about to sign `digest` under `number`: written and read back
+    /// before the signature is made. Only on an admin device, and only for a number it hasn't
+    /// recorded.
+    pub fn record_admin_op(&mut self, number: u64, digest: &[u8; 32]) -> Result<(), StoreError> {
+        self.ready()?;
+        if self.identity.map(|i| i.role) != Some(Role::Admin) || self.admin_op(number).is_some() {
+            return Err(StoreError::State);
+        }
+        let mut p = [0u8; ADMIN_LEN];
+        p[..8].copy_from_slice(&number.to_be_bytes());
+        p[8..].copy_from_slice(digest);
+        self.append(rec::ADMIN, &[&p])?;
+        self.admin.push((number, *digest));
+        self.stateless += 1;
+        Ok(())
+    }
+
+    /// Stateless signatures recorded (tree certificates, admin operations).
     pub fn stateless_signatures(&self) -> u32 {
         self.stateless
     }
@@ -454,11 +539,12 @@ impl<F: NorFlash> Store<F> {
         (l.end(), l.size())
     }
 
-    /// Writes a new board's records: the seed, the member key and its leaves, the PIN, then READY.
-    /// Only on a blank board. If any write fails, the board erases what it wrote.
+    /// Writes a new board's records: the seed (32 bytes for a member, 16 for an admin device), the
+    /// stateless key and its leaves, the PIN, then READY. Only on a blank board. If any write fails,
+    /// the board erases what it wrote.
     #[allow(clippy::too_many_arguments)]
-    pub fn setup(&mut self, seed: &[u8; 32], how: How, member_key: &[u8; 32], leaves: &[leansphincs::Node], pin_salt: &[u8; 32], pin_check: &[u8; 32], owner: &[u8; 20]) -> Result<(), StoreError> {
-        if self.phase != Phase::Blank || leaves.len() * 16 != MEMBER_LEAVES {
+    pub fn setup(&mut self, role: Role, seed: &[u8], how: How, member_key: &[u8; 32], leaves: &[leansphincs::Node], pin_salt: &[u8; 32], pin_check: &[u8; 32], owner: &[u8; 20]) -> Result<(), StoreError> {
+        if self.phase != Phase::Blank || leaves.len() * 16 != MEMBER_LEAVES || seed.len() != role.seed_len() {
             return Err(StoreError::State);
         }
         let leaves_bytes: &[u8] = leaves.as_flattened();
@@ -473,7 +559,7 @@ impl<F: NorFlash> Store<F> {
             Ok((s, m)) => {
                 self.seed_at = Some(s + log::HEADER);
                 self.member_at = Some(m + log::HEADER);
-                self.identity = Some(Identity { member_key: *member_key, owner: *owner, how });
+                self.identity = Some(Identity { member_key: *member_key, owner: *owner, how, role });
                 self.pin = Some((*pin_salt, *pin_check));
                 self.tries = 0;
                 self.phase = Phase::Ready;
@@ -517,10 +603,12 @@ impl<F: NorFlash> Store<F> {
         }
     }
 
+    /// The seed: 32 bytes for a member; for an admin device its 16, then 16 zeros.
     pub fn seed(&self) -> Result<[u8; 32], StoreError> {
         let at = self.seed_at.ok_or(StoreError::State)?;
+        let n = self.identity.ok_or(StoreError::State)?.role.seed_len();
         let mut s = [0u8; 32];
-        self.log.borrow_mut().read(at, &mut s)?;
+        self.log.borrow_mut().read(at, &mut s[..n])?;
         Ok(s)
     }
 
@@ -535,7 +623,7 @@ impl<F: NorFlash> Store<F> {
     /// Records a new key tree (its salt, root and leaves). Returns its index.
     pub fn add_tree(&mut self, chain: u64, safe: &[u8; 20], start: u64, height: u8, salt: &[u8; 32], tree: &wots::Tree) -> Result<usize, StoreError> {
         self.ready()?;
-        if height == 0 || height > MAX_HEIGHT || tree.height != height as u32 || tree.k != height as u32 || self.trees.iter().any(|t| t.root == tree.root) {
+        if self.identity.map(|i| i.role) != Some(Role::Member) || height == 0 || height > MAX_HEIGHT || tree.height != height as u32 || tree.k != height as u32 || self.trees.iter().any(|t| t.root == tree.root) {
             return Err(StoreError::State);
         }
         let mut fixed = [0u8; TREE_FIXED];
@@ -648,7 +736,7 @@ mod tests {
         let (mut st, opened) = Store::open(SimFlash::new(16)).unwrap();
         assert_eq!(opened, Opened::Formatted);
         let leaves = vec![[7u8; 16]; 1024];
-        st.setup(&[1; 32], How::Setup, &[2; 32], &leaves, &[3; 32], &[4; 32], &[5; 20]).unwrap();
+        st.setup(Role::Member, &[1; 32], How::Setup, &[2; 32], &leaves, &[3; 32], &[4; 32], &[5; 20]).unwrap();
         let tree = |b: u8| wots::Tree::from_leaves(&[b; 16], 10, 10, vec![[b; 24]; 1024], vec![]).unwrap();
         st.add_tree(1, &[9; 20], 0, 10, &[6; 32], &tree(1)).unwrap();
         assert_eq!(st.add_tree(1, &[9; 20], 600, 10, &[6; 32], &tree(2)), Err(StoreError::Full));

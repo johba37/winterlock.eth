@@ -9,6 +9,7 @@
     "wasm": "scripts/build-wasm.sh",
     "dev": "vite",
     "build": "scripts/build-wasm.sh && tsc --noEmit && vite build",
+    "extension": "scripts/build-wasm.sh && tsc --noEmit && vite build --outDir dist-extension --emptyOutDir && node scripts/build-extension.mjs dist-extension",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

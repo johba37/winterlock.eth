@@ -28,6 +28,9 @@ export const T = {
   ENROL: 0x06,
   SIGN: 0x07,
   CANCEL: 0x08,
+  // since 0.2.0 (STATUS level 2): the admin device of AdminOwner
+  ADMIN_INFO: 0x09,
+  ADMIN_SIGN: 0x0a,
   // test builds only (the firmware's test-hooks feature)
   TEST_BUTTONS: 0x70,
   TEST_SCREEN: 0x71,
@@ -38,6 +41,8 @@ export const T = {
   A_ENROLLED: 0x86,
   A_SIGNED: 0x87,
   A_DONE: 0x88,
+  A_ADMIN_INFO: 0x89,
+  A_ADMIN_SIGNED: 0x8a,
   A_ERROR: 0x8f,
   EV_BOOTED: 0xa0,
   A_SCREEN: 0xf0,
