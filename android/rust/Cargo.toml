@@ -1,0 +1,27 @@
+[package]
+name         = "winterlock-admin"
+version      = "0.1.0"
+edition      = "2024"
+rust-version = "1.88"
+description  = "The offline admin device's Rust side: the core's admin messages, 12-word phrases and multi-part QR codes (Blockchain Commons UR), for the Android app through UniFFI."
+license      = "MIT"
+publish      = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name       = "winterlock_admin"
+
+[[bin]]
+# UniFFI's binding generator, run from this crate so its version is the library's:
+# cargo run -p winterlock-admin --features bindgen --bin uniffi-bindgen -- generate ...
+name              = "uniffi-bindgen"
+path              = "src/bin/uniffi-bindgen.rs"
+required-features = ["bindgen"]
+
+[features]
+bindgen = ["uniffi/cli"]
+
+[dependencies]
+winterlock-core = { path = "../../core", features = ["std"] }
+uniffi          = "0.33.0"
+ur              = "0.5.2"

@@ -453,6 +453,12 @@ pub fn winterlock_root(seed: &[u8; 32], passphrase: &str) -> Result<[u8; HASH_LE
     root(&bip39_seed(&phrase::to_phrase(seed), passphrase)?)
 }
 
+/// The 64-byte HBKD root of a 16-byte Winterlock seed: its 12 words ([`phrase::to_phrase_12`]),
+/// then as [`winterlock_root`].
+pub fn winterlock_root_12(seed: &[u8; 16], passphrase: &str) -> Result<[u8; HASH_LEN], Error> {
+    root(&bip39_seed(&phrase::to_phrase_12(seed), passphrase)?)
+}
+
 #[cfg(test)]
 mod tests {
     //! The draft ERC's own test cases, hard-coded from its text (snapshot aac2acae), and a few

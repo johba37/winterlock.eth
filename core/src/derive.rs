@@ -172,6 +172,13 @@ pub mod erc8499 {
         hbkd::winterlock_root(seed, "")
     }
 
+    /// The root of a 12-word phrase from its 16-byte seed: PBKDF2 over its 12 words, no passphrase,
+    /// then HKDF-Extract. The admin key of the owner's admin-key design is this root's
+    /// [`stateless_f_key`].
+    pub fn phrase_root_12(seed: &[u8; 16]) -> Result<Root, Error> {
+        hbkd::winterlock_root_12(seed, "")
+    }
+
     /// A device's random root from the 32 random bytes it keeps.
     pub fn device_root(random: &[u8; 32]) -> Root {
         hbkd::hkdf_extract(hbkd::SALT, random)
@@ -271,6 +278,16 @@ pub mod erc8499 {
             let root = phrase_root(&[0; 32]).unwrap();
             assert_eq!(root[..], decode("31a48aa502c800ed2e98d6ea19e8121861876ac755601b53f3772c4c910cc292e8f1650268f6df3f7b7f030536b6b4e55a13b0d673b24e7e6a8fdecb9c5854ed").unwrap()[..]);
             assert_eq!(stateless_key_seed(&root).unwrap(), h32("eec0996b811c40a48fea0a279d0cec8f539040b3f9dce283bcb6bd950bb73d36"));
+        }
+
+        #[test]
+        fn twelve_words_go_through_bip39() {
+            // "abandon" 11 times and "about", BIP-39's first 12-word phrase: its PBKDF2 seed without a
+            // passphrase is the well-known 5eb00bbd…, and the root is that seed's HKDF-Extract
+            let bip39 = decode("5eb00bbddcf069084889a8ab9155568165f5c453ccb85e70811aaed6f6da5fc19a5ac40b389cd370d086206dec8aa6c43daea6690f20ad3d8d48b2d2ce9e38e4").unwrap();
+            assert_eq!(phrase_root_12(&[0; 16]).unwrap(), hbkd::root(&bip39).unwrap());
+            // 12 and 24 words of zeros are other phrases, so other roots
+            assert_ne!(phrase_root_12(&[0; 16]).unwrap(), phrase_root(&[0; 32]).unwrap());
         }
 
         #[test]
