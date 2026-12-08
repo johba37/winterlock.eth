@@ -1,0 +1,235 @@
+// What the relayer reads from a chain: a Safe and its owners, the inner call's gas as the Safe
+// measures it, the gas price, the ETH price, and how execTransaction would run now.
+
+import {
+  type Address,
+  BaseError,
+  ContractFunctionRevertedError,
+  type Hex,
+  type PublicClient,
+  createPublicClient,
+  decodeErrorResult,
+  encodeFunctionData,
+  getAddress,
+  http,
+  keccak256,
+  parseAbi,
+  toBytes,
+} from 'viem'
+import { combinedOwnerOf } from '../../exposure/src/lib/combined.ts'
+import { decodeSimulation, type SignerKind } from '../../app/src/lib/refund-gas.ts'
+import { ERC20_ABI, SAFE_ABI, type SafeTx, execCalldata } from '../../app/src/lib/safe.ts'
+import type { ChainConfig } from './config.ts'
+import { Unavailable } from './errors.ts'
+
+export function clientFor(c: ChainConfig): PublicClient {
+  return createPublicClient({ transport: http(c.rpcUrl, { timeout: 20_000, retryCount: 2 }) }) as PublicClient
+}
+
+const SAFE_EXTRA_ABI = parseAbi([
+  'function checkSignatures(bytes32 dataHash, bytes data, bytes signatures) view',
+  'function checkSignatures(address executor, bytes32 dataHash, bytes signatures) view',
+  'function encodeTransactionData(address to, uint256 value, bytes data, uint8 operation, uint256 safeTxGas, uint256 baseGas, uint256 gasPrice, address gasToken, address refundReceiver, uint256 _nonce) view returns (bytes)',
+  'function simulateAndRevert(address targetContract, bytes calldataPayload)',
+])
+const SIMULATE_ABI = parseAbi(['function simulate(address to, uint256 value, bytes data, uint8 operation) returns (uint256 estimate, bool success, bytes returnData)'])
+const FEED_ABI = parseAbi(['function latestRoundData() view returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)'])
+
+/** SafeL2's event with the whole transaction (v1.3.0 to v1.5.0): its topic is in the singleton's code. */
+const L2_TOPIC = keccak256(toBytes('SafeMultiSigTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes,bytes)')).slice(2)
+
+export interface Owner {
+  address: Address
+  kind: SignerKind
+  /** a combined owner of one of the pinned builds (exposure/src/lib/combined.ts) */
+  ours: boolean
+}
+
+export interface SafeState {
+  address: Address
+  version: string
+  nonce: bigint
+  threshold: number
+  owners: Owner[]
+  l2: boolean
+}
+
+/** A Safe's version, nonce, threshold and owners, and whether its singleton is SafeL2. Null if
+ * `safe` isn't a Safe. */
+export async function readSafe(client: PublicClient, safe: Address): Promise<SafeState | null> {
+  const code = await client.getCode({ address: safe })
+  if (!code || code === '0x') return null
+  let version: string, nonce: bigint, threshold: bigint, owners: readonly Address[]
+  try {
+    ;[version, nonce, threshold, owners] = await Promise.all([
+      client.readContract({ address: safe, abi: SAFE_ABI, functionName: 'VERSION' }),
+      client.readContract({ address: safe, abi: SAFE_ABI, functionName: 'nonce' }),
+      client.readContract({ address: safe, abi: SAFE_ABI, functionName: 'getThreshold' }),
+      client.readContract({ address: safe, abi: SAFE_ABI, functionName: 'getOwners' }),
+    ])
+  } catch {
+    return null
+  }
+  const [kinds, l2] = await Promise.all([Promise.all(owners.map((o) => ownerOf(client, o))), isL2(client, safe)])
+  return { address: getAddress(safe), version, nonce, threshold: Number(threshold), owners: kinds, l2 }
+}
+
+async function ownerOf(client: PublicClient, address: Address): Promise<Owner> {
+  const code = await client.getCode({ address })
+  if (!code || code === '0x') return { address, kind: 'eoa', ours: false }
+  const ours = combinedOwnerOf(address, code) !== null
+  // an owner contract that isn't ours is counted as a combined owner's signature (refund-gas.ts)
+  return { address, kind: ours ? 'combined' : 'contract', ours }
+}
+
+async function isL2(client: PublicClient, safe: Address): Promise<boolean> {
+  const slot0 = await client.getStorageAt({ address: safe, slot: '0x0' })
+  if (!slot0) return false
+  const code = await client.getCode({ address: getAddress(`0x${slot0.slice(-40)}`) })
+  return !!code && code.toLowerCase().includes(L2_TOPIC)
+}
+
+/** The inner call's gas as the Safe measures it, through the Safe's simulateAndRevert and Safe's
+ * SimulateTxAccessor at the latest block, and whether it succeeds; null if the node didn't run it. */
+export async function simulateInner(client: PublicClient, simulator: Address, safe: Address, tx: Pick<SafeTx, 'to' | 'value' | 'data' | 'operation'>): Promise<{ estimate: bigint; success: boolean } | null> {
+  const payload = encodeFunctionData({ abi: SIMULATE_ABI, functionName: 'simulate', args: [tx.to, tx.value, tx.data, tx.operation] })
+  const data = encodeFunctionData({ abi: SAFE_EXTRA_ABI, functionName: 'simulateAndRevert', args: [simulator, payload] })
+  try {
+    await client.call({ to: safe, data })
+    return null
+  } catch (e) {
+    const raw = revertData(e)
+    return raw ? decodeSimulation(raw) : null
+  }
+}
+
+/** The revert data in an eth_call's error, if the node sent it. */
+export function revertData(e: unknown): Hex | undefined {
+  if (!(e instanceof BaseError)) return undefined
+  const found = e.walk((x) => typeof (x as { data?: unknown }).data === 'string' && /^0x[0-9a-fA-F]*$/.test((x as { data: string }).data))
+  const d = (found as { data?: string } | null)?.data
+  return d && d.length > 2 ? (d as Hex) : undefined
+}
+
+/** Why a call reverted, as briefly as the chain says it: Safe's GS codes, or the node's message. */
+export function revertReason(e: unknown): string {
+  const data = revertData(e)
+  if (data) {
+    try {
+      const d = decodeErrorResult({ data, abi: parseAbi(['error Error(string)']) })
+      return String(d.args[0])
+    } catch {
+      return `reverted with ${data.slice(0, 74)}`
+    }
+  }
+  if (e instanceof ContractFunctionRevertedError && e.reason) return e.reason
+  if (e instanceof BaseError) return e.shortMessage
+  return String(e)
+}
+
+/** Safe's revert codes the relayer meets, in words (Safe's docs/error_codes.md). */
+export const SAFE_ERRORS: Record<string, string> = {
+  GS010: 'not enough gas to execute the Safe transaction',
+  GS011: 'the Safe could not pay the refund in ETH',
+  GS012: 'the Safe could not pay the refund in the token',
+  GS013: 'the Safe transaction failed and has no gas price or safeTxGas',
+  GS020: 'the signatures are too short for the threshold',
+  GS021: 'a contract signature points outside the signatures',
+  GS022: 'a contract signature points outside the signatures',
+  GS023: 'a contract signature is longer than the signatures',
+  GS024: 'an owner contract refused its signature',
+  GS025: 'the hash is not approved by that owner',
+  GS026: 'a signer is not an owner, or the signers are out of order',
+}
+
+export function explain(reason: string): string {
+  const m = /GS0\d\d/.exec(reason)
+  return m && SAFE_ERRORS[m[0]] ? `${m[0]}: ${SAFE_ERRORS[m[0]]}` : reason
+}
+
+/** Today's gas price for a transaction that wants in soon: the base fee of the latest block plus
+ * the node's suggested tip; and the tip. */
+export async function gasPrice(client: PublicClient): Promise<{ baseFee: bigint; tip: bigint; price: bigint }> {
+  const [block, tip] = await Promise.all([client.getBlock({ blockTag: 'latest' }), client.estimateMaxPriorityFeePerGas().catch(() => 1_000_000n)])
+  const baseFee = block.baseFeePerGas ?? 0n
+  return { baseFee, tip, price: baseFee + tip }
+}
+
+/** ETH in dollars with 8 decimals, from the chain's feed (refused if stale) or a fixed price. */
+export async function ethUsd(client: PublicClient, c: ChainConfig, now = Date.now()): Promise<bigint> {
+  if ('fixed' in c.ethUsd) return c.ethUsd.fixed
+  const { feed, maxAgeSeconds } = c.ethUsd
+  let answer: bigint, updatedAt: bigint
+  try {
+    ;[, answer, , updatedAt] = await client.readContract({ address: feed, abi: FEED_ABI, functionName: 'latestRoundData' })
+  } catch (e) {
+    throw new Unavailable(`the ETH price feed didn't answer: ${revertReason(e)}`)
+  }
+  if (answer <= 0n) throw new Unavailable('the ETH price feed has no price')
+  if (BigInt(Math.floor(now / 1000)) - updatedAt > BigInt(maxAgeSeconds)) throw new Unavailable('the ETH price feed is stale')
+  return answer
+}
+
+export async function tokenBalance(client: PublicClient, token: Address, who: Address): Promise<bigint> {
+  return client.readContract({ address: token, abi: ERC20_ABI, functionName: 'balanceOf', args: [who] })
+}
+
+export async function safeTxHash(client: PublicClient, safe: Address, t: SafeTx): Promise<Hex> {
+  return client.readContract({
+    address: safe,
+    abi: SAFE_ABI,
+    functionName: 'getTransactionHash',
+    args: [t.to, t.value, t.data, t.operation, t.safeTxGas, t.baseGas, t.gasPrice, t.gasToken, t.refundReceiver, t.nonce],
+  })
+}
+
+/**
+ * Checks the signatures of a transaction at a later nonce than the Safe's: Safe's own
+ * checkSignatures for that nonce's hash. Throws the Safe's reason.
+ */
+export async function checkSignatures(client: PublicClient, s: SafeState, t: SafeTx, hash: Hex, signatures: Hex, executor: Address): Promise<void> {
+  if (s.version.startsWith('1.5')) {
+    await client.readContract({ address: s.address, abi: SAFE_EXTRA_ABI, functionName: 'checkSignatures', args: [executor, hash, signatures] })
+    return
+  }
+  const data = await client.readContract({
+    address: s.address,
+    abi: SAFE_EXTRA_ABI,
+    functionName: 'encodeTransactionData',
+    args: [t.to, t.value, t.data, t.operation, t.safeTxGas, t.baseGas, t.gasPrice, t.gasToken, t.refundReceiver, t.nonce],
+  })
+  await client.readContract({ address: s.address, abi: SAFE_EXTRA_ABI, functionName: 'checkSignatures', args: [hash, data, signatures] })
+}
+
+/** The most gas an execTransaction simulation may use (EIP-7825's cap for one transaction). */
+export const MAX_TX_GAS = 16_777_216n
+
+/**
+ * execTransaction as `from` would send it now, at the latest block, at `price` wei per gas (so the
+ * Safe's ETH refund is paid at gasPrice 1, as on chain); `from` is given ETH for the call only.
+ * Returns whether the inner call succeeded, or throws the Safe's reason.
+ */
+export async function simulateExec(client: PublicClient, safe: Address, t: SafeTx, signatures: Hex, from: Address, price: bigint): Promise<boolean> {
+  const data = execCalldata(t, signatures)
+  const r = await client.call({
+    account: from,
+    to: safe,
+    data,
+    gas: MAX_TX_GAS,
+    gasPrice: price > 0n ? price : 1n,
+    stateOverride: [{ address: from, balance: 10n ** 24n }],
+  })
+  // execTransaction returns the inner call's success
+  return !!r.data && BigInt(r.data) === 1n
+}
+
+/** execTransaction's gas as the node estimates it for `from` at `price`. */
+export async function estimateExec(client: PublicClient, safe: Address, t: SafeTx, signatures: Hex, from: Address, price: bigint): Promise<bigint> {
+  return client.estimateGas({
+    account: from,
+    to: safe,
+    data: execCalldata(t, signatures),
+    gasPrice: price > 0n ? price : 1n,
+    stateOverride: [{ address: from, balance: 10n ** 24n }],
+  })
+}

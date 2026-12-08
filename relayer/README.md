@@ -1,0 +1,100 @@
+# Relayer
+
+A Safe whose owners are hash-based (Winterlock's combined owner) has no ordinary key to send its own transactions with. The relayer sends them, and the Safe pays it, out of its own USDC or ETH, through Safe's gas refund: no ERC-4337, no change to the Safe or the owner.
+
+A Safe transaction carries five refund fields that its owners sign with the rest: `safeTxGas`, `baseGas`, `gasPrice`, `gasToken` and `refundReceiver`. When it is executed, the Safe pays (the gas its inner call used + `baseGas`) × `gasPrice` in `gasToken` to `refundReceiver` (Safe.sol, `handlePayment`). The relayer quotes those fields for one total; the owners sign; anyone hands the signed transaction in; the relayer checks it, simulates it, sends it and reports its status.
+
+Testnet only for now (Sepolia).
+
+## The total
+
+One amount: the gas, estimated at twice today's gas price, plus a flat fee (`RELAYER_FEE_USD`, 50 cents). It is written into the fields as a price of 1 smallest unit per gas (a millionth of a USDC, or 1 wei) and `baseGas` = the total − `safeTxGas`, so the most the Safe pays is the total, whatever gas costs on the day it is sent. Its inner call can use less than `safeTxGas`; then it pays less. Two limits:
+
+- The call's own overhead (the CALL opcode: a cold account, a value transfer) comes on top of `safeTxGas`: a few thousand smallest units, a fraction of a cent.
+- An inner call that needs more gas than the total has units (in USDC, a million gas is a dollar at this rate) makes `baseGas` zero, and the most the Safe pays is `safeTxGas`.
+
+In ETH the total is the same sum, the fee converted at the ETH price of the quote (Chainlink's ETH/USD). A Safe that holds enough USDC pays in USDC; one that doesn't, in ETH.
+
+## The API
+
+No accounts and no keys: the relayer knows its transactions by the refund receiver, and the owners' signatures fix the terms. CORS is open. Numbers are decimal strings.
+
+`GET /`: the chains served, the fee account, the fee.
+
+`POST /quote`
+
+```json
+{ "chainId": 11155111, "safe": "0x…", "to": "0x…", "value": "0", "data": "0x…", "operation": 0,
+  "nonce": "7", "signers": ["0x…"], "currency": "USDC" }
+```
+
+`value`, `data`, `operation`, `nonce` (default: the Safe's next), `signers` (default: the threshold's costliest owners) and `currency` (default: USDC if the Safe holds enough, else ETH) may be left out. The answer:
+
+```json
+{ "chainId": 11155111, "safe": "0x…", "safeTx": { "to": "0x…", "value": "0", "data": "0x…", "operation": 0,
+  "safeTxGas": "…", "baseGas": "…", "gasPrice": "1", "gasToken": "0x…", "refundReceiver": "0x…", "nonce": "7" },
+  "safeTxHash": "0x…", "currency": "USDC", "token": "0x…", "decimals": 6,
+  "total": "620000", "totalText": "0.62 USDC", "fee": "500000", "signers": ["0x…"],
+  "estimate": { "gas": "…", "callGas": "…", "gasPrice": "…", "ethUsd": "…" } }
+```
+
+The owners sign `safeTxHash`. A quote has no expiry: the signed transaction is checked again when it is handed in and when it is sent.
+
+`POST /transactions`
+
+```json
+{ "chainId": 11155111, "safe": "0x…", "safeTx": { … }, "signatures": "0x…" }
+```
+
+`signatures` is the blob `execTransaction` takes. The answer is the transaction's record (below); its `id` is the SafeTx hash. Handing the same transaction in again returns the same record.
+
+`GET /transactions/{id}`: `status` is `waiting`, `sent`, `included` or `refused`, with a `reason`; once sent, `txHash`; once included, `callSuccess` and `payment` (what the Safe paid), and `sentByOthers` if someone else executed it first.
+
+Requests are limited per client address and per Safe; over the limit the answer is 429.
+
+## What it checks
+
+At the quote: the Safe has at least one combined owner of a pinned build (`exposure/src/lib/combined.ts`); the inner call succeeds at the latest block (Safe's SimulateTxAccessor, which measures it as the Safe does); the Safe holds enough to pay the total and what the call sends.
+
+At the hand-in: the refund pays this relayer (receiver, gas price 1, USDC or ETH); at least the fee is sure (`baseGas`); `execTransaction` succeeds and its inner call too, simulated at the latest block from the sending account at today's gas price. A later nonce than the Safe's: its signatures are checked with Safe's `checkSignatures`, and it waits for its turn.
+
+Before sending: it is the Safe's next nonce, it still executes, and the least it pays covers today's gas and what the relayer keeps (`RELAYER_KEEP_USD`). Otherwise it waits; the relayer never asks anyone to sign again, since a nonce has only two one-time keys. After `RELAYER_MAX_WAIT_SECONDS` it is given up.
+
+## What can go wrong
+
+| Case | What happens |
+|---|---|
+| Someone else sends the signed transaction first | The relayer is still paid (the receiver is named); the record says `sentByOthers`. If its own try was in flight, that try fails and costs its gas. |
+| The inner call fails | The quote and the hand-in refuse it. If it starts failing later, the transaction waits. Sent and failing anyway, the Safe still pays and the nonce is used. |
+| The Safe can't pay | The quote and the hand-in refuse it; later, it waits. |
+| Gas rises after signing | It waits until the refund covers the gas and the fee again. |
+| The relayer is gone | Nobody is locked in: any account can send a signed Safe transaction. |
+| The sending key is stolen | It holds a little ETH for gas and has no power over any Safe; fees go to the fee account, whose key the relayer doesn't hold. |
+
+A Safe v1.4.1 pays an ETH refund with `send` (2,300 gas), so the fee account must be an ordinary account; a Safe there would make every ETH-paid transaction fail (GS011).
+
+## Running it
+
+```sh
+npm install
+npm run keys                # a new sending key and fee account (.env, fee-account.env)
+# add RELAYER_RPC_11155111 to .env (relayer.env.example names the other settings)
+npm run build && npm start  # listens on 127.0.0.1:8547
+```
+
+It runs as one file, `dist/relayer.js`, on Node 24 (`node:sqlite`). The sending account needs a little Sepolia ETH.
+
+## Code
+
+It shares code with the app and the check rather than copying it: the Safe transaction and its encoding (`app/src/lib/safe.ts`), the gas table and the `baseGas` estimate (`app/src/lib/refund-gas.ts`), and the recognition of the combined owner (`exposure/src/lib/combined.ts`).
+
+- `src/terms.ts`: the total and the refund fields.
+- `src/quote.ts`, `src/handin.ts`: the two POST calls.
+- `src/sender.ts`: waits, sends, follows, sends again with higher fees if a transaction sits.
+- `src/chain.ts`: reads (the Safe, its owners, the simulations, gas and ETH prices).
+- `src/store.ts`: the transactions, in SQLite.
+- `src/server.ts`, `src/limits.ts`, `src/main.ts`.
+
+## Tests
+
+`npm test`: unit tests of the totals, and end to end on a local anvil: the combined owner's contracts at their pinned addresses and a Safe v1.4.1 release (`app/e2e/local_chain.py`), a 6-decimal test token in USDC's place, members that sign with the app's own core (its WebAssembly: `npm run wasm` in `app/` first). They cover a quote in USDC and in ETH, the hand-in and the sending, and the cases above. They need Foundry's anvil, Safe v1.4.1's build (`contracts/setup.sh`, or `SAFE_141_BUILD`) and the signer's virtualenv (`WINTERLOCK_PYTHON`).

@@ -1,0 +1,257 @@
+// A local chain for the relayer's tests: anvil with the combined owner's contracts at their pinned
+// addresses and a Safe v1.4.1 release (app/e2e/local_chain.py), Safe's SimulateTxAccessor, a
+// 6-decimal test token in USDC's place, and members whose owners sign with the app's own core
+// (its WebAssembly, app/src/wasm: `npm run wasm` in app/ builds it).
+//
+// Needs Foundry's anvil, Safe v1.4.1's build (contracts/setup.sh; SAFE_141_BUILD names another) and
+// the signer's virtualenv (WINTERLOCK_PYTHON names its python).
+
+import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
+import { createServer } from 'node:net'
+import { homedir } from 'node:os'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import {
+  type Address,
+  type Hex,
+  type PublicClient,
+  type WalletClient,
+  createPublicClient,
+  createWalletClient,
+  encodeFunctionData,
+  getAddress,
+  http,
+  keccak256,
+  padHex,
+  parseAbi,
+  toHex,
+  zeroAddress,
+} from 'viem'
+import { privateKeyToAccount } from 'viem/accounts'
+import { foundry } from 'viem/chains'
+import * as wasm from '../../app/src/wasm/core.js'
+import { TEST_TOKEN_CODE } from '../../app/e2e/test-token.ts'
+import { ERC20_ABI, SAFE_ABI, type SafeTx, encodeForCore, execCalldata, pack } from '../../app/src/lib/safe.ts'
+
+const here = dirname(fileURLToPath(import.meta.url))
+export const REPO = resolve(here, '../..')
+
+wasm.initSync({ module: readFileSync(resolve(REPO, 'app/src/wasm/core_bg.wasm')) })
+
+/** anvil's default accounts 0 to 2 (public test keys, local chains only) */
+export const ANVIL_KEYS = [
+  '0xac0974bec39a17e36ba4a6b4d238ff944bacb478cbed5efcae784d7bf4f2ff80',
+  '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d',
+  '0x5de4111afa1a4b94908f83103eb1f1706367c2e68ca870fc3f09f4c02c4d6f8d',
+] as const
+
+const SAFE_141_BUILD = process.env.SAFE_141_BUILD ?? resolve(REPO, 'contracts/lib/safe-smart-account-v1.4.1/build/forge-out')
+
+const FACTORY_ABI = parseAbi(['function deployAndEnroll(address verifier, bytes32 key, address safe, bytes32 root, uint8 height, uint64 start, bytes signature) returns (address owner)'])
+const PROXY_FACTORY_ABI = parseAbi(['function createProxyWithNonce(address singleton, bytes initializer, uint256 saltNonce) returns (address proxy)', 'event ProxyCreation(address indexed proxy, address singleton)'])
+const SETUP_ABI = parseAbi(['function setup(address[] owners, uint256 threshold, address to, bytes data, address fallbackHandler, address paymentToken, uint256 payment, address paymentReceiver)'])
+
+function foundryTool(name: string): string {
+  const p = resolve(homedir(), '.foundry/bin', name)
+  return existsSync(p) ? p : name
+}
+
+async function freePort(): Promise<number> {
+  return new Promise((ok, fail) => {
+    const s = createServer()
+    s.listen(0, '127.0.0.1', () => {
+      const a = s.address()
+      s.close(() => (a && typeof a === 'object' ? ok(a.port) : fail(new Error('no port'))))
+    })
+  })
+}
+
+export interface Contracts {
+  ownerFactory: Address
+  keyVerifier: Address
+  singleton: Address
+  proxyFactory: Address
+  fallbackHandler: Address
+  simulator: Address
+  token: Address
+}
+
+export class LocalChain {
+  readonly url: string
+  readonly client: PublicClient
+  readonly wallets: WalletClient[]
+  contracts!: Contracts
+  private constructor(
+    readonly port: number,
+    private readonly proc: ChildProcess,
+  ) {
+    this.url = `http://127.0.0.1:${port}`
+    this.client = createPublicClient({ chain: foundry, transport: http(this.url) }) as PublicClient
+    this.wallets = ANVIL_KEYS.map((k) => createWalletClient({ chain: foundry, transport: http(this.url), account: privateKeyToAccount(k) }))
+  }
+
+  static async start(): Promise<LocalChain> {
+    const port = await freePort()
+    const proc = spawn(foundryTool('anvil'), ['--port', String(port), '--silent'], { stdio: 'ignore' })
+    const c = new LocalChain(port, proc)
+    for (let i = 0; ; i++) {
+      try {
+        await c.client.getChainId()
+        break
+      } catch (e) {
+        if (i > 100) throw e
+        await new Promise((r) => setTimeout(r, 100))
+      }
+    }
+    await c.deploy()
+    return c
+  }
+
+  stop() {
+    this.proc.kill()
+  }
+
+  get deployer(): WalletClient {
+    return this.wallets[0]
+  }
+
+  async send(w: WalletClient, to: Address, data: Hex = '0x', value = 0n): Promise<Hex> {
+    const hash = await w.sendTransaction({ account: w.account!, chain: foundry, to, data, value })
+    const r = await this.client.waitForTransactionReceipt({ hash })
+    if (r.status !== 'success') throw new Error(`transaction ${hash} reverted`)
+    return hash
+  }
+
+  async create(w: WalletClient, code: Hex): Promise<Address> {
+    const hash = await w.sendTransaction({ account: w.account!, chain: foundry, data: code, to: null } as never)
+    const r = await this.client.waitForTransactionReceipt({ hash })
+    if (!r.contractAddress) throw new Error('deployment failed')
+    return getAddress(r.contractAddress)
+  }
+
+  private async deploy() {
+    const python = process.env.WINTERLOCK_PYTHON ?? resolve(REPO, 'signer/.venv/bin/python')
+    if (!existsSync(python)) throw new Error(`no Python signer virtualenv at ${python}: set WINTERLOCK_PYTHON`)
+    const r = spawnSync(python, ['-I', resolve(REPO, 'app/e2e/local_chain.py'), this.url], { encoding: 'utf8', timeout: 600_000, env: { ...process.env, SAFE_141_BUILD } })
+    if (r.status !== 0) throw new Error(`local_chain.py exited ${r.status}: ${r.stderr}`)
+    const out = JSON.parse(r.stdout.trim().split('\n').at(-1)!)
+    this.contracts = {
+      ownerFactory: getAddress(out.factory),
+      keyVerifier: getAddress(out.keyVerifier),
+      singleton: getAddress(out.safe.singleton),
+      proxyFactory: getAddress(out.safe.factory),
+      fallbackHandler: getAddress(out.safe.fallback_handler),
+      simulator: await this.simulator(),
+      token: await this.create(this.deployer, TEST_TOKEN_CODE),
+    }
+  }
+
+  /** Safe's SimulateTxAccessor at its canonical address with its canonical code
+   * (app/e2e/simulate_tx_accessor.json), where local_chain.py hasn't put it already. */
+  private async simulator(): Promise<Address> {
+    const sim = JSON.parse(readFileSync(resolve(REPO, 'app/e2e/simulate_tx_accessor.json'), 'utf8'))
+    if (keccak256(sim.code) !== sim.codeHash) throw new Error('SimulateTxAccessor’s code')
+    const code = await this.client.getCode({ address: sim.address })
+    if (!code || code === '0x') await this.client.request({ method: 'anvil_setCode' as never, params: [sim.address, sim.code] as never })
+    return getAddress(sim.address)
+  }
+
+  /** A Safe v1.4.1 (SafeL2) of `owners` and `threshold`. */
+  async safe(owners: Address[], threshold: number, salt = BigInt(Date.now())): Promise<Address> {
+    const c = this.contracts
+    const setup = encodeFunctionData({ abi: SETUP_ABI, functionName: 'setup', args: [owners, BigInt(threshold), zeroAddress, '0x', c.fallbackHandler, zeroAddress, 0n, zeroAddress] })
+    const { result } = await this.client.simulateContract({ account: this.deployer.account!, address: c.proxyFactory, abi: PROXY_FACTORY_ABI, functionName: 'createProxyWithNonce', args: [c.singleton, setup, salt] })
+    await this.send(this.deployer, c.proxyFactory, encodeFunctionData({ abi: PROXY_FACTORY_ABI, functionName: 'createProxyWithNonce', args: [c.singleton, setup, salt] }))
+    return getAddress(result)
+  }
+
+  async tokens(to: Address, amount: bigint) {
+    await this.send(this.deployer, this.contracts.token, encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [to, amount] }))
+  }
+
+  async tokenBalance(of: Address): Promise<bigint> {
+    return this.client.readContract({ address: this.contracts.token, abi: ERC20_ABI, functionName: 'balanceOf', args: [of] })
+  }
+
+  async nonce(safe: Address): Promise<bigint> {
+    return this.client.readContract({ address: safe, abi: SAFE_ABI, functionName: 'nonce' })
+  }
+
+  /** Mines a block whose base fee is `wei`. */
+  async baseFee(wei: bigint) {
+    await this.client.request({ method: 'anvil_setNextBlockBaseFeePerGas' as never, params: [toHex(wei)] as never })
+    await this.client.request({ method: 'evm_mine' as never, params: [] as never })
+  }
+
+  /** execTransaction sent by `w`, as anyone could. */
+  async execute(w: WalletClient, safe: Address, tx: SafeTx, signatures: Hex): Promise<Hex> {
+    return this.send(w, safe, execCalldata(tx, signatures))
+  }
+}
+
+const bytes = (h: Hex) => Uint8Array.from(Buffer.from(h.slice(2), 'hex'))
+
+function build(b: { done(): number; total(): number; step(n: number): number; finish(): any }) {
+  while (b.done() < b.total()) b.step(64)
+  return b.finish()
+}
+
+/**
+ * A member: a main key (leanSphincs-f, from a phrase's seed), its combined owner, and per Safe a key
+ * tree of the main key (device 0) enrolled by the owner factory's deployAndEnroll. Signs as the app
+ * does: the core picks the one-time key from the uses so far and signs only a recorded use.
+ */
+export class Member {
+  readonly seed: Uint8Array
+  readonly key: Hex
+  readonly owner: Address
+  private readonly main: any
+  private trees = new Map<string, { root: Uint8Array; cache: Uint8Array; salt: Uint8Array; start: number; height: number; uses: Uint8Array[] }>()
+
+  constructor(seed = crypto.getRandomValues(new Uint8Array(32))) {
+    this.seed = seed
+    this.main = build(wasm.KeyBuilder.member(seed))
+    this.key = toHex(this.main.public_key())
+    this.owner = getAddress(toHex(this.main.owner()))
+  }
+
+  /** Builds and enrols a key tree for `safe` (the first creates the owner), sent by the deployer. */
+  async enrol(chain: LocalChain, safe: Address, height = 4, start = 0) {
+    const chainId = BigInt(await chain.client.getChainId())
+    const salt = crypto.getRandomValues(new Uint8Array(32))
+    const tb = new wasm.TreeBuilder(this.seed, chainId, bytes(this.owner), bytes(safe), 0, 0, BigInt(start), salt, height)
+    const cache = build(tb) as Uint8Array
+    const root = wasm.tree_root(cache)
+    const signature = this.main.certify_tree(chainId, bytes(this.owner), bytes(safe), 0, 0, root, height, BigInt(start)) as Uint8Array
+    const data = encodeFunctionData({
+      abi: FACTORY_ABI,
+      functionName: 'deployAndEnroll',
+      args: [chain.contracts.keyVerifier, this.key, safe, padHex(toHex(root), { size: 32, dir: 'right' }), height, BigInt(start), toHex(signature)],
+    })
+    await chain.send(chain.deployer, chain.contracts.ownerFactory, data)
+    this.trees.set(safe.toLowerCase(), { root, cache, salt, start, height, uses: [] })
+  }
+
+  /** The owner's signature data for `tx` of `safe`. */
+  sign(chainId: number, safe: Address, tx: SafeTx): Uint8Array {
+    const t = this.trees.get(safe.toLowerCase())
+    if (!t) throw new Error('no key tree for that Safe')
+    const enc = encodeForCore(tx)
+    const hash = wasm.safe_tx_hash(BigInt(chainId), bytes(safe), enc)
+    const all = () => Uint8Array.from(t.uses.flatMap((u) => [...u]))
+    const pick = wasm.pick_use(BigInt(chainId), bytes(safe), t.root, BigInt(t.start), t.height, tx.nonce, hash, all())
+    if (pick[1] === 0) {
+      const use = new Uint8Array(40)
+      use.set(pick.slice(2, 10), 0)
+      use.set(hash, 8)
+      t.uses.push(use)
+    }
+    return wasm.sign_transaction(this.seed, BigInt(chainId), bytes(this.owner), bytes(safe), 0, 0, BigInt(t.start), t.salt, t.cache, all(), enc)
+  }
+}
+
+/** Safe's signatures blob of these members' signatures of `tx`. */
+export function signatures(chainId: number, safe: Address, tx: SafeTx, members: Member[]): Hex {
+  return pack(members.map((m) => ({ owner: m.owner, data: m.sign(chainId, safe, tx), contract: true })))
+}
