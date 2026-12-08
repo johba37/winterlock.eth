@@ -135,5 +135,7 @@ LEAN_NUM_THREADS=1 lake build
 lake env lean test/axioms.lean  # the axioms of each result
 ```
 
-Built in the development worktree on 8 December 2026 with `LEAN_NUM_THREADS=1`; each proof file took under 0.6 GiB
-there. Not yet run in a fresh clone. `scripts/lift.sh` regenerates `LsfV/Cert.lean` and `LsfV/Check.lean` from the hex file.
+Run as above in a fresh clone of main (817fd37) on 8 December 2026: 19 minutes on one core from `lake exe cache get`
+to the axioms, at most 2.6 GiB of memory. mathlib's files came prebuilt (here from the local cache); Blanc and Jaune
+were compiled. Every result depends on `propext`, `Classical.choice` and `Quot.sound` only (`LsfEvm.noExec` not
+even on `Classical.choice`). `scripts/lift.sh` regenerates `LsfV/Cert.lean` and `LsfV/Check.lean` from the hex file.
