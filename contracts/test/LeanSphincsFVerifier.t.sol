@@ -150,6 +150,19 @@ contract LeanSphincsFVerifierTest is Test {
         assertEq(sha256(ours.code), 0xaaca057ba0a17214f8faea340d36091346f2ab53c902ab5b66ddd767d47e3011);
     }
 
+    /// formal/lsf-evm proves (LsfEvm.succeeds) that a call the specification accepts, given 96,703 gas or more, returns
+    /// the word 1 and uses exactly 96,703. Here the EVM agrees: with that much gas every valid signature verifies, and
+    /// with one less every call fails.
+    function test_exactGasOfTheProof() public view {
+        for (uint256 i; i < vectors.length; ++i) {
+            bytes memory data = _data(vectors[i]);
+            (bool ok, bytes memory ret) = ours.staticcall{gas: 96_703}(data);
+            assertTrue(ok && ret.length == 32 && abi.decode(ret, (uint256)) == 1, "verifies with 96,703 gas");
+            (ok,) = ours.staticcall{gas: 96_702}(data);
+            assertFalse(ok, "fails with 96,702 gas");
+        }
+    }
+
     function test_gas() public view {
         for (uint256 i; i < vectors.length; ++i) {
             (bool a, uint256 gOurs) = _valid(ours, _data(vectors[i]));

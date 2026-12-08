@@ -20,8 +20,7 @@ Jaune's EVM, and Blanc lifts the bytes. Both are pinned in `lake-manifest.json`,
 |---|---|
 | Certificate of the bytes | **checked.** `Blanc.Lift.LeanSphincsFVerifier.cert_check`, decided by the kernel; axioms `propext`, `Classical.choice`, `Quot.sound` |
 | Every successful call is one the specification accepts, and returns the word 1 | **proved.** `LsfEvm.returns` (`LsfEvm/Main.lean`); axioms `propext`, `Classical.choice`, `Quot.sound` |
-| Liveness: every call the specification accepts succeeds | not proved |
-| Gas | not proved |
+| Liveness: every call the specification accepts succeeds, with its exact gas | **proved.** `LsfEvm.succeeds` (`LsfEvm/Live.lean`); axioms `propext`, `Classical.choice`, `Quot.sound` |
 
 ### What `LsfEvm.returns` states
 
@@ -41,9 +40,8 @@ the specification: the digits of the codeword add up to 122 and the XMSS root is
 The theorem has no premise on the fork.
 
 **What it does not say:**
-- **Liveness:** that a call the specification accepts succeeds. The code reverts on value sent; the specification
-  has no notion of value.
-- **Gas.**
+- **Liveness:** that a call the specification accepts succeeds. That is `succeeds`, below.
+- **Gas.** Neither the gas a successful call uses nor what a failing call costs.
 - **That the specification is leanSphincs-f:** the specification is our statement of the scheme. It agrees with the
   Rust core on every case tried (`../lsf/README.md`); that is a test, not a proof.
 - **What it rests on:**
@@ -71,6 +69,61 @@ The theorem has no premise on the fork.
 - **Steps:** each loop's step is proved once. Blanc's loop rule turns the step into the contract.
 - **The start:** `LsfEvm/Start.lean` walks the input checks, the digest and the leaf index into the first loop.
 - **Assembly:** `LsfEvm/Main.lean` chains them.
+
+### What `LsfEvm.succeeds` states
+
+**Premises:**
+- the executing code is these bytes;
+- the frame starts with an empty stack and memory, as every call frame does;
+- the specification accepts the calldata: `LeanSphincsF.verifyCall Hk cd = true`, as in `returns`;
+- no value is sent;
+- the fork has `PUSH0` and the shifts (`Ready`; in Jaune, Shanghai and later);
+- the frame has `g + 96,703` gas, for some `g`.
+
+**Conclusions:** there is a successful execution `Exec 0 sevm pre (.ok post)`, and every execution of the frame ends
+in that same result (Blanc's `Exec.result_unique`). Its output is the 32-byte word 1, and it leaves exactly `g` gas.
+
+So with `returns`: on these forks, a call with no value, 96,703 gas or more and calldata shorter than 2^64 bytes
+succeeds exactly when the specification accepts its calldata. The gas used inside the verifier is 96,703 for every accepted call: chain `i` takes `3 - xᵢ`
+steps, where `xᵢ` is digit `i` of the codeword, and the digits of an accepted codeword add up to 122, so the 64 chains
+take 64 · 3 − 122 = 70 steps in all (`LsfEvm.total_gas`). The figure is the same on every fork the theorem covers;
+it has no other premise on the fork.
+
+**What it does not say:**
+- **Calls with less gas:** nothing about a call given less than 96,703. The contracts' test `test_exactGasOfTheProof`
+  runs the ten test signatures with 96,703 gas (each verifies) and with 96,702 (each fails). That is a test on
+  Foundry's EVM, not a proof.
+- **The cost of the call itself:** the gas is the frame's own. The calling instruction's cost, memory for the
+  arguments and the transaction's intrinsic cost are outside it.
+- **Calls the specification rejects:** that none succeeds is `returns`; how they fail and what they cost is not
+  stated.
+- What `returns` does not say about the specification, the model and security holds here too.
+
+**How it is put together:**
+- **Forward contracts:** for each loop (`LsfEvm/LiveInv.lean`): from a state satisfying its invariant, with exactly
+  the gas the rest of the call needs, there is a run to the end that returns the word 1. The invariants are the safety
+  invariants with the memory's size and the remaining gas added. Memory grows during the run, to 1,920 bytes; its
+  expansion costs 187 gas in all, counted at each loop head as the part not yet paid.
+- **Steps** (`LsfEvm/Fwd.lean` for the instructions): each loop iteration is walked forward once, with its gas.
+
+  | piece | gas | proof |
+  |---|---|---|
+  | the start: checks, digest, leaf index (with the first 96 bytes of memory) | 319 | `LsfEvm/LiveStart.lean` |
+  | a FORS tree's index and leaf | 447 | `LsfEvm/LiveFors.lean` |
+  | a FORS level | 321 | `LsfEvm/LiveFors.lean` |
+  | a FORS tree's top, stored | 148 | `LsfEvm/LiveFors.lean` |
+  | the codeword | 247 | `LsfEvm/LiveFors.lean` |
+  | a chain's set-up and exit | 125 + 71 | `LsfEvm/LiveChain.lean` |
+  | a chain step | 162 | `LsfEvm/LiveChain.lean` |
+  | the chain ends' hash | 294 | `LsfEvm/LiveChain.lean` |
+  | an XMSS level | 324 | `LsfEvm/LiveXmss.lean` |
+  | the root check and return | 97 | `LsfEvm/LiveXmss.lean` |
+
+  Blanc's loop rule (`SFunc.RunExactCut.iterate`) turns an iteration into the contract.
+- **The total:** 319 + 20 · (447 + 8 · 321 + 148) + 247 + 64 · (125 + 71) + 70 · 162 + 294 + 26 · 324 + 97 + 178 =
+  96,703, where 178 is the memory expansion after the first 96 bytes.
+- **Lifting:** Blanc's exact-gas lifter `lift_exact_noExec` turns the run into Jaune's execution. It needs the
+  certificate's jump destinations checked (`LsfEvm/Jumps.lean`, one kernel decision per entry).
 
 ## Building
 

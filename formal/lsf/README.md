@@ -8,7 +8,7 @@ in the app and on the board, written for a proof about a verifier's bytecode.
 | Specification (`LeanSphincsF/Spec.lean`) | written; core Lean only; keccak256 left abstract |
 | Specification against the Rust core | agrees on every case tried (below) |
 | Verifier for the proof (`contracts/src/LeanSphincsFVerifier.sol`) | prototype, not deployed; agrees with the Rust core and with the deployed adapter + `LeanSphincsFAsm` on every case tried |
-| Proof about the verifier's bytecode | safety proved: every successful call is one this specification accepts (`../lsf-evm`, `LsfEvm.returns`); liveness and gas not proved |
+| Proof about the verifier's bytecode | proved (`../lsf-evm`): every successful call is one this specification accepts (`LsfEvm.returns`), and every call it accepts, with no value and 96,703 gas or more, succeeds and uses exactly 96,703 (`LsfEvm.succeeds`) |
 
 The specification is our statement of what verification computes; that it is the scheme rests on reading it against
 `verify` in `core/src/leansphincs_f.rs` and on the tests below. Nothing about the specification itself is proved here.
