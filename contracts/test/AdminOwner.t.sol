@@ -231,6 +231,40 @@ contract AdminOwnerTest is AdminOwnerBase {
         );
     }
 
+    /// The device side on Sepolia's chain id: the tree and message digests, a tree's public seed, Safe's hashes of a
+    /// transaction and of a message. The expected values are the definitions the bytecode proof states
+    /// (formal/owner-evm/OwnerEvm/Spec.lean: digest, seed, safeTxHash, safeMessageHash) evaluated in Lean, which also
+    /// give the three admin vectors above. The helpers the other tests sign with agree with them.
+    function test_deviceVectors() public {
+        vm.chainId(11155111);
+        IAdminOwner o = IAdminOwner(0x9d43dD3A6D95051Ef60A487238E16609de191866);
+        address safe = 0x2222222222222222222222222222222222222222;
+        bytes32 root = 0x0123456789abcdef0123456789abcdef0123456789abcdef0000000000000000;
+        bytes32 m = 0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd;
+        // slot 2, setting 7, height 4, first nonce 5
+        assertEq(
+            _treeDigest(o, safe, 2, 7, root, 4, 5), 0xcb10659b5953914b093c5cfac1d9f3e73f68faec2a8b60edb72a058a444475f4
+        );
+        assertEq(_seed(o, safe, 2, 7, 5), 0xb7fdf0cf91c1526c1d7ca79765da65ed);
+        // slot 1, setting 3, the message hash m
+        assertEq(_messageDigest(o, safe, 1, 3, m), 0x2dc568bfa4814851d52e1682347999365715191e66974a57ab4b9d2ed94ab20e);
+        // 0.001 ETH to 0x3333…3333, no data, nonce 6: one-time key (6 - 5) * 2 + which of the tree above
+        SafeTx memory t = SafeTx({
+            to: 0x3333333333333333333333333333333333333333,
+            value: 1e15,
+            data: "",
+            operation: 0,
+            safeTxGas: 0,
+            baseGas: 0,
+            gasPrice: 0,
+            gasToken: address(0),
+            refundReceiver: address(0),
+            nonce: 6
+        });
+        assertEq(_safeTxHash(safe, t), 0x87e5fc2e9b29bb2457de452c5eaf43caea7cc944b166cc2db4a63d635dd6867c);
+        assertEq(_safeMessageHash(safe, m), 0xaf93009ae05f61fe9ad225d5455b37b13c2fcc001163c683d768335191639c3d);
+    }
+
     // --- the model's example run (formal/owner/Owner/Example.lean), with operation numbers from 1 ---
 
     function test_example() public {
