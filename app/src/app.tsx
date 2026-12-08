@@ -153,6 +153,8 @@ function page(path: string, device: DeviceRecord | null, board: BoardRecord | nu
   if (adminDevice) {
     if (p[0] === 'settings') return <Settings />
     if (p[0] === 'join') return <AdminJoin key={p[1] ?? ''} safe={p[1]} />
+    // no dapps yet: a browser under an AdminOwner signs transfers and Safe's queue
+    if (p[0] === 'safe' && p[1] && p[2] && p[3] !== 'dapps') return safePage(p)
     return <AdminHome />
   }
   if (!device && !board) {

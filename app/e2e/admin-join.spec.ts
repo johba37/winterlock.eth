@@ -9,62 +9,32 @@
 // and the relayer's build.
 
 import { expect, test } from '@playwright/test'
-import { type ChildProcess, spawn } from 'node:child_process'
-import { existsSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { type Address, getAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { havePhone, newAdminSeed, setUpBrowser, tid } from './admin'
-import { LocalChain, freePort, useLocalRpc } from './local'
+import { LocalChain, useLocalRpc } from './local'
+import { TestRelayer, haveRelayerBuild } from './relayer'
 
 const FORK = process.env.E2E_FORK_URL
-const here = dirname(fileURLToPath(import.meta.url))
-const RELAYER = join(here, '..', '..', 'relayer', 'dist', 'relayer.js')
-// anvil's second default account sends the relayer's transactions (a public test key, local chains only)
-const SENDER_KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d'
 
 test.describe('AdminOwner: joining a Safe', () => {
   const chain = new LocalChain()
-  let relayer: ChildProcess | undefined
+  const relayer = new TestRelayer()
   let relayerUrl = ''
-  let log = ''
 
   /** The relayer's own view of a setup (GET /setup/{id}). */
-  const relayerGet = async (path: string) => (await fetch(`${relayerUrl}${path}`)).json()
+  const relayerGet = (path: string) => relayer.get(path)
 
   test.beforeAll(async () => {
-    test.skip(!FORK || !havePhone() || !existsSync(RELAYER), 'needs E2E_FORK_URL, the phone example and the relayer’s build')
+    test.skip(!FORK || !havePhone() || !haveRelayerBuild(), 'needs E2E_FORK_URL, the phone example and the relayer’s build')
     await chain.fork(FORK!)
-    const feeAccount = privateKeyToAccount(generatePrivateKey()).address
-    await chain.send(feeAccount, '0x', 1n)
-    const port = await freePort()
-    relayerUrl = `http://127.0.0.1:${port}`
-    relayer = spawn(process.execPath, [RELAYER, 'serve'], {
-      env: {
-        PATH: process.env.PATH,
-        RELAYER_ENV_FILE: '/nonexistent',
-        RELAYER_SENDER_KEY: SENDER_KEY,
-        RELAYER_FEE_ACCOUNT: feeAccount,
-        RELAYER_RPC_11155111: chain.url,
-        RELAYER_DB: ':memory:',
-        RELAYER_HOST: '127.0.0.1',
-        RELAYER_PORT: String(port),
-      },
-      stdio: ['ignore', 'pipe', 'pipe'],
-    })
-    relayer.stdout!.on('data', (d) => (log += d))
-    relayer.stderr!.on('data', (d) => (log += d))
-    for (let i = 0; ; i++) {
-      if (await fetch(`${relayerUrl}/`).then((r) => r.ok, () => false)) break
-      if (i > 100) throw new Error(`the relayer didn’t start: ${log}`)
-      await new Promise((r) => setTimeout(r, 100))
-    }
+    await relayer.start(chain)
+    relayerUrl = relayer.url
   })
 
   test.afterAll(async ({}, info) => {
-    if (info.status !== 'passed' && log) console.log(`the relayer said:\n${log}`)
-    relayer?.kill()
+    if (info.status !== 'passed' && relayer.log) console.log(`the relayer said:\n${relayer.log}`)
+    relayer.stop()
     chain.stop()
   })
 

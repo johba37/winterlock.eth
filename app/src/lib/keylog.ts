@@ -10,7 +10,7 @@
 // All three steps run under a Web Lock for the device, so two tabs can't pick the same key.
 
 import { bytesToHex, hexToBytes } from 'viem'
-import { type DeviceRecord, type Hex, type TreeRecord, type UseRecord, usesOf, writeStrict } from './db'
+import { type AdminDeviceRecord, type DeviceRecord, type Hex, type TreeRecord, type UseRecord, usesOf, writeStrict } from './db'
 
 export interface Core {
   call<T>(op: string, args?: unknown, progress?: (done: number, total: number) => void): Promise<T>
@@ -49,15 +49,17 @@ export class Refused extends Error {}
 export async function recordThenSign(
   db: IDBDatabase,
   core: Core,
-  device: DeviceRecord,
+  device: DeviceRecord | AdminDeviceRecord,
   tree: TreeRecord,
   tx: Uint8Array,
   nonce: number,
   hash: Hex,
   locks: LockManager = navigator.locks,
 ): Promise<Signed> {
+  // under an AdminOwner a tree belongs to a slot and its setting (TreeRecord's device and generation)
+  const admin = 'kind' in device && device.kind === 'admin'
   const at = { chain: tree.chain, safe: hexToBytes(tree.safe), root: hexToBytes(tree.root) }
-  return locks.request(lockName(device), { mode: 'exclusive' }, async () => {
+  return locks.request(lockName(admin ? { owner: device.owner, device: device.slot } : (device as DeviceRecord)), { mode: 'exclusive' }, async () => {
     // 1. pick
     const before = await usesOf(db, tree.chain, tree.safe, tree.root)
     let pick: { slot: number; already: boolean; keyIndex: number }
@@ -87,19 +89,10 @@ export async function recordThenSign(
     }
     // 3. sign from what the durable log holds
     const after = await usesOf(db, tree.chain, tree.safe, tree.root)
-    const data = await core.call<Uint8Array>('signTransaction', {
-      seed: hexToBytes(device.seed),
-      chain: tree.chain,
-      owner: hexToBytes(tree.owner),
-      safe: at.safe,
-      device: tree.device,
-      generation: tree.generation,
-      start: tree.start,
-      salt: hexToBytes(tree.salt),
-      cache: hexToBytes(tree.cache),
-      uses: encodeUses(after),
-      tx,
-    })
+    const common = { seed: hexToBytes(device.seed), chain: tree.chain, owner: hexToBytes(tree.owner), safe: at.safe, start: tree.start, salt: hexToBytes(tree.salt), cache: hexToBytes(tree.cache), uses: encodeUses(after), tx }
+    const data = admin
+      ? await core.call<Uint8Array>('adminSignTransaction', { ...common, slot: tree.device, setting: tree.generation })
+      : await core.call<Uint8Array>('signTransaction', { ...common, device: tree.device, generation: tree.generation })
     return { data, slot: pick.slot, keyIndex: pick.keyIndex, already: pick.already }
   })
 }
