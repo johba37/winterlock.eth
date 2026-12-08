@@ -8,7 +8,8 @@
 // stateless key type, leanSphincs-f (docs/decisions.md, "2026-12-04: leanSphincs-f, a second stateless key
 // type"). The combined owner's first build used it, through StatelessVerifierAdapter, for the app's main and
 // device keys (docs/decisions.md, "2026-12-06: the combined owner"); since 2026-12-08 the app's keys use
-// LeanSphincsFVerifier, which accepts the same signatures. Research prototype upstream too: unaudited.
+// LeanSphincsFVerifier, which agrees with it on every signature its tests try. Research prototype upstream too:
+// unaudited.
 
 pragma solidity ^0.8.28;
 
