@@ -1,0 +1,396 @@
+//! The offline admin device's Rust side, for the Android app through UniFFI: 12-word phrases, the
+//! admin key, the admin messages of `winterlock_core::admin` (provisional, as that module says),
+//! and the QR payloads as Blockchain Commons URs, fountain-coded when they are long.
+//!
+//! The app keeps no words: a session makes the admin key from the words typed, signs, and drops
+//! it. Nothing here reads a clock, a file or the network.
+
+use std::fmt;
+use std::sync::{Arc, Mutex};
+
+use winterlock_core::admin::{self, Ask, KeyRef, Op};
+use winterlock_core::{hex, leansphincs_f, phrase};
+
+uniffi::setup_scaffolding!();
+
+/// The UR types of the three payloads.
+pub const REQUEST_TYPE: &str = "winterlock-admin-request";
+pub const SIGNATURE_TYPE: &str = "winterlock-admin-signature";
+pub const KEY_TYPE: &str = "winterlock-admin-key";
+/// Bytes of the payload in each part of an animated QR code: with the part's header and
+/// bytewords' two letters a byte, about 470 characters, a QR code of version 13 to 15.
+pub const FRAGMENT_BYTES: usize = 200;
+
+/// Why something was refused, in words for the screen.
+#[derive(Debug, uniffi::Error)]
+#[uniffi(flat_error)]
+pub enum AdminError {
+    /// The words as typed: which word, or the checksum.
+    Words(String),
+    /// A QR code's payload.
+    Payload(String),
+    /// The key or the signing.
+    Key(String),
+}
+
+impl fmt::Display for AdminError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            AdminError::Words(m) | AdminError::Payload(m) | AdminError::Key(m) => f.write_str(m),
+        }
+    }
+}
+
+fn words_err(e: phrase::PhraseError) -> AdminError {
+    AdminError::Words(e.to_string())
+}
+
+fn seed16(seed: &[u8]) -> Result<[u8; 16], AdminError> {
+    seed.try_into().map_err(|_| AdminError::Words("a 12-word phrase holds 16 bytes".into()))
+}
+
+// --- words ---
+
+/// The 12 words of 16 random bytes (the phone's SecureRandom).
+#[uniffi::export]
+pub fn words_of_seed(seed: Vec<u8>) -> Result<Vec<String>, AdminError> {
+    Ok(phrase::to_phrase_12(&seed16(&seed)?).iter().map(|w| w.to_string()).collect())
+}
+
+/// The 16-byte seed of 12 words as typed (abbreviations of four letters or more, any case,
+/// numbering and punctuation), or what is wrong with them.
+#[uniffi::export]
+pub fn seed_of_words(text: String) -> Result<Vec<u8>, AdminError> {
+    Ok(phrase::to_seed_12(&text).map_err(words_err)?.to_vec())
+}
+
+/// Whether `answer` is word `position` (1 to 12) of `words`, as typed: the backup check.
+#[uniffi::export]
+pub fn word_matches(words: Vec<String>, position: u32, answer: String) -> bool {
+    position >= 1 && phrase::matches(&words.iter().map(String::as_str).collect::<Vec<_>>(), position as usize, &answer)
+}
+
+/// The list's words that start with `prefix`, at most `limit`, for typing help.
+#[uniffi::export]
+pub fn words_starting(prefix: String, limit: u32) -> Vec<String> {
+    let p = prefix.trim().to_lowercase();
+    if p.is_empty() {
+        return Vec::new();
+    }
+    phrase::wordlist().iter().filter(|w| w.starts_with(&p)).take(limit as usize).map(|w| w.to_string()).collect()
+}
+
+/// The 16 bytes of a CompactSeedQR for 12 words: the code's byte-mode data itself.
+#[uniffi::export]
+pub fn seed_of_compact_seed_qr(data: Vec<u8>) -> Result<Vec<u8>, AdminError> {
+    if data.len() != 16 {
+        return Err(AdminError::Words(format!("a CompactSeedQR of 12 words holds 16 bytes; this one holds {}", data.len())));
+    }
+    Ok(data)
+}
+
+// --- the admin key ---
+
+/// A key (verifier and key) and the owner it makes, as text for the screen.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct KeyView {
+    pub verifier: String,
+    pub key: String,
+    /// The owner's address (provisional contracts).
+    pub owner: String,
+}
+
+/// The admin key of a session: made from the words typed, dropped with the session.
+#[derive(uniffi::Object)]
+pub struct AdminKey {
+    key: leansphincs_f::Key,
+    owner: [u8; 20],
+}
+
+#[uniffi::export]
+impl AdminKey {
+    /// The admin key of 12 words' 16-byte seed. Takes a while: run it off the main thread.
+    #[uniffi::constructor]
+    pub fn from_seed(seed: Vec<u8>) -> Result<Arc<AdminKey>, AdminError> {
+        let mut s = seed16(&seed)?;
+        let key = admin::admin_key(&s).map_err(|e| AdminError::Key(e.to_string()));
+        s.fill(0);
+        let key = key?;
+        let owner = admin::owner_address(&KeyRef::f(key.public_key())).map_err(|e| AdminError::Key(e.to_string()))?;
+        Ok(Arc::new(AdminKey { key, owner }))
+    }
+
+    pub fn view(&self) -> KeyView {
+        KeyView { verifier: hex::encode0x(&admin::VERIFIER_F), key: hex::encode0x(&self.key.public_key()), owner: checksummed(&self.owner) }
+    }
+
+    /// The setup QR code: ur:winterlock-admin-key, one part.
+    pub fn key_ur(&self) -> String {
+        let info = admin::AdminKeyInfo { key: KeyRef::f(self.key.public_key()), owner: self.owner };
+        ur::ur::encode(&info.to_cbor(), &ur::Type::Custom(KEY_TYPE)).to_uppercase()
+    }
+
+    /// What signing `req` with this key means.
+    pub fn plan(&self, req: Arc<Request>) -> Plan {
+        let me = KeyRef::f(self.key.public_key());
+        let kind = match req.inner.ask {
+            Ask::Op(Op::Set { .. }) => PlanKind::OneSignature,
+            Ask::Op(Op::Update { key, .. }) if key == me => PlanKind::OneSignature,
+            Ask::Op(Op::Update { .. }) => PlanKind::NewKeyElsewhere,
+            Ask::UpdateToNewWords { .. } => PlanKind::NewWords,
+        };
+        Plan { kind, owner_is_these_words: req.inner.owner == self.owner }
+    }
+
+    /// Signs `req`; `new_key` is the new words' key for an update to new words. The signatures are
+    /// checked before they are released.
+    pub fn sign(&self, req: Arc<Request>, new_key: Option<Arc<AdminKey>>) -> Result<Arc<Signed>, AdminError> {
+        let resp = admin::sign(&self.key, &req.inner, new_key.as_ref().map(|k| &k.key)).map_err(|e| AdminError::Key(e.to_string()))?;
+        Signed::new(resp.to_cbor())
+    }
+}
+
+/// How a request is signed on this device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PlanKind {
+    /// The admin key's signature is all it takes.
+    OneSignature,
+    /// New words are made here; the current and the new key sign.
+    NewWords,
+    /// An update to a key held elsewhere: this device gives only the current key's signature.
+    NewKeyElsewhere,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct Plan {
+    pub kind: PlanKind,
+    /// The request's owner is the address these words make (their first admin key's). After an
+    /// update to new words it no longer is, and the member compares the address with their note.
+    pub owner_is_these_words: bool,
+}
+
+// --- requests ---
+
+/// A request read from a QR code.
+#[derive(Debug, uniffi::Object)]
+pub struct Request {
+    inner: admin::Request,
+}
+
+/// What a request asks, as text for the screen.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum RequestKind {
+    /// Slot `slot` holds a key.
+    SetSlot,
+    /// Slot `slot` becomes empty.
+    EmptySlot,
+    /// The admin key becomes another, given.
+    Update,
+    /// The admin key becomes new words' key, made here.
+    UpdateToNewWords,
+}
+
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct RequestView {
+    pub owner: String,
+    pub number: u64,
+    pub kind: RequestKind,
+    pub slot: u8,
+    pub verifier: String,
+    pub key: String,
+    pub reset: bool,
+    /// For a slot that gets a key: the pairing check code, five words the online device shows too.
+    pub check_code: String,
+}
+
+/// A request from its QR code's text: ur:winterlock-admin-request, one part.
+#[uniffi::export]
+pub fn read_request(text: String) -> Result<Arc<Request>, AdminError> {
+    let cbor = single_part(&text, REQUEST_TYPE)?;
+    let inner = admin::Request::from_cbor(&cbor).map_err(|e| AdminError::Payload(e.to_string()))?;
+    Ok(Arc::new(Request { inner }))
+}
+
+#[uniffi::export]
+impl Request {
+    pub fn view(&self) -> RequestView {
+        let r = &self.inner;
+        let (kind, slot, key, reset) = match r.ask {
+            Ask::Op(Op::Set { slot, key }) if key.is_none() => (RequestKind::EmptySlot, slot, key, false),
+            Ask::Op(Op::Set { slot, key }) => (RequestKind::SetSlot, slot, key, false),
+            Ask::Op(Op::Update { key, reset }) => (RequestKind::Update, 0, key, reset),
+            Ask::UpdateToNewWords { reset } => (RequestKind::UpdateToNewWords, 0, KeyRef::NONE, reset),
+        };
+        let check_code = if kind == RequestKind::SetSlot { phrase::check_code_text(&r.owner, slot, &key.key) } else { String::new() };
+        RequestView {
+            owner: checksummed(&r.owner),
+            number: r.number,
+            kind,
+            slot,
+            verifier: hex::encode0x(&key.verifier),
+            key: hex::encode0x(&key.key),
+            reset,
+            check_code,
+        }
+    }
+}
+
+// --- the answer ---
+
+/// A signed answer, shown as an animated QR code: one part after another, fountain-coded, so that
+/// a scanner that misses some parts still completes.
+#[derive(uniffi::Object)]
+pub struct Signed {
+    cbor: Vec<u8>,
+    encoder: Mutex<ur::Encoder<'static>>,
+}
+
+impl Signed {
+    fn new(cbor: Vec<u8>) -> Result<Arc<Signed>, AdminError> {
+        let encoder = ur::Encoder::new(&cbor, FRAGMENT_BYTES, SIGNATURE_TYPE).map_err(|e| AdminError::Payload(e.to_string()))?;
+        Ok(Arc::new(Signed { cbor, encoder: Mutex::new(encoder) }))
+    }
+}
+
+#[uniffi::export]
+impl Signed {
+    /// The parts the answer is split into (the scanner needs about these many, a few more if it
+    /// misses some).
+    pub fn fragments(&self) -> u32 {
+        self.encoder.lock().unwrap().fragment_count() as u32
+    }
+
+    /// The next part's text, in capitals (a QR code's alphanumeric mode).
+    pub fn next_part(&self) -> String {
+        self.encoder.lock().unwrap().next_part().expect("a part of an encoder that was made").to_uppercase()
+    }
+
+    /// The answer's bytes (for a file, or a test).
+    pub fn bytes(&self) -> Vec<u8> {
+        self.cbor.clone()
+    }
+}
+
+// --- helpers ---
+
+/// The payload of a one-part UR of `ur_type`.
+pub fn single_part(text: &str, ur_type: &str) -> Result<Vec<u8>, AdminError> {
+    let t = text.trim().to_ascii_lowercase();
+    let prefix = format!("ur:{ur_type}/");
+    if !t.starts_with(&prefix) {
+        return Err(AdminError::Payload(format!("this QR code isn't a {ur_type}")));
+    }
+    match ur::ur::decode(&t) {
+        Ok((ur::ur::Kind::SinglePart, data)) => Ok(data),
+        Ok((ur::ur::Kind::MultiPart, _)) => Err(AdminError::Payload("a request fits one QR code; this is a part of several".into())),
+        Err(e) => Err(AdminError::Payload(format!("the QR code's text is damaged: {e}"))),
+    }
+}
+
+/// An address with EIP-55's checksum capitals.
+pub fn checksummed(a: &[u8; 20]) -> String {
+    let lower = hex::encode(a);
+    let h = winterlock_core::keccak::keccak256(lower.as_bytes());
+    let mut out = String::from("0x");
+    for (i, c) in lower.chars().enumerate() {
+        let nibble = (h[i / 2] >> (if i % 2 == 0 { 4 } else { 0 })) & 0xf;
+        out.push(if c.is_ascii_alphabetic() && nibble >= 8 { c.to_ascii_uppercase() } else { c });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn request_ur(r: &admin::Request) -> String {
+        ur::ur::encode(&r.to_cbor(), &ur::Type::Custom(REQUEST_TYPE)).to_uppercase()
+    }
+
+    #[test]
+    fn words_round_trip_and_check() {
+        let words = words_of_seed(vec![0x9e; 16]).unwrap();
+        assert_eq!(words.len(), 12);
+        assert_eq!(seed_of_words(words.join(" ")).unwrap(), vec![0x9e; 16]);
+        assert!(word_matches(words.clone(), 3, words[2][..4].to_uppercase()));
+        assert!(!word_matches(words.clone(), 3, words[3].clone()) || words[2] == words[3]);
+        assert!(seed_of_words("abandon abandon".into()).unwrap_err().to_string().contains("12 words"));
+        assert_eq!(words_starting("zo".into(), 5), vec!["zone", "zoo"]);
+        assert!(words_of_seed(vec![0; 32]).is_err());
+    }
+
+    #[test]
+    fn eip55() {
+        // EIP-55's own examples
+        let a: [u8; 20] = hex::decode_array("5aaeb6053f3e94c9b9a09f33669435e7ef1beaed").unwrap();
+        assert_eq!(checksummed(&a), "0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed");
+        let b: [u8; 20] = hex::decode_array("fb6916095ca1df60bb79ce92ce3ea74c37c5d359").unwrap();
+        assert_eq!(checksummed(&b), "0xfB6916095ca1df60bB79Ce92cE3Ea74c37c5d359");
+    }
+
+    #[test]
+    fn a_request_is_read_planned_signed_and_animated() {
+        let admin = AdminKey::from_seed(vec![1; 16]).unwrap();
+        let me = admin.view();
+        let owner = admin.owner;
+        let device = KeyRef::f([0x42; 32]);
+        let r = admin::Request { owner, number: 4, ask: Ask::Op(Op::Set { slot: 2, key: device }) };
+        let req = read_request(request_ur(&r)).unwrap();
+        let v = req.view();
+        assert_eq!((v.kind.clone(), v.slot, v.number), (RequestKind::SetSlot, 2, 4));
+        assert_eq!(v.owner, me.owner);
+        assert_eq!(v.check_code.split(' ').count(), 5);
+        assert_eq!(admin.plan(req.clone()).kind, PlanKind::OneSignature);
+        assert!(admin.plan(req.clone()).owner_is_these_words);
+
+        let signed = admin.sign(req, None).unwrap();
+        let resp = admin::Response::from_cbor(&signed.bytes()).unwrap();
+        assert_eq!(admin::check(&resp).unwrap().signature, true);
+
+        // the animated code: parts of FRAGMENT_BYTES, which a decoder puts back together, even
+        // when it misses some
+        let n = signed.fragments() as usize;
+        assert!(n > 20, "{n} parts");
+        let mut decoder = ur::Decoder::default();
+        let mut sent = 0;
+        while !decoder.complete() {
+            let part = signed.next_part();
+            assert!(part.starts_with("UR:WINTERLOCK-ADMIN-SIGNATURE/"));
+            sent += 1;
+            if sent % 3 != 0 {
+                decoder.receive(&part).unwrap();
+            }
+            assert!(sent < 4 * n);
+        }
+        assert_eq!(decoder.message().unwrap().unwrap(), signed.bytes());
+
+        // the setup code reads back
+        let info = admin::AdminKeyInfo::from_cbor(&single_part(&admin.key_ur(), KEY_TYPE).unwrap()).unwrap();
+        assert_eq!(info.owner, owner);
+    }
+
+    #[test]
+    fn updates_are_planned_by_whose_key_it_is() {
+        let admin = AdminKey::from_seed(vec![2; 16]).unwrap();
+        let me = KeyRef::f(admin.key.public_key());
+        let ask = |a: Ask| read_request(request_ur(&admin::Request { owner: [9; 20], number: 1, ask: a })).unwrap();
+        assert_eq!(admin.plan(ask(Ask::Op(Op::Update { key: me, reset: true }))).kind, PlanKind::OneSignature);
+        assert_eq!(admin.plan(ask(Ask::Op(Op::Update { key: KeyRef::f([5; 32]), reset: false }))).kind, PlanKind::NewKeyElsewhere);
+        let words = ask(Ask::UpdateToNewWords { reset: false });
+        let p = admin.plan(words.clone());
+        assert_eq!((p.kind, p.owner_is_these_words), (PlanKind::NewWords, false));
+        let new = AdminKey::from_seed(vec![3; 16]).unwrap();
+        let resp = admin::Response::from_cbor(&admin.sign(words, Some(new.clone())).unwrap().bytes()).unwrap();
+        assert_eq!(resp.op, Op::Update { key: KeyRef::f(new.key.public_key()), reset: false });
+        assert_eq!(admin::check(&resp).unwrap().new_key, Some(true));
+    }
+
+    #[test]
+    fn other_codes_are_refused() {
+        assert!(read_request("hello".into()).is_err());
+        assert!(read_request(ur::ur::encode(b"x", &ur::Type::Bytes)).is_err());
+        let resp_ur = ur::ur::encode(&[0xa0], &ur::Type::Custom(REQUEST_TYPE));
+        assert!(read_request(resp_ur).unwrap_err().to_string().len() > 0);
+        assert!(seed_of_compact_seed_qr(vec![0; 32]).is_err());
+    }
+}
