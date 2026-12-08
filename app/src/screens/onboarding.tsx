@@ -449,8 +449,8 @@ export function EarlierKeys(props: { device: DeviceRecord }) {
       <Panel tone="warn">
         {d.keys === KEYS_OWNERS_3 ? (
           <p>
-            The app’s owner contract now checks one-time signatures with a new verifier, written so that it can be proved correct. Every member’s owner has a
-            new address. This device was set up by an earlier version. Your phrase gives the same member key here, with a new owner, which your Safes add as a
+            The app’s owner contract now checks signatures with two new verifiers, written so that a machine-checked proof could show that their code
+            matches a specification of the signature scheme. Every member’s owner has a new address. This device was set up by an earlier version. Your phrase gives the same member key here, with a new owner, which your Safes add as a
             new owner.
           </p>
         ) : d.keys === KEYS_OWNERS_2 ? (
