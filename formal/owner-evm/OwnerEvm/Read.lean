@@ -107,6 +107,13 @@ theorem read_kds (M : Mem) (i n : Nat) :
     (M.read i (n + 64)).1 = (M.read i 32).1 ++ ((M.read (i + 32) 32).1 ++ (M.read (i + 64) n).1) := by
   rw [show n + 64 = 32 + (32 + n) by omega, read_split, read_split]
 
+/-- The input of `computeRoot`, from 0x1c: selector | params | seed | index | hash | offset | length | signature. -/
+theorem read_wots_in (M : Mem) (n : Nat) :
+    (M.read 28 (n + 196)).1 = (M.read 28 4).1 ++ ((M.read 32 32).1 ++ ((M.read 64 32).1 ++ ((M.read 96 32).1 ++
+      ((M.read 128 32).1 ++ ((M.read 160 32).1 ++ ((M.read 192 32).1 ++ (M.read 224 n).1)))))) := by
+  rw [show n + 196 = 4 + (32 + (32 + (32 + (32 + (32 + (32 + n)))))) by omega, read_split, read_split, read_split,
+    read_split, read_split, read_split, read_split]
+
 theorem be_drop (j m x : Nat) : (be (j + m) x).drop j = be m x := by
   have hx : x % 256 ^ (j + m) = x / 256 ^ m % 256 ^ j * 256 ^ m + x % 256 ^ m := by
     rw [Nat.add_comm j m, Nat.pow_add, Nat.mod_mul, Nat.add_comm, Nat.mul_comm]
@@ -127,6 +134,9 @@ theorem toB256_toU8_be (e : Nat) : Bytes.toB256 (toU8 (be 32 e)) = Nat.toB256 e 
   rw [← toBytes_toB256]
   exact B256.toB256_toBytes _
 
+/-- The memory a load leaves is well formed. -/
+theorem wf_read {M : Mem} (h : Mem.Wf M) (i n : Nat) : Mem.Wf (M.read i n).2 := h.extend i n
+
 /-- Side goals of the rules: the memory under a write is well formed; ranges miss or meet. -/
 syntax "mem_disch" : tactic
 
@@ -134,11 +144,12 @@ macro_rules
   | `(tactic| mem_disch) =>
     `(tactic| first
       | (repeat' first
-          | exact Mem.wf_empty
-          | assumption
-          | apply Mem.Wf.write
-          | apply Mem.Wf.extend
-          | apply Mem.Wf.extends) <;> done
+          | with_reducible exact Mem.wf_empty
+          | with_reducible assumption
+          | with_reducible apply Mem.Wf.write
+          | with_reducible apply Mem.Wf.extend
+          | with_reducible apply Mem.Wf.extends
+          | with_reducible apply wf_read) <;> done
       | (simp only [toBytes_length, sliceD_length, List.length_take, toU8_length, be_length]; done)
       | (simp only [toBytes_length, sliceD_length, List.length_take, toU8_length, be_length]; omega)
       | omega)

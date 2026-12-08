@@ -85,6 +85,34 @@ theorem Sound.verify_key {w : Owner.World} {e : Owner.Env} {sevm : Sevm} {pre b 
     (hout : out = toU8 (be 32 1)) : w.verify ⟨ver, key⟩ m (sig.map UInt8.toNat) = true :=
   sound.verify_of same ⟨ver, key⟩ m ans hout
 
+/-- The Safe's `signedMessages(hash)` answered a word that is not zero. -/
+theorem Sound.approved_of {w : Owner.World} {e : Owner.Env} {sevm : Sevm} {pre b : Devm} (sound : Sound w e sevm pre)
+    (same : SameContracts pre b) (safe H : Nat) {out : Bytes}
+    (ans : StaticAnswered sevm b (Nat.toB256 safe).toAdr (toU8 (be 4 0x5ae6bd37) ++ toU8 (be 32 H)) out)
+    (hlen : out.length = 32) (hnz : ¬Bytes.toB256 out = Nat.toB256 0) : e.approved safe H = true := by
+  have hv : out = toU8 (be 32 (Bytes.toB256 out).toNat) := word_out hlen (toB256_toNat _).symm
+  refine sound.approved safe H (Bytes.toB256 out).toNat ?_ (B256.toNat_lt _) ⟨b, same, ?_⟩
+  · intro h0
+    apply hnz
+    rw [← toB256_toNat (Bytes.toB256 out), h0]
+  · rw [toU8_append, ← hv]
+    exact ans
+
+/-- The one-time verifier answered a tree's root to `computeRoot(params, seed, index, hash, signature)`. -/
+theorem Sound.wots_of {w : Owner.World} {e : Owner.Env} {sevm : Sevm} {pre b : Devm} (sound : Sound w e sevm pre)
+    (same : SameContracts pre b) (root chain owner safe : Nat) (i : Owner.Slot) (setting start index : Nat)
+    (tx : Owner.SafeTx) {sig out : Bytes} (h0 : root ≠ 0) (hlt : root < 2 ^ 256)
+    (ans : StaticAnswered sevm b (Nat.toB256 1292540822331977486508637737771098368793375205074).toAdr
+      (toU8 (be 4 445804031) ++ (toU8 (be 32 1851130905624) ++
+        (toU8 (be 32 (seed chain owner safe i setting start)) ++ (toU8 (be 32 index) ++ (toU8 (be 32 tx.rest) ++
+          (toU8 (be 32 160) ++ (toU8 (be 32 sig.length) ++ sig))))))) out)
+    (hout : out = toU8 (be 32 root)) :
+    w.wots root chain owner safe i setting start index tx (sig.map UInt8.toNat) = true := by
+  refine sound.wots root chain owner safe i setting start index tx _ h0 hlt ⟨b, same, ?_⟩
+  rw [← hout]
+  simp only [toU8_append, toU8_map, List.length_map, List.append_assoc]
+  exact ans
+
 /-- An update to the admin key itself needs no second signature. -/
 theorem newKeyOk_same {w : Owner.World} {s : Owner.State} {m : Owner.Signed} {ver key : Nat} {reset : Bool}
     (h1 : ver = s.admin.verifier) (h2 : key = s.admin.key) :

@@ -136,6 +136,59 @@ theorem stateOf_update {σ σ' : Nat → Nat} {ver key W : Nat} {R : Prop} [Deci
     · rw [if_pos hsafe, if_pos hsafe, etree safe i hsafe]
     · rw [if_neg hsafe, if_neg hsafe]
 
+/-- A slot whose setting is not zero holds a key. -/
+theorem slots_of {σ : Nat → Nat} {s : Nat} (hs : 1 ≤ s ∧ s ≤ 3) (hset : ¬σ (s * 2) % 2 ^ 24 = 0) :
+    (stateOf σ).slots ⟨s - 1, by omega⟩ =
+      some ⟨⟨σ (s * 2) / 2 ^ 96, σ (s * 2 + 1)⟩, σ (s * 2) % 2 ^ 24⟩ := by
+  have e2 : 2 * (s - 1 + 1) = s * 2 := by omega
+  show heldOf (σ (2 * (s - 1 + 1))) (σ (2 * (s - 1 + 1) + 1)) = _
+  rw [e2]
+  unfold heldOf
+  rw [if_neg hset]
+
+/-- A message signed by a slot's key, for the slot's setting, counts. -/
+theorem counts_message {w : World} {e : Env} {σ : Nat → Nat} {safe s hash : Nat} {sig : Sig} (hs : 1 ≤ s ∧ s ≤ 3)
+    (hset : ¬σ (s * 2) % 2 ^ 24 = 0)
+    (hver : w.verify ⟨σ (s * 2) / 2 ^ 96, σ (s * 2 + 1)⟩
+      (.message e.chain e.owner safe ⟨s - 1, by omega⟩ (σ (s * 2) % 2 ^ 24) hash) sig = true) :
+    counts w e (stateOf σ) (.message safe ⟨s - 1, by omega⟩ hash sig) = true := by
+  show messageCounts w e (stateOf σ) safe ⟨s - 1, by omega⟩ hash sig = true
+  unfold messageCounts
+  rw [slots_of hs hset]
+  exact hver
+
+/-- A transaction counts when the slot holds a key, the Safe's tree for the slot (word `t`) has the slot's setting,
+covers the nonce `N`, and the one-time verifier accepts the signature for the nonce's key. In the code's numbers. -/
+theorem counts_tx {w : World} {e : Env} {σ : Nat → Nat} {safe s which N H t : Nat} {sig : Sig}
+    (hs : 1 ≤ s ∧ s ≤ 3) (hsafe : safe < 1461501637330902918203684832716283019655932542976)
+    (hset : ¬σ (s * 2) % 16777216 = 0) (hwhich : which < 2)
+    (ht : σ (safe * 256 + s + 57896044618658097711785492504343953926634992332820282019728792003956564819968) = t)
+    (hsame : t / 1099511627776 % 16777216 = σ (s * 2) % 16777216) (hh : t % 256 ≠ 0)
+    (hge : t / 256 % 4294967296 ≤ N) (hrel : N - t / 256 % 4294967296 < 2 ^ (t % 256 - 1))
+    (hw : w.wots (t / 18446744073709551616 * 18446744073709551616) e.chain e.owner safe ⟨s - 1, by omega⟩
+      (t / 1099511627776 % 16777216) (t / 256 % 4294967296) ((N - t / 256 % 4294967296) * 2 + which) ⟨N, H⟩ sig =
+        true) :
+    counts w e (stateOf σ) (.tx safe ⟨s - 1, by omega⟩ ⟨which, hwhich⟩ ⟨N, H⟩ sig) = true := by
+  have hset' : ¬σ (s * 2) % 2 ^ 24 = 0 := by norm_num; exact hset
+  have htk : treeKey safe ⟨s - 1, by omega⟩ =
+      safe * 256 + s + 57896044618658097711785492504343953926634992332820282019728792003956564819968 := by
+    unfold treeKey
+    simp only []
+    omega
+  have htree : (stateOf σ).trees safe ⟨s - 1, by omega⟩ =
+      some ⟨t / 18446744073709551616 * 18446744073709551616, t / 1099511627776 % 16777216, t / 256 % 4294967296,
+        t % 256⟩ := by
+    show (if safe < 2 ^ 160 then treeOf (σ (treeKey safe ⟨s - 1, by omega⟩)) else none) = _
+    rw [if_pos (by norm_num; exact hsafe), htk, ht]
+    unfold treeOf
+    rw [if_neg (by omega)]
+    norm_num
+  show txCounts w e (stateOf σ) safe ⟨s - 1, by omega⟩ ⟨which, hwhich⟩ ⟨N, H⟩ sig = true
+  unfold txCounts
+  rw [slots_of hs hset', htree]
+  simp only [Bool.and_eq_true, decide_eq_true_eq]
+  refine ⟨⟨by rw [hsame]; norm_num, hge, hrel⟩, hw⟩
+
 /-- `enroll`: the tree's word is written; the slot holds a key, the first nonce obeys the rule, and the slot key's
 verifier accepted the tree's digest. `K` is the tree's storage key and `W` its new word, as the code computes
 them. -/
