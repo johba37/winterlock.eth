@@ -134,6 +134,16 @@ describe('baseGas', () => {
     expect(baseGasFor(tx, SAFE, one, { ...plain, receiverSends: false }) - base).toBeGreaterThanOrEqual(GAS.coldReceiver)
   })
 
+  it('adds a refund in a token, and a receiver that starts at zero (the relayer’s; the app refunds in ETH)', () => {
+    const tx = refundTx()
+    const inToken = { ...tx, gasToken: OTHER }
+    const base = baseGasFor(tx, SAFE, one, plain)
+    const token = baseGasFor(inToken, SAFE, one, plain)
+    expect(token - base).toBeGreaterThanOrEqual(GAS.tokenRefund)
+    expect(baseGasFor(tx, SAFE, one, { ...plain, receiverEmpty: true }) - base).toBeGreaterThanOrEqual(GAS.newReceiverEth)
+    expect(baseGasFor(inToken, SAFE, one, { ...plain, receiverEmpty: true }) - token).toBeGreaterThanOrEqual(GAS.newReceiverToken)
+  })
+
   it('counts each signer', () => {
     const tx = refundTx()
     const two = baseGasFor(tx, SAFE, [...one, { owner: OTHER, kind: 'combined' }], plain)
