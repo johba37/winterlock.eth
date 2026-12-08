@@ -1,0 +1,3 @@
+[bindings.kotlin]
+package_name = "eth.winterlock.admin.core"
+cdylib_name  = "winterlock_admin"
