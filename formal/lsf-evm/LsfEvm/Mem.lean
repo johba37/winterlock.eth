@@ -128,4 +128,7 @@ theorem hash_hi (bs : List Nat) (N : Nat) (h : Hk bs / 2 ^ 128 = N) :
   norm_num at h hb ⊢
   rw [Nat.mod_eq_of_lt hb, h]
 
+/-- Reading memory (which only widens it) keeps what it reads as. -/
+theorem reads_read {M : Mem} {img : Bytes} (h : Mem.Reads M img) (i n : Nat) : Mem.Reads (M.read i n).2 img := h
+
 end LsfEvm
