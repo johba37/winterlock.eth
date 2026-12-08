@@ -75,6 +75,44 @@ the counter, and a stored tree's setting is not above its slot's.
 - **Not modelled:** field sizes and limits (height, first nonce, root width), gas, the owner's address (a parameter
   here; the factory derives it from the first admin key), events, and the two forms of EIP-1271.
 
+## The admin messages as bytes (provisional)
+
+No contract fixes these yet. Signers that are built before it (the offline admin app, for one) use this encoding
+behind one module, so it can be replaced when the contract exists.
+
+The admin key signs a 32-byte digest. There is one digest per kind of operation, each `keccak256` over six ABI
+words, with no chain id:
+
+```
+slot setting   keccak256(abi.encode(SLOT_DOMAIN,   owner, number, slot, verifier, key))
+update         keccak256(abi.encode(UPDATE_DOMAIN, owner, number, verifier, key, reset))
+
+SLOT_DOMAIN   = keccak256("Winterlock.owner.slot.v1")
+UPDATE_DOMAIN = keccak256("Winterlock.owner.update.v1")
+```
+
+| Field | Type | |
+|---|---|---|
+| `owner` | address | the owner contract; the same on every chain |
+| `number` | uint64 | the counter's value the operation is signed for |
+| `slot` | uint8 | 1, 2 or 3 (`Fin 3` in the model counts from 0) |
+| `verifier`, `key` | address, bytes32 | a key and the contract that checks it. In a slot setting: the device's key, or both zero for "empty". In an update: the new admin key |
+| `reset` | bool | whether the update also empties every slot |
+
+- **A leanSphincs-f key** is `root ‖ P`, 16 + 16 bytes, as `core/src/leansphincs_f.rs` gives it; its verifier is
+  `LeanSphincsFVerifier`. The digest holds the verifier and the key themselves, not a hash of them.
+- **A signature** is the key's leanSphincs-f signature of the digest, 4,660 bytes. `CombinedOwner` puts a kind byte
+  `0x01` in front to tell a signature from a claim; without claims that byte has no use, and whoever builds the call
+  adds what the contract asks for.
+- **An update to another key carries two signatures of the same digest:** the current admin key's, and the new
+  key's through the new verifier (`newKeyOk` in the model). An update that keeps the key, such as a reset alone,
+  carries the first only.
+- **The owner's address** follows `CombinedOwnerFactory`'s rule: a deterministic clone of the implementation with
+  the first admin key's `verifier ‖ key` as its arguments and `key` as the salt (`core/src/combined.rs`,
+  `owner_address_with`). Its inputs are the factory, the implementation and the first admin key, and nothing else.
+  It is the *first* admin key's address: after an update to new words the address stays, and the new words alone
+  no longer give it.
+
 ## Build
 
 ```sh
