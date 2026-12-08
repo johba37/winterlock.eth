@@ -195,6 +195,20 @@ contract AdminOwnerTest is AdminOwnerBase {
         );
     }
 
+    /// The address rule, computed by hand from CREATE2's formula for one key: AdminOwner's code, and the owner whose
+    /// first admin key is 0xabab...ab under LeanSphincsFVerifier's address on Sepolia. Both change with the contract's
+    /// bytes, as the runtime's hash above does.
+    function test_addressVector() public pure {
+        assertEq(AdminOwnerDeployment.predictCode(), 0x9b582738a1b8218e71C24E94b6875551F530a74d);
+        assertEq(
+            AdminOwnerDeployment.predict(
+                0x065259C4799A415065184B1e4d622517859A2adf,
+                0xabababababababababababababababababababababababababababababababab
+            ),
+            0xb15334902a012E44685F760c5D022BED55985FeD
+        );
+    }
+
     /// The address in the owner's code is where this repository's WotsVerifierD6 lands
     function test_wotsVerifierAddress() public pure {
         assertEq(CombinedOwnerDeployment.predictWotsVerifierD6(), WOTS_D6);
