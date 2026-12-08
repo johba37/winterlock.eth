@@ -5,7 +5,9 @@ The object is `LeanSphincsFVerifier`'s runtime:
 - stored in `../lsf/LeanSphincsFVerifier.runtime.hex`;
 - built from `contracts/src/LeanSphincsFVerifier.sol` with the repository's settings; the contracts' test
   `test_runtimeIsTheLiftedBytes` checks that the compiled runtime has this SHA-256;
-- not deployed.
+- on Sepolia at `0x065259C4799A415065184B1e4d622517859A2adf` (CREATE2 through the deterministic proxy, salt
+  `keccak256("Winterlock.leansphincs-f-verifier.v1")`). The code there was read back on 8 December 2026: these
+  1,284 bytes. Not on mainnet.
 
 The code was written for this proof: proof effort first, gas second. The proof covers these bytes only. The owner
 contracts that would call the verifier are not proved.

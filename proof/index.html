@@ -252,7 +252,7 @@ footer a { color: var(--slate); }
     <h3 class="sub">The key verifier</h3>
     <div class="cols">
       <div>
-        <p>For the 1,284-byte key verifier, LeanSphincsFVerifier (on Sepolia at <code>KEY_VERIFIER_ADDRESS</code>, not on mainnet), a Lean proof, checked by Lean's kernel, shows for the EVM as the Jaune model defines it:</p>
+        <p>For the 1,284-byte key verifier, LeanSphincsFVerifier (on Sepolia at <code>0x065259C4799A415065184B1e4d622517859A2adf</code>, not on mainnet), a Lean proof, checked by Lean's kernel, shows for the EVM as the Jaune model defines it:</p>
         <ul class="notlist" style="margin-top:1rem">
           <li><b>No call succeeds unless the verifier's Lean specification of leanSphincs-f accepts it,</b> and every call that succeeds returns 1.</li>
           <li><b>Under the rules from Shanghai on, every call the specification accepts, with no ETH sent and enough gas, succeeds</b> and uses exactly 96,703 gas inside the verifier.</li>
@@ -285,7 +285,7 @@ footer a { color: var(--slate); }
       <div>
         <h3>The code on Sepolia</h3>
         <p class="note">That the contracts at the two addresses have the proved bytes is a check outside Lean. The command prints two SHA-256s: <code>98a8acfc1e71d80a20ffbbc9560c8f60ae357317f8cce05b7461f764e1d6ae14</code> for the one-time verifier, then <code>aaca057ba0a17214f8faea340d36091346f2ab53c902ab5b66ddd767d47e3011</code> for the key verifier.</p>
-        <pre class="wrapcode" id="c1"><code>for a in 0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2 KEY_VERIFIER_ADDRESS; do curl -s -X POST -H 'content-type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_getCode","params":["'$a'","latest"]}' https://ethereum-sepolia-rpc.publicnode.com | python3 -c "import sys,json,hashlib; print(hashlib.sha256(bytes.fromhex(json.load(sys.stdin)['result'][2:])).hexdigest())"; done</code></pre>
+        <pre class="wrapcode" id="c1"><code>for a in 0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2 0x065259C4799A415065184B1e4d622517859A2adf; do curl -s -X POST -H 'content-type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_getCode","params":["'$a'","latest"]}' https://ethereum-sepolia-rpc.publicnode.com | python3 -c "import sys,json,hashlib; print(hashlib.sha256(bytes.fromhex(json.load(sys.stdin)['result'][2:])).hexdigest())"; done</code></pre>
         <button class="copy" type="button" data-c="c1">Copy command</button> <span class="note" id="m-c1" aria-live="polite"></span>
       </div>
       <div>
