@@ -69,11 +69,14 @@ function readBody(req: IncomingMessage): Promise<unknown> {
   })
 }
 
-function clientIp(req: IncomingMessage, trustProxy: boolean): string {
+/** The client's address, for the limits. Behind our own proxy (one hop: nginx on the droplet,
+ * through the SSH tunnel) it is the last X-Forwarded-For entry, the one that proxy saw: entries
+ * before it come from the client and can say anything. */
+export function clientIp(req: Pick<IncomingMessage, 'headers' | 'socket'>, trustProxy: boolean): string {
   if (trustProxy) {
     const f = req.headers['x-forwarded-for']
-    const first = (Array.isArray(f) ? f[0] : f)?.split(',')[0]?.trim()
-    if (first) return first
+    const last = (Array.isArray(f) ? f.join(',') : f)?.split(',').at(-1)?.trim()
+    if (last) return last
   }
   return req.socket.remoteAddress ?? 'unknown'
 }
