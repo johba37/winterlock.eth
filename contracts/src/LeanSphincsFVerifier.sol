@@ -31,7 +31,10 @@ pragma solidity ^0.8.24;
 /// t | step << 5, eight zero bytes; as a number, bswap32(lo) << 96 + bswap24(hi) << 72 + (t + 32 step) << 64. Every
 /// little-endian field is built from BYTE: byte m of x as a little-endian number is byte(31 - m, x).
 ///
-/// @dev Status: prototype for the formal verification in formal/. Not deployed. Unaudited.
+/// @dev Status: written for the formal verification in formal/lsf-evm, which is about these runtime bytes. The combined
+///      owner's key verifier since 2026-12-08, through the deterministic deployment proxy with salt
+///      keccak256("Winterlock.leansphincs-f-verifier.v1") (script/DeployCombinedOwner.s.sol); on Sepolia only.
+///      Unaudited.
 contract LeanSphincsFVerifier {
     fallback() external {
         assembly {

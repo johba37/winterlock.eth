@@ -6,7 +6,9 @@
 // MIT licence, copyright Nicolas Consigny: see LICENSE in this directory. Spec: docs/leanSphincs-f-keccak.md
 // over docs/leanSphincs-S-keccak.md in that repository. Winterlock has it as the verifier of the second
 // stateless key type, leanSphincs-f (docs/decisions.md, "2026-12-04: leanSphincs-f, a second stateless key
-// type"); no owner contract uses it yet. Research prototype upstream too: unaudited.
+// type"). The combined owner's first build used it, through StatelessVerifierAdapter, for the app's main and
+// device keys (docs/decisions.md, "2026-12-06: the combined owner"); since 2026-12-08 the app's keys use
+// LeanSphincsFVerifier, which accepts the same signatures. Research prototype upstream too: unaudited.
 
 pragma solidity ^0.8.28;
 
