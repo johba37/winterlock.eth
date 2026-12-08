@@ -40,6 +40,7 @@ dd .mid { color: var(--dim); }
 .bar i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .2s; }
 #progress span { color: var(--dim); font-size: .9rem; white-space: nowrap; }
 #camera { position: fixed; inset: auto 1rem 1rem auto; width: 20rem; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: .6rem; box-shadow: 0 6px 24px rgba(0,0,0,.15); }
-#camera video { width: 100%; border-radius: 6px; background: #000; }
+#camera .views { display: flex; gap: .4rem; align-items: flex-start; }
+#camera .views > * { flex: 1; min-width: 0; width: 100%; border-radius: 6px; background: #000; }
 #camera p { margin: .3rem 0; font-size: .85rem; color: var(--dim); }
 [hidden] { display: none !important; }

@@ -138,6 +138,8 @@ function takePart(text) {
       return true;
     }
   } catch (e) {
+    seen.refused++;
+    seen.why = e.message;
     cameraNote(e.message);
   }
   return false;
@@ -191,19 +193,50 @@ function cameraNote(text) {
   $("camera").querySelector("p").textContent = text;
 }
 
+// What the reader has had since it started: frames, blank ones (one shade: a browser that won't let
+// the page read its video gives these), ones with a QR code, and codes that didn't fit.
+let seen = null;
+function startSeen() {
+  seen = { frames: 0, blank: 0, coded: 0, refused: 0, why: "" };
+}
+function seenText() {
+  let t = `${seen.frames} frames read, ${seen.coded} with a QR code`;
+  if (seen.blank) t += `, ${seen.blank} blank`;
+  if (seen.refused) t += `; ${seen.refused} codes didn't fit (${seen.why})`;
+  return t;
+}
+
 // One picture (a video's current frame, or an image) through the QR reader: scaled down to at most
-// `max` pixels a side, grey, then scanned. True when `onText` says it has what it needs.
+// `max` pixels a side, grey, then scanned. True when `onText` says it has what it needs. Every few
+// frames, the panel's second picture shows what the reader got.
 const frame = document.createElement("canvas");
 const fg = frame.getContext("2d", { willReadFrequently: true });
 function scanPicture(source, w, h, max, onText) {
   const s = Math.min(1, max / Math.max(w, h));
-  frame.width = Math.round(w * s);
-  frame.height = Math.round(h * s);
+  frame.width = Math.max(1, Math.round(w * s));
+  frame.height = Math.max(1, Math.round(h * s));
   fg.drawImage(source, 0, 0, frame.width, frame.height);
   const rgba = fg.getImageData(0, 0, frame.width, frame.height).data;
   const grey = new Uint8Array(frame.width * frame.height);
-  for (let i = 0, j = 0; j < grey.length; i += 4, j++) grey[j] = (rgba[i] * 77 + rgba[i + 1] * 150 + rgba[i + 2] * 29) >> 8;
-  for (const text of scan(grey, frame.width, frame.height)) if (onText(text)) return true;
+  let lo = 255;
+  let hi = 0;
+  for (let i = 0, j = 0; j < grey.length; i += 4, j++) {
+    const v = (rgba[i] * 77 + rgba[i + 1] * 150 + rgba[i + 2] * 29) >> 8;
+    grey[j] = v;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  seen.frames++;
+  if (hi - lo < 24) seen.blank++;
+  if (seen.frames % 3 === 1) {
+    const pv = $("seen-frame");
+    pv.width = 240;
+    pv.height = Math.round((240 * frame.height) / frame.width);
+    pv.getContext("2d").drawImage(frame, 0, 0, pv.width, pv.height);
+  }
+  const texts = scan(grey, frame.width, frame.height);
+  if (texts.length) seen.coded++;
+  for (const text of texts) if (onText(text)) return true;
   return false;
 }
 
@@ -215,6 +248,7 @@ function panel(stopLabel) {
 
 async function startCamera(onText) {
   stopReading();
+  startSeen();
   const video = panel("Stop the camera");
   video.hidden = false;
   cameraNote("Starting the camera…");
@@ -242,13 +276,14 @@ async function startCamera(onText) {
 // that every part still gets about two scans.
 async function readFile(f, onText) {
   stopReading();
+  startSeen();
   const video = panel("Stop");
   if (f.type.startsWith("image/")) {
     video.hidden = true;
     try {
       const img = await createImageBitmap(f);
       if (scanPicture(img, img.width, img.height, 1600, onText)) return stopReading();
-      cameraNote(`No code read in ${f.name}.`);
+      cameraNote(seen.blank ? `${f.name} came out blank: this browser can't read it.` : `No code read in ${f.name}.`);
     } catch (e) {
       cameraNote(`This browser can't open ${f.name}: ${e.message}`);
     }
@@ -260,25 +295,29 @@ async function readFile(f, onText) {
   video.hidden = false;
   video.src = url;
   cameraNote(`Reading ${f.name}…`);
-  let frames = 0;
   const ended = () => {
     if (file !== url) return;
     file = null;
     video.pause();
     URL.revokeObjectURL(url);
-    cameraNote(`The video ended before every part was in (${frames} frames read). Film the code for longer.`);
+    cameraNote(
+      seen.frames && seen.blank > 0.9 * seen.frames
+        ? `This browser gave the page blank frames: it plays the video but doesn't let the page read it (${seenText()}). Try another browser, or open the video on another computer.`
+        : `The video ended before every part was in: ${seenText()}. ` +
+            (seen.coded ? "Film the code for longer." : "No QR code was found: film the phone's screen from closer, without glare."),
+    );
     $("camera-stop").textContent = "Close";
   };
   let ms = 0; // a scan's time, averaged
   const one = () => {
     if (file !== url) return false;
-    frames++;
     const t = performance.now();
     if (scanPicture(video, video.videoWidth, video.videoHeight, 1280, onText)) {
       stopReading();
       return false;
     }
     ms = ms ? 0.8 * ms + 0.2 * (performance.now() - t) : performance.now() - t;
+    if (seen.frames % 15 === 0) cameraNote(`Reading ${f.name}: ${seenText()}`);
     const rate = Math.max(0.1, Math.min(1, 100 / ms));
     if (Math.abs(rate - video.playbackRate) > 0.1 * video.playbackRate) video.playbackRate = rate;
     return true;

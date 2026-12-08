@@ -76,7 +76,10 @@
 </main>
 
 <div id="camera" hidden>
-  <video playsinline muted></video>
+  <div class="views">
+    <video playsinline muted></video>
+    <canvas id="seen-frame" title="What the reader gets"></canvas>
+  </div>
   <p></p>
   <button class="quiet" id="camera-stop">Stop</button>
 </div>
