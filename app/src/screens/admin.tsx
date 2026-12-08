@@ -72,7 +72,7 @@ export function AdminHome() {
         {safes.length === 0 && <p class="muted small">None yet.</p>}
         {safes.map((s) => (
           <p key={`${s.chain}:${s.safe}`} class="small" data-testid="joined-safe">
-            <a href={`#/join/${s.safe}`}>
+            <a href={`#/safe/${s.chain}/${s.safe}`}>
               <code>{`${s.safe.slice(0, 10)}…${s.safe.slice(-8)}`}</code>
             </a>
           </p>

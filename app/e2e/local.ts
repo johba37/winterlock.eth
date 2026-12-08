@@ -128,10 +128,10 @@ export class LocalChain {
     await this.client().request({ method: 'anvil_setBalance' as any, params: [a, toHex(wei)] as any })
   }
 
-  /** A Safe v1.4.1 (SafeL2) with these owners, threshold 1, holding 1 ETH. */
-  async createSafe(owners: Address[], salt: bigint): Promise<Address> {
+  /** A Safe v1.4.1 (SafeL2) with these owners, threshold 1 unless given, holding 1 ETH. */
+  async createSafe(owners: Address[], salt: bigint, threshold = 1n): Promise<Address> {
     const d = this.deployed.safe
-    const init = encodeFunctionData({ abi: SAFE_ABI, functionName: 'setup', args: [owners, 1n, zeroAddress, '0x', d.fallback_handler, zeroAddress, 0n, zeroAddress] })
+    const init = encodeFunctionData({ abi: SAFE_ABI, functionName: 'setup', args: [owners, threshold, zeroAddress, '0x', d.fallback_handler, zeroAddress, 0n, zeroAddress] })
     const args = [d.singleton, init, salt] as const
     const { result } = await this.client().simulateContract({ account: privateKeyToAccount(ANVIL_KEY), address: d.factory, abi: FACTORY_ABI, functionName: 'createProxyWithNonce', args })
     await this.send(d.factory, encodeFunctionData({ abi: FACTORY_ABI, functionName: 'createProxyWithNonce', args }))

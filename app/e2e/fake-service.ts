@@ -39,7 +39,12 @@ export class FakeService {
   txs = new Map<string, Tx>()
   posts: { path: string; body: any }[] = []
 
-  constructor(private chain: PublicClient) {}
+  /** `fromBlock`: where its log searches start; on a fork, its block (a public node refuses a search
+   * from block 0) */
+  constructor(
+    private chain: PublicClient,
+    private fromBlock = 0n,
+  ) {}
 
   async install(page: Page) {
     await page.route(`${BASE}/**`, (r) => this.handle(r))
@@ -60,7 +65,7 @@ export class FakeService {
    * nonce, replaced by a cancel say, stays unexecuted, as the real service keeps it. */
   private async view(t: Tx): Promise<Tx> {
     if ((await this.nonceOf(t.safe)) <= t.nonce) return { ...t, isExecuted: false }
-    const logs = await this.chain.getLogs({ address: t.safe, event: EXECUTED, args: { txHash: t.safeTxHash }, fromBlock: 0n })
+    const logs = await this.chain.getLogs({ address: t.safe, event: EXECUTED, args: { txHash: t.safeTxHash }, fromBlock: this.fromBlock })
     return { ...t, isExecuted: logs.length > 0, transactionHash: logs[0]?.transactionHash ?? t.transactionHash }
   }
 

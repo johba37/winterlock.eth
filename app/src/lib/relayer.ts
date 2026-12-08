@@ -1,5 +1,7 @@
-// The relayer as the app uses it (relayer/README.md): for now, the first setup of a member's owner
-// on a chain, which the relayer pays and adds to the Safe's next transaction through it.
+// The relayer as the app uses it (relayer/README.md): a device's key tree for a Safe, which the
+// relayer pays and adds to the Safe's next transaction through it; and the transactions of a Safe
+// whose member's browser has no gas account (AdminOwner): a quote fixes the Safe's refund to the
+// relayer, the owners sign that SafeTx, and the relayer sends it once they have.
 
 import type { Address, Hex } from 'viem'
 import { putSetting, setting } from './db'
@@ -54,3 +56,76 @@ async function call<T>(url: string, path: string, body?: unknown): Promise<T> {
 
 export const askSetup = (url: string, req: SetupRequest) => call<SetupView>(url, '/setup', req)
 export const setupStatus = (url: string, id: Hex) => call<SetupView>(url, `/setup/${id}`)
+
+/** GET /: the chains served, the account refunds go to, the fee, the setup terms. */
+export interface RelayerTerms {
+  chains: { chainId: number; name: string; currencies: { [c: string]: Address | null } }[]
+  feeAccount: Address
+  feeUsd: string
+  usdDecimals: number
+  setup?: { perDay: number; perSafePerDay?: number; renewWithin?: number; minSafeBalance: string }
+}
+
+export const relayerTerms = (url: string) => call<RelayerTerms>(url, '/')
+
+/** A SafeTx as JSON, numbers as decimal strings (the relayer's parse.ts). */
+export interface SafeTxJson {
+  to: Address
+  value: string
+  data: Hex
+  operation: number
+  safeTxGas: string
+  baseGas: string
+  gasPrice: string
+  gasToken: Address
+  refundReceiver: Address
+  nonce: string
+}
+
+export interface QuoteRequest {
+  chainId: number
+  safe: Address
+  to: Address
+  value: string
+  data: Hex
+  operation: number
+  nonce?: string
+  currency?: 'USDC' | 'ETH'
+}
+
+export interface Quote {
+  chainId: number
+  safe: Address
+  safeTx: SafeTxJson
+  safeTxHash: Hex
+  currency: 'USDC' | 'ETH'
+  token: Address | null
+  decimals: number
+  /** the most the Safe pays the relayer, in the currency's smallest unit, and as text */
+  total: string
+  totalText: string
+  fee: string
+  /** the gas of this Safe's setups the relayer paid for, in wei, which this transaction pays back */
+  debt: string
+  signers: Address[]
+  estimate: { gas: string; callGas: string; gasPrice: string; ethUsd: string }
+}
+
+export interface RelayedView {
+  id: Hex
+  chainId: number
+  safe: Address
+  nonce: string
+  status: 'waiting' | 'sent' | 'included' | 'refused'
+  reason?: string
+  currency: 'USDC' | 'ETH'
+  safeTx: SafeTxJson
+  txHash?: Hex
+  callSuccess?: boolean
+  payment?: string
+  sentByOthers?: boolean
+}
+
+export const askQuote = (url: string, req: QuoteRequest) => call<Quote>(url, '/quote', req)
+export const handIn = (url: string, req: { chainId: number; safe: Address; safeTx: SafeTxJson; signatures: Hex }) => call<RelayedView>(url, '/transactions', req)
+export const relayedStatus = (url: string, id: Hex) => call<RelayedView>(url, `/transactions/${id}`)

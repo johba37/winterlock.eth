@@ -119,6 +119,11 @@ export function AdminJoin(props: { safe?: string }) {
               <p>
                 Its key tree covers the Safe’s nonces {state.tree.start} to {state.tree.start + 2 ** (state.tree.height - 1) - 1}.
               </p>
+              <p>
+                <a href={`#/safe/${chain.id}/${safe}`} data-testid="open-safe">
+                  Open the Safe
+                </a>
+              </p>
             </Panel>
           )}
         </div>
