@@ -90,4 +90,50 @@ theorem stateOf_set {σ σ' : Nat → Nat} {s ver key V : Nat} (hs : 1 ≤ s ∧
     · rw [if_pos hsafe, if_pos hsafe, etree safe i hsafe]
     · rw [if_neg hsafe, if_neg hsafe]
 
+/-- `update`: words 0 and 1 are replaced, and a reset clears the first word of each slot. -/
+theorem stateOf_update {σ σ' : Nat → Nat} {ver key W : Nat} {R : Prop} [Decidable R] (hver : ver < 2 ^ 160)
+    (hkey : key < 2 ^ 256) (hcnt : σ 0 % 2 ^ 24 + 1 < 2 ^ 24) (hW : W = ver * 2 ^ 96 + (σ 0 % 2 ^ 24 + 1))
+    (hσ' : ∀ k, σ' k =
+      if R ∧ (k % 2 ^ 256 = 6 ∨ k % 2 ^ 256 = 4 ∨ k % 2 ^ 256 = 2) then 0
+      else if k % 2 ^ 256 = 1 then key % 2 ^ 256
+      else if k % 2 ^ 256 = 0 then W % 2 ^ 256
+      else σ k) :
+    stateOf σ' = applyOp (stateOf σ) (.update ⟨ver, key⟩ (decide R)) := by
+  have e0 : σ' 0 = W := by
+    rw [hσ', if_neg (fun h => by have := h.2; omega), if_neg (by omega), if_pos (by omega)]
+    omega
+  have e1 : σ' 1 = key := by
+    rw [hσ', if_neg (fun h => by have := h.2; omega), if_pos (by omega)]
+    omega
+  have eslot : ∀ j, 1 ≤ j → j ≤ 3 → σ' (2 * j) = if R then 0 else σ (2 * j) := by
+    intro j h1 h3
+    rw [hσ']
+    by_cases hR : R
+    · rw [if_pos ⟨hR, by omega⟩, if_pos hR]
+    · rw [if_neg (fun h => hR h.1), if_neg (by omega), if_neg (by omega), if_neg hR]
+  have ekey : ∀ j, 1 ≤ j → j ≤ 3 → σ' (2 * j + 1) = σ (2 * j + 1) := by
+    intro j h1 h3
+    rw [hσ', if_neg (fun h => by have := h.2; omega), if_neg (by omega), if_neg (by omega)]
+  have etree : ∀ safe (i : Slot), safe < 2 ^ 160 → σ' (treeKey safe i) = σ (treeKey safe i) := by
+    intro safe i hsafe
+    have h1 := treeKey_ge safe i
+    have h2 := treeKey_lt i hsafe
+    rw [hσ', if_neg (fun h => by have := h.2; omega), if_neg (by omega), if_neg (by omega)]
+  simp only [stateOf, applyOp, State.mk.injEq, Key.mk.injEq]
+  refine ⟨⟨by rw [e0]; omega, e1⟩, by rw [e0]; omega, ?_, ?_⟩
+  · by_cases hR : R
+    · simp only [hR, decide_true, ↓reduceIte]
+      funext j
+      have hj := j.isLt
+      rw [eslot _ (by omega) (by omega), if_pos hR]
+      rfl
+    · simp only [hR, decide_false, Bool.false_eq_true, ↓reduceIte]
+      funext j
+      have hj := j.isLt
+      rw [eslot _ (by omega) (by omega), ekey _ (by omega) (by omega), if_neg hR]
+  · funext safe i
+    by_cases hsafe : safe < 2 ^ 160
+    · rw [if_pos hsafe, if_pos hsafe, etree safe i hsafe]
+    · rw [if_neg hsafe, if_neg hsafe]
+
 end OwnerEvm

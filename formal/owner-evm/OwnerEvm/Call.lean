@@ -30,6 +30,19 @@ theorem eqCheck_eq_zero {x y : B256} (h : (x =? y) = 0) : x ≠ y := by
   rw [if_pos e] at this
   exact absurd this (by decide)
 
+/-- Two tested equalities, joined by AND, that both held. -/
+theorem eqCheck_and_ne_zero {x y u v : B256} (h : ((x =? y) &&& (u =? v)) ≠ 0) : x = y ∧ u = v := by
+  have h' : (B256.eqCheck x y &&& B256.eqCheck u v) ≠ 0 := h
+  unfold B256.eqCheck at h'
+  by_cases h1 : x = y <;> by_cases h2 : u = v
+  · exact ⟨h1, h2⟩
+  · rw [if_pos h1, if_neg h2] at h'
+    exact absurd (by decide) h'
+  · rw [if_neg h1, if_pos h2] at h'
+    exact absurd (by decide) h'
+  · rw [if_neg h1, if_neg h2] at h'
+    exact absurd (by decide) h'
+
 /-- The length of the returned bytes, from the RETURNDATASIZE check. -/
 theorem out_length {out : Bytes} {n : Nat} (hlen : out.length < 2 ^ 256) (hn : n < 2 ^ 256)
     (h : Nat.toB256 out.length = Nat.toB256 n) : out.length = n :=
@@ -52,6 +65,34 @@ theorem Sound.verify_admin {w : Owner.World} {e : Owner.Env} {sevm : Sevm} {pre 
   rw [e96, e24] at ans
   rw [sound.owner]
   exact sound.verify_of same ⟨σ 0 / 2 ^ 96, σ 1⟩ (.admin (ownerOf sevm) (σ 0 % 2 ^ 24 + 1) op) ans hout
+
+/-- Another key's verifier answered 1 to the same digest. -/
+theorem Sound.verify_new {w : Owner.World} {e : Owner.Env} {sevm : Sevm} {pre b : Devm} (sound : Sound w e sevm pre)
+    (same : SameContracts pre b) (σ : Nat → Nat) (ver key : Nat) (op : Owner.Op) {sig out : Bytes}
+    (ans : StaticAnswered sevm b (Nat.toB256 ver).toAdr
+      (toU8 (be 32 key) ++ (toU8 (be 32 (digest (.admin (ownerOf sevm) (σ 0 % 16777216 + 1) op))) ++ sig)) out)
+    (hout : out = toU8 (be 32 1)) :
+    w.verify ⟨ver, key⟩ (.admin e.owner ((stateOf σ).counter + 1) op) (sig.map UInt8.toNat) = true := by
+  have e24 : (16777216 : Nat) = 2 ^ 24 := by norm_num
+  rw [e24] at ans
+  rw [sound.owner]
+  exact sound.verify_of same ⟨ver, key⟩ (.admin (ownerOf sevm) (σ 0 % 2 ^ 24 + 1) op) ans hout
+
+/-- An update to the admin key itself needs no second signature. -/
+theorem newKeyOk_same {w : Owner.World} {s : Owner.State} {m : Owner.Signed} {ver key : Nat} {reset : Bool}
+    (h1 : ver = s.admin.verifier) (h2 : key = s.admin.key) :
+    Owner.newKeyOk w s m [] (.update ⟨ver, key⟩ reset) = true := by
+  subst h1
+  subst h2
+  show (decide _ || _) = true
+  rw [decide_eq_true rfl, Bool.true_or]
+
+/-- An update to another key, with that key's signature. -/
+theorem newKeyOk_other {w : Owner.World} {s : Owner.State} {m : Owner.Signed} {ver key : Nat} {reset : Bool}
+    {sig : Owner.Sig} (h : w.verify ⟨ver, key⟩ m sig = true) :
+    Owner.newKeyOk w s m sig (.update ⟨ver, key⟩ reset) = true := by
+  show (decide _ || _) = true
+  rw [h, Bool.or_true]
 
 /-- An admin operation whose signatures the world accepts, with the storage it leaves, is a step of the model. -/
 theorem step_admin {w : Owner.World} {e : Owner.Env} {σ σ' : Nat → Nat} {op : Owner.Op} {sig newSig : Owner.Sig}
