@@ -2375,6 +2375,56 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - the user's board, set up on 0.1.5: it needs 0.1.8, then an erase and a recovery from its words, and its Safes need the new owner added;
   - the owner and the factory have no proof; the proofs cover the two verifiers' bytes.
 
+**2026-12-08: Safe's gas refund in the app's transactions** (`app/src/lib/refund.ts`, `refund-gas.ts`, `flows.ts`, `board-flows.ts`, `chain.ts`, `chains.ts`, `safe.ts`, `walletconnect.ts`, `app/src/screens/safe.tsx`, `dapps.tsx`; tests `app/test/refund.test.ts`, `contracts/test/integration/SafeRefundGas.t.sol`, `SafeCombinedOwnerRefund.t.sol`; `app/e2e/local_chain.py`, `simulate_tx_accessor.json`)
+
+- **Decided by the user (2026-12-08):** every transaction the app proposes from a browser device asks the Safe to repay its gas, to the proposing member's own gas account, the account the app executes from. The same fields are where a relayer's terms go later. Transactions the board signs carry no refund for now: firmware 0.1.8 counts any refund field as something it can't show, and would add a "Not decoded" page and a second hold to every transaction.
+- **How Safe's refund works** (`SafeCombinedOwnerRefund.t.sol`, Safe v1.4.1 and v1.5.0):
+  - with a gas price in the SafeTx, the Safe pays (the gas of its inner call + baseGas) × the lower of the signed gas price and the transaction's own, in ETH, to the refund receiver, or to whoever sends the transaction if none is named. The signatures cover the five fields;
+  - the Safe measures only the inner call. The signature check, most of the cost with a hash-based owner, is paid through baseGas, which is set before anyone signs;
+  - with a gas price (or a safeTxGas) set, a failing inner call doesn't fail the transaction: the Safe returns false, uses up the nonce and pays the refund;
+  - a Safe that can't pay fails the whole transaction (GS011), and the same signatures work once it has the ETH;
+  - Safe v1.4.1 pays a refund in ETH with `send`, 2,300 gas, so the receiver has to be an ordinary account.
+- **The fields the app sets** (`refund.ts`, `refundFor`; only for a transaction whose own refund fields are zero):
+  - `refundReceiver`: the member's gas account, named. With zero, anyone who sees the signed transaction at Safe's service could send it first and take the refund;
+  - `safeTxGas`: with a gas price, the Safe gives its inner call exactly this much gas. The app measures the call with Safe's SimulateTxAccessor (v1.4.1, `0x3d4BA2E0884aa488718476ca2FB8Efc291A46199`, its code hash pinned as safe-deployments lists it) through the Safe's `simulateAndRevert` at the latest block, and takes 1.5 times that plus 10,000;
+  - `baseGas` (`refund-gas.ts`, `baseGasFor`, which needs no chain access): intrinsic gas and the calldata of `execTransaction`, counted exactly with stand-ins of the threshold's costliest signers' signatures, and the execution from a gas table with 10% on top; EIP-7623's floor less the inner call when the calldata costs more;
+  - `gasPrice`: the gas account's own fee cap at that moment, twice the base fee plus the tip (`chain.ts`, `fees`). Executed when gas costs more, the Safe pays at the signed price and the gas account the rest;
+  - `gasToken`: zero, ETH.
+- **The gas table** (execution only, Safe v1.4.1; v1.5.0 uses a little less):
+  - the Safe's own work 31,500, with the first combined signer's contracts cold;
+  - a CombinedOwner signature 72,750 at tree height 4, and 330 per level more. Another member's tree is counted at the app's height, 10;
+  - an ECDSA owner 6,100;
+  - the Safe's first transaction 17,100 more;
+  - SafeL2's event 2,400, and 10.5 per calldata byte;
+  - an owner contract that isn't Winterlock's combined owner counts as one.
+- **No refund, and the member is told why:**
+  - on a chain where a transaction costs more than its gas: an L2's L1 data fee isn't in the refund (`chains.ts`, `refund`, off for Arbitrum One);
+  - with a receiver that has code, or without the simulator;
+  - to a gas account that has never held ETH on the chain: the refund would create it, which costs 25,000 gas on mainnet and about 184,000 on Sepolia, inside the Safe's payment, where neither the Safe nor baseGas counts it;
+  - for a call that fails at the latest block;
+  - for a Safe whose ETH doesn't cover what it sends plus the most the refund can be, (safeTxGas + baseGas) × gasPrice.
+- **What else changed:**
+  - **executing:** the dry run now also requires `execTransaction` to return true, since with a refund a failing call no longer reverts it. After it, the app says what the Safe repaid and what the execution cost;
+  - **sending:** the gas account's transactions are estimated at the fees they are sent with (`chain.ts`, `sendFromGas`). Without a gas price the node runs the estimate at price 0, where a Safe's refund is 0 wei, so the estimate misses the refund's transfer: 6,700 gas to an existing account, and the account's creation to a new one, where the estimate's 20% margin ran out on Sepolia. A Safe that can't pay the refund (GS011) now shows in the estimate, since the dry run, at price 0, pays none;
+  - **rejecting:** two members' cancels differ now (each names its proposer's gas account). A reject therefore confirms a cancel the service holds at that nonce, with or without refund fields, before proposing one;
+  - **the review screens** show the refund (who gets it, the most it can be, the gas price) instead of the warning. The warning stays for a refund to whoever executes it and for one in a token;
+  - **in a Safe with several members,** the member whose confirmation completes the threshold executes, as before, and the refund goes to the proposer's gas account. A board that confirms a browser member's proposal shows the refund, and "Not decoded" with the second hold.
+- **Measured** (`SafeRefundGas.t.sol`, Safe v1.4.1 and v1.5.0, each as Safe and as SafeL2, forge's Prague schedule): one and two CombinedOwner signers at heights 2 to 6, a CombinedOwner with an ECDSA owner, and a Safe's first transaction. The table's baseGas covers each of the 28 transactions, at 6 to 9% over; the test fails beyond 15%.
+- **On Sepolia** (Glamsterdam, SafeL2 v1.4.1), the refund against what the gas account paid:
+  - a combined owner with an ECDSA owner: 104.3%;
+  - a combined owner with an owner v2 member (the Python signer): 103.6%;
+  - the same two at the Safe's first transaction: 84.6%. On anvil with Amsterdam's rules, close to Sepolia's, a storage value from zero costs about 98,000 gas, not 20,000, so a Safe's first nonce costs about 80,000 more than the table counts. The table follows mainnet's rules; a Safe with a Winterlock owner added has its first transaction behind it.
+- **Checks:**
+  - **Contracts:** the whole forge suite passes (603 tests), with `SafeRefundGas.t.sol` and the refund cases of `SafeCombinedOwnerRefund.t.sol` (20, on both Safe versions).
+  - **The app:** the type check and 121 unit tests (11 new in `refund.test.ts`: reading the simulation from the node's error, the calldata, the stand-ins' size, baseGas and its terms, EIP-7623's floor, the sentence). 26 e2e tests on anvil, with SimulateTxAccessor's canonical code put at its address, and `serial.spec.ts` against the 0.1.8 test image in QEMU (its first try stalled, the second passed in 27 s). The specs hash the app's proposals with the refund fields the service holds, which must name the member's gas account; the board's carry none.
+  - **Live on Sepolia** (`live.spec.ts`, 15 steps, throwaway keys): a 2-of-3 SafeL2 v1.4.1, `0xc14374B5C5fc9Be5B3ca44A16Ca2D8CFD486Ff0f`, with member A's combined owner, an owner v2 member (the Python signer) and an ECDSA test key. A's two proposals carried the refund, and it repaid 104.5% (`0x4b16c58c4e976e5881bb529513ef9262e0c9537caf747f85dc19ea0053dd31c2`, 321,332 gas) and 104.4% (`0x17cb844aeb0caec199a12e34b7d7e93c0a6cfba990e56e2743ba41d9fda66933`, 321,424 gas) of what A's gas account paid. The Python signer's proposals carry none.
+  - **An outside check on Sepolia**, from chain data alone and with separate signing tools: the five refunds above read the same from the chain. A 1-of-1 SafeL2 with a combined owner at height 10, with fields computed by hand from the table: 104.1% at nonce 1, 104.0% to a receiver other than the sender, 102.1% for a transfer that creates its recipient (the Safe counts the creation in the inner call), and 75.8% at nonce 0 (the first nonce cost 97,908 gas more than the second). A refund to an account that didn't exist yet failed with the node's estimate × 1.2, went through with more gas, and repaid 54.1%: the two changes above (the receiver check and the estimate at the real fees) come from it. Changed fields fail with GS024, a refund in ETH to a Safe with GS011.
+- **Not done:**
+  - the relayer;
+  - refunds on an L2, and in a token;
+  - a firmware that shows a refund as understood (the board's transactions carry none until then);
+  - the Python signer sets no refund fields of its own.
+
 ## Integration notes: Kernel v3.3
 
 These come from `contracts/test/integration/KernelWinterlock.t.sol`, which has 13 tests.

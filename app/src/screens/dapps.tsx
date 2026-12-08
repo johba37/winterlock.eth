@@ -295,7 +295,8 @@ function RequestCard(props: { r: DappRequest; now: number }) {
           </div>
         )}
         <p class="muted small">
-          From the Safe <code>{r.safe}</code> on {chainById(r.chain).name}, at the Safe’s next free nonce, with no refund fields ({r.method}).
+          From the Safe <code>{r.safe}</code> on {chainById(r.chain).name}, at the Safe’s next free nonce ({r.method}).
+          {chainById(r.chain).refund && !board ? ' The Safe repays your gas account the gas of executing it, if it holds the ETH for that (the refund fields are set when it is signed).' : ''}
         </p>
         {board && <p class="small">The board shows this transaction itself and signs it once you confirm there.</p>}
         {threshold === 1 && (

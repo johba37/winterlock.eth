@@ -31,7 +31,7 @@ import {
   usableCtx,
 } from './chain'
 import { type BoardRecord, type Hex, type PendingEnrolment, getDevice, hasMember, putSetting, setting, writeStrict } from './db'
-import { type Env, type Proposed, type Rejected, type Step, type Transfer, keptCheck, nextNonce, refusePaymentToOwner, safeTxHash, service, serviceHas } from './flows'
+import { type Env, type Proposed, type Rejected, type Step, type Transfer, keptCheck, nextNonce, queuedCancel, refusePaymentToOwner, safeTxHash, service } from './flows'
 import { Refused } from './keylog'
 import { APPROVE_HASH } from './nested'
 import { ERC20_ABI, SAFE_ABI, type SafeTx, cancelTx, contractSignature, encodeForCore, fromService, parseSignature, safeTx } from './safe'
@@ -366,7 +366,10 @@ async function boardSign(env: Env, rec: BoardRecord, client: BoardClient, chainI
 /** Propose a Safe transaction, confirmed on the board, to Safe's service: the checks, the board's
  * SIGN (it shows what the transaction does), the owner contract's check, the proposal, the kept
  * check. A delegate call is refused here: the board refuses them by design. `approved` is the
- * parent Safe's transaction an approveHash approves, when its fields came with a dapp's request. */
+ * parent Safe's transaction an approveHash approves, when its fields came with a dapp's request.
+ * Without a gas refund (flows.ts, withRefund): the board's firmware (0.1.8) counts any refund
+ * field as something it can't show, and would ask for a second hold under "Not decoded" on every
+ * transaction (decided 2026-12-08). */
 export async function boardProposeTx(env: Env, rec: BoardRecord, client: BoardClient, chainId: number, safe: Address, tx: SafeTx, step: Step, w: Waiting, approved?: SafeTx): Promise<Proposed> {
   if (tx.operation !== 0) throw new Refused('The board refuses delegate calls, so it can’t sign this (a batch is one).')
   const p = await prepare(env, rec, client, chainId, safe, tx, step)
@@ -410,13 +413,12 @@ export async function boardConfirm(env: Env, rec: BoardRecord, client: BoardClie
 
 /** Reject on the board: a cancel at `nonce`, proposed, or confirmed if Safe's service has it (flows.ts's reject). */
 export async function boardReject(env: Env, rec: BoardRecord, client: BoardClient, chainId: number, safe: Address, nonce: number, step: Step, w: Waiting): Promise<Rejected> {
-  const tx = cancelTx(safe, BigInt(nonce))
-  const hash = await safeTxHash(env.core, chainId, safe, tx)
-  if (await serviceHas(chainId, hash)) {
+  const hash = await queuedCancel(env, chainId, safe, nonce)
+  if (hash) {
     const r = await boardConfirm(env, rec, client, chainId, safe, hash, step, w)
     return { hash, nonce, slot: r.slot ?? -1, note: r.note, confirmed: true }
   }
-  return { ...(await boardProposeTx(env, rec, client, chainId, safe, tx, step, w)), confirmed: false }
+  return { ...(await boardProposeTx(env, rec, client, chainId, safe, cancelTx(safe, BigInt(nonce)), step, w)), confirmed: false }
 }
 
 /** The calldata of approveHash(hash), for a transaction to a parent Safe. */

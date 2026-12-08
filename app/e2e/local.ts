@@ -121,9 +121,35 @@ export class LocalChain {
     return Number(await this.client().readContract({ address: safe, abi: SAFE_ABI, functionName: 'nonce' }))
   }
 
-  hashOf(safe: Address, to: Address, value: bigint, data: Hex, operation: number, nonce: number) {
-    return this.client().readContract({ address: safe, abi: SAFE_ABI, functionName: 'getTransactionHash', args: [to, value, data, operation, 0n, 0n, 0n, zeroAddress, zeroAddress, BigInt(nonce)] })
+  /** The SafeTx hash, without refund fields or with `r` (refundOf). */
+  hashOf(safe: Address, to: Address, value: bigint, data: Hex, operation: number, nonce: number, r?: RefundFields) {
+    const f = r ?? { safeTxGas: 0n, baseGas: 0n, gasPrice: 0n, gasToken: zeroAddress, refundReceiver: zeroAddress }
+    return this.client().readContract({
+      address: safe,
+      abi: SAFE_ABI,
+      functionName: 'getTransactionHash',
+      args: [to, value, data, operation, f.safeTxGas, f.baseGas, f.gasPrice, f.gasToken, f.refundReceiver, BigInt(nonce)],
+    })
   }
+}
+
+export interface RefundFields {
+  safeTxGas: bigint
+  baseGas: bigint
+  gasPrice: bigint
+  gasToken: Address
+  refundReceiver: Address
+}
+
+/** The refund fields of a proposal the app made (src/lib/refund.ts), as Safe's service holds it:
+ * gas and a gas price set, paid in ETH to the member's gas account `gas`. */
+export function refundOf(t: { safeTxGas: unknown; baseGas: unknown; gasPrice: unknown; gasToken: string; refundReceiver: string } | undefined, gas: string): RefundFields {
+  expect(t, 'the proposal at Safe’s service').toBeTruthy()
+  const r = { safeTxGas: BigInt(t!.safeTxGas as string), baseGas: BigInt(t!.baseGas as string), gasPrice: BigInt(t!.gasPrice as string), gasToken: getAddress(t!.gasToken), refundReceiver: getAddress(t!.refundReceiver) }
+  expect(r.refundReceiver).toBe(getAddress(gas))
+  expect(r.gasToken).toBe(zeroAddress)
+  expect(r.safeTxGas > 0n && r.baseGas > 0n && r.gasPrice > 0n).toBe(true)
+  return r
 }
 
 export const tid = (p: Page, id: string) => p.getByTestId(id)
