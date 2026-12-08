@@ -1,6 +1,7 @@
-//! The computer's side of the admin app, for testing it: a request as a QR code, the phone's
-//! setup code and animated answer read back, and the answer's signatures checked. The page in
-//! `www/` calls it as wasm. The messages are the core's (`winterlock_core::admin`, provisional).
+//! The computer's side of the admin app: a request as a QR code, the phone's setup code and
+//! animated answer read back, the answer's signatures checked, and the call that applies it. The
+//! test page in `www/` and the app (app/, its admin screens) call it as wasm. The messages are the
+//! core's (`winterlock_core::admin`).
 //!
 //! The functions work on plain Rust types (and are tested natively); the `#[wasm_bindgen]`
 //! wrappers only turn their errors into JavaScript ones.
@@ -9,7 +10,7 @@ use std::fmt::Write as _;
 
 use wasm_bindgen::prelude::*;
 use winterlock_core::admin::{self, Ask, KeyRef, Op};
-use winterlock_core::{hex, phrase};
+use winterlock_core::{admin_owner, hex, phrase};
 
 pub const REQUEST_TYPE: &str = "winterlock-admin-request";
 pub const SIGNATURE_TYPE: &str = "winterlock-admin-signature";
@@ -128,6 +129,43 @@ impl Collector {
     pub fn result(&self) -> R<String> {
         describe(self.whole.as_ref().ok_or("not every part is in yet")?)
     }
+
+    /// The call that applies the answer, as [`answer_call`]; an error until every part is in.
+    pub fn call(&self) -> R<String> {
+        answer_call(self.whole.as_ref().ok_or("not every part is in yet")?)
+    }
+}
+
+/// The call that applies an answer whose signatures hold, as JSON: the owner, the operation's
+/// number, the admin key that signed, and the calldata (setSlot or update) for the owner. The
+/// caller sends it only to a chain where the owner's counter is the number less one and its admin
+/// key is the signer; the owner checks both again.
+pub fn answer_call(cbor: &[u8]) -> R<String> {
+    let resp = admin::Response::from_cbor(cbor).map_err(|e| e.to_string())?;
+    let checked = admin::check(&resp).map_err(|e| e.to_string())?;
+    if !checked.signature {
+        return Err("the admin key's signature doesn't hold".into());
+    }
+    let call = match resp.op {
+        Op::Set { slot, key } => admin_owner::set_slot_call(slot, &key, &resp.signature),
+        Op::Update { key, reset } => {
+            let new = match (checked.new_key, &resp.new_key_signature) {
+                (None, _) => &[][..],
+                (Some(true), Some(s)) => &s[..],
+                _ => return Err("the new admin key's signature is missing or doesn't hold".into()),
+            };
+            admin_owner::update_call(&key, reset, &resp.signature, new)
+        }
+    }
+    .map_err(|e| e.to_string())?;
+    Ok(format!(
+        r#"{{"owner":"{}","number":"{}","signer":{{"verifier":"{}","key":"{}"}},"call":"{}"}}"#,
+        h(&resp.owner),
+        resp.number,
+        h(&resp.signer.verifier),
+        h(&resp.signer.key),
+        h(&call)
+    ))
 }
 
 /// An answer's fields and what its signatures say, as JSON.
@@ -243,6 +281,10 @@ impl AnswerJs {
 
     pub fn result(&self) -> Result<String, JsError> {
         js(self.0.result())
+    }
+
+    pub fn call(&self) -> Result<String, JsError> {
+        js(self.0.call())
     }
 }
 
@@ -380,10 +422,25 @@ mod tests {
         for want in [r#""kind":"set","slot":2"#, r#""isFirstAdminKey":true"#, r#""signature":{"bytes":4660,"valid":true}"#, r#""newKeySignature":null"#] {
             assert!(out.contains(want), "{want} in {out}");
         }
-        // an answer altered on the way fails its check
+        // the call that applies it: setSlot(2, the key verifier, 0x42…42, the signature)
+        let call = c.call().unwrap();
+        let want = admin_owner::set_slot_call(2, &KeyRef::f([0x42; 32]), &resp.signature).unwrap();
+        assert!(call.contains(&format!(r#""call":"{}""#, hex::encode0x(&want))), "{call}");
+        assert!(call.contains(r#""number":"4""#) && call.contains(&hex::encode0x(&info.key.key)), "{call}");
+        // an answer altered on the way fails its check, and gives no call
         let mut bad = resp.clone();
         bad.number = 5;
         assert!(describe(&bad.to_cbor()).unwrap().contains(r#""valid":false"#));
+        assert!(answer_call(&bad.to_cbor()).is_err());
+        // an update to another key needs that key's signature too
+        let up = admin::Request { owner: info.owner, number: 5, ask: Ask::Op(Op::Update { key: KeyRef::f([0x42; 32]), reset: false }) };
+        assert!(answer_call(&admin::sign(&admin_key, &up, None).unwrap().to_cbor()).is_err());
+        let next = admin::admin_key(&[2; 16]).unwrap();
+        let words = admin::Request { owner: info.owner, number: 5, ask: Ask::UpdateToNewWords { reset: true } };
+        let both = admin::sign(&admin_key, &words, Some(&next)).unwrap();
+        let call = answer_call(&both.to_cbor()).unwrap();
+        let want = admin_owner::update_call(&KeyRef::f(next.public_key()), true, &both.signature, both.new_key_signature.as_ref().unwrap()).unwrap();
+        assert!(call.contains(&hex::encode0x(&want)), "{call}");
         // another kind of code is refused
         assert!(Collector::default().take("UR:WINTERLOCK-ADMIN-REQUEST/AEAE").is_err());
     }

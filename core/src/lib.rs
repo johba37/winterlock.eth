@@ -33,6 +33,7 @@ extern crate std;
 
 pub mod abi;
 pub mod admin;
+pub mod admin_owner;
 pub mod combined;
 pub mod derive;
 #[cfg(feature = "hbkd")]

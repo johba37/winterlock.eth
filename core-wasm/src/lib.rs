@@ -37,7 +37,8 @@ use winterlock_core::keylog::{self, KeyLogStore, KeyUse, TreeRef};
 use winterlock_core::leansphincs::Node;
 use winterlock_core::safe::{Operation, SafeTx};
 use winterlock_core::stateless::{self, KeyType, Signer};
-use winterlock_core::{U256, combined, keccak, leansphincs_f, owner, phrase, safe, wots};
+use winterlock_core::admin::KeyRef;
+use winterlock_core::{U256, admin, admin_owner, combined, keccak, leansphincs_f, owner, phrase, safe, wots};
 
 fn js(e: impl core::fmt::Display) -> JsError {
     JsError::new(&e.to_string())
@@ -536,6 +537,210 @@ pub fn tree_signature_use(
     out.push(sig.slot);
     out.extend_from_slice(&hash);
     Ok(Some(out))
+}
+
+// --- AdminOwner: a device's key in a slot, and its trees ---
+
+fn admin_place(chain: u64, owner_addr: &[u8], safe_addr: &[u8], slot: u8, setting: u32, start: u64) -> Result<admin_owner::TreePlace, JsError> {
+    let at = admin_owner::TreePlace { chain, owner: arr(owner_addr, "owner")?, safe: arr(safe_addr, "safe")?, slot, setting, start };
+    at.check().map_err(js)?;
+    Ok(at)
+}
+
+/// A tree's secret seed under an AdminOwner: ERC-8499's, in the context of its place's digest.
+fn admin_tree_secret(device_seed: &[u8], at: &admin_owner::TreePlace, height: u32, salt: &[u8]) -> Result<[u8; 32], JsError> {
+    let salt = arr::<32>(salt, "salt")?;
+    let mut root = device_root(device_seed)?;
+    let sk = erc8499::tree_secret_seed_in(&root, &admin_owner::tree_place_digest(at), height, &salt).map_err(js);
+    wipe(&mut root);
+    sk
+}
+
+fn key_ref(verifier: &[u8], key: &[u8]) -> Result<KeyRef, JsError> {
+    Ok(KeyRef { verifier: arr(verifier, "verifier")?, key: arr(key, "key")? })
+}
+
+#[wasm_bindgen]
+impl TreeBuilder {
+    /// The tree of `device_seed` for a Safe under an AdminOwner: the key in `slot`, filled by
+    /// operation `setting`, from nonce `start`, with the key log's random `salt`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn admin(
+        device_seed: &[u8],
+        chain: u64,
+        owner_addr: &[u8],
+        safe_addr: &[u8],
+        slot: u8,
+        setting: u32,
+        start: u64,
+        salt: &[u8],
+        height: u32,
+    ) -> Result<TreeBuilder, JsError> {
+        if height == 0 || height > wots::MAX_REAL_HEIGHT {
+            return Err(JsError::new("a key tree here is 1 to 20 high"));
+        }
+        let at = admin_place(chain, owner_addr, safe_addr, slot, setting, start)?;
+        let sk = admin_tree_secret(device_seed, &at, height, salt)?;
+        Ok(TreeBuilder { seed: admin_owner::tree_seed(&at), sk, height, leaves: vec![[0u8; wots::N]; 1 << height], done: 0 })
+    }
+}
+
+/// As [`sign_transaction`], for a tree under an AdminOwner: the owner's transaction signature from
+/// the one-time key the durable log already records for this hash. Checked against the tree.
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub fn admin_sign_transaction(
+    device_seed: &[u8],
+    chain: u64,
+    owner_addr: &[u8],
+    safe_addr: &[u8],
+    slot: u8,
+    setting: u32,
+    start: u64,
+    salt: &[u8],
+    tree_cache: &[u8],
+    uses: &[u8],
+    tx: &[u8],
+) -> Result<Vec<u8>, JsError> {
+    let at = admin_place(chain, owner_addr, safe_addr, slot, setting, start)?;
+    let t = decode_tx(tx)?;
+    let tree = wots::Tree::from_bytes(tree_cache).map_err(js)?;
+    if tree.seed != admin_owner::tree_seed(&at) {
+        return Err(JsError::new("the tree cache is for another place"));
+    }
+    let hash = t.hash(chain, &at.safe);
+    let nonce = nonce_u64(&t.nonce)?;
+    let tref = TreeRef { chain, safe: at.safe, root: tree.root, start, height: tree.height };
+    let mut store = DurableUses { chain, safe: at.safe, root: tree.root, uses };
+    let rec = keylog::record(&mut store, &tref, nonce, &hash).map_err(js)?;
+    let mut sk = admin_tree_secret(device_seed, &at, tree.height, salt)?;
+    let out = admin_owner::sign_transaction(&rec, &tree, &sk, slot, &t).map_err(js);
+    wipe(&mut sk);
+    let out = out?;
+    // the owner's own check: the nonce's key gives the enrolled root
+    let s = admin_owner::parse_tx_signature(&out).ok_or_else(|| JsError::new("the signature doesn't parse"))?;
+    let k = admin_owner::key_index(nonce, start, s.which, tree.height).ok_or_else(|| JsError::new("no key for this nonce"))?;
+    if wots::verify_root(&admin_owner::tree_seed(&at), k, &hash, s.wots_sig, s.path) != Some(tree.root) {
+        return Err(JsError::new("the signature doesn't give the tree's root"));
+    }
+    Ok(out)
+}
+
+/// As [`tree_signature_use`], for a tree under an AdminOwner: key index (8) ‖ nonce (8) ‖ which
+/// (1) ‖ hash (32) if `data` was signed by this tree, else undefined.
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub fn admin_tree_signature_use(
+    data: &[u8],
+    chain: u64,
+    owner_addr: &[u8],
+    safe_addr: &[u8],
+    slot: u8,
+    setting: u32,
+    start: u64,
+    height: u32,
+    root: &[u8],
+) -> Result<Option<Vec<u8>>, JsError> {
+    let at = admin_place(chain, owner_addr, safe_addr, slot, setting, start)?;
+    let root: wots::Value = arr(root, "root")?;
+    let Some(sig) = admin_owner::parse_tx_signature(data) else { return Ok(None) };
+    if sig.slot != slot || sig.safe != at.safe || sig.height() != height {
+        return Ok(None);
+    }
+    let Some(nonce) = sig.nonce().to_u64() else { return Ok(None) };
+    let Some(k) = admin_owner::key_index(nonce, start, sig.which, height) else { return Ok(None) };
+    let hash = safe::hash_of_words(chain, &at.safe, &sig.words);
+    if wots::verify_root(&admin_owner::tree_seed(&at), k, &hash, sig.wots_sig, sig.path) != Some(root) {
+        return Ok(None);
+    }
+    let mut out = k.to_be_bytes().to_vec();
+    out.extend_from_slice(&nonce.to_be_bytes());
+    out.push(sig.which);
+    out.extend_from_slice(&hash);
+    Ok(Some(out))
+}
+
+#[wasm_bindgen]
+impl StatelessKey {
+    /// As the key in `slot` of an AdminOwner (filled by operation `setting`): the enroll call of a
+    /// tree for a Safe, with the key's signature of its digest. The app records it before calling this.
+    #[allow(clippy::too_many_arguments)]
+    pub fn admin_enroll_call(&self, chain: u64, owner_addr: &[u8], safe_addr: &[u8], slot: u8, setting: u32, root: &[u8], height: u32, start: u64) -> Result<Vec<u8>, JsError> {
+        let at = admin_place(chain, owner_addr, safe_addr, slot, setting, start)?;
+        let r = arr(root, "root")?;
+        let sig = admin_owner::sign_tree(&self.key, &at, &r, height).map_err(js)?;
+        admin_owner::enroll_call(&at, &r, height, &sig).map_err(js)
+    }
+
+    /// As the key in `slot` of an AdminOwner: the owner's signature data for a SafeMessage of
+    /// `safe_addr`. The app records it before calling this.
+    #[allow(clippy::too_many_arguments)]
+    pub fn admin_sign_message(&self, chain: u64, owner_addr: &[u8], safe_addr: &[u8], slot: u8, setting: u32, message: &[u8]) -> Result<Vec<u8>, JsError> {
+        admin_owner::sign_message(&self.key, chain, &arr(owner_addr, "owner")?, &arr(safe_addr, "safe")?, slot, setting, message).map_err(js)
+    }
+}
+
+/// The AdminOwner whose first admin key is (verifier, key): its address on every chain.
+#[wasm_bindgen]
+pub fn admin_owner_address(verifier: &[u8], key: &[u8]) -> Result<Vec<u8>, JsError> {
+    Ok(admin::owner_address(&key_ref(verifier, key)?).map_err(js)?.to_vec())
+}
+
+/// The data of the transaction to the deterministic deployment proxy that creates that owner.
+#[wasm_bindgen]
+pub fn admin_create_owner_data(verifier: &[u8], key: &[u8]) -> Result<Vec<u8>, JsError> {
+    Ok(admin_owner::create_owner_data(&key_ref(verifier, key)?))
+}
+
+/// setSlot calldata: the admin key's signature (from the phone) that `slot` holds (verifier, key),
+/// both zero to empty it.
+#[wasm_bindgen]
+pub fn admin_set_slot_call(slot: u8, verifier: &[u8], key: &[u8], signature: &[u8]) -> Result<Vec<u8>, JsError> {
+    admin_owner::set_slot_call(slot, &key_ref(verifier, key)?, signature).map_err(js)
+}
+
+/// update calldata: the admin key becomes (verifier, key); `new_signature` is empty when the key stays.
+#[wasm_bindgen]
+pub fn admin_update_call(verifier: &[u8], key: &[u8], reset: bool, signature: &[u8], new_signature: &[u8]) -> Result<Vec<u8>, JsError> {
+    admin_owner::update_call(&key_ref(verifier, key)?, reset, signature, new_signature).map_err(js)
+}
+
+/// The pairing check code the phone shows for `slot` getting `key` of `owner_addr`.
+#[wasm_bindgen]
+pub fn admin_check_code(owner_addr: &[u8], slot: u8, key: &[u8]) -> Result<String, JsError> {
+    Ok(phrase::check_code_text(&arr(owner_addr, "owner")?, slot, &arr(key, "key")?))
+}
+
+/// The storage key of the tree of (safe, slot).
+#[wasm_bindgen]
+pub fn admin_tree_storage_key(safe_addr: &[u8], slot: u8) -> Result<Vec<u8>, JsError> {
+    Ok(admin_owner::tree_storage_key(&arr(safe_addr, "safe")?, slot).map_err(js)?.to_vec())
+}
+
+/// Storage words 0 and 1: verifier (20) ‖ key (32) ‖ operations applied (4), or undefined when no
+/// owner is there.
+#[wasm_bindgen]
+pub fn admin_state(word0: &[u8], word1: &[u8]) -> Result<Option<Vec<u8>>, JsError> {
+    Ok(admin_owner::admin_state(&arr(word0, "word 0")?, &arr(word1, "word 1")?).map(|(k, n)| [&k.verifier[..], &k.key, &n.to_be_bytes()].concat()))
+}
+
+/// A slot's words 2s and 2s + 1: verifier (20) ‖ key (32) ‖ setting (4), or undefined when empty.
+#[wasm_bindgen]
+pub fn admin_slot_state(word: &[u8], key_word: &[u8]) -> Result<Option<Vec<u8>>, JsError> {
+    Ok(admin_owner::slot_state(&arr(word, "word")?, &arr(key_word, "key word")?).map(|(k, s)| [&k.verifier[..], &k.key, &s.to_be_bytes()].concat()))
+}
+
+/// A tree's word: root (24) ‖ setting (4) ‖ start (8) ‖ height (4), or undefined when none was enrolled.
+#[wasm_bindgen]
+pub fn admin_tree_word(word: &[u8]) -> Result<Option<Vec<u8>>, JsError> {
+    Ok(admin_owner::TreeWord::parse(&arr(word, "word")?)
+        .map(|t| [&t.root[..], &t.setting.to_be_bytes(), &t.start.to_be_bytes(), &t.height.to_be_bytes()].concat()))
+}
+
+/// AdminOwner's code and the leanSphincs-f key verifier, 20 bytes each, the same on every chain.
+#[wasm_bindgen]
+pub fn admin_contracts() -> Vec<u8> {
+    [admin::OWNER_CODE, admin::VERIFIER_F].concat()
 }
 
 // --- owners ---
