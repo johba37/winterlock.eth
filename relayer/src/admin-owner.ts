@@ -2,7 +2,7 @@
 // ERC-1167 proxy to AdminOwner's code, created through the deterministic deployment proxy from its
 // first admin key, so its address follows from that key alone; and the calls of a first setup.
 
-import { type Address, type Hex, concat, getAddress, getContractAddress, pad, size, slice } from 'viem'
+import { type Address, type Hex, concat, getAddress, getContractAddress, pad, size, slice, toHex } from 'viem'
 
 /** Arachnid's deterministic deployment proxy: calldata is salt ‖ creation code. */
 export const DEPLOYER: Address = '0x4e59b44847b379578588920cA78FbF26c0B4956C'
@@ -59,3 +59,25 @@ export function enrollSafe(data: Hex): Address | null {
 
 /** The slot an enroll call names. */
 export const enrollSlot = (data: Hex): number => Number(BigInt(slice(data, 36, 68)))
+
+/** The tree an enroll call enrols: its height and first nonce (words 3 and 4). */
+export const enrollTree = (data: Hex) => ({ height: Number(BigInt(slice(data, 100, 132))), start: BigInt(slice(data, 132, 164)) })
+
+/** The slot a setSlot call sets (its first argument). */
+export const setSlotSlot = (data: Hex): number => Number(BigInt(slice(data, 4, 36)))
+
+// AdminOwner's storage (AdminOwner.sol): word 0 holds the counter in its low three bytes; a slot s
+// holds its setting in the low three bytes of word 2s; the tree of (safe, s) is the word at
+// 2^255 + 2^8 · safe + s: root (24 bytes) | setting (3) | first nonce (4) | height (1).
+export const COUNTER_WORD: Hex = toHex(0, { size: 32 })
+export const slotWord = (slot: number): Hex => toHex(2 * slot, { size: 32 })
+export const treeWord = (safe: Address, slot: number): Hex => toHex((1n << 255n) + (BigInt(safe) << 8n) + BigInt(slot), { size: 32 })
+export const low24 = (w: bigint): number => Number(w & 0xffffffn)
+
+/** A tree's word read: the setting it was enrolled under, its first nonce and height; the nonces
+ * it covers are start to start + 2^(height - 1) - 1. */
+export function readTree(w: bigint) {
+  const height = Number(w & 0xffn)
+  const start = (w >> 8n) & 0xffffffffn
+  return { setting: low24(w >> 40n), start, height, end: height ? start + (1n << BigInt(height - 1)) : start }
+}

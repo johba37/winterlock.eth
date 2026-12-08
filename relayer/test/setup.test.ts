@@ -9,7 +9,7 @@ import { type Address, getAddress, parseEther, zeroAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { pack } from '../../app/src/lib/safe.ts'
-import { OWNER_CODE, isAdminOwnerCode } from '../src/admin-owner.ts'
+import { OWNER_CODE, isAdminOwnerCode, readTree, treeWord } from '../src/admin-owner.ts'
 import { type Config, DEFAULT_LIMITS, DEFAULT_SETUP, KNOWN_CHAINS, MAINNET_RULES, SEPOLIA_RULES } from '../src/config.ts'
 import { Refused } from '../src/errors.ts'
 import { handIn } from '../src/handin.ts'
@@ -110,9 +110,48 @@ describe.skipIf(!FORK || !AdminMember.available())('setups on a fork of Sepolia'
     console.log(`AdminOwner transfer at height 4: quoted ${q.estimate.gas} gas (its signature counted as a combined owner's), used ${used}`)
     expect(used).toBeLessThanOrEqual(BigInt(q.estimate.gas))
 
-    // one setup per owner and chain
+    // a second Safe of the same owner: paid like the first (the owner exists, no operation now)
     const other = await funded([m.owner])
-    await refused({ chainId, safe: other, firstAdmin: m.firstAdmin, operations: [], enroll: m.enrollCall(chainId, other) }, /one setup per owner and chain/)
+    const second = await setup(r, { chainId, safe: other, firstAdmin: m.firstAdmin, operations: [], enroll: m.enrollCall(chainId, other) })
+    for (let i = 0; i < 6 && r.store.getSetup(second.id)!.status !== 'included'; i++) await sender.tick()
+    const done2 = r.store.getSetup(second.id)!
+    expect(done2.status, done2.reason).toBe('included')
+    console.log(`a second Safe's setup (enroll only): ${(await chain.client.getTransactionReceipt({ hash: done2.txHashes.at(-1)! })).gasUsed} gas`)
+    expect(r.store.debtOf(chainId, other)).toBe(done2.gasCost)
+    expect(r.store.debtOf(chainId, safe)).toBe(0n)
+  }, 600_000)
+
+  it('a new tree only when the old one is nearly used; one setup at a time for a Safe; a limit a day per Safe', async () => {
+    const m = new AdminMember()
+    const safe = await funded([m.owner])
+    const first = await setup(r, m.setupRequest(chainId, safe))
+    const firstEnroll = m.enrollCall(chainId, safe) // the member's next tree, not the one on its way
+    await refused({ chainId, safe, firstAdmin: m.firstAdmin, operations: [], enroll: firstEnroll }, /on its way/)
+    for (let i = 0; i < 6 && r.store.getSetup(first.id)!.status !== 'included'; i++) await sender.tick()
+    expect(r.store.getSetup(first.id)!.status).toBe('included')
+
+    // the tree (height 4) covers nonces 0 to 7, the Safe is at 0: 8 left
+    const strict = relayer({ ...config, db: ':memory:', setup: { ...DEFAULT_SETUP, renewWithin: 2 } }, new Map([[chainId, chain.client]]))
+    await refused({ chainId, safe, firstAdmin: m.firstAdmin, operations: [], enroll: m.enrollCall(chainId, safe, 4, 1) }, /covers nonces 0 to 7 and the Safe is at 0: the relayer pays for a new tree when fewer than 2/, strict)
+    strict.store.close()
+    // with fewer than 32 left (the default): a new tree, which must start after the old one's start
+    await refused({ chainId, safe, firstAdmin: m.firstAdmin, operations: [], enroll: m.enrollCall(chainId, safe, 4, 0) }, /starts after/)
+    const renewed = await setup(r, { chainId, safe, firstAdmin: m.firstAdmin, operations: [], enroll: m.enrollCall(chainId, safe, 4, 1) })
+    for (let i = 0; i < 6 && r.store.getSetup(renewed.id)!.status !== 'included'; i++) await sender.tick()
+    expect(r.store.getSetup(renewed.id)!.status).toBe('included')
+    const word = BigInt((await chain.client.getStorageAt({ address: m.owner, slot: treeWord(safe, m.slot) }))!)
+    expect(readTree(word)).toMatchObject({ setting: 1, start: 1n, height: 4, end: 9n })
+    // both are this Safe's debt
+    expect(r.store.debtOf(chainId, safe)).toBe(r.store.getSetup(first.id)!.gasCost! + r.store.getSetup(renewed.id)!.gasCost!)
+
+    // a limit per Safe: two members of one Safe, one setup a day for it
+    const a = new AdminMember()
+    const b = new AdminMember()
+    const shared = await funded([a.owner, b.owner])
+    const once = relayer({ ...config, db: ':memory:', setup: { ...DEFAULT_SETUP, perSafePerDay: 1 } }, new Map([[chainId, chain.client]]))
+    await setup(once, a.setupRequest(chainId, shared))
+    await refused(b.setupRequest(chainId, shared), /1 setups a day for one Safe/, once)
+    once.store.close()
   }, 600_000)
 
   it('refuses what it doesn’t pay for', async () => {

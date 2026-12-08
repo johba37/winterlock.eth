@@ -240,9 +240,18 @@ export class Store {
   }
 
   /** The owner's setup on a chain that isn't refused: the relayer pays for one. */
-  setupOf(chain: number, owner: Address): SetupRecord | undefined {
-    const row = this.db.prepare("SELECT * FROM setups WHERE chain = ? AND owner = ? AND status != 'refused' ORDER BY created_at LIMIT 1").get(chain, getAddress(owner))
-    return row ? setupFromRow(row) : undefined
+  /** An owner's setups for a Safe that weren't refused, the newest first. */
+  setupsFor(chain: number, owner: Address, safe: Address): SetupRecord[] {
+    return this.db
+      .prepare("SELECT * FROM setups WHERE chain = ? AND owner = ? AND safe = ? AND status != 'refused' ORDER BY created_at DESC, id")
+      .all(chain, getAddress(owner), getAddress(safe))
+      .map(setupFromRow)
+  }
+
+  /** Setups for a Safe asked for since `since` (ms) and not refused, for its daily limit. */
+  setupsOfSafeSince(chain: number, safe: Address, since: number): number {
+    const row = this.db.prepare("SELECT COUNT(*) AS n FROM setups WHERE chain = ? AND safe = ? AND created_at >= ? AND status != 'refused'").get(chain, getAddress(safe), since) as { n: number }
+    return Number(row.n)
   }
 
   /** Setups asked for since `since` (ms) on any chain and not refused, for the daily limit. */
