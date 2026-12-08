@@ -28,6 +28,19 @@ In Chrome, Edge or Brave: open `chrome://extensions`, turn on Developer mode, cl
 unpacked" and choose `dist-extension/`. Pin Winterlock in the toolbar; its button opens the side
 panel. After a new build, click the extension's reload arrow on `chrome://extensions`.
 
+### A release
+
+```sh
+RELAYER_URL=https://… npm run extension:zip   # the same, then release-extension/: the zip and SHA256SUMS
+```
+
+`scripts/pack-extension.mjs` packs `dist-extension/` into `winterlock-extension-<version>.zip`,
+one folder inside, to unpack and load as above. The same build gives the same zip on any machine:
+the files sorted, stored without compression, one fixed date. It refuses a build with uncommitted
+changes, whose commit wouldn't say what is in it. `RELAYER_URL` is the build's default relayer
+(`src/lib/relayer.ts`); it is part of the build, so a rebuild needs the same one. The site's page
+`extension/` (at the repository's root) names the release and its SHA-256.
+
 The extension is a new origin with its own storage: a board is added again there (the app adopts
 a board that's already set up: its PIN on the board, no transaction), and a device key is paired
 again.

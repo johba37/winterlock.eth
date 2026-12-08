@@ -10,10 +10,12 @@ const out = process.argv[2] ?? 'dist-extension'
 if (!existsSync(`${out}/index.html`)) throw new Error(`${out}/index.html is missing: run vite build --outDir ${out} first`)
 
 const manifest = JSON.parse(readFileSync('extension/manifest.json', 'utf8'))
-// which commit the package was built from, on the extensions page (chrome://extensions)
+// which commit the package was built from, on the extensions page (chrome://extensions): its first
+// 12 hex digits, a fixed length (git's --short grows with a clone's objects, and the zip's bytes
+// mustn't depend on the clone; scripts/pack-extension.mjs)
 let commit = 'unknown'
 try {
-  commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim()
+  commit = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim().slice(0, 12)
   if (execFileSync('git', ['status', '--porcelain', '--untracked-files=no', '--', '.'], { encoding: 'utf8' }).trim()) commit += '+changes'
 } catch {
   /* not a checkout */
