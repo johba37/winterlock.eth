@@ -157,6 +157,7 @@ pre code { font-size: 1em; }
 pre.wrapcode { white-space: pre-wrap; }
 .copy { font: 600 0.9375rem/1 var(--sans); min-height: 44px; padding: 0 1rem; border-radius: 8px; border: 1.5px solid var(--ink); background: transparent; color: var(--ink); cursor: pointer; }
 .copy:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.sub { font-size: 1.1875rem; font-weight: 700; line-height: 1.3; margin: 1.75rem 0 0.75rem; }
 .note { font-size: 0.9375rem; color: var(--slate); margin-top: 0.6rem; }
 .made p { max-width: 46rem; }
 .made p + p { margin-top: 0.75rem; }
@@ -213,15 +214,15 @@ footer a { color: var(--slate); }
       <h1>Proving the core, piece by piece</h1>
       <p class="lede">Winterlock's on-chain core is the set of contracts that decide whether a signature counts as an owner's confirmation in a Safe. The aim is to prove all of it in Lean. This page shows how far that is: a piece turns green when a proof checked by Lean's kernel covers it, and the page says exactly what that proof states.</p>
     </div>
-    <p class="tally"><b>3 of 8</b><span>pieces proved, as of 7 December 2026</span></p>
+    <p class="tally"><b>4 of 8</b><span>pieces proved, as of 8 December 2026</span></p>
     <div class="caveats">
-      <p class="app"><b>The published testnet app does not use the proved verifier yet:</b> as of 7 December 2026 its owners call the earlier 2,484-byte one.</p>
-      <p>The pieces are not equal in size. The three green ones are all about the one-time verifier, 1,013 bytes. The owner contract, which holds the rules, is 8,747 bytes, the key verifier 3,890 and the factory 1,711. None of those has a proof yet, or a date for one.</p>
+      <p class="app"><b>The published testnet app does not use the proved verifiers yet:</b> as of 8 December 2026 its owners call the earlier 2,484-byte one-time verifier and the earlier key verifier.</p>
+      <p>The pieces are not equal in size. The four green ones are about the two verifiers: three about the one-time verifier, 1,013 bytes, and one about the key verifier, 1,284 bytes. The owner contract, which holds the rules, is 8,747 bytes and the factory 1,711. Neither has a proof yet, or a date for one.</p>
       <p>A green piece is about exact bytes. When the code changes, the piece goes back to grey until the proof is redone.</p>
     </div>
   </header>
 
-  <div class="board" id="board"><svg id="puzzle" role="img" aria-label="A puzzle of eight pieces. Green, proved: five properties of the one-time verifier's specification, that the verifier returns what the specification gives, and its exact gas. Not proved yet: the key verifier, which signatures the owner counts, replacing the main key, devices and their trees, and the factory with the proxy."></svg></div>
+  <div class="board" id="board"><svg id="puzzle" role="img" aria-label="A puzzle of eight pieces. Green, proved: five properties of the one-time verifier's specification, that the one-time verifier returns what its specification gives, its exact gas, and that the key verifier accepts a signature exactly when its specification does, at an exact gas cost. Not proved yet: which signatures the owner counts, replacing the main key, devices and their trees, and the factory with the proxy."></svg></div>
   <p class="legend"><span><span class="sw g"></span>proved in Lean</span><span><span class="sw n"></span>not proved yet</span><span>Select a piece for what it covers.</span></p>
 
   <section aria-labelledby="h-pieces">
@@ -232,6 +233,7 @@ footer a { color: var(--slate); }
 
   <section aria-labelledby="h-green">
     <h2 id="h-green">What the green pieces say</h2>
+    <h3 class="sub">The one-time verifier</h3>
     <div class="cols">
       <div>
         <p>For the 1,013-byte version of the one-time verifier (parameter set D6 only; on Sepolia at <code>0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2</code>, not on mainnet), a Lean proof, checked by Lean's kernel, shows for the EVM as the Jaune model defines it:</p>
@@ -247,15 +249,31 @@ footer a { color: var(--slate); }
         <p>It does not depend on the message, the key, or whether the digest hits the target sum. So the verifier's part of an estimate made with a dummy signature is exact for a real one with the same path length. The rest of the transaction is not covered.</p>
       </div>
     </div>
+    <h3 class="sub">The key verifier</h3>
+    <div class="cols">
+      <div>
+        <p>For the 1,284-byte key verifier, LeanSphincsFVerifier (on Sepolia at <code>0x065259C4799A415065184B1e4d622517859A2adf</code>, not on mainnet), a Lean proof, checked by Lean's kernel, shows for the EVM as the Jaune model defines it:</p>
+        <ul class="notlist" style="margin-top:1rem">
+          <li><b>No call succeeds unless the verifier's Lean specification of leanSphincs-f accepts it,</b> and every call that succeeds returns 1.</li>
+          <li><b>Under the rules from Shanghai on, every call the specification accepts, with no ETH sent and enough gas, succeeds</b> and uses exactly 96,703 gas inside the verifier.</li>
+        </ul>
+        <p class="note">A call carries a key, a 32-byte message and a signature, and the owner's calls send no ETH. So, given enough gas, the verifier accepts a signature exactly when the specification does. Which signatures the owner then counts is the owner's piece, not proved yet.</p>
+      </div>
+      <div>
+        <p>The gas inside the key verifier, for every valid signature:</p>
+        <p class="gas">96,703</p>
+        <p>It is the same for every key, message and valid signature: the digits of a valid signature's codeword always add up to 122, so its 64 hash chains always take 70 steps in all. Calls with invalid signatures are not covered.</p>
+      </div>
+    </div>
   </section>
 
   <section aria-labelledby="h-not">
     <h2 id="h-not">What green does not mean</h2>
     <ul class="notlist cols">
-      <li><b>The specification is ours.</b> It is our own statement in Lean of what the verifier should compute. Properties of it are proved; that it is the scheme we intend rests on reading it.</li>
-      <li><b>The grey pieces are tested, not proved.</b> So are the two earlier one-time verifiers on Sepolia, of 2,484 and 1,010 bytes.</li>
+      <li><b>The specifications are ours.</b> They are our own statements in Lean of what the verifiers should compute. Properties of the one-time verifier's are proved; that each is the scheme we intend rests on reading it. For the key verifier there are also tests: its specification agrees with our Rust implementation of leanSphincs-f on every case tried, and the verifier agrees with Nicolas Consigny's verifier for the scheme on every test signature and every altered one tried.</li>
+      <li><b>The grey pieces are tested, not proved.</b> So are the two earlier one-time verifiers on Sepolia, of 2,484 and 1,010 bytes, and the earlier key verifier: Nicolas Consigny's, 3,890 bytes, through a 371-byte adapter of ours.</li>
       <li><b>Nothing about security.</b> The proofs are about what the code computes. They say nothing about the security of the signature scheme or of keccak256.</li>
-      <li><b>A model of the EVM.</b> The proofs are about the EVM as Jaune defines it in Lean. That Jaune matches the Ethereum clients is not proved; the gas measured on anvil agrees with the proved figure. Nothing is stated about calls with less gas.</li>
+      <li><b>A model of the EVM.</b> The proofs are about the EVM as Jaune defines it in Lean. That Jaune matches the Ethereum clients is not proved; the gas measured with Foundry's EVM agrees with both proved figures. Nothing is stated about calls with less gas.</li>
       <li><b>Not audited.</b> The contracts are a research prototype for testnets.</li>
       <li><b>All eight green would still mean only this:</b> the code computes what our specifications say, in a model of the EVM. Not the security of the schemes, not Safe's contracts, not the devices or the app, and not an audit.</li>
     </ul>
@@ -266,15 +284,19 @@ footer a { color: var(--slate); }
     <div class="cols">
       <div>
         <h3>The code on Sepolia</h3>
-        <p class="note">That the contract at the address has the proved bytes is a check outside Lean. Its SHA-256 should be <code>98a8acfc1e71d80a20ffbbc9560c8f60ae357317f8cce05b7461f764e1d6ae14</code>.</p>
-        <pre class="wrapcode" id="c1"><code>curl -s -X POST -H 'content-type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_getCode","params":["0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2","latest"]}' https://ethereum-sepolia-rpc.publicnode.com | python3 -c "import sys,json,hashlib; print(hashlib.sha256(bytes.fromhex(json.load(sys.stdin)['result'][2:])).hexdigest())"</code></pre>
+        <p class="note">That the contracts at the two addresses have the proved bytes is a check outside Lean. The command prints two SHA-256s: <code>98a8acfc1e71d80a20ffbbc9560c8f60ae357317f8cce05b7461f764e1d6ae14</code> for the one-time verifier, then <code>aaca057ba0a17214f8faea340d36091346f2ab53c902ab5b66ddd767d47e3011</code> for the key verifier.</p>
+        <pre class="wrapcode" id="c1"><code>for a in 0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2 0x065259C4799A415065184B1e4d622517859A2adf; do curl -s -X POST -H 'content-type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_getCode","params":["'$a'","latest"]}' https://ethereum-sepolia-rpc.publicnode.com | python3 -c "import sys,json,hashlib; print(hashlib.sha256(bytes.fromhex(json.load(sys.stdin)['result'][2:])).hexdigest())"; done</code></pre>
         <button class="copy" type="button" data-c="c1">Copy command</button> <span class="note" id="m-c1" aria-live="polite"></span>
       </div>
       <div>
         <h3>The proof</h3>
-        <p class="note">In the repository's <a href="https://github.com/johba37/winterlock.eth/tree/main/formal">formal</a> folder. It needs elan, Lean's installer. Tested in a fresh clone on 7 December 2026: about 18 minutes on one core, at most 4.5 GiB of memory; mathlib comes prebuilt, Blanc and Jaune are compiled. The last command prints Lean's three standard axioms, and nothing else, for each result.</p>
+        <p class="note">In the repository's <a href="https://github.com/johba37/winterlock.eth/tree/main/formal">formal</a> folder: <code>wots-evm</code> for the one-time verifier, <code>lsf-evm</code> for the key verifier. It needs elan, Lean's installer. Tested in a fresh clone, on one core: <code>wots-evm</code> on 7 December 2026, about 18 minutes and at most 4.5 GiB of memory; <code>lsf-evm</code> on 8 December 2026, about 19 minutes and at most 2.6 GiB. mathlib comes prebuilt; Blanc and Jaune are compiled in each folder. Each folder's last command prints Lean's three standard axioms, and nothing else, for each result.</p>
         <pre id="c2"><code>git clone https://github.com/johba37/winterlock.eth
 cd winterlock.eth/formal/wots-evm
+lake exe cache get
+LEAN_NUM_THREADS=1 lake build
+lake env lean test/axioms.lean
+cd ../lsf-evm
 lake exe cache get
 LEAN_NUM_THREADS=1 lake build
 lake env lean test/axioms.lean</code></pre>
@@ -285,7 +307,8 @@ lake env lean test/axioms.lean</code></pre>
 
   <section aria-labelledby="h-made" class="made">
     <h2 id="h-made">How it was made</h2>
-    <p>The three green pieces took one day, 7 December 2026. A smaller verifier for parameter set D6 was written for the proof, and then changed so that every loop step costs the same gas, which is what makes the exact figure possible. In our measurements it is also cheaper than both earlier versions: at 3 levels about 1,450 gas less than the first D6 version and about 2,300 less than the 2,484-byte one.</p>
+    <p>The three green pieces of the one-time verifier took one day, 7 December 2026. A smaller verifier for parameter set D6 was written for the proof, and then changed so that every loop step costs the same gas, which is what makes the exact figure possible. In our measurements it is also cheaper than both earlier versions: at 3 levels about 1,450 gas less than the first D6 version and about 2,300 less than the 2,484-byte one.</p>
+    <p>The key verifier's piece took the next day, 8 December 2026. Here too a new verifier was written for the proof: 1,284 bytes, against 3,890 for the earlier one and its 371-byte adapter, and written to keep the proof simple. The price is gas: in our measurements it uses about 48,500 more per signature, about twice as much as the earlier one.</p>
     <p>The proof was written by Claude, an AI model by Anthropic. Lean's kernel checked every step, so the proofs need no trust in the writer. What still needs a human reader is short: the statements, the specification, and the EVM model's definition. It builds on <a href="https://github.com/skbaek/jaune">Jaune</a>, an EVM model in Lean, and <a href="https://github.com/skbaek/blanc">Blanc</a>, which lifts bytecode into Lean, both by skbaek.</p>
   </section>
 </main>
@@ -312,8 +335,9 @@ lake env lean test/axioms.lean</code></pre>
     { id: "gas", t: "One-time verifier", s: "exact gas", h: "One-time verifier: it finishes, at an exact gas cost", ok: true,
       body: "Under the rules from Shanghai on, every call that passes the input checks and has enough gas runs to the end and uses exactly 49,843 gas plus 261 per Merkle level inside the verifier.",
       thm: "WotsEvm.succeeds" },
-    { id: "keys", t: "Key verifier", s: "leanSphincs-f", h: "The key verifier (leanSphincs-f) and its adapter", ok: false,
-      body: "The app's main keys and device keys are keys of leanSphincs-f, a hash-based scheme of the SPHINCS family. It is not EIP-8141's leanSPHINCS, which has other parameters. Their signatures are checked by Nicolas Consigny's verifier for it, 3,890 bytes, copied without changes from the SPHINCs- repository, through a 371-byte adapter of ours. A proof would need a specification of the scheme, and a proof like the one-time verifier's for both contracts." },
+    { id: "keys", t: "Key verifier", s: "leanSphincs-f", h: "The key verifier (leanSphincs-f)", ok: true,
+      body: "The app's main keys and device keys are keys of leanSphincs-f, a hash-based scheme of the SPHINCS family. It is not EIP-8141's leanSPHINCS, which has other parameters. Their signatures are checked by LeanSphincsFVerifier, 1,284 bytes, written for the proof.\n\nNo call succeeds unless our Lean specification of leanSphincs-f accepts it, and every call that succeeds returns 1. Under the rules from Shanghai on, every call the specification accepts, with no ETH sent and enough gas, succeeds and uses exactly 96,703 gas inside the verifier.",
+      thm: "formal/lsf: LeanSphincsF/Spec.lean; LsfEvm.returns, LsfEvm.succeeds" },
     { id: "sigs", t: "Owner", s: "signatures", h: "The owner: which signatures count", ok: false,
       body: "What Safe asks the owner: does this signature count? A one-time signature should count only for the Safe transaction it signed, bound to the Safe's nonce, from an enrolled tree of an active device. A message counts with a key's signature, or when the Safe has approved it on-chain. Once an update has named a checker contract, the main key's signature may also be a claim that the checker confirms (EIP-8141)." },
     { id: "update", t: "Owner", s: "main key", h: "The owner: replacing the main key", ok: false,
