@@ -147,7 +147,7 @@ contract LeanSphincsFVerifierTest is Test {
     /// are the bytes this contract compiles to. A change to the contract fails here until the hex, the certificate and
     /// the proofs are redone.
     function test_runtimeIsTheLiftedBytes() public view {
-        assertEq(sha256(ours.code), 0x05fa45fe871952800d0cbc4605841f7e8d261c40700507c3e3c45a9a6473e1e7);
+        assertEq(sha256(ours.code), 0xaaca057ba0a17214f8faea340d36091346f2ab53c902ab5b66ddd767d47e3011);
     }
 
     function test_gas() public view {

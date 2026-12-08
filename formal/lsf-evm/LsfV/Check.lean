@@ -9,7 +9,7 @@ namespace Blanc.Lift.LeanSphincsFVerifier
 
 open Jaune
 
-/-- Depth 11 covers all 1253 runtime byte positions. -/
+/-- Depth 11 covers all 1284 runtime byte positions. -/
 def codeTries : CodeTries code 11 :=
   CodeTries.ofCode code 11 (by decide +kernel) (by decide +kernel)
 
@@ -19,27 +19,27 @@ theorem entry_0 :
   decide +kernel
 
 theorem entry_1 :
-    checkNode code (Cert.entries cert) 0 0x12b [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_012b_c1 = true := by
+    checkNode code (Cert.entries cert) 0 0x17b [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_017b_c1 = true := by
   rw [← checkNodeT_eq codeTries]
   decide +kernel
 
 theorem entry_2 :
-    checkNode code (Cert.entries cert) 0 0x8a [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_008a_c2 = true := by
+    checkNode code (Cert.entries cert) 0 0x85 [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_0085_c2 = true := by
   rw [← checkNodeT_eq codeTries]
   decide +kernel
 
 theorem entry_3 :
-    checkNode code (Cert.entries cert) 0 0x2fd [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_02fd_c3 = true := by
+    checkNode code (Cert.entries cert) 0 0x34b [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_034b_c3 = true := by
   rw [← checkNodeT_eq codeTries]
   decide +kernel
 
 theorem entry_4 :
-    checkNode code (Cert.entries cert) 0 0x28c [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_028c_c4 = true := by
+    checkNode code (Cert.entries cert) 0 0x2d8 [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_02d8_c4 = true := by
   rw [← checkNodeT_eq codeTries]
   decide +kernel
 
 theorem entry_5 :
-    checkNode code (Cert.entries cert) 0 0x3d1 [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_03d1_c5 = true := by
+    checkNode code (Cert.entries cert) 0 0x3f0 [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_03f0_c5 = true := by
   rw [← checkNodeT_eq codeTries]
   decide +kernel
 

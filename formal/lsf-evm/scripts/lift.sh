@@ -6,7 +6,7 @@
 # Usage, from formal/lsf-evm once its packages are fetched: scripts/lift.sh [report-dir]
 set -eu
 HEX=../lsf/LeanSphincsFVerifier.runtime.hex
-SHA=05fa45fe871952800d0cbc4605841f7e8d261c40700507c3e3c45a9a6473e1e7
+SHA=aaca057ba0a17214f8faea340d36091346f2ab53c902ab5b66ddd767d47e3011
 REPORT=${1:-$(mktemp -d)}
 mkdir -p LsfV
 python3 -I -B .lake/packages/blanc/scripts/lift/lift.py --blanc-root .lake/packages/blanc \
