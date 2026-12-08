@@ -61,6 +61,12 @@ def main():
         send(rpc, acct, owner.PROXY, salt + init, gas=30_000_000, **QUIET)
         assert rpc.code(PINNED[name]), f"nothing at {name} {PINNED[name]}"
     release = devchain.safe_release(rpc, acct, build=SAFE_141)
+    # Safe's SimulateTxAccessor, at its canonical address with its canonical code: the app measures a
+    # call's gas with it for the Safe's refund (src/lib/refund.ts)
+    with open(os.path.join(HERE, "simulate_tx_accessor.json")) as f:
+        sim = json.load(f)
+    assert "0x" + keccak256(h2b(sim["code"])).hex() == sim["codeHash"], "SimulateTxAccessor's code"
+    rpc.call("anvil_setCode", [sim["address"], sim["code"]])
     print(json.dumps({"chainId": rpc.chain_id(), "factory": PINNED["factory"], "keyVerifier": PINNED["key_verifier"],
                       "safe": release}))
 

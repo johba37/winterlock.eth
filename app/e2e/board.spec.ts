@@ -196,6 +196,7 @@ test('the app with the virtual board, on a local chain', async ({ page, baseURL 
     await vb.dismiss('Signed')
     await expect(t(page, 'rejected')).toContainText(`Proposed a cancel at nonce ${n}, signed with your second and last one-time key`)
     const cancel = (await t(page, 'rejected').getAttribute('data-hash')) as Hex
+    // the board's transactions carry no refund (board-flows.ts, boardProposeTx)
     expect(cancel).toBe(await chain.hashOf(child, child, 0n, '0x', 0, n))
     const post = svc.posts.at(-1)!.body
     expect([post.contractTransactionHash, getAddress(post.to), String(post.value), Number(post.nonce)]).toEqual([cancel, child, '0', n])

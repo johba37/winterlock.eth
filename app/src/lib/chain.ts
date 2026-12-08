@@ -311,6 +311,23 @@ export async function readFresh<T>(ctx: Ctx, read: (blockNumber?: bigint) => Pro
   }
 }
 
+/** The gas account's fees for a transaction now: the latest block's base fee, a tip of at most that
+ * (and at least 0.001 gwei of room), and a fee cap of twice the base fee plus the tip. The cap is
+ * also the gas price a Safe's refund is signed for (refund.ts). */
+export async function fees(ctx: Ctx): Promise<{ base: bigint; tip: bigint; maxFee: bigint }> {
+  const block = await ctx.client.getBlock({ blockTag: 'latest' })
+  const base = block.baseFeePerGas ?? 0n
+  let tip: bigint
+  try {
+    tip = await ctx.client.estimateMaxPriorityFeePerGas()
+  } catch {
+    tip = 1_000_000_000n
+  }
+  const cap = base > 1_000_000n ? base : 1_000_000n
+  if (tip > cap) tip = cap
+  return { base, tip, maxFee: 2n * base + tip }
+}
+
 /**
  * Signs and sends a transaction from the gas account and waits for its receipt; throws if it
  * reverts. The caller dry-runs it with eth_call first, as the Python signer does.
@@ -328,17 +345,7 @@ export async function sendFromGas(
   if (est > MAX_TX_GAS) throw new Error(`The node estimates ${est.toLocaleString()} gas, over the ${MAX_TX_GAS.toLocaleString()} transaction cap.`)
   let gas = (est * 12n) / 10n
   if (gas > MAX_TX_GAS) gas = MAX_TX_GAS
-  const block = await ctx.client.getBlock({ blockTag: 'latest' })
-  const base = block.baseFeePerGas ?? 0n
-  let tip: bigint
-  try {
-    tip = await ctx.client.estimateMaxPriorityFeePerGas()
-  } catch {
-    tip = 1_000_000_000n
-  }
-  const cap = base > 1_000_000n ? base : 1_000_000n
-  if (tip > cap) tip = cap
-  const maxFee = 2n * base + tip
+  const { tip, maxFee } = await fees(ctx)
   const balance = await ctx.client.getBalance({ address: account.address })
   if (balance < gas * maxFee + value) {
     throw new GasError(`The gas account ${account.address} holds too little ETH on ${ctx.chain.name} for this (it needs up to ${fmtEth(gas * maxFee + value)} ETH). Fund it from Settings.`)
@@ -373,14 +380,21 @@ export function fmtEth(wei: bigint): string {
 
 /** Whether `receipt` holds the Safe's ExecutionSuccess for `safeTxHash` (cli.py's execute). */
 export function executionResult(receipt: TransactionReceipt, safe: Address, safeTxHash: Hex): 'success' | 'failure' | 'none' {
-  let out: 'success' | 'failure' | 'none' = 'none'
+  return execution(receipt, safe, safeTxHash).result
+}
+
+/** The Safe's ExecutionSuccess or ExecutionFailure for `safeTxHash` in `receipt`, and the refund it
+ * paid (0 without refund fields). */
+export function execution(receipt: TransactionReceipt, safe: Address, safeTxHash: Hex): { result: 'success' | 'failure' | 'none'; payment: bigint } {
+  let out: { result: 'success' | 'failure' | 'none'; payment: bigint } = { result: 'none', payment: 0n }
   for (const lg of receipt.logs) {
     if (lg.address.toLowerCase() !== safe.toLowerCase()) continue
     try {
       const ev = decodeEventLog({ abi: SAFE_ABI, data: lg.data, topics: lg.topics })
-      if ((ev.args as any).txHash?.toLowerCase() !== safeTxHash.toLowerCase()) continue
-      if (ev.eventName === 'ExecutionFailure') return 'failure'
-      if (ev.eventName === 'ExecutionSuccess') out = 'success'
+      const args = ev.args as { txHash?: Hex; payment?: bigint }
+      if (args.txHash?.toLowerCase() !== safeTxHash.toLowerCase()) continue
+      if (ev.eventName === 'ExecutionFailure') return { result: 'failure', payment: args.payment ?? 0n }
+      if (ev.eventName === 'ExecutionSuccess') out = { result: 'success', payment: args.payment ?? 0n }
     } catch {
       /* another event */
     }

@@ -477,7 +477,7 @@ export async function confirmRequest(id: number, propose: Propose, exec: Execute
       ...s,
       requests: s.requests.filter((x) => x.id !== id),
       done: [
-        { id, chain: r.chain, safe: r.safe, dapp: r.dapp, hash: rec.safeTxHash, nonce, answered, note: [p.note, executeNote].filter(Boolean).join(' ') || undefined, ready: isReady && !executed, executed, atOnce: !!executed, executeError, gotTx },
+        { id, chain: r.chain, safe: r.safe, dapp: r.dapp, hash: rec.safeTxHash, nonce, answered, note: [p.note, p.refund, executeNote].filter(Boolean).join(' ') || undefined, ready: isReady && !executed, executed, atOnce: !!executed, executeError, gotTx },
         ...s.done,
       ].slice(0, 20),
     }))

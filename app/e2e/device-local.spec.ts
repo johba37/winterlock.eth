@@ -6,7 +6,7 @@
 import { expect, test } from '@playwright/test'
 import { type Address, getAddress } from 'viem'
 import { FakeService } from './fake-service'
-import { BOB, LocalChain, haveChainTools, joinSafe, tid as t, useLocalRpc, waitDone } from './local'
+import { BOB, LocalChain, haveChainTools, joinSafe, refundOf, tid as t, useLocalRpc, waitDone } from './local'
 
 const chain = new LocalChain()
 
@@ -83,7 +83,7 @@ test('the app without a board, on a local chain', async ({ page, baseURL }) => {
   await waitDone(page, t(page, 'rejected'))
   await expect(t(page, 'rejected')).toContainText(`Proposed a cancel at nonce ${n}, signed with your second and last one-time key`)
   const cancel = (await t(page, 'rejected').getAttribute('data-hash'))!
-  expect(cancel).toBe(await chain.hashOf(safe, safe, 0n, '0x', 0, n))
+  expect(cancel).toBe(await chain.hashOf(safe, safe, 0n, '0x', 0, n, refundOf(svc.txs.get(cancel.toLowerCase()), gas)))
   await t(page, 'see-cancel').click()
   const kept = await chain.client().getBalance({ address: BOB })
   await t(page, 'execute').click()
