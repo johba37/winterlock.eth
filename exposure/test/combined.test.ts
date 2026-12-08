@@ -33,7 +33,7 @@ describe('recognising a combined owner', () => {
     const create2 = (salt: string, creation: Hex) => getContractAddress({ opcode: 'CREATE2', from: PROXY, salt: keccak256(toHex(salt)), bytecodeHash: keccak256(creation) })
     expect(create2('Winterlock.leansphincs-f-verifier.v1', pinned.LeanSphincsFVerifier.creation_code)).toBe(KEY_VERIFIER_F)
     const fasm = create2('Winterlock.stateless-verifier-f.v1', pinned.LeanSphincsFAsm.creation_code)
-    const adapter = concat([pinned.StatelessVerifierAdapter.creation_code, encodeAbiParameters([{ type: 'address' }], [fasm])])
+    const adapter = concat([pinned.StatelessVerifierAdapter.creation_code as Hex, encodeAbiParameters([{ type: 'address' }], [fasm])])
     expect(create2('Winterlock.stateless-verifier-adapter.v1', adapter)).toBe(ADAPTER_F)
   })
 
