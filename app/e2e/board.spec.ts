@@ -75,7 +75,7 @@ test('the app with the virtual board, on a local chain', async ({ page, baseURL 
     const st = await boardRecord(page)
     expect(st.kind).toBe('board')
     expect(Object.keys(st).sort()).toEqual(['createdAt', 'gasAddress', 'gasKey', 'how', 'id', 'kind', 'link', 'memberKey', 'owner'])
-    expect(await client().readContract({ address: chain.deployed.factory, abi: OWNER_FACTORY, functionName: 'predict', args: [chain.deployed.adapter, st.memberKey] })).toBe(owner)
+    expect(await client().readContract({ address: chain.deployed.factory, abi: OWNER_FACTORY, functionName: 'predict', args: [chain.deployed.keyVerifier, st.memberKey] })).toBe(owner)
     expect(privateKeyToAccount(st.gasKey).address).toBe(getAddress(st.gasAddress))
     await chain.setBalance(st.gasAddress, 10n ** 19n)
   })
