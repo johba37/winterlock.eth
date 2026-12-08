@@ -130,6 +130,14 @@ theorem ex_prefix {d0 d : Devm} {t0 t : SFunc} {R : Seg → Prop}
   obtain ⟨r, k, hr⟩ := h
   exact ⟨r, pre r k, hr⟩
 
+/-- A walk from `d0` to `d`, followed by a run from `d` that stops at cut `j` in a state `Q` holds of. -/
+theorem ex_at {d0 d : Devm} {t0 t : SFunc} {j : Nat} {Q : Devm → Prop}
+    (pre : ∀ r, SFunc.RunExactCut fs sevm C d t r → SFunc.RunExactCut fs sevm C d0 t0 r)
+    (h : ∃ d', SFunc.RunExactCut fs sevm C d t (.at j d') ∧ Q d') :
+    ∃ d', SFunc.RunExactCut fs sevm C d0 t0 (.at j d') ∧ Q d' := by
+  obtain ⟨d', k, hq⟩ := h
+  exact ⟨d', pre _ k, hq⟩
+
 /-- A run from a state equal to the one given. -/
 theorem rxc_congr {d d' : Devm} {t : SFunc} (h : d = d') (k : SFunc.RunExactCut fs sevm C d' t r) :
     SFunc.RunExactCut fs sevm C d t r := h ▸ k
