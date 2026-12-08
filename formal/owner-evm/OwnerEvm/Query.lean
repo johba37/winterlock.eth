@@ -365,4 +365,74 @@ theorem query_core {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Owner.
       simp only [Nat.reducePow]
     · rw [List.length_map, sliceD_length]
 
+set_option maxHeartbeats 2000000 in
+/-- A successful `isValidSignature` call, in either form: every account's storage is as it was, the call's
+selector is returned, and a query that counts in the model is about the hash asked. -/
+theorem query_refines {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Owner.Env}
+    (image : sevm.code = code) (fresh : Exec.FreshEntry sevm pre) (fork : CoveredFork sevm.benvStat.fork)
+    (sound : Sound w e sevm pre) (run : Exec 0 sevm pre (.ok post))
+    (hsel : selector sevm = 0x1626ba7e ∨ selector sevm = 0x20c13b0b) :
+    (∀ a, Devm.getStor post a = Devm.getStor pre a) ∧ post.output = toU8 (be 32 (selector sevm * 2 ^ 224)) ∧
+      ∃ q, Owner.counts w e (stateOf (sto pre sevm.currentTarget)) q = true ∧ About e.chain q (asked sevm) := by
+  have hsel' := hsel
+  have hS : ShanghaiOnwards sevm.benvStat.fork := fork.shanghaiOnwards
+  obtain ⟨f, hf, srun⟩ := lifted image run
+  have hf0 : prog[0]? = some t_0000_c0 := rfl
+  rw [hf0] at hf
+  cases hf
+  rw [St.self fresh.1 fresh.2] at srun
+  have runC := SFunc.Run.cut srun
+  clear srun
+  have hc0 := cdw_lt sevm 0
+  have hc4 := cdw_lt sevm 4
+  unfold selector at hsel'
+  simp only [Nat.reducePow] at hsel' hc0 hc4
+  ow at runC
+  obr runC with hv
+  ow at runC
+  rcases ric_branch runC with ⟨hd0, _, runC⟩ | ⟨hd0, _, runC⟩
+  · exfalso
+    onorm at hd0
+    omega
+  clear hd0 hv
+  ow at runC
+  rcases ric_branch runC with ⟨hd1, _, runC⟩ | ⟨hd1, _, runC⟩
+  · exfalso
+    onorm at hd1
+    omega
+  clear hd1
+  ow at runC
+  rcases ric_branch runC with ⟨hd2, _, runC⟩ | ⟨hd2, _, runC⟩
+  · exfalso
+    onorm at hd2
+    omega
+  clear hd2
+  ow at runC
+  obrto runC with hd3
+  · -- the form Safe used up to v1.4.1: the hash of the 66 bytes of `data`
+    onorm at hd3
+    ow at runC
+    obr runC with hd4
+    ow at runC
+    obr runC with h42
+    ow at runC
+    okec at runC
+    onorm at runC hd4 h42
+    simp (disch := mem_disch) only [read_write_self] at runC
+    have hasked : asked sevm = kec (List.sliceD sevm.data ((cdw sevm 4 + 36) % 115792089237316195423570985008687907853269984665640564039457584007913129639936) 66 0) := by
+      unfold asked
+      rw [if_neg (by unfold selector; simp only [Nat.reducePow]; omega)]
+      simp only [Nat.reducePow]
+    rw [hasked]
+    exact query_core fork sound (by unfold kec; exact B256.toNat_lt _) (by mem_disch) runC
+  · -- isValidSignature(bytes32, bytes)
+    onorm at hd3
+    dsimp only at runC
+    onorm at runC
+    have hasked : asked sevm = cdw sevm 4 := by
+      unfold asked
+      rw [if_pos (by unfold selector; simp only [Nat.reducePow]; omega)]
+    rw [hasked]
+    exact query_core fork sound hc4 (by mem_disch) runC
+
 end OwnerEvm

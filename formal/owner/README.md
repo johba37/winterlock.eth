@@ -1,8 +1,10 @@
 # The owner's state machine in Lean
 
 A model of the next owner contract, written before the contract. It is a design in Lean, with theorems about the
-design. `contracts/src/safe/AdminOwner.sol` is written after it (see [The contract](#the-contract)). **No proof
-connects the contract's bytes to the model yet, and nothing here is a statement about `CombinedOwner` or any
+design. `contracts/src/safe/AdminOwner.sol` is written after it (see [The contract](#the-contract)).
+`formal/owner-evm` connects the contract's runtime bytes to this model: every successful call of them is a step of
+the model or a query that counts in it, on Prague to BPO2, given one assumption about the verifiers (see its
+README for the exact statement and what it leaves out). **Nothing here is a statement about `CombinedOwner` or any
 deployed code.**
 
 Core Lean 4.35.0 only: no mathlib, no other package. A build takes seconds.
@@ -84,9 +86,9 @@ reference for the calls, the Safe signatures and the storage words. What follows
 
 **Status.** 42 Foundry tests (`contracts/test/AdminOwner.t.sol`, with `test_example` the run of `Owner/Example.lean`;
 `contracts/test/integration/SafeAdminOwner.t.sol` with Safe v1.4.1 and v1.5.0, `LeanSphincsFVerifier` and
-`WotsVerifierD6`). `formal/owner-evm` holds the runtime bytes (2,767) and Blanc's certificate for them, which Lean
-checks: the starting point of a proof, and no proof of any property. Not deployed, unaudited, and the bytes may still
-change.
+`WotsVerifierD6`). `formal/owner-evm` proves, about the runtime bytes (2,767), that every successful call is a step
+of this model or a query that counts in it (`OwnerEvm.refines`), on Prague to BPO2 and not on Amsterdam, assuming the
+model's world accepts what the verifier contracts accept. Not deployed, unaudited, and the bytes may still change.
 
 **What the keys sign.** A 32-byte digest, `keccak256` over ABI words (`abi.encode`). The admin's two name no chain:
 
@@ -171,5 +173,5 @@ byte of state): about 4.4M for the code, and about 0.38M for a member's owner.
 cd formal/owner
 lake build                       # the model, the theorems and the example
 lake env lean test/axioms.lean   # the axioms of each theorem
-cd ../owner-evm && lake build    # Lean checks the certificate of AdminOwner's runtime bytes
+cd ../owner-evm && lake build    # Lean checks the certificate of AdminOwner's runtime bytes and the proof
 ```

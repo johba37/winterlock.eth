@@ -69,8 +69,10 @@ pragma solidity ^0.8.24;
 ///
 /// Reading the state: there are no view functions; read the storage words above (eth_getStorageAt).
 ///
-/// @dev Status: first version, written for the formal verification planned in formal/owner. No proof covers these
-///      bytes yet. Not deployed. Unaudited.
+/// @dev Status: first version. formal/owner-evm proves in Lean that every successful call of these bytes is a step
+///      of the model in formal/owner, or a query that counts in it, on Prague to BPO2 (not Amsterdam), assuming the
+///      model accepts what the verifier contracts accept; see its README for the exact statement and what it leaves
+///      out. Not deployed. Unaudited.
 contract AdminOwner {
     fallback() external {
         assembly {
