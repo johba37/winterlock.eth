@@ -5,7 +5,8 @@
 //   POST /quote               → the refund fields, the SafeTx hash to sign, the total
 //   POST /transactions        a signed SafeTx → its id (the SafeTx hash) and status
 //   GET  /transactions/{id}   waiting, sent, included or refused, with the reason
-//   POST /setup               a member's owner's first setup on a chain, paid by the relayer → its id
+//   POST /setup               a device's key tree for a Safe (and the owner's creation and admin
+//                             operations it needs), paid by the relayer → its id
 //   GET  /setup/{id}          waiting, sent, included or refused
 
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http'
@@ -114,7 +115,7 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
           feeAccount: r.config.feeAccount,
           feeUsd: r.config.pricing.feeUsd.toString(),
           usdDecimals: 6,
-          setup: { perDay: r.config.setup.perDay, minSafeBalance: r.config.setup.minSafeBalance.toString() },
+          setup: { perDay: r.config.setup.perDay, perSafePerDay: r.config.setup.perSafePerDay, renewWithin: r.config.setup.renewWithin, minSafeBalance: r.config.setup.minSafeBalance.toString() },
         },
         cors,
       )

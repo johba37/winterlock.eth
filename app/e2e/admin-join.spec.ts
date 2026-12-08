@@ -116,5 +116,15 @@ test.describe('AdminOwner: joining a Safe', () => {
     await page.goto(`${baseURL}/#/`)
     await expect(tid(page, 'chain-11155111-status')).toHaveAttribute('data-status', 'active', { timeout: 30_000 })
     await expect(tid(page, 'joined-safe')).toHaveCount(1)
+
+    // a second Safe on the same chain: set up by the relayer like the first (the owner exists: only
+    // the enrolment), its gas owed by that Safe
+    const safe2: Address = await chain.createSafe([owner], 3n)
+    await page.goto(`${baseURL}/#/join/${safe2}`)
+    await expect(tid(page, 'join-state')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 })
+    await tid(page, 'join-ask').click()
+    await expect(tid(page, 'join-state')).toHaveAttribute('data-state', 'joined', { timeout: 300_000 })
+    await page.goto(`${baseURL}/#/`)
+    await expect(tid(page, 'joined-safe')).toHaveCount(2, { timeout: 30_000 })
   })
 })

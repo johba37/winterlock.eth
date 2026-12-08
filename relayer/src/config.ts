@@ -64,6 +64,10 @@ export interface Limits {
 export interface SetupTerms {
   /** setups a day on all chains; 0 turns them off */
   perDay: number
+  /** setups a day for one Safe, so that one Safe can't take the day's */
+  perSafePerDay: number
+  /** a device's tree for a Safe is renewed at the relayer's cost when fewer nonces than this are left */
+  renewWithin: number
   /** what the Safe must hold in ETH, in wei */
   minSafeBalance: bigint
   /** the most gas one setup may take */
@@ -122,7 +126,7 @@ export const DEFAULT_LIMITS: Limits = {
   setupsPerIp: 6,
 }
 
-export const DEFAULT_SETUP: SetupTerms = { perDay: 20, minSafeBalance: 10n ** 15n, maxGas: 3_000_000n, maxOperations: 4 }
+export const DEFAULT_SETUP: SetupTerms = { perDay: 20, perSafePerDay: 3, renewWithin: 32, minSafeBalance: 10n ** 15n, maxGas: 3_000_000n, maxOperations: 4 }
 
 /** Dollars as millionths: "0.50" → 500000n. */
 export function parseUsd(s: string): bigint {

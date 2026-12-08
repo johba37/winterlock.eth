@@ -1,16 +1,19 @@
-// POST /setup: the first setup of a member's owner on a chain, which the relayer pays for. One
-// transaction to Multicall3 makes, all or nothing, the calls a member's browser can't pay for yet:
+// POST /setup: a device's key tree for a Safe, enrolled at the relayer's cost: the device's first
+// tree for that Safe, or a new one when its tree is nearly used. One transaction to Multicall3
+// makes, all or nothing, the calls a member's browser can't pay for:
 // the owner's creation through the deterministic deployment proxy (unless it exists), the admin
 // operations the chain hasn't applied (each signed by the admin key), and the enrolment of the
 // browser's key tree for the Safe (signed by the slot's key). Nothing in it needs the relayer's
 // trust: anyone could send the same calls.
 //
 // Its gas becomes the Safe's debt, which the Safe's next transaction through the relayer pays with
-// its refund (quote.ts). Against abuse: the Safe lists the owner and holds some ETH; one setup per
-// owner and chain; a number of setups a day; and it must execute at the latest block.
+// its refund (quote.ts). Against abuse: the Safe lists the owner and holds some ETH; a device's tree
+// for a Safe is paid once per setting, and again only when fewer than `renewWithin` of its nonces
+// are left; one setup at a time for an owner and a Safe; a number of setups a day, and fewer for
+// one Safe; and it must execute at the latest block.
 
 import { type Address, type Hex, concat, encodeFunctionData, getAddress, isAddressEqual, keccak256, parseAbi, size, slice, toHex, zeroAddress } from 'viem'
-import { DEPLOYER, MULTICALL3, SELECTOR, createOwnerData, enrollSafe, isAdminOwnerCode, ownerAddress } from './admin-owner.ts'
+import { COUNTER_WORD, DEPLOYER, MULTICALL3, SELECTOR, createOwnerData, enrollSafe, enrollSlot, enrollTree, isAdminOwnerCode, low24, ownerAddress, readTree, setSlotSlot, slotWord, treeWord } from './admin-owner.ts'
 import { explain, pinned, readSafe, revertReason } from './chain.ts'
 import { Refused } from './errors.ts'
 import * as p from './parse.ts'
@@ -54,12 +57,13 @@ export async function setup(r: Relayer, body: unknown, now = Date.now()): Promis
   if (!named) throw new Refused('enroll is not an enroll call')
   if (!isAddressEqual(named, safe)) throw new Refused(`the enroll call is for ${named}, not for the Safe ${safe}`)
 
-  const known = r.store.setupOf(c.id, owner)
-  if (known) {
-    if (isAddressEqual(known.safe, safe)) return known
-    throw new Refused(`this relayer has set up ${owner} on ${c.name} already, for ${known.safe}: it pays for one setup per owner and chain`)
-  }
+  // the same enrolment asked again (a retry): its setup, whatever calls come with it
+  const mine = r.store.setupsFor(c.id, owner, safe)
+  const same = mine.find((x) => x.data.toLowerCase().includes(enroll.slice(2).toLowerCase()))
+  if (same) return same
+  if (mine.some((x) => x.status === 'waiting' || x.status === 'sent')) throw new Refused('a setup for this owner and Safe is on its way: wait until it is included', 409)
   if (r.store.setupsSince(now - DAY_MS) >= terms.perDay) throw new Refused('this relayer has paid for as many setups today as it does: try again tomorrow', 429)
+  if (r.store.setupsOfSafeSince(c.id, safe, now - DAY_MS) >= terms.perSafePerDay) throw new Refused(`this relayer pays for ${terms.perSafePerDay} setups a day for one Safe: try again tomorrow`, 429)
 
   // every read sees one block
   const { view: client } = await pinned(chain.client)
@@ -72,6 +76,24 @@ export async function setup(r: Relayer, body: unknown, now = Date.now()): Promis
   const code = await client.getCode({ address: owner })
   const exists = !!code && code !== '0x'
   if (exists && !isAdminOwnerCode(code)) throw new Refused(`${owner} holds other code than a member’s owner`)
+
+  // the setting the enrolment runs under: the last of the operations that sets its slot (they are
+  // numbered on from the counter), or the slot's own. A tree under that setting is renewed only
+  // when nearly used; a device's first tree for the Safe is paid like the owner's first.
+  const slot = enrollSlot(enroll)
+  const word = async (key: Hex) => (exists ? BigInt((await client.getStorageAt({ address: owner, slot: key })) ?? 0) : 0n)
+  const counter = low24(await word(COUNTER_WORD))
+  let setting = slot >= 1 && slot <= 3 ? low24(await word(slotWord(slot))) : 0
+  for (const [i, d] of operations.entries()) if (slice(d, 0, 4) === SELECTOR.setSlot && setSlotSlot(d) === slot) setting = counter + i + 1
+  const had = slot >= 1 && slot <= 3 ? readTree(await word(treeWord(safe, slot))) : null
+  if (had && setting && had.setting === setting) {
+    const left = had.end - s.nonce
+    if (left >= BigInt(terms.renewWithin))
+      throw new Refused(
+        `this device’s tree for the Safe covers nonces ${had.start} to ${had.end - 1n} and the Safe is at ${s.nonce}: the relayer pays for a new tree when fewer than ${terms.renewWithin} are left`,
+      )
+    if (enrollTree(enroll).start <= had.start) throw new Refused(`a new tree starts after the old one’s first nonce ${had.start}`)
+  }
 
   const data = setupData(owner, exists ? null : createOwnerData(first), operations, enroll)
   let gas: bigint
