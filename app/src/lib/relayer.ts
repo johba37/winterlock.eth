@@ -6,8 +6,9 @@
 import type { Address, Hex } from 'viem'
 import { putSetting, setting } from './db'
 
-/** The relayer while it runs on this machine only; Settings names another. */
-export const DEFAULT_RELAYER = 'http://127.0.0.1:8547'
+/** The relayer this build uses until Settings names another: the one RELAYER_URL named at build
+ * time (vite.config.ts), else one on this machine. */
+export const DEFAULT_RELAYER = __DEFAULT_RELAYER__ || 'http://127.0.0.1:8547'
 
 export async function relayerUrl(db: IDBDatabase): Promise<string> {
   return (await setting<string | null>(db, 'relayer')) ?? DEFAULT_RELAYER

@@ -107,6 +107,8 @@ npm run build       # WebAssembly, type check, then dist/
 npm run extension   # the same, as a Chromium extension in dist-extension/ (extension/README.md)
 ```
 
+`RELAYER_URL=https://… npm run extension` (or `build`) makes that relayer the build's default, which a member can still change in Settings; without it the default is a relayer on this machine (`http://127.0.0.1:8547`). The address is a build setting, not written into the repository.
+
 `dist/` is a static site. Its Content Security Policy allows scripts only from the app itself; nothing loads from another server at run time, and there is no analytics. RPC endpoints, Safe's service and, for dapps, Reown's WalletConnect relay are the only network peers.
 
 **WalletConnect** (Reown's WalletKit, bundled) is a separate chunk, loaded only for a Safe's dapps or a live session. It reaches only the relay, `wss://relay.walletconnect.org`, the one origin it adds to `connect-src`. The SDK's telemetry, the Verify API and push registration are off, its payments client is left out of the build, and a guard refuses fetches to WalletConnect's and Reown's servers (`src/lib/walletconnect.ts`; docs/notes/walletconnect.md, "The app").
