@@ -50,7 +50,8 @@ No Google services.
   by the Rust tests and read by the Kotlin ones.
 - `testtool/`: the computer's side, for testing. A web page over a wasm crate that:
   - makes requests as QR codes;
-  - reads the phone's setup code and animated answer, through the camera or pasted text;
+  - reads the phone's setup code and animated answer: through the camera; from a photo or a
+    video made with another device, which the browser decodes; or as pasted text;
   - checks the answer's signatures, and whether it answers the request shown.
 
   QR codes are made and read in Rust (`qrcode`, `rqrr`), so the page has no JavaScript

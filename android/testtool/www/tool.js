@@ -1,6 +1,6 @@
 // The test tool's page: requests out as QR codes, the phone's setup code and animated answer in,
-// through the camera (frames read by the wasm's QR reader) or pasted text. Everything stays in
-// this page.
+// through the camera, a video or photo opened here (frames read by the wasm's QR reader, the
+// browser decoding the video), or pasted text. Everything stays in this page.
 import init, { Answer, checkCode, makeRequest, qrModules, readAdminKey, scan, verifierF } from "./pkg/tool.js";
 
 await init();
@@ -181,73 +181,186 @@ function showAnswer(a) {
   show($("answer-out"), rows);
 }
 
-// --- camera and pasting ---
+// --- camera, files and pasting ---
 
-let stream = null;
+let stream = null; // the camera's
 let timer = null;
+let file = null; // the object URL of the video being read
 
 function cameraNote(text) {
   $("camera").querySelector("p").textContent = text;
 }
 
-async function startCamera(onText) {
-  stopCamera();
+// One picture (a video's current frame, or an image) through the QR reader: scaled down to at most
+// `max` pixels a side, grey, then scanned. True when `onText` says it has what it needs.
+const frame = document.createElement("canvas");
+const fg = frame.getContext("2d", { willReadFrequently: true });
+function scanPicture(source, w, h, max, onText) {
+  const s = Math.min(1, max / Math.max(w, h));
+  frame.width = Math.round(w * s);
+  frame.height = Math.round(h * s);
+  fg.drawImage(source, 0, 0, frame.width, frame.height);
+  const rgba = fg.getImageData(0, 0, frame.width, frame.height).data;
+  const grey = new Uint8Array(frame.width * frame.height);
+  for (let i = 0, j = 0; j < grey.length; i += 4, j++) grey[j] = (rgba[i] * 77 + rgba[i + 1] * 150 + rgba[i + 2] * 29) >> 8;
+  for (const text of scan(grey, frame.width, frame.height)) if (onText(text)) return true;
+  return false;
+}
+
+function panel(stopLabel) {
   $("camera").hidden = false;
+  $("camera-stop").textContent = stopLabel;
+  return $("camera").querySelector("video");
+}
+
+async function startCamera(onText) {
+  stopReading();
+  const video = panel("Stop the camera");
+  video.hidden = false;
   cameraNote("Starting the camera…");
   try {
     stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment", width: { ideal: 1280 } }, audio: false });
   } catch (e) {
-    cameraNote(`No camera: ${e.message}. Paste the text instead.`);
+    cameraNote(`No camera: ${e.message}. Open a photo or video, or paste the text instead.`);
+    $("camera-stop").textContent = "Close";
     return;
   }
-  const video = $("camera").querySelector("video");
   video.srcObject = stream;
   await video.play();
   cameraNote("Looking for a QR code…");
-  const c = document.createElement("canvas");
-  const g = c.getContext("2d", { willReadFrequently: true });
   const tick = () => {
     if (!stream) return;
-    const [vw, vh] = [video.videoWidth, video.videoHeight];
-    if (vw) {
-      const s = Math.min(1, 800 / Math.max(vw, vh));
-      c.width = Math.round(vw * s);
-      c.height = Math.round(vh * s);
-      g.drawImage(video, 0, 0, c.width, c.height);
-      const rgba = g.getImageData(0, 0, c.width, c.height).data;
-      const grey = new Uint8Array(c.width * c.height);
-      for (let i = 0, j = 0; j < grey.length; i += 4, j++) grey[j] = (rgba[i] * 77 + rgba[i + 1] * 150 + rgba[i + 2] * 29) >> 8;
-      for (const text of scan(grey, c.width, c.height)) {
-        if (onText(text)) return stopCamera();
-      }
-    }
+    if (video.videoWidth && scanPicture(video, video.videoWidth, video.videoHeight, 800, onText)) return stopReading();
     timer = setTimeout(tick, 50);
   };
   tick();
 }
 
-function stopCamera() {
+// A photo is read once. A video plays, and each frame shown is scanned, at a larger size than the
+// camera's. The phone shows each part for a quarter of a second, several frames of a video, so the
+// frames skipped while one is scanned cost nothing; if scanning is slow, the video plays slower, so
+// that every part still gets about two scans.
+async function readFile(f, onText) {
+  stopReading();
+  const video = panel("Stop");
+  if (f.type.startsWith("image/")) {
+    video.hidden = true;
+    try {
+      const img = await createImageBitmap(f);
+      if (scanPicture(img, img.width, img.height, 1600, onText)) return stopReading();
+      cameraNote(`No code read in ${f.name}.`);
+    } catch (e) {
+      cameraNote(`This browser can't open ${f.name}: ${e.message}`);
+    }
+    $("camera-stop").textContent = "Close";
+    return;
+  }
+  const url = URL.createObjectURL(f);
+  file = url;
+  video.hidden = false;
+  video.src = url;
+  cameraNote(`Reading ${f.name}…`);
+  let frames = 0;
+  const ended = () => {
+    if (file !== url) return;
+    file = null;
+    video.pause();
+    URL.revokeObjectURL(url);
+    cameraNote(`The video ended before every part was in (${frames} frames read). Film the code for longer.`);
+    $("camera-stop").textContent = "Close";
+  };
+  let ms = 0; // a scan's time, averaged
+  const one = () => {
+    if (file !== url) return false;
+    frames++;
+    const t = performance.now();
+    if (scanPicture(video, video.videoWidth, video.videoHeight, 1280, onText)) {
+      stopReading();
+      return false;
+    }
+    ms = ms ? 0.8 * ms + 0.2 * (performance.now() - t) : performance.now() - t;
+    const rate = Math.max(0.1, Math.min(1, 100 / ms));
+    if (Math.abs(rate - video.playbackRate) > 0.1 * video.playbackRate) video.playbackRate = rate;
+    return true;
+  };
+  const failed = (why) => {
+    if (file !== url) return;
+    file = null;
+    URL.revokeObjectURL(url);
+    cameraNote(`This browser can't play ${f.name}: ${why}`);
+    $("camera-stop").textContent = "Close";
+  };
+  video.onended = ended;
+  video.onerror = () => failed(video.error?.message || "it can't decode it");
+  if ("requestVideoFrameCallback" in video) {
+    const onFrame = () => {
+      if (one()) video.requestVideoFrameCallback(onFrame);
+    };
+    video.requestVideoFrameCallback(onFrame);
+  } else {
+    // without frame callbacks: a frame every 20 ms
+    const tick = () => {
+      if (one()) timer = setTimeout(tick, 20);
+    };
+    timer = setTimeout(tick, 20);
+  }
+  // a stop interrupts this play() (an AbortError): only a format it can't play counts
+  video.play().catch((e) => e.name === "NotSupportedError" && failed(e.message));
+}
+
+function stopReading() {
   clearTimeout(timer);
   if (stream) for (const t of stream.getTracks()) t.stop();
   stream = null;
+  const video = $("camera").querySelector("video");
+  if (file) {
+    URL.revokeObjectURL(file);
+    file = null;
+  }
+  video.onended = null;
+  video.onerror = null;
+  video.pause();
+  video.removeAttribute("src");
+  video.srcObject = null;
+  video.load();
   $("camera").hidden = true;
 }
-$("camera-stop").onclick = stopCamera;
+$("camera-stop").onclick = stopReading;
 
 const readers = {
   key: (text) => takeKey(text),
   answer: (text) => takePart(text),
 };
 
+// A new read of the answer starts from no parts
+function fresh(kind) {
+  if (kind !== "answer") return;
+  answer = new Answer();
+  $("answer-out").hidden = true;
+  $("progress").hidden = true;
+}
+
 for (const b of document.querySelectorAll("[data-scan]")) {
   b.onclick = () => {
-    if (b.dataset.scan === "answer") {
-      answer = new Answer();
-      $("answer-out").hidden = true;
-    }
+    fresh(b.dataset.scan);
     startCamera(readers[b.dataset.scan]);
   };
 }
+
+let fileFor = null;
+for (const b of document.querySelectorAll("[data-file]")) {
+  b.onclick = () => {
+    fileFor = b.dataset.file;
+    $("file").value = "";
+    $("file").click();
+  };
+}
+$("file").onchange = () => {
+  const f = $("file").files[0];
+  if (!f || !fileFor) return;
+  fresh(fileFor);
+  readFile(f, readers[fileFor]);
+};
 
 for (const b of document.querySelectorAll("[data-paste]")) {
   const area = $(`${b.dataset.paste}-text`);

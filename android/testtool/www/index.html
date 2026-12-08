@@ -17,9 +17,11 @@
 <main>
 <section id="key">
   <h2><span>1</span> The phone's admin key</h2>
-  <p>The QR code the phone shows after new words, or under “Show the admin key's QR code”.</p>
+  <p>The QR code the phone shows after new words, or under “Show the admin key's QR code”: through
+  the camera, or a photo of it.</p>
   <div class="row">
     <button data-scan="key">Scan with the camera</button>
+    <button class="quiet" data-file="key">Open a photo or video</button>
     <button class="quiet" data-paste="key">Paste its text</button>
   </div>
   <textarea id="key-text" rows="2" hidden placeholder="UR:WINTERLOCK-ADMIN-KEY/…"></textarea>
@@ -60,9 +62,11 @@
 
 <section id="answer">
   <h2><span>3</span> The phone's answer</h2>
-  <p>The animated QR code. Keep the camera on it until every part is in.</p>
+  <p>The animated QR code. Keep the camera on it until every part is in, or film it with another
+  device for about 15 seconds and open the video here.</p>
   <div class="row">
     <button data-scan="answer">Scan with the camera</button>
+    <button class="quiet" data-file="answer">Open a video</button>
     <button class="quiet" data-paste="answer">Paste its parts</button>
   </div>
   <textarea id="answer-text" rows="4" hidden placeholder="one part a line"></textarea>
@@ -74,8 +78,9 @@
 <div id="camera" hidden>
   <video playsinline muted></video>
   <p></p>
-  <button class="quiet" id="camera-stop">Stop the camera</button>
+  <button class="quiet" id="camera-stop">Stop</button>
 </div>
+<input type="file" id="file" accept="video/*,image/*" hidden>
 
 <script type="module" src="tool.js"></script>
 </body>
