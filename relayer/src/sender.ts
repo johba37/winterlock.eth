@@ -5,7 +5,7 @@
 
 import { type Hex, decodeAbiParameters, isAddressEqual, toEventSelector } from 'viem'
 import { SAFE_ABI, execCalldata } from '../../app/src/lib/safe.ts'
-import { MAX_TX_GAS, estimateExec, ethUsd, explain, gasPrice, readSafe, revertReason, simulateExec } from './chain.ts'
+import { MAX_TX_GAS, estimateExec, ethUsd, explain, gasPrice, pinned, readSafe, revertReason, simulateExec } from './chain.ts'
 import type { Chain, Relayer } from './relayer.ts'
 import type { Record } from './store.ts'
 import { covers } from './terms.ts'
@@ -15,6 +15,12 @@ const FAILURE = toEventSelector(SAFE_ABI.find((x) => x.type === 'event' && x.nam
 
 /** Safe's codes for signatures that don't hold: at the Safe's own nonce they never will. */
 const BAD_SIGNATURES = /GS02[0-6]/
+
+/** How long the Safe's nonce may have passed a transaction without its execution found in the logs
+ * before the relayer concludes another transaction took the nonce: a node behind the others may not
+ * have the log yet. */
+const FIND_GRACE_MS = 5 * 60_000
+const LOOKING = 'the Safe’s nonce has passed it; looking for its execution'
 
 export interface SenderOptions {
   /** after how long a sent transaction is sent again with higher fees, in milliseconds */
@@ -37,6 +43,9 @@ export class Sender {
   private timer?: NodeJS.Timeout
   private running?: Promise<void>
   private stopped = false
+  /** the sending account's next nonce after this sender's last transaction: a node behind the others
+   * may count fewer pending transactions */
+  private next = 0
   readonly o: SenderOptions
 
   constructor(
@@ -90,7 +99,9 @@ export class Sender {
 
   /** Sends `rec` if it can go now; true if it was sent. */
   private async trySend(rec: Record): Promise<boolean> {
-    const { client, config: c } = this.chain
+    const { config: c } = this.chain
+    // every read of this decision sees one block
+    const { view: client } = await pinned(this.chain.client)
     const { config, sender, store } = this.r
     const now = this.o.now()
     if (now - rec.createdAt > config.maxWaitSeconds * 1000) {
@@ -137,8 +148,10 @@ export class Sender {
       this.wait(rec, 'the relayer’s sending account is low on ETH')
       return false
     }
-    const nonce = await client.getTransactionCount({ address: sender.address, blockTag: 'pending' })
+    const counted = await this.chain.client.getTransactionCount({ address: sender.address, blockTag: 'pending' })
+    const nonce = Math.max(counted, this.next)
     const txHash = await this.broadcast(rec, nonce, limit, maxFee, price.tip)
+    this.next = nonce + 1
     store.update(rec.id, { status: 'sent', reason: '', txHash, senderNonce: nonce, maxFee, tip: price.tip, sentAt: now }, now)
     this.o.log(`sender ${c.name}: sent ${rec.id} as ${txHash}`)
     return true
@@ -180,8 +193,9 @@ export class Sender {
       await this.settleElsewhere(rec, `the relayer's transaction ${rec.txHash} reverted`)
       return
     }
-    const s = await readSafe(client, rec.safe)
-    const mined = await client.getTransactionCount({ address: this.r.sender.address, blockTag: 'latest' })
+    const { view } = await pinned(client)
+    const s = await readSafe(view, rec.safe)
+    const mined = await view.getTransactionCount({ address: this.r.sender.address, blockTag: 'latest' })
     if (s && s.nonce > rec.tx.nonce && rec.senderNonce !== undefined && mined > rec.senderNonce) {
       // the Safe moved on and our nonce was used: an earlier version of ours, or someone else's
       await this.settleElsewhere(rec)
@@ -199,7 +213,8 @@ export class Sender {
     const maxFee = max((rec.maxFee * 125n) / 100n, 2n * price.baseFee + tip)
     let gas: bigint
     try {
-      gas = await estimateExec(client, rec.safe, rec.tx, rec.signatures, this.r.sender.address, price.price)
+      const { view } = await pinned(client)
+      gas = await estimateExec(view, rec.safe, rec.tx, rec.signatures, this.r.sender.address, price.price)
     } catch {
       return // it no longer executes; the follow-up finds out why
     }
@@ -235,6 +250,12 @@ export class Sender {
       })
       return
     }
+    // not found: a node behind the others may not have the log yet, so look again for a while
+    if (rec.reason !== LOOKING) {
+      this.r.store.update(rec.id, { reason: LOOKING }, this.o.now())
+      return
+    }
+    if (this.o.now() - rec.updatedAt < FIND_GRACE_MS) return
     this.refuse(rec, why ? `${why}, and the Safe's nonce ${rec.tx.nonce} went to another transaction` : `the Safe's nonce ${rec.tx.nonce} went to another transaction`)
   }
 

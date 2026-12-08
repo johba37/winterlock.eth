@@ -8,6 +8,7 @@ import {
   type Hex,
   type PublicClient,
   createPublicClient,
+  custom,
   decodeErrorResult,
   encodeFunctionData,
   getAddress,
@@ -15,12 +16,57 @@ import {
   keccak256,
   parseAbi,
   toBytes,
+  toHex,
 } from 'viem'
 import { combinedOwnerOf } from '../../exposure/src/lib/combined.ts'
 import { decodeSimulation, type SignerKind } from '../../app/src/lib/refund-gas.ts'
 import { ERC20_ABI, SAFE_ABI, type SafeTx, execCalldata } from '../../app/src/lib/safe.ts'
 import type { ChainConfig } from './config.ts'
 import { Unavailable } from './errors.ts'
+
+/** The reads whose block a pinned view fixes, and where their block parameter sits. */
+const BLOCK_PARAM: { [method: string]: number } = { eth_call: 1, eth_estimateGas: 1, eth_getCode: 1, eth_getStorageAt: 2, eth_getBalance: 1, eth_getTransactionCount: 1 }
+
+/** A node's answer when it hasn't a block yet (geth, Erigon, Nethermind, Reth). */
+const UNKNOWN_BLOCK = /header not found|block not found|unknown block|could not be found|no such block/i
+
+/**
+ * A view of `client` in which every read of the latest state reads block `block`. A public RPC
+ * answers from several nodes, one perhaps a block behind another: reads of one decision at
+ * "latest" could mix two states (the Safe's nonce from one block, execTransaction simulated on
+ * the block before, where the Safe still hashes the previous nonce: GS024 for good signatures).
+ * A node that hasn't the block yet answers with an error, never with another block's state, and
+ * the view asks again for a few seconds, until a node that has it answers.
+ */
+export function at(client: PublicClient, block: bigint, retryMs = 1_000, tries = 8): PublicClient {
+  const tag = toHex(block)
+  return createPublicClient({
+    chain: client.chain,
+    transport: custom({
+      request: async ({ method, params }: { method: string; params?: unknown }) => {
+        const i = BLOCK_PARAM[method]
+        if (i === undefined || !Array.isArray(params)) return client.request({ method, params } as never)
+        const p = [...params]
+        if (p[i] === undefined || p[i] === 'latest') p[i] = tag
+        for (let n = 1; ; n++) {
+          try {
+            return await client.request({ method, params: p } as never)
+          } catch (e) {
+            if (n >= tries || !UNKNOWN_BLOCK.test(e instanceof Error ? e.message : String(e))) throw e
+            await new Promise((ok) => setTimeout(ok, retryMs))
+          }
+        }
+      },
+      // the client below retries its own transport; retrying here too would multiply the two
+    }, { retryCount: 0 }),
+  }) as PublicClient
+}
+
+/** A view pinned to the head the node reports. */
+export async function pinned(client: PublicClient): Promise<{ view: PublicClient; block: bigint }> {
+  const block = await client.getBlockNumber({ cacheTime: 0 })
+  return { view: at(client, block), block }
+}
 
 export function clientFor(c: ChainConfig): PublicClient {
   return createPublicClient({ transport: http(c.rpcUrl, { timeout: 20_000, retryCount: 2 }) }) as PublicClient

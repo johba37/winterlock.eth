@@ -2,7 +2,7 @@
 // it pays the relayer on its terms and would execute; then it waits for its turn and its price.
 
 import type { Hex } from 'viem'
-import { readSafe, revertReason, explain, checkSignatures, gasPrice, safeTxHash, simulateExec, ethUsd } from './chain.ts'
+import { readSafe, revertReason, explain, checkSignatures, gasPrice, pinned, safeTxHash, simulateExec, ethUsd } from './chain.ts'
 import { Refused } from './errors.ts'
 import * as p from './parse.ts'
 import { type Relayer, chainOf } from './relayer.ts'
@@ -12,7 +12,9 @@ import { currencyOf, leastPaidUsd } from './terms.ts'
 export async function handIn(r: Relayer, body: unknown): Promise<Record> {
   const b = p.obj(body)
   const chain = chainOf(r, p.chainId(b.chainId))
-  const { client, config: c } = chain
+  const { config: c } = chain
+  // every read of the hand-in sees one block
+  const { view: client, block } = await pinned(chain.client)
   const safe = p.address(b.safe, 'safe')
   const tx = p.safeTx(b.safeTx)
   const signatures = p.hex(b.signatures, 'signatures')
@@ -54,7 +56,7 @@ export async function handIn(r: Relayer, body: unknown): Promise<Record> {
     }
   }
 
-  const fromBlock = await client.getBlockNumber()
+  const fromBlock = block
   const reason = tx.nonce === s.nonce ? '' : `waiting for the Safe's nonce ${tx.nonce}`
   return r.store.put({ id, chain: c.id, safe: s.address, tx, signatures, currency, status: 'waiting', reason, fromBlock })
 }
