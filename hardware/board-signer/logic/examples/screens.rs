@@ -376,6 +376,9 @@ fn main() {
     // a board that a firmware before 0.1.4 set up, once its PIN is in
     s.take("older-firmware", &older_firmware_board());
 
+    // the admin device (0.2.0): 12 words, then admin operations
+    admin_screens(&mut s);
+
     write_all(&out, &s.list);
     println!("{} screens in {}", s.list.len(), out.display());
 }
@@ -415,14 +418,14 @@ fn damaged_board() -> B {
 /// WinterlockOwner v2 (keys.rs), unlocked with its PIN.
 fn older_firmware_board() -> B {
     use winterlock_board::keys;
-    use winterlock_board::store::{How, Store};
+    use winterlock_board::store::{How, Role, Store};
     use winterlock_core::derive::erc8499;
     let seed = [0x3C; 32];
     let old = erc8499::stateless_key(&erc8499::phrase_root(&seed).unwrap()).unwrap();
     let owner = winterlock_core::owner::owner_address(&old.public_key()).unwrap();
     let (mut store, _) = Store::open(SimFlash::new(64)).unwrap();
     let salt = [0x11; 32];
-    store.setup(&seed, How::Setup, &old.public_key(), old.kept_leaves(), &salt, &keys::pin_check(&salt, &[1, 2, 3, 4]), &owner).unwrap();
+    store.setup(Role::Member, &seed, How::Setup, &old.public_key(), old.kept_leaves(), &salt, &keys::pin_check(&salt, &[1, 2, 3, 4]), &owner).unwrap();
     let mut b = Board::new(store.with_flash(|f| f.reboot()), P { rng: 4, shown: Vec::new() }, "0.1.8").unwrap();
     pin(&mut b, &[1, 2, 3, 4]);
     assert_eq!(b.screen().title, "Older firmware");
@@ -524,4 +527,77 @@ impl DrawTarget for Canvas {
         }
         Ok(())
     }
+}
+
+/// An admin device: its setup, home, and the pages of each kind of operation.
+fn admin_screens(s: &mut Shots) {
+    use winterlock_core::admin::{Ask, KeyRef, Op, Request};
+    let mut b = Board::new(SimFlash::new(64), P { rng: 0xAD31_0000_5EED_0007, shown: Vec::new() }, "0.2.0").unwrap();
+    let mut p = vec![0x3Cu8; 32];
+    p.push(1);
+    req(&mut b, ty::SETUP, 1, &p);
+    s.take("admin-setup-intro", &b);
+    b.button(Right);
+    s.take("admin-words-1", &b);
+    let mut words = Vec::new();
+    for _ in 0..3 {
+        let Body::Lines(ls) = &b.screen().body else { panic!() };
+        words.extend(ls.iter().map(|l| l.split_whitespace().nth(1).unwrap().to_string()));
+        b.button(Right);
+    }
+    s.take("admin-written", &b);
+    b.button(Both);
+    for _ in 0..3 {
+        let t = b.screen().title.clone();
+        let pos: usize = t.trim_start_matches("Word ").trim_end_matches('?').parse().unwrap();
+        let Body::Choices { items, .. } = &b.screen().body else { panic!() };
+        let want = items.iter().position(|w| *w == words[pos - 1]).unwrap();
+        for _ in 0..want {
+            b.button(Right);
+        }
+        b.button(Both);
+    }
+    b.button(Right);
+    pin(&mut b, &[1, 2, 3, 4]);
+    pin(&mut b, &[1, 2, 3, 4]);
+    s.progress("admin-making-key", &b, "Setting up");
+    s.take("admin-owner-address", &b);
+    press(&mut b, &[Right, Right]);
+    s.take("admin-home", &b);
+    let owner = b.store.identity().unwrap().owner;
+    let own = b.store.identity().unwrap().member_key;
+    let ask = |b: &mut B, id: u16, r: &Request| {
+        let c = r.to_cbor();
+        let mut w = Writer::new();
+        w.u16(c.len() as u16).bytes(&c);
+        req(b, ty::ADMIN_SIGN, id, &w.0);
+    };
+    let device = [0x9E, 0x41, 0x07, 0xC2, 0x5B, 0xD8, 0x13, 0x6A, 0xF0, 0x2D, 0x84, 0x39, 0xE7, 0x5C, 0x0B, 0xA6, 0x71, 0xCE, 0x28, 0x95, 0x4F, 0xB3, 0x60, 0x1D, 0x8A, 0xE5, 0x36, 0x7F, 0xC9, 0x02, 0x5D, 0xB8];
+    ask(&mut b, 2, &Request { owner, number: 1, ask: Ask::Op(Op::Set { slot: 1, key: KeyRef::f(device) }) });
+    pages(s, &mut b, "admin-set");
+    s.progress("admin-signing", &b, "Signing");
+    s.take("admin-signed", &b);
+    b.button(Right);
+    ask(&mut b, 3, &Request { owner, number: 1, ask: Ask::Op(Op::Set { slot: 1, key: KeyRef::f([0x22; 32]) }) });
+    s.take("admin-number-used", &b);
+    b.button(Right);
+    let only = |s: &mut Shots, b: &mut B, id: u16, r: Request, name: &str| {
+        ask(b, id, &r);
+        b.button(Right);
+        s.take(name, b);
+        while b.screen().title != "Admin operation" {
+            b.button(Left);
+        }
+        b.button(Left);
+        b.button(Right);
+    };
+    only(s, &mut b, 4, Request { owner, number: 2, ask: Ask::Op(Op::Set { slot: 2, key: KeyRef::NONE }) }, "admin-empty-slot");
+    only(s, &mut b, 5, Request { owner, number: 2, ask: Ask::Op(Op::Update { key: KeyRef::f([0x5D; 32]), reset: false }) }, "admin-new-key");
+    only(s, &mut b, 6, Request { owner, number: 2, ask: Ask::Op(Op::Update { key: KeyRef::f(own), reset: true }) }, "admin-reset-slots");
+    ask(&mut b, 7, &Request { owner, number: 2, ask: Ask::Op(Op::Set { slot: 3, key: KeyRef { verifier: [0x7A; 20], key: [0x11; 32] } }) });
+    press(&mut b, &[Right, Right]);
+    s.take("admin-other-verifier", &b);
+    press(&mut b, &[Right, Both]);
+    b.button(Right);
+    s.take("admin-home-after", &b);
 }

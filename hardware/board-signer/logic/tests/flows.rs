@@ -475,7 +475,7 @@ fn erase_from_the_menu() {
 #[test]
 fn keys_of_an_earlier_firmware_are_refused() {
     use winterlock_board::keys;
-    use winterlock_board::store::{How, Store};
+    use winterlock_board::store::{How, Role, Store};
     // 0.1.4's member key: leanSphincs under winterlock.eth/leanSPHINCS-keccak/b10, with its kept leaves (16 KB, as many
     // bytes as this firmware's kept nodes) and its WinterlockOwner v2. Before 0.1.3 the key type had no definer's
     // name: another member key again, the same case.
@@ -488,7 +488,7 @@ fn keys_of_an_earlier_firmware_are_refused() {
     {
         let (mut store, _) = Store::open(flash.clone()).unwrap();
         let salt = [0x11; 32];
-        store.setup(&seed, How::Setup, &old.public_key(), old.kept_leaves(), &salt, &keys::pin_check(&salt, PIN), &old_owner).unwrap();
+        store.setup(Role::Member, &seed, How::Setup, &old.public_key(), old.kept_leaves(), &salt, &keys::pin_check(&salt, PIN), &old_owner).unwrap();
     }
     let l = ledger();
     let mut b = boot(flash.clone(), l.clone());
@@ -545,7 +545,7 @@ fn keys_of_an_earlier_firmware_are_refused() {
 #[test]
 fn an_owner_of_an_earlier_firmware_is_refused() {
     use winterlock_board::keys;
-    use winterlock_board::store::{How, Store};
+    use winterlock_board::store::{How, Role, Store};
     use winterlock_core::hex::h20;
     let seed = [0x3D; 32];
     let key = member_key(&seed);
@@ -562,7 +562,7 @@ fn an_owner_of_an_earlier_firmware_is_refused() {
     {
         let (mut store, _) = Store::open(flash.clone()).unwrap();
         let salt = [0x12; 32];
-        store.setup(&seed, How::Setup, &key.public_key(), key.kept_nodes(), &salt, &keys::pin_check(&salt, PIN), &earlier_owner).unwrap();
+        store.setup(Role::Member, &seed, How::Setup, &key.public_key(), key.kept_nodes(), &salt, &keys::pin_check(&salt, PIN), &earlier_owner).unwrap();
     }
     let l = ledger();
     let mut b = boot(flash.clone(), l.clone());

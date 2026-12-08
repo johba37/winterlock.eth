@@ -23,10 +23,12 @@ MAX_PAYLOAD = 16 * 1024
 
 # requests
 STATUS, SETUP, RECOVER, GAS_KEY, TREES, ENROL, SIGN, CANCEL = 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08
+ADMIN_INFO, ADMIN_SIGN = 0x09, 0x0A  # since 0.2.0 (level 2): the admin device
 TEST_BUTTONS, TEST_SCREEN, TEST_MEMORY, TEST_STALL = 0x70, 0x71, 0x72, 0x73
 # answers and events
 A_STATUS, A_IDENTITY, A_GAS_KEY, A_TREES, A_ENROLLED, A_SIGNED, A_DONE, A_ERROR = (0x81, 0x82, 0x84, 0x85, 0x86, 0x87,
                                                                                    0x88, 0x8F)
+A_ADMIN_INFO, A_ADMIN_SIGNED = 0x89, 0x8A
 EV_BOOTED, A_SCREEN, A_MEMORY = 0xA0, 0xF0, 0xF1
 
 CODES = {1: "unknown type", 2: "bad payload", 3: "bad version", 4: "busy", 5: "locked", 6: "not set up",
@@ -285,20 +287,42 @@ class Board:
         at += 52
         trees, used, size, stateless = struct.unpack(">HIII", p[at:at + 14])
         return {"protocol": proto, "version": version, "state": STATES.get(state, state), "busy": bool(busy),
-                "test_hooks": bool(flags & 1), "recovered": bool(flags & 2), "member_key": member_key,
+                "test_hooks": bool(flags & 1), "recovered": bool(flags & 2), "admin": bool(flags & 4),
+                "member_key": member_key,
                 "owner": owner, "trees": trees, "storage_used": used, "storage_size": size,
                 "stateless_signatures": stateless}
 
     def status(self) -> dict:
         return self.parse_status(self.short(STATUS).payload)
 
-    def setup(self, app_random: bytes) -> int:
-        """Starts a setup; the member goes through it on the board. Returns the request id: wait() for it."""
+    def setup(self, app_random: bytes, admin: bool = False) -> int:
+        """Starts a setup; the member goes through it on the board. Returns the request id: wait() for it.
+        admin: set up as AdminOwner's admin device (12 words; level 2 boards)"""
         assert len(app_random) == 32
-        return self.send(SETUP, app_random)
+        return self.send(SETUP, app_random + (b"\x01" if admin else b""))
 
-    def recover(self) -> int:
-        return self.send(RECOVER)
+    def recover(self, admin: bool = False) -> int:
+        return self.send(RECOVER, b"\x01" if admin else b"")
+
+    @staticmethod
+    def _sized(p: bytes) -> bytes:
+        n, = struct.unpack(">H", p[:2])
+        assert len(p) == 2 + n, "a length, then that many bytes"
+        return p[2:]
+
+    def admin_info(self) -> bytes:
+        """The admin key's CBOR (core admin::AdminKeyInfo)"""
+        return self._sized(self.short(ADMIN_INFO).payload)
+
+    def admin_sign(self, request_cbor: bytes) -> int:
+        """An admin request's CBOR (core admin::Request). Returns the request id: the member confirms on the board,
+        and the answer is ADMIN_SIGNED (parse_admin_signed)"""
+        return self.send(ADMIN_SIGN, struct.pack(">H", len(request_cbor)) + request_cbor)
+
+    @staticmethod
+    def parse_admin_signed(f: Frame) -> bytes:
+        """The response's CBOR (core admin::Response)"""
+        return Board._sized(f.payload)
 
     @staticmethod
     def parse_identity(f: Frame) -> dict:

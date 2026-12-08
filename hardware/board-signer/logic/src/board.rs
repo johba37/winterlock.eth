@@ -14,6 +14,13 @@
 //! - **Confirm a transaction:** from its fields, decoded on the board; recorded in the key log,
 //!   read back, then signed.
 //! - **The gas key** to the app, once unlocked. **Erase** from the menu.
+//!
+//! Since 0.2.0 a board can be set up as the **admin device** of AdminOwner instead (keys.rs): 12
+//! words, the admin key in place of the member key, the AdminOwner address as its owner, no key
+//! trees and no gas key. It signs admin operations (ADMIN_SIGN): the request's own CBOR, shown on
+//! its pages (the owner, the operation's number, what it does; for a key, the check code), and
+//! signed once confirmed. Its number is recorded first: an operation is signed again, a different
+//! one under a number already used is refused (formal/owner, the assumption `Sound`).
 
 use alloc::boxed::Box;
 use alloc::format;
@@ -25,14 +32,14 @@ use embedded_storage::nor_flash::NorFlash;
 use winterlock_core::derive::TreePlace;
 use winterlock_core::keylog::{self, Refused};
 use winterlock_core::safe::SafeTx;
-use winterlock_core::{U256, combined, leansphincs_f, owner, phrase, wots};
+use winterlock_core::{U256, admin, combined, leansphincs_f, owner, phrase, wots};
 
 use crate::decode::{self, Action, Decoded};
 use crate::input::Button;
 use crate::keys;
 use crate::platform::{Platform, Secret, SecretRoot};
 use crate::proto::{self, Code, Fail, Request, Writer, ty};
-use crate::store::{How, Opened, Phase, Store, StoreError};
+use crate::store::{How, Opened, Phase, Role, Store, StoreError};
 use crate::ui::{self, Body, Screen, address_lines, chain_name, short_address, wrap};
 
 /// Wrong PINs in a row that erase the board.
@@ -47,6 +54,13 @@ pub const PIN_TRIES: u8 = 3;
 /// set up for another owner and signs nothing for it. Erasing it and recovering from the 24 words
 /// gives the seed this firmware's member key and owner.
 pub const EARLIER_KEYS: &str = "Made by firmware before 0.1.8, for another owner.";
+/// What an admin device shows when its admin key's owner isn't the one this firmware computes:
+/// AdminOwner's bytes moved (admin::OWNER_CODE), and every owner address with them. Erasing it and
+/// recovering from the 12 words gives the owner of this firmware.
+pub const EARLIER_ADMIN: &str = "Set up for an earlier AdminOwner: another owner.";
+/// The two refusals of the admin device's number log.
+pub const NUMBER_USED: &str = "this number is already used for a different operation";
+pub const OTHER_OWNER: &str = "this request is for another owner";
 pub const PIN_MIN: usize = 4;
 pub const PIN_MAX: usize = 8;
 /// The height of the board's key trees: 1,024 one-time keys, 512 nonces.
@@ -226,6 +240,13 @@ struct EnrolJob {
     start: u64,
 }
 
+struct AdminJob {
+    id: u16,
+    number: u64,
+    op: admin::Op,
+    digest: [u8; 32],
+}
+
 enum Mode {
     Blank,
     Damaged(&'static str),
@@ -255,6 +276,7 @@ enum Mode {
     Identity { recovered: bool, page: usize },
     Enrol { job: EnrolJob, page: usize },
     Sign { job: Box<SignJob>, pages: Vec<Screen>, page: usize, second: bool },
+    Admin { job: Box<AdminJob>, pages: Vec<Screen>, page: usize },
     Result { title: String, lines: Vec<String> },
 }
 
@@ -262,8 +284,17 @@ enum Mode {
 struct SetupCtx {
     id: u16,
     how: How,
+    role: Role,
+    /// For an admin device, its 16 bytes and then zeros.
     seed: Option<Secret>,
+    /// The first [`Role::words`] are the phrase's.
     words: [u16; 24],
+}
+
+impl SetupCtx {
+    fn n(&self) -> usize {
+        self.role.words()
+    }
 }
 
 /// What an unlock gives: the seed's root (keys.rs) and the member key, until the board is erased
@@ -374,6 +405,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
         match &self.mode {
             Mode::Enrol { job, .. } => Some(job.id),
             Mode::Sign { job, .. } => Some(job.id),
+            Mode::Admin { job, .. } => Some(job.id),
             _ => self.setup.as_ref().map(|s| s.id),
         }
     }
@@ -403,13 +435,13 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 let mut l = wrap(why, ui::COLS);
                 l.truncate(3);
                 l.push("It signs nothing.".into());
-                let title = if *why == EARLIER_KEYS { "Older firmware" } else { "Storage damaged" };
+                let title = if *why == EARLIER_KEYS || *why == EARLIER_ADMIN { "Older firmware" } else { "Storage damaged" };
                 Screen { body: Body::Lines(l), ..s(title, &[], "", "hold both: erase") }
             }
             Mode::Erased(why) => match *why {
-                "pins" => s("Erased", &["3 wrong PINs: the", "seed and key log are", "gone. Recover with", "your 24 words."], "", "next >"),
+                "pins" => s("Erased", &["3 wrong PINs: the", "seed and key log are", "gone. Recover with", "your words."], "", "next >"),
                 "boot" => s("Erased", &["An erase or a setup", "didn't finish, or 3", "wrong PINs: the board", "erased itself."], "", "next >"),
-                _ => s("Erased", &["The seed and key log", "are gone. Recover", "with your 24 words,", "or set up anew."], "", "next >"),
+                _ => s("Erased", &["The seed and key log", "are gone. Recover", "with your words, or", "set up anew."], "", "next >"),
             },
             Mode::Locked(pad) => {
                 let tries = self.store.tries();
@@ -426,6 +458,16 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 let l2 = format!("{left} more wrong and");
                 s("Wrong PIN", &["That PIN is wrong.", &l2, "the board erases", "itself."], "", "next >")
             }
+            Mode::Home if self.role() == Role::Admin => {
+                let id = self.store.identity().expect("set up");
+                let o = format!("Owner {}", short_address(&id.owner));
+                let t = match self.store.admin_ops().len() {
+                    0 => "No operations yet".to_string(),
+                    1 => "1 operation signed".to_string(),
+                    n => format!("{n} operations signed"),
+                };
+                s("Winterlock", &["Admin device.", &o, &t], "", "menu >")
+            }
             Mode::Home => {
                 let id = self.store.identity().expect("set up");
                 let o = format!("Owner {}", short_address(&id.owner));
@@ -440,7 +482,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             Mode::Menu(c) => Screen {
                 title: "Menu".into(),
                 corner: String::new(),
-                body: Body::Choices { items: MENU.iter().map(|m| m.to_string()).collect(), cursor: *c },
+                body: Body::Choices { items: self.menu().iter().map(|m| m.to_string()).collect(), cursor: *c },
                 left: "< > move".into(),
                 right: "hold both: open".into(),
             },
@@ -461,15 +503,26 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 let l3 = format!("{} of {} keys used", t.used_keys(), t.keys());
                 s("Key tree", &[&chain_name(t.chain), &l1, &l2, &l3], "< back", "next >").with_corner(&format!("{}/{}", i + 1, trees.len()))
             }
-            Mode::EraseConfirm => s("Erase board?", &["Deletes the seed and", "the key log. Only", "your 24 words bring", "it back."], "< no", "hold both: erase"),
-            Mode::SetupIntro => s("New board", &["The next 6 pages", "show 24 words. Write", "them on paper, in", "order. Keep it safe."], "< cancel", "next >"),
+            Mode::EraseConfirm => {
+                let l3 = format!("your {} words bring", self.store.identity().map_or(24, |i| i.role.words()));
+                s("Erase board?", &["Deletes the seed and", "the key log. Only", &l3, "it back."], "< no", "hold both: erase")
+            }
+            Mode::SetupIntro => {
+                let n = self.setup.as_ref().expect("setup").n();
+                let l1 = format!("The next {} pages", n / 4);
+                let l2 = format!("show {n} words. Write");
+                s("New board", &[&l1, &l2, "them on paper, in", "order. Keep it safe."], "< cancel", "next >")
+            }
             Mode::Words(p) => {
                 let ctx = self.setup.as_ref().expect("setup");
                 let list = phrase::wordlist();
                 let l: Vec<String> = (0..4).map(|i| format!("{:>2}. {}", 4 * p + i + 1, list[ctx.words[4 * p + i] as usize])).collect();
-                Screen { body: Body::Lines(l), ..s("Your words", &[], "< back", "next >") }.with_corner(&format!("{}/6", p + 1))
+                Screen { body: Body::Lines(l), ..s("Your words", &[], "< back", "next >") }.with_corner(&format!("{}/{}", p + 1, ctx.n() / 4))
             }
-            Mode::Written => s("All written?", &["Check you wrote all", "24 words, in order.", "Then 3 of them are", "asked back."], "< words", "hold both: yes"),
+            Mode::Written => {
+                let l2 = format!("{} words, in order.", self.setup.as_ref().expect("setup").n());
+                s("All written?", &["Check you wrote all", &l2, "Then 3 of them are", "asked back."], "< words", "hold both: yes")
+            }
             Mode::Check { round, check, cursor } => {
                 let list = phrase::wordlist();
                 Screen {
@@ -484,7 +537,10 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 let l1 = format!("That isn't word {}.", pos + 1);
                 s("Not that one", &[&l1, "Compare your paper", "with the words once", "more."], "", "next >")
             }
-            Mode::RecoverIntro => s("Recover", &["Enter your 24 words", "letter by letter.", "4 letters pick a", "word."], "< cancel", "next >"),
+            Mode::RecoverIntro => {
+                let l1 = format!("Enter your {} words", self.setup.as_ref().expect("recovery").n());
+                s("Recover", &[&l1, "letter by letter.", "4 letters pick a", "word."], "< cancel", "next >")
+            }
             Mode::RecoverWord { n, wheel, .. } => {
                 let (first, count) = candidates(&wheel.prefix);
                 let list = phrase::wordlist();
@@ -523,10 +579,10 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 let ctx = self.setup.as_ref().expect("recovery");
                 let list = phrase::wordlist();
                 let top = (*c / 4) * 4;
-                let items = (top..(top + 4).min(24)).map(|i| format!("{:>2}. {}", i + 1, list[ctx.words[i] as usize])).collect();
+                let items = (top..(top + 4).min(ctx.n())).map(|i| format!("{:>2}. {}", i + 1, list[ctx.words[i] as usize])).collect();
                 Screen {
                     title: "Fix a word".into(),
-                    corner: format!("{}/24", c + 1),
+                    corner: format!("{}/{}", c + 1, ctx.n()),
                     body: Body::Choices { items, cursor: c - top },
                     left: "< > move".into(),
                     right: "both: retype".into(),
@@ -546,6 +602,8 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 if *page == 0 {
                     let l = address_lines(&id.owner);
                     s("Owner address", &[&l[0], &l[1], &l[2], "Same as in the app?"], "", "next >")
+                } else if *recovered && id.role == Role::Admin {
+                    s("Recovered", &["Its list of signed", "operations starts", "empty: sign only what", "the app shows as new."], "", "next >")
                 } else if *recovered {
                     s("Recovered", &["This board has no key", "trees: enrol each", "Safe again before it", "signs there."], "", "next >")
                 } else {
@@ -571,6 +629,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                     pages[*page].clone()
                 }
             }
+            Mode::Admin { pages, page, .. } => pages[*page].clone(),
             Mode::Result { title, lines } => {
                 let l: Vec<&str> = lines.iter().map(|x| x.as_str()).collect();
                 s(title, &l, "", "next >")
@@ -604,14 +663,14 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             (Mode::WrongPin(_), Right | Both) => Mode::Locked(PinPad::new()),
             (m @ Mode::WrongPin(_), Left) => m,
             (Mode::Home, Right) => Mode::Menu(0),
-            (Mode::Home, Left) => Mode::Menu(MENU.len() - 1),
+            (Mode::Home, Left) => Mode::Menu(self.menu().len() - 1),
             (Mode::Home, Both) => Mode::Home,
-            (Mode::Menu(c), Left) => Mode::Menu((c + MENU.len() - 1) % MENU.len()),
-            (Mode::Menu(c), Right) => Mode::Menu((c + 1) % MENU.len()),
-            (Mode::Menu(c), Both) => match c {
-                0 => Mode::Address,
-                1 => Mode::Trees(0),
-                2 => Mode::EraseConfirm,
+            (Mode::Menu(c), Left) => Mode::Menu((c + self.menu().len() - 1) % self.menu().len()),
+            (Mode::Menu(c), Right) => Mode::Menu((c + 1) % self.menu().len()),
+            (Mode::Menu(c), Both) => match self.menu()[c] {
+                ADDRESS => Mode::Address,
+                TREES => Mode::Trees(0),
+                ERASE => Mode::EraseConfirm,
                 _ => Mode::Home,
             },
             (Mode::Address, Left | Both) => Mode::Menu(0),
@@ -622,7 +681,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 if let Phase::Damaged(w) = self.store.phase() {
                     Mode::Damaged(w)
                 } else {
-                    Mode::Menu(2)
+                    Mode::Menu(self.menu().iter().position(|&m| m == ERASE).expect("in every menu"))
                 }
             }
             (Mode::EraseConfirm, Both) => return self.erase("menu"),
@@ -633,10 +692,10 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             (m @ Mode::SetupIntro, Both) => m,
             (Mode::Words(0), Left) => Mode::SetupIntro,
             (Mode::Words(p), Left) => Mode::Words(p - 1),
-            (Mode::Words(5), Right) => Mode::Written,
+            (Mode::Words(p), Right) if p + 1 == self.words() / 4 => Mode::Written,
             (Mode::Words(p), Right) => Mode::Words(p + 1),
             (m @ Mode::Words(_), Both) => m,
-            (Mode::Written, Left) => Mode::Words(5),
+            (Mode::Written, Left) => Mode::Words(self.words() / 4 - 1),
             (Mode::Written, Both) => self.new_check(),
             (m @ Mode::Written, Right) => m,
             (Mode::Check { round, check, cursor }, Left) => Mode::Check { round, check, cursor: (cursor + CHOICES - 1) % CHOICES },
@@ -691,12 +750,12 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             (Mode::RecoverWordOk { n, fixing, .. }, Left) => Mode::RecoverWord { n, wheel: Wheel::new(), fixing },
             (Mode::RecoverWordOk { n, word, fixing }, Both | Right) => {
                 self.setup.as_mut().expect("recovery").words[n] = word;
-                if fixing || n == 23 { self.check_words() } else { Mode::RecoverWord { n: n + 1, wheel: Wheel::new(), fixing } }
+                if fixing || n + 1 == self.words() { self.check_words() } else { Mode::RecoverWord { n: n + 1, wheel: Wheel::new(), fixing } }
             }
             (Mode::RecoverChecksum, Right | Both) => Mode::RecoverFix(0),
             (m @ Mode::RecoverChecksum, Left) => m,
-            (Mode::RecoverFix(c), Left) => Mode::RecoverFix((c + 23) % 24),
-            (Mode::RecoverFix(c), Right) => Mode::RecoverFix((c + 1) % 24),
+            (Mode::RecoverFix(c), Left) => Mode::RecoverFix((c + self.words() - 1) % self.words()),
+            (Mode::RecoverFix(c), Right) => Mode::RecoverFix((c + 1) % self.words()),
             (Mode::RecoverFix(c), Both) => Mode::RecoverWord { n: c, wheel: Wheel::new(), fixing: true },
             // the PIN
             (Mode::PinIntro, Right | Both) => Mode::PinNew(PinPad::new()),
@@ -759,17 +818,44 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 }
             }
             (m @ Mode::Sign { .. }, _) => m,
+            (Mode::Admin { job, pages, page }, Left) => {
+                if page == 0 {
+                    return self.reject(job.id);
+                }
+                Mode::Admin { job, pages, page: page - 1 }
+            }
+            (Mode::Admin { job, pages, page }, Right) if page + 1 < pages.len() => Mode::Admin { job, pages, page: page + 1 },
+            (Mode::Admin { job, pages, page }, Both) if page + 1 == pages.len() => return self.admin_sign(*job),
+            (m @ Mode::Admin { .. }, _) => m,
             (Mode::Result { .. }, Right | Both) => return self.rest(),
             (m @ Mode::Result { .. }, Left) => m,
         };
         self.go(next);
     }
 
+    /// The words of the setup or recovery under way.
+    fn words(&self) -> usize {
+        self.setup.as_ref().expect("setup").n()
+    }
+
+    /// What the board is: a member's board until set up otherwise.
+    fn role(&self) -> Role {
+        self.store.identity().map_or(Role::Member, |i| i.role)
+    }
+
+    fn menu(&self) -> &'static [&'static str] {
+        match self.role() {
+            Role::Member => &MENU,
+            Role::Admin => &ADMIN_MENU,
+        }
+    }
+
     fn new_check(&mut self) -> Mode {
+        let words = self.words() as u32;
         let mut positions = [0usize; CHECKS];
         let mut n = 0;
         while n < CHECKS {
-            let p = self.below(24) as usize;
+            let p = self.below(words) as usize;
             if !positions[..n].contains(&p) {
                 positions[n] = p;
                 n += 1;
@@ -799,7 +885,15 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
 
     fn check_words(&mut self) -> Mode {
         let ctx = self.setup.as_mut().expect("recovery");
-        match keys::seed_of_indices(&ctx.words) {
+        let seed = match ctx.role {
+            Role::Member => keys::seed_of_indices(&ctx.words),
+            Role::Admin => keys::seed_of_indices_12(ctx.words[..12].try_into().unwrap()).map(|s| {
+                let mut out = [0u8; 32];
+                out[..16].copy_from_slice(&s);
+                out
+            }),
+        };
+        match seed {
             Ok(seed) => {
                 ctx.seed = Some(Secret(seed));
                 Mode::PinIntro
@@ -844,30 +938,41 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
         }
         self.progress("Unlocking", "Reading the key", 0, 1, "");
         let r = (|| {
+            let role = self.store.identity().ok_or(StoreError::State)?.role;
             let seed = Secret(self.store.seed()?);
-            let root = SecretRoot(keys::root(&seed.0).map_err(|_| StoreError::Damaged)?);
+            let root = match role {
+                Role::Member => keys::root(&seed.0),
+                Role::Admin => keys::admin_root(&keys::admin_seed(&seed.0)),
+            };
+            let root = SecretRoot(root.map_err(|_| StoreError::Damaged)?);
             drop(seed);
             let nodes = self.store.member_leaves()?;
             let key = keys::member_key(&root.0, nodes).map_err(|_| StoreError::Damaged)?;
             // the records read back whole, so another member key means another derivation or key
             // type: an earlier firmware's (keys.rs; 0.1.4 and older), whose trees this one would
             // sign wrongly as well. Another owner means an earlier firmware's owner contract (0.1.7,
-            // 0.1.6 and 0.1.5, and 0.1.3 and older), which seeds the trees too.
+            // 0.1.6 and 0.1.5, and 0.1.3 and older), which seeds the trees too; for an admin device,
+            // an earlier AdminOwner's bytes.
             let id = self.store.identity();
             let pk = key.public_key();
-            if Some(pk) != id.map(|i| i.member_key) || combined::owner_address_f(&pk).ok() != id.map(|i| i.owner) {
-                return Ok(None);
+            let owner = match role {
+                Role::Member => combined::owner_address_f(&pk).ok(),
+                Role::Admin => keys::admin_owner(&pk).ok(),
+            };
+            if Some(pk) != id.map(|i| i.member_key) || owner != id.map(|i| i.owner) {
+                return Ok(Err(role));
             }
-            Ok(Some(Session { root, key }))
+            Ok(Ok(Session { root, key }))
         })();
         match r {
-            Ok(Some(s)) => {
+            Ok(Ok(s)) => {
                 self.session = Some(s);
                 self.go(Mode::Home);
             }
-            Ok(None) => {
-                self.store.mark_damaged(EARLIER_KEYS);
-                self.go(Mode::Damaged(EARLIER_KEYS));
+            Ok(Err(role)) => {
+                let why = if role == Role::Admin { EARLIER_ADMIN } else { EARLIER_KEYS };
+                self.store.mark_damaged(why);
+                self.go(Mode::Damaged(why));
             }
             Err(e) => self.storage_failed(None, e),
         }
@@ -940,6 +1045,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
     /// before it is returned. The owner takes it after the key-signature byte
     /// ([`combined::KEY_SIGNATURE`]).
     fn stateless_sign(&mut self, m: &[u8; 32]) -> Result<Vec<u8>, &'static str> {
+        let text = if self.role() == Role::Admin { "The admin key signs" } else { "The member key signs" };
         let Board { platform, session, screen, .. } = self;
         let key = &session.as_ref().ok_or("locked")?.key;
         let mut round = 0u64;
@@ -956,7 +1062,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             *screen = Screen {
                 title: "Signing".into(),
                 corner: String::new(),
-                body: Body::Progress { text: "The member key signs".into(), done, total: 4 * GRIND_MEAN as u32, note: "about 3 to 10 s".into() },
+                body: Body::Progress { text: text.into(), done, total: 4 * GRIND_MEAN as u32, note: "about 3 to 10 s".into() },
                 left: String::new(),
                 right: String::new(),
             };
@@ -981,7 +1087,11 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
         let mut ctx = self.setup.take().expect("setup");
         let seed = ctx.seed.take().expect("a seed");
         let title = if ctx.how == How::Recovered { "Recovering" } else { "Setting up" };
-        let root = match keys::root(&seed.0) {
+        let root = match ctx.role {
+            Role::Member => keys::root(&seed.0),
+            Role::Admin => keys::admin_root(&keys::admin_seed(&seed.0)),
+        };
+        let root = match root {
             Ok(r) => SecretRoot(r),
             Err(_) => {
                 pin.fill(0);
@@ -999,11 +1109,14 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             }
         };
         let pk = key.public_key();
-        let owner = combined::owner_address_f(&pk).expect("a member key has both halves nonzero");
+        let owner = match ctx.role {
+            Role::Member => combined::owner_address_f(&pk).expect("a member key has both halves nonzero"),
+            Role::Admin => keys::admin_owner(&pk).expect("an admin key is a leanSphincs-f key"),
+        };
         let salt = self.random32();
         let check = keys::pin_check(&salt, &pin);
         pin.fill(0);
-        if let Err(e) = self.store.setup(&seed.0, ctx.how, &pk, key.kept_nodes(), &salt, &check, &owner) {
+        if let Err(e) = self.store.setup(ctx.role, &seed.0[..ctx.role.seed_len()], ctx.how, &pk, key.kept_nodes(), &salt, &check, &owner) {
             self.setup = Some(ctx);
             return self.storage_failed(None, e);
         }
@@ -1149,21 +1262,29 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
         }
         let phase = self.store.phase();
         match req {
-            Request::Setup { app_random } => {
+            Request::Setup { app_random, role } => {
                 if phase != Phase::Blank {
                     return self.fail(id, Fail::new(Code::AlreadySetUp, "the board is set up: erase it first"));
                 }
                 let board = Secret(self.random32());
-                let seed = Secret(keys::mix_seed(&board.0, &app_random));
-                let words = keys::phrase_indices(&seed.0);
-                self.setup = Some(SetupCtx { id, how: How::Setup, seed: Some(seed), words });
+                let mut seed = Secret(keys::mix_seed(&board.0, &app_random));
+                let mut words = [0u16; 24];
+                match role {
+                    Role::Member => words = keys::phrase_indices(&seed.0),
+                    Role::Admin => {
+                        // the first 16 bytes are the admin seed; the rest isn't kept
+                        seed.0[16..].fill(0);
+                        words[..12].copy_from_slice(&keys::phrase_indices_12(&keys::admin_seed(&seed.0)));
+                    }
+                }
+                self.setup = Some(SetupCtx { id, how: How::Setup, role, seed: Some(seed), words });
                 self.go(Mode::SetupIntro);
             }
-            Request::Recover => {
+            Request::Recover { role } => {
                 if phase != Phase::Blank {
                     return self.fail(id, Fail::new(Code::AlreadySetUp, "the board is set up: erase it first"));
                 }
-                self.setup = Some(SetupCtx { id, how: How::Recovered, seed: None, words: [0; 24] });
+                self.setup = Some(SetupCtx { id, how: How::Recovered, role, seed: None, words: [0; 24] });
                 self.go(Mode::RecoverIntro);
             }
             _ => {
@@ -1172,8 +1293,28 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                     Phase::Damaged(EARLIER_KEYS) => {
                         return self.fail(id, Fail::new(Code::Damaged, "the board was set up by a firmware before 0.1.8, for another owner: erase it"));
                     }
+                    Phase::Damaged(EARLIER_ADMIN) => {
+                        return self.fail(id, Fail::new(Code::Damaged, "the board was set up for an earlier AdminOwner, another owner: erase it and recover its 12 words"));
+                    }
                     Phase::Damaged(_) => return self.fail(id, Fail::new(Code::Damaged, "the board's storage is damaged: erase it")),
                     Phase::Ready => {}
+                }
+                let role = self.role();
+                let admin_request = matches!(req, Request::AdminInfo | Request::AdminSign(_));
+                if role == Role::Admin && !admin_request {
+                    return self.fail(id, Fail::new(Code::Refused, "this board is an admin device: it signs admin operations only"));
+                }
+                if role == Role::Member && admin_request {
+                    return self.fail(id, Fail::new(Code::Refused, "this board isn't an admin device"));
+                }
+                if let Request::AdminInfo = req {
+                    // public, as STATUS's key and owner are: no PIN needed
+                    let i = self.store.identity().expect("set up");
+                    let info = admin::AdminKeyInfo { key: admin::KeyRef::f(i.member_key), owner: i.owner };
+                    let c = info.to_cbor();
+                    let mut w = Writer::new();
+                    w.u16(c.len() as u16).bytes(&c);
+                    return self.send(ty::A_ADMIN_INFO, id, &w.0);
                 }
                 if self.session.is_none() {
                     return self.fail(id, Fail::new(Code::Locked, "enter the PIN on the board first"));
@@ -1200,6 +1341,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                     }
                     Request::Enrol { chain, safe, start } => self.request_enrol(id, chain, safe, start),
                     Request::Sign(s) => self.request_sign(id, s),
+                    Request::AdminSign(r) => self.request_admin_sign(id, r),
                     _ => unreachable!(),
                 }
             }
@@ -1258,6 +1400,56 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
         self.go(Mode::Sign { job: Box::new(job), pages, page: 0, second: false });
     }
 
+    // --- the admin device ---
+
+    fn request_admin_sign(&mut self, id: u16, req: admin::Request) {
+        let i = *self.store.identity().expect("set up");
+        if req.owner != i.owner {
+            return self.refuse(id, OTHER_OWNER);
+        }
+        let op = match req.ask {
+            admin::Ask::Op(op) => op,
+            admin::Ask::UpdateToNewWords { .. } => return self.refuse(id, "this board doesn't make new words for an update"),
+        };
+        let digest = admin::digest(&req.owner, req.number, &op);
+        if self.store.admin_op(req.number).is_some_and(|d| d != digest) {
+            return self.refuse(id, NUMBER_USED);
+        }
+        let pages = admin_pages(&req.owner, req.number, &op, &i.member_key);
+        let job = AdminJob { id, number: req.number, op, digest };
+        self.go(Mode::Admin { job: Box::new(job), pages, page: 0 });
+    }
+
+    /// Signs a confirmed admin operation: its number and digest recorded (written and read back)
+    /// first, unless this operation is the one recorded under it; then the admin key's signature,
+    /// verified before it leaves.
+    fn admin_sign(&mut self, job: AdminJob) {
+        let Some(s) = &self.session else { return self.rest() };
+        let signer = admin::KeyRef::f(s.key.public_key());
+        let owner_addr = self.store.identity().expect("set up").owner;
+        self.progress("Signing", "Recording the number", 0, 1, "");
+        match self.store.admin_op(job.number) {
+            Some(d) if d == job.digest => {}
+            Some(_) => return self.refuse(job.id, NUMBER_USED),
+            None => {
+                if let Err(e) = self.store.record_admin_op(job.number, &job.digest) {
+                    return self.storage_failed(Some(job.id), e);
+                }
+            }
+        }
+        let signature = match self.stateless_sign(&job.digest) {
+            Ok(sig) => sig,
+            Err(why) => return self.fail_flow(job.id, why),
+        };
+        let resp = admin::Response { owner: owner_addr, number: job.number, op: job.op, signer, signature, new_key_signature: None };
+        let c = resp.to_cbor();
+        let mut w = Writer::new();
+        w.u16(c.len() as u16).bytes(&c);
+        self.send(ty::A_ADMIN_SIGNED, job.id, &w.0);
+        let text = format!("Operation {} signed. The app sends it.", job.number);
+        self.result("Signed", &text);
+    }
+
     fn status_payload(&self) -> Vec<u8> {
         let mut w = Writer::new();
         let state = match self.store.phase() {
@@ -1274,6 +1466,9 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
         if id.is_some_and(|i| i.how == How::Recovered) {
             flags |= 2;
         }
+        if id.is_some_and(|i| i.role == Role::Admin) {
+            flags |= 4;
+        }
         let (used, size) = self.store.usage();
         // a &str in both builds, so `.text(version)` below compiles (and passes clippy) in each
         #[cfg(feature = "test-hooks")]
@@ -1282,7 +1477,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
         let version: &str = &marked;
         #[cfg(not(feature = "test-hooks"))]
         let version: &str = self.version;
-        w.u8(proto::VERSION)
+        w.u8(proto::LEVEL)
             .text(version)
             .u8(state)
             .u8(self.pending().is_some() as u8)
@@ -1297,7 +1492,55 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
     }
 }
 
-const MENU: [&str; 4] = ["Owner address", "Key trees", "Erase this board", "Back"];
+const ADDRESS: &str = "Owner address";
+const TREES: &str = "Key trees";
+const ERASE: &str = "Erase this board";
+const MENU: [&str; 4] = [ADDRESS, TREES, ERASE, "Back"];
+const ADMIN_MENU: [&str; 3] = [ADDRESS, ERASE, "Back"];
+
+/// 8 and 8 hex digits of 20 or 32 bytes, checksummed for an address: "0x1234AbCd..eF567890".
+pub fn eight_eight(b: &[u8]) -> String {
+    let s = if let Ok(a) = <&[u8; 20]>::try_from(b) { winterlock_core::hex::checksum(a) } else { winterlock_core::hex::encode0x(b) };
+    format!("{}..{}", &s[..10], &s[s.len() - 8..])
+}
+
+/// An admin operation's pages: the owner and the number, what the operation does, the key's
+/// verifier if it isn't LeanSphincsFVerifier, then the confirmation.
+fn admin_pages(owner_addr: &[u8; 20], number: u64, op: &admin::Op, own_key: &[u8; 32]) -> Vec<Screen> {
+    let s = |t: &str, l: &[&str], a: &str, b: &str| Screen::lines(t, l, a, b);
+    let mut out = Vec::new();
+    let n = format!("Operation no. {number}");
+    out.push(s("Admin operation", &[&n, "for the owner", &eight_eight(owner_addr), "Same as the app?"], "< reject", "next >"));
+    let key = match op {
+        admin::Op::Set { slot, key } if key.is_none() => {
+            let l1 = format!("Slot {slot} is emptied:");
+            out.push(s(&format!("Slot {slot}: empty"), &[&l1, "its key no longer", "signs for the", "owner."], "< back", "next >"));
+            None
+        }
+        admin::Op::Set { slot, key } => {
+            let mut l = alloc::vec!["Check code:".to_string()];
+            l.extend(wrap(&phrase::check_code_text(owner_addr, *slot, &key.key), ui::COLS));
+            out.push(Screen { body: Body::Lines(l), ..s(&format!("Slot {slot}: new key"), &[], "< back", "next >") });
+            Some(key)
+        }
+        admin::Op::Update { key, reset } => {
+            let kept = if *reset { "All 3 slots emptied." } else { "The slots stay." };
+            if key.key == *own_key && key.verifier == admin::VERIFIER_F {
+                out.push(s("Admin key stays", &["This key stays the", "admin key.", kept], "< back", "next >"));
+            } else {
+                out.push(s("New admin key", &[&eight_eight(&key.key), "replaces this", "board's key.", kept], "< back", "next >"));
+            }
+            Some(key)
+        }
+    };
+    if let Some(k) = key.filter(|k| k.verifier != admin::VERIFIER_F) {
+        let l = address_lines(&k.verifier);
+        out.push(s("Key's verifier", &["Not the usual one:", &l[0], &l[1], &l[2]], "< back", "next >"));
+    }
+    out.push(s("Sign it?", &["The admin key signs", &n, "for this owner, on", "every chain."], "< back", "hold both: sign"));
+    let total = out.len();
+    out.into_iter().enumerate().map(|(i, p)| p.with_corner(&format!("{}/{}", i + 1, total))).collect()
+}
 
 // --- the pages of a transaction ---
 

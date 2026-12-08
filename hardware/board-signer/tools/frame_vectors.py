@@ -34,6 +34,24 @@ def h(b: bytes) -> str:
     return b.hex()
 
 
+def cbor_head(major: int, n: int) -> bytes:
+    if n < 24:
+        return bytes([major << 5 | n])
+    for extra, size in ((24, 1), (25, 2), (26, 4), (27, 8)):
+        if n < 1 << (8 * size):
+            return bytes([major << 5 | extra]) + n.to_bytes(size, "big")
+    raise ValueError(n)
+
+
+def admin_request_cbor(owner: bytes, number: int, slot: int, verifier: bytes, key: bytes) -> bytes:
+    """core admin::Request for a slot's key, in admin.rs's CBOR: {1: 1, 2: owner, 3: number, 4: {1: 0, 2: slot, 3:
+    verifier, 4: key}}"""
+    u = lambda k, v: cbor_head(0, k) + cbor_head(0, v)  # noqa: E731
+    bs = lambda k, v: cbor_head(0, k) + cbor_head(2, len(v)) + v  # noqa: E731
+    op = cbor_head(5, 4) + u(1, 0) + u(2, slot) + bs(3, verifier) + bs(4, key)
+    return cbor_head(5, 4) + u(1, 1) + bs(2, owner) + u(3, number) + cbor_head(0, 4) + op
+
+
 def fake_link():
     """A Board whose sends are kept, not written: the payloads the client builds"""
     class Link:
@@ -110,6 +128,34 @@ def main():
     b.sign(42161, safe, approve, parent=parent, root=root)
     took("sign", {"chain": 42161, "safe": h(safe), "tx": h(approve), "parent": h(parent), "root": h(root)})
     v["requests"] = requests
+
+    # --- the admin device (level 2): the role byte, and the admin requests and answers ---
+    admin_requests = []
+    b.setup(det("app random", 32), admin=True)
+    admin_requests.append(dict(name="setup", args={"appRandom": h(det("app random", 32)), "role": 1}))
+    b.recover(admin=True)
+    admin_requests.append(dict(name="recover", args={"role": 1}))
+    b.send(bc.ADMIN_INFO)  # admin_info() also waits for the answer
+    admin_requests.append(dict(name="adminInfo", args={}))
+    owner_a, verifier, dkey = det("admin owner", 20), det("verifier", 20), det("device key", 32)
+    cbor = admin_request_cbor(owner_a, 300, 1, verifier, dkey)
+    b.admin_sign(cbor)
+    admin_requests.append(dict(name="adminSign", args={"owner": h(owner_a), "number": 300, "slot": 1,
+                                                      "verifier": h(verifier), "key": h(dkey), "cbor": h(cbor)}))
+    for r, raw in zip(admin_requests, b.link.sent[-4:]):
+        d = bc.Deframer()
+        d.push(raw)
+        f = d.next()
+        r.update({"type": f.ty, "id": f.id, "payload": h(f.payload), "frame": h(raw)})
+    info = det("admin key info", 87)
+    signed_cbor = det("admin response", 4800)
+    v["admin"] = {
+        "requests": admin_requests,
+        "answers": {
+            "adminInfo": {"payload": h(struct.pack(">H", len(info)) + info), "cbor": h(info)},
+            "adminSigned": {"payload": h(struct.pack(">H", len(signed_cbor)) + signed_cbor), "cbor": h(signed_cbor)},
+        },
+    }
     v["transactions"] = [
         {"fields": {"to": h(bob), "value": str(25 * 10**16), "nonce": 7}, "encoded": h(tx)},
         {"fields": {"to": h(parent_safe), "data": "d4d9bdcd" + h(det("parent hash", 32)), "nonce": 8},
