@@ -72,7 +72,7 @@ Same pins as `../wots-evm` and `../lsf-evm`: Lean 4.35.0, Blanc `251128d`, Jaune
 
 ```sh
 cd formal/owner-evm
-lake build                          # checks the certificate and the proof
+lake build                          # checks the certificate and the proof; under 3 minutes once Blanc is built
 lake env lean test/axioms.lean      # prints the axioms of the main theorems
 scripts/lift.sh                     # regenerates the certificate from the hex
 ```
