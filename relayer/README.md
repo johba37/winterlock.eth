@@ -84,6 +84,8 @@ npm run build && npm start  # listens on 127.0.0.1:8547
 
 It runs as one file, `dist/relayer.js`, on Node 24 (`node:sqlite`). The sending account needs a little Sepolia ETH.
 
+Send the fee account 1 wei and 1 unit of USDC once, before its first refund (the relayer warns at start while either is zero). Otherwise the first refund in each currency creates state inside the Safe's payment: the account itself, or its token balance. The quote counts that, but on Sepolia it costs about 184,000 and 98,000 gas, more than a usual transaction, and the first Safe pays it.
+
 ## Code
 
 It shares code with the app and the check rather than copying it: the Safe transaction and its encoding (`app/src/lib/safe.ts`), the gas table and the `baseGas` estimate (`app/src/lib/refund-gas.ts`), and the recognition of the combined owner (`exposure/src/lib/combined.ts`).

@@ -6,6 +6,8 @@
 import { existsSync, writeFileSync } from 'node:fs'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { configFromEnv } from './config.ts'
+import { tokenBalance } from './chain.ts'
+import type { Relayer } from './relayer.ts'
 import { relayer } from './relayer.ts'
 import { Sender } from './sender.ts'
 import { server } from './server.ts'
@@ -31,6 +33,21 @@ function keys() {
   console.log(`fee account     ${feeAccount} (key in ${fee})`)
 }
 
+/** A fee account with no ETH or no USDC makes its first refund in that currency create state (an account, a
+ * token balance): the quote counts it, but it costs the first Safe several times a usual transaction on Sepolia
+ * (about 184k and 98k gas). One wei and one unit of USDC, sent once, avoid it. */
+async function feeAccountWarnings(r: Relayer) {
+  for (const c of r.chains.values()) {
+    try {
+      const [eth, usdc] = await Promise.all([c.client.getBalance({ address: r.config.feeAccount }), tokenBalance(c.client, c.config.usdc, r.config.feeAccount)])
+      if (eth === 0n) console.log(`  warning: the fee account holds no ETH on ${c.config.name}: send it 1 wei once, or the first refund in ETH pays for creating it`)
+      if (usdc === 0n) console.log(`  warning: the fee account holds no USDC on ${c.config.name}: send it 1 unit once, or the first refund in USDC pays for its token balance`)
+    } catch (e) {
+      console.log(`  warning: couldn't read the fee account's balances on ${c.config.name}: ${e instanceof Error ? e.message : e}`)
+    }
+  }
+}
+
 async function serve() {
   const envFile = process.env.RELAYER_ENV_FILE ?? '.env'
   if (existsSync(envFile)) process.loadEnvFile(envFile)
@@ -42,6 +59,7 @@ async function serve() {
   console.log(`relayer on http://${config.host}:${config.port}`)
   console.log(`  sending account ${r.sender.address}, fee account ${config.feeAccount}`)
   for (const c of r.chains.values()) console.log(`  ${c.config.name} (${c.config.id}), USDC ${c.config.usdc}`)
+  await feeAccountWarnings(r)
   for (const s of senders) s.start()
   const stop = async () => {
     http.close()
