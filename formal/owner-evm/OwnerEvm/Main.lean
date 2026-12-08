@@ -15,8 +15,12 @@ either
   about the hash asked (`isValidSignature`, both forms): Safe's EIP-712 hash, on this chain and for the query's
   Safe, of a transaction with the query's nonce or of a message.
 
-The one assumption is `Sound`: the model's world accepts at least what the contracts on the chain accept. What
-holds for the model (`../owner`) then holds for the owner's storage.
+The one assumption is `Sound`: the model's world accepts at least what the contracts on the chain accept. The query's
+Safe is the one its signature names; who calls is not part of the statement.
+
+The theorem is about one call. That what holds for the model (`../owner`) holds for the owner's storage over time is
+a step outside Lean: it also needs the proxy to start each owner as the model does and to pass every call to these
+bytes, `Sound` at every call, and that nothing else changes this storage.
 -/
 
 namespace OwnerEvm
