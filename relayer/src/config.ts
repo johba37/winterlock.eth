@@ -23,7 +23,8 @@ export const MAINNET_RULES: GasRules = { percent: 100n, newSlot: 17_100n, newAcc
  * Sepolia's Glamsterdam as anvil 1.9 runs Amsterdam on a fork of Sepolia (test/fork.test.ts,
  * 2026-12-08): new state costs several times more; the rest up to 10% more. Sepolia itself agrees
  * on new state (a trial of the app's refunds there, 2026-12-08: a Safe's first nonce +97,908, a
- * refund to an account that didn't exist +183,588); `percent` isn't yet checked there.
+ * refund to an account that didn't exist +183,588), and the relayer's own trial there
+ * (test/sepolia.test.ts, 2026-12-08) used 85–90% of each quote's gas over eight transactions.
  */
 export const SEPOLIA_RULES: GasRules = { percent: 108n, newSlot: 98_000n, newAccount: 184_000n }
 
