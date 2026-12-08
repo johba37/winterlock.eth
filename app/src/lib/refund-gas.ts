@@ -30,6 +30,15 @@ export const GAS = {
   firstNonce: 17_100n,
   /** a refund receiver that isn't the transaction's sender, cold */
   coldReceiver: 2_600n,
+  /** a refund in a token rather than in ETH, to a receiver that isn't the sender and holds the
+   * token: USDC's FiatToken v2.2 behind its proxy, cold (+17,391 on a fork of Sepolia on Osaka,
+   * relayer/test/fork.test.ts); a plain ERC-20 costs less (SafeRefundGas.t.sol) */
+  tokenRefund: 17_400n,
+  /** a refund receiver that starts at zero: its token balance a new storage value, or, in ETH, an
+   * empty account (EIP-161) that the refund creates. Prague's and Osaka's prices: Sepolia's
+   * Glamsterdam charges several times more for new state (relayer/src/config.ts, SEPOLIA_RULES) */
+  newReceiverToken: 17_100n,
+  newReceiverEth: 25_000n,
   /** SafeL2's SafeMultiSigTransaction event: a fixed part, and 10.5 per byte of calldata */
   l2: 2_400n,
   l2PerTwoBytes: 21n,
@@ -119,13 +128,16 @@ export function baseGasFor(
   tx: SafeTx,
   safe: Address,
   signers: { owner: Address; kind: SignerKind }[],
-  opts: { l2: boolean; firstNonce: boolean; receiverSends: boolean; inner: bigint },
+  opts: { l2: boolean; firstNonce: boolean; receiverSends: boolean; inner: bigint; receiverEmpty?: boolean },
 ): bigint {
   const cd = execCalldata(tx, standIns(tx, safe, signers))
   const { standard, tokens } = calldataGas(cd)
   let exec = GAS.safe + signers.reduce((a, s) => a + signerGas(s.kind), 0n)
   if (opts.firstNonce) exec += GAS.firstNonce
   if (!opts.receiverSends) exec += GAS.coldReceiver
+  const token = BigInt(tx.gasToken) !== 0n
+  if (token) exec += GAS.tokenRefund
+  if (opts.receiverEmpty) exec += token ? GAS.newReceiverToken : GAS.newReceiverEth
   if (opts.l2) exec += GAS.l2 + (GAS.l2PerTwoBytes * BigInt(size(cd))) / 2n
   exec += (exec * MARGIN_PERCENT) / 100n
   const charged = 21_000n + standard + exec

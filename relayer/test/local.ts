@@ -33,6 +33,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 import * as wasm from '../../app/src/wasm/core.js'
 import { TEST_TOKEN_CODE } from '../../app/e2e/test-token.ts'
 import { ERC20_ABI, SAFE_ABI, type SafeTx, encodeForCore, execCalldata, pack } from '../../app/src/lib/safe.ts'
+import { SIMULATOR_141 } from '../src/config.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
 export const REPO = resolve(here, '../..')
@@ -175,14 +176,12 @@ export class LocalChain {
     }
   }
 
-  /** Safe's SimulateTxAccessor at its canonical address with its canonical code
-   * (app/e2e/simulate_tx_accessor.json), where local_chain.py hasn't put it already. */
+  /** Safe's SimulateTxAccessor, which local_chain.py puts at its canonical address. */
   private async simulator(): Promise<Address> {
-    const sim = JSON.parse(readFileSync(resolve(REPO, 'app/e2e/simulate_tx_accessor.json'), 'utf8'))
-    if (keccak256(sim.code) !== sim.codeHash) throw new Error('SimulateTxAccessor’s code')
-    const code = await this.client.getCode({ address: sim.address })
-    if (!code || code === '0x') await this.client.request({ method: 'anvil_setCode' as never, params: [sim.address, sim.code] as never })
-    return getAddress(sim.address)
+    const { codeHash } = JSON.parse(readFileSync(resolve(REPO, 'app/e2e/simulate_tx_accessor.json'), 'utf8'))
+    const code = await this.client.getCode({ address: SIMULATOR_141 })
+    if (!code || keccak256(code) !== codeHash) throw new Error('local_chain.py didn’t put Safe’s SimulateTxAccessor in place')
+    return SIMULATOR_141
   }
 
   /** A Safe v1.4.1 (SafeL2) of `owners` and `threshold`. */

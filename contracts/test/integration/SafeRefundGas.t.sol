@@ -9,6 +9,7 @@ import {WotsKey, WotsTree} from "../utils/WotsSigner.sol";
 import {StatelessKey} from "../utils/StatelessSigner.sol";
 import {SafeHarness, SafeRelease, SafeTx, OwnerSignature} from "../utils/SafeHarness.sol";
 import {CombinedOwnerBase} from "../utils/CombinedOwnerHarness.sol";
+import {RefundToken} from "./SafeCombinedOwnerRefund.t.sol";
 
 /// What a Safe transaction costs besides its inner call, with CombinedOwner and ECDSA signers: what a SafeTx's baseGas
 /// pays for when the Safe refunds the account that sends it, in ETH. The app sets baseGas before anyone signs, from a gas
@@ -37,6 +38,10 @@ abstract contract SafeRefundGasTest is CombinedOwnerBase {
     uint256 internal constant GAS_L2 = 2_400;
     uint256 internal constant GAS_L2_PER_TWO_BYTES = 21;
     uint256 internal constant MARGIN_PERCENT = 10;
+    uint256 internal constant GAS_COLD_RECEIVER = 2_600;
+    uint256 internal constant GAS_TOKEN_REFUND = 17_400; // USDC's FiatToken, cold: more than RefundToken
+    uint256 internal constant GAS_NEW_RECEIVER_TOKEN = 17_100;
+    uint256 internal constant GAS_NEW_RECEIVER_ETH = 25_000;
 
     function _version() internal pure virtual returns (string memory);
 
@@ -126,6 +131,63 @@ abstract contract SafeRefundGasTest is CombinedOwnerBase {
         assertTrue(ok, "transfer with a refund failed");
         r.total = gasUsed;
         r.inner = (before - address(safe).balance - 1 gwei) / TX_PRICE;
+        _calldata(r, cd);
+        _log(r, combined, eoas, h, warm);
+        _check(r, _tableExec(r, combined, eoas, h, warm), 15);
+    }
+
+    /// A transfer at the Safe's second nonce whose refund goes to an account that isn't the sender, as a relayer's
+    /// does: in ETH or in RefundToken (balances and transfer only), to a receiver that holds some already or none.
+    /// The table's token term is USDC's (FiatToken behind its proxy, measured on a fork of Sepolia:
+    /// relayer/test/fork.test.ts), which costs more than RefundToken: for a token the check allows 25% over.
+    function _measureReceiver(bool token, bool empty) internal returns (Run memory r) {
+        (SafeTx memory st, RefundToken t) = _receiverTx(token, empty);
+        r = _runRefund(st, t);
+        console.log(string.concat("refund ", token ? "in a token" : "in ETH", empty ? " to an empty receiver" : " to a receiver"));
+        _log(r, 1, 0, 4, true);
+        uint256 extra = GAS_COLD_RECEIVER + (token ? GAS_TOKEN_REFUND : 0);
+        if (empty) extra += token ? GAS_NEW_RECEIVER_TOKEN : GAS_NEW_RECEIVER_ETH;
+        _check(r, _tableExec(r, 1, 0, 4, true) + extra, token ? 25 : 15);
+    }
+
+    /// A 1-of-1 Safe after its first transfer, and its next transfer with a refund to the receiver
+    function _receiverTx(bool token, bool empty) internal returns (SafeTx memory st, RefundToken t) {
+        _setup(1, 0, 4);
+        SafeTx memory first = SafeHarness.transfer(recipient, 1 gwei, 0);
+        (bool ok0,) = _relay(safe, SafeHarness.execCalldata(first, _sigs(first)));
+        assertTrue(ok0, "first transfer failed");
+        address receiver = makeAddr(empty ? "empty receiver" : "fee account");
+        if (token) {
+            t = new RefundToken(address(safe), 1e12);
+            if (!empty) {
+                vm.prank(address(safe));
+                // forge-lint: disable-next-line(erc20-unchecked-transfer)
+                t.transfer(receiver, 1);
+            }
+        } else if (!empty) {
+            vm.deal(receiver, 1 wei);
+        }
+        st = SafeHarness.transfer(recipient, 1 gwei, safe.nonce());
+        st.safeTxGas = SAFE_TX_GAS;
+        // a token at 1 unit per gas, as the relayer quotes: the Safe pays the inner call's gas in units
+        st.gasPrice = token ? 1 : CAP;
+        st.gasToken = address(t);
+        st.refundReceiver = receiver;
+    }
+
+    /// Sends `st` with a refund in `t` (none: ETH) and measures it
+    function _runRefund(SafeTx memory st, RefundToken t) internal returns (Run memory r) {
+        bool token = address(t) != address(0);
+        bytes memory cd = SafeHarness.execCalldata(st, _sigs(st));
+        uint256 before = token ? t.balanceOf(address(safe)) : address(safe).balance;
+        (bool ok, uint256 gasUsed) = _relay(safe, cd);
+        assertTrue(ok, "transfer with a refund failed");
+        r.total = gasUsed;
+        r.inner = token ? before - t.balanceOf(address(safe)) : (before - address(safe).balance - 1 gwei) / TX_PRICE;
+        _calldata(r, cd);
+    }
+
+    function _calldata(Run memory r, bytes memory cd) internal pure {
         r.cdLen = cd.length;
         uint256 zeros;
         for (uint256 i; i < cd.length; ++i) {
@@ -133,21 +195,28 @@ abstract contract SafeRefundGasTest is CombinedOwnerBase {
         }
         r.cdStd = 4 * zeros + 16 * (cd.length - zeros);
         r.cdFloor = 10 * (zeros + 4 * (cd.length - zeros));
-        _log(r, combined, eoas, h, warm);
-        _check(r, combined, eoas, h, warm);
     }
 
-    /// The app's baseGas for this transaction, from its real calldata, covers what isn't the inner call, by at most 15%
-    function _check(Run memory r, uint256 combined, uint256 eoas, uint256 h, bool warm) internal pure {
-        uint256 exec = GAS_SAFE + combined * (GAS_COMBINED + GAS_PER_LEVEL * h - GAS_PER_LEVEL * 4) + eoas * GAS_EOA;
+    /// The table's execution gas for this transaction, before the margin
+    function _tableExec(Run memory r, uint256 combined, uint256 eoas, uint256 h, bool warm)
+        internal
+        pure
+        returns (uint256 exec)
+    {
+        exec = GAS_SAFE + combined * (GAS_COMBINED + GAS_PER_LEVEL * h - GAS_PER_LEVEL * 4) + eoas * GAS_EOA;
         if (!warm) exec += GAS_FIRST_NONCE;
         if (_l2()) exec += GAS_L2 + GAS_L2_PER_TWO_BYTES * r.cdLen / 2;
+    }
+
+    /// The app's baseGas for this transaction, from its real calldata and the table's execution gas `exec` (with any
+    /// terms for the refund's receiver), covers what isn't the inner call, by at most `maxOver` percent
+    function _check(Run memory r, uint256 exec, uint256 maxOver) internal pure {
         exec += exec * MARGIN_PERCENT / 100;
         uint256 baseGas = 21_000 + r.cdStd + exec;
         uint256 rest = r.total - r.inner;
         console.log(string.concat("  the app's baseGas ", vm.toString(baseGas), " for ", vm.toString(rest)));
         assertGe(baseGas, rest, "the app's baseGas doesn't cover the transaction");
-        assertLe(baseGas * 100, rest * 115, "the app's baseGas is more than 15% over");
+        assertLe(baseGas * 100, rest * (100 + maxOver), "the app's baseGas is too far over");
     }
 
     function _log(Run memory r, uint256 combined, uint256 eoas, uint256 h, bool warm) internal pure {
@@ -220,6 +289,22 @@ abstract contract SafeRefundGasTest is CombinedOwnerBase {
 
     function test_measure_1_eoa_h4() public {
         _measure(1, 1, 4, true);
+    }
+
+    function test_measure_receiver_eth() public {
+        _measureReceiver(false, false);
+    }
+
+    function test_measure_receiver_eth_empty() public {
+        _measureReceiver(false, true);
+    }
+
+    function test_measure_receiver_token() public {
+        _measureReceiver(true, false);
+    }
+
+    function test_measure_receiver_token_empty() public {
+        _measureReceiver(true, true);
     }
 }
 
