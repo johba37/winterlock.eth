@@ -7,7 +7,7 @@ import { Refused } from './errors.ts'
 import * as p from './parse.ts'
 import { type Relayer, chainOf } from './relayer.ts'
 import type { Record } from './store.ts'
-import { currencyOf, leastPaidUsd } from './terms.ts'
+import { currencyOf, leastPaidUsd, weiToUsd } from './terms.ts'
 
 export async function handIn(r: Relayer, body: unknown): Promise<Record> {
   const b = p.obj(body)
@@ -34,9 +34,13 @@ export async function handIn(r: Relayer, body: unknown): Promise<Record> {
   if (tx.nonce < s.nonce) throw new Refused(`nonce ${tx.nonce} is used: the Safe is at ${s.nonce}`)
   if (r.store.waitingFor(c.id, s.address) >= r.config.limits.waitingPerSafe) throw new Refused('this Safe has as many transactions waiting as the relayer keeps', 429)
 
-  // a payment that can't cover the fee even with gas for free can never be sent
+  // a payment that can't cover the fee even with gas for free can never be sent; nor one that leaves
+  // out what the Safe owes for its setup
   const usd = await ethUsd(client, c)
-  if (leastPaidUsd(tx, currency, usd) < r.config.keepUsd) throw new Refused('the refund doesn’t cover this relayer’s fee: ask for a quote')
+  const debt = r.store.debtOf(c.id, s.address)
+  if (leastPaidUsd(tx, currency, usd) < r.config.keepUsd + weiToUsd(debt, usd)) {
+    throw new Refused(debt > 0n ? 'the refund doesn’t cover this relayer’s fee and the Safe’s setup, which the relayer paid for: ask for a quote' : 'the refund doesn’t cover this relayer’s fee: ask for a quote')
+  }
 
   if (tx.nonce === s.nonce) {
     const { price } = await gasPrice(client)
@@ -58,5 +62,5 @@ export async function handIn(r: Relayer, body: unknown): Promise<Record> {
 
   const fromBlock = block
   const reason = tx.nonce === s.nonce ? '' : `waiting for the Safe's nonce ${tx.nonce}`
-  return r.store.put({ id, chain: c.id, safe: s.address, tx, signatures, currency, status: 'waiting', reason, fromBlock })
+  return r.store.put({ id, chain: c.id, safe: s.address, tx, signatures, currency, status: 'waiting', reason, fromBlock, debt })
 }

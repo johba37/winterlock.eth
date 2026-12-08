@@ -30,6 +30,7 @@ import {
   zeroAddress,
 } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
+import * as admin from '../../app/src/wasm/admin.js'
 import * as wasm from '../../app/src/wasm/core.js'
 import { TEST_TOKEN_CODE } from '../../app/e2e/test-token.ts'
 import { ERC20_ABI, SAFE_ABI, type SafeTx, encodeForCore, execCalldata, pack } from '../../app/src/lib/safe.ts'
@@ -310,4 +311,94 @@ export class Member {
 /** Safe's signatures blob of these members' signatures of `tx`. */
 export function signatures(chainId: number, safe: Address, tx: SafeTx, members: Member[]): Hex {
   return pack(members.map((m) => ({ owner: m.owner, data: m.sign(chainId, safe, tx), contract: true })))
+}
+
+/**
+ * A member of the redesigned owner (AdminOwner): an admin key from a 12-word seed, held by the
+ * phone (android/testtool's `phone` example: cargo build --release -p winterlock-admin-tool
+ * --example phone), and this browser's device key in slot 1, put there by operation 1. Per Safe a
+ * key tree of the device key, which it enrols itself. Signs as the app does.
+ */
+export class AdminMember {
+  static readonly PHONE = resolve(REPO, 'target/release/examples/phone')
+  static available = () => existsSync(AdminMember.PHONE) && existsSync(resolve(REPO, 'app/src/wasm/admin_bg.wasm'))
+
+  readonly slot = 1
+  /** the operation that puts the device key in its slot: the owner's first */
+  readonly setting = 1
+  readonly adminSeed = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('hex')
+  readonly deviceSeed = crypto.getRandomValues(new Uint8Array(32))
+  readonly firstAdmin: { verifier: Address; key: Hex }
+  readonly owner: Address
+  readonly deviceKey: Hex
+  private readonly kept: Uint8Array
+  private trees = new Map<string, { root: Uint8Array; cache: Uint8Array; salt: Uint8Array; start: number; height: number; uses: Uint8Array[] }>()
+
+  constructor() {
+    adminWasm()
+    const read = JSON.parse(admin.readAdminKey(this.phone('setup')[0]))
+    if (!read.ownerMatches) throw new Error('the phone’s owner doesn’t follow from its key')
+    this.firstAdmin = { verifier: getAddress(read.verifier), key: read.key }
+    this.owner = getAddress(read.owner)
+    const k = build(wasm.KeyBuilder.device(this.deviceSeed))
+    this.deviceKey = toHex(k.public_key())
+    this.kept = k.kept_leaves()
+  }
+
+  /** The phone: `setup`, or `sign` with a request on stdin. The seed goes in the environment. */
+  private phone(what: 'setup' | 'sign', input = ''): string[] {
+    const out = spawnSync(AdminMember.PHONE, [what], { env: { PATH: process.env.PATH, ADMIN_SEED: this.adminSeed }, input, encoding: 'utf8' })
+    if (out.status !== 0) throw new Error(`the phone exited ${out.status}: ${out.stderr}`)
+    return out.stdout.trim().split('\n')
+  }
+
+  /** Operation 1, signed on the phone: slot 1 holds the device key. */
+  setSlotCall(): Hex {
+    const verifierF = toHex(wasm.admin_contracts().slice(20))
+    const request = admin.makeRequest(this.owner, '1', 'set', this.slot, verifierF, this.deviceKey, false)
+    const answer = new admin.Answer()
+    for (const part of this.phone('sign', request)) if (JSON.parse(answer.take(part)).done) break
+    return JSON.parse(answer.call()).call
+  }
+
+  /** A new key tree for `safe` and its enroll call, signed by the device key. The member signs with
+   * the last tree made: one made after the enrolled one is never enrolled. */
+  enrollCall(chainId: number, safe: Address, height = 4, start = 0): Hex {
+    const salt = crypto.getRandomValues(new Uint8Array(32))
+    const tb = wasm.TreeBuilder.admin(this.deviceSeed, BigInt(chainId), bytes(this.owner), bytes(safe), this.slot, this.setting, BigInt(start), salt, height)
+    const cache = build(tb) as Uint8Array
+    const root = wasm.tree_root(cache)
+    const key = wasm.StatelessKey.device_from_cache(this.deviceSeed, this.kept, bytes(this.deviceKey))
+    const call = key.admin_enroll_call(BigInt(chainId), bytes(this.owner), bytes(safe), this.slot, this.setting, root, height, BigInt(start))
+    this.trees.set(safe.toLowerCase(), { root, cache, salt, start, height, uses: [] })
+    return toHex(call)
+  }
+
+  /** What the app asks the relayer for: the owner's first setup for `safe`. */
+  setupRequest(chainId: number, safe: Address, height = 4) {
+    return { chainId, safe, firstAdmin: this.firstAdmin, operations: [this.setSlotCall()], enroll: this.enrollCall(chainId, safe, height) }
+  }
+
+  /** The owner's signature data for `tx` of `safe`. */
+  sign(chainId: number, safe: Address, tx: SafeTx): Uint8Array {
+    const t = this.trees.get(safe.toLowerCase())
+    if (!t) throw new Error('no key tree for that Safe')
+    const enc = encodeForCore(tx)
+    const hash = wasm.safe_tx_hash(BigInt(chainId), bytes(safe), enc)
+    const all = () => Uint8Array.from(t.uses.flatMap((u) => [...u]))
+    const pick = wasm.pick_use(BigInt(chainId), bytes(safe), t.root, BigInt(t.start), t.height, tx.nonce, hash, all())
+    if (pick[1] === 0) {
+      const use = new Uint8Array(40)
+      use.set(pick.slice(2, 10), 0)
+      use.set(hash, 8)
+      t.uses.push(use)
+    }
+    return wasm.admin_sign_transaction(this.deviceSeed, BigInt(chainId), bytes(this.owner), bytes(safe), this.slot, this.setting, BigInt(t.start), t.salt, t.cache, all(), enc)
+  }
+}
+
+let adminLoaded = false
+function adminWasm() {
+  if (!adminLoaded) admin.initSync({ module: readFileSync(resolve(REPO, 'app/src/wasm/admin_bg.wasm')) })
+  adminLoaded = true
 }

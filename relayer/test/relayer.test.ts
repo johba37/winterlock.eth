@@ -8,7 +8,7 @@ import { type Address, type Hex, encodeFunctionData, getAddress, parseEther, zer
 import { privateKeyToAccount } from 'viem/accounts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ERC20_ABI, type SafeTx } from '../../app/src/lib/safe.ts'
-import { type Config, DEFAULT_LIMITS, MAINNET_RULES } from '../src/config.ts'
+import { type Config, DEFAULT_LIMITS, DEFAULT_SETUP, MAINNET_RULES } from '../src/config.ts'
 import { handIn } from '../src/handin.ts'
 import * as p from '../src/parse.ts'
 import { type Quote, quote } from '../src/quote.ts'
@@ -64,6 +64,7 @@ beforeAll(async () => {
     maxWaitSeconds: 3600,
     trustProxy: false,
     limits: { ...DEFAULT_LIMITS, quotesPerSafe: 1000, quotesPerIp: 1000, handInsPerIp: 1000, handInsPerSafe: 1000 },
+    setup: DEFAULT_SETUP,
     chains: new Map([
       [chainId, { id: chainId, name: 'local', rpcUrl: chain.url, usdc: chain.contracts.token, ethUsd: { fixed: ETH_USD }, simulator: chain.contracts.simulator, gasRules: MAINNET_RULES, pollMs: 50 }],
     ]),

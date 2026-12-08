@@ -1,5 +1,7 @@
 // The transactions handed in, in SQLite (Node's own node:sqlite): one row per SafeTx hash, which
-// is unique across chains and Safes since the chain and the Safe are in its domain.
+// is unique across chains and Safes since the chain and the Safe are in its domain. And the first
+// setups of members' owners the relayer paid for (setup.ts): their gas is the Safe's debt, which
+// its next transaction through the relayer pays back.
 
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
@@ -34,6 +36,34 @@ export interface Record {
   gasCost?: bigint
   /** someone else's transaction executed it */
   elsewhere?: boolean
+  /** the Safe's debt for setups, in wei, that its refund also pays: settled when it is included */
+  debt: bigint
+  createdAt: number
+  updatedAt: number
+}
+
+export interface SetupRecord {
+  /** keccak256(chain id ‖ the transaction's data) */
+  id: Hex
+  chain: number
+  owner: Address
+  safe: Address
+  /** Multicall3's aggregate3 of the calls: the owner's creation if needed, its operations, the enrolment */
+  data: Hex
+  /** the gas it took at the request */
+  gas: bigint
+  status: Status
+  reason: string
+  /** every transaction sent for it, the last the current one; one of them is included */
+  txHashes: Hex[]
+  senderNonce?: number
+  maxFee?: bigint
+  tip?: bigint
+  sentAt?: number
+  /** what the gas cost once included: the Safe's debt until paid */
+  gasCost?: bigint
+  /** the transaction (its SafeTx hash) whose refund paid the debt */
+  paidBy?: Hex
   createdAt: number
   updatedAt: number
 }
@@ -91,7 +121,32 @@ export class Store {
       );
       CREATE INDEX IF NOT EXISTS by_status ON transactions (chain, status, created_at);
       CREATE INDEX IF NOT EXISTS by_safe ON transactions (chain, safe, status);
+      CREATE TABLE IF NOT EXISTS setups (
+        id TEXT PRIMARY KEY,
+        chain INTEGER NOT NULL,
+        owner TEXT NOT NULL,
+        safe TEXT NOT NULL,
+        data TEXT NOT NULL,
+        gas TEXT NOT NULL,
+        status TEXT NOT NULL,
+        reason TEXT NOT NULL DEFAULT '',
+        tx_hashes TEXT NOT NULL DEFAULT '[]',
+        sender_nonce INTEGER,
+        max_fee TEXT,
+        tip TEXT,
+        sent_at INTEGER,
+        gas_cost TEXT,
+        paid_by TEXT,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS setups_by_status ON setups (chain, status, created_at);
+      CREATE INDEX IF NOT EXISTS setups_by_owner ON setups (chain, owner, status);
+      CREATE INDEX IF NOT EXISTS setups_by_safe ON setups (chain, safe, status);
     `)
+    // a database from before setups: its transactions owe nothing
+    const cols = this.db.prepare('PRAGMA table_info(transactions)').all() as { name: string }[]
+    if (!cols.some((c) => c.name === 'debt')) this.db.exec("ALTER TABLE transactions ADD COLUMN debt TEXT NOT NULL DEFAULT '0'")
   }
 
   close() {
@@ -108,10 +163,10 @@ export class Store {
     this.db
       .prepare(
         `INSERT OR REPLACE INTO transactions
-          (id, chain, safe, nonce, tx, signatures, currency, status, reason, from_block, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, chain, safe, nonce, tx, signatures, currency, status, reason, from_block, debt, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(r.id.toLowerCase(), r.chain, r.safe, r.tx.nonce.toString(), txToJson(r.tx), r.signatures, r.currency, r.status, r.reason, r.fromBlock.toString(), now, now)
+      .run(r.id.toLowerCase(), r.chain, r.safe, r.tx.nonce.toString(), txToJson(r.tx), r.signatures, r.currency, r.status, r.reason, r.fromBlock.toString(), r.debt.toString(), now, now)
     return this.get(r.id)!
   }
 
@@ -146,6 +201,93 @@ export class Store {
     const row = this.db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE chain = ? AND safe = ? AND status IN ('waiting', 'sent')").get(chain, getAddress(safe)) as { n: number }
     return Number(row.n)
   }
+
+  // --- setups ---
+
+  getSetup(id: Hex): SetupRecord | undefined {
+    const row = this.db.prepare('SELECT * FROM setups WHERE id = ?').get(id.toLowerCase())
+    return row ? setupFromRow(row) : undefined
+  }
+
+  /** A new setup, or a refused one asked for again. */
+  putSetup(r: Pick<SetupRecord, 'id' | 'chain' | 'owner' | 'safe' | 'data' | 'gas'>, now = Date.now()): SetupRecord {
+    this.db
+      .prepare(
+        `INSERT OR REPLACE INTO setups (id, chain, owner, safe, data, gas, status, reason, tx_hashes, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, 'waiting', '', '[]', ?, ?)`,
+      )
+      .run(r.id.toLowerCase(), r.chain, getAddress(r.owner), getAddress(r.safe), r.data, r.gas.toString(), now, now)
+    return this.getSetup(r.id)!
+  }
+
+  updateSetup(id: Hex, u: Partial<Pick<SetupRecord, 'status' | 'reason' | 'txHashes' | 'senderNonce' | 'maxFee' | 'tip' | 'sentAt' | 'gasCost'>>, now = Date.now()) {
+    const cols: string[] = []
+    const vals: (string | number | null)[] = []
+    const set = (c: string, v: string | number | null) => {
+      cols.push(`${c} = ?`)
+      vals.push(v)
+    }
+    if (u.status !== undefined) set('status', u.status)
+    if (u.reason !== undefined) set('reason', u.reason)
+    if (u.txHashes !== undefined) set('tx_hashes', JSON.stringify(u.txHashes))
+    if (u.senderNonce !== undefined) set('sender_nonce', u.senderNonce)
+    if (u.maxFee !== undefined) set('max_fee', u.maxFee.toString())
+    if (u.tip !== undefined) set('tip', u.tip.toString())
+    if (u.sentAt !== undefined) set('sent_at', u.sentAt)
+    if (u.gasCost !== undefined) set('gas_cost', u.gasCost.toString())
+    set('updated_at', now)
+    this.db.prepare(`UPDATE setups SET ${cols.join(', ')} WHERE id = ?`).run(...vals, id.toLowerCase())
+  }
+
+  /** The owner's setup on a chain that isn't refused: the relayer pays for one. */
+  setupOf(chain: number, owner: Address): SetupRecord | undefined {
+    const row = this.db.prepare("SELECT * FROM setups WHERE chain = ? AND owner = ? AND status != 'refused' ORDER BY created_at LIMIT 1").get(chain, getAddress(owner))
+    return row ? setupFromRow(row) : undefined
+  }
+
+  /** Setups asked for since `since` (ms) on any chain and not refused, for the daily limit. */
+  setupsSince(since: number): number {
+    const row = this.db.prepare("SELECT COUNT(*) AS n FROM setups WHERE created_at >= ? AND status != 'refused'").get(since) as { n: number }
+    return Number(row.n)
+  }
+
+  setupsWithStatus(chain: number, status: Status): SetupRecord[] {
+    return this.db.prepare('SELECT * FROM setups WHERE chain = ? AND status = ? ORDER BY created_at, id').all(chain, status).map(setupFromRow)
+  }
+
+  /** What the Safe owes for setups on a chain, in wei: their gas, until a transaction's refund pays it. */
+  debtOf(chain: number, safe: Address): bigint {
+    const rows = this.db.prepare("SELECT gas_cost FROM setups WHERE chain = ? AND safe = ? AND status = 'included' AND paid_by IS NULL").all(chain, getAddress(safe)) as { gas_cost: string | null }[]
+    return rows.reduce((a, r) => a + BigInt(r.gas_cost ?? 0), 0n)
+  }
+
+  /** The Safe's debt paid by transaction `by`. */
+  settleDebt(chain: number, safe: Address, by: Hex, now = Date.now()) {
+    this.db.prepare("UPDATE setups SET paid_by = ?, updated_at = ? WHERE chain = ? AND safe = ? AND status = 'included' AND paid_by IS NULL").run(by.toLowerCase(), now, chain, getAddress(safe))
+  }
+}
+
+function setupFromRow(row: unknown): SetupRecord {
+  const r = row as { [k: string]: string | number | null }
+  return {
+    id: r.id as Hex,
+    chain: Number(r.chain),
+    owner: getAddress(r.owner as string),
+    safe: getAddress(r.safe as string),
+    data: r.data as Hex,
+    gas: BigInt(r.gas as string),
+    status: r.status as Status,
+    reason: (r.reason as string) ?? '',
+    txHashes: JSON.parse((r.tx_hashes as string) ?? '[]'),
+    senderNonce: r.sender_nonce === null ? undefined : Number(r.sender_nonce),
+    maxFee: big(r.max_fee),
+    tip: big(r.tip),
+    sentAt: r.sent_at === null ? undefined : Number(r.sent_at),
+    gasCost: big(r.gas_cost),
+    paidBy: (r.paid_by as Hex | null) ?? undefined,
+    createdAt: Number(r.created_at),
+    updatedAt: Number(r.updated_at),
+  }
 }
 
 function fromRow(row: unknown): Record {
@@ -169,6 +311,7 @@ function fromRow(row: unknown): Record {
     payment: big(r.payment),
     gasCost: big(r.gas_cost),
     elsewhere: r.elsewhere === null ? undefined : r.elsewhere === 1,
+    debt: BigInt((r.debt as string | null) ?? 0),
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at),
   }

@@ -8,7 +8,7 @@ import { type Address, type Hex, encodeFunctionData, getAddress, parseEther } fr
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ERC20_ABI } from '../../app/src/lib/safe.ts'
-import { type Config, DEFAULT_LIMITS, KNOWN_CHAINS, MAINNET_RULES, SEPOLIA_RULES } from '../src/config.ts'
+import { type Config, DEFAULT_LIMITS, DEFAULT_SETUP, KNOWN_CHAINS, MAINNET_RULES, SEPOLIA_RULES } from '../src/config.ts'
 import { handIn } from '../src/handin.ts'
 import * as p from '../src/parse.ts'
 import { type Quote, quote } from '../src/quote.ts'
@@ -44,6 +44,7 @@ describe.skipIf(!FORK)('on a fork of Sepolia', () => {
       maxWaitSeconds: 3600,
       trustProxy: false,
       limits: { ...DEFAULT_LIMITS, quotesPerSafe: 1000, handInsPerSafe: 1000 },
+      setup: DEFAULT_SETUP,
       // on Osaka, mainnet's rules; on anvil's Amsterdam (its default for Sepolia's chain id), Sepolia's
       chains: new Map([[chainId, { ...sepolia, rpcUrl: chain.url, pollMs: 50, gasRules: HARDFORK === 'osaka' ? MAINNET_RULES : SEPOLIA_RULES }]]),
     }
