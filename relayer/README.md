@@ -58,7 +58,7 @@ At the quote: the Safe has at least one combined owner of a pinned build (`expos
 
 At the hand-in: the refund pays this relayer (receiver, gas price 1, USDC or ETH); at least the fee is sure (`baseGas`); `execTransaction` succeeds and its inner call too, simulated at the latest block from the sending account at today's gas price. A later nonce than the Safe's: its signatures are checked with Safe's `checkSignatures`, and it waits for its turn.
 
-Before sending: it is the Safe's next nonce, it still executes, and the least it pays covers today's gas and what the relayer keeps (`RELAYER_KEEP_USD`). Otherwise it waits; the relayer never asks anyone to sign again, since a nonce has only two one-time keys. After `RELAYER_MAX_WAIT_SECONDS` it is given up.
+Before sending: it is the Safe's next nonce, it still executes, and the least it pays covers today's gas and what the relayer keeps (`RELAYER_KEEP_USD`). Otherwise it waits; the relayer never asks anyone to sign again, since a nonce has only two one-time keys. After `RELAYER_MAX_WAIT_SECONDS` (7 days) the relayer stops trying and marks it refused. That cancels nothing: a signed Safe transaction has no end date, and anyone can still send it. Only another transaction at the same nonce takes it back.
 
 ## What can go wrong
 

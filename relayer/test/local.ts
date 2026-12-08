@@ -112,8 +112,8 @@ export class LocalChain {
 
   /** anvil on a fork of Sepolia at `url`, on mainnet's rules (Osaka): the real Safe v1.4.1 release,
    * the pinned owner contracts as deployed there, and Circle's USDC as the token. */
-  static async fork(url: string): Promise<LocalChain> {
-    const c = await LocalChain.spawn(['--fork-url', url, '--hardfork', 'osaka'])
+  static async fork(url: string, hardfork = process.env.RELAYER_FORK_HARDFORK ?? 'osaka'): Promise<LocalChain> {
+    const c = await LocalChain.spawn(['--fork-url', url, '--hardfork', hardfork])
     c.contracts = { ...SEPOLIA }
     return c
   }

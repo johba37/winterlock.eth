@@ -8,7 +8,7 @@ import { type Address, type Hex, encodeFunctionData, getAddress, parseEther, zer
 import { privateKeyToAccount } from 'viem/accounts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ERC20_ABI, type SafeTx } from '../../app/src/lib/safe.ts'
-import { type Config, DEFAULT_LIMITS } from '../src/config.ts'
+import { type Config, DEFAULT_LIMITS, MAINNET_RULES } from '../src/config.ts'
 import { handIn } from '../src/handin.ts'
 import * as p from '../src/parse.ts'
 import { type Quote, quote } from '../src/quote.ts'
@@ -65,7 +65,7 @@ beforeAll(async () => {
     trustProxy: false,
     limits: { ...DEFAULT_LIMITS, quotesPerSafe: 1000, quotesPerIp: 1000, handInsPerIp: 1000, handInsPerSafe: 1000 },
     chains: new Map([
-      [chainId, { id: chainId, name: 'local', rpcUrl: chain.url, usdc: chain.contracts.token, ethUsd: { fixed: ETH_USD }, simulator: chain.contracts.simulator, pollMs: 50 }],
+      [chainId, { id: chainId, name: 'local', rpcUrl: chain.url, usdc: chain.contracts.token, ethUsd: { fixed: ETH_USD }, simulator: chain.contracts.simulator, gasRules: MAINNET_RULES, pollMs: 50 }],
     ]),
   }
   r = relayer(config)
@@ -138,7 +138,7 @@ describe('a Safe whose only owner is a Winterlock owner', () => {
     const q = await quote(r, { chainId, safe, to: chain.contracts.token, data: transfer(RECIPIENT, 1n) })
     const sigs = signatures(chainId, safe, txOf(q), [member])
     const raised = { ...q.safeTx, baseGas: (BigInt(q.safeTx.baseGas) + 1n).toString() }
-    await expect(handIn(r, { chainId, safe, safeTx: raised, signatures: sigs })).rejects.toThrow(/GS02[46]/)
+    await expect(handIn(r, { chainId, safe, safeTx: raised, signatures: sigs })).rejects.toThrow(/GS024/)
   })
 
   it('refuses terms that aren’t its own', async () => {

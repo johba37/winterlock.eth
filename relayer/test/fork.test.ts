@@ -8,7 +8,7 @@ import { type Address, type Hex, encodeFunctionData, getAddress, parseEther } fr
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ERC20_ABI } from '../../app/src/lib/safe.ts'
-import { type Config, DEFAULT_LIMITS, KNOWN_CHAINS } from '../src/config.ts'
+import { type Config, DEFAULT_LIMITS, KNOWN_CHAINS, MAINNET_RULES, SEPOLIA_RULES } from '../src/config.ts'
 import { handIn } from '../src/handin.ts'
 import * as p from '../src/parse.ts'
 import { type Quote, quote } from '../src/quote.ts'
@@ -17,6 +17,7 @@ import { Sender } from '../src/sender.ts'
 import { ANVIL_KEYS, LocalChain, Member, signatures } from './local.ts'
 
 const FORK = process.env.RELAYER_FORK_URL
+const HARDFORK = process.env.RELAYER_FORK_HARDFORK ?? 'osaka'
 const RECIPIENT = getAddress('0x000000000000000000000000000000000000bEEF')
 const USDC = (dollars: number) => BigInt(Math.round(dollars * 1e6))
 
@@ -29,7 +30,7 @@ describe.skipIf(!FORK)('on a fork of Sepolia', () => {
   const rows: string[] = []
 
   beforeAll(async () => {
-    chain = await LocalChain.fork(FORK!)
+    chain = await LocalChain.fork(FORK!, HARDFORK)
     chainId = await chain.client.getChainId()
     const sepolia = KNOWN_CHAINS.find((c) => c.id === 11155111)!
     const config: Config = {
@@ -43,14 +44,15 @@ describe.skipIf(!FORK)('on a fork of Sepolia', () => {
       maxWaitSeconds: 3600,
       trustProxy: false,
       limits: { ...DEFAULT_LIMITS, quotesPerSafe: 1000, handInsPerSafe: 1000 },
-      chains: new Map([[chainId, { ...sepolia, rpcUrl: chain.url, pollMs: 50 }]]),
+      // on Osaka, mainnet's rules; on anvil's Amsterdam (its default for Sepolia's chain id), Sepolia's
+      chains: new Map([[chainId, { ...sepolia, rpcUrl: chain.url, pollMs: 50, gasRules: HARDFORK === 'osaka' ? MAINNET_RULES : SEPOLIA_RULES }]]),
     }
     r = relayer(config)
     sender = new Sender(r, r.chains.get(chainId)!, { log: () => {} })
   }, 600_000)
 
   afterAll(() => {
-    console.log(['quoted gas | used | used ÷ quoted | paid ÷ total | case', ...rows].join('\n'))
+    console.log([`on ${HARDFORK}: quoted gas | used | used ÷ quoted | paid ÷ total | case`, ...rows].join('\n'))
     r?.store.close()
     chain?.stop()
   })
@@ -68,6 +70,8 @@ describe.skipIf(!FORK)('on a fork of Sepolia', () => {
     const quoted = BigInt(q.estimate.gas)
     rows.push(`${quoted} | ${receipt.gasUsed} | ${pct(receipt.gasUsed, quoted)} | ${pct(done.payment!, BigInt(q.total))} | ${what}`)
     expect(done.payment!).toBeLessThanOrEqual(BigInt(q.total))
+    // the estimate covers the gas itself: twice the price is room for the price only
+    expect(receipt.gasUsed, what).toBeLessThanOrEqual(quoted)
     return q
   }
 

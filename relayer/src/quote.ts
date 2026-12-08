@@ -9,20 +9,38 @@ import { type Address, decodeFunctionData, isAddressEqual, zeroAddress } from 'v
 import { baseGasFor } from '../../app/src/lib/refund-gas.ts'
 import { ERC20_ABI, type SafeTx, batchCalls, formatUnits } from '../../app/src/lib/safe.ts'
 import { type SafeState, ethUsd, gasPrice, readSafe, safeTxHash, simulateInner, tokenBalance } from './chain.ts'
+import type { GasRules } from './config.ts'
 import { Refused } from './errors.ts'
 import * as p from './parse.ts'
 import { type Relayer, chainOf } from './relayer.ts'
 import { type Currency, ETH_DECIMALS, USD_DECIMALS, fieldsFor, mostPaid, totalFor } from './terms.ts'
 
 /**
- * What a refund adds to the gas table's, which counts one in ETH to an account that holds ETH
- * (refund-gas.ts): measured on a fork of Sepolia (test/fork.test.ts, 2026-12-08).
- * - usdc: a refund in USDC (FiatToken behind its proxy) whose contracts the inner call didn't
- *   touch, to a fee account that holds USDC;
- * - usdcFirst: the fee account's USDC balance going from zero (a new storage value);
- * - ethFirst: an ETH refund to a fee account that holds no ETH (a new account, EIP-161's empty).
+ * What a refund in USDC adds to the gas table's, which counts one in ETH to an account that holds
+ * ETH (refund-gas.ts): FiatToken behind its proxy, cold, to a fee account that holds USDC; measured
+ * on a fork of Sepolia on Osaka (test/fork.test.ts, 2026-12-08: +17,391).
  */
-export const REFUND_EXTRA_GAS = { usdc: 17_400n, usdcFirst: 17_100n, ethFirst: 25_000n }
+export const USDC_REFUND_GAS = 17_400n
+
+/** The table's own count for a Safe's first nonce (refund-gas.ts, GAS.firstNonce). */
+const TABLE_FIRST_NONCE = 17_100n
+
+/**
+ * The gas a transaction will use, besides what the table counts: a refund in USDC, the chain's
+ * rules for new state (the Safe's first nonce, the fee account's first USDC or ETH), and its
+ * rules for the rest.
+ */
+export function gasEstimate(
+  tableGas: bigint,
+  callGas: bigint,
+  o: { currency: Currency; firstNonce: boolean; feeAccountHas: { usdc: bigint; eth: bigint }; rules: GasRules },
+): bigint {
+  let gas = tableGas + callGas
+  if (o.firstNonce) gas += o.rules.newSlot - TABLE_FIRST_NONCE
+  if (o.currency === 'USDC') gas += USDC_REFUND_GAS + (o.feeAccountHas.usdc === 0n ? o.rules.newSlot : 0n)
+  else if (o.feeAccountHas.eth === 0n) gas += o.rules.newAccount
+  return (gas * o.rules.percent + 99n) / 100n
+}
 
 /** safeTxGas: what the inner call gets, with room for a chain that changed since the quote. */
 export const safeTxGasFor = (inner: bigint) => inner + inner / 2n + 10_000n
@@ -124,9 +142,7 @@ export async function quote(r: Relayer, body: unknown): Promise<Quote> {
     // a baseGas of about the size it will have, for the calldata's cost
     const draft: SafeTx = { ...inner, safeTxGas, baseGas: currency === 'USDC' ? 0xfffffn : 0xffffffffffffn, gasPrice: 1n, gasToken: token, refundReceiver: r.config.feeAccount, nonce }
     const outside = baseGasFor(draft, safe, signers.map((o) => ({ owner: o.address, kind: o.kind })), { l2: s.l2, firstNonce: nonce === 0n, receiverSends: false, inner: sim.estimate })
-    const extra =
-      currency === 'USDC' ? REFUND_EXTRA_GAS.usdc + (balances[2] === 0n ? REFUND_EXTRA_GAS.usdcFirst : 0n) : balances[3] === 0n ? REFUND_EXTRA_GAS.ethFirst : 0n
-    const gas = outside + sim.estimate + extra
+    const gas = gasEstimate(outside, sim.estimate, { currency, firstNonce: nonce === 0n, feeAccountHas: { usdc: balances[2], eth: balances[3] }, rules: c.gasRules })
     const t = totalFor(gas, price.price, usd, currency, r.config.pricing)
     const tx: SafeTx = { ...inner, ...fieldsFor(t.total, safeTxGas, token, r.config.feeAccount), nonce }
     const most = mostPaid(tx)

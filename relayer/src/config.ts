@@ -4,6 +4,28 @@
 import { type Address, type Hex, getAddress, isAddress, isHex } from 'viem'
 import type { Pricing } from './terms.ts'
 
+/**
+ * What a chain's rules charge where they differ from the gas table's (Prague, refund-gas.ts):
+ * - percent: the estimate as a whole, for execution that costs more;
+ * - newSlot: a storage value from zero (a Safe's first nonce, the fee account's first USDC);
+ * - newAccount: value sent to an empty account (the first ETH refund to an empty fee account).
+ */
+export interface GasRules {
+  percent: bigint
+  newSlot: bigint
+  newAccount: bigint
+}
+
+/** Mainnet's rules (Prague, Osaka), as the table and forks of Sepolia on Osaka show them. */
+export const MAINNET_RULES: GasRules = { percent: 100n, newSlot: 17_100n, newAccount: 25_000n }
+
+/**
+ * Sepolia's Glamsterdam as anvil 1.9 runs Amsterdam on a fork of Sepolia (test/fork.test.ts,
+ * 2026-12-08): new state costs several times more; the rest up to 10% more. Not yet checked
+ * against Sepolia itself.
+ */
+export const SEPOLIA_RULES: GasRules = { percent: 108n, newSlot: 98_000n, newAccount: 184_000n }
+
 export interface ChainConfig {
   id: number
   name: string
@@ -14,6 +36,7 @@ export interface ChainConfig {
   ethUsd: { feed: Address; maxAgeSeconds: number } | { fixed: bigint }
   /** Safe v1.4.1's SimulateTxAccessor, which measures a transaction's inner call as the Safe does */
   simulator: Address
+  gasRules: GasRules
   /** How often the sender looks at the chain, in milliseconds */
   pollMs: number
 }
@@ -41,7 +64,8 @@ export interface Config {
   pricing: Pricing
   /** what the least payment must leave after the gas, in millionths of a dollar, for the relayer to send */
   keepUsd: bigint
-  /** how long a transaction may wait before it is given up, in seconds */
+  /** how long the relayer keeps trying to send a waiting transaction, in seconds; stopping cancels
+   * nothing: only another transaction at its nonce does */
   maxWaitSeconds: number
   /** whether X-Forwarded-For names the client (only behind a proxy of our own) */
   trustProxy: boolean
@@ -62,6 +86,7 @@ export const KNOWN_CHAINS: Omit<ChainConfig, 'rpcUrl'>[] = [
     // Chainlink's ETH/USD on Sepolia (its last answer was 53 minutes old when read on 2026-12-08)
     ethUsd: { feed: '0x694AA1769357215DE4FAC081bf1f309aDC325306', maxAgeSeconds: 3 * 3600 },
     simulator: SIMULATOR_141,
+    gasRules: SEPOLIA_RULES,
     pollMs: 6_000,
   },
 ]

@@ -94,7 +94,11 @@ export class Sender {
     const { config, sender, store } = this.r
     const now = this.o.now()
     if (now - rec.createdAt > config.maxWaitSeconds * 1000) {
-      this.refuse(rec, `gave up after waiting ${Math.round(config.maxWaitSeconds / 3600)} hours: ${rec.reason || 'it could not be sent'}`)
+      const hours = Math.round(config.maxWaitSeconds / 3600)
+      this.refuse(
+        rec,
+        `the relayer stopped trying after ${hours} hours (${rec.reason || 'it could not be sent'}). This cancels nothing: the signed transaction has no end date, and anyone can still send it until the Safe uses nonce ${rec.tx.nonce} for another transaction`,
+      )
       return false
     }
     const s = await readSafe(client, rec.safe)
