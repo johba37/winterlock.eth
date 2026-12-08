@@ -136,7 +136,10 @@ export async function quote(r: Relayer, body: unknown): Promise<Quote> {
     const outside = baseGasFor(draft, safe, signers.map((o) => ({ owner: o.address, kind: o.kind })), { l2: s.l2, firstNonce, receiverSends: false, inner: sim.estimate, receiverEmpty })
     const gas = gasEstimate(outside, sim.estimate, { token: currency === 'USDC', firstNonce, receiverEmpty, rules: c.gasRules })
     const t = totalFor(gas, price.price, usd, currency, r.config.pricing)
-    const tx: SafeTx = { ...inner, ...fieldsFor(t.total, safeTxGas, token, r.config.feeAccount), nonce }
+    // what baseGas holds even if the call uses no gas: the fee and the gas besides the call
+    const outer = gasEstimate(outside, 0n, { token: currency === 'USDC', firstNonce, receiverEmpty, rules: c.gasRules })
+    const least = totalFor(outer, price.price, usd, currency, r.config.pricing).total
+    const tx: SafeTx = { ...inner, ...fieldsFor(t.total, safeTxGas, token, r.config.feeAccount, least), nonce }
     const most = mostPaid(tx)
     const enough = currency === 'USDC' ? balances[0] >= out.usdc + most : balances[1] >= out.eth + most
     return { currency, token, gas, fee: t.fee, tx, most, enough }

@@ -182,6 +182,26 @@ describe('a Safe whose only owner is a Winterlock owner', () => {
     expect((await until(rec.id, 'sent')).status).toBe('included')
   })
 
+  it('keeps its fee where gas costs next to nothing in dollars: the total is then the fee and safeTxGas’s units', async () => {
+    // ETH at a cent, so gas costs next to nothing in USDC, as on Sepolia: safeTxGas's units at 1 unit
+    // per gas outweigh the gas part, and the total less safeTxGas would fall below the fee
+    const chainConfig = { ...r.chains.get(chainId)!.config, ethUsd: { fixed: 1_000_000n } }
+    const cheap = relayer({ ...r.config, db: ':memory:', chains: new Map([[chainId, chainConfig]]) }, new Map([[chainId, chain.client]]))
+    const s = new Sender(cheap, cheap.chains.get(chainId)!, { log: () => {} })
+    const q = await quote(cheap, { chainId, safe, to: RECIPIENT, data: '0x' })
+    const tx = txOf(q)
+    expect(q.currency).toBe('USDC')
+    expect(tx.baseGas).toBeGreaterThanOrEqual(500_000n)
+    expect(BigInt(q.total)).toBe(tx.baseGas + tx.safeTxGas)
+    const rec = await handIn(cheap, { chainId, safe, safeTx: q.safeTx, signatures: signatures(chainId, safe, tx, [member]) })
+    for (let i = 0; i < 6 && cheap.store.get(rec.id)!.status !== 'included'; i++) await s.tick()
+    const done = cheap.store.get(rec.id)!
+    cheap.store.close()
+    expect(done.status, done.reason).toBe('included')
+    expect(done.payment!).toBeGreaterThanOrEqual(500_000n)
+    expect(done.payment!).toBeLessThanOrEqual(BigInt(q.total))
+  })
+
   it('holds a later nonce until its turn', async () => {
     const n = await chain.nonce(safe)
     const q1 = await quote(r, { chainId, safe, to: RECIPIENT, data: '0x', nonce: (n + 1n).toString() })

@@ -96,12 +96,25 @@ export class LocalChain {
   readonly wallets: WalletClient[]
   contracts!: Contracts
   private constructor(
-    readonly port: number,
-    private readonly proc: ChildProcess,
+    url: string,
+    private readonly proc: ChildProcess | null,
+    keys: readonly Hex[] = ANVIL_KEYS,
   ) {
-    this.url = `http://127.0.0.1:${port}`
+    this.url = url
     this.client = createPublicClient({ transport: http(this.url, { timeout: 60_000 }) }) as PublicClient
-    this.wallets = ANVIL_KEYS.map((k) => createWalletClient({ transport: http(this.url, { timeout: 60_000 }), account: privateKeyToAccount(k) }))
+    this.wallets = keys.map((k) => createWalletClient({ transport: http(this.url, { timeout: 60_000 }), account: privateKeyToAccount(k) }))
+  }
+
+  /** A real chain (Sepolia) at `url`, with `key`'s funded account as the deployer: nothing is spawned
+   * or written directly, and every transaction costs real (test) ETH. */
+  static live(url: string, key: Hex): LocalChain {
+    const c = new LocalChain(url, null, [key])
+    c.contracts = { ...SEPOLIA }
+    return c
+  }
+
+  get live(): boolean {
+    return this.proc === null
   }
 
   /** A fresh anvil with the contracts deployed. */
@@ -122,7 +135,7 @@ export class LocalChain {
   private static async spawn(args: string[]): Promise<LocalChain> {
     const port = await freePort()
     const proc = spawn(foundryTool('anvil'), ['--port', String(port), '--silent', ...args], { stdio: 'ignore' })
-    const c = new LocalChain(port, proc)
+    const c = new LocalChain(`http://127.0.0.1:${port}`, proc)
     for (let i = 0; ; i++) {
       try {
         await c.client.getChainId()
@@ -138,7 +151,7 @@ export class LocalChain {
   }
 
   stop() {
-    this.proc.kill()
+    this.proc?.kill()
   }
 
   get deployer(): WalletClient {
@@ -193,10 +206,11 @@ export class LocalChain {
     return getAddress(result)
   }
 
-  /** Gives `to` `amount` of the token: the test token's deployer sends it; on a fork, the token's
-   * balance mapping is written directly (its slot found by trying). */
+  /** Gives `to` `amount` of the token: the deployer sends it (the test token's deployer, or on a real
+   * chain the funded account); on a fork, the token's balance mapping is written directly (its slot
+   * found by trying). */
   async tokens(to: Address, amount: bigint) {
-    if (this.contracts.token !== SEPOLIA.token) {
+    if (this.live || this.contracts.token !== SEPOLIA.token) {
       await this.send(this.deployer, this.contracts.token, encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [to, amount] }))
       return
     }
@@ -257,7 +271,8 @@ export class Member {
     this.owner = getAddress(toHex(this.main.owner()))
   }
 
-  /** Builds and enrols a key tree for `safe` (the first creates the owner), sent by the deployer. */
+  /** Builds and enrols a key tree for `safe` (the first creates the owner), sent by the deployer. The
+   * app's trees are of height 10 (flows.ts, TREE_HEIGHT), which the quote assumes. */
   async enrol(chain: LocalChain, safe: Address, height = 4, start = 0) {
     const chainId = BigInt(await chain.client.getChainId())
     const salt = crypto.getRandomValues(new Uint8Array(32))

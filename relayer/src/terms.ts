@@ -69,11 +69,19 @@ export interface RefundFields {
   refundReceiver: Address
 }
 
-/** The refund fields for `total`, paid in `token` (zero for ETH) to `receiver`. */
-export function fieldsFor(total: bigint, safeTxGas: bigint, token: Address, receiver: Address): RefundFields {
+/**
+ * The refund fields for `total`, paid in `token` (zero for ETH) to `receiver`. The Safe pays baseGas
+ * whatever the inner call uses, and the call's gas at 1 unit per gas on top, up to safeTxGas. So
+ * baseGas is the total less safeTxGas, but never less than `least`: what the relayer is owed even if
+ * the call uses no gas (the fee, and the gas besides the call). Where a unit of the currency is worth
+ * more than a unit of gas costs (USDC where gas is cheap, as on Sepolia), the total less safeTxGas
+ * falls below it, and the most the Safe pays becomes `least` plus safeTxGas.
+ */
+export function fieldsFor(total: bigint, safeTxGas: bigint, token: Address, receiver: Address, least: bigint): RefundFields {
+  const rest = total > safeTxGas ? total - safeTxGas : 0n
   return {
     safeTxGas,
-    baseGas: total > safeTxGas ? total - safeTxGas : 0n,
+    baseGas: rest > least ? rest : least,
     gasPrice: 1n,
     gasToken: token,
     refundReceiver: receiver,

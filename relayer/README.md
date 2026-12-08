@@ -11,7 +11,7 @@ Testnet only for now (Sepolia).
 One amount: the gas, estimated at twice today's gas price, plus a flat fee (`RELAYER_FEE_USD`, 50 cents). It is written into the fields as a price of 1 smallest unit per gas (a millionth of a USDC, or 1 wei) and `baseGas` = the total − `safeTxGas`, so the most the Safe pays is the total, whatever gas costs on the day it is sent. Its inner call can use less than `safeTxGas`; then it pays less. Two limits:
 
 - The call's own overhead (the CALL opcode: a cold account, a value transfer) comes on top of `safeTxGas`: a few thousand smallest units, a fraction of a cent.
-- An inner call that needs more gas than the total has units (in USDC, a million gas is a dollar at this rate) makes `baseGas` zero, and the most the Safe pays is `safeTxGas`.
+- `baseGas` never falls below the fee and the gas besides the inner call: what the relayer is owed even if the call uses no gas. Where a smallest unit is worth more than a unit of gas costs, the total less `safeTxGas` would fall below it. That happens in USDC where gas is cheap: on Sepolia gas costs about a thousandth of a millionth of a dollar, so `safeTxGas`'s 40,000 or so units ($0.04) outweigh the whole gas part. Then `baseGas` is that floor, and the total is the floor plus `safeTxGas`'s units: about 54 cents for a transfer on Sepolia, of which the Safe pays the part its call uses. The same goes for an inner call that needs more gas than the total has units (in USDC, a million gas is a dollar at this rate).
 
 In ETH the total is the same sum, the fee converted at the ETH price of the quote (Chainlink's ETH/USD). A Safe that holds enough USDC pays in USDC; one that doesn't, in ETH.
 
@@ -100,3 +100,5 @@ It shares code with the app and the check rather than copying it: the Safe trans
 ## Tests
 
 `npm test`: unit tests of the totals, and end to end on a local anvil: the combined owner's contracts at their pinned addresses and a Safe v1.4.1 release (`app/e2e/local_chain.py`), a 6-decimal test token in USDC's place, members that sign with the app's own core (its WebAssembly: `npm run wasm` in `app/` first). They cover a quote in USDC and in ETH, the hand-in and the sending, and the cases above. They need Foundry's anvil, Safe v1.4.1's build (`contracts/setup.sh`, or `SAFE_141_BUILD`) and the signer's virtualenv (`WINTERLOCK_PYTHON`).
+
+`test/sepolia.test.ts` is the trial on Sepolia itself, through a running relayer's HTTP API: it builds Safes with combined owners (key trees of height 10, as the app's) from a funded throwaway account, and compares each transaction's gas and payment with its quote. It runs only with `RELAYER_LIVE_URL` and `RELAYER_TRIAL_ENV` (a file holding `RELAYER_TRIAL_KEY`), and spends test ETH and about 4 test USDC.

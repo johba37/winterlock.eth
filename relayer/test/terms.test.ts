@@ -56,20 +56,26 @@ describe('the total', () => {
 
 describe('the refund fields', () => {
   it('make the total the most the Safe pays, at 1 unit per gas', () => {
-    const f = fieldsFor(603_896n, 70_000n, USDC, FEE)
+    const f = fieldsFor(603_896n, 70_000n, USDC, FEE, 520_000n)
     expect(f).toEqual({ safeTxGas: 70_000n, baseGas: 533_896n, gasPrice: 1n, gasToken: USDC, refundReceiver: FEE })
     expect(mostPaid(f)).toBe(603_896n)
   })
 
-  it('a call that needs more gas than the total has units: baseGas zero, the most is safeTxGas', () => {
-    const f = fieldsFor(600_000n, 1_510_000n, USDC, FEE)
-    expect(f.baseGas).toBe(0n)
-    expect(mostPaid(f)).toBe(1_510_000n)
+  it('keep at least the fee and the gas besides the call in baseGas, where safeTxGas outweighs the gas part', () => {
+    // gas nearly free (Sepolia): the total is about the fee, safeTxGas 40,000 units ($0.04)
+    const cheap = fieldsFor(500_090n, 40_000n, USDC, FEE, 500_050n)
+    expect(cheap.baseGas).toBe(500_050n)
+    expect(leastPaidUsd(safeTx({ to: FEE, nonce: 0n, ...cheap }), 'USDC', ETH_USD)).toBeGreaterThanOrEqual(500_000n)
+    expect(mostPaid(cheap)).toBe(540_050n)
+    // a call that needs more gas than the total has units
+    const heavy = fieldsFor(600_000n, 1_510_000n, USDC, FEE, 520_000n)
+    expect(heavy.baseGas).toBe(520_000n)
+    expect(mostPaid(heavy)).toBe(2_030_000n)
   })
 
   it('are recognised as this relayer’s, and other terms are not', () => {
     const to = getAddress('0x000000000000000000000000000000000000bEEF')
-    const ok = safeTx({ to, nonce: 3n, ...fieldsFor(603_896n, 70_000n, USDC, FEE) })
+    const ok = safeTx({ to, nonce: 3n, ...fieldsFor(603_896n, 70_000n, USDC, FEE, 0n) })
     expect(currencyOf(ok, FEE, USDC)).toBe('USDC')
     expect(currencyOf({ ...ok, gasToken: zeroAddress }, FEE, USDC)).toBe('ETH')
     expect(currencyOf({ ...ok, gasToken: to }, FEE, USDC)).toEqual({ not: expect.stringContaining('takes USDC') })
@@ -80,7 +86,7 @@ describe('the refund fields', () => {
 
 describe('sending pays', () => {
   const to = getAddress('0x000000000000000000000000000000000000bEEF')
-  const usdcTx = safeTx({ to, nonce: 0n, ...fieldsFor(603_896n, 70_000n, USDC, FEE) })
+  const usdcTx = safeTx({ to, nonce: 0n, ...fieldsFor(603_896n, 70_000n, USDC, FEE, 0n) })
 
   it('counts only baseGas as sure: the call may use less gas than safeTxGas', () => {
     expect(leastPaidUsd(usdcTx, 'USDC', ETH_USD)).toBe(533_896n)
@@ -95,7 +101,7 @@ describe('sending pays', () => {
 
   it('in ETH, at the price of the day', () => {
     const t = totalFor(200_000n, 180_000_000n, ETH_USD, 'ETH', PRICING)
-    const ethTx = safeTx({ to, nonce: 0n, ...fieldsFor(t.total, 70_000n, zeroAddress, FEE) })
+    const ethTx = safeTx({ to, nonce: 0n, ...fieldsFor(t.total, 70_000n, zeroAddress, FEE, 0n) })
     // at the quote's own gas price: the gas part is twice the cost
     expect(covers(ethTx, 'ETH', 200_000n * 180_000_000n, ETH_USD, 500_000n)).toBe(true)
     // gas three times as dear: the refund no longer covers it and the fee
