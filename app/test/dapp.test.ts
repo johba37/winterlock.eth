@@ -294,7 +294,7 @@ describe('the decoder', () => {
 })
 
 describe('storage', () => {
-  it('upgrades a version 1 database: the dapp store is added, the rest kept', async () => {
+  it('upgrades a version 1 database: the dapp and ops stores are added, the rest kept', async () => {
     const { IDBFactory } = await import('fake-indexeddb')
     const factory = new IDBFactory()
     const v1: IDBDatabase = await new Promise((res, rej) => {
@@ -313,9 +313,23 @@ describe('storage', () => {
     v1.close()
     const { openDb, setting, DB_VERSION } = await import('../src/lib/db')
     const db = await openDb(factory)
-    expect(DB_VERSION).toBe(2)
+    expect(DB_VERSION).toBe(3)
     expect(Array.from(db.objectStoreNames)).toContain('dapp')
+    expect(Array.from(db.objectStoreNames)).toContain('ops')
     expect(await setting(db, 'rpc:11155111')).toBe('https://example.org')
+  })
+
+  it('keeps one admin operation per number: its answer may follow, another operation may not', async () => {
+    const { IDBFactory } = await import('fake-indexeddb')
+    const { openDb, ops, putOp } = await import('../src/lib/db')
+    const db = await openDb(new IDBFactory())
+    const key = { verifier: '0x065259C4799A415065184B1e4d622517859A2adf', key: `0x${'42'.repeat(32)}` } as const
+    const op = { kind: 'set', slot: 1, key } as const
+    await putOp(db, { number: 1, op, request: 'UR:…', at: 1 })
+    await putOp(db, { number: 1, op, request: 'UR:…', signer: key, call: '0xc9e164a0', at: 2 })
+    await expect(putOp(db, { number: 1, op: { kind: 'empty', slot: 1 }, request: 'UR:…', at: 3 })).rejects.toThrow(/already another operation/)
+    await expect(putOp(db, { number: 1, op: { ...op, slot: 2 }, request: 'UR:…', at: 3 })).rejects.toThrow(/already another operation/)
+    expect(await ops(db)).toMatchObject([{ number: 1, call: '0xc9e164a0' }])
   })
 })
 

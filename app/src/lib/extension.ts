@@ -72,3 +72,41 @@ export async function closeThisWindow(): Promise<void> {
 export async function tellPanel(info: SerialPortInfo): Promise<void> {
   await ext().runtime.sendMessage({ type: PORT_CHOSEN, info } satisfies PortChosen)
 }
+
+/** The camera window's route: a side panel shows no permission prompt, so this page asks once. */
+export const CAMERA_ROUTE = '/allow-camera'
+/** The camera window's message to the panel: the extension may use the camera now. */
+export const CAMERA_ALLOWED = 'winterlock:camera-allowed'
+
+/** Opens the extension's camera window and waits until the member allowed the camera there; fails
+ * when the window closes first. Camera permission belongs to the origin, so the panel then has it. */
+export function allowCameraInWindow(): Promise<void> {
+  const c = ext()
+  return new Promise((ok, fail) => {
+    let win: number | undefined
+    const end = (f: () => void) => {
+      c.runtime.onMessage.removeListener(onMessage)
+      c.windows.onRemoved.removeListener(onRemoved)
+      f()
+    }
+    const onMessage = (m: { type?: string }, _from: unknown, reply: (r: unknown) => void) => {
+      if (m?.type !== CAMERA_ALLOWED) return
+      reply(true)
+      end(ok)
+    }
+    const onRemoved = (id: number) => {
+      if (id === win) end(() => fail(new Error('The window closed before the camera was allowed.')))
+    }
+    c.runtime.onMessage.addListener(onMessage)
+    c.windows.onRemoved.addListener(onRemoved)
+    c.windows.create({ url: c.runtime.getURL(`index.html#${CAMERA_ROUTE}`), type: 'normal', width: 560, height: 520, focused: true }).then(
+      (w: { id: number }) => (win = w.id),
+      (e: Error) => end(() => fail(e)),
+    )
+  })
+}
+
+/** In the camera window: tells the panel the camera is allowed. */
+export async function tellCameraAllowed(): Promise<void> {
+  await ext().runtime.sendMessage({ type: CAMERA_ALLOWED })
+}

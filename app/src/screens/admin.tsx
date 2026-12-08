@@ -1,0 +1,108 @@
+// This browser under an AdminOwner, after setup: the owner, this browser's slot, and the owner's
+// state on each chain against the app's list of admin operations. A chain that hasn't applied every
+// operation the app holds is behind; one where this browser's slot no longer holds its key, at the
+// setting that put it there, has removed this browser.
+
+import { useEffect, useState } from 'preact/hooks'
+import { useApp } from '../app'
+import { type OwnerState, catchUp, readOwner, sameKey } from '../lib/admin-chain'
+import { ctxFor, short } from '../lib/chain'
+import { type ChainConfig, enabledChains } from '../lib/chains'
+import { type AdminDeviceRecord, type OpRecord, ops } from '../lib/db'
+import { Panel, Screen } from '../ui'
+import { OwnerAddress } from './setup'
+
+export function useAdminDevice(): AdminDeviceRecord {
+  const d = useApp().adminDevice
+  if (!d) throw new Error('no admin device')
+  return d
+}
+
+/** What a chain says about this browser's slot. */
+export type SlotStatus = 'not-created' | 'waiting' | 'active' | 'removed'
+
+export function slotStatus(dev: AdminDeviceRecord, st: OwnerState): SlotStatus {
+  if (!st.exists) return 'not-created'
+  const s = st.slots[dev.slot]
+  if (s && s.setting === dev.setting && sameKey(s.key, { verifier: s.key.verifier, key: dev.publicKey })) return 'active'
+  // the operation that puts this browser in its slot hasn't reached this chain yet
+  if (st.counter < dev.setting) return 'waiting'
+  return 'removed'
+}
+
+interface ChainRow {
+  chain: ChainConfig
+  state?: OwnerState
+  error?: string
+}
+
+export function AdminHome() {
+  const { env } = useApp()
+  const dev = useAdminDevice()
+  const [rows, setRows] = useState<ChainRow[]>(enabledChains().map((chain) => ({ chain })))
+  const [list, setList] = useState<OpRecord[]>([])
+
+  useEffect(() => {
+    ops(env.db).then(setList)
+    for (const chain of enabledChains())
+      ctxFor(env.db, chain.id)
+        .then((ctx) => readOwner(ctx, env.core, dev.owner))
+        .then(
+          (state) => setRows((rs) => rs.map((r) => (r.chain.id === chain.id ? { chain, state } : r))),
+          (e) => setRows((rs) => rs.map((r) => (r.chain.id === chain.id ? { chain, error: short(e) } : r))),
+        )
+  }, [])
+
+  const answered = list.filter((o) => o.call).length
+  return (
+    <Screen title="Winterlock" testid="admin-home">
+      <Panel title="Your owner">
+        <OwnerAddress address={dev.owner} />
+        <p class="muted small">
+          This browser’s key is in slot {dev.slot}, put there by operation {dev.setting}. Your admin key is on your {dev.adminDevice === 'phone' ? 'phone' : 'board'}. The app keeps {answered} signed admin operation{answered === 1 ? '' : 's'}.
+        </p>
+      </Panel>
+      {rows.map((r) => (
+        <ChainStatus key={r.chain.id} row={r} dev={dev} list={list} />
+      ))}
+      <p class="small">
+        <a href="#/settings">Settings</a>
+      </p>
+    </Screen>
+  )
+}
+
+function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRecord[] }) {
+  const { chain, state, error } = props.row
+  if (error)
+    return (
+      <Panel title={chain.name} tone="warn" testid={`chain-${chain.id}`}>
+        <p class="error">{error}</p>
+      </Panel>
+    )
+  if (!state)
+    return (
+      <Panel title={chain.name} testid={`chain-${chain.id}`}>
+        <p class="muted">Reading…</p>
+      </Panel>
+    )
+  const status = slotStatus(props.dev, state)
+  const behind = catchUp(props.list, state.counter).length
+  return (
+    <Panel title={chain.name} tone={status === 'removed' ? 'warn' : 'plain'} testid={`chain-${chain.id}`}>
+      <p data-testid={`chain-${chain.id}-status`} data-status={status}>
+        {status === 'not-created' && 'Your owner isn’t on this chain yet. It is created when you first join a Safe here.'}
+        {status === 'waiting' && `Your owner is here, but hasn’t applied operation ${props.dev.setting} yet, which puts this browser in its slot. It is sent when you next use this chain.`}
+        {status === 'active' && `This browser signs here: slot ${props.dev.slot} holds its key.`}
+        {status === 'removed' && `Your admin key took this browser out of slot ${props.dev.slot} here. It no longer signs for your Safes on ${chain.name}.`}
+      </p>
+      {state.exists && (
+        <p class="muted small" data-testid={`chain-${chain.id}-counter`}>
+          {state.counter} admin operation{state.counter === 1 ? '' : 's'} applied
+          {behind > 0 ? `; ${behind} more signed, sent when you next use ${chain.name}` : ''}. Slots:{' '}
+          {[1, 2, 3].map((s) => (state.slots[s] ? (s === props.dev.slot && status === 'active' ? `${s} this browser` : `${s} a key`) : `${s} empty`)).join(', ')}.
+        </p>
+      )}
+    </Panel>
+  )
+}

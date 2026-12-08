@@ -22,7 +22,13 @@ export function Welcome() {
       </Panel>
       {!mayHoldKeys() && <InstallFirst />}
       <div class="actions">
-        <button type="button" data-testid="go-create" disabled={!mayHoldKeys()} onClick={() => go('/create')}>
+        <button type="button" data-testid="go-setup" disabled={!mayHoldKeys()} onClick={() => go('/setup')}>
+          Set up this browser with your admin key
+        </button>
+      </div>
+      <p class="muted small">Your admin key lives on an offline device; this browser holds a key of its own. Below, the earlier setup with a 24-word recovery phrase, until it is retired.</p>
+      <div class="actions">
+        <button type="button" class="secondary" data-testid="go-create" disabled={!mayHoldKeys()} onClick={() => go('/create')}>
           I’m new: create my recovery phrase
         </button>
         <button type="button" class="secondary" data-testid="go-pair" disabled={!mayHoldKeys()} onClick={() => go('/pair')}>

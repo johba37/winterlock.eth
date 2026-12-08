@@ -77,7 +77,12 @@ fn single_part(text: &str, ur_type: &str) -> R<Vec<u8>> {
 /// The phone's setup code, as JSON: the admin key, the owner it gives, and whether the owner
 /// written in the code is that one.
 pub fn read_admin_key(text: &str) -> R<String> {
-    let info = admin::AdminKeyInfo::from_cbor(&single_part(text, KEY_TYPE)?).map_err(|e| e.to_string())?;
+    read_admin_key_cbor(&single_part(text, KEY_TYPE)?)
+}
+
+/// The same from the setup code's bytes, as a board sends them (ADMIN_INFO).
+pub fn read_admin_key_cbor(cbor: &[u8]) -> R<String> {
+    let info = admin::AdminKeyInfo::from_cbor(cbor).map_err(|e| e.to_string())?;
     let computed = admin::owner_address(&info.key).map_err(|e| e.to_string())?;
     Ok(format!(
         r#"{{"verifier":"{}","key":"{}","owner":"{}","ownerMatches":{}}}"#,
@@ -254,6 +259,23 @@ pub fn read_admin_key_js(text: &str) -> Result<String, JsError> {
     js(read_admin_key(text))
 }
 
+#[wasm_bindgen(js_name = readAdminKeyCbor)]
+pub fn read_admin_key_cbor_js(cbor: &[u8]) -> Result<String, JsError> {
+    js(read_admin_key_cbor(cbor))
+}
+
+/// An answer's bytes, as a board sends them (ADMIN_SIGNED): what [`describe`] says of it.
+#[wasm_bindgen(js_name = describeAnswer)]
+pub fn describe_js(cbor: &[u8]) -> Result<String, JsError> {
+    js(describe(cbor))
+}
+
+/// An answer's bytes: the call that applies it, as [`answer_call`].
+#[wasm_bindgen(js_name = answerCall)]
+pub fn answer_call_js(cbor: &[u8]) -> Result<String, JsError> {
+    js(answer_call(cbor))
+}
+
 #[wasm_bindgen(js_name = qrModules)]
 pub fn qr_modules_js(text: &str) -> Result<Vec<u8>, JsError> {
     js(qr_modules(text))
@@ -400,6 +422,7 @@ mod tests {
         let info = admin::admin_key_info(&admin_key).unwrap();
         let read = read_admin_key(&ur::ur::encode(&info.to_cbor(), &ur::Type::Custom(KEY_TYPE)).to_uppercase()).unwrap();
         assert!(read.contains(r#""ownerMatches":true"#), "{read}");
+        assert_eq!(read_admin_key_cbor(&info.to_cbor()).unwrap(), read);
 
         let req = admin::Request { owner: info.owner, number: 4, ask: Ask::Op(Op::Set { slot: 2, key: KeyRef::f([0x42; 32]) }) };
         let resp = admin::sign(&admin_key, &req, None).unwrap();

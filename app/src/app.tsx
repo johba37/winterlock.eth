@@ -5,7 +5,7 @@ import { useContext, useEffect, useState } from 'preact/hooks'
 import { link, useLink } from './board/link'
 import { core } from './core/client'
 import { short } from './lib/chain'
-import { type BoardRecord, DB_NAME, type DeviceRecord, KEYS, getBoard, getDevice, openDb } from './lib/db'
+import { type AdminDeviceRecord, type BoardRecord, DB_NAME, type DeviceRecord, KEYS, getAdminDevice, getBoard, getDevice, openDb } from './lib/db'
 import type { Env } from './lib/flows'
 import { resumeWc } from './lib/wc-state'
 import { BoardDock, BoardHome, BoardInfo, BoardStart } from './screens/board'
@@ -13,6 +13,8 @@ import { Create, EarlierKeys, Install, Pair, Welcome } from './screens/onboardin
 import { Devices, Home, Join, Revoke, Settings } from './screens/member'
 import { DappBar, DappsScreen } from './screens/dapps'
 import { SafeScreen, Send, TxScreen } from './screens/safe'
+import { AdminHome } from './screens/admin'
+import { ChooseAdminDevice, PairDevice, ReadAdminKey } from './screens/setup'
 import { Screen } from './ui'
 
 export interface AppState {
@@ -21,6 +23,8 @@ export interface AppState {
   device: DeviceRecord | null
   /** the member's board (decision 7), if the app uses one */
   board: BoardRecord | null
+  /** this browser's device key under an AdminOwner, once set up */
+  adminDevice: AdminDeviceRecord | null
   reload(): Promise<void>
 }
 
@@ -60,6 +64,7 @@ export function App() {
   const [env, setEnv] = useState<Env | null>(null)
   const [device, setDevice] = useState<DeviceRecord | null | undefined>(undefined)
   const [board, setBoard] = useState<BoardRecord | null>(null)
+  const [adminDevice, setAdminDevice] = useState<AdminDeviceRecord | null>(null)
   const linkState = useLink()
   const [path, setPath] = useState(route())
   const [fatal, setFatal] = useState<string | null>(null)
@@ -83,6 +88,7 @@ export function App() {
         setEnv(e)
         const b = (await getBoard(db)) ?? null
         setBoard(b)
+        setAdminDevice((await getAdminDevice(db)) ?? null)
         const d = (await getDevice(db)) ?? null
         setDevice(d)
         // the member's board: the virtual one starts by itself, a USB one opens if this site may
@@ -114,8 +120,10 @@ export function App() {
     env,
     device,
     board,
+    adminDevice,
     reload: async () => {
       setBoard((await getBoard(env.db)) ?? null)
+      setAdminDevice((await getAdminDevice(env.db)) ?? null)
       setDevice((await getDevice(env.db)) ?? null)
     },
   }
@@ -131,17 +139,24 @@ export function App() {
     <AppContext.Provider value={state}>
       <div class={dock ? 'with-dock' : ''}>
         {(device || board) && <DappBar />}
-        {page(path, device, board)}
+        {page(path, device, board, adminDevice)}
         {dock && <BoardDock />}
       </div>
     </AppContext.Provider>
   )
 }
 
-function page(path: string, device: DeviceRecord | null, board: BoardRecord | null) {
+function page(path: string, device: DeviceRecord | null, board: BoardRecord | null, adminDevice: AdminDeviceRecord | null) {
   const p = path.split('/').filter(Boolean)
   if (p[0] === 'install') return <Install />
+  if (adminDevice) {
+    if (p[0] === 'settings') return <Settings />
+    return <AdminHome />
+  }
   if (!device && !board) {
+    if (p[0] === 'setup' && p[1] === 'key') return <ReadAdminKey />
+    if (p[0] === 'setup' && p[1] === 'pair') return <PairDevice />
+    if (p[0] === 'setup') return <ChooseAdminDevice />
     if (p[0] === 'create') return <Create />
     if (p[0] === 'pair') return <Pair />
     if (p[0] === 'board') return <BoardStart />

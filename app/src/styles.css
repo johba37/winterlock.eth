@@ -491,3 +491,34 @@ ol.calls li {
 ol.calls li p {
   margin: 0;
 }
+
+/* AdminOwner setup (screens/setup.tsx, reader.tsx) */
+.owner-address code {
+  font-size: 1.05em;
+  word-break: break-all;
+  line-height: 1.6;
+}
+.owner-address .dim {
+  opacity: 0.5;
+}
+.check-code {
+  font-size: 1.2em;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+.qr-box {
+  display: flex;
+  justify-content: center;
+  margin: 8px 0;
+}
+.reader-video {
+  width: 100%;
+  max-height: 320px;
+  background: #000;
+  border-radius: 8px;
+}
+.reader textarea {
+  width: 100%;
+  font-family: ui-monospace, monospace;
+  font-size: 12px;
+}

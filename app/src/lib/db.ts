@@ -17,6 +17,10 @@
 //   held       this owner's signatures the Transaction Service didn't keep (it keeps the first)
 //   dapp       (version 2) the SafeTx hashes the app gave dapps over WalletConnect, with what it
 //              learned of their execution: for receipts and wallet_getCallsStatus
+//   ops        (version 3) an AdminOwner's admin operations, by number: each request as the admin
+//              device was shown it, and once it answered, the call that applies the operation on
+//              any chain. A number is asked for one operation only: the admin key must never sign
+//              two operations with one number (an admin device that forgets can't refuse it)
 //
 // Writes that a signature depends on use a strict-durability transaction and wait for it to
 // complete: the record is on disk before the signature exists.
@@ -24,7 +28,7 @@
 export type Hex = `0x${string}`
 
 export const DB_NAME = 'winterlock'
-export const DB_VERSION = 2
+export const DB_VERSION = 3
 
 /** The derivation this build's keys follow and the owner contracts it computes: ERC-8499 (core: derive::erc8499) under
  * the key type winterlock.eth/leanSPHINCS-f-keccak/b13, and the combined owner (CombinedOwner) on WotsVerifierD6 v3,
@@ -83,6 +87,49 @@ export interface BoardRecord {
   /** set up or recovered on the board while the app watched, or already set up */
   how: 'setup' | 'recover' | 'existing'
   createdAt: number
+}
+
+/** What AdminOwner setups of this build write (KEYS for the combined owner's records). */
+export const ADMIN_KEYS = 'erc-8499/winterlock.eth/admin-owner-1'
+
+/** A key as AdminOwner holds it: its verifier and the key, 20 and 32 bytes. */
+export interface KeyRef {
+  verifier: Hex
+  key: Hex
+}
+
+/** Where the admin key lives (the design's three ways to reach it; the file way isn't built). */
+export type AdminDevice = 'phone' | 'board'
+
+/** This browser's device key under an AdminOwner: the admin key (12 words) is on the admin device;
+ * this browser holds a device key, in one of the owner's slots. */
+export interface AdminDeviceRecord {
+  id: 'this'
+  kind: 'admin'
+  keys: typeof ADMIN_KEYS
+  owner: Hex
+  /** the owner's first admin key, written into it at creation: the owner's address follows from it */
+  firstAdmin: KeyRef
+  adminDevice: AdminDevice
+  seed: Hex
+  publicKey: Hex
+  keptLeaves: Hex
+  /** the slot this device's key is in, and the operation that set it there */
+  slot: number
+  setting: number
+  createdAt: number
+}
+
+/** An admin operation, as the app keeps the owner's list. */
+export interface OpRecord {
+  number: number
+  op: { kind: 'set'; slot: number; key: KeyRef } | { kind: 'empty'; slot: number } | { kind: 'update'; key: KeyRef; reset: boolean }
+  /** the request as the admin device got it (the phone's QR text) */
+  request: string
+  /** once the admin device answered: the admin key that signed, and the call to the owner that applies it */
+  signer?: KeyRef
+  call?: Hex
+  at: number
 }
 
 /** A tree certificate the board signed, kept until the gas account has sent it. */
@@ -233,6 +280,7 @@ export function openDb(factory: IDBFactory = indexedDB, name = DB_NAME, onNewer?
         db.createObjectStore('held', { keyPath: 'safeTxHash' })
       }
       if (e.oldVersion < 2) db.createObjectStore('dapp', { keyPath: 'safeTxHash' })
+      if (e.oldVersion < 3) db.createObjectStore('ops', { keyPath: 'number' })
     }
     req.onsuccess = () => {
       const db = req.result
@@ -296,16 +344,34 @@ export async function remove(db: IDBDatabase, store: string, key: IDBValidKey): 
 
 // --- typed helpers ---
 
-/** This browser's device (without a board); undefined with a board. */
+type AnyDevice = DeviceRecord | BoardRecord | AdminDeviceRecord
+
+/** This browser's device under a combined owner (without a board); undefined otherwise. */
 export async function getDevice(db: IDBDatabase): Promise<DeviceRecord | undefined> {
-  const r = await get<DeviceRecord | BoardRecord>(db, 'device', 'this')
-  return r && (r as BoardRecord).kind !== 'board' ? (r as DeviceRecord) : undefined
+  const r = await get<AnyDevice>(db, 'device', 'this')
+  return r && !('kind' in r && r.kind) ? (r as DeviceRecord) : undefined
 }
 
 /** The member's board, if the app uses one. */
 export async function getBoard(db: IDBDatabase): Promise<BoardRecord | undefined> {
-  const r = await get<DeviceRecord | BoardRecord>(db, 'device', 'this')
+  const r = await get<AnyDevice>(db, 'device', 'this')
   return r && (r as BoardRecord).kind === 'board' ? (r as BoardRecord) : undefined
+}
+
+/** This browser's device key under an AdminOwner, if it has one. */
+export async function getAdminDevice(db: IDBDatabase): Promise<AdminDeviceRecord | undefined> {
+  const r = await get<AnyDevice>(db, 'device', 'this')
+  return r && (r as AdminDeviceRecord).kind === 'admin' ? (r as AdminDeviceRecord) : undefined
+}
+
+export const ops = async (db: IDBDatabase) => (await all<OpRecord>(db, 'ops')).sort((a, b) => a.number - b.number)
+
+/** Keeps an operation; refuses another operation under a number already kept (`add`), unless it is
+ * the same operation's answer arriving. */
+export async function putOp(db: IDBDatabase, rec: OpRecord): Promise<void> {
+  const had = await get<OpRecord>(db, 'ops', rec.number)
+  if (had && JSON.stringify(had.op) !== JSON.stringify(rec.op)) throw new Error(`operation ${rec.number} is already another operation`)
+  await writeStrict(db, 'ops', [rec])
 }
 
 /** Whether the app holds a device or a board. */
