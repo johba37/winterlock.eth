@@ -1,6 +1,7 @@
 // The member's screens once this browser holds a device: home, joining a Safe, devices and
 // revoking, settings.
 
+import { putRelayerUrl, relayerUrl } from '../lib/relayer'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import type { Address } from 'viem'
 import { short } from '../lib/chain'
@@ -318,6 +319,7 @@ export function Settings() {
         <ErrorLine error={act.error} />
         <Progress step={act.step} />
       </Panel>
+      {app.adminDevice && <RelayerSetting />}
       <Panel title="This browser">
         <p class="small">
           Storage: {stored === true ? 'kept (persistent)' : stored === false ? 'not marked persistent: the browser may delete it under pressure' : 'unknown'}
@@ -334,6 +336,59 @@ export function Settings() {
         )}
       </Panel>
     </Screen>
+  )
+}
+
+/** The relayer that sets up the owner on a chain (lib/relayer.ts). */
+function RelayerSetting() {
+  const app = useApp()
+  const [url, setUrl] = useState('')
+  const [draft, setDraft] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    relayerUrl(app.env.db).then(setUrl)
+  }, [editing])
+  async function save(v: string | null) {
+    try {
+      await putRelayerUrl(app.env.db, v)
+      setError(null)
+      setEditing(false)
+    } catch (e) {
+      setError(short(e))
+    }
+  }
+  return (
+    <Panel title="Relayer" testid="relayer-panel">
+      <p class="small">
+        It sets up your owner on a chain and sends transactions; the Safe pays it back. <code data-testid="relayer-url">{url}</code>{' '}
+        {!editing && (
+          <button type="button" class="link" data-testid="relayer-edit" onClick={() => (setDraft(url), setEditing(true))}>
+            Change
+          </button>
+        )}
+      </p>
+      {editing && (
+        <form
+          class="actions"
+          onSubmit={(e) => {
+            e.preventDefault()
+            save(draft)
+          }}
+        >
+          <input type="url" data-testid="relayer-input" autocomplete="off" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} />
+          <div class="actions row">
+            <button type="submit" data-testid="relayer-save">
+              Save
+            </button>
+            <button type="button" class="secondary" onClick={() => save(null)}>
+              Use the default
+            </button>
+          </div>
+        </form>
+      )}
+      <ErrorLine error={error} />
+    </Panel>
   )
 }
 

@@ -7,30 +7,22 @@
 // Needs the phone (cargo build --release -p winterlock-admin-tool --example phone) and anvil.
 
 import { expect, test } from '@playwright/test'
-import { type ChildProcess, execFileSync, spawn } from 'node:child_process'
+import { type ChildProcess, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { getAddress } from 'viem'
+import { havePhone, newAdminSeed, phone as phoneWith, tid } from './admin'
 import { ANVIL, freePort, useLocalRpc } from './local'
 
-const here = dirname(fileURLToPath(import.meta.url))
-const PHONE = join(here, '..', '..', 'target', 'release', 'examples', 'phone')
 // a throwaway admin seed, new each run: its owner exists on no chain
-const SEED = Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
-
-function phone(what: 'setup' | 'sign', input = ''): string[] {
-  return execFileSync(PHONE, [what], { env: { PATH: process.env.PATH, ADMIN_SEED: SEED }, input }).toString().trim().split('\n')
-}
-
-const tid = (p: import('@playwright/test').Page, id: string) => p.getByTestId(id)
+const SEED = newAdminSeed()
+const phone = (what: 'setup' | 'sign', input = '') => phoneWith(SEED, what, input)
 
 test.describe('AdminOwner setup', () => {
   let anvil: ChildProcess | undefined
   let rpc = ''
 
   test.beforeAll(async () => {
-    test.skip(!existsSync(PHONE) || !existsSync(ANVIL), 'needs the phone example and anvil')
+    test.skip(!havePhone() || !existsSync(ANVIL), 'needs the phone example and anvil')
     const port = await freePort()
     anvil = spawn(ANVIL, ['--port', String(port), '--chain-id', '11155111', '--silent'], { stdio: 'ignore' })
     rpc = `http://127.0.0.1:${port}`

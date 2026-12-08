@@ -14,6 +14,7 @@ import { Devices, Home, Join, Revoke, Settings } from './screens/member'
 import { DappBar, DappsScreen } from './screens/dapps'
 import { SafeScreen, Send, TxScreen } from './screens/safe'
 import { AdminHome } from './screens/admin'
+import { AdminJoin } from './screens/admin-join'
 import { ChooseAdminDevice, PairDevice, ReadAdminKey } from './screens/setup'
 import { Screen } from './ui'
 
@@ -151,6 +152,7 @@ function page(path: string, device: DeviceRecord | null, board: BoardRecord | nu
   if (p[0] === 'install') return <Install />
   if (adminDevice) {
     if (p[0] === 'settings') return <Settings />
+    if (p[0] === 'join') return <AdminJoin key={p[1] ?? ''} safe={p[1]} />
     return <AdminHome />
   }
   if (!device && !board) {

@@ -8,6 +8,7 @@ import { useApp } from '../app'
 import { type OwnerState, catchUp, readOwner, sameKey } from '../lib/admin-chain'
 import { ctxFor, short } from '../lib/chain'
 import { type ChainConfig, enabledChains } from '../lib/chains'
+import { type JoinedSafe, joinedSafes } from '../lib/admin-join'
 import { type AdminDeviceRecord, type OpRecord, ops } from '../lib/db'
 import { Panel, Screen } from '../ui'
 import { OwnerAddress } from './setup'
@@ -41,9 +42,11 @@ export function AdminHome() {
   const dev = useAdminDevice()
   const [rows, setRows] = useState<ChainRow[]>(enabledChains().map((chain) => ({ chain })))
   const [list, setList] = useState<OpRecord[]>([])
+  const [safes, setSafes] = useState<JoinedSafe[]>([])
 
   useEffect(() => {
     ops(env.db).then(setList)
+    joinedSafes(env.db).then(setSafes)
     for (const chain of enabledChains())
       ctxFor(env.db, chain.id)
         .then((ctx) => readOwner(ctx, env.core, dev.owner))
@@ -65,6 +68,21 @@ export function AdminHome() {
       {rows.map((r) => (
         <ChainStatus key={r.chain.id} row={r} dev={dev} list={list} />
       ))}
+      <Panel title="Your Safes">
+        {safes.length === 0 && <p class="muted small">None yet.</p>}
+        {safes.map((s) => (
+          <p key={`${s.chain}:${s.safe}`} class="small" data-testid="joined-safe">
+            <a href={`#/join/${s.safe}`}>
+              <code>{`${s.safe.slice(0, 10)}…${s.safe.slice(-8)}`}</code>
+            </a>
+          </p>
+        ))}
+        <p>
+          <a href="#/join" data-testid="go-join">
+            Join a Safe
+          </a>
+        </p>
+      </Panel>
       <p class="small">
         <a href="#/settings">Settings</a>
       </p>

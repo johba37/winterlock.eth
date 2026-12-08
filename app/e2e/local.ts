@@ -78,6 +78,28 @@ export class LocalChain {
     this.deployed = JSON.parse(r.stdout)
   }
 
+  /** anvil on a fork of Sepolia at `rpc`, on Osaka (mainnet's rules): the contracts as deployed
+   * there, Safe v1.4.1's canonical release among them. Spends nothing on Sepolia. */
+  async fork(rpc: string) {
+    const port = await freePort()
+    this.url = `http://127.0.0.1:${port}`
+    this.proc = spawn(ANVIL, ['--port', String(port), '--fork-url', rpc, '--hardfork', 'osaka', '--silent'], { stdio: 'ignore' })
+    for (let i = 0; ; i++) {
+      try {
+        await this.client().getChainId()
+        break
+      } catch {
+        if (i > 300) throw new Error('anvil didn’t start')
+        await new Promise((r) => setTimeout(r, 100))
+      }
+    }
+    this.deployed = {
+      factory: zeroAddress,
+      keyVerifier: '0x065259C4799A415065184B1e4d622517859A2adf',
+      safe: { singleton: '0x29fcB43b46531BcA003ddC8FCB67FFE91900C762', factory: '0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67', fallback_handler: '0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99' },
+    }
+  }
+
   stop() {
     this.proc?.kill()
   }
