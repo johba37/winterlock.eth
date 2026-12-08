@@ -64,9 +64,9 @@ pub const DEPLOYER: [u8; 20] = crate::hex::h20("4e59b44847b379578588920cA78FbF26
 /// keccak256("Winterlock.owner.v1"): the salt of every member's owner.
 pub const OWNER_SALT: [u8; 32] = h32("e318ddfecec1af0d9ef6fde54b90fa01fcef2b7aa008155d58545e9d5c82e1aa");
 /// AdminOwner's code: CREATE2 by [`DEPLOYER`] with salt keccak256("Winterlock.owner.code.v1") and
-/// AdminOwner's creation code (formal-owner 28b3056). NOT FINAL: it moves with every change to the
+/// AdminOwner's creation code (formal-owner 8ec1cfc). NOT FINAL: it moves with every change to the
 /// contract's bytes.
-pub const OWNER_CODE: [u8; 20] = crate::hex::h20("9b582738a1b8218e71C24E94b6875551F530a74d");
+pub const OWNER_CODE: [u8; 20] = crate::hex::h20("a07154557F38ccbd43aB113aEb7A84E355328B11");
 /// The creation code of a member's owner: 128 bytes (DeployAdminOwner.s.sol, `initCode`).
 pub const OWNER_INIT_BYTES: usize = 128;
 
@@ -699,7 +699,7 @@ mod tests {
         assert_eq!(digest(&OWNER, u64::MAX, &Op::Update { key: k, reset: true }), h32("f38a9d018ba486d864b2b32b23147ad0bb4044f7e6cd64fa798fed8ab3a5f5f8"));
     }
 
-    /// AdminOwner's test_addressVector (formal-owner 28b3056), and Foundry's cast create2 with the
+    /// AdminOwner's test_addressVector (formal-owner 8ec1cfc), and Foundry's cast create2 with the
     /// 128 bytes written out by hand
     #[test]
     fn the_owners_address() {
@@ -708,7 +708,7 @@ mod tests {
         let init = owner_init_code(&k, &OWNER_CODE);
         assert_eq!(&init[..33], &[&[0x7f][..], &V, &[0; 12]].concat()[..]);
         assert_eq!(&init[93..113], &OWNER_CODE);
-        assert_eq!(owner_address(&k).unwrap(), h20("b15334902a012E44685F760c5D022BED55985FeD"));
+        assert_eq!(owner_address(&k).unwrap(), h20("9d43dD3A6D95051Ef60A487238E16609de191866"));
         assert!(owner_address(&KeyRef::NONE).is_err());
     }
 
