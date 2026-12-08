@@ -41,5 +41,5 @@ the 10 signatures of the contracts' fixtures (`contracts/test/fixtures/leansphin
 upstream signer, and `leansphincs-f-core.json`).
 
 The same file drives the contracts' test (`contracts/test/LeanSphincsFVerifier.t.sol`, `test_rustCoreCases`, skipped
-when the file is absent; it needs `FOUNDRY_MEMORY_LIMIT=2147483648` for the 21 MB file): `LeanSphincsFVerifier` and
+when the file is absent): `LeanSphincsFVerifier` and
 the adapter in front of `LeanSphincsFAsm` both give the core's verdict on all 2,304.

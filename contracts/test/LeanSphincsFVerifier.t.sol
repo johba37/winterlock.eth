@@ -127,20 +127,19 @@ contract LeanSphincsFVerifierTest is Test {
     }
 
     /// The cases of formal/lsf/gen (key | message | signature, then the Rust core's verdict), when generated into
-    /// test/fixtures/lsf-cases.txt: both verifiers give the core's verdict on every one. Skipped without the file.
-    function test_rustCoreCases() public view {
+    /// test/fixtures/lsf-cases.txt: both verifiers give the core's verdict on every one. Read a line at a time, so the
+    /// file's size doesn't matter. Skipped without the file.
+    function test_rustCoreCases() public {
         string memory path = "test/fixtures/lsf-cases.txt";
         if (!vm.exists(path)) return;
-        string[] memory lines = vm.split(vm.readFile(path), "\n");
         uint256 n;
-        for (uint256 i; i < lines.length; ++i) {
-            if (bytes(lines[i]).length == 0) continue;
-            string[] memory parts = vm.split(lines[i], " ");
-            bytes memory data = vm.parseBytes(parts[0]);
+        for (string memory line = vm.readLine(path); bytes(line).length != 0; line = vm.readLine(path)) {
+            string[] memory parts = vm.split(line, " ");
             bool want = keccak256(bytes(parts[1])) == keccak256("1");
-            assertEq(_same(data), want, "the Rust core's verdict");
+            assertEq(_same(vm.parseBytes(parts[0])), want, "the Rust core's verdict");
             ++n;
         }
+        vm.closeFile(path);
         console.log("cases", n);
     }
 
