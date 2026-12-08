@@ -21,15 +21,16 @@ def Q : Key := ⟨1, 30⟩
 def Ext : Key := ⟨1, 11⟩
 def Phone : Key := ⟨1, 12⟩
 
-/-- Safe 7. The extension is in slot 0, the phone in slot 1 (slots 1 and 2 in the contract). -/
+/-- Safe 7. The extension is in slot 0, the phone in slot 1 (slots 1 and 2 in the contract). The same run on the
+contract: `test_example` in `contracts/test/AdminOwner.t.sol`. -/
 def calls : List Call :=
-  [ .admin (.set 0 (some Ext)) [] [],      -- operation 0: slot 0 holds the extension's key
+  [ .admin (.set 0 (some Ext)) [] [],      -- operation 1: slot 0 holds the extension's key
     .enrol 7 0 100 3 0 [],                 -- the extension enrols a tree for Safe 7
-    .admin (.set 1 (some Phone)) [] [],    -- operation 1: slot 1 holds the phone's key
+    .admin (.set 1 (some Phone)) [] [],    -- operation 2: slot 1 holds the phone's key
     .enrol 7 1 200 3 0 [],                 -- the phone enrols a tree for Safe 7
-    .admin (.set 1 none) [] [],            -- operation 2: the phone is lost, slot 1 is empty
-    .admin (.update K2 false) [] [],       -- operation 3: a keep update to another admin key
-    .admin (.update Q true) [] [] ]        -- operation 4: a reset update
+    .admin (.set 1 none) [] [],            -- operation 3: the phone is lost, slot 1 is empty
+    .admin (.update K2 false) [] [],       -- operation 4: a keep update to another admin key
+    .admin (.update Q true) [] [] ]        -- operation 5: a reset update
 
 /-- The admin key, the counter and the two slots after the first `n` calls. -/
 def keysAfter (n : Nat) : Option (Key × Nat × Option Held × Option Held) :=
@@ -40,12 +41,12 @@ def txAfter (n : Nat) (slot : Slot) : Option Bool :=
   (run W E (init K) (calls.take n)).map fun s => counts W E s (.tx 7 slot 0 ⟨1, 0⟩ [])
 
 -- both devices paired, both trees count
-example : keysAfter 4 = some (K, 2, some ⟨Ext, 0⟩, some ⟨Phone, 1⟩) := by decide
+example : keysAfter 4 = some (K, 2, some ⟨Ext, 1⟩, some ⟨Phone, 2⟩) := by decide
 example : txAfter 4 0 = some true := by decide
 example : txAfter 4 1 = some true := by decide
 
 -- the phone's slot is cleared: its tree stops counting, the extension's still counts
-example : keysAfter 5 = some (K, 3, some ⟨Ext, 0⟩, none) := by decide
+example : keysAfter 5 = some (K, 3, some ⟨Ext, 1⟩, none) := by decide
 example : txAfter 5 0 = some true := by decide
 example : txAfter 5 1 = some false := by decide
 
@@ -53,15 +54,15 @@ example : txAfter 5 1 = some false := by decide
 example : (run W E (init K) (calls.take 5 ++ [.enrol 7 1 300 3 9 []])).isNone = true := by decide
 
 -- the keep update: another admin key, the extension's tree still counts
-example : keysAfter 6 = some (K2, 4, some ⟨Ext, 0⟩, none) := by decide
+example : keysAfter 6 = some (K2, 4, some ⟨Ext, 1⟩, none) := by decide
 example : txAfter 6 0 = some true := by decide
 
 -- the reset update: another admin key, every slot empty, nothing counts
 example : keysAfter 7 = some (Q, 5, none, none) := by decide
 example : txAfter 7 0 = some false := by decide
 
--- pairing the extension again is a new setting, number 5; its old tree, made under setting 0, does not count
+-- pairing the extension again is a new setting, number 6; its old tree, made under setting 1, does not count
 example : (run W E (init K) (calls ++ [.admin (.set 0 (some Ext)) [] []])).map
-    (fun s => (s.slots 0, counts W E s (.tx 7 0 0 ⟨1, 0⟩ []))) = some (some ⟨Ext, 5⟩, false) := by decide
+    (fun s => (s.slots 0, counts W E s (.tx 7 0 0 ⟨1, 0⟩ []))) = some (some ⟨Ext, 6⟩, false) := by decide
 
 end Owner.Example

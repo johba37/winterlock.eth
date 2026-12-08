@@ -4,7 +4,8 @@ import Owner.Model
 # Properties of the owner's state machine
 
 Every theorem here is about the model in `Owner.Model`, on any world (any answers of the verifiers) and any chain.
-None is about a contract's code: no contract has been built from the model yet.
+None is about a contract's code: `contracts/src/safe/AdminOwner.sol` is written after the model, and no proof
+connects its bytes to the model yet.
 -/
 
 namespace Owner
@@ -13,12 +14,12 @@ variable {w : World} {e : Env}
 
 /-! ## What one call does -/
 
-/-- An admin call that succeeds carried the admin key's signature of (owner, counter, operation), and for an update
-the new key's condition; the new state is the operation applied. -/
+/-- An admin call that succeeds carried the admin key's signature of (owner, number, operation), where the number is
+the counter's value plus one, and for an update the new key's condition; the new state is the operation applied. -/
 theorem step_admin {s s' : State} {op : Op} {sig newSig : Sig}
     (h : step w e s (.admin op sig newSig) = some s') :
-    w.verify s.admin (.admin e.owner s.counter op) sig = true ∧
-      newKeyOk w s (.admin e.owner s.counter op) newSig op = true ∧ s' = applyOp s op := by
+    w.verify s.admin (.admin e.owner (s.counter + 1) op) sig = true ∧
+      newKeyOk w s (.admin e.owner (s.counter + 1) op) newSig op = true ∧ s' = applyOp s op := by
   simp only [step] at h
   split at h
   · rename_i hc
@@ -65,9 +66,10 @@ theorem enrol_keeps_keys {s s' : State} {safe : Nat} {i : Slot} {root height sta
   exact ⟨rfl, rfl, rfl⟩
 
 /-- **Only the admin key changes keys.** A call that changes the admin key, the counter or a slot is an admin
-operation that carries the current admin key's signature of (owner, counter, operation). -/
+operation that carries the current admin key's signature of (owner, number, operation). -/
 theorem keys_change_only_by_admin {s s' : State} {c : Call} (h : step w e s c = some s') (hne : ¬ SameKeys s' s) :
-    ∃ op sig newSig, c = .admin op sig newSig ∧ w.verify s.admin (.admin e.owner s.counter op) sig = true := by
+    ∃ op sig newSig, c = .admin op sig newSig ∧
+      w.verify s.admin (.admin e.owner (s.counter + 1) op) sig = true := by
   cases c with
   | admin op sig newSig => exact ⟨op, sig, newSig, rfl, (step_admin h).1⟩
   | enrol safe i root height start sig => exact absurd (enrol_keeps_keys h) hne
@@ -75,7 +77,7 @@ theorem keys_change_only_by_admin {s s' : State} {c : Call} (h : step w e s c = 
 /-- An update to another admin key carried that key's signature of the same message. -/
 theorem new_admin_key_signed {s s' : State} {key : Key} {reset : Bool} {sig newSig : Sig}
     (h : step w e s (.admin (.update key reset) sig newSig) = some s') (hne : key ≠ s.admin) :
-    w.verify key (.admin e.owner s.counter (.update key reset)) newSig = true := by
+    w.verify key (.admin e.owner (s.counter + 1) (.update key reset)) newSig = true := by
   have h2 := (step_admin h).2.1
   simp only [newKeyOk, Bool.or_eq_true, decide_eq_true_eq] at h2
   exact h2.resolve_left hne
@@ -83,7 +85,7 @@ theorem new_admin_key_signed {s s' : State} {key : Key} {reset : Bool} {sig newS
 /-! ## The counter -/
 
 /-- **Each number applies once, in order.** An admin operation raises the counter by exactly one. It was signed
-for the counter's old value (`step_admin`), so it does not apply again. -/
+for the counter's new value (`step_admin`), so it does not apply again. -/
 theorem counter_admin {s s' : State} {op : Op} {sig newSig : Sig}
     (h : step w e s (.admin op sig newSig) = some s') : s'.counter = s.counter + 1 := by
   obtain ⟨-, -, rfl⟩ := step_admin h
@@ -102,15 +104,20 @@ theorem Steps.counter_le {s s' : State} (h : Steps w e s s') : s.counter ≤ s'.
 
 /-! ## An invariant -/
 
-/-- Every setting in use is below the counter, and a stored tree's setting is not above its slot's. -/
+/-- Every setting in use is a number already given out (from 1 up to the counter), and a stored tree's setting is
+not above its slot's. -/
 structure Inv (s : State) : Prop where
-  slot_lt : ∀ i hd, s.slots i = some hd → hd.setting < s.counter
-  tree_lt : ∀ a i t, s.trees a i = some t → t.setting < s.counter
+  slot_pos : ∀ i hd, s.slots i = some hd → 0 < hd.setting
+  slot_le : ∀ i hd, s.slots i = some hd → hd.setting ≤ s.counter
+  tree_pos : ∀ a i t, s.trees a i = some t → 0 < t.setting
+  tree_le_counter : ∀ a i t, s.trees a i = some t → t.setting ≤ s.counter
   tree_le : ∀ a i t hd, s.trees a i = some t → s.slots i = some hd → t.setting ≤ hd.setting
 
 theorem inv_init (k : Key) : Inv (init k) := by
-  refine ⟨?_, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · intro i hd h; simp [init] at h
+  · intro i hd h; simp [init] at h
+  · intro a i t h; simp [init] at h
   · intro a i t h; simp [init] at h
   · intro a i t hd h; simp [init] at h
 
@@ -120,32 +127,44 @@ theorem inv_step {s s' : State} {c : Call} (hinv : Inv s) (h : step w e s c = so
     obtain ⟨-, -, rfl⟩ := step_admin h
     cases op with
     | set j k =>
-      refine ⟨?_, ?_, ?_⟩
+      refine ⟨?_, ?_, hinv.tree_pos, ?_, ?_⟩
+      · intro i hd hi
+        simp only [applyOp, setSlot] at hi
+        split at hi
+        · cases k with
+          | none => simp at hi
+          | some key => simp at hi; subst hi; exact Nat.succ_pos _
+        · exact hinv.slot_pos i hd hi
       · intro i hd hi
         simp only [applyOp, setSlot] at hi ⊢
         split at hi
         · cases k with
           | none => simp at hi
-          | some key => simp at hi; subst hi; exact Nat.lt_succ_self _
-        · exact Nat.lt_succ_of_lt (hinv.slot_lt i hd hi)
+          | some key => simp at hi; subst hi; exact Nat.le_refl _
+        · exact Nat.le_succ_of_le (hinv.slot_le i hd hi)
       · intro a i t ht
-        exact Nat.lt_succ_of_lt (hinv.tree_lt a i t ht)
+        exact Nat.le_succ_of_le (hinv.tree_le_counter a i t ht)
       · intro a i t hd ht hi
         simp only [applyOp, setSlot] at ht hi
         split at hi
         · cases k with
           | none => simp at hi
-          | some key => simp at hi; subst hi; exact Nat.le_of_lt (hinv.tree_lt a i t ht)
+          | some key => simp at hi; subst hi; exact Nat.le_succ_of_le (hinv.tree_le_counter a i t ht)
         · exact hinv.tree_le a i t hd ht hi
     | update key reset =>
-      refine ⟨?_, ?_, ?_⟩
+      refine ⟨?_, ?_, hinv.tree_pos, ?_, ?_⟩
+      · intro i hd hi
+        simp only [applyOp] at hi
+        cases reset with
+        | true => simp at hi
+        | false => exact hinv.slot_pos i hd hi
       · intro i hd hi
         simp only [applyOp] at hi ⊢
         cases reset with
         | true => simp at hi
-        | false => exact Nat.lt_succ_of_lt (hinv.slot_lt i hd hi)
+        | false => exact Nat.le_succ_of_le (hinv.slot_le i hd hi)
       · intro a i t ht
-        exact Nat.lt_succ_of_lt (hinv.tree_lt a i t ht)
+        exact Nat.le_succ_of_le (hinv.tree_le_counter a i t ht)
       · intro a i t hd ht hi
         simp only [applyOp] at ht hi
         cases reset with
@@ -153,13 +172,19 @@ theorem inv_step {s s' : State} {c : Call} (hinv : Inv s) (h : step w e s c = so
         | false => exact hinv.tree_le a i t hd ht hi
   | enrol safe j root height start sig =>
     obtain ⟨hj, hslot, -, -, -, rfl⟩ := step_enrol h
-    refine ⟨hinv.slot_lt, ?_, ?_⟩
+    refine ⟨hinv.slot_pos, hinv.slot_le, ?_, ?_, ?_⟩
     · intro a i t ht
       simp only [setTree] at ht
       split at ht
       · cases ht
-        exact hinv.slot_lt j hj hslot
-      · exact hinv.tree_lt a i t ht
+        exact hinv.slot_pos j hj hslot
+      · exact hinv.tree_pos a i t ht
+    · intro a i t ht
+      simp only [setTree] at ht
+      split at ht
+      · cases ht
+        exact hinv.slot_le j hj hslot
+      · exact hinv.tree_le_counter a i t ht
     · intro a i t hd ht hi
       simp only [setTree] at ht
       split at ht
@@ -219,7 +244,7 @@ theorem message_counts {s : State} {safe : Nat} {i : Slot} {hash : Nat} {sig : S
 /-! ## Clearing is final -/
 
 theorem not_holds_step {s s' : State} {c : Call} {i : Slot} {n : Nat} (h : step w e s c = some s')
-    (hn : n < s.counter) (hnot : ¬ Holds s i n) : ¬ Holds s' i n := by
+    (hn : n ≤ s.counter) (hnot : ¬ Holds s i n) : ¬ Holds s' i n := by
   cases c with
   | admin op sig newSig =>
     obtain ⟨-, -, rfl⟩ := step_admin h
@@ -230,7 +255,7 @@ theorem not_holds_step {s s' : State} {c : Call} {i : Slot} {n : Nat} (h : step 
       split at hi
       · cases k with
         | none => simp at hi
-        | some key => simp at hi; subst hi; exact Nat.lt_irrefl _ hn
+        | some key => simp at hi; subst hi; exact Nat.not_succ_le_self _ hn
       · exact hnot ⟨hd, hi, rfl⟩
     | update key reset =>
       simp only [applyOp] at hi
@@ -244,18 +269,18 @@ theorem not_holds_step {s s' : State} {c : Call} {i : Slot} {n : Nat} (h : step 
     exact hnot ⟨hd, hi, rfl⟩
 
 /-- A setting whose number is used up and which slot `i` does not hold is never held by slot `i` again. -/
-theorem cleared_stays_cleared {s s' : State} {i : Slot} {n : Nat} (hs : Steps w e s s') (hn : n < s.counter)
+theorem cleared_stays_cleared {s s' : State} {i : Slot} {n : Nat} (hs : Steps w e s s') (hn : n ≤ s.counter)
     (hnot : ¬ Holds s i n) : ¬ Holds s' i n := by
   induction hs with
   | refl => exact hnot
-  | tail c hst hstep ih => exact not_holds_step hstep (Nat.lt_of_lt_of_le hn hst.counter_le) ih
+  | tail c hst hstep ih => exact not_holds_step hstep (Nat.le_trans hn hst.counter_le) ih
 
 /-- **Clearing is final.** If slot `i` held setting `n` in some state, and no longer holds it in a later state,
 it never holds it again. -/
 theorem left_setting_never_returns {s0 s1 s2 : State} {i : Slot} {n : Nat} (hinv : Inv s0) (hheld : Holds s0 i n)
     (h01 : Steps w e s0 s1) (hgone : ¬ Holds s1 i n) (h12 : Steps w e s1 s2) : ¬ Holds s2 i n := by
   obtain ⟨hd, hi, rfl⟩ := hheld
-  exact cleared_stays_cleared h12 (Nat.lt_of_lt_of_le (hinv.slot_lt i hd hi) h01.counter_le) hgone
+  exact cleared_stays_cleared h12 (Nat.le_trans (hinv.slot_le i hd hi) h01.counter_le) hgone
 
 /-- So no transaction counts through a tree of a setting the slot has left... -/
 theorem tx_of_left_setting {s : State} {safe : Nat} {i : Slot} {which : Fin 2} {tx : SafeTx} {sig : Sig} {t : Tree}
@@ -278,7 +303,7 @@ theorem message_of_left_setting {s : State} {safe : Nat} {i : Slot} {hash : Nat}
 /-! ## A reset ends every device -/
 
 theorem slots_step {s s' : State} {c : Call} {i : Slot} {hd : Held} (h : step w e s c = some s')
-    (hi : s'.slots i = some hd) : s.slots i = some hd ∨ hd.setting = s.counter := by
+    (hi : s'.slots i = some hd) : s.slots i = some hd ∨ hd.setting = s.counter + 1 := by
   cases c with
   | admin op sig newSig =>
     obtain ⟨-, -, rfl⟩ := step_admin h
@@ -300,30 +325,28 @@ theorem slots_step {s s' : State} {c : Call} {i : Slot} {hd : Held} (h : step w 
     rw [hk] at hi
     exact Or.inl hi
 
-/-- What a slot holds later, it held before, or it was put there by an operation numbered from the earlier
-counter on. -/
+/-- What a slot holds later, it held before, or it was put there by an operation numbered above the earlier
+counter. -/
 theorem slots_later {s s' : State} (hs : Steps w e s s') :
-    ∀ (i : Slot) (hd : Held), s'.slots i = some hd → s.slots i = some hd ∨ s.counter ≤ hd.setting := by
+    ∀ (i : Slot) (hd : Held), s'.slots i = some hd → s.slots i = some hd ∨ s.counter < hd.setting := by
   induction hs with
   | refl => exact fun i hd hi => Or.inl hi
   | tail c hst hstep ih =>
     intro i hd hi
     cases slots_step hstep hi with
     | inl hprev => exact ih i hd hprev
-    | inr heq => exact Or.inr (heq ▸ hst.counter_le)
+    | inr heq => exact Or.inr (by have := hst.counter_le; omega)
 
 /-- **A reset ends every device.** After a reset update, every key a slot ever holds was put there by a later
-operation: its setting is above the reset's number. With `tx_counts` and `message_counts`, everything that counts
+operation: its setting is above the reset's number, the old counter plus one. With `tx_counts` and `message_counts`, everything that counts
 for a Safe after a reset was signed under a setting made after it. -/
 theorem reset_ends_devices {s s1 s' : State} {key : Key} {sig newSig : Sig}
     (h : step w e s (.admin (.update key true) sig newSig) = some s1) (hs : Steps w e s1 s')
-    {i : Slot} {hd : Held} (hi : s'.slots i = some hd) : s.counter < hd.setting := by
+    {i : Slot} {hd : Held} (hi : s'.slots i = some hd) : s.counter + 1 < hd.setting := by
   obtain ⟨-, -, rfl⟩ := step_admin h
   cases slots_later hs i hd hi with
   | inl hprev => simp [applyOp] at hprev
-  | inr hle =>
-    have hle' : s.counter + 1 ≤ hd.setting := by simpa [applyOp] using hle
-    omega
+  | inr hlt => simpa [applyOp] using hlt
 
 /-! ## One-time keys stay one-time -/
 

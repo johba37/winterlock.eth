@@ -8,8 +8,9 @@ change it, and which signatures count for a Safe.
   slots and can replace itself. Nothing counts for a Safe because the admin key signed it.
 - **Three device slots** each hold a device's key, or nothing. A slot remembers the number of the admin operation
   that filled it, its *setting*.
-- **One counter** numbers every admin operation. An operation is signed for the counter's value and applies only
-  while the counter has that value. It names the owner and no chain, so one signature applies on every chain.
+- **One counter** counts the admin operations applied so far, and so numbers them from 1: an operation is signed for
+  the number after the counter's value and applies only while the counter has that value. It names the owner and no
+  chain, so one signature applies on every chain.
 - **Trees** hold a device's one-time keys for one Safe. A device key enrols them; they name the slot's setting and
   the chain.
 
@@ -111,11 +112,11 @@ def setSlot (slots : Slot → Option Held) (i : Slot) (v : Option Held) : Slot �
 def setTree (trees : Nat → Slot → Option Tree) (safe : Nat) (i : Slot) (t : Tree) : Nat → Slot → Option Tree :=
   fun a j => if a = safe ∧ j = i then some t else trees a j
 
-/-- What an admin operation does. Every operation uses up one number. A key put into a slot is marked with the
-operation's number. -/
+/-- What an admin operation does. Every operation uses up one number, the counter's value plus one. A key put into
+a slot is marked with the operation's number, so no setting is 0. -/
 def applyOp (s : State) : Op → State
   | .set i k =>
-    { s with counter := s.counter + 1, slots := setSlot s.slots i (k.map fun key => ⟨key, s.counter⟩) }
+    { s with counter := s.counter + 1, slots := setSlot s.slots i (k.map fun key => ⟨key, s.counter + 1⟩) }
   | .update key reset =>
     { s with admin := key, counter := s.counter + 1, slots := if reset then fun _ => none else s.slots }
 
@@ -132,8 +133,8 @@ def startOk : Option Tree → Nat → Nat → Bool
 /-- One call. `none` means the call reverts and nothing changes. -/
 def step (w : World) (e : Env) (s : State) : Call → Option State
   | .admin op sig newSig =>
-    if w.verify s.admin (.admin e.owner s.counter op) sig = true
-        ∧ newKeyOk w s (.admin e.owner s.counter op) newSig op = true
+    if w.verify s.admin (.admin e.owner (s.counter + 1) op) sig = true
+        ∧ newKeyOk w s (.admin e.owner (s.counter + 1) op) newSig op = true
     then some (applyOp s op) else none
   | .enrol safe i root height start sig =>
     match s.slots i with
