@@ -5,7 +5,6 @@ import {Test} from "forge-std/Test.sol";
 import {ICombinedOwner} from "../src/safe/ICombinedOwner.sol";
 import {CombinedOwnerFactory} from "../src/safe/CombinedOwnerFactory.sol";
 import {ValidatorDeployment} from "../script/DeployValidator.s.sol";
-import {SafeOwnerDeployment} from "../script/DeploySafeOwner.s.sol";
 import {CombinedOwnerDeployment} from "../script/DeployCombinedOwner.s.sol";
 import {WotsParams, Ops} from "./utils/WotsSigner.sol";
 
@@ -37,11 +36,10 @@ contract CombinedCoreTest is Test {
         return Ops.params(WotsParams(24, 431, 4, 0));
     }
 
-    /// The core's pinned verifiers, adapter, implementation and factory, and the owner's address for the key
+    /// The core's pinned verifiers, implementation and factory, and the owner's address for the key
     function test_addresses() public view {
-        assertEq(vm.parseJsonAddress(json, ".verifier"), SafeOwnerDeployment.predictVerifierF());
+        assertEq(vm.parseJsonAddress(json, ".keyVerifier"), CombinedOwnerDeployment.predictKeyVerifierF());
         assertEq(vm.parseJsonAddress(json, ".wotsVerifier"), CombinedOwnerDeployment.predictWotsVerifierD6());
-        assertEq(vm.parseJsonAddress(json, ".adapter"), CombinedOwnerDeployment.predictAdapter());
         assertEq(vm.parseJsonAddress(json, ".implementation"), CombinedOwnerDeployment.predictImplementation(_params()));
         assertEq(vm.parseJsonAddress(json, ".factory"), CombinedOwnerDeployment.predictFactory(_params()));
         assertEq(vm.parseJsonAddress(json, ".owner"), CombinedOwnerDeployment.predict(_params(), key));
@@ -49,20 +47,20 @@ contract CombinedCoreTest is Test {
 
     function _owner() internal returns (ICombinedOwner o) {
         CombinedOwnerFactory factory = CombinedOwnerFactory(CombinedOwnerDeployment.deployShared(_params()));
-        address adapter = vm.parseJsonAddress(json, ".adapter");
-        o = ICombinedOwner(factory.deploy(adapter, key));
+        address keyVerifier = vm.parseJsonAddress(json, ".keyVerifier");
+        o = ICombinedOwner(factory.deploy(keyVerifier, key));
         assertEq(address(o), vm.parseJsonAddress(json, ".owner"));
         (address verifier, bytes32 k,,, uint16 generation) = o.mainKey();
-        assertEq(verifier, adapter);
+        assertEq(verifier, keyVerifier);
         assertEq(k, key);
         assertEq(generation, 0);
     }
 
     function _certify(ICombinedOwner o) internal {
-        address adapter = vm.parseJsonAddress(json, ".adapter");
-        o.certifyDevice(1, 1, adapter, deviceKey, vm.parseJsonBytes(json, ".deviceCertificate"));
+        address keyVerifier = vm.parseJsonAddress(json, ".keyVerifier");
+        o.certifyDevice(1, 1, keyVerifier, deviceKey, vm.parseJsonBytes(json, ".deviceCertificate"));
         (address verifier, bytes32 k, uint16 generation, bool active) = o.devices(1);
-        assertEq(verifier, adapter);
+        assertEq(verifier, keyVerifier);
         assertEq(k, deviceKey);
         assertEq(generation, 1);
         assertTrue(active);

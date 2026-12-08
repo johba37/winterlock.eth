@@ -99,11 +99,11 @@ export function deviceOps(w: typeof Wasm): Record<string, Op> {
     checkCode(a: { owner: Uint8Array; device: number; key: Uint8Array }) {
       return w.check_code(a.owner, a.device, a.key)
     },
-    /** The pinned contracts: the leanSphincs-f verifier, the D6 WOTS verifier, the verifier's adapter, the combined
-     * owner's implementation and its factory. */
+    /** The pinned contracts: the leanSphincs-f key verifier, the D6 WOTS verifier, the combined owner's implementation
+     * and its factory. */
     pinned() {
       const b = w.pinned_contracts()
-      return [0, 1, 2, 3, 4].map((i) => b.slice(20 * i, 20 * i + 20))
+      return [0, 1, 2, 3].map((i) => b.slice(20 * i, 20 * i + 20))
     },
     parsePhrase(a: { text: string }) {
       // only whether it parses, and the core's reason if not; the seed stays here

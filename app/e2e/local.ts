@@ -46,9 +46,9 @@ export function freePort(): Promise<number> {
 }
 
 export interface Deployed {
-  /** the combined owner's factory and the leanSphincs-f verifier's adapter */
+  /** the combined owner's factory and the leanSphincs-f key verifier */
   factory: Address
-  adapter: Address
+  keyVerifier: Address
   safe: { singleton: Address; factory: Address; fallback_handler: Address }
 }
 

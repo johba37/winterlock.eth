@@ -114,18 +114,18 @@ export function short(e: unknown): string {
 /** The pinned contracts this chain lacks (by name). */
 export async function missingContracts(ctx: Ctx, core: Core): Promise<string[]> {
   const pinned = await core.call<Uint8Array[]>('pinned')
-  const names = ['leanSphincs-f verifier', 'WOTS verifier', 'verifier adapter', 'owner implementation', 'owner factory']
+  const names = ['leanSphincs-f key verifier', 'WOTS verifier', 'owner implementation', 'owner factory']
   const codes = await Promise.all(pinned.map((a) => ctx.client.getCode({ address: toHex(a) })))
   return names.filter((_, i) => !codes[i] || codes[i] === '0x')
 }
 
 export async function factoryAddress(core: Core): Promise<Address> {
-  return getAddress(toHex((await core.call<Uint8Array[]>('pinned'))[4]))
+  return getAddress(toHex((await core.call<Uint8Array[]>('pinned'))[3]))
 }
 
-/** The verifier of every key here: the leanSphincs-f verifier's adapter. */
-export async function adapterAddress(core: Core): Promise<Address> {
-  return getAddress(toHex((await core.call<Uint8Array[]>('pinned'))[2]))
+/** The verifier of every key here: the leanSphincs-f key verifier (LeanSphincsFVerifier). */
+export async function keyVerifierAddress(core: Core): Promise<Address> {
+  return getAddress(toHex((await core.call<Uint8Array[]>('pinned'))[0]))
 }
 
 // --- the owner contract ---
@@ -158,12 +158,12 @@ export async function readMainKey(ctx: Ctx, owner: Address, blockNumber?: bigint
 
 /**
  * The main key's generation on a deployed owner, once it is checked that the main key is still the member key from the
- * phrase with the adapter as its verifier. An update can replace it (the move to the protocol's key type, or a reset
+ * phrase with the key verifier as its verifier. An update can replace it (the move to the protocol's key type, or a reset
  * after a leak); this version of the app doesn't make updates, and refuses to sign as the main key after one.
  */
 export async function mainGeneration(ctx: Ctx, core: Core, owner: Address, memberKey: Hex, blockNumber?: bigint): Promise<number> {
   const m = await readMainKey(ctx, owner, blockNumber)
-  if (m.key.toLowerCase() !== memberKey.toLowerCase() || getAddress(m.verifier) !== (await adapterAddress(core))) {
+  if (m.key.toLowerCase() !== memberKey.toLowerCase() || getAddress(m.verifier) !== (await keyVerifierAddress(core))) {
     throw new Error(
       `Your owner's main key on ${ctx.chain.name} isn't the key of your phrase any more (it was updated to ${m.key} with verifier ${m.verifier}). This version of the app can't sign with it.`,
     )

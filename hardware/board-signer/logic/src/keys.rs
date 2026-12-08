@@ -38,8 +38,15 @@
 //!
 //! Since 0.1.7 (2026-12-07) the combined owner is built on WotsVerifierD6's third version (v3), the
 //! verifier bytes that the machine-checked proof in formal/wots-evm is about, so its implementation,
-//! its factory and every owner address moved again: the same seed gives the same member key as 0.1.5 and 0.1.6, with another owner. A
-//! board set up by either shows "Older firmware" and is recovered the same way. 0.1.6 ran only in
+//! its factory and every owner address moved again: the same seed gives the same member key as
+//! 0.1.5 and 0.1.6, with another owner. A board set up by either shows "Older firmware" and is
+//! recovered the same way. 0.1.6 ran only in tests and was never released.
+//!
+//! Since 0.1.8 (2026-12-08) the member key's verifier is LeanSphincsFVerifier, whose bytes
+//! formal/lsf-evm is about, instead of StatelessVerifierAdapter in front of LeanSphincsFAsm. The
+//! owner's proxy holds the first main key's verifier, so every owner address moved once more (the
+//! implementation and the factory didn't), and so did the trees; the member key stays. A board set
+//! up by 0.1.7 or older shows "Older firmware" and is recovered the same way. 0.1.7 ran only in
 //! tests and was never released.
 //!
 //! The PIN's check value is here too, since it is the only other hash of a secret the board keeps.

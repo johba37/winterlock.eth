@@ -157,15 +157,28 @@ describe.skipIf(!LIVE)('live, Sepolia: the standard owner', () => {
     expect(r.verdict.kind).toBe('protected')
   })
 
-  it("0x9392...6f9c: 2 of 3, a combined owner, an owner v2 and an ECDSA key (the app's live run on the v3 build, 2026-12-07): protected", async () => {
+  it("0x9392...6f9c: 2 of 3, a combined owner, an owner v2 and an ECDSA key (the app's live run on the v3 build with the adapter, 2026-12-07): protected", async () => {
     const r = await check('sep', '0x939253504030faaA5ccDf1545b0F63195A806f9c')
     log(summary(r))
     const combined = r.owners.find((o) => o.address === '0xd2Fa132B6506914Fa75DE683920f96359E662692')
-    expect(combined).toMatchObject({ class: 'hash-based', facts: { kind: 'combined', implementation: '0xCD9685C872d2a9BBB66d45177504f0e7F4dA1106', wotsVerifier: 'WotsVerifierD6', main: { verifierKind: { scheme: 'leanSphincs-f' }, updates: 0 } } })
+    expect(combined).toMatchObject({ class: 'hash-based', facts: { kind: 'combined', implementation: '0xCD9685C872d2a9BBB66d45177504f0e7F4dA1106', wotsVerifier: 'WotsVerifierD6', main: { verifierKind: { name: 'StatelessVerifierAdapter for LeanSphincsFAsm', scheme: 'leanSphincs-f' }, updates: 0 } } })
     if (combined?.facts.kind !== 'combined') throw new Error('not a combined owner')
     // the live run paired a device, revoked it and paired it again at generation 2
     expect(combined.facts.devices.length).toBeGreaterThan(0)
     for (const d of combined.facts.devices) expect(d.verifierKind?.scheme).toBe('leanSphincs-f')
+    expect(r.owners.map((o) => o.facts.kind).sort()).toEqual(['combined', 'key', 'winterlock'])
+    expect(r.verdict.kind).toBe('protected')
+  })
+
+  it("0x6852...6c0B: 2 of 3, a combined owner, an owner v2 and an ECDSA key (the app's live run with LeanSphincsFVerifier, 2026-12-08): protected", async () => {
+    const r = await check('sep', '0x68521c87Cb9B4F5F59316568a0A8b6B14fF46c0B')
+    log(summary(r))
+    const combined = r.owners.find((o) => o.address === '0x84B09d93781EB6400d705278be0eaD9b0B937BB3')
+    expect(combined).toMatchObject({ class: 'hash-based', facts: { kind: 'combined', implementation: '0xCD9685C872d2a9BBB66d45177504f0e7F4dA1106', wotsVerifier: 'WotsVerifierD6', main: { verifier: '0x065259C4799A415065184B1e4d622517859A2adf', verifierKind: { name: 'LeanSphincsFVerifier', scheme: 'leanSphincs-f' }, updates: 0 } } })
+    if (combined?.facts.kind !== 'combined') throw new Error('not a combined owner')
+    // the live run paired a device, revoked it and paired it again at generation 2
+    expect(combined.facts.devices.length).toBeGreaterThan(0)
+    for (const d of combined.facts.devices) expect(d.verifierKind?.name).toBe('LeanSphincsFVerifier')
     expect(r.owners.map((o) => o.facts.kind).sort()).toEqual(['combined', 'key', 'winterlock'])
     expect(r.verdict.kind).toBe('protected')
   })

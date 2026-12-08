@@ -12,8 +12,9 @@
 // the implementation pins. So the check reads mainKey() and devices(1..3) and judges each verifier.
 // Two builds: the app's since 2026-12-07, whose one-time keys WotsVerifierD6 v3 checks, and the
 // first, with the shared WOTS verifier, for the owners the published app makes (2826e6a).
-// It knows the verifiers the app uses: the adapter of the leanSphincs-f verifier, a CREATE2
-// deployment of pinned creation code (test/combined.test.ts derives its address).
+// It knows the key verifiers the app's owners name, CREATE2 deployments of pinned creation code
+// (test/combined.test.ts derives their addresses): LeanSphincsFVerifier since 2026-12-08, and before
+// it the adapter of the leanSphincs-f verifier, which the published app's owners name.
 
 import { type Address, type Hex, getAddress, getContractAddress, isAddressEqual, keccak256 } from 'viem'
 import type { OwnerFacts } from './types'
@@ -52,7 +53,9 @@ export interface CombinedVerifier {
 
 /** The verifiers a combined owner's keys can name that this check knows, by address. */
 export const COMBINED_VERIFIERS: Readonly<Record<string, CombinedVerifier>> = {
-  // StatelessVerifierAdapter over LeanSphincsFAsm (core/src/combined.rs ADAPTER_F)
+  // LeanSphincsFVerifier (core/src/combined.rs KEY_VERIFIER_F), the app's key verifier since 2026-12-08
+  '0x065259c4799a415065184b1e4d622517859a2adf': { name: 'LeanSphincsFVerifier', scheme: 'leanSphincs-f' },
+  // StatelessVerifierAdapter over LeanSphincsFAsm, the key verifier before (the published app's, 2826e6a)
   '0xdba932c1d13f052770414c47d6d6c35a2348529f': { name: 'StatelessVerifierAdapter for LeanSphincsFAsm', scheme: 'leanSphincs-f' },
 }
 

@@ -23,7 +23,10 @@ pragma solidity ^0.8.24;
 ///               [tweak][left][right] for a tree node
 ///   0x80..0x6a0 leaf input: [pk tweak][end_0] ... [end_47]
 ///
-/// @dev Status: prototype for the formal verification in formal/wots. Not deployed. Unaudited.
+/// @dev Status: written for the formal verification in formal/wots-evm, which is about these runtime bytes. The combined
+///      owner's WOTS verifier since 2026-12-07, through the deterministic deployment proxy with salt
+///      keccak256("Winterlock.wots-verifier-d6.v3") (script/DeployCombinedOwner.s.sol); on Sepolia only.
+///      Unaudited.
 contract WotsVerifierD6 {
     fallback() external {
         assembly {

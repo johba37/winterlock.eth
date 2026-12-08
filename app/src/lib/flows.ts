@@ -5,7 +5,7 @@ import { type Address, BaseError, encodeFunctionData, getAddress, hexToBytes, is
 import { privateKeyToAccount } from 'viem/accounts'
 import { CHAINS, chainById, enabledChains } from './chains'
 import {
-  adapterAddress,
+  keyVerifierAddress,
   afterTx,
   type Ctx,
   FACTORY_ABI,
@@ -253,7 +253,7 @@ export async function pairDevice(
 
 /**
  * Sends this device's pending certificates: creates the member's owner first where it doesn't
- * exist (the factory's deploy, with the member key as the first main key and the adapter as its
+ * exist (the factory's deploy, with the member key as the first main key and LeanSphincsFVerifier as its
  * verifier), then certifyDevice. Per chain, a line of what happened.
  */
 export async function submitCertificates(env: Env, dev: DeviceRecord, step: Step): Promise<string[]> {
@@ -264,12 +264,12 @@ export async function submitCertificates(env: Env, dev: DeviceRecord, step: Step
     try {
       const ctx = await usableCtx(env.db, env.core, c.id)
       let created: { blockNumber: bigint } | undefined
-      const adapter = await adapterAddress(env.core)
+      const keyVerifier = await keyVerifierAddress(env.core)
       if (!(await ownerDeployed(ctx, env.core, dev.owner, dev.memberKey))) {
         step(`Creating your owner contract on ${c.name}`)
         const factory = await factoryAddress(env.core)
-        const data = encodeFunctionData({ abi: FACTORY_ABI, functionName: 'deploy', args: [adapter, dev.memberKey] })
-        const { result } = await ctx.client.simulateContract({ account: gasAddressOf(dev.gasKey), address: factory, abi: FACTORY_ABI, functionName: 'deploy', args: [adapter, dev.memberKey] })
+        const data = encodeFunctionData({ abi: FACTORY_ABI, functionName: 'deploy', args: [keyVerifier, dev.memberKey] })
+        const { result } = await ctx.client.simulateContract({ account: gasAddressOf(dev.gasKey), address: factory, abi: FACTORY_ABI, functionName: 'deploy', args: [keyVerifier, dev.memberKey] })
         if (getAddress(result) !== dev.owner) throw new Error('The factory would create another owner: refusing.')
         const sent = await sendFromGas(ctx, dev.gasKey, factory, data, { onSent: (h) => step(`Creating your owner contract on ${c.name} (${h.slice(0, 10)}…)`) })
         if (!(await afterTx(sent.receipt, (b) => ownerDeployed(ctx, env.core, dev.owner, dev.memberKey, b)))) throw new Error(`The factory's deploy was mined (${sent.hash}), but there is no owner at ${dev.owner}.`)
@@ -296,7 +296,7 @@ export async function submitCertificates(env: Env, dev: DeviceRecord, step: Step
         )
       }
       step(`Certifying this device on ${c.name}`)
-      const data = encodeFunctionData({ abi: OWNER_ABI, functionName: 'certifyDevice', args: [dev.device, cert.generation, adapter, dev.publicKey, cert.signature] })
+      const data = encodeFunctionData({ abi: OWNER_ABI, functionName: 'certifyDevice', args: [dev.device, cert.generation, keyVerifier, dev.publicKey, cert.signature] })
       await ctx.client.call({ account: gasAddressOf(dev.gasKey), to: dev.owner, data }).catch((e) => {
         throw new Error(`certifyDevice would revert: ${short(e)}`)
       })

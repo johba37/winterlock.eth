@@ -37,15 +37,16 @@ use crate::ui::{self, Body, Screen, address_lines, chain_name, short_address, wr
 
 /// Wrong PINs in a row that erase the board.
 pub const PIN_TRIES: u8 = 3;
-/// What a board set up by a firmware before 0.1.7 shows once its PIN is entered. 0.1.6 and 0.1.5
-/// made the same member key for earlier builds of the combined owner (on WotsVerifierD6's first
-/// version, and before WotsVerifierD6), so for other owner addresses; 0.1.4 and
+/// What a board set up by a firmware before 0.1.8 shows once its PIN is entered. 0.1.7, 0.1.6 and
+/// 0.1.5 made the same member key for earlier builds of the combined owner (with the key verifier
+/// StatelessVerifierAdapter; on WotsVerifierD6 v3, on its first version, and before WotsVerifierD6),
+/// so for other owner addresses; 0.1.4 and
 /// older made a member key of another key type (leanSphincs) for WinterlockOwner v2, before 0.1.3
 /// under key types without the definer's name (keys.rs); 0.1.3 also computed the owner of the
 /// implementation before 2026-12-05. Key trees are seeded with the owner. Either way the board was
 /// set up for another owner and signs nothing for it. Erasing it and recovering from the 24 words
 /// gives the seed this firmware's member key and owner.
-pub const EARLIER_KEYS: &str = "Made by firmware before 0.1.7, for another owner.";
+pub const EARLIER_KEYS: &str = "Made by firmware before 0.1.8, for another owner.";
 pub const PIN_MIN: usize = 4;
 pub const PIN_MAX: usize = 8;
 /// The height of the board's key trees: 1,024 one-time keys, 512 nonces.
@@ -850,8 +851,8 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             let key = keys::member_key(&root.0, nodes).map_err(|_| StoreError::Damaged)?;
             // the records read back whole, so another member key means another derivation or key
             // type: an earlier firmware's (keys.rs; 0.1.4 and older), whose trees this one would
-            // sign wrongly as well. Another owner means an earlier firmware's owner contract (0.1.6
-            // and 0.1.5, and 0.1.3 and older), which seeds the trees too.
+            // sign wrongly as well. Another owner means an earlier firmware's owner contract (0.1.7,
+            // 0.1.6 and 0.1.5, and 0.1.3 and older), which seeds the trees too.
             let id = self.store.identity();
             let pk = key.public_key();
             if Some(pk) != id.map(|i| i.member_key) || combined::owner_address_f(&pk).ok() != id.map(|i| i.owner) {
@@ -1169,7 +1170,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 match phase {
                     Phase::Blank => return self.fail(id, Fail::new(Code::NotSetUp, "the board isn't set up")),
                     Phase::Damaged(EARLIER_KEYS) => {
-                        return self.fail(id, Fail::new(Code::Damaged, "the board was set up by a firmware before 0.1.7, for another owner: erase it"));
+                        return self.fail(id, Fail::new(Code::Damaged, "the board was set up by a firmware before 0.1.8, for another owner: erase it"));
                     }
                     Phase::Damaged(_) => return self.fail(id, Fail::new(Code::Damaged, "the board's storage is damaged: erase it")),
                     Phase::Ready => {}

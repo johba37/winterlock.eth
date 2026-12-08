@@ -17,13 +17,15 @@ In the words a member would see: the **main key (from your words)** and the **on
 | Signs | updates; device certificates and revocations; its own trees' certificates; messages | its device's tree certificates; messages | Safe transactions |
 | Can be a claim after the fork | yes, except for updates | no | no |
 
-`contracts/src/safe/CombinedOwner.sol`, `ICombinedOwner.sol`, `CombinedOwnerFactory.sol`, `contracts/src/protocol/StatelessVerifierAdapter.sol`.
+`contracts/src/safe/CombinedOwner.sol`, `ICombinedOwner.sol`, `CombinedOwnerFactory.sol`, `contracts/src/LeanSphincsFVerifier.sol`, `contracts/src/protocol/StatelessVerifierAdapter.sol`.
 
 ## Every key is called one way
 
 Every key, main or device, is a key with its verifier. The owner calls each verifier the way EIP-8141's proof frames call a contract verifier: `key | digest | proof`, which must succeed and return the word 1 (`ProofCheck`, as `ProtocolKeyOwner` does). The protocol's leanSPHINCS verifier (`LeanSphincsProtocolVerifier`) is called that way already.
 
 SPHINCs-' verifiers, such as the leanSphincs-f one the app and the board use, have another interface. `StatelessVerifierAdapter` (371 bytes, no state, no owner) turns one into the other. It adds no cost: as a transaction, a leanSphincs-f verification through the adapter used 209,180 gas against 210,510 directly, because the raw encoding saves more calldata than the extra call costs. The adapter makes a call, so it can't run inside a proof frame. That doesn't matter here: claims are only for the main key, once it is of the protocol's type.
+
+Since 2026-12-08 the app's keys name `LeanSphincsFVerifier` (1,284 bytes) instead: a leanSphincs-f verifier that takes `key | digest | proof` itself and agrees with the adapter in front of `LeanSphincsFAsm` on every signature its tests try (`contracts/test/LeanSphincsFVerifier.t.sol`). It was written so that its bytecode could be proved to match a Lean specification of the scheme; it costs about 48,500 gas more per signature (docs/decisions.md, "2026-12-08: LeanSphincsFVerifier, the key verifier under the combined owner"). The adapter stays for the first build's owners and for other SPHINCs- verifiers.
 
 A key's signature, wherever a function or a Safe signature takes one, is `[0x01][proof]`. The main key's can instead be a claim, `[0x02]`.
 
@@ -46,9 +48,9 @@ Device certificates and revocations bind the main key's generation as well as th
 
 **3. Only the main key updates.** `update` checks the main key alone, and by signature, never by claim. Device keys sign only in their own domains: a device key's signature of an update digest counts for nothing (tested). The update digest has its own domain, so the board and the app can recognise an update and show it as one: keep or reset, the new verifier by name, the new key, the checker. A device certificate needs the same care: the device, its key and its verifier by name. A verifier that accepts everything would give that device's trees and messages away, as a wrong checker would give the main key's. That display is still to build.
 
-**4. The first main key may be the app's leanSphincs-f key.** The factory deploys the owner with the adapter and the phrase's leanSphincs-f key as its first main key. The tests move it to the protocol key type (leanVM's leanSPHINCS) both with and without a reset, on Safe v1.4.1 and v1.5.0.
+**4. The first main key may be the app's leanSphincs-f key.** The factory deploys the owner with the leanSphincs-f key verifier (`LeanSphincsFVerifier` since 2026-12-08, the adapter before) and the phrase's leanSphincs-f key as its first main key. The tests move it to the protocol key type (leanVM's leanSPHINCS) both with and without a reset, on Safe v1.4.1 and v1.5.0.
 
-**5. WotsVerifier stays unchanged.** The owner calls the shared WOTS verifier exactly as v2 does, with the same encoding, the same parameter set and the same tree layout. Since 2026-12-07 it calls WotsVerifierD6 instead (docs/decisions.md, "2026-12-07: the combined owner on WotsVerifierD6"), in its third version, v3, since the same day ("2026-12-07: WotsVerifierD6 v3 under the combined owner"). WotsVerifierD6 has the same interface and gives the same root for parameter set D6, the only set the implementation takes. It was written so that its bytecode can be proved correct. For v3's bytes, `formal/wots-evm` (branch `formal-wots`) proves that every successful call returns the specification's root, and that every call that passes the input checks succeeds, at 49,843 gas plus 261 per path level. The verifier computes the root; the owner compares it, and the proof doesn't cover the owner.
+**5. WotsVerifier stays unchanged.** The owner calls the shared WOTS verifier exactly as v2 does, with the same encoding, the same parameter set and the same tree layout. Since 2026-12-07 it calls WotsVerifierD6 instead (docs/decisions.md, "2026-12-07: the combined owner on WotsVerifierD6"), in its third version, v3, since the same day ("2026-12-07: WotsVerifierD6 v3 under the combined owner"). WotsVerifierD6 has the same interface and gives the same root for parameter set D6, the only set the implementation takes. It was written so that its bytecode could be proved to match a Lean specification of the scheme. For v3's bytes, `formal/wots-evm` proves that every successful call returns the specification's root, and that, from Shanghai on, every call that passes the input checks and has at least 49,843 gas plus 261 per path level succeeds and uses exactly that. The verifier computes the root; the owner compares it, and the proof doesn't cover the owner.
 
 ## Other choices
 
@@ -77,7 +79,7 @@ Device certificates and revocations bind the main key's generation as well as th
   - one word each for the checker and the key;
   - two words per device: its key, and its verifier, active flag and generation;
   - one word per Safe and device for its tree, as in v2.
-- **What an audit would cover:** this owner and its factory, `WotsVerifierD6` v3 (whose bytecode the proof in `formal/wots-evm`, branch `formal-wots`, is about), and one stateless verifier with the adapter (leanSphincs-f). The protocol's verifier joins when a main key moves to it.
+- **What an audit would cover:** this owner and its factory, `WotsVerifierD6` v3 (whose bytecode the proof in `formal/wots-evm` is about), and the leanSphincs-f key verifier `LeanSphincsFVerifier` (whose bytecode the proof in `formal/lsf-evm` is about). The proofs cover the two verifiers' bytes, not the owner. The protocol's verifier joins when a main key moves to it.
 
 ## Limits
 

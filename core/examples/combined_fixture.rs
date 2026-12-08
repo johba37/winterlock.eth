@@ -25,7 +25,7 @@ fn main() {
     let o = combined::owner_address_f(&key).unwrap();
     let safe_addr = h20("00000000000000000000000000000000005afe01");
 
-    let cert = combined::certify_device(&main_key, chain, &o, 0, 1, 1, &combined::ADAPTER_F, &device_key).unwrap();
+    let cert = combined::certify_device(&main_key, chain, &o, 0, 1, 1, &combined::KEY_VERIFIER_F, &device_key).unwrap();
     let revocation = combined::revoke_device(&main_key, chain, &o, 0, 1, 1).unwrap();
 
     // device 1's tree for the Safe, at generation 1, from nonce 3
@@ -58,9 +58,8 @@ fn main() {
         "chain": chain,
         "key": encode0x(&key),
         "deviceKey": encode0x(&device_key),
-        "verifier": encode0x(&owner::VERIFIER_F),
+        "keyVerifier": encode0x(&combined::KEY_VERIFIER_F),
         "wotsVerifier": encode0x(&combined::WOTS_VERIFIER_D6),
-        "adapter": encode0x(&combined::ADAPTER_F),
         "implementation": encode0x(&combined::IMPLEMENTATION),
         "factory": encode0x(&combined::FACTORY),
         "owner": encode0x(&o),

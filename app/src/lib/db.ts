@@ -28,8 +28,9 @@ export const DB_VERSION = 2
 
 /** The derivation this build's keys follow and the owner contracts it computes: ERC-8499 (core: derive::erc8499) under
  * the key type winterlock.eth/leanSPHINCS-f-keccak/b13, and the combined owner (CombinedOwner) on WotsVerifierD6 v3,
- * whose main key is the phrase's key ('/owners-4'; unpublished builds from c6b07f2 wrote it with WotsVerifierD6's first
- * version). Earlier builds wrote 'erc-8499/winterlock.eth/owners-3' (the same keys
+ * whose main key is the phrase's key, checked by LeanSphincsFVerifier ('/owners-4'; unpublished builds wrote it too,
+ * from c6b07f2 with WotsVerifierD6's first version, and from 0d3ae65 with StatelessVerifierAdapter as the key
+ * verifier). Earlier builds wrote 'erc-8499/winterlock.eth/owners-3' (the same keys
  * with the combined owner before WotsVerifierD6, 2026-12-07, the build of 2826e6a), 'erc-8499/winterlock.eth/owners-2'
  * (leanSphincs keys under
  * winterlock.eth/leanSPHINCS-keccak/b10 with WinterlockOwner v2, 2026-12-05, the build of ace7d84),
