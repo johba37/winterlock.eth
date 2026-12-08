@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the Rust side (android/rust) for the phone's ABIs and generates its Kotlin bindings:
 #   app/build/rust/jniLibs/<abi>/libwinterlock_admin.so
-#   app/build/rust/kotlin/uniffi/winterlock_admin/winterlock_admin.kt
+#   app/build/rust/kotlin/eth/winterlock/admin/core/winterlock_admin.kt
+#   app/build/rust/host/libwinterlock_admin.so (this computer's, for the unit tests)
 # Gradle runs it before each build (task buildRust); it can also run alone. Needs the NDK
 # (ANDROID_NDK_HOME, or the newest under $ANDROID_HOME/ndk) and the three Rust targets.
 set -euo pipefail
@@ -34,6 +35,11 @@ for t in "${targets[@]}"; do
   "$tools/llvm-strip" --strip-unneeded "$out/jniLibs/$abi/libwinterlock_admin.so"
 done
 
+# The library for this computer, for the JVM unit tests of the bindings (app/src/test)
+(cd "$root" && cargo build -q -p winterlock-admin --lib --profile "$profile")
+mkdir -p "$out/host"
+cp "$root/target/$profile/libwinterlock_admin.so" "$out/host/"
+
 # The generator's templates find their config by a path relative to the crate's source, which a
 # linked CARGO_HOME breaks: it runs with the real path, in its own target directory.
 rm -rf "$out/kotlin"
@@ -41,4 +47,4 @@ rm -rf "$out/kotlin"
   cargo run -q -p winterlock-admin --features bindgen --bin uniffi-bindgen -- \
   generate --library "target/aarch64-linux-android/$profile/libwinterlock_admin.so" \
   --language kotlin --no-format --out-dir "$out/kotlin")
-echo "built: $(cd "$out" && find jniLibs kotlin -type f | sort | tr '\n' ' ')"
+echo "built: $(cd "$out" && find jniLibs host kotlin -type f | sort | tr '\n' ' ')"

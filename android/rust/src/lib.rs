@@ -89,6 +89,23 @@ pub fn seed_of_compact_seed_qr(data: Vec<u8>) -> Result<Vec<u8>, AdminError> {
     Ok(data)
 }
 
+/// The 16-byte seed of a standard SeedQR of 12 words: 48 digits, each word's number in the list
+/// in four.
+#[uniffi::export]
+pub fn seed_of_seed_qr(digits: String) -> Result<Vec<u8>, AdminError> {
+    let d = digits.trim();
+    if d.len() != 48 || !d.bytes().all(|b| b.is_ascii_digit()) {
+        return Err(AdminError::Words("a SeedQR of 12 words holds 48 digits".into()));
+    }
+    let list = phrase::wordlist();
+    let mut words = [""; phrase::WORDS_12];
+    for (i, w) in words.iter_mut().enumerate() {
+        let n: usize = d[4 * i..4 * i + 4].parse().expect("four digits");
+        *w = list.get(n).ok_or_else(|| AdminError::Words(format!("word {} of this SeedQR is number {n}; the list has 2048", i + 1)))?;
+    }
+    Ok(phrase::from_words_12(&words).map_err(words_err)?.to_vec())
+}
+
 // --- the admin key ---
 
 /// A key (verifier and key) and the owner it makes, as text for the screen.
@@ -111,8 +128,10 @@ pub struct AdminKey {
 impl AdminKey {
     /// The admin key of 12 words' 16-byte seed. Takes a while: run it off the main thread.
     #[uniffi::constructor]
-    pub fn from_seed(seed: Vec<u8>) -> Result<Arc<AdminKey>, AdminError> {
-        let mut s = seed16(&seed)?;
+    pub fn from_seed(mut seed: Vec<u8>) -> Result<Arc<AdminKey>, AdminError> {
+        let s = seed16(&seed);
+        seed.fill(0);
+        let mut s = s?;
         let key = admin::admin_key(&s).map_err(|e| AdminError::Key(e.to_string()));
         s.fill(0);
         let key = key?;
@@ -320,6 +339,18 @@ mod tests {
     }
 
     #[test]
+    fn seed_qrs() {
+        // "abandon" 11 times and "about": numbers 0 and 3
+        assert_eq!(seed_of_seed_qr(format!("{}0003", "0000".repeat(11))).unwrap(), vec![0; 16]);
+        // the checksum still counts: "abandon" 12 times is no phrase
+        assert!(seed_of_seed_qr("0000".repeat(12)).is_err());
+        assert!(seed_of_seed_qr(format!("{}2048", "0000".repeat(11))).is_err());
+        assert!(seed_of_seed_qr("0000".repeat(24)).is_err());
+        // a CompactSeedQR is the 16 bytes themselves
+        assert_eq!(seed_of_compact_seed_qr(vec![7; 16]).unwrap(), vec![7; 16]);
+    }
+
+    #[test]
     fn eip55() {
         // EIP-55's own examples
         let a: [u8; 20] = hex::decode_array("5aaeb6053f3e94c9b9a09f33669435e7ef1beaed").unwrap();
@@ -383,6 +414,21 @@ mod tests {
         let resp = admin::Response::from_cbor(&admin.sign(words, Some(new.clone())).unwrap().bytes()).unwrap();
         assert_eq!(resp.op, Op::Update { key: KeyRef::f(new.key.public_key()), reset: false });
         assert_eq!(admin::check(&resp).unwrap().new_key, Some(true));
+    }
+
+    /// The request the Kotlin tests read (app/src/test): slot 2 of the owner of 16 bytes of 1s
+    /// gets the leanSphincs-f key 0x42…42, at number 4. Written by
+    /// `WRITE_FIXTURES=1 cargo test -p winterlock-admin`, checked otherwise.
+    #[test]
+    fn the_kotlin_tests_request() {
+        let admin = AdminKey::from_seed(vec![1; 16]).unwrap();
+        let r = admin::Request { owner: admin.owner, number: 4, ask: Ask::Op(Op::Set { slot: 2, key: KeyRef::f([0x42; 32]) }) };
+        let text = format!("{}\n", request_ur(&r));
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/request-set-slot.txt");
+        if std::env::var_os("WRITE_FIXTURES").is_some() {
+            std::fs::write(path, &text).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(path).unwrap(), text);
     }
 
     #[test]

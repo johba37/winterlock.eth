@@ -1,3 +1,6 @@
 [bindings.kotlin]
 package_name = "eth.winterlock.admin.core"
 cdylib_name  = "winterlock_admin"
+# Android before API 28 has no Reference.reachabilityFence and before 33 no java.lang.ref.Cleaner:
+# a volatile write and JNA's cleaner instead, on every version
+java_8_compatible = true

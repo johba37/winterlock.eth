@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A padlock on a dark square. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path android:fillColor="#1D4E89" android:pathData="M8,2h32a6,6 0,0 1,6 6v32a6,6 0,0 1,-6 6h-32a6,6 0,0 1,-6 -6v-32a6,6 0,0 1,6 -6z" />
+    <path android:fillColor="#00000000" android:strokeColor="#F7F6F2" android:strokeWidth="3.5"
+        android:pathData="M17,22v-5a7,7 0,0 1,14 0v5" />
+    <path android:fillColor="#F7F6F2" android:pathData="M13,22h22a2,2 0,0 1,2 2v12a2,2 0,0 1,-2 2h-22a2,2 0,0 1,-2 -2v-12a2,2 0,0 1,2 -2z" />
+    <path android:fillColor="#1D4E89" android:pathData="M24,27a2.5,2.5 0,0 1,1.3 4.6v2.9h-2.6v-2.9a2.5,2.5 0,0 1,1.3 -4.6z" />
+</vector>
