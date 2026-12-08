@@ -4,9 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Proofs: Winterlock's core, piece by piece · Winterlock</title>
-<meta name="description" content="Which parts of Winterlock's next contract core have a machine-checked proof, and what each proof states. Seven of eight pieces have one: the two signature verifiers' bytecode, and the next owner contract's bytecode against its rules in Lean. The owner contract is not deployed yet.">
+<meta name="description" content="Which parts of Winterlock's next contract core have a machine-checked proof, and what each proof states. Seven of eight pieces have one: the two signature verifiers' bytecode, and the next owner contract's bytecode against its rules in Lean. The owner contract is on a testnet only.">
 <meta property="og:title" content="Proving Winterlock's core, piece by piece">
-<meta property="og:description" content="Seven of eight pieces are proved in Lean: the two verifiers compute their specifications, and every successful call of the next owner contract, not yet on any chain, follows its rules.">
+<meta property="og:description" content="Seven of eight pieces are proved in Lean: the two verifiers compute their specifications, and every successful call of the next owner contract, on a testnet only so far, follows its rules under the EVM's rules from Prague to BPO2.">
 <meta name="color-scheme" content="light dark">
 <script>document.documentElement.classList.add("js")</script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22 width=%2232%22 height=%2232%22 role=%22img%22 aria-label=%22Winterlock Permanent Way mark: a stencilled hash sign that is also a stretch of track%22%3E%3Cstyle%3E.ink%7Bfill:#131517%7D.lamp%7Bfill:#B36F05%7D.ink-s%7Bstroke:#131517;fill:none%7D.lamp-s%7Bstroke:#B36F05;fill:none%7D.muted%7Bfill:#4E5458%7D.acc%7Bfill:#19566E%7D%40media (prefers-color-scheme:dark)%7B.ink%7Bfill:#EFEAE0%7D.lamp%7Bfill:#F2A73C%7D.ink-s%7Bstroke:#EFEAE0%7D.lamp-s%7Bstroke:#F2A73C%7D.muted%7Bfill:#A6A196%7D.acc%7Bfill:#86C0D4%7D%7D%3C/style%3E%3Cpath class=%22ink%22 d=%22M1 7.6H31V12.4H1ZM1 19.6H31V24.4H1ZM10.88 1.5H15.88L14.33 6.2H9.33ZM6.83 13.8H11.83L10.37 18.2H5.37ZM2.87 25.8H7.87L6.31 30.5H1.31ZM20.68 1.5H25.68L24.13 6.2H19.13ZM12.67 25.8H17.67L16.11 30.5H11.11Z%22/%3E%3Cpath class=%22lamp%22 d=%22M16.63 13.8H21.63L20.17 18.2H15.17Z%22/%3E%3C/svg%3E%0A">
@@ -212,11 +212,11 @@ footer a { color: var(--slate); }
       <p class="kicker">Machine-checked proofs</p>
       <div class="trackrule" aria-hidden="true"></div>
       <h1>Proving the core, piece by piece</h1>
-      <p class="lede">Winterlock's core is the set of contracts that decide whether a signature counts as an owner's confirmation in a Safe. The aim is to prove all of it in Lean. This page follows the next version of that core, whose owner contract is on no chain yet: a piece turns green when a proof checked by Lean's kernel covers it, and the page says exactly what that proof states.</p>
+      <p class="lede">Winterlock's core is the set of contracts that decide whether a signature counts as an owner's confirmation in a Safe. The aim is to prove all of it in Lean. This page follows the next version of that core, whose owner contract is only on the Sepolia testnet so far: a piece turns green when a proof checked by Lean's kernel covers it, and the page says exactly what that proof states.</p>
     </div>
     <p class="tally"><b>7 of 8</b><span>pieces proved, as of 8 December 2026</span></p>
     <div class="caveats">
-      <p class="app"><b>The published testnet app uses none of the proved code yet:</b> as of 8 December 2026 its owners are the combined owner, which has no proof, and they call the earlier 2,484-byte one-time verifier and the earlier key verifier. AdminOwner, the owner contract these proofs are about, is not deployed on any chain.</p>
+      <p class="app"><b>The published testnet app uses none of the proved code yet:</b> as of 8 December 2026 its owners are the combined owner, which has no proof, and they call the earlier 2,484-byte one-time verifier and the earlier key verifier. AdminOwner, the owner contract these proofs are about, is on Sepolia for tests only, and not on mainnet. Sepolia runs Amsterdam, which the owner's proof does not cover yet.</p>
       <p>The pieces are not equal in size. Three are about the one-time verifier, 1,013 bytes, and one about the key verifier, 1,284 bytes. Three are about AdminOwner, the next owner contract, 2,767 bytes: one about its rules, written in Lean, and two about its bytecode. The grey one is the small proxy that each person's owner is.</p>
       <p>The owner's proof covers calls that succeed, under the EVM's rules from Prague to BPO2. It does not cover Amsterdam, which Sepolia already runs, and it does not show that a correctly signed call succeeds. Lean does not join the verifiers' proofs to it yet.</p>
       <p>A green piece is about exact bytes. When the code changes, the piece goes back to grey until the proof is redone.</p>
@@ -269,7 +269,7 @@ footer a { color: var(--slate); }
     <h3 class="sub">The owner</h3>
     <div class="cols">
       <div>
-        <p>For the 2,767-byte owner contract AdminOwner (not deployed on any chain), a Lean proof, checked by Lean's kernel, shows for the EVM as the Jaune model defines it, under the rules of Prague, Osaka, BPO1 and BPO2:</p>
+        <p>For the 2,767-byte owner contract AdminOwner (on Sepolia at <code>0xa07154557F38ccbd43aB113aEb7A84E355328B11</code>, not on mainnet), a Lean proof, checked by Lean's kernel, shows for the EVM as the Jaune model defines it, under the rules of Prague, Osaka, BPO1 and BPO2:</p>
         <ul class="notlist" style="margin-top:1rem">
           <li><b>Every call of <code>setSlot</code>, <code>update</code> or <code>enroll</code> that succeeds is one step of our Lean model of the owner:</b> the owner's state, as read from its storage, goes from the state before to the state the model's step gives.</li>
           <li><b>Every call of <code>isValidSignature</code> that succeeds, in either of Safe's two forms, changes no account's storage, and returns the answer that means valid only for a hash the model counts:</b> Safe's own hash, for this chain and the Safe that the signature names, of a transaction the model counts as signed, or of a message it counts as signed or as approved by that Safe.</li>
@@ -307,11 +307,11 @@ footer a { color: var(--slate); }
     <div class="cols">
       <div>
         <h3>The code on Sepolia</h3>
-        <p class="note">That the contracts at the two addresses have the proved bytes is a check outside Lean. The command prints two SHA-256s: <code>98a8acfc1e71d80a20ffbbc9560c8f60ae357317f8cce05b7461f764e1d6ae14</code> for the one-time verifier, then <code>aaca057ba0a17214f8faea340d36091346f2ab53c902ab5b66ddd767d47e3011</code> for the key verifier.</p>
-        <pre class="wrapcode" id="c1"><code>for a in 0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2 0x065259C4799A415065184B1e4d622517859A2adf; do curl -s -X POST -H 'content-type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_getCode","params":["'$a'","latest"]}' https://ethereum-sepolia-rpc.publicnode.com | python3 -c "import sys,json,hashlib; print(hashlib.sha256(bytes.fromhex(json.load(sys.stdin)['result'][2:])).hexdigest())"; done</code></pre>
+        <p class="note">That the contracts at the three addresses have the proved bytes is a check outside Lean. The command prints three SHA-256s: <code>98a8acfc1e71d80a20ffbbc9560c8f60ae357317f8cce05b7461f764e1d6ae14</code> for the one-time verifier, <code>aaca057ba0a17214f8faea340d36091346f2ab53c902ab5b66ddd767d47e3011</code> for the key verifier, then <code>f903fc9f4843c0b74cdc935bbb7ccfea2af9f35db1a1005afb50a1890ec295cc</code> for AdminOwner.</p>
+        <pre class="wrapcode" id="c1"><code>for a in 0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2 0x065259C4799A415065184B1e4d622517859A2adf 0xa07154557F38ccbd43aB113aEb7A84E355328B11; do curl -s -X POST -H 'content-type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_getCode","params":["'$a'","latest"]}' https://ethereum-sepolia-rpc.publicnode.com | python3 -c "import sys,json,hashlib; print(hashlib.sha256(bytes.fromhex(json.load(sys.stdin)['result'][2:])).hexdigest())"; done</code></pre>
         <button class="copy" type="button" data-c="c1">Copy command</button> <span class="note" id="m-c1" aria-live="polite"></span>
         <h3 style="margin-top:1.5rem">The owner's bytes</h3>
-        <p class="note">AdminOwner is on no chain yet. Its proved bytes are <code>formal/owner-evm/AdminOwner.runtime.hex</code>, SHA-256 <code>f903fc9f4843c0b74cdc935bbb7ccfea2af9f35db1a1005afb50a1890ec295cc</code>. In <code>contracts</code>, <code>forge test --match-test test_runtimeIsTheLiftedBytes</code> checks that the contract's source compiles to them.</p>
+        <p class="note">The proved bytes are <code>formal/owner-evm/AdminOwner.runtime.hex</code> in the repository. In <code>contracts</code>, <code>forge test --match-test test_runtimeIsTheLiftedBytes</code> checks that the contract's source compiles to them.</p>
       </div>
       <div>
         <h3>The proof</h3>
