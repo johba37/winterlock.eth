@@ -46,4 +46,16 @@ theorem ric_return {i sz : B256}
   cases run with
   | last h => exact ⟨_, rfl, ri_return h⟩
 
+/-- A STATICCALL leaves the code of every account that has code. -/
+theorem staticcall_code {g t ii is oi os : B256} {d : Devm}
+    (h : Ninst.Run sevm (St b (g :: t :: ii :: is :: oi :: os :: S) M G) (.exec .staticcall) d) :
+    ∀ a, (b.getCode a).toList ≠ [] → d.getCode a = b.getCode a := by
+  obtain ⟨xl, filled, pc, step⟩ := h
+  have slotCode : Xlot.Rel Devm.CodePreserve xl := by
+    rcases xl with _ | ⟨evm, raw⟩
+    · trivial
+    · rcases filled with ⟨childRun⟩
+      cases raw <;> exact Exec.preserves_getCode childRun
+  exact Ninst.codePreserve_effectRec _ slotCode step
+
 end Blanc.Lift
