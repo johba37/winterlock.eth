@@ -150,6 +150,15 @@ fn level_offset(n: u32, up: u32) -> usize {
     (1usize << (n + 1)) - (1usize << (n + 1 - up))
 }
 
+/// The seed is cleared when a key is dropped; `black_box` makes the compiler keep the zeros, as
+/// if they were read (the core has no unsafe code for volatile writes).
+impl Drop for Key {
+    fn drop(&mut self) {
+        self.seed.fill(0);
+        core::hint::black_box(&self.seed);
+    }
+}
+
 impl Key {
     /// Makes the key: all 2^b leaves on this core.
     pub fn new(seed: &[u8; 32], b: u32, level: u32) -> Result<Key, Error> {

@@ -10,10 +10,11 @@
 // key's signature (an EIP-8141 claim); the main key certifies up to three device keys, each with a
 // verifier of its own. Their one-time keys are checked by the implementation's WOTS verifier, which
 // the implementation pins. So the check reads mainKey() and devices(1..3) and judges each verifier.
-// Two builds: the app's since 2026-12-07, whose one-time keys WotsVerifierD6 checks, and the first,
-// with the shared WOTS verifier, for the owners the app made before.
-// It knows the verifiers the app uses: the adapter of the leanSphincs-f verifier, a CREATE2
-// deployment of pinned creation code (test/combined.test.ts derives its address).
+// Two builds: the app's since 2026-12-07, whose one-time keys WotsVerifierD6 v3 checks, and the
+// first, with the shared WOTS verifier, for the owners the published app makes (2826e6a).
+// It knows the key verifiers the app's owners name, CREATE2 deployments of pinned creation code
+// (test/combined.test.ts derives their addresses): LeanSphincsFVerifier since 2026-12-08, and before
+// it the adapter of the leanSphincs-f verifier, which the published app's owners name.
 
 import { type Address, type Hex, getAddress, getContractAddress, isAddressEqual, keccak256 } from 'viem'
 import type { OwnerFacts } from './types'
@@ -28,12 +29,13 @@ export interface CombinedBuild {
 }
 
 /** The pinned contracts (core/src/combined.rs), the same on every chain: the current build first,
- * then the first build (2026-12-06, the app's owners until 2026-12-07). */
+ * on WotsVerifierD6 v3, then the first build (2026-12-06, the published app's owners). A build on
+ * WotsVerifierD6's first version (implementation 0x60F7…89aC) served only test runs and isn't known. */
 export const COMBINED_BUILDS: readonly CombinedBuild[] = [
   {
-    implementation: '0x60F7EB18d4472D51A4B2B5849c57c98868E689aC',
-    factory: '0xa0c4090e3e9aC466F3BFE57C74173691C67c9EEc',
-    wotsVerifier: { name: 'WotsVerifierD6', address: '0x23D0171DBC4384F61Ac31e66D53c107D494580D5' },
+    implementation: '0xCD9685C872d2a9BBB66d45177504f0e7F4dA1106',
+    factory: '0xAac3ef1FA8e9F5bCd2Ec9B781A40688dbE2eC9c9',
+    wotsVerifier: { name: 'WotsVerifierD6', address: '0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2' },
   },
   {
     implementation: '0x85c416d75C20258Eb33450417AA54c81E86C74cC',
@@ -51,7 +53,9 @@ export interface CombinedVerifier {
 
 /** The verifiers a combined owner's keys can name that this check knows, by address. */
 export const COMBINED_VERIFIERS: Readonly<Record<string, CombinedVerifier>> = {
-  // StatelessVerifierAdapter over LeanSphincsFAsm (core/src/combined.rs ADAPTER_F)
+  // LeanSphincsFVerifier (core/src/combined.rs KEY_VERIFIER_F), the app's key verifier since 2026-12-08
+  '0x065259c4799a415065184b1e4d622517859a2adf': { name: 'LeanSphincsFVerifier', scheme: 'leanSphincs-f' },
+  // StatelessVerifierAdapter over LeanSphincsFAsm, the key verifier before (the published app's, 2826e6a)
   '0xdba932c1d13f052770414c47d6d6c35a2348529f': { name: 'StatelessVerifierAdapter for LeanSphincsFAsm', scheme: 'leanSphincs-f' },
 }
 

@@ -86,6 +86,11 @@ p { margin: 0; }
 .masthead nav { display: flex; gap: 1.5rem; font-size: 1rem; }
 .masthead nav a { color: var(--ink); text-decoration: none; white-space: nowrap; }
 .masthead nav a:hover { text-decoration: underline; }
+/* between the phone layout and room for every link, the links wrap under the wordmark */
+@media (min-width: 521px) and (max-width: 48rem) {
+  .masthead { flex-wrap: wrap; row-gap: 0.6rem; }
+  .masthead nav { flex-wrap: wrap; gap: 0.4rem 1.25rem; }
+}
 
 /* Hero */
 .hero {
@@ -305,6 +310,7 @@ footer a { color: var(--slate); }
   <nav aria-label="Project links">
     <a href="check/">Check a wallet</a>
     <a class="opt" href="freeze/">The freeze</a>
+    <a class="opt" href="proof/">Proofs</a>
     <a class="opt" href="#app">Testnet app</a>
     <a href="#contact">Contact</a>
     <a class="opt" href="https://github.com/johba37/winterlock.eth" rel="noopener noreferrer">GitHub</a>

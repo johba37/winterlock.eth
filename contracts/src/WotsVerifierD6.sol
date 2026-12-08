@@ -12,14 +12,21 @@ pragma solidity ^0.8.24;
 ///         parameter word reverts. Gas differs, so a call with too little gas for one may succeed with the other.
 ///
 ///         As in `WotsVerifier`, a digest that misses the target sum still hashes as many chain steps as a hit (the
-///         substitute digits below add up to 431), so gas does not depend on the signature.
+///         substitute digits below add up to 431).
+///
+///         Written for an exact-gas proof too: memory is expanded to its final size before the loops, and the loops
+///         have no branches, so every iteration of a loop costs the same gas. The gas of a call depends only on the
+///         length of its path.
 ///
 /// Memory, at fixed addresses:
 ///   0x00..0x60  hash input: [tweak][value] for a chain step, [tweak][R][message] for the digest,
 ///               [tweak][left][right] for a tree node
 ///   0x80..0x6a0 leaf input: [pk tweak][end_0] ... [end_47]
 ///
-/// @dev Status: prototype for the formal verification in formal/wots. Not deployed. Unaudited.
+/// @dev Status: written for the formal verification in formal/wots-evm, which is about these runtime bytes. The combined
+///      owner's WOTS verifier since 2026-12-07, through the deterministic deployment proxy with salt
+///      keccak256("Winterlock.wots-verifier-d6.v3") (script/DeployCombinedOwner.s.sol); on Sepolia only.
+///      Unaudited.
 contract WotsVerifierD6 {
     fallback() external {
         assembly {
@@ -53,6 +60,9 @@ contract WotsVerifierD6 {
             // tweak fields shared by the digest, the chains and the leaf: seed << 128 | keyIndex << 56
             let base := or(shl(128, seed), shl(56, keyIndex))
 
+            // expand memory to its final size (0x6a0) now, so that nothing below expands it
+            mstore(0x680, 0)
+
             // digest d = trunc(H(tweak(seed, 3, keyIndex) ‖ R ‖ message))
             mstore(0x00, or(base, shl(120, 3)))
             mstore(0x20, and(calldataload(sigPos), mask))
@@ -64,11 +74,13 @@ contract WotsVerifierD6 {
             for { let i := 0 } lt(i, 48) { i := add(i, 1) } { sum := add(sum, and(shr(sub(252, shl(2, i)), d), 15)) }
             let hit := eq(sum, 431)
 
-            // chain i: from its digit to position 15, the value starting from the signature's i-th chain value.
-            // On a miss the digits are 15 (28 times), 11, then 0: they too add up to 431.
+            // the digits the chains start from: d's on a hit; on a miss 15 (28 times), 11, then 0, which add up to 431
+            // too, so that a miss hashes as many chain steps as a hit. Chosen once, without a branch.
+            let digits := add(mul(hit, d), mul(iszero(hit), 0xffffffffffffffffffffffffffffb00000000000000000000000000000000000))
+
+            // chain i: from its digit to position 15, the value starting from the signature's i-th chain value
             for { let i := 0 } lt(i, 48) { i := add(i, 1) } {
-                let a := and(shr(sub(252, shl(2, i)), d), 15)
-                if iszero(hit) { a := add(mul(lt(i, 28), 15), mul(eq(i, 28), 11)) }
+                let a := and(shr(sub(252, shl(2, i)), digits), 15)
                 let ti := or(base, shl(48, i))
                 let tEnd := or(ti, shl(40, 15))
                 mstore(0x20, and(calldataload(add(sigPos, mul(24, add(i, 1)))), mask))
@@ -92,15 +104,9 @@ contract WotsVerifierD6 {
                 let bit := and(idx, 1)
                 idx := shr(1, idx)
                 mstore(0x00, or(nodeTweak, or(shl(56, idx), shl(40, add(l, 1)))))
-                switch bit
-                case 0 {
-                    mstore(0x20, node)
-                    mstore(0x40, sib)
-                }
-                default {
-                    mstore(0x20, sib)
-                    mstore(0x40, node)
-                }
+                // bit 0: [node][sib], bit 1: [sib][node], without a branch
+                mstore(add(0x20, shl(5, bit)), node)
+                mstore(sub(0x40, shl(5, bit)), sib)
                 node := and(keccak256(0x00, 0x60), mask)
             }
 

@@ -75,7 +75,7 @@ test('the app with the virtual board, on a local chain', async ({ page, baseURL 
     const st = await boardRecord(page)
     expect(st.kind).toBe('board')
     expect(Object.keys(st).sort()).toEqual(['createdAt', 'gasAddress', 'gasKey', 'how', 'id', 'kind', 'link', 'memberKey', 'owner'])
-    expect(await client().readContract({ address: chain.deployed.factory, abi: OWNER_FACTORY, functionName: 'predict', args: [chain.deployed.adapter, st.memberKey] })).toBe(owner)
+    expect(await client().readContract({ address: chain.deployed.factory, abi: OWNER_FACTORY, functionName: 'predict', args: [chain.deployed.keyVerifier, st.memberKey] })).toBe(owner)
     expect(privateKeyToAccount(st.gasKey).address).toBe(getAddress(st.gasAddress))
     await chain.setBalance(st.gasAddress, 10n ** 19n)
   })
@@ -196,6 +196,7 @@ test('the app with the virtual board, on a local chain', async ({ page, baseURL 
     await vb.dismiss('Signed')
     await expect(t(page, 'rejected')).toContainText(`Proposed a cancel at nonce ${n}, signed with your second and last one-time key`)
     const cancel = (await t(page, 'rejected').getAttribute('data-hash')) as Hex
+    // the board's transactions carry no refund (board-flows.ts, boardProposeTx)
     expect(cancel).toBe(await chain.hashOf(child, child, 0n, '0x', 0, n))
     const post = svc.posts.at(-1)!.body
     expect([post.contractTransactionHash, getAddress(post.to), String(post.value), Number(post.nonce)]).toEqual([cancel, child, '0', n])

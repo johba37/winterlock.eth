@@ -31,6 +31,7 @@ import {
 } from '../lib/flows'
 import { type Decoded, ERC20_ABI, MAX_UINT256, decode, formatUnits, fromService, parseSignature, parseUnits, safeTx, signatureDevice, tokensOf } from '../lib/safe'
 import type { ServiceTx } from '../lib/service'
+import { describeRefund } from '../lib/refund'
 import { noteExecution } from '../lib/wc-state'
 import { Addr, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 
@@ -388,6 +389,11 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 ))}
               </ul>
             )}
+            {describeRefund(t, dev.gasAddress) && (
+              <p class="small" data-testid="tx-refund">
+                {describeRefund(t, dev.gasAddress)}
+              </p>
+            )}
             <dl class="kv small">
               <dt>SafeTx hash</dt>
               <dd>
@@ -498,7 +504,8 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               {rejected && (
                 <p class="okline" data-testid="rejected" data-hash={rejected.hash}>
                   {rejected.note ??
-                    `${rejected.confirmed ? 'Confirmed the cancel' : 'Proposed a cancel'} at nonce ${rejected.nonce}, signed with your ${rejected.slot === 0 ? 'first' : 'second and last'} one-time key for it${board ? ', on the board' : ''}.`}{' '}
+                    `${rejected.confirmed ? 'Confirmed the cancel' : 'Proposed a cancel'} at nonce ${rejected.nonce}, signed with your ${rejected.slot === 0 ? 'first' : 'second and last'} one-time key for it${board ? ', on the board' : ''}.`}
+                  {rejected.refund ? ` ${rejected.refund}` : ''}{' '}
                   <a href={`#/safe/${props.chain}/${props.safe}/tx/${rejected.hash}`} data-testid="see-cancel">
                     See the cancel
                   </a>
@@ -588,7 +595,7 @@ export function Send(props: { chain: number; safe: Address }) {
     const r = await act.run((step, signal) =>
       board ? boardPropose(app.env, board, link.need(), props.chain, props.safe, review!, step, { signal }) : propose(app.env, app.device!, props.chain, props.safe, review!, step),
     )
-    if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. The other owners confirm it in Safe’s app or this app.`, hash: r.hash })
+    if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. The other owners confirm it in Safe’s app or this app.${r.refund ? ` ${r.refund}` : ''}`, hash: r.hash })
   }
 
   return (

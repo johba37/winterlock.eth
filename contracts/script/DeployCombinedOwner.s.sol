@@ -4,25 +4,25 @@ pragma solidity ^0.8.24;
 import {Vm} from "forge-std/Vm.sol";
 import {LibClone} from "solady/utils/LibClone.sol";
 import {ValidatorDeployment} from "./DeployValidator.s.sol";
-import {SafeOwnerDeployment} from "./DeploySafeOwner.s.sol";
 import {WotsVerifierD6} from "../src/WotsVerifierD6.sol";
+import {LeanSphincsFVerifier} from "../src/LeanSphincsFVerifier.sol";
 
 /// @notice Members' combined owners (CombinedOwner) at the same address on every chain, as the app pins them
 ///         (core/src/combined.rs) and as the Sepolia trial deployed them (bench/combined/trial.py):
-///         - once per chain, the leanSphincs-f verifier as SafeOwnerDeployment deploys it;
-///         - the D6 WOTS verifier (WotsVerifierD6), the leanSphincs-f verifier's StatelessVerifierAdapter, the
+///         - the leanSphincs-f key verifier (LeanSphincsFVerifier), the D6 WOTS verifier (WotsVerifierD6), the
 ///           CombinedOwner implementation for WOTS parameter set D6 and its CombinedOwnerFactory, each with CREATE2
 ///           through the deterministic deployment proxy and a fixed salt;
 ///         - per member, the factory's clone of the implementation with the first main key and its verifier in its
 ///           code, with CREATE2 and the key as the salt.
-///         Each comes from its build artifact: CombinedOwner.sol is built with settings of its own (foundry.toml), and
-///         a file that imported it would build it with this file's.
+///         The two verifiers are built with the repository's settings, whose runtime bytes the formal verification is
+///         about (formal/wots-evm, formal/lsf-evm). The implementation and the factory come from their build artifacts:
+///         CombinedOwner.sol is built with settings of its own (foundry.toml), and a file that imported it would build
+///         it with this file's.
 library CombinedOwnerDeployment {
-    bytes32 internal constant WOTS_D6_SALT = keccak256("Winterlock.wots-verifier-d6.v1");
-    bytes32 internal constant ADAPTER_SALT = keccak256("Winterlock.stateless-verifier-adapter.v1");
+    bytes32 internal constant WOTS_D6_SALT = keccak256("Winterlock.wots-verifier-d6.v3");
+    bytes32 internal constant KEY_VERIFIER_F_SALT = keccak256("Winterlock.leansphincs-f-verifier.v1");
     bytes32 internal constant IMPLEMENTATION_SALT = keccak256("Winterlock.combined-owner.implementation.v1");
     bytes32 internal constant FACTORY_SALT = keccak256("Winterlock.combined-owner.factory.v1");
-    string internal constant ADAPTER_ARTIFACT = "StatelessVerifierAdapter.sol:StatelessVerifierAdapter";
     string internal constant OWNER_ARTIFACT = "CombinedOwner.sol:CombinedOwner";
     string internal constant FACTORY_ARTIFACT = "CombinedOwnerFactory.sol:CombinedOwnerFactory";
 
@@ -43,13 +43,19 @@ library CombinedOwnerDeployment {
         return ValidatorDeployment._deploy(WOTS_D6_SALT, wotsVerifierD6InitCode());
     }
 
-    /// The adapter of the leanSphincs-f verifier: creation code ‖ abi.encode(verifier)
-    function adapterInitCode() internal view returns (bytes memory) {
-        return abi.encodePacked(VM.getCode(ADAPTER_ARTIFACT), abi.encode(SafeOwnerDeployment.predictVerifierF()));
+    /// The leanSphincs-f key verifier: its creation code (no constructor arguments), whose runtime bytes the formal
+    /// verification is about (formal/lsf-evm)
+    function keyVerifierFInitCode() internal pure returns (bytes memory) {
+        return type(LeanSphincsFVerifier).creationCode;
     }
 
-    function predictAdapter() internal view returns (address) {
-        return ValidatorDeployment._create2(ADAPTER_SALT, adapterInitCode());
+    function predictKeyVerifierF() internal pure returns (address) {
+        return ValidatorDeployment._create2(KEY_VERIFIER_F_SALT, keyVerifierFInitCode());
+    }
+
+    /// Deploys the leanSphincs-f key verifier unless it exists; returns its address either way
+    function deployKeyVerifierF() internal returns (address) {
+        return ValidatorDeployment._deploy(KEY_VERIFIER_F_SALT, keyVerifierFInitCode());
     }
 
     /// The implementation: creation code ‖ abi.encode(params, the D6 WOTS verifier)
@@ -73,16 +79,14 @@ library CombinedOwnerDeployment {
     /// A member's owner for a first main key of leanSphincs-f
     function predict(uint256 params, bytes32 key) internal view returns (address) {
         return LibClone.predictDeterministicAddress(
-            predictImplementation(params), abi.encodePacked(predictAdapter(), key), key, predictFactory(params)
+            predictImplementation(params), abi.encodePacked(predictKeyVerifierF(), key), key, predictFactory(params)
         );
     }
 
-    /// Deploys whatever of the verifiers, the adapter, the implementation and the factory is missing; returns the
-    /// factory
+    /// Deploys whatever of the verifiers, the implementation and the factory is missing; returns the factory
     function deployShared(uint256 params) internal returns (address factory) {
-        SafeOwnerDeployment.deployVerifierF();
+        deployKeyVerifierF();
         deployWotsVerifierD6();
-        ValidatorDeployment._deploy(ADAPTER_SALT, adapterInitCode());
         address implementation = ValidatorDeployment._deploy(IMPLEMENTATION_SALT, implementationInitCode(params));
         factory = ValidatorDeployment._deploy(FACTORY_SALT, factoryInitCode(implementation));
     }

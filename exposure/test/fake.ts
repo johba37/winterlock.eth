@@ -36,7 +36,9 @@ const SHARED_SIGNER_ABI = parseAbi(['function getConfiguration(address account) 
 
 type Call = (data: Hex) => Hex
 
-/** The adapter of the leanSphincs-f verifier that the app's combined owners name. */
+/** The leanSphincs-f key verifier that the app's combined owners name (LeanSphincsFVerifier). */
+export const KEY_VERIFIER_F: Address = '0x065259C4799A415065184B1e4d622517859A2adf'
+/** The adapter of the leanSphincs-f verifier that the published app's combined owners name. */
 export const ADAPTER_F: Address = '0xDba932c1D13f052770414C47D6d6c35a2348529f'
 
 export interface Account {
@@ -170,7 +172,7 @@ export class FakeChain {
       devices?: Record<number, { verifier: Address; key: Hex; generation?: number; active?: boolean }>
     } = {},
   ): Address {
-    const verifier = o.verifier ?? ADAPTER_F
+    const verifier = o.verifier ?? KEY_VERIFIER_F
     const build = o.build ?? COMBINED_BUILDS[0]
     const main = o.main ?? { verifier, key }
     const zero = '0x0000000000000000000000000000000000000000'

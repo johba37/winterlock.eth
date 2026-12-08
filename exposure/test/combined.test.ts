@@ -1,6 +1,6 @@
 // The combined owner: the port of first_main_key_of against the core's fixture that the contracts
-// check (contracts/test/fixtures/combined-core.json), the known adapter's address derived from the
-// creation code the signer pins, and the check reading an owner's main key and devices.
+// check (contracts/test/fixtures/combined-core.json), the known key verifiers' addresses derived
+// from the creation code the signer pins, and the check reading an owner's main key and devices.
 
 import { readFileSync } from 'node:fs'
 import { type Hex, concat, encodeAbiParameters, getAddress, getContractAddress, keccak256, toHex } from 'viem'
@@ -11,7 +11,7 @@ import { safeFindings } from '../src/lib/findings'
 import { checkSafe } from '../src/lib/read'
 import type { OwnerFacts, SafeReport } from '../src/lib/types'
 import { proxyRuntime } from '../src/lib/winterlock'
-import { ADAPTER_F, FakeChain, FakeService, SAFE_L2_141, SERVICE_URL, addr } from './fake'
+import { ADAPTER_F, FakeChain, FakeService, KEY_VERIFIER_F, SAFE_L2_141, SERVICE_URL, addr } from './fake'
 
 const fx = JSON.parse(readFileSync(new URL('../../contracts/test/fixtures/combined-core.json', import.meta.url), 'utf8'))
 const pinned = JSON.parse(readFileSync(new URL('../../signer/winterlock_signer/contracts.json', import.meta.url), 'utf8'))
@@ -25,22 +25,24 @@ describe('recognising a combined owner', () => {
     expect(getAddress(fx.factory)).toBe(COMBINED_FACTORY)
     expect(getAddress(fx.wotsVerifier)).toBe(COMBINED_BUILDS[0].wotsVerifier.address)
     expect(COMBINED_BUILDS.map((b) => b.wotsVerifier.name)).toEqual(['WotsVerifierD6', 'SharedWotsVerifier'])
-    expect(getAddress(fx.adapter)).toBe(ADAPTER_F)
-    expect(Object.keys(COMBINED_VERIFIERS)).toEqual([fx.adapter.toLowerCase()])
+    expect(getAddress(fx.keyVerifier)).toBe(KEY_VERIFIER_F)
+    expect(Object.keys(COMBINED_VERIFIERS)).toEqual([KEY_VERIFIER_F.toLowerCase(), ADAPTER_F.toLowerCase()])
   })
 
-  it('derives the known adapter from the pinned creation code and the leanSphincs-f verifier', () => {
-    const creation = concat([pinned.StatelessVerifierAdapter.creation_code, encodeAbiParameters([{ type: 'address' }], [fx.verifier])])
-    const salt = keccak256(toHex('Winterlock.stateless-verifier-adapter.v1'))
-    expect(getContractAddress({ opcode: 'CREATE2', from: PROXY, salt, bytecodeHash: keccak256(creation) })).toBe(ADAPTER_F)
+  it('derives the known key verifiers from the pinned creation code: LeanSphincsFVerifier, and the adapter in front of LeanSphincsFAsm', () => {
+    const create2 = (salt: string, creation: Hex) => getContractAddress({ opcode: 'CREATE2', from: PROXY, salt: keccak256(toHex(salt)), bytecodeHash: keccak256(creation) })
+    expect(create2('Winterlock.leansphincs-f-verifier.v1', pinned.LeanSphincsFVerifier.creation_code)).toBe(KEY_VERIFIER_F)
+    const fasm = create2('Winterlock.stateless-verifier-f.v1', pinned.LeanSphincsFAsm.creation_code)
+    const adapter = concat([pinned.StatelessVerifierAdapter.creation_code, encodeAbiParameters([{ type: 'address' }], [fasm])])
+    expect(create2('Winterlock.stateless-verifier-adapter.v1', adapter)).toBe(ADAPTER_F)
   })
 
   it('derives the fixture owner’s address and finds its first main key', () => {
-    const owner = combinedOwnerAddress(ADAPTER_F, KEY)
+    const owner = combinedOwnerAddress(KEY_VERIFIER_F, KEY)
     expect(owner).toBe(getAddress(fx.owner))
-    const code = combinedRuntime(COMBINED_IMPLEMENTATION, ADAPTER_F, KEY)
+    const code = combinedRuntime(COMBINED_IMPLEMENTATION, KEY_VERIFIER_F, KEY)
     expect((code.length - 2) / 2).toBe(97)
-    expect(combinedOwnerOf(owner, code)).toEqual({ verifier: ADAPTER_F, key: KEY, build: COMBINED_BUILDS[0] })
+    expect(combinedOwnerOf(owner, code)).toEqual({ verifier: KEY_VERIFIER_F, key: KEY, build: COMBINED_BUILDS[0] })
   })
 
   it('knows the first build: the owner of the same key there, with its own code and address', () => {
@@ -54,18 +56,26 @@ describe('recognising a combined owner', () => {
     expect(combinedOwnerOf(owner, combinedRuntime(COMBINED_IMPLEMENTATION, ADAPTER_F, KEY))).toBeNull()
   })
 
+  it('an owner of the current build with the adapter (the test runs of 2026-12-07): its own address', () => {
+    const owner = combinedOwnerAddress(ADAPTER_F, KEY)
+    expect(owner).not.toBe(getAddress(fx.owner))
+    expect(combinedOwnerOf(owner, combinedRuntime(COMBINED_IMPLEMENTATION, ADAPTER_F, KEY))).toEqual({ verifier: ADAPTER_F, key: KEY, build: COMBINED_BUILDS[0] })
+  })
+
   it('the first build’s owner of the Sepolia trial’s main key, as its factory predicted it (2026-12-06)', () => {
     const main: Hex = '0xfcc7e5fc494dc3f6122bf4d88fd5e45b716fbf2752686708ef0a7124b552b789'
     expect(combinedOwnerAddress(ADAPTER_F, main, COMBINED_BUILDS[1])).toBe('0xF0d7eDA301c266c7AC3BCd570305D3B39104EB0e')
-    expect(combinedOwnerAddress(ADAPTER_F, main)).toBe('0x660a98F4aCC6000f02d3F4B225EbB7aDf2bC0198')
+    // the current build's with the adapter, deployed on 2026-12-07, and with LeanSphincsFVerifier, on 2026-12-08
+    expect(combinedOwnerAddress(ADAPTER_F, main)).toBe('0xCdC9AAd9bA5997e979e97C9fef6C8dC1F7E87d0D')
+    expect(combinedOwnerAddress(KEY_VERIFIER_F, main)).toBe('0x78988c3CdA4BC73a3BcdB9Bf80Cd3F4C025Dd41A')
   })
 
   it('refuses other code and other addresses', () => {
-    const owner = combinedOwnerAddress(ADAPTER_F, KEY)
-    const code = combinedRuntime(COMBINED_IMPLEMENTATION, ADAPTER_F, KEY)
+    const owner = combinedOwnerAddress(KEY_VERIFIER_F, KEY)
+    const code = combinedRuntime(COMBINED_IMPLEMENTATION, KEY_VERIFIER_F, KEY)
     expect(combinedOwnerOf(addr('elsewhere'), code)).toBeNull()
     // the same proxy of another implementation, and a v3 owner's 77 bytes
-    expect(combinedOwnerOf(owner, combinedRuntime(addr('implementation'), ADAPTER_F, KEY))).toBeNull()
+    expect(combinedOwnerOf(owner, combinedRuntime(addr('implementation'), KEY_VERIFIER_F, KEY))).toBeNull()
     expect(combinedOwnerOf(owner, proxyRuntime(COMBINED_IMPLEMENTATION, KEY))).toBeNull()
     // another verifier gives another address
     const other = combinedRuntime(COMBINED_IMPLEMENTATION, addr('verifier'), KEY)
@@ -93,7 +103,7 @@ describe('reading a combined owner', () => {
   const ways = (r: SafeReport) => safeFindings(r).flatMap((f) => f.items.map((i) => `${f.id}:${i.way ?? ''}`))
 
   it('the app’s owner with a device key: hash-based, protected', async () => {
-    const o = chain.combined(KEY, { devices: { 1: { verifier: ADAPTER_F, key: DEVICE_KEY } } })
+    const o = chain.combined(KEY, { devices: { 1: { verifier: KEY_VERIFIER_F, key: DEVICE_KEY } } })
     chain.safe(SAFE, { owners: [o, chain.combined(DEVICE_KEY)], threshold: 2, singleton: SAFE_L2_141 })
     const r = await run()
     expect(r.owners.map((x) => [x.facts.kind, x.class])).toEqual([
@@ -104,8 +114,8 @@ describe('reading a combined owner', () => {
       kind: 'combined',
       implementation: COMBINED_IMPLEMENTATION,
       wotsVerifier: 'WotsVerifierD6',
-      main: { verifier: ADAPTER_F, verifierKind: { name: 'StatelessVerifierAdapter for LeanSphincsFAsm', scheme: 'leanSphincs-f' }, key: KEY, generation: 0, checker: '0x0000000000000000000000000000000000000000', updates: 0 },
-      devices: [{ device: 1, verifier: ADAPTER_F, verifierKind: { name: 'StatelessVerifierAdapter for LeanSphincsFAsm', scheme: 'leanSphincs-f' }, key: DEVICE_KEY, generation: 1 }],
+      main: { verifier: KEY_VERIFIER_F, verifierKind: { name: 'LeanSphincsFVerifier', scheme: 'leanSphincs-f' }, key: KEY, generation: 0, checker: '0x0000000000000000000000000000000000000000', updates: 0 },
+      devices: [{ device: 1, verifier: KEY_VERIFIER_F, verifierKind: { name: 'LeanSphincsFVerifier', scheme: 'leanSphincs-f' }, key: DEVICE_KEY, generation: 1 }],
     })
     expect(r.verdict.kind).toBe('protected')
     expect(ways(r)).toEqual([])
@@ -113,10 +123,20 @@ describe('reading a combined owner', () => {
     expect(e).toContain('it signs with hash-based keys only')
     expect(e).toContain('combined owner of the pinned implementation. ')
     expect(e).toContain('checked by the implementation’s WOTS verifier, WotsVerifierD6.')
+    expect(e).toContain('checked by LeanSphincsFVerifier (leanSphincs-f)')
+  })
+
+  it('an owner of the current build whose keys name the adapter: hash-based too', async () => {
+    const o = chain.combined(KEY, { verifier: ADAPTER_F, devices: { 1: { verifier: ADAPTER_F, key: DEVICE_KEY } } })
+    chain.safe(SAFE, { owners: [o], threshold: 1 })
+    const r = await run()
+    expect(r.owners[0].class).toBe('hash-based')
+    expect(combined(r, 0).main.verifierKind).toEqual({ name: 'StatelessVerifierAdapter for LeanSphincsFAsm', scheme: 'leanSphincs-f' })
+    expect(ownerEvidence(r.owners[0].facts, chain.chainId)).toContain('checked by StatelessVerifierAdapter for LeanSphincsFAsm (leanSphincs-f)')
   })
 
   it('an owner of the first build: hash-based too, its build named', async () => {
-    const o = chain.combined(KEY, { build: COMBINED_BUILDS[1], devices: { 1: { verifier: ADAPTER_F, key: DEVICE_KEY } } })
+    const o = chain.combined(KEY, { build: COMBINED_BUILDS[1], verifier: ADAPTER_F, devices: { 1: { verifier: ADAPTER_F, key: DEVICE_KEY } } })
     chain.safe(SAFE, { owners: [o], threshold: 1 })
     const r = await run()
     expect(r.owners[0].class).toBe('hash-based')
@@ -159,7 +179,7 @@ describe('reading a combined owner', () => {
   })
 
   it('a checker alone, with known verifiers: can’t tell', async () => {
-    const o = chain.combined(KEY, { main: { verifier: ADAPTER_F, key: KEY, checker: addr('checker'), updates: 1 } })
+    const o = chain.combined(KEY, { main: { verifier: KEY_VERIFIER_F, key: KEY, checker: addr('checker'), updates: 1 } })
     chain.safe(SAFE, { owners: [o], threshold: 1 })
     const r = await run()
     expect(r.owners[0].class).toBe('unknown')

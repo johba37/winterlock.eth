@@ -18,7 +18,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { ERC20_ABI, MAX_UINT256, SAFE_ABI, execCalldata, fromService, pack, parseSignature } from '../src/lib/safe'
 import { log, projectId, redact } from './env'
 import { FakeService } from './fake-service'
-import { BOB, LocalChain, haveChainTools, joinSafe, tid as t, useLocalRpc, waitDone } from './local'
+import { BOB, LocalChain, haveChainTools, joinSafe, refundOf, tid as t, useLocalRpc, waitDone } from './local'
 import { TEST_TOKEN_CODE } from './test-token'
 
 const CHAIN = 11155111
@@ -230,7 +230,7 @@ test.describe.serial('WalletConnect on a local chain', () => {
       await expect(card.getByTestId('wc-confirm')).toHaveText('Sign and execute')
     })
     log(`  answered ${times.confirmToAnswer} ms after the confirm (shown ${times.requestShown} ms after asking)`)
-    expect(hash).toBe((await chain.hashOf(safe, BOB, value, '0x', 0, nonce)).toLowerCase())
+    expect(hash).toBe((await chain.hashOf(safe, BOB, value, '0x', 0, nonce, refundOf(svc.txs.get(hash), gas))).toLowerCase())
     expect(svc.txs.get(hash)?.confirmations).toHaveLength(1)
     // the answer is the execution's transaction, which the dapp can follow on any node
     await expect(done.getByTestId('wc-executed')).toBeVisible({ timeout: 120_000 })
@@ -309,7 +309,7 @@ test.describe.serial('WalletConnect on a local chain', () => {
       await expect(card.getByTestId('wc-confirm')).toHaveText('Sign and propose')
     })
     expect(answer).toBe(hash)
-    expect(hash).toBe((await chain.hashOf(safe, BOB, value, '0x', 0, await chain.nonceOf(safe))).toLowerCase())
+    expect(hash).toBe((await chain.hashOf(safe, BOB, value, '0x', 0, await chain.nonceOf(safe), refundOf(svc.txs.get(hash), gas))).toLowerCase())
     await expect(done.getByTestId('wc-done-text')).toContainText('The dapp got the SafeTx hash')
     await expect(done.getByTestId('wc-execute')).toHaveCount(0)
     // before execution: no receipt, a pending placeholder

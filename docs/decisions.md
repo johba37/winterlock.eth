@@ -2276,7 +2276,7 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
 
 **2026-12-07: the combined owner on WotsVerifierD6** (`contracts/src/WotsVerifierD6.sol`, `contracts/src/safe/CombinedOwner.sol`, `contracts/script/DeployCombinedOwner.s.sol`; `core/src/combined.rs`, `core-wasm/src/lib.rs`; `signer/winterlock_signer/combined.py`; `app/src/lib/db.ts`, `board-flows.ts`, `app/src/screens/onboarding.tsx`; `hardware/board-signer/logic/src/board.rs`, `keys.rs`; `exposure/src/lib/combined.ts`; tests `contracts/test/WotsVerifierD6.t.sol`, `CombinedOwner.t.sol`, `CombinedCore.t.sol`, `core/tests/combined.rs`, `hardware/board-signer/logic/tests/flows.rs`, `exposure/test/combined.test.ts`; branch `combined-d6`)
 
-- **Decided by the user (2026-12-07):** the combined owner checks its one-time keys with WotsVerifierD6, a verifier for parameter set D6 only, written so that its bytecode can be proved correct (branch `formal-wots`, `formal/wots`). The owner's other code doesn't change.
+- **Decided by the user (2026-12-07):** the combined owner checks its one-time keys with WotsVerifierD6, a verifier for parameter set D6 only, written so that its bytecode could be proved to match a Lean specification of the scheme (branch `formal-wots`, `formal/wots`). The owner's other code doesn't change.
 - **WotsVerifierD6** (from `formal-wots` at `fe13aa8`, unchanged; 1,010 bytes of runtime code, sha256 `337db526f43616a0a2dd50a1dade18abb7c26f94270e88aec08cb0c27489280c` with the repository's compiler settings):
   - It answers `computeRoot(params, seed, keyIndex, message, signature ‖ path)` as SharedWotsVerifier does, from its fallback, for D6 (`0x1af00000418`: n = 24 bytes, w = 16, keccak256, target sum 431). It reverts for any other set, and doesn't read bits 24 to 31 of `params`.
   - It has no calls and four loops. It is a plain contract, deployed once per chain through the deterministic deployment proxy with the salt `keccak256("Winterlock.wots-verifier-d6.v1")`.
@@ -2318,6 +2318,112 @@ The scheme is the leanSphincs-f of SPHINCs- (spec `docs/leanSphincs-f-keccak.md`
   - the user's board, set up on 0.1.5: it needs 0.1.6, then an erase and a recovery from its words, and its Safes need the new owner added;
   - the app's first transaction right after its gas account is funded can meet the same lag. The message it shows, viem's "Transaction creation failed.", doesn't say so;
   - the proof covers WotsVerifierD6's bytecode, not the owner.
+
+**2026-12-07: WotsVerifierD6 v3 under the combined owner** (`contracts/src/WotsVerifierD6.sol`, `contracts/script/DeployCombinedOwner.s.sol`; `core/src/combined.rs`; `signer/winterlock_signer/combined.py`, `contracts.json`; `app/src/lib/board-flows.ts`, `db.ts`; `hardware/board-signer/logic/src/board.rs`, `keys.rs`; `exposure/src/lib/combined.ts`; tests `contracts/test/WotsVerifierD6.t.sol`, `core/tests/combined.rs`, `hardware/board-signer/logic/tests/flows.rs`, `exposure/test/combined.test.ts`, `live.test.ts`; branch `combined-d6v3`)
+
+- **Decided by the user (2026-12-07):** new bytes, a new deployment and new owner addresses are fine if they make the proof of the verifier's gas easier. The verifier's third version (v3, from `formal-wots` at `cb91d06`) changes WotsVerifierD6 so that every loop iteration costs the same gas:
+  - memory is expanded to its final size before the loops (`mstore(0x680, 0)`);
+  - a digest that misses the target sum takes its digits from one word chosen by arithmetic, without a branch. They add up to 431 too, so a miss costs what a hit costs;
+  - the climb stores the node and its sibling at addresses computed from the index bit, without a branch.
+- **The bytes:** 1,013 bytes of runtime code, sha256 `98a8acfc1e71d80a20ffbbc9560c8f60ae357317f8cce05b7461f764e1d6ae14`, with the repository's compiler settings. The selector, the calldata and the results are unchanged. `formal/wots-evm` proves on these bytes that every successful call returns the specification's root (`WotsEvm.returns`), and that every call that passes the input checks succeeds and uses exactly 49,843 + 261 gas per path level (`WotsEvm.succeeds`). The proof covers the verifier, not the owner: the verifier computes a root, and the owner compares it.
+- **On Sepolia (2026-12-07),** through the deterministic deployment proxy with the salt `keccak256("Winterlock.wots-verifier-d6.v3")`:
+  - WotsVerifierD6 v3 `0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2` (1,776,766 gas). The wl-lean session checked that its code equals the proved runtime and recomputed the address;
+  - the implementation `0xCD9685C872d2a9BBB66d45177504f0e7F4dA1106` (13,752,582 gas; `PARAMS` D6, `WOTS_VERIFIER` v3), the factory `0xAac3ef1FA8e9F5bCd2Ec9B781A40688dbE2eC9c9` (2,865,256) and the owner of the trial's main key `0xCdC9AAd9bA5997e979e97C9fef6C8dC1F7E87d0D` (369,233). The core's tests take their digests, the tree seed and the proxy's code from that owner.
+  - The build on the first version (`0x23D0…80D5`, implementation `0x60F7…89aC`) was only used by the live runs' Safes. Nothing refers to it any more.
+- **Gas** (Forge, warm, a real signature, with the call): 53,760 / 58,340 / 63,731 at path lengths 3 / 20 / 40, against v1's 55,215 / 59,999 / 65,630 and SharedWotsVerifier's 56,083 / 61,189 / 67,201. Inside the verifier, a real and a dummy signature cost the same: 50,626 at path 3 and 55,063 at path 20, as the proof says. An estimate made with a dummy therefore covers the real signature exactly.
+- **What moved with it:**
+  - the core's pins, the forge fixture, the Python signer's pins (at `743c925`) and the app's local chain;
+  - **firmware 0.1.7:** the member key of 0.1.5 and 0.1.6, with the new owner. A board set up by 0.1.5 or 0.1.6 shows "Older firmware" ("Made by firmware before 0.1.7, for another owner.") once its PIN is in, and gets the new owner when it is erased and recovered from its 24 words. 0.1.6 ran only in tests and was never released;
+  - **the app** needs firmware 0.1.7. Its key store keeps the name `owners-4`: only unpublished builds from `c6b07f2` wrote it, on the first version. The published build (`2826e6a`, `owners-3`) stays the earlier build that the app links to;
+  - **the exposure check** knows the v3 build in place of the first-version one, and the first build (2026-12-06) as before.
+- **Checks:**
+  - **Contracts:** the whole forge suite passes (546 tests). `WotsVerifierD6.t.sol` now requires a dummy and a real signature to cost the same, within 2 gas measured from the test.
+  - **Core, Python and vectors:** the core's tests, `CombinedCore.t.sol`, the Python signer (200), the board's known answers regenerated with `lsfk` at 61b63f1.
+  - **The board:** its logic tests; in QEMU, `qemu_flows.py` on the 0.1.7 images (46 s), and `qemu_update.py --other-owner` from a 0.1.5 test image (35 s) and from a 0.1.6 one (36 s); `anvil_e2e.py`: enrol 210,670 gas, a transfer 224,916, a nested approval.
+  - **The app:** 110 unit tests and the type check; 26 e2e tests on anvil, `serial.spec.ts` against the 0.1.7 test image among them.
+  - **Live on Sepolia** (`live.spec.ts`, 15 steps, throwaway keys): member A's owner `0xd2Fa132B6506914Fa75DE683920f96359E662692`, on the v3 implementation, in a 2-of-3 SafeL2 v1.4.1, `0x939253504030faaA5ccDf1545b0F63195A806f9c`, with an owner v2 member (the Python signer) and an ECDSA test key. Every step passed. Transfers cost 310,588 to 310,646 gas, about 1,600 less than on the first version (312,197 to 312,253). The owner, the certificates, the enrolments, the revocation and pairing again cost what they did. The run spent 0.0025 ETH, the value it moved included. The funding account first got 0.005 Sepolia ETH from the deployer (`0x91eafb75c931eb9c1bb1b85fbe7a1c5c18c66035566243bfb3cdad9769de8813`).
+  - **The exposure check:** type checks, 212 offline tests, the live test (it finds `0xd2Fa…2692` hash-based and its Safe protected, and the first build's owner as before) and 12 e2e tests.
+- **Not done:**
+  - the merges of `combined-d6v3` and `formal-wots`, and publishing the app and the check;
+  - the user's board, set up on 0.1.5: it needs 0.1.7, then an erase and a recovery from its words, and its Safes need the new owner added.
+
+**2026-12-08: LeanSphincsFVerifier, the key verifier under the combined owner** (`contracts/script/DeployCombinedOwner.s.sol`; `core/src/combined.rs`; `core-wasm/src/lib.rs`; `signer/winterlock_signer/combined.py`, `contracts.json`; `app/src/lib/chain.ts`, `flows.ts`, `board-flows.ts`, `db.ts`; `hardware/board-signer/logic/src/board.rs`, `keys.rs`; `exposure/src/lib/combined.ts`; tests `contracts/test/CombinedCore.t.sol`, `core/tests/combined.rs`, `hardware/board-signer/logic/tests/flows.rs`, `exposure/test/combined.test.ts`, `live.test.ts`; branch `combined-lsfv`)
+
+- **Decided by the user (2026-12-08),** in the wl-lean session: "this verifier should replace the deployed verifier". The app's leanSphincs-f keys, the phrase's main key and the device keys, are now checked by `LeanSphincsFVerifier` (`contracts/src/LeanSphincsFVerifier.sol`, merged from `formal-fasm` as `817fd37`) instead of `StatelessVerifierAdapter` in front of `LeanSphincsFAsm`.
+- **The bytes:** 1,284 bytes of runtime code, sha256 `aaca057ba0a17214f8faea340d36091346f2ab53c902ab5b66ddd767d47e3011`, with the repository's compiler settings. It takes the owner's calldata, `key | digest | proof` (4,724 bytes), and returns the word 1, as the adapter did; a call with ETH reverts, and the owner's `ProofCheck` makes a `staticcall`. `formal/lsf-evm` proves on these bytes that no call succeeds unless our Lean specification of leanSphincs-f accepts it, and that every successful call returns 1 (`LsfEvm.returns`); and that, on a fork with PUSH0 and the shifts (Shanghai on), every call the specification accepts, with no ETH and at least 96,703 gas, succeeds and uses exactly 96,703 gas in its own frame (`LsfEvm.succeeds`). Nothing is proved about calls with less gas, or about how rejected calls fail. Its tests compare it with the adapter in front of `LeanSphincsFAsm` on the KAT and core vectors, on altered signatures and on 2,304 cases from the Rust core, and both agree on every one. The proof covers the verifier, not the owner.
+- **What didn't move:** the key verifier is no constructor argument of the implementation, only the verifier a main key or a device certificate names. So the implementation `0xCD9685C872d2a9BBB66d45177504f0e7F4dA1106` (8,747 bytes) and the factory `0xAac3ef1FA8e9F5bCd2Ec9B781A40688dbE2eC9c9` (1,711 bytes) stay. Every owner address moves, because the proxy's code holds its first main key's verifier.
+- **On Sepolia (2026-12-08),** through the deterministic deployment proxy with the salt `keccak256("Winterlock.leansphincs-f-verifier.v1")`:
+  - LeanSphincsFVerifier `0x065259C4799A415065184B1e4d622517859A2adf` (2,194,730 gas, tx `0x6b05823d081d4b7e03bf61c228fd46cf91d84673877212fa2dce36ee1a5dfcc4`). The wl-lean session checked that its code equals the runtime the proof lifts (`formal/lsf/LeanSphincsFVerifier.runtime.hex`), and that a core vector verifies and a flipped byte reverts;
+  - the owner of the trial's main key `0x78988c3CdA4BC73a3BcdB9Bf80Cd3F4C025Dd41A` (369,233 gas). The core's tests take their digests, the tree seed and the proxy's code from it.
+- **Gas:** about 48,500 more per key signature. In Forge, a call from a contract costs 100,718 to 103,899 on the ten vectors, against 52,068 to 55,407 through the adapter. Only certificates, enrolments, updates and message signatures carry a key signature: transfers are signed by one-time keys, so they cost what they did. Under Prague's calldata floor (EIP-7623) a transaction with a 4.7 KB signature already pays about 211,000 gas, so part of the extra execution doesn't show: the board's enrolment on anvil costs 230,915 gas, against 210,670 with 0.1.7.
+- **What moved with it:**
+  - the core's pins (`combined::KEY_VERIFIER_F` in place of `ADAPTER_F`), the forge fixture, the Python signer's pins (`LeanSphincsFVerifier` added; the adapter stays pinned, since the exposure check derives its address), the WebAssembly's pinned contracts (four now: `LeanSphincsFAsm` left the app's list) and the app's local chain;
+  - comments only in the verifiers' sources (`WotsVerifierD6` and `LeanSphincsFVerifier` say where they are deployed; `LeanSphincs-FAsm.sol` that the first build used it through the adapter): the creation code of each is unchanged;
+  - **firmware 0.1.8:** the member key of 0.1.5 to 0.1.7, with the new owner. A board set up by 0.1.7 or older shows "Older firmware" ("Made by firmware before 0.1.8, for another owner.") once its PIN is in, and gets the new owner when it is erased and recovered from its 24 words. 0.1.7 ran only in tests and was never released;
+  - **the app** needs firmware 0.1.8. Its key store keeps the name `owners-4`: only unpublished builds wrote it (from `c6b07f2` and `0d3ae65`). The published build (`2826e6a`, `owners-3`) stays the earlier build that the app links to;
+  - **the exposure check** knows LeanSphincsFVerifier as a key verifier, and the adapter as before: an owner whose keys name either is hash-based.
+  - The owner's own tests (`CombinedOwner.t.sol`, `SafeCombinedOwner.t.sol`) still use the adapter as their leanSphincs-f verifier: their protocol-key fixture signs digests bound to the owner's address, which another verifier would move.
+- **Checks:**
+  - **Contracts:** the whole forge suite passes (559 tests); `CombinedCore.t.sol` deploys the key verifier as `CombinedOwnerDeployment` does and checks the core's certificate, revocation, enrolment, transfer and message through it.
+  - **Core, Python and vectors:** the core's tests (the Sepolia owner's answers above), the Python signer (200), the core's vectors (only their pinned commit moved), the board's known answers regenerated with `lsfk` at 61b63f1.
+  - **The board:** its logic tests; in QEMU, `qemu_flows.py` on the 0.1.8 images (51 s), and `qemu_update.py --other-owner` from a 0.1.7 test image (37 s) and from a 0.1.5 one (37 s); `anvil_e2e.py`: enrol 230,915 gas, a transfer 224,904, a nested approval.
+  - **The app:** 110 unit tests and the type check; 26 e2e tests on anvil, `serial.spec.ts` against the 0.1.8 test image among them.
+  - **Live on Sepolia** (`live.spec.ts`, 15 steps, throwaway keys): member A's owner `0x84B09d93781EB6400d705278be0eaD9b0B937BB3`, whose keys name LeanSphincsFVerifier, in a 2-of-3 SafeL2 v1.4.1, `0x68521c87Cb9B4F5F59316568a0A8b6B14fF46c0B`, with an owner v2 member (the Python signer) and an ECDSA test key. Every step passed. A device's first certificate costs 422,866 gas, against 374,439 on 2026-12-07 (+48,427). The other steps with a key signature cost what they did: enrolments 328,600, the revocation 322,456, the second certificate 326,552. Sepolia charges their calldata more than their execution. Transfers cost 310,598 to 310,708 gas, as before. The run spent 0.0025 ETH, the value it moved included.
+  - **The exposure check:** type checks, 232 tests with the live ones (it finds `0x84B0…7BB3` hash-based, its keys checked by LeanSphincsFVerifier, and its Safe protected; the owners with the adapter as before) and 12 e2e tests.
+- **Not done:**
+  - the merge, and publishing the app and the check;
+  - the user's board, set up on 0.1.5: it needs 0.1.8, then an erase and a recovery from its words, and its Safes need the new owner added;
+  - the owner and the factory have no proof; the proofs cover the two verifiers' bytes.
+
+**2026-12-08: Safe's gas refund in the app's transactions** (`app/src/lib/refund.ts`, `refund-gas.ts`, `flows.ts`, `board-flows.ts`, `chain.ts`, `chains.ts`, `safe.ts`, `walletconnect.ts`, `app/src/screens/safe.tsx`, `dapps.tsx`; tests `app/test/refund.test.ts`, `contracts/test/integration/SafeRefundGas.t.sol`, `SafeCombinedOwnerRefund.t.sol`; `app/e2e/local_chain.py`, `simulate_tx_accessor.json`)
+
+- **Decided by the user (2026-12-08):** every transaction the app proposes from a browser device asks the Safe to repay its gas, to the proposing member's own gas account, the account the app executes from. The same fields are where a relayer's terms go later. Transactions the board signs carry no refund for now: firmware 0.1.8 counts any refund field as something it can't show, and would add a "Not decoded" page and a second hold to every transaction.
+- **How Safe's refund works** (`SafeCombinedOwnerRefund.t.sol`, Safe v1.4.1 and v1.5.0):
+  - with a gas price in the SafeTx, the Safe pays (the gas of its inner call + baseGas) × the lower of the signed gas price and the transaction's own, in ETH, to the refund receiver, or to whoever sends the transaction if none is named. The signatures cover the five fields;
+  - the Safe measures only the inner call. The signature check, most of the cost with a hash-based owner, is paid through baseGas, which is set before anyone signs;
+  - with a gas price (or a safeTxGas) set, a failing inner call doesn't fail the transaction: the Safe returns false, uses up the nonce and pays the refund;
+  - a Safe that can't pay fails the whole transaction (GS011), and the same signatures work once it has the ETH;
+  - Safe v1.4.1 pays a refund in ETH with `send`, 2,300 gas, so the receiver has to be an ordinary account.
+- **The fields the app sets** (`refund.ts`, `refundFor`; only for a transaction whose own refund fields are zero):
+  - `refundReceiver`: the member's gas account, named. With zero, anyone who sees the signed transaction at Safe's service could send it first and take the refund;
+  - `safeTxGas`: with a gas price, the Safe gives its inner call exactly this much gas. The app measures the call with Safe's SimulateTxAccessor (v1.4.1, `0x3d4BA2E0884aa488718476ca2FB8Efc291A46199`, its code hash pinned as safe-deployments lists it) through the Safe's `simulateAndRevert` at the latest block, and takes 1.5 times that plus 10,000;
+  - `baseGas` (`refund-gas.ts`, `baseGasFor`, which needs no chain access): intrinsic gas and the calldata of `execTransaction`, counted exactly with stand-ins of the threshold's costliest signers' signatures, and the execution from a gas table with 10% on top; EIP-7623's floor less the inner call when the calldata costs more;
+  - `gasPrice`: the gas account's own fee cap at that moment, twice the base fee plus the tip (`chain.ts`, `fees`). Executed when gas costs more, the Safe pays at the signed price and the gas account the rest;
+  - `gasToken`: zero, ETH.
+- **The gas table** (execution only, Safe v1.4.1; v1.5.0 uses a little less):
+  - the Safe's own work 31,500, with the first combined signer's contracts cold;
+  - a CombinedOwner signature 72,750 at tree height 4, and 330 per level more. Another member's tree is counted at the app's height, 10;
+  - an ECDSA owner 6,100;
+  - the Safe's first transaction 17,100 more;
+  - SafeL2's event 2,400, and 10.5 per calldata byte;
+  - an owner contract that isn't Winterlock's combined owner counts as one.
+- **No refund, and the member is told why:**
+  - on a chain where a transaction costs more than its gas: an L2's L1 data fee isn't in the refund (`chains.ts`, `refund`, off for Arbitrum One);
+  - with a receiver that has code, or without the simulator;
+  - to a gas account that has never held ETH on the chain: the refund would create it, which costs 25,000 gas on mainnet and about 184,000 on Sepolia, inside the Safe's payment, where neither the Safe nor baseGas counts it;
+  - for a call that fails at the latest block;
+  - for a Safe whose ETH doesn't cover what it sends plus the most the refund can be, (safeTxGas + baseGas) × gasPrice.
+- **What else changed:**
+  - **executing:** the dry run now also requires `execTransaction` to return true, since with a refund a failing call no longer reverts it. After it, the app says what the Safe repaid and what the execution cost;
+  - **sending:** the gas account's transactions are estimated at the fees they are sent with (`chain.ts`, `sendFromGas`). Without a gas price the node runs the estimate at price 0, where a Safe's refund is 0 wei, so the estimate misses the refund's transfer: 6,700 gas to an existing account, and the account's creation to a new one, where the estimate's 20% margin ran out on Sepolia. A Safe that can't pay the refund (GS011) now shows in the estimate, since the dry run, at price 0, pays none;
+  - **rejecting:** two members' cancels differ now (each names its proposer's gas account). A reject therefore confirms a cancel the service holds at that nonce, with or without refund fields, before proposing one;
+  - **the review screens** show the refund (who gets it, the most it can be, the gas price) instead of the warning. The warning stays for a refund to whoever executes it and for one in a token;
+  - **in a Safe with several members,** the member whose confirmation completes the threshold executes, as before, and the refund goes to the proposer's gas account. A board that confirms a browser member's proposal shows the refund, and "Not decoded" with the second hold.
+- **Measured** (`SafeRefundGas.t.sol`, Safe v1.4.1 and v1.5.0, each as Safe and as SafeL2, forge's Prague schedule): one and two CombinedOwner signers at heights 2 to 6, a CombinedOwner with an ECDSA owner, and a Safe's first transaction. The table's baseGas covers each of the 28 transactions, at 6 to 9% over; the test fails beyond 15%.
+- **On Sepolia** (Glamsterdam, SafeL2 v1.4.1), the refund against what the gas account paid:
+  - a combined owner with an ECDSA owner: 104.3%;
+  - a combined owner with an owner v2 member (the Python signer): 103.6%;
+  - the same two at the Safe's first transaction: 84.6%. On anvil with Amsterdam's rules, close to Sepolia's, a storage value from zero costs about 98,000 gas, not 20,000, so a Safe's first nonce costs about 80,000 more than the table counts. The table follows mainnet's rules; a Safe with a Winterlock owner added has its first transaction behind it.
+- **Checks:**
+  - **Contracts:** the whole forge suite passes (603 tests), with `SafeRefundGas.t.sol` and the refund cases of `SafeCombinedOwnerRefund.t.sol` (20, on both Safe versions).
+  - **The app:** the type check and 121 unit tests (11 new in `refund.test.ts`: reading the simulation from the node's error, the calldata, the stand-ins' size, baseGas and its terms, EIP-7623's floor, the sentence). 26 e2e tests on anvil, with SimulateTxAccessor's canonical code put at its address, and `serial.spec.ts` against the 0.1.8 test image in QEMU (its first try stalled, the second passed in 27 s). The specs hash the app's proposals with the refund fields the service holds, which must name the member's gas account; the board's carry none.
+  - **Live on Sepolia** (`live.spec.ts`, 15 steps, throwaway keys): a 2-of-3 SafeL2 v1.4.1, `0xc14374B5C5fc9Be5B3ca44A16Ca2D8CFD486Ff0f`, with member A's combined owner, an owner v2 member (the Python signer) and an ECDSA test key. A's two proposals carried the refund, and it repaid 104.5% (`0x4b16c58c4e976e5881bb529513ef9262e0c9537caf747f85dc19ea0053dd31c2`, 321,332 gas) and 104.4% (`0x17cb844aeb0caec199a12e34b7d7e93c0a6cfba990e56e2743ba41d9fda66933`, 321,424 gas) of what A's gas account paid. The Python signer's proposals carry none.
+  - **An outside check on Sepolia**, from chain data alone and with separate signing tools: the five refunds above read the same from the chain. A 1-of-1 SafeL2 with a combined owner at height 10, with fields computed by hand from the table: 104.1% at nonce 1, 104.0% to a receiver other than the sender, 102.1% for a transfer that creates its recipient (the Safe counts the creation in the inner call), and 75.8% at nonce 0 (the first nonce cost 97,908 gas more than the second). A refund to an account that didn't exist yet failed with the node's estimate × 1.2, went through with more gas, and repaid 54.1%: the two changes above (the receiver check and the estimate at the real fees) come from it. Changed fields fail with GS024, a refund in ETH to a Safe with GS011.
+- **Not done:**
+  - the relayer;
+  - refunds on an L2, and in a token;
+  - a firmware that shows a refund as understood (the board's transactions carry none until then);
+  - the Python signer sets no refund fields of its own.
 
 ## Integration notes: Kernel v3.3
 

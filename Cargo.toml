@@ -10,6 +10,8 @@ members  = [
   "core-wasm",
   "hardware/board-signer/logic",
   "hardware/board-signer/wasm",
+  "android/rust",
+  "android/testtool",
 ]
 # Not members, each with its own Cargo.lock and target/: the ESP32 crates (Espressif's toolchain
 # and their own .cargo/config.toml; their path dependencies on core/ and logic/ still work) and

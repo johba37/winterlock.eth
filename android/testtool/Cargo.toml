@@ -1,0 +1,19 @@
+[package]
+name         = "winterlock-admin-tool"
+version      = "0.1.0"
+edition      = "2024"
+rust-version = "1.88"
+description  = "The computer's side of the admin app, for testing it: requests out as QR codes, the phone's animated answers in, their signatures checked. A web page (www/) over this crate's wasm."
+license      = "MIT"
+publish      = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+winterlock-core = { path = "../../core", features = ["std"] }
+ur              = "0.5.2"
+qrcode          = { version = "0.15.0", default-features = false, features = ["std"] }
+rqrr            = { version = "0.11.0", default-features = false }
+# the same version as the wasm-bindgen CLI (app/scripts/build-wasm.sh pins it too)
+wasm-bindgen    = "=0.2.130"

@@ -114,18 +114,18 @@ export function short(e: unknown): string {
 /** The pinned contracts this chain lacks (by name). */
 export async function missingContracts(ctx: Ctx, core: Core): Promise<string[]> {
   const pinned = await core.call<Uint8Array[]>('pinned')
-  const names = ['leanSphincs-f verifier', 'WOTS verifier', 'verifier adapter', 'owner implementation', 'owner factory']
+  const names = ['leanSphincs-f key verifier', 'WOTS verifier', 'owner implementation', 'owner factory']
   const codes = await Promise.all(pinned.map((a) => ctx.client.getCode({ address: toHex(a) })))
   return names.filter((_, i) => !codes[i] || codes[i] === '0x')
 }
 
 export async function factoryAddress(core: Core): Promise<Address> {
-  return getAddress(toHex((await core.call<Uint8Array[]>('pinned'))[4]))
+  return getAddress(toHex((await core.call<Uint8Array[]>('pinned'))[3]))
 }
 
-/** The verifier of every key here: the leanSphincs-f verifier's adapter. */
-export async function adapterAddress(core: Core): Promise<Address> {
-  return getAddress(toHex((await core.call<Uint8Array[]>('pinned'))[2]))
+/** The verifier of every key here: the leanSphincs-f key verifier (LeanSphincsFVerifier). */
+export async function keyVerifierAddress(core: Core): Promise<Address> {
+  return getAddress(toHex((await core.call<Uint8Array[]>('pinned'))[0]))
 }
 
 // --- the owner contract ---
@@ -158,12 +158,12 @@ export async function readMainKey(ctx: Ctx, owner: Address, blockNumber?: bigint
 
 /**
  * The main key's generation on a deployed owner, once it is checked that the main key is still the member key from the
- * phrase with the adapter as its verifier. An update can replace it (the move to the protocol's key type, or a reset
+ * phrase with the key verifier as its verifier. An update can replace it (the move to the protocol's key type, or a reset
  * after a leak); this version of the app doesn't make updates, and refuses to sign as the main key after one.
  */
 export async function mainGeneration(ctx: Ctx, core: Core, owner: Address, memberKey: Hex, blockNumber?: bigint): Promise<number> {
   const m = await readMainKey(ctx, owner, blockNumber)
-  if (m.key.toLowerCase() !== memberKey.toLowerCase() || getAddress(m.verifier) !== (await adapterAddress(core))) {
+  if (m.key.toLowerCase() !== memberKey.toLowerCase() || getAddress(m.verifier) !== (await keyVerifierAddress(core))) {
     throw new Error(
       `Your owner's main key on ${ctx.chain.name} isn't the key of your phrase any more (it was updated to ${m.key} with verifier ${m.verifier}). This version of the app can't sign with it.`,
     )
@@ -311,6 +311,23 @@ export async function readFresh<T>(ctx: Ctx, read: (blockNumber?: bigint) => Pro
   }
 }
 
+/** The gas account's fees for a transaction now: the latest block's base fee, a tip of at most that
+ * (and at least 0.001 gwei of room), and a fee cap of twice the base fee plus the tip. The cap is
+ * also the gas price a Safe's refund is signed for (refund.ts). */
+export async function fees(ctx: Ctx): Promise<{ base: bigint; tip: bigint; maxFee: bigint }> {
+  const block = await ctx.client.getBlock({ blockTag: 'latest' })
+  const base = block.baseFeePerGas ?? 0n
+  let tip: bigint
+  try {
+    tip = await ctx.client.estimateMaxPriorityFeePerGas()
+  } catch {
+    tip = 1_000_000_000n
+  }
+  const cap = base > 1_000_000n ? base : 1_000_000n
+  if (tip > cap) tip = cap
+  return { base, tip, maxFee: 2n * base + tip }
+}
+
 /**
  * Signs and sends a transaction from the gas account and waits for its receipt; throws if it
  * reverts. The caller dry-runs it with eth_call first, as the Python signer does.
@@ -324,25 +341,23 @@ export async function sendFromGas(
 ): Promise<Sent> {
   const account = gasAccount(gasKey)
   const value = opts.value ?? 0n
-  const est = await ctx.client.estimateGas({ account: account.address, to, data, value })
+  const low = (needs?: bigint) =>
+    new GasError(`The gas account ${account.address} holds too little ETH on ${ctx.chain.name} for this${needs === undefined ? '' : ` (it needs up to ${fmtEth(needs)} ETH)`}. Fund it from Settings.`)
+  // estimated at the fees it is sent with: without a gas price the node runs it at price 0, and a
+  // Safe's refund in it is 0 wei, so the estimate would miss the refund's transfer
+  const { tip, maxFee } = await fees(ctx)
+  const balance = await ctx.client.getBalance({ address: account.address })
+  let est: bigint
+  try {
+    est = await ctx.client.estimateGas({ account: account.address, to, data, value, maxFeePerGas: maxFee, maxPriorityFeePerGas: tip })
+  } catch (e) {
+    if (balance <= value || /insufficient funds|exceeds allowance/i.test(e instanceof BaseError ? `${e.shortMessage} ${e.details}` : String(e))) throw low()
+    throw e
+  }
   if (est > MAX_TX_GAS) throw new Error(`The node estimates ${est.toLocaleString()} gas, over the ${MAX_TX_GAS.toLocaleString()} transaction cap.`)
   let gas = (est * 12n) / 10n
   if (gas > MAX_TX_GAS) gas = MAX_TX_GAS
-  const block = await ctx.client.getBlock({ blockTag: 'latest' })
-  const base = block.baseFeePerGas ?? 0n
-  let tip: bigint
-  try {
-    tip = await ctx.client.estimateMaxPriorityFeePerGas()
-  } catch {
-    tip = 1_000_000_000n
-  }
-  const cap = base > 1_000_000n ? base : 1_000_000n
-  if (tip > cap) tip = cap
-  const maxFee = 2n * base + tip
-  const balance = await ctx.client.getBalance({ address: account.address })
-  if (balance < gas * maxFee + value) {
-    throw new GasError(`The gas account ${account.address} holds too little ETH on ${ctx.chain.name} for this (it needs up to ${fmtEth(gas * maxFee + value)} ETH). Fund it from Settings.`)
-  }
+  if (balance < gas * maxFee + value) throw low(gas * maxFee + value)
   const nonce = await ctx.client.getTransactionCount({ address: account.address, blockTag: 'pending' })
   const raw = await account.signTransaction({
     type: 'eip1559',
@@ -373,14 +388,21 @@ export function fmtEth(wei: bigint): string {
 
 /** Whether `receipt` holds the Safe's ExecutionSuccess for `safeTxHash` (cli.py's execute). */
 export function executionResult(receipt: TransactionReceipt, safe: Address, safeTxHash: Hex): 'success' | 'failure' | 'none' {
-  let out: 'success' | 'failure' | 'none' = 'none'
+  return execution(receipt, safe, safeTxHash).result
+}
+
+/** The Safe's ExecutionSuccess or ExecutionFailure for `safeTxHash` in `receipt`, and the refund it
+ * paid (0 without refund fields). */
+export function execution(receipt: TransactionReceipt, safe: Address, safeTxHash: Hex): { result: 'success' | 'failure' | 'none'; payment: bigint } {
+  let out: { result: 'success' | 'failure' | 'none'; payment: bigint } = { result: 'none', payment: 0n }
   for (const lg of receipt.logs) {
     if (lg.address.toLowerCase() !== safe.toLowerCase()) continue
     try {
       const ev = decodeEventLog({ abi: SAFE_ABI, data: lg.data, topics: lg.topics })
-      if ((ev.args as any).txHash?.toLowerCase() !== safeTxHash.toLowerCase()) continue
-      if (ev.eventName === 'ExecutionFailure') return 'failure'
-      if (ev.eventName === 'ExecutionSuccess') out = 'success'
+      const args = ev.args as { txHash?: Hex; payment?: bigint }
+      if (args.txHash?.toLowerCase() !== safeTxHash.toLowerCase()) continue
+      if (ev.eventName === 'ExecutionFailure') return { result: 'failure', payment: args.payment ?? 0n }
+      if (ev.eventName === 'ExecutionSuccess') out = { result: 'success', payment: args.payment ?? 0n }
     } catch {
       /* another event */
     }

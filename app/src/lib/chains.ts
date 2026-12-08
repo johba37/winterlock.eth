@@ -16,6 +16,10 @@ export interface ChainConfig {
   explorer: string
   /** The prefix Safe's app uses in its URLs, such as sep:0x... */
   shortName: string
+  /** Whether the app signs a gas refund into the Safe's transactions (refund.ts). Only where a
+   * transaction costs its gas and nothing else: an L2 also charges for posting the transaction's
+   * data to L1, which a Safe's refund doesn't count. */
+  refund: boolean
 }
 
 export const CHAINS: ChainConfig[] = [
@@ -28,6 +32,7 @@ export const CHAINS: ChainConfig[] = [
     safeApp: 'https://app.safe.global',
     explorer: 'https://sepolia.etherscan.io',
     shortName: 'sep',
+    refund: true,
   },
   {
     id: 42161,
@@ -38,6 +43,7 @@ export const CHAINS: ChainConfig[] = [
     safeApp: 'https://app.safe.global',
     explorer: 'https://arbiscan.io',
     shortName: 'arb1',
+    refund: false,
   },
 ]
 

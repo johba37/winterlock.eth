@@ -18,7 +18,7 @@ import {
   OWNER_ABI,
   type OnchainTree,
   type SafeState,
-  adapterAddress,
+  keyVerifierAddress,
   factoryAddress,
   isValidSignature,
   mainGeneration,
@@ -31,7 +31,7 @@ import {
   usableCtx,
 } from './chain'
 import { type BoardRecord, type Hex, type PendingEnrolment, getDevice, hasMember, putSetting, setting, writeStrict } from './db'
-import { type Env, type Proposed, type Rejected, type Step, type Transfer, keptCheck, nextNonce, refusePaymentToOwner, safeTxHash, service, serviceHas } from './flows'
+import { type Env, type Proposed, type Rejected, type Step, type Transfer, keptCheck, nextNonce, queuedCancel, refusePaymentToOwner, safeTxHash, service } from './flows'
 import { Refused } from './keylog'
 import { APPROVE_HASH } from './nested'
 import { ERC20_ABI, SAFE_ABI, type SafeTx, cancelTx, contractSignature, encodeForCore, fromService, parseSignature, safeTx } from './safe'
@@ -48,7 +48,7 @@ export function boardMismatch(rec: BoardRecord, s: BoardStatus): string | null {
     return 'The board’s storage is damaged: it signs nothing. Erase it from its menu, then recover it with your 24 words. If the board says “Older firmware”, it was set up by an earlier firmware, for an owner this version doesn’t use: forget it here first, then recover it as a new board, which gives it a new owner.'
   if (s.memberKey?.toLowerCase() !== rec.memberKey.toLowerCase()) return `This board holds another member key (owner ${s.owner}), not yours (owner ${rec.owner}).`
   // a firmware with new owners gives a board that an earlier one set up the same member key with a new owner, once
-  // erased and recovered (0.1.4, 0.1.6); 0.1.5 gave it a new member key too, which the check above finds
+  // erased and recovered (0.1.4, 0.1.6, 0.1.7, 0.1.8); 0.1.5 gave it a new member key too, which the check above finds
   if (s.owner && s.owner.toLowerCase() !== rec.owner.toLowerCase())
     return `This board now gives your member key another owner (${s.owner}), not the one added here (${rec.owner}), as after “Older firmware”: forget the board here, and add it again.`
   return null
@@ -67,7 +67,7 @@ export async function adoptBoard(env: Env, client: BoardClient, linkKind: 'seria
   const computed = getAddress(toHex(await env.core.call<Uint8Array>('ownerAddress', { memberKey: hexToBytes(s.memberKey) })))
   if (computed !== s.owner)
     throw new Error(
-      `The board’s owner address ${s.owner} isn’t its member key’s (${computed}): refusing. A board with firmware 0.1.5 or older computes the owners of an earlier version of the app: update its firmware to ${FIRMWARE} or newer, then erase it and recover it with your 24 words.`,
+      `The board’s owner address ${s.owner} isn’t its member key’s (${computed}): refusing. A board with firmware 0.1.7 or older computes the owners of an earlier version of the app: update its firmware to ${FIRMWARE} or newer, then erase it and recover it with your 24 words.`,
     )
   const key = await client.gasKey()
   const gasKey = toHex(key)
@@ -87,13 +87,15 @@ export async function adoptBoard(env: Env, client: BoardClient, linkKind: 'seria
   return rec
 }
 
-/** The first firmware whose owners are this version's: combined owners with leanSphincs-f keys, on WotsVerifierD6. */
-export const FIRMWARE = '0.1.6'
+/** The first firmware whose owners are this version's: combined owners with leanSphincs-f keys checked by
+ * LeanSphincsFVerifier, on WotsVerifierD6 v3. */
+export const FIRMWARE = '0.1.8'
 
 /**
  * Refuses a board that an earlier version of the app added, for an owner this version doesn't compute (WinterlockOwner
- * v2 with firmware up to 0.1.4, the combined owner before WotsVerifierD6 with 0.1.5): the core gives its member key
- * another owner than the one recorded here.
+ * v2 with firmware up to 0.1.4, the combined owner before WotsVerifierD6 with 0.1.5, on its first version with 0.1.6,
+ * with StatelessVerifierAdapter as the key verifier up to 0.1.7):
+ * the core gives its member key another owner than the one recorded here.
  */
 export async function requireCurrentOwner(env: Env, rec: BoardRecord): Promise<void> {
   const computed = getAddress(toHex(await env.core.call<Uint8Array>('ownerAddress', { memberKey: hexToBytes(rec.memberKey) })))
@@ -259,10 +261,10 @@ export async function boardEnrol(env: Env, rec: BoardRecord, client: BoardClient
     })
   } else {
     to = await factoryAddress(env.core)
-    const adapter = await adapterAddress(env.core)
-    data = encodeFunctionData({ abi: FACTORY_ABI, functionName: 'deployAndEnroll', args: [adapter, rec.memberKey, safe, root32, p.height, BigInt(p.start), p.signature] })
+    const keyVerifier = await keyVerifierAddress(env.core)
+    data = encodeFunctionData({ abi: FACTORY_ABI, functionName: 'deployAndEnroll', args: [keyVerifier, rec.memberKey, safe, root32, p.height, BigInt(p.start), p.signature] })
     const { result } = await ctx.client
-      .simulateContract({ account: rec.gasAddress, address: to, abi: FACTORY_ABI, functionName: 'deployAndEnroll', args: [adapter, rec.memberKey, safe, root32, p.height, BigInt(p.start), p.signature] })
+      .simulateContract({ account: rec.gasAddress, address: to, abi: FACTORY_ABI, functionName: 'deployAndEnroll', args: [keyVerifier, rec.memberKey, safe, root32, p.height, BigInt(p.start), p.signature] })
       .catch((e) => {
         throw new Error(`deployAndEnroll would revert: ${short(e)}`)
       })
@@ -364,7 +366,10 @@ async function boardSign(env: Env, rec: BoardRecord, client: BoardClient, chainI
 /** Propose a Safe transaction, confirmed on the board, to Safe's service: the checks, the board's
  * SIGN (it shows what the transaction does), the owner contract's check, the proposal, the kept
  * check. A delegate call is refused here: the board refuses them by design. `approved` is the
- * parent Safe's transaction an approveHash approves, when its fields came with a dapp's request. */
+ * parent Safe's transaction an approveHash approves, when its fields came with a dapp's request.
+ * Without a gas refund (flows.ts, withRefund): the board's firmware (0.1.8) counts any refund
+ * field as something it can't show, and would ask for a second hold under "Not decoded" on every
+ * transaction (decided 2026-12-08). */
 export async function boardProposeTx(env: Env, rec: BoardRecord, client: BoardClient, chainId: number, safe: Address, tx: SafeTx, step: Step, w: Waiting, approved?: SafeTx): Promise<Proposed> {
   if (tx.operation !== 0) throw new Refused('The board refuses delegate calls, so it can’t sign this (a batch is one).')
   const p = await prepare(env, rec, client, chainId, safe, tx, step)
@@ -408,13 +413,12 @@ export async function boardConfirm(env: Env, rec: BoardRecord, client: BoardClie
 
 /** Reject on the board: a cancel at `nonce`, proposed, or confirmed if Safe's service has it (flows.ts's reject). */
 export async function boardReject(env: Env, rec: BoardRecord, client: BoardClient, chainId: number, safe: Address, nonce: number, step: Step, w: Waiting): Promise<Rejected> {
-  const tx = cancelTx(safe, BigInt(nonce))
-  const hash = await safeTxHash(env.core, chainId, safe, tx)
-  if (await serviceHas(chainId, hash)) {
+  const hash = await queuedCancel(env, chainId, safe, nonce)
+  if (hash) {
     const r = await boardConfirm(env, rec, client, chainId, safe, hash, step, w)
     return { hash, nonce, slot: r.slot ?? -1, note: r.note, confirmed: true }
   }
-  return { ...(await boardProposeTx(env, rec, client, chainId, safe, tx, step, w)), confirmed: false }
+  return { ...(await boardProposeTx(env, rec, client, chainId, safe, cancelTx(safe, BigInt(nonce)), step, w)), confirmed: false }
 }
 
 /** The calldata of approveHash(hash), for a transaction to a parent Safe. */

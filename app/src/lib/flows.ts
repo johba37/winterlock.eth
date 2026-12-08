@@ -1,18 +1,19 @@
 // What the app does, step by step, following the Python signer (cli.py, cli_devices.py) where it
 // has a counterpart. Screens call these; they report progress through `step`.
 
-import { type Address, BaseError, encodeFunctionData, getAddress, hexToBytes, isAddress, keccak256, padHex, toHex } from 'viem'
+import { type Address, BaseError, encodeFunctionData, getAddress, hexToBytes, isAddress, keccak256, padHex, size, toHex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { CHAINS, chainById, enabledChains } from './chains'
 import {
-  adapterAddress,
+  keyVerifierAddress,
   afterTx,
   type Ctx,
   FACTORY_ABI,
   OWNER_ABI,
   type SafeState,
   factoryAddress,
-  executionResult,
+  execution,
+  fmtEth,
   isOwnerContract,
   isValidSignature,
   mainGeneration,
@@ -64,6 +65,7 @@ import {
   signatureDevice,
   stripMetadata,
 } from './safe'
+import { refundFor } from './refund'
 import { Service, ServiceError, type ServiceTx, writerFor } from './service'
 import { sources, staleLogCheck } from './stale'
 
@@ -253,7 +255,7 @@ export async function pairDevice(
 
 /**
  * Sends this device's pending certificates: creates the member's owner first where it doesn't
- * exist (the factory's deploy, with the member key as the first main key and the adapter as its
+ * exist (the factory's deploy, with the member key as the first main key and LeanSphincsFVerifier as its
  * verifier), then certifyDevice. Per chain, a line of what happened.
  */
 export async function submitCertificates(env: Env, dev: DeviceRecord, step: Step): Promise<string[]> {
@@ -264,12 +266,12 @@ export async function submitCertificates(env: Env, dev: DeviceRecord, step: Step
     try {
       const ctx = await usableCtx(env.db, env.core, c.id)
       let created: { blockNumber: bigint } | undefined
-      const adapter = await adapterAddress(env.core)
+      const keyVerifier = await keyVerifierAddress(env.core)
       if (!(await ownerDeployed(ctx, env.core, dev.owner, dev.memberKey))) {
         step(`Creating your owner contract on ${c.name}`)
         const factory = await factoryAddress(env.core)
-        const data = encodeFunctionData({ abi: FACTORY_ABI, functionName: 'deploy', args: [adapter, dev.memberKey] })
-        const { result } = await ctx.client.simulateContract({ account: gasAddressOf(dev.gasKey), address: factory, abi: FACTORY_ABI, functionName: 'deploy', args: [adapter, dev.memberKey] })
+        const data = encodeFunctionData({ abi: FACTORY_ABI, functionName: 'deploy', args: [keyVerifier, dev.memberKey] })
+        const { result } = await ctx.client.simulateContract({ account: gasAddressOf(dev.gasKey), address: factory, abi: FACTORY_ABI, functionName: 'deploy', args: [keyVerifier, dev.memberKey] })
         if (getAddress(result) !== dev.owner) throw new Error('The factory would create another owner: refusing.')
         const sent = await sendFromGas(ctx, dev.gasKey, factory, data, { onSent: (h) => step(`Creating your owner contract on ${c.name} (${h.slice(0, 10)}…)`) })
         if (!(await afterTx(sent.receipt, (b) => ownerDeployed(ctx, env.core, dev.owner, dev.memberKey, b)))) throw new Error(`The factory's deploy was mined (${sent.hash}), but there is no owner at ${dev.owner}.`)
@@ -296,7 +298,7 @@ export async function submitCertificates(env: Env, dev: DeviceRecord, step: Step
         )
       }
       step(`Certifying this device on ${c.name}`)
-      const data = encodeFunctionData({ abi: OWNER_ABI, functionName: 'certifyDevice', args: [dev.device, cert.generation, adapter, dev.publicKey, cert.signature] })
+      const data = encodeFunctionData({ abi: OWNER_ABI, functionName: 'certifyDevice', args: [dev.device, cert.generation, keyVerifier, dev.publicKey, cert.signature] })
       await ctx.client.call({ account: gasAddressOf(dev.gasKey), to: dev.owner, data }).catch((e) => {
         throw new Error(`certifyDevice would revert: ${short(e)}`)
       })
@@ -682,13 +684,29 @@ export interface Rejected extends Proposed {
  * board's nonce 4, 2026-11-15).
  */
 export async function reject(env: Env, dev: DeviceRecord, chainId: number, safe: Address, nonce: number, step: Step): Promise<Rejected> {
-  const tx = cancelTx(safe, BigInt(nonce))
-  const hash = await safeTxHash(env.core, chainId, safe, tx)
-  if (await serviceHas(chainId, hash)) {
+  const hash = await queuedCancel(env, chainId, safe, nonce)
+  if (hash) {
     const r = await confirm(env, dev, chainId, safe, hash, step)
     return { hash, nonce, slot: r.slot ?? -1, note: r.note, confirmed: true }
   }
-  return { ...(await proposeTx(env, dev, chainId, safe, tx, step)), confirmed: false }
+  return { ...(await proposeTx(env, dev, chainId, safe, cancelTx(safe, BigInt(nonce)), step)), confirmed: false }
+}
+
+/** Whether a SafeTx is a cancel (cancelTx), with or without a refund in ETH. */
+export function isCancel(tx: SafeTx, safe: Address): boolean {
+  return tx.to.toLowerCase() === safe.toLowerCase() && tx.value === 0n && (tx.data === '0x' || size(tx.data) === 0) && tx.operation === 0 && BigInt(tx.gasToken) === 0n
+}
+
+/** The SafeTx hash of a cancel at `nonce` that Safe's service holds, if any: the one without
+ * refund fields (as Safe's app makes it), else the first proposed. Cancels made here carry a
+ * refund to their proposer's gas account, so two members' cancels differ; the second member
+ * confirms the first one's rather than proposing another. */
+export async function queuedCancel(env: Env, chainId: number, safe: Address, nonce: number): Promise<Hex | null> {
+  const plain = await safeTxHash(env.core, chainId, safe, cancelTx(safe, BigInt(nonce)))
+  if (await serviceHas(chainId, plain)) return plain
+  const pending = await service(chainId).pending(safe, nonce)
+  const c = pending.find((p) => Number(p.nonce) === nonce && isCancel(fromService(p), safe))
+  return c ? (c.safeTxHash.toLowerCase() as Hex) : null
 }
 
 export interface Transfer {
@@ -703,17 +721,39 @@ export interface Proposed {
   slot: number
   /** what the kept check found, if the service didn't keep this signature as is */
   note?: string
+  /** the gas refund signed into it, or why there is none (refund.ts) */
+  refund?: string
+}
+
+/**
+ * `tx` with Safe's gas refund (refund.ts) paid in ETH to `receiver`, the gas account of the
+ * member proposing it, which the app executes from; and a sentence on it for the member. A `tx`
+ * with refund fields of its own keeps them. Without a refund, the transaction is proposed as
+ * before, and the sentence says why.
+ */
+export async function withRefund(env: Env, chainId: number, safe: Address, tx: SafeTx, receiver: Address, step: Step): Promise<{ tx: SafeTx; refund?: string }> {
+  if (tx.safeTxGas || tx.baseGas || tx.gasPrice || BigInt(tx.gasToken) || BigInt(tx.refundReceiver)) return { tx }
+  step('Measuring the call’s gas, for the Safe’s refund of it')
+  try {
+    const ctx = await usableCtx(env.db, env.core, chainId)
+    const r = await refundFor(ctx, env.core, safe, await safeState(ctx, safe), tx, receiver)
+    if ('none' in r) return { tx, refund: `No gas refund: ${r.none}.` }
+    return { tx: { ...tx, ...r.fields }, refund: `The Safe repays your gas account ${r.fields.refundReceiver} for executing it, up to ${fmtEth(r.most)} ETH.` }
+  } catch (e) {
+    return { tx, refund: `No gas refund: the app couldn’t measure the call (${short(e)}).` }
+  }
 }
 
 /** Propose a Safe transaction, signed by this device, to Safe's service: the checks, the stale-log
  * check, record then sign, the owner contract's check, the proposal, the kept check. */
-export async function proposeTx(env: Env, dev: DeviceRecord, chainId: number, safe: Address, tx: SafeTx, step: Step): Promise<Proposed> {
+export async function proposeTx(env: Env, dev: DeviceRecord, chainId: number, safe: Address, plain: SafeTx, step: Step): Promise<Proposed> {
+  const { tx, refund } = await withRefund(env, chainId, safe, plain, getAddress(dev.gasAddress), step)
   const p = await prepare(env, dev, chainId, safe, tx, step)
   const s = await sign(env, dev, p, tx, step)
   step('Proposing it at Safe’s service')
   await writerFor(chainById(chainId).service).propose(safe, tx, p.hash, getAddress(dev.owner), s.signature)
   const note = await keptCheck(env, dev, chainId, safe, p.hash, s.signature)
-  return { hash: p.hash, nonce: Number(tx.nonce), slot: s.slot, note }
+  return { hash: p.hash, nonce: Number(tx.nonce), slot: s.slot, note, refund }
 }
 
 /** Propose an ETH or ERC-20 transfer, signed by this device, to Safe's service. */
@@ -846,9 +886,13 @@ export async function execute(
   const blob = pack(c.sigs.sort((a, b) => (BigInt(a.owner) < BigInt(b.owner) ? -1 : 1)).slice(0, c.threshold))
   const data = execCalldata(tx, blob)
   step('Checking that it executes (a dry run)')
-  await ctx.client.call({ account: dev.gasAddress, to: safe, data }).catch((e) => {
+  const dry = await ctx.client.call({ account: dev.gasAddress, to: safe, data }).catch((e) => {
     throw new Error(`execTransaction would revert: ${short(e)}`)
   })
+  // with a gas price set, a failing call doesn't revert execTransaction: it returns false, and the
+  // nonce is used and the refund paid all the same. This call runs at price 0, so it pays no refund:
+  // a Safe that can't pay it (GS011) shows in sendFromGas's estimate, made at the real fees
+  if (dry.data && BigInt(dry.data) === 0n) throw new Error('The Safe’s call would fail now (execTransaction returns false): not executing it, as that would use up the nonce.')
   step('Executing, paid by your gas account')
   const sent = await sendFromGas(ctx, dev.gasKey, safe, data, {
     onSent: (h) => {
@@ -856,10 +900,20 @@ export async function execute(
       onSent?.(h)
     },
   })
-  const r = executionResult(sent.receipt, safe, hash)
-  if (r === 'failure') throw new Error(`Executed, but the Safe's call failed (ExecutionFailure): ${sent.hash}`)
-  if (r !== 'success') throw new Error(`No ExecutionSuccess event in ${sent.hash}`)
-  return { tx: sent.hash, gasUsed: sent.receipt.gasUsed, note: await listApproved(env, chainId, safe, hash, tx, step) }
+  const r = execution(sent.receipt, safe, hash)
+  if (r.result === 'failure') throw new Error(`Executed, but the Safe's call failed (ExecutionFailure): ${sent.hash}`)
+  if (r.result !== 'success') throw new Error(`No ExecutionSuccess event in ${sent.hash}`)
+  const notes = [refundNote(tx, r.payment, sent.receipt.gasUsed * sent.receipt.effectiveGasPrice, dev.gasAddress), await listApproved(env, chainId, safe, hash, tx, step)]
+  return { tx: sent.hash, gasUsed: sent.receipt.gasUsed, note: notes.filter(Boolean).join(' ') || undefined }
+}
+
+/** What the Safe's refund paid, against what the execution cost the gas account `sender`. */
+export function refundNote(tx: SafeTx, payment: bigint, cost: bigint, sender: Hex): string | undefined {
+  if (!tx.gasPrice) return undefined
+  const unit = BigInt(tx.gasToken) ? ` of the token ${tx.gasToken}` : ' ETH'
+  const receiver = BigInt(tx.refundReceiver) ? tx.refundReceiver : getAddress(sender)
+  if (receiver.toLowerCase() === sender.toLowerCase()) return `The Safe repaid your gas account ${fmtEth(payment)}${unit}; executing cost it ${fmtEth(cost)} ETH.`
+  return `The Safe paid its refund, ${fmtEth(payment)}${unit}, to ${receiver}, the account named when it was proposed; executing cost your gas account ${fmtEth(cost)} ETH.`
 }
 
 /** After this Safe's approveHash on another Safe is executed: see that Safe's service holds the

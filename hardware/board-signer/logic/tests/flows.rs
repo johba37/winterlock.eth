@@ -495,7 +495,7 @@ fn keys_of_an_earlier_firmware_are_refused() {
     assert_eq!(title(&b), "Enter PIN");
     enter_pin(&mut b, PIN);
     assert_eq!(title(&b), "Older firmware");
-    let lines = ["Made by firmware", "before 0.1.6, for", "another owner.", "It signs nothing."];
+    let lines = ["Made by firmware", "before 0.1.8, for", "another owner.", "It signs nothing."];
     assert_eq!(text(&b)[1..5], lines);
     assert!(lines.iter().all(|x| x.len() <= winterlock_board::ui::COLS));
     // the app sees a damaged board, and requests are refused with the reason
@@ -505,7 +505,7 @@ fn keys_of_an_earlier_firmware_are_refused() {
     request(&mut b, ty::ENROL, 71, &enrol_payload(CHAIN, &SAFE, 0));
     let (code, why) = parse_error(&answer(&b, 71).unwrap().payload);
     assert_eq!(code, Code::Damaged as u8);
-    assert!(why.contains("before 0.1.6"), "{why}");
+    assert!(why.contains("before 0.1.8"), "{why}");
     // other buttons keep the screen; holding both asks, and erases
     b.button(Right);
     assert_eq!(title(&b), "Older firmware");
@@ -538,8 +538,9 @@ fn keys_of_an_earlier_firmware_are_refused() {
 }
 
 /// A board set up for this firmware's member key but another owner, which seeds its key trees: as
-/// 0.1.5 computed the combined owner before WotsVerifierD6 (and 0.1.3 the owner of the
-/// implementation before 2026-12-05). Once the PIN is in, the board says so, signs nothing, and
+/// 0.1.5 computed the combined owner before WotsVerifierD6, 0.1.7 the same implementation as now with
+/// the key verifier StatelessVerifierAdapter (and 0.1.3 the owner of the implementation before
+/// 2026-12-05). Once the PIN is in, the board says so, signs nothing, and
 /// erases when asked; the same words then recover it with this firmware's owner.
 #[test]
 fn an_owner_of_an_earlier_firmware_is_refused() {
@@ -551,8 +552,12 @@ fn an_owner_of_an_earlier_firmware_is_refused() {
     let owner_now = combined::owner_address_f(&key.public_key()).unwrap();
     // 0.1.5's owner for this member key: the first build's implementation and factory
     let (implementation, factory) = (h20("85c416d75C20258Eb33450417AA54c81E86C74cC"), h20("5625B9e35a443A6c4D9c39c42E8b7A3105128d53"));
-    let earlier_owner = combined::owner_address_with(&combined::ADAPTER_F, &key.public_key(), &implementation, &factory).unwrap();
+    // with the key verifier of 0.1.7 and older, StatelessVerifierAdapter
+    let adapter = h20("Dba932c1D13f052770414C47D6d6c35a2348529f");
+    let earlier_owner = combined::owner_address_with(&adapter, &key.public_key(), &implementation, &factory).unwrap();
     assert_ne!(earlier_owner, owner_now);
+    // 0.1.7's owner: this implementation and factory, with the adapter
+    assert_ne!(combined::owner_address(&adapter, &key.public_key()).unwrap(), owner_now);
     let flash = Shared::new();
     {
         let (mut store, _) = Store::open(flash.clone()).unwrap();
@@ -564,7 +569,7 @@ fn an_owner_of_an_earlier_firmware_is_refused() {
     assert_eq!(title(&b), "Enter PIN");
     enter_pin(&mut b, PIN);
     assert_eq!(title(&b), "Older firmware");
-    assert_eq!(text(&b)[1..5], ["Made by firmware", "before 0.1.6, for", "another owner.", "It signs nothing."]);
+    assert_eq!(text(&b)[1..5], ["Made by firmware", "before 0.1.8, for", "another owner.", "It signs nothing."]);
     request(&mut b, ty::STATUS, 80, &[]);
     let st = &answer(&b, 80).unwrap().payload;
     assert_eq!(st[2 + st[1] as usize], 3);
