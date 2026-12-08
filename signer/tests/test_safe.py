@@ -135,7 +135,8 @@ class PinnedBytecode(unittest.TestCase):
         root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
         with open(os.path.join(root, "signer", "winterlock_signer", "contracts.json")) as f:
             pins = json.load(f)
-        for name in ("CombinedOwner", "CombinedOwnerFactory", "StatelessVerifierAdapter"):
+        for name in ("CombinedOwner", "CombinedOwnerFactory", "StatelessVerifierAdapter", "LeanSphincsFVerifier",
+                     "WotsVerifierD6"):
             path = os.path.join(root, "contracts", "out", f"{name}.sol", f"{name}.json")
             if not os.path.exists(path):
                 self.skipTest("contracts/ not built")
