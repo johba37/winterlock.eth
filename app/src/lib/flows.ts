@@ -890,7 +890,8 @@ export async function execute(
     throw new Error(`execTransaction would revert: ${short(e)}`)
   })
   // with a gas price set, a failing call doesn't revert execTransaction: it returns false, and the
-  // nonce is used and the refund paid all the same
+  // nonce is used and the refund paid all the same. This call runs at price 0, so it pays no refund:
+  // a Safe that can't pay it (GS011) shows in sendFromGas's estimate, made at the real fees
   if (dry.data && BigInt(dry.data) === 0n) throw new Error('The Safe’s call would fail now (execTransaction returns false): not executing it, as that would use up the nonce.')
   step('Executing, paid by your gas account')
   const sent = await sendFromGas(ctx, dev.gasKey, safe, data, {

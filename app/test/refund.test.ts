@@ -16,6 +16,7 @@ import {
   decodeSimulation,
   describeRefund,
   ethOut,
+  refundFor,
   simulate,
   standIns,
 } from '../src/lib/refund'
@@ -61,6 +62,39 @@ describe('reading Safe’s simulation', () => {
     const ctx = { chain: CHAINS[0], client } as unknown as Ctx
     expect(await simulate(ctx, SAFE, safeTx({ to: TO, value: 1n, nonce: 0n }))).toEqual({ estimate: 12_345n, success: true })
     expect(((calls[0] as [{ to: string }])[0].to as string).toLowerCase()).toBe(SAFE.toLowerCase())
+  })
+})
+
+describe('the refund’s receiver', () => {
+  /** A node that knows only the receiver's code, ETH and nonce, and no simulator. */
+  const node = (eth: bigint, nonce: number) => {
+    const asked: string[] = []
+    const client = createPublicClient({
+      transport: custom({
+        async request({ method }) {
+          asked.push(method)
+          if (method === 'eth_getCode') return '0x'
+          if (method === 'eth_getBalance') return `0x${eth.toString(16)}`
+          if (method === 'eth_getTransactionCount') return `0x${nonce.toString(16)}`
+          throw new Error(`unexpected ${method}`)
+        },
+      }),
+    })
+    return { ctx: { chain: CHAINS[0], client } as unknown as Ctx, asked }
+  }
+  const ask = (ctx: Ctx) => refundFor(ctx, undefined as never, SAFE, undefined as never, safeTx({ to: TO, value: 1n, nonce: 3n }), GAS_ACCOUNT)
+
+  it('refuses one that doesn’t exist yet: the refund would create it', async () => {
+    const r = await ask(node(0n, 0).ctx)
+    expect('none' in r && r.none).toMatch(/never held ETH/)
+  })
+
+  it('takes one with ETH or a nonce', async () => {
+    for (const [eth, nonce] of [[1n, 0], [0n, 1]] as const) {
+      const r = await ask(node(eth, nonce).ctx)
+      // past the receiver: this node has no simulator
+      expect('none' in r && r.none).toMatch(/SimulateTxAccessor isn’t/)
+    }
   })
 })
 

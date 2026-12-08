@@ -341,15 +341,23 @@ export async function sendFromGas(
 ): Promise<Sent> {
   const account = gasAccount(gasKey)
   const value = opts.value ?? 0n
-  const est = await ctx.client.estimateGas({ account: account.address, to, data, value })
+  const low = (needs?: bigint) =>
+    new GasError(`The gas account ${account.address} holds too little ETH on ${ctx.chain.name} for this${needs === undefined ? '' : ` (it needs up to ${fmtEth(needs)} ETH)`}. Fund it from Settings.`)
+  // estimated at the fees it is sent with: without a gas price the node runs it at price 0, and a
+  // Safe's refund in it is 0 wei, so the estimate would miss the refund's transfer
+  const { tip, maxFee } = await fees(ctx)
+  const balance = await ctx.client.getBalance({ address: account.address })
+  let est: bigint
+  try {
+    est = await ctx.client.estimateGas({ account: account.address, to, data, value, maxFeePerGas: maxFee, maxPriorityFeePerGas: tip })
+  } catch (e) {
+    if (balance <= value || /insufficient funds|exceeds allowance/i.test(e instanceof BaseError ? `${e.shortMessage} ${e.details}` : String(e))) throw low()
+    throw e
+  }
   if (est > MAX_TX_GAS) throw new Error(`The node estimates ${est.toLocaleString()} gas, over the ${MAX_TX_GAS.toLocaleString()} transaction cap.`)
   let gas = (est * 12n) / 10n
   if (gas > MAX_TX_GAS) gas = MAX_TX_GAS
-  const { tip, maxFee } = await fees(ctx)
-  const balance = await ctx.client.getBalance({ address: account.address })
-  if (balance < gas * maxFee + value) {
-    throw new GasError(`The gas account ${account.address} holds too little ETH on ${ctx.chain.name} for this (it needs up to ${fmtEth(gas * maxFee + value)} ETH). Fund it from Settings.`)
-  }
+  if (balance < gas * maxFee + value) throw low(gas * maxFee + value)
   const nonce = await ctx.client.getTransactionCount({ address: account.address, blockTag: 'pending' })
   const raw = await account.signTransaction({
     type: 'eip1559',

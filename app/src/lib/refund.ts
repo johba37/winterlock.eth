@@ -106,6 +106,10 @@ export async function refundFor(ctx: Ctx, core: Core, safe: Address, state: Safe
   // Safe v1.4.1 pays a refund in ETH with send, 2,300 gas: enough for an ordinary account only
   const receiverCode = await ctx.client.getCode({ address: receiver })
   if (receiverCode && receiverCode !== '0x') return { none: `the refund’s receiver ${receiver} is a contract, and Safe v1.4.1 pays a refund in ETH with 2,300 gas` }
+  // a receiver with no ETH and no nonce doesn't exist yet: the refund would create it, which costs
+  // the sender far more than the refund counts (25,000 gas on mainnet, about 184,000 on Sepolia)
+  const [receiverEth, receiverNonce] = await Promise.all([ctx.client.getBalance({ address: receiver }), ctx.client.getTransactionCount({ address: receiver })])
+  if (receiverEth === 0n && receiverNonce === 0) return { none: `your gas account ${receiver} has never held ETH on ${ctx.chain.name}, and a refund that creates it costs more than it repays (fund it from Settings)` }
   const code = await ctx.client.getCode({ address: SIMULATOR.address })
   if (!code || keccak256(code) !== SIMULATOR.codeHash) return { none: `Safe’s SimulateTxAccessor isn’t at ${SIMULATOR.address} on ${ctx.chain.name}, so the app can’t measure the call` }
   const sim = await simulate(ctx, safe, tx)
