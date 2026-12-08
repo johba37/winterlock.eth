@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
         p.button("Type my words") { typeWords() }
         p.button("Scan my SeedQR", primary = false) { withCamera { scanSeed() } }
         p.note("No network: this app has no permission to use one, and it writes no files.")
-        p.warn("Provisional: the owner contract isn't final. Use these signatures on test networks only.")
+        p.warn("Provisional: the owner contract isn't deployed or final, and its address can still change. Use these signatures on test networks only.")
         p.note("Version ${packageManager.getPackageInfo(packageName, 0).versionName}, admin messages v1.")
         show(p) { finish() }
         // Asked here, before any words: the question can take the app to the background
@@ -349,7 +349,7 @@ class MainActivity : ComponentActivity() {
             p.warn("Not the owner these words made at first. It is still yours if you changed its admin key to these words: compare the first and last 8 characters with your note.")
         }
         p.heading("NUMBER")
-        p.text("${v.number}. The owner takes each number once, in order.")
+        p.text("${v.number}. The owner takes each number once, in order, from 1.")
         p.button(if (plan.kind == PlanKind.NEW_WORDS) "Make the new words" else "Sign") { sign(req, plan) }
         p.button("Cancel", primary = false) { session() }
         show(p) { session() }

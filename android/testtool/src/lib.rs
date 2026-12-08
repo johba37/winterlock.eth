@@ -31,7 +31,8 @@ fn h(b: &[u8]) -> String {
 /// are ignored.
 pub fn make_request(owner: &str, number: &str, kind: &str, slot: u8, verifier: &str, key: &str, reset: bool) -> R<String> {
     let owner = bytes::<20>(owner, "the owner")?;
-    let number: u64 = number.trim().parse().map_err(|_| "the number: a whole number from 0".to_string())?;
+    let number: u64 = number.trim().parse().map_err(|_| "the number: a whole number from 1".to_string())?;
+    admin::check_number(number).map_err(|e| e.to_string())?;
     let key_ref = || -> R<KeyRef> { Ok(KeyRef { verifier: bytes::<20>(verifier, "the verifier")?, key: bytes::<32>(key, "the key")? }) };
     let ask = match kind {
         "set" => Ask::Op(Op::Set { slot, key: key_ref()? }),
@@ -260,7 +261,10 @@ mod tests {
         assert_eq!(req, admin::Request { owner: [0x11; 20], number: 9, ask: Ask::Op(Op::Set { slot: 3, key: KeyRef::f([0x42; 32]) }) });
         assert!(make_request(&owner, "9", "set", 4, V, &key, false).is_err());
         assert!(make_request(&owner, "-1", "empty", 1, "", "", false).is_err());
-        let words = make_request(&owner, "0", "new-words", 0, "", "", true).unwrap();
+        let words = make_request(&owner, "1", "new-words", 0, "", "", true).unwrap();
+        // the first operation is number 1, and the counter stops at 2^24 - 1
+        assert!(make_request(&owner, "0", "new-words", 0, "", "", true).is_err());
+        assert!(make_request(&owner, "16777216", "new-words", 0, "", "", true).is_err());
         assert_eq!(admin::Request::from_cbor(&single_part(&words, REQUEST_TYPE).unwrap()).unwrap().ask, Ask::UpdateToNewWords { reset: true });
         assert_eq!(check_code(&owner, 3, &key).unwrap(), phrase::check_code_text(&[0x11; 20], 3, &[0x42; 32]));
     }

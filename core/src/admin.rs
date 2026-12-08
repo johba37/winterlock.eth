@@ -1,11 +1,12 @@
-//! The admin key's messages in the owner's admin-key design, as formal/owner/README.md writes them
-//! down ("The admin messages as bytes (provisional)"): the digests the admin key signs, and the
-//! three payloads that travel between an online device and the offline admin device (QR codes, a
-//! file, USB), as CBOR.
+//! The admin key's messages for AdminOwner (contracts/src/safe/AdminOwner.sol, whose header is the
+//! reference, and formal/owner/README.md, "The contract"): the digests the admin key signs, the
+//! owner's address, and the three payloads that travel between an online device and the offline
+//! admin device (QR codes, a file, USB), as CBOR.
 //!
-//! PROVISIONAL. No contract fixes these yet: the domain tags, the factory and implementation behind
-//! the owner's address, and the payloads' layout are this module's alone, so that it is the one
-//! place to change when the contract exists.
+//! PROVISIONAL. AdminOwner is a first version: not deployed, not audited, and no proof covers its
+//! bytes. Its own address ([`OWNER_CODE`]) changes with every change to its bytes, and every
+//! member's address with it. The payloads' layout is this module's alone. This module is the one
+//! place to change when the contract does.
 //!
 //! The admin key comes from 12 words ([`admin_key`]) and only manages keys: it sets the owner's
 //! three device slots and replaces itself. Its digests name the owner and a number from the owner's
@@ -30,20 +31,21 @@
 //!            kind 2, an update to a key the admin device makes from new words (a request only): 5
 //! ```
 //!
-//! Addresses are byte strings of 20, keys of 32, numbers unsigned integers below 2^64.
+//! Addresses are byte strings of 20, keys of 32, numbers unsigned integers. An operation's number
+//! is the owner's counter plus one: from [`FIRST_NUMBER`] to [`LAST_NUMBER`].
 
 use alloc::vec::Vec;
 
 use crate::Error;
-use crate::abi::{word_address, word_u64};
+use crate::abi::{create2, word_address, word_u64};
 use crate::combined;
 use crate::hex::h32;
-use crate::keccak::keccak256_parts;
+use crate::keccak::{keccak256, keccak256_parts};
 use crate::leansphincs_f;
 
-/// keccak256("Winterlock.owner.slot.v1"), provisional.
+/// keccak256("Winterlock.owner.slot.v1")
 pub const SLOT_DOMAIN: [u8; 32] = h32("915586842cb1fde5f13adc96c9fddbefd48b4d4b80211d855975867e21d23dec");
-/// keccak256("Winterlock.owner.update.v1"), provisional.
+/// keccak256("Winterlock.owner.update.v1")
 pub const UPDATE_DOMAIN: [u8; 32] = h32("063e6325ca3bcc3aa2243aab7d437c235d02f6987f2aaa720d0c12cc17633a00");
 /// The payloads' version.
 pub const VERSION: u64 = 1;
@@ -51,10 +53,22 @@ pub const VERSION: u64 = 1;
 pub const SLOTS: u8 = 3;
 /// The verifier of a leanSphincs-f key: LeanSphincsFVerifier, the same on every chain.
 pub const VERIFIER_F: [u8; 20] = combined::KEY_VERIFIER_F;
-/// Provisional: the implementation and factory behind the owner's address, until the admin-key
-/// owner's own exist. Today's combined owner's, so that an address can be shown and compared.
-pub const PROVISIONAL_IMPLEMENTATION: [u8; 20] = combined::IMPLEMENTATION;
-pub const PROVISIONAL_FACTORY: [u8; 20] = combined::FACTORY;
+/// An owner's first operation: the counter starts at 0, and each operation is signed for the
+/// counter plus one.
+pub const FIRST_NUMBER: u64 = 1;
+/// The counter stops at 2^24 - 1: a slot's setting is an operation's number, in three bytes.
+pub const LAST_NUMBER: u64 = (1 << 24) - 1;
+/// The deterministic deployment proxy, which deploys AdminOwner's code and every member's owner
+/// with CREATE2, at the same addresses on every chain.
+pub const DEPLOYER: [u8; 20] = crate::hex::h20("4e59b44847b379578588920cA78FbF26c0B4956C");
+/// keccak256("Winterlock.owner.v1"): the salt of every member's owner.
+pub const OWNER_SALT: [u8; 32] = h32("e318ddfecec1af0d9ef6fde54b90fa01fcef2b7aa008155d58545e9d5c82e1aa");
+/// AdminOwner's code: CREATE2 by [`DEPLOYER`] with salt keccak256("Winterlock.owner.code.v1") and
+/// AdminOwner's creation code (formal-owner 28b3056). NOT FINAL: it moves with every change to the
+/// contract's bytes.
+pub const OWNER_CODE: [u8; 20] = crate::hex::h20("9b582738a1b8218e71C24E94b6875551F530a74d");
+/// The creation code of a member's owner: 128 bytes (DeployAdminOwner.s.sol, `initCode`).
+pub const OWNER_INIT_BYTES: usize = 128;
 
 /// A key and the contract that checks it. Both zero is no key: an empty slot.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -173,9 +187,51 @@ pub fn digest(owner: &[u8; 20], number: u64, op: &Op) -> [u8; 32] {
     }
 }
 
-/// The owner's address for its first admin key (provisional contracts: [`PROVISIONAL_FACTORY`]).
+/// The creation code of the owner whose first admin key is `first`, for AdminOwner's code at `code`:
+///
+/// ```text
+/// 7f [verifier: 20][zero: 12] 6000 55      word 0: the verifier in the high 20 bytes, counter 0
+/// 7f [key: 32]                6001 55      word 1: the key
+/// 602d 80 6053 6000 39 6000 f3             return the 45 bytes from 0x53 on:
+/// 363d3d373d3d3d363d73 [code: 20] 5af43d82803e903d91602b57fd5bf3    the ERC-1167 proxy to `code`
+/// ```
+pub fn owner_init_code(first: &KeyRef, code: &[u8; 20]) -> [u8; OWNER_INIT_BYTES] {
+    let mut out = [0u8; OWNER_INIT_BYTES];
+    let mut at = 0;
+    for part in [
+        &[0x7f][..],
+        &first.verifier,
+        &[0; 12],
+        &[0x60, 0x00, 0x55, 0x7f],
+        &first.key,
+        &[0x60, 0x01, 0x55, 0x60, 0x2d, 0x80, 0x60, 0x53, 0x60, 0x00, 0x39, 0x60, 0x00, 0xf3],
+        &[0x36, 0x3d, 0x3d, 0x37, 0x3d, 0x3d, 0x3d, 0x36, 0x3d, 0x73],
+        code,
+        &[0x5a, 0xf4, 0x3d, 0x82, 0x80, 0x3e, 0x90, 0x3d, 0x91, 0x60, 0x2b, 0x57, 0xfd, 0x5b, 0xf3],
+    ] {
+        out[at..at + part.len()].copy_from_slice(part);
+        at += part.len();
+    }
+    debug_assert_eq!(at, OWNER_INIT_BYTES);
+    out
+}
+
+/// The owner's address for its first admin key: the same on every chain. It doesn't change when
+/// the admin key does.
 pub fn owner_address(first: &KeyRef) -> Result<[u8; 20], Error> {
-    combined::owner_address_with(&first.verifier, &first.key, &PROVISIONAL_IMPLEMENTATION, &PROVISIONAL_FACTORY)
+    first.check()?;
+    if first.is_none() {
+        return Err(Error::Invalid("an owner's first admin key can't be none"));
+    }
+    Ok(create2(&DEPLOYER, &OWNER_SALT, &keccak256(&owner_init_code(first, &OWNER_CODE))))
+}
+
+/// An operation's number: [`FIRST_NUMBER`] to [`LAST_NUMBER`].
+pub fn check_number(number: u64) -> Result<(), Error> {
+    if !(FIRST_NUMBER..=LAST_NUMBER).contains(&number) {
+        return Err(Error::Invalid("an operation's number is 1 to 2^24 - 1"));
+    }
+    Ok(())
 }
 
 /// The admin key of a 12-word phrase's 16-byte seed: its ERC-8499 root's leanSphincs-f key.
@@ -197,6 +253,7 @@ pub fn admin_key_info(admin: &leansphincs_f::Key) -> Result<AdminKeyInfo, Error>
 /// another key that this device doesn't hold gets the admin key's signature only: the new key's
 /// must come from where it lives. Every signature is checked before it is released.
 pub fn sign(admin: &leansphincs_f::Key, req: &Request, new_key: Option<&leansphincs_f::Key>) -> Result<Response, Error> {
+    check_number(req.number)?;
     let signer = KeyRef::f(admin.public_key());
     let (op, new) = match req.ask {
         Ask::Op(op) => {
@@ -247,6 +304,7 @@ pub struct Checked {
 /// LeanSphincsFVerifier is refused: this core can't check it.
 pub fn check(resp: &Response) -> Result<Checked, Error> {
     resp.op.check()?;
+    check_number(resp.number)?;
     let d = digest(&resp.owner, resp.number, &resp.op);
     let f = |k: &KeyRef, sig: &[u8]| -> Result<bool, Error> {
         if k.verifier != VERIFIER_F {
@@ -357,6 +415,7 @@ impl Request {
         m.key(&mut r, 4)?;
         let ask = read_op(&mut r, true)?;
         r.end()?;
+        check_number(number)?;
         if let Ask::Op(op) = ask {
             op.check()?;
         }
@@ -394,6 +453,7 @@ impl Response {
         let signature = m.bytes(&mut r, 7)?.to_vec();
         let new_key_signature = if m.left() { Some(m.bytes(&mut r, 8)?.to_vec()) } else { None };
         r.end()?;
+        check_number(number)?;
         op.check()?;
         let signer = KeyRef { verifier, key };
         signer.check()?;
@@ -639,6 +699,19 @@ mod tests {
         assert_eq!(digest(&OWNER, u64::MAX, &Op::Update { key: k, reset: true }), h32("f38a9d018ba486d864b2b32b23147ad0bb4044f7e6cd64fa798fed8ab3a5f5f8"));
     }
 
+    /// AdminOwner's test_addressVector (formal-owner 28b3056), and Foundry's cast create2 with the
+    /// 128 bytes written out by hand
+    #[test]
+    fn the_owners_address() {
+        assert_eq!(OWNER_SALT, keccak256(b"Winterlock.owner.v1"));
+        let k = KeyRef { verifier: V, key: [0xab; 32] };
+        let init = owner_init_code(&k, &OWNER_CODE);
+        assert_eq!(&init[..33], &[&[0x7f][..], &V, &[0; 12]].concat()[..]);
+        assert_eq!(&init[93..113], &OWNER_CODE);
+        assert_eq!(owner_address(&k).unwrap(), h20("b15334902a012E44685F760c5D022BED55985FeD"));
+        assert!(owner_address(&KeyRef::NONE).is_err());
+    }
+
     #[test]
     fn a_request_in_bytes() {
         let req = Request { owner: OWNER, number: 7, ask: Ask::Op(Op::Set { slot: 2, key: KeyRef { verifier: V, key: [0xab; 32] } }) };
@@ -659,7 +732,7 @@ mod tests {
             Ask::Op(Op::Update { key: k, reset: false }),
             Ask::UpdateToNewWords { reset: true },
         ] {
-            let req = Request { owner: OWNER, number: 1 << 40, ask };
+            let req = Request { owner: OWNER, number: LAST_NUMBER, ask };
             assert_eq!(Request::from_cbor(&req.to_cbor()), Ok(req));
         }
         let resp = Response { owner: OWNER, number: 3, op: Op::Update { key: k, reset: true }, signer: KeyRef::f([1; 32]), signature: alloc::vec![9; 4660], new_key_signature: Some(alloc::vec![8; 4660]) };
@@ -691,6 +764,9 @@ mod tests {
         assert!(bad(&half));
         let none = Request { ask: Ask::Op(Op::Update { key: KeyRef::NONE, reset: true }), ..req }.to_cbor();
         assert!(bad(&none));
+        // numbers 0 and 2^24 are no operation's
+        let numbered = |n: u64| Request { number: n, ..req }.to_cbor();
+        assert!(bad(&numbered(0)) && bad(&numbered(LAST_NUMBER + 1)) && !bad(&numbered(LAST_NUMBER)));
         // a request isn't a response, nor an admin key
         assert!(Response::from_cbor(&good).is_err() && AdminKeyInfo::from_cbor(&good).is_err());
     }
@@ -702,11 +778,12 @@ mod tests {
         let me = KeyRef::f(admin.public_key());
         let info = admin_key_info(&admin).unwrap();
         assert_eq!(info.key, me);
-        assert_eq!(info.owner, combined::owner_address_with(&V, &me.key, &combined::IMPLEMENTATION, &combined::FACTORY).unwrap());
+        assert_eq!(info.owner, owner_address(&me).unwrap());
 
-        // a slot setting: one signature
+        // a slot setting: one signature, for the first number
         let device = KeyRef::f([0x42; 32]);
-        let req = Request { owner: info.owner, number: 0, ask: Ask::Op(Op::Set { slot: 2, key: device }) };
+        let req = Request { owner: info.owner, number: 1, ask: Ask::Op(Op::Set { slot: 2, key: device }) };
+        assert!(sign(&admin, &Request { number: 0, ..req }, None).is_err());
         let resp = sign(&admin, &req, None).unwrap();
         assert_eq!((resp.op, resp.signer, resp.signature.len()), (Op::Set { slot: 2, key: device }, me, leansphincs_f::SIG_BYTES));
         assert_eq!(check(&resp), Ok(Checked { signature: true, new_key: None }));
@@ -715,16 +792,16 @@ mod tests {
         assert_eq!(check(&moved).unwrap().signature, false);
 
         // an update to new words: both keys sign, and the response names the new key
-        let up = sign(&admin, &Request { owner: info.owner, number: 1, ask: Ask::UpdateToNewWords { reset: true } }, Some(&new)).unwrap();
+        let up = sign(&admin, &Request { owner: info.owner, number: 2, ask: Ask::UpdateToNewWords { reset: true } }, Some(&new)).unwrap();
         assert_eq!(up.op, Op::Update { key: KeyRef::f(new.public_key()), reset: true });
         assert_eq!(check(&up), Ok(Checked { signature: true, new_key: Some(true) }));
-        assert!(sign(&admin, &Request { owner: info.owner, number: 1, ask: Ask::UpdateToNewWords { reset: true } }, None).is_err());
+        assert!(sign(&admin, &Request { owner: info.owner, number: 2, ask: Ask::UpdateToNewWords { reset: true } }, None).is_err());
 
         // a reset that keeps the key: one signature, no second needed
-        let keep = sign(&admin, &Request { owner: info.owner, number: 2, ask: Ask::Op(Op::Update { key: me, reset: true }) }, None).unwrap();
+        let keep = sign(&admin, &Request { owner: info.owner, number: 3, ask: Ask::Op(Op::Update { key: me, reset: true }) }, None).unwrap();
         assert_eq!(check(&keep), Ok(Checked { signature: true, new_key: None }));
         // an update to a key held elsewhere: the admin key's half only, and the check says so
-        let half = sign(&admin, &Request { owner: info.owner, number: 3, ask: Ask::Op(Op::Update { key: device, reset: false }) }, None).unwrap();
+        let half = sign(&admin, &Request { owner: info.owner, number: 4, ask: Ask::Op(Op::Update { key: device, reset: false }) }, None).unwrap();
         assert_eq!(check(&half), Ok(Checked { signature: true, new_key: Some(false) }));
     }
 }

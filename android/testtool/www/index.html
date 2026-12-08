@@ -11,7 +11,7 @@
   <h1>Admin app: test tool</h1>
   <p>The computer's side of the offline admin phone: requests out as QR codes, the phone's answers in.
   It runs in this browser, and nothing leaves it.</p>
-  <p class="warn">Provisional messages: no contract checks them yet. Test networks only.</p>
+  <p class="warn">Provisional: AdminOwner is a first version, not deployed or audited, and its address still moves. Test networks only.</p>
 </header>
 
 <main>
@@ -30,7 +30,7 @@
   <h2><span>2</span> A request</h2>
   <div class="form">
     <label>Owner <input id="owner" placeholder="0x… (from step 1)" spellcheck="false"></label>
-    <label>Number <input id="number" value="0" inputmode="numeric"></label>
+    <label>Number <input id="number" value="1" inputmode="numeric" title="the owner's counter plus one: 1 for its first operation"></label>
     <label>Operation
       <select id="kind">
         <option value="set">Add a device key to a slot</option>
