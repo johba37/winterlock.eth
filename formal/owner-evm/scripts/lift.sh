@@ -7,7 +7,7 @@
 # Usage, from formal/owner-evm once its packages are fetched: scripts/lift.sh [report-dir]
 set -eu
 HEX=AdminOwner.runtime.hex
-SHA=b0bb95fedc5b1b2a0efc9666ce4c751f7d6a2ec793a3d0f7a8170650bb7750f0
+SHA=f903fc9f4843c0b74cdc935bbb7ccfea2af9f35db1a1005afb50a1890ec295cc
 REPORT=${1:-$(mktemp -d)}
 mkdir -p OwnerV
 python3 -I -B .lake/packages/blanc/scripts/lift/lift.py --blanc-root .lake/packages/blanc \

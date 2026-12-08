@@ -38,7 +38,8 @@ pragma solidity ^0.8.24;
 ///   at its deterministic address.
 ///
 /// Functions. The calldata is standard ABI; a `bytes` argument is read through its offset word. Every failure is a
-///   revert without data.
+///   revert without data. A key signature's length and the offset of a Safe signature are read as 32-bit numbers
+///   (their higher bits are ignored), so no sum of positions wraps around.
 ///     setSlot(uint256 slot, address verifier, bytes32 key, bytes signature)
 ///                                                               an admin operation: the slot holds the key, or with
 ///                                                               the zero key and verifier is empty
@@ -97,8 +98,9 @@ contract AdminOwner {
                 mstore(0xe0, keccak256(0x00, 0xc0))
                 mstore(0xc0, sload(1))
                 let p := add(calldataload(100), 4)
-                calldatacopy(0x100, add(p, 0x20), calldataload(p))
-                let ok := staticcall(gas(), shr(96, w), 0xc0, add(calldataload(p), 0x40), 0x00, 0x20)
+                let n := and(calldataload(p), 0xffffffff)
+                calldatacopy(0x100, add(p, 0x20), n)
+                let ok := staticcall(gas(), shr(96, w), 0xc0, add(n, 0x40), 0x00, 0x20)
                 if iszero(ok) { revert(0, 0) }
                 if iszero(eq(returndatasize(), 0x20)) { revert(0, 0) }
                 if iszero(eq(mload(0x00), 1)) { revert(0, 0) }
@@ -137,8 +139,9 @@ contract AdminOwner {
                 mstore(0xe0, keccak256(0x00, 0xc0))
                 mstore(0xc0, adminKey)
                 let p := add(calldataload(100), 4)
-                calldatacopy(0x100, add(p, 0x20), calldataload(p))
-                let ok := staticcall(gas(), shr(96, w), 0xc0, add(calldataload(p), 0x40), 0x00, 0x20)
+                let n := and(calldataload(p), 0xffffffff)
+                calldatacopy(0x100, add(p, 0x20), n)
+                let ok := staticcall(gas(), shr(96, w), 0xc0, add(n, 0x40), 0x00, 0x20)
                 if iszero(ok) { revert(0, 0) }
                 if iszero(eq(returndatasize(), 0x20)) { revert(0, 0) }
                 if iszero(eq(mload(0x00), 1)) { revert(0, 0) }
@@ -147,8 +150,9 @@ contract AdminOwner {
                 if iszero(and(eq(verifier, shr(96, w)), eq(key, adminKey))) {
                     mstore(0xc0, key)
                     p := add(calldataload(132), 4)
-                    calldatacopy(0x100, add(p, 0x20), calldataload(p))
-                    ok := staticcall(gas(), verifier, 0xc0, add(calldataload(p), 0x40), 0x00, 0x20)
+                    n := and(calldataload(p), 0xffffffff)
+                    calldatacopy(0x100, add(p, 0x20), n)
+                    ok := staticcall(gas(), verifier, 0xc0, add(n, 0x40), 0x00, 0x20)
                     if iszero(ok) { revert(0, 0) }
                     if iszero(eq(returndatasize(), 0x20)) { revert(0, 0) }
                     if iszero(eq(mload(0x00), 1)) { revert(0, 0) }
@@ -205,8 +209,9 @@ contract AdminOwner {
                 mstore(0x140, keccak256(0x00, 0x120))
                 mstore(0x120, sload(add(shl(1, slot), 1)))
                 let p := add(calldataload(164), 4)
-                calldatacopy(0x160, add(p, 0x20), calldataload(p))
-                let ok := staticcall(gas(), shr(96, a), 0x120, add(calldataload(p), 0x40), 0x00, 0x20)
+                let n := and(calldataload(p), 0xffffffff)
+                calldatacopy(0x160, add(p, 0x20), n)
+                let ok := staticcall(gas(), shr(96, a), 0x120, add(n, 0x40), 0x00, 0x20)
                 if iszero(ok) { revert(0, 0) }
                 if iszero(eq(returndatasize(), 0x20)) { revert(0, 0) }
                 if iszero(eq(mload(0x00), 1)) { revert(0, 0) }
@@ -236,7 +241,8 @@ contract AdminOwner {
                 hash := keccak256(0x00, 0x42)
             }
             // b: where the signature's bytes start; their length is the word before. Its words: kind, slot, safe, ...
-            let b := add(calldataload(36), 0x24)
+            // The offset is cut to 32 bits, so no position below wraps around
+            let b := add(and(calldataload(36), 0xffffffff), 0x24)
             let safe := and(calldataload(add(b, 0x40)), 0xffffffffffffffffffffffffffffffffffffffff)
 
             // ---- a SafeMessage: [2 or 3][slot][safe][keccak256(message)], then for 2 the slot key's signature ----
@@ -320,7 +326,8 @@ contract AdminOwner {
             let start := and(shr(8, tree), 0xffffffff)
             if lt(calldataload(add(b, 0x180)), start) { revert(0, 0) }
             let rel := sub(calldataload(add(b, 0x180)), start)
-            if shr(sub(height, 1), rel) { revert(0, 0) }
+            // a height of 0 covers nothing: the shift is then 2^256 - 1 and gives 0
+            if iszero(lt(rel, shl(sub(height, 1), 1))) { revert(0, 0) }
 
             // the tree's public seed: SEED_DOMAIN, chainid, owner, safe, slot, setting, start; its first 16 bytes
             mstore(0x00, 0xba0d94f19c4cc5429620f39e1db22c4fb0319ee24dace11b05e78316fb092eeb)

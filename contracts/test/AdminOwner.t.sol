@@ -4,7 +4,8 @@ pragma solidity ^0.8.24;
 import {IAdminOwner} from "../src/safe/IAdminOwner.sol";
 import {AdminOwnerDeployment} from "../script/DeployAdminOwner.s.sol";
 import {CombinedOwnerDeployment} from "../script/DeployCombinedOwner.s.sol";
-import {WotsKey} from "./utils/WotsSigner.sol";
+import {IWotsVerifier} from "../src/interfaces/IWotsVerifier.sol";
+import {WotsKey, WotsSigner} from "./utils/WotsSigner.sol";
 import {SafeTx, SafeHarness} from "./utils/SafeHarness.sol";
 import {AdminOwnerBase, MockKeyVerifier, MockKeys, MockSafe} from "./utils/AdminOwnerHarness.sol";
 
@@ -191,7 +192,7 @@ contract AdminOwnerTest is AdminOwnerBase {
     function test_runtimeIsTheLiftedBytes() public view {
         assertEq(
             sha256(AdminOwnerDeployment.predictCode().code),
-            0xb0bb95fedc5b1b2a0efc9666ce4c751f7d6a2ec793a3d0f7a8170650bb7750f0
+            0xf903fc9f4843c0b74cdc935bbb7ccfea2af9f35db1a1005afb50a1890ec295cc
         );
     }
 
@@ -199,13 +200,13 @@ contract AdminOwnerTest is AdminOwnerBase {
     /// first admin key is 0xabab...ab under LeanSphincsFVerifier's address on Sepolia. Both change with the contract's
     /// bytes, as the runtime's hash above does.
     function test_addressVector() public pure {
-        assertEq(AdminOwnerDeployment.predictCode(), 0x9b582738a1b8218e71C24E94b6875551F530a74d);
+        assertEq(AdminOwnerDeployment.predictCode(), 0xa07154557F38ccbd43aB113aEb7A84E355328B11);
         assertEq(
             AdminOwnerDeployment.predict(
                 0x065259C4799A415065184B1e4d622517859A2adf,
                 0xabababababababababababababababababababababababababababababababab
             ),
-            0xb15334902a012E44685F760c5D022BED55985FeD
+            0x9d43dD3A6D95051Ef60A487238E16609de191866
         );
     }
 
@@ -597,6 +598,66 @@ contract AdminOwnerTest is AdminOwnerBase {
     }
 
     /// Setting a slot again, even to the same key, ends what was signed under its earlier setting
+    /// A tree's word with a height of 0 covers no nonce. No call stores such a word (`enroll` takes 1 to 40
+    /// levels); the code refuses it all the same, so that what counts follows from the stored words alone.
+    function test_tx_heightZero() public {
+        _set(ADMIN, 1, EXT);
+        WotsKey memory tree = _enrol(EXT, 1, 1, 0);
+        // nonce 1, first key: index 2. Its signature without a path gives that key's leaf
+        SafeTx memory t = SafeHarness.transfer(address(0xbeef), 1 gwei, 1);
+        bytes32 h = _safeTxHash(safe, t);
+        bytes memory wots = WotsSigner.sign(tree.p, tree.seed, tree.skSeed, 2, h);
+        bytes32 leaf = tree.levels[0][2];
+        assertEq(IWotsVerifier(WOTS_D6).computeRoot(0x1af00000418, tree.seed, 2, h, wots), leaf);
+        bytes memory sig = abi.encodePacked(uint256(0), uint256(1), uint256(uint160(safe)), SafeHarness.words(t), wots);
+        assertEq(sig.length, 1592);
+
+        // a word with that leaf as root, setting 1, first nonce 0 and height 0
+        assertEq(uint256(leaf) & 0xffffffffffffffff, 0);
+        vm.store(address(owner), bytes32(_treeAt(safe, 1)), bytes32(uint256(leaf) + (1 << 40)));
+        assertFalse(_counts(h, sig));
+        // the same for the first nonce
+        t = SafeHarness.transfer(address(0xbeef), 1 gwei, 0);
+        h = _safeTxHash(safe, t);
+        wots = WotsSigner.sign(tree.p, tree.seed, tree.skSeed, 0, h);
+        vm.store(address(owner), bytes32(_treeAt(safe, 1)), bytes32(uint256(tree.levels[0][0]) + (1 << 40)));
+        assertFalse(
+            _counts(h, abi.encodePacked(uint256(0), uint256(1), uint256(uint160(safe)), SafeHarness.words(t), wots))
+        );
+    }
+
+    /// A key signature's length and a Safe signature's offset are read as 32-bit numbers
+    function test_lengthsAre32Bits() public {
+        // setSlot with 2^32 added to the signature's length word
+        bytes memory cd = _setCall(ADMIN, 1, 1, address(mock), EXT);
+        uint256 len;
+        assembly {
+            len := mload(add(cd, 0xa4))
+            mstore(add(cd, 0xa4), add(len, shl(32, 1)))
+        }
+        assertEq(len, 32);
+        (bool ok,) = address(owner).call(cd);
+        assertTrue(ok, "setSlot refused");
+        (uint256 setting,, bytes32 key) = _slot(owner, 1);
+        assertEq(setting, 1);
+        assertEq(key, EXT);
+
+        // isValidSignature with 2^32 added to the signature's offset word
+        bytes32 m = keccak256("message");
+        bytes32 h = _safeMessageHash(safe, m);
+        bytes memory sig = _messageSig(1, safe, m, _keyMsg(EXT, 1, 1, h));
+        cd = abi.encodeWithSelector(MAGIC, h, sig);
+        (ok,) = address(owner).staticcall(cd);
+        assertTrue(ok, "message refused");
+        assembly {
+            mstore(add(cd, 0x44), add(mload(add(cd, 0x44)), shl(32, 1)))
+        }
+        bytes memory ret;
+        (ok, ret) = address(owner).staticcall(cd);
+        assertTrue(ok, "offset not cut");
+        assertEq(ret, abi.encode(MAGIC));
+    }
+
     function test_tx_slotSetAgain() public {
         _set(ADMIN, 1, EXT);
         WotsKey memory tree = _enrol(EXT, 1, 1, 0);

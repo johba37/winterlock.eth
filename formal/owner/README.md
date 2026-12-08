@@ -82,9 +82,9 @@ number already given out (from 1 up to the counter), and a stored tree's setting
 of assembly without functions or loops, storage at numbered keys, and STATICCALL as its only call. Its header is the
 reference for the calls, the Safe signatures and the storage words. What follows is what a signer needs.
 
-**Status.** 38 Foundry tests (`contracts/test/AdminOwner.t.sol`, with `test_example` the run of `Owner/Example.lean`;
+**Status.** 42 Foundry tests (`contracts/test/AdminOwner.t.sol`, with `test_example` the run of `Owner/Example.lean`;
 `contracts/test/integration/SafeAdminOwner.t.sol` with Safe v1.4.1 and v1.5.0, `LeanSphincsFVerifier` and
-`WotsVerifierD6`). `formal/owner-evm` holds the runtime bytes (2,735) and Blanc's certificate for them, which Lean
+`WotsVerifierD6`). `formal/owner-evm` holds the runtime bytes (2,767) and Blanc's certificate for them, which Lean
 checks: the starting point of a proof, and no proof of any property. Not deployed, unaudited, and the bytes may still
 change.
 
@@ -145,17 +145,22 @@ or compiler settings changes the code's address and with it every owner's.
 with the zero key and a verifier. It reads the state it is given and no view functions exist: the app reads the
 storage words (`eth_getStorageAt`).
 
+Three details are there for the proof, so that what the code accepts follows from the calldata and the stored words
+without a side condition. A key signature's length is read as a 32-bit number, and so is the offset of a Safe
+signature: no sum of positions wraps around. And a stored tree with a height of 0 covers no nonce, though no call
+stores one.
+
 **Gas**, each step as a transaction of its own in Forge, at today's prices for new state (Safe v1.5.0, leanSphincs-f
 through `LeanSphincsFVerifier`):
 
 | Step | Gas | Calldata bytes |
 |---|---|---|
-| `AdminOwner`'s code, once per chain | 644,500 | 2,795 |
+| `AdminOwner`'s code, once per chain | 651,433 | 2,827 |
 | A member's owner | 108,747 | 160 |
-| `setSlot`, a key in an empty slot | 254,432 | 4,836 |
-| `enroll`, a device's first tree for a Safe | 230,328 | 4,900 |
-| A transfer signed by a device's one-time key | 148,209 | 2,180 |
-| `update` to another admin key, two signatures | 396,950 | 9,572 |
+| `setSlot`, a key in an empty slot | 254,426 | 4,836 |
+| `enroll`, a device's first tree for a Safe | 230,502 | 4,900 |
+| A transfer signed by a device's one-time key | 148,203 | 2,180 |
+| `update` to another admin key, two signatures | 397,040 | 9,572 |
 
 Under EIP-8037's prices for new state (Sepolia since Glamsterdam; the estimate of `docs/decisions.md`, 1,530 gas per
 byte of state): about 4.4M for the code, and about 0.38M for a member's owner.
