@@ -1,0 +1,443 @@
+package eth.winterlock.admin
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Bundle
+import android.os.Process
+import android.os.SystemClock
+import android.view.WindowManager
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
+import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import eth.winterlock.admin.core.AdminException
+import eth.winterlock.admin.core.AdminKey
+import eth.winterlock.admin.core.Plan
+import eth.winterlock.admin.core.PlanKind
+import eth.winterlock.admin.core.Request
+import eth.winterlock.admin.core.RequestKind
+import eth.winterlock.admin.core.Signed
+import eth.winterlock.admin.core.readRequest
+import eth.winterlock.admin.core.seedOfCompactSeedQr
+import eth.winterlock.admin.core.seedOfSeedQr
+import eth.winterlock.admin.core.seedOfWords
+import eth.winterlock.admin.core.wordMatches
+import eth.winterlock.admin.core.wordsOfSeed
+import java.security.SecureRandom
+import java.util.concurrent.Executors
+
+/**
+ * The offline admin device. It keeps nothing: a session starts with 12 words (new, typed or
+ * scanned from a SeedQR), makes the admin key, signs requests scanned from the computer, and ends
+ * when the member is done or leaves the app. Ending it ends the process, and with it everything
+ * it held. The messages themselves are the core's (core/src/admin.rs), reached through
+ * android/rust.
+ */
+class MainActivity : ComponentActivity() {
+    private val work = Executors.newSingleThreadExecutor()
+    private val random = SecureRandom()
+
+    /** The session's admin key, made from the words given. */
+    private var admin: AdminKey? = null
+    private var adminMs = 0L
+    /** Words were shown, typed or scanned in this run: leaving the app ends it. */
+    private var secret = false
+
+    private var scanner: Scanner? = null
+    private var animation: Animation? = null
+    private var onBack: () -> Unit = { finish() }
+    private var afterCamera: ((Boolean) -> Unit)? = null
+    private var cameraAsked = false
+
+    private val askCamera = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        afterCamera?.invoke(granted)
+        afterCamera = null
+    }
+
+    override fun onCreate(state: Bundle?) {
+        super.onCreate(state)
+        // No screenshots and no picture in the recent apps; the screen stays on while it is open
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() = onBack()
+        })
+        home()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // Leaving the app forgets the words
+        if (secret || admin != null) forget()
+    }
+
+    /** Ends the session: the process ends, and the memory it held goes with it. */
+    private fun forget() {
+        stopMedia()
+        admin?.close()
+        admin = null
+        finishAndRemoveTask()
+        Process.killProcess(Process.myPid())
+    }
+
+    // --- screens -------------------------------------------------------------------------------
+
+    private fun show(page: Page, back: () -> Unit) {
+        stopMedia()
+        onBack = back
+        setContentView(page.view)
+    }
+
+    private fun stopMedia() {
+        scanner?.stop()
+        scanner = null
+        animation?.stop()
+        animation = null
+        brightness(false)
+    }
+
+    private fun brightness(full: Boolean) {
+        window.attributes = window.attributes.apply {
+            screenBrightness = if (full) 1f else WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+    }
+
+    private fun home() {
+        val p = Page(this)
+        p.title("Winterlock admin")
+        p.text("This phone signs a Winterlock owner's admin operations: which device keys may sign for it, and which key is its admin key.")
+        p.text("It keeps nothing. You give it your 12 words each time, and it forgets them when you are done or leave the app.")
+        p.button("Make new words") {
+            newWords("Your new words", back = { home() }) { seed ->
+                makeKey(seed) { key, ms -> start(key, ms); keyCode(setup = true) }
+            }
+        }
+        p.button("Type my words") { typeWords() }
+        p.button("Scan my SeedQR", primary = false) { withCamera { scanSeed() } }
+        p.note("No network: this app has no permission to use one, and it writes no files.")
+        p.warn("Provisional: the owner contract isn't deployed or final, and its address can still change. Use these signatures on test networks only.")
+        p.note("Version ${packageManager.getPackageInfo(packageName, 0).versionName}, admin messages v1.")
+        show(p) { finish() }
+        // Asked here, before any words: the question can take the app to the background
+        if (!hasCamera() && !cameraAsked) withCamera {}
+    }
+
+    private fun start(key: AdminKey, ms: Long) {
+        admin = key
+        adminMs = ms
+    }
+
+    /** The session's main screen. */
+    private fun session() {
+        val k = admin ?: return home()
+        val v = k.view()
+        val p = Page(this)
+        p.title("Ready to sign")
+        p.heading("OWNER OF THESE WORDS")
+        p.mono(addressText(v.owner), 17f)
+        p.button("Scan a request") { withCamera { scanRequest() } }
+        p.button("Show the admin key's QR code", primary = false) { keyCode(setup = false) }
+        p.button("Forget the words and close", primary = false) { forget() }
+        p.note("You can sign several requests. Leaving the app forgets the words too.")
+        p.note("The admin key took ${seconds(adminMs)} to make.")
+        show(p) { forget() }
+    }
+
+    /** The setup output: ur:winterlock-admin-key, for the computer that sets the owner up. */
+    private fun keyCode(setup: Boolean) {
+        val k = admin ?: return home()
+        val v = k.view()
+        val p = Page(this)
+        p.title("The admin key")
+        p.text("For the computer that sets the owner up: the admin key's public half and the owner's address. Nothing secret.")
+        p.add(QrView(this), bottom = 12).show(qrBitmap(k.keyUr(), ErrorCorrectionLevel.M))
+        p.heading("OWNER")
+        p.mono(addressText(v.owner), 17f)
+        if (setup) p.warn("Write the owner's first and last 8 characters next to your words: every request shows them.")
+        p.button(if (setup) "Continue" else "Back") { session() }
+        show(p) { session() }
+        brightness(true)
+    }
+
+    // --- words ---------------------------------------------------------------------------------
+
+    private fun newWords(title: String, back: () -> Unit, then: (ByteArray) -> Unit) {
+        secret = true
+        val seed = ByteArray(16).also { random.nextBytes(it) }
+        val words = wordsOfSeed(seed)
+        seed.fill(0)
+        showWords(title, words, back, then)
+    }
+
+    private fun showWords(title: String, words: List<String>, back: () -> Unit, then: (ByteArray) -> Unit) {
+        val p = Page(this)
+        p.title(title)
+        p.text("Write these 12 words on paper, in this order. Whoever has them controls which devices sign for the owner. This phone won't keep them.")
+        p.mono((0 until 6).joinToString("\n") { i -> "%2d %-9s %2d %s".format(i + 1, words[i], i + 7, words[i + 6]) }, 18f)
+        p.button("I wrote them down") { checkWords(title, words, back, then) }
+        show(p, back)
+    }
+
+    /** The backup check: three words, at random, from the paper. */
+    private fun checkWords(title: String, words: List<String>, back: () -> Unit, then: (ByteArray) -> Unit) {
+        val positions = (1..12).shuffled(random).take(3).sorted()
+        val p = Page(this)
+        p.title("Check your paper")
+        p.text("Type these three words from what you wrote down.")
+        val pad = WordPad(this, positions.map { "Word $it" }) { answers ->
+            val wrong = positions.zip(answers).filter { (at, a) -> !wordMatches(words, at.toUInt(), a) }.map { it.first }
+            if (wrong.isEmpty()) {
+                then(seedOfWords(words.joinToString(" ")))
+            } else {
+                val q = Page(this)
+                q.title("That isn't what the words say")
+                q.error("Word ${wrong.joinToString(" and ")} doesn't match. Compare your paper with the words, and correct it.")
+                q.button("Show the words again") { showWords(title, words, back, then) }
+                q.button("Check again", primary = false) { checkWords(title, words, back, then) }
+                show(q) { showWords(title, words, back, then) }
+            }
+        }
+        p.add(pad.view)
+        show(p) { showWords(title, words, back, then) }
+    }
+
+    private fun typeWords() {
+        secret = true
+        val p = Page(this)
+        p.title("Your 12 words")
+        p.text("Type each word's first letters on these keys; four letters are always enough.")
+        val pad = WordPad(this, (1..12).map { "Word $it" }) { words ->
+            try {
+                val seed = seedOfWords(words.joinToString(" "))
+                makeKey(seed) { key, ms -> start(key, ms); session() }
+            } catch (e: AdminException) {
+                val q = Page(this)
+                q.title("These words don't make a phrase")
+                q.error(e.message ?: "")
+                q.note("A word may be wrong, or two may have changed places: the last word carries a check of the others.")
+                q.button("Type them again") { typeWords() }
+                show(q) { home() }
+            }
+        }
+        p.add(pad.view)
+        show(p) { home() }
+    }
+
+    private fun scanSeed() {
+        secret = true
+        val p = Page(this)
+        p.title("Scan your SeedQR")
+        p.text("A SeedQR of 12 words: the standard kind (digits) or the compact one (21 by 21 squares).")
+        val status = p.label("", 15f, Ink.BAD)
+        val s = Scanner(this) { code ->
+            val seed = try {
+                val bytes = code.bytes
+                when {
+                    bytes != null -> seedOfCompactSeedQr(bytes)
+                    code.text.isNotBlank() && code.text.trim().all { it.isDigit() } -> seedOfSeedQr(code.text)
+                    else -> null
+                }
+            } catch (e: AdminException) {
+                status.text = e.message
+                return@Scanner
+            }
+            if (seed == null) {
+                status.text = "That QR code isn't a SeedQR."
+                return@Scanner
+            }
+            makeKey(seed) { key, ms -> start(key, ms); session() }
+        }
+        p.add(s.view, height = dp(300), bottom = 8)
+        p.add(status, bottom = 8)
+        p.button("Cancel", primary = false) { home() }
+        show(p) { home() }
+        scanner = s
+        s.start()
+    }
+
+    /** Makes the admin key of `seed` off the main thread, and clears `seed`. */
+    private fun makeKey(seed: ByteArray, then: (AdminKey, Long) -> Unit) {
+        val p = Page(this)
+        p.title("Making the key")
+        p.text("A few seconds; longer on an older phone.")
+        show(p) {}
+        work.execute {
+            val t0 = SystemClock.elapsedRealtime()
+            val made = runCatching { AdminKey.fromSeed(seed) }
+            seed.fill(0)
+            val ms = SystemClock.elapsedRealtime() - t0
+            runOnUiThread { made.fold({ then(it, ms) }, { failed(it) }) }
+        }
+    }
+
+    // --- requests ------------------------------------------------------------------------------
+
+    private fun scanRequest() {
+        val p = Page(this)
+        p.title("Scan the request")
+        p.text("Point the camera at the request the computer shows.")
+        val status = p.label("", 15f, Ink.BAD)
+        val s = Scanner(this) { code ->
+            val text = code.text.trim()
+            if (!text.uppercase().startsWith("UR:WINTERLOCK-ADMIN-REQUEST/")) {
+                status.text = "That QR code isn't a request from the computer."
+                return@Scanner
+            }
+            try {
+                review(readRequest(text))
+            } catch (e: AdminException) {
+                status.text = e.message
+            }
+        }
+        p.add(s.view, height = dp(300), bottom = 8)
+        p.add(status, bottom = 8)
+        p.button("Cancel", primary = false) { session() }
+        show(p) { session() }
+        scanner = s
+        s.start()
+    }
+
+    /** The request in plain words, then Sign or Cancel. */
+    private fun review(req: Request) {
+        val k = admin ?: return home()
+        val v = req.view()
+        val plan = k.plan(req)
+        val fVerifier = k.view().verifier
+        val p = Page(this)
+        val stays = if (v.reset) "All three slots become empty too: no device can sign until you add one again." else "The devices stay."
+        when (v.kind) {
+            RequestKind.SET_SLOT -> {
+                p.title("Add a device: slot ${v.slot}")
+                p.text("Slot ${v.slot} gets this device key, so that the device can sign for the owner. A key already in slot ${v.slot} is replaced.")
+                keyLines(p, "DEVICE KEY", v.verifier, v.key, fVerifier)
+                p.heading("CHECK CODE")
+                p.mono(v.checkCode, 20f)
+                p.warn("The device you are adding shows five words too. Sign only if they are these.")
+            }
+            RequestKind.EMPTY_SLOT -> {
+                p.title("Remove a device: slot ${v.slot}")
+                p.text("Slot ${v.slot} becomes empty: the device key in it can no longer sign for the owner.")
+            }
+            RequestKind.UPDATE -> if (plan.kind == PlanKind.ONE_SIGNATURE) {
+                if (v.reset) {
+                    p.title("Remove every device")
+                    p.text("The admin key stays these words' key. All three slots become empty: no device can sign until you add one again.")
+                } else {
+                    p.title("Change nothing")
+                    p.text("The admin key stays these words' key and the devices stay. Signing only uses up number ${v.number}.")
+                }
+            } else {
+                p.title("Hand the admin key over")
+                p.text("The admin key becomes another key, which this phone doesn't hold.")
+                keyLines(p, "NEW ADMIN KEY", v.verifier, v.key, fVerifier)
+                p.text(stays)
+                p.warn("This phone gives only its half. The new key must sign the same request where it lives, and the computer must bring both signatures together: the web app can't do that yet.")
+            }
+            RequestKind.UPDATE_TO_NEW_WORDS -> {
+                p.title("New words for the admin key")
+                p.text("This phone makes new 12 words. Their key becomes the admin key, and the words you gave stop counting.")
+                p.text(stays)
+                p.note("You write the new words down and check them before anything is signed.")
+            }
+        }
+        p.heading("OWNER")
+        if (plan.ownerIsTheseWords) {
+            p.text("The owner of these words")
+            p.mono(addressText(v.owner), 15f)
+        } else {
+            p.mono(addressText(v.owner), 17f)
+            p.warn("Not the owner these words made at first. It is still yours if you changed its admin key to these words: compare the first and last 8 characters with your note.")
+        }
+        p.heading("NUMBER")
+        p.text("${v.number}. The owner takes each number once, in order, from 1.")
+        p.button(if (plan.kind == PlanKind.NEW_WORDS) "Make the new words" else "Sign") { sign(req, plan) }
+        p.button("Cancel", primary = false) { session() }
+        show(p) { session() }
+    }
+
+    private fun keyLines(p: Page, heading: String, verifier: String, key: String, fVerifier: String) {
+        p.heading(heading)
+        p.mono(shortKey(key))
+        if (verifier.equals(fVerifier, ignoreCase = true)) {
+            p.note("A leanSphincs-f key.")
+        } else {
+            p.warn("Checked by $verifier, a contract this app doesn't know.")
+        }
+    }
+
+    private fun sign(req: Request, plan: Plan) {
+        if (plan.kind == PlanKind.NEW_WORDS) {
+            newWords("The new admin words", back = { review(req) }) { seed ->
+                makeKey(seed) { newKey, _ -> signNow(req, newKey) }
+            }
+        } else {
+            signNow(req, null)
+        }
+    }
+
+    private fun signNow(req: Request, newKey: AdminKey?) {
+        val k = admin ?: return home()
+        val p = Page(this)
+        p.title("Signing")
+        p.text("A few seconds; longer on an older phone.")
+        show(p) {}
+        work.execute {
+            val t0 = SystemClock.elapsedRealtime()
+            val signed = runCatching { k.sign(req, newKey) }
+            val ms = SystemClock.elapsedRealtime() - t0
+            newKey?.close()
+            runOnUiThread { signed.fold({ answer(it, ms, newWords = newKey != null) }, { failed(it) }) }
+        }
+    }
+
+    /** The answer as an animated QR code: ur:winterlock-admin-signature, fountain-coded. */
+    private fun answer(signed: Signed, ms: Long, newWords: Boolean) {
+        val p = Page(this)
+        p.title("Show this to the computer")
+        p.text("Hold the phone in front of the computer's camera until the computer says it has everything. The code changes several times a second.")
+        val qr = p.add(QrView(this), bottom = 8)
+        val shown = p.label("", 14f, Ink.DIM)
+        p.add(shown, bottom = 8)
+        p.note("The answer is ${signed.fragments()} parts; the computer needs about that many codes, more if it misses some. Signed in ${seconds(ms)}.")
+        if (newWords) {
+            p.warn("The new words become the admin key once the computer has sent this update. Keep the old words until then; after it, they no longer count.")
+        }
+        val done = { if (newWords) forget() else session() }
+        p.button(if (newWords) "Done: forget the words and close" else "Done") { done() }
+        show(p) { done() }
+        brightness(true)
+        animation = Animation(qr, 250, { signed.nextPart() }) { n -> shown.text = "Code $n" }.also { it.start() }
+    }
+
+    private fun failed(e: Throwable) {
+        val p = Page(this)
+        p.title("That didn't work")
+        p.error(e.message ?: e.toString())
+        val back = { if (admin != null) session() else home() }
+        p.button("Back") { back() }
+        show(p) { back() }
+    }
+
+    // --- camera --------------------------------------------------------------------------------
+
+    private fun hasCamera() =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+
+    private fun withCamera(then: () -> Unit) {
+        if (hasCamera()) return then()
+        cameraAsked = true
+        afterCamera = { granted ->
+            if (granted) {
+                then()
+            } else {
+                val p = Page(this)
+                p.title("No camera")
+                p.text("Requests come to this phone as QR codes, so it needs the camera. Allow it in the phone's settings, under apps.")
+                val back = { if (admin != null) session() else home() }
+                p.button("Back") { back() }
+                show(p) { back() }
+            }
+        }
+        askCamera.launch(Manifest.permission.CAMERA)
+    }
+}
