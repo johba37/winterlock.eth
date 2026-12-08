@@ -15,10 +15,14 @@ import { type Relayer, chainOf } from './relayer.ts'
 import { type Currency, ETH_DECIMALS, USD_DECIMALS, fieldsFor, mostPaid, totalFor } from './terms.ts'
 
 /**
- * The gas a refund in USDC adds to one in ETH, which the table counts: FiatToken's transfer
- * through its proxy, with the receiver's balance going from zero (the worst case).
+ * What a refund adds to the gas table's, which counts one in ETH to an account that holds ETH
+ * (refund-gas.ts): measured on a fork of Sepolia (test/fork.test.ts, 2026-12-08).
+ * - usdc: a refund in USDC (FiatToken behind its proxy) whose contracts the inner call didn't
+ *   touch, to a fee account that holds USDC;
+ * - usdcFirst: the fee account's USDC balance going from zero (a new storage value);
+ * - ethFirst: an ETH refund to a fee account that holds no ETH (a new account, EIP-161's empty).
  */
-export const USDC_REFUND_EXTRA_GAS = 45_000n
+export const REFUND_EXTRA_GAS = { usdc: 17_400n, usdcFirst: 17_100n, ethFirst: 25_000n }
 
 /** safeTxGas: what the inner call gets, with room for a chain that changed since the quote. */
 export const safeTxGasFor = (inner: bigint) => inner + inner / 2n + 10_000n
@@ -106,7 +110,12 @@ export async function quote(r: Relayer, body: unknown): Promise<Quote> {
   const [price, usd, balances] = await Promise.all([
     gasPrice(client),
     ethUsd(client, c),
-    Promise.all([tokenBalance(client, c.usdc, safe).catch(() => 0n), client.getBalance({ address: safe })]),
+    Promise.all([
+      tokenBalance(client, c.usdc, safe).catch(() => 0n),
+      client.getBalance({ address: safe }),
+      tokenBalance(client, c.usdc, r.config.feeAccount).catch(() => 0n),
+      client.getBalance({ address: r.config.feeAccount }),
+    ]),
   ])
   const out = outflows(inner, c.usdc)
 
@@ -115,7 +124,9 @@ export async function quote(r: Relayer, body: unknown): Promise<Quote> {
     // a baseGas of about the size it will have, for the calldata's cost
     const draft: SafeTx = { ...inner, safeTxGas, baseGas: currency === 'USDC' ? 0xfffffn : 0xffffffffffffn, gasPrice: 1n, gasToken: token, refundReceiver: r.config.feeAccount, nonce }
     const outside = baseGasFor(draft, safe, signers.map((o) => ({ owner: o.address, kind: o.kind })), { l2: s.l2, firstNonce: nonce === 0n, receiverSends: false, inner: sim.estimate })
-    const gas = outside + sim.estimate + (currency === 'USDC' ? USDC_REFUND_EXTRA_GAS : 0n)
+    const extra =
+      currency === 'USDC' ? REFUND_EXTRA_GAS.usdc + (balances[2] === 0n ? REFUND_EXTRA_GAS.usdcFirst : 0n) : balances[3] === 0n ? REFUND_EXTRA_GAS.ethFirst : 0n
+    const gas = outside + sim.estimate + extra
     const t = totalFor(gas, price.price, usd, currency, r.config.pricing)
     const tx: SafeTx = { ...inner, ...fieldsFor(t.total, safeTxGas, token, r.config.feeAccount), nonce }
     const most = mostPaid(tx)

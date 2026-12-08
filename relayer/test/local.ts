@@ -19,6 +19,7 @@ import {
   type WalletClient,
   createPublicClient,
   createWalletClient,
+  encodeAbiParameters,
   encodeFunctionData,
   getAddress,
   http,
@@ -29,7 +30,6 @@ import {
   zeroAddress,
 } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { foundry } from 'viem/chains'
 import * as wasm from '../../app/src/wasm/core.js'
 import { TEST_TOKEN_CODE } from '../../app/e2e/test-token.ts'
 import { ERC20_ABI, SAFE_ABI, type SafeTx, encodeForCore, execCalldata, pack } from '../../app/src/lib/safe.ts'
@@ -77,6 +77,18 @@ export interface Contracts {
   token: Address
 }
 
+/** Sepolia's contracts: Safe v1.4.1's canonical deployments (safe-deployments), the combined owner's
+ * pinned factory and key verifier (core/src/combined.rs), and Circle's USDC. */
+export const SEPOLIA: Contracts = {
+  ownerFactory: '0xAac3ef1FA8e9F5bCd2Ec9B781A40688dbE2eC9c9',
+  keyVerifier: '0x065259C4799A415065184B1e4d622517859A2adf',
+  singleton: '0x29fcB43b46531BcA003ddC8FCB67FFE91900C762',
+  proxyFactory: '0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67',
+  fallbackHandler: '0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99',
+  simulator: '0x3d4BA2E0884aa488718476ca2FB8Efc291A46199',
+  token: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238',
+}
+
 export class LocalChain {
   readonly url: string
   readonly client: PublicClient
@@ -87,25 +99,41 @@ export class LocalChain {
     private readonly proc: ChildProcess,
   ) {
     this.url = `http://127.0.0.1:${port}`
-    this.client = createPublicClient({ chain: foundry, transport: http(this.url) }) as PublicClient
-    this.wallets = ANVIL_KEYS.map((k) => createWalletClient({ chain: foundry, transport: http(this.url), account: privateKeyToAccount(k) }))
+    this.client = createPublicClient({ transport: http(this.url, { timeout: 60_000 }) }) as PublicClient
+    this.wallets = ANVIL_KEYS.map((k) => createWalletClient({ transport: http(this.url, { timeout: 60_000 }), account: privateKeyToAccount(k) }))
   }
 
+  /** A fresh anvil with the contracts deployed. */
   static async start(): Promise<LocalChain> {
+    const c = await LocalChain.spawn([])
+    await c.deploy()
+    return c
+  }
+
+  /** anvil on a fork of Sepolia at `url`, on mainnet's rules (Osaka): the real Safe v1.4.1 release,
+   * the pinned owner contracts as deployed there, and Circle's USDC as the token. */
+  static async fork(url: string): Promise<LocalChain> {
+    const c = await LocalChain.spawn(['--fork-url', url, '--hardfork', 'osaka'])
+    c.contracts = { ...SEPOLIA }
+    return c
+  }
+
+  private static async spawn(args: string[]): Promise<LocalChain> {
     const port = await freePort()
-    const proc = spawn(foundryTool('anvil'), ['--port', String(port), '--silent'], { stdio: 'ignore' })
+    const proc = spawn(foundryTool('anvil'), ['--port', String(port), '--silent', ...args], { stdio: 'ignore' })
     const c = new LocalChain(port, proc)
     for (let i = 0; ; i++) {
       try {
         await c.client.getChainId()
-        break
+        return c
       } catch (e) {
-        if (i > 100) throw e
+        if (i > 300) {
+          proc.kill()
+          throw e
+        }
         await new Promise((r) => setTimeout(r, 100))
       }
     }
-    await c.deploy()
-    return c
   }
 
   stop() {
@@ -117,14 +145,14 @@ export class LocalChain {
   }
 
   async send(w: WalletClient, to: Address, data: Hex = '0x', value = 0n): Promise<Hex> {
-    const hash = await w.sendTransaction({ account: w.account!, chain: foundry, to, data, value })
+    const hash = await w.sendTransaction({ account: w.account!, chain: null, to, data, value })
     const r = await this.client.waitForTransactionReceipt({ hash })
     if (r.status !== 'success') throw new Error(`transaction ${hash} reverted`)
     return hash
   }
 
   async create(w: WalletClient, code: Hex): Promise<Address> {
-    const hash = await w.sendTransaction({ account: w.account!, chain: foundry, data: code, to: null } as never)
+    const hash = await w.sendTransaction({ account: w.account!, chain: null, data: code, to: null } as never)
     const r = await this.client.waitForTransactionReceipt({ hash })
     if (!r.contractAddress) throw new Error('deployment failed')
     return getAddress(r.contractAddress)
@@ -166,8 +194,22 @@ export class LocalChain {
     return getAddress(result)
   }
 
+  /** Gives `to` `amount` of the token: the test token's deployer sends it; on a fork, the token's
+   * balance mapping is written directly (its slot found by trying). */
   async tokens(to: Address, amount: bigint) {
-    await this.send(this.deployer, this.contracts.token, encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [to, amount] }))
+    if (this.contracts.token !== SEPOLIA.token) {
+      await this.send(this.deployer, this.contracts.token, encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [to, amount] }))
+      return
+    }
+    const want = (await this.tokenBalance(to)) + amount
+    for (let slot = 0n; slot < 20n; slot++) {
+      const key = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [to, slot]))
+      const before = await this.client.getStorageAt({ address: this.contracts.token, slot: key })
+      await this.client.request({ method: 'anvil_setStorageAt' as never, params: [this.contracts.token, key, padHex(toHex(want), { size: 32 })] as never })
+      if ((await this.tokenBalance(to)) === want) return
+      await this.client.request({ method: 'anvil_setStorageAt' as never, params: [this.contracts.token, key, before ?? padHex('0x0', { size: 32 })] as never })
+    }
+    throw new Error('the token’s balance slot was not found')
   }
 
   async tokenBalance(of: Address): Promise<bigint> {
