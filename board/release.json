@@ -1,0 +1,20 @@
+{
+  "version": "0.2.0",
+  "date": "2026-12-08",
+  "commit": "8200c0a0ae8841fd9f727b68d770ed1f1594e6f1",
+  "tag": "board-v0.2.0",
+  "release": "https://github.com/johba37/winterlock.eth/releases/tag/board-v0.2.0",
+  "download": "https://github.com/johba37/winterlock.eth/releases/download/board-v0.2.0/",
+  "images": [
+    { "buttons": "push", "file": "winterlock-board-0.2.0.bin", "size": 393872,
+      "sha256": "a999871edda400650ef8ea0d26e2807e9b76fe5c76fd4950d5e6fc2637c1ad3b" },
+    { "buttons": "touch", "file": "winterlock-board-0.2.0-touch.bin", "size": 393968,
+      "sha256": "066b345695cb94728711820b1a2dcfa474cb7cf048488c2e9ee0d6ae2f43949e" }
+  ],
+  "tools": {
+    "espup": "espup install --targets esp32 --toolchain-version 1.97.0.0 --crosstool-toolchain-version 16.1.0_20260609",
+    "rustc": "rustc 1.97.0-nightly (8ea53bcd7 2026-07-08) (1.97.0.0)",
+    "objcopy": "GNU objcopy (crosstool-NG esp-16.1.0_20260609) 2.46",
+    "espflash": "4.7.0"
+  }
+}

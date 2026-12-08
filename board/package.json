@@ -1,0 +1,9 @@
+{
+  "name": "winterlock-board-page",
+  "private": true,
+  "description": "The board's firmware page on winterlock.eth: build-site.sh copies esptool-js's bundle next to it",
+  "license": "MIT",
+  "dependencies": {
+    "esptool-js": "0.7.1"
+  }
+}
