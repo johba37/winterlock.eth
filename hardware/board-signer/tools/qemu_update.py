@@ -5,12 +5,13 @@ tree and key log when a newer image is written over the bootloader and the app, 
 PIN, reports the new version, holds the same tree with the same count of used keys, signs the transaction it signed
 before with the same key and signature, and signs a new one.
 
-With --other-owner, the newer image gives the same member key another owner: this firmware (0.1.7, the combined
-owner on WotsVerifierD6 v3) over 0.1.5 (the combined owner's first build) or 0.1.6 (on WotsVerifierD6's first version). With --other-keys, it makes another member key
-and owner from the same seed: 0.1.5 (a leanSphincs-f member key with the combined owner) over 0.1.4 or older, whose
-trees are owner v2's. Either way, after the PIN it shows "Older firmware", reports damaged storage, erases when asked,
-and the same 24 words recover it with the member key that `lsfk` gives the seed and its combined owner (lsfk.py); it
-then enrols a tree and signs. (0.1.3 over 0.1.2 was such an update too, as was 0.1.4 over 0.1.3, which kept the member
+With --other-owner, the newer image gives the same member key another owner: this firmware (0.1.8, the combined
+owner with the key verifier LeanSphincsFVerifier) over 0.1.5 (the combined owner's first build), 0.1.6 (on
+WotsVerifierD6's first version) or 0.1.7 (on WotsVerifierD6 v3, with StatelessVerifierAdapter). With --other-keys, it
+makes another member key and owner from the same seed: 0.1.5 (a leanSphincs-f member key with the combined owner) over
+0.1.4 or older, whose trees are owner v2's. Either way, after the PIN it shows "Older firmware", reports damaged
+storage, erases when asked, and the same 24 words recover it with the member key that `lsfk` gives the seed and its
+combined owner (lsfk.py); it then enrols a tree and signs. (0.1.3 over 0.1.2 was such an update too, as was 0.1.4 over 0.1.3, which kept the member
 key and moved the owner.)
 
 Both images are test images (built with --features test-hooks, merged and padded to 4 MB). Needs `lsfk` (LSFK=...).
@@ -127,7 +128,7 @@ def other(q, s, words, ident, ledger, version, t0, same_key=False):
     """The newer firmware makes another owner from the seed, for the same member key (same_key) or another: it says
     so, erases when asked, and the words recover it."""
     assert s[0] == "Older firmware", s
-    assert s[1:5] == ["Made by firmware", "before 0.1.7, for", "another owner.", "It signs nothing."], s
+    assert s[1:5] == ["Made by firmware", "before 0.1.8, for", "another owner.", "It signs nothing."], s
     assert q.board.status()["state"] == "damaged"
     key_line(f"new firmware {version!r}: unlocked with the same PIN, then {s[0]!r}: {' '.join(s[1:5])}; "
              f"the app sees damaged storage")

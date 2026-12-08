@@ -75,7 +75,7 @@ def main():
         q.board.press("RR")
         owner_addr = checksum(ident["owner"])
         key = ident["member_key"]
-        first = [combined.adapter_address(), key]
+        first = [combined.key_verifier_f_address(), key]
         predicted = abi.dec_addr(rpc.eth_call(combined.factory_address(),
                                               abi.calldata("predict(address,bytes32)", ["address", "bytes32"], first)))
         assert predicted == owner_addr, (predicted, owner_addr)
