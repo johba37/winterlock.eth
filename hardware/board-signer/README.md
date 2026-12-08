@@ -143,6 +143,7 @@ cargo run --release --example screens        # every screen as a PNG, in ../scre
 # the firmware (espup's Xtensa toolchain: . ~/export-esp.sh)
 cd ../firmware
 ./check-release.sh                           # builds both images and proves the release one has no test hooks
+./build-release.sh [commit] [out]            # the images to publish, reproducibly (below)
 cargo build --release --features test-hooks  # the QEMU build
 
 # QEMU and the Python client (the signer's virtualenv for the checks; LSFK=<lsfk>, which
@@ -164,6 +165,8 @@ espflash save-image --chip esp32 --merge --flash-size 4mb --partition-table part
   --partition-table-offset 0x8000 --skip-padding <elf> winterlock-board.bin      # to flash at 0x0
 espflash flash --chip esp32 --partition-table partitions.csv <elf>              # or cargo run --release
 ```
+
+**Published images** come from `firmware/build-release.sh [commit] [out]`: the push-button and the touch-module image of a commit, and their SHA256SUMS, the same bytes in any folder and under any user (checked for 0.2.0 in two checkouts, with the cargo and rustup homes in two places). The script says what it fixes: it builds from a `git archive` of the commit in one fixed folder, remaps the cargo and rustup homes and that folder in paths, makes the image from the ELF without its debug sections, and sets `SOURCE_DATE_EPOCH` to the commit's time for the build date in the image's descriptor. The images' code is the same as `check-release.sh`'s; only the descriptor (build time, the ELF's hash) and the image's own hash differ. The tools are part of the recipe: espup 0.19.0's toolchain 1.97.0.0 with crosstool-NG 16.1.0_20260609, and espflash 4.7.0. winterlock.eth's `board/` page writes them from the browser (`board/release.json` names their SHA-256s, and `build-site.sh` checks them).
 
 QEMU needs the image padded to 4 MB (without `--skip-padding`): `qemu-system-xtensa -nographic -machine esp32 -drive file=IMAGE,if=mtd,format=raw -serial tcp:127.0.0.1:5555,server=on,wait=on`. QEMU writes the guest's flash writes back to the image file, so a board can be restarted from it.
 
