@@ -20,18 +20,18 @@ class Combined(unittest.TestCase):
     def test_pins(self):
         """The addresses core/src/combined.rs and owner.rs pin, from the pinned creation codes"""
         f = self.f
-        got = [combined.verifier_f_address(), combined.adapter_address(), combined.implementation_address(),
-               combined.factory_address()]
-        want = [f["verifier"], f["adapter"], f["implementation"], f["factory"]]
+        got = [combined.key_verifier_f_address(), combined.wots_verifier_d6_address(),
+               combined.implementation_address(), combined.factory_address()]
+        want = [f["keyVerifier"], f["wotsVerifier"], f["implementation"], f["factory"]]
         self.assertEqual([a.lower() for a in got], [a.lower() for a in want])
-        self.assertEqual([a for _, _, a in combined.shared_contracts()][2:], got[1:])
+        self.assertEqual([a for _, _, a in combined.shared_contracts()], got)
 
     def test_domains(self):
         self.assertEqual(combined.CERTIFICATE_DOMAIN.hex(),
                          "99ab66a44475929ebc2cb1ed0539887274897e2c80adae8c781650b8406ba130")
         self.assertEqual(combined.TREE_SEED_DOMAIN.hex(),
                          "8e4553be6b26fb9ef4456c94f4c1644937e0fbc04951601a5bbc1f5b6048fe26")
-        self.assertEqual(combined.ADAPTER_SALT, keccak256(b"Winterlock.stateless-verifier-adapter.v1"))
+        self.assertEqual(combined.KEY_VERIFIER_F_SALT, keccak256(b"Winterlock.leansphincs-f-verifier.v1"))
 
     def test_fixture(self):
         f = self.f

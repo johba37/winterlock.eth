@@ -1,0 +1,143 @@
+// The HTTP API, open to any tool: no accounts, no keys. The relayer knows its transactions by the
+// refund receiver; the owners' signatures fix its terms.
+//
+//   GET  /                    the chains served, the fee account, the currencies and the fee
+//   POST /quote               → the refund fields, the SafeTx hash to sign, the total
+//   POST /transactions        a signed SafeTx → its id (the SafeTx hash) and status
+//   GET  /transactions/{id}   waiting, sent, included or refused, with the reason
+
+import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http'
+import { getAddress, isAddress } from 'viem'
+import { Refused, Unavailable } from './errors.ts'
+import { handIn } from './handin.ts'
+import { RateLimit } from './limits.ts'
+import { safeTxJson } from './parse.ts'
+import { quote } from './quote.ts'
+import type { Relayer } from './relayer.ts'
+import type { Record } from './store.ts'
+
+const MAX_BODY = 256 * 1024
+
+/** A transaction's record as the API shows it. */
+export function view(rec: Record) {
+  return {
+    id: rec.id,
+    chainId: rec.chain,
+    safe: rec.safe,
+    nonce: rec.tx.nonce.toString(),
+    status: rec.status,
+    reason: rec.reason || undefined,
+    currency: rec.currency,
+    safeTx: safeTxJson(rec.tx),
+    txHash: rec.txHash,
+    callSuccess: rec.callSuccess,
+    payment: rec.payment?.toString(),
+    sentByOthers: rec.elsewhere || undefined,
+    createdAt: new Date(rec.createdAt).toISOString(),
+    updatedAt: new Date(rec.updatedAt).toISOString(),
+  }
+}
+
+function send(res: ServerResponse, status: number, body: unknown, headers: { [k: string]: string } = {}) {
+  const text = JSON.stringify(body, (_, v) => (typeof v === 'bigint' ? v.toString() : v))
+  res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', ...headers })
+  res.end(text)
+}
+
+function readBody(req: IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    let size = 0
+    const parts: Buffer[] = []
+    req.on('data', (c: Buffer) => {
+      size += c.length
+      if (size > MAX_BODY) {
+        reject(new Refused('the request is too large', 413))
+        req.destroy()
+      } else parts.push(c)
+    })
+    req.on('end', () => {
+      try {
+        resolve(JSON.parse(Buffer.concat(parts).toString('utf8')))
+      } catch {
+        reject(new Refused('the request is not JSON'))
+      }
+    })
+    req.on('error', reject)
+  })
+}
+
+function clientIp(req: IncomingMessage, trustProxy: boolean): string {
+  if (trustProxy) {
+    const f = req.headers['x-forwarded-for']
+    const first = (Array.isArray(f) ? f[0] : f)?.split(',')[0]?.trim()
+    if (first) return first
+  }
+  return req.socket.remoteAddress ?? 'unknown'
+}
+
+/** The Safe a request names, for its limit. */
+function safeOf(body: unknown): string | undefined {
+  const s = (body as { safe?: unknown } | null)?.safe
+  return typeof s === 'string' && isAddress(s, { strict: false }) ? getAddress(s) : undefined
+}
+
+export function server(r: Relayer, log: (m: string) => void = (m) => console.log(m)): Server {
+  const limit = new RateLimit()
+  const sweep = setInterval(() => limit.sweep(), 60_000)
+  sweep.unref()
+  const L = r.config.limits
+
+  const handle = async (req: IncomingMessage, res: ServerResponse) => {
+    const url = new URL(req.url ?? '/', 'http://relayer')
+    const ip = clientIp(req, r.config.trustProxy)
+    const cors = { 'access-control-allow-origin': '*' }
+    const over = () => send(res, 429, { error: 'too many requests: try again in a minute' }, { ...cors, 'retry-after': '60' })
+
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204, { ...cors, 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' })
+      res.end()
+      return
+    }
+    if (req.method === 'GET' && url.pathname === '/') {
+      if (!limit.take(`read:${ip}`, L.readsPerIp)) return over()
+      return send(
+        res,
+        200,
+        {
+          chains: [...r.chains.values()].map((c) => ({ chainId: c.config.id, name: c.config.name, currencies: { USDC: c.config.usdc, ETH: null } })),
+          feeAccount: r.config.feeAccount,
+          feeUsd: r.config.pricing.feeUsd.toString(),
+          usdDecimals: 6,
+        },
+        cors,
+      )
+    }
+    const m = /^\/transactions\/(0x[0-9a-fA-F]{64})$/.exec(url.pathname)
+    if (req.method === 'GET' && m) {
+      if (!limit.take(`read:${ip}`, L.readsPerIp)) return over()
+      const rec = r.store.get(m[1] as `0x${string}`)
+      return rec ? send(res, 200, view(rec), cors) : send(res, 404, { error: 'no such transaction here' }, cors)
+    }
+    if (req.method === 'POST' && (url.pathname === '/quote' || url.pathname === '/transactions')) {
+      const isQuote = url.pathname === '/quote'
+      if (!limit.take(`${isQuote ? 'quote' : 'handin'}:${ip}`, isQuote ? L.quotesPerIp : L.handInsPerIp)) return over()
+      const body = await readBody(req)
+      const safe = safeOf(body)
+      if (safe && !limit.take(`${isQuote ? 'quote' : 'handin'}-safe:${safe}`, isQuote ? L.quotesPerSafe : L.handInsPerSafe)) return over()
+      if (isQuote) return send(res, 200, await quote(r, body), cors)
+      const rec = await handIn(r, body)
+      return send(res, 200, view(rec), cors)
+    }
+    send(res, 404, { error: 'not found' }, cors)
+  }
+
+  return createServer((req, res) => {
+    handle(req, res).catch((e) => {
+      const cors = { 'access-control-allow-origin': '*' }
+      if (e instanceof Refused) return send(res, e.status, { error: e.message }, cors)
+      if (e instanceof Unavailable) return send(res, 503, { error: e.message }, cors)
+      log(`error on ${req.method} ${req.url}: ${e instanceof Error ? (e.stack ?? e.message) : e}`)
+      send(res, 500, { error: 'the relayer failed on this request' }, cors)
+    })
+  })
+}

@@ -119,15 +119,21 @@ contract CombinedOwnerTest is CombinedOwnerBase {
 
     // --- construction ---
 
-    /// The implementation checks the parameter set and the WOTS verifier; the factory checks the implementation and
+    /// The implementation takes parameter set D6 only and needs a WOTS verifier; the factory checks the implementation and
     /// the first main key; the adapter needs a verifier. Created with CREATE, as in WinterlockOwnerTest.
     function test_constructorChecks() public {
         bytes memory invalidConfig = abi.encodeWithSelector(ICombinedOwner.InvalidConfig.selector);
         bytes memory code = vm.getCode(OWNER_ARTIFACT);
-        // 32-byte hashes need two slots per tree
+        // D6 only, which WotsVerifierD6 checks: not 32-byte hashes, not SHA-256, not a checksum, not D6 with bits
+        // 24..31 set (which the verifier doesn't read)
         assertEq(
             _create(abi.encodePacked(code, abi.encode(Ops.params(WotsParams(32, 560, 4, 0)), wots))), invalidConfig
         );
+        assertEq(
+            _create(abi.encodePacked(code, abi.encode(Ops.params(WotsParams(24, 431, 4, 1)), wots))), invalidConfig
+        );
+        assertEq(_create(abi.encodePacked(code, abi.encode(Ops.params(WotsParams(24, 0, 4, 0)), wots))), invalidConfig);
+        assertEq(_create(abi.encodePacked(code, abi.encode(Ops.params(_p()) | (1 << 24), wots))), invalidConfig);
         assertEq(_create(abi.encodePacked(code, abi.encode(Ops.params(_p()), makeAddr("nothing")))), invalidConfig);
         assertEq(_create(abi.encodePacked(code, abi.encode(Ops.params(_p()), wots))), ""); // control
 

@@ -379,9 +379,9 @@ export function decode(t: SafeTx, safe: Address, executed = false): Decoding {
   const warnings: string[] = []
   const calls = batchCalls(t)
   if (t.operation === 1 && !calls) warnings.push('DELEGATECALL: the called code runs as the Safe itself and can change anything in it')
-  if (t.gasPrice || t.baseGas || t.safeTxGas || BigInt(t.gasToken) || BigInt(t.refundReceiver)) {
-    warnings.push('Refund fields are set: the Safe pays whoever executes it')
-  }
+  // a refund in ETH to a named account is shown as such (refund.ts, describeRefund)
+  if (t.gasPrice && !BigInt(t.refundReceiver)) warnings.push('Refund fields are set: the Safe pays whoever executes it')
+  if (t.gasPrice && BigInt(t.gasToken)) warnings.push(`The Safe pays its gas refund in the token ${t.gasToken}`)
   if (calls) {
     // each call decoded as the Safe making it; their warnings are the batch's
     const inner = calls.map((call) => ({ call, decoding: decode(safeTx({ ...call, nonce: t.nonce }), safe) }))

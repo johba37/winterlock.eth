@@ -22,7 +22,7 @@
 //! is the phrase's key, device 0; devices 1 to 3 hold device keys that the main key certifies, and
 //! each device's trees of one-time keys sign transactions. Every key here is of the key type
 //! leanSphincs-f (D16, `winterlock.eth/leanSPHINCS-f-keccak/b13`), checked on-chain by the
-//! leanSphincs-f verifier through its adapter (`combined::ADAPTER_F`). The earlier owners
+//! leanSphincs-f key verifier LeanSphincsFVerifier (`combined::KEY_VERIFIER_F`). The earlier owners
 //! (WinterlockOwner v2, the standard owner) and the leanSphincs key type aren't reachable from here.
 //!
 //! Secrets: wrappers zero their own copies of seeds and roots when dropped. The core's leanSphincs key keeps
@@ -206,7 +206,7 @@ pub struct StatelessKey {
 }
 
 impl StatelessKey {
-    /// The owner of this key as the main key (the factory's clone for it and the adapter).
+    /// The owner of this key as the main key (the factory's clone for it and the key verifier).
     fn own_owner(&self) -> Result<[u8; 20], JsError> {
         combined::owner_address_f(&self.key.public_key()).map_err(js)
     }
@@ -257,12 +257,12 @@ impl StatelessKey {
     }
 
     /// As the main key, at its generation `main_generation` on `chain`: the certificate of
-    /// `device_key`, checked by the leanSphincs-f verifier's adapter, as device `device` at
+    /// `device_key`, checked by the leanSphincs-f key verifier, as device `device` at
     /// `generation` (a key signature of the device digest, checked before it is returned).
     pub fn certify_device(&self, chain: u64, main_generation: u16, device: u8, generation: u16, device_key: &[u8]) -> Result<Vec<u8>, JsError> {
         let own = self.own_owner()?;
         let dk = arr(device_key, "device key")?;
-        combined::certify_device(&self.key, chain, &own, main_generation, device, generation, &combined::ADAPTER_F, &dk).map_err(js)
+        combined::certify_device(&self.key, chain, &own, main_generation, device, generation, &combined::KEY_VERIFIER_F, &dk).map_err(js)
     }
 
     /// As the main key, at its generation `main_generation`: the revocation of device `device` at
@@ -540,7 +540,7 @@ pub fn tree_signature_use(
 
 // --- owners ---
 
-/// The owner address of a leanSphincs-f main key: the pinned factory's clone for it and the adapter.
+/// The owner address of a leanSphincs-f main key: the pinned factory's clone for it and the key verifier.
 #[wasm_bindgen]
 pub fn owner_address(main_key: &[u8]) -> Result<Vec<u8>, JsError> {
     Ok(combined::owner_address_f(&arr(main_key, "main key")?).map_err(js)?.to_vec())
@@ -570,20 +570,21 @@ pub fn key_signature_valid(public_key: &[u8], digest: &[u8], key_signature: &[u8
 }
 
 /// The first main key in `code` if it is the code of an owner of the pinned implementation at
-/// `address` whose first main key is a leanSphincs-f key (its verifier the adapter). An update
+/// `address` whose first main key is a leanSphincs-f key (its verifier the key verifier). An update
 /// since doesn't change the code: the owner's current main key is its `mainKey()`.
 #[wasm_bindgen]
 pub fn main_key_of(address: &[u8], code: &[u8]) -> Result<Option<Vec<u8>>, JsError> {
     Ok(combined::first_main_key_of(&arr(address, "address")?, code)
-        .filter(|(verifier, _)| *verifier == combined::ADAPTER_F)
+        .filter(|(verifier, _)| *verifier == combined::KEY_VERIFIER_F)
         .map(|(_, k)| k.to_vec()))
 }
 
-/// The pinned contracts, 20 bytes each and the same on every chain: the leanSphincs-f verifier, the
-/// WOTS verifier, the verifier's adapter, the combined owner's implementation and its factory.
+/// The pinned contracts, 20 bytes each and the same on every chain: the leanSphincs-f key verifier
+/// (LeanSphincsFVerifier), the D6 WOTS verifier (WotsVerifierD6), the combined owner's
+/// implementation and its factory.
 #[wasm_bindgen]
 pub fn pinned_contracts() -> Vec<u8> {
-    [owner::VERIFIER_F, owner::WOTS_VERIFIER, combined::ADAPTER_F, combined::IMPLEMENTATION, combined::FACTORY].concat()
+    [combined::KEY_VERIFIER_F, combined::WOTS_VERIFIER_D6, combined::IMPLEMENTATION, combined::FACTORY].concat()
 }
 
 /// keccak256, for checks.

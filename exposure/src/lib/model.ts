@@ -3,6 +3,7 @@
 // known, which happens when it signs. Each owner gets a class; the Safe's threshold and the
 // classes give the verdict.
 
+import { combinedHashBased } from './combined'
 import type { Change, OwnerClass, OwnerFacts, Rotation, SafeReport, SigningHistory, Verdict, VerdictKind } from './types'
 
 /** Signature types at Safe's service that carry or reveal the signer's public key: an ECDSA
@@ -40,6 +41,9 @@ export function classify(facts: OwnerFacts): OwnerClass {
       return 'exposed'
     case 'winterlock':
       return 'hash-based'
+    case 'combined':
+      // hash-based when every key in use names a known verifier and no checker answers for the main key
+      return combinedHashBased(facts) ? 'hash-based' : 'unknown'
     case 'standard':
       // hash-based when its verifier is a known leanSphincs verifier and no frame module adds a path
       return facts.verifierKind && /^0x0{40}$/.test(facts.frameModule) ? 'hash-based' : 'unknown'

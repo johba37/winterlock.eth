@@ -176,6 +176,7 @@ test.describe.serial('WalletConnect with the virtual board', () => {
     await expect(done.getByTestId('wc-executed')).toBeVisible({ timeout: 120_000 })
     const tx = (await done.getByTestId('wc-executed').getAttribute('data-tx')) as Hex
     expect(answer).toBe(tx)
+    // the board's transactions carry no refund (board-flows.ts, boardProposeTx)
     expect(hash).toBe((await chain.hashOf(safe, BOB, value, '0x', 0, (await chain.nonceOf(safe)) - 1)).toLowerCase())
     expect((await chain.client().getBalance({ address: BOB })) - before).toBe(value)
     expect(await ask('eth_getTransactionReceipt', [tx])).toMatchObject({ transactionHash: tx, status: '0x1' })

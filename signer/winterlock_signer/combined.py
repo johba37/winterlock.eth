@@ -14,8 +14,8 @@ from .keccak import keccak256
 KEY_SIGNATURE = 0x01
 CERTIFICATE_DOMAIN = keccak256(b"Winterlock.combined-owner.certificate.v1")
 TREE_SEED_DOMAIN = keccak256(b"Winterlock.combined-owner.tree-seed.v1")
-VERIFIER_F_SALT = keccak256(b"Winterlock.stateless-verifier-f.v1")
-ADAPTER_SALT = keccak256(b"Winterlock.stateless-verifier-adapter.v1")
+KEY_VERIFIER_F_SALT = keccak256(b"Winterlock.leansphincs-f-verifier.v1")
+WOTS_VERIFIER_D6_SALT = keccak256(b"Winterlock.wots-verifier-d6.v3")
 IMPLEMENTATION_SALT = keccak256(b"Winterlock.combined-owner.implementation.v1")
 FACTORY_SALT = keccak256(b"Winterlock.combined-owner.factory.v1")
 OWNER_CODE_BYTES = 45 + 20 + 32
@@ -28,23 +28,20 @@ def _creation(name: str) -> bytes:
 
 
 @functools.lru_cache(maxsize=None)
-def verifier_f_address() -> str:
-    return owner.create2(VERIFIER_F_SALT, _creation("LeanSphincsFAsm"))
-
-
-def adapter_init_code() -> bytes:
-    """The leanSphincs-f verifier's StatelessVerifierAdapter: creation code ‖ abi.encode(verifier)"""
-    return _creation("StatelessVerifierAdapter") + word(verifier_f_address())
+def key_verifier_f_address() -> str:
+    """The leanSphincs-f key verifier (LeanSphincsFVerifier): its creation code, no constructor arguments"""
+    return owner.create2(KEY_VERIFIER_F_SALT, _creation("LeanSphincsFVerifier"))
 
 
 @functools.lru_cache(maxsize=None)
-def adapter_address() -> str:
-    return owner.create2(ADAPTER_SALT, adapter_init_code())
+def wots_verifier_d6_address() -> str:
+    """The D6 WOTS verifier (WotsVerifierD6): its creation code, no constructor arguments"""
+    return owner.create2(WOTS_VERIFIER_D6_SALT, _creation("WotsVerifierD6"))
 
 
 def implementation_init_code(params=wots.PARAMS) -> bytes:
-    """creation code ‖ abi.encode(params, the shared WOTS verifier)"""
-    return _creation("CombinedOwner") + abi.encode(["uint256", "address"], [params, owner.wots_verifier_address()])
+    """creation code ‖ abi.encode(params, the D6 WOTS verifier); the implementation takes parameter set D6 only"""
+    return _creation("CombinedOwner") + abi.encode(["uint256", "address"], [params, wots_verifier_d6_address()])
 
 
 @functools.lru_cache(maxsize=None)
@@ -64,10 +61,9 @@ def factory_address(params=wots.PARAMS) -> str:
 
 def shared_contracts(params=wots.PARAMS):
     """(salt, init code, address) of the shared contracts, in the order they deploy through the deterministic
-    deployment proxy: the leanSphincs-f verifier, the WOTS verifier, the adapter, the implementation, the factory"""
-    return [(VERIFIER_F_SALT, _creation("LeanSphincsFAsm"), verifier_f_address()),
-            (owner.WOTS_VERIFIER_SALT, owner.WOTS_VERIFIER_CREATION, owner.wots_verifier_address()),
-            (ADAPTER_SALT, adapter_init_code(), adapter_address()),
+    deployment proxy: the leanSphincs-f key verifier, the D6 WOTS verifier, the implementation, the factory"""
+    return [(KEY_VERIFIER_F_SALT, _creation("LeanSphincsFVerifier"), key_verifier_f_address()),
+            (WOTS_VERIFIER_D6_SALT, _creation("WotsVerifierD6"), wots_verifier_d6_address()),
             (IMPLEMENTATION_SALT, implementation_init_code(params), implementation_address(params)),
             (FACTORY_SALT, factory_init_code(params), factory_address(params))]
 
@@ -80,9 +76,9 @@ def proxy_init_code(implementation: str, verifier: str, key: bytes) -> bytes:
 
 
 def owner_address(key: bytes) -> str:
-    """CombinedOwnerFactory.predict(adapter, key), offline: the owner of a first main key of leanSphincs-f. The key is
-    the salt."""
-    init = proxy_init_code(implementation_address(), adapter_address(), key)
+    """CombinedOwnerFactory.predict(key verifier, key), offline: the owner of a first main key of leanSphincs-f. The key
+    is the salt."""
+    init = proxy_init_code(implementation_address(), key_verifier_f_address(), key)
     return owner.create2(key, init, factory_address())
 
 

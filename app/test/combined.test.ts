@@ -30,14 +30,15 @@ describe('the combined owner', () => {
     expect(getAddress(toHex(main.owner()))).toBe(getAddress(fx.owner))
     expect(getAddress(toHex(wasm.owner_address(hexBytes(fx.key))))).toBe(getAddress(fx.owner))
     const pinned = wasm.pinned_contracts()
-    expect([0, 1, 2, 3, 4].map((i) => getAddress(toHex(pinned.slice(20 * i, 20 * i + 20))))).toEqual(
-      [fx.verifier, fx.wotsVerifier, fx.adapter, fx.implementation, fx.factory].map((a: string) => getAddress(a)),
+    expect(pinned.length).toBe(80)
+    expect([0, 1, 2, 3].map((i) => getAddress(toHex(pinned.slice(20 * i, 20 * i + 20))))).toEqual(
+      [fx.keyVerifier, fx.wotsVerifier, fx.implementation, fx.factory].map((a: string) => getAddress(a)),
     )
   })
 
   it('the first main key from an owner’s code', () => {
-    // the clone's code: ERC-1167 to the implementation, then the adapter and the key
-    const code = hexBytes(`0x363d3d373d3d3d363d73${fx.implementation.slice(2)}5af43d82803e903d91602b57fd5bf3${fx.adapter.slice(2)}${fx.key.slice(2)}`)
+    // the clone's code: ERC-1167 to the implementation, then the key verifier and the key
+    const code = hexBytes(`0x363d3d373d3d3d363d73${fx.implementation.slice(2)}5af43d82803e903d91602b57fd5bf3${fx.keyVerifier.slice(2)}${fx.key.slice(2)}`)
     expect(toHex(wasm.main_key_of(owner, code)!)).toBe(fx.key)
     expect(wasm.main_key_of(safe, code)).toBeUndefined()
     expect(wasm.main_key_of(owner, code.slice(0, 96))).toBeUndefined()

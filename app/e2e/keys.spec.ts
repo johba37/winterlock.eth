@@ -15,7 +15,7 @@
 import { type Browser, type BrowserContext, type Page, expect, test } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { type Address, getAddress } from 'viem'
-import { EARLIER_BUILD, KEYS, KEYS_OWNERS_2 } from '../src/lib/db'
+import { EARLIER_BUILD, KEYS, KEYS_OWNERS_2, KEYS_OWNERS_3 } from '../src/lib/db'
 import { LocalChain, boardRecord, haveChainTools, shot, tid as t, useLocalRpc, waitDone } from './local'
 
 const BASE = `http://localhost:${process.env.E2E_PORT ?? 5190}`
@@ -65,7 +65,7 @@ test.describe.serial('ERC-8499 keys on a local chain', () => {
     await expect(t(page, 'pair-report')).toContainText('owner created')
     const rec = await boardRecord(page)
     expect(rec.keys).toBe(KEYS)
-    expect(KEYS).toBe('erc-8499/winterlock.eth/owners-3')
+    expect(KEYS).toBe('erc-8499/winterlock.eth/owners-4')
     expect(getAddress(rec.owner)).toBe(ZERO.owner)
     expect(rec.memberKey).toBe(ZERO.member_key)
     expect(getAddress(rec.gasAddress)).toBe(ZERO.gas_address)
@@ -103,11 +103,12 @@ test.describe.serial('ERC-8499 keys on a local chain', () => {
 
   test('a device from an earlier build is shown, linked to that build, and only forgotten', async () => {
     const rec = await boardRecord(page)
-    // what earlier builds stored: the same fields, with WinterlockOwner v2 (the builds of ace7d84 and 102d703), the key
-    // types before winterlock.eth/ ('erc-8499', the build of 4cd616f) or before ERC-8499 (no `keys`)
+    // what earlier builds stored: the same fields, with the combined owner before WotsVerifierD6 (the build of 2826e6a),
+    // WinterlockOwner v2 (the builds of ace7d84 and 102d703), the key types before winterlock.eth/ ('erc-8499', the build
+    // of 4cd616f) or before ERC-8499 (no `keys`)
     const { keys: _, ...beforeErc } = rec
-    expect(EARLIER_BUILD.commit).toBe('ace7d84')
-    for (const earlier of [{ ...rec, keys: KEYS_OWNERS_2 }, { ...rec, keys: 'erc-8499/winterlock.eth' }, { ...rec, keys: 'erc-8499' }, beforeErc]) {
+    expect(EARLIER_BUILD.commit).toBe('2826e6a')
+    for (const earlier of [{ ...rec, keys: KEYS_OWNERS_3 }, { ...rec, keys: KEYS_OWNERS_2 }, { ...rec, keys: 'erc-8499/winterlock.eth' }, { ...rec, keys: 'erc-8499' }, beforeErc]) {
       await page.evaluate(
         (r) =>
           new Promise<void>((res, rej) => {

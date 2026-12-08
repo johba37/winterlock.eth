@@ -411,7 +411,7 @@ fn damaged_board() -> B {
     Board::new(log.flash, P { rng: 3, shown: Vec::new() }, "0.1.0").unwrap()
 }
 
-/// A board set up by a firmware before 0.1.5, here 0.1.4: its leanSphincs member key with
+/// A board set up by a firmware before 0.1.8, here 0.1.4: its leanSphincs member key with
 /// WinterlockOwner v2 (keys.rs), unlocked with its PIN.
 fn older_firmware_board() -> B {
     use winterlock_board::keys;
@@ -423,7 +423,7 @@ fn older_firmware_board() -> B {
     let (mut store, _) = Store::open(SimFlash::new(64)).unwrap();
     let salt = [0x11; 32];
     store.setup(&seed, How::Setup, &old.public_key(), old.kept_leaves(), &salt, &keys::pin_check(&salt, &[1, 2, 3, 4]), &owner).unwrap();
-    let mut b = Board::new(store.with_flash(|f| f.reboot()), P { rng: 4, shown: Vec::new() }, "0.1.5").unwrap();
+    let mut b = Board::new(store.with_flash(|f| f.reboot()), P { rng: 4, shown: Vec::new() }, "0.1.8").unwrap();
     pin(&mut b, &[1, 2, 3, 4]);
     assert_eq!(b.screen().title, "Older firmware");
     b

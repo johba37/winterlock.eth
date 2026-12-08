@@ -15,7 +15,7 @@ The signer without a terminal: a browser app for members of a Safe whose owners 
 - **Revoke a device,** with the phrase.
 - **Settings:** the RPC URL per chain, the gas account with its balance and a QR code.
 
-One gas account per member, derived from the phrase, pays for everything on-chain: the owner contract, certificates, key trees and executions.
+One gas account per member, derived from the phrase, pays for everything on-chain: the owner contract, certificates, key trees and executions. A transaction proposed from a browser device asks the Safe to repay the gas of executing it to the proposer's gas account (Safe's refund fields, `src/lib/refund.ts`; docs/decisions.md, "2026-12-08: Safe's gas refund in the app's transactions"); one the board signs doesn't, until the firmware shows a refund as understood.
 
 **Keys follow [ERC-8499](https://eips.ethereum.org/EIPS/eip-8499)** (Hash-Based Key Derivation from BIP-39, a draft) since 14 November 2026: the member key and the gas key come from the phrase's BIP-39 seed, a device's key and key trees from its own random root (decisions.md, D15). Since 27 November 2026 the key types start with `winterlock.eth/`, as the ERC now requires. Each change gave the same 24 words another member key and owner than in the builds before, which the app no longer uses: a device that one of them set up is told so and linked to the last of them, build `4cd616f` (which links on to `494703c` for devices from before ERC-8499). Pairing shows the owner the phrase gives, in full, and goes on only when the member confirms it; when no owner uses the phrase, it warns instead. A board derives its keys the same way, on the board.
 

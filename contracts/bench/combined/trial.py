@@ -3,8 +3,8 @@
 CombinedOwner with a leanSphincs-f main key, a device, the main key's move to the protocol key type, and the resets.
 
   keys       the leanSphincs-f main key and two device keys, and protocol keys 0 and 1, of the trial's secret tag
-  deploy     the adapter for the leanSphincs-f verifier, the owner's implementation and factory, the protocol key type's
-             verifier (the protocol trial's, if deployed), and the owner of the main key
+  deploy     the leanSphincs-f key verifier (LeanSphincsFVerifier), the owner's implementation and factory, the
+             protocol key type's verifier (the protocol trial's, if deployed), and the owner of the main key
   safe       the Safe, funded with 0.001 ETH
   enrol      the main key's tree for the Safe (device 0, generation 0)
   transfer   nonce 0, by the main key's tree; the same signature refused at nonce 1
@@ -55,12 +55,11 @@ F_TAG = keccak256(b"winterlock.combined-trial" + TAG.encode()) if TAG else None
 if TAG:
     L.SECRETS += [TAG, L.b2h(F_TAG)]
 
-# Sepolia addresses of what this trial builds on (docs/decisions.md, "owners for leanSphincs-f")
-F_VERIFIER = "0x12237e669217D01ab3257C641c86DadF5A273102"
-WOTS_VERIFIER = "0x272138c7D3b508bd510bE5166fbE2461561e410D"
-V2_IMPLEMENTATION_F = "0xdD73D630Ec2c943d5A8B4bF4a3EDc939DE793F66"  # for the WOTS parameter set, PARAMS()
+# the D6 WOTS verifier (WotsVerifierD6) since 2026-12-07; Saturday's run used the shared one, 0x2721…410D
+WOTS_PARAMS_D6 = 0x1AF00000418
 SALT = dict(
-    adapter=keccak256(b"Winterlock.stateless-verifier-adapter.v1"),
+    wots_d6=keccak256(b"Winterlock.wots-verifier-d6.v3"),
+    key_verifier=keccak256(b"Winterlock.leansphincs-f-verifier.v1"),
     implementation=keccak256(b"Winterlock.combined-owner.implementation.v1"),
     factory=keccak256(b"Winterlock.combined-owner.factory.v1"),
     protocol_verifier=keccak256(b"Winterlock.protocol-trial.verifier.v1"),
@@ -336,27 +335,26 @@ def step_keys(st):
 
 
 def step_deploy(st):
-    for a in (F_VERIFIER, WOTS_VERIFIER, V2_IMPLEMENTATION_F):
-        assert L.code_size(a), f"no code at {a}"
-    params = L.dec_uint(L.call(V2_IMPLEMENTATION_F, "PARAMS()"))
-    adapter = deploy(st, "deploy_adapter", SALT["adapter"],
-                     artifact("StatelessVerifierAdapter.sol", "StatelessVerifierAdapter") + L.word(F_VERIFIER))
+    params = WOTS_PARAMS_D6
+    wots_verifier = deploy(st, "deploy_wots_d6", SALT["wots_d6"], artifact("WotsVerifierD6.sol", "WotsVerifierD6"))
+    key_verifier = deploy(st, "deploy_key_verifier", SALT["key_verifier"],
+                          artifact("LeanSphincsFVerifier.sol", "LeanSphincsFVerifier"))
     impl_init = artifact("CombinedOwner.sol", "CombinedOwner") + L.encode(["uint256", "address"],
-                                                                          [params, WOTS_VERIFIER])
+                                                                          [params, wots_verifier])
     implementation = deploy(st, "deploy_implementation", SALT["implementation"], impl_init)
     factory = deploy(st, "deploy_factory", SALT["factory"],
                      artifact("CombinedOwnerFactory.sol", "CombinedOwnerFactory") + L.word(implementation))
     protocol_verifier = deploy(st, "deploy_protocol_verifier", SALT["protocol_verifier"],
                                artifact("LeanSphincsProtocolVerifier.sol", "LeanSphincsProtocolVerifier"))
     main = st["keys"]["main"]
-    owner = L.dec_addr(L.call(factory, "predict(address,bytes32)", ["address", "bytes32"], [adapter, main]))
+    owner = L.dec_addr(L.call(factory, "predict(address,bytes32)", ["address", "bytes32"], [key_verifier, main]))
     if not L.code_size(owner):
         transact(st, "deploy_owner", factory, L.calldata("deploy(address,bytes32)", ["address", "bytes32"],
-                                                         [adapter, main]), address=owner)
-    st["contracts"] = dict(adapter=adapter, implementation=implementation, factory=factory,
-                           protocol_verifier=protocol_verifier, owner=owner, wots_params=str(params))
+                                                         [key_verifier, main]), address=owner)
+    st["contracts"] = dict(wots_verifier=wots_verifier, key_verifier=key_verifier, implementation=implementation,
+                           factory=factory, protocol_verifier=protocol_verifier, owner=owner, wots_params=str(params))
     m = main_key(owner)
-    assert (m["verifier"], m["key"], m["updates"], m["generation"]) == (adapter, main, 0, 0), m
+    assert (m["verifier"], m["key"], m["updates"], m["generation"]) == (key_verifier, main, 0, 0), m
     log(f"  contracts: {st['contracts']}")
 
 
@@ -396,12 +394,12 @@ def step_transfer(st):
 
 def step_device(st):
     owner = st["contracts"]["owner"]
-    adapter, board = st["contracts"]["adapter"], st["keys"]["board"]
-    d = device_digest(owner, BOARD, 1, adapter, board)
-    transact(st, "certify_board", owner, certify_calldata(BOARD, 1, adapter, board, helper().sign("main", d)),
+    key_verifier, board = st["contracts"]["key_verifier"], st["keys"]["board"]
+    d = device_digest(owner, BOARD, 1, key_verifier, board)
+    transact(st, "certify_board", owner, certify_calldata(BOARD, 1, key_verifier, board, helper().sign("main", d)),
              device_digest=L.b2h(d))
     dev = device_of(owner, BOARD)
-    assert (dev["verifier"], dev["key"], dev["generation"], dev["active"]) == (adapter, board, 1, True), dev
+    assert (dev["verifier"], dev["key"], dev["generation"], dev["active"]) == (key_verifier, board, 1, True), dev
     enrol(st, "enrol_board", "board1", "board", BOARD, 1, lambda dg: helper().sign("board", dg))
 
 
@@ -454,9 +452,9 @@ def step_reset(st):
     d = update_digest(c["owner"], c["protocol_verifier"], pk, L.ZERO, True)
     # signed before the reset and never sent: a certificate of a second device
     laptop = st["keys"]["laptop"]
-    unsent = device_digest(c["owner"], LAPTOP, 1, c["adapter"], laptop)
+    unsent = device_digest(c["owner"], LAPTOP, 1, c["key_verifier"], laptop)
     _, (sig, unsent_sig) = protocol_sign([d, unsent])
-    unsent_cd = certify_calldata(LAPTOP, 1, c["adapter"], laptop, unsent_sig)
+    unsent_cd = certify_calldata(LAPTOP, 1, c["key_verifier"], laptop, unsent_sig)
     L.eth_call(c["owner"], unsent_cd, sender=L.env("DEPLOYER_ADDRESS"))  # it would count before the reset
     cd = L.calldata(UPDATE_SIG, UPDATE_TYPES, [c["protocol_verifier"], pk, L.ZERO, 1, sig, b""])
     transact(st, "update_reset", c["owner"], cd, update_digest=L.b2h(d))

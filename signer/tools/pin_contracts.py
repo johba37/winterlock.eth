@@ -3,8 +3,10 @@
 (LeanSphincsAsm) and the shared WOTS verifier (SharedWotsVerifier) into signer/winterlock_signer/contracts.json, from
 the build in contracts/out (`forge build` in contracts/). Also those of the second key type, leanSphincs-f (D16): its
 verifier (LeanSphincsFAsm) and the standard owner (SphincsOwnerAccount), which the core and the app use; this signer
-doesn't. And the combined owner's three (CombinedOwner, CombinedOwnerFactory and the StatelessVerifierAdapter of the
-leanSphincs-f verifier), which the core predicts owners with and the app's local chain deploys.
+doesn't. And the combined owner's four (CombinedOwner, CombinedOwnerFactory, the leanSphincs-f key verifier
+LeanSphincsFVerifier and the D6 WOTS verifier WotsVerifierD6), which the core predicts owners with and the app's local
+chain deploys; and StatelessVerifierAdapter, the key verifier of the combined owner's first build (in front of
+LeanSphincsFAsm), which the exposure check still recognizes.
 
 All four are deployed through the deterministic deployment proxy with fixed salts, and a member's owner is the
 factory's CREATE2 proxy of the implementation with the member key (script/DeploySafeOwner.s.sol). The implementation's
@@ -39,6 +41,9 @@ ARTIFACTS = {
                              "contracts/src/safe/CombinedOwnerFactory.sol"),
     "StatelessVerifierAdapter": ("contracts/out/StatelessVerifierAdapter.sol/StatelessVerifierAdapter.json",
                                  "contracts/src/protocol/StatelessVerifierAdapter.sol"),
+    "LeanSphincsFVerifier": ("contracts/out/LeanSphincsFVerifier.sol/LeanSphincsFVerifier.json",
+                             "contracts/src/LeanSphincsFVerifier.sol"),
+    "WotsVerifierD6": ("contracts/out/WotsVerifierD6.sol/WotsVerifierD6.json", "contracts/src/WotsVerifierD6.sol"),
 }
 
 

@@ -1,0 +1,62 @@
+// POST /transactions: a signed Safe transaction, handed in by anyone. The relayer takes it only if
+// it pays the relayer on its terms and would execute; then it waits for its turn and its price.
+
+import type { Hex } from 'viem'
+import { readSafe, revertReason, explain, checkSignatures, gasPrice, pinned, safeTxHash, simulateExec, ethUsd } from './chain.ts'
+import { Refused } from './errors.ts'
+import * as p from './parse.ts'
+import { type Relayer, chainOf } from './relayer.ts'
+import type { Record } from './store.ts'
+import { currencyOf, leastPaidUsd } from './terms.ts'
+
+export async function handIn(r: Relayer, body: unknown): Promise<Record> {
+  const b = p.obj(body)
+  const chain = chainOf(r, p.chainId(b.chainId))
+  const { config: c } = chain
+  // every read of the hand-in sees one block
+  const { view: client, block } = await pinned(chain.client)
+  const safe = p.address(b.safe, 'safe')
+  const tx = p.safeTx(b.safeTx)
+  const signatures = p.hex(b.signatures, 'signatures')
+  if (signatures.length < 2 + 2 * 65) throw new Refused('signatures must hold at least one signature')
+
+  const currency = currencyOf(tx, r.config.feeAccount, c.usdc)
+  if (typeof currency !== 'string') throw new Refused(currency.not)
+
+  const s = await readSafe(client, safe)
+  if (!s) throw new Refused(`${safe} is not a Safe on ${c.name}`)
+  if (!s.owners.some((o) => o.ours)) throw new Refused('none of the Safe’s owners is a Winterlock owner: this relayer serves only Safes with one')
+
+  const id = (await safeTxHash(client, safe, tx)).toLowerCase() as Hex
+  const known = r.store.get(id)
+  if (known && known.status !== 'refused') return known
+
+  if (tx.nonce < s.nonce) throw new Refused(`nonce ${tx.nonce} is used: the Safe is at ${s.nonce}`)
+  if (r.store.waitingFor(c.id, s.address) >= r.config.limits.waitingPerSafe) throw new Refused('this Safe has as many transactions waiting as the relayer keeps', 429)
+
+  // a payment that can't cover the fee even with gas for free can never be sent
+  const usd = await ethUsd(client, c)
+  if (leastPaidUsd(tx, currency, usd) < r.config.keepUsd) throw new Refused('the refund doesn’t cover this relayer’s fee: ask for a quote')
+
+  if (tx.nonce === s.nonce) {
+    const { price } = await gasPrice(client)
+    let success: boolean
+    try {
+      success = await simulateExec(client, safe, tx, signatures, r.sender.address, price)
+    } catch (e) {
+      throw new Refused(`it would fail: ${explain(revertReason(e))}`)
+    }
+    if (!success) throw new Refused('its call fails at the latest block: sent now, the Safe would pay and use up the nonce for nothing')
+  } else {
+    // a later nonce: the signatures can be checked, the call only when its turn comes
+    try {
+      await checkSignatures(client, s, tx, id, signatures, r.sender.address)
+    } catch (e) {
+      throw new Refused(`its signatures don’t hold: ${explain(revertReason(e))}`)
+    }
+  }
+
+  const fromBlock = block
+  const reason = tx.nonce === s.nonce ? '' : `waiting for the Safe's nonce ${tx.nonce}`
+  return r.store.put({ id, chain: c.id, safe: s.address, tx, signatures, currency, status: 'waiting', reason, fromBlock })
+}

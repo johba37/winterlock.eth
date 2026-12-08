@@ -6,8 +6,8 @@
 //! Keys: every key is a key with its verifier. The main key is device 0: its first verifier and key
 //! are in the member's proxy, so the owner's address follows from them, and an update replaces them
 //! in storage. Devices 1-3 are device keys that the main key certifies, each naming its verifier.
-//! The app's keys are leanSphincs-f keys, checked by the leanSphincs-f verifier through
-//! StatelessVerifierAdapter ([`ADAPTER_F`]). A key's signature is [`KEY_SIGNATURE`] ‖ proof.
+//! The app's keys are leanSphincs-f keys, checked by the leanSphincs-f key verifier
+//! LeanSphincsFVerifier ([`KEY_VERIFIER_F`]). A key's signature is [`KEY_SIGNATURE`] ‖ proof.
 //!
 //! Signature data (the contract signature that Safe appends to its blob; byte 0 is the kind):
 //! ```text
@@ -57,21 +57,31 @@ pub const MESSAGE_DOMAIN: [u8; 32] = h32("18f7c69615966948ba2f23c3b7e756c6149ab0
 /// keccak256("Winterlock.combined-owner.tree-seed.v1")
 pub const TREE_SEED_DOMAIN: [u8; 32] = h32("8e4553be6b26fb9ef4456c94f4c1644937e0fbc04951601a5bbc1f5b6048fe26");
 
-/// keccak256("Winterlock.stateless-verifier-adapter.v1")
-pub const ADAPTER_SALT: [u8; 32] = h32("3ffc90a1db55001aa3ac3ac12040f06b7115e1884f5d4f734a5ad4348cdc176b");
+/// keccak256("Winterlock.wots-verifier-d6.v3")
+pub const WOTS_VERIFIER_D6_SALT: [u8; 32] = h32("2130b2bdba2bef1742b11e377c52d5b71f93aee33867100cd0957406771b440b");
+/// keccak256("Winterlock.leansphincs-f-verifier.v1")
+pub const KEY_VERIFIER_F_SALT: [u8; 32] = h32("66e8310af284f8d5f2699f7f9d091373e273ee33e2ca62895e817178fdf286e5");
 /// keccak256("Winterlock.combined-owner.implementation.v1")
 pub const IMPLEMENTATION_SALT: [u8; 32] = h32("8428e445946a5ba2babaca74ca17cfef33e33cad0da467b6beff78467538450d");
 /// keccak256("Winterlock.combined-owner.factory.v1")
 pub const FACTORY_SALT: [u8; 32] = h32("c6c104aea8920f68fedd15eebcf4d6c4ef194ca76da3138afaaff10547edbdd5");
 
 /// The pinned contracts (signer/winterlock_signer/contracts.json), deployed through the
-/// deterministic deployment proxy and the same on every chain: the adapter of the leanSphincs-f
-/// verifier ([`crate::owner::VERIFIER_F`]), the implementation for WOTS parameter set D6 and the
-/// shared WOTS verifier ([`crate::owner::WOTS_VERIFIER`]), and its factory. The tests derive them
-/// from the pinned creation code.
-pub const ADAPTER_F: [u8; 20] = h20("Dba932c1D13f052770414C47D6d6c35a2348529f");
-pub const IMPLEMENTATION: [u8; 20] = h20("85c416d75C20258Eb33450417AA54c81E86C74cC");
-pub const FACTORY: [u8; 20] = h20("5625B9e35a443A6c4D9c39c42E8b7A3105128d53");
+/// deterministic deployment proxy and the same on every chain: the leanSphincs-f key verifier
+/// (LeanSphincsFVerifier), the D6 WOTS verifier (WotsVerifierD6), the implementation for WOTS
+/// parameter set D6 and that verifier, and its factory. The tests derive them from the pinned
+/// creation code. Both verifiers are the bytes the proofs in formal/ are about: WotsVerifierD6's
+/// third version (v3) since 2026-12-07, and LeanSphincsFVerifier since 2026-12-08, which replaced
+/// StatelessVerifierAdapter (0xDba9…529f) in front of LeanSphincsFAsm ([`crate::owner::VERIFIER_F`]).
+/// The key verifier is no constructor argument of the implementation, only the verifier each owner's
+/// main key and device certificates name: so the switch moved every owner address and left the
+/// implementation and the factory where they were. The first build's implementation (0x85c4…74cC,
+/// with the shared WOTS verifier) and factory (0x5625…8d53), and the build on WotsVerifierD6's
+/// first version (0x23D0…80D5; implementation 0x60F7…89aC), aren't the app's any more.
+pub const KEY_VERIFIER_F: [u8; 20] = h20("065259C4799A415065184B1e4d622517859A2adf");
+pub const WOTS_VERIFIER_D6: [u8; 20] = h20("E26788f72565bFf28a5Cc7a34a82585203E8e6d2");
+pub const IMPLEMENTATION: [u8; 20] = h20("CD9685C872d2a9BBB66d45177504f0e7F4dA1106");
+pub const FACTORY: [u8; 20] = h20("Aac3ef1FA8e9F5bCd2Ec9B781A40688dbE2eC9c9");
 
 /// A member's owner: the ERC-1167 proxy (45 bytes), then the first main key's verifier and key
 pub const OWNER_CODE_BYTES: usize = 45 + 20 + 32;
@@ -83,11 +93,14 @@ const INIT_HEAD: [u8; 7] = [0x3d, 0x81, 0x60, 0x0a, 0x3d, 0x39, 0xf3];
 
 // --- addresses ---
 
-/// The adapter's address for `verifier`: creation code ‖ abi.encode(verifier).
-pub fn adapter_address(creation: &[u8], verifier: &[u8; 20]) -> [u8; 20] {
-    let mut h = Keccak256::new();
-    h.update(creation).update(&word_address(verifier));
-    create2(&crate::owner::PROXY, &ADAPTER_SALT, &h.finalize())
+/// The D6 WOTS verifier's address: its creation code, no constructor arguments.
+pub fn wots_verifier_d6_address(creation: &[u8]) -> [u8; 20] {
+    create2(&crate::owner::PROXY, &WOTS_VERIFIER_D6_SALT, &keccak256(creation))
+}
+
+/// The leanSphincs-f key verifier's address: its creation code, no constructor arguments.
+pub fn key_verifier_f_address(creation: &[u8]) -> [u8; 20] {
+    create2(&crate::owner::PROXY, &KEY_VERIFIER_F_SALT, &keccak256(creation))
 }
 
 /// The implementation's address: creation code ‖ abi.encode(params, WOTS verifier).
@@ -150,7 +163,7 @@ pub fn owner_address(verifier: &[u8; 20], key: &[u8; 32]) -> Result<[u8; 20], Er
 /// The member's owner address for a first main key of leanSphincs-f, the app's.
 pub fn owner_address_f(key: &[u8; 32]) -> Result<[u8; 20], Error> {
     check_key(key)?;
-    owner_address(&ADAPTER_F, key)
+    owner_address(&KEY_VERIFIER_F, key)
 }
 
 /// The first main key (verifier, key) in `code` if it is the code of an owner of the pinned
@@ -283,7 +296,7 @@ pub fn key_signature(stateless_sig: &[u8]) -> Vec<u8> {
 }
 
 /// Whether `key_signature` is a leanSphincs-f key's signature of `digest` as the owner takes it
-/// ([0x01][signature]), by `public_key`: what the adapter of the leanSphincs-f verifier accepts.
+/// ([0x01][signature]), by `public_key`: what LeanSphincsFVerifier, the key verifier, accepts.
 pub fn key_signature_valid(public_key: &[u8; 32], digest: &[u8; 32], key_signature: &[u8]) -> bool {
     match key_signature.split_first() {
         Some((&KEY_SIGNATURE, sig)) => sig.len() == KeyType::LeanSphincsF.sig_bytes() && KeyType::LeanSphincsF.verify(public_key, digest, sig),

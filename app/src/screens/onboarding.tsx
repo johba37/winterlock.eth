@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { useApp } from '../app'
 import { type MemberSession, memberSession } from '../core/client'
-import { type DeviceRecord, EARLIER_BUILD, KEYS_OWNERS_2, wipe } from '../lib/db'
+import { type DeviceRecord, EARLIER_BUILD, KEYS_OWNERS_2, KEYS_OWNERS_3, wipe } from '../lib/db'
 import { type PairQuestion, createDevice, pairDevice } from '../lib/flows'
 import { forgetWc } from '../lib/wc-state'
 import { isIOS, mayHoldKeys, persist } from '../lib/platform'
@@ -436,9 +436,10 @@ function NoAccount(props: { answer: (goOn: boolean) => void }) {
   )
 }
 
-/** A device that an earlier build set up: with WinterlockOwner v2 (ace7d84 and 102d703), under key
- * types without winterlock.eth/ (4cd616f and the builds from 2026-11-14), or before ERC-8499. This
- * build neither makes nor uses its keys, so the device can only be forgotten here. */
+/** A device that an earlier build set up: with the combined owner before WotsVerifierD6 (2826e6a),
+ * with WinterlockOwner v2 (ace7d84 and 102d703), under key types without winterlock.eth/ (4cd616f
+ * and the builds from 2026-11-14), or before ERC-8499. This build neither makes nor uses its keys
+ * and owner, so the device can only be forgotten here. */
 export function EarlierKeys(props: { device: DeviceRecord }) {
   const app = useApp()
   const [confirm, setConfirm] = useState(false)
@@ -446,7 +447,13 @@ export function EarlierKeys(props: { device: DeviceRecord }) {
   return (
     <Screen title="Keys of an earlier version" testid="earlier-keys">
       <Panel tone="warn">
-        {d.keys === KEYS_OWNERS_2 ? (
+        {d.keys === KEYS_OWNERS_3 ? (
+          <p>
+            The app’s owner contract now checks signatures with two new verifiers, written so that a machine-checked proof could show that their code
+            matches a specification of the signature scheme. Every member’s owner has a new address. This device was set up by an earlier version. Your phrase gives the same member key here, with a new owner, which your Safes add as a
+            new owner.
+          </p>
+        ) : d.keys === KEYS_OWNERS_2 ? (
           <p>
             The app now uses a new owner contract, whose member key can be replaced later at the same address, and keys of the faster key type
             leanSphincs-f. Every member’s owner has a new address. This device was set up by an earlier version. Your phrase gives a new member key here,

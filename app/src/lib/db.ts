@@ -27,13 +27,20 @@ export const DB_NAME = 'winterlock'
 export const DB_VERSION = 2
 
 /** The derivation this build's keys follow and the owner contracts it computes: ERC-8499 (core: derive::erc8499) under
- * the key type winterlock.eth/leanSPHINCS-f-keccak/b13, and the combined owner (CombinedOwner), whose main key is the
- * phrase's key ('/owners-3'). Earlier builds wrote 'erc-8499/winterlock.eth/owners-2' (leanSphincs keys under
+ * the key type winterlock.eth/leanSPHINCS-f-keccak/b13, and the combined owner (CombinedOwner) on WotsVerifierD6 v3,
+ * whose main key is the phrase's key, checked by LeanSphincsFVerifier ('/owners-4'; unpublished builds wrote it too,
+ * from c6b07f2 with WotsVerifierD6's first version, and from 0d3ae65 with StatelessVerifierAdapter as the key
+ * verifier). Earlier builds wrote 'erc-8499/winterlock.eth/owners-3' (the same keys
+ * with the combined owner before WotsVerifierD6, 2026-12-07, the build of 2826e6a), 'erc-8499/winterlock.eth/owners-2'
+ * (leanSphincs keys under
  * winterlock.eth/leanSPHINCS-keccak/b10 with WinterlockOwner v2, 2026-12-05, the build of ace7d84),
  * 'erc-8499/winterlock.eth' (the same keys with v2's owners before, 2026-11-27 to the build of 102d703), 'erc-8499'
  * (ERC-8499 under key types without that prefix, 2026-11-14 to the build of 4cd616f) or nothing (keys from the
  * phrase's entropy, before ERC-8499). */
-export const KEYS = 'erc-8499/winterlock.eth/owners-3'
+export const KEYS = 'erc-8499/winterlock.eth/owners-4'
+
+/** What the build of 2826e6a wrote: this build's keys, with the combined owner before WotsVerifierD6. */
+export const KEYS_OWNERS_3 = 'erc-8499/winterlock.eth/owners-3'
 
 /** What the build of ace7d84 wrote: leanSphincs keys with WinterlockOwner v2. */
 export const KEYS_OWNERS_2 = 'erc-8499/winterlock.eth/owners-2'
@@ -41,9 +48,9 @@ export const KEYS_OWNERS_2 = 'erc-8499/winterlock.eth/owners-2'
 /** The last build before these owners, which still opens the Safes of devices it set up (and itself links to the
  * build before for older ones). */
 export const EARLIER_BUILD = {
-  commit: 'ace7d84',
-  cid: 'bafybeie67kooykw4jwab6fkqpldzkemidkfk52gy47ggyv6fivdxvx6kei',
-  url: 'https://bafybeie67kooykw4jwab6fkqpldzkemidkfk52gy47ggyv6fivdxvx6kei.ipfs.inbrowser.link/',
+  commit: '2826e6a',
+  cid: 'bafybeietxefhe4a6sjejped3se7fg5ig7huace3sjgtkyyz4ibfp2b4c5q',
+  url: 'https://bafybeietxefhe4a6sjejped3se7fg5ig7huace3sjgtkyyz4ibfp2b4c5q.ipfs.inbrowser.link/',
 } as const
 
 export interface DeviceRecord {
