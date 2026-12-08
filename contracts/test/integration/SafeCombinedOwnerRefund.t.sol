@@ -43,7 +43,9 @@ contract Refuser {
 /// - a relayer that changes a refund field gets nothing: the signature is for the fields as signed;
 /// - a Safe that can't pay makes the whole transaction fail, and the signature stays good for a later try;
 /// - an inner call that fails doesn't fail it: the Safe pays the refund and the nonce moves;
-/// - a fixed amount can be quoted in a token of 6 decimals, through baseGas at 1 unit per gas.
+/// - a fixed amount can be quoted in a token of 6 decimals, through baseGas at 1 unit per gas, and in ETH at 1 wei
+///   per gas;
+/// - a refund in ETH can't go to a Safe from Safe v1.4.1 (it pays with `send`); from v1.5.0 it can.
 ///
 /// Forge runs each top-level call as a transaction of its own (isolate, the default), so the gas figures include
 /// intrinsic gas and the calldata floor.
@@ -66,6 +68,9 @@ abstract contract SafeCombinedOwnerRefundTest is CombinedOwnerBase {
     uint256 internal constant MARGIN = 1_000;
 
     function _version() internal pure virtual returns (string memory);
+
+    /// Whether this release pays a refund in ETH with `send` (2,300 gas) or with a call
+    function _paysWithSend() internal pure virtual returns (bool);
 
     function setUp() public {
         rel = SafeHarness.deployRelease(_version());
@@ -109,7 +114,11 @@ abstract contract SafeCombinedOwnerRefundTest is CombinedOwnerBase {
 
     /// The relayer sends `cd` to the Safe at TX_PRICE, as a transaction of its own
     function _relay(bytes memory cd) internal returns (bool ok, bytes memory ret, uint256 gasUsed) {
-        vm.txGasPrice(TX_PRICE);
+        return _relayAt(cd, TX_PRICE);
+    }
+
+    function _relayAt(bytes memory cd, uint256 price) internal returns (bool ok, bytes memory ret, uint256 gasUsed) {
+        vm.txGasPrice(price);
         vm.prank(relayer, relayer);
         (ok, ret) = address(safe).call(cd);
         gasUsed = vm.lastCallGas().gasTotalUsed;
@@ -202,6 +211,57 @@ abstract contract SafeCombinedOwnerRefundTest is CombinedOwnerBase {
         assertEq(paid % low, 0, "paid at the signed price");
         assertGt(paid / low, 100_000, "baseGas and the inner call");
         assertLe(paid / low, 100_000 + SAFE_TX_GAS, "and no more");
+    }
+
+    /// A fixed amount in ETH. At a signed price of 1 wei per gas, below any transaction's own, the Safe pays
+    /// (inner call + baseGas) wei whatever the gas price of the day: baseGas is the amount in wei. The inner call
+    /// adds its gas in wei, which is nothing.
+    function test_fixedAmountInEth() public {
+        WotsKey memory t = _ready();
+        uint256 quote = 0.0004 ether;
+        SafeTx memory st = _refundTx(quote, 1, address(0), feeAccount);
+        uint256 feeBefore = feeAccount.balance;
+        (bool ok,,) = _relayAt(SafeHarness.execCalldata(st, _sign(t, st)), TX_PRICE);
+        assertTrue(ok, "transfer failed");
+        uint256 paid = feeAccount.balance - feeBefore;
+        assertGe(paid, quote, "less than the amount quoted");
+        assertLe(paid, quote + SAFE_TX_GAS, "more than the amount and the inner call's gas in wei");
+
+        // the same amount at fifty times the gas price
+        st = _refundTx(quote, 1, address(0), feeAccount);
+        feeBefore = feeAccount.balance;
+        (ok,,) = _relayAt(SafeHarness.execCalldata(st, _sign(t, st)), 50 * TX_PRICE);
+        assertTrue(ok, "transfer at the higher gas price failed");
+        assertEq(feeAccount.balance - feeBefore, paid, "the amount moved with the gas price");
+    }
+
+    /// A Safe as the receiver of a refund in ETH. Safe v1.4.1 pays with `send`, which passes 2,300 gas, and a Safe's
+    /// proxy needs more than that to take ETH: the transaction fails (GS011). Safe v1.5.0 pays with a call, and the
+    /// receiving Safe takes it. A refund in a token has no such limit on either.
+    function test_ethRefundToASafe() public {
+        WotsKey memory t = _ready();
+        address[] memory list = new address[](1);
+        list[0] = makeAddr("owner of the fee Safe");
+        address feeSafe = address(SafeHarness.createSafe(rel, list, 1, 7));
+        uint256 nonce = safe.nonce();
+
+        SafeTx memory st = _refundTx(150_000, CAP, address(0), feeSafe);
+        (bool ok, bytes memory ret,) = _relay(SafeHarness.execCalldata(st, _sign(t, st)));
+        if (_paysWithSend()) {
+            assertFalse(ok, "a Safe took a refund sent with 2,300 gas");
+            assertEq(ret, abi.encodeWithSignature("Error(string)", "GS011"));
+            assertEq(safe.nonce(), nonce, "the failed transaction moved the nonce");
+            assertEq(feeSafe.balance, 0);
+        } else {
+            assertTrue(ok, "a refund in ETH to a Safe failed");
+            assertGt(feeSafe.balance, 150_000 * TX_PRICE, "no refund");
+        }
+
+        RefundToken token = new RefundToken(address(safe), 1e12);
+        st = _refundTx(150_000, 1, address(token), feeSafe);
+        (ok,,) = _relay(SafeHarness.execCalldata(st, _sign(t, st)));
+        assertTrue(ok, "a refund in a token to a Safe failed");
+        assertGt(token.balanceOf(feeSafe), 150_000, "no refund");
     }
 
     // --- a refund in a token ---
@@ -333,10 +393,18 @@ contract SafeCombinedOwnerRefundV141Test is SafeCombinedOwnerRefundTest {
     function _version() internal pure override returns (string memory) {
         return "v1.4.1";
     }
+
+    function _paysWithSend() internal pure override returns (bool) {
+        return true;
+    }
 }
 
 contract SafeCombinedOwnerRefundV150Test is SafeCombinedOwnerRefundTest {
     function _version() internal pure override returns (string memory) {
         return "v1.5.0";
+    }
+
+    function _paysWithSend() internal pure override returns (bool) {
+        return false;
     }
 }
