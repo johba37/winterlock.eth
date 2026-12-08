@@ -105,9 +105,9 @@ def setup(q: Qemu, app_random: bytes):
     return words, ident, s
 
 
-def recover(q: Qemu, words):
+def recover(q: Qemu, words, admin=False):
     b = q.board
-    rid = b.recover()
+    rid = b.recover(admin)
     s = b.press("R")
     wl = phrase._M.wordlist
     for i, w in enumerate(words):

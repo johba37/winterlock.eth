@@ -10,6 +10,8 @@
 //!   test platform at the moment each one leaves, by opening a copy of the flash as it is then)
 //! - the board comes back set up as it was, or blank with the seed gone from the flash; never
 //!   half set up, never with fewer wrong PINs counted, never damaged
+//! - an admin device never signs two operations under one number (the ledger again), and a
+//!   number's record is durable before its signature leaves
 
 mod common;
 
@@ -20,7 +22,7 @@ use common::*;
 use winterlock_board::input::Button::{Both, Right};
 use winterlock_board::proto::ty;
 use winterlock_board::sim::SimFlash;
-use winterlock_board::store::Phase;
+use winterlock_board::store::{Phase, Store};
 use winterlock_core::safe::SafeTx;
 use winterlock_core::{U256, phrase};
 
@@ -344,4 +346,114 @@ fn a_write_that_does_not_stick_signs_nothing() {
     unlock(&mut b, PIN);
     assert_eq!(b.store.trees()[0].used_keys(), 1);
     l.borrow().assert_no_reuse();
+}
+
+fn admin_req(owner: [u8; 20], key: u8) -> winterlock_core::admin::Request {
+    use winterlock_core::admin::{Ask, KeyRef, Op};
+    winterlock_core::admin::Request { owner, number: 1, ask: Ask::Op(Op::Set { slot: 1, key: KeyRef::f([key; 32]) }) }
+}
+
+#[test]
+fn an_admin_setup_survives_a_cut_anywhere() {
+    let base = SimFlash::new(SECTORS);
+    let (full, words) = {
+        let l = Rc::new(RefCell::new(Ledger::default()));
+        let mut b = boot(Shared::from(base.reboot()), l);
+        let w = setup_admin(&mut b, 1, [6; 32], PIN);
+        (b.store.identity().copied().unwrap(), w)
+    };
+    let w: Vec<&str> = words.iter().map(|s| s.as_str()).collect();
+    let seed = phrase::from_words_12(&w.try_into().unwrap()).unwrap();
+    let flow = |b: &mut TestBoard| {
+        let mut p = vec![6u8; 32];
+        p.push(1);
+        request(b, ty::SETUP, 1, &p);
+        b.button(Right);
+        let mut ws = Vec::new();
+        for _ in 0..3 {
+            let winterlock_board::ui::Body::Lines(ls) = &b.screen().body else { return };
+            ws.extend(ls.iter().map(|l| l.split_whitespace().nth(1).unwrap().to_string()));
+            b.button(Right);
+        }
+        b.button(Both);
+        for _ in 0..3 {
+            pick_check_word(b, &ws);
+        }
+        b.button(Right);
+        enter_pin(b, PIN);
+        for &d in PIN {
+            for _ in 0..d {
+                b.button(Right);
+            }
+            b.button(Both);
+        }
+        b.button(winterlock_board::input::Button::Left);
+        b.button(Both);
+    };
+    let (mut ready, mut blank) = (0, 0);
+    let ops = sweep("admin setup", &base, flow, |b, n, _| match b.store.phase() {
+        Phase::Ready => {
+            assert_eq!(b.store.identity().copied(), Some(full), "cut at {n}: set up as a whole setup would");
+            unlock(b, PIN);
+            ready += 1;
+        }
+        Phase::Blank => {
+            let mem = b.platform.flash.0.borrow().mem.clone();
+            assert!(!mem.windows(16).any(|w| w == seed), "cut at {n}: blank, and the seed is gone");
+            blank += 1;
+        }
+        p => panic!("cut at {n}: {p:?}"),
+    });
+    println!("admin setup: {ops} flash operations, a cut at each: {ready} came back set up, {blank} blank");
+    assert!(ops >= 8);
+}
+
+#[test]
+fn an_admin_number_never_signs_two_operations() {
+    let base = {
+        let l = Rc::new(RefCell::new(Ledger::default()));
+        let mut b = boot(Shared::new(), l);
+        setup_admin(&mut b, 1, [6; 32], PIN);
+        b.platform.flash.snapshot()
+    };
+    let owner = Store::open(base.reboot()).unwrap().0.identity().unwrap().owner;
+    let (a, other) = (admin_req(owner, 0xA1), admin_req(owner, 0xB2));
+    let c = winterlock_core::admin::Request { number: 2, ..admin_req(owner, 0xC3) };
+    let flow = |b: &mut TestBoard| {
+        enter_pin(b, PIN);
+        if !alive(b) {
+            return;
+        }
+        request(b, ty::ADMIN_SIGN, 7, &admin_payload(&a));
+        confirm(b);
+        if !alive(b) {
+            return;
+        }
+        // a second operation, so that some cuts come after A's number is durable and A has left
+        b.button(Right);
+        request(b, ty::ADMIN_SIGN, 9, &admin_payload(&c));
+        confirm(b);
+    };
+    let (mut kept, mut free) = (0, 0);
+    let ops = sweep_n("admin sign", &base, 8, flow, |b, n, before| {
+        assert!(b.store.tries() <= 1, "cut at {n}: {} tries", b.store.tries());
+        unlock(b, PIN);
+        let recorded = b.store.admin_op(1).is_some();
+        assert!(before.signatures == 0 || recorded, "cut at {n}: A left, so its number is recorded");
+        // another operation under number 1: refused if A's number made it, signed if not
+        request(b, ty::ADMIN_SIGN, 8, &admin_payload(&other));
+        if answer(b, 8).is_none() {
+            confirm(b);
+        }
+        let f = answer(b, 8).expect("an answer");
+        if recorded {
+            assert_eq!(parse_error(&f.payload).1, winterlock_board::board::NUMBER_USED, "cut at {n}");
+            kept += 1;
+        } else {
+            assert_eq!(f.ty, ty::A_ADMIN_SIGNED, "cut at {n}");
+            free += 1;
+        }
+    });
+    println!("admin sign: {ops} flash operations, a cut at each (8 ways): {kept} kept number 1, {free} left it free");
+    assert!(kept > 0 && free > 0);
 }

@@ -16,7 +16,7 @@ use winterlock_board::{Board, Platform};
 use winterlock_core::keylog::KeyLogStore;
 use winterlock_core::safe::SafeTx;
 use winterlock_core::derive::TreePlace;
-use winterlock_core::{combined, leansphincs_f, owner, phrase, wots};
+use winterlock_core::{admin, combined, leansphincs_f, owner, phrase, wots};
 
 pub const SECTORS: usize = 128; // a 512 KB partition: plenty for the tests, quick to scan
 pub const PIN: &[u8] = &[2, 0, 2, 6];
@@ -69,6 +69,8 @@ pub struct Ledger {
     pub signed: HashMap<([u8; 24], u64), Vec<[u8; 32]>>,
     pub signatures: usize,
     pub certificates: usize,
+    /// The admin operations' digests that left, by number: one operation per number.
+    pub admin: HashMap<u64, Vec<[u8; 32]>>,
 }
 
 impl Ledger {
@@ -78,6 +80,12 @@ impl Ledger {
             h.sort();
             h.dedup();
             assert!(h.len() <= 1, "one-time key {k} of tree {root:02x?} signed {} hashes", h.len());
+        }
+        for (n, digests) in &self.admin {
+            let mut d = digests.clone();
+            d.sort();
+            d.dedup();
+            assert!(d.len() <= 1, "the admin key signed {} operations under number {n}", d.len());
         }
     }
 }
@@ -104,14 +112,20 @@ impl TestPlatform {
     /// the flash already: a board restarted right now would find the key use (or the tree and the
     /// certificate's record).
     fn check_durable(&mut self, f: &Frame) {
-        if f.ty != ty::A_SIGNED && f.ty != ty::A_ENROLLED {
+        if f.ty != ty::A_SIGNED && f.ty != ty::A_ENROLLED && f.ty != ty::A_ADMIN_SIGNED {
             return;
         }
         let flash = self.flash.snapshot();
         let (store, _) = Store::open(flash).expect("the flash opens");
         assert_eq!(store.phase(), Phase::Ready, "a signature left a board whose flash isn't ready");
         let mut l = self.ledger.borrow_mut();
-        if f.ty == ty::A_SIGNED {
+        if f.ty == ty::A_ADMIN_SIGNED {
+            let r = parse_admin_signed(&f.payload);
+            let d = admin::digest(&r.owner, r.number, &r.op);
+            assert_eq!(store.admin_op(r.number), Some(d), "the operation's number is durable before its signature leaves");
+            l.admin.entry(r.number).or_default().push(d);
+            l.signatures += 1;
+        } else if f.ty == ty::A_SIGNED {
             let s = parse_signed(&f.payload);
             let sig = owner::parse_tx_signature_data(&s.data).expect("a transaction signature");
             let o = store.identity().unwrap().owner;
@@ -241,6 +255,32 @@ pub fn parse_identity(p: &[u8]) -> Identity {
     i
 }
 
+/// An ADMIN_SIGNED answer: its length, then the response's CBOR.
+pub fn parse_admin_signed(p: &[u8]) -> admin::Response {
+    let mut r = Reader::new(p);
+    let n = r.u16().unwrap() as usize;
+    let c = r.take(n).unwrap();
+    r.end().unwrap();
+    admin::Response::from_cbor(c).expect("the response parses")
+}
+
+/// An ADMIN_INFO answer: its length, then the admin key's CBOR.
+pub fn parse_admin_info(p: &[u8]) -> admin::AdminKeyInfo {
+    let mut r = Reader::new(p);
+    let n = r.u16().unwrap() as usize;
+    let c = r.take(n).unwrap();
+    r.end().unwrap();
+    admin::AdminKeyInfo::from_cbor(c).expect("the admin key parses")
+}
+
+/// ADMIN_SIGN's payload: the request's CBOR behind its length.
+pub fn admin_payload(req: &admin::Request) -> Vec<u8> {
+    let c = req.to_cbor();
+    let mut w = Writer::new();
+    w.u16(c.len() as u16).bytes(&c);
+    w.0
+}
+
 /// (code, text) of an ERROR answer.
 pub fn parse_error(p: &[u8]) -> (u8, String) {
     let mut r = Reader::new(p);
@@ -293,11 +333,24 @@ pub fn enter_pin(b: &mut TestBoard, pin: &[u8]) {
 
 /// Runs a whole setup through the screens; returns the 24 words read off them.
 pub fn setup(b: &mut TestBoard, id: u16, app_random: [u8; 32], pin: &[u8]) -> Vec<String> {
-    request(b, ty::SETUP, id, &app_random);
+    setup_as(b, id, app_random, pin, false)
+}
+
+/// Runs a whole setup of an admin device through the screens; returns the 12 words.
+pub fn setup_admin(b: &mut TestBoard, id: u16, app_random: [u8; 32], pin: &[u8]) -> Vec<String> {
+    setup_as(b, id, app_random, pin, true)
+}
+
+fn setup_as(b: &mut TestBoard, id: u16, app_random: [u8; 32], pin: &[u8], admin: bool) -> Vec<String> {
+    let mut p = app_random.to_vec();
+    if admin {
+        p.push(1);
+    }
+    request(b, ty::SETUP, id, &p);
     assert_eq!(title(b), "New board");
     b.button(Button::Right);
     let mut words = Vec::new();
-    for _ in 0..6 {
+    for _ in 0..if admin { 3 } else { 6 } {
         assert_eq!(title(b), "Your words");
         let Body::Lines(ls) = &b.screen().body else { panic!() };
         for l in ls {

@@ -1,13 +1,13 @@
 # Board signer
 
-Winterlock's board: an ESP32-WROOM-32 with a 128×64 OLED and two buttons that holds a member's seed and signs every enrolment and confirmation after showing it (docs/notes/signer-app.md, "The board", decision 7). This is its first version, built and tested before the hardware is wired: natively, as screen images, in QEMU, and as a virtual board in the app. **It hasn't run on a board yet.**
+Winterlock's board: an ESP32-WROOM-32 with a 128×64 OLED and two buttons that holds a member's seed and signs every enrolment and confirmation after showing it (docs/notes/signer-app.md, "The board", decision 7). Since 0.2.0 it can be set up as AdminOwner's admin device instead: 12 words, and admin operations only. This is its first version, built and tested before the hardware is wired: natively, as screen images, in QEMU, and as a virtual board in the app. **It hasn't run on a board yet.**
 
 | Path | What it is |
 |---|---|
 | `logic/` | `winterlock-board`: the signer without hardware, `no_std` with `alloc`, on `winterlock-core`. Button events and USB requests in, screens and answers out. Builds natively and for `xtensa-esp32-none-elf`. |
 | `firmware/` | The ESP32 firmware around it: OLED, buttons, flash partition, serial link, both cores, the random number generator. |
 | `wasm/` | The virtual board: `logic/` in WebAssembly for the app (`app/src/board/`), its flash in memory, its randomness from `crypto.getRandomValues`. Bindings only, as `core-wasm/` is for the core. |
-| `tools/` | `board_client.py` (the protocol in Python, stdlib and pyserial), `board_vectors.py` (the Python signer's and `lsfk`'s known answers), `lsfk.py` (`lsfk`, the upstream leanSphincs-f signer, for the member key in these tools), `frame_vectors.py` (the link's known answers from `board_client.py`, for the app's client and `logic/tests/frames.rs`), `qemu_flows.py` (the firmware in QEMU), `qemu_update.py` (a firmware update in QEMU: the storage is kept), `anvil_e2e.py` (end to end on a local chain). |
+| `tools/` | `board_client.py` (the protocol in Python, stdlib and pyserial), `board_vectors.py` (the Python signer's and `lsfk`'s known answers), `lsfk.py` (`lsfk`, the upstream leanSphincs-f signer, for the member key in these tools), `frame_vectors.py` (the link's known answers from `board_client.py`, for the app's client and `logic/tests/frames.rs`), `qemu_flows.py` (the firmware in QEMU), `qemu_admin.py` (the admin device in QEMU, against `logic/tests/vectors/admin.json`), `qemu_update.py` (a firmware update in QEMU: the storage is kept), `anvil_e2e.py` (end to end on a local chain). |
 | `screens/` | `contact-sheet.png`: every screen of every flow; a few screens on their own. |
 | `PROTOCOL.md` | The USB link's frames and messages. |
 
@@ -28,6 +28,7 @@ Winterlock's board: an ESP32-WROOM-32 with a 128×64 OLED and two buttons that h
 
   Then the key log record is written and read back, and only then is the one-time signature made and sent.
 - **The gas key** to the app once unlocked. **Recovery:** the 24 words letter by letter, the checksum checked, a PIN; a recovered board has no key trees and enrols new ones before it signs. **Erase:** from the menu, with a confirmation.
+- **The admin device** (since 0.2.0; SETUP or RECOVER with the role byte 1): the board holds the 12 words of AdminOwner's admin key instead (contracts/src/safe/AdminOwner.sol; formal/owner). Setup, the check of three words, the PIN and recovery are the same, with 12 words on three pages. The 16-byte seed's ERC-8499 root gives the admin key, a leanSphincs-f key made as the member key is (the core's `admin::admin_key`), and its owner is AdminOwner's address for it (`admin::owner_address`). ADMIN_INFO gives what the phone's setup code carries; ADMIN_SIGN takes the phone's request bytes and answers with the phone's response bytes (PROTOCOL.md, "The admin device"). The board shows the owner (first and last 8 hex digits), the operation's number and what it does, with the check code for a slot's new key; once confirmed it records the number and digest in flash, reads them back, and signs on both cores. It signs the same operation again and refuses another under a number it has used, so the admin key signs one operation per number (formal/owner's assumption `Sound`), as far as this board's record goes: a recovered board, or another device with the same words, starts without it. It has no key trees and no gas key, refuses the member's requests, and doesn't make new words for an update.
 
 **The token list** has only addresses checked against the issuer's or the chain's own documentation (2026-11-10, Ethereum and Base on 2026-11-11), with symbol and decimals read on-chain: USDC on Ethereum, Arbitrum One, Base, Ethereum Sepolia and Arbitrum Sepolia (Circle's "USDC contract addresses"), WETH on Ethereum (ethereum.org's "Wrapped Ether"), Arbitrum One (Arbitrum's "Contract addresses") and Base (Base's "Base Contracts"). USDT and ARB are left out: their first-party pages didn't list the addresses.
 
@@ -93,6 +94,8 @@ Write the newer image the way the first one was written, at 0x0: `espflash write
 - **0.1.7** (2026-12-07; ran only in tests, never released) computes the combined owner on WotsVerifierD6 v3, the version of the verifier whose bytes have a machine-checked proof against its specification (`formal/wots-evm`; decisions.md, "2026-12-07: WotsVerifierD6 v3 under the combined owner"). The same seed gives the member key of 0.1.5 and 0.1.6, with another owner and so other key trees; the gas key stays. **An update from 0.1.6 or older keeps the storage but not the owner:** once the PIN is in, the board shows "Older firmware" ("Made by firmware before 0.1.7, for another owner. It signs nothing."). Hold both buttons to erase it; in the app, forget the board, then add it again and recover it from its 24 words, which gives it the new owner. Safes that the earlier owner joined need the new one added.
 - **0.1.8** (2026-12-08) names LeanSphincsFVerifier as the member key's verifier, in its owner and in its certificates, instead of StatelessVerifierAdapter in front of LeanSphincsFAsm: the key verifier whose bytes have a machine-checked proof against its specification (`formal/lsf-evm`; decisions.md, "2026-12-08: LeanSphincsFVerifier, the key verifier under the combined owner"). It agrees with the earlier verifier on every signature the tests try. The owner's code holds its first main key's verifier, so the same seed gives the member key of 0.1.5 to 0.1.7, with another owner and so other key trees; the gas key stays. **An update from 0.1.7 or older keeps the storage but not the owner:** once the PIN is in, the board shows "Older firmware" ("Made by firmware before 0.1.8, for another owner. It signs nothing."). Hold both buttons to erase it; in the app, forget the board, then add it again and recover it from its 24 words, which gives it the new owner. Safes that the earlier owner joined need the new one added.
 
+- **0.2.0** (2026-12-08) adds the admin device of AdminOwner ("What it does"): SETUP's and RECOVER's role byte, ADMIN_INFO, ADMIN_SIGN, the ADMIN record, and level 2 in STATUS (PROTOCOL.md). A member's board works as in 0.1.8, with the same keys and owner and the same frames: **an update from 0.1.8 keeps the storage and the owner.** The setup and erase screens say "your words" where they said "your 24 words". AdminOwner isn't final (core `admin::OWNER_CODE`): when its bytes move, an admin device's owner moves too, and the board shows "Older firmware" ("Set up for an earlier AdminOwner: another owner. It signs nothing."); erased and recovered from its 12 words it gets the new owner.
+
 ## Storage
 
 The partition table (`firmware/partitions.csv`, checked by `build.rs` against the 4 MB flash):
@@ -105,14 +108,15 @@ The partition table (`firmware/partitions.csv`, checked by `build.rs` against th
 
 The firmware reads the table it booted with and refuses to start if `signer` isn't where the build expects.
 
-**The partition is an append-only log of records** (`logic/src/store/`): the seed, the member key with its kept nodes, the PIN's salt and check value, READY; then PIN tries, key trees, certificate records and key uses. Records are never changed in place, so a power cut can only damage the one being written. Each record's 8-byte header holds a value and its complement, written on its own before the rest: programming NOR flash only clears bits, so a torn header can't come out valid, and a valid header gives the exact length to skip a torn body. A CRC-32 covers each record. The whole partition is erased only to wipe the board, starting with the sector that holds the seed, after a WIPE record. At start, anything but a complete setup (FORMAT, SEED, MEMBER, PIN, READY, one after the other) means a setup or an erase that didn't finish, and the board erases itself.
+**The partition is an append-only log of records** (`logic/src/store/`): the seed, the member key with its kept nodes, the PIN's salt and check value, READY; then PIN tries, key trees, certificate records and key uses; on an admin device, the admin key in the member key's place and admin operations instead of trees. Records are never changed in place, so a power cut can only damage the one being written. Each record's 8-byte header holds a value and its complement, written on its own before the rest: programming NOR flash only clears bits, so a torn header can't come out valid, and a valid header gives the exact length to skip a torn body. A CRC-32 covers each record. The whole partition is erased only to wipe the board, starting with the sector that holds the seed, after a WIPE record. At start, anything but a complete setup (FORMAT, SEED, MEMBER, PIN, READY, one after the other) means a setup or an erase that didn't finish, and the board erases itself.
 
 | Record | Bytes |
 |---|---|
-| a complete setup | 16,608 |
+| a complete setup | 16,608 (an admin device's: 16,592) |
 | a key tree (salt, root, 1,024 leaves) | 24,684 |
 | a key use | 124 |
 | a certificate record | 96 |
+| an admin operation (number, digest) | 52 |
 | a PIN try, a right PIN | 12 each |
 
 So the partition holds, for example, 40 trees with 12,000 signatures. When it is full the board says so and makes no new tree or signature. The last 8 KB are kept for PIN tries (341 unlocks) and the WIPE record, so a full board still unlocks and erases; erasing and recovering starts it afresh (and costs new trees).
@@ -144,11 +148,12 @@ cargo build --release --features test-hooks  # the QEMU build
 # QEMU and the Python client (the signer's virtualenv for the checks; LSFK=<lsfk>, which
 # signer/tools/lsfk_vectors.py says how to build, for the leanSphincs-f member key)
 python -I ../tools/qemu_flows.py target/images/winterlock-board-test-qemu.bin target/images/winterlock-board-qemu.bin
+python -I ../tools/qemu_admin.py target/images/winterlock-board-test-qemu.bin                      # the admin device (no lsfk needed)
 python -I ../tools/qemu_update.py <an earlier test image> target/images/winterlock-board-test-qemu.bin   # an update keeps the storage
 python -I ../tools/anvil_e2e.py target/images/winterlock-board-test-qemu.bin   # needs anvil and Safe v1.4.1's build
 ```
 
-The vectors: `signer/.venv/bin/python -I hardware/board-signer/tools/board_vectors.py` writes `logic/tests/vectors/board_flows.json`; `python3 -I hardware/board-signer/tools/frame_vectors.py` writes `logic/tests/vectors/frames.json`.
+The vectors: `signer/.venv/bin/python -I hardware/board-signer/tools/board_vectors.py` writes `logic/tests/vectors/board_flows.json`; `python3 -I hardware/board-signer/tools/frame_vectors.py` writes `logic/tests/vectors/frames.json` (its `admin` part: the role byte and the admin requests); `UPDATE_VECTORS=1 cargo test --release --test admin` writes `logic/tests/vectors/admin.json` from the core's admin module (the admin device's key, owner and responses for fixed 12 words), which moves whenever AdminOwner's bytes do.
 
 **The virtual board** is built with the app's WebAssembly (`cd app && npm run wasm`, which runs `cargo build --release --target wasm32-unknown-unknown` in `wasm/` and wasm-bindgen 0.2.130); the app's tests run it (app/README.md, "Test").
 

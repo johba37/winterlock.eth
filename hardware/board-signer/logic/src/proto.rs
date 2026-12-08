@@ -18,14 +18,20 @@ use alloc::string::String;
 use alloc::vec::Vec;
 
 use winterlock_core::U256;
+use winterlock_core::admin;
 use winterlock_core::safe::{Operation, SafeTx};
 
 use crate::crc::{crc16, crc32};
+use crate::store::Role;
 #[cfg(feature = "test-hooks")]
 use crate::input::Button;
 
 pub const MAGIC: [u8; 4] = [0xA5, b'W', b'L', 0x5A];
 pub const VERSION: u8 = 1;
+/// STATUS's first byte: the messages the board knows. 1 up to 0.1.8; 2 from 0.2.0, which adds the
+/// admin device (SETUP's and RECOVER's role byte, ADMIN_INFO, ADMIN_SIGN). Frames stay at
+/// [`VERSION`] 1, so an app that knows only level 1 still talks to it.
+pub const LEVEL: u8 = 2;
 pub const HEADER: usize = 12;
 pub const MAX_PAYLOAD: usize = 16 * 1024;
 /// A frame's bytes around its payload.
@@ -41,6 +47,8 @@ pub mod ty {
     pub const ENROL: u8 = 0x06;
     pub const SIGN: u8 = 0x07;
     pub const CANCEL: u8 = 0x08;
+    pub const ADMIN_INFO: u8 = 0x09;
+    pub const ADMIN_SIGN: u8 = 0x0A;
     /// Test builds only: button events, as if pressed (feature `test-hooks`).
     #[cfg(feature = "test-hooks")]
     pub const TEST_BUTTONS: u8 = 0x70;
@@ -62,6 +70,8 @@ pub mod ty {
     pub const A_ENROLLED: u8 = 0x86;
     pub const A_SIGNED: u8 = 0x87;
     pub const A_DONE: u8 = 0x88;
+    pub const A_ADMIN_INFO: u8 = 0x89;
+    pub const A_ADMIN_SIGNED: u8 = 0x8A;
     pub const A_ERROR: u8 = 0x8F;
     /// The board started (id 0).
     pub const EV_BOOTED: u8 = 0xA0;
@@ -258,12 +268,28 @@ impl<'a> Reader<'a> {
         Ok(u64::from_be_bytes(self.arr()?))
     }
 
+    pub fn is_empty(&self) -> bool {
+        self.b.is_empty()
+    }
+
     pub fn end(&self) -> Result<(), Fail> {
         if self.b.is_empty() { Ok(()) } else { Err(BAD) }
     }
 }
 
 const BAD: Fail = Fail::new(Code::BadPayload, "the request's fields don't parse");
+
+/// A role byte, if one is left: SETUP's and RECOVER's, missing for a member's board (level 1).
+fn role(r: &mut Reader) -> Result<Role, Fail> {
+    if r.is_empty() {
+        return Ok(Role::Member);
+    }
+    match r.u8()? {
+        0 => Ok(Role::Member),
+        1 => Ok(Role::Admin),
+        _ => Err(Fail::new(Code::BadPayload, "a role is 0 (member) or 1 (admin)")),
+    }
+}
 
 /// The app's SafeTx encoding (as core-wasm's): to (20) | value (32) | operation (1) |
 /// safeTxGas (32) | baseGas (32) | gasPrice (32) | gasToken (20) | refundReceiver (20) |
@@ -320,13 +346,15 @@ pub struct SignRequest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
     Status,
-    Setup { app_random: [u8; 32] },
-    Recover,
+    Setup { app_random: [u8; 32], role: Role },
+    Recover { role: Role },
     GasKey,
     Trees,
     Enrol { chain: u64, safe: [u8; 20], start: u64 },
     Sign(SignRequest),
     Cancel,
+    AdminInfo,
+    AdminSign(admin::Request),
     #[cfg(feature = "test-hooks")]
     TestButtons(Vec<Button>),
     #[cfg(feature = "test-hooks")]
@@ -337,8 +365,8 @@ pub fn parse_request(ty: u8, payload: &[u8]) -> Result<Request, Fail> {
     let mut r = Reader::new(payload);
     let req = match ty {
         ty::STATUS => Request::Status,
-        ty::SETUP => Request::Setup { app_random: r.arr()? },
-        ty::RECOVER => Request::Recover,
+        ty::SETUP => Request::Setup { app_random: r.arr()?, role: role(&mut r)? },
+        ty::RECOVER => Request::Recover { role: role(&mut r)? },
         ty::GAS_KEY => Request::GasKey,
         ty::TREES => Request::Trees,
         ty::ENROL => Request::Enrol { chain: r.u64()?, safe: r.arr()?, start: r.u64()? },
@@ -353,6 +381,12 @@ pub fn parse_request(ty: u8, payload: &[u8]) -> Result<Request, Fail> {
             Request::Sign(SignRequest { chain, safe, root, tx, parent })
         }
         ty::CANCEL => Request::Cancel,
+        ty::ADMIN_INFO => Request::AdminInfo,
+        ty::ADMIN_SIGN => {
+            let n = r.u16()? as usize;
+            let b = r.take(n)?;
+            Request::AdminSign(admin::Request::from_cbor(b).map_err(|_| Fail::new(Code::BadPayload, "the admin request doesn't parse"))?)
+        }
         #[cfg(feature = "test-hooks")]
         ty::TEST_BUTTONS => {
             let mut evs = Vec::new();
@@ -488,6 +522,29 @@ mod tests {
         let mut short = w.0.clone();
         short.pop();
         assert!(parse_request(ty::SIGN, &short).is_err());
+        // the role byte: missing is a member's board (level 1's frames), 1 an admin device
+        assert_eq!(parse_request(ty::SETUP, &[7; 32]), Ok(Request::Setup { app_random: [7; 32], role: Role::Member }));
+        let mut p = [7u8; 33];
+        p[32] = 1;
+        assert_eq!(parse_request(ty::SETUP, &p), Ok(Request::Setup { app_random: [7; 32], role: Role::Admin }));
+        p[32] = 2;
+        assert_eq!(parse_request(ty::SETUP, &p).unwrap_err().code, Code::BadPayload);
+        assert_eq!(parse_request(ty::RECOVER, b""), Ok(Request::Recover { role: Role::Member }));
+        assert_eq!(parse_request(ty::RECOVER, &[1]), Ok(Request::Recover { role: Role::Admin }));
+        assert!(parse_request(ty::RECOVER, &[1, 0]).is_err());
+        // an admin request: its CBOR behind a length
+        let req = admin::Request { owner: [3; 20], number: 4, ask: admin::Ask::Op(admin::Op::Set { slot: 1, key: admin::KeyRef::f([5; 32]) }) };
+        let c = req.to_cbor();
+        let mut w = Writer::new();
+        w.u16(c.len() as u16).bytes(&c);
+        assert_eq!(parse_request(ty::ADMIN_SIGN, &w.0), Ok(Request::AdminSign(req)));
+        w.0.push(0);
+        assert!(parse_request(ty::ADMIN_SIGN, &w.0).is_err());
+        let bad = admin::Request { number: 0, ..req }.to_cbor();
+        let mut w = Writer::new();
+        w.u16(bad.len() as u16).bytes(&bad);
+        assert_eq!(parse_request(ty::ADMIN_SIGN, &w.0).unwrap_err().text, "the admin request doesn't parse");
+        assert_eq!(parse_request(ty::ADMIN_INFO, b""), Ok(Request::AdminInfo));
     }
 
     /// Without the test hooks, their message types are unknown: the release image can't take
