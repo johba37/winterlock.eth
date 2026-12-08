@@ -144,6 +144,13 @@ contract LeanSphincsFVerifierTest is Test {
         console.log("cases", n);
     }
 
+    /// The bytes formal/lsf-evm lifts (formal/lsf/LeanSphincsFVerifier.runtime.hex, the SHA-256 in its scripts/lift.sh)
+    /// are the bytes this contract compiles to. A change to the contract fails here until the hex, the certificate and
+    /// the proofs are redone.
+    function test_runtimeIsTheLiftedBytes() public view {
+        assertEq(sha256(ours.code), 0x05fa45fe871952800d0cbc4605841f7e8d261c40700507c3e3c45a9a6473e1e7);
+    }
+
     function test_gas() public view {
         for (uint256 i; i < vectors.length; ++i) {
             (bool a, uint256 gOurs) = _valid(ours, _data(vectors[i]));
