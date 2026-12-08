@@ -73,12 +73,16 @@ export function answers(read: AnswerRead, owner: Hex, number: number, op: OpReco
   if (read.owner.toLowerCase() !== owner.toLowerCase()) return 'This answer is for another owner.'
   if (read.number !== String(number)) return `This answer is for operation ${read.number}, not ${number}.`
   if (!read.signature.valid) return 'The admin key’s signature in this answer doesn’t hold.'
+  const sameKey = (k: KeyRef) => read.op.key?.toLowerCase() === k.key.toLowerCase() && read.op.verifier?.toLowerCase() === k.verifier.toLowerCase()
   const same =
     read.op.kind === op.kind &&
-    (op.kind === 'update'
-      ? read.op.key?.toLowerCase() === op.key.key.toLowerCase() && read.op.reset === op.reset
-      : read.op.slot === op.slot && (op.kind === 'empty' || read.op.key?.toLowerCase() === op.key.key.toLowerCase()))
+    (op.kind === 'update' ? sameKey(op.key) && read.op.reset === op.reset : read.op.slot === op.slot && (op.kind === 'empty' || sameKey(op.key)))
   return same ? null : 'This answer is for another operation.'
+}
+
+/** A request's CBOR, for the board (ADMIN_SIGN): the bytes inside its QR text, checked. */
+export async function requestCbor(text: string): Promise<Uint8Array> {
+  return (await adminWasm()).requestCbor(text)
 }
 
 /** A setup code from its text (phone) or its bytes (board), read and checked. */

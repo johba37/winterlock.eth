@@ -14,9 +14,13 @@
 import { useEffect, useState } from 'preact/hooks'
 import { bytesToHex, getAddress, hexToBytes } from 'viem'
 import { useApp } from '../app'
-import { type AnswerReader as Reader, AnswerReader, addressParts, answers, readAdminKey, requestText } from '../lib/admin'
+import { ADMIN_LEVEL } from '../board/client'
+import { choosePort, serialSupported } from '../board/serial'
+import { link, useLink } from '../board/link'
+import { type AnswerCall, type AnswerRead, type AnswerReader as Reader, AnswerReader, addressParts, answers, boardAnswer, readAdminKey, requestCbor, requestText } from '../lib/admin'
 import { readOwner, sameKey } from '../lib/admin-chain'
 import { ctxFor, short } from '../lib/chain'
+import { persist } from '../lib/platform'
 import { enabledChains } from '../lib/chains'
 import { ADMIN_KEYS, type AdminDevice, type AdminDeviceRecord, type Hex, type KeyRef, type OpRecord, ops, putOp, putSetting, setting, writeStrict } from '../lib/db'
 import { ErrorLine, Panel, Progress, Qr, Screen, go, useAction } from '../ui'
@@ -72,11 +76,13 @@ export function ChooseAdminDevice() {
         <button type="button" data-testid="admin-phone" onClick={() => choose('phone')}>
           An old phone with the Winterlock admin app
         </button>
-        <button type="button" class="secondary" data-testid="admin-board" disabled>
+        <button type="button" class="secondary" data-testid="admin-board" onClick={() => choose('board')}>
           The Winterlock board, over USB
         </button>
       </div>
-      <p class="muted small">The phone and this browser talk through QR codes: one code to the phone, an animated code back. The board needs its next firmware (0.2.0), which isn’t out yet.</p>
+      <p class="muted small">
+        The phone and this browser talk through QR codes: one code to the phone, an animated code back. The board talks over its USB cable and needs firmware 0.2.0 or newer. It keeps nothing but your 12 words, and shows each operation before it signs.
+      </p>
     </Screen>
   )
 }
@@ -103,15 +109,20 @@ export function ReadAdminKey() {
     return true
   }
 
+  const [device, setDevice] = useState<AdminDevice | null>(null)
+  useEffect(() => {
+    pending(env.db).then((p) => setDevice(p?.adminDevice ?? 'phone'))
+  }, [])
+
   async function next() {
-    const p = await pending(env.db)
-    await putSetting(env.db, PENDING, { adminDevice: p?.adminDevice ?? 'phone', firstAdmin: read!.firstAdmin, owner: read!.owner } satisfies PendingSetup)
+    await putSetting(env.db, PENDING, { adminDevice: device ?? 'phone', firstAdmin: read!.firstAdmin, owner: read!.owner } satisfies PendingSetup)
     go('/setup/pair')
   }
 
   return (
     <Screen title="Read your admin key" back="/setup" testid="setup-key">
-      {!read ? (
+      {!read && device === 'board' && <BoardKey onRead={setRead} />}
+      {!read && device === 'phone' ? (
         <>
           <Panel>
             <p>On the phone, open the Winterlock admin app. Make your 12 words there and write them down, or enter the ones you have. Then it shows a setup code.</p>
@@ -119,12 +130,12 @@ export function ReadAdminKey() {
           <CodeReader what="its setup code" onText={onText} testid="key-reader" />
           <ErrorLine error={error} />
         </>
-      ) : (
+      ) : !read ? null : (
         <>
           <Panel title="Your owner" tone="ok" testid="owner-read">
             <OwnerAddress address={read.owner} />
             <p>
-              <strong>Write down the first 8 and the last 8 characters</strong> in bold. The phone shows the same. When your Safe’s other owners add your owner, compare these 16 characters with the address their wallet shows.
+              <strong>Write down the first 8 and the last 8 characters</strong> in bold. The {device === 'board' ? 'board' : 'phone'} shows the same. When your Safe’s other owners add your owner, compare these 16 characters with the address their wallet shows.
             </p>
             <p class="muted small">The same address on every chain: it follows from your words alone.</p>
           </Panel>
@@ -132,13 +143,119 @@ export function ReadAdminKey() {
             <button type="button" data-testid="key-next" onClick={next}>
               I wrote them down
             </button>
-            <button type="button" class="secondary" onClick={() => setRead(null)}>
-              Read another code
-            </button>
+            {device === 'phone' && (
+              <button type="button" class="secondary" onClick={() => setRead(null)}>
+                Read another code
+              </button>
+            )}
           </div>
         </>
       )}
     </Screen>
+  )
+}
+
+/** The board as the admin device: connected, set up or recovered with 12 words if blank, unlocked;
+ * then its admin key, read as the phone's setup code is. */
+function BoardKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex }): void }) {
+  const s = useLink()
+  const act = useAction()
+  const st = s.phase === 'connected' ? s.status : null
+  const [all, setAll] = useState(false)
+
+  async function connectTo(kind: 'serial' | 'virtual') {
+    await persist()
+    await act.run(async () => {
+      if (kind === 'virtual') await link.connectVirtual()
+      else await link.connectSerial(await choosePort(all))
+    })
+  }
+
+  async function readKey() {
+    const r = await act.run(async () => {
+      const k = await readAdminKey(await link.need().adminInfo())
+      if (!k.ownerMatches) throw new Error('The owner the board names doesn’t follow from its admin key: don’t use it.')
+      return { firstAdmin: { verifier: k.verifier, key: k.key }, owner: getAddress(k.owner) }
+    })
+    if (r) props.onRead(r)
+  }
+
+  async function begin(what: 'setup' | 'recover') {
+    await act.run(async (step, signal) => {
+      const c = link.need()
+      if (what === 'setup') {
+        step('Follow the board. It shows 12 words, four a page: write them on paper, in order. Then it asks for three of them, and for a PIN of 4 to 8 digits, twice')
+        await c.setup(crypto.getRandomValues(new Uint8Array(32)), { signal }, 'admin')
+      } else {
+        step('Follow the board. Enter your 12 words on it, letter by letter (four letters pick a word), then a new PIN twice')
+        await c.recover({ signal }, 'admin')
+      }
+    })
+    await link.refresh()
+  }
+
+  // an unlocked admin device: its key, once
+  useEffect(() => {
+    if (st?.state === 'unlocked' && st.admin && st.protocol >= ADMIN_LEVEL && !act.busy && !act.error) void readKey()
+  }, [st?.state, st?.admin])
+
+  if (s.phase !== 'connected')
+    return (
+      <>
+        <Panel>
+          <p>Connect the board by its USB cable, in an up-to-date Chrome, Edge or Brave on a computer.</p>
+        </Panel>
+        <div class="actions">
+          <button type="button" data-testid="connect-usb" disabled={!serialSupported() || act.busy} onClick={() => connectTo('serial')}>
+            Connect the board
+          </button>
+          <label class="small row-label">
+            <input type="checkbox" checked={all} onChange={(e) => setAll((e.target as HTMLInputElement).checked)} /> Show all serial ports (if your board’s USB chip isn’t listed)
+          </label>
+          {__VIRTUAL_BOARD__ && (
+            <button type="button" class="secondary" data-testid="connect-virtual" disabled={act.busy} onClick={() => connectTo('virtual')}>
+              Use the virtual board (development)
+            </button>
+          )}
+        </div>
+        <ErrorLine error={act.error} />
+      </>
+    )
+  if (!st) return <p class="muted">Reading the board…</p>
+  const old = st.protocol < ADMIN_LEVEL
+  return (
+    <Panel title="Your board" testid="board-admin-state" tone={old || (st.state === 'unlocked' && !st.admin) || st.state === 'damaged' ? 'warn' : 'plain'}>
+      {old && <p data-testid="board-old">This board runs firmware {st.version}, which can’t be an admin device. Update it to 0.2.0 or newer.</p>}
+      {!old && st.state === 'blank' && <p>A new or erased board. Set it up as your admin device to make 12 new words, or recover your 12 words on it.</p>}
+      {!old && st.state === 'locked' && <p data-testid="enter-pin">Enter your PIN on the board: left and right change the digit, both held take it.</p>}
+      {!old && st.state === 'damaged' && <p>Its storage is damaged: it signs nothing. Erase it from its menu (hold both buttons), then recover your 12 words on it.</p>}
+      {!old && st.state === 'unlocked' && !st.admin && (
+        <p data-testid="board-member">This board is set up as a member’s board, with 24 words. To use it as your admin device, erase it from its menu (hold both buttons), then set it up again here.</p>
+      )}
+      {!old && st.state === 'unlocked' && st.admin && <p>Reading the board’s admin key…</p>}
+      <ErrorLine error={act.error} />
+      {act.busy ? (
+        <Progress step={act.step} started={act.started} onCancel={act.cancel} />
+      ) : (
+        <div class="actions">
+          {!old && st.state === 'blank' && (
+            <>
+              <button type="button" data-testid="board-setup" onClick={() => begin('setup')}>
+                Set it up as my admin device
+              </button>
+              <button type="button" class="secondary" data-testid="board-recover" onClick={() => begin('recover')}>
+                Recover my 12 words on it
+              </button>
+            </>
+          )}
+          {!old && st.state === 'unlocked' && st.admin && act.error && (
+            <button type="button" onClick={readKey}>
+              Read it again
+            </button>
+          )}
+        </div>
+      )}
+    </Panel>
   )
 }
 
@@ -216,12 +333,11 @@ export function PairDevice() {
     return true
   }
 
-  async function finish() {
+  async function finish(got: { read: AnswerRead; call: AnswerCall } = { read: reader!.read(), call: reader!.call() }) {
     setAnswerError(null)
-    const read = reader!.read()
+    const { read, call } = got
     const wrong = answers(read, p!.owner!, op!.number, op!.op)
     if (wrong) throw new Error(wrong)
-    const call = reader!.call()
     if (!sameKey(call.signer, p!.signer)) throw new Error('This answer is signed by another admin key than your owner’s: other words?')
     await putOp(env.db, { ...op!, signer: call.signer, call: call.call, at: Date.now() })
     const dev: AdminDeviceRecord = {
@@ -244,11 +360,39 @@ export function PairDevice() {
     go('/')
   }
 
+  const board = useAction()
+  async function signOnBoard() {
+    await board.run(async (step, signal) => {
+      step(`Check on the board: operation ${op!.number}, slot ${p!.slot}, and the check code below. Then hold both buttons`)
+      // the board's refusals come as it says them (BoardError)
+      const cbor = await link.need().adminSign(await requestCbor(op!.request), { signal })
+      await finish(await boardAnswer(cbor))
+    })
+  }
+
   return (
     <Screen title="Pair this browser" back="/setup/key" testid="setup-pair">
       <Progress step={act.step} started={act.started} />
       <ErrorLine error={act.error} />
-      {p && op && (
+      {p && op && p.adminDevice === 'board' && (
+        <Panel title={`Operation ${op.number}: slot ${p.slot} holds this browser’s key`} testid="board-sign-panel">
+          <p>
+            The board shows the operation and these words for this browser’s key. <strong>Check that they are the same:</strong>
+          </p>
+          <p class="check-code" data-testid="check-code">
+            {code}
+          </p>
+          <ErrorLine error={board.error} />
+          {board.busy ? (
+            <Progress step={board.step} started={board.started} onCancel={board.cancel} />
+          ) : (
+            <button type="button" data-testid="board-sign" onClick={signOnBoard}>
+              Sign it on the board
+            </button>
+          )}
+        </Panel>
+      )}
+      {p && op && p.adminDevice === 'phone' && (
         <>
           <Panel title={`Operation ${op.number}: slot ${p.slot} holds this browser’s key`}>
             <p>Open “Sign a request” in the admin app and scan this code.</p>

@@ -49,6 +49,14 @@ pub fn make_request(owner: &str, number: &str, kind: &str, slot: u8, verifier: &
     Ok(ur::ur::encode(&cbor, &ur::Type::Custom(REQUEST_TYPE)).to_uppercase())
 }
 
+/// A request's CBOR from its QR text, as a board takes it (ADMIN_SIGN): the same bytes the phone
+/// reads, checked as the phone checks them.
+pub fn request_cbor(text: &str) -> R<Vec<u8>> {
+    let cbor = single_part(text, REQUEST_TYPE)?;
+    admin::Request::from_cbor(&cbor).map_err(|e| e.to_string())?;
+    Ok(cbor)
+}
+
 /// The pairing check code the phone shows for a slot that gets `key`.
 pub fn check_code(owner: &str, slot: u8, key: &str) -> R<String> {
     Ok(phrase::check_code_text(&bytes::<20>(owner, "the owner")?, slot, &bytes::<32>(key, "the key")?))
@@ -238,6 +246,11 @@ pub fn make_request_js(owner: &str, number: &str, kind: &str, slot: u8, verifier
     js(make_request(owner, number, kind, slot, verifier, key, reset))
 }
 
+#[wasm_bindgen(js_name = requestCbor)]
+pub fn request_cbor_js(text: &str) -> Result<Vec<u8>, JsError> {
+    request_cbor(text).map_err(|e| JsError::new(&e))
+}
+
 #[wasm_bindgen(js_name = checkCode)]
 pub fn check_code_js(owner: &str, slot: u8, key: &str) -> Result<String, JsError> {
     js(check_code(owner, slot, key))
@@ -331,6 +344,11 @@ mod tests {
         assert!(make_request(&owner, "16777216", "new-words", 0, "", "", true).is_err());
         assert_eq!(admin::Request::from_cbor(&single_part(&words, REQUEST_TYPE).unwrap()).unwrap().ask, Ask::UpdateToNewWords { reset: true });
         assert_eq!(check_code(&owner, 3, &key).unwrap(), phrase::check_code_text(&[0x11; 20], 3, &[0x42; 32]));
+        // a board takes the request's bytes: the CBOR inside the code, upper or lower case
+        let want = admin::Request { owner: [0x11; 20], number: 9, ask: Ask::Op(Op::Set { slot: 3, key: KeyRef::f([0x42; 32]) }) }.to_cbor();
+        assert_eq!(request_cbor(&text).unwrap(), want);
+        assert_eq!(request_cbor(&text.to_lowercase()).unwrap(), want);
+        assert!(request_cbor("UR:WINTERLOCK-ADMIN-KEY/AEAE").is_err());
     }
 
     /// What the phone would show, as text, to try the page without a phone: its setup code, a

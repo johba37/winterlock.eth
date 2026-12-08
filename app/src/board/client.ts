@@ -9,7 +9,11 @@
 // finishes the job and answers with its result, cancelled or not.
 //
 // While the board computes it doesn't read the port, and bytes sent then may be lost: the short
-// requests (STATUS, GAS_KEY, TREES, CANCEL) are retried after a timeout.
+// requests (STATUS, GAS_KEY, TREES, ADMIN_INFO, CANCEL) are retried after a timeout.
+//
+// Since firmware 0.2.0 (STATUS level 2) a board is either a member's or AdminOwner's admin device:
+// SETUP and RECOVER take the role as a last byte; ADMIN_INFO and ADMIN_SIGN carry the same CBOR as
+// the admin phone's codes (core admin::AdminKeyInfo, Request, Response).
 
 import { type Address, type Hex, getAddress, toHex } from 'viem'
 import { Deframer, type Frame, Reader, T, Writer, encode } from './frame'
@@ -69,13 +73,22 @@ export class BoardError extends Error {
 export type BoardState = 'blank' | 'locked' | 'unlocked' | 'damaged'
 const STATES: BoardState[] = ['blank', 'locked', 'unlocked', 'damaged']
 
+/** What a board is set up as: a member's signer (24 words) or AdminOwner's admin device (12 words). */
+export type BoardRole = 'member' | 'admin'
+
+/** The first STATUS level with the admin device's messages (firmware 0.2.0). */
+export const ADMIN_LEVEL = 2
+
 export interface BoardStatus {
+  /** the level: 1 up to firmware 0.1.8, 2 from 0.2.0 (the admin device's messages) */
   protocol: number
   version: string
   state: BoardState
   busy: boolean
   testHooks: boolean
   recovered: boolean
+  /** set up as an admin device: memberKey and owner are then the admin key and its AdminOwner */
+  admin: boolean
   /** null while blank */
   memberKey: Hex | null
   owner: Address | null
@@ -156,6 +169,7 @@ export function parseStatus(p: Uint8Array): BoardStatus {
     busy,
     testHooks: (flags & 1) !== 0,
     recovered: (flags & 2) !== 0,
+    admin: (flags & 4) !== 0,
     memberKey: isZero(mk) ? null : hex(mk),
     owner: isZero(owner) ? null : getAddress(hex(owner)),
     trees: r.u16(),
@@ -209,6 +223,26 @@ export function parseSigned(p: Uint8Array): Signed {
   const data = r.take(r.u16())
   r.end()
   return { slot, keyIndex, hash, data }
+}
+
+/** ADMIN_INFO's and ADMIN_SIGNED's payload: a length (2), then that many bytes of CBOR. */
+export function parseSized(p: Uint8Array): Uint8Array {
+  const r = new Reader(p)
+  const out = r.take(r.u16())
+  r.end()
+  return out
+}
+
+/** ADMIN_SIGN's payload: the request's CBOR with its length. */
+export function adminSignPayload(cbor: Uint8Array): Uint8Array {
+  if (cbor.length > 0xffff) throw new Error('an admin request is at most 65,535 bytes')
+  return new Writer().u16(cbor.length).bytes(cbor).out()
+}
+
+/** SETUP's payload: the app's randomness, and for an admin device the role byte. */
+export function setupPayload(appRandom: Uint8Array, role: BoardRole = 'member'): Uint8Array {
+  if (appRandom.length !== 32) throw new Error('the app’s randomness is 32 bytes')
+  return role === 'admin' ? new Writer().bytes(appRandom).u8(1).out() : appRandom
 }
 
 export function parseError(p: Uint8Array): { code: number; text: string } {
@@ -421,15 +455,26 @@ export class BoardClient {
     return parseStatus((await this.short(T.STATUS, new Uint8Array(), T.A_STATUS)).payload)
   }
 
-  /** Setup on the board, with the app's 32 random bytes; the member goes through it on the board. */
-  async setup(appRandom: Uint8Array, w: Waiting = {}): Promise<Identity> {
-    if (appRandom.length !== 32) throw new Error('the app’s randomness is 32 bytes')
-    return parseIdentity((await this.request(T.SETUP, appRandom, T.A_IDENTITY, w)).payload)
+  /** Setup on the board, with the app's 32 random bytes; the member goes through it on the board. As
+   * an admin device (firmware 0.2.0): 12 words, and the identity is the admin key and its AdminOwner. */
+  async setup(appRandom: Uint8Array, w: Waiting = {}, role: BoardRole = 'member'): Promise<Identity> {
+    return parseIdentity((await this.request(T.SETUP, setupPayload(appRandom, role), T.A_IDENTITY, w)).payload)
   }
 
-  /** Recovery: the member enters the 24 words and a PIN on the board. */
-  async recover(w: Waiting = {}): Promise<Identity> {
-    return parseIdentity((await this.request(T.RECOVER, new Uint8Array(), T.A_IDENTITY, w)).payload)
+  /** Recovery: the member enters the 24 words (12 for an admin device) and a PIN on the board. */
+  async recover(w: Waiting = {}, role: BoardRole = 'member'): Promise<Identity> {
+    return parseIdentity((await this.request(T.RECOVER, role === 'admin' ? Uint8Array.of(1) : new Uint8Array(), T.A_IDENTITY, w)).payload)
+  }
+
+  /** An admin device's key: core admin::AdminKeyInfo's CBOR, as the phone's setup code carries it. */
+  async adminInfo(): Promise<Uint8Array> {
+    return parseSized((await this.short(T.ADMIN_INFO, new Uint8Array(), T.A_ADMIN_INFO)).payload)
+  }
+
+  /** An admin request (core admin::Request's CBOR), signed once the member confirms on the board:
+   * the response's CBOR (admin::Response). */
+  async adminSign(request: Uint8Array, w: Waiting = {}): Promise<Uint8Array> {
+    return parseSized((await this.request(T.ADMIN_SIGN, adminSignPayload(request), T.A_ADMIN_SIGNED, w)).payload)
   }
 
   /** The gas account's private key (unlocked boards only). */
