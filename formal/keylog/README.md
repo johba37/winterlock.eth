@@ -117,8 +117,9 @@ same operation; `putOp` checks the moved-over records too, so the upgrade frees 
 
 - **The mapping.** The table above says how each signer behaves, and `Flash.lean` how `log.rs` scans and appends.
   That is from reading the code, not proved.
-- **The erase, and faults behind the append position.** `Flash.lean` has no erase: `Log::wipe`, and `Store::open`
-  formatting a partition whose first sector is blank, are left to the power-cut tests. And it lets a failed write
+- **The erase, and faults behind the append position.** `Flash.lean` has no erase: `Log::wipe`, and `Store::open` on
+  a partition whose first sector is blank (it finishes an erase cut short, #19, or formats an empty partition), are
+  left to the power-cut tests. And it lets a failed write
   change words at or after the append position only; a fault that changes words written before (a bit that flips in
   an old record) is outside it.
 - **One log per key.** A tree's keys are used through one log. A copied log, a backup restored over a newer log, or
