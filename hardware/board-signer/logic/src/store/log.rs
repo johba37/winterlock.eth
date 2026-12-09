@@ -315,6 +315,12 @@ impl<F: NorFlash> Log<F> {
         Ok(at)
     }
 
+    /// Whether the whole partition is blank: nothing was ever written, or an erase finished.
+    pub fn all_blank(&mut self) -> Result<bool, LogError> {
+        let size = self.size;
+        self.blank(0, size)
+    }
+
     /// Erases the partition: the first sector first (it holds the seed), then every sector that
     /// isn't blank. Afterwards the log is empty and takes records again; an erase that fails
     /// leaves it stopped.
