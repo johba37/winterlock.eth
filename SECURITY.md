@@ -24,9 +24,14 @@ A useful report says:
 ## Scope
 
 **In scope:**
-- **Contracts** in `contracts/src/`: the WOTS verifier, the Safe owner (`WinterlockOwner`) and its factory, and the Kernel validator. This includes how they use the vendored leanSphincs-keccak verifier. A flaw in that verifier itself is also welcome here; we'll coordinate with its upstream author.
+- **Contracts** in `contracts/src/`:
+  - the current ones: the owner `AdminOwner` with each person's proxy (`contracts/script/DeployAdminOwner.s.sol`), the one-time verifier `WotsVerifierD6` and the key verifier `LeanSphincsFVerifier`;
+  - the earlier ones still on Sepolia: the owners `WinterlockOwner` and `CombinedOwner` with their factories, the earlier verifiers, and the Kernel validator.
+
+  This includes how they use the vendored leanSphincs-keccak verifier. A flaw in that verifier itself is also welcome here; we'll coordinate with its upstream author.
 - **The construction,** as described in [docs/decisions.md](docs/decisions.md): parameters, tweaks, nonce binding, certificates, and the wrapping of ERC-1271 messages.
-- **The signer** in `signer/`: key derivation, the key log, device binding, moves and recovery, the Safe and WalletConnect handling, and what it shows before it signs.
+- **The signers:** the browser extension (`app/`), the board (`hardware/board-signer/`), the admin phone app (`android/`) and the Python signer (`signer/`). This covers key derivation, the key logs, device binding, recovery, the handling of Safe transactions and of dapps, and what each shows before it signs.
+- **The relayer** (`relayer/`).
 - **The landing page** (`index.html`).
 
 **Especially wanted:**
@@ -34,6 +39,8 @@ A useful report says:
 - a signature that verifies for the wrong Safe, chain, nonce or message
 - the signer signing something it didn't show or didn't compute itself
 - a lost, copied or rolled-back device undoing a restore or reusing a key
+
+For each of these, [docs/claims.md](docs/claims.md) says what is proved, what is tested, what is assumed, and what nothing covers yet.
 
 **Out of scope:**
 - **Other projects:** Safe's contracts, Transaction Service and app; ZeroDev Kernel; WalletConnect and Reown; bundlers. Please report those to their projects, unless Winterlock's use of them makes things worse.
