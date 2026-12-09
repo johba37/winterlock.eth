@@ -77,12 +77,20 @@ async function fetchImage(image) {
   return data;
 }
 
+// The port couldn't be opened: another program holds it. Chrome says "Failed to execute 'open' on
+// 'SerialPort': Failed to open serial port." (or "The port is already open."). esptool-js opens the
+// port inside main(), so this shows at the connect stage, not when the port is chosen (#31).
+export function portInUse(e) {
+  const msg = (e && e.message) || String(e);
+  return /Failed to execute 'open'|Failed to open serial port|port is already open/i.test(msg);
+}
+
 // What the browser or the loader said, in words for this page
-function explain(e, stage) {
+export function explain(e, stage) {
   const msg = (e && e.message) || String(e);
   if (e && e.name === "NotFoundError") return "No port was chosen. Nothing was written.";
-  if (stage === "open" && /open|in use|InvalidState|NetworkError/i.test(msg + (e && e.name))) {
-    return "The port is in use: close the Winterlock extension's board window and any serial monitor, then try again. Nothing was written.";
+  if ((stage === "open" || stage === "connect") && portInUse(e)) {
+    return "The port is in use: close the Winterlock extension's side panel, which keeps the board's port while it's open, and any serial monitor. Then try again. Nothing was written.";
   }
   if (stage === "connect") {
     return "The board didn't answer its loader. Check that the cable carries data and nothing else uses the port. If it still doesn't answer: hold BOOT, press and release EN (or RST), release BOOT, and try again. Nothing was written.";
