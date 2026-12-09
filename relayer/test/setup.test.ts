@@ -1,11 +1,13 @@
 // A member's first setup, paid by the relayer, on a local fork of Sepolia: AdminOwner's code, its
 // key verifier, the deterministic deployment proxy and Multicall3 as deployed there. The owner is
 // created, its first admin operation applied and the device's tree enrolled in one transaction; the
-// Safe's first transaction through the relayer pays the setup back. And what the relayer refuses.
+// Safe's first transaction through the relayer pays the setup back. A Safe that isn't deployed yet,
+// funded at its address, is created in the same transaction (Safe's v1.4.1 factory on Sepolia). And
+// what the relayer refuses.
 // Runs only with RELAYER_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com) and the phone
 // example; nothing is sent to Sepolia itself.
 
-import { type Address, getAddress, parseEther, zeroAddress } from 'viem'
+import { type Address, getAddress, parseAbi, parseEther, zeroAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { pack } from '../../app/src/lib/safe.ts'
@@ -17,6 +19,7 @@ import * as p from '../src/parse.ts'
 import { quote } from '../src/quote.ts'
 import { type Relayer, relayer } from '../src/relayer.ts'
 import { Sender } from '../src/sender.ts'
+import { SAFE_141, type SafeCreation, createSafeData, initializer, proxyCreationCode, safeAddress } from '../src/safe-create.ts'
 import { setup } from '../src/setup.ts'
 import { ANVIL_KEYS, AdminMember, LocalChain } from './local.ts'
 
@@ -71,6 +74,25 @@ describe.skipIf(!FORK || !AdminMember.available())('setups on a fork of Sepolia'
     await expect(setup(rr, body)).rejects.toSatisfy((e: unknown) => e instanceof Refused && what.test(e.message))
   }
 
+  /** A Safe to create: its parameters as a setup gives them, and its address, which the factory's own
+   * simulation confirms. Funded with `wei` at that address, before it exists. */
+  let salt = BigInt(Date.now()) << 16n
+  async function toCreate(owners: Address[], threshold = 1, wei = parseEther('0.01')) {
+    const c: SafeCreation = { owners, threshold, saltNonce: salt++ }
+    const safe = safeAddress(c, (await proxyCreationCode(chain.client, chainId))!)
+    const { result } = await chain.client.simulateContract({
+      address: SAFE_141.factory,
+      abi: parseAbi(['function createProxyWithNonce(address, bytes, uint256) returns (address)']),
+      functionName: 'createProxyWithNonce',
+      args: [SAFE_141.singletonL2, initializer(c), c.saltNonce],
+    })
+    expect(getAddress(result)).toBe(safe)
+    expect(await chain.client.getCode({ address: safe })).toBeUndefined()
+    if (wei) await chain.send(chain.deployer, safe, '0x', wei)
+    const body = { singleton: SAFE_141.singletonL2, owners, threshold, fallbackHandler: SAFE_141.fallbackHandler, saltNonce: c.saltNonce.toString() }
+    return { safe, body, c }
+  }
+
   it('pays for a first setup, and the Safe’s first transaction pays it back', async () => {
     const m = new AdminMember()
     const safe = await funded([m.owner])
@@ -119,6 +141,80 @@ describe.skipIf(!FORK || !AdminMember.available())('setups on a fork of Sepolia'
     console.log(`a second Safe's setup (enroll only): ${(await chain.client.getTransactionReceipt({ hash: done2.txHashes.at(-1)! })).gasUsed} gas`)
     expect(r.store.debtOf(chainId, other)).toBe(done2.gasCost)
     expect(r.store.debtOf(chainId, safe)).toBe(0n)
+  }, 600_000)
+
+  it('creates a funded Safe and its owner in one transaction, and the Safe’s first transaction pays for both', async () => {
+    const m = new AdminMember()
+    const { safe, body } = await toCreate([m.owner])
+    const req = { ...m.setupRequest(chainId, safe), safeCreation: body }
+    // without its parameters, a Safe that doesn't exist yet is refused (the same request: a new one
+    // would make the member a new tree)
+    await refused({ ...req, safeCreation: undefined }, /is not a Safe on .*give its parameters \(safeCreation\)/)
+
+    const rec = await setup(r, req)
+    expect(rec).toMatchObject({ status: 'waiting', owner: m.owner, safe })
+    expect(rec.data).toContain(createSafeData({ owners: [m.owner], threshold: 1, saltNonce: BigInt(body.saltNonce) }).slice(2))
+    for (let i = 0; i < 6 && r.store.getSetup(rec.id)!.status !== 'included'; i++) await sender.tick()
+    const done = r.store.getSetup(rec.id)!
+    expect(done.status, done.reason).toBe('included')
+    // one transaction made the Safe, the owner, the slot and the tree
+    expect(done.txHashes).toHaveLength(1)
+    const receipt = await chain.client.getTransactionReceipt({ hash: done.txHashes[0] })
+    console.log(`setup with the Safe's creation (Safe, owner, setSlot, enroll at height 4): ${receipt.gasUsed} gas`)
+    const safeAbi = parseAbi(['function getOwners() view returns (address[])', 'function getThreshold() view returns (uint256)', 'function VERSION() view returns (string)', 'function nonce() view returns (uint256)'])
+    const read = (functionName: 'getOwners' | 'getThreshold' | 'VERSION' | 'nonce') => chain.client.readContract({ address: safe, abi: safeAbi, functionName })
+    expect(await read('getOwners')).toEqual([m.owner])
+    expect(await read('getThreshold')).toBe(1n)
+    expect(await read('VERSION')).toBe('1.4.1')
+    expect(isAdminOwnerCode(await chain.client.getCode({ address: m.owner }))).toBe(true)
+    expect(readTree(BigInt((await chain.client.getStorageAt({ address: m.owner, slot: treeWord(safe, m.slot) }))!))).toMatchObject({ setting: 1, start: 0n, height: 4 })
+    expect(r.store.debtOf(chainId, safe)).toBe(done.gasCost)
+    // asked again with the creation: the same setup; and once the Safe exists, its parameters are only read past
+    expect((await setup(r, req)).id).toBe(rec.id)
+
+    // the Safe's first transaction pays the whole setup back, its creation included
+    const q = await quote(r, { chainId, safe, to: RECIPIENT, value: '1000', currency: 'ETH' })
+    expect(BigInt(q.debt)).toBe(done.gasCost)
+    const t = await handIn(r, { chainId, safe, safeTx: q.safeTx, signatures: pack([{ owner: m.owner, data: m.sign(chainId, safe, p.safeTx(q.safeTx)), contract: true }]) })
+    for (let i = 0; i < 6 && r.store.get(t.id)!.status !== 'included'; i++) await sender.tick()
+    const paid = r.store.get(t.id)!
+    expect(paid.status, paid.reason).toBe('included')
+    expect(paid.callSuccess).toBe(true)
+    expect(paid.payment!).toBeGreaterThanOrEqual(done.gasCost! + paid.gasCost!)
+    expect(r.store.debtOf(chainId, safe)).toBe(0n)
+    expect(await read('nonce')).toBe(1n)
+  }, 600_000)
+
+  it('refuses a Safe to create that isn’t Safe’s release, isn’t at the address, doesn’t list the owner or holds too little; one creation at a time', async () => {
+    const m = new AdminMember()
+    const { safe, body } = await toCreate([m.owner])
+    const req = { ...m.setupRequest(chainId, safe), safeCreation: body }
+    await refused({ ...req, safeCreation: { ...body, singleton: '0x41675C099F32341bf84BFc5382aF534df5C7461a' } }, /SafeL2 v1\.4\.1 only/)
+    await refused({ ...req, safeCreation: { ...body, fallbackHandler: zeroAddress } }, /fallback handler only/)
+    await refused({ ...req, safeCreation: { ...body, saltNonce: (BigInt(body.saltNonce) + 1n).toString() } }, new RegExp(`give the Safe 0x[0-9a-fA-F]{40}, not ${safe}`))
+    await refused({ ...req, safeCreation: { ...body, threshold: 2 } }, /threshold must be 1 to 1/)
+    await refused({ ...req, safeCreation: { ...body, owners: [m.owner, m.owner] } }, /lists an owner twice/)
+    await refused({ ...req, safeCreation: { ...body, owners: [] } }, /must list 1 to 10 owners/)
+    // a Safe whose owners don't include this member's owner
+    const other = await toCreate([privateKeyToAccount(generatePrivateKey()).address])
+    await refused({ ...m.setupRequest(chainId, other.safe), safeCreation: other.body }, /doesn’t list .* as an owner/)
+    // not funded at its address
+    const poor = await toCreate([m.owner], 1, 0n)
+    await refused({ ...m.setupRequest(chainId, poor.safe), safeCreation: poor.body }, /holds less than/)
+
+    // two members of one Safe to create: the first setup creates it, the second waits for it, then
+    // goes ahead against the Safe as it exists
+    const a = new AdminMember()
+    const b = new AdminMember()
+    const shared = await toCreate([a.owner, b.owner], 1)
+    const first = await setup(r, { ...a.setupRequest(chainId, shared.safe), safeCreation: shared.body })
+    await refused({ ...b.setupRequest(chainId, shared.safe), safeCreation: shared.body }, /another setup creates this Safe/)
+    for (let i = 0; i < 6 && r.store.getSetup(first.id)!.status !== 'included'; i++) await sender.tick()
+    expect(r.store.getSetup(first.id)!.status).toBe('included')
+    const second = await setup(r, { ...b.setupRequest(chainId, shared.safe), safeCreation: shared.body })
+    expect(second.data).not.toContain(SAFE_141.factory.slice(2).toLowerCase())
+    for (let i = 0; i < 6 && r.store.getSetup(second.id)!.status !== 'included'; i++) await sender.tick()
+    expect(r.store.getSetup(second.id)!.status).toBe('included')
   }, 600_000)
 
   it('a new tree only when the old one is nearly used; one setup at a time for a Safe; a limit a day per Safe', async () => {
