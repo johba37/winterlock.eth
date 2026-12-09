@@ -1,6 +1,7 @@
 // What sites ask of the member, in the extension's side panel (lib/dapp-ext.ts): connecting, a
 // transaction, a message. The first waiting request is shown; the panel comes here when one
-// arrives and goes back once none is left. Plus the list of connected sites, on the home.
+// arrives and goes back once none is left. Plus the list of connected sites, on the home. A dapp
+// through WalletConnect (lib/walletconnect.ts) asks the same way; its name and URL are its own word.
 
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, formatUnits, getAddress } from 'viem'
@@ -10,7 +11,7 @@ import { type JoinedSafe, addSafe, joinedSafes } from '../lib/admin-join'
 import { ctxFor, safeCallFails } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { CODE, RpcFail } from '../lib/dapp'
-import { type Ask, DAPP_CHAIN, type Site, asks, connectSite, disconnect, reject, sites, watchAsks } from '../lib/dapp-ext'
+import { type Ask, DAPP_CHAIN, type Site, asks, begin, connectSite, disconnect, reject, sites, watchAsks } from '../lib/dapp-ext'
 import type { AdminDeviceRecord } from '../lib/db'
 import { ext } from '../lib/extension'
 import { refusePaymentToOwner } from '../lib/flows'
@@ -38,7 +39,7 @@ export function AskBar() {
   if (!list.length || location.hash === '#/dapp') return null
   return (
     <a class="dappbar" href="#/dapp" data-testid="dapp-bar">
-      {list.length === 1 ? 'A site is waiting for you' : `${list.length} requests from sites are waiting for you`}
+      {list.length === 1 ? `A ${list[0].via ? 'dapp' : 'site'} is waiting for you` : `${list.length} requests are waiting for you`}
     </a>
   )
 }
@@ -54,13 +55,30 @@ export function DappAskScreen() {
         <p class="muted">Nothing is waiting.</p>
       </Screen>
     )
-  const title = a.want.kind === 'connect' ? 'A site asks to connect' : a.want.kind === 'tx' ? 'A site asks for a transaction' : 'A site asks for a signature'
+  const who = a.via ? 'A dapp' : 'A site'
+  const title = a.want.kind === 'connect' ? `${who} asks to connect` : a.want.kind === 'tx' ? `${who} asks for a transaction` : `${who} asks for a signature`
   return (
     <Screen title={title} testid="dapp-ask">
       <Panel>
-        <p>
-          From <strong data-testid="dapp-origin">{a.origin}</strong>
-        </p>
+        {a.via ? (
+          <>
+            <p>
+              From <strong data-testid="dapp-origin">{a.via.name}</strong> through WalletConnect
+            </p>
+            {a.via.url && (
+              <p class="small">
+                <code data-testid="dapp-url">{a.via.url}</code>
+              </p>
+            )}
+            <p class="muted small" data-testid="dapp-claim">
+              Its name and address are what it says of itself: nothing checks them.
+            </p>
+          </>
+        ) : (
+          <p>
+            From <strong data-testid="dapp-origin">{a.origin}</strong>
+          </p>
+        )}
         {list.length > 1 && <p class="muted small">{list.length - 1} more waiting after this one.</p>}
       </Panel>
       {a.want.kind === 'connect' ? <ConnectAsk key={a.id} a={a} dev={dev} /> : a.want.kind === 'tx' ? <TxAsk key={a.id} a={a} dev={dev} /> : <MessageAsk key={a.id} a={a} dev={dev} />}
@@ -111,7 +129,9 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         </div>
       )}
       <p class="muted small">
-        The site sees this Safe’s address on {chainById(DAPP_CHAIN).name}. It can ask for transactions and signatures; each one waits here for you. Disconnect it on the home screen.
+        {props.a.via
+          ? `The dapp sees this Safe’s address on ${chainById(DAPP_CHAIN).name}. It can ask for transactions and signatures; each one waits here for you, while Winterlock is open in this browser. Disconnect it on the home screen.`
+          : `The site sees this Safe’s address on ${chainById(DAPP_CHAIN).name}. It can ask for transactions and signatures; each one waits here for you. Disconnect it on the home screen.`}
       </p>
       <ErrorLine error={act.error} />
       <div class="actions row">
@@ -134,8 +154,10 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const act = useAction()
 
   async function sign() {
-    a.started = true
-    const sig = await act.run((step) => adminSignMessage(app.env, dev, site.chain, site.safe, w.hash, `${a.origin} ${w.method}`, step))
+    const sig = await act.run(async (step) => {
+      await begin(a)
+      return adminSignMessage(app.env, dev, site.chain, site.safe, w.hash, `${a.origin} ${w.method}`, step)
+    })
     if (sig) a.done(sig)
   }
 
@@ -170,8 +192,8 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         </div>
       )}
       <p class="muted small">
-        The site gets your Safe’s signature (EIP-1271): anyone it shows it to takes this message as signed by the Safe. This browser’s key signs it; your Safe checks the signature before the site
-        gets it.
+        The {a.via ? 'dapp' : 'site'} gets your Safe’s signature (EIP-1271): anyone it shows it to takes this message as signed by the Safe. This browser’s key signs it; your Safe checks the
+        signature before the {a.via ? 'dapp' : 'site'} gets it.
       </p>
       <ErrorLine error={act.error} />
       {act.busy ? (
@@ -249,8 +271,10 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   }
 
   async function signSend() {
-    a.started = true
-    const r = await act.run((step, signal) => adminSendTx(app.env, dev, site.chain, site.safe, quoted!.tx, step, signal))
+    const r = await act.run(async (step, signal) => {
+      await begin(a)
+      return adminSendTx(app.env, dev, site.chain, site.safe, quoted!.tx, step, signal)
+    })
     if (r) answerSent(r)
   }
 
@@ -260,8 +284,10 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   }
 
   async function propose() {
-    a.started = true
-    const r = await act.run((step) => adminProposeTx(app.env, dev, site.chain, site.safe, quoted!.tx, step))
+    const r = await act.run(async (step) => {
+      await begin(a)
+      return adminProposeTx(app.env, dev, site.chain, site.safe, quoted!.tx, step)
+    })
     if (r) a.done(r.hash)
   }
 
@@ -312,8 +338,8 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       {quoted && (
         <p class="muted small">
           {solo
-            ? `This browser signs with a one-time key and hands it to the relayer, which sends it at once; the site gets its transaction hash.`
-            : `This browser signs with a one-time key and proposes it at Safe’s Transaction Service; the site gets its SafeTx hash. Nothing moves until enough owners confirm it.`}
+            ? `This browser signs with a one-time key and hands it to the relayer, which sends it at once; the ${a.via ? 'dapp' : 'site'} gets its transaction hash.`
+            : `This browser signs with a one-time key and proposes it at Safe’s Transaction Service; the ${a.via ? 'dapp' : 'site'} gets its SafeTx hash. Nothing moves until enough owners confirm it.`}
         </p>
       )}
       <ErrorLine error={act.error} />
@@ -330,7 +356,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
             Hand it in again
           </button>
           <button type="button" class="secondary" data-testid="dapp-give-up" onClick={() => a.fail(new RpcFail(CODE.failed, problem ?? 'not sent'))}>
-            Tell the site it failed
+            Tell the {a.via ? 'dapp' : 'site'} it failed
           </button>
         </div>
       ) : (

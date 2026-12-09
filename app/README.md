@@ -43,7 +43,7 @@ npm test            # unit tests: vitest, fake-indexeddb, the WebAssembly in Nod
 npm run typecheck
 ```
 
-The unit tests cover the Python vectors through the app's encodings, the key log store (record, then sign), two and three tabs racing for one key, the stale-log check against a copied browser, the admin key in this browser and the owner's list of admin operations, what the app answers dapps (`test/dapp.test.ts`), and what the extension's side panel answers pages (`test/dapp-ext.test.ts`). With a board: the link's frames, CRCs and payloads against the Python client's (`hardware/board-signer/tools/frame_vectors.py`), the board as an admin device against the firmware's vectors, and the virtual board through the board client (`test/board.test.ts`, the member role's flow until the firmware drops it).
+The unit tests cover the Python vectors through the app's encodings, the key log store (record, then sign), two and three tabs racing for one key, the stale-log check against a copied browser, the admin key in this browser and the owner's list of admin operations, what the app answers dapps (`test/dapp.test.ts`), what the extension's side panel answers pages (`test/dapp-ext.test.ts`), and dapps through WalletConnect against a stand-in WalletKit (`test/walletconnect.test.ts`). With a board: the link's frames, CRCs and payloads against the Python client's (`hardware/board-signer/tools/frame_vectors.py`), the board as an admin device against the firmware's vectors, and the virtual board through the board client (`test/board.test.ts`, the member role's flow until the firmware drops it).
 
 **The earlier setup** (no chain; spends nothing): `npx playwright test e2e/earlier-setup.spec.ts`. A browser holding a record of the earlier setup, with a recovery phrase or with a board, is told on every route that it is no longer supported, and starts again only after a second click.
 
@@ -67,6 +67,15 @@ npx playwright test e2e/admin-setup.spec.ts e2e/admin-board.spec.ts e2e/admin-jo
 EXTENSION_DIR=... E2E_FORK_URL=https://ethereum-sepolia-rpc.publicnode.com SAFE_141_BUILD=... WINTERLOCK_PYTHON=../signer/.venv/bin/python \
   xvfb-run -a npx --no-install playwright test -c playwright.extension.config.ts extension-dapp
 ```
+
+**A dapp through WalletConnect, locally** (spends nothing on Sepolia): `e2e/extension-walletconnect.spec.ts`, on the same fork and relayer build, with a package built with `VITE_WALLETCONNECT_PROJECT_ID` and a dapp on Reown's own SDK (`@walletconnect/sign-client`) in the test process, through the live relay. The dapp's link is pasted on the home of an extension tab, and the member connects it to the Winterlock Wallet. Its session has that address on Sepolia, without the batch methods. Its transaction has the relayer create the wallet, then is quoted, signed and sent, and the dapp gets its hash. Its `personal_sign` and `eth_signTypedData_v4` signatures are checked with the Safe's `isValidSignature`. A request waiting while the page reloads shows again and is signed once; one is rejected; the member disconnects, and the dapp hears `session_delete`. The page reaches no WalletConnect or Reown server but the relay.
+
+```sh
+EXTENSION_DIR=... E2E_FORK_URL=https://sepolia.gateway.tenderly.co WINTERLOCK_ENV_FILE=... \
+  xvfb-run -a npx --no-install playwright test -c playwright.extension.config.ts extension-walletconnect
+```
+
+A public RPC can fail a fork: `ethereum-sepolia-rpc.publicnode.com` sometimes answers "block not found" for its own latest block, and anvil then doesn't start.
 
 **Live, on Sepolia** (spends test ETH; each step runs once and is skipped on a re-run):
 
@@ -93,7 +102,7 @@ npm run extension   # the same, as a Chromium extension in dist-extension/ (exte
 
 `RELAYER_URL=https://… npm run extension` (or `build`) makes that relayer the build's default, which a member can still change in Settings; without it the default is a relayer on this machine (`http://127.0.0.1:8547`). The address is a build setting, not written into the repository.
 
-`dist/` is a static site. Its Content Security Policy allows scripts only from the app itself; nothing loads from another server at run time, and there is no analytics. RPC endpoints, Safe's service and the relayer are the only network peers. WalletConnect, which the earlier setup's dapps used, is out of this build (#18); dapps over WalletConnect under an AdminOwner are #10.
+`dist/` is a static site. Its Content Security Policy allows scripts only from the app itself; nothing loads from another server at run time, and there is no analytics. RPC endpoints, Safe's service and the relayer are the network peers, and WalletConnect's relay (`wss://relay.walletconnect.org`) for dapps in another browser or on a phone. A build has WalletConnect only with `VITE_WALLETCONNECT_PROJECT_ID`; the ID isn't in the repository (extension/README.md, "Dapps through WalletConnect").
 
 ## Published
 

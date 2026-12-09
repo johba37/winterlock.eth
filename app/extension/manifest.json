@@ -17,7 +17,7 @@
     { "matches": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"], "js": ["content.js"], "run_at": "document_start" }
   ],
   "content_security_policy": {
-    "extension_pages": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:*; base-uri 'none'; form-action 'none'; object-src 'none'"
+    "extension_pages": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:* wss://relay.walletconnect.org; base-uri 'none'; form-action 'none'; object-src 'none'"
   },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA+0zFm+g0lIVYQ9GX+xOivTtXOvitOPPzpQfIYlZNl0Lb1XB7ylxSsOc5EYlWaC5c5ZzCSP3kuWEOtNAUhetKynt9My5h2eTukNh2JdkdEOXufnaYFVE7SEP+G6wzRVQsPjrQJkn4h5QzyYr7oGd4+SRCe2Jp3mg3yWXGopZcY/kqnh0czv5r62oMcyjfVcRO3CwyS0V/CR3tof66FrVPoXL1lXUHG5r3QGgun+Ymjr+ar6oonF91EH0NGA16vFbSsQU9BuGeoftQ8EVwrdF8CSmDERyu34/MLrnVeiCWRwe7e4flM5cOIzFOsgsLahLwheAFPMmGP4jaGDJ3wxQnzwIDAQAB"
 }

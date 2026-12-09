@@ -23,6 +23,10 @@
 // frame's origin (MessageSender.origin), never what the page says. A side panel belongs to one
 // window: each answers its own window's tabs. With no panel open, the content script answers the
 // chain and "no accounts" itself, and has the extension open the panel for anything else.
+//
+// A dapp in another browser or on a phone connects through WalletConnect (lib/walletconnect.ts): its
+// session is its site, and its requests wait in the same queue (an Ask with `via`). Its name and
+// URL are its own word: nothing checks them.
 
 import { type Address, getAddress, hashMessage, hashTypedData, hexToBytes, isAddress, isAddressEqual, isHex, toHex } from 'viem'
 import { type AdminDeviceRecord, type Hex, putSetting, setting } from './db'
@@ -159,11 +163,30 @@ export function typedMessage(ps: unknown[], safe: Address, chain: number): { has
 
 export type Want = { kind: 'connect' } | { kind: 'tx'; call: Call } | { kind: 'message'; method: 'personal_sign' | 'eth_signTypedData_v4'; hash: Hex; view: MessageView }
 
-/** A request waiting for the member, in the panel's queue. */
-export interface Ask {
+/** A dapp that came through WalletConnect: its name and URL as it describes itself. */
+export interface Via {
+  name: string
+  url: string
+  /** the session's topic; none for a proposal */
+  topic?: string
+  /** WalletConnect's id of the proposal or the request */
   id: number
+  /** for a proposal: approves the session for `safe` */
+  approve?: (safe: Address) => Promise<void>
+  /** before the member's key is used: keeps that the request was started (lib/walletconnect.ts) */
+  begin?: () => Promise<void>
+}
+
+/** Who asks: a tab's page (tabId), or a dapp through WalletConnect (via). */
+export interface From {
   origin: string
-  tabId: number
+  tabId: number | null
+  via?: Via
+}
+
+/** A request waiting for the member, in the panel's queue. */
+export interface Ask extends From {
+  id: number
   /** the site's connection, for anything but connecting */
   site: Site | null
   want: Want
@@ -188,12 +211,12 @@ const notify = () => {
   for (const f of watchers) f()
 }
 
-function enqueue(origin: string, tabId: number, site: Site | null, want: Want): Promise<unknown> {
+/** Puts a request in the member's queue; it settles with what the member decides. */
+export function enqueue(from: From, site: Site | null, want: Want): Promise<unknown> {
   return new Promise((ok, no) => {
     const a: Ask = {
+      ...from,
       id: nextId++,
-      origin,
-      tabId,
       site,
       want,
       started: false,
@@ -234,17 +257,36 @@ export function reject(a: Ask) {
   a.fail(new RpcFail(CODE.rejected, 'the member rejected the request'))
 }
 
-/** The member connects the site to `safe`: every request of that site to connect gets it. */
+/** The member approves: from here the request finishes even if its page or dapp goes. Called
+ * before the member's key is used. */
+export async function begin(a: Ask): Promise<void> {
+  a.started = true
+  await a.via?.begin?.()
+}
+
+/** The member connects the site to `safe`: every request of that site to connect gets it. A dapp
+ * through WalletConnect gets its session. */
 export async function connectSite(db: IDBDatabase, a: Ask, safe: Address): Promise<void> {
+  if (a.via) {
+    if (!a.via.approve) throw new Error('That isn’t a request to connect.')
+    await a.via.approve(getAddress(safe))
+    a.done([getAddress(safe)])
+    return
+  }
   const site: Site = { origin: a.origin, chain: DAPP_CHAIN, safe: getAddress(safe), at: Date.now() }
   await putSetting(db, 'dappSites', [...(await sites(db)).filter((s) => s.origin !== a.origin), site])
-  for (const x of queue.filter((x) => x.origin === a.origin && x.want.kind === 'connect')) x.done([site.safe])
+  for (const x of queue.filter((x) => x.origin === a.origin && !x.via && x.want.kind === 'connect')) x.done([site.safe])
   broadcast()
+}
+
+/** The requests `which` picks that the member hasn't approved go, with 4900 and `why`. */
+export function dropAsks(which: (a: Ask) => boolean, why: string) {
+  for (const a of queue.filter((x) => which(x) && !x.started)) a.fail(new RpcFail(4900, why))
 }
 
 /** A page closed or left: its requests the member hasn't approved go. */
 function dropTab(tabId: number, why: string) {
-  for (const a of queue.filter((x) => x.tabId === tabId && !x.started)) a.fail(new RpcFail(4900, why))
+  dropAsks((a) => a.tabId === tabId, why)
 }
 
 // --- answers ---
@@ -282,9 +324,24 @@ export function rpcError(e: unknown): { code: number; message: string; data?: un
   return { code: e instanceof Refused ? CODE.failed : CODE.internal, message: e instanceof Error ? e.message : String(e) }
 }
 
+const asList = (params: unknown): unknown[] => (Array.isArray(params) ? params : params === undefined || params === null ? [] : [params])
+
+/** wallet_switchEthereumChain and wallet_addEthereumChain: to `chain`, or 4902. */
+function switchChain(ps: unknown[], chain: number): null {
+  const p = ps[0] as { chainId?: unknown } | undefined
+  let want: bigint | null = null
+  try {
+    want = BigInt(p?.chainId as string)
+  } catch {
+    /* below */
+  }
+  if (want === BigInt(chain)) return null
+  throw new RpcFail(CODE.unknownChain, `Winterlock serves Sepolia (${DAPP_CHAIN}) only while its owner contract is unaudited`)
+}
+
 /** The answer to one request of `origin`'s page in tab `tabId`, or RpcFail. */
 export async function answer(env: Env, dev: AdminDeviceRecord | null, origin: string, tabId: number, method: string, params: unknown): Promise<unknown> {
-  const ps: unknown[] = Array.isArray(params) ? params : params === undefined || params === null ? [] : [params]
+  const ps = asList(params)
   const site = dev ? ((await sites(env.db)).find((s) => s.origin === origin) ?? null) : null
   const chain = site?.chain ?? DAPP_CHAIN
   if (method === 'eth_chainId') return toHex(chain)
@@ -293,24 +350,26 @@ export async function answer(env: Env, dev: AdminDeviceRecord | null, origin: st
   if (method === 'eth_requestAccounts') {
     if (!dev) throw new RpcFail(4100, NOT_SET_UP)
     if (site) return [site.safe]
-    return enqueue(origin, tabId, null, { kind: 'connect' })
+    return enqueue({ origin, tabId }, null, { kind: 'connect' })
   }
-  if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') {
-    const p = ps[0] as { chainId?: unknown } | undefined
-    let want: bigint | null = null
-    try {
-      want = BigInt(p?.chainId as string)
-    } catch {
-      /* below */
-    }
-    if (want === BigInt(chain)) return null
-    throw new RpcFail(CODE.unknownChain, `Winterlock serves Sepolia (${DAPP_CHAIN}) only while its owner contract is unaudited`)
-  }
+  if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') return switchChain(ps, chain)
   if (READS.has(method)) return rpc(env.db, chain, method, ps)
   if (!dev) throw new RpcFail(4100, NOT_SET_UP)
   if (!site) throw new RpcFail(4100, `${origin} isn’t connected: ask for accounts first (eth_requestAccounts)`)
-  if (method === 'personal_sign') return enqueue(origin, tabId, site, { kind: 'message', method, ...personalMessage(ps, site.safe) })
-  if (method === 'eth_signTypedData_v4') return enqueue(origin, tabId, site, { kind: 'message', method, ...typedMessage(ps, site.safe, site.chain) })
+  return answerSite(env, { origin, tabId }, site, method, ps)
+}
+
+/** The answer to a connected site's request, or RpcFail: a tab's site, or a WalletConnect
+ * session's dapp. What needs the member waits in the queue. */
+export async function answerSite(env: Env, from: From, site: Site, method: string, params: unknown): Promise<unknown> {
+  const ps = asList(params)
+  if (method === 'eth_chainId') return toHex(site.chain)
+  if (method === 'net_version') return String(site.chain)
+  if (method === 'eth_accounts' || method === 'eth_requestAccounts') return [site.safe]
+  if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') return switchChain(ps, site.chain)
+  if (READS.has(method)) return rpc(env.db, site.chain, method, ps)
+  if (method === 'personal_sign') return enqueue(from, site, { kind: 'message', method, ...personalMessage(ps, site.safe) })
+  if (method === 'eth_signTypedData_v4') return enqueue(from, site, { kind: 'message', method, ...typedMessage(ps, site.safe, site.chain) })
   if (OLD_MESSAGES.has(method)) throw new RpcFail(CODE.unsupported, `${method} isn’t supported: use personal_sign or eth_signTypedData_v4`)
   if (method === 'wallet_sendCalls' || method === 'wallet_getCallsStatus' || method === 'wallet_getCapabilities') {
     throw new RpcFail(CODE.unsupported, `${method} isn’t supported yet: use eth_sendTransaction`)
@@ -318,9 +377,12 @@ export async function answer(env: Env, dev: AdminDeviceRecord | null, origin: st
   const p = plan(method, ps, undefined, { chain: site.chain, safe: site.safe, batches: false })
   if (p.kind === 'answer') return p.result
   if (p.kind === 'rpc' || p.kind === 'lookup') return rpc(env.db, site.chain, p.method, p.params)
-  if (p.kind === 'tx') return enqueue(origin, tabId, site, { kind: 'tx', call: p.calls[0] })
+  if (p.kind === 'tx') return enqueue(from, site, { kind: 'tx', call: p.calls[0] })
   throw new RpcFail(CODE.unsupported, `${printable(method, 60)} is not supported`)
 }
+
+/** The methods a dapp is offered when it connects through WalletConnect: the ones answered here. */
+export const OFFERED = ['eth_sendTransaction', 'personal_sign', 'eth_signTypedData_v4', 'wallet_switchEthereumChain']
 
 /** The site of a request: the browser's own word for the sending frame's origin. */
 function siteOf(sender: { origin?: string; url?: string }): string | null {
