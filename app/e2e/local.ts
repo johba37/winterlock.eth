@@ -33,7 +33,6 @@ export const SAFE_ABI = parseAbi([
   'function approveHash(bytes32 hashToApprove)',
 ])
 const FACTORY_ABI = parseAbi(['function createProxyWithNonce(address singleton, bytes initializer, uint256 saltNonce) returns (address proxy)'])
-export const OWNER_FACTORY = parseAbi(['function predict(address verifier, bytes32 key) view returns (address)'])
 
 export function freePort(): Promise<number> {
   return new Promise((res) => {
@@ -46,8 +45,7 @@ export function freePort(): Promise<number> {
 }
 
 export interface Deployed {
-  /** zero (the combined owner's factory, gone since December 2026), and the leanSphincs-f key verifier */
-  factory: Address
+  /** the leanSphincs-f key verifier, AdminOwner's admin keys' */
   keyVerifier: Address
   safe: { singleton: Address; factory: Address; fallback_handler: Address }
 }
@@ -94,7 +92,6 @@ export class LocalChain {
       }
     }
     this.deployed = {
-      factory: zeroAddress,
       keyVerifier: '0x065259C4799A415065184B1e4d622517859A2adf',
       safe: { singleton: '0x29fcB43b46531BcA003ddC8FCB67FFE91900C762', factory: '0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67', fallback_handler: '0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99' },
     }
