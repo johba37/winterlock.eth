@@ -9,6 +9,7 @@ import { type Hex, decodeAbiParameters, isAddressEqual, toEventSelector } from '
 import { SAFE_ABI, execCalldata } from '../../app/src/lib/safe.ts'
 import { MULTICALL3 } from './admin-owner.ts'
 import { MAX_TX_GAS, estimateExec, ethUsd, explain, gasPrice, pinned, readSafe, revertReason, simulateExec } from './chain.ts'
+import { grantGiven } from './grant.ts'
 import type { Chain, Relayer } from './relayer.ts'
 import type { Record, SetupRecord } from './store.ts'
 import { covers } from './terms.ts'
@@ -329,8 +330,10 @@ export class Sender {
       if (!receipt) continue
       const gasCost = receipt.gasUsed * receipt.effectiveGasPrice
       if (receipt.status === 'success') {
-        this.r.store.updateSetup(rec.id, { status: 'included', reason: '', txHashes: [...rec.txHashes.filter((h) => h !== hash), hash], gasCost })
-        this.o.log(`sender ${c.name}: setup ${rec.id} included in ${hash} (${receipt.gasUsed} gas)`)
+        // its first balance, if it gives one: the call alone may have failed
+        const granted = rec.grantUsdc ? grantGiven(receipt.logs, c.usdc, this.r.sender.address, rec.safe, rec.grantUsdc) : undefined
+        this.r.store.updateSetup(rec.id, { status: 'included', reason: '', txHashes: [...rec.txHashes.filter((h) => h !== hash), hash], gasCost, granted })
+        this.o.log(`sender ${c.name}: setup ${rec.id} included in ${hash} (${receipt.gasUsed} gas)${granted === undefined ? '' : granted ? ', first balance given' : ', its first balance failed'}`)
       } else {
         // most likely someone sent the same calls first; the Safe owes nothing for a failed one
         this.r.store.updateSetup(rec.id, { status: 'refused', reason: `the relayer's transaction ${hash} reverted: its calls failed at their block` })

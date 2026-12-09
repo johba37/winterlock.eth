@@ -6,7 +6,7 @@ import { type Address, encodeFunctionData, getAddress, toHex } from 'viem'
 import { short } from '../lib/chain'
 import { useApp } from '../app'
 import { type AdminSafeView, type Quoted, type Sent, adminConfirm, createSolo, adminProposeTx, adminReject, adminRelay, adminSafeView, adminSendTx, handInDirect, mostPaid, paysRelayer, quoteTransfer, relayed } from '../lib/admin-flows'
-import { type RelayedView, relayerTerms, relayerUrl } from '../lib/relayer'
+import { type ChainOffer, type RelayedView, chainOffer, relayerTerms, relayerUrl } from '../lib/relayer'
 import { ctxFor, fmtEth, safeCallFails } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { isSoloSafe } from '../lib/solo'
@@ -170,6 +170,42 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
   const [k, setK] = useState(0)
   const { tokens, want } = useTokens(props.chain)
   const c = chainById(props.chain)
+  // the relayer's offer on this chain (its USDC, free setups, a first balance), and the Safe's USDC
+  const [offer, setOffer] = useState<ChainOffer | null>(null)
+  const [usdc, setUsdc] = useState<bigint | null>(null)
+  const create = useAction()
+
+  useEffect(() => {
+    chainOffer(app.env.db, props.chain)
+      .then(setOffer)
+      .catch(() => setOffer(null))
+  }, [])
+
+  useEffect(() => {
+    if (!offer?.usdc) return
+    let live = true
+    ;(async () => {
+      try {
+        const ctx = await ctxFor(app.env.db, props.chain)
+        const b = await ctx.client.readContract({ address: offer.usdc!, abi: ERC20_ABI, functionName: 'balanceOf', args: [props.safe] })
+        if (live) setUsdc(b)
+      } catch {
+        /* not shown */
+      }
+    })()
+    return () => {
+      live = false
+    }
+  }, [offer, k])
+
+  /** The member's own Safe, created now at the relayer's cost: where setups are free, it needs nothing first. */
+  async function createNow() {
+    const ok = await create.run(async (step, signal) => {
+      await createSolo(app.env, admin, props.chain, props.safe, step, signal)
+      return true
+    })
+    if (ok) setK((n) => n + 1)
+  }
 
   useEffect(() => {
     let live = true
@@ -227,8 +263,15 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
           </p>
         )}
         {aview && (
-          <p class="small" data-testid="safe-balance" data-wei={aview.balance.toString()}>
-            It holds <strong>{fmtEth(aview.balance)} ETH</strong>.
+          <p class="small" data-testid="safe-balance" data-wei={aview.balance.toString()} data-usdc={usdc?.toString()}>
+            It holds <strong>{fmtEth(aview.balance)} ETH</strong>
+            {usdc !== null && (
+              <>
+                {' '}
+                and <strong>{formatUnits(usdc, 6)} USDC</strong>
+              </>
+            )}
+            .
           </p>
         )}
         {loadError && <p class="error">{loadError}</p>}
@@ -242,9 +285,26 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
           ) : (
             <>
               <p>Its address is fixed already: send ETH or tokens to it on {c.name} now. It is a Safe with your owner as its only owner.</p>
-              <p>
-                Your first transfer creates it: the relayer creates the Safe, sets up your owner on it and enrols this browser’s keys, in one transaction at its own cost. That first transfer pays it back. It needs at least 0.001 ETH for that.
-              </p>
+              {offer?.freeSetups ? (
+                <>
+                  <p data-testid="create-free">
+                    On {c.name} the relayer creates it for free: the Safe, your owner on it and this browser’s keys, in one transaction at its own cost, which the wallet never pays back.
+                    {offer.grantUsdc ? ` It also gives it ${formatUnits(offer.grantUsdc, 6)} test USDC to start, once for each owner, while it has some: enough for a few transactions and their fees.` : ''}
+                  </p>
+                  <ErrorLine error={create.error} />
+                  {create.busy ? (
+                    <Progress step={create.step} started={create.started} />
+                  ) : (
+                    <button type="button" data-testid="create-now" onClick={createNow}>
+                      Create it now
+                    </button>
+                  )}
+                </>
+              ) : (
+                <p>
+                  Your first transfer creates it: the relayer creates the Safe, sets up your owner on it and enrols this browser’s keys, in one transaction at its own cost. That first transfer pays it back. It needs at least 0.001 ETH for that.
+                </p>
+              )}
             </>
           )}
         </Panel>
@@ -581,8 +641,12 @@ export function Send(props: { chain: number; safe: Address }) {
   const app = useApp()
   const admin = app.adminDevice!
   const [quoted, setQuoted] = useState<Quoted | null>(null)
-  const [asset, setAsset] = useState<'eth' | 'token'>('eth')
+  const [asset, setAsset] = useState<'eth' | 'usdc' | 'token'>('eth')
   const [token, setToken] = useState('')
+  const [offer, setOffer] = useState<ChainOffer | null>(null)
+  const [usdcBalance, setUsdcBalance] = useState<bigint | null>(null)
+  // the token to send: the relayer's USDC on this chain, or one the member names
+  const tokenText = asset === 'usdc' ? (offer?.usdc ?? '') : token
   const [info, setInfo] = useState<{ symbol: string; decimals: number } | null>(null)
   const [to, setTo] = useState('')
   const [amount, setAmount] = useState('')
@@ -602,7 +666,11 @@ export function Send(props: { chain: number; safe: Address }) {
   useEffect(() => {
     ;(async () => {
       try {
-        setBalance(await (await ctxFor(app.env.db, props.chain)).client.getBalance({ address: props.safe }))
+        const ctx = await ctxFor(app.env.db, props.chain)
+        setBalance(await ctx.client.getBalance({ address: props.safe }))
+        const o = await chainOffer(app.env.db, props.chain)
+        setOffer(o)
+        if (o.usdc) setUsdcBalance(await ctx.client.readContract({ address: o.usdc, abi: ERC20_ABI, functionName: 'balanceOf', args: [props.safe] }))
       } catch {
         /* not shown */
       }
@@ -611,10 +679,10 @@ export function Send(props: { chain: number; safe: Address }) {
 
   useEffect(() => {
     setInfo(null)
-    if (asset !== 'token') return
+    if (asset === 'eth') return
     let t: Address
     try {
-      t = parseAddress(token)
+      t = parseAddress(tokenText)
     } catch {
       return
     }
@@ -625,7 +693,7 @@ export function Send(props: { chain: number; safe: Address }) {
         setInfo(null)
       }
     })()
-  }, [asset, token])
+  }, [asset, token, offer])
 
   async function next(e: Event) {
     e.preventDefault()
@@ -633,9 +701,9 @@ export function Send(props: { chain: number; safe: Address }) {
     try {
       const recipient = parseAddress(to)
       let r: { to: Address; amount: bigint; token?: Address }
-      if (asset === 'token') {
+      if (asset !== 'eth') {
         if (!info) throw new Error('That token doesn’t answer as an ERC-20 token on this network.')
-        r = { to: recipient, amount: parseUnits(amount, info.decimals), token: getAddress(parseAddress(token)) }
+        r = { to: recipient, amount: parseUnits(amount, info.decimals), token: getAddress(parseAddress(tokenText)) }
       } else {
         r = { to: recipient, amount: parseUnits(amount, 18) }
       }
@@ -690,11 +758,16 @@ export function Send(props: { chain: number; safe: Address }) {
     <Screen title="New transfer" back={`/safe/${props.chain}/${props.safe}`} testid="send">
       {!review ? (
         <form class="panel" onSubmit={next}>
-          {balance !== null && <p class="small">The Safe holds {fmtEth(balance)} ETH.</p>}
+          {balance !== null && (
+            <p class="small">
+              The Safe holds {fmtEth(balance)} ETH{usdcBalance !== null ? ` and ${formatUnits(usdcBalance, 6)} USDC` : ''}.
+            </p>
+          )}
           <label>
             What
-            <select data-testid="asset" value={asset} onChange={(e) => setAsset((e.target as HTMLSelectElement).value as 'eth' | 'token')}>
+            <select data-testid="asset" value={asset} onChange={(e) => setAsset((e.target as HTMLSelectElement).value as 'eth' | 'usdc' | 'token')}>
               <option value="eth">ETH</option>
+              {offer?.usdc && <option value="usdc">USDC</option>}
               <option value="token">An ERC-20 token</option>
             </select>
           </label>
@@ -740,7 +813,8 @@ export function Send(props: { chain: number; safe: Address }) {
           )}
           {av?.toCreate && !quoted && (
             <p data-testid="create-first">
-              Your Winterlock Wallet isn’t on {chainById(props.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transfer, which pays that back, and you sign.
+              Your Winterlock Wallet isn’t on {chainById(props.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transfer
+              {offer?.freeSetups ? '' : ', which pays that back'}, and you sign.
             </p>
           )}
           {fails && (

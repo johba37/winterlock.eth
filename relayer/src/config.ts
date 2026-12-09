@@ -41,6 +41,14 @@ export interface ChainConfig {
   gasRules: GasRules
   /** How often the sender looks at the chain, in milliseconds */
   pollMs: number
+  /** a test network: only there are setups free and Safes given a first balance */
+  testnet?: boolean
+  /** setups at the relayer's cost for good: their gas never becomes the Safe's debt, and the Safe
+   * needs no ETH for one (a test network) */
+  freeSetups?: boolean
+  /** a first balance for a member's Safe, with its first setup (a test network; grant.ts): `usdc` in
+   * millionths, at most `perDay` a day */
+  grant?: { usdc: bigint; perDay: number }
 }
 
 export interface Limits {
@@ -117,6 +125,7 @@ export const KNOWN_CHAINS: Omit<ChainConfig, 'rpcUrl'>[] = [
     simulator: SIMULATOR_141,
     gasRules: SEPOLIA_RULES,
     pollMs: 6_000,
+    testnet: true,
   },
 ]
 
@@ -155,7 +164,13 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): Config {
   const chains = new Map<number, ChainConfig>()
   for (const c of KNOWN_CHAINS) {
     const rpcUrl = env[`RELAYER_RPC_${c.id}`]
-    if (rpcUrl) chains.set(c.id, { ...c, rpcUrl })
+    if (!rpcUrl) continue
+    const freeSetups = env[`RELAYER_FREE_SETUPS_${c.id}`] === '1'
+    const grantUsdc = env[`RELAYER_GRANT_USDC_${c.id}`]
+    if ((freeSetups || grantUsdc) && !c.testnet) throw new Error(`${c.name} isn’t a test network: setups there aren’t free, and the relayer gives no first balance`)
+    const grant = grantUsdc ? { usdc: parseUsd(grantUsdc), perDay: Number(env[`RELAYER_GRANTS_PER_DAY_${c.id}`] ?? 20) } : undefined
+    if (grant && (grant.usdc <= 0n || !(grant.perDay > 0))) throw new Error(`RELAYER_GRANT_USDC_${c.id} and RELAYER_GRANTS_PER_DAY_${c.id} must be more than zero`)
+    chains.set(c.id, { ...c, rpcUrl, freeSetups, grant })
   }
   if (!chains.size) throw new Error(`no chain: set RELAYER_RPC_<chain id> for one of ${KNOWN_CHAINS.map((c) => c.id).join(', ')}`)
   return {

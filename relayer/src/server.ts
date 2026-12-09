@@ -113,7 +113,14 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
         res,
         200,
         {
-          chains: [...r.chains.values()].map((c) => ({ chainId: c.config.id, name: c.config.name, currencies: { USDC: c.config.usdc, ETH: null } })),
+          chains: [...r.chains.values()].map((c) => ({
+            chainId: c.config.id,
+            name: c.config.name,
+            currencies: { USDC: c.config.usdc, ETH: null },
+            // a test network's free setups, and the first balance a Safe gets with its first setup
+            ...(c.config.freeSetups ? { freeSetups: true } : {}),
+            ...(c.config.grant ? { grant: { usdc: c.config.grant.usdc.toString(), perDay: c.config.grant.perDay } } : {}),
+          })),
           feeAccount: r.config.feeAccount,
           feeUsd: r.config.pricing.feeUsd.toString(),
           usdDecimals: 6,

@@ -15,14 +15,14 @@
 
 import { readFileSync } from 'node:fs'
 import { type Page, expect, test } from '@playwright/test'
-import { getAddress, parseAbi, parseEther, toHex } from 'viem'
+import { encodeAbiParameters, getAddress, keccak256, pad, parseAbi, parseEther, toHex } from 'viem'
 import { adminOwnerProxy } from '../src/lib/chain'
 import { SAFE_141, initializer, soloCreation } from '../src/lib/solo'
 import * as core from '../src/wasm/core.js'
 import { deviceRecord, haveWords, newWords, pairHere, tid, useRelayer } from './admin'
 import { FakeService } from './fake-service'
 import { BOB, LocalChain, shot, useLocalRpc } from './local'
-import { TestRelayer, haveRelayerBuild } from './relayer'
+import { RELAYER_SENDER, TestRelayer, haveRelayerBuild } from './relayer'
 
 const FORK = process.env.E2E_FORK_URL
 const SEPOLIA = 11155111
@@ -140,3 +140,88 @@ test.describe('AdminOwner: a Safe of one’s own', () => {
     await ctx2.close()
   })
 })
+
+// The same on a test network where the relayer's setups are free and give a first balance
+// (relayer/src/grant.ts): the member's own Safe, created at once with nothing in it, gets 2 USDC
+// from the relayer, and its first transfer sends USDC and pays the relayer in USDC, with nothing
+// owed for the setup.
+test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
+  const chain = new LocalChain()
+  const relayer = new TestRelayer()
+  const USDC = getAddress('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238')
+  const ERC20 = parseAbi(['function balanceOf(address) view returns (uint256)'])
+  const usdcOf = (a: `0x${string}`) => chain.client().readContract({ address: USDC, abi: ERC20, functionName: 'balanceOf', args: [a] })
+
+  test.beforeAll(async () => {
+    test.skip(!FORK || !haveRelayerBuild(), 'needs E2E_FORK_URL and the relayer’s build')
+    await chain.fork(FORK!)
+    await relayer.start(chain, { RELAYER_FREE_SETUPS_11155111: '1', RELAYER_GRANT_USDC_11155111: '2', RELAYER_GRANTS_PER_DAY_11155111: '20' })
+    // the relayer's sending account (anvil's public key) as a plain account holding 10 USDC: on
+    // Sepolia it holds an EIP-7702 delegation, and USDC would check its signature as a contract's
+    const sender = RELAYER_SENDER
+    await chain.client().request({ method: 'anvil_setCode' as any, params: [sender, '0x'] as any })
+    const want = 10_000_000n
+    for (let slot = 0n; slot < 20n; slot++) {
+      const key = keccak256(encodeAbiParameters([{ type: 'address' }, { type: 'uint256' }], [sender, slot]))
+      const before = await chain.client().getStorageAt({ address: USDC, slot: key })
+      await chain.client().request({ method: 'anvil_setStorageAt' as any, params: [USDC, key, pad(toHex(want), { size: 32 })] as any })
+      if ((await usdcOf(sender)) === want) break
+      await chain.client().request({ method: 'anvil_setStorageAt' as any, params: [USDC, key, before ?? pad('0x0', { size: 32 })] as any })
+      if (slot === 19n) throw new Error('USDC’s balance slot was not found')
+    }
+  })
+
+  test.afterAll(async ({}, info) => {
+    if (info.status !== 'passed' && relayer.log) console.log(`the relayer said:\n${relayer.log}`)
+    relayer.stop()
+    chain.stop()
+  })
+
+  test('created at once with nothing in it, given 2 USDC; its first transfer pays in USDC and owes nothing', async ({ page, baseURL }) => {
+    test.setTimeout(600_000)
+    await page.setViewportSize({ width: 430, height: 690 })
+    const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
+    await svc.install(page)
+    await useLocalRpc(page, baseURL!, chain.url)
+    await newWords(page, baseURL!)
+    await pairHere(page, 1)
+    await useRelayer(page, baseURL!, relayer.url)
+
+    await page.goto(`${baseURL}/#/`)
+    await tid(page, 'make-own').click()
+    await expect(tid(page, 'to-create')).toBeVisible({ timeout: 30_000 })
+    const safe = getAddress((await tid(page, 'safe-address').getAttribute('data-value'))!)
+    await expect(tid(page, 'create-free')).toContainText('2 test USDC', { timeout: 30_000 })
+    await expect(tid(page, 'safe-balance')).toHaveAttribute('data-usdc', '0')
+    await snap(page, 'free-1-to-create')
+
+    // created now, with nothing in it: the relayer's setup creates it and gives it 2 USDC
+    await tid(page, 'create-now').click()
+    await expect(tid(page, 'to-create')).toHaveCount(0, { timeout: 300_000 })
+    await expect(tid(page, 'safe-balance')).toHaveAttribute('data-usdc', '2000000', { timeout: 60_000 })
+    await expect(tid(page, 'safe-balance')).toHaveAttribute('data-wei', '0')
+    expect(await usdcOf(safe)).toBe(2_000_000n)
+    await snap(page, 'free-2-created')
+
+    // the first transfer: USDC out, the relayer paid in USDC, nothing owed for the setup
+    const bob = await usdcOf(BOB)
+    await tid(page, 'new-transfer').click()
+    await tid(page, 'asset').selectOption('usdc')
+    await tid(page, 'to-input').fill(BOB)
+    await tid(page, 'amount-input').fill('0.5')
+    await tid(page, 'review').click()
+    await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '0', { timeout: 60_000 })
+    await expect(tid(page, 'relayer-cost')).toContainText('USDC')
+    await expect(tid(page, 'relayer-cost')).not.toContainText('setting up')
+    await snap(page, 'free-3-quoted')
+    await tid(page, 'sign-send').click()
+    await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
+    expect(await usdcOf(BOB)).toBe(bob + 500_000n)
+    const left = await usdcOf(safe)
+    expect(left).toBeLessThan(1_500_000n)
+    expect(left).toBeGreaterThan(0n)
+    console.log(`a given balance's first transfer: 0.5 USDC sent, ${Number(1_500_000n - left) / 1e6} USDC to the relayer, ${Number(left) / 1e6} left`)
+    expect(svc.txs.size).toBe(0)
+  })
+})
+

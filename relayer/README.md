@@ -19,7 +19,7 @@ In ETH the total is the same sum, the fee converted at the ETH price of the quot
 
 No accounts and no keys: the relayer knows its transactions by the refund receiver, and the owners' signatures fix the terms. CORS is open. Numbers are decimal strings.
 
-`GET /`: the chains served, the fee account, the fee.
+`GET /`: the chains served, the fee account, the fee. On a test network a chain may say `freeSetups: true` and `grant: { usdc, perDay }` (below).
 
 `POST /quote`
 
@@ -66,7 +66,9 @@ One transaction to Multicall3 does it all or nothing:
 3. The admin operations the chain hasn't applied, signed by the admin key.
 4. The enrolment of the device's key tree for the Safe.
 
-Its gas is the Safe's debt, and the Safe's next transaction through the relayer pays it back with its refund. `GET /setup/{id}` gives its status. A transaction handed in pays the debts there were at its hand-in, and only once: a second transaction handed in while the first is on its way doesn't pay them again.
+Its gas is the Safe's debt, and the Safe's next transaction through the relayer pays it back with its refund. `GET /setup/{id}` gives its status.
+
+On a test network the relayer may run with free setups (`RELAYER_FREE_SETUPS_<chain>=1`): their gas is never the Safe's debt, and the Safe needs no ETH. It may also give a Safe a first balance in USDC with its first setup (`RELAYER_GRANT_USDC_<chain>`, at most `RELAYER_GRANTS_PER_DAY_<chain>` a day). That balance is USDC's `transferWithAuthorization` (EIP-3009), signed by the sending account, as the transaction's last call, which alone may fail. It goes once for a Safe and once for an owner, and only while the sending account holds that USDC and a plain account's key signs it. `GET /setup/{id}` then shows `free` and `grant: { usdc, given }` (`src/grant.ts`). A transaction handed in pays the debts there were at its hand-in, and only once: a second transaction handed in while the first is on its way doesn't pay them again.
 
 A Safe to create is a SafeL2 v1.4.1 through Safe's proxy factory (`0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67`), with Safe's own fallback handler, 1 to 10 owners, and no modules or payment at creation: the relayer writes its `setup` call itself (`src/safe-create.ts`). The relayer checks:
 

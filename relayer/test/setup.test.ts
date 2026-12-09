@@ -7,10 +7,10 @@
 // Runs only with RELAYER_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com) and the phone
 // example; nothing is sent to Sepolia itself.
 
-import { type Address, getAddress, parseAbi, parseEther, zeroAddress } from 'viem'
+import { type Address, type Hex, encodeFunctionData, getAddress, parseAbi, parseEther, zeroAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { pack } from '../../app/src/lib/safe.ts'
+import { ERC20_ABI, pack } from '../../app/src/lib/safe.ts'
 import { OWNER_CODE, isAdminOwnerCode, readTree, treeWord } from '../src/admin-owner.ts'
 import { type Config, DEFAULT_LIMITS, DEFAULT_SETUP, KNOWN_CHAINS, MAINNET_RULES, SEPOLIA_RULES } from '../src/config.ts'
 import { Refused } from '../src/errors.ts'
@@ -20,12 +20,14 @@ import { quote } from '../src/quote.ts'
 import { type Relayer, relayer } from '../src/relayer.ts'
 import { Sender } from '../src/sender.ts'
 import { SAFE_141, type SafeCreation, createSafeData, initializer, proxyCreationCode, safeAddress } from '../src/safe-create.ts'
-import { setup } from '../src/setup.ts'
+import { setup, setupView } from '../src/setup.ts'
+import { USDC_3009_ABI, grantFor, grantNonce } from '../src/grant.ts'
 import { ANVIL_KEYS, AdminMember, LocalChain } from './local.ts'
 
 const FORK = process.env.RELAYER_FORK_URL
 const HARDFORK = process.env.RELAYER_FORK_HARDFORK ?? 'osaka'
 const RECIPIENT = getAddress('0x000000000000000000000000000000000000bEEF')
+const USDC = (dollars: number) => BigInt(Math.round(dollars * 1e6))
 
 describe.skipIf(!FORK || !AdminMember.available())('setups on a fork of Sepolia', () => {
   let chain: LocalChain
@@ -215,6 +217,113 @@ describe.skipIf(!FORK || !AdminMember.available())('setups on a fork of Sepolia'
     expect(second.data).not.toContain(SAFE_141.factory.slice(2).toLowerCase())
     for (let i = 0; i < 6 && r.store.getSetup(second.id)!.status !== 'included'; i++) await sender.tick()
     expect(r.store.getSetup(second.id)!.status).toBe('included')
+  }, 600_000)
+
+  it('on a test network: free setups, and a first balance in USDC for a Safe and an owner once, while the relayer holds it, at most so many a day', async () => {
+    const sepolia = config.chains.get(chainId)!
+    const free = relayer({ ...config, chains: new Map([[chainId, { ...sepolia, freeSetups: true, grant: { usdc: USDC(2), perDay: 3 } }]]) })
+    const fsender = new Sender(free, free.chains.get(chainId)!, { log: () => {} })
+    const relayerUsdc = () => chain.tokenBalance(free.sender.address)
+    const usdcOf = (a: Address) => chain.tokenBalance(a)
+    const done = async (id: Hex) => {
+      for (let i = 0; i < 6 && free.store.getSetup(id)!.status !== 'included'; i++) await fsender.tick()
+      const rec = free.store.getSetup(id)!
+      expect(rec.status, rec.reason).toBe('included')
+      return rec
+    }
+    const m0 = new AdminMember()
+    try {
+      // the sending account holds 5 USDC (and whatever it held before): room for two first balances.
+      // Anvil's public key holds an EIP-7702 delegation on Sepolia, so USDC would check its
+      // signature as a contract's (ERC-1271) and the relayer gives none: here it is a plain account
+      // again, as the relayer's own is
+      expect(await grantFor(free, free.chains.get(chainId)!, chain.client, m0.owner, m0.owner)).toBeNull()
+      await chain.client.request({ method: 'anvil_setCode' as never, params: [free.sender.address, '0x'] as never })
+      const start = await relayerUsdc()
+      await chain.tokens(free.sender.address, USDC(5))
+
+      // a Winterlock Wallet that holds nothing: created, free, and given 2 USDC
+      const m = new AdminMember()
+      const wallet = await toCreate([m.owner], 1, 0n)
+      const rec = await setup(free, { ...m.setupRequest(chainId, wallet.safe), safeCreation: wallet.body })
+      expect(rec).toMatchObject({ free: true, grantUsdc: USDC(2) })
+      expect(setupView(rec)).toMatchObject({ free: true, grant: { usdc: '2000000' }, paid: undefined })
+      const got = await done(rec.id)
+      expect(got.granted).toBe(true)
+      expect(setupView(got).grant).toEqual({ usdc: '2000000', given: true })
+      expect(await usdcOf(wallet.safe)).toBe(USDC(2))
+      expect(await chain.client.readContract({ address: chain.contracts.token, abi: USDC_3009_ABI, functionName: 'authorizationState', args: [free.sender.address, grantNonce(wallet.safe)] })).toBe(true)
+      // its gas is nobody's debt: the first transfer pays only its own, in the USDC it was given
+      expect(free.store.debtFor(chainId, wallet.safe, [m.owner]).wei).toBe(0n)
+      const q = await quote(free, { chainId, safe: wallet.safe, to: chain.contracts.token, data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [RECIPIENT, USDC(0.25)] }), currency: 'USDC' })
+      expect(q.debt).toBe('0')
+      const t = await handIn(free, { chainId, safe: wallet.safe, safeTx: q.safeTx, signatures: pack([{ owner: m.owner, data: m.sign(chainId, wallet.safe, p.safeTx(q.safeTx)), contract: true }]) })
+      for (let i = 0; i < 6 && free.store.get(t.id)!.status !== 'included'; i++) await fsender.tick()
+      const sent = free.store.get(t.id)!
+      expect(sent.status, sent.reason).toBe('included')
+      expect(sent.callSuccess).toBe(true)
+      expect(await usdcOf(RECIPIENT)).toBeGreaterThanOrEqual(USDC(0.25))
+      console.log(`first transfer from a given balance: ${Number(sent.payment!) / 1e6} USDC to the relayer, ${Number(await usdcOf(wallet.safe)) / 1e6} USDC left`)
+
+      // the same owner's second Safe: free, but no second balance for the owner
+      const second = await toCreate([m.owner], 1, 0n)
+      const rec2 = await setup(free, { chainId, safe: second.safe, firstAdmin: m.firstAdmin, operations: [], enroll: m.enrollCall(chainId, second.safe), safeCreation: second.body })
+      expect(rec2).toMatchObject({ free: true, grantUsdc: 0n })
+      expect((await done(rec2.id)).granted).toBeUndefined()
+      expect(await usdcOf(second.safe)).toBe(0n)
+
+      // a second member: the second balance; a third: the sending account holds too little (1 USDC
+      // and what it held before)
+      const m2 = new AdminMember()
+      const w2 = await toCreate([m2.owner], 1, 0n)
+      const r2 = await setup(free, { ...m2.setupRequest(chainId, w2.safe), safeCreation: w2.body })
+      expect(r2.grantUsdc).toBe(USDC(2))
+      const m3 = new AdminMember()
+      const w3 = await toCreate([m3.owner], 1, 0n)
+      if (start < USDC(1)) {
+        // the one on its way counts: 5 − 2 − 2 leaves 1
+        const r3 = await setup(free, { ...m3.setupRequest(chainId, w3.safe), safeCreation: w3.body })
+        expect(r3.grantUsdc).toBe(0n)
+        await done(r3.id)
+      }
+      expect((await done(r2.id)).granted).toBe(true)
+
+      // a balance whose call fails (the sending account gave its USDC away meanwhile): the setup
+      // still goes in, and the Safe may get one with its next setup
+      await chain.tokens(free.sender.address, USDC(10))
+      const m4 = new AdminMember()
+      const w4 = await toCreate([m4.owner], 1, 0n)
+      const r4 = await setup(free, { ...m4.setupRequest(chainId, w4.safe), safeCreation: w4.body })
+      expect(r4.grantUsdc).toBe(USDC(2))
+      const all = await relayerUsdc()
+      await chain.send(chain.wallets[1], chain.contracts.token, encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [chain.deployer.account!.address, all] }))
+      const g4 = await done(r4.id)
+      expect(g4.granted).toBe(false)
+      expect(await usdcOf(w4.safe)).toBe(0n)
+      expect(free.store.grantedTo(chainId, m4.owner, w4.safe)).toBe(false)
+
+      // the day's three: m, m2 and m4's (a failed one doesn't count) leave one more today
+      await chain.tokens(free.sender.address, USDC(10))
+      const m5 = new AdminMember()
+      const w5 = await toCreate([m5.owner], 1, 0n)
+      const r5 = await setup(free, { ...m5.setupRequest(chainId, w5.safe), safeCreation: w5.body })
+      expect(r5.grantUsdc).toBe(USDC(2))
+      const m6 = new AdminMember()
+      const w6 = await toCreate([m6.owner], 1, 0n)
+      const r6 = await setup(free, { ...m6.setupRequest(chainId, w6.safe), safeCreation: w6.body })
+      expect(r6.grantUsdc).toBe(0n)
+      await done(r5.id)
+      await done(r6.id)
+      expect(await usdcOf(w5.safe)).toBe(USDC(2))
+      expect(await usdcOf(w6.safe)).toBe(0n)
+
+      // where setups aren't free (the relayer `r`), a Safe without ETH is still refused
+      const pm = new AdminMember()
+      const poor = await toCreate([pm.owner], 1, 0n)
+      await refused({ ...pm.setupRequest(chainId, poor.safe), safeCreation: poor.body }, /holds less than/)
+    } finally {
+      free.store.close()
+    }
   }, 600_000)
 
   it('a new tree only when the old one is nearly used; one setup at a time for a Safe; a limit a day per Safe', async () => {

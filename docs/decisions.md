@@ -2499,6 +2499,16 @@ These come from `contracts/test/integration/KernelWinterlock.t.sol`, which has 1
 
 ## Open questions
 
+**2026-12-09: free setups and a first balance on Sepolia** (`relayer/src/grant.ts`, `config.ts`, `setup.ts`, `apply-ops.ts`, `store.ts`, `sender.ts`, `server.ts`; `app/src/lib/relayer.ts`, `app/src/screens/safe.tsx`, `admin-join.tsx`; tests `relayer/test/setup.test.ts`, `app/e2e/admin-solo.spec.ts`)
+
+- **Why:** people trying Winterlock on Sepolia shouldn't need a faucet before their first transaction.
+- **Decided by the user (2026-12-09):** on Sepolia, setups are free and a member's Safe gets 2 test USDC from the relayer, at most 20 a day. The relayer's fee of 50 cents on each transaction stays, so a trial shows what using Winterlock costs.
+- **Free setups:** a chain's setting (`RELAYER_FREE_SETUPS_<chain>`), refused on a chain that isn't a test network. Such a setup, and an owner's operations sent alone, never become a Safe's debt, and the Safe needs no ETH for one.
+- **The first balance:** USDC's `transferWithAuthorization` (EIP-3009), signed by the relayer's sending account, as the setup transaction's last call, which alone may fail. The authorization's nonce follows from the Safe, so USDC takes at most one per Safe; the relayer gives one per owner too, and only while its sending account holds it and those on their way. A sending account with code (an EIP-7702 delegation) gives none: USDC would check its signature as a contract's.
+- **In the app:** where setups are free, the member's own Safe can be created at once, with nothing in it ("Create it now"). The Safe screen shows its USDC, and a transfer offers USDC by name.
+- **Not covered:** someone who makes many owners can take a day's first balances. They are test USDC, and the sending account refills from Circle's faucet.
+- **Checked:** relayer tests on a fork of Sepolia (free, given once per Safe and owner, the balance and daily limits, a failed call that leaves the setup in); e2e on a fork of Sepolia: a Winterlock Wallet created with nothing in it, given 2 USDC, sends 0.5 USDC and pays the relayer in USDC, with nothing owed.
+
 **Cryptography**
 - Hash function on hardware signers: D9 keeps keccak. If a hardware signer can't hash keccak fast enough for key generation and target-sum retries, weigh SHA-256 (+50k gas per signature) against it.
 - **Hardware signing time, measured elsewhere (noted 2026-11-06).** JARDÍN's README reports keccak on a Ledger Nano S+ (ST33K1M5) at about 1.5 ms per hash: 31.5k hashes in 47.3 s. That is about eight times slower than the rate behind the "13 s" above, which came from Ledger's SPHINCS+ benchmark. At 1.5 ms per hash (my estimates, not measured on a device):

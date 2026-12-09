@@ -15,6 +15,9 @@ export const RELAYER_BUILD = join(here, '..', '..', 'relayer', 'dist', 'relayer.
 // anvil's second default account (a public test key, local chains only)
 const SENDER_KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d'
 
+/** its sending account */
+export const RELAYER_SENDER = privateKeyToAccount(SENDER_KEY).address
+
 export const haveRelayerBuild = () => existsSync(RELAYER_BUILD)
 
 export class TestRelayer {
@@ -23,7 +26,8 @@ export class TestRelayer {
   feeAccount: Address = privateKeyToAccount(generatePrivateKey()).address
   private proc?: ChildProcess
 
-  async start(chain: LocalChain) {
+  /** `env`: more of its settings, e.g. a test network's free setups and first balance */
+  async start(chain: LocalChain, env: Record<string, string> = {}) {
     // a fee account that exists, as the relayer's own does
     await chain.send(this.feeAccount, '0x', 1n)
     const port = await freePort()
@@ -38,6 +42,7 @@ export class TestRelayer {
         RELAYER_DB: ':memory:',
         RELAYER_HOST: '127.0.0.1',
         RELAYER_PORT: String(port),
+        ...env,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     })

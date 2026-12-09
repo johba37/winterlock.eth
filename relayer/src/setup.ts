@@ -8,8 +8,11 @@
 // trust: anyone could send the same calls.
 //
 // Its gas becomes the Safe's debt, which the Safe's next transaction through the relayer pays with
-// its refund (quote.ts); the Safe's creation is part of that gas. Against abuse: the Safe lists the
-// owner (a Safe to create: its owners do) and holds some ETH (at its address, before it exists); a device's tree
+// its refund (quote.ts); the Safe's creation is part of that gas. On a test network whose setups are
+// free (config.ts) it never does, and the same transaction may give the Safe a first balance in USDC
+// (grant.ts). Against abuse: the Safe lists the
+// owner (a Safe to create: its owners do) and holds some ETH (at its address, before it exists),
+// unless setups are free; a device's tree
 // for a Safe is paid once per setting, and again only when fewer than `renewWithin` of its nonces
 // are left; one setup at a time for an owner and a Safe; a number of setups a day, and fewer for
 // one Safe; one creation of a Safe at a time; and it must execute at the latest block.
@@ -18,6 +21,7 @@ import { type Address, type Hex, concat, encodeFunctionData, getAddress, isAddre
 import { COUNTER_WORD, DEPLOYER, MULTICALL3, MULTICALL3_ABI, SELECTOR, createOwnerData, enrollSafe, enrollSlot, enrollTree, isAdminOwnerCode, low24, ownerAddress, readTree, setSlotSlot, slotWord, treeWord } from './admin-owner.ts'
 import { opContent } from './admin-ops.ts'
 import { explain, pinned, readSafe, revertReason } from './chain.ts'
+import { type Grant, grantFor } from './grant.ts'
 import { SAFE_141, createSafeData, parseCreation, proxyCreationCode, safeAddress } from './safe-create.ts'
 import { Refused } from './errors.ts'
 import * as p from './parse.ts'
@@ -27,13 +31,15 @@ import type { SetupRecord } from './store.ts'
 const DAY_MS = 24 * 3600 * 1000
 
 /** The transaction's data: Multicall3's aggregate3 of the calls, none allowed to fail: the Safe's
- * creation first, then the owner's, its operations and the enrolment. */
-export function setupData(owner: Address, create: Hex | null, operations: Hex[], enroll: Hex, createSafe: Hex | null = null): Hex {
+ * creation first, then the owner's, its operations and the enrolment; and last the Safe's first
+ * balance (`grant`, USDC's call at `usdc`), which alone may fail. */
+export function setupData(owner: Address, create: Hex | null, operations: Hex[], enroll: Hex, createSafe: Hex | null = null, grant: { usdc: Address; call: Hex } | null = null): Hex {
   const calls = [
     ...(createSafe ? [{ target: SAFE_141.factory, allowFailure: false, callData: createSafe }] : []),
     ...(create ? [{ target: DEPLOYER, allowFailure: false, callData: create }] : []),
     ...operations.map((d) => ({ target: owner, allowFailure: false, callData: d })),
     { target: owner, allowFailure: false, callData: enroll },
+    ...(grant ? [{ target: grant.usdc, allowFailure: true, callData: grant.call }] : []),
   ]
   return encodeFunctionData({ abi: MULTICALL3_ABI, functionName: 'aggregate3', args: [calls] })
 }
@@ -98,7 +104,7 @@ export async function setup(r: Relayer, body: unknown, now = Date.now()): Promis
     s = read
   }
   const balance = await client.getBalance({ address: safe })
-  if (balance < terms.minSafeBalance) throw new Refused(`the Safe holds less than ${terms.minSafeBalance} wei in ETH: the relayer pays for setups of Safes that hold at least that`)
+  if (!c.freeSetups && balance < terms.minSafeBalance) throw new Refused(`the Safe holds less than ${terms.minSafeBalance} wei in ETH: the relayer pays for setups of Safes that hold at least that`)
 
   const code = await client.getCode({ address: owner })
   const exists = !!code && code !== '0x'
@@ -130,7 +136,8 @@ export async function setup(r: Relayer, body: unknown, now = Date.now()): Promis
     if (k && opContent(k) !== opContent(d)) throw new Refused(`operation ${counter + i + 1} of ${owner} is another one at this relayer: this browser was paired as that number after another, so pair it again`, 409)
   }
 
-  const data = setupData(owner, exists ? null : createOwnerData(first), operations, enroll, createSafe ? createSafeData(creation!) : null)
+  const grant: Grant | null = await grantFor(r, chain, client, owner, s.address, now)
+  const data = setupData(owner, exists ? null : createOwnerData(first), operations, enroll, createSafe ? createSafeData(creation!) : null, grant && { usdc: c.usdc, call: grant.call })
   let gas: bigint
   try {
     gas = await client.estimateGas({ account: r.sender.address, to: MULTICALL3, data })
@@ -147,7 +154,7 @@ export async function setup(r: Relayer, body: unknown, now = Date.now()): Promis
   const id = setupId(c.id, data)
   const again = r.store.getSetup(id)
   if (again && again.status !== 'refused') return again
-  return r.store.putSetup({ id, chain: c.id, owner: getAddress(owner), safe: s.address, data, gas }, now)
+  return r.store.putSetup({ id, chain: c.id, owner: getAddress(owner), safe: s.address, data, gas, free: !!c.freeSetups, grantUsdc: grant?.usdc ?? 0n }, now)
 }
 
 /** A setup as the API shows it. */
@@ -161,7 +168,10 @@ export function setupView(rec: SetupRecord) {
     reason: rec.reason || undefined,
     txHash: rec.txHashes.at(-1),
     gasCost: rec.gasCost?.toString(),
-    paid: rec.paidBy ? true : rec.status === 'included' ? false : undefined,
+    paid: rec.free ? undefined : rec.paidBy ? true : rec.status === 'included' ? false : undefined,
+    free: rec.free || undefined,
+    // the first balance it gives, in USDC's millionths, and once included whether the Safe got it
+    grant: rec.grantUsdc ? { usdc: rec.grantUsdc.toString(), given: rec.granted } : undefined,
     createdAt: new Date(rec.createdAt).toISOString(),
     updatedAt: new Date(rec.updatedAt).toISOString(),
   }

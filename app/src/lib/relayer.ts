@@ -3,7 +3,7 @@
 // whose member's browser has no gas account (AdminOwner): a quote fixes the Safe's refund to the
 // relayer, the owners sign that SafeTx, and the relayer sends it once they have.
 
-import type { Address, Hex } from 'viem'
+import { type Address, type Hex, getAddress } from 'viem'
 import type { SafeCreation } from './solo'
 import { putSetting, setting } from './db'
 
@@ -44,6 +44,10 @@ export interface SetupView {
   reason?: string
   txHash?: Hex
   gasCost?: string
+  /** at the relayer's cost for good (a test network) */
+  free?: boolean
+  /** the first balance it gives the Safe, in USDC's millionths, and once included whether it did */
+  grant?: { usdc: string; given?: boolean }
 }
 
 /** The relayer's refusal, with its HTTP status. */
@@ -97,7 +101,15 @@ export const askApply = (url: string, req: { chainId: number; owner: Address }) 
 
 /** GET /: the chains served, the account refunds go to, the fee, the setup terms. */
 export interface RelayerTerms {
-  chains: { chainId: number; name: string; currencies: { [c: string]: Address | null } }[]
+  chains: {
+    chainId: number
+    name: string
+    currencies: { [c: string]: Address | null }
+    /** a test network's setups at the relayer's cost for good: never the Safe's debt, no ETH needed */
+    freeSetups?: boolean
+    /** a first balance with a Safe's first setup there, in USDC's millionths */
+    grant?: { usdc: string; perDay: number }
+  }[]
   feeAccount: Address
   feeUsd: string
   usdDecimals: number
@@ -105,6 +117,29 @@ export interface RelayerTerms {
 }
 
 export const relayerTerms = (url: string) => call<RelayerTerms>(url, '/')
+
+/** What the relayer offers on a chain: its USDC, whether setups are free there (a test network),
+ * and the first balance in USDC a Safe gets with its first setup (millionths). */
+export interface ChainOffer {
+  usdc: Address | null
+  freeSetups: boolean
+  grantUsdc: bigint | null
+}
+
+const offers = new Map<string, { at: number; terms: Promise<RelayerTerms> }>()
+
+/** The relayer's offer on a chain, its terms read at most every ten minutes. */
+export async function chainOffer(db: IDBDatabase, chainId: number): Promise<ChainOffer> {
+  const url = await relayerUrl(db)
+  let o = offers.get(url)
+  if (!o || Date.now() - o.at > 600_000) {
+    o = { at: Date.now(), terms: relayerTerms(url) }
+    offers.set(url, o)
+    o.terms.catch(() => offers.delete(url))
+  }
+  const c = (await o.terms).chains.find((x) => x.chainId === chainId)
+  return { usdc: c?.currencies.USDC ? getAddress(c.currencies.USDC) : null, freeSetups: !!c?.freeSetups, grantUsdc: c?.grant ? BigInt(c.grant.usdc) : null }
+}
 
 /** A SafeTx as JSON, numbers as decimal strings (the relayer's parse.ts). */
 export interface SafeTxJson {

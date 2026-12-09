@@ -69,6 +69,12 @@ export interface SetupRecord {
   gasCost?: bigint
   /** the transaction (its SafeTx hash) whose refund paid the debt */
   paidBy?: Hex
+  /** at the relayer's cost for good (a chain's free setups): never the Safe's debt */
+  free: boolean
+  /** the first balance it gives the Safe, in USDC's millionths (grant.ts); zero: none */
+  grantUsdc: bigint
+  /** once included: whether the Safe got that balance (the call may fail without the setup) */
+  granted?: boolean
   createdAt: number
   updatedAt: number
 }
@@ -175,6 +181,11 @@ export class Store {
     const cols = this.db.prepare('PRAGMA table_info(transactions)').all() as { name: string }[]
     if (!cols.some((c) => c.name === 'debt')) this.db.exec("ALTER TABLE transactions ADD COLUMN debt TEXT NOT NULL DEFAULT '0'")
     if (!cols.some((c) => c.name === 'debt_setups')) this.db.exec("ALTER TABLE transactions ADD COLUMN debt_setups TEXT NOT NULL DEFAULT '[]'")
+    // a database from before free setups and first balances: its setups were neither
+    const scols = this.db.prepare('PRAGMA table_info(setups)').all() as { name: string }[]
+    if (!scols.some((c) => c.name === 'free')) this.db.exec('ALTER TABLE setups ADD COLUMN free INTEGER NOT NULL DEFAULT 0')
+    if (!scols.some((c) => c.name === 'grant_usdc')) this.db.exec("ALTER TABLE setups ADD COLUMN grant_usdc TEXT NOT NULL DEFAULT '0'")
+    if (!scols.some((c) => c.name === 'granted')) this.db.exec('ALTER TABLE setups ADD COLUMN granted INTEGER')
   }
 
   close() {
@@ -283,17 +294,17 @@ export class Store {
   }
 
   /** A new setup, or a refused one asked for again. */
-  putSetup(r: Pick<SetupRecord, 'id' | 'chain' | 'owner' | 'safe' | 'data' | 'gas'>, now = Date.now()): SetupRecord {
+  putSetup(r: Pick<SetupRecord, 'id' | 'chain' | 'owner' | 'safe' | 'data' | 'gas'> & Partial<Pick<SetupRecord, 'free' | 'grantUsdc'>>, now = Date.now()): SetupRecord {
     this.db
       .prepare(
-        `INSERT OR REPLACE INTO setups (id, chain, owner, safe, data, gas, status, reason, tx_hashes, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, 'waiting', '', '[]', ?, ?)`,
+        `INSERT OR REPLACE INTO setups (id, chain, owner, safe, data, gas, status, reason, tx_hashes, free, grant_usdc, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, 'waiting', '', '[]', ?, ?, ?, ?)`,
       )
-      .run(r.id.toLowerCase(), r.chain, getAddress(r.owner), getAddress(r.safe), r.data, r.gas.toString(), now, now)
+      .run(r.id.toLowerCase(), r.chain, getAddress(r.owner), getAddress(r.safe), r.data, r.gas.toString(), r.free ? 1 : 0, (r.grantUsdc ?? 0n).toString(), now, now)
     return this.getSetup(r.id)!
   }
 
-  updateSetup(id: Hex, u: Partial<Pick<SetupRecord, 'status' | 'reason' | 'txHashes' | 'senderNonce' | 'maxFee' | 'tip' | 'sentAt' | 'gasCost'>>, now = Date.now()) {
+  updateSetup(id: Hex, u: Partial<Pick<SetupRecord, 'status' | 'reason' | 'txHashes' | 'senderNonce' | 'maxFee' | 'tip' | 'sentAt' | 'gasCost' | 'granted'>>, now = Date.now()) {
     const cols: string[] = []
     const vals: (string | number | null)[] = []
     const set = (c: string, v: string | number | null) => {
@@ -308,6 +319,7 @@ export class Store {
     if (u.tip !== undefined) set('tip', u.tip.toString())
     if (u.sentAt !== undefined) set('sent_at', u.sentAt)
     if (u.gasCost !== undefined) set('gas_cost', u.gasCost.toString())
+    if (u.granted !== undefined) set('granted', u.granted ? 1 : 0)
     set('updated_at', now)
     this.db.prepare(`UPDATE setups SET ${cols.join(', ')} WHERE id = ?`).run(...vals, id.toLowerCase())
   }
@@ -369,12 +381,40 @@ export class Store {
     const marks = owners.map(() => '?').join(', ')
     const rows = this.db
       .prepare(
-        `SELECT id, gas_cost FROM setups WHERE chain = ? AND status = 'included' AND paid_by IS NULL
+        `SELECT id, gas_cost FROM setups WHERE chain = ? AND status = 'included' AND paid_by IS NULL AND free = 0
           AND (safe = ?${owners.length ? ` OR (safe = ? AND owner IN (${marks}))` : ''}) ORDER BY created_at, id`,
       )
       .all(chain, getAddress(safe), ...(owners.length ? [zeroAddress, ...owners.map((o) => getAddress(o))] : [])) as { id: string; gas_cost: string | null }[]
     const unclaimed = rows.filter((r) => !claimed.has(r.id))
     return { setups: unclaimed.map((r) => r.id as Hex), wei: unclaimed.reduce((a, r) => a + BigInt(r.gas_cost ?? 0), 0n) }
+  }
+
+  // --- first balances (grant.ts) ---
+
+  /** Setups that give a first balance and still may: on their way, or included without being
+   * known to have failed. `where` narrows them. */
+  private grants(chain: number, where: string, ...args: (string | number)[]): { grant_usdc: string; status: string }[] {
+    return this.db
+      .prepare(
+        `SELECT grant_usdc, status FROM setups WHERE chain = ? AND grant_usdc != '0'
+          AND (status IN ('waiting', 'sent') OR (status = 'included' AND (granted IS NULL OR granted = 1))) AND ${where}`,
+      )
+      .all(chain, ...args) as { grant_usdc: string; status: string }[]
+  }
+
+  /** Whether an owner or a Safe has a first balance on a chain, or one on its way. */
+  grantedTo(chain: number, owner: Address, safe: Address): boolean {
+    return this.grants(chain, '(owner = ? OR safe = ?)', getAddress(owner), getAddress(safe)).length > 0
+  }
+
+  /** First balances given or on their way since `since`. */
+  grantsSince(chain: number, since: number): number {
+    return this.grants(chain, 'created_at >= ?', since).length
+  }
+
+  /** What the first balances on their way take from the sending account, in USDC's millionths. */
+  grantsInFlight(chain: number): bigint {
+    return this.grants(chain, "status IN ('waiting', 'sent')").reduce((a, r) => a + BigInt(r.grant_usdc), 0n)
   }
 
   /** These setups paid by transaction `by`. */
@@ -407,6 +447,9 @@ function setupFromRow(row: unknown): SetupRecord {
     sentAt: r.sent_at === null ? undefined : Number(r.sent_at),
     gasCost: big(r.gas_cost),
     paidBy: (r.paid_by as Hex | null) ?? undefined,
+    free: Number(r.free ?? 0) === 1,
+    grantUsdc: BigInt((r.grant_usdc as string | null) ?? 0),
+    granted: r.granted === null || r.granted === undefined ? undefined : Number(r.granted) === 1,
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at),
   }

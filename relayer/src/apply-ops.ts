@@ -70,5 +70,5 @@ export async function applyOps(r: Relayer, body: unknown, now = Date.now()): Pro
   const id = setupId(c.id, data)
   const again = r.store.getSetup(id)
   if (again && again.status !== 'refused') return again
-  return r.store.putSetup({ id, chain: c.id, owner, safe: zeroAddress, data, gas }, now)
+  return r.store.putSetup({ id, chain: c.id, owner, safe: zeroAddress, data, gas, free: !!c.freeSetups }, now)
 }
