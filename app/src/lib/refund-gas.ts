@@ -52,7 +52,8 @@ export const MARGIN_PERCENT = 10n
 export const ASSUMED_HEIGHT = 10
 
 /** The bytes of a CombinedOwner transaction signature at height h: [slot][device][safe][10 words]
- * [WOTS signature: 48 chains of 24 bytes][path: 24 bytes per level] (core/src/owner.rs). */
+ * [WOTS signature: 48 chains of 24 bytes][path: 24 bytes per level] (core/src/owner.rs at the tag
+ * pre-cleanup-2026-12; AdminOwner's is 98 bytes longer, core/src/admin_owner.rs). */
 export const combinedSignatureLength = (h: number) => 1 + 1 + 20 + 320 + 48 * 24 + 24 * h
 
 export interface RefundFields {

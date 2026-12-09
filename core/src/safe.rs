@@ -50,7 +50,7 @@ pub struct SafeTx {
     pub nonce: U256,
 }
 
-/// The ten SafeTx words after the type hash: 320 bytes, as WinterlockOwner's transaction signature
+/// The ten SafeTx words after the type hash: 320 bytes, as AdminOwner's transaction signature
 /// carries them (data as its keccak256).
 pub type SafeTxWords = [[u8; 32]; 10];
 
@@ -98,7 +98,7 @@ impl SafeTx {
     }
 }
 
-/// The SafeTx struct hash from its ten words (as WinterlockOwner computes it from a signature).
+/// The SafeTx struct hash from its ten words (as AdminOwner computes it from a signature).
 pub fn struct_hash_of_words(words: &SafeTxWords) -> [u8; 32] {
     let mut h = Keccak256::new();
     h.update(&SAFE_TX_TYPEHASH);

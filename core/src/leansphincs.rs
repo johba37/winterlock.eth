@@ -280,7 +280,7 @@ impl Key {
         self.root
     }
 
-    /// root ‖ P (32 bytes): WinterlockOwner's KEY.
+    /// root ‖ P (32 bytes): the key an owner stores and passes to its verifier.
     pub fn public_key(&self) -> [u8; 32] {
         let mut k = [0u8; 32];
         k[..16].copy_from_slice(&self.root);

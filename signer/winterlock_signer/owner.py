@@ -16,7 +16,7 @@ Digests (keccak256 of abi.encode(DOMAIN, chainid, owner, ...); owner: the member
   tree certificate    (safe, device, generation, root, height, start)      signed by the device's key
   message             (safe, device, generation, SafeMessage hash)         signed by the device's key
   tree seed           first 16 bytes of (safe, device, generation, start)  derived, not signed
-Addresses (script/DeploySafeOwner.s.sol, SafeOwnerDeployment), the same on every chain:
+Addresses (script/DeploySafeOwner.s.sol, SafeOwnerDeployment; tag pre-cleanup-2026-12), the same on every chain:
   verifier        CREATE2(deterministic deployment proxy, VERIFIER_SALT, LeanSphincsAsm creation code)
   WOTS verifier   CREATE2(proxy, WOTS_VERIFIER_SALT, SharedWotsVerifier creation code)
   implementation  CREATE2(proxy, IMPLEMENTATION_SALT, WinterlockOwner creation code ‖

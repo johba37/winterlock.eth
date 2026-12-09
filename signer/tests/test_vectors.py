@@ -45,7 +45,8 @@ class StatelessAgainstSolidity(unittest.TestCase):
 
 
 class DeploymentAgainstSolidity(unittest.TestCase):
-    """The deterministic addresses, offline, against SafeOwnerDeployment's predictions (DeploySafeOwner.s.sol)"""
+    """The deterministic addresses, offline, against SafeOwnerDeployment's predictions (DeploySafeOwner.s.sol, tag
+    pre-cleanup-2026-12)"""
 
     def test_predicted_addresses(self):
         self.assertEqual(len(V["deployment"]), 2)
