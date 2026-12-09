@@ -1,0 +1,158 @@
+# Runs the test suites on every push to main, and by hand from the Actions tab (on any branch): that every file and
+# name docs/claims.md cites exists (docs/check-claims.py), the contracts, the Rust core and the board's logic, the app
+# and the relayer, the exposure check, and the Python reference. Tests that need a network or keys skip themselves.
+# Not here: the Android app (Gradle and the NDK; android/README.md) and the core's no_std build for the ESP32
+# (Espressif's toolchain; core/check.sh). The proofs have their own workflow, check-proofs.yml.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # the toolchain the app's WebAssembly is built with (the published build's hash depends on it), and the
+  # wasm-bindgen-cli the crates pin (app/scripts/build-wasm.sh)
+  RUST_TOOLCHAIN: "1.98.1"
+  WASM_BINDGEN: "0.2.130"
+
+jobs:
+  claims:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: What the claims page cites exists
+        run: python3 docs/check-claims.py
+
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Foundry
+        uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: v1.9.0
+      - name: Submodules, and Safe's releases with their own settings
+        run: contracts/setup.sh
+      - name: forge test
+        working-directory: contracts
+        run: forge test
+
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust, the WebAssembly target and wasm-bindgen-cli
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          rustup default "$RUST_TOOLCHAIN"
+          cargo install wasm-bindgen-cli --version "$WASM_BINDGEN" --locked
+      - name: Node, for the core's WebAssembly tests
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: The core, with tiny-keccak
+        working-directory: core
+        run: cargo test
+      - name: The core, with RustCrypto's Keccak (sha3)
+        working-directory: core
+        run: cargo test --no-default-features --features sha3,hbkd
+      - name: The core, both backends switched at run time
+        working-directory: core
+        run: cargo test --features sha3 --test round_trips
+      - name: The core in WebAssembly, under Node
+        working-directory: core
+        env:
+          WASM_BINDGEN_TEST_ONLY_NODE: "1"
+        run: cargo test --target wasm32-unknown-unknown
+      - name: The board's logic
+        working-directory: hardware/board-signer/logic
+        run: |
+          cargo test
+          cargo test --features test-hooks
+
+  app-and-relayer:
+    # the relayer's tests load the app's WebAssembly and run a local chain with Safe v1.4.1's release build
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Rust, the WebAssembly target and wasm-bindgen-cli
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+          rustup default "$RUST_TOOLCHAIN"
+          cargo install wasm-bindgen-cli --version "$WASM_BINDGEN" --locked
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: Foundry, for anvil
+        uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: v1.9.0
+      - name: Submodules, and Safe's releases with their own settings
+        run: contracts/setup.sh
+      - name: The app
+        working-directory: app
+        run: |
+          npm ci --no-audit --no-fund
+          npm run wasm
+          npm run typecheck
+          npm test
+      - name: The relayer
+        working-directory: relayer
+        run: |
+          npm ci --no-audit --no-fund
+          npm run typecheck
+          npm test
+
+  exposure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - name: The exposure check
+        working-directory: exposure
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run build
+
+  signer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: The Python reference
+        working-directory: signer
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -r requirements.txt
+          .venv/bin/python -m unittest
