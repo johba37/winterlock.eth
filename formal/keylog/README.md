@@ -47,7 +47,10 @@ And these go wrong:
   doesn't hold that record, so the next request appends and signs another value for the name. After a restart the
   failed write's record is the first one, and its value is signed too.
 
-Applied to the signers, as their code reads (this mapping is from reading the code, not proved):
+Applied to the signers, as their code reads (this mapping is from reading the code, not proved). The Python signer's
+command line and `connect` session left the repository in December 2026 with the earlier owners; the two Python rows
+are about their code at the tag [pre-cleanup-2026-12](https://github.com/winterlock-eth/winterlock/tree/pre-cleanup-2026-12/signer).
+`keylog.py` stays, as the reference the vector tools use.
 
 | signer | what it does | result |
 |---|---|---|
