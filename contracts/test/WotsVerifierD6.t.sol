@@ -26,6 +26,12 @@ contract WotsVerifierD6Test is Test {
         shared = new SharedWotsVerifier();
     }
 
+    /// formal/wots-evm is about the bytes in formal/wots/test/WotsVerifierD6.runtime.hex, whose SHA-256 its
+    /// scripts/lift.sh pins: the source compiles to them (./check-proofs.py checks the same, and the code on Sepolia).
+    function test_runtimeIsTheLiftedBytes() public view {
+        assertEq(sha256(address(d6).code), 0x98a8acfc1e71d80a20ffbbc9560c8f60ae357317f8cce05b7461f764e1d6ae14);
+    }
+
     function _p() internal pure returns (WotsParams memory) {
         return WotsParams(24, 431, 4, 0);
     }

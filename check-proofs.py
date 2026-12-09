@@ -1,0 +1,247 @@
+#!/usr/bin/env python3
+"""Check what the proofs rest on, and print PASS or FAIL for each check.
+
+  proofs    Each Lean project under formal/ builds, and each main theorem in its test/axioms.lean depends on Lean's
+            standard axioms only (propext, Classical.choice, Quot.sound): no sorryAx, nothing else. The owner's
+            shared vectors are evaluated against the proof's definitions (formal/owner-evm/test/vectors.lean).
+  bytes     For each bytecode proof: its hex file has the SHA-256 that its scripts/lift.sh pins, its certificate
+            (the bytes Lean checks) holds exactly those bytes, and the contract's source compiles to them with the
+            repository's settings (contracts/foundry.toml).
+  deployed  The code at each Sepolia address is those bytes (eth_getCode).
+
+Usage:  ./check-proofs.py [proofs] [bytes] [deployed]       all three when none is named
+
+Needs elan (Lean), forge, and network access for `deployed`; Python's standard library only. SEPOLIA_RPC
+overrides the public RPC. Lean builds one file at a time (LEAN_NUM_THREADS=1 unless set): the bytecode proofs need
+up to about 7 GiB of memory that way. With SHARE_LAKE_PACKAGES=1 the three bytecode proofs, which pin the same Blanc,
+Jaune and mathlib, share formal/wots-evm's packages folder, so Blanc and Jaune build once (CI does this; it adds
+symlinks under formal/*/.lake): from scratch the checks then take about 20 minutes (17 on GitHub's runner on
+9 December 2026, 10 of them for the first bytecode proof with Blanc and Jaune).
+
+Exit status: 0 when every check passes, 1 otherwise. Logs of failed steps are printed in part and kept in full in
+the folder the summary names.
+"""
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.request
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+FORMAL = os.path.join(ROOT, "formal")
+STANDARD = {"propext", "Classical.choice", "Quot.sound"}
+RPC = os.environ.get("SEPOLIA_RPC", "https://ethereum-sepolia-rpc.publicnode.com")
+
+# The Lean projects, in build order, and the checks each runs with `lake env lean` besides its axioms.
+PROJECTS = [
+    ("owner", []),
+    ("keylog", []),
+    ("lsf", []),
+    ("wots", []),
+    ("wots-evm", []),
+    ("lsf-evm", []),
+    ("owner-evm", ["test/vectors.lean"]),
+]
+SHARED = ["wots-evm", "lsf-evm", "owner-evm"]
+
+# What each bytecode proof is about.
+CONTRACTS = [
+    {
+        "name": "WotsVerifierD6",
+        "source": "src/WotsVerifierD6.sol",
+        "hex": "formal/wots/test/WotsVerifierD6.runtime.hex",
+        "proof": "formal/wots-evm",
+        "cert": "WotsD6/Cert.lean",
+        "sepolia": "0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2",
+    },
+    {
+        "name": "LeanSphincsFVerifier",
+        "source": "src/LeanSphincsFVerifier.sol",
+        "hex": "formal/lsf/LeanSphincsFVerifier.runtime.hex",
+        "proof": "formal/lsf-evm",
+        "cert": "LsfV/Cert.lean",
+        "sepolia": "0x065259C4799A415065184B1e4d622517859A2adf",
+    },
+    {
+        "name": "AdminOwner",
+        "source": "src/safe/AdminOwner.sol",
+        "hex": "formal/owner-evm/AdminOwner.runtime.hex",
+        "proof": "formal/owner-evm",
+        "cert": "OwnerV/Cert.lean",
+        "sepolia": "0xa07154557F38ccbd43aB113aEb7A84E355328B11",
+    },
+]
+
+results = []
+LOGS = tempfile.mkdtemp(prefix="check-proofs-")
+
+
+def report(ok, name, detail=""):
+    results.append((ok, name))
+    print(f"{'PASS' if ok else 'FAIL'}  {name}" + (f": {detail}" if detail else ""), flush=True)
+    return ok
+
+
+def run(cmd, cwd, log, env=None):
+    """Run a command, keep its output in a log file; return (exit code, output)."""
+    start = time.time()
+    p = subprocess.run(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    path = os.path.join(LOGS, log)
+    with open(path, "w") as f:
+        f.write(p.stdout)
+    if p.returncode != 0:
+        tail = "\n".join(p.stdout.splitlines()[-40:])
+        print(f"      {' '.join(cmd)} in {os.path.relpath(cwd, ROOT)} exited {p.returncode} after "
+              f"{time.time() - start:.0f} s; last lines (all in {path}):\n{tail}", flush=True)
+    return p.returncode, p.stdout
+
+
+def hexbytes(path):
+    with open(os.path.join(ROOT, path)) as f:
+        return bytes.fromhex(f.read().strip().removeprefix("0x"))
+
+
+# --- proofs ---
+
+def axioms(project, out, file):
+    """Every `#print axioms` of the file answered, with standard axioms only."""
+    with open(os.path.join(FORMAL, project, file)) as f:
+        asked = re.findall(r"^#print axioms (\S+)", f.read(), re.M)
+    got = {}
+    for name, axs in re.findall(r"'([^']+)' depends on axioms: \[([^\]]*)\]", out, re.S):
+        got[name] = {a.strip() for a in axs.split(",") if a.strip()}
+    for name in re.findall(r"'([^']+)' does not depend on any axioms", out):
+        got[name] = set()
+    # a file that opens a namespace asks for `B.x` and Lean answers with the full name `A.B.x`
+    missing = [a for a in asked if not any(n == a or n.endswith("." + a) for n in got)]
+    other = {n: sorted(a - STANDARD) for n, a in got.items() if a - STANDARD}
+    if not asked:
+        return report(False, f"proof {project}: axioms", f"{file} asks for none")
+    if missing or other:
+        return report(False, f"proof {project}: axioms",
+                      f"not answered: {missing}" if missing else f"beyond the standard three: {other}")
+    return report(True, f"proof {project}: axioms", f"{len(asked)} theorems, standard axioms only")
+
+
+def share_packages():
+    first = os.path.join(FORMAL, SHARED[0], ".lake", "packages")
+    with open(os.path.join(FORMAL, SHARED[0], "lake-manifest.json")) as f:
+        want = json.load(f)["packages"]
+    os.makedirs(first, exist_ok=True)
+    for p in SHARED[1:]:
+        with open(os.path.join(FORMAL, p, "lake-manifest.json")) as f:
+            if json.load(f)["packages"] != want:
+                report(False, f"proof {p}: shared packages", f"its manifest differs from {SHARED[0]}'s")
+                continue
+        here = os.path.join(FORMAL, p, ".lake", "packages")
+        os.makedirs(os.path.dirname(here), exist_ok=True)
+        if not os.path.lexists(here):
+            os.symlink(os.path.join("..", "..", SHARED[0], ".lake", "packages"), here)
+
+
+def check_proofs():
+    env = dict(os.environ)
+    env.setdefault("LEAN_NUM_THREADS", "1")
+    if os.environ.get("SHARE_LAKE_PACKAGES") == "1":
+        share_packages()
+    for project, extra in PROJECTS:
+        cwd = os.path.join(FORMAL, project)
+        with open(os.path.join(cwd, "lake-manifest.json")) as f:
+            mathlib = any(p["name"] == "mathlib" for p in json.load(f)["packages"])
+        if mathlib:
+            code, _ = run(["lake", "exe", "cache", "get"], cwd, f"{project}-cache.log", env)
+            if code != 0:
+                report(False, f"proof {project}: prebuilt mathlib")
+                continue
+        start = time.time()
+        code, out = run(["lake", "build"], cwd, f"{project}-build.log", env)
+        sorry = re.search(r"declaration uses [`']sorry[`']", out) is not None  # Lean 4.35 quotes with `, 4.22 with '
+        if not report(code == 0 and not sorry, f"proof {project}: lake build",
+                      "a declaration uses sorry" if sorry else f"{time.time() - start:.0f} s"):
+            continue
+        if os.path.exists(os.path.join(cwd, "test", "axioms.lean")):
+            code, out = run(["lake", "env", "lean", "test/axioms.lean"], cwd, f"{project}-axioms.log", env)
+            if code != 0:
+                report(False, f"proof {project}: axioms", "test/axioms.lean failed")
+            else:
+                axioms(project, out, "test/axioms.lean")
+        for file in extra:
+            code, out = run(["lake", "env", "lean", file], cwd, f"{project}-{os.path.basename(file)}.log", env)
+            report(code == 0, f"proof {project}: {file}", out.strip().splitlines()[-1] if code == 0 and out.strip() else "")
+
+
+# --- bytes ---
+
+def check_bytes():
+    out = os.path.join(LOGS, "forge-out")
+    sources = [c["source"] for c in CONTRACTS]
+    code, _ = run(["forge", "build", *sources, "--out", out, "--cache-path", os.path.join(LOGS, "forge-cache")],
+                  os.path.join(ROOT, "contracts"), "forge-build.log")
+    for c in CONTRACTS:
+        name = c["name"]
+        want = hexbytes(c["hex"])
+        with open(os.path.join(ROOT, c["proof"], "scripts", "lift.sh")) as f:
+            pinned = re.search(r"^SHA=([0-9a-f]{64})$", f.read(), re.M)
+        sha = hashlib.sha256(want).hexdigest()
+        report(pinned is not None and pinned.group(1) == sha, f"bytes {name}: SHA-256 of {c['hex']}",
+               f"{len(want):,} bytes, {sha}" if pinned and pinned.group(1) == sha else "not the SHA-256 lift.sh pins")
+        with open(os.path.join(ROOT, c["proof"], c["cert"])) as f:
+            s = f.read()
+        m = re.search(r"def code : ByteArray := ⟨#\[(.*?)\]⟩", s, re.S)
+        cert = bytes(int(x, 16) for x in re.findall(r"0x([0-9a-fA-F]{2})\b", m.group(1))) if m else b""
+        report(cert == want, f"bytes {name}: the certificate's code is the hex file",
+               "" if cert == want else f"{c['proof']}/{c['cert']} holds {len(cert)} bytes")
+        built = b""
+        if code == 0:
+            path = os.path.join(out, os.path.basename(c["source"]), f"{name}.json")
+            with open(path) as f:
+                built = bytes.fromhex(json.load(f)["deployedBytecode"]["object"].removeprefix("0x"))
+        report(built == want, f"bytes {name}: {c['source']} compiles to it",
+               "" if built == want else ("forge build failed" if code else f"compiled to {len(built)} other bytes"))
+
+
+# --- deployed ---
+
+def get_code(address):
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "eth_getCode", "params": [address, "latest"]}).encode()
+    req = urllib.request.Request(RPC, data=body, headers={"content-type": "application/json",
+                                                          "user-agent": "check-proofs"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        return bytes.fromhex(json.load(r)["result"].removeprefix("0x"))
+
+
+def check_deployed():
+    for c in CONTRACTS:
+        want = hexbytes(c["hex"])
+        try:
+            got = get_code(c["sepolia"])
+        except Exception as e:  # network, RPC error: the check did not happen
+            report(False, f"deployed {c['name']}: Sepolia {c['sepolia']}", f"could not read the code ({e})")
+            continue
+        report(got == want, f"deployed {c['name']}: Sepolia {c['sepolia']}",
+               f"SHA-256 {hashlib.sha256(got).hexdigest()}" if got == want else f"{len(got)} other bytes")
+
+
+def main():
+    parts = sys.argv[1:] or ["proofs", "bytes", "deployed"]
+    unknown = [p for p in parts if p not in ("proofs", "bytes", "deployed")]
+    if unknown:
+        sys.exit(__doc__ + f"\nunknown: {' '.join(unknown)}")
+    start = time.time()
+    for p in ("bytes", "deployed", "proofs"):  # the quick checks first
+        if p in parts:
+            {"proofs": check_proofs, "bytes": check_bytes, "deployed": check_deployed}[p]()
+    failed = [n for ok, n in results if not ok]
+    print(f"\n{len(results) - len(failed)} passed, {len(failed)} failed, in {time.time() - start:.0f} s; logs in {LOGS}")
+    for n in failed:
+        print(f"FAIL  {n}")
+    sys.exit(1 if failed else 0)
+
+
+if __name__ == "__main__":
+    main()

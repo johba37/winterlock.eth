@@ -1,0 +1,42 @@
+# Runs ./check-proofs.py on every push to main (issue #25): each Lean proof under formal/ builds and its main
+# theorems use Lean's standard axioms only, the contracts compile to the bytes the bytecode proofs are about, and the
+# code at the Sepolia addresses is those bytes. From scratch it takes about 20 minutes (the first run, on 9 December
+# 2026: 17 minutes for the checks, 10 of them for the first bytecode proof with Blanc and Jaune).
+name: check-proofs
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-proofs
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # each project's lean-toolchain picks its Lean version
+      - name: Lean
+        run: |
+          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh | sh -s -- -y --default-toolchain none
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Foundry
+        uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: v1.9.0
+
+      - name: Check
+        env:
+          SHARE_LAKE_PACKAGES: "1"
+        run: ./check-proofs.py
