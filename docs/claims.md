@@ -33,6 +33,13 @@ slots, and one-time keys for transactions (`formal/owner/README.md`, "The design
 | The admin phone app | `android/` | |
 | The relayer | `relayer/` | |
 
+**For a review:** the tag `review-2026-12` marks the commit a review covers: the three contracts above with
+`contracts/src/safe/IAdminOwner.sol`, the proxy's creation code, the proofs in `formal/`, and the signers and the
+relayer for the claims that name them. What is already known is under "Known issues" below. The key verifier may
+change after 11 December 2026, when the protocol's signature parameters are locked: AdminOwner names a verifier for
+each key, so the admin key can move to another key type by one admin operation. The owner's code stays as it is, and
+its proof assumes only what each verifier's answer means (`Sound`).
+
 **Also in the repository, tested but without proofs:**
 - the earlier one-time and key verifiers (`SharedWotsVerifier`, `StatelessVerifierAdapter` and the vendored ones in
   `contracts/src/vendor/sphincs-minus/`), which earlier test Safes still use on Sepolia, and which `WotsVerifierD6`
