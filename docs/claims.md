@@ -229,13 +229,16 @@ different operations under one number, two chains could apply different ones and
   - `formal/wots/test/WotsVerifierD6.runtime.hex`;
   - `formal/lsf/LeanSphincsFVerifier.runtime.hex`;
   - `formal/owner-evm/AdminOwner.runtime.hex`.
-- **Tested:** `test_runtimeIsTheLiftedBytes` in `AdminOwner.t.sol` and `LeanSphincsFVerifier.t.sol` checks that the
-  source compiles to those bytes. No test checks this for `WotsVerifierD6.sol`.
-- **By hand:** `eth_getCode` at the three addresses gave the proved bytes on 7 and 8 December 2026. The site's proof
-  page gives the command and the three SHA-256s.
-- **Not covered:**
-  - a script, and CI, that repeat these checks ([#25](https://github.com/winterlock-eth/winterlock/issues/25));
-  - the proxy's code, and its creation code (`AdminOwner.t.sol`: `test_deployment` and `test_addressVector`).
+- **Checked by `./check-proofs.py`,** which CI runs on every push to main
+  (`.github/workflows/check-proofs.yml`), for each of the three:
+  - the hex file has the SHA-256 that `scripts/lift.sh` pins;
+  - the proof's certificate, the bytes Lean checks, holds exactly the hex file's bytes;
+  - the source compiles to those bytes with the repository's settings;
+  - `eth_getCode` at the Sepolia address returns them.
+- **Tested:** `test_runtimeIsTheLiftedBytes` in `AdminOwner.t.sol`, `LeanSphincsFVerifier.t.sol` and
+  `WotsVerifierD6.t.sol` checks that the source compiles to those bytes.
+- **Not covered:** the proxy's code, and its creation code (`AdminOwner.t.sol`: `test_deployment` and
+  `test_addressVector`).
 
 ### 9. The relayer can delay or refuse a transaction, not change it
 
@@ -261,7 +264,6 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 | The key log's mapping from code to model is by reading; one log per tree | `formal/keylog/README.md`, "What is not proved" |
 | An erase cut short leaves old records on the board | [#19](https://github.com/winterlock-eth/winterlock/issues/19) |
 | What the screens show is tested, not proved | claim 3 |
-| `WotsVerifierD6.sol` compiled to the proved bytes: no test | [#25](https://github.com/winterlock-eth/winterlock/issues/25) |
 | That Jaune's EVM matches the Ethereum clients: not proved; measured gas agrees with both proved figures | |
 | The security of WOTS, leanSphincs-f and keccak256: outside these proofs | |
 | The earlier owners and verifiers: tested, no proofs | |
@@ -283,13 +285,14 @@ Already found:
 
 ## Checking it
 
-- **The proofs:** each folder's README under `formal/` says how to build it and print its axioms: Lean's three
-  standard axioms at most, no `sorry`. The site's proof page lists the commands for the three bytecode
-  proofs and the code on Sepolia.
+- **The proofs, the bytes and the deployed code:** `./check-proofs.py` builds each project under `formal/`, checks
+  that its main theorems use Lean's three standard axioms at most (no `sorry`), runs the owner's vector check, and
+  checks the bytes and the code on Sepolia (claim 8). It prints a pass or a fail for each check; CI runs it on every
+  push to main. Each folder's README under `formal/` says how to build that project alone.
 - **The tests:**
   - `forge test` in `contracts/`;
   - `cargo test` for `core/` and `hardware/board-signer/logic/`;
   - `npm test` in `app/` and `relayer/`;
   - `python -m unittest discover -s tests -t .` in `signer/` (`README.md`, "Signer").
 
-  One command for all of it is [#25](https://github.com/winterlock-eth/winterlock/issues/25).
+  No single command runs these yet, and CI doesn't run them.
