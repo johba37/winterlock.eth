@@ -13,17 +13,18 @@ import { batchCalls, execCalldata, pack, type SafeTx } from './safe'
 
 /**
  * Gas of a Safe transaction besides its inner call, without intrinsic gas and calldata, measured
- * with Safe v1.4.1 (v1.5.0 uses a little less) and CombinedOwner signers on the Prague schedule
- * (SafeRefundGas.t.sol; 2026-12-08). A refund in ETH to the account that sends the transaction.
+ * with Safe v1.4.1 (v1.5.0 uses a little less) on the Prague schedule (SafeRefundGas.t.sol;
+ * 2026-12-08, AdminOwner's signers 2026-12-09). A refund in ETH to the account that sends the
+ * transaction.
  */
 export const GAS = {
-  /** the Safe's own work: the nonce, the hash, the events, the refund; and the first combined
+  /** the Safe's own work: the nonce, the hash, the events, the refund; and the first AdminOwner
    * signer's contracts, cold */
   safe: 31_500n,
-  /** one CombinedOwner signature from a tree of height 4, and per level more or less (measured at
+  /** one AdminOwner signature from a tree of height 4, and per level more or less (measured at
    * heights 2 to 6) */
-  combined: 72_750n,
-  combinedPerLevel: 330n,
+  admin: 69_250n,
+  adminPerLevel: 340n,
   /** an owner's ECDSA signature */
   eoa: 6_100n,
   /** the Safe's first transaction: its nonce goes from zero to one */
@@ -51,10 +52,10 @@ export const MARGIN_PERCENT = 10n
 /** The tree height assumed for another member's signature: the app's (flows.ts, TREE_HEIGHT). */
 export const ASSUMED_HEIGHT = 10
 
-/** The bytes of a CombinedOwner transaction signature at height h: [slot][device][safe][10 words]
- * [WOTS signature: 48 chains of 24 bytes][path: 24 bytes per level] (core/src/owner.rs at the tag
- * pre-cleanup-2026-12; AdminOwner's is 98 bytes longer, core/src/admin_owner.rs). */
-export const combinedSignatureLength = (h: number) => 1 + 1 + 20 + 320 + 48 * 24 + 24 * h
+/** The bytes of an AdminOwner transaction signature at height h, in words: [which key: 0 or 1]
+ * [slot][safe][the SafeTx: 10 words][one-time signature: 1,176 bytes][path: 24 bytes per level]
+ * (core/src/admin_owner.rs, tx_signature). */
+export const adminSignatureLength = (h: number) => 3 * 32 + 10 * 32 + 1_176 + 24 * h
 
 export interface RefundFields {
   safeTxGas: bigint
@@ -64,7 +65,7 @@ export interface RefundFields {
   refundReceiver: Address
 }
 
-export type SignerKind = 'combined' | 'eoa' | 'contract'
+export type SignerKind = 'admin' | 'eoa' | 'contract'
 
 /** simulateAndRevert's revert: [delegatecall success][length][SimulateTxAccessor's return]. */
 export function decodeSimulation(raw: Hex): { estimate: bigint; success: boolean } | null {
@@ -91,8 +92,9 @@ export function calldataGas(data: Hex): { standard: bigint; tokens: bigint } {
   return { standard: 4n * zeros + 16n * others, tokens: zeros + 4n * others }
 }
 
-/** A stand-in for each signer's signature, of its size: a CombinedOwner's with the transaction's
- * words in it as the real one has, and pseudo-random bytes for the rest. */
+/** A stand-in for each signer's signature, of its size and its zero bytes: an AdminOwner's with its
+ * header words and the transaction's words in it as the real one has (the costlier key and a slot,
+ * one byte each), and pseudo-random bytes for the rest. */
 export function standIns(tx: SafeTx, safe: Address, signers: { owner: Address; kind: SignerKind }[]): Hex {
   const words = hexToBytes(
     encodeAbiParameters(
@@ -100,24 +102,23 @@ export function standIns(tx: SafeTx, safe: Address, signers: { owner: Address; k
       [tx.to, tx.value, keccak256(tx.data), tx.operation, tx.safeTxGas, tx.baseGas, tx.gasPrice, tx.gasToken, tx.refundReceiver, tx.nonce],
     ),
   )
+  const header = hexToBytes(encodeAbiParameters([{ type: 'uint8' }, { type: 'uint8' }, { type: 'address' }], [1, 1, safe]))
   const filler = (n: number, seed: number) => Uint8Array.from({ length: n }, (_, i) => ((i * 131 + seed * 17) % 255) + 1)
   return pack(
     signers.map((s, i) => {
       if (s.kind === 'eoa') return { owner: s.owner, data: filler(65, i), contract: false }
-      const data = filler(combinedSignatureLength(ASSUMED_HEIGHT), i)
-      data[0] = 0
-      data[1] = 1
-      data.set(hexToBytes(safe), 2)
-      data.set(words, 22)
+      const data = filler(adminSignatureLength(ASSUMED_HEIGHT), i)
+      data.set(header, 0)
+      data.set(words, 96)
       return { owner: s.owner, data, contract: true }
     }),
   )
 }
 
 /** The gas of one signer's check (execution only). An owner contract that isn't Winterlock's is
- * counted as a CombinedOwner's. */
+ * counted as an AdminOwner's. */
 export function signerGas(kind: SignerKind, height = ASSUMED_HEIGHT): bigint {
-  return kind === 'eoa' ? GAS.eoa : GAS.combined + GAS.combinedPerLevel * BigInt(height - 4)
+  return kind === 'eoa' ? GAS.eoa : GAS.admin + GAS.adminPerLevel * BigInt(height - 4)
 }
 
 /**

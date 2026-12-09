@@ -129,7 +129,7 @@ describe.skipIf(!FORK || !AdminMember.available())('setups on a fork of Sepolia'
     expect(r.store.debtOf(chainId, safe)).toBe(0n)
     expect(r.store.getSetup(rec.id)!.paidBy).toBe(t.id)
     const used = (await chain.client.getTransactionReceipt({ hash: paid.txHash! })).gasUsed
-    console.log(`AdminOwner transfer at height 4: quoted ${q.estimate.gas} gas (its signature counted as a combined owner's), used ${used}`)
+    console.log(`AdminOwner transfer at height 4: quoted ${q.estimate.gas} gas, used ${used}`)
     expect(used).toBeLessThanOrEqual(BigInt(q.estimate.gas))
 
     // a second Safe of the same owner: paid like the first (the owner exists, no operation now)

@@ -123,10 +123,9 @@ export async function readSafe(client: PublicClient, safe: Address): Promise<Saf
 async function ownerOf(client: PublicClient, address: Address): Promise<Owner> {
   const code = await client.getCode({ address })
   if (!code || code === '0x') return { address, kind: 'eoa', ours: false }
-  // an AdminOwner's signature is counted as a combined owner's (the gas table hasn't measured it
-  // yet), and so is an owner contract that isn't ours (refund-gas.ts)
+  // an owner contract that isn't ours is counted as an AdminOwner's (refund-gas.ts)
   const ours = isAdminOwnerCode(code)
-  return { address, kind: ours ? 'combined' : 'contract', ours }
+  return { address, kind: ours ? 'admin' : 'contract', ours }
 }
 
 async function isL2(client: PublicClient, safe: Address): Promise<boolean> {
