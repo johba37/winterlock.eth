@@ -43,7 +43,7 @@ The Python signer (`signer/`) signs for those earlier owners. It stays as the re
 | `core/`, `core-wasm/` | The keys' cryptography and rules in `no_std` Rust, for the browser, the board and the phone, and its WebAssembly bindings |
 | `formal/` | Machine-checked proofs in Lean, one project each: `wots` and `wots-evm` (the one-time keys' verifier), `lsf` and `lsf-evm` (the admin keys' verifier), `owner` and `owner-evm` (AdminOwner), `keylog` (key logs) |
 | `exposure/` | The exposure check: a TypeScript library on viem and the page at winterlock.eth/check; `exposure/README.md` |
-| `signer/` | The Python reference signer |
+| `signer/` | The Python reference signer, for the earlier owners; `signer/README.md` |
 | `docs/` | `claims.md`, `decisions.md`, `findings.md`, `overview.md` (one page, as of November), `notes/` (longer design notes) and `brand/` (mark, lockups, colours) |
 | `index.html`, `img/`, `fonts/`, `freeze/`, `proof/`, `board/`, `extension/` | The site at winterlock.eth: the landing page, the freeze scenario, the proofs, the board's flash page and the extension's page |
 | `build-site.sh` | Assembles the site to publish |
