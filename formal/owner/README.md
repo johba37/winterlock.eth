@@ -72,6 +72,7 @@ number already given out (from 1 up to the counter), and a stored tree's setting
 - **The admin key signs at most one operation per number.** Nothing here needs it on one chain. Across chains it
   matters: two different operations signed for the same number can each apply on a chain that has not used that
   number yet, and such chains then hold different keys. `replay` is about one history replayed, not about two.
+  Who keeps it, and where it isn't kept: `../keylog/Keylog/Admin.lean` and its README section.
 - **A chain can be behind.** `replay` says the operations can be replayed; nothing forces anyone to do so. A device
   cleared on one chain stays in its slot on a chain that has not seen the clearing.
 - **The Safe.** That a Safe uses each nonce once, and what a Safe approves on-chain, are the Safe's own.

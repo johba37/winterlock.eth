@@ -3,7 +3,8 @@
 A one-time (WOTS) key must sign one hash. If it signs two, anyone holding both signatures can sign a third message
 with it, and the owner contract can't tell that signature from the owner's. The contract can't prevent this, since
 it only sees signatures, not keys; the signers' key log has to. This folder models the key log's rules and the
-three ways the signers keep them (the board, the app, the Python signer), and proves what keeps a key to one hash.
+three ways the signers keep them (the board, the app, the Python signer), and proves what keeps a key to one hash,
+and what keeps the admin key to one operation per number.
 Core Lean only, no Mathlib.
 
 ## What is proved
@@ -76,6 +77,28 @@ or after the append position, and nothing before it changes.
   header. The board did go on before 2026-12-09; now `Log::append` stops the log after any failure but `Full` (which
   writes nothing) until the next start, and the power-cut tests fail a write with the power on to check it.
 
+**Admin operation numbers** (`Keylog/Admin.lean`). `formal/owner` assumes the admin key signs at most one operation
+per number. Here a name is an operation's number and a value the operation. There are two roles. The asker keeps the
+owner's list of operations and shows a request only once the list holds it: the app's `ops` store (`putOp` in
+`app/src/lib/db.ts`, called by `PairDevice` in `app/src/screens/setup.tsx`). The admin device signs: the board checks
+its own log (`Store::record_admin_op`); the phone (`android/`) and the admin key in the browser (`adminSign` in
+`app/src/core/ops.ts`) keep nothing, and sign the request they are shown.
+- `board_admin`: the board signs at most one operation per number, whatever it is asked.
+- `ops_safe`: the `ops` store shows at most one operation per number, with any number of tabs at once, failed writes
+  and restarts.
+- `shown_one`: so a device that signs only what one such store has shown signs at most one operation per number.
+  That is the admin key in the browser, whose seed is in that browser's storage, and the phone when one browser
+  asks it.
+- `opsBefore_unsafe`: the store before 2026-12-09 let two tabs both find a number free and both show their own
+  operation under it.
+- `two_unsafe`: two lists, each kept safely but not shared, show one number with two operations.
+
+**Fixed on 2026-12-09.** `putOp` read the number in one transaction and wrote it with `put` in another, with no lock
+(`opsBefore`), so two tabs pairing at once could each keep and show their own operation under one number.
+`app/test/admin-ops.test.ts` let 24 overlapping writes through against that code, eight operations under each of three
+numbers. `putOp` now reads and writes in one readwrite transaction, refuses another operation under a number it holds,
+and keeps an answer already there; `PairDevice` no longer takes another tab's operation for its own.
+
 ## What is not proved
 
 - **The mapping.** The table above says how each signer behaves, and `Flash.lean` how `log.rs` scans and appends.
@@ -90,6 +113,12 @@ or after the append position, and nothing before it changes.
 - **A key's name is its secret.** The log names a key by chain, Safe, tree root and index. That two names are two
   secrets, and that a signature is a function of the key and the hash (so the same hash signed again shows nothing
   new), are properties of the key derivation and WOTS, not of this model.
+- **One list of admin operations per admin key.** `two_unsafe` happens with the app as it is. The same 12 words in
+  two browsers (setup's admin key in the browser, "I have words"), or one phone asked by two browsers: if both pair
+  before any chain has applied the first pairing, each browser's list is empty and every chain's counter is 0, so
+  both ask for number 1, and the admin key signs two different operations under it. A local run of the app's setup
+  screens on 2026-12-09 showed it. On one chain only the first applied counts and the other browser can't use its
+  slot there; on two chains, slot 1 can hold different keys. Only the board, which keeps its own log, is outside this.
 - **Rollback.** Storage only grows: nothing removes a record except erasing the board or deleting the app's data,
   which also removes the salts the keys come from.
 
