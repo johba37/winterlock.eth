@@ -36,9 +36,11 @@ slots, and one-time keys for transactions (`formal/owner/README.md`, "The design
 **Also in the repository, tested but without proofs:**
 - the earlier owners and their factories (`WinterlockOwner`, `CombinedOwner`);
 - the earlier one-time and key verifiers, which earlier test Safes still use on Sepolia;
-- the Kernel validator;
 - the Python signer (`signer/`), for the earlier owners;
 - the board's member role, for the combined owner.
+
+The Kernel validator and the protocol key owner were removed in December 2026. Their source and tests are at the tag
+[pre-cleanup-2026-12](https://github.com/winterlock-eth/winterlock/tree/pre-cleanup-2026-12).
 
 The claims below are about the current system unless they say otherwise.
 
