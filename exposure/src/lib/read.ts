@@ -6,6 +6,7 @@
 
 import { type Address, type Hex, type PublicClient, createPublicClient, custom, getAddress, isAddressEqual, keccak256, parseAbi, sliceHex } from 'viem'
 import type { Token } from './chains'
+import { ADMIN_WORDS, adminFactsOf, isAdminOwner } from './admin'
 import { COMBINED_ABI, COMBINED_DEVICES, type CombinedBuild, combinedOwnerOf, combinedVerifierOf } from './combined'
 import { publishedKey } from './devkeys'
 import { PASSKEY_FACTORIES, PASSKEY_SHARED_SIGNER, PROXY_CODE_HASHES, SENTINEL, SLOTS, officialSingleton } from './known'
@@ -310,6 +311,16 @@ async function readCombined(ctx: Context, owner: Address, build: CombinedBuild):
   }
 }
 
+/** An AdminOwner's admin key and filled slots, read from its storage at the context's block (it has
+ * no view functions). */
+async function readAdmin(ctx: Context, owner: Address): Promise<OwnerFacts> {
+  const { client, blockNumber } = ctx
+  const words = await Promise.all(ADMIN_WORDS.map((slot) => settled(client.getStorageAt({ address: owner, slot, blockNumber }))))
+  const failed = words.find((w) => !w.ok)
+  if (failed && !failed.ok) return { kind: 'unread', error: short(failed.error) }
+  return adminFactsOf(words.map((w) => ((w.ok ? w.value : undefined) ?? '0x0') as Hex))
+}
+
 async function readOwner(ctx: Context, safe: Address, owner: Address, depth: number, path: readonly Address[], limits: Limit[]): Promise<OwnerFacts> {
   const { client, blockNumber } = ctx
   const [code, nonce] = await Promise.all([
@@ -329,6 +340,7 @@ async function readOwner(ctx: Context, safe: Address, owner: Address, depth: num
   if (winterlock) return { kind: 'winterlock', ...winterlock }
   const combined = combinedOwnerOf(owner, c)
   if (combined) return readCombined(ctx, owner, combined.build)
+  if (isAdminOwner(c)) return readAdmin(ctx, owner)
   const standard = standardOwnerOf(c)
   if (standard) {
     const vc = await settled(client.getCode({ address: standard.verifier, blockNumber }))

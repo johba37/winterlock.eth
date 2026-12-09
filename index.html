@@ -376,15 +376,15 @@ footer a { color: var(--slate); }
         </figure>
         <figure>
           <div class="frame"><a href="https://app.safe.global/transactions/history?safe=sep:0x68f64486FC720D1dB14507bC7Fa64896bE6Bef07" rel="noopener noreferrer"><img class="shot" src="img/safe.png" width="656" height="724" alt="The audit log in Safe&rsquo;s own app for an executed transaction of a test Safe: created, signed 1 of 2 and 2 of 2 by Winterlock owners, then executed." loading="lazy"></a></div>
-          <figcaption><b><span class="n">3</span>Work as before</b>Add your owner to a test Safe. Safe&rsquo;s own app lists each transaction and the owners that confirmed it; the extension sends through a relayer, which the Safe pays back from its balance.</figcaption>
+          <figcaption><b><span class="n">3</span>Work as before</b>Add your owner to a test Safe and raise its threshold above its elliptic-curve owners; the check then reads &ldquo;Protected by hash-based owners&rdquo;. Safe&rsquo;s own app shows the queue and the confirmations, and a relayer sends each transaction, paid back from the Safe&rsquo;s balance.</figcaption>
         </figure>
       </div>
       <p class="actions">
         <a class="button primary" href="extension/">Get the browser extension</a>
         <a class="button" href="board/">Put the firmware on your board</a>
-        <a class="button" href="check/#/sep:0x68f64486FC720D1dB14507bC7Fa64896bE6Bef07">Check a test Safe</a>
+        <a class="button" href="check/#/sep:0x6FB63f45566e8154Ae94a0b442474f01109A36F1">Check a test Safe</a>
       </p>
-      <p class="testnet-note">A research prototype: unaudited, Sepolia only, no real funds. <a href="https://github.com/johba37/winterlock.eth/blob/main/docs/overview.md" rel="noopener noreferrer">Winterlock in one page</a>.</p>
+      <p class="testnet-note">A research prototype: unaudited, Sepolia only, no real funds. An owner&rsquo;s signature is 1.8 KB and adds about 95,000 gas to the transaction. <a href="https://github.com/johba37/winterlock.eth/blob/main/docs/overview.md" rel="noopener noreferrer">Winterlock in one page</a>.</p>
     </div>
   </section>
 

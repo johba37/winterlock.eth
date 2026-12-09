@@ -3,11 +3,12 @@
 
 import { type Address, formatUnits, isAddressEqual } from 'viem'
 import { chainById } from './chains'
+import { adminHashBased, adminUnknowns } from './admin'
 import { COMBINED_IMPLEMENTATION, combinedHashBased, combinedUnknowns } from './combined'
 import { nameOf } from './known'
 import type { Finding, FindingId } from './findings'
 import { exposingCount, nestedClass } from './model'
-import type { AccountReport, Change, CombinedKey, Limit, OwnerClass, OwnerFacts, RotationKind, SafeReport, Verdict, VerdictKind } from './types'
+import type { AccountReport, AdminKey, Change, CombinedKey, Limit, OwnerClass, OwnerFacts, RotationKind, SafeReport, Verdict, VerdictKind } from './types'
 
 export const BACKGROUND =
   'An attacker who could derive a private key from its public key, with a quantum computer or with a better classical attack on elliptic curves, could sign for that key. This check doesn’t say whether such an attacker exists; it says which keys would be open to one. An ECDSA key, the kind almost every wallet uses, is open to such an attack only once its public key is known, and its public key becomes known when it signs.'
@@ -36,6 +37,27 @@ function combinedEvidence(f: Combined): string {
   if (u.checker) out.push(`Its main key names a checker, ${m.checker}: the checker’s answer counts as the main key’s signature, and this check doesn’t analyse it.`)
   if (u.verifiers.length > 0) out.push('The check can’t tell what the signatures of a key with an unknown verifier rest on.')
   if (!u.checker && u.verifiers.length === 0) out.push('It names no checker, so it signs with hash-based keys only.')
+  return out.join(' ')
+}
+type Admin = OwnerFacts & { kind: 'admin' }
+
+/** The schemes of an AdminOwner's keys in use, for a short line. */
+function adminSchemes(f: Admin): string {
+  return [...new Set([f.admin, ...f.slots].map((k) => k.verifierKind?.scheme).filter(Boolean))].join(', ')
+}
+
+/** What an AdminOwner's code and storage show (admin.ts). */
+function adminEvidence(f: Admin): string {
+  const by = (k: AdminKey) => (k.verifierKind ? `checked by ${k.verifierKind.name} (${k.verifierKind.scheme})` : `checked by ${k.verifier}, a verifier this check doesn’t know`)
+  const a = f.admin
+  const out = [
+    `Its code is a proxy to Winterlock’s AdminOwner at the pinned address. Its admin key, ${a.key.slice(0, 10)}…, only manages the owner’s keys (${plural(a.operations, 'admin operation')} so far), ${by(a)}.`,
+    f.slots.length === 0
+      ? 'No device slot holds a key, so it signs nothing for a Safe yet.'
+      : `${f.slots.length === 1 ? 'One device slot holds a key' : `${f.slots.length} device slots hold keys`}: ${f.slots.map((s) => `slot ${s.slot}, ${by(s)}`).join('; ')}. The one-time keys of their trees are checked by ${f.wotsVerifier}, which AdminOwner’s code pins.`,
+  ]
+  if (adminUnknowns(f).length > 0) out.push('The check can’t tell what the signatures of a key with an unknown verifier rest on.')
+  else out.push('It signs with hash-based keys only.')
   return out.join(' ')
 }
 const isAre = (n: number) => (n === 1 ? 'is' : 'are')
@@ -246,6 +268,8 @@ export function ownerKind(f: OwnerFacts): string {
       return 'Winterlock owner'
     case 'combined':
       return 'Winterlock combined owner'
+    case 'admin':
+      return 'Winterlock AdminOwner'
     case 'standard':
       return 'Standard owner (SphincsOwnerAccount)'
     case 'passkey':
@@ -301,6 +325,8 @@ export function ownerEvidence(f: OwnerFacts, chainId: number): string {
     }
     case 'combined':
       return combinedEvidence(f)
+    case 'admin':
+      return adminEvidence(f)
     case 'standard': {
       const what = `Its code is the SPHINCS- project’s standard owner, SphincsOwnerAccount (${f.build === 'winterlock' ? 'Winterlock’s build' : 'the project’s own build'}), with key ${f.key.slice(0, 10)}…`
       if (!f.verifierKind) return `${what}. The verifier it calls, ${f.verifier}, isn’t one this check knows, so the check can’t tell what its signatures rest on.`
@@ -360,6 +386,7 @@ export function accountText(r: AccountReport): string[] {
       ]
     case 'winterlock':
     case 'combined':
+    case 'admin':
     case 'standard':
     case 'passkey':
     case 'passkey-shared': {
@@ -495,6 +522,8 @@ export function accountLine(r: AccountReport): string {
       return 'A Winterlock owner: a Safe owner that signs with hash-based keys only.'
     case 'combined':
       return r.class === 'hash-based' ? 'A Winterlock combined owner: a Safe owner that signs with hash-based keys only.' : 'A Winterlock combined owner with a verifier or checker the check can’t judge.'
+    case 'admin':
+      return r.class === 'hash-based' ? 'A Winterlock AdminOwner: a Safe owner that signs with hash-based keys only.' : 'A Winterlock AdminOwner with a verifier the check can’t judge.'
     case 'standard':
       return r.class === 'hash-based' ? 'A standard owner: a Safe owner that signs with one hash-based key.' : 'A standard owner whose verifier or frame module the check can’t judge.'
     case 'passkey':
@@ -587,6 +616,8 @@ export function accountKind(f: OwnerFacts): string {
       return `Winterlock owner v${f.version}`
     case 'combined':
       return 'Winterlock combined owner'
+    case 'admin':
+      return 'Winterlock AdminOwner'
     case 'standard':
       return 'Standard owner'
     case 'passkey':
@@ -637,6 +668,8 @@ export function signerNote(f: OwnerFacts, chainId: number): string {
       return `Signs with hash-based keys (${f.keyType})`
     case 'combined':
       return combinedHashBased(f) ? `Signs with hash-based keys (${combinedSchemes(f)})` : 'A verifier or checker can’t be judged'
+    case 'admin':
+      return adminHashBased(f) ? `Signs with hash-based keys (${adminSchemes(f)})` : 'A verifier can’t be judged'
     case 'standard':
       return f.verifierKind && /^0x0{40}$/.test(f.frameModule) ? `Signs with one hash-based key (${f.verifierKind.scheme})` : 'Its verifier or frame module can’t be judged'
     case 'passkey':
@@ -669,6 +702,8 @@ export function keyKind(f: OwnerFacts): { glyph: 'ec' | 'hash'; label: string } 
       return { glyph: 'hash', label: 'Hash-based keys' }
     case 'combined':
       return combinedHashBased(f) ? { glyph: 'hash', label: 'Hash-based keys' } : null
+    case 'admin':
+      return adminHashBased(f) ? { glyph: 'hash', label: 'Hash-based keys' } : null
     case 'standard':
       return f.verifierKind ? { glyph: 'hash', label: 'Hash-based key' } : null
     default:

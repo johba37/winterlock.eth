@@ -31,6 +31,14 @@ export interface CombinedKey {
   generation: number
 }
 
+/** A key of an AdminOwner: the verifier it names, which `verifierKind` describes when the check
+ * knows it (null otherwise), and the key. */
+export interface AdminKey {
+  verifier: Address
+  verifierKind: { name: string; scheme: 'leanSphincs' | 'leanSphincs-f' } | null
+  key: Hex
+}
+
 /** What the check found about an owner, before it is classified. */
 export type OwnerFacts =
   /** No code: an ECDSA key (or a contract not deployed yet). `signatures` is undefined when the
@@ -51,6 +59,17 @@ export type OwnerFacts =
       wotsVerifier: string
       main: CombinedKey & { checker: Address; updates: number }
       devices: (CombinedKey & { device: number })[]
+    }
+  /** An AdminOwner (admin.ts): the proxy's target, AdminOwner's code, and the WOTS verifier that code
+   * pins; its admin key now, with the count of admin operations applied; and its filled device slots
+   * (1 to 3), each with its setting, the number of the operation that filled it. Each key's
+   * `verifierKind` names its verifier when the check knows it. */
+  | {
+      kind: 'admin'
+      code: Address
+      wotsVerifier: string
+      admin: AdminKey & { operations: number }
+      slots: (AdminKey & { slot: number; setting: number })[]
     }
   /** The standard owner, SphincsOwnerAccount of SPHINCs- (standard.ts): a stateless key checked by
    * the verifier it names, which is `verifierKind` when its code is a known leanSphincs verifier's
