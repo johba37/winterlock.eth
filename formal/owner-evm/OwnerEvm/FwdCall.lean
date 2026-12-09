@@ -1,0 +1,98 @@
+import OwnerEvm.Fwd
+
+/-!
+# The owner's STATICCALL, forward
+
+Every call the owner makes has the same shape: `staticcall(gas(), t, ii, is, oi, os)` with both windows inside the
+memory it already has, to an account whose code is not a delegation designator and whose address is not a
+precompile. `rx_staticcall_code` takes such a call forward when the callee's code, run on the message the call
+builds, succeeds with output `out` and uses exactly `V` gas: the run goes on with flag 1, `out` written to the output
+window and kept as the return data, every storage word as it was, and the gas less the access charge and `V`.
+
+The callee's behaviour is the premise `hrun`, stated for every message with the callee's code, the call's input as
+its calldata, the call's rules and enough gas: the form a verifier's own liveness theorem gives.
+-/
+
+namespace OwnerEvm
+
+open Jaune Blanc Blanc.Lift
+
+/-- An account whose code is not a delegation designator is called with its own code, at no delegation charge. -/
+theorem accessDelegation_plain {d : Devm} {a : Adr} (h : getDelegatedCodeAddress (d.state.getCode a) = none) :
+    accessDelegation d a = ⟨false, a, d.state.getCode a, 0, d⟩ := by
+  unfold accessDelegation
+  simp only [h]
+
+/-- A callee whose code, run on any message with calldata `input`, the call's rules and at least `V` gas, succeeds
+with output `out` and leaves exactly the gas above `V`. -/
+def Runs (sevm : Sevm) (code : ByteArray) (input out : Bytes) (V : Nat) : Prop :=
+  ∀ msg : Msg, msg.code = code → msg.data = input → msg.benv.stat = sevm.benvStat → V ≤ msg.gas →
+    ∃ cpost, Nonempty (Exec 0 (initSevm msg) (initDevm msg) (.ok cpost)) ∧ cpost.error = none ∧
+      cpost.output = out ∧ cpost.gasLeft = msg.gas - V
+
+theorem memExtsSize_two {n i s j t : Nat} (h32 : n % 32 = 0) (h1 : i + s ≤ n) (h2 : j + t ≤ n) :
+    memExtsSize n [(i, s), (j, t)] = n := by
+  simp only [memExtsSize, memExtSize_of_le h32 h1, memExtSize_of_le h32 h2]
+
+variable {fs : List SFunc} {sevm : Sevm} {b : Devm} {f : SFunc} {o : Outcome} {S : List B256} {M : Mem}
+
+set_option maxHeartbeats 1000000 in
+/-- **The owner's STATICCALL, forward.** `G` is the gas at the call, which GAS just pushed as `g`. -/
+theorem rx_staticcall_code {g t ii is oi os : B256} {G n V : Nat} {out : Bytes}
+    (hfork : CoveredFork sevm.benvStat.fork) (hdepth : sevm.depth ≠ 0) (hroom : S.length < 1024)
+    (hg : g.toNat = G) (hn : M.size = n) (h32 : n % 32 = 0) (hin : ii.toNat + is.toNat ≤ n)
+    (hout : oi.toNat + os.toNat ≤ n)
+    (hplain : getDelegatedCodeAddress (b.state.getCode t.toAdr) = none)
+    (hpre : sevm.benvStat.rules.isPrecomp t.toAdr = false)
+    (hrun : Runs sevm (b.state.getCode t.toAdr) (M.read ii.toNat is.toNat).1 out V)
+    (hV : V ≤ except64th (G - accessCost t.toAdr b.accessedAddresses))
+    (hacc : accessCost t.toAdr b.accessedAddresses ≤ G)
+    (k : ∀ d, StaticCallPost b d S M ii is oi os 1 out →
+      d.gasLeft = G - accessCost t.toAdr b.accessedAddresses - V →
+      SFunc.RunExact fs sevm (St d (1 :: S)
+        ((M.extends [(ii.toNat, is.toNat), (oi.toNat, os.toNat)]).write oi.toNat (out.take os.toNat)) d.gasLeft) f o) :
+    SFunc.RunExact fs sevm (St b (g :: t :: ii :: is :: oi :: os :: S) M G) (.next (.exec .staticcall) f) o := by
+  let D := St b (g :: t :: ii :: is :: oi :: os :: S) M G
+  let acc := accessCost t.toAdr b.accessedAddresses
+  let mcs := except64th (G - acc)
+  let d0 := addAccessedAddress (D.setMach ⟨S, D.memory, D.gasLeft, D.stateGas⟩) t.toAdr
+  have hcode : d0.state.getCode t.toAdr = b.state.getCode t.toAdr := rfl
+  have hsplit : calculateMsgCallGas 0 g.toNat d0.gasLeft 0 acc = ⟨mcs + acc, mcs⟩ := by
+    have h64 : except64th (G - acc) ≤ G - acc := Nat.sub_le _ _
+    show calculateMsgCallGas 0 g.toNat G 0 acc = _
+    unfold calculateMsgCallGas
+    rw [hg, ite_eq_right_iff.mpr (fun h => absurd h (by omega)), Nat.sub_zero, Nat.min_eq_right (by omega)]
+    rfl
+  have hext : (D.setMach ⟨S, D.memory, D.gasLeft, D.stateGas⟩).extCost
+      [⟨ii.toNat, is.toNat⟩, ⟨oi.toNat, os.toNat⟩] = 0 := by
+    simp only [Devm.extCost, Devm.memory_setMach]
+    show calculateMemoryGasCost (memExtsSize M.size _) - calculateMemoryGasCost M.size = 0
+    rw [hn, memExtsSize_two h32 hin hout, Nat.sub_self]
+  obtain ⟨cpost, hex, herr, hcout, hcgas⟩ := hrun
+    (staticMsg sevm d0 (mcs + acc) 0 mcs t ii is oi os t.toAdr (d0.state.getCode t.toAdr) false) hcode rfl rfl
+    (by show V ≤ mcs; exact hV)
+  have hstep := staticcall_child (sevm := sevm) (devm := D) (hfork.callEra false) rfl hext
+    (accessDelegation_plain hplain) (by show acc + 0 = acc; rfl) hsplit
+    (by show mcs + acc + 0 ≤ G; have : except64th (G - acc) ≤ G - acc := Nat.sub_le _ _; omega)
+    hdepth hpre hroom hex herr
+  refine rx_staticcall hfork hstep fun flag out' hpost _ => ?_
+  have hst := hpost.stack
+  have hrd := hpost.returnData
+  have h1 : flag = 1 := by
+    have : (1 : B256) :: S = flag :: S := hst
+    exact (List.cons.inj this).1.symm
+  have h2 : out' = out := by
+    have : cpost.output = out' := hrd
+    rw [← this, hcout]
+  subst h1 h2
+  refine k _ hpost ?_
+  rw [show d0.gasLeft = G from rfl] at hsplit
+  show (G - (mcs + acc + 0)) + cpost.gasLeft = G - acc - V
+  rw [hcgas]
+  show G - (except64th (G - accessCost t.toAdr b.accessedAddresses) + accessCost t.toAdr b.accessedAddresses + 0) +
+    (except64th (G - accessCost t.toAdr b.accessedAddresses) - V) = G - accessCost t.toAdr b.accessedAddresses - V
+  have : except64th (G - accessCost t.toAdr b.accessedAddresses) ≤ G - accessCost t.toAdr b.accessedAddresses :=
+    Nat.sub_le _ _
+  omega
+
+end OwnerEvm
