@@ -88,7 +88,7 @@ The other terms are as for any setup: a number a day, fewer for one Safe, and on
 - **One operation per number.** Under a number the list holds, another operation (another slot or key, whatever its signature) is refused with 409. The request that came first keeps it. A setup whose operations clash with the list is refused the same way, and a setup's own operations join the list.
 - **Limits:** at most 8 operations a request, and 16 past the chain's counter.
 
-`GET /admin-operations/{owner}`: the list, `{ owner, operations: [{ number, call, chainId, createdAt }] }`.
+`GET /admin-operations/{owner}`: the list, `{ owner, firstAdmin?, operations: [{ number, call, chainId, createdAt }] }`. `firstAdmin` is the owner's first admin key, once a setup or a hand-in has named it: the owner's address follows from it, and a device that has become the owner's admin key needs it for the owner's setups (#14).
 
 `POST /admin-operations/apply`: the owner's operations sent at once, at the relayer's cost (`src/apply-ops.ts`). Otherwise an operation reaches a chain only with the owner's next setup there, which may never come. An emptied slot stops its key only once each chain has applied the operation, so the app asks for this on every chain where the owner exists.
 

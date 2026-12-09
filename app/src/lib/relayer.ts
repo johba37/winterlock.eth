@@ -80,7 +80,10 @@ export interface RelayerOp {
 }
 
 /** GET /admin-operations/{owner}: the operations of this owner that browsers handed in. */
-export const relayerOps = (url: string, owner: Address) => call<{ owner: Address; operations: RelayerOp[] }>(url, `/admin-operations/${owner}`)
+/** GET /admin-operations/{owner}: the owner's list, and its first admin key once a setup or a
+ * hand-in named it (#14): unchecked, as the relayer says it (`firstAdminOf` checks it). */
+export const relayerOps = (url: string, owner: Address) =>
+  call<{ owner: Address; firstAdmin?: { verifier: Address; key: Hex }; operations: RelayerOp[] }>(url, `/admin-operations/${owner}`)
 
 /** POST /admin-operations: an answer, handed in as soon as the browser has it. 409: another
  * operation holds that number there. */

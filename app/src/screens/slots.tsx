@@ -148,8 +148,8 @@ export function EmptySlot(props: { slot: number }) {
             </p>
             <StopsSigning />
             <p data-testid="empty-admin-key">
-              If that browser also held your admin key (set up with the admin key in the browser), taking its key out isn’t enough: whoever has that browser can sign a key into a slot again. The extension can’t replace your admin key yet. Until it can,
-              move your funds to Safes of a new owner, made with new 12 words.
+              If that browser also held your admin key (set up with the admin key in the browser), taking its key out isn’t enough: whoever has that browser can sign a key into a slot again, or move your admin key themselves. Move your admin key
+              to an offline device at once, from a browser with your 12 words; if someone may have that browser, also move your funds to Safes of a new owner.
             </p>
           </Panel>
           <SignOperation

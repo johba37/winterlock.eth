@@ -81,10 +81,10 @@ export class VBoard {
     await this.until('Winterlock')
   }
 
-  /** Steps through an admin operation's pages and holds both on the last ("Sign it?"). Returns
-   * each page's first line. */
-  async confirm(): Promise<string[]> {
-    await this.until('Admin operation')
+  /** Steps through an admin operation's pages (or a move's, "New admin key", #14) and holds both on
+   * the last ("Sign it?"). Returns each page's first line. */
+  async confirm(first: string = 'Admin operation'): Promise<string[]> {
+    await this.until(first)
     const seen = [(await this.lines())[0]]
     for (let i = 0; i < 20 && !/hold both: sign$/.test((await this.lines()).at(-1)!); i++) {
       await this.press('R')

@@ -3,11 +3,12 @@
 // replaced slot stops its key only once each chain has applied the operation. The relayer pays the
 // gas, and the owner's next transaction through it, in any of its Safes, pays it back.
 
-import type { Address } from 'viem'
+import { type Address, getAddress } from 'viem'
+import { ownerOf } from './admin'
 import { type OwnerState, readOwner, withRelayerOps } from './admin-chain'
 import { ctxFor, short } from './chain'
 import { type ChainConfig, enabledChains } from './chains'
-import { type OpRecord, ops } from './db'
+import { type Hex, type KeyRef, type OpRecord, ops } from './db'
 import type { Core } from './keylog'
 import { RelayerError, type SetupView, askApply, relayerOps, relayerUrl, setupStatus } from './relayer'
 
@@ -104,6 +105,17 @@ export async function ownerList(env: Env, owner: Address): Promise<{ list: OpRec
   } catch (e) {
     return { list: local, unread: short(e) }
   }
+}
+
+/** The first admin key of `owner`, which its address follows from, as the relayer keeps it from
+ * the owner's setups and hand-ins (#14): for a device that became the owner's admin key, in a
+ * browser that never held the first one. Checked: the owner's address must follow from it. */
+export async function firstAdminOf(db: IDBDatabase, owner: Address): Promise<KeyRef> {
+  const fa = (await relayerOps(await relayerUrl(db), owner)).firstAdmin
+  if (!fa) throw new Error(`The relayer doesn’t know the first admin key of ${owner}, which its address follows from. The browser that moved the admin key hands it in with the move: open the app there once more.`)
+  const first = { verifier: getAddress(fa.verifier) as Hex, key: fa.key.toLowerCase() as Hex }
+  if ((await ownerOf(first)).toLowerCase() !== owner.toLowerCase()) throw new Error('The relayer named a first admin key that doesn’t give your owner’s address: don’t go on with this relayer.')
+  return first
 }
 
 /** The owner on each enabled chain (in `enabledChains()` order), and its list. */

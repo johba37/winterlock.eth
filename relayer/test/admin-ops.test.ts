@@ -13,7 +13,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { pack } from '../../app/src/lib/safe.ts'
 import { COUNTER_WORD, low24, slotWord } from '../src/admin-owner.ts'
-import { opContent, putAdminOps } from '../src/admin-ops.ts'
+import { adminOps, opContent, putAdminOps } from '../src/admin-ops.ts'
 import { applyOps } from '../src/apply-ops.ts'
 import { handIn } from '../src/handin.ts'
 import * as p from '../src/parse.ts'
@@ -68,9 +68,13 @@ describe.skipIf(!FORK || !AdminMember.available())('admin operations on a fork o
     const m = new AdminMember()
     const hand = (operations: { number: number; call: Hex }[]) => putAdminOps(r, { chainId, firstAdmin: m.firstAdmin, operations })
     const op1 = m.setSlotCall()
+    // nothing handed in yet: no list, and no first admin key
+    expect(adminOps(r, m.owner)).toEqual({ owner: m.owner, operations: [] })
     // no owner on the chain yet: its creation and operation 1 are simulated
     const list = await hand([{ number: 1, call: op1 }])
     expect(list.owner).toBe(m.owner)
+    // the owner's first admin key is served with its list from now on (#14)
+    expect(list.firstAdmin).toEqual({ verifier: getAddress(m.firstAdmin.verifier), key: m.firstAdmin.key.toLowerCase() })
     expect(list.operations.map((o) => [o.number, o.call, o.chainId])).toEqual([[1, op1, chainId]])
     // the same operation again (a browser handing it in once more): the list stays
     expect((await hand([{ number: 1, call: op1 }])).operations).toHaveLength(1)
