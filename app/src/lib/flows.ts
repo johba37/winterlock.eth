@@ -101,9 +101,9 @@ export function payees(d: Decoded): { to: Address; what: 'eth' | 'token' }[] {
 
 /**
  * Refuses a transaction that sends ETH or tokens to a Winterlock owner contract, the member's own
- * or another member's (a Safe's owners are often both). It has no receive, fallback or payable
- * function, so ETH sent to it reverts the Safe's whole transaction, which then can never execute;
- * and it can't move tokens, which would stay there for good. The first wired board signed 0.01 ETH
+ * or another member's (a Safe's owners are often both). AdminOwner has no receive function and its
+ * fallback isn't payable, so ETH sent to it reverts the Safe's whole transaction, which then can
+ * never execute; and it can't move tokens, which would stay there for good. The first wired board signed 0.01 ETH
  * to its own owner contract (2026-11-15): a valid signature on a transaction that could never run,
  * and one of the nonce's two keys spent on it.
  */

@@ -9,8 +9,7 @@
 //                       it is done, which discards its whole WebAssembly memory
 //
 // Every key is a leanSphincs-f key, and a member's owner an AdminOwner (core-wasm's lib.rs,
-// admin_*). The combined owner's code is still recognized: `mainKeyOf`, so that a payment to one is
-// refused.
+// admin_*).
 
 import type * as Wasm from '../wasm/core.js'
 
@@ -65,11 +64,6 @@ export function deviceOps(w: typeof Wasm): Record<string, Op> {
     },
     safeTxHash(a: { chain: number; safe: Uint8Array; tx: Uint8Array }) {
       return w.safe_tx_hash(BigInt(a.chain), a.safe, a.tx)
-    },
-    /** The first main key in an owner's code, if it is a combined owner of the pinned implementation at that address
-     * with a leanSphincs-f key; null otherwise. */
-    mainKeyOf(a: { address: Uint8Array; code: Uint8Array }) {
-      return w.main_key_of(a.address, a.code) ?? null
     },
     // --- AdminOwner: this device's key in a slot, and its trees ---
 
