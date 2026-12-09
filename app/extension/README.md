@@ -129,11 +129,15 @@ navigates drops its requests the member hasn't approved.
   included:
 
   ```sh
-  VIRTUAL_BOARD=1 npx --no-install vite build --outDir /tmp/wl-ext --emptyOutDir
+  VIRTUAL_BOARD=1 RELAYER_URL=http://127.0.0.1:9 npx --no-install vite build --outDir /tmp/wl-ext --emptyOutDir
   node scripts/build-extension.mjs /tmp/wl-ext
   EXTENSION_DIR=/tmp/wl-ext xvfb-run -a -s "-screen 0 1400x880x24" \
     npx --no-install playwright test -c playwright.extension.config.ts
   ```
+
+  `RELAYER_URL=http://127.0.0.1:9` gives the package a default relayer that nothing answers, so a
+  test reaches only the relayer it names in Settings, never one running on this machine (the app's
+  `playwright.config.ts` does the same for its builds).
 
   Playwright doesn't attach to a side panel's page, so the test drives the panel over the
   DevTools protocol (a debugging port and a WebSocket). Google Chrome ignores `--load-extension`;

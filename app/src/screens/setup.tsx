@@ -22,11 +22,12 @@ import { type MemberSession, memberSession } from '../core/client'
 import { choosePort, serialSupported } from '../board/serial'
 import { link, useLink } from '../board/link'
 import { type AnswerCall, type AnswerRead, type AnswerReader as Reader, AnswerReader, addressParts, answers, boardAnswer, readAdminKey, requestCbor, requestText } from '../lib/admin'
-import { type PairingPlan, planPairing, readOwner, sameKey } from '../lib/admin-chain'
+import { type PairingPlan, planPairing, readOwner, sameKey, withRelayerOps } from '../lib/admin-chain'
 import { ctxFor, short } from '../lib/chain'
 import { persist } from '../lib/platform'
 import { enabledChains } from '../lib/chains'
 import { ADMIN_KEYS, type AdminDevice, type AdminDeviceRecord, type Hex, type KeyRef, type OpRecord, ops, putOp, putSetting, setting, writeStrict } from '../lib/db'
+import { RelayerError, handInOps, relayerOps, relayerUrl } from '../lib/relayer'
 import { ErrorLine, Panel, Progress, Qr, Screen, go, useAction } from '../ui'
 import { CodeReader } from './reader'
 
@@ -455,12 +456,21 @@ function BoardKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex }): void }
 
 // --- 3: this browser's key into a slot ---
 
-/** The pairing operation's number and slot: after every operation the chains have applied and the
- * app holds, into the first slot that is empty on every chain where the owner exists. */
-/** The pairing's number and slot: this owner's list and its state on each chain (`planPairing`). */
-async function plan(env: ReturnType<typeof useApp>['env'], p: PendingSetup): Promise<PairingPlan> {
-  const states = await Promise.all(enabledChains().map(async (c) => readOwner(await ctxFor(env.db, c.id), env.core, p.owner!)))
-  return planPairing(await ops(env.db, p.owner!), p.device!.publicKey, p.firstAdmin!, states)
+/** The pairing's number and slot (`planPairing`): this owner's list, with the operations its other
+ * browsers handed to the relayer (#28), and its state on each chain. A relayer that doesn't answer
+ * leaves this browser's list as it is: `unread` says why, and the screen says so. */
+async function plan(env: ReturnType<typeof useApp>['env'], p: PendingSetup): Promise<PairingPlan & { unread?: string }> {
+  const url = await relayerUrl(env.db)
+  const [states, remote] = await Promise.all([
+    Promise.all(enabledChains().map(async (c) => readOwner(await ctxFor(env.db, c.id), env.core, p.owner!))),
+    relayerOps(url, getAddress(p.owner!)).then(
+      (r) => r.operations,
+      (e) => new Error(short(e)),
+    ),
+  ])
+  const local = await ops(env.db, p.owner!)
+  const list = remote instanceof Error ? local : withRelayerOps(local, p.owner!, remote)
+  return { ...planPairing(list, p.device!.publicKey, p.firstAdmin!, states), ...(remote instanceof Error ? { unread: remote.message } : {}) }
 }
 
 export function PairDevice() {
@@ -472,8 +482,22 @@ export function PairDevice() {
   const [reader, setReader] = useState<Reader | null>(null)
   const [progress, setProgress] = useState<string | undefined>()
   const [answerError, setAnswerError] = useState<string | null>(null)
+  /** the relayer's list wasn't read (why), or another browser's operation holds this number there */
+  const [unread, setUnread] = useState<string | null>(null)
+  const [clash, setClash] = useState<string | null>(null)
 
   useEffect(() => {
+    start()
+  }, [])
+
+  function start() {
+    setClash(null)
+    setOp(null)
+    setP(null)
+    setCode(null)
+    setReader(null)
+    setProgress(undefined)
+    setAnswerError(null)
     act.run(async (step) => {
       let cur = await pending(env.db)
       if (!cur?.owner) {
@@ -487,8 +511,9 @@ export function PairDevice() {
         seed.fill(0)
         await putSetting(env.db, PENDING, cur)
       }
-      step('Reading your owner on each chain')
-      const pl = await plan(env, cur)
+      step('Reading your owner on each chain, and its operations at the relayer')
+      const { unread: why, ...pl } = await plan(env, cur)
+      setUnread(why ?? null)
       cur = { ...cur, ...pl }
       await putSetting(env.db, PENDING, cur)
       const verifierF = bytesToHex((await env.core.call<{ verifierF: Uint8Array }>('adminContracts')).verifierF) as Hex
@@ -509,7 +534,7 @@ export function PairDevice() {
       setReader(await AnswerReader.start())
       setP(cur)
     })
-  }, [])
+  }
 
   function onText(text: string): boolean {
     if (!/^ur:winterlock-admin-signature\//i.test(text.trim())) throw new Error('That isn’t the admin app’s answer: it shows an animated code after you sign.')
@@ -527,6 +552,19 @@ export function PairDevice() {
     if (wrong) throw new Error(wrong)
     if (!sameKey(call.signer, p!.signer)) throw new Error('This answer is signed by another admin key than your owner’s: other words?')
     await putOp(env.db, { ...op!, signer: call.signer, call: call.call, at: Date.now() })
+    // to the relayer at once, where this owner's other browsers read it before they pick a number
+    // (#28). Another operation there under this number was handed in first: this one is never used.
+    // Any other refusal, or no answer: the first join hands it to the relayer with its setup.
+    try {
+      await handInOps(await relayerUrl(env.db), { chainId: enabledChains()[0].id, firstAdmin: p!.firstAdmin!, operations: [{ number: op!.number, call: call.call }] })
+    } catch (e) {
+      if (e instanceof RelayerError && e.status === 409) {
+        setClash(
+          `Another browser of yours was paired as operation ${op!.number} just before this one: the relayer holds its answer. This browser’s operation ${op!.number} is never used. Pair it again: it gets the next number.`,
+        )
+        return
+      }
+    }
     const dev: AdminDeviceRecord = {
       id: 'this',
       kind: 'admin',
@@ -580,7 +618,7 @@ export function PairDevice() {
     <Screen title="Pair this browser" back="/setup/key" testid="setup-pair">
       <Progress step={act.step} started={act.started} />
       <ErrorLine error={act.error} />
-      {p && op && p.adminDevice === 'board' && (
+      {p && op && !clash && p.adminDevice === 'board' && (
         <Panel title={`Operation ${op.number}: slot ${p.slot} holds this browser’s key`} testid="board-sign-panel">
           <p>
             The board shows the operation and these words for this browser’s key. <strong>Check that they are the same:</strong>
@@ -598,7 +636,7 @@ export function PairDevice() {
           )}
         </Panel>
       )}
-      {p && op && p.adminDevice === 'browser' && (
+      {p && op && !clash && p.adminDevice === 'browser' && (
         <Panel title={`Operation ${op.number}: slot ${p.slot} holds this browser’s key`} testid="browser-sign-panel">
           <p>Your admin key in this browser signs this operation, and nothing else: it puts this browser’s key into slot {p.slot} of your owner:</p>
           <OwnerAddress address={p.owner!} testid="browser-sign-owner" />
@@ -613,7 +651,7 @@ export function PairDevice() {
           )}
         </Panel>
       )}
-      {p && op && p.adminDevice === 'phone' && (
+      {p && op && !clash && p.adminDevice === 'phone' && (
         <>
           <Panel title={`Operation ${op.number}: slot ${p.slot} holds this browser’s key`}>
             <p>Open “Sign a request” in the admin app and scan this code.</p>
@@ -630,6 +668,26 @@ export function PairDevice() {
           </Panel>
           <CodeReader what="its animated answer" onText={onText} progress={progress} testid="answer-reader" />
           <ErrorLine error={answerError} />
+        </>
+      )}
+      {clash && (
+        <Panel title="Pair this browser again" testid="pair-clash">
+          <p>{clash}</p>
+          <button type="button" data-testid="pair-again" onClick={start}>
+            Pair again
+          </button>
+        </Panel>
+      )}
+      {p && op && !clash && (
+        <>
+          {unread && (
+            <p class="muted small" data-testid="relayer-unread">
+              The relayer’s list of your admin operations wasn’t read: {unread} This number counts only this browser’s operations and your owner on each chain, so pair no other browser until this one has joined a Safe.
+            </p>
+          )}
+          <p class="muted small" data-testid="pair-one-at-a-time">
+            Pair one browser at a time, and join a Safe with this one before you pair the next: two browsers that pair at the same moment ask your admin key for the same number.
+          </p>
         </>
       )}
     </Screen>

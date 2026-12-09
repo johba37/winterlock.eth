@@ -14,16 +14,15 @@
 // are left; one setup at a time for an owner and a Safe; a number of setups a day, and fewer for
 // one Safe; one creation of a Safe at a time; and it must execute at the latest block.
 
-import { type Address, type Hex, concat, encodeFunctionData, getAddress, isAddressEqual, keccak256, parseAbi, size, slice, toHex, zeroAddress } from 'viem'
-import { COUNTER_WORD, DEPLOYER, MULTICALL3, SELECTOR, createOwnerData, enrollSafe, enrollSlot, enrollTree, isAdminOwnerCode, low24, ownerAddress, readTree, setSlotSlot, slotWord, treeWord } from './admin-owner.ts'
+import { type Address, type Hex, concat, encodeFunctionData, getAddress, isAddressEqual, keccak256, size, slice, toHex, zeroAddress } from 'viem'
+import { COUNTER_WORD, DEPLOYER, MULTICALL3, MULTICALL3_ABI, SELECTOR, createOwnerData, enrollSafe, enrollSlot, enrollTree, isAdminOwnerCode, low24, ownerAddress, readTree, setSlotSlot, slotWord, treeWord } from './admin-owner.ts'
+import { opContent } from './admin-ops.ts'
 import { explain, pinned, readSafe, revertReason } from './chain.ts'
 import { SAFE_141, createSafeData, parseCreation, proxyCreationCode, safeAddress } from './safe-create.ts'
 import { Refused } from './errors.ts'
 import * as p from './parse.ts'
 import { type Relayer, chainOf } from './relayer.ts'
 import type { SetupRecord } from './store.ts'
-
-export const MULTICALL3_ABI = parseAbi(['struct Call3 { address target; bool allowFailure; bytes callData; }', 'function aggregate3(Call3[] calls) payable returns ((bool success, bytes returnData)[] returnData)'])
 
 const DAY_MS = 24 * 3600 * 1000
 
@@ -120,6 +119,14 @@ export async function setup(r: Relayer, body: unknown, now = Date.now()): Promis
     if (enrollTree(enroll).start <= had.start) throw new Refused(`a new tree starts after the old one’s first nonce ${had.start}`)
   }
 
+  // an operation under a number the owner's list holds for another one: the browser that handed its
+  // operation in first keeps the number (admin-ops.ts)
+  const listed = new Map(r.store.adminOps(owner).map((o) => [o.number, o.call]))
+  for (const [i, d] of operations.entries()) {
+    const k = listed.get(counter + i + 1)
+    if (k && opContent(k) !== opContent(d)) throw new Refused(`operation ${counter + i + 1} of ${owner} is another one at this relayer: this browser was paired as that number after another, so pair it again`, 409)
+  }
+
   const data = setupData(owner, exists ? null : createOwnerData(first), operations, enroll, createSafe ? createSafeData(creation!) : null)
   let gas: bigint
   try {
@@ -128,6 +135,10 @@ export async function setup(r: Relayer, body: unknown, now = Date.now()): Promis
     throw new Refused(`it would fail: ${explain(revertReason(e))}`)
   }
   if (gas > terms.maxGas) throw new Refused(`it takes ${gas} gas, more than the ${terms.maxGas} a setup may`)
+
+  // its operations apply from the counter on: the owner's list keeps them (admin-ops.ts), a number
+  // it holds keeping its operation
+  for (const [i, call] of operations.entries()) r.store.putAdminOp({ owner, number: counter + i + 1, call, chain: c.id }, now)
 
   const id = setupId(c.id, data)
   const again = r.store.getSetup(id)

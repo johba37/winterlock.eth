@@ -2,7 +2,7 @@
 // ERC-1167 proxy to AdminOwner's code, created through the deterministic deployment proxy from its
 // first admin key, so its address follows from that key alone; and the calls of a first setup.
 
-import { type Address, type Hex, concat, getAddress, getContractAddress, pad, size, slice, toHex } from 'viem'
+import { type Address, type Hex, concat, getAddress, getContractAddress, pad, parseAbi, size, slice, toHex } from 'viem'
 
 /** Arachnid's deterministic deployment proxy: calldata is salt ‖ creation code. */
 export const DEPLOYER: Address = '0x4e59b44847b379578588920cA78FbF26c0B4956C'
@@ -17,6 +17,7 @@ export const SELECTOR = { setSlot: '0xc9e164a0', update: '0xa272d2cb', enroll: '
 
 /** Multicall3, at its address on every chain that has it: a first setup is one transaction. */
 export const MULTICALL3: Address = '0xcA11bde05977b3631167028862bE2a173976CA11'
+export const MULTICALL3_ABI = parseAbi(['struct Call3 { address target; bool allowFailure; bytes callData; }', 'function aggregate3(Call3[] calls) payable returns ((bool success, bytes returnData)[] returnData)'])
 
 export interface KeyRef {
   verifier: Address

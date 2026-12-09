@@ -54,6 +54,8 @@ export interface Limits {
   waitingPerSafe: number
   /** setups asked for per minute and client address */
   setupsPerIp: number
+  /** admin operations handed in per minute and client address (each is simulated) */
+  adminOpsPerIp: number
 }
 
 /**
@@ -124,6 +126,7 @@ export const DEFAULT_LIMITS: Limits = {
   readsPerIp: 240,
   waitingPerSafe: 4,
   setupsPerIp: 6,
+  adminOpsPerIp: 12,
 }
 
 export const DEFAULT_SETUP: SetupTerms = { perDay: 20, perSafePerDay: 3, renewWithin: 32, minSafeBalance: 10n ** 15n, maxGas: 3_000_000n, maxOperations: 4 }

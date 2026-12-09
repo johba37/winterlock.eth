@@ -4,7 +4,8 @@
 
 import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it } from 'vitest'
-import { type OwnerState, planPairing } from '../src/lib/admin-chain'
+import { encodeFunctionData, getAddress, parseAbi } from 'viem'
+import { type OwnerState, opOfCall, planPairing, withRelayerOps } from '../src/lib/admin-chain'
 import { type Hex, type OpRecord, openDb, ops, putOp } from '../src/lib/db'
 
 const key = (n: number) => ({ verifier: '0x00000000000000000000000000000000000000f1' as Hex, key: `0x${n.toString(16).padStart(64, '0')}` as Hex })
@@ -123,6 +124,38 @@ describe('the pairing’s number (planPairing)', () => {
 
   it('all three slots filled: refused', () => {
     expect(() => planPairing([], mine, first, [at(3, [1, 2, 3])])).toThrow(/All three of your owner’s slots hold keys/)
+  })
+})
+
+describe('the relayer’s list of operations (#28)', () => {
+  const abi = parseAbi(['function setSlot(uint256, address, bytes32, bytes)', 'function update(address, bytes32, bool, bytes, bytes)'])
+  const setCall = (slot: number, k: number) => encodeFunctionData({ abi, functionName: 'setSlot', args: [BigInt(slot), key(k).verifier, key(k).key, '0x1234'] })
+  const first = key(0xf1)
+  const none: OwnerState = { exists: false, counter: 0, slots: [null, null, null, null] }
+
+  it('reads an operation back from its call', () => {
+    expect(opOfCall(setCall(2, 0xa))).toEqual({ kind: 'set', slot: 2, key: { verifier: getAddress(key(0xa).verifier), key: key(0xa).key } })
+    const empty = encodeFunctionData({ abi, functionName: 'setSlot', args: [3n, '0x0000000000000000000000000000000000000000', `0x${'00'.repeat(32)}`, '0x12'] })
+    expect(opOfCall(empty)).toEqual({ kind: 'empty', slot: 3 })
+    const upd = encodeFunctionData({ abi, functionName: 'update', args: [key(0xb).verifier, key(0xb).key, true, '0x12', '0x'] })
+    expect(opOfCall(upd)).toEqual({ kind: 'update', key: { verifier: getAddress(key(0xa).verifier), key: key(0xb).key }, reset: true })
+    expect(opOfCall('0x811adf4f')).toBeNull()
+  })
+
+  it('a second browser, after the first handed in its pairing: operation 2, into slot 2', () => {
+    const list = withRelayerOps([], OWNER, [{ number: 1, call: setCall(1, 0xb) }])
+    expect(planPairing(list, key(0xa).key, first, [none])).toEqual({ number: 2, slot: 2, signer: first })
+  })
+
+  it('under a number both hold, the relayer’s operation counts, and this browser’s try isn’t taken up again', () => {
+    // this browser showed operation 1 for its key; another browser's operation 1 reached the relayer first
+    const list = withRelayerOps([set(1, 0xa)], OWNER, [{ number: 1, call: setCall(1, 0xb) }])
+    expect(list.map((o) => [o.number, o.op])).toEqual([[1, opOfCall(setCall(1, 0xb))]])
+    expect(planPairing(list, key(0xa).key, first, [none])).toMatchObject({ number: 2, slot: 2 })
+    // this browser's answered operation 2 with the relayer's 1: both counted, slots 1 and 2 taken
+    const both = withRelayerOps([{ ...set(2, 0xa), op: { kind: 'set', slot: 2, key: key(0xa) }, call: '0x12' }], OWNER, [{ number: 1, call: setCall(1, 0xb) }])
+    expect(both.map((o) => o.number)).toEqual([1, 2])
+    expect(planPairing(both, key(0xc).key, first, [none])).toMatchObject({ number: 3, slot: 3 })
   })
 })
 

@@ -46,6 +46,16 @@ export interface SetupView {
   gasCost?: string
 }
 
+/** The relayer's refusal, with its HTTP status. */
+export class RelayerError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message)
+  }
+}
+
 async function call<T>(url: string, path: string, body?: unknown): Promise<T> {
   let res: Response
   try {
@@ -54,11 +64,28 @@ async function call<T>(url: string, path: string, body?: unknown): Promise<T> {
     throw new Error(`The relayer at ${url} doesn’t answer.`)
   }
   const json = await res.json().catch(() => ({}))
-  if (!res.ok) throw new Error(json.error ? `The relayer: ${json.error}` : `The relayer answered ${res.status}.`)
+  if (!res.ok) throw new RelayerError(json.error ? `The relayer: ${json.error}` : `The relayer answered ${res.status}.`, res.status)
   return json as T
 }
 
 export const askSetup = (url: string, req: SetupRequest) => call<SetupView>(url, '/setup', req)
+
+/** An owner's admin operation as the relayer keeps it (relayer/src/admin-ops.ts, #28): kept once it
+ * would apply on `chainId`, so it carries the owner's admin key's signature for its number. */
+export interface RelayerOp {
+  number: number
+  call: Hex
+  chainId: number
+  createdAt: string
+}
+
+/** GET /admin-operations/{owner}: the operations of this owner that browsers handed in. */
+export const relayerOps = (url: string, owner: Address) => call<{ owner: Address; operations: RelayerOp[] }>(url, `/admin-operations/${owner}`)
+
+/** POST /admin-operations: an answer, handed in as soon as the browser has it. 409: another
+ * operation holds that number there. */
+export const handInOps = (url: string, req: { chainId: number; firstAdmin: { verifier: Address; key: Hex }; operations: { number: number; call: Hex }[] }) =>
+  call<{ owner: Address; operations: RelayerOp[] }>(url, '/admin-operations', req)
 export const setupStatus = (url: string, id: Hex) => call<SetupView>(url, `/setup/${id}`)
 
 /** GET /: the chains served, the account refunds go to, the fee, the setup terms. */
