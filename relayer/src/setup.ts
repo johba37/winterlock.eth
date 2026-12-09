@@ -136,13 +136,22 @@ export async function setup(r: Relayer, body: unknown, now = Date.now()): Promis
     if (k && opContent(k) !== opContent(d)) throw new Refused(`operation ${counter + i + 1} of ${owner} is another one at this relayer: this browser was paired as that number after another, so pair it again`, 409)
   }
 
-  const grant: Grant | null = await grantFor(r, chain, client, owner, s.address, now)
-  const data = setupData(owner, exists ? null : createOwnerData(first), operations, enroll, createSafe ? createSafeData(creation!) : null, grant && { usdc: c.usdc, call: grant.call })
-  let gas: bigint
-  try {
-    gas = await client.estimateGas({ account: r.sender.address, to: MULTICALL3, data })
-  } catch (e) {
-    throw new Refused(`it would fail: ${explain(revertReason(e))}`)
+  let grant: Grant | null = await grantFor(r, chain, client, owner, s.address, now)
+  const build = () => setupData(owner, exists ? null : createOwnerData(first), operations, enroll, createSafe ? createSafeData(creation!) : null, grant && { usdc: c.usdc, call: grant.call })
+  const estimate = async (d: Hex) => {
+    try {
+      return await client.estimateGas({ account: r.sender.address, to: MULTICALL3, data: d })
+    } catch (e) {
+      throw new Refused(`it would fail: ${explain(revertReason(e))}`)
+    }
+  }
+  let data = build()
+  let gas = await estimate(data)
+  // a first balance never costs a member the setup: past the limit with it, the setup goes without
+  if (gas > terms.maxGas && grant) {
+    grant = null
+    data = build()
+    gas = await estimate(data)
   }
   if (gas > terms.maxGas) throw new Refused(`it takes ${gas} gas, more than the ${terms.maxGas} a setup may`)
 
