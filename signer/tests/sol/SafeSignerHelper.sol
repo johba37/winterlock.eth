@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {WotsParams, WotsKey, WotsSigner, WotsTree} from "../../test/utils/WotsSigner.sol";
-import {StatelessKey, StatelessSigner} from "../../test/utils/StatelessSigner.sol";
+import {WotsParams, WotsKey, WotsSigner, WotsTree} from "../../../contracts/test/utils/WotsSigner.sol";
+import {StatelessKey, StatelessSigner} from "../../../contracts/test/utils/StatelessSigner.sol";
 
 /// @notice Signer for the live Safe owner test (bench/safe/live.py), called through eth_call on a LOCAL anvil only.
 ///         Every member's keys derive from a secret tag that the caller passes in: never call it on a remote node,
