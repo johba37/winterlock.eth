@@ -34,3 +34,10 @@ open Keylog
 #print axioms Flash.goes_on_loses
 #print axioms Flash.Part.Path.det
 #print axioms Flash.Part.Path.append
+
+-- admin operation numbers
+#print axioms board_admin
+#print axioms ops_safe
+#print axioms shown_one
+#print axioms opsBefore_unsafe
+#print axioms two_unsafe

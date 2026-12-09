@@ -370,12 +370,31 @@ export async function getAdminDevice(db: IDBDatabase): Promise<AdminDeviceRecord
 
 export const ops = async (db: IDBDatabase) => (await all<OpRecord>(db, 'ops')).sort((a, b) => a.number - b.number)
 
-/** Keeps an operation; refuses another operation under a number already kept (`add`), unless it is
- * the same operation's answer arriving. */
+/** Keeps an operation; refuses another operation under a number already kept, unless it is the
+ * same operation (its answer arriving, or another tab with the same request), and keeps an answer
+ * already there. The number is read and written in one readwrite transaction: IndexedDB runs those
+ * on one store one after another, so two tabs can't both find a number free
+ * (formal/keylog/Keylog/Admin.lean, `ops_safe`). */
 export async function putOp(db: IDBDatabase, rec: OpRecord): Promise<void> {
-  const had = await get<OpRecord>(db, 'ops', rec.number)
-  if (had && JSON.stringify(had.op) !== JSON.stringify(rec.op)) throw new Error(`operation ${rec.number} is already another operation`)
-  await writeStrict(db, 'ops', [rec])
+  const t = db.transaction('ops', 'readwrite', STRICT)
+  const s = t.objectStore('ops')
+  const fin = done(t)
+  let refused: Error | undefined
+  const read = s.get(rec.number)
+  read.onsuccess = () => {
+    const had = read.result as OpRecord | undefined
+    if (had && JSON.stringify(had.op) !== JSON.stringify(rec.op)) {
+      refused = new Error(`operation ${rec.number} is already another operation`)
+      t.abort()
+    } else if (!(had?.call && !rec.call)) {
+      s.put(rec).onerror = (e) => e.preventDefault()
+    }
+  }
+  try {
+    await fin
+  } catch (e) {
+    throw refused ?? e
+  }
 }
 
 /** Whether the app holds a device or a board. */

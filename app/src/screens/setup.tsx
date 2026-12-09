@@ -500,9 +500,14 @@ export function PairDevice() {
       await putSetting(env.db, PENDING, cur)
       const verifierF = bytesToHex((await env.core.call<{ verifierF: Uint8Array }>('adminContracts')).verifierF) as Hex
       const o: OpRecord['op'] = { kind: 'set', slot: pl.slot, key: { verifier: verifierF, key: cur.device!.publicKey } }
-      const rec: OpRecord = (await ops(env.db)).find((x) => x.number === pl.number) ?? { number: pl.number, op: o, request: await requestText(cur.owner!, pl.number, o), at: Date.now() }
+      // an earlier try at this same operation keeps its record; under this number another tab may
+      // have put another operation since this one planned, and putOp refuses it
+      const had = (await ops(env.db)).find((x) => x.number === pl.number)
+      const rec: OpRecord = had && JSON.stringify(had.op) === JSON.stringify(o) ? had : { number: pl.number, op: o, request: await requestText(cur.owner!, pl.number, o), at: Date.now() }
       // into the list before the admin device sees it: this number is this operation's from now on
-      await putOp(env.db, rec)
+      await putOp(env.db, rec).catch((e) => {
+        throw /already another operation/.test(String(e)) ? new Error(`Another tab took operation ${pl.number} for its own key. Close this tab and go on in the other.`) : e
+      })
       setOp(rec)
       setCode(await env.core.call<string>('adminCheckCode', { owner: hexToBytes(cur.owner!), slot: pl.slot, key: hexToBytes(cur.device!.publicKey) }))
       setReader(await AnswerReader.start())
