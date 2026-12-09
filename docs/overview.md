@@ -64,6 +64,7 @@ Safe v1.4.1, Foundry under Prague pricing, each call its own transaction (`contr
   - the admin key in the browser, to try Winterlock without a device;
   - a 1-of-1 Safe for one person, created by the relayer (the "Winterlock Wallet");
   - dapps through EIP-6963 and WalletConnect, with messages for 1-of-1 Safes;
+  - a Safe's owners and threshold: adding, removing or swapping an owner and changing the threshold from the extension, sent at once in a 1-of-1 Safe and proposed otherwise, and such a proposal from Safe's app shown in plain words before this browser confirms it;
   - the board and the phone signing as a new admin key;
   - taking a lost browser's key out of its slot.
 
@@ -85,7 +86,7 @@ Safe v1.4.1, Foundry under Prague pricing, each call its own transaction (`contr
 ## Not yet
 
 - **Moving the admin key** from the browser to the phone or the board ([#14](https://github.com/winterlock-eth/winterlock/issues/14)).
-- **Team Safes from the extension:** adding owners and changing the threshold ([#40](https://github.com/winterlock-eth/winterlock/issues/40)), and messages.
+- **Messages for team Safes** from the extension: it signs messages for 1-of-1 Safes only.
 - **A new tree before the old one runs out** ([#16](https://github.com/winterlock-eth/winterlock/issues/16)), and **counting a device key's signatures** ([#42](https://github.com/winterlock-eth/winterlock/issues/42)).
 - **Sending without the relayer** ([#11](https://github.com/winterlock-eth/winterlock/issues/11)), and **a post-quantum account for the relayer,** whose own key is ECDSA and would stop working after a freeze ([#38](https://github.com/winterlock-eth/winterlock/issues/38)).
 - **AdminOwner's proof on Amsterdam,** an audit, and mainnet.
