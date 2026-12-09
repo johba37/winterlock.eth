@@ -1,0 +1,152 @@
+// Settings: the RPC per chain, the relayer, and this browser's storage.
+
+import { useEffect, useState } from 'preact/hooks'
+import { useApp } from '../app'
+import { ctxFor, forgetContexts, rpcUrlFor, short } from '../lib/chain'
+import { CHAINS, safeUrl } from '../lib/chains'
+import { putSetting } from '../lib/db'
+import { persisted } from '../lib/platform'
+import { putRelayerUrl, relayerUrl } from '../lib/relayer'
+import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
+
+export function Settings() {
+  const app = useApp()
+  const [k, setK] = useState(0)
+  const [urls, setUrls] = useState<Record<number, string>>({})
+  const [editing, setEditing] = useState<number | null>(null)
+  const [draft, setDraft] = useState('')
+  const [stored, setStored] = useState<boolean | undefined>()
+  const act = useAction()
+
+  useEffect(() => {
+    ;(async () => {
+      const u: Record<number, string> = {}
+      for (const c of CHAINS) u[c.id] = await rpcUrlFor(app.env.db, c.id)
+      setUrls(u)
+      setStored(await persisted())
+    })()
+  }, [k])
+
+  async function save(chainId: number, value: string | null) {
+    const r = await act.run(async (step) => {
+      if (value !== null) {
+        const u = new URL(value.trim())
+        if (u.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(u.hostname)) throw new Error('Use an https:// URL.')
+      }
+      await putSetting(app.env.db, `rpc:${chainId}`, value?.trim() ?? null)
+      forgetContexts()
+      step('Checking the RPC')
+      await ctxFor(app.env.db, chainId)
+      return true
+    })
+    if (r) {
+      setEditing(null)
+      setDraft('')
+      setK(k + 1)
+    }
+  }
+
+  return (
+    <Screen title="Settings" back="/" testid="settings">
+      <Panel title="Networks">
+        {CHAINS.map((c) => (
+          <div key={c.id} class="kv" data-testid={`rpc-${c.id}`}>
+            <dt>{c.name}</dt>
+            <dd>
+              {c.enabled ? <span class="tag green">on</span> : <span class="tag">off for now</span>}{' '}
+              <span class="small">
+                RPC <code data-testid={`rpc-host-${c.id}`}>{urls[c.id] ? safeUrl(urls[c.id]) : '…'}</code>
+              </span>{' '}
+              {editing === c.id ? null : (
+                <button type="button" class="link" data-testid={`rpc-edit-${c.id}`} onClick={() => setEditing(c.id)}>
+                  Change
+                </button>
+              )}
+              {editing === c.id && (
+                <form
+                  class="actions"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    save(c.id, draft)
+                  }}
+                >
+                  <input type="url" data-testid={`rpc-input-${c.id}`} autocomplete="off" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} placeholder="https://…" />
+                  <div class="actions row">
+                    <button type="submit" data-testid={`rpc-save-${c.id}`}>
+                      Save
+                    </button>
+                    <button type="button" class="secondary" onClick={() => save(c.id, null)}>
+                      Use the public default
+                    </button>
+                  </div>
+                </form>
+              )}
+            </dd>
+          </div>
+        ))}
+        <p class="muted small">An RPC URL may hold an API key: the app shows only its host. Safe’s Transaction Service: api.safe.global.</p>
+        <ErrorLine error={act.error} />
+        <Progress step={act.step} />
+      </Panel>
+      <RelayerSetting />
+      <Panel title="This browser">
+        <p class="small">
+          Storage: {stored === true ? 'kept (persistent)' : stored === false ? 'not marked persistent: the browser may delete it under pressure' : 'unknown'}
+        </p>
+      </Panel>
+    </Screen>
+  )
+}
+
+/** The relayer that sets up the owner on a chain (lib/relayer.ts). */
+function RelayerSetting() {
+  const app = useApp()
+  const [url, setUrl] = useState('')
+  const [draft, setDraft] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    relayerUrl(app.env.db).then(setUrl)
+  }, [editing])
+  async function save(v: string | null) {
+    try {
+      await putRelayerUrl(app.env.db, v)
+      setError(null)
+      setEditing(false)
+    } catch (e) {
+      setError(short(e))
+    }
+  }
+  return (
+    <Panel title="Relayer" testid="relayer-panel">
+      <p class="small">
+        It sets up your owner on a chain and sends transactions; the Safe pays it back. It also keeps your admin operations, which a browser reads before it pairs. <code data-testid="relayer-url">{url}</code>{' '}
+        {!editing && (
+          <button type="button" class="link" data-testid="relayer-edit" onClick={() => (setDraft(url), setEditing(true))}>
+            Change
+          </button>
+        )}
+      </p>
+      {editing && (
+        <form
+          class="actions"
+          onSubmit={(e) => {
+            e.preventDefault()
+            save(draft)
+          }}
+        >
+          <input type="url" data-testid="relayer-input" autocomplete="off" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} />
+          <div class="actions row">
+            <button type="submit" data-testid="relayer-save">
+              Save
+            </button>
+            <button type="button" class="secondary" onClick={() => save(null)}>
+              Use the default
+            </button>
+          </div>
+        </form>
+      )}
+      <ErrorLine error={error} />
+    </Panel>
+  )
+}

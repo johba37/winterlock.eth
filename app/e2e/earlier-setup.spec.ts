@@ -1,0 +1,89 @@
+// A browser set up the earlier way (before AdminOwner): a member's device key from a 24-word
+// recovery phrase, or a board as the member key. This version says it no longer supports that
+// setup, on every route, names the earlier owner and the last release that signs for it, and only
+// starts again once asked twice. No chain: spends nothing.
+
+import { type Page, expect, test } from '@playwright/test'
+import { shot } from './local'
+
+const t = (page: Page, id: string) => page.getByTestId(id)
+const OWNER = '0x1111111111111111111111111111111111111111'
+// the last release with the earlier setup (screens/onboarding.tsx, EARLIER_RELEASE)
+const EARLIER_RELEASE = 'https://github.com/winterlock-eth/winterlock/releases/tag/extension-v0.1.0'
+
+/** What the earlier builds stored under 'this' (the fields this version reads: kind and owner). */
+const EARLIER = {
+  device: { id: 'this', keys: 'erc-8499/winterlock.eth/owners-4', owner: OWNER, memberKey: `0x${'22'.repeat(32)}`, gasKey: `0x${'33'.repeat(32)}`, device: 2, how: 'pair', createdAt: 0 },
+  board: { id: 'this', kind: 'board', link: 'virtual', owner: OWNER, memberKey: `0x${'22'.repeat(32)}`, gasKey: `0x${'33'.repeat(32)}`, how: 'setup', createdAt: 0 },
+}
+
+// with E2E_DIR: screenshots, at the side panel's size
+const snap = async (p: Page, name: string) => {
+  if (process.env.E2E_DIR) await shot(p, `${process.env.E2E_DIR}/shots`, `earlier-${name}`)
+}
+
+function putDevice(page: Page, rec: unknown) {
+  return page.evaluate(
+    (r) =>
+      new Promise<void>((res, rej) => {
+        const o = indexedDB.open('winterlock')
+        o.onsuccess = () => {
+          const tx = o.result.transaction('device', 'readwrite')
+          tx.objectStore('device').put(r)
+          tx.oncomplete = () => {
+            o.result.close()
+            res()
+          }
+          tx.onerror = () => rej(tx.error)
+        }
+      }),
+    rec,
+  )
+}
+
+function deviceCount(page: Page) {
+  return page.evaluate(
+    () =>
+      new Promise<number>((res, rej) => {
+        const o = indexedDB.open('winterlock')
+        o.onsuccess = () => {
+          const q = o.result.transaction('device').objectStore('device').count()
+          q.onsuccess = () => {
+            o.result.close()
+            res(q.result)
+          }
+          q.onerror = () => rej(q.error)
+        }
+      }),
+  )
+}
+
+for (const [kind, rec] of Object.entries(EARLIER)) {
+  test(`the earlier setup with ${kind === 'board' ? 'a board' : 'a recovery phrase'}: no longer supported, only started again`, async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 430, height: 690 })
+    await page.goto(`${baseURL}/#/`)
+    await expect(t(page, 'welcome')).toBeVisible()
+    await snap(page, 'welcome')
+    await putDevice(page, rec)
+    await page.reload()
+    await expect(t(page, 'earlier-setup')).toBeVisible()
+    await expect(t(page, 'earlier-setup')).toContainText(kind === 'board' ? 'with a board as your member key' : 'with a 24-word recovery phrase')
+    await expect(t(page, 'earlier-owner')).toHaveAttribute('data-value', OWNER)
+    await expect(t(page, 'earlier-release')).toHaveAttribute('href', EARLIER_RELEASE)
+    await snap(page, kind)
+    // every route leads here
+    for (const route of ['settings', 'setup', `safe/11155111/${OWNER}`]) {
+      await page.goto(`${baseURL}/#/${route}`)
+      await expect(t(page, 'earlier-setup')).toBeVisible()
+    }
+    // the first click only asks
+    await t(page, 'earlier-forget').click()
+    expect(await deviceCount(page)).toBe(1)
+    await snap(page, `${kind}-confirm`)
+    await t(page, 'earlier-forget-confirm').click()
+    await expect(t(page, 'welcome')).toBeVisible()
+    expect(await deviceCount(page)).toBe(0)
+    await page.reload()
+    await expect(t(page, 'welcome')).toBeVisible()
+  })
+}

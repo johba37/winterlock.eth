@@ -5,7 +5,7 @@
 import { readFileSync } from 'node:fs'
 import { getAddress, toHex } from 'viem'
 import { describe, expect, it } from 'vitest'
-import { directCore, hexBytes, wasm } from './helpers'
+import { hexBytes, wasm } from './helpers'
 
 const fx = JSON.parse(readFileSync(new URL('../../contracts/test/fixtures/combined-core.json', import.meta.url), 'utf8'))
 const KEY_TYPE_F = 'winterlock.eth/leanSPHINCS-f-keccak/b13'
@@ -77,15 +77,5 @@ describe('the combined owner', () => {
     expect(wasm.tree_signature_use(hexBytes(fx.txSignature), chain, owner, safe, 1, 2, BigInt(fx.treeStart), fx.treeHeight, root)).toBeUndefined()
 
     expect(toHex(device.sign_message(chain, owner, safe, 1, 1, hexBytes(fx.message)))).toBe(fx.messageSignature)
-  })
-
-  it('a board’s tree certificate as the app checks it', async () => {
-    const core = directCore()
-    const root = hexBytes(fx.treeRoot).slice(0, 24)
-    const signature = main.certify_tree(chain, owner, safe, 0, 0, root, 4, 3n)
-    const args = { memberKey: hexBytes(fx.key), chain: fx.chain, owner, safe, root, height: 4, start: 3, signature }
-    expect(await core.call('certificateValid', args)).toBe(true)
-    expect(await core.call('certificateValid', { ...args, generation: 1 })).toBe(false)
-    expect(await core.call('certificateValid', { ...args, start: 4 })).toBe(false)
   })
 })

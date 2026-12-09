@@ -1,11 +1,10 @@
-// Safe's gas refund (refund.ts): reading Safe's simulation from its revert, the calldata gas, the
-// stand-ins for the signatures, baseGas from the gas table, and the sentence the member reads.
+// Safe's gas refund's table (refund-gas.ts, which the relayer quotes from): reading Safe's
+// simulation from its revert, the calldata gas, the stand-ins for the signatures, baseGas from the
+// gas table, and the ETH a transaction sends.
 // contracts/test/integration/SafeRefundGas.t.sol checks the gas table against measured transactions.
 
-import { type Hex, concat, createPublicClient, custom, encodeAbiParameters, getAddress, padHex, size, zeroAddress } from 'viem'
+import { type Hex, concat, encodeAbiParameters, getAddress, padHex, size } from 'viem'
 import { describe, expect, it } from 'vitest'
-import { CHAINS } from '../src/lib/chains'
-import type { Ctx } from '../src/lib/chain'
 import {
   ASSUMED_HEIGHT,
   GAS,
@@ -14,12 +13,9 @@ import {
   calldataGas,
   combinedSignatureLength,
   decodeSimulation,
-  describeRefund,
   ethOut,
-  refundFor,
-  simulate,
   standIns,
-} from '../src/lib/refund'
+} from '../src/lib/refund-gas'
 import { batchTx, contractSignature, execCalldata, pack, safeTx } from '../src/lib/safe'
 
 const SAFE = getAddress('0x68521c87Cb9B4F5F59316568a0A8b6B14fF46c0B')
@@ -46,55 +42,6 @@ describe('reading Safe’s simulation', () => {
   it('refuses a delegatecall that failed, or data too short', () => {
     expect(decodeSimulation(reverted(0n, 31_337n, true))).toBeNull()
     expect(decodeSimulation('0x00')).toBeNull()
-  })
-
-  it('finds the revert data in the node’s error', async () => {
-    const calls: unknown[] = []
-    const client = createPublicClient({
-      transport: custom({
-        async request({ method, params }) {
-          calls.push(params)
-          if (method === 'eth_call') throw { code: 3, message: 'execution reverted', data: reverted(1n, 12_345n, true) }
-          throw new Error(`unexpected ${method}`)
-        },
-      }),
-    })
-    const ctx = { chain: CHAINS[0], client } as unknown as Ctx
-    expect(await simulate(ctx, SAFE, safeTx({ to: TO, value: 1n, nonce: 0n }))).toEqual({ estimate: 12_345n, success: true })
-    expect(((calls[0] as [{ to: string }])[0].to as string).toLowerCase()).toBe(SAFE.toLowerCase())
-  })
-})
-
-describe('the refund’s receiver', () => {
-  /** A node that knows only the receiver's code, ETH and nonce, and no simulator. */
-  const node = (eth: bigint, nonce: number) => {
-    const asked: string[] = []
-    const client = createPublicClient({
-      transport: custom({
-        async request({ method }) {
-          asked.push(method)
-          if (method === 'eth_getCode') return '0x'
-          if (method === 'eth_getBalance') return `0x${eth.toString(16)}`
-          if (method === 'eth_getTransactionCount') return `0x${nonce.toString(16)}`
-          throw new Error(`unexpected ${method}`)
-        },
-      }),
-    })
-    return { ctx: { chain: CHAINS[0], client } as unknown as Ctx, asked }
-  }
-  const ask = (ctx: Ctx) => refundFor(ctx, undefined as never, SAFE, undefined as never, safeTx({ to: TO, value: 1n, nonce: 3n }), GAS_ACCOUNT)
-
-  it('refuses one that doesn’t exist yet: the refund would create it', async () => {
-    const r = await ask(node(0n, 0).ctx)
-    expect('none' in r && r.none).toMatch(/never held ETH/)
-  })
-
-  it('takes one with ETH or a nonce', async () => {
-    for (const [eth, nonce] of [[1n, 0], [0n, 1]] as const) {
-      const r = await ask(node(eth, nonce).ctx)
-      // past the receiver: this node has no simulator
-      expect('none' in r && r.none).toMatch(/SimulateTxAccessor isn’t/)
-    }
   })
 })
 
@@ -159,7 +106,7 @@ describe('baseGas', () => {
   })
 })
 
-describe('what the Safe sends and the sentence', () => {
+describe('what the Safe sends', () => {
   it('counts a batch’s calls’ ETH', () => {
     expect(ethOut(refundTx())).toBe(10n ** 15n)
     const batch = batchTx(
@@ -171,15 +118,4 @@ describe('what the Safe sends and the sentence', () => {
     )
     expect(ethOut(batch)).toBe(12n)
   })
-
-  it('names the member’s gas account, the cap and the gas price', () => {
-    const tx = refundTx()
-    expect(describeRefund(tx, GAS_ACCOUNT.toLowerCase())).toBe(
-      `Gas refund: the Safe repays your gas account (${GAS_ACCOUNT}) the gas of executing it, up to 0.001023 ETH (at most 3 gwei per gas).`,
-    )
-    expect(describeRefund(tx)).toContain(`repays ${GAS_ACCOUNT} the gas`)
-    expect(describeRefund(refundTx({ refundReceiver: zeroAddress }))).toContain('repays whoever executes it')
-    expect(describeRefund(refundTx({ gasPrice: 0n }))).toBeUndefined()
-  })
 })
-

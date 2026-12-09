@@ -37,21 +37,24 @@ export interface Found {
 
 export const STALE_ADVICE =
   'This browser’s key log is out of date: another copy of this device (a restored backup or a copied browser profile) has signed with its keys. ' +
-  'To keep a one-time key from being used twice, this copy signs nothing more. Revoke this device (Devices, with your recovery phrase), then pair it again.'
+  'To keep a one-time key from being used twice, this copy signs nothing more. Take this browser out of its slot with your admin key, then pair it again.'
 
-/** Whose trees: a combined owner's device, or a slot of an AdminOwner (device = slot, generation =
- * setting). */
-export type TreeKind = 'combined' | 'admin'
-
-/** This tree's use in `data` (an owner's signature data), if it is one. */
-export async function treeUse(core: Core, tree: TreeRecord, data: Uint8Array, kind: TreeKind = 'combined'): Promise<Omit<Found, 'where'> | null> {
-  const common = { data, chain: tree.chain, owner: hexToBytes(tree.owner), safe: hexToBytes(tree.safe), start: tree.start, height: tree.height, root: hexToBytes(tree.root) }
-  // the nonce's first or second key: `slot` in the combined owner's answer, `which` in AdminOwner's
-  const r = await core.call<{ keyIndex: number; nonce: number; slot?: number; which?: number; hash: Uint8Array } | null>(
-    kind === 'admin' ? 'adminTreeSignatureUse' : 'treeSignatureUse',
-    kind === 'admin' ? { ...common, slot: tree.device, setting: tree.generation } : { ...common, device: tree.device, generation: tree.generation },
-  )
-  return r && { keyIndex: r.keyIndex, nonce: r.nonce, slot: (r.slot ?? r.which)!, hash: toHex(r.hash) }
+/** This tree's use in `data` (an owner's signature data), if it is one. A tree belongs to a slot
+ * of an AdminOwner (TreeRecord's device) and its setting (generation). */
+export async function treeUse(core: Core, tree: TreeRecord, data: Uint8Array): Promise<Omit<Found, 'where'> | null> {
+  const r = await core.call<{ keyIndex: number; nonce: number; which: number; hash: Uint8Array } | null>('adminTreeSignatureUse', {
+    data,
+    chain: tree.chain,
+    owner: hexToBytes(tree.owner),
+    safe: hexToBytes(tree.safe),
+    slot: tree.device,
+    setting: tree.generation,
+    start: tree.start,
+    height: tree.height,
+    root: hexToBytes(tree.root),
+  })
+  // the nonce's first or second key
+  return r && { keyIndex: r.keyIndex, nonce: r.nonce, slot: r.which, hash: toHex(r.hash) }
 }
 
 /** The uses that `found` shows and the log doesn't record (or records with another hash). */
@@ -81,7 +84,7 @@ export function sources(ctx: Ctx, service: Service, safe: Address, from: number,
  * Refuses (StaleLog) if the service or the chain holds a signature by `tree` that the durable
  * log doesn't record. Returns what it compared.
  */
-export async function staleLogCheck(db: IDBDatabase, core: Core, tree: TreeRecord, src: StaleSources, kind: TreeKind = 'combined'): Promise<{ signatures: number; executions: number }> {
+export async function staleLogCheck(db: IDBDatabase, core: Core, tree: TreeRecord, src: StaleSources): Promise<{ signatures: number; executions: number }> {
   const owner = tree.owner as Address
   const found: Found[] = []
   const txs = await src.serviceTxs()
@@ -117,7 +120,7 @@ export async function staleLogCheck(db: IDBDatabase, core: Core, tree: TreeRecor
       }
     }
     for (const s of sigs) {
-      const u = await treeUse(core, tree, s.data, kind)
+      const u = await treeUse(core, tree, s.data)
       if (u) found.push({ ...u, where: s.where })
     }
   }

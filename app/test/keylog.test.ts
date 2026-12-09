@@ -78,26 +78,26 @@ describe('key log', () => {
       chain: tree.chain,
       owner: hexBytes(tree.owner),
       safe: hexBytes(tree.safe),
-      device: tree.device,
-      generation: tree.generation,
+      slot: tree.device,
+      setting: tree.generation,
       start: tree.start,
       salt: hexBytes(tree.salt),
       cache: hexBytes(tree.cache),
       tx: encodeForCore(t),
     }
-    await expect(core.call('signTransaction', { ...args, uses: new Uint8Array() })).rejects.toThrow(/record it first/)
+    await expect(core.call('adminSignTransaction', { ...args, uses: new Uint8Array() })).rejects.toThrow(/record it first/)
     // slot 0 used for another hash: the rules move to slot 1, which isn't recorded either
     const other = new Uint8Array(80)
     new DataView(other.buffer).setBigUint64(0, 6n) // key (8 - 5) * 2 + 0
     other.fill(9, 8, 40)
-    await expect(core.call('signTransaction', { ...args, uses: other.slice(0, 40) })).rejects.toThrow(/record it first/)
+    await expect(core.call('adminSignTransaction', { ...args, uses: other.slice(0, 40) })).rejects.toThrow(/record it first/)
     // both keys of the nonce used for other hashes: no third version
     new DataView(other.buffer).setBigUint64(40, 7n)
     other.fill(8, 48)
-    await expect(core.call('signTransaction', { ...args, uses: other })).rejects.toThrow(/both keys for nonce 8/)
+    await expect(core.call('adminSignTransaction', { ...args, uses: other })).rejects.toThrow(/both keys for nonce 8/)
     // with the use recorded: signed
     const ok = encodeUses([{ chain: tree.chain, safe: tree.safe, root: tree.root, keyIndex: 6, nonce: 8, slot: 0, start: 5, hash: hashOf(tree, t), at: 0 }])
-    expect((await core.call<Uint8Array>('signTransaction', { ...args, uses: ok })).length).toBe(22 + 320 + 1176 + 24 * 4)
+    expect((await core.call<Uint8Array>('adminSignTransaction', { ...args, uses: ok })).length).toBe(13 * 32 + 1176 + 24 * 4)
   })
 
   it('the store refuses a second record of the same key', async () => {

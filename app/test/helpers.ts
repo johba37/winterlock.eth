@@ -3,7 +3,7 @@ import { IDBFactory } from 'fake-indexeddb'
 import { type Address, getAddress, toHex } from 'viem'
 import * as wasm from '../src/wasm/core.js'
 import { deviceOps } from '../src/core/ops'
-import { type DeviceRecord, type Hex, type TreeRecord, openDb, putTree, treeId } from '../src/lib/db'
+import { ADMIN_KEYS, type AdminDeviceRecord, type Hex, type TreeRecord, openDb, putTree, treeId } from '../src/lib/db'
 import type { Core } from '../src/lib/keylog'
 
 wasm.initSync({ module: readFileSync(new URL('../src/wasm/core_bg.wasm', import.meta.url)) })
@@ -26,41 +26,44 @@ export async function freshDb(factory = new IDBFactory()) {
 
 export interface Setup {
   core: Core
-  device: DeviceRecord
+  device: AdminDeviceRecord
   tree: TreeRecord
 }
 
-/** A device with a key tree for a Safe (height 4: nonces start to start + 7). */
+/** A browser's device key in slot 2 of an AdminOwner (set by operation 3), with a key tree for a Safe
+ * (height 4: nonces start to start + 7). */
 export async function deviceWithTree(db: IDBDatabase, core = directCore(), start = 5, height = 4): Promise<Setup> {
   const seed = rand(32)
   const owner = randAddress()
   const safe = randAddress()
   const k = await core.call<{ publicKey: Uint8Array; keptLeaves: Uint8Array }>('newDeviceKey', { seed })
-  const device: DeviceRecord = {
+  const device: AdminDeviceRecord = {
     id: 'this',
+    kind: 'admin',
+    keys: ADMIN_KEYS,
     owner,
-    memberKey: toHex(rand(32)),
-    gasKey: toHex(rand(32)),
-    gasAddress: randAddress(),
-    device: 2,
+    firstAdmin: { verifier: randAddress(), key: toHex(rand(32)) },
+    adminDevice: 'phone',
     seed: toHex(seed),
     publicKey: toHex(k.publicKey),
     keptLeaves: toHex(k.keptLeaves),
-    how: 'pair',
+    slot: 2,
+    setting: 3,
     createdAt: 0,
   }
   const salt = rand(32)
-  const built = await core.call<{ cache: Uint8Array; root: Uint8Array }>('buildTree', {
+  const built = await core.call<{ cache: Uint8Array; root: Uint8Array }>('adminBuildTree', {
     seed,
     chain: 11155111,
     owner: hexBytes(owner),
     safe: hexBytes(safe),
-    device: 2,
-    generation: 3,
+    slot: 2,
+    setting: 3,
     start,
     salt,
     height,
   })
+  // under an AdminOwner a tree's device is its slot, its generation the setting
   const tree: TreeRecord = {
     id: treeId(11155111, safe, toHex(built.root)),
     chain: 11155111,

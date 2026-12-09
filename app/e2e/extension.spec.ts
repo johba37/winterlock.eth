@@ -3,13 +3,13 @@
 //
 //   the extension's ID comes from the manifest's key, and the toolbar button opens the side panel;
 //   the app runs in an extension page under the extension's Content Security Policy: Web Serial is
-//   there, and the virtual board's setup runs (the core and the board's logic in WebAssembly, a
-//   worker); a click opens the side panel with the app in it; "Connect a board by USB" in the panel
-//   opens the extension's chooser window (the browser shows no chooser for a side panel), whose
-//   button opens the browser's port chooser, and closing it without a port tells the panel; the
-//   panel's page stays the same document while the member switches tabs (so a port it opened stays
-//   open); and after a reload it reads the board's record from the extension's storage and starts
-//   the virtual board again from its saved flash (set up, so locked).
+//   there, and the virtual board's setup as an admin device runs (the board's logic in WebAssembly,
+//   a worker); a click opens the side panel with the app in it; "Connect the board" in the panel's
+//   admin setup opens the extension's chooser window (the browser shows no chooser for a side
+//   panel), whose button opens the browser's port chooser, and closing it without a port tells the
+//   panel; the panel's page stays the same document while the member switches tabs (so a port it
+//   opened stays open); and after a reload it starts the virtual board again from the flash the tab
+//   saved in the extension's storage (set up, so locked).
 //
 // Choosing a port needs a real one: the member's test with the board (extension/README.md).
 //
@@ -84,7 +84,7 @@ test('the app in the extension’s side panel', async () => {
     watch(tab, 'tab')
     await test.step('the app in a tab of the extension: Web Serial is there', async () => {
       await tab.goto(`${app}#/`)
-      await expect(t(tab, 'go-board')).toBeVisible({ timeout: 30_000 })
+      await expect(t(tab, 'go-setup')).toBeVisible({ timeout: 30_000 })
       expect(await tab.evaluate(async () => ({ serial: 'serial' in navigator, ports: (await navigator.serial!.getPorts()).length }))).toEqual({ serial: true, ports: 0 })
     })
 
@@ -114,7 +114,7 @@ test('the app in the extension’s side panel', async () => {
         )
         .not.toBe('')
       panel = await Raw.open(ws)
-      await panel.until(`!!document.querySelector('[data-testid="go-board"]')`, 'the app')
+      await panel.until(`!!document.querySelector('[data-testid="go-setup"]')`, 'the app')
       await panel.until('innerWidth > 0', 'its layout')
       const size = await panel.eval<{ w: number; h: number }>('({ w: innerWidth, h: innerHeight })')
       log(`side panel ${size.w}×${size.h}`)
@@ -123,8 +123,10 @@ test('the app in the extension’s side panel', async () => {
     })
     const p = panel!
 
-    await test.step('“Connect a board by USB” in the panel: the extension’s window asks for the port', async () => {
-      await p.click('go-board')
+    await test.step('“Connect the board” in the panel: the extension’s window asks for the port', async () => {
+      await p.click('go-setup')
+      await p.until(`!!document.querySelector('[data-testid="admin-board"]')`, 'the choice of admin device')
+      await p.click('admin-board')
       await p.until(`!!document.querySelector('[data-testid="connect-usb"]:not([disabled])')`, 'the board screen')
       const opened = ctx.waitForEvent('page', { timeout: 15_000 })
       await p.click('connect-usb')
@@ -154,15 +156,16 @@ test('the app in the extension’s side panel', async () => {
     })
 
     let owner = ''
-    await test.step('the virtual board’s setup, in the extension’s tab', async () => {
+    await test.step('the virtual board’s setup as the admin device, in the extension’s tab', async () => {
       const vb = new VBoard(tab)
-      await t(tab, 'go-board').click()
+      await t(tab, 'go-setup').click()
+      await t(tab, 'admin-board').click()
       await t(tab, 'connect-virtual').click()
-      await expect(t(tab, 'board-state')).toContainText('A new or erased board')
+      await expect(t(tab, 'board-admin-state')).toContainText('A new or erased board')
       await t(tab, 'board-setup').click()
-      const words = await vb.setup()
-      expect(words).toHaveLength(24)
-      await expect(t(tab, 'board-done')).toBeVisible({ timeout: 60_000 })
+      const words = await vb.setup(undefined, 12)
+      expect(words).toHaveLength(12)
+      await expect(t(tab, 'owner-read')).toBeVisible({ timeout: 60_000 })
       owner = (await t(tab, 'owner-address').getAttribute('data-value'))!
       await vb.until('Owner address')
       expect((await vb.lines()).slice(1, 4).join('').replace(/ /g, '')).toBe(owner)
@@ -170,7 +173,7 @@ test('the app in the extension’s side panel', async () => {
       log(`owner ${owner}`)
     })
 
-    await test.step('the panel stays the same page across tabs, and reads the board from the extension’s storage', async () => {
+    await test.step('the panel stays the same page across tabs, and starts the board from the extension’s storage', async () => {
       await p.eval('window.__sameDocument = true')
       const other = await ctx.newPage()
       await other.goto('data:text/html,<title>Another tab</title><h1>Another tab</h1>')
@@ -178,23 +181,17 @@ test('the app in the extension’s side panel', async () => {
       await new Promise((r) => setTimeout(r, 1_000))
       screen('06-another-tab')
       expect(await p.eval('window.__sameDocument')).toBe(true)
-      // the tab holds the virtual board: it closes before the panel reads the record
+      // the tab holds the virtual board: it closes before the panel starts it
       await tab.close()
-      await p.eval(`location.hash = '#/board'`)
+      await p.eval(`location.hash = '#/setup'`)
       await p.send('Page.reload')
-      // the board's record, read from the extension's storage by the panel's own page
-      const stored = await p.eval<{ kind: string; link: string; owner: string }>(`new Promise((ok, fail) => {
-        const r = indexedDB.open('winterlock')
-        r.onerror = () => fail(r.error)
-        r.onsuccess = () => {
-          const g = r.result.transaction('device').objectStore('device').get('this')
-          g.onsuccess = () => ok({ kind: g.result?.kind, link: g.result?.link, owner: g.result?.owner })
-          g.onerror = () => fail(g.error)
-        }
-      })`)
-      expect(stored).toEqual({ kind: 'board', link: 'virtual', owner })
-      // the app found it too: it started the virtual board from its saved flash, set up, so locked
+      await p.until(`!!document.querySelector('[data-testid="admin-board"]')`, 'the choice of admin device')
+      await p.click('admin-board')
+      await p.until(`!!document.querySelector('[data-testid="connect-virtual"]:not([disabled])')`, 'the board screen')
+      await p.click('connect-virtual')
+      // the virtual board from the flash the tab saved, set up, so locked
       await p.until(`document.querySelector('[data-testid="link-state"]')?.dataset.state === 'locked'`, 'the virtual board, locked')
+      await p.until(`!!document.querySelector('[data-testid="enter-pin"]')`, 'the setup asks for the PIN')
       await p.screenshot(join(OUT, '07-panel-board.png'))
       screen('07-window-panel-board')
     })

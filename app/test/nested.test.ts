@@ -1,17 +1,16 @@
 // Safe's nested transaction envelope (src/lib/nested.ts): the fields Safe's app sends after an
-// approveHash, checked against the approved hash with the core, taken off the call, and proposed
-// to Safe's service after the approval is executed; and the same fields after an execTransaction
-// on another Safe, checked against the call and taken off it. The sample is the call Safe{Wallet} v1.105.0
+// approveHash, checked against the approved hash with the core and taken off the call; and the
+// same fields after an execTransaction on another Safe, checked against the call and taken off it. The sample is the call Safe{Wallet} v1.105.0
 // sent on Sepolia on 2026-11-16 for a transfer of 0.0001 ETH from a test Safe. No network.
 
 import { type Address, concat, encodeAbiParameters, encodeFunctionData, getAddress, parseAbiParameters, size } from 'viem'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { CODE, RpcFail, approvedOf, withoutExecFields } from '../src/lib/dapp'
-import { type DappTxRecord, type Hex, writeStrict } from '../src/lib/db'
-import { listApproved, safeTxHash } from '../src/lib/flows'
+import { type Hex } from '../src/lib/db'
+import { safeTxHash } from '../src/lib/flows'
 import { APPROVE_HASH, NESTED_MAGIC, approveCall, approvedHashSignature, envelopes, splitApprove } from '../src/lib/nested'
-import { ERC20_ABI, type SafeTx, decode, execCalldata, safeTx, splitExec, toService } from '../src/lib/safe'
-import { directCore, freshDb } from './helpers'
+import { ERC20_ABI, type SafeTx, decode, execCalldata, safeTx, splitExec } from '../src/lib/safe'
+import { directCore } from './helpers'
 
 const CHAIN = 11155111
 // the Safe that approves, and the Safe whose transaction it approves (the sample's)
@@ -190,95 +189,5 @@ describe('execTransaction on another Safe', () => {
       const deep = decode(safeTx({ to: TEAM, data: execCalldata(safeTx({ to: SAFE, data: inner, nonce: 0n }), SIGS), nonce: 4n }), TRANSFER.to)
       expect(deep.decoded).toMatchObject({ kind: 'exec', inner: { decoded: { kind: 'raw' } } })
     }
-  })
-})
-
-describe('after the approval is executed', () => {
-  const BASE = 'https://api.safe.global/tx-service/sep/api'
-  afterEach(() => vi.unstubAllGlobals())
-
-  /** Safe's service: whether it holds the transaction, and what it answers a proposal. */
-  function service(holds: boolean, post = 201) {
-    const posts: { url: string; body: any }[] = []
-    const gets: string[] = []
-    vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-      if (init?.method === 'POST') {
-        posts.push({ url, body: JSON.parse(init.body as string) })
-        return new Response(post === 201 ? '{}' : JSON.stringify({ nonFieldErrors: ['no'] }), { status: post })
-      }
-      gets.push(url)
-      return holds ? new Response(JSON.stringify({ safeTxHash: HASH }), { status: 200 }) : new Response('{"detail":"Not found."}', { status: 404 })
-    })
-    return { posts, gets }
-  }
-
-  const steps: string[] = []
-  const step = (s: string) => void steps.push(s)
-  const approval = (data: Hex) => safeTx({ to: TEAM, data, nonce: 3n })
-
-  async function env(kept?: SafeTx) {
-    const { db } = await freshDb()
-    const tx = approval(approveCall(HASH))
-    const hash = await safeTxHash(core, CHAIN, SAFE, tx)
-    if (kept) {
-      const rec: DappTxRecord = {
-        safeTxHash: hash,
-        chain: CHAIN,
-        safe: SAFE,
-        nonce: 3,
-        calls: 1,
-        method: 'eth_sendTransaction',
-        requestId: 1,
-        topic: 't',
-        dapp: { name: 'Safe{Wallet}', url: 'https://app.safe.global' },
-        at: 0,
-        answered: true,
-        approved: { safe: TEAM, hash: HASH, tx: toService(kept) },
-      }
-      await writeStrict(db, 'dapp', [rec])
-    }
-    return { env: { db, core }, tx, hash }
-  }
-
-  const proposal = { ...toService(TRANSFER), contractTransactionHash: HASH, sender: SAFE, signature: approvedHashSignature(SAFE), origin: null }
-
-  it('proposes the transaction the service lacks, with the Safe’s approval as the signature', async () => {
-    const s = service(false)
-    const e = await env(TRANSFER)
-    expect(await listApproved(e.env, CHAIN, SAFE, e.hash, e.tx, step)).toMatch(/the app proposed it there with this Safe’s approval/)
-    expect(s.gets).toEqual([`${BASE}/v2/multisig-transactions/${HASH}/`])
-    expect(s.posts).toEqual([{ url: `${BASE}/v2/safes/${TEAM}/multisig-transactions/`, body: proposal }])
-    expect(steps).toContain('Proposing the approved transaction to Safe’s service')
-  })
-
-  it('takes the fields from the call when they were left in it', async () => {
-    const s = service(false)
-    const { db } = await freshDb()
-    const tx = approval(SAMPLE)
-    expect(await listApproved({ db, core }, CHAIN, SAFE, await safeTxHash(core, CHAIN, SAFE, tx), tx, step)).toMatch(/proposed it there/)
-    expect(s.posts.map((p) => p.body)).toEqual([proposal])
-  })
-
-  it('does nothing when the service holds it, without the fields, or for another call', async () => {
-    let s = service(true)
-    let e = await env(TRANSFER)
-    expect(await listApproved(e.env, CHAIN, SAFE, e.hash, e.tx, step)).toBeUndefined()
-    expect(s.posts).toEqual([])
-    s = service(false)
-    e = await env()
-    expect(await listApproved(e.env, CHAIN, SAFE, e.hash, e.tx, step)).toBeUndefined()
-    // kept fields that don't hash to the approved hash are not proposed
-    e = await env({ ...TRANSFER, value: 1n })
-    expect(await listApproved(e.env, CHAIN, SAFE, e.hash, e.tx, step)).toBeUndefined()
-    const other = safeTx({ to: TEAM, value: 1n, nonce: 3n })
-    expect(await listApproved(e.env, CHAIN, SAFE, await safeTxHash(core, CHAIN, SAFE, other), other, step)).toBeUndefined()
-    expect(s.posts).toEqual([])
-  })
-
-  it('says so when the service doesn’t take the proposal', async () => {
-    const s = service(false, 500)
-    const e = await env(TRANSFER)
-    expect(await listApproved(e.env, CHAIN, SAFE, e.hash, e.tx, step)).toMatch(/The approval is on-chain, but Safe’s service didn’t take the approved transaction \(.*HTTP 500/)
-    expect(s.posts.length).toBe(1)
   })
 })

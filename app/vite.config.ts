@@ -1,14 +1,10 @@
-import { fileURLToPath } from 'node:url'
 import preact from '@preact/preset-vite'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 
 // The production page's Content Security Policy: scripts only from the app itself (and its
 // WebAssembly), no third-party code at run time. connect-src stays open to any https endpoint
-// because the RPC URL is the member's choice; localhost is for a local chain. WalletConnect adds
-// one WebSocket origin, Reown's relay. Frames stay at 'self' (default-src): WalletConnect's Verify
-// API would load an iframe from verify.walletconnect.org, and the app switches it off
-// (src/lib/walletconnect.ts).
-const RELAY = 'wss://relay.walletconnect.org'
+// because the RPC URL is the member's choice; localhost is for a local chain. Frames stay at
+// 'self' (default-src).
 const CSP = [
   "default-src 'self'",
   "script-src 'self' 'wasm-unsafe-eval'",
@@ -16,7 +12,7 @@ const CSP = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data:",
   "font-src 'self'",
-  `connect-src 'self' https: http://localhost:* http://127.0.0.1:* ${RELAY}`,
+  "connect-src 'self' https: http://localhost:* http://127.0.0.1:*",
   "manifest-src 'self'",
   "base-uri 'none'",
   "form-action 'none'",
@@ -56,10 +52,6 @@ export default defineConfig(({ command, mode }) => {
     define: {
       __VIRTUAL_BOARD__: JSON.stringify(command === 'serve' || mode === 'test' || process.env.VIRTUAL_BOARD === '1'),
       __DEFAULT_RELAYER__: JSON.stringify(relayerOrigin(process.env.RELAYER_URL)),
-    },
-    resolve: {
-      // WalletKit's payments client (api.pay.walletconnect.com, with its own WebAssembly) stays out
-      alias: { '@walletconnect/pay': fileURLToPath(new URL('src/lib/wc-pay-stub.ts', import.meta.url)) },
     },
     worker: { format: 'es' },
     build: { target: 'es2022', sourcemap: true, assetsInlineLimit: 0 },

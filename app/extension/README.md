@@ -25,8 +25,7 @@ cd app
 npm run extension                 # WebAssembly, type check, vite build into dist-extension/, this folder's files
 ```
 
-`VITE_WALLETCONNECT_PROJECT_ID` in the environment gives the build WalletConnect, as for the web
-app. `VIRTUAL_BOARD=1` adds the virtual board, for tests.
+`VIRTUAL_BOARD=1` adds the virtual board, for tests.
 
 In Chrome, Edge or Brave: open `chrome://extensions`, turn on Developer mode, click "Load
 unpacked" and choose `dist-extension/`. Pin Winterlock in the toolbar; its button opens the side
@@ -45,16 +44,16 @@ changes, whose commit wouldn't say what is in it. `RELAYER_URL` is the build's d
 (`src/lib/relayer.ts`); it is part of the build, so a rebuild needs the same one. The site's page
 `extension/` (at the repository's root) names the release and its SHA-256.
 
-The extension is a new origin with its own storage: a board is added again there (the app adopts
-a board that's already set up: its PIN on the board, no transaction), and a device key is paired
-again.
+The extension is a new origin with its own storage: a browser is set up again there, with a new
+device key paired by the admin key.
 
 ## The board in the side panel
 
 Chrome shows no port chooser for a side panel. There, `navigator.serial.requestPort()` fails at
 once with `NotFoundError` ("No port selected by the user"), on a real click too. That was Chrome
 for Testing 159, 2026-12-07, with a real mouse event sent to the panel. In a tab of the extension
-the same call shows the chooser. So in the panel, "Connect a board by USB" opens a small window of
+the same call shows the chooser. So in the panel, "Connect the board" (the board as the admin
+device, in the setup) opens a small window of
 the extension's (`#/choose-port`, `src/screens/choose-port.tsx`):
 
 1. The member clicks "Choose the board's port" there; the browser's chooser opens over the window.
@@ -117,12 +116,13 @@ navigates drops its requests the member hasn't approved.
   - the ID and the side panel's behaviour;
   - the app in an extension page, with Web Serial present;
   - a click that opens the side panel with the app in it;
-  - "Connect a board by USB" in the panel: the window, the browser's chooser over it, "no port
+  - "Connect the board" in the panel's setup: the window, the browser's chooser over it, "no port
     chosen" when the window closes, and the window's message reaching the panel;
-  - the virtual board's setup in an extension tab (the core's and the board's WebAssembly, a worker);
+  - the virtual board's setup as the admin device in an extension tab (the board's WebAssembly, a
+    worker), up to the owner its admin key gives;
   - the panel staying the same document across a tab switch;
-  - after a reload, the panel reading the board's record from the extension's storage and starting
-    the virtual board from its saved flash;
+  - after a reload, the panel starting the virtual board from the flash the tab saved in the
+    extension's storage (set up, so locked);
   - no page errors and nothing refused by the Content Security Policy.
 
   With a display, ffmpeg takes pictures of the whole window, the side panel and the chooser
@@ -146,17 +146,18 @@ navigates drops its requests the member hasn't approved.
 
 ## The member's test with the board
 
-1. Load the package unpacked (above), open the side panel, choose "Use a board".
-2. Click "Connect a board by USB". In the window that opens, click "Choose the board's port", pick
+1. Load the package unpacked (above), open the side panel, choose "Set up this browser with your
+   admin key", then the board.
+2. Click "Connect the board". In the window that opens, click "Choose the board's port", pick
    the board's port (CP2102 on the usual boards), and click Connect. The window closes, and the
    panel shows the board connected.
 3. Switch tabs, open a dapp, come back: the board stays connected, and the side panel keeps
    showing its state.
 4. Unplug and plug the board back in: the panel opens the allowed port again by itself.
 
-A board with firmware 0.1.5 connects and reports its state (locked, then unlocked after its PIN).
-This version of the app then refuses to adopt it until it runs 0.1.6 and has been erased and
-recovered, since 0.1.5 computes the earlier owners.
+A board needs firmware 0.2.0 or newer to be an admin device; the setup says so for an older one.
+A board set up as a member's board (24 words) is shown as such: erased from its menu, it is set up
+again as the admin device.
 
 ## Not yet
 
