@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """A client for the board signer's USB link (hardware/board-signer/PROTOCOL.md): framed messages over the board's
-serial port, or over QEMU's serial port on TCP. Standard library only; pyserial for a real port.
+serial port, or over QEMU's serial port on TCP. Standard library only; pyserial for a real port. The board is
+AdminOwner's admin device; a member's board's requests (up to firmware 0.2.0) are gone.
 
   python3 board_client.py --tcp 127.0.0.1:5555 status
   python3 board_client.py --serial /dev/ttyUSB0 status
@@ -21,14 +22,11 @@ VERSION = 1
 HEADER = 12
 MAX_PAYLOAD = 16 * 1024
 
-# requests
-STATUS, SETUP, RECOVER, GAS_KEY, TREES, ENROL, SIGN, CANCEL = 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08
-ADMIN_INFO, ADMIN_SIGN = 0x09, 0x0A  # since 0.2.0 (level 2): the admin device
+# requests (0x04 to 0x07 were a member's board's, up to firmware 0.2.0)
+STATUS, SETUP, RECOVER, CANCEL, ADMIN_INFO, ADMIN_SIGN = 0x01, 0x02, 0x03, 0x08, 0x09, 0x0A
 TEST_BUTTONS, TEST_SCREEN, TEST_MEMORY, TEST_STALL = 0x70, 0x71, 0x72, 0x73
 # answers and events
-A_STATUS, A_IDENTITY, A_GAS_KEY, A_TREES, A_ENROLLED, A_SIGNED, A_DONE, A_ERROR = (0x81, 0x82, 0x84, 0x85, 0x86, 0x87,
-                                                                                   0x88, 0x8F)
-A_ADMIN_INFO, A_ADMIN_SIGNED = 0x89, 0x8A
+A_STATUS, A_IDENTITY, A_DONE, A_ADMIN_INFO, A_ADMIN_SIGNED, A_ERROR = 0x81, 0x82, 0x88, 0x89, 0x8A, 0x8F
 EV_BOOTED, A_SCREEN, A_MEMORY = 0xA0, 0xF0, 0xF1
 
 CODES = {1: "unknown type", 2: "bad payload", 3: "bad version", 4: "busy", 5: "locked", 6: "not set up",
@@ -158,19 +156,6 @@ def _text(b: bytes, at: int):
     return b[at + 1:at + 1 + n].decode(), at + 1 + n
 
 
-def encode_tx(to, value=0, data=b"", operation=0, safe_tx_gas=0, base_gas=0, gas_price=0, gas_token=bytes(20),
-              refund_receiver=bytes(20), nonce=0) -> bytes:
-    """The app's SafeTx encoding: to | value | operation | safeTxGas | baseGas | gasPrice | gasToken |
-    refundReceiver | nonce | data."""
-    def a(x):
-        return bytes.fromhex(x[2:]) if isinstance(x, str) else bytes(x)
-
-    def w(x):
-        return int(x).to_bytes(32, "big")
-    return (a(to) + w(value) + bytes([operation]) + w(safe_tx_gas) + w(base_gas) + w(gas_price) + a(gas_token)
-            + a(refund_receiver) + w(nonce) + bytes(data))
-
-
 class Board:
     def __init__(self, link, log=None):
         self.link = link
@@ -283,26 +268,26 @@ class Board:
         version, at = _text(p, 1)
         state, busy, flags = p[at], p[at + 1], p[at + 2]
         at += 3
-        member_key, owner = p[at:at + 32], p[at + 32:at + 52]
+        key, owner = p[at:at + 32], p[at + 32:at + 52]
         at += 52
-        trees, used, size, stateless = struct.unpack(">HIII", p[at:at + 14])
+        # the key trees' count: a member's board's (up to 0.2.0), always 0 on an admin device
+        _trees, used, size, stateless = struct.unpack(">HIII", p[at:at + 14])
         return {"protocol": proto, "version": version, "state": STATES.get(state, state), "busy": bool(busy),
-                "test_hooks": bool(flags & 1), "recovered": bool(flags & 2), "admin": bool(flags & 4),
-                "member_key": member_key,
-                "owner": owner, "trees": trees, "storage_used": used, "storage_size": size,
-                "stateless_signatures": stateless}
+                "test_hooks": bool(flags & 1), "recovered": bool(flags & 2), "admin": bool(flags & 4), "key": key,
+                "owner": owner, "storage_used": used, "storage_size": size, "stateless_signatures": stateless}
 
     def status(self) -> dict:
         return self.parse_status(self.short(STATUS).payload)
 
-    def setup(self, app_random: bytes, admin: bool = False) -> int:
-        """Starts a setup; the member goes through it on the board. Returns the request id: wait() for it.
-        admin: set up as AdminOwner's admin device (12 words; level 2 boards)"""
+    def setup(self, app_random: bytes) -> int:
+        """Starts a setup as AdminOwner's admin device (the role byte 1); the member goes through it on the board.
+        Returns the request id: wait() for it."""
         assert len(app_random) == 32
-        return self.send(SETUP, app_random + (b"\x01" if admin else b""))
+        return self.send(SETUP, app_random + b"\x01")
 
-    def recover(self, admin: bool = False) -> int:
-        return self.send(RECOVER, b"\x01" if admin else b"")
+    def recover(self) -> int:
+        """Starts a recovery of the 12 words on the board. Returns the request id: wait() for it."""
+        return self.send(RECOVER, b"\x01")
 
     @staticmethod
     def _sized(p: bytes) -> bytes:
@@ -327,53 +312,7 @@ class Board:
     @staticmethod
     def parse_identity(f: Frame) -> dict:
         p = f.payload
-        return {"member_key": p[:32], "owner": p[32:52], "recovered": p[52] == 1}
-
-    def gas_key(self) -> bytes:
-        return self.short(GAS_KEY).payload
-
-    def trees(self) -> list:
-        p = self.short(TREES).payload
-        (n,) = struct.unpack(">H", p[:2])
-        out, at = [], 2
-        for _ in range(n):
-            chain, = struct.unpack(">Q", p[at:at + 8])
-            safe = p[at + 8:at + 28]
-            start, = struct.unpack(">Q", p[at + 28:at + 36])
-            height = p[at + 36]
-            root = p[at + 37:at + 61]
-            used, = struct.unpack(">H", p[at + 61:at + 63])
-            certified = p[at + 63] == 1
-            out.append({"chain": chain, "safe": safe, "start": start, "height": height, "root": root,
-                        "used": used, "certified": certified})
-            at += 64
-        return out
-
-    def enrol(self, chain: int, safe: bytes, start: int) -> int:
-        return self.send(ENROL, struct.pack(">Q", chain) + bytes(safe) + struct.pack(">Q", start))
-
-    @staticmethod
-    def parse_enrolled(f: Frame) -> dict:
-        p = f.payload
-        chain, = struct.unpack(">Q", p[:8])
-        start, = struct.unpack(">Q", p[28:36])
-        return {"chain": chain, "safe": p[8:28], "start": start, "height": p[36], "root": p[37:61],
-                "signature": p[61:]}
-
-    def sign(self, chain: int, safe: bytes, tx: bytes, parent: bytes = b"", root: bytes = bytes(24)) -> int:
-        """tx and parent in encode_tx's encoding. Returns the request id: the member confirms on the board."""
-        p = struct.pack(">Q", chain) + bytes(safe) + bytes(root)
-        p += struct.pack(">H", len(tx)) + tx + struct.pack(">H", len(parent)) + parent
-        return self.send(SIGN, p)
-
-    @staticmethod
-    def parse_signed(f: Frame) -> dict:
-        p = f.payload
-        slot = p[0]
-        key_index, = struct.unpack(">Q", p[1:9])
-        h = p[9:41]
-        n, = struct.unpack(">H", p[41:43])
-        return {"slot": slot, "key_index": key_index, "hash": h, "data": p[43:43 + n]}
+        return {"key": p[:32], "owner": p[32:52], "recovered": p[52] == 1}
 
     def cancel(self):
         return self.short(CANCEL)
@@ -416,7 +355,7 @@ def main(argv):
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--tcp", help="host:port of QEMU's serial port")
     g.add_argument("--serial", help="the board's serial device")
-    ap.add_argument("command", choices=["status", "screen", "press", "trees", "memory"])
+    ap.add_argument("command", choices=["status", "screen", "press", "memory"])
     ap.add_argument("args", nargs="*")
     a = ap.parse_args(argv)
     if a.tcp:
@@ -433,9 +372,6 @@ def main(argv):
         print("\n".join(b.screen()))
     elif a.command == "press":
         print("\n".join(b.press("".join(a.args))))
-    elif a.command == "trees":
-        for t in b.trees():
-            print({k: (v.hex() if isinstance(v, bytes) else v) for k, v in t.items()})
     elif a.command == "memory":
         print(b.memory())
     b.close()

@@ -10,13 +10,11 @@ use embedded_storage::nor_flash::{ErrorType, NorFlash, ReadNorFlash};
 use winterlock_board::input::Button;
 use winterlock_board::proto::{self, Deframer, Frame, Reader, Writer, ty};
 use winterlock_board::sim::{SimError, SimFlash};
+use winterlock_board::store::log::Log;
 use winterlock_board::store::{Phase, Store};
 use winterlock_board::ui::{Body, Frame as Pixels, Screen};
 use winterlock_board::{Board, Platform};
-use winterlock_core::keylog::KeyLogStore;
-use winterlock_core::safe::SafeTx;
-use winterlock_core::derive::TreePlace;
-use winterlock_core::{admin, combined, leansphincs_f, owner, phrase, wots};
+use winterlock_core::{admin, phrase};
 
 pub const SECTORS: usize = 128; // a 512 KB partition: plenty for the tests, quick to scan
 pub const PIN: &[u8] = &[2, 0, 2, 6];
@@ -62,25 +60,16 @@ impl NorFlash for Shared {
     }
 }
 
-/// Every one-time signature that left a board in this test, by (tree root, key index): the
-/// hashes it signed. A key that signed two hashes is the one thing that must never happen.
+/// Every admin operation whose signature left a board in this test, by number: the digests signed.
+/// Two operations under one number is the one thing that must never happen.
 #[derive(Default)]
 pub struct Ledger {
-    pub signed: HashMap<([u8; 24], u64), Vec<[u8; 32]>>,
     pub signatures: usize,
-    pub certificates: usize,
-    /// The admin operations' digests that left, by number: one operation per number.
     pub admin: HashMap<u64, Vec<[u8; 32]>>,
 }
 
 impl Ledger {
     pub fn assert_no_reuse(&self) {
-        for ((root, k), hashes) in &self.signed {
-            let mut h = hashes.clone();
-            h.sort();
-            h.dedup();
-            assert!(h.len() <= 1, "one-time key {k} of tree {root:02x?} signed {} hashes", h.len());
-        }
         for (n, digests) in &self.admin {
             let mut d = digests.clone();
             d.sort();
@@ -108,46 +97,22 @@ impl TestPlatform {
         TestPlatform { flash, rng: 0x1234_5678_9ABC_DEF1, queue: VecDeque::new(), sent: Vec::new(), shown: Vec::new(), ledger, deframer: Deframer::new(), threads: false }
     }
 
-    /// Checks, at the moment it leaves, that what a signature or certificate depends on is in
-    /// the flash already: a board restarted right now would find the key use (or the tree and the
-    /// certificate's record).
+    /// Checks, at the moment it leaves, that what a signature depends on is in the flash already:
+    /// a board restarted right now would find its number's record.
     fn check_durable(&mut self, f: &Frame) {
-        if f.ty != ty::A_SIGNED && f.ty != ty::A_ENROLLED && f.ty != ty::A_ADMIN_SIGNED {
+        if f.ty != ty::A_ADMIN_SIGNED {
             return;
         }
         let flash = self.flash.snapshot();
         let (store, _) = Store::open(flash).expect("the flash opens");
         assert_eq!(store.phase(), Phase::Ready, "a signature left a board whose flash isn't ready");
         let mut l = self.ledger.borrow_mut();
-        if f.ty == ty::A_ADMIN_SIGNED {
-            let r = parse_admin_signed(&f.payload);
-            let d = admin::digest(&r.owner, r.number, &r.op);
-            assert_eq!(store.admin_op(r.number), Some(d), "the operation's number is durable before its signature leaves");
-            l.admin.entry(r.number).or_default().push(d);
-            l.signatures += 1;
-        } else if f.ty == ty::A_SIGNED {
-            let s = parse_signed(&f.payload);
-            let sig = owner::parse_tx_signature_data(&s.data).expect("a transaction signature");
-            let o = store.identity().unwrap().owner;
-            let t = store.trees().iter().find(|t| t.safe == sig.safe && leads_to(&s, t, &o)).expect("its tree is stored");
-            let found = store.find_use(t.chain, &t.safe, &t.root, s.key_index).expect("the log reads");
-            assert_eq!(found, Some(s.hash), "the key use is durable before the signature leaves");
-            l.signed.entry((t.root, s.key_index)).or_default().push(s.hash);
-            l.signatures += 1;
-        } else {
-            let e = parse_enrolled(&f.payload);
-            let t = store.trees().iter().find(|t| t.root == e.root).expect("the tree is durable before its certificate leaves");
-            assert!(t.certified, "the certificate's record is durable before it leaves");
-            l.certificates += 1;
-        }
+        let r = parse_admin_signed(&f.payload);
+        let d = admin::digest(&r.owner, r.number, &r.op);
+        assert_eq!(store.admin_op(r.number), Some(d), "the operation's number is durable before its signature leaves");
+        l.admin.entry(r.number).or_default().push(d);
+        l.signatures += 1;
     }
-}
-
-/// Whether a signature's path leads to tree `t`'s root.
-fn leads_to(s: &Signed, t: &winterlock_board::store::TreeEntry, owner_addr: &[u8; 20]) -> bool {
-    let sig = owner::parse_tx_signature_data(&s.data).unwrap();
-    let seed = combined::tree_seed(&TreePlace { chain: t.chain, owner: *owner_addr, safe: t.safe, device: 0, generation: 0, start: t.start });
-    wots::verify_root(&seed, s.key_index, &s.hash, sig.wots_sig, sig.path) == Some(t.root)
 }
 
 impl Platform for TestPlatform {
@@ -201,56 +166,15 @@ pub fn boot(flash: Shared, ledger: Rc<RefCell<Ledger>>) -> TestBoard {
 
 // --- answers ---
 
-#[derive(Debug, Clone)]
-pub struct Signed {
-    pub slot: u8,
-    pub key_index: u64,
-    pub hash: [u8; 32],
-    pub data: Vec<u8>,
-}
-
-impl Signed {
-    pub fn nonce(&self) -> u64 {
-        owner::parse_tx_signature_data(&self.data).unwrap().nonce().to_u64().unwrap()
-    }
-}
-
-pub fn parse_signed(p: &[u8]) -> Signed {
-    let mut r = Reader::new(p);
-    let slot = r.u8().unwrap();
-    let key_index = r.u64().unwrap();
-    let hash = r.arr().unwrap();
-    let n = r.u16().unwrap() as usize;
-    let data = r.take(n).unwrap().to_vec();
-    r.end().unwrap();
-    Signed { slot, key_index, hash, data }
-}
-
-pub struct Enrolled {
-    pub chain: u64,
-    pub safe: [u8; 20],
-    pub start: u64,
-    pub height: u8,
-    pub root: [u8; 24],
-    pub sig: Vec<u8>,
-}
-
-pub fn parse_enrolled(p: &[u8]) -> Enrolled {
-    let mut r = Reader::new(p);
-    let e = Enrolled { chain: r.u64().unwrap(), safe: r.arr().unwrap(), start: r.u64().unwrap(), height: r.u8().unwrap(), root: r.arr().unwrap(), sig: r.take(1 + leansphincs_f::SIG_BYTES).unwrap().to_vec() };
-    r.end().unwrap();
-    e
-}
-
 pub struct Identity {
-    pub member_key: [u8; 32],
+    pub key: [u8; 32],
     pub owner: [u8; 20],
     pub how: u8,
 }
 
 pub fn parse_identity(p: &[u8]) -> Identity {
     let mut r = Reader::new(p);
-    let i = Identity { member_key: r.arr().unwrap(), owner: r.arr().unwrap(), how: r.u8().unwrap() };
+    let i = Identity { key: r.arr().unwrap(), owner: r.arr().unwrap(), how: r.u8().unwrap() };
     r.end().unwrap();
     i
 }
@@ -331,26 +255,20 @@ pub fn enter_pin(b: &mut TestBoard, pin: &[u8]) {
     b.button(Button::Both);
 }
 
-/// Runs a whole setup through the screens; returns the 24 words read off them.
-pub fn setup(b: &mut TestBoard, id: u16, app_random: [u8; 32], pin: &[u8]) -> Vec<String> {
-    setup_as(b, id, app_random, pin, false)
-}
-
-/// Runs a whole setup of an admin device through the screens; returns the 12 words.
-pub fn setup_admin(b: &mut TestBoard, id: u16, app_random: [u8; 32], pin: &[u8]) -> Vec<String> {
-    setup_as(b, id, app_random, pin, true)
-}
-
-fn setup_as(b: &mut TestBoard, id: u16, app_random: [u8; 32], pin: &[u8], admin: bool) -> Vec<String> {
+/// SETUP's payload: the app's randomness and the role byte 1, the admin device.
+pub fn setup_payload(app_random: [u8; 32]) -> Vec<u8> {
     let mut p = app_random.to_vec();
-    if admin {
-        p.push(1);
-    }
-    request(b, ty::SETUP, id, &p);
+    p.push(1);
+    p
+}
+
+/// Runs a whole setup through the screens; returns the 12 words read off them.
+pub fn setup(b: &mut TestBoard, id: u16, app_random: [u8; 32], pin: &[u8]) -> Vec<String> {
+    request(b, ty::SETUP, id, &setup_payload(app_random));
     assert_eq!(title(b), "New board");
     b.button(Button::Right);
     let mut words = Vec::new();
-    for _ in 0..if admin { 3 } else { 6 } {
+    for _ in 0..3 {
         assert_eq!(title(b), "Your words");
         let Body::Lines(ls) = &b.screen().body else { panic!() };
         for l in ls {
@@ -430,59 +348,52 @@ pub fn type_word(b: &mut TestBoard, word: &str) {
 
 // --- requests ---
 
-pub fn enrol_payload(chain: u64, safe: &[u8; 20], start: u64) -> Vec<u8> {
-    let mut w = Writer::new();
-    w.u64(chain).bytes(safe).u64(start);
-    w.0
-}
-
-pub fn sign_payload(chain: u64, safe: &[u8; 20], root: &[u8; 24], tx: &SafeTx, parent: Option<&SafeTx>) -> Vec<u8> {
-    let t = proto::encode_tx(tx);
-    let p = parent.map(proto::encode_tx).unwrap_or_default();
-    let mut w = Writer::new();
-    w.u64(chain).bytes(safe).bytes(root).u16(t.len() as u16).bytes(&t).u16(p.len() as u16).bytes(&p);
-    w.0
-}
-
-/// Confirms what the board shows: steps through the pages, holds both on the last, and again if
-/// it asks a second time.
+/// Confirms what the board shows: steps through the pages and holds both on the last.
 pub fn confirm(b: &mut TestBoard) {
     let mut guard = 0;
-    while b.screen().right != "hold both: sign" && b.screen().right != "hold both: enrol" {
+    while b.screen().right != "hold both: sign" {
         b.button(Button::Right);
         guard += 1;
         assert!(guard < 20, "no confirmation page: {:?}", text(b));
     }
     b.button(Button::Both);
-    if title(b) == "Not decoded" {
-        b.button(Button::Both);
-    }
 }
 
-/// execTransaction's call data for a parent Safe's transaction, as Solidity's encoder gives it.
-pub fn exec_data(p: &winterlock_core::safe::SafeTx, signatures: &[u8]) -> Vec<u8> {
-    let pad = |n: usize| n.div_ceil(32) * 32;
-    let word = |n: usize| winterlock_core::U256::from_u64(n as u64).0;
-    let address = |a: &[u8; 20]| {
-        let mut w = [0u8; 32];
-        w[12..].copy_from_slice(a);
-        w
-    };
-    let mut d = vec![0x6a, 0x76, 0x12, 0x02];
-    d.extend_from_slice(&address(&p.to));
-    d.extend_from_slice(&p.value.0);
-    d.extend_from_slice(&word(320));
-    d.extend_from_slice(&word(p.operation as usize));
-    d.extend_from_slice(&p.safe_tx_gas.0);
-    d.extend_from_slice(&p.base_gas.0);
-    d.extend_from_slice(&p.gas_price.0);
-    d.extend_from_slice(&address(&p.gas_token));
-    d.extend_from_slice(&address(&p.refund_receiver));
-    d.extend_from_slice(&word(320 + 32 + pad(p.data.len())));
-    for b in [&p.data[..], signatures] {
-        d.extend_from_slice(&word(b.len()));
-        d.extend_from_slice(b);
-        d.resize(d.len() + pad(b.len()) - b.len(), 0);
+/// The flash of a board that firmware 0.2.0 or older set up as a member's signer: FORMAT, SEED (32
+/// bytes and how), MEMBER (the member key and its 16 KB of kept nodes), PIN, READY, as that firmware
+/// wrote them; with `trees`, a key tree, its certificate record and a key use after them, and a
+/// counted PIN try. The record types and sizes are 0.2.0's (store/mod.rs at the tag board-v0.2.0).
+pub fn member_board_flash(seed: [u8; 32], member_key: [u8; 32], owner: [u8; 20], trees: bool) -> Shared {
+    let flash = Shared::new();
+    Store::open(flash.clone()).unwrap(); // FORMAT
+    let mut log = Log::new(flash.clone());
+    log.scan(|_, _| {}).unwrap();
+    log.append(0x02, &[&seed, &[0]]).unwrap();
+    log.append(0x03, &[&member_key, &[0x6Bu8; 16 * 1024]]).unwrap();
+    log.append(0x04, &[&[0x11; 32], &[0x22; 32]]).unwrap();
+    log.append(0x05, &[&owner]).unwrap();
+    if trees {
+        // TREE: chain, Safe, start, height 10, salt, root, then its 1,024 leaves
+        let mut fixed = Vec::new();
+        fixed.extend_from_slice(&11155111u64.to_be_bytes());
+        fixed.extend_from_slice(&[0x5A; 20]);
+        fixed.extend_from_slice(&0u64.to_be_bytes());
+        fixed.push(10);
+        fixed.extend_from_slice(&[0x33; 32]);
+        fixed.extend_from_slice(&[0x44; 24]);
+        log.append(0x20, &[&fixed, &[0x55u8; 24 * 1024]]).unwrap();
+        // CERT: chain, Safe, root, digest
+        log.append(0x21, &[&fixed[..28], &[0x44; 24], &[0x66; 32]]).unwrap();
+        // USE: chain, Safe, root, start, nonce, slot, key index, hash
+        let mut u = fixed[..28].to_vec();
+        u.extend_from_slice(&[0x44; 24]);
+        u.extend_from_slice(&[0; 8]);
+        u.extend_from_slice(&[0; 8]);
+        u.push(0);
+        u.extend_from_slice(&[0; 8]);
+        u.extend_from_slice(&[0x77; 32]);
+        log.append(0x22, &[&u]).unwrap();
+        log.append(0x10, &[]).unwrap();
     }
-    d
+    flash
 }

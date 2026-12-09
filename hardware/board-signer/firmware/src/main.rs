@@ -156,7 +156,7 @@ fn main() -> ! {
             }
         }
     };
-    log!("started: {:?}, {} key trees", board.store.phase(), board.store.trees().len());
+    log!("started: {:?}, {} admin operations", board.store.phase(), board.store.admin_ops().len());
 
     let mut buttons = Buttons::new(Timing::default());
     let mut deframer = Deframer::new();

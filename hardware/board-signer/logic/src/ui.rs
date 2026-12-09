@@ -292,33 +292,6 @@ pub fn address_lines(a: &[u8; 20]) -> [String; 3] {
     ]
 }
 
-/// Bytes as 0x-hex, shortened to the first and last `k` digits when longer.
-pub fn short_hex(b: &[u8], k: usize) -> String {
-    let s = winterlock_core::hex::encode(b);
-    if s.len() <= 2 * k {
-        alloc::format!("0x{s}")
-    } else {
-        alloc::format!("0x{}..{}", &s[..k], &s[s.len() - k..])
-    }
-}
-
-/// A chain's name for the screen.
-pub fn chain_name(chain: u64) -> String {
-    match chain {
-        1 => "Ethereum".into(),
-        42161 => "Arbitrum One".into(),
-        8453 => "Base".into(),
-        11155111 => "Sepolia".into(),
-        421614 => "Arbitrum Sepolia".into(),
-        _ => alloc::format!("chain {chain}"),
-    }
-}
-
-/// Whether a chain's native currency is ETH (the chains [`chain_name`] knows).
-pub fn eth_chain(chain: u64) -> bool {
-    matches!(chain, 1 | 42161 | 8453 | 11155111 | 421614)
-}
-
 /// Splits text into lines of at most `cols` characters at spaces.
 pub fn wrap(text: &str, cols: usize) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();

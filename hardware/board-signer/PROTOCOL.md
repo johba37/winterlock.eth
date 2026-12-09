@@ -21,48 +21,40 @@ All numbers are big-endian.
 
 **The release image writes nothing but frames** once it runs: no logs, no panic messages (`firmware/check-release.sh`; in QEMU, 0 bytes outside frames after the bootloader's last line).
 
-**Two kinds of board (since 0.2.0).** A board is set up either as a member's signer for the combined owner (24 words: the member key, key trees, Safe transactions, the gas key) or as the **admin device** of AdminOwner (12 words: the admin key, admin operations only). SETUP and RECOVER take the choice as a last byte; without it a board is a member's, as before, so an app that knows only level 1 still works. STATUS says which (flags bit 2). Each kind refuses the other's requests (ERROR 10, "this board is an admin device: it signs admin operations only", or "this board isn't an admin device").
+**The admin device (level 3).** The board is AdminOwner's admin device: 12 words, the admin key, admin operations only. SETUP and RECOVER take the role as a last byte, which must be 1 (admin device); without it, or with 0 (a member's signer, up to firmware 0.2.0), the board refuses: ERROR 10, "this firmware makes admin devices only: the role byte must be 1".
 
-**One request at a time.** The board works on one request until it is answered; some wait for the member on the board (setup, recovery, enrolment, a signature). Meanwhile it answers STATUS and CANCEL, and refuses others with "busy". While it computes (a key, a tree, a stateless signature: seconds to a minute) it doesn't read the port, and bytes sent then may be lost; the frame checks catch that.
+**A member's board from firmware 0.2.0 or older.** Up to 0.2.0 a board could also be set up as a member's signer for the combined owner or, before it, WinterlockOwner (24 words: the member key, key trees, Safe transactions, the gas key; messages 0x04 to 0x07). This firmware keeps such a board's storage as it is but doesn't sign with it: from its start, before any PIN, the board shows "Earlier setup" ("Set up as a member, for an earlier owner. It signs nothing."), STATUS reports state 3 (damaged) with the member key and owner it holds and flags bit 2 clear, every request but STATUS and CANCEL gets ERROR 13, "the board was set up as a member, for an earlier owner: it signs nothing; erase it" (SETUP and RECOVER: ERROR 7, already set up), and holding both buttons asks, then erases. Three wrong PINs counted by the older firmware still erase it at the next start. Erased, it takes a setup as an admin device. The member messages' types parse as unknown (ERROR 1).
+
+**One request at a time.** The board works on one request until it is answered; some wait for the member on the board (setup, recovery, an admin signature). Meanwhile it answers STATUS and CANCEL, and refuses others with "busy". While it computes (the admin key: about a minute and a half; a signature: a few seconds) it doesn't read the port, and bytes sent then may be lost; the frame checks catch that.
 
 ## Requests
 
 | Type | Name | Payload | Answer |
 |---|---|---|---|
 | 0x01 | STATUS | none | STATUS |
-| 0x02 | SETUP | app randomness (32); the role (1: 0 member, 1 admin device), optional, 0 if missing | IDENTITY, once the member is through setup on the board (24 words, or 12 for an admin device) |
-| 0x03 | RECOVER | the role (1), optional, 0 if missing | IDENTITY, once the member has entered the 24 words (12 for an admin device) and a PIN |
-| 0x04 | GAS_KEY | none | GAS_KEY (unlocked only) |
-| 0x05 | TREES | none | TREES (unlocked only) |
-| 0x06 | ENROL | chain (8), Safe (20), start nonce (8) | ENROLLED, once the member confirms and the board is done (about a minute) |
-| 0x07 | SIGN | chain (8), Safe (20), tree root (24, or zeros for the newest tree of this Safe), transaction length (2), transaction, parent length (2), parent transaction (0 bytes if none) | SIGNED, once the member confirms |
+| 0x02 | SETUP | app randomness (32); the role (1): 1, admin device | IDENTITY, once the member is through setup on the board (12 words) |
+| 0x03 | RECOVER | the role (1): 1, admin device | IDENTITY, once the member has entered the 12 words and a PIN |
 | 0x08 | CANCEL | none | DONE; the request in progress (if any) is answered with ERROR "cancelled" first |
-| 0x09 | ADMIN_INFO | none | ADMIN_INFO (an admin device; no PIN needed, as STATUS's key and owner) |
-| 0x0A | ADMIN_SIGN | length (2), an admin request's CBOR: the phone's `ur:winterlock-admin-request` bytes (core `admin::Request`) | ADMIN_SIGNED, once the member confirms (an admin device, unlocked) |
+| 0x09 | ADMIN_INFO | none | ADMIN_INFO (no PIN needed, as STATUS's key and owner) |
+| 0x0A | ADMIN_SIGN | length (2), an admin request's CBOR: the phone's `ur:winterlock-admin-request` bytes (core `admin::Request`) | ADMIN_SIGNED, once the member confirms (unlocked) |
 
-A transaction is the app's encoding of a SafeTx's fields (as core-wasm's): to (20) ‖ value (32) ‖ operation (1) ‖ safeTxGas (32) ‖ baseGas (32) ‖ gasPrice (32) ‖ gasToken (20) ‖ refundReceiver (20) ‖ nonce (32) ‖ data. **Never a hash:** the board computes the SafeTx hash itself. For an `approveHash(bytes32)` on a parent Safe, the parent transaction's fields come along; the parent Safe is the call's target, and the board checks that the parent's fields hash to the argument. (The board's screens call that Safe the nested Safe, as Safe's app does.) For an `execTransaction` on a parent Safe nothing comes along: the parent's transaction is in the call's data, which the board reads when it is in exactly the encoding Solidity's encoder gives (ten head words, the data, the signatures, nothing after).
+0x04 to 0x07 (GAS_KEY, TREES, ENROL, SIGN) were a member's board's, up to firmware 0.2.0, with their answers 0x84 to 0x87; this firmware doesn't know them (ERROR 1). Their layouts are in this file at the tag `board-v0.2.0`.
 
 ## Answers and events
 
 | Type | Name | Payload |
 |---|---|---|
-| 0x81 | STATUS | level (1: 1 up to 0.1.8; 2 from 0.2.0, the admin device's messages); firmware version (1-byte length, ASCII); state (1: 0 blank, 1 locked, 2 unlocked, 3 damaged); busy (1); flags (1: bit 0 test hooks, bit 1 recovered, bit 2 an admin device); member key (32) and owner address (20), zeros if blank (an admin device: the admin key and its AdminOwner); key trees (2); storage used (4) and size (4); stateless signatures made (4: tree certificates, or admin operations) |
-| 0x82 | IDENTITY | member key (32), owner address (20), how (1: 0 setup, 1 recovery) |
-| 0x84 | GAS_KEY | the gas account's private key (32) |
-| 0x85 | TREES | count (2), then for each: chain (8), Safe (20), start (8), height (1), root (24), keys used (2), certified (1) |
-| 0x86 | ENROLLED | chain (8), Safe (20), start (8), height (1), root (24), the member key's signature of the tree certificate as the combined owner takes it (4,661: 0x01, then the leanSphincs-f signature of 4,660) |
-| 0x87 | SIGNED | slot (1), key index (8), SafeTx hash (32), length (2), the owner signature data (`[slot][device 0][Safe][SafeTx: 320][WOTS: 1,176][path: 240]`, 1,758 bytes) |
+| 0x81 | STATUS | level (1: 1 up to 0.1.8; 2 for 0.2.0, the admin device's messages; 3 since, admin devices only); firmware version (1-byte length, ASCII); state (1: 0 blank, 1 locked, 2 unlocked, 3 damaged); busy (1); flags (1: bit 0 test hooks, bit 1 recovered, bit 2 an admin device); key (32) and owner address (20), zeros if blank: the admin key and its AdminOwner (a member's board from 0.2.0 or older: its member key and owner, damaged); key trees (2: a member's board's, always 0 since level 3); storage used (4) and size (4); admin operations signed (4: the numbers in the board's record) |
+| 0x82 | IDENTITY | admin key (32), owner address (20), how (1: 0 setup, 1 recovery) |
 | 0x88 | DONE | none |
 | 0x89 | ADMIN_INFO | length (2), the admin key's CBOR: what the phone's setup code carries (core `admin::AdminKeyInfo`: the key, its verifier, the owner) |
 | 0x8A | ADMIN_SIGNED | length (2), the response's CBOR: the phone's `ur:winterlock-admin-signature` bytes (core `admin::Response`), the same bytes for the same request and words |
 | 0x8F | ERROR | code (1), text (1-byte length, ASCII: a fixed sentence) |
 | 0xA0 | BOOTED (event, id 0) | as STATUS: sent once when the board starts |
 
-The frames' version byte stays 1: the admin messages are new types, and the role a new last byte. The level in STATUS tells an app whether a board knows them.
+The frames' version byte stays 1: the admin messages were new types, the role a new last byte, and level 3 only drops types. The level in STATUS tells an app which messages a board knows.
 
-ENROLLED carries what the combined owner's `enroll(safe, 0, root ‖ 8 zero bytes, height, start, signature)` takes; the app sends it from the gas account. SIGNED's data is the contract signature for Safe's signature blob (`r` = the owner, `v` = 0, then the length and the data).
-
-**Error codes:** 1 unknown type, 2 bad payload, 3 bad version, 4 busy, 5 locked (the PIN hasn't been entered since the start), 6 not set up, 7 already set up (erase first), 8 rejected (the member said no), 9 cancelled, 10 refused (the board's rules: a delegate call, no key tree for the Safe, a nonce outside the tree, both keys of a nonce used, a parent that doesn't match; on an admin device, a number used for another operation, another owner, new words; a request for the other kind of board), 11 storage failed (nothing was signed), 12 storage full, 13 storage damaged.
+**Error codes:** 1 unknown type, 2 bad payload, 3 bad version, 4 busy, 5 locked (the PIN hasn't been entered since the start), 6 not set up, 7 already set up (erase first), 8 rejected (the member said no), 9 cancelled, 10 refused (the board's rules: a number used for another operation, another owner, new words; a setup or recovery without the role byte 1), 11 storage failed (nothing was signed), 12 storage full, 13 storage damaged (also a member's board from 0.2.0 or older, and an admin device whose stored owner is an earlier AdminOwner's).
 
 ### The admin device
 
@@ -72,9 +64,9 @@ An admin request's operation is shown on the board before the member confirms: t
 
 ## What the board sends, and doesn't
 
-- **Never:** the seed, the words, a tree's salt, kept leaves, a PIN. The only secret it sends is the gas account's key, which pays fees and reveals nothing about the seed.
-- **Nothing signed without a confirmation on its own screen:** both buttons held about a second on the last page; a second time for a call it can't decode or a transaction with refund fields set.
-- **Before a one-time signature leaves:** the key log record is written and read back from flash. **Before an admin signature leaves:** its number's record, the same way.
+- **Never:** the seed, the words, the admin key's kept nodes, a PIN. It sends no secret at all.
+- **Nothing signed without a confirmation on its own screen:** both buttons held about a second on the last page.
+- **Before an admin signature leaves:** its number's record is written and read back from flash. A write that fails stops the log until the next start (whose scan finds every whole record), and nothing is signed.
 
 ## Test builds only
 

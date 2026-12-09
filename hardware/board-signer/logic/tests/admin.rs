@@ -1,7 +1,7 @@
-//! The admin device (since 0.2.0): a board set up with 12 words as AdminOwner's admin key. Its key
-//! and owner are the core's (admin::admin_key, admin::owner_address); it takes the phone's request
-//! and answers with the phone's response, byte for byte; it signs one operation per number, across
-//! restarts; and it refuses what a member's board does, and the other way round.
+//! The admin device: a board set up with 12 words as AdminOwner's admin key. Its key and owner are
+//! the core's (admin::admin_key, admin::owner_address); it takes the phone's request and answers
+//! with the phone's response, byte for byte; it signs one operation per number, across restarts;
+//! and it refuses the requests of a member's board (up to 0.2.0), which it no longer knows.
 
 mod common;
 
@@ -29,7 +29,7 @@ fn seed_of(words: &[String]) -> [u8; 16] {
 /// A set-up admin device at home: (board, its 12 words, its admin key).
 fn admin_board(l: Rc<RefCell<Ledger>>) -> (TestBoard, Vec<String>, leansphincs_f::Key) {
     let mut b = boot(Shared::new(), l);
-    let words = setup_admin(&mut b, 1, [9; 32], PIN);
+    let words = setup(&mut b, 1, [9; 32], PIN);
     to_home(&mut b);
     let key = admin::admin_key(&seed_of(&words)).unwrap();
     (b, words, key)
@@ -78,9 +78,9 @@ fn setup_gives_the_cores_admin_key_and_owner() {
     let pk = key.public_key();
     let owner = admin::owner_address(&KeyRef::f(pk)).unwrap();
     let id = parse_identity(&answer(&b, 1).unwrap().payload);
-    assert_eq!((id.member_key, id.owner, id.how), (pk, owner, How::Setup as u8));
+    assert_eq!((id.key, id.owner, id.how), (pk, owner, How::Setup as u8));
     assert_eq!(b.store.identity().unwrap().role, Role::Admin);
-    // STATUS: level 2, the admin flag, the admin key and its owner
+    // STATUS: the level, the admin flag, the admin key and its owner
     let (level, flags, k, o) = status(&mut b, 2);
     // bit 0 is the test hooks', in that build
     assert_eq!((level, flags & !1, k, o), (proto::LEVEL, 4, pk, owner));
@@ -166,13 +166,11 @@ fn what_an_admin_device_refuses() {
     // new words for an update: not on this board
     let nw = admin::Request { owner, number: 1, ask: Ask::UpdateToNewWords { reset: false } };
     assert_eq!(admin_sign(&mut b, 3, &nw).unwrap_err().0, Code::Refused as u8);
-    // a member's requests
-    for (i, (t, p)) in [(ty::GAS_KEY, vec![]), (ty::TREES, vec![]), (ty::ENROL, enrol_payload(1, &[2; 20], 0))].into_iter().enumerate() {
+    // a member's board's requests (GAS_KEY, TREES, ENROL, SIGN, up to 0.2.0): unknown
+    for (i, t) in (0x04..=0x07).enumerate() {
         let id = 10 + i as u16;
-        request(&mut b, t, id, &p);
-        let (code, text) = parse_error(&answer(&b, id).unwrap().payload);
-        assert_eq!(code, Code::Refused as u8);
-        assert!(text.contains("admin device"), "{text}");
+        request(&mut b, t, id, &[]);
+        assert_eq!(parse_error(&answer(&b, id).unwrap().payload).0, Code::UnknownType as u8);
     }
     // a request rejected on the board: nothing recorded, the number still free
     request(&mut b, ty::ADMIN_SIGN, 20, &admin_payload(&set(owner, 1, 2, [3; 32])));
@@ -224,7 +222,7 @@ fn the_pages_of_each_operation() {
 }
 
 #[test]
-fn recovery_from_the_12_words_and_a_member_board_refuses_admin_requests() {
+fn recovery_from_the_12_words() {
     let (mut b, words, key) = admin_board(ledger());
     let owner = b.store.identity().unwrap().owner;
     admin_sign(&mut b, 2, &set(owner, 1, 1, [1; 32])).unwrap();
@@ -250,23 +248,13 @@ fn recovery_from_the_12_words_and_a_member_board_refuses_admin_requests() {
     enter_pin(&mut b, PIN);
     enter_pin(&mut b, PIN);
     let id = parse_identity(&answer(&b, 3).unwrap().payload);
-    assert_eq!((id.member_key, id.owner, id.how), (key.public_key(), owner, How::Recovered as u8));
+    assert_eq!((id.key, id.owner, id.how), (key.public_key(), owner, How::Recovered as u8));
     b.button(Right);
     assert_eq!(title(&b), "Recovered");
     assert_eq!(text(&b)[2], "operations starts");
     to_home(&mut b);
     // its log starts empty: a recovered board can't know what the lost one signed
     assert!(b.store.admin_ops().is_empty());
-
-    // a member's board refuses the admin requests
-    let mut m = boot(Shared::new(), ledger());
-    setup(&mut m, 1, [3; 32], PIN);
-    to_home(&mut m);
-    assert_eq!(status(&mut m, 2).1 & 4, 0);
-    for (id, t, p) in [(3, ty::ADMIN_INFO, vec![]), (4, ty::ADMIN_SIGN, admin_payload(&set(owner, 1, 1, [1; 32])))] {
-        request(&mut m, t, id, &p);
-        assert_eq!(parse_error(&answer(&m, id).unwrap().payload), (Code::Refused as u8, "this board isn't an admin device".to_string()));
-    }
 }
 
 #[test]
@@ -281,7 +269,7 @@ fn an_admin_key_of_an_earlier_admin_owner_is_refused() {
     {
         let (mut store, _) = Store::open(flash.clone()).unwrap();
         let salt = [5u8; 32];
-        store.setup(Role::Admin, &seed, How::Setup, &key.public_key(), key.kept_nodes(), &salt, &keys::pin_check(&salt, PIN), &earlier).unwrap();
+        store.setup(&seed, How::Setup, &key.public_key(), key.kept_nodes(), &salt, &keys::pin_check(&salt, PIN), &earlier).unwrap();
     }
     let mut b = boot(flash, ledger());
     enter_pin(&mut b, PIN);
@@ -295,7 +283,7 @@ fn an_admin_key_of_an_earlier_admin_owner_is_refused() {
 
 /// The admin device's known answers for fixed words (tests/vectors/admin.json), from the core: the
 /// key, the owner, ADMIN_INFO's CBOR, and two requests under one number with the responses the
-/// phone gives. tools/qemu_flows.py recovers the firmware in QEMU from these words and checks its
+/// phone gives. tools/qemu_admin.py recovers the firmware in QEMU from these words and checks its
 /// answers against them byte for byte. `UPDATE_VECTORS=1 cargo test --release --test admin` writes
 /// the file when the core's answers move (AdminOwner's address does while its bytes change).
 #[test]

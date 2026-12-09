@@ -23,10 +23,7 @@ export const T = {
   STATUS: 0x01,
   SETUP: 0x02,
   RECOVER: 0x03,
-  GAS_KEY: 0x04,
-  TREES: 0x05,
-  ENROL: 0x06,
-  SIGN: 0x07,
+  // 0x04 to 0x07 (and their answers 0x84 to 0x87) were a member's board's, up to firmware 0.2.0
   CANCEL: 0x08,
   // since 0.2.0 (STATUS level 2): the admin device of AdminOwner
   ADMIN_INFO: 0x09,
@@ -36,10 +33,6 @@ export const T = {
   TEST_SCREEN: 0x71,
   A_STATUS: 0x81,
   A_IDENTITY: 0x82,
-  A_GAS_KEY: 0x84,
-  A_TREES: 0x85,
-  A_ENROLLED: 0x86,
-  A_SIGNED: 0x87,
   A_DONE: 0x88,
   A_ADMIN_INFO: 0x89,
   A_ADMIN_SIGNED: 0x8a,

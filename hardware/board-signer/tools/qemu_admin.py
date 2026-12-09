@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The admin device (firmware 0.2.0) in QEMU, driven over its serial port by the Python client (board_client.py):
+"""The admin device in QEMU, driven over its serial port by the Python client (board_client.py):
 a setup with 12 words, its home and menu; an erase; a recovery from the fixed words of logic/tests/vectors/admin.json
 (written from the core's admin module), whose key, owner and ADMIN_INFO must be the vectors'; an admin operation
 confirmed on the board, whose response must be the vectors' byte for byte (the phone's answer for the same request);
@@ -21,29 +21,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 from board_client import BoardError  # noqa: E402
-from qemu_flows import PIN, Qemu, confirm, key_line, pin_keys, recover  # noqa: E402
+from qemu_flows import PIN, Qemu, confirm, key_line, pin_keys, recover, setup  # noqa: E402
 
 VECTORS = os.path.join(os.path.dirname(HERE), "logic", "tests", "vectors", "admin.json")
-
-
-def setup_admin(q: Qemu, app_random: bytes):
-    b = q.board
-    rid = b.setup(app_random, admin=True)
-    words = []
-    s = b.press("R")
-    for _ in range(3):
-        assert s[0].startswith("Your words"), s
-        words += [line.split()[1] for line in s[1:5]]
-        s = b.press("R")
-    assert s[0] == "All written?", s
-    s = b.press("B")
-    for _ in range(3):
-        pos = int(s[0].split()[1].rstrip("?"))
-        choices = [line[2:] for line in s[1:5]]
-        s = b.press("R" * choices.index(words[pos - 1]) + "B")
-    assert s[0] == "Choose a PIN", s
-    s = b.press("R" + pin_keys(PIN) + pin_keys(PIN))
-    return words, b.parse_identity(b.wait(rid, 600)), s
 
 
 def sign(b, cbor: bytes, timeout=120):
@@ -65,15 +45,15 @@ def main():
     # --- a setup as the admin device: 12 words ---
     q = Qemu(flash, out, "1-setup")
     st = q.board.wait_booted(120)
-    assert st["protocol"] == 2, st
+    assert st["protocol"] == 3, st
     key_line("booted:", st["version"], "level", st["protocol"], "state", st["state"])
-    words, ident, s = setup_admin(q, os.urandom(32))
+    words, ident, s = setup(q, os.urandom(32))
     assert len(words) == 12
     info = q.board.admin_info()
-    assert ident["member_key"].hex() in info.hex() and ident["owner"].hex() in info.hex(), "ADMIN_INFO names them"
+    assert ident["key"].hex() in info.hex() and ident["owner"].hex() in info.hex(), "ADMIN_INFO names them"
     st = q.board.status()
-    assert st["admin"] and st["member_key"] == ident["member_key"] and st["owner"] == ident["owner"], st
-    key_line("setup: 12 words shown, 3 checked; admin key", ident["member_key"].hex()[:16] + "...",
+    assert st["admin"] and st["key"] == ident["key"] and st["owner"] == ident["owner"], st
+    key_line("setup: 12 words shown, 3 checked; admin key", ident["key"].hex()[:16] + "...",
              "owner", ident["owner"].hex(), "| screen:", s[0])
     s = q.board.press("RR")
     assert s[0] == "Winterlock" and s[1] == "Admin device.", s
@@ -98,8 +78,8 @@ def main():
     q = Qemu(flash, out, "2-recover")
     q.board.wait_booted(120)
     t1 = time.time()
-    rident, s = recover(q, v["words"].split(), admin=True)
-    assert rident["member_key"].hex() == v["adminKey"] and rident["owner"].hex() == v["owner"], rident
+    rident, s = recover(q, v["words"].split())
+    assert rident["key"].hex() == v["adminKey"] and rident["owner"].hex() == v["owner"], rident
     assert q.board.admin_info().hex() == v["info"]
     key_line(f"recovery: 12 words typed; admin key and owner are the core's ({time.time() - t1:.0f} s)")
     s = q.board.press("R")

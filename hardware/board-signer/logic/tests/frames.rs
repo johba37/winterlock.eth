@@ -26,7 +26,10 @@ fn frames_match_the_python_client() {
         let enc = proto::encode(f["type"].as_u64().unwrap() as u8, f["id"].as_u64().unwrap() as u16, &b(&f["payload"]));
         assert_eq!(enc, b(&f["frame"]));
     }
-    // the requests the Python client builds parse on the board as what was asked
+    // the requests the Python client builds parse on the board as what was asked: SETUP and
+    // RECOVER with the role byte 1, ADMIN_INFO, and ADMIN_SIGN with a request's CBOR as the Python
+    // vectors encode it, parsed by the core as the fields asked
+    use winterlock_core::admin::{Ask, KeyRef, Op};
     for r in v["requests"].as_array().unwrap() {
         let mut d = Deframer::new();
         d.push(&b(&r["frame"]));
@@ -34,35 +37,8 @@ fn frames_match_the_python_client() {
         let req = proto::parse_request(f.ty, &f.payload).expect("the board parses it");
         let args = &r["args"];
         match (r["name"].as_str().unwrap(), req) {
-            ("setup", Request::Setup { app_random, role: winterlock_board::store::Role::Member }) => assert_eq!(app_random.to_vec(), b(&args["appRandom"])),
-            ("recover", Request::Recover { role: winterlock_board::store::Role::Member }) => {}
-            ("enrol", Request::Enrol { chain, safe, start }) => {
-                assert_eq!((chain, start), (args["chain"].as_u64().unwrap(), args["start"].as_u64().unwrap()));
-                assert_eq!(safe.to_vec(), b(&args["safe"]));
-            }
-            ("sign", Request::Sign(s)) => {
-                assert_eq!(s.chain, args["chain"].as_u64().unwrap());
-                assert_eq!(s.root.to_vec(), b(&args["root"]));
-                assert_eq!(proto::encode_tx(&s.tx), b(&args["tx"]));
-                assert_eq!(s.parent.map(|p| proto::encode_tx(&p)).unwrap_or_default(), b(&args["parent"]));
-            }
-            (n, q) => panic!("{n} parsed as {q:?}"),
-        }
-    }
-    // the admin device's requests (level 2): the role byte, ADMIN_INFO, and ADMIN_SIGN with a
-    // request's CBOR as the Python vectors encode it, parsed by the core as the fields asked
-    use winterlock_board::store::Role;
-    use winterlock_core::admin::{Ask, KeyRef, Op};
-    let admin = &v["admin"];
-    for r in admin["requests"].as_array().unwrap() {
-        let mut d = Deframer::new();
-        d.push(&b(&r["frame"]));
-        let f = d.next_frame().expect("a whole frame");
-        let req = proto::parse_request(f.ty, &f.payload).expect("the board parses it");
-        let args = &r["args"];
-        match (r["name"].as_str().unwrap(), req) {
-            ("setup", Request::Setup { app_random, role: Role::Admin }) => assert_eq!(app_random.to_vec(), b(&args["appRandom"])),
-            ("recover", Request::Recover { role: Role::Admin }) => {}
+            ("setup", Request::Setup { app_random }) => assert_eq!(app_random.to_vec(), b(&args["appRandom"])),
+            ("recover", Request::Recover) => {}
             ("adminInfo", Request::AdminInfo) => {}
             ("adminSign", Request::AdminSign(q)) => {
                 let key = KeyRef { verifier: b(&args["verifier"]).try_into().unwrap(), key: b(&args["key"]).try_into().unwrap() };
