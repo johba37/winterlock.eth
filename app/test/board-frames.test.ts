@@ -53,7 +53,7 @@ describe('board frames (the Python client’s vectors)', () => {
     const a = v.answers
     const s = parseStatus(b(a.status.payload))
     const ps = a.status.parsed
-    expect({ ...s, memberKey: s.memberKey?.slice(2), owner: s.owner?.slice(2).toLowerCase() }).toEqual({
+    expect({ ...s, key: s.key?.slice(2), owner: s.owner?.slice(2).toLowerCase() }).toEqual({
       protocol: ps.protocol,
       version: ps.version,
       state: ps.state === 'ready' ? 'unlocked' : ps.state,
@@ -61,15 +61,14 @@ describe('board frames (the Python client’s vectors)', () => {
       testHooks: ps.test_hooks,
       recovered: ps.recovered,
       admin: ps.admin,
-      memberKey: ps.key,
+      key: ps.key,
       owner: ps.owner,
-      trees: 0,
       storageUsed: ps.storage_used,
       storageSize: ps.storage_size,
       statelessSignatures: ps.stateless_signatures,
     })
     const id = parseIdentity(b(a.identity.payload))
-    expect([id.memberKey.slice(2), id.owner.slice(2).toLowerCase(), id.recovered]).toEqual([a.identity.parsed.key, a.identity.parsed.owner, a.identity.parsed.recovered])
+    expect([id.key.slice(2), id.owner.slice(2).toLowerCase(), id.recovered]).toEqual([a.identity.parsed.key, a.identity.parsed.owner, a.identity.parsed.recovered])
     expect(parseError(b(a.error.payload))).toEqual({ code: a.error.code, text: a.error.text })
     for (const k of ['adminInfo', 'adminSigned']) expect(h(parseSized(b(a[k].payload))), k).toBe(a[k].cbor)
     expect(() => parseSized(Uint8Array.of(0, 3, 1, 2))).toThrow()

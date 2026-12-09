@@ -4,9 +4,10 @@
 //
 // The board is AdminOwner's admin device: ADMIN_INFO and ADMIN_SIGN carry the same CBOR as the
 // admin phone's codes (core admin::AdminKeyInfo, Request, Response). SETUP and RECOVER take the
-// role as a last byte, always 1 (admin device) now. A board that firmware 0.2.0 or older set up as
-// a member's signer (24 words) reports damaged storage, refuses every request and only erases; the
-// member's requests (GAS_KEY, TREES, ENROL, SIGN) are gone with STATUS level 3.
+// role as a last byte, always 1 (admin device). A board that firmware 0.2.0 or older set up as a
+// member's signer (24 words) reports damaged storage with its member key and the admin flag clear,
+// refuses every request and only erases; the member's requests (GAS_KEY, TREES, ENROL, SIGN) are
+// gone with STATUS level 3.
 //
 // Some requests wait for the member on the board: setup and recovery (minutes, at the member's
 // pace) and an admin signature (the member confirms, then a few seconds on the chip). They have no
@@ -75,12 +76,10 @@ export class BoardError extends Error {
 export type BoardState = 'blank' | 'locked' | 'unlocked' | 'damaged'
 const STATES: BoardState[] = ['blank', 'locked', 'unlocked', 'damaged']
 
-/** What a board is set up as: AdminOwner's admin device (12 words). Up to firmware 0.2.0 a board
- * could also be a member's signer (24 words); such a board is now damaged until it is erased. */
-export type BoardRole = 'admin'
-
-/** SETUP's and RECOVER's role byte. */
-const ROLE: Record<BoardRole, number> = { admin: 1 }
+/** SETUP's and RECOVER's role byte: 1, AdminOwner's admin device (12 words). Up to firmware 0.2.0
+ * a board could also be a member's signer (0, 24 words); such a board is now damaged until it is
+ * erased. */
+const ADMIN_ROLE = 1
 
 /** The first STATUS level with the admin device's messages (firmware 0.2.0). */
 export const ADMIN_LEVEL = 2
@@ -94,14 +93,12 @@ export interface BoardStatus {
   busy: boolean
   testHooks: boolean
   recovered: boolean
-  /** set up as an admin device: memberKey and owner are then the admin key and its AdminOwner */
+  /** set up as an admin device: key and owner are then the admin key and its AdminOwner */
   admin: boolean
   /** the board's key: the admin key, or on a member's board of firmware 0.2.0 or older (damaged
    * now) its member key; null while blank */
-  memberKey: Hex | null
+  key: Hex | null
   owner: Address | null
-  /** a member's board's key trees: always 0 since level 3 */
-  trees: number
   storageUsed: number
   storageSize: number
   statelessSignatures: number
@@ -109,7 +106,7 @@ export interface BoardStatus {
 
 export interface Identity {
   /** the admin key */
-  memberKey: Hex
+  key: Hex
   owner: Address
   recovered: boolean
 }
@@ -131,6 +128,8 @@ export function parseStatus(p: Uint8Array): BoardStatus {
   const flags = r.u8()
   const mk = r.take(32)
   const owner = r.take(20)
+  // a member's board's key trees (2): always 0 since level 3
+  r.u16()
   const s: BoardStatus = {
     protocol,
     version,
@@ -139,9 +138,8 @@ export function parseStatus(p: Uint8Array): BoardStatus {
     testHooks: (flags & 1) !== 0,
     recovered: (flags & 2) !== 0,
     admin: (flags & 4) !== 0,
-    memberKey: isZero(mk) ? null : hex(mk),
+    key: isZero(mk) ? null : hex(mk),
     owner: isZero(owner) ? null : getAddress(hex(owner)),
-    trees: r.u16(),
     storageUsed: r.u32(),
     storageSize: r.u32(),
     statelessSignatures: r.u32(),
@@ -152,7 +150,7 @@ export function parseStatus(p: Uint8Array): BoardStatus {
 
 export function parseIdentity(p: Uint8Array): Identity {
   const r = new Reader(p)
-  const id = { memberKey: hex(r.take(32)), owner: getAddress(hex(r.take(20))), recovered: r.u8() === 1 }
+  const id = { key: hex(r.take(32)), owner: getAddress(hex(r.take(20))), recovered: r.u8() === 1 }
   r.end()
   return id
 }
@@ -172,9 +170,9 @@ export function adminSignPayload(cbor: Uint8Array): Uint8Array {
 }
 
 /** SETUP's payload: the app's randomness and the role byte. */
-export function setupPayload(appRandom: Uint8Array, role: BoardRole = 'admin'): Uint8Array {
+export function setupPayload(appRandom: Uint8Array): Uint8Array {
   if (appRandom.length !== 32) throw new Error('the app’s randomness is 32 bytes')
-  return new Writer().bytes(appRandom).u8(ROLE[role]).out()
+  return new Writer().bytes(appRandom).u8(ADMIN_ROLE).out()
 }
 
 export function parseError(p: Uint8Array): { code: number; text: string } {
@@ -378,13 +376,13 @@ export class BoardClient {
 
   /** Setup on the board as an admin device, with the app's 32 random bytes; the member goes through
    * it on the board (12 words). The identity is the admin key and its AdminOwner. */
-  async setup(appRandom: Uint8Array, w: Waiting = {}, role: BoardRole = 'admin'): Promise<Identity> {
-    return parseIdentity((await this.request(T.SETUP, setupPayload(appRandom, role), T.A_IDENTITY, w)).payload)
+  async setup(appRandom: Uint8Array, w: Waiting = {}): Promise<Identity> {
+    return parseIdentity((await this.request(T.SETUP, setupPayload(appRandom), T.A_IDENTITY, w)).payload)
   }
 
   /** Recovery: the member enters the 12 words and a PIN on the board. */
-  async recover(w: Waiting = {}, role: BoardRole = 'admin'): Promise<Identity> {
-    return parseIdentity((await this.request(T.RECOVER, Uint8Array.of(ROLE[role]), T.A_IDENTITY, w)).payload)
+  async recover(w: Waiting = {}): Promise<Identity> {
+    return parseIdentity((await this.request(T.RECOVER, Uint8Array.of(ADMIN_ROLE), T.A_IDENTITY, w)).payload)
   }
 
   /** An admin device's key: core admin::AdminKeyInfo's CBOR, as the phone's setup code carries it. */

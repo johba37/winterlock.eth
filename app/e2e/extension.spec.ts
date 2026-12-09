@@ -163,7 +163,7 @@ test('the app in the extension’s side panel', async () => {
       await t(tab, 'connect-virtual').click()
       await expect(t(tab, 'board-admin-state')).toContainText('A new or erased board')
       await t(tab, 'board-setup').click()
-      const words = await vb.setup(undefined, 12)
+      const words = await vb.setup()
       expect(words).toHaveLength(12)
       await expect(t(tab, 'owner-read')).toBeVisible({ timeout: 60_000 })
       owner = (await t(tab, 'owner-address').getAttribute('data-value'))!

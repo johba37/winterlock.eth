@@ -45,7 +45,7 @@ test.describe('AdminOwner setup with the board', () => {
 
     // 12 words on the board
     await tid(page, 'board-setup').click()
-    const words = await vb.setup(undefined, 12)
+    const words = await vb.setup()
     expect(words).toHaveLength(12)
     await expect(tid(page, 'owner-read')).toBeVisible({ timeout: 60_000 })
     const owner = getAddress((await tid(page, 'owner-address').getAttribute('data-value'))!)
