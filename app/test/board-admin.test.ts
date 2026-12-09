@@ -32,7 +32,7 @@ describe('the admin device’s frames (the firmware’s vectors)', () => {
 
   it('reads an admin device’s status: level 3, flag bit 2', () => {
     const p = b(frames.answers.status.payload)
-    expect(parseStatus(p)).toMatchObject({ protocol: 3, admin: true, trees: 0 })
+    expect(parseStatus(p)).toMatchObject({ protocol: 3, admin: true })
     // the flags byte follows the level, the version's length and text, the state and busy
     const at = 1 + 1 + p[1] + 2
     p[at] &= ~4

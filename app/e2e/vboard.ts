@@ -1,5 +1,6 @@
-// The member's hands on the virtual board in the page: its buttons (clicks, or the keyboard), and
-// its screen read from the drawn OLED's text (data-text), as qemu_flows.py reads a test build's.
+// The member's hands on the virtual board in the page, an admin device: its buttons (clicks, or the
+// keyboard), and its screen read from the drawn OLED's text (data-text), as qemu_flows.py reads a
+// test build's.
 
 import { type Page, expect } from '@playwright/test'
 
@@ -46,13 +47,13 @@ export class VBoard {
     await this.press('B', via)
   }
 
-  /** Setup on the board: reads the words (24, or 12 for an admin device), picks the three asked,
-   * sets the PIN twice. */
-  async setup(pin = PIN, count: 24 | 12 = 24): Promise<string[]> {
+  /** Setup on the board as an admin device: reads the 12 words (four a page), picks the three
+   * asked, sets the PIN twice. */
+  async setup(pin = PIN): Promise<string[]> {
     await this.until('New board')
     await this.press('R')
     const words: string[] = []
-    for (let p = 0; p < count / 4; p++) {
+    for (let p = 0; p < 3; p++) {
       expect(await this.title()).toBe('Your words')
       for (const l of (await this.lines()).slice(1, 5)) words.push(l.trim().split(/\s+/)[1])
       await this.press('R', p % 2 ? 'key' : 'click')
@@ -80,24 +81,20 @@ export class VBoard {
     await this.until('Winterlock')
   }
 
-  /** Steps through a request's pages and holds both on the last (and again if it asks). Returns
+  /** Steps through an admin operation's pages and holds both on the last ("Sign it?"). Returns
    * each page's first line. */
   async confirm(): Promise<string[]> {
-    await this.until(/^(Send|Approve|Execute|NOT DECODED|Cancel|Enrol key tree|Admin operation)$/)
+    await this.until('Admin operation')
     const seen = [(await this.lines())[0]]
-    for (let i = 0; i < 20 && !/hold both: (sign|enrol)$/.test((await this.lines()).at(-1)!); i++) {
+    for (let i = 0; i < 20 && !/hold both: sign$/.test((await this.lines()).at(-1)!); i++) {
       await this.press('R')
       seen.push((await this.lines())[0])
     }
     await this.press('B')
-    if ((await this.title()) === 'Not decoded') {
-      seen.push('Not decoded')
-      await this.press('B')
-    }
     return seen
   }
 
-  /** Leaves a result screen ("Signed", "Enrolled", "Refused") for home. */
+  /** Leaves a result screen ("Signed", "Refused") for home. */
   async dismiss(title: string | RegExp, timeout = 120_000) {
     await this.until(title, timeout)
     await this.press('R')

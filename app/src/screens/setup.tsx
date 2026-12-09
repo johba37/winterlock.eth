@@ -380,10 +380,10 @@ function BoardKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex }): void }
       const c = link.need()
       if (what === 'setup') {
         step('Follow the board. It shows 12 words, four a page: write them on paper, in order. Then it asks for three of them, and for a PIN of 4 to 8 digits, twice')
-        await c.setup(crypto.getRandomValues(new Uint8Array(32)), { signal }, 'admin')
+        await c.setup(crypto.getRandomValues(new Uint8Array(32)), { signal })
       } else {
         step('Follow the board. Enter your 12 words on it, letter by letter (four letters pick a word), then a new PIN twice')
-        await c.recover({ signal }, 'admin')
+        await c.recover({ signal })
       }
     })
     await link.refresh()
@@ -423,7 +423,15 @@ function BoardKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex }): void }
       {old && <p data-testid="board-old">This board runs firmware {st.version}, which can’t be an admin device. Update it to 0.2.0 or newer.</p>}
       {!old && st.state === 'blank' && <p>A new or erased board. Set it up as your admin device to make 12 new words, or recover your 12 words on it.</p>}
       {!old && st.state === 'locked' && <p data-testid="enter-pin">Enter your PIN on the board: left and right change the digit, both held take it.</p>}
-      {!old && st.state === 'damaged' && <p>Its storage is damaged: it signs nothing. Erase it from its menu (hold both buttons), then recover your 12 words on it.</p>}
+      {!old && st.state === 'damaged' && !st.admin && st.key && (
+        <p data-testid="board-earlier-member">
+          This board was set up as a member’s board, with 24 words, by firmware 0.2.0 or older. It signs nothing now. To use it as your admin device, erase it from its menu (hold both
+          buttons), then set it up here, or recover your 12 words on it.
+        </p>
+      )}
+      {!old && st.state === 'damaged' && (st.admin || !st.key) && (
+        <p>It signs nothing: its storage is damaged, or it holds an earlier owner’s admin key. Erase it from its menu (hold both buttons), then recover your 12 words on it.</p>
+      )}
       {!old && st.state === 'unlocked' && !st.admin && (
         <p data-testid="board-member">This board is set up as a member’s board, with 24 words. To use it as your admin device, erase it from its menu (hold both buttons), then set it up again here.</p>
       )}

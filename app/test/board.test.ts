@@ -58,10 +58,10 @@ describe('the virtual board as an admin device, through the board client', () =>
 
     // --- its key, as the phone's setup code gives it ---
     const s1 = await c.status()
-    expect([s1.state, s1.admin, s1.memberKey, s1.owner, s1.trees, s1.statelessSignatures]).toEqual(['unlocked', true, id.memberKey, id.owner, 0, 0])
+    expect([s1.state, s1.admin, s1.key, s1.owner, s1.statelessSignatures]).toEqual(['unlocked', true, id.key, id.owner, 0])
     const info = await c.adminInfo()
     const key = await readAdminKey(info)
-    expect([key.key.toLowerCase(), getAddress(key.owner), key.ownerMatches]).toEqual([id.memberKey, id.owner, true])
+    expect([key.key.toLowerCase(), getAddress(key.owner), key.ownerMatches]).toEqual([id.key, id.owner, true])
 
     // --- an operation, confirmed on the board ---
     const op1 = setOp(1, 0x11)
@@ -153,7 +153,7 @@ describe('the virtual board as an admin device, through the board client', () =>
     expect(t.title()).toBe('Choose a PIN')
     await t.press('R' + pinKeys([1, 2, 3, 4]) + pinKeys([1, 2, 3, 4]))
     const rid = await r
-    expect([rid.memberKey, rid.owner, rid.recovered]).toEqual([id.memberKey, id.owner, true])
+    expect([rid.key, rid.owner, rid.recovered]).toEqual([id.key, id.owner, true])
     await t.until('Owner address')
     await t.press('RR')
     const s2 = await c.status()
