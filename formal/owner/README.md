@@ -50,6 +50,7 @@ Every theorem holds for any answers of the verifiers (`World`) and on any chain 
 | 2 | `counter_admin`, `Steps.counter_le` | an admin operation raises the counter by exactly one; the counter never goes down. With 1, an operation applies at most once on a chain, at its own number |
 | 3 | `counts_of_slots_trees` | the owner's answer to a Safe depends on the slots and the trees only, not on the admin key or the counter |
 | | `tx_counts`, `message_counts` | a transaction that counts was signed by a one-time key of a tree enrolled under the setting the slot holds now; a message that counts was signed by the key the slot holds now, for that setting |
+| | `enrolledBySlot_reachable`, `tx_counts_enrolled` | in every state a new owner can reach, a Safe's tree whose setting its slot still holds was enrolled with the signature of the key the slot holds now; so a transaction that counts went through a tree that key enrolled |
 | 4 | `left_setting_never_returns` | if a slot held a setting and later doesn't, it never holds that setting again |
 | | `tx_of_left_setting` | no transaction counts through a tree whose setting the slot doesn't hold |
 | 5 | `reset_ends_devices` | after a reset update, every key a slot ever holds was put there by a later operation |
@@ -70,7 +71,8 @@ number already given out (from 1 up to the counter), and a stored tree's setting
   the encoding the bytecode proof states (`../owner-evm/OwnerEvm/Encoding.lean`, `encode_inj`); the second is
   assumed.
 - **Verifiers' answers do not change** (`World`): a verifier is code without storage. What a verifier accepts is not
-  modelled here; `formal/wots-evm` and `formal/lsf-evm` are about that.
+  modelled here; `formal/wots-evm` and `formal/lsf-evm` are about that, and `formal/joint` takes the world from
+  them. Safe approvals play no part in a step (`step_env`, `Steps.env`).
 - **The admin key signs at most one operation per number.** Nothing here needs it on one chain. Across chains it
   matters: two different operations signed for the same number can each apply on a chain that has not used that
   number yet, and such chains then hold different keys. `replay` is about one history replayed, not about two.

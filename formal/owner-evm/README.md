@@ -60,7 +60,7 @@ The assumptions, besides the checks on the arguments:
 - **The called contract answers** (`Runs`): called with the input the owner builds, it returns the expected output
   (the word 1 for a key's verifier, the tree's root for the one-time verifier, a word that is not zero for the
   Safe) without error and uses exactly `V` gas. This is the form the verifiers' own liveness theorems
-  (`WotsEvm.succeeds`, `LsfEvm.succeeds`) give; joining them to these is issue #22.
+  (`WotsEvm.succeeds`, `LsfEvm.succeeds`) give; joining them to these is not done.
 - Its code is not a delegation designator, and its address is not a precompile.
 - `setSlot`, `update` and `enroll` are not static calls; a query may be.
 
@@ -76,13 +76,16 @@ What is in the statement, in `OwnerEvm/Spec.lean`:
 - `Sound w e sevm pre`, **the one assumption**. The model's `World` says which signatures verify; `Sound` asks
   that it accepts at least what the contracts on the chain accept, and that the model's chain and owner are the
   call's:
-  - a key's verifier contract, called with `key | digest | signature`, answers the word 1 → `w.verify` accepts;
-  - the one-time verifier at `0xE267…e6d2`, called with `computeRoot(params, seed, index, hash, signature)`, answers
-    the tree's root → `w.wots` accepts;
+  - a key's verifier contract, called with `key | digest | signature`, answers the word 1 → `w.verify` accepts. For
+    an admin operation or a tree the signature is shorter than 2³² bytes (`ShortSig`): the owner reads its length
+    as a 32-bit number;
+  - the one-time verifier at `0xE267…e6d2`, called with `computeRoot(params, seed, index, hash, signature)` and a
+    signature shorter than 2³² bytes, answers the tree's root → `w.wots` accepts;
   - a Safe's `signedMessages(hash)` answers a word that is not zero → `e.approved` holds.
 
   "Answers" means: called by STATICCALL, it returns that output without error, in a state with the same contract
-  code and storage as when the owner's call began (`SameContracts`). The proof never looks inside a verifier.
+  code and storage as when the owner's call began (`SameContracts`). The proof never looks inside a verifier;
+  `../joint` derives `Sound` from the verifiers' proofs (`Joint.sound`).
   It has this form because the EVM library states what a static call leaves unchanged for storage and for the
   code of accounts that have code, and `update` makes two such calls.
 
@@ -116,7 +119,7 @@ All theorems depend only on Lean's three standard axioms (`propext`, `Classical.
 - **Amsterdam (Glamsterdam) is not covered**, so neither is Sepolia's current fork. Blanc's description of
   STATICCALL covers Prague to BPO2.
 - **Liveness rests on the callee's answer.** That the called contract answers (`Runs`) is an assumption here, not
-  joined to the verifiers' own liveness theorems (issue #22). Gas is a sufficient amount for each call, not the
+  joined to the verifiers' own liveness theorems. Gas is a sufficient amount for each call, not the
   least, and nothing is proved about a call with less.
 - The proxy: the ERC-1167 bytes that forward to these, and the creation code that stores the first admin key,
   are outside the proof.
@@ -124,8 +127,8 @@ All theorems depend only on Lean's three standard axioms (`propext`, `Classical.
 - **One call at a time.** That the model's properties hold for the owner's storage over time is a step outside
   Lean: it also needs the proxy to start each owner as the model does and to pass every call to these bytes,
   `Sound` at every call with the same model world, and that nothing else changes this storage.
-- The verifiers: what they accept is the assumption `Sound`, not a theorem here. `../wots-evm` proves facts about
-  WotsVerifierD6's bytes on their own.
+- The verifiers: what they accept is the assumption `Sound`, not a theorem here. `../joint` derives it from the
+  verifiers' proofs (`../wots-evm`, `../lsf-evm`).
 - Hashing is the EVM model's keccak256. That it has no collisions is not proved; `digest_collision` says what
   a collision between two of the owner's messages would take.
 - The encodings of other contracts, the earlier owners among them, are not compared with these. Each uses tags of

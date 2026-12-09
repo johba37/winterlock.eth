@@ -46,8 +46,9 @@ PROJECTS = [
     ("wots-evm", []),
     ("lsf-evm", []),
     ("owner-evm", ["test/vectors.lean"]),
+    ("joint", []),
 ]
-SHARED = ["wots-evm", "lsf-evm", "owner-evm"]
+SHARED = ["wots-evm", "lsf-evm", "owner-evm", "joint"]
 
 # What each bytecode proof is about.
 CONTRACTS = [
@@ -128,14 +129,19 @@ def axioms(project, out, file):
     return report(True, f"proof {project}: axioms", f"{len(asked)} theorems, standard axioms only")
 
 
+def git_pins(manifest):
+    """The git packages a manifest pins (`joint` also lists the three proofs it requires by path)."""
+    return sorted((p["name"], p["rev"]) for p in manifest["packages"] if p["type"] == "git")
+
+
 def share_packages():
     first = os.path.join(FORMAL, SHARED[0], ".lake", "packages")
     with open(os.path.join(FORMAL, SHARED[0], "lake-manifest.json")) as f:
-        want = json.load(f)["packages"]
+        want = git_pins(json.load(f))
     os.makedirs(first, exist_ok=True)
     for p in SHARED[1:]:
         with open(os.path.join(FORMAL, p, "lake-manifest.json")) as f:
-            if json.load(f)["packages"] != want:
+            if git_pins(json.load(f)) != want:
                 report(False, f"proof {p}: shared packages", f"its manifest differs from {SHARED[0]}'s")
                 continue
         here = os.path.join(FORMAL, p, ".lake", "packages")

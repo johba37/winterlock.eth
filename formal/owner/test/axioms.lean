@@ -16,3 +16,6 @@ import Owner
 #print axioms Owner.replay
 #print axioms Owner.replay_new_chain
 #print axioms Owner.inv_reachable
+#print axioms Owner.enrolledBySlot_reachable
+#print axioms Owner.tx_counts_enrolled
+#print axioms Owner.Steps.env

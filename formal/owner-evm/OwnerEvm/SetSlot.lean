@@ -99,7 +99,7 @@ theorem setSlot_refines {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : O
   rw [digest_set_code _ _ _ _ _ hs hemp] at hans'
   have same : SameContracts pre (afterSload sevm (afterSload sevm pre (Nat.toB256 0)) (Nat.toB256 1)) :=
     ((SameContracts.refl pre).sload _).sload _
-  have hver := sound.verify_admin same (sto pre sevm.currentTarget) _ hans' hout
+  have hver := sound.verify_admin same (sto pre sevm.currentTarget) _ (by rw [sliceD_length]; omega) hans' hout
   clear hans' hcode
   -- the storage after the call
   injection hend with hend

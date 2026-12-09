@@ -222,7 +222,7 @@ theorem query_core {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Owner.
         (.message (chainOf sevm) (ownerOf sevm)
           (cdw sevm (cdw sevm 36 % 4294967296 + 100) % 1461501637330902918203684832716283019655932542976)
           ⟨cdw sevm (cdw sevm 36 % 4294967296 + 68) - 1, by omega⟩
-          (sto pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 4294967296 + 68) * 2) % 16777216) H) hans' hout
+          (sto pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 4294967296 + 68) * 2) % 16777216) H) trivial hans' hout
       rw [← sound.chain, ← sound.owner] at hver
       clear hans' hcode
       obtain ⟨hout', hstor⟩ := query_tail runC (by mem_disch)
@@ -340,7 +340,8 @@ theorem query_core {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Owner.
       (ownerOf sevm) (cdw sevm (cdw sevm 36 % 4294967296 + 100) % 1461501637330902918203684832716283019655932542976) ⟨cdw sevm (cdw sevm 36 % 4294967296 + 68) - 1, by omega⟩
       (t / 1099511627776 % 16777216) (t / 256 % 4294967296)
       ((N - t / 256 % 4294967296) * 2 + cdw sevm (cdw sevm 36 % 4294967296 + 36)) ⟨N, H⟩
-      (sig := List.sliceD sevm.data (cdw sevm 36 % 4294967296 + 452) (L - 416) 0) hr0 (by omega) (by rw [hsl]; exact hans') hout'
+      (sig := List.sliceD sevm.data (cdw sevm 36 % 4294967296 + 452) (L - 416) 0) hr0 (by omega) (by rw [hsl]; omega)
+      (by rw [hsl]; exact hans') hout'
     rw [← sound.chain, ← sound.owner] at hwots
     clear hans'
     have hcnt := counts_tx (w := w) (e := e) (σ := sto pre sevm.currentTarget)
