@@ -1,20 +1,24 @@
-// This browser under an AdminOwner, after setup: the owner, this browser's slot, and the owner's
-// state on each chain against the app's list of admin operations. A chain that hasn't applied every
-// operation the app holds is behind; one where this browser's slot no longer holds its key, at the
-// setting that put it there, has removed this browser.
+// This browser under an AdminOwner, after setup: the owner, its three slots, and the owner's state
+// on each chain against its list of admin operations (this browser's and the relayer's). A chain
+// that hasn't applied every operation in the list is behind, and the relayer sends them on request
+// (#39); one where this browser's slot no longer holds its key, at the setting that put it there,
+// has removed this browser.
 
 import { useEffect, useState } from 'preact/hooks'
+import { getAddress } from 'viem'
 import { useApp } from '../app'
-import { type OwnerState, catchUp, readOwner, sameKey } from '../lib/admin-chain'
+import { type ApplyState, applyOn, ownerList } from '../lib/admin-apply'
+import { type OwnerState, catchUp, ownerSlots, readOwner, sameKey } from '../lib/admin-chain'
 import { ctxFor, short } from '../lib/chain'
 import { type ChainConfig, enabledChains } from '../lib/chains'
 import { type JoinedSafe, addSafe, joinedSafes } from '../lib/admin-join'
 import { soloSafe } from '../lib/solo'
-import { type AdminDeviceRecord, type OpRecord, ops } from '../lib/db'
-import { Panel, Screen, go } from '../ui'
+import type { AdminDeviceRecord, OpRecord } from '../lib/db'
+import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { OwnerAddress } from './setup'
 import { ConnectedSites } from './dapp-ask'
 import { WalletConnectPanel } from './walletconnect'
+import { ApplyRow, OwnerSlots } from './slots'
 
 export function useAdminDevice(): AdminDeviceRecord {
   const d = useApp().adminDevice
@@ -47,19 +51,23 @@ export function AdminHome() {
   const [list, setList] = useState<OpRecord[]>([])
   const [safes, setSafes] = useState<JoinedSafe[]>([])
 
+  const readChain = (chain: ChainConfig) =>
+    ctxFor(env.db, chain.id)
+      .then((ctx) => readOwner(ctx, env.core, dev.owner))
+      .then(
+        (state) => setRows((rs) => rs.map((r) => (r.chain.id === chain.id ? { chain, state } : r))),
+        (e) => setRows((rs) => rs.map((r) => (r.chain.id === chain.id ? { chain, error: short(e) } : r))),
+      )
+
   useEffect(() => {
-    ops(env.db, dev.owner).then(setList)
+    ownerList(env, getAddress(dev.owner)).then((l) => setList(l.list))
     joinedSafes(env.db).then(setSafes)
-    for (const chain of enabledChains())
-      ctxFor(env.db, chain.id)
-        .then((ctx) => readOwner(ctx, env.core, dev.owner))
-        .then(
-          (state) => setRows((rs) => rs.map((r) => (r.chain.id === chain.id ? { chain, state } : r))),
-          (e) => setRows((rs) => rs.map((r) => (r.chain.id === chain.id ? { chain, error: short(e) } : r))),
-        )
+    for (const chain of enabledChains()) void readChain(chain)
   }, [])
 
   const answered = list.filter((o) => o.call).length
+  const read = rows.every((r) => r.state || r.error)
+  const slots = read ? ownerSlots(list, rows.flatMap((r) => (r.state ? [r.state] : []))) : null
   const chain = enabledChains()[0]
   const own = soloSafe(dev.owner)
   const haveOwn = safes.some((s) => s.chain === chain.id && s.safe.toLowerCase() === own.toLowerCase())
@@ -81,8 +89,9 @@ export function AdminHome() {
           <p>Your admin key and this browser’s key are in one place: anything that takes over this browser controls your owner. Keep small amounts here. Your 12 words are the way back; removing the extension deletes both keys.</p>
         </Panel>
       )}
+      <OwnerSlots dev={dev} slots={slots} onChain={rows.some((r) => r.state?.exists)} />
       {rows.map((r) => (
-        <ChainStatus key={r.chain.id} row={r} dev={dev} list={list} />
+        <ChainStatus key={r.chain.id} row={r} dev={dev} list={list} reread={() => readChain(r.chain)} />
       ))}
       <Panel title="Your Safes">
         {safes.length === 0 && <p class="muted small">None yet.</p>}
@@ -119,8 +128,11 @@ export function AdminHome() {
   )
 }
 
-function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRecord[] }) {
+function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRecord[]; reread: () => Promise<void> }) {
+  const { env } = useApp()
   const { chain, state, error } = props.row
+  const apply = useAction()
+  const [sent, setSent] = useState<ApplyState | null>(null)
   if (error)
     return (
       <Panel title={chain.name} tone="warn" testid={`chain-${chain.id}`}>
@@ -135,6 +147,13 @@ function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRec
     )
   const status = slotStatus(props.dev, state)
   const behind = catchUp(props.list, state.counter).length
+  /** The relayer sends the operations this chain lacks (#39), followed until it has applied them. */
+  const sendNow = () =>
+    apply.run(async (step, signal) => {
+      step(`The relayer sends them on ${chain.name}`)
+      await applyOn(env, chain, getAddress(props.dev.owner), state.counter + behind, setSent, signal)
+      await props.reread()
+    })
   return (
     <Panel title={chain.name} tone={status === 'removed' ? 'warn' : 'plain'} testid={`chain-${chain.id}`}>
       <p data-testid={`chain-${chain.id}-status`} data-status={status}>
@@ -146,9 +165,21 @@ function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRec
       {state.exists && (
         <p class="muted small" data-testid={`chain-${chain.id}-counter`}>
           {state.counter} admin operation{state.counter === 1 ? '' : 's'} applied
-          {behind > 0 ? `; ${behind} more signed, sent when you next use ${chain.name}` : ''}. Slots:{' '}
-          {[1, 2, 3].map((s) => (state.slots[s] ? (s === props.dev.slot && status === 'active' ? `${s} this browser` : `${s} a key`) : `${s} empty`)).join(', ')}.
+          {behind > 0 ? `; ${behind} more signed, not sent here yet` : ''}.
         </p>
+      )}
+      {state.exists && behind > 0 && (
+        <>
+          {sent && <ApplyRow chain={chain} state={sent} />}
+          <ErrorLine error={apply.error} />
+          {apply.busy ? (
+            <Progress step={apply.step} started={apply.started} onCancel={apply.cancel} />
+          ) : (
+            <button type="button" class="secondary" data-testid={`apply-now-${chain.id}`} onClick={sendNow}>
+              Send them now
+            </button>
+          )}
+        </>
       )}
     </Panel>
   )

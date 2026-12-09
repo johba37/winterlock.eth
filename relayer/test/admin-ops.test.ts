@@ -2,15 +2,22 @@
 // code, its key verifier, the deterministic deployment proxy and Multicall3 as deployed there. An
 // operation is kept once it would apply after the chain's counter and the list's earlier ones;
 // another operation under a kept number is refused, by the list and by a setup; a setup's own
-// operations join the list; the list is served over HTTP.
+// operations join the list; the list is served over HTTP. The relayer sends an owner's operations
+// alone at once (apply-ops.ts, #39), and the owner's next transaction pays them back.
 // Runs only with RELAYER_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com) and the phone
 // example; nothing is sent to Sepolia itself.
 
 import type { AddressInfo } from 'node:net'
-import { type Hex, parseEther, toHex } from 'viem'
+import { type Hex, getAddress, parseEther, toHex, zeroAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { pack } from '../../app/src/lib/safe.ts'
+import { COUNTER_WORD, low24, slotWord } from '../src/admin-owner.ts'
 import { opContent, putAdminOps } from '../src/admin-ops.ts'
+import { applyOps } from '../src/apply-ops.ts'
+import { handIn } from '../src/handin.ts'
+import * as p from '../src/parse.ts'
+import { quote } from '../src/quote.ts'
 import { type Config, DEFAULT_LIMITS, DEFAULT_SETUP, KNOWN_CHAINS, MAINNET_RULES, SEPOLIA_RULES } from '../src/config.ts'
 import { Refused } from '../src/errors.ts'
 import { type Relayer, relayer } from '../src/relayer.ts'
@@ -106,6 +113,65 @@ describe.skipIf(!FORK || !AdminMember.available())('admin operations on a fork o
     const op2 = n.operationCall(2, 2, someKey())
     const list = await putAdminOps(r, { chainId, firstAdmin: n.firstAdmin, operations: [{ number: 1, call: req.operations[0] }, { number: 2, call: op2 }] })
     expect(list.operations.map((o) => o.number)).toEqual([1, 2])
+  })
+
+  it('sends an owner’s operations at once, and the owner’s next transaction pays them back', async () => {
+    const sender = new Sender(r, r.chains.get(chainId)!, { log: () => {} })
+    const done = async (id: Hex) => {
+      for (let i = 0; i < 6 && r.store.getSetup(id)!.status !== 'included'; i++) await sender.tick()
+      const rec = r.store.getSetup(id)!
+      expect(rec.status, rec.reason).toBe('included')
+      return rec
+    }
+    const word = async (owner: Hex, key: Hex) => BigInt((await chain.client.getStorageAt({ address: getAddress(owner), slot: key })) ?? 0)
+    const m = new AdminMember('browser')
+    const safe = await chain.safe([m.owner], 1)
+    await chain.send(chain.deployer, safe, '0x', parseEther('0.01'))
+    // no owner on the chain yet: its operations go with its first setup
+    await refused(applyOps(r, { chainId, owner: m.owner }), /isn’t on .* yet/)
+    const first = await done((await setup(r, m.setupRequest(chainId, safe))).id)
+    await refused(applyOps(r, { chainId, owner: m.owner }), /has applied every operation of 0x[0-9a-fA-F]{40} that this relayer holds \(1\)/)
+
+    // a second device's key into slot 2, then that slot emptied: the lost device's case
+    await putAdminOps(r, { chainId, firstAdmin: m.firstAdmin, operations: [{ number: 2, call: m.operationCall(2, 2, someKey()) }] })
+    await putAdminOps(r, { chainId, firstAdmin: m.firstAdmin, operations: [{ number: 3, call: m.emptyCall(3, 2) }] })
+    const asked = await applyOps(r, { chainId, owner: m.owner })
+    expect(asked).toMatchObject({ status: 'waiting', owner: m.owner, safe: zeroAddress })
+    // asked again before it is sent: the same record
+    expect((await applyOps(r, { chainId, owner: m.owner })).id).toBe(asked.id)
+    // a setup of the owner in another Safe meanwhile: its operations would clash on the chain
+    const safe2 = await chain.safe([m.owner], 1)
+    await chain.send(chain.deployer, safe2, '0x', parseEther('0.01'))
+    await refused(setup(r, m.setupRequest(chainId, safe2)), /admin operations are on their way/, 409)
+    const applied = await done(asked.id)
+    expect(low24(await word(m.owner, COUNTER_WORD))).toBe(3)
+    expect([await word(m.owner, slotWord(2)), await word(m.owner, toHex(5, { size: 32 }))]).toEqual([0n, 0n])
+    const receipt = await chain.client.getTransactionReceipt({ hash: applied.txHashes.at(-1)! })
+    console.log(`operations 2 and 3 sent alone (setSlot, then empty): ${receipt.gasUsed} gas`)
+
+    // the owner owes both: its setup in the Safe, and its operations sent alone
+    expect(r.store.debtFor(chainId, safe, [m.owner]).wei).toBe(first.gasCost! + applied.gasCost!)
+    const q = await quote(r, { chainId, safe, to: '0x000000000000000000000000000000000000bEEF', value: '1000', currency: 'ETH' })
+    expect(BigInt(q.debt)).toBe(first.gasCost! + applied.gasCost!)
+    const tx = p.safeTx(q.safeTx)
+    const t = await handIn(r, { chainId, safe, safeTx: q.safeTx, signatures: pack([{ owner: m.owner, data: m.sign(chainId, safe, tx), contract: true }]) })
+    expect(new Set(t.debtSetups)).toEqual(new Set([first.id, applied.id]))
+    // while it is on its way, nothing more is owed: a second transaction wouldn't pay the same again
+    expect(r.store.debtFor(chainId, safe, [m.owner]).wei).toBe(0n)
+    for (let i = 0; i < 6 && r.store.get(t.id)!.status !== 'included'; i++) await sender.tick()
+    expect(r.store.get(t.id)!.status, r.store.get(t.id)!.reason).toBe('included')
+    expect([r.store.getSetup(first.id)!.paidBy, r.store.getSetup(applied.id)!.paidBy]).toEqual([t.id, t.id])
+    expect(r.store.debtFor(chainId, safe, [m.owner]).wei).toBe(0n)
+  })
+
+  it('sends operations only for an owner it has set up in a Safe', async () => {
+    // an owner made and enrolled by someone else's transactions, not by this relayer
+    const n = new AdminMember('browser')
+    const safe = await chain.safe([n.owner], 1)
+    await n.enrol(chain, safe)
+    await putAdminOps(r, { chainId, firstAdmin: n.firstAdmin, operations: [{ number: 2, call: n.emptyCall(2, 1) }] })
+    await refused(applyOps(r, { chainId, owner: n.owner }), /hasn’t set 0x[0-9a-fA-F]{40} up in a Safe/)
+    await refused(applyOps(r, { chainId: 1, owner: n.owner }), /chain/)
   })
 
   it('serves an owner’s list, and takes operations over HTTP', async () => {

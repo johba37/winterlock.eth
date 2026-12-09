@@ -87,6 +87,10 @@ export const relayerOps = (url: string, owner: Address) => call<{ owner: Address
 export const handInOps = (url: string, req: { chainId: number; firstAdmin: { verifier: Address; key: Hex }; operations: { number: number; call: Hex }[] }) =>
   call<{ owner: Address; operations: RelayerOp[] }>(url, '/admin-operations', req)
 export const setupStatus = (url: string, id: Hex) => call<SetupView>(url, `/setup/${id}`)
+/** POST /admin-operations/apply (#39): the owner's handed-in operations that the chain hasn't
+ * applied, sent now at the relayer's cost; the owner's next transaction through it pays it back.
+ * A setup without a Safe: `setupStatus` follows it. */
+export const askApply = (url: string, req: { chainId: number; owner: Address }) => call<SetupView>(url, '/admin-operations/apply', req)
 
 /** GET /: the chains served, the account refunds go to, the fee, the setup terms. */
 export interface RelayerTerms {

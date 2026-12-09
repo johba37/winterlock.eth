@@ -99,24 +99,67 @@ export interface PairingPlan {
   signer: KeyRef
 }
 
+/** A slot of the owner as it will be once every chain has applied the list's answered operations. */
+export interface SlotView {
+  slot: number
+  /** the key it holds, or null: empty */
+  key: KeyRef | null
+  /** the operation that last set or emptied it; 0 for an empty slot as the chains show it */
+  setting: number
+  /** every chain where the owner exists shows it so (false while the owner is on no chain) */
+  applied: boolean
+}
+
+/** The furthest chain's counter, and the admin key it holds (the first one on no chain). */
+function furthest(chains: OwnerState[], firstAdmin?: KeyRef): { top: OwnerState | null; counter: number; signer?: KeyRef } {
+  let top: OwnerState | null = null
+  for (const st of chains) if (st.exists && (!top || st.counter > top.counter)) top = st
+  return { top, counter: top?.counter ?? 0, signer: top?.admin ?? firstAdmin }
+}
+
+/** The owner's three slots (index 0 is slot 1): the furthest chain's, then the list's answered
+ * operations past its counter, in order and without a gap. A slot is applied when every chain where
+ * the owner exists holds the same in it and no operation still to come touches it. */
+export function ownerSlots(list: OpRecord[], chains: OwnerState[]): SlotView[] {
+  const here = chains.filter((s) => s.exists)
+  const { top, counter } = furthest(chains)
+  const same = (a: SlotState | null, b: SlotState | null) => (!a && !b) || (!!a && !!b && a.setting === b.setting && sameKey(a.key, b.key))
+  const slots: SlotView[] = [1, 2, 3].map((slot) => {
+    const s = top?.slots[slot] ?? null
+    return { slot, key: s?.key ?? null, setting: s?.setting ?? 0, applied: !!top && here.every((h) => same(h.slots[slot], s)) }
+  })
+  const by = new Map(list.map((o) => [o.number, o]))
+  for (let n = counter + 1; by.get(n)?.call; n++) {
+    const o = by.get(n)!.op
+    if (o.kind === 'set') slots[o.slot - 1] = { slot: o.slot, key: o.key, setting: n, applied: false }
+    else if (o.kind === 'empty') slots[o.slot - 1] = { slot: o.slot, key: null, setting: n, applied: false }
+    else if (o.reset) for (const s of slots) Object.assign(s, { key: null, setting: n, applied: false })
+  }
+  return slots
+}
+
+/** Pairing refused: every slot holds a key. The member may replace one (`planPairing`'s `replace`). */
+export class SlotsFull extends Error {
+  constructor() {
+    super('All three of your owner’s slots hold keys. Take out the key of a device you no longer use, or replace it with this browser’s.')
+  }
+}
+
+const nextNumber = (list: OpRecord[], counter: number) => Math.max(counter, ...list.map((o) => o.number), 0) + 1
+
 /** The number and slot for putting this browser's key (`key`) into the owner, from the owner's
  * list (`ops(db, owner)`) and its state on each chain. An earlier try of this pairing, unanswered
  * and not yet passed by a chain, is the same operation: its number and slot again (a number shown
  * for one operation is never given to another, #20). Otherwise the number after every one the
  * chains applied and the list holds, and the first slot neither a chain nor an answered operation
- * past the chains' counter has filled. `list` is sorted by number. */
-export function planPairing(list: OpRecord[], key: Hex, firstAdmin: KeyRef, chains: OwnerState[]): PairingPlan {
-  const again = list.find((o) => !o.call && o.op.kind === 'set' && o.op.key.key.toLowerCase() === key.toLowerCase())
-  let counter = 0
-  let signer = firstAdmin
+ * past the chains' counter has filled; or `replace`, a slot whose key this browser's takes the
+ * place of (#39). Every slot full and none to replace: `SlotsFull`. `list` is sorted by number. */
+export function planPairing(list: OpRecord[], key: Hex, firstAdmin: KeyRef, chains: OwnerState[], replace?: number): PairingPlan {
+  const again = list.find((o) => !o.call && o.op.kind === 'set' && o.op.key.key.toLowerCase() === key.toLowerCase() && (replace === undefined || o.op.slot === replace))
+  const { counter, signer } = furthest(chains, firstAdmin)
   const used = new Set<number>()
-  for (const st of chains) {
-    if (!st.exists) continue
-    counter = Math.max(counter, st.counter)
-    signer = st.admin!
-    for (let s = 1; s <= 3; s++) if (st.slots[s]) used.add(s)
-  }
-  if (again && again.op.kind === 'set' && again.number > counter) return { number: again.number, slot: again.op.slot, signer }
+  for (const st of chains) if (st.exists) for (let s = 1; s <= 3; s++) if (st.slots[s]) used.add(s)
+  if (again && again.op.kind === 'set' && again.number > counter) return { number: again.number, slot: again.op.slot, signer: signer! }
   // answered operations the chains haven't applied yet (another browser's pairing, from the
   // relayer's list) fill or empty their slots first
   for (const o of list) {
@@ -124,10 +167,22 @@ export function planPairing(list: OpRecord[], key: Hex, firstAdmin: KeyRef, chai
     if (o.op.kind === 'set') used.add(o.op.slot)
     else if (o.op.kind === 'empty') used.delete(o.op.slot)
   }
-  const number = Math.max(counter, ...list.map((o) => o.number), 0) + 1
+  const number = nextNumber(list, counter)
+  if (replace !== undefined) {
+    if (![1, 2, 3].includes(replace)) throw new Error('A slot is 1, 2 or 3.')
+    return { number, slot: replace, signer: signer! }
+  }
   const slot = [1, 2, 3].find((s) => !used.has(s))
-  if (!slot) throw new Error('All three of your owner’s slots hold keys. Empty the slot of a device you no longer use, then pair this browser.')
-  return { number, slot, signer }
+  if (!slot) throw new SlotsFull()
+  return { number, slot, signer: signer! }
+}
+
+/** The number for emptying `slot` (#39), as `planPairing` picks one: an earlier unanswered try to
+ * empty it that no chain has passed keeps its number; otherwise the next one. */
+export function planEmpty(list: OpRecord[], slot: number, firstAdmin: KeyRef, chains: OwnerState[]): PairingPlan {
+  const { counter, signer } = furthest(chains, firstAdmin)
+  const again = list.find((o) => !o.call && o.op.kind === 'empty' && o.op.slot === slot && o.number > counter)
+  return { number: again?.number ?? nextNumber(list, counter), slot, signer: signer! }
 }
 
 /** The calls that bring a chain at `counter` up to the app's list: the answered operations from

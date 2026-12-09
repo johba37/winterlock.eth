@@ -66,7 +66,7 @@ One transaction to Multicall3 does it all or nothing:
 3. The admin operations the chain hasn't applied, signed by the admin key.
 4. The enrolment of the device's key tree for the Safe.
 
-Its gas is the Safe's debt, and the Safe's next transaction through the relayer pays it back with its refund. `GET /setup/{id}` gives its status.
+Its gas is the Safe's debt, and the Safe's next transaction through the relayer pays it back with its refund. `GET /setup/{id}` gives its status. A transaction handed in pays the debts there were at its hand-in, and only once: a second transaction handed in while the first is on its way doesn't pay them again.
 
 A Safe to create is a SafeL2 v1.4.1 through Safe's proxy factory (`0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67`), with Safe's own fallback handler, 1 to 10 owners, and no modules or payment at creation: the relayer writes its `setup` call itself (`src/safe-create.ts`). The relayer checks:
 
@@ -89,6 +89,17 @@ The other terms are as for any setup: a number a day, fewer for one Safe, and on
 - **Limits:** at most 8 operations a request, and 16 past the chain's counter.
 
 `GET /admin-operations/{owner}`: the list, `{ owner, operations: [{ number, call, chainId, createdAt }] }`.
+
+`POST /admin-operations/apply`: the owner's operations sent at once, at the relayer's cost (`src/apply-ops.ts`). Otherwise an operation reaches a chain only with the owner's next setup there, which may never come. An emptied slot stops its key only once each chain has applied the operation, so the app asks for this on every chain where the owner exists.
+
+```json
+{ "chainId": 11155111, "owner": "0x…" }
+```
+
+- **What it sends:** one transaction to Multicall3 with the list's operations, numbered on from the chain's counter, in order, at most 4. Each is signed by the admin key, as in a setup.
+- **Who pays:** its gas is the owner's debt. The next transaction through the relayer of any Safe the owner is in pays it back with its refund, together with that Safe's own setups.
+- **Terms:** the owner exists on the chain, and the relayer has set it up in a Safe there (a Safe that can pay it back). One at a time for an owner, whether a setup or this. It counts against the setups' daily limit, and an owner gets as many a day as one Safe gets setups. It must execute at the latest block.
+- **The answer:** a setup without a Safe (`safe` is the zero address). `GET /setup/{id}` gives its status.
 
 This narrows the window for one number signed twice to two browsers that pair at nearly the same moment. Only an admin device that keeps its own list, as the board does, closes it.
 
@@ -136,12 +147,12 @@ It shares code with the app rather than copying it: the Safe transaction and its
 - `src/quote.ts`, `src/handin.ts`: the two POST calls.
 - `src/sender.ts`: waits, sends, follows, sends again with higher fees if a transaction sits.
 - `src/chain.ts`: reads (the Safe, its owners, the simulations, gas and ETH prices).
-- `src/setup.ts`, `src/admin-ops.ts`: an owner's setup, and its list of admin operations.
+- `src/setup.ts`, `src/admin-ops.ts`, `src/apply-ops.ts`: an owner's setup, its list of admin operations, and its operations sent alone.
 - `src/store.ts`: the transactions, setups and admin operations, in SQLite.
 - `src/server.ts`, `src/limits.ts`, `src/main.ts`.
 
 ## Tests
 
-`npm test`: unit tests of the totals, and end to end on a local anvil: the key verifiers at their pinned addresses and a Safe v1.4.1 release (`app/e2e/local_chain.py`), AdminOwner's code at its address (the proved runtime bytes, `formal/owner-evm/AdminOwner.runtime.hex`), a 6-decimal test token in USDC's place, members whose AdminOwners sign with the app's own core (its WebAssembly: `npm run wasm` in `app/` first). They cover a quote in USDC and in ETH, the hand-in and the sending, and the cases above. On a fork of Sepolia (`RELAYER_FORK_URL`, with the phone example), `test/setup.test.ts` and `test/admin-ops.test.ts` cover setups and the lists of admin operations: kept once they would apply, another operation under a kept number refused (also in a setup), and the list over HTTP. They need Foundry's anvil, Safe v1.4.1's build (`contracts/setup.sh`, or `SAFE_141_BUILD`) and the signer's virtualenv (`WINTERLOCK_PYTHON`).
+`npm test`: unit tests of the totals, and end to end on a local anvil: the key verifiers at their pinned addresses and a Safe v1.4.1 release (`app/e2e/local_chain.py`), AdminOwner's code at its address (the proved runtime bytes, `formal/owner-evm/AdminOwner.runtime.hex`), a 6-decimal test token in USDC's place, members whose AdminOwners sign with the app's own core (its WebAssembly: `npm run wasm` in `app/` first). They cover a quote in USDC and in ETH, the hand-in and the sending, and the cases above. On a fork of Sepolia (`RELAYER_FORK_URL`, with the phone example), `test/setup.test.ts` and `test/admin-ops.test.ts` cover setups and the lists of admin operations: kept once they would apply, another operation under a kept number refused (also in a setup), and the list over HTTP. They also cover operations sent alone: a slot set, then emptied, applied at once, and the owner's next transaction paying back its setup and those operations. They need Foundry's anvil, Safe v1.4.1's build (`contracts/setup.sh`, or `SAFE_141_BUILD`) and the signer's virtualenv (`WINTERLOCK_PYTHON`).
 
 `test/sepolia.test.ts` is the trial on Sepolia itself, through a running relayer's HTTP API: it builds Safes with AdminOwners (admin keys held in the test as the app's in the browser, key trees of height 10, as the app's) from a funded throwaway account, and compares each transaction's gas and payment with its quote. It runs only with `RELAYER_LIVE_URL` and `RELAYER_TRIAL_ENV` (a file holding `RELAYER_TRIAL_KEY`), and spends test ETH and about 4 test USDC.

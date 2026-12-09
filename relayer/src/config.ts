@@ -56,6 +56,8 @@ export interface Limits {
   setupsPerIp: number
   /** admin operations handed in per minute and client address (each is simulated) */
   adminOpsPerIp: number
+  /** POST /admin-operations/apply, apart from setups: a member's browser asks again while a setup is on its way */
+  appliesPerIp: number
 }
 
 /**
@@ -127,6 +129,7 @@ export const DEFAULT_LIMITS: Limits = {
   waitingPerSafe: 4,
   setupsPerIp: 6,
   adminOpsPerIp: 12,
+  appliesPerIp: 12,
 }
 
 export const DEFAULT_SETUP: SetupTerms = { perDay: 20, perSafePerDay: 3, renewWithin: 32, minSafeBalance: 10n ** 15n, maxGas: 3_000_000n, maxOperations: 4 }

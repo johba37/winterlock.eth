@@ -268,9 +268,10 @@ export class Sender {
     this.refuse(rec, why ? `${why}, and the Safe's nonce ${rec.tx.nonce} went to another transaction` : `the Safe's nonce ${rec.tx.nonce} went to another transaction`)
   }
 
-  /** The Safe's debt for setups, paid by `rec`'s refund. */
+  /** The setups `rec`'s refund paid for: the Safe's, and its owners' operations sent alone. */
   private settle(rec: Record) {
-    if (rec.debt > 0n) this.r.store.settleDebt(rec.chain, rec.safe, rec.id, this.o.now())
+    if (rec.debtSetups.length) this.r.store.settleSetups(rec.debtSetups, rec.id, this.o.now())
+    else if (rec.debt > 0n) this.r.store.settleDebt(rec.chain, rec.safe, rec.id, this.o.now())
   }
 
   // --- setups ---

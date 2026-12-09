@@ -109,7 +109,7 @@ describe.skipIf(!FORK || !AdminMember.available())('setups on a fork of Sepolia'
     expect(isAdminOwnerCode(await chain.client.getCode({ address: m.owner }))).toBe(true)
     const receipt = await chain.client.getTransactionReceipt({ hash: done.txHashes.at(-1)! })
     console.log(`setup (create, setSlot, enroll at height 4): ${receipt.gasUsed} gas; owner code ${OWNER_CODE}`)
-    expect(r.store.debtOf(chainId, safe)).toBe(done.gasCost)
+    expect(r.store.debtFor(chainId, safe, []).wei).toBe(done.gasCost)
 
     // the next transaction through the relayer: the quote adds the debt, the refund pays it
     const q = await quote(r, { chainId, safe, to: RECIPIENT, value: '1000', currency: 'ETH' })
@@ -118,7 +118,7 @@ describe.skipIf(!FORK || !AdminMember.available())('setups on a fork of Sepolia'
     const signatures = pack([{ owner: m.owner, data: m.sign(chainId, safe, tx), contract: true }])
     // a transaction quoted without the debt is refused at hand-in
     const cheap = { ...tx, baseGas: tx.baseGas - BigInt(q.debt) }
-    await expect(handIn(r, { chainId, safe, safeTx: p.safeTxJson(cheap), signatures: pack([{ owner: m.owner, data: m.sign(chainId, safe, cheap), contract: true }]) })).rejects.toThrow(/setup, which the relayer paid for/)
+    await expect(handIn(r, { chainId, safe, safeTx: p.safeTxJson(cheap), signatures: pack([{ owner: m.owner, data: m.sign(chainId, safe, cheap), contract: true }]) })).rejects.toThrow(/setups it paid for/)
     const t = await handIn(r, { chainId, safe, safeTx: q.safeTx, signatures })
     expect(t.debt).toBe(done.gasCost)
     for (let i = 0; i < 6 && r.store.get(t.id)!.status !== 'included'; i++) await sender.tick()
@@ -126,7 +126,7 @@ describe.skipIf(!FORK || !AdminMember.available())('setups on a fork of Sepolia'
     expect(paid.status, paid.reason).toBe('included')
     expect(paid.callSuccess).toBe(true)
     expect(paid.payment!).toBeGreaterThanOrEqual(done.gasCost! + paid.gasCost!)
-    expect(r.store.debtOf(chainId, safe)).toBe(0n)
+    expect(r.store.debtFor(chainId, safe, []).wei).toBe(0n)
     expect(r.store.getSetup(rec.id)!.paidBy).toBe(t.id)
     const used = (await chain.client.getTransactionReceipt({ hash: paid.txHash! })).gasUsed
     console.log(`AdminOwner transfer at height 4: quoted ${q.estimate.gas} gas, used ${used}`)
@@ -139,8 +139,8 @@ describe.skipIf(!FORK || !AdminMember.available())('setups on a fork of Sepolia'
     const done2 = r.store.getSetup(second.id)!
     expect(done2.status, done2.reason).toBe('included')
     console.log(`a second Safe's setup (enroll only): ${(await chain.client.getTransactionReceipt({ hash: done2.txHashes.at(-1)! })).gasUsed} gas`)
-    expect(r.store.debtOf(chainId, other)).toBe(done2.gasCost)
-    expect(r.store.debtOf(chainId, safe)).toBe(0n)
+    expect(r.store.debtFor(chainId, other, []).wei).toBe(done2.gasCost)
+    expect(r.store.debtFor(chainId, safe, []).wei).toBe(0n)
   }, 600_000)
 
   it('creates a funded Safe and its owner in one transaction, and the Safe’s first transaction pays for both', async () => {
@@ -168,7 +168,7 @@ describe.skipIf(!FORK || !AdminMember.available())('setups on a fork of Sepolia'
     expect(await read('VERSION')).toBe('1.4.1')
     expect(isAdminOwnerCode(await chain.client.getCode({ address: m.owner }))).toBe(true)
     expect(readTree(BigInt((await chain.client.getStorageAt({ address: m.owner, slot: treeWord(safe, m.slot) }))!))).toMatchObject({ setting: 1, start: 0n, height: 4 })
-    expect(r.store.debtOf(chainId, safe)).toBe(done.gasCost)
+    expect(r.store.debtFor(chainId, safe, []).wei).toBe(done.gasCost)
     // asked again with the creation: the same setup; and once the Safe exists, its parameters are only read past
     expect((await setup(r, req)).id).toBe(rec.id)
 
@@ -181,7 +181,7 @@ describe.skipIf(!FORK || !AdminMember.available())('setups on a fork of Sepolia'
     expect(paid.status, paid.reason).toBe('included')
     expect(paid.callSuccess).toBe(true)
     expect(paid.payment!).toBeGreaterThanOrEqual(done.gasCost! + paid.gasCost!)
-    expect(r.store.debtOf(chainId, safe)).toBe(0n)
+    expect(r.store.debtFor(chainId, safe, []).wei).toBe(0n)
     expect(await read('nonce')).toBe(1n)
   }, 600_000)
 
@@ -238,7 +238,7 @@ describe.skipIf(!FORK || !AdminMember.available())('setups on a fork of Sepolia'
     const word = BigInt((await chain.client.getStorageAt({ address: m.owner, slot: treeWord(safe, m.slot) }))!)
     expect(readTree(word)).toMatchObject({ setting: 1, start: 1n, height: 4, end: 9n })
     // both are this Safe's debt
-    expect(r.store.debtOf(chainId, safe)).toBe(r.store.getSetup(first.id)!.gasCost! + r.store.getSetup(renewed.id)!.gasCost!)
+    expect(r.store.debtFor(chainId, safe, []).wei).toBe(r.store.getSetup(first.id)!.gasCost! + r.store.getSetup(renewed.id)!.gasCost!)
 
     // a limit per Safe: two members of one Safe, one setup a day for it
     const a = new AdminMember()

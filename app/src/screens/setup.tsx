@@ -21,15 +21,17 @@ import { ADMIN_LEVEL } from '../board/client'
 import { type MemberSession, memberSession } from '../core/client'
 import { choosePort, serialSupported } from '../board/serial'
 import { link, useLink } from '../board/link'
-import { type AnswerCall, type AnswerRead, type AnswerReader as Reader, AnswerReader, addressParts, answers, boardAnswer, readAdminKey, requestCbor, requestText } from '../lib/admin'
-import { type PairingPlan, planPairing, readOwner, sameKey, withRelayerOps } from '../lib/admin-chain'
+import { type AnswerCall, addressParts, readAdminKey, requestText } from '../lib/admin'
+import { type PairingPlan, type SlotView, SlotsFull, ownerSlots, planPairing, readOwner, withRelayerOps } from '../lib/admin-chain'
+import { applyEverywhere } from '../lib/admin-apply'
 import { ctxFor, short } from '../lib/chain'
 import { persist } from '../lib/platform'
 import { enabledChains } from '../lib/chains'
 import { ADMIN_KEYS, type AdminDevice, type AdminDeviceRecord, type Hex, type KeyRef, type OpRecord, ops, putOp, putSetting, setting, writeStrict } from '../lib/db'
 import { RelayerError, handInOps, relayerOps, relayerUrl } from '../lib/relayer'
-import { ErrorLine, Panel, Progress, Qr, Screen, go, useAction } from '../ui'
+import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { CodeReader } from './reader'
+import { SignOperation, StopsSigning } from './admin-sign'
 
 const PENDING = 'adminSetup'
 
@@ -44,6 +46,8 @@ interface PendingSetup {
   number?: number
   slot?: number
   signer?: KeyRef
+  /** the slot whose key this browser's replaces, picked when every slot held a key (#39) */
+  replaces?: { slot: number; setting: number }
 }
 
 async function pending(db: IDBDatabase): Promise<PendingSetup | undefined> {
@@ -466,8 +470,9 @@ function BoardKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex }): void }
 
 /** The pairing's number and slot (`planPairing`): this owner's list, with the operations its other
  * browsers handed to the relayer (#28), and its state on each chain. A relayer that doesn't answer
- * leaves this browser's list as it is: `unread` says why, and the screen says so. */
-async function plan(env: ReturnType<typeof useApp>['env'], p: PendingSetup): Promise<PairingPlan & { unread?: string }> {
+ * leaves this browser's list as it is: `unread` says why, and the screen says so. Every slot full
+ * and none to replace: the slots, for the member to pick one to replace. */
+async function plan(env: ReturnType<typeof useApp>['env'], p: PendingSetup): Promise<(PairingPlan & { unread?: string }) | { full: SlotView[] }> {
   const url = await relayerUrl(env.db)
   const [states, remote] = await Promise.all([
     Promise.all(enabledChains().map(async (c) => readOwner(await ctxFor(env.db, c.id), env.core, p.owner!))),
@@ -478,7 +483,12 @@ async function plan(env: ReturnType<typeof useApp>['env'], p: PendingSetup): Pro
   ])
   const local = await ops(env.db, p.owner!)
   const list = remote instanceof Error ? local : withRelayerOps(local, p.owner!, remote)
-  return { ...planPairing(list, p.device!.publicKey, p.firstAdmin!, states), ...(remote instanceof Error ? { unread: remote.message } : {}) }
+  try {
+    return { ...planPairing(list, p.device!.publicKey, p.firstAdmin!, states, p.replaces?.slot), ...(remote instanceof Error ? { unread: remote.message } : {}) }
+  } catch (e) {
+    if (e instanceof SlotsFull) return { full: ownerSlots(list, states) }
+    throw e
+  }
 }
 
 export function PairDevice() {
@@ -487,40 +497,44 @@ export function PairDevice() {
   const [p, setP] = useState<PendingSetup | null>(null)
   const [op, setOp] = useState<OpRecord | null>(null)
   const [code, setCode] = useState<string | null>(null)
-  const [reader, setReader] = useState<Reader | null>(null)
-  const [progress, setProgress] = useState<string | undefined>()
-  const [answerError, setAnswerError] = useState<string | null>(null)
   /** the relayer's list wasn't read (why), or another browser's operation holds this number there */
   const [unread, setUnread] = useState<string | null>(null)
   const [clash, setClash] = useState<string | null>(null)
+  /** every slot holds a key: the member picks one to replace */
+  const [full, setFull] = useState<SlotView[] | null>(null)
 
   useEffect(() => {
     start()
   }, [])
 
-  function start() {
+  /** Plans the pairing and shows its request; `replace`: the slot the member picked to replace. */
+  function start(replace?: SlotView) {
     setClash(null)
     setOp(null)
     setP(null)
     setCode(null)
-    setReader(null)
-    setProgress(undefined)
-    setAnswerError(null)
+    setFull(null)
     act.run(async (step) => {
       let cur = await pending(env.db)
       if (!cur?.owner) {
         go('/setup')
         return
       }
+      if (replace) cur = { ...cur, replaces: { slot: replace.slot, setting: replace.setting } }
       if (!cur.device) {
         const seed = crypto.getRandomValues(new Uint8Array(32))
         const k = await env.core.call<{ publicKey: Uint8Array; keptLeaves: Uint8Array }>('newDeviceKey', { seed }, (done, total) => step('Making this browser’s key', { done, total }))
         cur = { ...cur, device: { seed: bytesToHex(seed) as Hex, publicKey: bytesToHex(k.publicKey) as Hex, keptLeaves: bytesToHex(k.keptLeaves) as Hex } }
         seed.fill(0)
-        await putSetting(env.db, PENDING, cur)
       }
+      await putSetting(env.db, PENDING, cur)
       step('Reading your owner on each chain, and its operations at the relayer')
-      const { unread: why, ...pl } = await plan(env, cur)
+      const planned = await plan(env, cur)
+      if ('full' in planned) {
+        setFull(planned.full)
+        return
+      }
+      const { unread: why, ...pl } = planned
       setUnread(why ?? null)
       cur = { ...cur, ...pl }
       await putSetting(env.db, PENDING, cur)
@@ -539,32 +553,20 @@ export function PairDevice() {
       })
       setOp(rec)
       setCode(await env.core.call<string>('adminCheckCode', { owner: hexToBytes(cur.owner!), slot: pl.slot, key: hexToBytes(cur.device!.publicKey) }))
-      setReader(await AnswerReader.start())
       setP(cur)
     })
   }
 
-  function onText(text: string): boolean {
-    if (!/^ur:winterlock-admin-signature\//i.test(text.trim())) throw new Error('That isn’t the admin app’s answer: it shows an animated code after you sign.')
-    const r = reader!.take(text)
-    setProgress(r.done ? 'All parts are in.' : `${r.have} of ${r.of || '?'} parts`)
-    if (!r.done) return false
-    finish().catch((e) => setAnswerError(short(e)))
-    return true
-  }
-
-  async function finish(got: { read: AnswerRead; call: AnswerCall } = { read: reader!.read(), call: reader!.call() }) {
-    setAnswerError(null)
-    const { read, call } = got
-    const wrong = answers(read, p!.owner!, op!.number, op!.op)
-    if (wrong) throw new Error(wrong)
-    if (!sameKey(call.signer, p!.signer)) throw new Error('This answer is signed by another admin key than your owner’s: other words?')
+  async function finish(call: AnswerCall, step: (what: string) => void) {
     await putOp(env.db, { ...op!, signer: call.signer, call: call.call, at: Date.now() })
     // to the relayer at once, where this owner's other browsers read it before they pick a number
     // (#28). Another operation there under this number was handed in first: this one is never used.
     // Any other refusal, or no answer: the first join hands it to the relayer with its setup.
+    const url = await relayerUrl(env.db)
+    let handedIn = false
     try {
-      await handInOps(await relayerUrl(env.db), { chainId: enabledChains()[0].id, firstAdmin: p!.firstAdmin!, operations: [{ number: op!.number, call: call.call }] })
+      await handInOps(url, { chainId: enabledChains()[0].id, firstAdmin: p!.firstAdmin!, operations: [{ number: op!.number, call: call.call }] })
+      handedIn = true
     } catch (e) {
       if (e instanceof RelayerError && e.status === 409) {
         setClash(
@@ -572,6 +574,12 @@ export function PairDevice() {
         )
         return
       }
+    }
+    // a key replaced (#39): it stops signing only once each chain has applied this operation, so
+    // the relayer sends it now on every chain where the owner is; the home screen shows how far
+    if (p!.replaces && handedIn) {
+      step('The relayer sends it on each chain where your owner is')
+      await applyEverywhere(env, getAddress(p!.owner!), op!.number).catch(() => {})
     }
     const dev: AdminDeviceRecord = {
       id: 'this',
@@ -594,94 +602,58 @@ export function PairDevice() {
     go('/')
   }
 
-  const here = useAction()
-  /** The admin key in this browser signs the request, in a member session that ends at once; its
-   * answer is read and checked as the board's is. */
-  async function signHere() {
-    await here.run(async (step) => {
-      if (!p!.adminSeed) throw new Error('This setup has no admin key in this browser: start it again.')
-      step('Signing with your admin key')
-      const s = memberSession()
-      let cbor: Uint8Array
-      try {
-        await s.call('fromAdminSeed', { seed: hexToBytes(p!.adminSeed) })
-        cbor = await s.call<Uint8Array>('adminSign', { request: await requestCbor(op!.request) })
-      } finally {
-        s.end()
-      }
-      await finish(await boardAnswer(cbor))
-    })
-  }
-  const board = useAction()
-  async function signOnBoard() {
-    await board.run(async (step, signal) => {
-      step(`Check on the board: operation ${op!.number}, slot ${p!.slot}, and the check code below. Then hold both buttons`)
-      // the board's refusals come as it says them (BoardError)
-      const cbor = await link.need().adminSign(await requestCbor(op!.request), { signal })
-      await finish(await boardAnswer(cbor))
-    })
-  }
-
   return (
     <Screen title="Pair this browser" back="/setup/key" testid="setup-pair">
       <Progress step={act.step} started={act.started} />
       <ErrorLine error={act.error} />
-      {p && op && !clash && p.adminDevice === 'board' && (
-        <Panel title={`Operation ${op.number}: slot ${p.slot} holds this browser’s key`} testid="board-sign-panel">
+      {full && (
+        <Panel title="All three slots hold keys" tone="warn" testid="slots-full">
           <p>
-            The board shows the operation and these words for this browser’s key. <strong>Check that they are the same:</strong>
+            Your owner has three slots for browsers’ keys, and each holds one. If one of them is a browser you lost or no longer use, this browser’s key can take its place. Each browser of yours shows its slot on its home screen.
           </p>
-          <p class="check-code" data-testid="check-code">
-            {code}
-          </p>
-          <ErrorLine error={board.error} />
-          {board.busy ? (
-            <Progress step={board.step} started={board.started} onCancel={board.cancel} />
-          ) : (
-            <button type="button" data-testid="board-sign" onClick={signOnBoard}>
-              Sign it on the board
-            </button>
-          )}
+          <StopsSigning />
+          <div class="actions">
+            {full.map((s) => (
+              <button type="button" class="secondary" key={s.slot} data-testid={`replace-slot-${s.slot}`} onClick={() => start(s)}>
+                Replace the key in slot {s.slot}
+                {s.setting ? ` (operation ${s.setting})` : ''}
+              </button>
+            ))}
+          </div>
         </Panel>
       )}
-      {p && op && !clash && p.adminDevice === 'browser' && (
-        <Panel title={`Operation ${op.number}: slot ${p.slot} holds this browser’s key`} testid="browser-sign-panel">
-          <p>Your admin key in this browser signs this operation, and nothing else: it puts this browser’s key into slot {p.slot} of your owner:</p>
-          <OwnerAddress address={p.owner!} testid="browser-sign-owner" />
-          <p class="muted small">An admin operation counts on every chain where your owner is; this one has number {op.number}.</p>
-          <ErrorLine error={here.error} />
-          {here.busy ? (
-            <Progress step={here.step} started={here.started} />
-          ) : (
-            <button type="button" data-testid="browser-sign" onClick={signHere}>
-              Sign it with my admin key
-            </button>
-          )}
-        </Panel>
+      {p && op && !clash && (
+        <SignOperation
+          key={op.number}
+          owner={p.owner!}
+          op={op}
+          signer={p.signer!}
+          adminDevice={p.adminDevice}
+          adminSeed={p.adminSeed}
+          title={`Operation ${op.number}: slot ${p.slot} holds this browser’s key`}
+          what={
+            <>
+              <p>Your admin key in this browser signs this operation, and nothing else: it puts this browser’s key into slot {p.slot} of your owner:</p>
+              <OwnerAddress address={p.owner!} testid="browser-sign-owner" />
+              <p class="muted small">An admin operation counts on every chain where your owner is; this one has number {op.number}.</p>
+            </>
+          }
+          code={code}
+          codeFor="this browser’s key"
+          boardCheck={`Check on the board: operation ${op.number}, slot ${p.slot}, and the check code below. Then hold both buttons`}
+          onSigned={finish}
+        />
       )}
-      {p && op && !clash && p.adminDevice === 'phone' && (
-        <>
-          <Panel title={`Operation ${op.number}: slot ${p.slot} holds this browser’s key`}>
-            <p>Open “Sign a request” in the admin app and scan this code.</p>
-            <div class="qr-box" data-testid="request-qr" data-value={op.request}>
-              <Qr text={op.request} size={260} />
-            </div>
-            <p>
-              The phone shows these words for this browser’s key. <strong>Check that they are the same:</strong>
-            </p>
-            <p class="check-code" data-testid="check-code">
-              {code}
-            </p>
-            <p class="muted small">Then sign on the phone. It shows an animated code: read it here.</p>
-          </Panel>
-          <CodeReader what="its animated answer" onText={onText} progress={progress} testid="answer-reader" />
-          <ErrorLine error={answerError} />
-        </>
+      {p && op && !clash && p.replaces && (
+        <Panel tone="warn" testid="pair-replaces">
+          <p>This browser’s key takes the place of the key in slot {p.slot}.</p>
+          <StopsSigning />
+        </Panel>
       )}
       {clash && (
         <Panel title="Pair this browser again" testid="pair-clash">
           <p>{clash}</p>
-          <button type="button" data-testid="pair-again" onClick={start}>
+          <button type="button" data-testid="pair-again" onClick={() => start()}>
             Pair again
           </button>
         </Panel>
