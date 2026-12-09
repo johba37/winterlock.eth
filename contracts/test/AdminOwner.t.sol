@@ -215,54 +215,137 @@ contract AdminOwnerTest is AdminOwnerBase {
         assertEq(CombinedOwnerDeployment.predictWotsVerifierD6(), WOTS_D6);
     }
 
-    /// The admin digests as the core computes them (core/src/admin.rs on branch android-admin): three vectors, which
-    /// the helpers here reproduce. The other tests show that the owner accepts signatures of the helpers' digests.
-    function test_digestVectors() public pure {
-        IAdminOwner o = IAdminOwner(0x1111111111111111111111111111111111111111);
-        address v = 0x065259C4799A415065184B1e4d622517859A2adf;
-        bytes32 k = 0xabababababababababababababababababababababababababababababababab;
-        assertEq(_slotDigest(o, 7, 2, v, k), 0xa1cc14c070d0a95cd83f3ed8abcabb60415c406bba3e63808e3cd0fe94827c37);
-        assertEq(
-            _slotDigest(o, 8, 3, address(0), 0), 0x3bdbb1031f94352c20433efa45c48299bf0804c2665a82512191526bcd8afb75
-        );
-        assertEq(
-            _updateDigest(o, type(uint64).max, v, k, true),
-            0xf38a9d018ba486d864b2b32b23147ad0bb4044f7e6cd64fa798fed8ab3a5f5f8
+    /// The shared vectors in core/tests/vectors/admin_owner.json: what the keys sign, a tree's public seed, and Safe's
+    /// hashes. Their values are the definitions the bytecode proof states (formal/owner-evm/OwnerEvm/Spec.lean: digest,
+    /// seed, safeTxHash, safeMessageHash), checked against those by formal/owner-evm/test/vectors.lean; the Rust core
+    /// reads the same file. The helpers here reproduce every value, and the other tests show that the owner accepts
+    /// signatures of the helpers' digests.
+    string internal constant VECTORS = "../core/tests/vectors/admin_owner.json";
+
+    function test_digestVectors() public view {
+        string memory json = vm.readFile(VECTORS);
+        uint256 n;
+        for (; vm.keyExistsJson(json, _item("admin", n)); n++) {
+            _checkAdmin(json, string.concat(_item("admin", n), "."));
+        }
+        assertEq(n, 5);
+    }
+
+    function test_deviceVectors() public view {
+        string memory json = vm.readFile(VECTORS);
+        uint256 n;
+        for (n = 0; vm.keyExistsJson(json, _item("trees", n)); n++) {
+            _checkTree(json, string.concat(_item("trees", n), "."));
+        }
+        assertEq(n, 2);
+        for (n = 0; vm.keyExistsJson(json, _item("messages", n)); n++) {
+            _checkMessage(json, string.concat(_item("messages", n), "."));
+        }
+        assertEq(n, 2);
+        for (n = 0; vm.keyExistsJson(json, _item("safe_txs", n)); n++) {
+            _checkSafeTx(json, string.concat(_item("safe_txs", n), "."));
+        }
+        assertEq(n, 1);
+        for (n = 0; vm.keyExistsJson(json, _item("safe_messages", n)); n++) {
+            string memory at = string.concat(_item("safe_messages", n), ".");
+            assertEq(
+                _safeMessageHashOn(
+                    _uint(json, at, "chain"), _address(json, at, "safe"), _word(json, at, "message_hash")
+                ),
+                _word(json, at, "hash")
+            );
+        }
+        assertEq(n, 1);
+    }
+
+    function _item(string memory list, uint256 i) internal pure returns (string memory) {
+        return string.concat(".", list, "[", vm.toString(i), "]");
+    }
+
+    function _uint(string memory json, string memory at, string memory k) internal pure returns (uint256) {
+        return vm.parseJsonUint(json, string.concat(at, k));
+    }
+
+    function _address(string memory json, string memory at, string memory k) internal pure returns (address) {
+        return vm.parseJsonAddress(json, string.concat(at, k));
+    }
+
+    function _word(string memory json, string memory at, string memory k) internal pure returns (bytes32) {
+        return vm.parseJsonBytes32(json, string.concat(at, k));
+    }
+
+    function _checkAdmin(string memory json, string memory at) internal pure {
+        IAdminOwner o = IAdminOwner(_address(json, at, "owner"));
+        uint256 number = _uint(json, at, "number");
+        address v = _address(json, at, "verifier");
+        bytes32 k = _word(json, at, "key");
+        bytes32 d = _word(json, at, "digest");
+        if (keccak256(bytes(vm.parseJsonString(json, string.concat(at, "op")))) == keccak256("set")) {
+            assertEq(_slotDigest(o, number, _uint(json, at, "slot"), v, k), d);
+        } else {
+            assertEq(_updateDigest(o, number, v, k, vm.parseJsonBool(json, string.concat(at, "reset"))), d);
+        }
+    }
+
+    function _checkTree(string memory json, string memory at) internal pure {
+        assertEq(_treeDigestAt(json, at), _word(json, at, "digest"));
+        assertEq(uint256(_seedAt(json, at)), _uint(json, at, "seed"));
+    }
+
+    function _treeDigestAt(string memory json, string memory at) internal pure returns (bytes32) {
+        return _treeDigestOn(
+            _uint(json, at, "chain"),
+            IAdminOwner(_address(json, at, "owner")),
+            _address(json, at, "safe"),
+            _uint(json, at, "slot"),
+            _uint(json, at, "setting"),
+            _word(json, at, "root"),
+            _uint(json, at, "height"),
+            _uint(json, at, "start")
         );
     }
 
-    /// The device side on Sepolia's chain id: the tree and message digests, a tree's public seed, Safe's hashes of a
-    /// transaction and of a message. The expected values are the definitions the bytecode proof states
-    /// (formal/owner-evm/OwnerEvm/Spec.lean: digest, seed, safeTxHash, safeMessageHash) evaluated in Lean, which also
-    /// give the three admin vectors above. The helpers the other tests sign with agree with them.
-    function test_deviceVectors() public {
-        vm.chainId(11155111);
-        IAdminOwner o = IAdminOwner(0x9d43dD3A6D95051Ef60A487238E16609de191866);
-        address safe = 0x2222222222222222222222222222222222222222;
-        bytes32 root = 0x0123456789abcdef0123456789abcdef0123456789abcdef0000000000000000;
-        bytes32 m = 0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd;
-        // slot 2, setting 7, height 4, first nonce 5
-        assertEq(
-            _treeDigest(o, safe, 2, 7, root, 4, 5), 0xcb10659b5953914b093c5cfac1d9f3e73f68faec2a8b60edb72a058a444475f4
+    function _seedAt(string memory json, string memory at) internal pure returns (uint128) {
+        return _seedOn(
+            _uint(json, at, "chain"),
+            IAdminOwner(_address(json, at, "owner")),
+            _address(json, at, "safe"),
+            _uint(json, at, "slot"),
+            _uint(json, at, "setting"),
+            _uint(json, at, "start")
         );
-        assertEq(_seed(o, safe, 2, 7, 5), 0xb7fdf0cf91c1526c1d7ca79765da65ed);
-        // slot 1, setting 3, the message hash m
-        assertEq(_messageDigest(o, safe, 1, 3, m), 0x2dc568bfa4814851d52e1682347999365715191e66974a57ab4b9d2ed94ab20e);
-        // 0.001 ETH to 0x3333…3333, no data, nonce 6: one-time key (6 - 5) * 2 + which of the tree above
+    }
+
+    function _checkMessage(string memory json, string memory at) internal pure {
+        assertEq(
+            _messageDigestOn(
+                _uint(json, at, "chain"),
+                IAdminOwner(_address(json, at, "owner")),
+                _address(json, at, "safe"),
+                _uint(json, at, "slot"),
+                _uint(json, at, "setting"),
+                _word(json, at, "hash")
+            ),
+            _word(json, at, "digest")
+        );
+    }
+
+    function _checkSafeTx(string memory json, string memory at) internal pure {
+        string memory tx_ = string.concat(at, "tx.");
         SafeTx memory t = SafeTx({
-            to: 0x3333333333333333333333333333333333333333,
-            value: 1e15,
-            data: "",
-            operation: 0,
-            safeTxGas: 0,
-            baseGas: 0,
-            gasPrice: 0,
-            gasToken: address(0),
-            refundReceiver: address(0),
-            nonce: 6
+            to: _address(json, tx_, "to"),
+            value: _uint(json, tx_, "value"),
+            data: vm.parseJsonBytes(json, string.concat(tx_, "data")),
+            // forge-lint: disable-next-line(unsafe-typecast)
+            operation: uint8(_uint(json, tx_, "operation")),
+            safeTxGas: _uint(json, tx_, "safe_tx_gas"),
+            baseGas: _uint(json, tx_, "base_gas"),
+            gasPrice: _uint(json, tx_, "gas_price"),
+            gasToken: _address(json, tx_, "gas_token"),
+            refundReceiver: _address(json, tx_, "refund_receiver"),
+            nonce: _uint(json, tx_, "nonce")
         });
-        assertEq(_safeTxHash(safe, t), 0x87e5fc2e9b29bb2457de452c5eaf43caea7cc944b166cc2db4a63d635dd6867c);
-        assertEq(_safeMessageHash(safe, m), 0xaf93009ae05f61fe9ad225d5455b37b13c2fcc001163c683d768335191639c3d);
+        assertEq(_safeTxHashOn(_uint(json, at, "chain"), _address(json, at, "safe"), t), _word(json, at, "hash"));
     }
 
     // --- the model's example run (formal/owner/Owner/Example.lean), with operation numbers from 1 ---

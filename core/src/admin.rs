@@ -690,15 +690,6 @@ mod tests {
         assert_eq!(VERIFIER_F, V);
     }
 
-    #[test]
-    fn digests_are_abi_encodes() {
-        // Foundry's cast: keccak(abi-encode("f(bytes32,address,uint64,uint8,address,bytes32)", ...))
-        let k = KeyRef { verifier: V, key: [0xab; 32] };
-        assert_eq!(digest(&OWNER, 7, &Op::Set { slot: 2, key: k }), h32("a1cc14c070d0a95cd83f3ed8abcabb60415c406bba3e63808e3cd0fe94827c37"));
-        assert_eq!(digest(&OWNER, 8, &Op::Set { slot: 3, key: KeyRef::NONE }), h32("3bdbb1031f94352c20433efa45c48299bf0804c2665a82512191526bcd8afb75"));
-        assert_eq!(digest(&OWNER, u64::MAX, &Op::Update { key: k, reset: true }), h32("f38a9d018ba486d864b2b32b23147ad0bb4044f7e6cd64fa798fed8ab3a5f5f8"));
-    }
-
     /// AdminOwner's test_addressVector (formal-owner 8ec1cfc), and Foundry's cast create2 with the
     /// 128 bytes written out by hand
     #[test]

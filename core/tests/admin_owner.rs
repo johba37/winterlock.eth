@@ -7,10 +7,11 @@ mod common;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_test::wasm_bindgen_test as test;
 
+use winterlock_core::admin::{self, KeyRef, Op};
 use winterlock_core::admin_owner::{self as ao, TreePlace};
 use winterlock_core::derive::erc8499;
 use winterlock_core::hex::h20;
-use winterlock_core::keccak::keccak256;
+use winterlock_core::keccak::{keccak256, keccak256_parts};
 use winterlock_core::keylog::{self, MemoryLog, TreeRef};
 use winterlock_core::safe::{self, Operation, SafeTx};
 use winterlock_core::stateless::KeyType;
@@ -122,4 +123,56 @@ fn enrolment_and_messages() {
     let smh = safe::safe_message_hash(CHAIN, &SAFE, &message);
     assert!(KeyType::LeanSphincsF.verify(&key, &ao::message_digest(CHAIN, &OWNER, &SAFE, 1, 3, &smh).unwrap(), &data[128..]));
     assert!(ao::sign_message(&k, CHAIN, &OWNER, &SAFE, 1, 0, &message).is_err(), "an empty slot signs nothing");
+}
+
+/// core/tests/vectors/admin_owner.json: what the admin key and a slot's key sign, a tree's seed, and
+/// Safe's hashes. Its values are the definitions the owner's bytecode proof states
+/// (formal/owner-evm/OwnerEvm/Spec.lean), checked there by formal/owner-evm/test/vectors.lean; the
+/// contract's tests read the same file.
+#[test]
+fn the_proofs_vectors() {
+    use common::{address, arr, bytes, str_, uint};
+    let v = common::load(common::ADMIN_OWNER);
+    let list = |k: &str| v[k].as_array().expect("a list").clone();
+    let (admins, trees, messages) = (list("admin"), list("trees"), list("messages"));
+    let (txs, safe_messages) = (list("safe_txs"), list("safe_messages"));
+    assert_eq!([admins.len(), trees.len(), messages.len(), txs.len(), safe_messages.len()], [5, 2, 2, 1, 1]);
+
+    for c in &admins {
+        let key = KeyRef { verifier: address(&c["verifier"]), key: arr(&c["key"]) };
+        let op = match str_(&c["op"]) {
+            "set" => Op::Set { slot: uint(&c["slot"]) as u8, key },
+            "update" => Op::Update { key, reset: c["reset"].as_bool().expect("a boolean") },
+            o => panic!("op {o}"),
+        };
+        assert_eq!(admin::digest(&address(&c["owner"]), uint(&c["number"]), &op), arr::<32>(&c["digest"]), "{c}");
+    }
+    for c in &trees {
+        let at = TreePlace {
+            chain: uint(&c["chain"]),
+            owner: address(&c["owner"]),
+            safe: address(&c["safe"]),
+            slot: uint(&c["slot"]) as u8,
+            setting: uint(&c["setting"]) as u32,
+            start: uint(&c["start"]),
+        };
+        // a root is 24 bytes, the high bytes of its word
+        let word: [u8; 32] = arr(&c["root"]);
+        assert_eq!(word[24..], [0; 8], "{c}");
+        let root: wots::Value = word[..24].try_into().unwrap();
+        assert_eq!(ao::tree_digest(&at, &root, uint(&c["height"]) as u32).unwrap(), arr::<32>(&c["digest"]), "{c}");
+        assert_eq!(ao::tree_seed(&at)[..], bytes(&c["seed"])[..], "{c}");
+    }
+    for c in &messages {
+        let d = ao::message_digest(uint(&c["chain"]), &address(&c["owner"]), &address(&c["safe"]), uint(&c["slot"]) as u8, uint(&c["setting"]) as u32, &arr(&c["hash"]));
+        assert_eq!(d.unwrap(), arr::<32>(&c["digest"]), "{c}");
+    }
+    for c in &txs {
+        assert_eq!(common::safe_tx(&c["tx"]).hash(uint(&c["chain"]), &address(&c["safe"])), arr::<32>(&c["hash"]), "{c}");
+    }
+    for c in &safe_messages {
+        let m: [u8; 32] = arr(&c["message_hash"]);
+        let h = safe::eip712(uint(&c["chain"]), &address(&c["safe"]), &keccak256_parts(&[&safe::SAFE_MSG_TYPEHASH, &m]));
+        assert_eq!(h, arr::<32>(&c["hash"]), "{c}");
+    }
 }

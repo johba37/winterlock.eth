@@ -66,7 +66,9 @@ number already given out (from 1 up to the counter), and a stored tree's setting
 
 - **A signed message is its fields.** The contract will hash the fields under one tag per kind of message. The model
   uses the fields themselves (`Signed`), so two messages are equal only if every field is. For the contract this
-  becomes two obligations: the encoding is injective, and the hash has no known collisions.
+  becomes two obligations: the encoding is injective, and the hash has no known collisions. The first is proved for
+  the encoding the bytecode proof states (`../owner-evm/OwnerEvm/Encoding.lean`, `encode_inj`); the second is
+  assumed.
 - **Verifiers' answers do not change** (`World`): a verifier is code without storage. What a verifier accepts is not
   modelled here; `formal/wots-evm` and `formal/lsf-evm` are about that.
 - **The admin key signs at most one operation per number.** Nothing here needs it on one chain. Across chains it

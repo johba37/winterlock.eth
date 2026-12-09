@@ -1,0 +1,123 @@
+{
+  "note": "AdminOwner's encodings: what its keys sign (digest), a tree's public seed, and Safe's hashes as the owner computes them. The values are the definitions in formal/owner-evm/OwnerEvm/Spec.lean (digest, seed, safeTxHash, safeMessageHash), which the bytecode proof states; formal/owner-evm/test/vectors.lean checks every one against them. The Rust core (core/src/admin.rs, core/src/admin_owner.rs) and the contract's tests (contracts/test/AdminOwner.t.sol) read this file. Numbers are JSON numbers, and a Safe transaction's amounts decimal strings as in safe.json; addresses (EIP-55) and words are hex. An emptied slot is verifier 0 and key 0.",
+  "admin": [
+    {
+      "op": "set",
+      "owner": "0x1111111111111111111111111111111111111111",
+      "number": 7,
+      "slot": 2,
+      "verifier": "0x065259C4799A415065184B1e4d622517859A2adf",
+      "key": "0xabababababababababababababababababababababababababababababababab",
+      "digest": "0xa1cc14c070d0a95cd83f3ed8abcabb60415c406bba3e63808e3cd0fe94827c37"
+    },
+    {
+      "op": "set",
+      "owner": "0x1111111111111111111111111111111111111111",
+      "number": 8,
+      "slot": 3,
+      "verifier": "0x0000000000000000000000000000000000000000",
+      "key": "0x0000000000000000000000000000000000000000000000000000000000000000",
+      "digest": "0x3bdbb1031f94352c20433efa45c48299bf0804c2665a82512191526bcd8afb75"
+    },
+    {
+      "op": "set",
+      "owner": "0xFFfFfFffFFfffFFfFFfFFFFFffFFFffffFfFFFfF",
+      "number": 16777215,
+      "slot": 1,
+      "verifier": "0x0000000000000000000000000000000000000000",
+      "key": "0x0000000000000000000000000000000000000000000000000000000000000001",
+      "digest": "0xfd553ee04a60a922895e38a561cb9aeed283def55503434cf9c45902a5388351"
+    },
+    {
+      "op": "update",
+      "owner": "0x1111111111111111111111111111111111111111",
+      "number": 18446744073709551615,
+      "verifier": "0x065259C4799A415065184B1e4d622517859A2adf",
+      "key": "0xabababababababababababababababababababababababababababababababab",
+      "reset": true,
+      "digest": "0xf38a9d018ba486d864b2b32b23147ad0bb4044f7e6cd64fa798fed8ab3a5f5f8"
+    },
+    {
+      "op": "update",
+      "owner": "0x1111111111111111111111111111111111111111",
+      "number": 1,
+      "verifier": "0x065259C4799A415065184B1e4d622517859A2adf",
+      "key": "0xabababababababababababababababababababababababababababababababab",
+      "reset": false,
+      "digest": "0x8e9b39e375f2126f89e896a855789a933512311b13ac8bb1ce1cddda8cb5ca83"
+    }
+  ],
+  "trees": [
+    {
+      "chain": 11155111,
+      "owner": "0x9d43dD3A6D95051Ef60A487238E16609de191866",
+      "safe": "0x2222222222222222222222222222222222222222",
+      "slot": 2,
+      "setting": 7,
+      "root": "0x0123456789abcdef0123456789abcdef0123456789abcdef0000000000000000",
+      "height": 4,
+      "start": 5,
+      "digest": "0xcb10659b5953914b093c5cfac1d9f3e73f68faec2a8b60edb72a058a444475f4",
+      "seed": "0xb7fdf0cf91c1526c1d7ca79765da65ed"
+    },
+    {
+      "chain": 1,
+      "owner": "0xFFfFfFffFFfffFFfFFfFFFFFffFFFffffFfFFFfF",
+      "safe": "0xFFfFfFffFFfffFFfFFfFFFFFffFFFffffFfFFFfF",
+      "slot": 3,
+      "setting": 16777215,
+      "root": "0xffffffffffffffffffffffffffffffffffffffffffffffff0000000000000000",
+      "height": 40,
+      "start": 4294967295,
+      "digest": "0xd09a9f30dc76031c78d4a81e319f177dc64a8780829748f1ddf9ffa7d7b7ee1f",
+      "seed": "0xb3d6b25720a5fe9086d7be024e71416a"
+    }
+  ],
+  "messages": [
+    {
+      "chain": 11155111,
+      "owner": "0x9d43dD3A6D95051Ef60A487238E16609de191866",
+      "safe": "0x2222222222222222222222222222222222222222",
+      "slot": 1,
+      "setting": 3,
+      "hash": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "digest": "0x2dc568bfa4814851d52e1682347999365715191e66974a57ab4b9d2ed94ab20e"
+    },
+    {
+      "chain": 1,
+      "owner": "0xFFfFfFffFFfffFFfFFfFFFFFffFFFffffFfFFFfF",
+      "safe": "0xFFfFfFffFFfffFFfFFfFFFFFffFFFffffFfFFFfF",
+      "slot": 3,
+      "setting": 16777215,
+      "hash": "0xffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "digest": "0xc2a5dfda701d2d2840bc3e5c1bb81549309125c11ca34edb87697e40312ed7ce"
+    }
+  ],
+  "safe_txs": [
+    {
+      "chain": 11155111,
+      "safe": "0x2222222222222222222222222222222222222222",
+      "tx": {
+        "to": "0x3333333333333333333333333333333333333333",
+        "value": "1000000000000000",
+        "data": "0x",
+        "operation": 0,
+        "safe_tx_gas": "0",
+        "base_gas": "0",
+        "gas_price": "0",
+        "gas_token": "0x0000000000000000000000000000000000000000",
+        "refund_receiver": "0x0000000000000000000000000000000000000000",
+        "nonce": "6"
+      },
+      "hash": "0x87e5fc2e9b29bb2457de452c5eaf43caea7cc944b166cc2db4a63d635dd6867c"
+    }
+  ],
+  "safe_messages": [
+    {
+      "chain": 11155111,
+      "safe": "0x2222222222222222222222222222222222222222",
+      "message_hash": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
+      "hash": "0xaf93009ae05f61fe9ad225d5455b37b13c2fcc001163c683d768335191639c3d"
+    }
+  ]
+}

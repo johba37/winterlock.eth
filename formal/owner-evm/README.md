@@ -51,6 +51,28 @@ What is in the statement, in `OwnerEvm/Spec.lean`:
   It has this form because the EVM library states what a static call leaves unchanged for storage and for the
   code of accounts that have code, and `update` makes two such calls.
 
+## The encoding, and the shared vectors
+
+`OwnerEvm/Encoding.lean` proves that `digest` loses nothing before the hash. `digest m` is keccak256 of `encode m`:
+the tag of the message's kind, then its fields as 32-byte words (`digest_encode`).
+
+- `encode_inj`: two messages that *fit* have the same encoding only if they are the same message. A message fits
+  when every field is below 2²⁵⁶ and a slot's new key is not the zero key (`Fits`). Within a kind the fields decide
+  the message; across kinds the tags or the lengths differ.
+- `digest_collision`: so two different messages that fit, with one digest, are a keccak256 collision between their
+  two encodings.
+- `fits_set_code`, `fits_update_code`, `fits_tree_code`, `fits_message_code`: the messages the code hashes, in the
+  form the digest lemmas of `SetSlot.lean`, `Update.lean`, `Enroll.lean` and `Query.lean` give them, fit when the
+  code's inputs are words. The zero key is an empty slot there, never a key.
+- `encode_zero_key`, `encode_wraps`: without either condition the encoding is not injective.
+
+`test/vectors.lean` evaluates `digest`, `seed`, `safeTxHash` and `safeMessageHash` on every case of
+`core/tests/vectors/admin_owner.json` and of the Safe transactions and messages in `core/tests/vectors/safe.json`,
+and fails, naming the value, when one disagrees. The Rust core, which the extension, the board and the phone app
+build on, reads both files (`core/tests/admin_owner.rs`, `the_proofs_vectors`, for the first); the contract's tests
+read the first (`test_digestVectors`, `test_deviceVectors` in `contracts/test/AdminOwner.t.sol`), and the app's
+tests the second. This is evaluation, not a proof: it trusts Lean's compiler.
+
 All theorems depend only on Lean's three standard axioms (`propext`, `Classical.choice`, `Quot.sound`);
 `test/axioms.lean` prints them.
 
@@ -68,7 +90,10 @@ All theorems depend only on Lean's three standard axioms (`propext`, `Classical.
   `Sound` at every call with the same model world, and that nothing else changes this storage.
 - The verifiers: what they accept is the assumption `Sound`, not a theorem here. `../wots-evm` proves facts about
   WotsVerifierD6's bytes on their own.
-- Hashing is the EVM model's keccak256; nothing is assumed or proved about collisions.
+- Hashing is the EVM model's keccak256. That it has no collisions is not proved; `digest_collision` says what
+  a collision between two of the owner's messages would take.
+- The encodings of other contracts, the earlier owners among them, are not compared with these. Each uses tags of
+  its own (`Winterlock.owner.*.v1` here).
 
 ## Building
 
@@ -81,6 +106,7 @@ cd formal/owner-evm
 lake exe cache get                  # prebuilt mathlib
 LEAN_NUM_THREADS=1 lake build       # checks the certificate and the proof; under 3 minutes once Blanc is built
 lake env lean test/axioms.lean      # prints the axioms of the main theorems
+lake env lean test/vectors.lean     # checks the shared vectors against the definitions
 scripts/lift.sh                     # regenerates the certificate from the hex
 ```
 
@@ -99,3 +125,4 @@ the storage writes are matched to the model's operation (`Model.lean`).
 | `Enroll.lean` | `enroll_refines`: the call `enrol` |
 | `Query.lean` | `query_refines`: both forms of `isValidSignature` (approved message, signed message, transaction) |
 | `Main.lean` | `selector_cases`, `refines` |
+| `Encoding.lean` | `encode_inj`, `digest_collision`: no signed message reads as another |
