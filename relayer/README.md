@@ -96,7 +96,7 @@ Requests are limited per client address and per Safe; over the limit the answer 
 
 ## What it checks
 
-At the quote: the Safe has at least one Winterlock owner, an AdminOwner (`src/admin-owner.ts`) or a combined owner of an earlier pinned build (`exposure/src/lib/combined.ts`); the inner call succeeds at the latest block (Safe's SimulateTxAccessor, which measures it as the Safe does); the Safe holds enough to pay the total and what the call sends.
+At the quote: the Safe has at least one Winterlock owner, an AdminOwner (`src/admin-owner.ts`: the proxy to AdminOwner's code); the inner call succeeds at the latest block (Safe's SimulateTxAccessor, which measures it as the Safe does); the Safe holds enough to pay the total and what the call sends.
 
 At the hand-in: the refund pays this relayer (receiver, gas price 1, USDC or ETH); at least the fee is sure (`baseGas`); `execTransaction` succeeds and its inner call too, simulated at the latest block from the sending account at today's gas price. A later nonce than the Safe's: its signatures are checked with Safe's `checkSignatures`, and it waits for its turn.
 
@@ -130,7 +130,7 @@ Send the fee account 1 wei and 1 unit of USDC once, before its first refund (the
 
 ## Code
 
-It shares code with the app and the check rather than copying it: the Safe transaction and its encoding (`app/src/lib/safe.ts`), the gas table and the `baseGas` estimate (`app/src/lib/refund-gas.ts`), and the recognition of the combined owner (`exposure/src/lib/combined.ts`).
+It shares code with the app rather than copying it: the Safe transaction and its encoding (`app/src/lib/safe.ts`) and the gas table and the `baseGas` estimate (`app/src/lib/refund-gas.ts`).
 
 - `src/terms.ts`: the total and the refund fields.
 - `src/quote.ts`, `src/handin.ts`: the two POST calls.
