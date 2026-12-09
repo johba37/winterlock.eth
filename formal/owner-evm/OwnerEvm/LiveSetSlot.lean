@@ -1,6 +1,5 @@
-import OwnerEvm.FwdCall
+import OwnerEvm.Live
 import OwnerEvm.SetSlot
-import Blanc.ExecDeterminism
 
 /-!
 # A correctly signed `setSlot` call succeeds
@@ -8,7 +7,8 @@ import Blanc.ExecDeterminism
 `setSlot_succeeds`, liveness for `setSlot(slot, verifier, key, signature)`: a call of `AdminOwner`'s runtime that
 passes the code's checks on its arguments and whose admin key's verifier, given the operation's digest under the
 next number and the call's signature, answers the word 1 within `V` gas, succeeds when it has
-`100,000 + copyCost + V + V / 63` gas or more (`copyCost` is what copying the signature costs): every execution of it
+`100,000 + copyCost 256 256 L + V + V / 63` gas or more, `L` the signature's length (`copyCost` is what copying it
+costs): every execution of it
 ends in the same successful result. With `setSlot_refines` that result is the model's step.
 
 The verifier is an assumption (`AdminRuns`, in the form `Runs` takes): its own liveness theorem discharges it. The
@@ -23,16 +23,6 @@ namespace OwnerEvm
 
 open Jaune Blanc Blanc.Lift Blanc.Lift.AdminOwner
 
-/-- The signature's length, as the code reads it: the low four bytes of the word at its offset. -/
-def sigLen (sevm : Sevm) : Nat := cdw sevm ((cdw sevm 100 + 4) % 2 ^ 256) % 2 ^ 32
-
-/-- The signature's bytes, as the code passes them on: `sigLen` bytes after the length word. -/
-def sigBytes (sevm : Sevm) : Bytes := List.sliceD sevm.data ((cdw sevm 100 + 36) % 2 ^ 256) (sigLen sevm) 0
-
-/-- What `CALLDATACOPY` of `L` bytes to offset 256 costs, over the 256 bytes of memory the code has used by then. -/
-def copyCost (L : Nat) : Nat :=
-  3 + 3 * ceilDiv L 32 + (calculateMemoryGasCost (memExtSize 256 256 L) - calculateMemoryGasCost 256)
-
 /-- The operation `setSlot(slot, verifier, key, signature)` asks for: slot `slot - 1` of the model, emptied when the
 key is 0. -/
 def setOp (sevm : Sevm) : Owner.Op :=
@@ -44,16 +34,6 @@ theorem setOp_eq {sevm : Sevm} (hs : 1 ≤ cdw sevm 4 ∧ cdw sevm 4 ≤ 3) :
       (if cdw sevm 68 = 0 then none else some ⟨cdw sevm 36 % 2 ^ 160, cdw sevm 68⟩) := by
   simp only [setOp, Nat.mod_eq_of_lt (show cdw sevm 4 - 1 < 3 by omega)]
 
-/-- The admin key's verifier, called with the admin key, the digest of `op` under the next number, and `sig`,
-answers the word 1 and uses exactly `V` gas, on every message the owner's call can build (`Runs`). -/
-def AdminRuns (sevm : Sevm) (pre : Devm) (op : Owner.Op) (sig : Bytes) (V : Nat) : Prop :=
-  Runs sevm (pre.state.getCode (Nat.toB256 (sto pre sevm.currentTarget 0 / 2 ^ 96)).toAdr)
-    (toU8 (be 32 (sto pre sevm.currentTarget 1)) ++
-      (toU8 (be 32 (digest (.admin (ownerOf sevm) (sto pre sevm.currentTarget 0 % 2 ^ 24 + 1) op))) ++ sig))
-    (toU8 (be 32 1)) V
-
-macro "msz" : tactic => `(tactic| (simp only [Mem.size_write_word_at]; decide))
-
 set_option maxHeartbeats 1000000 in
 /-- The lifted program, from the start of a `setSlot` call that passes the checks, halts. -/
 theorem setSlot_halts {sevm : Sevm} {b : Devm} {G V : Nat} (hfork : CoveredFork sevm.benvStat.fork)
@@ -63,8 +43,8 @@ theorem setSlot_halts {sevm : Sevm} {b : Devm} {G V : Nat} (hfork : CoveredFork 
     (hnum : sto b sevm.currentTarget 0 % 2 ^ 24 + 1 < 2 ^ 24)
     (hplain : getDelegatedCodeAddress (b.state.getCode (Nat.toB256 (sto b sevm.currentTarget 0 / 2 ^ 96)).toAdr) = none)
     (hpre : sevm.benvStat.rules.isPrecomp (Nat.toB256 (sto b sevm.currentTarget 0 / 2 ^ 96)).toAdr = false)
-    (hrun : AdminRuns sevm b (setOp sevm) (sigBytes sevm) V)
-    (hG : 100000 + copyCost (sigLen sevm) + V + V / 63 ≤ G) (hGmax : G < 2 ^ 256) :
+    (hrun : AdminRuns sevm b (setOp sevm) (argBytes sevm 100) V)
+    (hG : 100000 + copyCost 256 256 (argLen sevm 100) + V + V / 63 ≤ G) (hGmax : G < 2 ^ 256) :
     Halts prog sevm (St b [] Mem.empty G) t_0000_c0 := by
   have h_push0 := hfork.rules_push0
   have h_shifts := hfork.rules_shifts
@@ -119,11 +99,11 @@ theorem setSlot_halts {sevm : Sevm} {b : Devm} {G V : Nat} (hfork : CoveredFork 
   onorm
   generalize hLd : cdw sevm ((cdw sevm 100 + 4) %
     115792089237316195423570985008687907853269984665640564039457584007913129639936) % 4294967296 = L
-  have hLs : sigLen sevm = L := by rw [← hLd]; rfl
+  have hLs : argLen sevm 100 = L := by rw [← hLd]; rfl
   rw [hLs] at hG
   have hL : L < 2 ^ 32 := hLd ▸ Nat.mod_lt _ (by norm_num)
-  hpay copyCost L
-  hby rx_calldatacopy (c := copyCost L) ?cc rfl
+  hpay copyCost 256 256 L
+  hby rx_calldatacopy (c := copyCost 256 256 L) ?cc rfl
   case cc =>
     rw [St.extCost_eq (n := 256) (by msz)]
     simp only [OwnerEvm.toNat_toB256', Nat.mod_eq_of_lt (show L < 115792089237316195423570985008687907853269984665640564039457584007913129639936 by omega), Nat.reduceMod, Nat.reducePow]
@@ -169,12 +149,12 @@ theorem setSlot_halts {sevm : Sevm} {b : Devm} {G V : Nat} (hfork : CoveredFork 
     have hemp : cdw sevm 68 = 0 → cdw sevm 36 % 1461501637330902918203684832716283019655932542976 = 0 := hempty
     rw [e, e, show (Mem.empty.read 192 0).1 = [] from rfl, List.append_nil, digest_set_code _ _ _ _ _ hs hemp,
       ← hLs]
-    unfold AdminRuns at hrun
+    unfold AdminRuns KeyRuns at hrun
     rw [setOp_eq hs] at hrun
     simp only [Nat.reducePow] at hrun
     exact hrun
   case k =>
-    intro d hpost hgas
+    intro d hpost hgas _
     have hrd := hpost.returnData
     have hd : 92771 ≤ d.gasLeft := by clear hplain hpre hpost hrd; omega
     hpay 1000
@@ -242,8 +222,8 @@ theorem setSlot_succeeds {sevm : Sevm} {pre : Devm} {V : Nat} (image : sevm.code
     (hplain : getDelegatedCodeAddress
       (pre.state.getCode (Nat.toB256 (sto pre sevm.currentTarget 0 / 2 ^ 96)).toAdr) = none)
     (hpre : sevm.benvStat.rules.isPrecomp (Nat.toB256 (sto pre sevm.currentTarget 0 / 2 ^ 96)).toAdr = false)
-    (hrun : AdminRuns sevm pre (setOp sevm) (sigBytes sevm) V)
-    (hG : 100000 + copyCost (sigLen sevm) + V + V / 63 ≤ pre.gasLeft) (hGmax : pre.gasLeft < 2 ^ 256) :
+    (hrun : AdminRuns sevm pre (setOp sevm) (argBytes sevm 100) V)
+    (hG : 100000 + copyCost 256 256 (argLen sevm 100) + V + V / 63 ≤ pre.gasLeft) (hGmax : pre.gasLeft < 2 ^ 256) :
     ∃ post, Nonempty (Exec 0 sevm pre (.ok post)) ∧ ∀ out, Exec 0 sevm pre out → out = .ok post := by
   obtain ⟨p, hp⟩ := setSlot_halts fork hv hstatic hdepth hsel hs hempty hnum hplain hpre hrun hG hGmax
   rw [← St.self fresh.1 fresh.2] at hp

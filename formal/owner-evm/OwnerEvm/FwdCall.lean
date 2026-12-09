@@ -1,4 +1,5 @@
 import OwnerEvm.Fwd
+import OwnerEvm.Steps
 
 /-!
 # The owner's STATICCALL, forward
@@ -7,7 +8,8 @@ Every call the owner makes has the same shape: `staticcall(gas(), t, ii, is, oi,
 memory it already has, to an account whose code is not a delegation designator and whose address is not a
 precompile. `rx_staticcall_code` takes such a call forward when the callee's code, run on the message the call
 builds, succeeds with output `out` and uses exactly `V` gas: the run goes on with flag 1, `out` written to the output
-window and kept as the return data, every storage word as it was, and the gas less the access charge and `V`.
+window and kept as the return data, every storage word and every account's code (where there is code) as it was, and
+the gas less the access charge and `V`.
 
 The callee's behaviour is the premise `hrun`, stated for every message with the callee's code, the call's input as
 its calldata, the call's rules and enough gas: the form a verifier's own liveness theorem gives.
@@ -50,7 +52,8 @@ theorem staticcall_code_post {g t ii is oi os : B256} {G n V : Nat} {out : Bytes
     (hV : V ≤ except64th (G - accessCost t.toAdr b.accessedAddresses))
     (hacc : accessCost t.toAdr b.accessedAddresses ≤ G) :
     ∃ d, Ninst.RunCompiled sevm (St b (g :: t :: ii :: is :: oi :: os :: S) M G) (.exec .staticcall) d ∧
-      StaticCallPost b d S M ii is oi os 1 out ∧ d.gasLeft = G - accessCost t.toAdr b.accessedAddresses - V := by
+      StaticCallPost b d S M ii is oi os 1 out ∧ d.gasLeft = G - accessCost t.toAdr b.accessedAddresses - V ∧
+      ∀ a, (b.getCode a).toList ≠ [] → d.getCode a = b.getCode a := by
   let D := St b (g :: t :: ii :: is :: oi :: os :: S) M G
   let acc := accessCost t.toAdr b.accessedAddresses
   let mcs := except64th (G - acc)
@@ -74,7 +77,7 @@ theorem staticcall_code_post {g t ii is oi os : B256} {G n V : Nat} {out : Bytes
     (accessDelegation_plain hplain) (by show acc + 0 = acc; rfl) hsplit
     (by show mcs + acc + 0 ≤ G; have : except64th (G - acc) ≤ G - acc := Nat.sub_le _ _; omega)
     hdepth hpre hroom hex herr
-  refine ⟨_, hstep, ?_, ?_⟩
+  refine ⟨_, hstep, ?_, ?_, ?_⟩
   · obtain ⟨xl, hf, hr⟩ := hstep
     obtain ⟨flag, out', hpost, -⟩ := ri_staticcall hfork ⟨xl, hf, 0, hr 0⟩
     have h1 : flag = 1 := by
@@ -93,6 +96,8 @@ theorem staticcall_code_post {g t ii is oi os : B256} {G n V : Nat} {out : Bytes
     have : except64th (G - accessCost t.toAdr b.accessedAddresses) ≤ G - accessCost t.toAdr b.accessedAddresses :=
       Nat.sub_le _ _
     omega
+  · obtain ⟨xl, hf, hr⟩ := hstep
+    exact staticcall_code ⟨xl, hf, 0, hr 0⟩
 
 /-- A STATICCALL whose post state is known goes on from it. -/
 theorem rx_staticcall_at {g t ii is oi os : B256} {G : Nat} {out : Bytes} {d : Devm}
@@ -123,7 +128,7 @@ theorem rx_staticcall_code {g t ii is oi os : B256} {G n V : Nat} {out : Bytes}
       SFunc.RunExact fs sevm (St d (1 :: S)
         ((M.extends [(ii.toNat, is.toNat), (oi.toNat, os.toNat)]).write oi.toNat (out.take os.toNat)) d.gasLeft) f o) :
     SFunc.RunExact fs sevm (St b (g :: t :: ii :: is :: oi :: os :: S) M G) (.next (.exec .staticcall) f) o :=
-  let ⟨_, hc, hp, hgas⟩ :=
+  let ⟨_, hc, hp, hgas, _⟩ :=
     staticcall_code_post hfork hdepth hroom hg hn h32 hin hout hplain hpre hrun hV hacc (S := S)
   rx_staticcall_at hfork hc hp (k _ hp hgas)
 
@@ -139,12 +144,13 @@ theorem Halts.staticcall_code {g t ii is oi os : B256} {G n V : Nat} {out : Byte
     (hacc : accessCost t.toAdr b.accessedAddresses ≤ G)
     (k : ∀ d, StaticCallPost b d S M ii is oi os 1 out →
       d.gasLeft = G - accessCost t.toAdr b.accessedAddresses - V →
+      (∀ a, (b.getCode a).toList ≠ [] → d.getCode a = b.getCode a) →
       Halts fs sevm (St d (1 :: S)
         ((M.extends [(ii.toNat, is.toNat), (oi.toNat, os.toNat)]).write oi.toNat (out.take os.toNat)) d.gasLeft) f) :
     Halts fs sevm (St b (g :: t :: ii :: is :: oi :: os :: S) M G) (.next (.exec .staticcall) f) :=
-  let ⟨_, hc, hp, hgas⟩ :=
+  let ⟨_, hc, hp, hgas, hcode⟩ :=
     staticcall_code_post hfork hdepth hroom hg hn h32 hin hout hplain hpre hrun hV hacc (S := S)
-  let ⟨p, hk⟩ := k _ hp hgas
+  let ⟨p, hk⟩ := k _ hp hgas hcode
   ⟨p, rx_staticcall_at hfork hc hp hk⟩
 
 end OwnerEvm

@@ -56,6 +56,11 @@ theorem rx_bz {d w : B256} {g : SFunc} (hw : w = 0) (k : SFunc.RunExact fs sevm 
     SFunc.RunExact fs sevm (St b (d :: w :: S) M (G + 10)) (.branch f g) o := by
   subst hw; exact rx_branch_zero k
 
+/-- A `JUMPI` into another function that falls through, its condition shown 0. -/
+theorem rx_btz {d w : B256} {j : Nat} (hw : w = 0) (k : SFunc.RunExact fs sevm (St b S M G) f o) :
+    SFunc.RunExact fs sevm (St b (d :: w :: S) M (G + 10)) (.branchTo f j) o := by
+  subst hw; exact rx_branchTo_zero k
+
 /-- A `JUMPI` that jumps, its condition shown not 0. -/
 theorem rx_bs {d w : B256} {g : SFunc} (hw : w ≠ 0) (k : SFunc.RunExact fs sevm (St b S M G) g o) :
     SFunc.RunExact fs sevm (St b (d :: w :: S) M (G + 10)) (.branch f g) o :=
@@ -99,6 +104,18 @@ theorem rx_log3In {i sz t1 t2 t3 : B256} {i' sz' n c : Nat} (hstatic : sevm.isSt
     (k : SFunc.RunExact fs sevm (St (b.addLog ⟨sevm.currentTarget, [t1, t2, t3], (M.read i' sz').1⟩) S M G) f o) :
     SFunc.RunExact fs sevm (St b (i :: sz :: t1 :: t2 :: t3 :: S) M (G + c)) (.next (.reg (.log 3)) f) o := by
   refine rx_log3 hstatic ?_ (by rw [hi, hsz]) ?_ k
+  · rw [St.extCost_eq hn, hi, hsz, memExtSize_of_le h32 hin, Nat.sub_self, Nat.add_zero]
+    exact hc
+  · rw [hi, hsz]
+    exact Mem.read_snd_eq_self (by rw [hn]; exact memExtSize_of_le h32 hin)
+
+/-- `LOG2` of a window inside memory of a size known as a multiple of 32. -/
+theorem rx_log2In {i sz t1 t2 : B256} {i' sz' n c : Nat} (hstatic : sevm.isStatic = false) (hi : i.toNat = i')
+    (hsz : sz.toNat = sz') (hn : M.size = n) (h32 : n % 32 = 0) (hin : i' + sz' ≤ n)
+    (hc : gLog + gLogdata * sz' + gLogtopic * 2 = c)
+    (k : SFunc.RunExact fs sevm (St (b.addLog ⟨sevm.currentTarget, [t1, t2], (M.read i' sz').1⟩) S M G) f o) :
+    SFunc.RunExact fs sevm (St b (i :: sz :: t1 :: t2 :: S) M (G + c)) (.next (.reg (.log 2)) f) o := by
+  refine rx_log2 hstatic ?_ (by rw [hi, hsz]) ?_ k
   · rw [St.extCost_eq hn, hi, hsz, memExtSize_of_le h32 hin, Nat.sub_self, Nat.add_zero]
     exact hc
   · rw [hi, hsz]
