@@ -4,6 +4,7 @@
 // relayer, the owners sign that SafeTx, and the relayer sends it once they have.
 
 import type { Address, Hex } from 'viem'
+import type { SafeCreation } from './solo'
 import { putSetting, setting } from './db'
 
 /** The relayer this build uses until Settings names another: the one RELAYER_URL named at build
@@ -30,6 +31,8 @@ export interface SetupRequest {
   /** the admin operations' calls the chain hasn't applied, in order */
   operations: Hex[]
   enroll: Hex
+  /** a Safe that isn't deployed yet: its parameters, and the relayer creates it first (lib/solo.ts) */
+  safeCreation?: SafeCreation
 }
 
 export interface SetupView {

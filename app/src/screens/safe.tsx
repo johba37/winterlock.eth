@@ -6,11 +6,13 @@ import { short } from '../lib/chain'
 import { useApp } from '../app'
 import { link, useLink } from '../board/link'
 import { type BoardSafeView, approveHashOf, boardConfirm, boardPropose, boardReject, boardSafeView } from '../lib/board-flows'
-import { type AdminSafeView, type Quoted, adminConfirm, adminProposeTx, adminReject, adminRelay, adminSafeView, mostPaid, paysRelayer, quoteTransfer, relayed } from '../lib/admin-flows'
+import { type AdminSafeView, type Quoted, type Sent, adminConfirm, adminProposeTx, adminReject, adminRelay, adminSafeView, adminSendTx, handInDirect, mostPaid, paysRelayer, quoteTransfer, relayed } from '../lib/admin-flows'
+import { askToJoin, untilJoined } from '../lib/admin-join'
 import { type RelayedView, relayerTerms, relayerUrl } from '../lib/relayer'
 import { BoardTreePanel, gapLine } from './board'
 import { ctxFor, fmtEth, safeCallFails, usableCtx } from '../lib/chain'
 import { chainById } from '../lib/chains'
+import { isSoloSafe } from '../lib/solo'
 import type { Hex } from '../lib/db'
 import {
   type Collected,
@@ -182,6 +184,11 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
           const av = await adminSafeView(app.env, admin, props.chain, props.safe)
           if (!live) return
           setAview(av)
+          // a Safe still to be created has nothing at Safe's service
+          if (av.toCreate) {
+            setItems([])
+            return
+          }
           nonce = av.state.nonce
         } else if (board) {
           const bv = await boardSafeView(app.env, board, props.chain, props.safe, unlocked ? (link.client ?? null) : null)
@@ -207,6 +214,13 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
     }
   }, [k, unlocked])
 
+  // a Safe still to be created: read again every 15 seconds, so that funds sent to it show
+  useEffect(() => {
+    if (!aview?.toCreate) return
+    const t = setTimeout(() => setK((n) => n + 1), 15_000)
+    return () => clearTimeout(t)
+  }, [aview])
+
   async function doEnrol() {
     const r = await act.run((step) => enrol(app.env, app.device!, props.chain, props.safe, step))
     if (r) setDone(`Enrolled a key tree for nonces ${r.tree.start} to ${r.tree.start + 2 ** (r.tree.height - 1) - 1} (${r.gasUsed.toLocaleString()} gas).`)
@@ -216,18 +230,41 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
   const low = view?.left !== undefined && view.capacity !== undefined && view.left < view.capacity / 5
   const state = view?.state ?? bview?.state ?? aview?.state
   const isOwner = view?.isOwner ?? bview?.isOwner ?? aview?.isOwner
-  const canSign = admin ? !!aview?.tree : isOwner
+  const canSign = admin ? !!aview?.tree || (!!aview?.toCreate && !aview.problem) : isOwner
+  // the member's own 1-of-1 Safe (lib/solo.ts) is their Winterlock Wallet
+  const wallet = !!admin && isSoloSafe(props.safe, getAddress(admin.owner))
   return (
-    <Screen title="Safe" back="/" testid="safe">
+    <Screen title={wallet ? 'Winterlock Wallet' : 'Safe'} back="/" testid="safe">
       <Panel>
-        <Addr label={`Safe on ${c.name}`} value={props.safe} testid="safe-address" full />
-        {state && (
+        <Addr label={`${wallet ? 'Your Winterlock Wallet' : 'Safe'} on ${c.name}`} value={props.safe} testid="safe-address" full />
+        {state && !aview?.toCreate && (
           <p class="small" data-testid="safe-state">
             {state.threshold} of {state.owners.length} owners, next nonce <code>{state.nonce}</code>, Safe v{state.version}
           </p>
         )}
+        {aview && (
+          <p class="small" data-testid="safe-balance" data-wei={aview.balance.toString()}>
+            It holds <strong>{fmtEth(aview.balance)} ETH</strong>.
+          </p>
+        )}
         {loadError && <p class="error">{loadError}</p>}
       </Panel>
+      {aview?.toCreate && (
+        <Panel title={`Your Winterlock Wallet, not on ${c.name} yet`} tone={aview.problem ? 'warn' : 'plain'} testid="to-create">
+          {aview.problem ? (
+            <p class="error" data-testid="chain-problem">
+              {aview.problem}
+            </p>
+          ) : (
+            <>
+              <p>Its address is fixed already: send ETH or tokens to it on {c.name} now. It is a Safe with your owner as its only owner.</p>
+              <p>
+                Your first transfer creates it: the relayer creates the Safe, sets up your owner on it and enrols this browser’s keys, in one transaction at its own cost. That first transfer pays it back. It needs at least 0.001 ETH for that.
+              </p>
+            </>
+          )}
+        </Panel>
+      )}
       {state && !isOwner && (
         <Panel title="Ask your team to add you" tone="warn" testid="not-owner">
           <p>Your owner address isn’t an owner of this Safe yet. One of its current owners adds it in Safe’s app:</p>
@@ -249,12 +286,20 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
         </Panel>
       )}
       {bview && <BoardTreePanel view={bview} chain={props.chain} safe={props.safe} onDone={() => setK(k + 1)} />}
-      {aview && aview.isOwner && aview.problem && (
+      {aview && !aview.toCreate && aview.isOwner && aview.problem && (
         <Panel title="This browser can’t sign here" tone="warn" testid="tree-panel">
           <p data-testid="chain-problem">{aview.problem}</p>
+          {aview.behind && (
+            <p>
+              <a href={`#/join/${props.safe}`} data-testid="go-join-safe">
+                Join the Safe
+              </a>
+              : the relayer sends the admin operations this browser holds with its setup.
+            </p>
+          )}
         </Panel>
       )}
-      {aview && aview.isOwner && !aview.problem && (
+      {aview && !aview.toCreate && aview.isOwner && !aview.problem && (
         <Panel title="Key tree" tone={aview.tree ? 'plain' : 'warn'} testid="tree-panel">
           {aview.tree ? (
             <p data-testid="tree-state" data-left={aview.left}>
@@ -339,9 +384,11 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
           )}
         </div>
       </Panel>
-      <p class="muted small">
-        Balances and history: <a href={`${c.safeApp}/home?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener">Safe’s app</a>.
-      </p>
+      {!aview?.toCreate && (
+        <p class="muted small">
+          Balances and history: <a href={`${c.safeApp}/home?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener">Safe’s app</a>.
+        </p>
+      )}
     </Screen>
   )
 }
@@ -642,7 +689,14 @@ export function Send(props: { chain: number; safe: Address }) {
   const [fails, setFails] = useState<string | null>(null)
   const [balance, setBalance] = useState<bigint | null>(null)
   const [done, setDone] = useState<{ text: string; hash: string } | null>(null)
+  // under an AdminOwner: the Safe as this browser sees it, whether this screen created it, and a
+  // 1-of-1 Safe's transaction sent through the relayer
+  const [av, setAv] = useState<AdminSafeView | null>(null)
+  const [created, setCreated] = useState(false)
+  const [sent, setSent] = useState<Sent | null>(null)
   const act = useAction()
+  const solo = !!admin && av?.state.threshold === 1
+  const wallet = !!admin && isSoloSafe(props.safe, getAddress(admin.owner))
 
   useEffect(() => {
     ;(async () => {
@@ -691,12 +745,43 @@ export function Send(props: { chain: number; safe: Address }) {
       const ctx = admin ? await ctxFor(app.env.db, props.chain) : await usableCtx(app.env.db, app.env.core, props.chain)
       await refusePaymentToOwner(app.env, ctx, props.safe, safeTx({ ...call, nonce: 0n }), getAddress((board ?? app.device ?? admin!).owner))
       setFails(await safeCallFails(ctx, props.safe, call))
-      // without a gas account: the relayer's refund, fixed before anyone signs
-      setQuoted(admin ? await quoteTransfer(app.env, props.chain, props.safe, r) : null)
+      // without a gas account: the relayer's refund, fixed before anyone signs; a Safe still to be
+      // created is quoted once the relayer has created it
+      const v = admin ? await adminSafeView(app.env, admin, props.chain, props.safe) : null
+      setAv(v)
+      setQuoted(admin && !v?.toCreate ? await quoteTransfer(app.env, props.chain, props.safe, r) : null)
       setReview(r)
     } catch (err) {
       act.setError(short(err))
     }
+  }
+
+  /** The member's own Safe, not deployed yet: the relayer creates it with the setup, then quotes. */
+  async function createThenQuote() {
+    const q = await act.run(async (step, signal) => {
+      const ctx = await ctxFor(app.env.db, props.chain)
+      await askToJoin(app.env, admin!, ctx, props.safe, step)
+      const st = await untilJoined(app.env, admin!, ctx, props.safe, step, signal)
+      if (st.kind === 'setup' && st.setup.status === 'refused') throw new Error(`The relayer didn’t create it: ${st.setup.reason ?? 'no reason given'}.`)
+      if (st.kind !== 'joined') throw new Error('The relayer’s setup isn’t on the chain yet. Try again in a minute: it is asked for once.')
+      step('Asking the relayer for its quote')
+      return quoteTransfer(app.env, props.chain, props.safe, review!)
+    })
+    if (q) {
+      setCreated(true)
+      setAv(await adminSafeView(app.env, admin!, props.chain, props.safe))
+      setQuoted(q)
+    }
+  }
+
+  async function signAndSend() {
+    const r = await act.run((step, signal) => adminSendTx(app.env, admin!, props.chain, props.safe, quoted!.tx, step, signal))
+    if (r) setSent(r)
+  }
+
+  async function handInAgain() {
+    const v = await act.run((step, signal) => handInDirect(app.env, sent!.hash, step, signal))
+    if (v) setSent({ ...sent!, relay: v, handInError: undefined })
   }
 
   async function sign() {
@@ -753,12 +838,18 @@ export function Send(props: { chain: number; safe: Address }) {
             <strong>
               {review.token && info ? `${formatUnits(review.amount, info.decimals)} ${info.symbol}` : `${formatUnits(review.amount, 18)} ETH`}
             </strong>{' '}
-            from the Safe to <code>{review.to}</code>
+            from {wallet ? 'your Winterlock Wallet' : 'the Safe'} to <code>{review.to}</code>
           </p>
           {quoted && (
             <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
-              The Safe pays the relayer at most <strong>{quoted.most}</strong> for sending it{quoted.debt ? `, including ${quoted.debt} for setting up your owner on this Safe` : ''}. Nonce{' '}
+              {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.most}</strong> for sending it
+              {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? 'creating your Winterlock Wallet and setting up your owner on it' : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}` : ''}. Nonce{' '}
               <code>{String(quoted.tx.nonce)}</code>.
+            </p>
+          )}
+          {av?.toCreate && !quoted && (
+            <p data-testid="create-first">
+              Your Winterlock Wallet isn’t on {chainById(props.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transfer, which pays that back, and you sign.
             </p>
           )}
           {fails && (
@@ -766,12 +857,18 @@ export function Send(props: { chain: number; safe: Address }) {
               Sent now, the Safe’s call would fail ({fails}). Signed as it is, the transaction can’t execute until that changes, and it uses one of the nonce’s two one-time keys.
             </p>
           )}
-          <p class="muted small">
-            {board ? 'The board shows it and signs it with a one-time key once you confirm there' : admin ? 'This browser signs with a one-time key' : 'This device signs with a one-time key'}, and the app posts the proposal to Safe’s Transaction Service. Nothing moves until
-            enough owners confirm and {admin ? 'it is handed to the relayer' : 'someone executes it'}.
-          </p>
+          {solo ? (
+            <p class="muted small">This browser signs with a one-time key and hands it to the relayer, which sends it at once: {wallet ? 'your Winterlock Wallet' : 'this Safe'} needs no other signature.</p>
+          ) : (
+            <p class="muted small">
+              {board ? 'The board shows it and signs it with a one-time key once you confirm there' : admin ? 'This browser signs with a one-time key' : 'This device signs with a one-time key'}, and the app posts the proposal to Safe’s Transaction Service. Nothing moves until
+              enough owners confirm and {admin ? 'it is handed to the relayer' : 'someone executes it'}.
+            </p>
+          )}
           <ErrorLine error={act.error} />
-          {done ? (
+          {sent ? (
+            <SentResult sent={sent} explorer={chainById(props.chain).explorer} busy={act.busy} onAgain={handInAgain} back={() => go(`/safe/${props.chain}/${props.safe}`)} />
+          ) : done ? (
             <>
               <p class="okline" data-testid="done" data-hash={done.hash}>
                 {done.text}
@@ -785,11 +882,26 @@ export function Send(props: { chain: number; safe: Address }) {
             </>
           ) : act.busy ? (
             <Progress step={act.step} started={act.started} onCancel={board ? act.cancel : undefined} />
+          ) : av?.toCreate && !quoted ? (
+            <div class="actions row">
+              <button type="button" data-testid="create-safe" onClick={createThenQuote}>
+                Create it, then quote
+              </button>
+              <button type="button" class="secondary" onClick={() => setReview(null)}>
+                Change
+              </button>
+            </div>
           ) : (
             <div class="actions row">
-              <button type="button" data-testid="sign-propose" onClick={sign}>
-                {board ? 'Sign on the board and propose' : 'Sign and propose'}
-              </button>
+              {solo ? (
+                <button type="button" data-testid="sign-send" onClick={signAndSend}>
+                  Sign and send
+                </button>
+              ) : (
+                <button type="button" data-testid="sign-propose" onClick={sign}>
+                  {board ? 'Sign on the board and propose' : 'Sign and propose'}
+                </button>
+              )}
               <button type="button" class="secondary" onClick={() => setReview(null)}>
                 Change
               </button>
@@ -798,5 +910,45 @@ export function Send(props: { chain: number; safe: Address }) {
         </Panel>
       )}
     </Screen>
+  )
+}
+
+/** A 1-of-1 Safe's transaction, signed here and handed to the relayer: where it stands. */
+function SentResult(props: { sent: Sent; explorer: string; busy: boolean; onAgain: () => void; back: () => void }) {
+  const { relay, handInError, hash, nonce } = props.sent
+  const problem = handInError ? `The relayer didn’t take it: ${handInError}` : relay?.status === 'refused' ? `The relayer refused it: ${relay.reason ?? 'no reason given'}.` : null
+  if (problem)
+    return (
+      <>
+        <p class="error" data-testid="hand-in-problem">
+          {problem} It is signed with your one-time key for nonce {nonce}, and this browser keeps it: hand it in again, it isn’t signed again.
+        </p>
+        <div class="actions row">
+          <button type="button" data-testid="hand-in-again" disabled={props.busy} onClick={props.onAgain}>
+            Hand it in again
+          </button>
+          <button type="button" class="secondary" onClick={props.back}>
+            Back to the Safe
+          </button>
+        </div>
+      </>
+    )
+  const text =
+    relay?.status === 'included'
+      ? relay.callSuccess === false
+        ? 'The relayer sent it, but the Safe’s call failed: the nonce is used.'
+        : 'The relayer sent it: executed.'
+      : relay?.status === 'waiting'
+        ? `Handed to the relayer: ${relay.reason ?? 'it sends it soon'}.`
+        : 'Handed to the relayer: it sent it and waits for a block.'
+  return (
+    <>
+      <p class="okline" data-testid="done" data-hash={hash} data-tx={relay?.txHash ?? ''}>
+        {text} {relay?.txHash && <Explorer base={props.explorer} tx={relay.txHash} />}
+      </p>
+      <button type="button" onClick={props.back}>
+        Back to the Safe
+      </button>
+    </>
   )
 }

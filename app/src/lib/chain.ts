@@ -13,6 +13,7 @@ import {
   type PublicClient,
   type TransactionReceipt,
   createPublicClient,
+  custom,
   decodeEventLog,
   getAddress,
   hexToBytes,
@@ -65,13 +66,78 @@ export async function rpcUrlFor(db: IDBDatabase, chainId: number): Promise<strin
 
 const contexts = new Map<string, Ctx>()
 
+/** The reads whose block a client pins, and where their block parameter sits. */
+const BLOCK_PARAM: { [method: string]: number } = { eth_call: 1, eth_getCode: 1, eth_getStorageAt: 2, eth_getBalance: 1, eth_getTransactionCount: 1 }
+
+/** A node's answer when it hasn't a block yet (geth, Erigon, Nethermind, Reth). */
+const UNKNOWN_BLOCK = /header not found|block not found|unknown block|could not be found|no such block/i
+
+/**
+ * A client of `rpcUrl` that never reads older state than it has seen. A public RPC answers from
+ * several nodes, one perhaps blocks behind another: a Safe the relayer has just created could show
+ * on one read and be gone on the next. Here the head only moves forward: each read of the latest
+ * state asks for the head first (reads made together share one ask) and reads the highest block any
+ * node has reported, and a node that hasn't that block yet is asked again for a few seconds (as the
+ * relayer's pinned views do, relayer/src/chain.ts).
+ */
+export function monotonicClient(rpcUrl: string, retryMs = 1_000, tries = 8): PublicClient {
+  const inner = createPublicClient({ transport: http(rpcUrl, { retryCount: 2, timeout: 30_000 }) }) as PublicClient
+  let seen = 0n
+  let asking: Promise<bigint> | null = null
+  const raise = (b: unknown) => {
+    if (typeof b === 'string' && /^0x[0-9a-f]+$/i.test(b) && BigInt(b) > seen) seen = BigInt(b)
+  }
+  const head = () =>
+    (asking ??= (async () => {
+      try {
+        raise(await inner.request({ method: 'eth_blockNumber' } as never))
+        return seen
+      } finally {
+        asking = null
+      }
+    })())
+  /** A read bound to a block, asked again while the node that answers hasn't that block yet. */
+  const atBlock = async (method: string, params: unknown[]) => {
+    for (let n = 1; ; n++) {
+      try {
+        return await inner.request({ method, params } as never)
+      } catch (e) {
+        if (n >= tries || !UNKNOWN_BLOCK.test(e instanceof Error ? e.message : String(e))) throw e
+        await new Promise((ok) => setTimeout(ok, retryMs))
+      }
+    }
+  }
+  return createPublicClient({
+    transport: custom(
+      {
+        request: async ({ method, params }: { method: string; params?: unknown }) => {
+          if (method === 'eth_blockNumber') return toHex(await head())
+          const i = BLOCK_PARAM[method]
+          if (i === undefined || !Array.isArray(params)) {
+            const r = (await inner.request({ method, params } as never)) as { blockNumber?: unknown } | null
+            // a receipt's block is one some node has: the head is at least there
+            if (method === 'eth_getTransactionReceipt') raise(r?.blockNumber)
+            return r
+          }
+          const p = [...params]
+          if (p[i] === undefined || p[i] === 'latest') p[i] = toHex(await head())
+          else raise(p[i])
+          return atBlock(method, p)
+        },
+      },
+      // the inner client retries its own transport; retrying here too would multiply the two
+      { retryCount: 0 },
+    ),
+  }) as PublicClient
+}
+
 /** A client for the chain at the member's RPC, checked to be that chain. */
 export async function ctxFor(db: IDBDatabase, chainId: number): Promise<Ctx> {
   const rpcUrl = await rpcUrlFor(db, chainId)
   const id = `${chainId} ${rpcUrl}`
   const have = contexts.get(id)
   if (have) return have
-  const client = createPublicClient({ transport: http(rpcUrl, { retryCount: 2, timeout: 30_000 }) }) as PublicClient
+  const client = monotonicClient(rpcUrl)
   const got = await client.getChainId().catch((e) => {
     throw new Error(`The RPC at ${safeUrl(rpcUrl)} doesn't answer (${short(e)}). Check it in Settings.`)
   })

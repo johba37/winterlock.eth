@@ -5,8 +5,9 @@
 //   setup     the browser set up under the phone's admin key and paired as slot 1's device
 //   safe      a 1-of-1 SafeL2 v1.4.1 of the owner, made by script and funded
 //   join      the browser joins it; the relayer deploys the owner, sets slot 1 and enrols the tree
-//   transfer  a transfer back to the funder, proposed at Safe's service with the owner's 1.8 KB
-//             EIP-1271 signature, then handed to the relayer, which executes it
+//   transfer  a transfer back to the funder: a 1-of-1 Safe's, signed with the owner's 1.8 KB
+//             EIP-1271 signature and handed to the relayer at once, which executes it (since #8,
+//             a 1-of-1 Safe's transaction isn't proposed at Safe's service)
 //   second    a 2-of-3 SafeL2 v1.4.1 of the same owner and two throwaway ECDSA keys (nothing sent)
 //
 // Each step runs once; a finished step is skipped on a re-run (state in E2E_DIR/ext-live.json,
@@ -127,18 +128,10 @@ test('the extension under AdminOwner, live on Sepolia', async ({ baseURL }) => {
       await tid(page, 'review').click()
       await expect(tid(page, 'relayer-cost')).toBeVisible({ timeout: 120_000 })
       log(`relayer cost: ${await tid(page, 'relayer-cost').innerText()}`)
-      await tid(page, 'sign-propose').click()
-      await expect(tid(page, 'done')).toBeVisible({ timeout: 300_000 })
+      await tid(page, 'sign-send').click()
+      await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 600_000 })
       s.proposal = (await tid(page, 'done').getAttribute('data-hash'))!
       save(s)
-      log(`proposed at Safe's service: ${s.proposal}`)
-      // the proposal as Safe's service holds it
-      const svc = await (await fetch(`https://api.safe.global/tx-service/sep/api/v2/multisig-transactions/${s.proposal}/`)).json()
-      log(`service: nonce ${svc.nonce}, ${svc.confirmations?.length} confirmation(s), signature ${(svc.confirmations?.[0]?.signature?.length - 2) / 2} bytes, type ${svc.confirmations?.[0]?.signatureType}`)
-      await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${s.safe}/tx/${s.proposal}`)
-      await expect(tid(page, 'sig-count')).toHaveAttribute('data-valid', '1', { timeout: 120_000 })
-      await tid(page, 'execute').click()
-      await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 600_000 })
       log(`executed: ${await tid(page, 'done').innerText()}`)
     })
 

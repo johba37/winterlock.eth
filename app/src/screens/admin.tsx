@@ -8,9 +8,10 @@ import { useApp } from '../app'
 import { type OwnerState, catchUp, readOwner, sameKey } from '../lib/admin-chain'
 import { ctxFor, short } from '../lib/chain'
 import { type ChainConfig, enabledChains } from '../lib/chains'
-import { type JoinedSafe, joinedSafes } from '../lib/admin-join'
+import { type JoinedSafe, addSafe, joinedSafes } from '../lib/admin-join'
+import { soloSafe } from '../lib/solo'
 import { type AdminDeviceRecord, type OpRecord, ops } from '../lib/db'
-import { Panel, Screen } from '../ui'
+import { Panel, Screen, go } from '../ui'
 import { OwnerAddress } from './setup'
 
 export function useAdminDevice(): AdminDeviceRecord {
@@ -57,6 +58,14 @@ export function AdminHome() {
   }, [])
 
   const answered = list.filter((o) => o.call).length
+  const chain = enabledChains()[0]
+  const own = soloSafe(dev.owner)
+  const haveOwn = safes.some((s) => s.chain === chain.id && s.safe.toLowerCase() === own.toLowerCase())
+  /** The member's own Safe: its address is known before it exists, the same on every chain. */
+  async function makeOwn() {
+    await addSafe(env.db, chain.id, own, true)
+    go(`/safe/${chain.id}/${own}`)
+  }
   return (
     <Screen title="Winterlock" testid="admin-home">
       <Panel title="Your owner">
@@ -76,15 +85,26 @@ export function AdminHome() {
       <Panel title="Your Safes">
         {safes.length === 0 && <p class="muted small">None yet.</p>}
         {safes.map((s) => (
-          <p key={`${s.chain}:${s.safe}`} class="small" data-testid="joined-safe">
+          <p key={`${s.chain}:${s.safe}`} class="small" data-testid="joined-safe" data-solo={s.solo ? 'yes' : 'no'}>
             <a href={`#/safe/${s.chain}/${s.safe}`}>
+              {s.solo && 'Winterlock Wallet '}
               <code>{`${s.safe.slice(0, 10)}…${s.safe.slice(-8)}`}</code>
             </a>
           </p>
         ))}
+        {!haveOwn && (
+          <>
+            <p class="small">
+              No team Safe? Make a Winterlock Wallet: a Safe with your owner as its only owner (a solo Safe), which you use from here. Its address is known at once, so it receives funds before it exists. Your first transfer creates it.
+            </p>
+            <button type="button" data-testid="make-own" onClick={makeOwn}>
+              Make my Winterlock Wallet
+            </button>
+          </>
+        )}
         <p>
           <a href="#/join" data-testid="go-join">
-            Join a Safe
+            Join a team’s Safe
           </a>
         </p>
       </Panel>
@@ -114,7 +134,7 @@ function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRec
   return (
     <Panel title={chain.name} tone={status === 'removed' ? 'warn' : 'plain'} testid={`chain-${chain.id}`}>
       <p data-testid={`chain-${chain.id}-status`} data-status={status}>
-        {status === 'not-created' && 'Your owner isn’t on this chain yet. It is created when you first join a Safe here.'}
+        {status === 'not-created' && 'Your owner isn’t on this chain yet. It is created when you first join a Safe here, or send from your Winterlock Wallet.'}
         {status === 'waiting' && `Your owner is here, but hasn’t applied operation ${props.dev.setting} yet, which puts this browser in its slot. It is sent when you next use this chain.`}
         {status === 'active' && `This browser signs here: slot ${props.dev.slot} holds its key.`}
         {status === 'removed' && `Your admin key took this browser out of slot ${props.dev.slot} here. It no longer signs for your Safes on ${chain.name}.`}

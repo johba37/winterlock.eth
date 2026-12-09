@@ -7,6 +7,9 @@
 // The tree and the enroll call are recorded before the relayer sees them and are sent again as
 // they are: a tree made again (with a new salt) after its enrolment went out would never be the
 // enrolled one.
+//
+// The member's own Safe (lib/solo.ts) may not exist yet: then the setup creates it first, and the
+// tree starts at its nonce 0.
 
 import { type Address, bytesToHex, getAddress, hexToBytes, isAddressEqual } from 'viem'
 import { catchUp, readAdminTree, readOwner, sameKey } from './admin-chain'
@@ -15,6 +18,7 @@ import { type AdminDeviceRecord, type Hex, type TreeRecord, ops, putSetting, put
 import { TREE_HEIGHT, type Step } from './flows'
 import type { Core } from './keylog'
 import { type SetupView, askSetup, relayerUrl, setupStatus } from './relayer'
+import { factoryProblem, isSoloSafe, soloCreation } from './solo'
 
 interface Env {
   db: IDBDatabase
@@ -34,15 +38,23 @@ export interface JoinedSafe {
   chain: number
   safe: Address
   at: number
+  /** the member's own 1-of-1 Safe (lib/solo.ts) */
+  solo?: boolean
 }
 
 export async function joinedSafes(db: IDBDatabase): Promise<JoinedSafe[]> {
   return (await setting<JoinedSafe[] | null>(db, 'adminSafes')) ?? []
 }
 
-async function addSafe(db: IDBDatabase, chain: number, safe: Address) {
+export async function addSafe(db: IDBDatabase, chain: number, safe: Address, solo = false) {
   const list = await joinedSafes(db)
-  if (!list.some((s) => s.chain === chain && isAddressEqual(s.safe, safe))) await putSetting(db, 'adminSafes', [...list, { chain, safe: getAddress(safe), at: Date.now() }])
+  if (!list.some((s) => s.chain === chain && isAddressEqual(s.safe, safe))) await putSetting(db, 'adminSafes', [...list, { chain, safe: getAddress(safe), at: Date.now(), ...(solo ? { solo: true } : {}) }])
+}
+
+/** Whether the Safe is deployed on the chain. */
+export async function deployed(ctx: Ctx, safe: Address): Promise<boolean> {
+  const code = await ctx.client.getCode({ address: safe })
+  return !!code && code !== '0x'
 }
 
 const pendingKey = (chain: number, safe: Address) => `adminSetup:${chain}:${safe.toLowerCase()}`
@@ -55,6 +67,10 @@ async function myTrees(db: IDBDatabase, dev: AdminDeviceRecord, chain: number, s
 /** What this browser has on the Safe now: one read of the chain and of the relayer. */
 export async function joinState(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe: Address): Promise<JoinState> {
   const chain = ctx.chain.id
+  if (!(await deployed(ctx, safe))) {
+    if (!isSoloSafe(safe, getAddress(dev.owner))) throw new Error(`There is no Safe at ${safe} on ${ctx.chain.name}.`)
+    return (await pendingSetup(env, chain, safe)) ?? { kind: 'ready' }
+  }
   const s = await safeState(ctx, safe)
   if (!s.owners.some((o) => isAddressEqual(o, dev.owner))) return { kind: 'not-listed' }
   const st = await readOwner(ctx, env.core, dev.owner)
@@ -67,10 +83,35 @@ export async function joinState(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe
       if (tree) return { kind: 'joined', tree }
     }
   }
+  return (await pendingSetup(env, chain, safe)) ?? { kind: 'ready' }
+}
+
+/** A setup asked for: its state, refused ones included (they may be asked for again). */
+async function pendingSetup(env: Env, chain: number, safe: Address): Promise<JoinState | null> {
   const pending = await setting<{ id: Hex; relayer: string } | null>(env.db, pendingKey(chain, safe))
-  // a setup asked for: its state, refused ones included (they may be asked for again)
-  if (pending) return { kind: 'setup', setup: await setupStatus(pending.relayer, pending.id) }
-  return { kind: 'ready' }
+  return pending ? { kind: 'setup', setup: await setupStatus(pending.relayer, pending.id) } : null
+}
+
+/** The relayer's setup for this browser on the Safe while it is still under way (waiting or sent),
+ * if one is: until the relayer counts it as included, it doesn't count its gas as the Safe's debt
+ * either, and a quote then would leave it out. */
+export async function setupUnderWay(env: Env, chain: number, safe: Address): Promise<SetupView | null> {
+  const st = await pendingSetup(env, chain, safe)
+  return st?.kind === 'setup' && (st.setup.status === 'waiting' || st.setup.status === 'sent') ? st.setup : null
+}
+
+/** Follows a setup until this browser's tree is on the chain and the relayer counts the setup as
+ * included, until the relayer refuses it, or for five minutes. */
+export async function untilJoined(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe: Address, step: Step, signal?: AbortSignal): Promise<JoinState> {
+  let st = await joinState(env, dev, ctx, safe)
+  for (let i = 0; i < 100; i++) {
+    const going = st.kind === 'setup' && st.setup.status !== 'refused' ? st.setup : st.kind === 'joined' ? await setupUnderWay(env, ctx.chain.id, safe) : null
+    if (!going || signal?.aborted) break
+    step(going.status === 'included' ? 'Set up: reading the chain' : going.status === 'sent' ? 'The relayer sent the setup: waiting for a block' : 'The relayer sends the setup shortly')
+    await new Promise((ok) => setTimeout(ok, 3000))
+    st = await joinState(env, dev, ctx, safe)
+  }
+  return st
 }
 
 /**
@@ -80,7 +121,14 @@ export async function joinState(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe
 export async function askToJoin(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe: Address, step: Step): Promise<SetupView> {
   const chain = ctx.chain.id
   safe = getAddress(safe)
-  const s = await safeState(ctx, safe)
+  // the member's own Safe, not deployed yet: the relayer creates it with the setup
+  const create = !(await deployed(ctx, safe))
+  if (create && !isSoloSafe(safe, getAddress(dev.owner))) throw new Error(`There is no Safe at ${safe} on ${ctx.chain.name}.`)
+  if (create) {
+    const problem = await factoryProblem(ctx)
+    if (problem) throw new Error(problem)
+  }
+  const s = create ? { nonce: 0, owners: [getAddress(dev.owner)] } : await safeState(ctx, safe)
   if (!s.owners.some((o) => isAddressEqual(o, dev.owner))) throw new Error('The Safe doesn’t list your owner yet.')
   let tree = (await myTrees(env.db, dev, chain, safe)).at(-1)
   if (!tree) {
@@ -108,7 +156,7 @@ export async function askToJoin(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe
     salt.fill(0)
     await putTree(env.db, tree)
   }
-  await addSafe(env.db, chain, safe)
+  await addSafe(env.db, chain, safe, create)
 
   const key = `enroll:${tree.id}`
   let enroll = await setting<Hex | null>(env.db, key)
@@ -139,9 +187,9 @@ export async function askToJoin(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe
   const operations = catchUp(list, st.counter)
   if (st.counter + operations.length < dev.setting) throw new Error(`This browser lacks the signed admin operations ${st.counter + operations.length + 1} to ${dev.setting}, which this chain hasn’t applied yet.`)
 
-  step('Asking the relayer to set up your owner on this Safe')
+  step(create ? 'Asking the relayer to create your Winterlock Wallet and set up your owner on it' : 'Asking the relayer to set up your owner on this Safe')
   const url = await relayerUrl(env.db)
-  const setup = await askSetup(url, { chainId: chain, safe, firstAdmin: dev.firstAdmin, operations, enroll })
+  const setup = await askSetup(url, { chainId: chain, safe, firstAdmin: dev.firstAdmin, operations, enroll, ...(create ? { safeCreation: soloCreation(getAddress(dev.owner)) } : {}) })
   await putSetting(env.db, pendingKey(chain, safe), { id: setup.id, relayer: url })
   return setup
 }
