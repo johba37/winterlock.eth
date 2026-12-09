@@ -26,11 +26,11 @@ A useful report says:
 **In scope:**
 - **Contracts** in `contracts/src/`:
   - the current ones: the owner `AdminOwner` with each person's proxy (`contracts/script/DeployAdminOwner.s.sol`), the one-time verifier `WotsVerifierD6` and the key verifier `LeanSphincsFVerifier`;
-  - the earlier ones still on Sepolia: the owners `WinterlockOwner` and `CombinedOwner` with their factories, and the earlier verifiers. The Kernel validator is on Sepolia too; its source left the repository in December 2026 and is at the tag [`pre-cleanup-2026-12`](https://github.com/winterlock-eth/winterlock/tree/pre-cleanup-2026-12/contracts/src).
+  - the earlier ones still on Sepolia: the owners `WinterlockOwner` and `CombinedOwner` with their factories, the Kernel validator, and the earlier verifiers. The verifiers are still in `contracts/src/`; the owners' and the validator's source left the repository in December 2026 and is at the tag [`pre-cleanup-2026-12`](https://github.com/winterlock-eth/winterlock/tree/pre-cleanup-2026-12/contracts/src).
 
   This includes how they use the vendored leanSphincs-keccak verifier. A flaw in that verifier itself is also welcome here; we'll coordinate with its upstream author.
 - **The construction,** as described in [docs/decisions.md](docs/decisions.md): parameters, tweaks, nonce binding, certificates, and the wrapping of ERC-1271 messages.
-- **The signers:** the browser extension (`app/`), the board (`hardware/board-signer/`), the admin phone app (`android/`) and the Python signer (`signer/`). This covers key derivation, the key logs, device binding, recovery, the handling of Safe transactions and of dapps, and what each shows before it signs.
+- **The signers:** the browser extension (`app/`), the board (`hardware/board-signer/`) and the admin phone app (`android/`), and the Python reference that writes the shared test vectors (`signer/`). This covers key derivation, the key logs, device binding, recovery, the handling of Safe transactions and of dapps, and what each shows before it signs.
 - **The relayer** (`relayer/`).
 - **The landing page** (`index.html`).
 

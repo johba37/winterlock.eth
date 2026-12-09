@@ -18,7 +18,7 @@ The specification is our statement of what verification computes; that it is the
 `LeanSphincsF.verify H pk m sig` follows `verify` in `core/src/leansphincs_f.rs` step by step: the message digest,
 the leaf index and the 20 FORS indices, each FORS tree from its secret up to its two tops, the WOTS+C codeword over
 the 40 tops and the counter, the target-sum check, the 64 chains, the one-time key's leaf, and the 26 XMSS levels to
-the root. `LeanSphincsF.verifyCall H cd` reads a call as the owner makes it (`ProofCheck`): key | message |
+the root. `LeanSphincsF.verifyCall H cd` reads a call as the owner makes it (`AdminOwner`): key | message |
 signature, exactly 4,724 bytes.
 
 Byte strings are lists of natural numbers and `H`, keccak256, is a parameter: a function from a byte string to its

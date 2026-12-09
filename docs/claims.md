@@ -34,12 +34,15 @@ slots, and one-time keys for transactions (`formal/owner/README.md`, "The design
 | The relayer | `relayer/` | |
 
 **Also in the repository, tested but without proofs:**
-- the earlier owners and their factories (`WinterlockOwner`, `CombinedOwner`);
-- the earlier one-time and key verifiers, which earlier test Safes still use on Sepolia;
-- the Python signer (`signer/`), for the earlier owners.
+- the earlier one-time and key verifiers (`SharedWotsVerifier`, `StatelessVerifierAdapter` and the vendored ones in
+  `contracts/src/vendor/sphincs-minus/`), which earlier test Safes still use on Sepolia, and which `WotsVerifierD6`
+  and `LeanSphincsFVerifier` are tested against;
+- the Python reference (`signer/`): the formats, and the tools that write the shared test vectors.
 
-The Kernel validator, the protocol key owner and the board's member role were removed in December 2026. Their
-source and tests are at the tag [pre-cleanup-2026-12](https://github.com/winterlock-eth/winterlock/tree/pre-cleanup-2026-12).
+The earlier owners (`WinterlockOwner` and `CombinedOwner`, with their factories), the Python signer's wallet (its
+command line, device flows and WalletConnect bridge), the Kernel validator, the protocol key owner and the board's
+member role were removed in December 2026. The owners are still on Sepolia. Their source and tests are at the tag
+[pre-cleanup-2026-12](https://github.com/winterlock-eth/winterlock/tree/pre-cleanup-2026-12).
 The released firmware, 0.2.0, still has the member role. From the next release on, a board set up as a member shows
 "Earlier setup" and can only be erased.
 
@@ -108,8 +111,9 @@ signers' key logs prevent it. (`SECURITY.md`: "a one-time key signing twice for 
   - the rules (`core/src/keylog.rs`; `signer/winterlock_signer/keylog.py` has the same): `Built.oneHash` (never two
     hashes for one key) and `Built.twoVersions` (at most two hashes at one nonce);
   - `Vectors.vectors_pass`: the model gives every outcome in `core/tests/vectors/keylog.json`;
-  - requests that overlap, writes that fail, and restarts: `app_safe` (the extension), and `pythonCommand_safe` and
-    `pythonSession_safe` (the Python signer).
+  - requests that overlap, writes that fail, and restarts: `app_safe` (the extension). `pythonCommand_safe` and
+    `pythonSession_safe` are about the Python signer's command line and `connect` session, which left the
+    repository in December 2026 (at the tag above).
 - **Tested:**
   - `app/test/keylog.test.ts`;
   - `signer/tests/test_keylog.py`.
@@ -119,8 +123,8 @@ signers' key logs prevent it. (`SECURITY.md`: "a one-time key signing twice for 
 - **Not covered:**
   - the mapping from each signer's code to the model, which is by reading;
   - faults that change records already written.
-- **Under AdminOwner:** the one-time keys are the extension's browser devices. The Python signer's one-time keys
-  serve the earlier owners. The board holds none: it is an admin device (claim 6).
+- **Under AdminOwner:** the one-time keys are the extension's browser devices. The board holds none: it is an admin
+  device (claim 6).
 
 ### 3. A signer signs only what it showed and computed itself
 
@@ -159,8 +163,6 @@ signer signing something it didn't show or didn't compute itself".)
   (`app/src/lib/stale.ts`) looks on Safe's Transaction Service and on the chain for signatures by its tree that its
   log lacks. Test: `app/test/stale.test.ts`. Its header lists what it can't see: signatures never posted,
   executions the service hasn't indexed, a copy that signs after the check, a service that withholds data.
-- **Tested, for the Python signer (earlier owners):** copy detection and fresh trees after a restore
-  (`signer/tests/test_move.py`, `test_cli_recovery.py`, `test_e2e_anvil.py`).
 - **Reading:** a tree's secrets come from a random salt kept only in that device's log. A device that lost its log
   can't remake its trees, and must enrol new ones.
 - **Not covered:**
@@ -224,6 +226,11 @@ different operations under one number, two chains could apply different ones and
 - **Not proved for the owner:** that a correctly signed call to AdminOwner succeeds, and its gas ([#23](https://github.com/winterlock-eth/winterlock/issues/23)).
 - **Tested:**
   - `AdminOwner.t.sol` (`test_example`);
+  - after a freeze of elliptic-curve signatures (winterlock.eth/freeze): `test_freeze` in
+    `contracts/test/integration/SafeAdminOwner.t.sol`, on Safe v1.4.1 and v1.5.0. With `ecRecover` returning nothing,
+    transfers signed by a device's tree, an admin operation that sets a slot, the new device's enrolment and transfer,
+    and an ERC-1271 message still go through. The test sends its transactions from an ordinary account, which a real
+    freeze would refuse (see "What nothing covers yet");
   - live runs on Sepolia: `app/e2e/admin-owner-live.spec.ts`, `admin-solo-live.spec.ts` and
     `relayer/test/sepolia.test.ts`.
 
@@ -270,7 +277,8 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 | What the screens show is tested, not proved | claim 3 |
 | That Jaune's EVM matches the Ethereum clients: not proved; measured gas agrees with both proved figures | |
 | The security of WOTS, leanSphincs-f and keccak256: outside these proofs | |
-| The earlier owners and verifiers: tested, no proofs | |
+| The earlier verifiers: tested, no proofs | |
+| Sending after a freeze: the relayer and the gas accounts are elliptic-curve accounts, whose transactions a freeze refuses | needs a post-quantum sending account (EIP-8141 frame transactions) |
 
 ## Known issues
 
@@ -297,6 +305,6 @@ Already found:
   - `forge test` in `contracts/`;
   - `cargo test` for `core/` and `hardware/board-signer/logic/`;
   - `npm test` in `app/` and `relayer/`;
-  - `python -m unittest discover -s tests -t .` in `signer/` (`README.md`, "Signer").
+  - `python -m unittest` in `signer/` (`signer/README.md`).
 
   No single command runs these yet, and CI doesn't run them.

@@ -4,8 +4,7 @@ A model of the next owner contract, written before the contract. It is a design 
 design. `contracts/src/safe/AdminOwner.sol` is written after it (see [The contract](#the-contract)).
 `formal/owner-evm` connects the contract's runtime bytes to this model: every successful call of them is a step of
 the model or a query that counts in it, on Prague to BPO2, given one assumption about the verifiers (see its
-README for the exact statement and what it leaves out). **Nothing here is a statement about `CombinedOwner` or any
-deployed code.**
+README for the exact statement and what it leaves out). **Nothing here is a statement about deployed code.**
 
 Core Lean 4.35.0 only: no mathlib, no other package. A build takes seconds.
 
@@ -25,7 +24,8 @@ Core Lean 4.35.0 only: no mathlib, no other package. A build takes seconds.
   and a transaction name the chain, the Safe, the slot and the slot's setting, as today.
 - **No checker and no claims.** The admin key is always checked by its own verifier.
 
-Compared with `CombinedOwner` (`docs/notes/combined-owner.md`): the main key is no longer "device 0" with trees and
+Compared with the earlier `CombinedOwner` (its source and `docs/notes/combined-owner.md` are at the tag
+[pre-cleanup-2026-12](https://github.com/winterlock-eth/winterlock/tree/pre-cleanup-2026-12)): the main key is no longer "device 0" with trees and
 messages; the active flag, the two kinds of generation and the update counter become the one counter and each
 slot's setting; `certifyDevice` and `revokeDevice` become one operation, setting a slot to a key or to empty.
 

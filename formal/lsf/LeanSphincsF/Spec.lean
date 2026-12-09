@@ -148,7 +148,7 @@ def verify (H : Keccak) (pk m sig : List Nat) : Bool :=
   let x := codeword H P sig d idx
   sig.length == SIG_BYTES && digitSum x == TARGET && xmssRoot H P sig idx (wotsLeaf H P sig idx x) == root
 
-/-- A call to a key verifier as the owner makes it (ProofCheck): key | message | signature. Valid only for exactly
+/-- A call to a key verifier as the owner makes it (AdminOwner): key | message | signature. Valid only for exactly
 32 + 32 + 4,660 bytes. -/
 def verifyCall (H : Keccak) (cd : List Nat) : Bool :=
   cd.length == 64 + SIG_BYTES && verify H (cd.take 32) (slice cd 32 32) (cd.drop 64)

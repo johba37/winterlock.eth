@@ -501,12 +501,13 @@ def app : Signer := ⟨.ifAbsent, .readBack, true, .storage, .firstWins, false�
 
 /-- The Python signer as a command: a lock on the log file for the life of the process, the records read once
 (`KeyLog.records`), a log with a key recorded twice refused when it is opened (`_load`), and a failed write ends the
-command. -/
+command. (The command line left the repository in December 2026; it is at the tag pre-cleanup-2026-12. `keylog.py`
+stays.) -/
 def pythonCommand : Signer := ⟨.plain, .afterAppend, true, .memory, .refuses, true⟩
 
-/-- The Python signer as `connect`'s session (bridge.py `serve`): as a command, but a request that fails is answered
-and the session goes on. After a failed write its `KeyLog` takes no more records until it is opened again; the model
-lets it go on appending, which only allows more. -/
+/-- The Python signer as `connect`'s session (bridge.py `serve`, at the tag pre-cleanup-2026-12): as a command, but
+a request that fails is answered and the session goes on. After a failed write its `KeyLog` takes no more records
+until it is opened again; the model lets it go on appending, which only allows more. -/
 def pythonSession : Signer := ⟨.plain, .afterAppend, true, .memory, .refuses, false⟩
 
 /-- `connect`'s session before 2026-12-09: it went on appending after a failed write, and `_load` took a key's first
