@@ -157,13 +157,14 @@ impl AdminKey {
             Ask::Op(Op::Update { key, .. }) if key == me => PlanKind::OneSignature,
             Ask::Op(Op::Update { .. }) => PlanKind::NewKeyElsewhere,
             Ask::UpdateToNewWords { .. } => PlanKind::NewWords,
-            Ask::AsNewKey { .. } => unreachable!("read_request refuses an update as the new key"),
+            Ask::AsNewKey { .. } => PlanKind::AsNewKey,
         };
         Plan { kind, owner_is_these_words: req.inner.owner == self.owner }
     }
 
-    /// Signs `req`; `new_key` is the new words' key for an update to new words. The signatures are
-    /// checked before they are released.
+    /// Signs `req`; `new_key` is the new words' key for an update to new words. An update as the new
+    /// key is signed by these words' key alone, and refused for the owner it already is the admin key
+    /// of (the core's `admin::sign`). The signatures are checked before they are released.
     pub fn sign(&self, req: Arc<Request>, new_key: Option<Arc<AdminKey>>) -> Result<Arc<Signed>, AdminError> {
         let resp = admin::sign(&self.key, &req.inner, new_key.as_ref().map(|k| &k.key)).map_err(|e| AdminError::Key(e.to_string()))?;
         Signed::new(resp.to_cbor())
@@ -179,6 +180,10 @@ pub enum PlanKind {
     NewWords,
     /// An update to a key held elsewhere: this device gives only the current key's signature.
     NewKeyElsewhere,
+    /// An update of the owner's admin key to these words' key, held elsewhere now (in a browser,
+    /// on a board): this device gives only the new key's signature, and the computer joins it
+    /// with the current key's.
+    AsNewKey,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -208,6 +213,8 @@ pub enum RequestKind {
     Update,
     /// The admin key becomes new words' key, made here.
     UpdateToNewWords,
+    /// The admin key becomes this phone's words' key: this phone signs as the new key.
+    AsNewKey,
 }
 
 #[derive(Debug, Clone, uniffi::Record)]
@@ -228,11 +235,6 @@ pub struct RequestView {
 pub fn read_request(text: String) -> Result<Arc<Request>, AdminError> {
     let cbor = single_part(&text, REQUEST_TYPE)?;
     let inner = admin::Request::from_cbor(&cbor).map_err(|e| AdminError::Payload(e.to_string()))?;
-    // the phone doesn't sign as the new key yet (issue #13): it refuses such a request as one it
-    // doesn't know
-    if matches!(inner.ask, Ask::AsNewKey { .. }) {
-        return Err(AdminError::Payload("this app doesn't sign an update as the new key".into()));
-    }
     Ok(Arc::new(Request { inner }))
 }
 
@@ -245,7 +247,8 @@ impl Request {
             Ask::Op(Op::Set { slot, key }) => (RequestKind::SetSlot, slot, key, false),
             Ask::Op(Op::Update { key, reset }) => (RequestKind::Update, 0, key, reset),
             Ask::UpdateToNewWords { reset } => (RequestKind::UpdateToNewWords, 0, KeyRef::NONE, reset),
-            Ask::AsNewKey { .. } => unreachable!("read_request refuses an update as the new key"),
+            // the new key is the signing device's own, which the request doesn't name
+            Ask::AsNewKey { reset } => (RequestKind::AsNewKey, 0, KeyRef::NONE, reset),
         };
         let check_code = if kind == RequestKind::SetSlot { phrase::check_code_text(&r.owner, slot, &key.key) } else { String::new() };
         RequestView {
@@ -439,6 +442,20 @@ mod tests {
         assert_eq!(std::fs::read_to_string(path).unwrap(), text);
     }
 
+    /// The update as the new key the Kotlin tests read: the owner of 16 bytes of 1s, number 2,
+    /// with reset. Written and checked as the request above.
+    #[test]
+    fn the_kotlin_tests_update_as_the_new_key() {
+        let admin = AdminKey::from_seed(vec![1; 16]).unwrap();
+        let r = admin::Request { owner: admin.owner, number: 2, ask: Ask::AsNewKey { reset: true } };
+        let text = format!("{}\n", request_ur(&r));
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/request-as-new-key.txt");
+        if std::env::var_os("WRITE_FIXTURES").is_some() {
+            std::fs::write(path, &text).unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(path).unwrap(), text);
+    }
+
     #[test]
     fn other_codes_are_refused() {
         assert!(read_request("hello".into()).is_err());
@@ -446,8 +463,51 @@ mod tests {
         let resp_ur = ur::ur::encode(&[0xa0], &ur::Type::Custom(REQUEST_TYPE));
         assert!(read_request(resp_ur).unwrap_err().to_string().len() > 0);
         assert!(seed_of_compact_seed_qr(vec![0; 32]).is_err());
-        // an update as the new key: not on the phone yet (#13)
-        let as_new = admin::Request { owner: [0x11; 20], number: 4, ask: Ask::AsNewKey { reset: false } };
-        assert!(read_request(request_ur(&as_new)).unwrap_err().to_string().contains("as the new key"));
+    }
+
+    /// An update of another owner's admin key to these words' key (#13): read, planned, signed by
+    /// these words' key alone, and joined with the current admin key's half into one update. For
+    /// the owner these words already are the admin key of, it is refused. Later requests for that
+    /// owner are signed as any other: the phone keeps nothing, so it can't refuse them, and shows
+    /// that the owner isn't the one its words made at first.
+    #[test]
+    fn an_update_as_the_new_key() {
+        let current = AdminKey::from_seed(vec![4; 16]).unwrap();
+        let phone = AdminKey::from_seed(vec![5; 16]).unwrap();
+        let owner = current.owner;
+        for reset in [false, true] {
+            let r = admin::Request { owner, number: 3, ask: Ask::AsNewKey { reset } };
+            let req = read_request(request_ur(&r)).unwrap();
+            let v = req.view();
+            assert_eq!((v.kind.clone(), v.number, v.reset, v.slot), (RequestKind::AsNewKey, 3, reset, 0));
+            assert_eq!(v.owner, checksummed(&owner));
+            assert!(v.check_code.is_empty());
+            let plan = phone.plan(req.clone());
+            assert_eq!((plan.kind, plan.owner_is_these_words), (PlanKind::AsNewKey, false));
+
+            let half = admin::Response::from_cbor(&phone.sign(req, None).unwrap().bytes()).unwrap();
+            let mine = KeyRef::f(phone.key.public_key());
+            assert_eq!((half.op, half.signer, half.new_key_signature.is_some()), (Op::Update { key: mine, reset }, mine, false));
+            assert_eq!(admin::check(&half).unwrap().signature, true);
+
+            // the current admin key's half of the same update, then both joined
+            let cur = read_request(request_ur(&admin::Request { owner, number: 3, ask: Ask::Op(Op::Update { key: mine, reset }) })).unwrap();
+            assert_eq!(current.plan(cur.clone()).kind, PlanKind::NewKeyElsewhere);
+            let cur = admin::Response::from_cbor(&current.sign(cur, None).unwrap().bytes()).unwrap();
+            let joined = admin::join_update(&cur, &half).unwrap();
+            assert_eq!(joined.signer, KeyRef::f(current.key.public_key()));
+            assert_eq!(admin::check(&joined).unwrap().new_key, Some(true));
+        }
+        // for the owner these words already are the admin key of: refused
+        let own = read_request(request_ur(&admin::Request { owner: phone.owner, number: 1, ask: Ask::AsNewKey { reset: false } })).unwrap();
+        assert!(phone.plan(own.clone()).owner_is_these_words);
+        let refused = phone.sign(own, None).err().expect("refused");
+        assert!(refused.to_string().contains("already is this owner's admin key"), "{refused}");
+        // the owner's next request, a slot's key: signed by these words' key, shown as another owner
+        let next = read_request(request_ur(&admin::Request { owner, number: 4, ask: Ask::Op(Op::Set { slot: 1, key: KeyRef::f([0x44; 32]) }) })).unwrap();
+        let plan = phone.plan(next.clone());
+        assert_eq!((plan.kind, plan.owner_is_these_words), (PlanKind::OneSignature, false));
+        let resp = admin::Response::from_cbor(&phone.sign(next, None).unwrap().bytes()).unwrap();
+        assert_eq!(resp.signer, KeyRef::f(phone.key.public_key()));
     }
 }

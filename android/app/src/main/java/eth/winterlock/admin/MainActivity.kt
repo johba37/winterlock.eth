@@ -339,9 +339,27 @@ class MainActivity : ComponentActivity() {
                 p.text(stays)
                 p.note("You write the new words down and check them before anything is signed.")
             }
+            RequestKind.AS_NEW_KEY -> {
+                p.title("Become the admin key")
+                p.text("This phone's words become this owner's admin key. The key that holds it now, in a browser or on another device, signs the same request, and the computer brings both signatures together.")
+                keyLines(p, "NEW ADMIN KEY", fVerifier, k.view().key, fVerifier)
+                p.text(
+                    if (v.reset) "Every slot is emptied: every device key, the browser's too, stops signing, on every chain."
+                    else "The slots stay as they are: their device keys still sign."
+                )
+            }
         }
         p.heading("OWNER")
-        if (plan.ownerIsTheseWords) {
+        if (v.kind == RequestKind.AS_NEW_KEY && plan.ownerIsTheseWords) {
+            p.mono(addressText(v.owner), 15f)
+            p.warn("These words already are this owner's admin key: there is nothing to hand over.")
+            p.button("Cancel", primary = false) { session() }
+            show(p) { session() }
+            return
+        } else if (v.kind == RequestKind.AS_NEW_KEY) {
+            p.mono(addressText(v.owner), 17f)
+            p.warn("The owner whose admin key these words become. Compare its first and last 8 characters with the computer, and write them next to these words: later requests name this owner, not the one these words made at first.")
+        } else if (plan.ownerIsTheseWords) {
             p.text("The owner of these words")
             p.mono(addressText(v.owner), 15f)
         } else {
@@ -368,14 +386,14 @@ class MainActivity : ComponentActivity() {
     private fun sign(req: Request, plan: Plan) {
         if (plan.kind == PlanKind.NEW_WORDS) {
             newWords("The new admin words", back = { review(req) }) { seed ->
-                makeKey(seed) { newKey, _ -> signNow(req, newKey) }
+                makeKey(seed) { newKey, _ -> signNow(req, newKey, plan) }
             }
         } else {
-            signNow(req, null)
+            signNow(req, null, plan)
         }
     }
 
-    private fun signNow(req: Request, newKey: AdminKey?) {
+    private fun signNow(req: Request, newKey: AdminKey?, plan: Plan) {
         val k = admin ?: return home()
         val p = Page(this)
         p.title("Signing")
@@ -386,12 +404,13 @@ class MainActivity : ComponentActivity() {
             val signed = runCatching { k.sign(req, newKey) }
             val ms = SystemClock.elapsedRealtime() - t0
             newKey?.close()
-            runOnUiThread { signed.fold({ answer(it, ms, newWords = newKey != null) }, { failed(it) }) }
+            val asNewKey = plan.kind == PlanKind.AS_NEW_KEY
+            runOnUiThread { signed.fold({ answer(it, ms, newWords = newKey != null, asNewKey = asNewKey) }, { failed(it) }) }
         }
     }
 
     /** The answer as an animated QR code: ur:winterlock-admin-signature, fountain-coded. */
-    private fun answer(signed: Signed, ms: Long, newWords: Boolean) {
+    private fun answer(signed: Signed, ms: Long, newWords: Boolean, asNewKey: Boolean) {
         val p = Page(this)
         p.title("Show this to the computer")
         p.text("Hold the phone in front of the computer's camera until the computer says it has everything. The code changes several times a second.")
@@ -401,6 +420,9 @@ class MainActivity : ComponentActivity() {
         p.note("The answer is ${signed.fragments()} parts; the computer needs about that many codes, more if it misses some. Signed in ${seconds(ms)}.")
         if (newWords) {
             p.warn("The new words become the admin key once the computer has sent this update. Keep the old words until then; after it, they no longer count.")
+        }
+        if (asNewKey) {
+            p.warn("These words become the owner's admin key once the computer has sent this update with the current key's signature. Until then the current key stays the admin key.")
         }
         val done = { if (newWords) forget() else session() }
         p.button(if (newWords) "Done: forget the words and close" else "Done") { done() }

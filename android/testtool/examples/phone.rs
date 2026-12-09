@@ -5,6 +5,10 @@
 //!   ADMIN_SEED=<32 hex characters> phone sign      reads a request's text on stdin, prints the
 //!                                                  answer's animated code, one part a line (as the
 //!                                                  phone shows them: 200 bytes a part)
+//!
+//! A request to make this key another owner's admin key (as-new-key) is signed as the phone signs
+//! it: by this key alone, as the new key, and refused for the owner this key already is the admin
+//! key of. The computer joins that half with the current admin key's (`join_update`).
 use std::io::Read;
 
 use winterlock_admin_tool::{KEY_TYPE, REQUEST_TYPE, SIGNATURE_TYPE};

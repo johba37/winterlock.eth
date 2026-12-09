@@ -63,6 +63,31 @@ class BindingsTest {
     }
 
     @Test
+    fun anUpdateAsTheNewKey() {
+        // the owner of 16 bytes of 1s asks for its admin key to become this phone's (2s)
+        val phone = AdminKey.fromSeed(ByteArray(16) { 2 })
+        val req = readRequest(fixture("request-as-new-key.txt"))
+        val v = req.view()
+        assertEquals(RequestKind.AS_NEW_KEY, v.kind)
+        assertEquals(2uL, v.number)
+        assertTrue(v.reset)
+        val plan = phone.plan(req)
+        assertEquals(PlanKind.AS_NEW_KEY, plan.kind)
+        assertTrue(!plan.ownerIsTheseWords)
+        val signed = phone.sign(req, null)
+        assertTrue(signed.bytes().size > 4660)
+        signed.close()
+        // the owner's own words: they already are its admin key
+        val own = AdminKey.fromSeed(ByteArray(16) { 1 })
+        assertTrue(own.plan(req).ownerIsTheseWords)
+        val e = runCatching { own.sign(req, null) }.exceptionOrNull()
+        assertTrue(e is AdminException.Key && e.message!!.contains("already is this owner's admin key"))
+        own.close()
+        req.close()
+        phone.close()
+    }
+
+    @Test
     fun otherCodesAreRefused() {
         val e = runCatching { readRequest("UR:WINTERLOCK-ADMIN-KEY/AEAEAE") }.exceptionOrNull()
         assertTrue(e is AdminException.Payload)

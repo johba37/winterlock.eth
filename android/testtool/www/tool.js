@@ -155,6 +155,7 @@ function matches(a) {
     case "empty": return op.kind === "empty" && op.slot === r.slot;
     case "update": return op.kind === "update" && op.key === r.key && op.reset === r.reset;
     case "new-words": return op.kind === "update" && op.reset === r.reset;
+    case "as-new-key": return op.kind === "update" && op.reset === r.reset && a.signerIsNewKey;
   }
   return false;
 }
@@ -177,6 +178,7 @@ function showAnswer(a) {
   ];
   if (nk === "missing") rows.push(["New key's signature", "missing: the new key must sign where it lives", "bad"]);
   else if (nk) rows.push(["New key's signature", nk.valid ? `valid (${nk.bytes} bytes)` : "INVALID", nk.valid ? "good" : "bad"]);
+  if (a.signerIsNewKey && !a.signer.isFirstAdminKey) rows.push(["As the new key", "the phone's half: the current admin key signs the same update, and the computer joins both"]);
   const m = matches(a);
   if (m !== null) rows.push(["Request above", m ? "this answers it" : "NOT the request shown above", m ? "good" : "bad"]);
   rows.push(["Digest", esc(a.digest)], ["Answer", `${a.bytes} bytes`]);

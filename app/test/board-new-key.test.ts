@@ -2,7 +2,10 @@
 // this browser signs the update, the holder of the new key signs the same update as the new key, and
 // the core joins the halves into AdminOwner's update call (core admin::join_update). The new key's
 // holder is the virtual board (ADMIN_NEW_KEY), a second admin key in this browser (new 12 words
-// here), or, with QEMU_NEW_KEY=<the new-key.json qemu_admin.py writes>, the firmware in QEMU.
+// here), the phone (android/testtool's stand-in, issue #13: its animated answer read back as the app
+// reads the phone's), or, with QEMU_NEW_KEY=<the new-key.json qemu_admin.py writes>, the firmware in
+// QEMU. The phone's case needs the stand-in built (it is skipped without):
+//   cargo build --release -p winterlock-admin-tool --example phone
 //
 // With anvil (Foundry's; ~/.foundry/bin or the PATH), every case then goes to a local chain with
 // AdminOwner's code and the leanSphincs-f key verifier at their pinned addresses: the owner made from
@@ -12,7 +15,7 @@
 //   npx --no-install vitest run test/board-new-key.test.ts
 //   QEMU_NEW_KEY=<OUT_DIR>/new-key.json npx --no-install vitest run test/board-new-key.test.ts
 
-import { type ChildProcess, spawn, spawnSync } from 'node:child_process'
+import { type ChildProcess, execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { homedir } from 'node:os'
@@ -78,6 +81,17 @@ async function join(browser: Move['browser'], newKey: Hex, reset: boolean, half:
 }
 
 const nextCall = (answer: Uint8Array): Hex => JSON.parse(adminWasm.answerCall(answer)).call
+
+// The phone: android/testtool's `phone` example, with a throwaway seed in its environment (as e2e/admin.ts)
+const PHONE = resolve(repo, 'target/release/examples/phone')
+const phone = (seed: string, what: 'setup' | 'sign', input = '') =>
+  execFileSync(PHONE, [what], { env: { PATH: process.env.PATH, ADMIN_SEED: seed }, input, stdio: ['pipe', 'pipe', 'pipe'] }).toString().trim().split('\n')
+/** The phone's animated answer, read back whole from its codes, as the app reads a phone's (AnswerReader). */
+function phoneAnswer(parts: string[]): adminWasm.Answer {
+  const a = new adminWasm.Answer()
+  expect(parts.some((p) => JSON.parse(a.take(p)).done)).toBe(true)
+  return a
+}
 
 const moves: Move[] = []
 
@@ -151,6 +165,36 @@ describe('an admin key moved to another key: two halves joined', () => {
     const forItsOwn = await cbor(fresh.owner, 1, setOp(1, NEXT_KEY))
     expect(() => wasm.admin_device_serves(own, hexBytes(browser.owner), 1, new Uint8Array(), forItsOwn)).toThrow(/another owner/)
     moves.push({ name: 'second browser key', browser, newKey: fresh.key, reset: true, update, next: nextCall(next) })
+  }, 120_000)
+
+  it.skipIf(!existsSync(PHONE))('the phone (android/testtool’s stand-in) answers as the new key through its animated code, then signs as the owner’s admin key', async () => {
+    const browser = await browserKey(0x34)
+    const seed = '35'.repeat(16)
+    const me = JSON.parse(adminWasm.readAdminKey(phone(seed, 'setup')[0]))
+    expect(me.ownerMatches).toBe(true)
+    const key = me.key.toLowerCase() as Hex
+
+    // the phone's half: the update to its own key, signed by it alone
+    const request = adminWasm.makeRequest(browser.owner, '1', 'as-new-key', 0, '', '', true)
+    const parts = phone(seed, 'sign', request)
+    expect(parts.length).toBeGreaterThan(1)
+    const answer = phoneAnswer(parts)
+    const read = JSON.parse(answer.result())
+    expect([getAddress(read.owner), read.number, read.op.kind, read.op.key, read.op.reset]).toEqual([browser.owner, '1', 'update', key, true])
+    expect([read.signer.key, read.signer.isFirstAdminKey, read.signature.valid, read.signerIsNewKey]).toEqual([key, false, true, true])
+    const half = answer.bytes()
+
+    // for the owner its words make, it refuses: they already are its admin key
+    const own = adminWasm.makeRequest(me.owner, '1', 'as-new-key', 0, '', '', false)
+    expect(() => phone(seed, 'sign', own)).toThrow(/already is this owner's admin key/)
+
+    // the owner's next number: a slot's key, signed by the phone's words, read back as before
+    const next = phoneAnswer(phone(seed, 'sign', await requestText(browser.owner, 2, setOp(1, NEXT_KEY))))
+    const nr = JSON.parse(next.result())
+    expect([getAddress(nr.owner), nr.number, nr.signer.key, nr.signature.valid]).toEqual([browser.owner, '2', key, true])
+
+    const update = await join(browser, key, true, half)
+    moves.push({ name: 'phone', browser, newKey: key, reset: true, update, next: JSON.parse(next.call()).call })
   }, 120_000)
 
   it.skipIf(!process.env.QEMU_NEW_KEY)('the firmware in QEMU as the new key (QEMU_NEW_KEY)', async () => {
