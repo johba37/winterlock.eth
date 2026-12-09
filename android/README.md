@@ -98,3 +98,18 @@ Chromium can use as a fake camera (`--use-file-for-fake-video-capture`).
 
 Install on a phone with USB debugging: `adb install app/build/outputs/apk/debug/app-debug.apk`.
 Then turn the phone's network off for good.
+
+**Release builds** are signed with Winterlock's release key. Android installs an update over the
+app only if it carries the same key. Check a downloaded APK before installing it:
+
+```sh
+$ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs winterlock-admin-<version>.apk
+# Signer #1 certificate DN: CN=Winterlock
+# Signer #1 certificate SHA-256 digest: c07ef398868293f9ae523225dc2e4d508ac839952a4a01cb46874ec7f0de4a03
+```
+
+`./sign-release.sh` builds the release APK and signs it (v1, v2 and v3 schemes, for Android 6
+and later). The key and its password are files outside the repository
+(`WINTERLOCK_ANDROID_KEYSTORE`, `WINTERLOCK_ANDROID_PASS_FILE`); `apksigner` reads the password
+from its file. The app keeps nothing, so if the key were ever replaced, installing a build signed
+with the new one would mean uninstalling the old app first, and nothing would be lost.
