@@ -58,7 +58,7 @@ export const isSoloSafe = (safe: Address, owner: Address): boolean => isAddressE
  * without it would wait there until it is. */
 export async function factoryProblem(ctx: Ctx): Promise<string | null> {
   const code = await ctx.client.getCode({ address: SAFE_141.factory })
-  if (!code || code === '0x') return `Safe’s v1.4.1 proxy factory isn’t on ${ctx.chain.name}: your Safe can’t be created there.`
+  if (!code || code === '0x') return `Safe’s v1.4.1 proxy factory isn’t on ${ctx.chain.name}: your Winterlock Wallet can’t be created there.`
   const pcc = await ctx.client.readContract({ address: SAFE_141.factory, abi: FACTORY_ABI, functionName: 'proxyCreationCode' })
   if (pcc.toLowerCase() !== PROXY_CREATION_CODE.toLowerCase()) return `Safe’s proxy factory on ${ctx.chain.name} makes another proxy than this app expects: don’t send funds to this address there.`
   return null

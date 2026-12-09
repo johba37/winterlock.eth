@@ -12,6 +12,7 @@ import { type RelayedView, relayerTerms, relayerUrl } from '../lib/relayer'
 import { BoardTreePanel, gapLine } from './board'
 import { ctxFor, fmtEth, safeCallFails, usableCtx } from '../lib/chain'
 import { chainById } from '../lib/chains'
+import { isSoloSafe } from '../lib/solo'
 import type { Hex } from '../lib/db'
 import {
   type Collected,
@@ -230,10 +231,12 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
   const state = view?.state ?? bview?.state ?? aview?.state
   const isOwner = view?.isOwner ?? bview?.isOwner ?? aview?.isOwner
   const canSign = admin ? !!aview?.tree || (!!aview?.toCreate && !aview.problem) : isOwner
+  // the member's own 1-of-1 Safe (lib/solo.ts) is their Winterlock Wallet
+  const wallet = !!admin && isSoloSafe(props.safe, getAddress(admin.owner))
   return (
-    <Screen title="Safe" back="/" testid="safe">
+    <Screen title={wallet ? 'Winterlock Wallet' : 'Safe'} back="/" testid="safe">
       <Panel>
-        <Addr label={`Safe on ${c.name}`} value={props.safe} testid="safe-address" full />
+        <Addr label={`${wallet ? 'Your Winterlock Wallet' : 'Safe'} on ${c.name}`} value={props.safe} testid="safe-address" full />
         {state && !aview?.toCreate && (
           <p class="small" data-testid="safe-state">
             {state.threshold} of {state.owners.length} owners, next nonce <code>{state.nonce}</code>, Safe v{state.version}
@@ -247,17 +250,16 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
         {loadError && <p class="error">{loadError}</p>}
       </Panel>
       {aview?.toCreate && (
-        <Panel title={`Your own Safe, not on ${c.name} yet`} tone={aview.problem ? 'warn' : 'plain'} testid="to-create">
+        <Panel title={`Your Winterlock Wallet, not on ${c.name} yet`} tone={aview.problem ? 'warn' : 'plain'} testid="to-create">
           {aview.problem ? (
             <p class="error" data-testid="chain-problem">
               {aview.problem}
             </p>
           ) : (
             <>
-              <p>Its address is fixed already: send ETH or tokens to it on {c.name} now. Your owner is its only owner.</p>
+              <p>Its address is fixed already: send ETH or tokens to it on {c.name} now. It is a Safe with your owner as its only owner.</p>
               <p>
-                Your first transfer creates it: the relayer creates the Safe, sets up your owner on it and enrols this browser’s keys, in one transaction at its own cost. That first transfer pays it back. The Safe needs at least 0.001 ETH for
-                that.
+                Your first transfer creates it: the relayer creates the Safe, sets up your owner on it and enrols this browser’s keys, in one transaction at its own cost. That first transfer pays it back. It needs at least 0.001 ETH for that.
               </p>
             </>
           )}
@@ -694,6 +696,7 @@ export function Send(props: { chain: number; safe: Address }) {
   const [sent, setSent] = useState<Sent | null>(null)
   const act = useAction()
   const solo = !!admin && av?.state.threshold === 1
+  const wallet = !!admin && isSoloSafe(props.safe, getAddress(admin.owner))
 
   useEffect(() => {
     ;(async () => {
@@ -835,17 +838,18 @@ export function Send(props: { chain: number; safe: Address }) {
             <strong>
               {review.token && info ? `${formatUnits(review.amount, info.decimals)} ${info.symbol}` : `${formatUnits(review.amount, 18)} ETH`}
             </strong>{' '}
-            from the Safe to <code>{review.to}</code>
+            from {wallet ? 'your Winterlock Wallet' : 'the Safe'} to <code>{review.to}</code>
           </p>
           {quoted && (
             <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
-              The Safe pays the relayer at most <strong>{quoted.most}</strong> for sending it{quoted.debt ? `, including ${quoted.debt} for ${created ? 'creating your Safe and ' : ''}setting up your owner on this Safe` : ''}. Nonce{' '}
+              {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.most}</strong> for sending it
+              {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? 'creating your Winterlock Wallet and setting up your owner on it' : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}` : ''}. Nonce{' '}
               <code>{String(quoted.tx.nonce)}</code>.
             </p>
           )}
           {av?.toCreate && !quoted && (
             <p data-testid="create-first">
-              Your Safe isn’t on {chainById(props.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transfer, which pays that back, and you sign.
+              Your Winterlock Wallet isn’t on {chainById(props.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transfer, which pays that back, and you sign.
             </p>
           )}
           {fails && (
@@ -854,7 +858,7 @@ export function Send(props: { chain: number; safe: Address }) {
             </p>
           )}
           {solo ? (
-            <p class="muted small">This browser signs with a one-time key and hands it to the relayer, which sends it at once: your Safe needs no other signature.</p>
+            <p class="muted small">This browser signs with a one-time key and hands it to the relayer, which sends it at once: {wallet ? 'your Winterlock Wallet' : 'this Safe'} needs no other signature.</p>
           ) : (
             <p class="muted small">
               {board ? 'The board shows it and signs it with a one-time key once you confirm there' : admin ? 'This browser signs with a one-time key' : 'This device signs with a one-time key'}, and the app posts the proposal to Safe’s Transaction Service. Nothing moves until
@@ -881,7 +885,7 @@ export function Send(props: { chain: number; safe: Address }) {
           ) : av?.toCreate && !quoted ? (
             <div class="actions row">
               <button type="button" data-testid="create-safe" onClick={createThenQuote}>
-                Create my Safe, then quote
+                Create it, then quote
               </button>
               <button type="button" class="secondary" onClick={() => setReview(null)}>
                 Change

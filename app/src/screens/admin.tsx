@@ -87,18 +87,18 @@ export function AdminHome() {
         {safes.map((s) => (
           <p key={`${s.chain}:${s.safe}`} class="small" data-testid="joined-safe" data-solo={s.solo ? 'yes' : 'no'}>
             <a href={`#/safe/${s.chain}/${s.safe}`}>
+              {s.solo && 'Winterlock Wallet '}
               <code>{`${s.safe.slice(0, 10)}…${s.safe.slice(-8)}`}</code>
             </a>
-            {s.solo && ' your own Safe'}
           </p>
         ))}
         {!haveOwn && (
           <>
             <p class="small">
-              No team Safe? Make a Safe of your own: your owner is its only owner, and you use it from here. Its address is known at once, so it receives funds before it exists. Your first transfer creates it.
+              No team Safe? Make a Winterlock Wallet: a Safe with your owner as its only owner (a solo Safe), which you use from here. Its address is known at once, so it receives funds before it exists. Your first transfer creates it.
             </p>
             <button type="button" data-testid="make-own" onClick={makeOwn}>
-              Make my own Safe
+              Make my Winterlock Wallet
             </button>
           </>
         )}
@@ -134,7 +134,7 @@ function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRec
   return (
     <Panel title={chain.name} tone={status === 'removed' ? 'warn' : 'plain'} testid={`chain-${chain.id}`}>
       <p data-testid={`chain-${chain.id}-status`} data-status={status}>
-        {status === 'not-created' && 'Your owner isn’t on this chain yet. It is created when you first join a Safe here, or send from your own Safe.'}
+        {status === 'not-created' && 'Your owner isn’t on this chain yet. It is created when you first join a Safe here, or send from your Winterlock Wallet.'}
         {status === 'waiting' && `Your owner is here, but hasn’t applied operation ${props.dev.setting} yet, which puts this browser in its slot. It is sent when you next use this chain.`}
         {status === 'active' && `This browser signs here: slot ${props.dev.slot} holds its key.`}
         {status === 'removed' && `Your admin key took this browser out of slot ${props.dev.slot} here. It no longer signs for your Safes on ${chain.name}.`}

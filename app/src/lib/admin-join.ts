@@ -187,7 +187,7 @@ export async function askToJoin(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe
   const operations = catchUp(list, st.counter)
   if (st.counter + operations.length < dev.setting) throw new Error(`This browser lacks the signed admin operations ${st.counter + operations.length + 1} to ${dev.setting}, which this chain hasn’t applied yet.`)
 
-  step(create ? 'Asking the relayer to create your Safe and set up your owner on it' : 'Asking the relayer to set up your owner on this Safe')
+  step(create ? 'Asking the relayer to create your Winterlock Wallet and set up your owner on it' : 'Asking the relayer to set up your owner on this Safe')
   const url = await relayerUrl(env.db)
   const setup = await askSetup(url, { chainId: chain, safe, firstAdmin: dev.firstAdmin, operations, enroll, ...(create ? { safeCreation: soloCreation(getAddress(dev.owner)) } : {}) })
   await putSetting(env.db, pendingKey(chain, safe), { id: setup.id, relayer: url })
