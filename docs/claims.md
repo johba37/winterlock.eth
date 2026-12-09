@@ -312,9 +312,9 @@ Already found:
 - Two advisories, both fixed: [GHSA-vj3m-6qrh-548w](https://github.com/winterlock-eth/winterlock/security/advisories/GHSA-vj3m-6qrh-548w)
   (the Python signer's `connect` session after a failed write) and
   [GHSA-hjvr-3764-ppgv](https://github.com/winterlock-eth/winterlock/security/advisories/GHSA-hjvr-3764-ppgv) (the
-  board's flash log after a failed write). The board's fix is not in a firmware release yet.
+  board's flash log after a failed write). The board's fix ships in board firmware 0.3.0 (board-v0.3.0).
 - Fixed: [#19](https://github.com/winterlock-eth/winterlock/issues/19) (an erase cut after its first sector left the
-  earlier log readable), main 64b140c; not in a firmware release yet.
+  earlier log readable), main 64b140c; ships in board firmware 0.3.0 (board-v0.3.0).
 - Narrowed, not closed: [#28](https://github.com/winterlock-eth/winterlock/issues/28) (two browsers, one admin key;
   claim 6, "Not covered"), main a1b450a.
 - Fixed: [#27](https://github.com/winterlock-eth/winterlock/issues/27) (going back during pairing left an operation
