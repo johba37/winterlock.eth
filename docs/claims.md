@@ -229,6 +229,11 @@ owner's number.
     a local run. Since [#28](https://github.com/winterlock-eth/winterlock/issues/28) a browser reads the relayer's
     list of the owner's operations first, so it takes two pairings at nearly the same moment
     (`app/e2e/admin-ops.spec.ts`);
+  - the phone's half as the new key when the admin key moves to the phone (`app/src/screens/admin-move.tsx`,
+    [#14](https://github.com/winterlock-eth/winterlock/issues/14)): the screen shows the phone its request before the
+    list holds the update, so `shown_one` does not cover that half. The browser's admin key signs the update only
+    after `putOp`, and until the phone's key is the admin key, its half counts only together with the current admin
+    key's half on the same update;
   - a recovered board, or another device with the same words, starts without the board's record;
   - a board whose flash is copied or rolled back;
   - the real chip's flash (the board's flash was tested in QEMU and as a simulated NOR flash);
@@ -300,6 +305,7 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 | One admin operation per number across browsers that pair at nearly the same moment | claim 6; [#28](https://github.com/winterlock-eth/winterlock/issues/28) narrowed it |
 | The key log's mapping from code to model is by reading; one log per tree | `formal/keylog/README.md`, "What is not proved" |
 | Erasing the board: tested, not in the model | claim 6 |
+| The phone's half as the new key, shown before the list holds the update | claim 6 |
 | What the screens show is tested, not proved | claim 3 |
 | That Jaune's EVM matches the Ethereum clients: not proved; measured gas agrees with both proved figures | |
 | The security of WOTS, leanSphincs-f and keccak256: outside these proofs | |

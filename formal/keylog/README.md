@@ -86,15 +86,17 @@ or after the append position, and nothing before it changes.
 **Admin operation numbers** (`Keylog/Admin.lean`). `formal/owner` assumes the admin key signs at most one operation
 per number. Here a name is an owner and an operation's number (each owner counts its own), and a value the operation.
 There are two roles. The asker keeps the owner's list of operations and shows a request only once the list holds it:
-the app's `ops` store (`putOp` in `app/src/lib/db.ts`, called by `PairDevice` in `app/src/screens/setup.tsx` and by
-`app/src/screens/slots.tsx`). Since
+the app's `ops` store (`putOp` in `app/src/lib/db.ts`, called by `PairDevice` in `app/src/screens/setup.tsx`, by
+`app/src/screens/slots.tsx` and by `app/src/screens/admin-move.tsx`). Since
 version 4 of the app's database it keeps one record per owner and number; records from before version 4 have the
 owner `''` and count for every owner, and `putOp` reads both in its one transaction. The admin device signs: the board checks
 its own log (`Store::record_admin_op`); the phone (`android/`) and the admin key in the browser (`adminSign` in
 `app/src/core/ops.ts`) keep nothing, and sign the request they are shown. An update a device signs as the new key
 (issues #12 and #13) is the owner's operation under the update's number, like any other: the board records it after
 an ADOPT record and serves that owner only from then on (`device_serves` in `core/src/admin.rs`); the phone and the
-browser key sign it as any request.
+browser key sign it as any request. The move screen (`app/src/screens/admin-move.tsx`, #14) asks the device for its
+half before the list holds the update, and has the browser's admin key sign only after `putOp`: `shown_one` covers
+the browser key's half, not the phone's.
 - `board_admin`: the board signs at most one operation per number, whatever it is asked, as the new key too.
 - `ops_safe`: the `ops` store shows at most one operation per owner and number, with any number of tabs at once,
   failed writes and restarts.

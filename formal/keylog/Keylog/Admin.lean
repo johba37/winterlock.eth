@@ -12,10 +12,11 @@ counts its own), a value is the operation (for the board, its digest, which name
 There are two roles:
 - **The asker** keeps the owner's list of operations and shows an operation's request only once the list holds it
   durably: the app's `ops` store (`app/src/lib/db.ts`, `putOp`, called by `PairDevice` in
-  `app/src/screens/setup.tsx` and by the slots screen, `app/src/screens/slots.tsx`). The requests it has shown are
-  its run's `out`. Its checks are the number it plans (`planPairing` and `planEmpty` in
-  `app/src/lib/admin-chain.ts`: one above every number on a chain and in the list, which since issue #28 includes the
-  relayer's list of the owner's operations, `withRelayerOps`) and `putOp`'s own. Since version 4 of the app's database (2026-12-09, issue #27) the store keeps one record per owner and
+  `app/src/screens/setup.tsx`, by the slots screen, `app/src/screens/slots.tsx`, and by the move screen,
+  `app/src/screens/admin-move.tsx`). The requests it has shown are its run's `out`. Its checks are the number it plans
+  (`planPairing`, `planEmpty` and `planUpdate` in `app/src/lib/admin-chain.ts`: one above every number on a chain and
+  in the list, which since issue #28 includes the relayer's list of the owner's operations, `withRelayerOps`; or, for
+  `planUpdate`, the number of the same update already in the list) and `putOp`'s own. Since version 4 of the app's database (2026-12-09, issue #27) the store keeps one record per owner and
   number. Records kept before version 4 were moved over with the owner `''` and count for every owner: `putOp`
   reads the owner's record and the `''` record under the number in its one transaction, and refuses when either
   holds another operation. It refuses an owner that is not an address, so no write after the upgrade makes a `''`
@@ -36,8 +37,11 @@ this is that owner's operation under the update's number, a request like any oth
   damaged. These rules only refuse requests, which is the run's `drop`; the ADOPT record holds no operation,
   and `Flash.lean`'s scan reads records of every type alike. So `board_admin` covers what the board
   signs as the new key.
-- the phone and the browser key sign it as any request, so `shown_one` covers it when one browser's list holds
-  it. No screen of the extension asks for it yet (issue #14).
+- the phone and the browser key sign it as any request. The extension asks for it when the admin key moves to an
+  offline device (`app/src/screens/admin-move.tsx`, issue #14): the device signs as the new key first, then the
+  screen puts the update in the list (`putOp`), and only then does the browser's admin key sign it. So `shown_one`
+  covers the browser key's half. The phone is shown its request before the list holds the update, so this model does
+  not cover the phone's half.
 
 Proved:
 - `board_admin`: the board signs at most one operation per number, whatever it is asked, as the new key too.
