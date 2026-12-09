@@ -67,8 +67,8 @@ describe('the admin key in this browser', () => {
     const call = session()
     expect(() => call('fromAdminPhrase', { text: 'legal winner thank year' })).toThrow()
     expect(() => call('adminInfo')).toThrow('no 12-word phrase in this session')
-    // a 24-word phrase is a member's recovery phrase, not an admin key
-    call('newPhrase')
+    // a 24-word phrase (the earlier setup's) is no admin key
+    expect(() => call('fromAdminPhrase', { text: `${'abandon '.repeat(23)}art` })).toThrow()
     expect(() => call('adminSign', { request: b(admin.requests[0].cbor) })).toThrow('no 12-word phrase in this session')
     call('forget')
     expect(() => call('adminSeed')).toThrow()

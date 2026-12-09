@@ -2,21 +2,18 @@
 // rest (docs/notes/signer-app.md, decision 3): the device's own screen lock protects it.
 //
 // Stores:
-//   device     "this": the member's owner, this device's number, seed and key, the gas key, and
-//              which derivation and owner contracts made them (KEYS; another value, or none, is
-//              from an earlier build); or, with a board, the board's member key and owner and the
-//              gas key it gave
-//   certs      device certificates this device holds, per chain (signed by the member key, the
-//              combined owner's main key)
+//   device     "this": this browser's device key under an AdminOwner (ADMIN_KEYS), its slot and
+//              owner. A record of the earlier setup (a member's device key from a 24-word phrase,
+//              or a board as the member key) is only recognized (`getEarlier`)
+//   certs      the earlier setup's device certificates (unused since its screens went, #18)
 //   trees      key trees: where they belong, the salt (secret), the root, the public cache
 //   uses       the key log: one record per one-time key used, unique per (chain, Safe, root, key)
 //   stateless  stateless signatures, recorded before they are made (they count against a budget)
-//   safes      the Safes this member joined, per chain
+//   safes      the earlier setup's joined Safes (unused since #18)
 //   settings   RPC URLs and the like
 //   checked    executions whose signatures the stale-log check has already compared
 //   held       this owner's signatures the Transaction Service didn't keep (it keeps the first)
-//   dapp       (version 2) the SafeTx hashes the app gave dapps over WalletConnect, with what it
-//              learned of their execution: for receipts and wallet_getCallsStatus
+//   dapp       (version 2) the earlier setup's dapps over WalletConnect (unused since #18)
 //   ops        (version 3) an AdminOwner's admin operations, by number: each request as the admin
 //              device was shown it, and once it answered, the call that applies the operation on
 //              any chain. A number is asked for one operation only: the admin key must never sign
@@ -30,66 +27,15 @@ export type Hex = `0x${string}`
 export const DB_NAME = 'winterlock'
 export const DB_VERSION = 4
 
-/** The derivation this build's keys follow and the owner contracts it computes: ERC-8499 (core: derive::erc8499) under
- * the key type winterlock.eth/leanSPHINCS-f-keccak/b13, and the combined owner (CombinedOwner) on WotsVerifierD6 v3,
- * whose main key is the phrase's key, checked by LeanSphincsFVerifier ('/owners-4'; unpublished builds wrote it too,
- * from c6b07f2 with WotsVerifierD6's first version, and from 0d3ae65 with StatelessVerifierAdapter as the key
- * verifier). Earlier builds wrote 'erc-8499/winterlock.eth/owners-3' (the same keys
- * with the combined owner before WotsVerifierD6, 2026-12-07, the build of 2826e6a), 'erc-8499/winterlock.eth/owners-2'
- * (leanSphincs keys under
- * winterlock.eth/leanSPHINCS-keccak/b10 with WinterlockOwner v2, 2026-12-05, the build of ace7d84),
- * 'erc-8499/winterlock.eth' (the same keys with v2's owners before, 2026-11-27 to the build of 102d703), 'erc-8499'
- * (ERC-8499 under key types without that prefix, 2026-11-14 to the build of 4cd616f) or nothing (keys from the
- * phrase's entropy, before ERC-8499). */
-export const KEYS = 'erc-8499/winterlock.eth/owners-4'
-
-/** What the build of 2826e6a wrote: this build's keys, with the combined owner before WotsVerifierD6. */
-export const KEYS_OWNERS_3 = 'erc-8499/winterlock.eth/owners-3'
-
-/** What the build of ace7d84 wrote: leanSphincs keys with WinterlockOwner v2. */
-export const KEYS_OWNERS_2 = 'erc-8499/winterlock.eth/owners-2'
-
-/** The last build before these owners, which still opens the Safes of devices it set up (and itself links to the
- * build before for older ones). */
-export const EARLIER_BUILD = {
-  commit: '2826e6a',
-  cid: 'bafybeietxefhe4a6sjejped3se7fg5ig7huace3sjgtkyyz4ibfp2b4c5q',
-  url: 'https://bafybeietxefhe4a6sjejped3se7fg5ig7huace3sjgtkyyz4ibfp2b4c5q.ipfs.inbrowser.link/',
-} as const
-
-export interface DeviceRecord {
-  id: 'this'
-  /** KEYS. Another value, or none, in a record of an earlier build, whose keys this build neither makes nor uses. */
-  keys?: string
+/** A record of the earlier setup, before AdminOwner: a member's device key from a 24-word phrase
+ * (a record without `kind`), or a board as the member key (`kind` 'board'). This version doesn't
+ * sign with it; it says so (screens/onboarding.tsx, EarlierSetup). */
+export interface Earlier {
+  kind: 'device' | 'board'
   owner: Hex
-  memberKey: Hex
-  gasKey: Hex
-  gasAddress: Hex
-  device: number
-  seed: Hex
-  publicKey: Hex
-  keptLeaves: Hex
-  how: 'create' | 'pair'
-  createdAt: number
 }
 
-/** With a board (docs/notes/signer-app.md, decision 7): the board holds the member key, its key
- * trees and their key log; the app holds the gas key the board gave it and what is public. */
-export interface BoardRecord {
-  id: 'this'
-  kind: 'board'
-  /** how the app reaches it: USB (Web Serial) or the virtual board in this browser */
-  link: 'serial' | 'virtual'
-  owner: Hex
-  memberKey: Hex
-  gasKey: Hex
-  gasAddress: Hex
-  /** set up or recovered on the board while the app watched, or already set up */
-  how: 'setup' | 'recover' | 'existing'
-  createdAt: number
-}
-
-/** What AdminOwner setups of this build write (KEYS for the combined owner's records). */
+/** What AdminOwner setups of this build write. */
 export const ADMIN_KEYS = 'erc-8499/winterlock.eth/admin-owner-1'
 
 /** A key as AdminOwner holds it: its verifier and the key, 20 and 32 bytes. */
@@ -139,30 +85,6 @@ export interface OpRecord {
   at: number
 }
 
-/** A tree certificate the board signed, kept until the gas account has sent it. */
-export interface PendingEnrolment {
-  chain: number
-  safe: Hex
-  start: number
-  height: number
-  root: Hex
-  signature: Hex
-  at: number
-}
-
-export interface CertRecord {
-  chain: number
-  /** the main key's generation the certificate binds (0 for an owner not yet deployed) */
-  mainGeneration: number
-  device: number
-  generation: number
-  key: Hex
-  signature: Hex
-  status: 'pending' | 'submitted'
-  tx?: Hex
-  at: number
-}
-
 export interface TreeRecord {
   id: string
   chain: number
@@ -200,19 +122,14 @@ export interface StatelessRecord {
   at: number
 }
 
-export interface SafeRecord {
-  chain: number
-  safe: Hex
-  addedAt: number
-}
-
 export interface CheckedRecord {
   txHash: Hex
   chain: number
   at: number
 }
 
-/** A Safe transaction proposed for a dapp (lib/walletconnect.ts); the dapp got its SafeTx hash. */
+/** A Safe transaction proposed for a dapp over WalletConnect (the earlier setup); the dapp got its
+ * SafeTx hash. */
 export interface DappTxRecord {
   /** lower case */
   safeTxHash: Hex
@@ -360,24 +277,17 @@ export async function remove(db: IDBDatabase, store: string, key: IDBValidKey): 
 
 // --- typed helpers ---
 
-type AnyDevice = DeviceRecord | BoardRecord | AdminDeviceRecord
-
-/** This browser's device under a combined owner (without a board); undefined otherwise. */
-export async function getDevice(db: IDBDatabase): Promise<DeviceRecord | undefined> {
-  const r = await get<AnyDevice>(db, 'device', 'this')
-  return r && !('kind' in r && r.kind) ? (r as DeviceRecord) : undefined
-}
-
-/** The member's board, if the app uses one. */
-export async function getBoard(db: IDBDatabase): Promise<BoardRecord | undefined> {
-  const r = await get<AnyDevice>(db, 'device', 'this')
-  return r && (r as BoardRecord).kind === 'board' ? (r as BoardRecord) : undefined
-}
-
 /** This browser's device key under an AdminOwner, if it has one. */
 export async function getAdminDevice(db: IDBDatabase): Promise<AdminDeviceRecord | undefined> {
-  const r = await get<AnyDevice>(db, 'device', 'this')
-  return r && (r as AdminDeviceRecord).kind === 'admin' ? (r as AdminDeviceRecord) : undefined
+  const r = await get<AdminDeviceRecord | { kind?: string }>(db, 'device', 'this')
+  return r && r.kind === 'admin' ? (r as AdminDeviceRecord) : undefined
+}
+
+/** A record of the earlier setup in this browser, if it holds one. */
+export async function getEarlier(db: IDBDatabase): Promise<Earlier | undefined> {
+  const r = await get<{ kind?: string; owner?: Hex }>(db, 'device', 'this')
+  if (!r || r.kind === 'admin') return undefined
+  return { kind: r.kind === 'board' ? 'board' : 'device', owner: (r.owner ?? '0x') as Hex }
 }
 
 /** One owner's list of admin operations, by number, with those kept before the list was per owner
@@ -422,13 +332,6 @@ export async function putOp(db: IDBDatabase, rec: OpRecord): Promise<void> {
   }
 }
 
-/** Whether the app holds a device or a board. */
-export async function hasMember(db: IDBDatabase): Promise<boolean> {
-  return (await get(db, 'device', 'this')) !== undefined
-}
-
-export const certs = (db: IDBDatabase) => all<CertRecord>(db, 'certs')
-
 export async function treesFor(db: IDBDatabase, chain: number, safe: string): Promise<TreeRecord[]> {
   const t = db.transaction('trees', 'readonly')
   const rows = (await result(t.objectStore('trees').index('place').getAll([chain, safe.toLowerCase()]))) as TreeRecord[]
@@ -444,12 +347,6 @@ export function usesOf(db: IDBDatabase, chain: number, safe: string, root: strin
   const s = safe.toLowerCase()
   const r = root.toLowerCase()
   return all<UseRecord>(db, 'uses', IDBKeyRange.bound([chain, s, r, 0], [chain, s, r, Number.MAX_SAFE_INTEGER]))
-}
-
-export const safes = (db: IDBDatabase) => all<SafeRecord>(db, 'safes')
-
-export function putSafe(db: IDBDatabase, rec: SafeRecord): Promise<void> {
-  return writeStrict(db, 'safes', [{ ...rec, safeLower: rec.safe.toLowerCase() }])
 }
 
 export async function setting<T>(db: IDBDatabase, key: string): Promise<T | undefined> {

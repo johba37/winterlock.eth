@@ -7,10 +7,11 @@
 //      the store refuses a second use of the same key (its key is chain, Safe, root, key index)
 //   3. the uses are read back, and the core signs only if its rules find this use among them:
 //      its store can't append, so a use missing from the durable log means no signature
-// All three steps run under a Web Lock for the device, so two tabs can't pick the same key.
+// All three steps run under a Web Lock for the device key (its owner and slot), so two tabs can't
+// pick the same key.
 
 import { bytesToHex, hexToBytes } from 'viem'
-import { type AdminDeviceRecord, type DeviceRecord, type Hex, type TreeRecord, type UseRecord, usesOf, writeStrict } from './db'
+import { type AdminDeviceRecord, type Hex, type TreeRecord, type UseRecord, usesOf, writeStrict } from './db'
 
 export interface Core {
   call<T>(op: string, args?: unknown, progress?: (done: number, total: number) => void): Promise<T>
@@ -27,8 +28,8 @@ export function encodeUses(uses: UseRecord[]): Uint8Array {
   return out
 }
 
-export function lockName(device: Pick<DeviceRecord, 'owner' | 'device'>): string {
-  return `winterlock-device-${device.owner.toLowerCase()}-${device.device}`
+export function lockName(device: Pick<AdminDeviceRecord, 'owner' | 'slot'>): string {
+  return `winterlock-device-${device.owner.toLowerCase()}-${device.slot}`
 }
 
 export interface Signed {
@@ -49,17 +50,16 @@ export class Refused extends Error {}
 export async function recordThenSign(
   db: IDBDatabase,
   core: Core,
-  device: DeviceRecord | AdminDeviceRecord,
+  device: AdminDeviceRecord,
   tree: TreeRecord,
   tx: Uint8Array,
   nonce: number,
   hash: Hex,
   locks: LockManager = navigator.locks,
 ): Promise<Signed> {
-  // under an AdminOwner a tree belongs to a slot and its setting (TreeRecord's device and generation)
-  const admin = 'kind' in device && device.kind === 'admin'
+  // a tree belongs to a slot and its setting (TreeRecord's device and generation)
   const at = { chain: tree.chain, safe: hexToBytes(tree.safe), root: hexToBytes(tree.root) }
-  return locks.request(lockName(admin ? { owner: device.owner, device: device.slot } : (device as DeviceRecord)), { mode: 'exclusive' }, async () => {
+  return locks.request(lockName(device), { mode: 'exclusive' }, async () => {
     // 1. pick
     const before = await usesOf(db, tree.chain, tree.safe, tree.root)
     let pick: { slot: number; already: boolean; keyIndex: number }
@@ -90,9 +90,7 @@ export async function recordThenSign(
     // 3. sign from what the durable log holds
     const after = await usesOf(db, tree.chain, tree.safe, tree.root)
     const common = { seed: hexToBytes(device.seed), chain: tree.chain, owner: hexToBytes(tree.owner), safe: at.safe, start: tree.start, salt: hexToBytes(tree.salt), cache: hexToBytes(tree.cache), uses: encodeUses(after), tx }
-    const data = admin
-      ? await core.call<Uint8Array>('adminSignTransaction', { ...common, slot: tree.device, setting: tree.generation })
-      : await core.call<Uint8Array>('signTransaction', { ...common, device: tree.device, generation: tree.generation })
+    const data = await core.call<Uint8Array>('adminSignTransaction', { ...common, slot: tree.device, setting: tree.generation })
     return { data, slot: pick.slot, keyIndex: pick.keyIndex, already: pick.already }
   })
 }

@@ -155,7 +155,7 @@ async function adminPrepare(env: Env, dev: AdminDeviceRecord, chainId: number, s
     throw new Refused(`Nonce ${tx.nonce} is outside this browser’s key tree for the Safe (nonces ${tree.start} to ${tree.start + cap - 1}).`)
   }
   step('Checking for signatures this browser doesn’t know (the stale-log check)')
-  await staleLogCheck(env.db, env.core, tree, sources(ctx, service(chainId), safe, tree.start, tree.start + cap), 'admin')
+  await staleLogCheck(env.db, env.core, tree, sources(ctx, service(chainId), safe, tree.start, tree.start + cap))
   return { ctx, state, hash, tree }
 }
 

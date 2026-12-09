@@ -1,7 +1,6 @@
-// What the app answers a dapp over WalletConnect, following the Python bridge
-// (signer/winterlock_signer/bridge.py; docs/notes/walletconnect.md, "What the dapp gets"), without
-// messages for now. Nothing here talks to the network: lib/walletconnect.ts runs what it decides
-// against the relay, the chain and Safe's service.
+// What the app answers a dapp, following the Python bridge (signer/winterlock_signer/bridge.py;
+// docs/notes/walletconnect.md, "What the dapp gets"). Nothing here talks to the network: the
+// extension's dapp path (lib/dapp-ext.ts) runs what it decides against the chain and Safe's service.
 //
 //   eth_sendTransaction       a SafeTx (a call) the member confirms and proposes; the dapp gets the
 //                             SafeTx hash after the proposal, as Safe's own app answers, or the

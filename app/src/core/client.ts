@@ -58,8 +58,8 @@ export function core(): WorkerClient {
   return device
 }
 
-/** A new member session. Call end() as soon as the member key has signed: it terminates the
- * worker, which discards the phrase's seed and the member key with its memory. */
+/** A new member session. Call end() as soon as the admin key has signed: it terminates the
+ * worker, which discards the words' seed and the admin key with its memory. */
 export function memberSession() {
   const w = new WorkerClient('member')
   return {
