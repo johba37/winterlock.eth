@@ -1,6 +1,7 @@
 node_modules/
 dist/
 dist-extension/
+release-extension/
 src/wasm/
 test-results/
 playwright-report/

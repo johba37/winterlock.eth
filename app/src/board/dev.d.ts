@@ -5,3 +5,6 @@
 // under the production CSP). Code under `if (__VIRTUAL_BOARD__)` is left out of the build, the
 // virtual board's WebAssembly and worker with it.
 declare const __VIRTUAL_BOARD__: boolean
+
+// The relayer's origin from RELAYER_URL at build time, or '' (vite.config.ts, src/lib/relayer.ts).
+declare const __DEFAULT_RELAYER__: string

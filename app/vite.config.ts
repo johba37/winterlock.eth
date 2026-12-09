@@ -33,6 +33,14 @@ function csp(): Plugin {
   }
 }
 
+/** The relayer a build defaults to: an https origin, or one on this machine; none means the local one. */
+function relayerOrigin(url: string | undefined): string {
+  if (!url) return ''
+  const u = new URL(url)
+  if (u.protocol !== 'https:' && !['localhost', '127.0.0.1'].includes(u.hostname)) throw new Error(`RELAYER_URL must be https (or on this machine): ${url}`)
+  return u.origin
+}
+
 export default defineConfig(({ command, mode }) => {
   // Development only: SAFE_API_KEY from the environment, added by the dev server's proxy for
   // writes to Safe's service when VITE_SERVICE_PROXY=/safe-service is set. Never bundled: the
@@ -42,8 +50,13 @@ export default defineConfig(({ command, mode }) => {
   return {
     base: './',
     plugins: [preact(), csp()],
-    // the virtual board: the dev server and the tests only, unless VIRTUAL_BOARD=1 (src/board/dev.d.ts)
-    define: { __VIRTUAL_BOARD__: JSON.stringify(command === 'serve' || mode === 'test' || process.env.VIRTUAL_BOARD === '1') },
+    // the virtual board: the dev server and the tests only, unless VIRTUAL_BOARD=1 (src/board/dev.d.ts).
+    // The relayer a build uses until the member names another in Settings: RELAYER_URL at build
+    // time (src/lib/relayer.ts), so that no address is written into the repo
+    define: {
+      __VIRTUAL_BOARD__: JSON.stringify(command === 'serve' || mode === 'test' || process.env.VIRTUAL_BOARD === '1'),
+      __DEFAULT_RELAYER__: JSON.stringify(relayerOrigin(process.env.RELAYER_URL)),
+    },
     resolve: {
       // WalletKit's payments client (api.pay.walletconnect.com, with its own WebAssembly) stays out
       alias: { '@walletconnect/pay': fileURLToPath(new URL('src/lib/wc-pay-stub.ts', import.meta.url)) },

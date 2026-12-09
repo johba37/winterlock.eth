@@ -1,0 +1,18 @@
+{
+  "version": "0.1.0",
+  "date": "2026-12-08",
+  "commit": "1955da15f95bada1a5cfd1298c13d86157c6f20c",
+  "tag": "extension-v0.1.0",
+  "release": "https://github.com/johba37/winterlock.eth/releases/tag/extension-v0.1.0",
+  "download": "https://github.com/johba37/winterlock.eth/releases/download/extension-v0.1.0/",
+  "file": "winterlock-extension-0.1.0.zip",
+  "size": 1406257,
+  "sha256": "131e8f3edafd26501d2aa03d8b99a5776b9c81aff771f0d0da108e0befe5837d",
+  "id": "ejblmljcmhepodkhfkhjnahbdipehhib",
+  "relayer": "https://relayer.offbearin.gs",
+  "tools": {
+    "rustc": "rustc 1.98.1 (48a229cea 2026-09-01)",
+    "wasm-bindgen": "0.2.130",
+    "node": "v24.14.0"
+  }
+}
