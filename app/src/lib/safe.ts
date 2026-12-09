@@ -4,6 +4,7 @@
 
 import { type Address, decodeFunctionData, encodeFunctionData, getAddress, hexToBytes, isAddress, numberToHex, padHex, parseAbi, size, toFunctionSelector, toHex, zeroAddress } from 'viem'
 import type { Hex } from './db'
+import { type OwnerChange, decodeOwnerChange } from './owner-calls'
 
 export interface SafeTx {
   to: Address
@@ -334,6 +335,8 @@ export type Decoded =
   | { kind: 'allowance'; token: Address; spender: Address; amount: bigint }
   | { kind: 'batch'; calls: { call: Call; decoding: Decoding }[] }
   | { kind: 'self'; what: string; to: Address; value: bigint; data: Hex }
+  /** a change of the Safe's owners or threshold (lib/owner-calls.ts) */
+  | { kind: 'owners'; change: OwnerChange }
   | { kind: 'approve'; to: Address; hash: Hex }
   | { kind: 'exec'; to: Address; inner: Decoding; signatures: number }
   | { kind: 'raw'; to: Address; value: bigint; data: Hex; selector: Hex }
@@ -422,6 +425,11 @@ export function decode(t: SafeTx, safe: Address, executed = false): Decoding {
     return { decoded: { kind: 'approve', to: t.to, hash: `0x${t.data.slice(10)}` as Hex }, warnings }
   }
   if (self) {
+    const change = t.operation === 0 && t.value === 0n ? decodeOwnerChange(t.data) : null
+    if (change) {
+      warnings.push('This changes who controls the Safe')
+      return { decoded: { kind: 'owners', change }, warnings }
+    }
     try {
       const d = decodeFunctionData({ abi: SAFE_SELF, data: t.data })
       warnings.push('This changes who or what controls the Safe')

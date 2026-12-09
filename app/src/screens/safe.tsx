@@ -1,4 +1,5 @@
-// A Safe: joining it (owner address, enrolment), its queue, a transaction, and a new transfer.
+// A Safe: joining it (owner address, enrolment), its queue, a transaction, and a new transfer. Its
+// owners and threshold are on their own screen (owners.tsx).
 
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, encodeFunctionData, getAddress, toHex } from 'viem'
@@ -14,6 +15,8 @@ import { type Collected, type QueueItem, collect, parseAddress, type Rejected, q
 import { type Decoded, ERC20_ABI, MAX_UINT256, decode, formatUnits, fromService, parseSignature, parseUnits, safeTx, signatureDevice, tokensOf } from '../lib/safe'
 import type { ServiceTx } from '../lib/service'
 import { Addr, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
+import { OwnerChangeChecks } from './owners'
+import { OwnerAddress } from './setup'
 
 export function useTokens(chain: number) {
   const app = useApp()
@@ -103,6 +106,32 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
         </div>
       </div>
     )
+  if (d.kind === 'owners') {
+    const ch = d.change
+    return (
+      <div data-testid="tx-summary" data-change={ch.kind}>
+        <p>
+          <span class="tag red">owners</span> {ch.kind === 'add' && <>Adds an owner, and sets the threshold to <strong>{ch.threshold}</strong>:</>}
+          {ch.kind === 'remove' && <>Removes an owner, and sets the threshold to <strong>{ch.threshold}</strong>:</>}
+          {ch.kind === 'swap' && <>Replaces an owner with another:</>}
+          {ch.kind === 'threshold' && (
+            <>
+              Sets the threshold to <strong>{ch.threshold}</strong>: that many owners must sign each transaction.
+            </>
+          )}
+        </p>
+        {(ch.kind === 'add' || ch.kind === 'remove') && <OwnerAddress address={ch.owner} testid="change-owner" />}
+        {ch.kind === 'swap' && (
+          <>
+            <p class="small">Out:</p>
+            <OwnerAddress address={ch.oldOwner} testid="change-old-owner" />
+            <p class="small">In:</p>
+            <OwnerAddress address={ch.newOwner} testid="change-owner" />
+          </>
+        )}
+      </div>
+    )
+  }
   if (d.kind === 'self')
     return (
       <p data-testid="tx-summary">
@@ -187,6 +216,14 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
         {state && !aview?.toCreate && (
           <p class="small" data-testid="safe-state">
             {state.threshold} of {state.owners.length} owners, next nonce <code>{state.nonce}</code>, Safe v{state.version}
+            {isOwner && (
+              <>
+                {' · '}
+                <a href={`#/safe/${props.chain}/${props.safe}/owners`} data-testid="go-owners">
+                  Owners and threshold
+                </a>
+              </>
+            )}
           </p>
         )}
         {aview && (
@@ -214,7 +251,7 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
       )}
       {state && !isOwner && (
         <Panel title="Ask your team to add you" tone="warn" testid="not-owner">
-          <p>Your owner address isn’t an owner of this Safe yet. One of its current owners adds it in Safe’s app:</p>
+          <p>Your owner address isn’t an owner of this Safe yet. One of its current owners adds it: in their Winterlock extension, under the Safe’s Owners and threshold, or in Safe’s app:</p>
           <ol class="steps">
             <li>
               Open the Safe in Safe’s app:{' '}
@@ -374,6 +411,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
           <Panel>
             <p class="small mono">NONCE {String(t.nonce).padStart(3, '0')}</p>
             <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} />
+            {decoding.decoded.kind === 'owners' && !rec.isExecuted && <OwnerChangeChecks chain={props.chain} safe={props.safe} change={decoding.decoded.change} />}
             {decoding.warnings.length > 0 && (
               <ul class="warnings small">
                 {decoding.warnings.map((w) => (
@@ -767,7 +805,7 @@ export function Send(props: { chain: number; safe: Address }) {
 }
 
 /** A 1-of-1 Safe's transaction, signed here and handed to the relayer: where it stands. */
-function SentResult(props: { sent: Sent; explorer: string; busy: boolean; onAgain: () => void; back: () => void }) {
+export function SentResult(props: { sent: Sent; explorer: string; busy: boolean; onAgain: () => void; back: () => void }) {
   const { relay, handInError, hash, nonce } = props.sent
   const problem = handInError ? `The relayer didn’t take it: ${handInError}` : relay?.status === 'refused' ? `The relayer refused it: ${relay.reason ?? 'no reason given'}.` : null
   if (problem)

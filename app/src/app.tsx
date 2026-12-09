@@ -17,6 +17,7 @@ import { resumeWc } from './lib/wc-state'
 import { SafeScreen, Send, TxScreen } from './screens/safe'
 import { AdminHome } from './screens/admin'
 import { EmptySlot } from './screens/slots'
+import { OwnersScreen } from './screens/owners'
 import { AdminJoin } from './screens/admin-join'
 import { ChooseAdminDevice, PairDevice, ReadAdminKey } from './screens/setup'
 import { Screen } from './ui'
@@ -162,5 +163,6 @@ function safePage(p: string[]) {
   // keyed, so going from one transaction or Safe to another starts the screen afresh
   if (p[3] === 'tx' && p[4]) return <TxScreen key={`${chain}/${safe}/${p[4]}`} chain={chain} safe={safe} hash={p[4] as `0x${string}`} />
   if (p[3] === 'send') return <Send key={`${chain}/${safe}/send`} chain={chain} safe={safe} />
+  if (p[3] === 'owners') return <OwnersScreen key={`${chain}/${safe}/owners`} chain={chain} safe={safe} />
   return <SafeScreen key={`${chain}/${safe}`} chain={chain} safe={safe} />
 }
