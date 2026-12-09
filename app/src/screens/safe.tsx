@@ -213,6 +213,13 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
     }
   }, [k, unlocked])
 
+  // a Safe still to be created: read again every 15 seconds, so that funds sent to it show
+  useEffect(() => {
+    if (!aview?.toCreate) return
+    const t = setTimeout(() => setK((n) => n + 1), 15_000)
+    return () => clearTimeout(t)
+  }, [aview])
+
   async function doEnrol() {
     const r = await act.run((step) => enrol(app.env, app.device!, props.chain, props.safe, step))
     if (r) setDone(`Enrolled a key tree for nonces ${r.tree.start} to ${r.tree.start + 2 ** (r.tree.height - 1) - 1} (${r.gasUsed.toLocaleString()} gas).`)

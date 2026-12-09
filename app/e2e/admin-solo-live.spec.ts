@@ -25,7 +25,7 @@ import { log } from './env'
 
 const SEPOLIA = 11155111
 const MAX_SPEND = 10n ** 16n // 0.01 ETH from the funder, value moved included
-const FUNDING = 4n * 10n ** 15n
+const FUNDING = 2n * 10n ** 15n
 const TRANSFER = '0.0001'
 
 interface State {
@@ -101,9 +101,13 @@ test('a Safe of one’s own, live on Sepolia', async ({ baseURL }) => {
       await tid(page, 'to-input').fill(funder)
       await tid(page, 'amount-input').fill(TRANSFER)
       await tid(page, 'review').click()
-      await expect(tid(page, 'create-first')).toBeVisible({ timeout: 120_000 })
-      await tid(page, 'create-safe').click()
-      await expect(tid(page, 'relayer-cost')).toContainText('for creating your Safe and setting up your owner', { timeout: 600_000 })
+      // a re-run after the Safe was created: it is quoted at once, its setup's debt included
+      await expect(tid(page, 'create-first').or(tid(page, 'relayer-cost')).first()).toBeVisible({ timeout: 120_000 })
+      if (await tid(page, 'create-first').isVisible()) {
+        await tid(page, 'create-safe').click()
+        await expect(tid(page, 'relayer-cost')).toContainText('for creating your Safe and setting up your owner', { timeout: 600_000 })
+      } else log('the Safe exists already (an earlier run created it): quoted at once')
+      await expect(tid(page, 'relayer-cost')).toContainText('setting up your owner')
       log(`relayer cost: ${await tid(page, 'relayer-cost').innerText()}`)
       const abi = parseAbi(['function getOwners() view returns (address[])', 'function getThreshold() view returns (uint256)'])
       expect(await chain.client().readContract({ address: s.safe!, abi, functionName: 'getOwners' })).toEqual([s.owner])
