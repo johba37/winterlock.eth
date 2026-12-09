@@ -3,9 +3,9 @@ import Keylog.Rules
 /-!
 # The shared key-log vectors
 
-Written by `gen/vectors.py` from `core/tests/vectors/keylog.json`, the scenarios the Python signer, the Rust
-core and the app all run; do not edit. The model's `record` and `recordSign` give every step's outcome and every
-scenario's final log (`vectors_pass`).
+Written by `gen/vectors.py` from `core/tests/vectors/keylog.json`, the scenarios the Python signer's key log
+wrote and the Rust core runs (`keylog_scenarios`); do not edit. The model's `record` and `recordSign` give every
+step's outcome and every scenario's final log (`vectors_pass`).
 -/
 
 namespace Keylog.Vectors

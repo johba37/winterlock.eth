@@ -18,7 +18,9 @@ app runs, and `signer/winterlock_signer/keylog.py` has the same rules under the 
   hash or appended to a log with no record of the key. `recordSign_reused`, `record_thirdVersion` and
   `record_again` are the refusals and the same hash signed again.
 - `Vectors.vectors_pass`: the model gives every outcome and every final log of `core/tests/vectors/keylog.json`
-  (4 scenarios, 26 steps), the vectors the Python signer, the Rust core and the app run.
+  (4 scenarios, 26 steps), which the Python signer's key log wrote (`signer/tools/core_vectors.py`) and the Rust
+  core runs (`core/tests/python_vectors.rs`, `keylog_scenarios`). The app runs the core's rules through core-wasm,
+  but not this file.
   `Keylog/Vectors.lean` is written from that file by `gen/vectors.py`.
 
 **Requests that overlap, writes that fail, crashes** (`Keylog/Run.lean`). This part is about any names and values:
