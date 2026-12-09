@@ -37,9 +37,15 @@ export async function handIn(r: Relayer, body: unknown): Promise<Record> {
   // a payment that can't cover the fee even with gas for free can never be sent; nor one that leaves
   // out what the Safe owes for its setup
   const usd = await ethUsd(client, c)
-  const debt = r.store.debtOf(c.id, s.address)
+  const { setups: debtSetups, wei: debt } = r.store.debtFor(
+    c.id,
+    s.address,
+    s.owners.filter((o) => o.ours).map((o) => o.address),
+  )
   if (leastPaidUsd(tx, currency, usd) < r.config.keepUsd + weiToUsd(debt, usd)) {
-    throw new Refused(debt > 0n ? 'the refund doesn’t cover this relayer’s fee and the Safe’s setup, which the relayer paid for: ask for a quote' : 'the refund doesn’t cover this relayer’s fee: ask for a quote')
+    throw new Refused(
+      debt > 0n ? 'the refund doesn’t cover this relayer’s fee and the setups it paid for (the Safe’s, or its owners’ admin operations): ask for a quote' : 'the refund doesn’t cover this relayer’s fee: ask for a quote',
+    )
   }
 
   if (tx.nonce === s.nonce) {
@@ -62,5 +68,5 @@ export async function handIn(r: Relayer, body: unknown): Promise<Record> {
 
   const fromBlock = block
   const reason = tx.nonce === s.nonce ? '' : `waiting for the Safe's nonce ${tx.nonce}`
-  return r.store.put({ id, chain: c.id, safe: s.address, tx, signatures, currency, status: 'waiting', reason, fromBlock, debt })
+  return r.store.put({ id, chain: c.id, safe: s.address, tx, signatures, currency, status: 'waiting', reason, fromBlock, debt, debtSetups })
 }

@@ -1,12 +1,14 @@
 // The transactions handed in, in SQLite (Node's own node:sqlite): one row per SafeTx hash, which
-// is unique across chains and Safes since the chain and the Safe are in its domain. And the first
-// setups of members' owners the relayer paid for (setup.ts): their gas is the Safe's debt, which
-// its next transaction through the relayer pays back.
+// is unique across chains and Safes since the chain and the Safe are in its domain. And the setups
+// of members' owners the relayer paid for (setup.ts): their gas is the Safe's debt, which its next
+// transaction through the relayer pays back. A setup without a Safe (`safe` zero) sends an owner's
+// admin operations alone (apply-ops.ts): its gas is the owner's debt, which the next transaction of
+// any Safe the owner is in pays back.
 
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { type Address, type Hex, getAddress } from 'viem'
+import { type Address, type Hex, getAddress, zeroAddress } from 'viem'
 import type { SafeTx } from '../../app/src/lib/safe.ts'
 import type { Currency } from './terms.ts'
 
@@ -38,6 +40,8 @@ export interface Record {
   elsewhere?: boolean
   /** the Safe's debt for setups, in wei, that its refund also pays: settled when it is included */
   debt: bigint
+  /** the setups whose gas `debt` is (empty in a database from before it was kept) */
+  debtSetups: Hex[]
   createdAt: number
   updatedAt: number
 }
@@ -47,6 +51,7 @@ export interface SetupRecord {
   id: Hex
   chain: number
   owner: Address
+  /** zero: the owner's admin operations alone (apply-ops.ts), the owner's debt */
   safe: Address
   /** Multicall3's aggregate3 of the calls: the owner's creation if needed, its operations, the enrolment */
   data: Hex
@@ -164,6 +169,7 @@ export class Store {
     // a database from before setups: its transactions owe nothing
     const cols = this.db.prepare('PRAGMA table_info(transactions)').all() as { name: string }[]
     if (!cols.some((c) => c.name === 'debt')) this.db.exec("ALTER TABLE transactions ADD COLUMN debt TEXT NOT NULL DEFAULT '0'")
+    if (!cols.some((c) => c.name === 'debt_setups')) this.db.exec("ALTER TABLE transactions ADD COLUMN debt_setups TEXT NOT NULL DEFAULT '[]'")
   }
 
   close() {
@@ -180,10 +186,25 @@ export class Store {
     this.db
       .prepare(
         `INSERT OR REPLACE INTO transactions
-          (id, chain, safe, nonce, tx, signatures, currency, status, reason, from_block, debt, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+          (id, chain, safe, nonce, tx, signatures, currency, status, reason, from_block, debt, debt_setups, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       )
-      .run(r.id.toLowerCase(), r.chain, r.safe, r.tx.nonce.toString(), txToJson(r.tx), r.signatures, r.currency, r.status, r.reason, r.fromBlock.toString(), r.debt.toString(), now, now)
+      .run(
+        r.id.toLowerCase(),
+        r.chain,
+        r.safe,
+        r.tx.nonce.toString(),
+        txToJson(r.tx),
+        r.signatures,
+        r.currency,
+        r.status,
+        r.reason,
+        r.fromBlock.toString(),
+        r.debt.toString(),
+        JSON.stringify(r.debtSetups.map((x) => x.toLowerCase())),
+        now,
+        now,
+      )
     return this.get(r.id)!
   }
 
@@ -295,6 +316,22 @@ export class Store {
     return Number(row.n)
   }
 
+  /** An owner's setups on a chain waiting or sent, with a Safe or without (apply-ops.ts). */
+  setupsOfOwnerInFlight(chain: number, owner: Address): SetupRecord[] {
+    return this.db.prepare("SELECT * FROM setups WHERE chain = ? AND owner = ? AND status IN ('waiting', 'sent') ORDER BY created_at, id").all(chain, getAddress(owner)).map(setupFromRow)
+  }
+
+  /** Whether the relayer has set the owner up in a Safe on a chain (an included setup with a Safe). */
+  ownerSetUpInSafe(chain: number, owner: Address): boolean {
+    return !!this.db.prepare("SELECT 1 FROM setups WHERE chain = ? AND owner = ? AND safe != ? AND status = 'included' LIMIT 1").get(chain, getAddress(owner), zeroAddress)
+  }
+
+  /** An owner's operations sent alone (apply-ops.ts) since `since` (ms) and not refused. */
+  opsSentForOwnerSince(chain: number, owner: Address, since: number): number {
+    const row = this.db.prepare("SELECT COUNT(*) AS n FROM setups WHERE chain = ? AND owner = ? AND safe = ? AND created_at >= ? AND status != 'refused'").get(chain, getAddress(owner), zeroAddress, since) as { n: number }
+    return Number(row.n)
+  }
+
   /** Setups asked for since `since` (ms) on any chain and not refused, for the daily limit. */
   setupsSince(since: number): number {
     const row = this.db.prepare("SELECT COUNT(*) AS n FROM setups WHERE created_at >= ? AND status != 'refused'").get(since) as { n: number }
@@ -305,13 +342,31 @@ export class Store {
     return this.db.prepare('SELECT * FROM setups WHERE chain = ? AND status = ? ORDER BY created_at, id').all(chain, status).map(setupFromRow)
   }
 
-  /** What the Safe owes for setups on a chain, in wei: their gas, until a transaction's refund pays it. */
-  debtOf(chain: number, safe: Address): bigint {
-    const rows = this.db.prepare("SELECT gas_cost FROM setups WHERE chain = ? AND safe = ? AND status = 'included' AND paid_by IS NULL").all(chain, getAddress(safe)) as { gas_cost: string | null }[]
-    return rows.reduce((a, r) => a + BigInt(r.gas_cost ?? 0), 0n)
+  /** What a Safe owes on a chain, in wei: the gas of its setups, and of its owners' operations sent
+   * alone (`owners`, the Safe's Winterlock owners), until a transaction's refund pays it. A setup
+   * that a transaction waiting or sent already pays for is left out: it isn't paid twice. */
+  debtFor(chain: number, safe: Address, owners: Address[]): { setups: Hex[]; wei: bigint } {
+    const claimed = new Set<string>()
+    for (const row of this.db.prepare("SELECT debt_setups FROM transactions WHERE chain = ? AND status IN ('waiting', 'sent')").all(chain) as { debt_setups: string }[])
+      for (const id of JSON.parse(row.debt_setups) as string[]) claimed.add(id)
+    const marks = owners.map(() => '?').join(', ')
+    const rows = this.db
+      .prepare(
+        `SELECT id, gas_cost FROM setups WHERE chain = ? AND status = 'included' AND paid_by IS NULL
+          AND (safe = ?${owners.length ? ` OR (safe = ? AND owner IN (${marks}))` : ''}) ORDER BY created_at, id`,
+      )
+      .all(chain, getAddress(safe), ...(owners.length ? [zeroAddress, ...owners.map((o) => getAddress(o))] : [])) as { id: string; gas_cost: string | null }[]
+    const unclaimed = rows.filter((r) => !claimed.has(r.id))
+    return { setups: unclaimed.map((r) => r.id as Hex), wei: unclaimed.reduce((a, r) => a + BigInt(r.gas_cost ?? 0), 0n) }
   }
 
-  /** The Safe's debt paid by transaction `by`. */
+  /** These setups paid by transaction `by`. */
+  settleSetups(ids: Hex[], by: Hex, now = Date.now()) {
+    const q = this.db.prepare("UPDATE setups SET paid_by = ?, updated_at = ? WHERE id = ? AND status = 'included' AND paid_by IS NULL")
+    for (const id of ids) q.run(by.toLowerCase(), now, id.toLowerCase())
+  }
+
+  /** The Safe's debt paid by transaction `by`: for a transaction from before `debtSetups` was kept. */
   settleDebt(chain: number, safe: Address, by: Hex, now = Date.now()) {
     this.db.prepare("UPDATE setups SET paid_by = ?, updated_at = ? WHERE chain = ? AND safe = ? AND status = 'included' AND paid_by IS NULL").run(by.toLowerCase(), now, chain, getAddress(safe))
   }
@@ -362,6 +417,7 @@ function fromRow(row: unknown): Record {
     gasCost: big(r.gas_cost),
     elsewhere: r.elsewhere === null ? undefined : r.elsewhere === 1,
     debt: BigInt((r.debt as string | null) ?? 0),
+    debtSetups: JSON.parse((r.debt_setups as string | null) ?? '[]') as Hex[],
     createdAt: Number(r.created_at),
     updatedAt: Number(r.updated_at),
   }
