@@ -500,14 +500,40 @@ read back before the core signs (`app/src/lib/keylog.ts`). -/
 def app : Signer := ⟨.ifAbsent, .readBack, true, .storage, .firstWins, false⟩
 
 /-- The Python signer as a command: a lock on the log file for the life of the process, the records read once
-(`KeyLog.records`), the first record of a key wins (`used`), and a failed write ends the command. -/
-def pythonCommand : Signer := ⟨.plain, .afterAppend, true, .memory, .firstWins, true⟩
+(`KeyLog.records`), a log with a key recorded twice refused when it is opened (`_load`), and a failed write ends the
+command. -/
+def pythonCommand : Signer := ⟨.plain, .afterAppend, true, .memory, .refuses, true⟩
+
+/-- The Python signer as `connect`'s session (bridge.py `serve`): as a command, but a request that fails is answered
+and the session goes on. After a failed write its `KeyLog` takes no more records until it is opened again; the model
+lets it go on appending, which only allows more. -/
+def pythonSession : Signer := ⟨.plain, .afterAppend, true, .memory, .refuses, false⟩
+
+/-- `connect`'s session before 2026-12-09: it went on appending after a failed write, and `_load` took a key's first
+record. -/
+def pythonSessionBefore : Signer := ⟨.plain, .afterAppend, true, .memory, .firstWins, false⟩
 
 theorem board_safe {s0 s : St K V} (h0 : Start board s0) (hr : Reach board s0 s) : Safe s :=
   safe_of_refuses rfl rfl (Or.inl rfl) h0 hr
 theorem app_safe {s0 s : St K V} (h0 : Start app s0) (hr : Reach app s0 s) : Safe s :=
   safe_of_readBack rfl h0 hr
 theorem pythonCommand_safe {s0 s : St K V} (h0 : Start pythonCommand s0) (hr : Reach pythonCommand s0 s) : Safe s :=
+  safe_of_exclusive rfl (Or.inr rfl) h0 hr
+theorem pythonSession_safe {s0 s : St K V} (h0 : Start pythonSession s0) (hr : Reach pythonSession s0 s) : Safe s :=
+  safe_of_refuses rfl rfl (Or.inl rfl) h0 hr
+
+/-- Before 2026-12-09, `connect`'s session could let a key sign two hashes. -/
+theorem pythonSessionBefore_unsafe :
+    ∃ s, Reach pythonSessionBefore (⟨[], [], false, [], []⟩ : St Nat Nat) s ∧ ¬ Safe s := unsafe_memory_firstWins
+
+/-- Either of the two changes alone makes it safe: refuse a log with a key recorded twice, or stop at a failed
+write. -/
+theorem pythonSessionBefore_refuses_safe {s0 s : St K V} (h0 : Start { pythonSessionBefore with opens := .refuses } s0)
+    (hr : Reach { pythonSessionBefore with opens := .refuses } s0 s) : Safe s :=
+  safe_of_refuses rfl rfl (Or.inl rfl) h0 hr
+theorem pythonSessionBefore_failStops_safe {s0 s : St K V}
+    (h0 : Start { pythonSessionBefore with failStops := true } s0)
+    (hr : Reach { pythonSessionBefore with failStops := true } s0 s) : Safe s :=
   safe_of_exclusive rfl (Or.inr rfl) h0 hr
 
 /-- The app stays safe if any one of its defences is missing. -/

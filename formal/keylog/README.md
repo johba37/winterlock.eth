@@ -49,14 +49,41 @@ Applied to the signers, as their code reads (this mapping is from reading the co
 |---|---|---|
 | the board (`board`) | one request at a time; checks memory; `append_use` refuses a key in memory; a log with a key recorded twice leaves it `Damaged`, and it signs nothing | `board_safe` |
 | the app (`app`) | a Web Lock; checks IndexedDB every time; `add` refuses a second use of a key; reads the uses back before the core signs | `app_safe`, and safe without any one of the three |
-| a Python command (`pythonCommand`) | a file lock; checks the records it read at start; first record wins; a failed write ends the command | `pythonCommand_safe` |
+| a Python command (`pythonCommand`) | a file lock; checks the records it read at start; refuses a log with a key recorded twice; a failed write ends the command | `pythonCommand_safe` |
+| `connect`'s session (`pythonSession`) | as a command, but `serve` answers a failed request and goes on; after a failed write its key log records nothing more until it is opened again | `pythonSession_safe` |
+
+**Fixed on 2026-12-09.** Before, `connect`'s session went on recording after a failed write, and the Python key log
+took a key's first record when it opened a log (`pythonSessionBefore`). `pythonSessionBefore_unsafe` is a run of the
+model, and it matched the code: an `fsync` that fails after its line reached the file leaves the record out of the
+session's memory, the session signs another hash with that key, and after a restart the first record wins, so the
+failed hash is signed too. Each of the two changes alone makes it safe (`pythonSessionBefore_refuses_safe`,
+`pythonSessionBefore_failStops_safe`); the signer now has both.
+
+**The board's flash log** (`Keylog/Flash.lean`). The run model takes a completed write as durable: a restart reads
+everything written, plus whatever failed writes left (`log ++ junk`). On the board the log is an append-only area of
+NOR flash (`hardware/board-signer/logic/src/store/log.rs`) read back by a scan at each start. The model has the scan
+word by word, as `Log::scan` does it (two blank words end the log; an invalid header is skipped a word at a time; a
+valid one with a bad checksum is skipped by its length), for any checksum function. An append that completes leaves
+its record exactly (`Log::append` reads it all back); one that fails, or a power cut during one, may leave anything at
+or after the append position, and nothing before it changes.
+- `restart_finds`: a board that writes nothing after a failed append until the next start finds, at every start,
+  what its last start found, then every record appended since, in order, then whatever the failed write left: the
+  run model's restart. The proof follows the scan through what was found before: a record written at the append
+  position can't turn the header before it valid, since a valid header's second word carries the complement of the
+  mark where a record's first word carries the mark.
+- `goes_on_loses`: a board that goes on after a failed append can lose a record it completed: the flash ignores a
+  header's write, the next record goes after it and reads back, and the next start's scan ends the log at the blank
+  header. The board did go on before 2026-12-09; now `Log::append` stops the log after any failure but `Full` (which
+  writes nothing) until the next start, and the power-cut tests fail a write with the power on to check it.
 
 ## What is not proved
 
-- **The mapping.** The table above says how each signer behaves. That is from reading its code, not proved.
-- **The board's flash log.** The model takes a completed write as durable, and a torn write as leaving records at
-  the log's end. That the board's NOR flash log (`hardware/board-signer/logic/src/store/log.rs`) gives that, across
-  power cuts during writes and erases, is the next part; today the power-cut tests check it for the flows they run.
+- **The mapping.** The table above says how each signer behaves, and `Flash.lean` how `log.rs` scans and appends.
+  That is from reading the code, not proved.
+- **The erase, and faults behind the append position.** `Flash.lean` has no erase: `Log::wipe`, and `Store::open`
+  formatting a partition whose first sector is blank, are left to the power-cut tests. And it lets a failed write
+  change words at or after the append position only; a fault that changes words written before (a bit that flips in
+  an old record) is outside it.
 - **One log per key.** A tree's keys are used through one log. A copied log, a backup restored over a newer log, or
   the same tree used from two devices is outside the model. The signers' defence is elsewhere: a tree's secrets come
   from a random salt kept only in its log, so a signer that lost its log can't remake the tree.

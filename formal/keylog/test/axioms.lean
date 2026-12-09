@@ -23,6 +23,10 @@ open Keylog
 #print axioms unsafe_memory_firstWins
 #print axioms board_safe
 #print axioms pythonCommand_safe
+#print axioms pythonSession_safe
+#print axioms pythonSessionBefore_unsafe
+#print axioms pythonSessionBefore_refuses_safe
+#print axioms pythonSessionBefore_failStops_safe
 #print axioms app_safe
 
 -- the board's flash log
