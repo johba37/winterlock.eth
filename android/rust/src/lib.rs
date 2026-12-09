@@ -157,6 +157,7 @@ impl AdminKey {
             Ask::Op(Op::Update { key, .. }) if key == me => PlanKind::OneSignature,
             Ask::Op(Op::Update { .. }) => PlanKind::NewKeyElsewhere,
             Ask::UpdateToNewWords { .. } => PlanKind::NewWords,
+            Ask::AsNewKey { .. } => unreachable!("read_request refuses an update as the new key"),
         };
         Plan { kind, owner_is_these_words: req.inner.owner == self.owner }
     }
@@ -227,6 +228,11 @@ pub struct RequestView {
 pub fn read_request(text: String) -> Result<Arc<Request>, AdminError> {
     let cbor = single_part(&text, REQUEST_TYPE)?;
     let inner = admin::Request::from_cbor(&cbor).map_err(|e| AdminError::Payload(e.to_string()))?;
+    // the phone doesn't sign as the new key yet (issue #13): it refuses such a request as one it
+    // doesn't know
+    if matches!(inner.ask, Ask::AsNewKey { .. }) {
+        return Err(AdminError::Payload("this app doesn't sign an update as the new key".into()));
+    }
     Ok(Arc::new(Request { inner }))
 }
 
@@ -239,6 +245,7 @@ impl Request {
             Ask::Op(Op::Set { slot, key }) => (RequestKind::SetSlot, slot, key, false),
             Ask::Op(Op::Update { key, reset }) => (RequestKind::Update, 0, key, reset),
             Ask::UpdateToNewWords { reset } => (RequestKind::UpdateToNewWords, 0, KeyRef::NONE, reset),
+            Ask::AsNewKey { .. } => unreachable!("read_request refuses an update as the new key"),
         };
         let check_code = if kind == RequestKind::SetSlot { phrase::check_code_text(&r.owner, slot, &key.key) } else { String::new() };
         RequestView {
@@ -439,5 +446,8 @@ mod tests {
         let resp_ur = ur::ur::encode(&[0xa0], &ur::Type::Custom(REQUEST_TYPE));
         assert!(read_request(resp_ur).unwrap_err().to_string().len() > 0);
         assert!(seed_of_compact_seed_qr(vec![0; 32]).is_err());
+        // an update as the new key: not on the phone yet (#13)
+        let as_new = admin::Request { owner: [0x11; 20], number: 4, ask: Ask::AsNewKey { reset: false } };
+        assert!(read_request(request_ur(&as_new)).unwrap_err().to_string().contains("as the new key"));
     }
 }
