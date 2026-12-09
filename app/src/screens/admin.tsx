@@ -14,6 +14,7 @@ import { type AdminDeviceRecord, type OpRecord, ops } from '../lib/db'
 import { Panel, Screen, go } from '../ui'
 import { OwnerAddress } from './setup'
 import { ConnectedSites } from './dapp-ask'
+import { WalletConnectPanel } from './walletconnect'
 
 export function useAdminDevice(): AdminDeviceRecord {
   const d = useApp().adminDevice
@@ -110,6 +111,7 @@ export function AdminHome() {
         </p>
       </Panel>
       <ConnectedSites />
+      <WalletConnectPanel />
       <p class="small">
         <a href="#/settings">Settings</a>
       </p>

@@ -65,6 +65,16 @@ describe('the session', () => {
     expect(notes).toEqual([])
   })
 
+  it('offers of the signing methods only those it is given', () => {
+    const { namespaces } = sessionNamespaces(
+      { optionalNamespaces: { eip155: { chains: [`eip155:${CHAIN}`], methods: ['eth_sendTransaction', 'eth_chainId', 'wallet_sendCalls', 'wallet_getCapabilities', 'eth_signTypedData'] } } },
+      CHAIN,
+      SAFE,
+      ['eth_sendTransaction', 'personal_sign', 'eth_signTypedData_v4', 'wallet_switchEthereumChain'],
+    )
+    expect(namespaces.eip155.methods).toEqual(['eth_chainId', 'eth_sendTransaction', 'eth_signTypedData_v4', 'personal_sign', 'wallet_switchEthereumChain'])
+  })
+
   it('lists chains a dapp requires, and says the app refuses requests there', () => {
     const { namespaces, notes } = sessionNamespaces({ requiredNamespaces: { eip155: { chains: ['eip155:1'], methods: ['eth_sign'], events: [] } }, optionalNamespaces: { eip155: { chains: [`eip155:${CHAIN}`] } } }, CHAIN, SAFE)
     expect(namespaces.eip155.chains).toEqual(['eip155:1', `eip155:${CHAIN}`])

@@ -25,7 +25,9 @@ cd app
 npm run extension                 # WebAssembly, type check, vite build into dist-extension/, this folder's files
 ```
 
-`VIRTUAL_BOARD=1` adds the virtual board, for tests.
+`VIRTUAL_BOARD=1` adds the virtual board, for tests. `VITE_WALLETCONNECT_PROJECT_ID=<the ID>`
+gives the build WalletConnect (below, "Dapps through WalletConnect"); without it the home offers
+none. The ID isn't in the repository; a published build contains it, as every dapp's does.
 
 In Chrome, Edge or Brave: open `chrome://extensions`, turn on Developer mode, click "Load
 unpacked" and choose `dist-extension/`. Pin Winterlock in the toolbar; its button opens the side
@@ -34,14 +36,15 @@ panel. After a new build, click the extension's reload arrow on `chrome://extens
 ### A release
 
 ```sh
-RELAYER_URL=https://… npm run extension:zip   # the same, then release-extension/: the zip and SHA256SUMS
+VITE_WALLETCONNECT_PROJECT_ID=… RELAYER_URL=https://… npm run extension:zip   # the same, then release-extension/: the zip and SHA256SUMS
 ```
 
 `scripts/pack-extension.mjs` packs `dist-extension/` into `winterlock-extension-<version>.zip`,
 one folder inside, to unpack and load as above. The same build gives the same zip on any machine:
 the files sorted, stored without compression, one fixed date. It refuses a build with uncommitted
 changes, whose commit wouldn't say what is in it. `RELAYER_URL` is the build's default relayer
-(`src/lib/relayer.ts`); it is part of the build, so a rebuild needs the same one. The site's page
+(`src/lib/relayer.ts`) and the project ID is WalletConnect's; both are part of the build, so a
+rebuild needs the same ones. The site's page
 `extension/` (at the repository's root) names the release and its SHA-256.
 
 The extension is a new origin with its own storage: a browser is set up again there, with a new
@@ -105,13 +108,51 @@ A request arriving while the panel shows the home goes straight to its screen; o
 a bar says a site is waiting, so nothing the member is doing is cut off. A page that closes or
 navigates drops its requests the member hasn't approved.
 
+## Dapps through WalletConnect
+
+A dapp in another browser or on a phone connects through WalletConnect (#10):
+`src/lib/walletconnect.ts` runs Reown's WalletKit, bundled and loaded only when used. On the home,
+"Connect a dapp in another browser or on a phone" takes the dapp's QR code (the camera, a photo or
+a video) or its pasted `wc:` link. The dapp's session is a site for `src/lib/dapp-ext.ts`: the
+same requests get the same answers as above, and wait in the same queue and on the same screens.
+Connecting is one of them: the member picks the Safe the dapp sees. The connected dapps are listed
+on the home, each with Disconnect.
+
+- **The dapp's name and URL are its own word.** The screens say so. Verify, WalletConnect's check
+  of a dapp's domain, is switched off with the rest of what the SDK would reach besides the relay.
+- **Offered:** `eth_sendTransaction`, `personal_sign`, `eth_signTypedData_v4`,
+  `wallet_switchEthereumChain`, and the reads the dapp lists. Methods the panel refuses
+  (`wallet_sendCalls` and the other batch methods) aren't offered. A dapp that requires them still
+  gets the session, and those requests get 4200. A dapp that doesn't offer Sepolia is refused at
+  once, and the home's log says why.
+- **One page at a time.** WalletKit keeps its keys and sessions in the extension's IndexedDB, and
+  two pages running it would both get a dapp's requests. A Web Lock gives it to the first page that
+  starts it, the side panel or an extension tab. Another page says WalletConnect runs elsewhere,
+  and takes over once that page closes.
+- **Only while a page is open.** The service worker holds nothing. With no Winterlock page open,
+  the relay keeps a dapp's requests until one opens; the dapp stops waiting at the request's expiry
+  (sign-client's default is 15 minutes). A request that expires before the member approves it is
+  dropped.
+- **Approved once.** A request the member approved is kept (setting `wc:started`) until the dapp
+  has its answer. If the page closes in between, the request isn't shown again when a page opens,
+  where approving it again would sign with the nonce's other one-time key, or send twice. The dapp
+  gets the kept answer, or an error that says the request was being signed.
+- **Network:** the relay, `wss://relay.walletconnect.org`, the one origin the Content Security
+  Policy adds. Telemetry, Verify, push registration and the payments client are switched off, and
+  a guard refuses any fetch to WalletConnect's or Reown's servers (docs/notes/walletconnect.md).
+
 ## Tests
 
 - `test/extension.test.ts`: the panel's side of the window, with a fake `chrome` and Web Serial.
 - `test/dapp-ext.test.ts`: the panel's answers to pages: messages and their hashes, connecting,
   the queue, reads with their errors, and the window and frame a request must come from.
+- `test/walletconnect.test.ts`: WalletConnect against a stand-in WalletKit: connecting, requests
+  in the queue, the one-page lock, and approved requests never shown again.
 - `e2e/extension-dapp.spec.ts`: a test page using the extension as its wallet, on a fork of Sepolia
   with the relayer's build (app/README.md, "A site and the extension, locally").
+- `e2e/extension-walletconnect.spec.ts`: a dapp on Reown's own SDK in the test process, through the
+  live relay, with the extension as its wallet on the same fork (app/README.md, "A dapp through
+  WalletConnect, locally"). Its package needs `VITE_WALLETCONNECT_PROJECT_ID`.
 - `e2e/extension.spec.ts`: Chromium with the package loaded (a build with `VIRTUAL_BOARD=1`). It checks:
   - the ID and the side panel's behaviour;
   - the app in an extension page, with Web Serial present;
@@ -161,9 +202,8 @@ again as the admin device.
 
 ## Not yet
 
-- The dapp side: a content script that announces Winterlock (EIP-6963) and passes requests to the
-  side panel. `sidePanel.open()` needs the member's gesture, so a dapp's request can't open a
-  closed panel by itself.
+- WalletConnect's requests with no Winterlock page open: the service worker would have to hold the
+  relay's connection and open the panel, which needs the member's gesture.
 - Firefox: a second manifest (an add-on ID, a data-collection declaration, `sidebar_action`, an
   event page instead of a service worker). Web Serial in a Firefox extension's sidebar is untested.
 - A store listing.

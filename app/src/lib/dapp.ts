@@ -138,8 +138,9 @@ export type SessionNamespaces = Record<'eip155', { chains: string[]; accounts: s
 
 /** The namespaces to approve a proposal with, or RpcFail to reject it (bridge.py's
  * session_namespaces). As Safe's app does, chains the dapp requires are listed so its SDK accepts
- * the session, and requests on any chain but the Safe's are refused. */
-export function sessionNamespaces(p: ProposalNamespaces, chain: number, safe: Address): { namespaces: SessionNamespaces; notes: string[] } {
+ * the session, and requests on any chain but the Safe's are refused. Of the methods the dapp
+ * doesn't require, it is offered those in `offered`. */
+export function sessionNamespaces(p: ProposalNamespaces, chain: number, safe: Address, offered: readonly string[] = SIGN_METHODS): { namespaces: SessionNamespaces; notes: string[] } {
   const ours = `eip155:${chain}`
   const chainsReq = new Set<string>()
   const methodsReq = new Set<string>()
@@ -161,7 +162,7 @@ export function sessionNamespaces(p: ProposalNamespaces, chain: number, safe: Ad
   }
   if (!chainsReq.has(ours) && !chainsOpt.has(ours)) throw new RpcFail(CODE.chains, `the dapp doesn't offer chain ${chain}, where this Safe is`)
   const chains = [...new Set([...chainsReq, ours])].sort()
-  const methods = [...new Set([...methodsReq, ...[...methodsOpt, ...SIGN_METHODS].filter((m) => SUPPORTED.has(m))])].sort()
+  const methods = [...new Set([...methodsReq, ...[...methodsOpt, ...offered].filter((m) => offered.includes(m) || READ_METHODS.includes(m))])].sort()
   const events = [...new Set([...eventsReq, ...[...eventsOpt, ...EVENTS].filter((e) => EVENTS.includes(e))])].sort()
   const notes: string[] = []
   const others = [...chainsReq].filter((c) => c !== ours).sort()

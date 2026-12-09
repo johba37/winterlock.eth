@@ -13,6 +13,7 @@ import { EarlierSetup, Install, Welcome } from './screens/onboarding'
 import { Settings } from './screens/settings'
 import { AskBar, DappAskScreen } from './screens/dapp-ask'
 import { startDapps } from './lib/dapp-ext'
+import { resumeWc } from './lib/wc-state'
 import { SafeScreen, Send, TxScreen } from './screens/safe'
 import { AdminHome } from './screens/admin'
 import { AdminJoin } from './screens/admin-join'
@@ -64,6 +65,12 @@ export function App() {
       stop?.()
     }
   }, [env])
+
+  // WalletConnect's dapps (lib/walletconnect.ts): again at the start while a session lasts
+  const haveAdmin = !!adminDevice
+  useEffect(() => {
+    if (env && haveAdmin) resumeWc(env).catch(() => {})
+  }, [env, haveAdmin])
 
   useEffect(() => {
     const on = () => {

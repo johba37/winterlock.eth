@@ -21,8 +21,10 @@ function seenText(s: Seen) {
 }
 
 /** `onText` takes each code's text and says whether it has all it needs; it throws for a code it
- * refuses (the reader then shows why and goes on). `progress` is the caller's own line. */
-export function CodeReader(props: { what: string; onText: (text: string) => boolean; progress?: string; testid?: string }) {
+ * refuses (the reader then shows why and goes on). `progress` is the caller's own line. `paste`
+ * words the paste box for text other than the admin phone's (open: shown at once), and empties it
+ * once it is read. */
+export function CodeReader(props: { what: string; onText: (text: string) => boolean; progress?: string; testid?: string; paste?: { label: string; placeholder: string; open?: boolean } }) {
   const video = useRef<HTMLVideoElement>(null)
   const files = useRef<HTMLInputElement>(null)
   const [mode, setMode] = useState<'none' | 'camera' | 'file'>('none')
@@ -199,7 +201,12 @@ export function CodeReader(props: { what: string; onText: (text: string) => bool
       .map((l) => l.trim())
       .filter(Boolean)
     if (!lines.length) return
-    for (const l of lines) if (take(l)) break
+    for (const l of lines) {
+      if (take(l)) {
+        if (props.paste) setPasted('')
+        break
+      }
+    }
   }
 
   return (
@@ -247,9 +254,9 @@ export function CodeReader(props: { what: string; onText: (text: string) => bool
           {refused}
         </p>
       )}
-      <details>
-        <summary class="small">Paste the text instead</summary>
-        <textarea data-testid="reader-paste" rows={4} value={pasted} onInput={(e) => setPasted((e.target as HTMLTextAreaElement).value)} placeholder="UR:WINTERLOCK-…" />
+      <details open={props.paste?.open}>
+        <summary class="small">{props.paste?.label ?? 'Paste the text instead'}</summary>
+        <textarea data-testid="reader-paste" rows={4} value={pasted} onInput={(e) => setPasted((e.target as HTMLTextAreaElement).value)} placeholder={props.paste?.placeholder ?? 'UR:WINTERLOCK-…'} />
         <div class="actions row">
           <button type="button" class="secondary" data-testid="reader-paste-read" onClick={paste}>
             Read the text

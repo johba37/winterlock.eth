@@ -4,6 +4,8 @@
 
 **The app (2026-11-13):** the signer app (`app/`) answers dapps too, for transactions so far. It follows this note's answers on Reown's own SDK; see "The app" below.
 
+**The extension under AdminOwner (2026-12-09, #10):** the earlier setup's app and its dapps screen are gone (#18). The extension answers a dapp through WalletConnect as it answers a site in the browser (#9); see "The extension under AdminOwner" below.
+
 D14 needs the signer to answer apps itself, because Safe's app doesn't reliably pass message results back. `winterlock-signer connect` does this. A member pairs the signer with a dapp over WalletConnect v2, and the dapp sees the team's Safe as its account, as with Safe's own WalletConnect support. Each request is decoded and shown, and is signed only after the member agrees.
 
 Code: `signer/winterlock_signer/` `walletconnect.py` and `ws.py` (protocol), `bridge.py` (requests, the `connect` and `message` commands), `messages.py` and `eip712.py` (D14's decision), `safelibs.py` (delegatecall targets), `collect.py` (collection endpoint).
@@ -254,6 +256,23 @@ The signer app is a wallet a dapp connects to, for transactions. Messages wait u
   - **A sign-in request** was refused with 4001.
   - **Spent:** 0.00106 ETH, nearly all of it into A's gas account and the Safe.
 - **With a real dapp:** Reown's AppKit lab (its wagmi example) paired by link, with the live run's Safe. Its transaction got the SafeTx hash; its batch got an id, and its Get Calls Status showed "pending", then "success" with the receipt once the Python signer had executed it. Its message and typed-data requests were refused. Details: decisions.md, "2026-11-13: dapps over WalletConnect in the app".
+
+## The extension under AdminOwner (2026-12-09)
+
+Issue #10. The same WalletKit and the same switched-off parts as "The app" above, with what the extension answers a site (#9; `app/extension/README.md`, "Dapps"). Code: `app/src/lib/walletconnect.ts` (the SDK), `wc-state.ts` (its state, without the SDK), `dapp-ext.ts` (the answers and the queue, shared with the sites in the browser), `screens/walletconnect.tsx` (on the home) and `screens/dapp-ask.tsx` (what the member approves).
+
+**What differs from the earlier app:**
+- **A session belongs to the Safe the member picks** when the dapp asks to connect. The request to connect waits in the queue with the sites' requests; it isn't tied to a Safe's screen.
+- **The answers are the extension's.** A 1-of-1 Safe's `eth_sendTransaction` is signed and handed to the relayer, and the dapp gets the transaction's hash; with more owners it is proposed at Safe's service, and the dapp gets the SafeTx hash. `personal_sign` and `eth_signTypedData_v4` are answered with a SafeMessage signature that the Safe accepts (EIP-1271). Batches, `wallet_sendCalls` and its status are not in this version: those methods aren't offered, and are refused (4200) if a dapp asks anyway. A receipt lookup goes to the member's RPC as it is, so a SafeTx hash finds nothing there.
+- **One page at a time**, by a Web Lock: two pages of the extension running WalletKit on the same storage would both get a dapp's requests.
+- **Approved once.** A request the member approved is kept until the dapp has its answer, so a page that closed in between never shows it again: the dapp gets the kept answer, or an error.
+- **Requests only while a page is open.** The service worker holds nothing; the relay keeps a request until a page opens or the request expires.
+
+**Size:** the SDK is a separate chunk of 421 KB (127 KB compressed), loaded once a member pairs with a dapp, or at the start while a session lasts.
+
+**Tests:**
+- **Unit** (`app/test/walletconnect.test.ts`, 9): a stand-in WalletKit. A dapp without Sepolia refused at once; connecting through the member's pick, without the batch methods; a rejection; the chain, the accounts, another chain (5100) and `wallet_sendCalls` (4200); a message through the queue to the dapp; requests dropped when they expire unless the member has approved them; kept answers and errors after a closed page; a session's requests dropped when the dapp disconnects; a second page waiting for the lock and taking over.
+- **End to end** (`app/e2e/extension-walletconnect.spec.ts`): the extension package (built with the project ID) on a fork of Sepolia with the relayer's build, a dapp on `@walletconnect/sign-client` 2.26.0 in the test process, Reown's live relay. 2026-12-09: passed in 35 s. Pairing took 1.5 s, from the pasted link through the member's Connect to the dapp's session. A transfer from a Winterlock Wallet not yet on the chain went through the relayer, messages were checked with the Safe's `isValidSignature`, and a request waiting while the page reloaded was signed once. The only WalletConnect host the page reached was the relay, and the guard refused nothing.
 
 ## Tests
 
