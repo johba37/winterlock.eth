@@ -1,11 +1,12 @@
 # Runs ./check-proofs.py on every push to main (issue #25): each Lean proof under formal/ builds and its main
 # theorems use Lean's standard axioms only, the contracts compile to the bytes the bytecode proofs are about, and the
-# code at the Sepolia addresses is those bytes. A first build takes about an hour on one core.
+# code at the Sepolia addresses is those bytes. From scratch it takes about 20 minutes (the first run, on 9 December
+# 2026: 17 minutes for the checks, 10 of them for the first bytecode proof with Blanc and Jaune).
 name: check-proofs
 
 on:
   push:
-    branches: [main, check-all]  # check-all: a trial run before the merge; removed again
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -23,12 +24,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-
-      # two mathlib versions (formal/wots pins an older Lean) need more room than the runner leaves free
-      - name: Room on disk
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-          df -h /
 
       # each project's lean-toolchain picks its Lean version
       - name: Lean

@@ -13,9 +13,10 @@ Usage:  ./check-proofs.py [proofs] [bytes] [deployed]       all three when none 
 
 Needs elan (Lean), forge, and network access for `deployed`; Python's standard library only. SEPOLIA_RPC
 overrides the public RPC. Lean builds one file at a time (LEAN_NUM_THREADS=1 unless set): the bytecode proofs need
-up to about 7 GiB of memory that way, and a first build takes about an hour on one core. With SHARE_LAKE_PACKAGES=1
-the three bytecode proofs, which pin the same Blanc, Jaune and mathlib, share formal/wots-evm's packages folder, so
-Blanc and Jaune build once (CI does this; it adds symlinks under formal/*/.lake).
+up to about 7 GiB of memory that way. With SHARE_LAKE_PACKAGES=1 the three bytecode proofs, which pin the same Blanc,
+Jaune and mathlib, share formal/wots-evm's packages folder, so Blanc and Jaune build once (CI does this; it adds
+symlinks under formal/*/.lake): from scratch the checks then take about 20 minutes (17 on GitHub's runner on
+9 December 2026, 10 of them for the first bytecode proof with Blanc and Jaune).
 
 Exit status: 0 when every check passes, 1 otherwise. Logs of failed steps are printed in part and kept in full in
 the folder the summary names.
