@@ -137,8 +137,9 @@ pub enum Opened {
     Formatted,
     /// It held a board's records as they should be.
     Read,
-    /// It was erased: a setup that didn't finish, an erase that was cut short, or three wrong
-    /// PINs that were counted before the erase.
+    /// It was erased: a setup that didn't finish, an erase that was cut short (also after its
+    /// first sector, which leaves the first header blank), or three wrong PINs that were counted
+    /// before the erase.
     Wiped,
 }
 
@@ -299,6 +300,13 @@ impl<F: NorFlash> Store<F> {
         };
         let empty = scanned.records == 0 && scanned.skipped == 0 && store.log.borrow().end() == 0;
         if empty {
+            // The first header is blank. If anything further on isn't, an erase was cut short after
+            // its first sector, and the scan never reached its WIPE record: finish the erase, so
+            // that nothing of the earlier log stays in the flash.
+            if !store.log.get_mut().all_blank()? {
+                store.wipe_now()?;
+                return Ok((store, Opened::Wiped));
+            }
             store.format()?;
             return Ok((store, Opened::Formatted));
         }
@@ -586,6 +594,27 @@ mod tests {
         assert_eq!(st.phase(), Phase::Blank);
         let (st, _) = Store::open(st.log.into_inner().flash).unwrap();
         assert_eq!(st.phase(), Phase::Blank);
+    }
+
+    /// An erase cut short after its first sector leaves the first header blank and the rest of the
+    /// log in place (#19). The next start finishes the erase instead of formatting over it.
+    #[test]
+    fn an_erase_cut_after_its_first_sector_is_finished() {
+        let (mut st, _) = Store::open(SimFlash::new(8)).unwrap();
+        let nodes = vec![[7u8; 16]; 1024];
+        st.setup(&[1; SEED_LEN], How::Setup, &[2; 32], &nodes, &[3; 32], &[4; 32], &[5; 20]).unwrap();
+        st.record_admin_op(1, &[9; 32]).unwrap();
+        // the erase as `wipe` does it, cut after the first sector: the WIPE record, then sector 0
+        st.log.get_mut().append(rec::WIPE, &[]).unwrap();
+        let mut flash = st.log.into_inner().flash;
+        flash.mem[..log::SECTOR as usize].fill(0xFF);
+        assert!(flash.mem.windows(20).any(|w| w == [5; 20]), "the owner is still in the flash");
+        let (st, opened) = Store::open(flash).unwrap();
+        assert_eq!(opened, Opened::Wiped);
+        assert_eq!(st.phase(), Phase::Blank);
+        let mem = &st.log.into_inner().flash.mem;
+        let format = log::record_size(10) as usize;
+        assert!(mem[format..].iter().all(|&b| b == 0xFF), "nothing of the earlier log is left");
     }
 
     /// One owner per log: the adoption comes first, once; a log that says otherwise isn't one the
