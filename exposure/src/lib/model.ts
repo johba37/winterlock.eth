@@ -3,6 +3,7 @@
 // known, which happens when it signs. Each owner gets a class; the Safe's threshold and the
 // classes give the verdict.
 
+import { adminHashBased } from './admin'
 import { combinedHashBased } from './combined'
 import type { Change, OwnerClass, OwnerFacts, Rotation, SafeReport, SigningHistory, Verdict, VerdictKind } from './types'
 
@@ -44,6 +45,9 @@ export function classify(facts: OwnerFacts): OwnerClass {
     case 'combined':
       // hash-based when every key in use names a known verifier and no checker answers for the main key
       return combinedHashBased(facts) ? 'hash-based' : 'unknown'
+    case 'admin':
+      // hash-based when the admin key and every filled slot name a known verifier
+      return adminHashBased(facts) ? 'hash-based' : 'unknown'
     case 'standard':
       // hash-based when its verifier is a known leanSphincs verifier and no frame module adds a path
       return facts.verifierKind && /^0x0{40}$/.test(facts.frameModule) ? 'hash-based' : 'unknown'

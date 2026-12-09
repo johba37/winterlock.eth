@@ -200,7 +200,7 @@ footer a { color: var(--slate); }
     <a href="../check/">Check a wallet</a>
     <a class="opt" href="../freeze/">The freeze</a>
     <a class="opt" href="./" aria-current="page">Proofs</a>
-    <a class="opt" href="../#app">Testnet app</a>
+    <a class="opt" href="../extension/">Extension</a>
     <a href="../#contact">Contact</a>
     <a class="opt" href="https://github.com/johba37/winterlock.eth" rel="noopener noreferrer">GitHub</a>
   </nav>
@@ -216,7 +216,7 @@ footer a { color: var(--slate); }
     </div>
     <p class="tally"><b>7 of 8</b><span>pieces proved, as of 8 December 2026</span></p>
     <div class="caveats">
-      <p class="app"><b>The published testnet app uses none of the proved code yet:</b> as of 8 December 2026 its owners are the combined owner, which has no proof, and they call the earlier 2,484-byte one-time verifier and the earlier key verifier. AdminOwner, the owner contract these proofs are about, is on Sepolia for tests only, and not on mainnet. Sepolia runs Amsterdam, which the owner's proof does not cover yet.</p>
+      <p class="app"><b>The browser extension sets up AdminOwner, the owner contract these proofs are about:</b> each person's owner is the grey proxy in front of its code. AdminOwner is on Sepolia only, not on mainnet, and Sepolia runs Amsterdam, which the owner's proof does not cover yet. The earlier testnet app set up the combined owner, which has no proof.</p>
       <p>The pieces are not equal in size. Three are about the one-time verifier, 1,013 bytes, and one about the key verifier, 1,284 bytes. Three are about AdminOwner, the next owner contract, 2,767 bytes: one about its rules, written in Lean, and two about its bytecode. The grey one is the small proxy that each person's owner is.</p>
       <p>The owner's proof covers calls that succeed, under the EVM's rules from Prague to BPO2. It does not cover Amsterdam, which Sepolia already runs, and it does not show that a correctly signed call succeeds. Lean does not join the verifiers' proofs to it yet.</p>
       <p>A green piece is about exact bytes. When the code changes, the piece goes back to grey until the proof is redone.</p>
@@ -228,7 +228,7 @@ footer a { color: var(--slate); }
 
   <section aria-labelledby="h-pieces">
     <h2 id="h-pieces">The eight pieces</h2>
-    <p class="intro">Together they are the contracts of AdminOwner, the next Safe owner: an admin key from 12 recovery words that only manages keys, three device slots, and one-time keys for transactions. Safe's own contracts, any other verifier a key may name, the signing devices and the app are not part of this puzzle. Neither is the combined owner, which the testnet app sets up today and which has no proof.</p>
+    <p class="intro">Together they are the contracts of AdminOwner, the next Safe owner: an admin key from 12 recovery words that only manages keys, three device slots, and one-time keys for transactions. Safe's own contracts, any other verifier a key may name, the signing devices and the extension are not part of this puzzle. Neither is the combined owner, which the earlier testnet app set up and which has no proof.</p>
     <ul class="pieces" id="list"></ul>
   </section>
 
@@ -293,7 +293,7 @@ footer a { color: var(--slate); }
     <h2 id="h-not">What green does not mean</h2>
     <ul class="notlist cols">
       <li><b>The specifications are ours.</b> They are our own statements in Lean of what the verifiers should compute. Properties of the one-time verifier's are proved; that each is the scheme we intend rests on reading it. For the key verifier there are also tests: its specification agrees with our Rust implementation of leanSphincs-f on every case tried, and the verifier agrees with Nicolas Consigny's verifier for the scheme on every test signature and every altered one tried. The owner's model is ours too: that its rules are the ones we want rests on reading them and the properties proved about them.</li>
-      <li><b>The grey piece is tested, not proved.</b> So are the combined owner and its factory, which the testnet app sets up today, the two earlier one-time verifiers on Sepolia, of 2,484 and 1,010 bytes, and the earlier key verifier: Nicolas Consigny's, 3,890 bytes, through a 371-byte adapter of ours.</li>
+      <li><b>The grey piece is tested, not proved.</b> So are the combined owner and its factory, which the earlier testnet app set up, the two earlier one-time verifiers on Sepolia, of 2,484 and 1,010 bytes, and the earlier key verifier: Nicolas Consigny's, 3,890 bytes, through a 371-byte adapter of ours.</li>
       <li><b>The owner's proof has limits of its own.</b> It covers calls that succeed, under the rules from Prague to BPO2, not Amsterdam. That a correctly signed call succeeds, and what it costs, are not proved, and neither are the events it emits. It takes the verifiers' answers as given.</li>
       <li><b>Nothing about security.</b> The proofs are about what the code computes. They say nothing about the security of the signature scheme or of keccak256.</li>
       <li><b>A model of the EVM.</b> The proofs are about the EVM as Jaune defines it in Lean. That Jaune matches the Ethereum clients is not proved; the gas measured with Foundry's EVM agrees with both proved figures. Nothing is stated about calls with less gas.</li>

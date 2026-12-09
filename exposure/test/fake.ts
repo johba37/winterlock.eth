@@ -3,6 +3,7 @@
 
 import { type Address, type Hex, concat, createPublicClient, custom, decodeFunctionData, encodeFunctionData, encodeFunctionResult, encodePacked, getAddress, keccak256, pad, parseAbi, size, toHex } from 'viem'
 import { PASSKEY_FACTORIES, PASSKEY_SHARED_SIGNER, SENTINEL, SLOTS } from '../src/lib/known'
+import { adminOwnerAddress, adminOwnerRuntime } from '../src/lib/admin'
 import { COMBINED_ABI, COMBINED_BUILDS, type CombinedBuild, combinedOwnerAddress, combinedRuntime } from '../src/lib/combined'
 import { WINTERLOCK_VERSIONS, ownerAddress, proxyRuntime } from '../src/lib/winterlock'
 import { readFileSync } from 'node:fs'
@@ -188,6 +189,30 @@ export class FakeChain {
         return encodeFunctionResult({ abi: COMBINED_ABI, functionName, result: d ? [d.verifier, d.key, d.generation ?? 1, d.active ?? true] : [zero, pad('0x00'), 0, false] })
       },
     })
+  }
+
+  /** An AdminOwner whose first admin key is (verifier, key), with its storage words as AdminOwner.sol
+   * lays them out: `admin` is the admin key now if an update changed it, `operations` the counter,
+   * `slots` the filled device slots by number. */
+  admin(
+    key: Hex,
+    o: {
+      verifier?: Address
+      admin?: { verifier: Address; key: Hex }
+      operations?: number
+      slots?: Record<number, { verifier: Address; key: Hex; setting?: number }>
+    } = {},
+  ): Address {
+    const verifier = o.verifier ?? KEY_VERIFIER_F
+    const admin = o.admin ?? { verifier, key }
+    const word = (n: number) => pad(toHex(n), { size: 32 })
+    const head = (v: Address, low: number) => toHex((BigInt(v) << 96n) | BigInt(low), { size: 32 })
+    const storage: Record<string, Hex> = { [word(0)]: head(admin.verifier, o.operations ?? 0), [word(1)]: pad(admin.key, { size: 32 }) }
+    for (const [n, slot] of Object.entries(o.slots ?? {})) {
+      storage[word(2 * Number(n))] = head(slot.verifier, slot.setting ?? 1)
+      storage[word(2 * Number(n) + 1)] = pad(slot.key, { size: 32 })
+    }
+    return this.set(adminOwnerAddress(verifier, key), { code: adminOwnerRuntime(), storage })
   }
 
   /** A standard owner (SphincsOwnerAccount) of a known build with these immutables, its code ending in
