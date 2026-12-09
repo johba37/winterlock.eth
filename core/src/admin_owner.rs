@@ -4,8 +4,8 @@
 //!
 //! The reference is AdminOwner.sol's header and the definitions its proof states
 //! (formal/owner-evm/OwnerEvm/Spec.lean: `digest`, `seed`, `stateOf`, `treeOf`, `treeKey`). The
-//! vectors below were computed by evaluating those definitions (contracts/test/AdminOwner.t.sol,
-//! test_deviceVectors).
+//! digests, seeds and Safe hashes are checked against those definitions through the shared vectors
+//! in core/tests/vectors/admin_owner.json (tests/admin_owner.rs, `the_proofs_vectors`).
 //!
 //! What a slot's key signs, each keccak256 over ABI words:
 //! ```text
@@ -478,10 +478,8 @@ impl TreeWord {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hex::{decode, h20};
+    use crate::hex::h20;
     use crate::keccak::keccak256;
-    use crate::safe::{self, Operation, SafeTx};
-    use crate::u256::U256;
     #[cfg(target_arch = "wasm32")]
     use wasm_bindgen_test::wasm_bindgen_test as test;
 
@@ -500,27 +498,11 @@ mod tests {
         assert_eq!(ENROLL, keccak256(b"enroll(address,uint256,bytes32,uint256,uint256,bytes)")[..4]);
     }
 
-    /// AdminOwner.t.sol test_deviceVectors (owner-vectors b6c9a38): Spec.lean's definitions,
-    /// evaluated in Lean
-    #[test]
-    fn the_proofs_vectors() {
-        let at = TreePlace { chain: CHAIN, owner: OWNER, safe: SAFE, slot: 2, setting: 7, start: 5 };
-        assert_eq!(tree_digest(&at, &ROOT, 4).unwrap(), h32("cb10659b5953914b093c5cfac1d9f3e73f68faec2a8b60edb72a058a444475f4"));
-        assert_eq!(tree_seed(&at), decode("b7fdf0cf91c1526c1d7ca79765da65ed").unwrap()[..]);
-        let m = [0xcd; 32];
-        assert_eq!(message_digest(CHAIN, &OWNER, &SAFE, 1, 3, &m).unwrap(), h32("2dc568bfa4814851d52e1682347999365715191e66974a57ab4b9d2ed94ab20e"));
-        // Safe's own hashes, as the owner computes them
-        let t = SafeTx { to: [0x33; 20], value: U256::from(1_000_000_000_000_000u64), data: Vec::new(), operation: Operation::Call, safe_tx_gas: U256::ZERO, base_gas: U256::ZERO, gas_price: U256::ZERO, gas_token: [0; 20], refund_receiver: [0; 20], nonce: U256::from(6u64) };
-        assert_eq!(t.hash(CHAIN, &SAFE), h32("87e5fc2e9b29bb2457de452c5eaf43caea7cc944b166cc2db4a63d635dd6867c"));
-        let sm = safe::eip712(CHAIN, &SAFE, &keccak256_parts(&[&safe::SAFE_MSG_TYPEHASH, &m]));
-        assert_eq!(sm, h32("af93009ae05f61fe9ad225d5455b37b13c2fcc001163c683d768335191639c3d"));
-        // nonce 6, which 1, in the tree from 5: key 3
-        assert_eq!(key_index(6, 5, 1, 4), Some(3));
-    }
-
     #[test]
     fn trees_and_keys() {
         assert_eq!(key_index(5, 5, 0, 4), Some(0));
+        // nonce 6, which 1, in the tree from 5: key 3
+        assert_eq!(key_index(6, 5, 1, 4), Some(3));
         assert_eq!(key_index(12, 5, 1, 4), Some(15));
         assert_eq!(key_index(13, 5, 0, 4), None);
         assert_eq!(key_index(4, 5, 0, 4), None);

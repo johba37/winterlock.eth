@@ -13,6 +13,9 @@ pub const WOTS: &str = include_str!("../vectors/wots.json");
 pub const SAFE: &str = include_str!("../vectors/safe.json");
 pub const OWNER: &str = include_str!("../vectors/owner.json");
 pub const KEYLOG: &str = include_str!("../vectors/keylog.json");
+/// AdminOwner's encodings, checked against the definitions its bytecode proof states
+/// (formal/owner-evm/test/vectors.lean).
+pub const ADMIN_OWNER: &str = include_str!("../vectors/admin_owner.json");
 pub const BOARD: &str = include_str!("../vectors/board.json");
 /// ERC-8499, hash-based key derivation from BIP-39 (the hbkd feature).
 pub const HBKD: &str = include_str!("../vectors/hbkd.json");

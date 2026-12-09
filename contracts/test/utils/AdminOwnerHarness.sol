@@ -106,7 +106,21 @@ abstract contract AdminOwnerBase is Test {
         uint256 height,
         uint256 start
     ) internal view returns (bytes32) {
-        return keccak256(abi.encode(TREE_DOMAIN, block.chainid, o, safe, slot, setting, root, height, start));
+        return _treeDigestOn(block.chainid, o, safe, slot, setting, root, height, start);
+    }
+
+    /// What `_treeDigest` gives on chain `chain`
+    function _treeDigestOn(
+        uint256 chain,
+        IAdminOwner o,
+        address safe,
+        uint256 slot,
+        uint256 setting,
+        bytes32 root,
+        uint256 height,
+        uint256 start
+    ) internal pure returns (bytes32) {
+        return keccak256(abi.encode(TREE_DOMAIN, chain, o, safe, slot, setting, root, height, start));
     }
 
     function _messageDigest(IAdminOwner o, address safe, uint256 slot, uint256 setting, bytes32 safeMessageHash)
@@ -114,7 +128,19 @@ abstract contract AdminOwnerBase is Test {
         view
         returns (bytes32)
     {
-        return keccak256(abi.encode(MESSAGE_DOMAIN, block.chainid, o, safe, slot, setting, safeMessageHash));
+        return _messageDigestOn(block.chainid, o, safe, slot, setting, safeMessageHash);
+    }
+
+    /// What `_messageDigest` gives on chain `chain`
+    function _messageDigestOn(
+        uint256 chain,
+        IAdminOwner o,
+        address safe,
+        uint256 slot,
+        uint256 setting,
+        bytes32 safeMessageHash
+    ) internal pure returns (bytes32) {
+        return keccak256(abi.encode(MESSAGE_DOMAIN, chain, o, safe, slot, setting, safeMessageHash));
     }
 
     function _seed(IAdminOwner o, address safe, uint256 slot, uint256 setting, uint256 start)
@@ -122,20 +148,38 @@ abstract contract AdminOwnerBase is Test {
         view
         returns (uint128)
     {
+        return _seedOn(block.chainid, o, safe, slot, setting, start);
+    }
+
+    /// What `_seed` gives on chain `chain`
+    function _seedOn(uint256 chain, IAdminOwner o, address safe, uint256 slot, uint256 setting, uint256 start)
+        internal
+        pure
+        returns (uint128)
+    {
         // the hash's first 16 bytes
         // forge-lint: disable-next-line(unsafe-typecast)
-        return uint128(bytes16(keccak256(abi.encode(SEED_DOMAIN, block.chainid, o, safe, slot, setting, start))));
+        return uint128(bytes16(keccak256(abi.encode(SEED_DOMAIN, chain, o, safe, slot, setting, start))));
     }
 
     // --- Safe's hashes ---
 
     function _domainSeparator(address safe) internal view returns (bytes32) {
-        return keccak256(abi.encode(SAFE_DOMAIN_TYPEHASH, block.chainid, safe));
+        return _domainSeparatorOn(block.chainid, safe);
+    }
+
+    function _domainSeparatorOn(uint256 chain, address safe) internal pure returns (bytes32) {
+        return keccak256(abi.encode(SAFE_DOMAIN_TYPEHASH, chain, safe));
     }
 
     function _safeTxHash(address safe, SafeTx memory t) internal view returns (bytes32) {
+        return _safeTxHashOn(block.chainid, safe, t);
+    }
+
+    /// What `_safeTxHash` gives on chain `chain`
+    function _safeTxHashOn(uint256 chain, address safe, SafeTx memory t) internal pure returns (bytes32) {
         bytes32 structHash = keccak256(bytes.concat(SAFE_TX_TYPEHASH, SafeHarness.words(t)));
-        return keccak256(abi.encodePacked(bytes2(0x1901), _domainSeparator(safe), structHash));
+        return keccak256(abi.encodePacked(bytes2(0x1901), _domainSeparatorOn(chain, safe), structHash));
     }
 
     /// The 66 bytes Safe hashes, which Safe up to v1.4.1 hands an owner contract
@@ -145,8 +189,13 @@ abstract contract AdminOwnerBase is Test {
     }
 
     function _safeMessageHash(address safe, bytes32 msgHash) internal view returns (bytes32) {
+        return _safeMessageHashOn(block.chainid, safe, msgHash);
+    }
+
+    /// What `_safeMessageHash` gives on chain `chain`
+    function _safeMessageHashOn(uint256 chain, address safe, bytes32 msgHash) internal pure returns (bytes32) {
         bytes32 structHash = keccak256(abi.encode(SAFE_MSG_TYPEHASH, msgHash));
-        return keccak256(abi.encodePacked(bytes2(0x1901), _domainSeparator(safe), structHash));
+        return keccak256(abi.encodePacked(bytes2(0x1901), _domainSeparatorOn(chain, safe), structHash));
     }
 
     // --- trees and Safe signatures ---

@@ -67,17 +67,25 @@ that verifies for the wrong Safe, chain, nonce or message".)
     specification gives.
   - `LsfEvm.returns` (`formal/lsf-evm`): no call to the key verifier succeeds unless the specification accepts it.
   - Neither is joined to the owner's proof yet ([#22](https://github.com/winterlock-eth/winterlock/issues/22)).
+- **Proved, about the encoding:** `encode_inj` (`formal/owner-evm/OwnerEvm/Encoding.lean`): two different messages
+  have different encodings when every field is a word and a slot's new key is not the zero key, and every message
+  the code hashes meets both (`fits_set_code` and the other three). So one digest for two different messages would
+  be a keccak256 collision (`digest_collision`).
 - **Tested:**
   - `contracts/test/AdminOwner.t.sol`: `test_tx_keyOfAnotherNonce`, `test_tx_refused`, `test_tx_legacyForm`,
-    `test_message_notATransaction` and `test_digestVectors`;
+    `test_message_notATransaction`;
   - `contracts/test/WotsVerifierD6.t.sol`: `testFuzz_tampered`;
   - `contracts/test/LeanSphincsFVerifier.t.sol`: `testFuzz_oneByteChanged` and `test_rustCoreCases`;
   - Safe's hashes in `core/tests/vectors/safe.json`, written by the Python signer (`signer/tools/core_vectors.py`)
-    and checked by the Rust core and the app (`app/test/vectors.test.ts`).
+    and checked by the Rust core and the app (`app/test/vectors.test.ts`);
+  - AdminOwner's digests, seeds and Safe hashes in `core/tests/vectors/admin_owner.json`, checked by the Rust core
+    (`core/tests/admin_owner.rs`, `the_proofs_vectors`) and the contract's tests (`test_digestVectors`,
+    `test_deviceVectors`);
+  - both files against the definitions the bytecode proof states, evaluated in Lean
+    (`formal/owner-evm/test/vectors.lean`).
 - **Assumed:**
   - `Sound`: what the verifiers' answers mean (the owner's proof never looks inside them);
   - keccak256 has no collisions;
-  - the signed messages' encoding is injective ([#21](https://github.com/winterlock-eth/winterlock/issues/21));
   - the specifications are the schemes intended: for the one-time verifier this rests on reading; for the key
     verifier, also on its agreement with the Rust core on 2,304 cases (`formal/lsf/README.md`, "Tests");
   - the code at the addresses is the proved bytes (claim 8).
@@ -135,8 +143,7 @@ signer signing something it didn't show or didn't compute itself".)
   - **The phone and the board as admin devices:** they show the owner, the operation's number, what it does, and the
     five-word check code of a slot's new key. Tests: `android/rust/src/lib.rs`, the Kotlin tests in
     `android/app/src/test/`, and `hardware/board-signer/logic/tests/admin.rs` (`the_pages_of_each_operation`). The
-    digests match the contract's (`core/src/admin.rs`, `digests_are_abi_encodes`; `AdminOwner.t.sol`,
-    `test_digestVectors`).
+    digests match the contract's and the proof's (`core/tests/vectors/admin_owner.json`, claim 1).
 - **Not covered:**
   - nothing here is proved;
   - whether a screen shows enough to judge a call: there is no clear-signing standard in use, and an undecoded call
@@ -249,7 +256,6 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 | The verifiers' proofs are not joined to the owner's: `Sound` is an assumption | [#22](https://github.com/winterlock-eth/winterlock/issues/22) |
 | Amsterdam: the owner's proof covers Prague to BPO2, and Sepolia runs Amsterdam | waits for Blanc to cover Amsterdam |
 | That a correctly signed owner call succeeds, and its gas | [#23](https://github.com/winterlock-eth/winterlock/issues/23) |
-| The signed messages' encoding is injective | [#21](https://github.com/winterlock-eth/winterlock/issues/21) |
 | The ERC-1167 proxy and its creation code: tested, not proved | `AdminOwner.t.sol` |
 | Calls over time: the owner's theorem is about one call | `formal/owner-evm/README.md`, "What is not proved" |
 | One admin operation per number across browsers | [#28](https://github.com/winterlock-eth/winterlock/issues/28) |
