@@ -198,7 +198,7 @@ different operations under one number, two chains could apply different ones and
     chain with the same result;
   - in `formal/keylog/Keylog/Admin.lean`: `board_admin` (the board, as an admin device, signs at most one
     operation per number, whatever it is asked), `ops_safe` (the extension's list of operations shows at most one
-    per number across tabs, failed writes and restarts) and `shown_one` (so a device that keeps nothing, and is
+    per owner and number across tabs, failed writes and restarts) and `shown_one` (so a device that keeps nothing, and is
     asked by one browser only, signs at most one per number).
 - **Tested:**
   - `app/test/admin-ops.test.ts`;
@@ -208,8 +208,7 @@ different operations under one number, two chains could apply different ones and
   - `two_unsafe`: two browsers that pair with one admin key (the phone, or the same 12 words in each browser)
     before any chain has applied the first pairing both ask for operation 1, and the admin key signs both. Seen in
     a local run; [#28](https://github.com/winterlock-eth/winterlock/issues/28) narrows it;
-  - a recovered board, or another device with the same words, starts without the board's record;
-  - going back during pairing leaves a number unsigned and blocks joining ([#27](https://github.com/winterlock-eth/winterlock/issues/27); liveness, not this claim).
+  - a recovered board, or another device with the same words, starts without the board's record.
 
 ### 7. A correctly signed call works
 
@@ -274,7 +273,9 @@ Already found:
   (the Python signer's `connect` session after a failed write) and
   [GHSA-hjvr-3764-ppgv](https://github.com/winterlock-eth/winterlock/security/advisories/GHSA-hjvr-3764-ppgv) (the
   board's flash log after a failed write). The board's fix is not in a firmware release yet.
-- Open issues: [#19](https://github.com/winterlock-eth/winterlock/issues/19) (erase cut), [#27](https://github.com/winterlock-eth/winterlock/issues/27) (going back during pairing), [#28](https://github.com/winterlock-eth/winterlock/issues/28) (two browsers, one admin key).
+- Open issues: [#19](https://github.com/winterlock-eth/winterlock/issues/19) (erase cut), [#28](https://github.com/winterlock-eth/winterlock/issues/28) (two browsers, one admin key).
+- Fixed: [#27](https://github.com/winterlock-eth/winterlock/issues/27) (going back during pairing left an operation
+  that was never answered, and joining stopped there), main ff46c91.
 - The one-time verifier's notes in `formal/wots/README.md`:
   - bits 24..31 of the parameter word are not read;
   - there is no bound on the path length (AdminOwner caps it at 40);

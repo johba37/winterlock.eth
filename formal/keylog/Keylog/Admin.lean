@@ -6,14 +6,20 @@ import Keylog.Run
 `formal/owner` takes as given that the admin key signs at most one operation per number. On one chain the
 counter refuses a second operation under a number already used; across chains nothing does: two operations signed
 under one number can each apply on a chain that hasn't used that number yet, and those chains then hold different
-keys. This file says who keeps it, with the runs of `Run.lean`: a name is an operation's number, a value is the
-operation (for the board, its digest, which names the owner).
+keys. This file says who keeps it, with the runs of `Run.lean`: a name is an owner and an operation's number (each owner
+counts its own), a value is the operation (for the board, its digest, which names the owner).
 
 There are two roles:
 - **The asker** keeps the owner's list of operations and shows an operation's request only once the list holds it
   durably: the app's `ops` store (`app/src/lib/db.ts`, `putOp`, called by `PairDevice` in
   `app/src/screens/setup.tsx`). The requests it has shown are its run's `out`. Its checks are the number it plans
-  (`plan`: one above every number on a chain and in the list) and `putOp`'s own.
+  (`planPairing` in `app/src/lib/admin-chain.ts`: one above every number on a chain and in the list) and `putOp`'s
+  own. Since version 4 of the app's database (2026-12-09, issue #27) the store keeps one record per owner and
+  number. Records kept before version 4 were moved over with the owner `''` and count for every owner: `putOp`
+  reads the owner's record and the `''` record under the number in its one transaction, and refuses when either
+  holds another operation. It refuses an owner that is not an address, so no write after the upgrade makes a `''`
+  record. For the name (owner, number) the store's record is therefore the `''` one if the upgrade left one, else
+  the owner's; when both exist they hold the same operation.
 - **The admin device** signs requests:
   - the board checks its own flash log (`Store::record_admin_op`): what it signs is its own run's `out`, whoever
     asked;
@@ -23,7 +29,7 @@ There are two roles:
 Proved:
 - `board_admin`: the board signs at most one operation per number, whatever it is asked.
 - `ops_safe`: the `ops` store as fixed on 2026-12-09 (`putOp` reads and writes in one transaction) shows at most one
-  operation per number, with any number of tabs at once, failed writes and restarts.
+  operation per owner and number, with any number of tabs at once, failed writes and restarts.
 - `shown_one`: a device that signs only requests one such store has shown signs at most one operation per number.
   The admin key in the browser is such a device: its seed is in that browser's storage only. So is the phone, as
   long as one browser asks it for this owner's operations.
@@ -56,12 +62,12 @@ theorem safe_iff (s : St K V) : Safe s ↔ OnePer s.out := Iff.rfl
 another; no lock; the request was shown once the write had completed. -/
 def opsBefore : Signer := ⟨.plain, .afterAppend, false, .storage, .firstWins, false⟩
 
-/-- The app's `ops` store: `putOp` reads the number and writes it in one readwrite transaction (IndexedDB runs the
-readwrite transactions of one store one after another), and refuses a number that holds another operation; the
-request is shown once that transaction has completed. -/
+/-- The app's `ops` store: `putOp` reads the owner's record under the number, and the one kept before version 4, and
+writes in one readwrite transaction (IndexedDB runs the readwrite transactions of one store one after another), and
+refuses when either holds another operation; the request is shown once that transaction has completed. -/
 def ops : Signer := ⟨.ifAbsent, .afterAppend, false, .storage, .firstWins, false⟩
 
-/-- The `ops` store shows at most one operation per number. -/
+/-- The `ops` store shows at most one operation per name: per owner and number. -/
 theorem ops_safe {s0 s : St K V} (h0 : Start ops s0) (hr : Reach ops s0 s) : Safe s :=
   safe_of_storage_ifAbsent rfl rfl h0 hr
 

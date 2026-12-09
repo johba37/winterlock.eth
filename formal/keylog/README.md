@@ -78,14 +78,16 @@ or after the append position, and nothing before it changes.
   writes nothing) until the next start, and the power-cut tests fail a write with the power on to check it.
 
 **Admin operation numbers** (`Keylog/Admin.lean`). `formal/owner` assumes the admin key signs at most one operation
-per number. Here a name is an operation's number and a value the operation. There are two roles. The asker keeps the
-owner's list of operations and shows a request only once the list holds it: the app's `ops` store (`putOp` in
-`app/src/lib/db.ts`, called by `PairDevice` in `app/src/screens/setup.tsx`). The admin device signs: the board checks
+per number. Here a name is an owner and an operation's number (each owner counts its own), and a value the operation.
+There are two roles. The asker keeps the owner's list of operations and shows a request only once the list holds it:
+the app's `ops` store (`putOp` in `app/src/lib/db.ts`, called by `PairDevice` in `app/src/screens/setup.tsx`). Since
+version 4 of the app's database it keeps one record per owner and number; records from before version 4 have the
+owner `''` and count for every owner, and `putOp` reads both in its one transaction. The admin device signs: the board checks
 its own log (`Store::record_admin_op`); the phone (`android/`) and the admin key in the browser (`adminSign` in
 `app/src/core/ops.ts`) keep nothing, and sign the request they are shown.
 - `board_admin`: the board signs at most one operation per number, whatever it is asked.
-- `ops_safe`: the `ops` store shows at most one operation per number, with any number of tabs at once, failed writes
-  and restarts.
+- `ops_safe`: the `ops` store shows at most one operation per owner and number, with any number of tabs at once,
+  failed writes and restarts.
 - `shown_one`: so a device that signs only what one such store has shown signs at most one operation per number.
   That is the admin key in the browser, whose seed is in that browser's storage, and the phone when one browser
   asks it.
@@ -97,7 +99,9 @@ its own log (`Store::record_admin_op`); the phone (`android/`) and the admin key
 (`opsBefore`), so two tabs pairing at once could each keep and show their own operation under one number.
 `app/test/admin-ops.test.ts` let 24 overlapping writes through against that code, eight operations under each of three
 numbers. `putOp` now reads and writes in one readwrite transaction, refuses another operation under a number it holds,
-and keeps an answer already there; `PairDevice` no longer takes another tab's operation for its own.
+and keeps an answer already there; `PairDevice` no longer takes another tab's operation for its own. Later the same
+day (issue #27, main ff46c91) the store was keyed by owner and number, so that going back during pairing keeps the
+same operation; `putOp` checks the moved-over records too, so the upgrade frees no number a browser had shown.
 
 ## What is not proved
 
