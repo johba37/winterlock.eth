@@ -9,8 +9,9 @@
 //!   it (the ledger of every signature that left a board in the test)
 //! - no signature leaves before its number's record is durable (checked by the test platform at
 //!   the moment each one leaves, by opening a copy of the flash as it is then)
-//! - the board comes back set up as it was, or blank with the seed gone from the flash; never
-//!   half set up, never with fewer wrong PINs counted, never damaged
+//! - the board comes back set up as it was, or blank with nothing of the earlier log left in the
+//!   flash (the seed included); never half set up, never with fewer wrong PINs counted, never
+//!   damaged
 //! - one owner per log: a signature leaves only for the owner the flash says the log is for, and
 //!   a board that adopted another owner (an update as the new key) unlocks as before and refuses
 //!   the owner it was set up for
@@ -25,6 +26,7 @@ use winterlock_board::board::{NUMBER_USED, OTHER_OWNER};
 use winterlock_board::input::Button::{Both, Right};
 use winterlock_board::proto::{Code, ty};
 use winterlock_board::sim::{SimFlash, WriteFault};
+use winterlock_board::store::log::record_size;
 use winterlock_board::store::{Phase, Store};
 use winterlock_core::admin::{self, Ask, KeyRef, Op};
 use winterlock_core::phrase;
@@ -249,10 +251,21 @@ fn the_third_wrong_pin_erases_even_if_cut() {
         Phase::Blank => {
             let mem = b.platform.flash.0.borrow().mem.clone();
             assert!(!mem.windows(16).any(|w| w == seed), "cut at {n}: the seed is gone");
+            nothing_left(&mem, n);
         }
         p => panic!("cut at {n}: {p:?}"),
     });
     println!("third wrong PIN: {ops} flash operations, a cut at each, 8 torn patterns each");
+}
+
+/// A blank board's flash after a start holds its FORMAT record and nothing else: no record of the
+/// earlier log is left anywhere in the partition (#19: a cut after the erase's first sector used to
+/// leave the rest).
+fn nothing_left(mem: &[u8], n: u64) {
+    let format = record_size(10) as usize;
+    if let Some(at) = mem[format..].iter().position(|&x| x != 0xFF) {
+        panic!("cut at {n}: a byte of the earlier log is left at {}", format + at);
+    }
 }
 
 #[test]
@@ -278,6 +291,7 @@ fn an_erase_finishes_or_never_started() {
         Phase::Blank => {
             let mem = b.platform.flash.0.borrow().mem.clone();
             assert!(!mem.windows(16).any(|w| w == seed), "cut at {n}: the seed is gone");
+            nothing_left(&mem, n);
         }
         p => panic!("cut at {n}: {p:?}"),
     });
