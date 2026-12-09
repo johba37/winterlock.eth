@@ -66,7 +66,7 @@ that verifies for the wrong Safe, chain, nonce or message".)
   - `WotsEvm.returns` (`formal/wots-evm`): every call to the one-time verifier that returns, returns the root the
     specification gives.
   - `LsfEvm.returns` (`formal/lsf-evm`): no call to the key verifier succeeds unless the specification accepts it.
-  - Neither is joined to the owner's proof yet ([#22](https://github.com/johba37/winterlock.eth/issues/22)).
+  - Neither is joined to the owner's proof yet ([#22](https://github.com/winterlock-eth/winterlock/issues/22)).
 - **Tested:**
   - `contracts/test/AdminOwner.t.sol`: `test_tx_keyOfAnotherNonce`, `test_tx_refused`, `test_tx_legacyForm`,
     `test_message_notATransaction` and `test_digestVectors`;
@@ -77,7 +77,7 @@ that verifies for the wrong Safe, chain, nonce or message".)
 - **Assumed:**
   - `Sound`: what the verifiers' answers mean (the owner's proof never looks inside them);
   - keccak256 has no collisions;
-  - the signed messages' encoding is injective ([#21](https://github.com/johba37/winterlock.eth/issues/21));
+  - the signed messages' encoding is injective ([#21](https://github.com/winterlock-eth/winterlock/issues/21));
   - the specifications are the schemes intended: for the one-time verifier this rests on reading; for the key
     verifier, also on its agreement with the Rust core on 2,304 cases (`formal/lsf/README.md`, "Tests");
   - the code at the addresses is the proved bytes (claim 8).
@@ -114,7 +114,7 @@ signers' key logs prevent it. (`SECURITY.md`: "a one-time key signing twice for 
   - the mapping from each signer's code to the model, which is by reading;
   - faults that change records already written;
   - the real chip's flash (the board's flash was tested in QEMU and as a simulated NOR flash);
-  - an erase cut short ([#19](https://github.com/johba37/winterlock.eth/issues/19)), which leaves old records readable but is not known to allow reuse.
+  - an erase cut short ([#19](https://github.com/winterlock-eth/winterlock/issues/19)), which leaves old records readable but is not known to allow reuse.
 - **Under AdminOwner:** the one-time keys are the extension's browser devices. The board's and the Python signer's
   one-time keys serve the earlier owners.
 
@@ -166,7 +166,7 @@ signer signing something it didn't show or didn't compute itself".)
 - **Not covered:**
   - a board whose flash is copied or rolled back;
   - a chain that hasn't applied the removal yet: an admin operation counts on a chain only once it is applied there
-    (`formal/owner/README.md`, "A chain can be behind"; [#17](https://github.com/johba37/winterlock.eth/issues/17)).
+    (`formal/owner/README.md`, "A chain can be behind"; [#17](https://github.com/winterlock-eth/winterlock/issues/17)).
 
 ### 5. Only the admin key changes keys, and each admin operation applies once on a chain
 
@@ -200,9 +200,9 @@ different operations under one number, two chains could apply different ones and
 - **Not covered:**
   - `two_unsafe`: two browsers that pair with one admin key (the phone, or the same 12 words in each browser)
     before any chain has applied the first pairing both ask for operation 1, and the admin key signs both. Seen in
-    a local run; [#28](https://github.com/johba37/winterlock.eth/issues/28) narrows it;
+    a local run; [#28](https://github.com/winterlock-eth/winterlock/issues/28) narrows it;
   - a recovered board, or another device with the same words, starts without the board's record;
-  - going back during pairing leaves a number unsigned and blocks joining ([#27](https://github.com/johba37/winterlock.eth/issues/27); liveness, not this claim).
+  - going back during pairing leaves a number unsigned and blocks joining ([#27](https://github.com/winterlock-eth/winterlock/issues/27); liveness, not this claim).
 
 ### 7. A correctly signed call works
 
@@ -211,7 +211,7 @@ different operations under one number, two chains could apply different ones and
     end, using exactly 49,843 + 261·L gas inside the verifier for L levels of Merkle path;
   - `LsfEvm.succeeds`: every call the key verifier's specification accepts, with no ETH and enough gas, succeeds,
     using exactly 96,703 gas inside the verifier.
-- **Not proved for the owner:** that a correctly signed call to AdminOwner succeeds, and its gas ([#23](https://github.com/johba37/winterlock.eth/issues/23)).
+- **Not proved for the owner:** that a correctly signed call to AdminOwner succeeds, and its gas ([#23](https://github.com/winterlock-eth/winterlock/issues/23)).
 - **Tested:**
   - `AdminOwner.t.sol` (`test_example`);
   - live runs on Sepolia: `app/e2e/admin-owner-live.spec.ts`, `admin-solo-live.spec.ts` and
@@ -228,7 +228,7 @@ different operations under one number, two chains could apply different ones and
 - **By hand:** `eth_getCode` at the three addresses gave the proved bytes on 7 and 8 December 2026. The site's proof
   page gives the command and the three SHA-256s.
 - **Not covered:**
-  - a script, and CI, that repeat these checks ([#25](https://github.com/johba37/winterlock.eth/issues/25));
+  - a script, and CI, that repeat these checks ([#25](https://github.com/winterlock-eth/winterlock/issues/25));
   - the proxy's code, and its creation code (`AdminOwner.t.sol`: `test_deployment` and `test_addressVector`).
 
 ### 9. The relayer can delay or refuse a transaction, not change it
@@ -246,17 +246,17 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 
 | Gap | Where |
 |---|---|
-| The verifiers' proofs are not joined to the owner's: `Sound` is an assumption | [#22](https://github.com/johba37/winterlock.eth/issues/22) |
+| The verifiers' proofs are not joined to the owner's: `Sound` is an assumption | [#22](https://github.com/winterlock-eth/winterlock/issues/22) |
 | Amsterdam: the owner's proof covers Prague to BPO2, and Sepolia runs Amsterdam | waits for Blanc to cover Amsterdam |
-| That a correctly signed owner call succeeds, and its gas | [#23](https://github.com/johba37/winterlock.eth/issues/23) |
-| The signed messages' encoding is injective | [#21](https://github.com/johba37/winterlock.eth/issues/21) |
+| That a correctly signed owner call succeeds, and its gas | [#23](https://github.com/winterlock-eth/winterlock/issues/23) |
+| The signed messages' encoding is injective | [#21](https://github.com/winterlock-eth/winterlock/issues/21) |
 | The ERC-1167 proxy and its creation code: tested, not proved | `AdminOwner.t.sol` |
 | Calls over time: the owner's theorem is about one call | `formal/owner-evm/README.md`, "What is not proved" |
-| One admin operation per number across browsers | [#28](https://github.com/johba37/winterlock.eth/issues/28) |
+| One admin operation per number across browsers | [#28](https://github.com/winterlock-eth/winterlock/issues/28) |
 | The key log's mapping from code to model is by reading; one log per tree | `formal/keylog/README.md`, "What is not proved" |
-| An erase cut short leaves old records on the board | [#19](https://github.com/johba37/winterlock.eth/issues/19) |
+| An erase cut short leaves old records on the board | [#19](https://github.com/winterlock-eth/winterlock/issues/19) |
 | What the screens show is tested, not proved | claim 3 |
-| `WotsVerifierD6.sol` compiled to the proved bytes: no test | [#25](https://github.com/johba37/winterlock.eth/issues/25) |
+| `WotsVerifierD6.sol` compiled to the proved bytes: no test | [#25](https://github.com/winterlock-eth/winterlock/issues/25) |
 | That Jaune's EVM matches the Ethereum clients: not proved; measured gas agrees with both proved figures | |
 | The security of WOTS, leanSphincs-f and keccak256: outside these proofs | |
 | The earlier owners and verifiers: tested, no proofs | |
@@ -264,11 +264,11 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 ## Known issues
 
 Already found:
-- Two advisories, both fixed: [GHSA-vj3m-6qrh-548w](https://github.com/johba37/winterlock.eth/security/advisories/GHSA-vj3m-6qrh-548w)
+- Two advisories, both fixed: [GHSA-vj3m-6qrh-548w](https://github.com/winterlock-eth/winterlock/security/advisories/GHSA-vj3m-6qrh-548w)
   (the Python signer's `connect` session after a failed write) and
-  [GHSA-hjvr-3764-ppgv](https://github.com/johba37/winterlock.eth/security/advisories/GHSA-hjvr-3764-ppgv) (the
+  [GHSA-hjvr-3764-ppgv](https://github.com/winterlock-eth/winterlock/security/advisories/GHSA-hjvr-3764-ppgv) (the
   board's flash log after a failed write). The board's fix is not in a firmware release yet.
-- Open issues: [#19](https://github.com/johba37/winterlock.eth/issues/19) (erase cut), [#27](https://github.com/johba37/winterlock.eth/issues/27) (going back during pairing), [#28](https://github.com/johba37/winterlock.eth/issues/28) (two browsers, one admin key).
+- Open issues: [#19](https://github.com/winterlock-eth/winterlock/issues/19) (erase cut), [#27](https://github.com/winterlock-eth/winterlock/issues/27) (going back during pairing), [#28](https://github.com/winterlock-eth/winterlock/issues/28) (two browsers, one admin key).
 - The one-time verifier's notes in `formal/wots/README.md`:
   - bits 24..31 of the parameter word are not read;
   - there is no bound on the path length (AdminOwner caps it at 40);
@@ -285,4 +285,4 @@ Already found:
   - `npm test` in `app/` and `relayer/`;
   - `python -m unittest discover -s tests -t .` in `signer/` (`README.md`, "Signer").
 
-  One command for all of it is [#25](https://github.com/johba37/winterlock.eth/issues/25).
+  One command for all of it is [#25](https://github.com/winterlock-eth/winterlock/issues/25).
