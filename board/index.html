@@ -219,6 +219,7 @@ footer a { color: var(--slate); }
           <label class="choice"><input type="radio" name="buttons" value="push" checked><span>Push buttons<small>wired to GND</small></span></label>
           <label class="choice"><input type="radio" name="buttons" value="touch"><span>Touch modules<small>high while touched</small></span></label>
         </fieldset>
+        <p>If the board is connected in the Winterlock extension, close the extension's side panel first: it keeps the board's port while it's open.</p>
         <button class="go" id="go" type="button" disabled>Connect and write 0.2.0</button>
         <p class="state" id="state" aria-live="polite"></p>
         <progress id="bar" max="100" value="0" hidden></progress>
@@ -230,7 +231,7 @@ footer a { color: var(--slate); }
         <ul class="notlist">
           <li><b>Chrome, Edge or Brave, on a computer.</b> Other browsers, and phones, can't reach serial ports.</li>
           <li><b>A cable that carries data.</b> Some USB cables carry power only: then no port shows up in the list.</li>
-          <li><b>Nothing else on the port.</b> Close the Winterlock extension's board window and any serial monitor.</li>
+          <li><b>Nothing else on the port.</b> Close the Winterlock extension's side panel and any serial monitor.</li>
           <li><b>The right buttons.</b> Not sure? Push buttons click, touch modules don't. With the wrong image the buttons don't work, or work the wrong way round: write the other image before you use the board.</li>
           <li><b>If the board doesn't answer,</b> hold BOOT, press and release EN (or RST), release BOOT, and try again.</li>
         </ul>
