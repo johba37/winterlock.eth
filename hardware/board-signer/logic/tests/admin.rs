@@ -219,9 +219,9 @@ fn the_pages_of_each_operation() {
     let empty = admin::Request { owner, number: 1, ask: Ask::Op(Op::Set { slot: 2, key: KeyRef::NONE }) };
     assert_eq!(pages(&mut b, 2, &empty), ["Admin operation", "Slot 2: empty", "Sign it?"]);
     let other = admin::Request { owner, number: 1, ask: Ask::Op(Op::Update { key: KeyRef::f([4; 32]), reset: true }) };
-    assert_eq!(pages(&mut b, 3, &other), ["Admin operation", "New admin key", "Sign it?"]);
+    assert_eq!(pages(&mut b, 3, &other), ["Admin operation", "New admin key", "Slots emptied", "Sign it?"]);
     let same = admin::Request { owner, number: 1, ask: Ask::Op(Op::Update { key: KeyRef::f(key.public_key()), reset: true }) };
-    assert_eq!(pages(&mut b, 4, &same), ["Admin operation", "Admin key stays", "Sign it?"]);
+    assert_eq!(pages(&mut b, 4, &same), ["Admin operation", "Admin key stays", "Slots emptied", "Sign it?"]);
     let odd = admin::Request { owner, number: 1, ask: Ask::Op(Op::Set { slot: 3, key: KeyRef { verifier: [7; 20], key: [8; 32] } }) };
     assert_eq!(pages(&mut b, 5, &odd), ["Admin operation", "Slot 3: new key", "Key's verifier", "Sign it?"]);
     assert!(b.store.admin_ops().is_empty());

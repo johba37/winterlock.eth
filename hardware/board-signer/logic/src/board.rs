@@ -1238,12 +1238,12 @@ fn admin_pages(owner_addr: &[u8; 20], number: u64, op: &admin::Op, own_key: &[u8
             Some(key)
         }
         admin::Op::Update { key, reset } => {
-            let kept = if *reset { "All 3 slots emptied." } else { "The slots stay." };
             if key.key == *own_key && key.verifier == admin::VERIFIER_F {
-                out.push(s("Admin key stays", &["This key stays the", "admin key.", kept], "< back", "next >"));
+                out.push(s("Admin key stays", &["This key stays the", "admin key."], "< back", "next >"));
             } else {
-                out.push(s("New admin key", &[&eight_eight(&key.key), "replaces this", "board's key.", kept], "< back", "next >"));
+                out.push(s("New admin key", &[&eight_eight(&key.key), "replaces this", "board's key."], "< back", "next >"));
             }
+            out.push(slots_page(*reset));
             Some(key)
         }
     };
@@ -1253,6 +1253,15 @@ fn admin_pages(owner_addr: &[u8; 20], number: u64, op: &admin::Op, own_key: &[u8
     }
     out.push(s("Sign it?", &["The admin key signs", &n, "for this owner, on", "every chain."], "< back", "hold both: sign"));
     numbered(out)
+}
+
+/// What an update does to the owner's slots: with `reset`, every device key stops signing.
+fn slots_page(reset: bool) -> Screen {
+    if reset {
+        Screen::lines("Slots emptied", &["Every slot emptied:", "every device key, the", "browser's too, stops", "signing, every chain."], "< back", "next >")
+    } else {
+        Screen::lines("Slots stay", &["The slots stay as", "they are: their", "device keys still", "sign."], "< back", "next >")
+    }
 }
 
 fn numbered(pages: Vec<Screen>) -> Vec<Screen> {
@@ -1265,15 +1274,10 @@ fn numbered(pages: Vec<Screen>) -> Vec<Screen> {
 fn new_key_pages(owner_addr: &[u8; 20], number: u64, reset: bool) -> Vec<Screen> {
     let s = |t: &str, l: &[&str], a: &str, b: &str| Screen::lines(t, l, a, b);
     let n = format!("Operation no. {number}");
-    let slots = if reset {
-        s("Slots emptied", &["Every slot emptied:", "every device key, the", "browser's too, stops", "signing, every chain."], "< back", "next >")
-    } else {
-        s("Slots stay", &["The slots stay as", "they are: their", "device keys still", "sign."], "< back", "next >")
-    };
     numbered(alloc::vec![
         s("New admin key", &[&n, "for the owner", &eight_eight(owner_addr), "Same as the app?"], "< reject", "next >"),
         s("This board", &["This board becomes", "this owner's admin", "key, and signs for", "this owner only."], "< back", "next >"),
-        slots,
+        slots_page(reset),
         s("Sign it?", &["This board signs", &n, "as the new admin key", "for this owner."], "< back", "hold both: sign"),
     ])
 }
