@@ -5,7 +5,7 @@ The minimal signer (`signer/`; decisions.md, Measurements, "minimal signer") lis
 - a passphrase on the seed
 - moving to another device
 
-This note covers how they are built (`phrase.py`, `seedfile.py`, `device.py`, `move.py`, `cli_recovery.py`), the threat model, and what stays unprotected. It follows the product's intended flows (docs/ux/mvp-proposal.md, 4.1 and 4.9):
+This note covers how they are built (`phrase.py`, `seedfile.py`, `device.py`, `move.py`, `cli_recovery.py`), the threat model, and what stays unprotected. It follows the product's intended flows ([docs/ux/mvp-proposal.md](https://github.com/winterlock-eth/winterlock/blob/pre-cleanup-2026-12/docs/ux/mvp-proposal.md), 4.1 and 4.9; removed in December 2026):
 - the phrase is the only backup a member must keep
 - "move" when the old device still works, with no fee
 - "lost" restores with fresh trees, for a fee per network

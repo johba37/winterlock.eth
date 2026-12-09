@@ -1,5 +1,5 @@
 """Safe's Transaction Service: proposals, confirmations and the queue, with the payloads that worked live
-(contracts/bench/safe/live.py; docs/decisions.md, "Safe owner, live on Sepolia").
+(contracts/bench/safe/live.py, at the tag pre-cleanup-2026-12; docs/decisions.md, "Safe owner, live on Sepolia").
 
 Base URL https://api.safe.global/tx-service/{short name}/api, header `Authorization: Bearer $SAFE_API_KEY`.
 The service only stores public data; the signer decodes and checks everything it gets from it.
