@@ -25,6 +25,11 @@ Records (field "t"):
 Rules enforced here: a key signs one hash only (signing the same hash again is allowed: signatures are
 deterministic); slots are picked by the signer, never the user: slot 0 first, slot 1 for a second, different SafeTx
 at the same nonce (D4), and nothing after that.
+
+A write that fails stops the log: it takes no more records until the signer opens it again. A failed fsync can leave
+its line in the file without the record in memory; going on from memory, a long-running signer (`connect`) could then
+sign another hash with that key. A log in which one key is recorded twice is refused when it is opened, as the board
+refuses one. formal/keylog's Run.lean proves that either is enough to keep a key to one hash.
 """
 
 import fcntl
@@ -72,6 +77,7 @@ class KeyLog:
         self._f = os.fdopen(fd, "r+b", buffering=0)
         self.locked = lock
         self.frozen = None  # a reason: the log takes no more records (but device records, set by the member)
+        self.broken = None  # a reason: a write failed, so the log takes no more records until it is opened again
         self.on_append = None  # called with the log after each record is saved
         if lock:
             try:
@@ -111,10 +117,21 @@ class KeyLog:
             if rec.get("chk") != _chk(rec):
                 raise LogCorrupt(f"key log line {n} fails its checksum: refusing to sign until it is repaired")
             self.records.append(rec)
+        first = {}
+        for n, rec in enumerate(self.records, 1):
+            if rec.get("t") != "sign":
+                continue
+            k = (rec["chain"], rec["safe"].lower(), rec["root"], rec["key"])
+            if k in first:
+                raise LogCorrupt(f"key log line {n}: one-time key {rec['key']} of tree {rec['root']} is recorded "
+                                 f"twice (line {first[k]} too): refusing to sign until it is repaired")
+            first[k] = n
 
     def append(self, rec: dict) -> dict:
         if not self.locked:
             raise Refused("the key log is open read-only")
+        if self.broken:
+            raise Refused(self.broken)
         if self.frozen and rec.get("t") != "device":
             raise Refused(self.frozen)
         rec = dict(rec)
@@ -122,9 +139,14 @@ class KeyLog:
         rec["chk"] = _chk(rec)
         line = encode(rec) + b"\n"
         view = memoryview(line)
-        while view:
-            view = view[self._f.write(view):]
-        os.fsync(self._f.fileno())
+        try:
+            while view:
+                view = view[self._f.write(view):]
+            os.fsync(self._f.fileno())
+        except BaseException as e:
+            self.broken = (f"a key log write failed ({e}); nothing more is recorded or signed until the signer starts "
+                           "again")
+            raise
         self.records.append(rec)
         if self.on_append:
             self.on_append(self)

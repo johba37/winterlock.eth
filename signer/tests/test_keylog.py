@@ -4,10 +4,11 @@ import os
 import stat
 import tempfile
 import unittest
+from unittest import mock
 
 from winterlock_signer import owner, wots
 from winterlock_signer.abi import h2b, read_file
-from winterlock_signer.keylog import KeyLog, LogCorrupt, Refused
+from winterlock_signer.keylog import KeyLog, LogCorrupt, Refused, _chk, encode
 from winterlock_signer.member import Member
 from winterlock_signer.safe import SafeTx
 
@@ -64,6 +65,44 @@ class KeyLogBasics(unittest.TestCase):
         with self.assertRaises(ValueError):
             log.pick_slot(CHAIN, SAFE, self.tree, 13, h3)  # past its 8 nonces
         log.close()
+
+    def test_a_key_recorded_twice_refuses(self):
+        # as a failed fsync could once leave it: the same key with two hashes, or with one hash twice
+        for second in ("0x" + "22" * 32, "0x" + "11" * 32):
+            lines = []
+            for h in ("0x" + "11" * 32, second):
+                rec = {"t": "sign", "chain": CHAIN, "safe": SAFE, "root": self.tree["root"], "start": 5, "nonce": 6,
+                       "slot": 0, "key": 2, "hash": h, "at": "2026-12-09T00:00:00Z"}
+                rec["chk"] = _chk(rec)
+                lines.append(encode(rec) + b"\n")
+            with open(self.path, "wb") as f:
+                f.write(b"".join(lines))
+            with self.assertRaises(LogCorrupt):
+                KeyLog(self.path)
+
+    def test_a_failed_write_stops_the_log(self):
+        h1, h2 = "0x" + "11" * 32, "0x" + "22" * 32
+        log = KeyLog(self.path)
+        log.append(self.tree)
+        # the line reaches the file, its fsync fails
+        with mock.patch("winterlock_signer.keylog.os.fsync", side_effect=OSError(5, "Input/output error")):
+            with self.assertRaises(OSError):
+                log.record_sign(CHAIN, SAFE, self.tree, 6, 0, h1)
+        self.assertIsNone(log.used(CHAIN, SAFE, self.tree["root"], 2))
+        # the same open log records nothing more: not another hash with that key, nor anything else
+        for slot, h in ((0, h2), (1, h2), (0, h1)):
+            with self.assertRaises(Refused):
+                log.record_sign(CHAIN, SAFE, self.tree, 6, slot, h)
+        with self.assertRaises(Refused):
+            log.append({"t": "backup"})
+        log.close()
+        # opened again, it has the line: h1 keeps key 2, h2 gets the nonce's other key
+        log = KeyLog(self.path)
+        self.assertEqual(log.pick_slot(CHAIN, SAFE, self.tree, 6, h1), (0, True))
+        self.assertEqual(log.pick_slot(CHAIN, SAFE, self.tree, 6, h2), (1, False))
+        log.record_sign(CHAIN, SAFE, self.tree, 6, 1, h2)
+        log.close()
+        self.assertEqual(len(KeyLog(self.path, lock=False).signs()), 2)
 
     def test_torn_tail_is_cut(self):
         log = KeyLog(self.path)

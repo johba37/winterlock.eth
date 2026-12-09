@@ -319,7 +319,7 @@ fn store_fail(e: StoreError) -> Fail {
     match e {
         StoreError::Full => Fail::new(Code::StorageFull, "the board's storage is full"),
         StoreError::Damaged => Fail::new(Code::Damaged, "the board's storage is damaged"),
-        _ => Fail::new(Code::Storage, "the board's storage failed: nothing was signed"),
+        _ => Fail::new(Code::Storage, "the board's storage failed: nothing was signed; restart the board"),
     }
 }
 
@@ -988,7 +988,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
         }
         let text = match e {
             StoreError::Full => "The storage is full. Nothing was signed.",
-            _ => "The storage failed. Nothing was signed.",
+            _ => "The storage failed. Nothing was signed. Restart the board.",
         };
         self.result("Storage error", text);
     }

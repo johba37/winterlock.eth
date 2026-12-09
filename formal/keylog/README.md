@@ -1,0 +1,103 @@
+# The key log, in Lean
+
+A one-time (WOTS) key must sign one hash. If it signs two, anyone holding both signatures can sign a third message
+with it, and the owner contract can't tell that signature from the owner's. The contract can't prevent this, since
+it only sees signatures, not keys; the signers' key log has to. This folder models the key log's rules and the
+three ways the signers keep them (the board, the app, the Python signer), and proves what keeps a key to one hash.
+Core Lean only, no Mathlib.
+
+## What is proved
+
+**The rules** (`Keylog/Rules.lean`). They are `core/src/keylog.rs` (`pick_slot`, `record_sign`, `record`), which the
+board and the app run, and `signer/winterlock_signer/keylog.py` has the same rules under the same names.
+- `Built.oneHash`: a log built by the rules never holds two hashes for one key.
+- `Built.twoVersions`: at one nonce of one tree, it holds at most two hashes (slot 0, then slot 1, never a third).
+- `recordSign_ok`: what `recordSign` returns is in the log it returns, and was either there already with the same
+  hash or appended to a log with no record of the key. `recordSign_reused`, `record_thirdVersion` and
+  `record_again` are the refusals and the same hash signed again.
+- `Vectors.vectors_pass`: the model gives every outcome and every final log of `core/tests/vectors/keylog.json`
+  (4 scenarios, 26 steps), the vectors the Python signer, the Rust core and the app run.
+  `Keylog/Vectors.lean` is written from that file by `gen/vectors.py`.
+
+**Requests that overlap, writes that fail, crashes** (`Keylog/Run.lean`). This part is about any names and values:
+a one-time key and the hash it signs, or an admin operation's number and its digest (`formal/owner` assumes the
+admin key signs one operation per number; the board's `record_admin_op` keeps that). A request checks the log,
+appends its record durably, then lets its signature go. Between those steps other requests can run, a write can
+fail, and the power can go. A failed write may still leave records in storage: the record it was writing, whole,
+if it was the `fsync` that failed after the write, or a torn record that reads back as anything. A restart reads
+storage again, and a torn write may have left records there too. Storage is never rolled back. `Safe` means no name
+goes out with two values. Each of these is enough:
+- `safe_of_readBack`: the signer reads storage back after its write and signs only if storage holds this value for
+  the name;
+- `safe_of_storage_ifAbsent`: it checks storage, and storage refuses a second record for a name;
+- `safe_of_exclusive`: it takes one request at a time, and checks storage, or checks memory but stops at a failed
+  write;
+- `safe_of_refuses`: it checks memory, takes one request at a time or has its memory refuse a second record, and
+  signs nothing once it finds a log holding two records of one name.
+
+And these go wrong:
+- `unsafe_overlapping`: requests that overlap, with no lock, no store refusal and no read-back, can both find a key
+  free and both sign;
+- `unsafe_memory_firstWins`: a signer that checks memory, goes on after a failed write and takes the first of two
+  records when it opens a log can sign two values for one name. A write fails but leaves its record behind. Memory
+  doesn't hold that record, so the next request appends and signs another value for the name. After a restart the
+  failed write's record is the first one, and its value is signed too.
+
+Applied to the signers, as their code reads (this mapping is from reading the code, not proved):
+
+| signer | what it does | result |
+|---|---|---|
+| the board (`board`) | one request at a time; checks memory; `append_use` refuses a key in memory; a log with a key recorded twice leaves it `Damaged`, and it signs nothing | `board_safe` |
+| the app (`app`) | a Web Lock; checks IndexedDB every time; `add` refuses a second use of a key; reads the uses back before the core signs | `app_safe`, and safe without any one of the three |
+| a Python command (`pythonCommand`) | a file lock; checks the records it read at start; refuses a log with a key recorded twice; a failed write ends the command | `pythonCommand_safe` |
+| `connect`'s session (`pythonSession`) | as a command, but `serve` answers a failed request and goes on; after a failed write its key log records nothing more until it is opened again | `pythonSession_safe` |
+
+**Fixed on 2026-12-09.** Before, `connect`'s session went on recording after a failed write, and the Python key log
+took a key's first record when it opened a log (`pythonSessionBefore`). `pythonSessionBefore_unsafe` is a run of the
+model, and it matched the code: an `fsync` that fails after its line reached the file leaves the record out of the
+session's memory, the session signs another hash with that key, and after a restart the first record wins, so the
+failed hash is signed too. Each of the two changes alone makes it safe (`pythonSessionBefore_refuses_safe`,
+`pythonSessionBefore_failStops_safe`); the signer now has both.
+
+**The board's flash log** (`Keylog/Flash.lean`). The run model takes a completed write as durable: a restart reads
+everything written, plus whatever failed writes left (`log ++ junk`). On the board the log is an append-only area of
+NOR flash (`hardware/board-signer/logic/src/store/log.rs`) read back by a scan at each start. The model has the scan
+word by word, as `Log::scan` does it (two blank words end the log; an invalid header is skipped a word at a time; a
+valid one with a bad checksum is skipped by its length), for any checksum function. An append that completes leaves
+its record exactly (`Log::append` reads it all back); one that fails, or a power cut during one, may leave anything at
+or after the append position, and nothing before it changes.
+- `restart_finds`: a board that writes nothing after a failed append until the next start finds, at every start,
+  what its last start found, then every record appended since, in order, then whatever the failed write left: the
+  run model's restart. The proof follows the scan through what was found before: a record written at the append
+  position can't turn the header before it valid, since a valid header's second word carries the complement of the
+  mark where a record's first word carries the mark.
+- `goes_on_loses`: a board that goes on after a failed append can lose a record it completed: the flash ignores a
+  header's write, the next record goes after it and reads back, and the next start's scan ends the log at the blank
+  header. The board did go on before 2026-12-09; now `Log::append` stops the log after any failure but `Full` (which
+  writes nothing) until the next start, and the power-cut tests fail a write with the power on to check it.
+
+## What is not proved
+
+- **The mapping.** The table above says how each signer behaves, and `Flash.lean` how `log.rs` scans and appends.
+  That is from reading the code, not proved.
+- **The erase, and faults behind the append position.** `Flash.lean` has no erase: `Log::wipe`, and `Store::open`
+  formatting a partition whose first sector is blank, are left to the power-cut tests. And it lets a failed write
+  change words at or after the append position only; a fault that changes words written before (a bit that flips in
+  an old record) is outside it.
+- **One log per key.** A tree's keys are used through one log. A copied log, a backup restored over a newer log, or
+  the same tree used from two devices is outside the model. The signers' defence is elsewhere: a tree's secrets come
+  from a random salt kept only in its log, so a signer that lost its log can't remake the tree.
+- **A key's name is its secret.** The log names a key by chain, Safe, tree root and index. That two names are two
+  secrets, and that a signature is a function of the key and the hash (so the same hash signed again shows nothing
+  new), are properties of the key derivation and WOTS, not of this model.
+- **Rollback.** Storage only grows: nothing removes a record except erasing the board or deleting the app's data,
+  which also removes the salts the keys come from.
+
+## Check it
+
+```
+cd formal/keylog
+lake build                      # about 10 s, under 200 MB
+lake env lean test/axioms.lean  # each main theorem: propext and Quot.sound at most
+python3 gen/vectors.py          # rewrites Keylog/Vectors.lean from core/tests/vectors/keylog.json
+```
