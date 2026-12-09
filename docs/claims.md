@@ -192,36 +192,54 @@ signer signing something it didn't show or didn't compute itself".)
 ### 6. The admin key signs one operation per number, so every chain applies the same operations
 
 Admin operations name no chain, so one signature applies wherever the owner exists. If the admin key signed two
-different operations under one number, two chains could apply different ones and then hold different keys.
+different operations under one number, two chains could apply different ones and then hold different keys. An
+update to a key held elsewhere is signed twice, by the current admin key and by the new key's device as the new key
+(issues [#12](https://github.com/winterlock-eth/winterlock/issues/12) and
+[#13](https://github.com/winterlock-eth/winterlock/issues/13)); for that device it is one more operation under the
+owner's number.
 
 - **Proved (model):**
   - `admin_any_chain`, `replay` and `replay_new_chain` (`formal/owner`): one history of operations replays on any
     chain with the same result;
   - in `formal/keylog/Keylog/Admin.lean`: `board_admin` (the board, as an admin device, signs at most one
-    operation per number, whatever it is asked), `ops_safe` (the extension's list of operations shows at most one
-    per owner and number across tabs, failed writes and restarts) and `shown_one` (so a device that keeps nothing, and is
-    asked by one browser only, signs at most one per number);
+    operation per number, whatever it is asked, as the new key too), `ops_safe` (the extension's list of operations
+    shows at most one per owner and number across tabs, failed writes and restarts) and `shown_one` (so a device
+    that keeps nothing, and is asked by one browser only, signs at most one per number);
   - `board_admin` is `board_safe` (`Keylog/Run.lean`: requests that overlap, writes that fail, and restarts) for
     admin numbers. The run model takes the board's restart as reading back what was written; `Flash.restart_finds`
     proves that of the board's flash log, in a model of its scan, for a board that writes nothing after a failed
     write until it restarts (`Keylog/Flash.lean`).
 - **Tested:**
   - `app/test/admin-ops.test.ts`;
-  - `hardware/board-signer/logic/tests/admin.rs` (`it_signs_the_phones_answer_and_one_operation_per_number`);
+  - `hardware/board-signer/logic/tests/admin.rs` (`it_signs_the_phones_answer_and_one_operation_per_number`,
+    `a_board_becomes_another_owners_admin_key`, `what_a_board_refuses_as_the_new_key`) and `device_serves`'s rules
+    in `core/src/admin.rs` (`whom_a_device_serves`): a board serves one owner for the life of its setup, and takes
+    another only with an empty log;
+  - an update as the new key, joined and applied on anvil, from the virtual board and a second browser key, and from
+    the phone's stand-in and the firmware in QEMU when those are built: `app/test/board-new-key.test.ts`;
   - the board's power-cut sweeps in `hardware/board-signer/logic/tests/power_cut.rs`:
-    `an_admin_number_never_signs_two_operations` (a cut at every flash operation),
+    `an_admin_number_never_signs_two_operations` and `an_adoption_survives_a_cut_anywhere` (a cut at every flash
+    operation),
     `a_write_that_does_not_stick_signs_nothing` and `a_write_that_fails_stops_the_log_until_a_restart` (a write that
     fails with the power on: the fix in GHSA-hjvr-3764-ppgv);
   - QEMU (`hardware/board-signer/README.md`, "What was verified, and how").
 - **Not covered:**
   - `two_unsafe`: two browsers that pair with one admin key (the phone, or the same 12 words in each browser)
     before any chain has applied the first pairing both ask for operation 1, and the admin key signs both. Seen in
-    a local run; [#28](https://github.com/winterlock-eth/winterlock/issues/28) narrows it;
+    a local run. Since [#28](https://github.com/winterlock-eth/winterlock/issues/28) a browser reads the relayer's
+    list of the owner's operations first, so it takes two pairings at nearly the same moment
+    (`app/e2e/admin-ops.spec.ts`);
+  - the phone's half as the new key when the admin key moves to the phone (`app/src/screens/admin-move.tsx`,
+    [#14](https://github.com/winterlock-eth/winterlock/issues/14)): the screen shows the phone its request before the
+    list holds the update, so `shown_one` does not cover that half. The browser's admin key signs the update only
+    after `putOp`, and until the phone's key is the admin key, its half counts only together with the current admin
+    key's half on the same update;
   - a recovered board, or another device with the same words, starts without the board's record;
   - a board whose flash is copied or rolled back;
   - the real chip's flash (the board's flash was tested in QEMU and as a simulated NOR flash);
-  - an erase cut short ([#19](https://github.com/winterlock-eth/winterlock/issues/19)), which leaves old records
-    readable.
+  - erasing the board is not in the model. Its power-cut sweeps check that an erase cut at any flash operation leaves
+    nothing of the earlier log (`an_erase_finishes_or_never_started`, `the_third_wrong_pin_erases_even_if_cut`;
+    the fix for [#19](https://github.com/winterlock-eth/winterlock/issues/19)).
 
 ### 7. A correctly signed call works
 
@@ -238,6 +256,12 @@ different operations under one number, two chains could apply different ones and
     transfers signed by a device's tree, an admin operation that sets a slot, the new device's enrolment and transfer,
     and an ERC-1271 message still go through. The test sends its transactions from an ordinary account, which a real
     freeze would refuse (see "What nothing covers yet");
+  - dapps' checks of a device's message signature: `contracts/test/integration/SafeAdminOwnerMessages.t.sol`, on Safe
+    v1.4.1 and v1.5.0 with the real verifiers. Sign-in with Ethereum and Permit2 accept it (`test_signIn`,
+    `test_permit2_signatureTransfer`, `test_permit2_allowance`), and still do after a freeze
+    (`test_afterTheFreeze`); so does a dapp's check of an on-chain approval through SignMessageLib
+    (`test_onChainApproval`). OpenZeppelin's ERC20Permit refuses it, as it refuses any Safe: it takes only ECDSA
+    signatures (`test_erc20Permit_refused`);
   - live runs on Sepolia: `app/e2e/admin-owner-live.spec.ts`, `admin-solo-live.spec.ts` and
     `relayer/test/sepolia.test.ts`.
 
@@ -278,9 +302,10 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 | That a correctly signed owner call succeeds, and its gas | [#23](https://github.com/winterlock-eth/winterlock/issues/23) |
 | The ERC-1167 proxy and its creation code: tested, not proved | `AdminOwner.t.sol` |
 | Calls over time: the owner's theorem is about one call | `formal/owner-evm/README.md`, "What is not proved" |
-| One admin operation per number across browsers | [#28](https://github.com/winterlock-eth/winterlock/issues/28) |
+| One admin operation per number across browsers that pair at nearly the same moment | claim 6; [#28](https://github.com/winterlock-eth/winterlock/issues/28) narrowed it |
 | The key log's mapping from code to model is by reading; one log per tree | `formal/keylog/README.md`, "What is not proved" |
-| An erase cut short leaves old records on the board | [#19](https://github.com/winterlock-eth/winterlock/issues/19) |
+| Erasing the board: tested, not in the model | claim 6 |
+| The phone's half as the new key, shown before the list holds the update | claim 6 |
 | What the screens show is tested, not proved | claim 3 |
 | That Jaune's EVM matches the Ethereum clients: not proved; measured gas agrees with both proved figures | |
 | The security of WOTS, leanSphincs-f and keccak256: outside these proofs | |
@@ -293,8 +318,11 @@ Already found:
 - Two advisories, both fixed: [GHSA-vj3m-6qrh-548w](https://github.com/winterlock-eth/winterlock/security/advisories/GHSA-vj3m-6qrh-548w)
   (the Python signer's `connect` session after a failed write) and
   [GHSA-hjvr-3764-ppgv](https://github.com/winterlock-eth/winterlock/security/advisories/GHSA-hjvr-3764-ppgv) (the
-  board's flash log after a failed write). The board's fix is not in a firmware release yet.
-- Open issues: [#19](https://github.com/winterlock-eth/winterlock/issues/19) (erase cut), [#28](https://github.com/winterlock-eth/winterlock/issues/28) (two browsers, one admin key).
+  board's flash log after a failed write). The board's fix ships in board firmware 0.3.0 (board-v0.3.0).
+- Fixed: [#19](https://github.com/winterlock-eth/winterlock/issues/19) (an erase cut after its first sector left the
+  earlier log readable), main 64b140c; ships in board firmware 0.3.0 (board-v0.3.0).
+- Narrowed, not closed: [#28](https://github.com/winterlock-eth/winterlock/issues/28) (two browsers, one admin key;
+  claim 6, "Not covered"), main a1b450a.
 - Fixed: [#27](https://github.com/winterlock-eth/winterlock/issues/27) (going back during pairing left an operation
   that was never answered, and joining stopped there), main ff46c91.
 - The one-time verifier's notes in `formal/wots/README.md`:
