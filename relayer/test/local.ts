@@ -354,8 +354,13 @@ export class AdminMember {
 
   /** Operation 1, signed on the phone: slot 1 holds the device key. */
   setSlotCall(): Hex {
+    return this.operationCall(1, this.slot, this.deviceKey)
+  }
+
+  /** Operation `number`, signed on the phone: slot `slot` holds `key`. */
+  operationCall(number: number, slot: number, key: Hex): Hex {
     const verifierF = toHex(wasm.admin_contracts().slice(20))
-    const request = admin.makeRequest(this.owner, '1', 'set', this.slot, verifierF, this.deviceKey, false)
+    const request = admin.makeRequest(this.owner, String(number), 'set', slot, verifierF, key, false)
     const answer = new admin.Answer()
     for (const part of this.phone('sign', request)) if (JSON.parse(answer.take(part)).done) break
     return JSON.parse(answer.call()).call

@@ -319,7 +319,8 @@ export function Settings() {
         <ErrorLine error={act.error} />
         <Progress step={act.step} />
       </Panel>
-      {app.adminDevice && <RelayerSetting />}
+      {/* under an AdminOwner, and before a setup: a pairing reads its list of admin operations */}
+      {(app.adminDevice || !dev) && <RelayerSetting />}
       <Panel title="This browser">
         <p class="small">
           Storage: {stored === true ? 'kept (persistent)' : stored === false ? 'not marked persistent: the browser may delete it under pressure' : 'unknown'}
@@ -361,7 +362,7 @@ function RelayerSetting() {
   return (
     <Panel title="Relayer" testid="relayer-panel">
       <p class="small">
-        It sets up your owner on a chain and sends transactions; the Safe pays it back. <code data-testid="relayer-url">{url}</code>{' '}
+        It sets up your owner on a chain and sends transactions; the Safe pays it back. It also keeps your admin operations, which a browser reads before it pairs. <code data-testid="relayer-url">{url}</code>{' '}
         {!editing && (
           <button type="button" class="link" data-testid="relayer-edit" onClick={() => (setDraft(url), setEditing(true))}>
             Change

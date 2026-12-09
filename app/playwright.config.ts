@@ -31,7 +31,9 @@ export default defineConfig({
   },
   webServer: {
     command: process.env.E2E_PREVIEW ? `npx vite build --outDir ${out} --emptyOutDir && npx vite preview --outDir ${out} --port ${port} --strictPort` : `npx vite --port ${port} --strictPort`,
-    env: pid ? { VITE_WALLETCONNECT_PROJECT_ID: pid } : {},
+    // the relayer a build uses by default: none here (nothing listens on port 9), so a test reaches
+    // only the relayer it names in Settings, never one running on this machine; RELAYER_URL names one
+    env: { ...(pid ? { VITE_WALLETCONNECT_PROJECT_ID: pid } : {}), RELAYER_URL: process.env.RELAYER_URL ?? 'http://127.0.0.1:9' },
     url: `http://localhost:${port}`,
     reuseExistingServer: true,
     timeout: 180_000,

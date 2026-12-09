@@ -77,6 +77,21 @@ A Safe to create is a SafeL2 v1.4.1 through Safe's proxy factory (`0x4e1DCf7AD4e
 
 The other terms are as for any setup: a number a day, fewer for one Safe, and one at a time for an owner and a Safe.
 
+`POST /admin-operations`: an owner's admin operations, as the admin key signed them, kept so that the owner's browsers share one list (`src/admin-ops.ts`). The admin key signs at most one operation per number, and the phone and the admin key in a browser keep no list of their own. So a browser hands each answer in here as soon as it has it, and reads the list before it picks a number for the next one.
+
+```json
+{ "chainId": 11155111, "firstAdmin": { "verifier": "0x…", "key": "0x…" },
+  "operations": [{ "number": 1, "call": "0x…" }] }
+```
+
+- **Only signed operations are kept.** An operation is kept once it would apply on that chain. The owner's creation (unless it exists) and every operation from the chain's counter up to the new ones are simulated in one call to Multicall3, as a setup's are. Operations the chain has applied are not kept: the chain holds them.
+- **One operation per number.** Under a number the list holds, another operation (another slot or key, whatever its signature) is refused with 409. The request that came first keeps it. A setup whose operations clash with the list is refused the same way, and a setup's own operations join the list.
+- **Limits:** at most 8 operations a request, and 16 past the chain's counter.
+
+`GET /admin-operations/{owner}`: the list, `{ owner, operations: [{ number, call, chainId, createdAt }] }`.
+
+This narrows the window for one number signed twice to two browsers that pair at nearly the same moment. Only an admin device that keeps its own list, as the board does, closes it.
+
 Requests are limited per client address and per Safe; over the limit the answer is 429.
 
 ## What it checks
@@ -121,11 +136,12 @@ It shares code with the app and the check rather than copying it: the Safe trans
 - `src/quote.ts`, `src/handin.ts`: the two POST calls.
 - `src/sender.ts`: waits, sends, follows, sends again with higher fees if a transaction sits.
 - `src/chain.ts`: reads (the Safe, its owners, the simulations, gas and ETH prices).
-- `src/store.ts`: the transactions, in SQLite.
+- `src/setup.ts`, `src/admin-ops.ts`: an owner's setup, and its list of admin operations.
+- `src/store.ts`: the transactions, setups and admin operations, in SQLite.
 - `src/server.ts`, `src/limits.ts`, `src/main.ts`.
 
 ## Tests
 
-`npm test`: unit tests of the totals, and end to end on a local anvil: the combined owner's contracts at their pinned addresses and a Safe v1.4.1 release (`app/e2e/local_chain.py`), a 6-decimal test token in USDC's place, members that sign with the app's own core (its WebAssembly: `npm run wasm` in `app/` first). They cover a quote in USDC and in ETH, the hand-in and the sending, and the cases above. They need Foundry's anvil, Safe v1.4.1's build (`contracts/setup.sh`, or `SAFE_141_BUILD`) and the signer's virtualenv (`WINTERLOCK_PYTHON`).
+`npm test`: unit tests of the totals, and end to end on a local anvil: the combined owner's contracts at their pinned addresses and a Safe v1.4.1 release (`app/e2e/local_chain.py`), a 6-decimal test token in USDC's place, members that sign with the app's own core (its WebAssembly: `npm run wasm` in `app/` first). They cover a quote in USDC and in ETH, the hand-in and the sending, and the cases above. On a fork of Sepolia (`RELAYER_FORK_URL`, with the phone example), `test/setup.test.ts` and `test/admin-ops.test.ts` cover setups and the lists of admin operations: kept once they would apply, another operation under a kept number refused (also in a setup), and the list over HTTP. They need Foundry's anvil, Safe v1.4.1's build (`contracts/setup.sh`, or `SAFE_141_BUILD`) and the signer's virtualenv (`WINTERLOCK_PYTHON`).
 
 `test/sepolia.test.ts` is the trial on Sepolia itself, through a running relayer's HTTP API: it builds Safes with combined owners (key trees of height 10, as the app's) from a funded throwaway account, and compares each transaction's gas and payment with its quote. It runs only with `RELAYER_LIVE_URL` and `RELAYER_TRIAL_ENV` (a file holding `RELAYER_TRIAL_KEY`), and spends test ETH and about 4 test USDC.

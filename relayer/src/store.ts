@@ -88,6 +88,15 @@ function txFromJson(s: string): SafeTx {
 
 const big = (v: unknown) => (v === null || v === undefined ? undefined : BigInt(v as string))
 
+/** An owner's admin operation, as signed (admin-ops.ts): kept once it would apply on `chain`. */
+export interface AdminOpRecord {
+  owner: Address
+  number: number
+  call: Hex
+  chain: number
+  createdAt: number
+}
+
 export class Store {
   readonly db: DatabaseSync
 
@@ -143,6 +152,14 @@ export class Store {
       CREATE INDEX IF NOT EXISTS setups_by_status ON setups (chain, status, created_at);
       CREATE INDEX IF NOT EXISTS setups_by_owner ON setups (chain, owner, status);
       CREATE INDEX IF NOT EXISTS setups_by_safe ON setups (chain, safe, status);
+      CREATE TABLE IF NOT EXISTS admin_ops (
+        owner TEXT NOT NULL,
+        number INTEGER NOT NULL,
+        call TEXT NOT NULL,
+        chain INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (owner, number)
+      );
     `)
     // a database from before setups: its transactions owe nothing
     const cols = this.db.prepare('PRAGMA table_info(transactions)').all() as { name: string }[]
@@ -200,6 +217,24 @@ export class Store {
   waitingFor(chain: number, safe: Address): number {
     const row = this.db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE chain = ? AND safe = ? AND status IN ('waiting', 'sent')").get(chain, getAddress(safe)) as { n: number }
     return Number(row.n)
+  }
+
+  // --- admin operations ---
+
+  /** An owner's admin operations, by number. */
+  adminOps(owner: Address): AdminOpRecord[] {
+    return (this.db.prepare('SELECT * FROM admin_ops WHERE owner = ? ORDER BY number').all(getAddress(owner)) as { owner: string; number: number; call: string; chain: number; created_at: number }[]).map((r) => ({
+      owner: getAddress(r.owner),
+      number: Number(r.number),
+      call: r.call as Hex,
+      chain: Number(r.chain),
+      createdAt: Number(r.created_at),
+    }))
+  }
+
+  /** Keeps an operation under its number; a number already kept keeps its operation. */
+  putAdminOp(r: Pick<AdminOpRecord, 'owner' | 'number' | 'call' | 'chain'>, now = Date.now()) {
+    this.db.prepare('INSERT OR IGNORE INTO admin_ops (owner, number, call, chain, created_at) VALUES (?, ?, ?, ?, ?)').run(getAddress(r.owner), r.number, r.call, r.chain, now)
   }
 
   // --- setups ---

@@ -11,6 +11,7 @@
 
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http'
 import { getAddress, isAddress } from 'viem'
+import { adminOps, putAdminOps } from './admin-ops.ts'
 import { Refused, Unavailable } from './errors.ts'
 import { handIn } from './handin.ts'
 import { RateLimit } from './limits.ts'
@@ -131,6 +132,15 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
       if (!limit.take(`read:${ip}`, L.readsPerIp)) return over()
       const rec = r.store.getSetup(ms[1] as `0x${string}`)
       return rec ? send(res, 200, setupView(rec), cors) : send(res, 404, { error: 'no such setup here' }, cors)
+    }
+    const mo = /^\/admin-operations\/(0x[0-9a-fA-F]{40})$/.exec(url.pathname)
+    if (req.method === 'GET' && mo) {
+      if (!limit.take(`read:${ip}`, L.readsPerIp)) return over()
+      return send(res, 200, adminOps(r, getAddress(mo[1])), cors)
+    }
+    if (req.method === 'POST' && url.pathname === '/admin-operations') {
+      if (!limit.take(`admin-ops:${ip}`, L.adminOpsPerIp)) return over()
+      return send(res, 200, await putAdminOps(r, await readBody(req)), cors)
     }
     if (req.method === 'POST' && url.pathname === '/setup') {
       if (!limit.take(`setup:${ip}`, L.setupsPerIp)) return over()

@@ -3,7 +3,7 @@
 // words 2s and 2s + 1 slot s, and a tree's word at 2^255 + 2^8 * safe + slot) and has the core
 // parse them.
 
-import { type Address, bytesToHex, hexToBytes, numberToHex } from 'viem'
+import { type Address, bytesToHex, getAddress, hexToBytes, numberToHex, size, slice } from 'viem'
 import type { Core } from './keylog'
 import type { Ctx } from './chain'
 import type { Hex, KeyRef, OpRecord } from './db'
@@ -63,6 +63,35 @@ export async function readAdminTree(ctx: Ctx, core: Core, owner: Address, safe: 
   return t && { root: hex(t.root), setting: t.setting, start: t.start, height: t.height }
 }
 
+/** An operation's call read back (core admin_owner.rs, set_slot_call and update_call): setSlot's
+ * slot, verifier and key (the empty key empties the slot), or update's verifier, key and reset. */
+export function opOfCall(call: Hex): OpRecord['op'] | null {
+  if (size(call) < 4 + 3 * 32) return null
+  const word = (i: number) => slice(call, 4 + 32 * i, 4 + 32 * (i + 1))
+  const key = (w: Hex, k: Hex): KeyRef => ({ verifier: getAddress(slice(w, 12)), key: k.toLowerCase() as Hex })
+  switch (slice(call, 0, 4)) {
+    case '0xc9e164a0': {
+      const slot = Number(BigInt(word(0)))
+      return BigInt(word(1)) === 0n && BigInt(word(2)) === 0n ? { kind: 'empty', slot } : { kind: 'set', slot, key: key(word(1), word(2)) }
+    }
+    case '0xa272d2cb':
+      return { kind: 'update', key: key(word(0), word(1)), reset: BigInt(word(2)) !== 0n }
+  }
+  return null
+}
+
+/** This browser's list with the relayer's (#28): under a number both hold, the relayer's, which
+ * every browser of the owner reads; an operation of this browser under it was handed in after
+ * another and is never sent. */
+export function withRelayerOps(list: OpRecord[], owner: string, remote: { number: number; call: Hex }[]): OpRecord[] {
+  const by = new Map(list.map((o) => [o.number, o]))
+  for (const r of remote) {
+    const op = opOfCall(r.call)
+    if (op) by.set(r.number, { owner: owner.toLowerCase(), number: r.number, op, request: '', call: r.call, at: 0 })
+  }
+  return [...by.values()].sort((a, b) => a.number - b.number)
+}
+
 /** A pairing's operation: its number and slot, and the admin key that must sign it. */
 export interface PairingPlan {
   number: number
@@ -74,7 +103,8 @@ export interface PairingPlan {
  * list (`ops(db, owner)`) and its state on each chain. An earlier try of this pairing, unanswered
  * and not yet passed by a chain, is the same operation: its number and slot again (a number shown
  * for one operation is never given to another, #20). Otherwise the number after every one the
- * chains applied and the list holds, and the first slot no chain has filled. */
+ * chains applied and the list holds, and the first slot neither a chain nor an answered operation
+ * past the chains' counter has filled. `list` is sorted by number. */
 export function planPairing(list: OpRecord[], key: Hex, firstAdmin: KeyRef, chains: OwnerState[]): PairingPlan {
   const again = list.find((o) => !o.call && o.op.kind === 'set' && o.op.key.key.toLowerCase() === key.toLowerCase())
   let counter = 0
@@ -87,6 +117,13 @@ export function planPairing(list: OpRecord[], key: Hex, firstAdmin: KeyRef, chai
     for (let s = 1; s <= 3; s++) if (st.slots[s]) used.add(s)
   }
   if (again && again.op.kind === 'set' && again.number > counter) return { number: again.number, slot: again.op.slot, signer }
+  // answered operations the chains haven't applied yet (another browser's pairing, from the
+  // relayer's list) fill or empty their slots first
+  for (const o of list) {
+    if (!o.call || o.number <= counter) continue
+    if (o.op.kind === 'set') used.add(o.op.slot)
+    else if (o.op.kind === 'empty') used.delete(o.op.slot)
+  }
   const number = Math.max(counter, ...list.map((o) => o.number), 0) + 1
   const slot = [1, 2, 3].find((s) => !used.has(s))
   if (!slot) throw new Error('All three of your owner’s slots hold keys. Empty the slot of a device you no longer use, then pair this browser.')
