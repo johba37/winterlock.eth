@@ -1,7 +1,7 @@
-// A local chain for the relayer's tests: anvil with the combined owner's contracts at their pinned
-// addresses and a Safe v1.4.1 release (app/e2e/local_chain.py), Safe's SimulateTxAccessor, a
-// 6-decimal test token in USDC's place, and members whose owners sign with the app's own core
-// (its WebAssembly, app/src/wasm: `npm run wasm` in app/ builds it).
+// A local chain for the relayer's tests: anvil with the key verifiers at their pinned addresses and
+// a Safe v1.4.1 release (app/e2e/local_chain.py), AdminOwner's code at its address, Safe's
+// SimulateTxAccessor, a 6-decimal test token in USDC's place, and members whose owners (AdminOwner)
+// sign with the app's own core (its WebAssembly, app/src/wasm: `npm run wasm` in app/ builds it).
 //
 // Needs Foundry's anvil, Safe v1.4.1's build (contracts/setup.sh; SAFE_141_BUILD names another) and
 // the signer's virtualenv (WINTERLOCK_PYTHON names its python).
@@ -14,7 +14,10 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   type Address,
+  BaseError,
+  ExecutionRevertedError,
   type Hex,
+  NonceTooLowError,
   type PublicClient,
   type WalletClient,
   createPublicClient,
@@ -34,6 +37,7 @@ import * as admin from '../../app/src/wasm/admin.js'
 import * as wasm from '../../app/src/wasm/core.js'
 import { TEST_TOKEN_CODE } from '../../app/e2e/test-token.ts'
 import { ERC20_ABI, SAFE_ABI, type SafeTx, encodeForCore, execCalldata, pack } from '../../app/src/lib/safe.ts'
+import { DEPLOYER, OWNER_CODE, createOwnerData } from '../src/admin-owner.ts'
 import { SIMULATOR_141 } from '../src/config.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -50,7 +54,6 @@ export const ANVIL_KEYS = [
 
 const SAFE_141_BUILD = process.env.SAFE_141_BUILD ?? resolve(REPO, 'contracts/lib/safe-smart-account-v1.4.1/build/forge-out')
 
-const FACTORY_ABI = parseAbi(['function deployAndEnroll(address verifier, bytes32 key, address safe, bytes32 root, uint8 height, uint64 start, bytes signature) returns (address owner)'])
 const PROXY_FACTORY_ABI = parseAbi(['function createProxyWithNonce(address singleton, bytes initializer, uint256 saltNonce) returns (address proxy)', 'event ProxyCreation(address indexed proxy, address singleton)'])
 const SETUP_ABI = parseAbi(['function setup(address[] owners, uint256 threshold, address to, bytes data, address fallbackHandler, address paymentToken, uint256 payment, address paymentReceiver)'])
 
@@ -70,8 +73,6 @@ async function freePort(): Promise<number> {
 }
 
 export interface Contracts {
-  ownerFactory: Address
-  keyVerifier: Address
   singleton: Address
   proxyFactory: Address
   fallbackHandler: Address
@@ -79,11 +80,9 @@ export interface Contracts {
   token: Address
 }
 
-/** Sepolia's contracts: Safe v1.4.1's canonical deployments (safe-deployments), the combined owner's
- * pinned factory and key verifier (core/src/combined.rs), and Circle's USDC. */
+/** Sepolia's contracts: Safe v1.4.1's canonical deployments (safe-deployments) and Circle's USDC.
+ * AdminOwner's code and its verifiers are at their addresses there (core/src/admin.rs). */
 export const SEPOLIA: Contracts = {
-  ownerFactory: '0xAac3ef1FA8e9F5bCd2Ec9B781A40688dbE2eC9c9',
-  keyVerifier: '0x065259C4799A415065184B1e4d622517859A2adf',
   singleton: '0x29fcB43b46531BcA003ddC8FCB67FFE91900C762',
   proxyFactory: '0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67',
   fallbackHandler: '0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99',
@@ -118,7 +117,7 @@ export class LocalChain {
     return this.proc === null
   }
 
-  /** A fresh anvil with the contracts deployed. */
+  /** A fresh anvil with the contracts deployed and AdminOwner's code in place. */
   static async start(): Promise<LocalChain> {
     const c = await LocalChain.spawn([])
     await c.deploy()
@@ -160,10 +159,26 @@ export class LocalChain {
   }
 
   async send(w: WalletClient, to: Address, data: Hex = '0x', value = 0n): Promise<Hex> {
-    const hash = await w.sendTransaction({ account: w.account!, chain: null, to, data, value })
+    const hash = await this.whenSeen(() => w.sendTransaction({ account: w.account!, chain: null, to, data, value }))
     const r = await this.client.waitForTransactionReceipt({ hash })
     if (r.status !== 'success') throw new Error(`transaction ${hash} reverted`)
     return hash
+  }
+
+  /** On a real chain, `send` asked again for a minute while the RPC hasn't seen the last block: a
+   * public RPC answers from several nodes, some a block behind, and a call that depends on the
+   * transaction before it (an owner's enrolment on its first operation) fails its estimate there.
+   * Nothing is signed or sent before the estimate, so asking again is safe. */
+  private async whenSeen<T>(f: () => Promise<T>): Promise<T> {
+    for (let i = 0; ; i++) {
+      try {
+        return await f()
+      } catch (e) {
+        const lagging = e instanceof BaseError && e.walk((c) => c instanceof ExecutionRevertedError || c instanceof NonceTooLowError) !== null
+        if (!this.live || !lagging || i >= 10) throw e
+        await new Promise((ok) => setTimeout(ok, 6_000))
+      }
+    }
   }
 
   async create(w: WalletClient, code: Hex): Promise<Address> {
@@ -179,15 +194,23 @@ export class LocalChain {
     const r = spawnSync(python, ['-I', resolve(REPO, 'app/e2e/local_chain.py'), this.url], { encoding: 'utf8', timeout: 600_000, env: { ...process.env, SAFE_141_BUILD } })
     if (r.status !== 0) throw new Error(`local_chain.py exited ${r.status}: ${r.stderr}`)
     const out = JSON.parse(r.stdout.trim().split('\n').at(-1)!)
+    await this.adminOwnerCode()
     this.contracts = {
-      ownerFactory: getAddress(out.factory),
-      keyVerifier: getAddress(out.keyVerifier),
       singleton: getAddress(out.safe.singleton),
       proxyFactory: getAddress(out.safe.factory),
       fallbackHandler: getAddress(out.safe.fallback_handler),
       simulator: await this.simulator(),
       token: await this.create(this.deployer, TEST_TOKEN_CODE),
     }
+  }
+
+  /** AdminOwner's code at its address (OWNER_CODE), where the deployment proxy would put it: the
+   * runtime bytes the owner's bytecode proof is about (formal/owner-evm), which are the code at that
+   * address on Sepolia. The key verifiers it calls are local_chain.py's. */
+  private async adminOwnerCode() {
+    if (toHex(wasm.admin_contracts().slice(0, 20)) !== OWNER_CODE.toLowerCase()) throw new Error('the core’s AdminOwner code moved: update src/admin-owner.ts')
+    const code = `0x${readFileSync(resolve(REPO, 'formal/owner-evm/AdminOwner.runtime.hex'), 'utf8').trim()}` as Hex
+    await this.client.request({ method: 'anvil_setCode' as never, params: [OWNER_CODE, code] as never })
   }
 
   /** Safe's SimulateTxAccessor, which local_chain.py puts at its canonical address. */
@@ -254,70 +277,11 @@ function build(b: { done(): number; total(): number; step(n: number): number; fi
 }
 
 /**
- * A member: a main key (leanSphincs-f, from a phrase's seed), its combined owner, and per Safe a key
- * tree of the main key (device 0) enrolled by the owner factory's deployAndEnroll. Signs as the app
- * does: the core picks the one-time key from the uses so far and signs only a recorded use.
- */
-export class Member {
-  readonly seed: Uint8Array
-  readonly key: Hex
-  readonly owner: Address
-  private readonly main: any
-  private trees = new Map<string, { root: Uint8Array; cache: Uint8Array; salt: Uint8Array; start: number; height: number; uses: Uint8Array[] }>()
-
-  constructor(seed = crypto.getRandomValues(new Uint8Array(32))) {
-    this.seed = seed
-    this.main = build(wasm.KeyBuilder.member(seed))
-    this.key = toHex(this.main.public_key())
-    this.owner = getAddress(toHex(this.main.owner()))
-  }
-
-  /** Builds and enrols a key tree for `safe` (the first creates the owner), sent by the deployer. The
-   * app's trees are of height 10 (flows.ts, TREE_HEIGHT), which the quote assumes. */
-  async enrol(chain: LocalChain, safe: Address, height = 4, start = 0) {
-    const chainId = BigInt(await chain.client.getChainId())
-    const salt = crypto.getRandomValues(new Uint8Array(32))
-    const tb = new wasm.TreeBuilder(this.seed, chainId, bytes(this.owner), bytes(safe), 0, 0, BigInt(start), salt, height)
-    const cache = build(tb) as Uint8Array
-    const root = wasm.tree_root(cache)
-    const signature = this.main.certify_tree(chainId, bytes(this.owner), bytes(safe), 0, 0, root, height, BigInt(start)) as Uint8Array
-    const data = encodeFunctionData({
-      abi: FACTORY_ABI,
-      functionName: 'deployAndEnroll',
-      args: [chain.contracts.keyVerifier, this.key, safe, padHex(toHex(root), { size: 32, dir: 'right' }), height, BigInt(start), toHex(signature)],
-    })
-    await chain.send(chain.deployer, chain.contracts.ownerFactory, data)
-    this.trees.set(safe.toLowerCase(), { root, cache, salt, start, height, uses: [] })
-  }
-
-  /** The owner's signature data for `tx` of `safe`. */
-  sign(chainId: number, safe: Address, tx: SafeTx): Uint8Array {
-    const t = this.trees.get(safe.toLowerCase())
-    if (!t) throw new Error('no key tree for that Safe')
-    const enc = encodeForCore(tx)
-    const hash = wasm.safe_tx_hash(BigInt(chainId), bytes(safe), enc)
-    const all = () => Uint8Array.from(t.uses.flatMap((u) => [...u]))
-    const pick = wasm.pick_use(BigInt(chainId), bytes(safe), t.root, BigInt(t.start), t.height, tx.nonce, hash, all())
-    if (pick[1] === 0) {
-      const use = new Uint8Array(40)
-      use.set(pick.slice(2, 10), 0)
-      use.set(hash, 8)
-      t.uses.push(use)
-    }
-    return wasm.sign_transaction(this.seed, BigInt(chainId), bytes(this.owner), bytes(safe), 0, 0, BigInt(t.start), t.salt, t.cache, all(), enc)
-  }
-}
-
-/** Safe's signatures blob of these members' signatures of `tx`. */
-export function signatures(chainId: number, safe: Address, tx: SafeTx, members: Member[]): Hex {
-  return pack(members.map((m) => ({ owner: m.owner, data: m.sign(chainId, safe, tx), contract: true })))
-}
-
-/**
- * A member of the redesigned owner (AdminOwner): an admin key from a 12-word seed, held by the
- * phone (android/testtool's `phone` example: cargo build --release -p winterlock-admin-tool
- * --example phone), and this browser's device key in slot 1, put there by operation 1. Per Safe a
- * key tree of the device key, which it enrols itself. Signs as the app does.
+ * A member of the owner (AdminOwner): an admin key from a 12-word seed, held by the phone
+ * (android/testtool's `phone` example: cargo build --release -p winterlock-admin-tool --example
+ * phone) or, as the app's admin key in the browser, by the core in this process; and this
+ * browser's device key in slot 1, put there by operation 1. Per Safe a key tree of the device key,
+ * which it enrols itself. Signs as the app does.
  */
 export class AdminMember {
   static readonly PHONE = resolve(REPO, 'target/release/examples/phone')
@@ -332,11 +296,14 @@ export class AdminMember {
   readonly owner: Address
   readonly deviceKey: Hex
   private readonly kept: Uint8Array
+  /** the admin key, when this process holds it */
+  private readonly key: wasm.AdminKey | null
   private trees = new Map<string, { root: Uint8Array; cache: Uint8Array; salt: Uint8Array; start: number; height: number; uses: Uint8Array[] }>()
 
-  constructor() {
+  constructor(holder: 'phone' | 'browser' = 'phone') {
     adminWasm()
-    const read = JSON.parse(admin.readAdminKey(this.phone('setup')[0]))
+    this.key = holder === 'browser' ? wasm.AdminKey.from_seed(Buffer.from(this.adminSeed, 'hex')) : null
+    const read = JSON.parse(this.key ? admin.readAdminKeyCbor(this.key.info()) : admin.readAdminKey(this.phone('setup')[0]))
     if (!read.ownerMatches) throw new Error('the phone’s owner doesn’t follow from its key')
     this.firstAdmin = { verifier: getAddress(read.verifier), key: read.key }
     this.owner = getAddress(read.owner)
@@ -357,10 +324,11 @@ export class AdminMember {
     return this.operationCall(1, this.slot, this.deviceKey)
   }
 
-  /** Operation `number`, signed on the phone: slot `slot` holds `key`. */
+  /** Operation `number`, signed by the admin key: slot `slot` holds `key`. */
   operationCall(number: number, slot: number, key: Hex): Hex {
     const verifierF = toHex(wasm.admin_contracts().slice(20))
     const request = admin.makeRequest(this.owner, String(number), 'set', slot, verifierF, key, false)
+    if (this.key) return JSON.parse(admin.answerCall(this.key.sign(admin.requestCbor(request)))).call
     const answer = new admin.Answer()
     for (const part of this.phone('sign', request)) if (JSON.parse(answer.take(part)).done) break
     return JSON.parse(answer.call()).call
@@ -377,6 +345,17 @@ export class AdminMember {
     const call = key.admin_enroll_call(BigInt(chainId), bytes(this.owner), bytes(safe), this.slot, this.setting, root, height, BigInt(start))
     this.trees.set(safe.toLowerCase(), { root, cache, salt, start, height, uses: [] })
     return toHex(call)
+  }
+
+  /** Enrols a key tree for `safe`, sent by the deployer; the first creates the owner and puts the
+   * device key in its slot. The app's trees are of height 10 (flows.ts, TREE_HEIGHT). */
+  async enrol(chain: LocalChain, safe: Address, height = 4, start = 0) {
+    const chainId = await chain.client.getChainId()
+    if (!(await chain.client.getCode({ address: this.owner }))) {
+      await chain.send(chain.deployer, DEPLOYER, createOwnerData(this.firstAdmin))
+      await chain.send(chain.deployer, this.owner, this.setSlotCall())
+    }
+    await chain.send(chain.deployer, this.owner, this.enrollCall(chainId, safe, height, start))
   }
 
   /** What the app asks the relayer for: the owner's first setup for `safe`. */
@@ -400,6 +379,11 @@ export class AdminMember {
     }
     return wasm.admin_sign_transaction(this.deviceSeed, BigInt(chainId), bytes(this.owner), bytes(safe), this.slot, this.setting, BigInt(t.start), t.salt, t.cache, all(), enc)
   }
+}
+
+/** Safe's signatures blob of these members' signatures of `tx`. */
+export function signatures(chainId: number, safe: Address, tx: SafeTx, members: AdminMember[]): Hex {
+  return pack(members.map((m) => ({ owner: m.owner, data: m.sign(chainId, safe, tx), contract: true })))
 }
 
 let adminLoaded = false

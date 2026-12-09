@@ -1,6 +1,6 @@
 # Relayer
 
-A Safe whose owners are hash-based (Winterlock's combined owner) has no ordinary key to send its own transactions with. The relayer sends them, and the Safe pays it, out of its own USDC or ETH, through Safe's gas refund: no ERC-4337, no change to the Safe or the owner.
+A Safe whose owners are hash-based (Winterlock's owner, AdminOwner) has no ordinary key to send its own transactions with. The relayer sends them, and the Safe pays it, out of its own USDC or ETH, through Safe's gas refund: no ERC-4337, no change to the Safe or the owner.
 
 A Safe transaction carries five refund fields that its owners sign with the rest: `safeTxGas`, `baseGas`, `gasPrice`, `gasToken` and `refundReceiver`. When it is executed, the Safe pays (the gas its inner call used + `baseGas`) × `gasPrice` in `gasToken` to `refundReceiver` (Safe.sol, `handlePayment`). The relayer quotes those fields for one total; the owners sign; anyone hands the signed transaction in; the relayer checks it, simulates it, sends it and reports its status.
 
@@ -96,7 +96,7 @@ Requests are limited per client address and per Safe; over the limit the answer 
 
 ## What it checks
 
-At the quote: the Safe has at least one combined owner of a pinned build (`exposure/src/lib/combined.ts`); the inner call succeeds at the latest block (Safe's SimulateTxAccessor, which measures it as the Safe does); the Safe holds enough to pay the total and what the call sends.
+At the quote: the Safe has at least one Winterlock owner, an AdminOwner (`src/admin-owner.ts`) or a combined owner of an earlier pinned build (`exposure/src/lib/combined.ts`); the inner call succeeds at the latest block (Safe's SimulateTxAccessor, which measures it as the Safe does); the Safe holds enough to pay the total and what the call sends.
 
 At the hand-in: the refund pays this relayer (receiver, gas price 1, USDC or ETH); at least the fee is sure (`baseGas`); `execTransaction` succeeds and its inner call too, simulated at the latest block from the sending account at today's gas price. A later nonce than the Safe's: its signatures are checked with Safe's `checkSignatures`, and it waits for its turn.
 
@@ -142,6 +142,6 @@ It shares code with the app and the check rather than copying it: the Safe trans
 
 ## Tests
 
-`npm test`: unit tests of the totals, and end to end on a local anvil: the combined owner's contracts at their pinned addresses and a Safe v1.4.1 release (`app/e2e/local_chain.py`), a 6-decimal test token in USDC's place, members that sign with the app's own core (its WebAssembly: `npm run wasm` in `app/` first). They cover a quote in USDC and in ETH, the hand-in and the sending, and the cases above. On a fork of Sepolia (`RELAYER_FORK_URL`, with the phone example), `test/setup.test.ts` and `test/admin-ops.test.ts` cover setups and the lists of admin operations: kept once they would apply, another operation under a kept number refused (also in a setup), and the list over HTTP. They need Foundry's anvil, Safe v1.4.1's build (`contracts/setup.sh`, or `SAFE_141_BUILD`) and the signer's virtualenv (`WINTERLOCK_PYTHON`).
+`npm test`: unit tests of the totals, and end to end on a local anvil: the key verifiers at their pinned addresses and a Safe v1.4.1 release (`app/e2e/local_chain.py`), AdminOwner's code at its address (the proved runtime bytes, `formal/owner-evm/AdminOwner.runtime.hex`), a 6-decimal test token in USDC's place, members whose AdminOwners sign with the app's own core (its WebAssembly: `npm run wasm` in `app/` first). They cover a quote in USDC and in ETH, the hand-in and the sending, and the cases above. On a fork of Sepolia (`RELAYER_FORK_URL`, with the phone example), `test/setup.test.ts` and `test/admin-ops.test.ts` cover setups and the lists of admin operations: kept once they would apply, another operation under a kept number refused (also in a setup), and the list over HTTP. They need Foundry's anvil, Safe v1.4.1's build (`contracts/setup.sh`, or `SAFE_141_BUILD`) and the signer's virtualenv (`WINTERLOCK_PYTHON`).
 
-`test/sepolia.test.ts` is the trial on Sepolia itself, through a running relayer's HTTP API: it builds Safes with combined owners (key trees of height 10, as the app's) from a funded throwaway account, and compares each transaction's gas and payment with its quote. It runs only with `RELAYER_LIVE_URL` and `RELAYER_TRIAL_ENV` (a file holding `RELAYER_TRIAL_KEY`), and spends test ETH and about 4 test USDC.
+`test/sepolia.test.ts` is the trial on Sepolia itself, through a running relayer's HTTP API: it builds Safes with AdminOwners (admin keys held in the test as the app's in the browser, key trees of height 10, as the app's) from a funded throwaway account, and compares each transaction's gas and payment with its quote. It runs only with `RELAYER_LIVE_URL` and `RELAYER_TRIAL_ENV` (a file holding `RELAYER_TRIAL_KEY`), and spends test ETH and about 4 test USDC.
