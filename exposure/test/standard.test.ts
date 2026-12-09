@@ -1,16 +1,15 @@
 // Recognising the standard owner (src/lib/standard.ts) against the builds recorded in
-// test/vectors/standard-owner.json, and the leanSphincs-f key the core gives it
-// (contracts/test/fixtures/owner-f-core.json).
+// test/vectors/standard-owner.json, with a leanSphincs-f key the core gives and the address of
+// Winterlock's build of its verifier (both from the earlier fixture owner-f-core.json, tag
+// pre-cleanup-2026-12).
 
-import { readFileSync } from 'node:fs'
 import { type Address, type Hex, getAddress, keccak256 } from 'viem'
 import { describe, expect, it } from 'vitest'
 import { STANDARD_OWNER_BUILDS, STATELESS_VERIFIERS, standardOwnerOf, statelessVerifierOf, stripMetadata } from '../src/lib/standard'
 import { FakeChain, METADATA, STANDARD_VECTORS as V } from './fake'
 
-const fx = JSON.parse(readFileSync(new URL('../../contracts/test/fixtures/owner-f-core.json', import.meta.url), 'utf8'))
-const KEY = fx.key as Hex
-const VERIFIER = getAddress(fx.verifier)
+const KEY: Hex = '0x9c2800e7a865db33e356df53961c0ec0f66a064f6449de048ca8e1eb1aad3ff7'
+const VERIFIER = getAddress('0x12237e669217d01ab3257c641c86dadf5a273102')
 const ZERO: Address = '0x0000000000000000000000000000000000000000'
 
 /** The code the fake chain deploys for a standard owner. */

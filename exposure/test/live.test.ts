@@ -32,27 +32,18 @@ function summary(r: SafeReport): string {
 }
 
 describe.skipIf(!LIVE)('live, Sepolia', () => {
-  it("0xA5dA...97E6: 2 of 2, both Winterlock owners: protected", async () => {
-    const r = await check('sep', '0xA5dA2Ab05Cb7EE8D3FBbB486Dee542dcCb5197E6')
-    log(summary(r))
-    expect(r.official).toEqual({ proxy: true, singleton: true })
-    expect(r.owners.map((o) => o.facts.kind)).toEqual(['winterlock', 'winterlock'])
-    expect(r.verdict.kind).toBe('protected')
-  })
-
-  it("0xA8B1...1Cc5: 2 of 3, an ECDSA key and two Winterlock owners: protected", async () => {
+  it("0xA8B1...1Cc5: 2 of 3, an ECDSA key and two of the earlier Winterlock owners: the key is exposed", async () => {
     const r = await check('sep', '0xA8B1581F7DDF0DE335828Ba68aEBb4C0D53A1Cc5')
     log(summary(r))
-    expect(r.owners.filter((o) => o.facts.kind === 'winterlock')).toHaveLength(2)
     // the ECDSA key never sent a transaction on Sepolia: its signatures at Safe's service expose it
     const key = r.owners.find((o) => o.facts.kind === 'key')!
     expect(key.class).toBe('exposed')
     expect(key.facts).toMatchObject({ nonce: 0, signatures: { byType: { EOA: expect.any(Number) } } })
-    expect(r.verdict.kind).toBe('protected')
+    expect(r.owners.filter((o) => o.facts.kind === 'contract')).toHaveLength(2)
   })
 
   it("0xb0ad...1075: threshold 1 with an ECDSA owner that has sent transactions: exposed", async () => {
-    // on 2026-11-16: Safe 1.5.0, three owners (two Winterlock owners and the ECDSA key)
+    // on 2026-11-16: Safe 1.5.0, three owners (two of the earlier Winterlock owners and the ECDSA key)
     const r = await check('sep', '0xb0ad7064b7fa1FFF27611DC800CF85D70C861075')
     log(summary(r))
     expect(r.threshold).toBe(1)
@@ -84,36 +75,46 @@ describe.skipIf(!LIVE)('live, Sepolia: rotation', () => {
     expect(r.rotation).toMatchObject({ kind: 'reusing', keyOwners: 1, exposedOwners: 1, streak: 0 })
   })
 
-  it('0xA5dA...97E6: Winterlock owners only: no keys to rotate', async () => {
+  it('0xA5dA...97E6: the earlier Winterlock owners only: no keys to rotate', async () => {
     const r = await check('sep', '0xA5dA2Ab05Cb7EE8D3FBbB486Dee542dcCb5197E6')
     expect(r.rotation).toMatchObject({ kind: 'no-keys', keyOwners: 0 })
   })
 })
 
-describe.skipIf(!LIVE)("live, Sepolia: the landing page's Safes, with owner v1", () => {
-  // owner v1 proxies (docs/decisions.md, 2026-11-05: proxy owners): protected
-  for (const [address, owners] of [
-    ['0x68f64486FC720D1dB14507bC7Fa64896bE6Bef07', 2],
-    ['0x1726e1f9Ad2a6580E6a3BeaeF040a2cCE4708767', 3],
+describe.skipIf(!LIVE)('live, Sepolia: the earlier owners, which the check no longer knows', () => {
+  // WinterlockOwner (v1 to v3) and the combined owner were on test networks only and left the
+  // repository in December 2026 (tag pre-cleanup-2026-12); the check knows only AdminOwner, so it
+  // reads them as contracts it doesn't recognise. The full-contract owners before them (commit
+  // fdf67c8, 7,114 bytes each) were never recognised.
+  for (const [what, address, earlier] of [
+    ['2 of 2 owners v3', '0xA5dA2Ab05Cb7EE8D3FBbB486Dee542dcCb5197E6', 2],
+    ['the landing page’s Safe, 2 owners v1', '0x68f64486FC720D1dB14507bC7Fa64896bE6Bef07', 2],
+    ['the landing page’s Safe, 3 owners v1', '0x1726e1f9Ad2a6580E6a3BeaeF040a2cCE4708767', 3],
+    ['3 full-contract owners', '0x5B81D3ce1Ca48be48F154D8AD060Cf9f883E86B2', 3],
   ] as const) {
-    it(`${address}: ${owners} Winterlock owners v1, protected`, async () => {
+    it(`${address}: ${what}, can't tell`, async () => {
       const r = await check('sep', address)
       log(summary(r))
       expect(r.official).toEqual({ proxy: true, singleton: true })
-      expect(r.owners.map((o) => (o.facts.kind === 'winterlock' ? o.facts.version : o.facts.kind))).toEqual(Array(owners).fill(1))
-      expect(r.verdict.kind).toBe('protected')
+      expect(r.owners.filter((o) => o.facts.kind === 'contract' && o.class === 'unknown')).toHaveLength(earlier)
+      expect(r.verdict).toMatchObject({ kind: 'cannot-tell', reasons: ['unknown-owners'] })
     })
   }
 
-  // the earlier full-contract owners (docs/decisions.md, 2026-11-05: Safe owner, live on Sepolia;
-  // commit fdf67c8): 7,114 bytes each, whose creation code no file in the repository pins, so the
-  // check doesn't recognise them
-  it("0x5B81D3ce1Ca48be48F154D8AD060Cf9f883E86B2: full-contract owners, can't tell", async () => {
-    const r = await check('sep', '0x5B81D3ce1Ca48be48F154D8AD060Cf9f883E86B2')
-    log(summary(r))
-    expect(r.owners.map((o) => (o.facts.kind === 'contract' ? o.facts.size : o.facts.kind))).toEqual([7114, 7114, 7114])
-    expect(r.verdict).toMatchObject({ kind: 'cannot-tell', reasons: ['unknown-owners'] })
-  })
+  // the app's live runs: a combined owner, an owner v2 and an ECDSA key, 2 of 3
+  for (const [date, address, combined] of [
+    ['2026-12-06', '0xa6bC1F791b63ca41E91A382ca5389B5bc6Dd90C2', '0x503322a270a3f146aae1544Fa4C8e98426cDae26'],
+    ['2026-12-07', '0x939253504030faaA5ccDf1545b0F63195A806f9c', '0xd2Fa132B6506914Fa75DE683920f96359E662692'],
+    ['2026-12-08', '0x68521c87Cb9B4F5F59316568a0A8b6B14fF46c0B', '0x84B09d93781EB6400d705278be0eaD9b0B937BB3'],
+  ] as const) {
+    it(`${address}: the app's live run of ${date}, its combined owner a contract the check doesn't recognise`, async () => {
+      const r = await check('sep', address)
+      log(summary(r))
+      expect(r.owners.find((o) => o.address === combined)).toMatchObject({ class: 'unknown', facts: { kind: 'contract' } })
+      expect(r.owners.map((o) => o.facts.kind).sort()).toEqual(['contract', 'contract', 'key'])
+      expect(r.verdict.kind).toBe('cannot-tell')
+    })
+  }
 })
 
 describe.skipIf(!LIVE)('live, Sepolia: the standard owner', () => {
@@ -141,45 +142,6 @@ describe.skipIf(!LIVE)('live, Sepolia: the standard owner', () => {
       ['standard', 'hash-based'],
     ])
     expect(r.owners[1].facts).toMatchObject({ build: 'winterlock', verifierKind: { name: 'LeanSphincsFAsm' } })
-    expect(r.verdict.kind).toBe('protected')
-  })
-
-  it("0xa6bC...90C2: 2 of 3, a combined owner, an owner v2 and an ECDSA key (the app's live run, 2026-12-06): protected", async () => {
-    const r = await check('sep', '0xa6bC1F791b63ca41E91A382ca5389B5bc6Dd90C2')
-    log(summary(r))
-    const combined = r.owners.find((o) => o.address === '0x503322a270a3f146aae1544Fa4C8e98426cDae26')
-    expect(combined).toMatchObject({ class: 'hash-based', facts: { kind: 'combined', implementation: '0x85c416d75C20258Eb33450417AA54c81E86C74cC', wotsVerifier: 'SharedWotsVerifier', main: { verifierKind: { scheme: 'leanSphincs-f' }, updates: 0 } } })
-    if (combined?.facts.kind !== 'combined') throw new Error('not a combined owner')
-    // the live run paired a device, revoked it and paired it again at generation 2
-    expect(combined.facts.devices.length).toBeGreaterThan(0)
-    for (const d of combined.facts.devices) expect(d.verifierKind?.scheme).toBe('leanSphincs-f')
-    expect(r.owners.map((o) => o.facts.kind).sort()).toEqual(['combined', 'key', 'winterlock'])
-    expect(r.verdict.kind).toBe('protected')
-  })
-
-  it("0x9392...6f9c: 2 of 3, a combined owner, an owner v2 and an ECDSA key (the app's live run on the v3 build with the adapter, 2026-12-07): protected", async () => {
-    const r = await check('sep', '0x939253504030faaA5ccDf1545b0F63195A806f9c')
-    log(summary(r))
-    const combined = r.owners.find((o) => o.address === '0xd2Fa132B6506914Fa75DE683920f96359E662692')
-    expect(combined).toMatchObject({ class: 'hash-based', facts: { kind: 'combined', implementation: '0xCD9685C872d2a9BBB66d45177504f0e7F4dA1106', wotsVerifier: 'WotsVerifierD6', main: { verifierKind: { name: 'StatelessVerifierAdapter for LeanSphincsFAsm', scheme: 'leanSphincs-f' }, updates: 0 } } })
-    if (combined?.facts.kind !== 'combined') throw new Error('not a combined owner')
-    // the live run paired a device, revoked it and paired it again at generation 2
-    expect(combined.facts.devices.length).toBeGreaterThan(0)
-    for (const d of combined.facts.devices) expect(d.verifierKind?.scheme).toBe('leanSphincs-f')
-    expect(r.owners.map((o) => o.facts.kind).sort()).toEqual(['combined', 'key', 'winterlock'])
-    expect(r.verdict.kind).toBe('protected')
-  })
-
-  it("0x6852...6c0B: 2 of 3, a combined owner, an owner v2 and an ECDSA key (the app's live run with LeanSphincsFVerifier, 2026-12-08): protected", async () => {
-    const r = await check('sep', '0x68521c87Cb9B4F5F59316568a0A8b6B14fF46c0B')
-    log(summary(r))
-    const combined = r.owners.find((o) => o.address === '0x84B09d93781EB6400d705278be0eaD9b0B937BB3')
-    expect(combined).toMatchObject({ class: 'hash-based', facts: { kind: 'combined', implementation: '0xCD9685C872d2a9BBB66d45177504f0e7F4dA1106', wotsVerifier: 'WotsVerifierD6', main: { verifier: '0x065259C4799A415065184B1e4d622517859A2adf', verifierKind: { name: 'LeanSphincsFVerifier', scheme: 'leanSphincs-f' }, updates: 0 } } })
-    if (combined?.facts.kind !== 'combined') throw new Error('not a combined owner')
-    // the live run paired a device, revoked it and paired it again at generation 2
-    expect(combined.facts.devices.length).toBeGreaterThan(0)
-    for (const d of combined.facts.devices) expect(d.verifierKind?.name).toBe('LeanSphincsFVerifier')
-    expect(r.owners.map((o) => o.facts.kind).sort()).toEqual(['combined', 'key', 'winterlock'])
     expect(r.verdict.kind).toBe('protected')
   })
 

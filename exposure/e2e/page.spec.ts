@@ -77,23 +77,23 @@ test('on a phone-sized screen, pressing Check brings the result into view', asyn
 test.describe('live lookups on Sepolia', () => {
   test.skip(!LIVE, 'EXPOSURE_LIVE=1 runs these')
 
-  test('a 2-of-2 Safe of Winterlock owners, from the hash route: protected', async ({ page, baseURL }) => {
+  test('a 1-of-1 Safe of an AdminOwner, from the hash route: protected', async ({ page, baseURL }) => {
     const w = watch(page)
-    await page.goto('/#/sep:0xA5dA2Ab05Cb7EE8D3FBbB486Dee542dcCb5197E6')
+    await page.goto('/#/sep:0x6FB63f45566e8154Ae94a0b442474f01109A36F1')
     await expect(page.locator('#verdict')).toHaveText('Protected by hash-based owners', { timeout: 60_000 })
-    await expect(page.locator('.c-signer .sstate')).toHaveText(['Hash-based', 'Hash-based'])
-    await expect(page.locator('.c-key .klabel')).toHaveText(['Hash-based keys', 'Hash-based keys'])
-    await expect(page.locator('#sentence')).toHaveText('This Safe needs all 2 of its owners, and every set of owners that reaches the threshold includes a hash-based owner.')
+    await expect(page.locator('.c-signer .sstate')).toHaveText(['Hash-based'])
+    await expect(page.locator('.c-key .klabel')).toHaveText(['Hash-based keys'])
+    await expect(page.locator('#sentence')).toHaveText('This Safe has one owner, and it is hash-based.')
     await expect(page.locator('.finds')).toHaveCount(0)
     await expect(page.locator('#result')).toContainText('No module is enabled.')
     // a signer opens in place, from the report already read
     let requests = 0
     page.on('request', () => requests++)
     await page.locator('.c-signer a.who').first().click()
-    await expect(page).toHaveURL(/#\/sep:0xA5dA2Ab05Cb7EE8D3FBbB486Dee542dcCb5197E6\/0x[0-9a-fA-F]{40}$/)
+    await expect(page).toHaveURL(/#\/sep:0x6FB63f45566e8154Ae94a0b442474f01109A36F1\/0x[0-9a-fA-F]{40}$/)
     await expect(page.locator('.path li')).toHaveCount(2)
     await expect(page.locator('#verdict')).toHaveText('Hash-based')
-    await expect(page.locator('#sentence')).toHaveText('A Winterlock owner: a Safe owner that signs with hash-based keys only.')
+    await expect(page.locator('#sentence')).toHaveText('A Winterlock AdminOwner: a Safe owner that signs with hash-based keys only.')
     await page.locator('.path a.step').click()
     await expect(page.locator('#verdict')).toHaveText('Protected by hash-based owners')
     expect(requests).toBe(0)
@@ -108,15 +108,6 @@ test.describe('live lookups on Sepolia', () => {
     await expect(page.locator('#rotation-title')).toHaveText('Rotates its keys.')
     await expect(page.locator('.rotation')).toContainText('The latest 3 transactions with key signatures each removed the owners that signed them.')
     expect(new Set(w.origins)).toEqual(new Set([baseURL, 'https://ethereum-sepolia-rpc.publicnode.com', 'https://api.safe.global']))
-    expect(w.errors).toEqual([])
-  })
-
-  test("the landing page's 2-of-2 Safe of Winterlock owners v1: protected", async ({ page, baseURL }) => {
-    const w = watch(page)
-    await page.goto('/#/sep:0x68f64486FC720D1dB14507bC7Fa64896bE6Bef07')
-    await expect(page.locator('#verdict')).toHaveText('Protected by hash-based owners', { timeout: 60_000 })
-    await expect(page.locator('.owners td.evidence')).toHaveText([/Winterlock owner v1/, /Winterlock owner v1/])
-    expect(new Set(w.origins)).toEqual(new Set([baseURL, 'https://ethereum-sepolia-rpc.publicnode.com']))
     expect(w.errors).toEqual([])
   })
 
@@ -188,10 +179,10 @@ test.describe('live lookups on Sepolia', () => {
     await expect(page.locator('.owners td.evidence').nth(1)).toContainText('a leanSphincs-f verifier')
   })
 
-  test("a Safe whose ECDSA owner only signed at Safe's service: protected, and the service was asked", async ({ page, baseURL }) => {
+  test("a Safe whose ECDSA owner only signed at Safe's service, next to Winterlock's earlier owners: can't tell, and the service was asked", async ({ page, baseURL }) => {
     const w = watch(page)
     await page.goto('/#/sep:0xA8B1581F7DDF0DE335828Ba68aEBb4C0D53A1Cc5')
-    await expect(page.locator('#verdict')).toHaveText('Protected by hash-based owners', { timeout: 90_000 })
+    await expect(page.locator('#verdict')).toHaveText('Can’t tell', { timeout: 90_000 })
     await expect(page.locator('#result')).toContainText('Safe’s Transaction Service holds')
     await expect(page.locator('.finds li[data-finding="signed-in-public"]')).toBeVisible()
     await expect(page.locator('.c-band .sigchip')).toHaveCount(1)

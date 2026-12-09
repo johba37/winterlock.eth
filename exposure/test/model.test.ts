@@ -16,10 +16,8 @@ describe('owner classes', () => {
     ['a key whose service read failed', { kind: 'key', nonce: 0, signatures: null }, 'not-known'],
     ['a key, service not read', { kind: 'key', nonce: 0 }, 'not-known'],
     ['an EIP-7702 delegated key', { kind: 'delegated-key', nonce: 1, delegate: '0x0000000000000000000000000000000000000001' }, 'exposed'],
-    ['a Winterlock owner v3', { kind: 'winterlock', version: 3, keyType: 'leanSphincs', memberKey: '0x01' }, 'hash-based'],
-    ['a Winterlock owner v3 for leanSphincs-f keys', { kind: 'winterlock', version: 3, keyType: 'leanSphincs-f', memberKey: '0x01' }, 'hash-based'],
-    ['a Winterlock owner v2', { kind: 'winterlock', version: 2, keyType: 'leanSphincs', memberKey: '0x01' }, 'hash-based'],
-    ['a Winterlock owner v1', { kind: 'winterlock', version: 1, keyType: 'leanSphincs', memberKey: '0x01' }, 'hash-based'],
+    ['an AdminOwner whose keys name known verifiers', { kind: 'admin', code: '0xa07154557F38ccbd43aB113aEb7A84E355328B11', wotsVerifier: 'WotsVerifierD6', admin: { verifier: '0x065259C4799A415065184B1e4d622517859A2adf', verifierKind: { name: 'LeanSphincsFVerifier', scheme: 'leanSphincs-f' }, key: '0x01', operations: 1 }, slots: [{ slot: 1, verifier: '0x065259C4799A415065184B1e4d622517859A2adf', verifierKind: { name: 'LeanSphincsFVerifier', scheme: 'leanSphincs-f' }, key: '0x02', setting: 1 }] }, 'hash-based'],
+    ['an AdminOwner whose slot names an unknown verifier', { kind: 'admin', code: '0xa07154557F38ccbd43aB113aEb7A84E355328B11', wotsVerifier: 'WotsVerifierD6', admin: { verifier: '0x065259C4799A415065184B1e4d622517859A2adf', verifierKind: { name: 'LeanSphincsFVerifier', scheme: 'leanSphincs-f' }, key: '0x01', operations: 1 }, slots: [{ slot: 1, verifier: '0x0000000000000000000000000000000000000002', verifierKind: null, key: '0x02', setting: 1 }] }, 'unknown'],
     ['a standard owner with a known verifier', { kind: 'standard', build: 'upstream', key: '0x01', verifier: '0x0000000000000000000000000000000000000002', verifierKind: { name: 'LeanSphincsFAsm', scheme: 'leanSphincs-f' }, frameModule: '0x0000000000000000000000000000000000000000' }, 'hash-based'],
     ['a standard owner with an unknown verifier', { kind: 'standard', build: 'upstream', key: '0x01', verifier: '0x0000000000000000000000000000000000000002', verifierKind: null, frameModule: '0x0000000000000000000000000000000000000000' }, 'unknown'],
     ['a standard owner with a frame module', { kind: 'standard', build: 'winterlock', key: '0x01', verifier: '0x0000000000000000000000000000000000000002', verifierKind: { name: 'LeanSphincsFAsm', scheme: 'leanSphincs-f' }, frameModule: '0x0000000000000000000000000000000000000003' }, 'unknown'],
@@ -186,7 +184,7 @@ describe('rotation', () => {
   })
 
   it('no-keys: nothing to replace', () => {
-    const hashBased = { facts: { kind: 'winterlock' as const }, class: 'hash-based' as const }
+    const hashBased = { facts: { kind: 'admin' as const }, class: 'hash-based' as const }
     expect(of([hashBased, hashBased], undefined)).toMatchObject({ kind: 'no-keys', keyOwners: 0 })
   })
 

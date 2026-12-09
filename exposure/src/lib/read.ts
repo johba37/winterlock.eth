@@ -7,14 +7,12 @@
 import { type Address, type Hex, type PublicClient, createPublicClient, custom, getAddress, isAddressEqual, keccak256, parseAbi, sliceHex } from 'viem'
 import type { Token } from './chains'
 import { ADMIN_WORDS, adminFactsOf, isAdminOwner } from './admin'
-import { COMBINED_ABI, COMBINED_DEVICES, type CombinedBuild, combinedOwnerOf, combinedVerifierOf } from './combined'
 import { publishedKey } from './devkeys'
 import { PASSKEY_FACTORIES, PASSKEY_SHARED_SIGNER, PROXY_CODE_HASHES, SENTINEL, SLOTS, officialSingleton } from './known'
 import { changesFor, classify, rotationOf, verdictOf } from './model'
 import { SafeService, type ServiceOptions } from './service'
 import type { AccountReport, AddressReport, Balances, Limit, OwnerFacts, OwnerReport, SafeReport, SigningHistory } from './types'
 import { standardOwnerOf, statelessVerifierOf } from './standard'
-import { winterlockOwnerOf } from './winterlock'
 
 const SAFE_ABI = parseAbi([
   'function getOwners() view returns (address[])',
@@ -287,30 +285,6 @@ async function readBalances(ctx: Context, address: Address): Promise<Balances | 
   }
 }
 
-/** A combined owner's main key now and its active device keys, read at the context's block. */
-async function readCombined(ctx: Context, owner: Address, build: CombinedBuild): Promise<OwnerFacts> {
-  const { client, blockNumber } = ctx
-  const [main, ...devices] = await Promise.all([
-    settled(client.readContract({ address: owner, abi: COMBINED_ABI, functionName: 'mainKey', blockNumber })),
-    ...COMBINED_DEVICES.map((d) => settled(client.readContract({ address: owner, abi: COMBINED_ABI, functionName: 'devices', args: [d], blockNumber }))),
-  ])
-  if (!main.ok) return { kind: 'unread', error: short(main.error) }
-  const [verifier, key, checker, updates, generation] = main.value
-  const active: (OwnerFacts & { kind: 'combined' })['devices'] = []
-  for (const [i, d] of devices.entries()) {
-    if (!d.ok) return { kind: 'unread', error: short(d.error) }
-    const [dv, dk, dg, on] = d.value
-    if (on) active.push({ device: COMBINED_DEVICES[i], verifier: getAddress(dv), verifierKind: combinedVerifierOf(dv), key: dk, generation: dg })
-  }
-  return {
-    kind: 'combined',
-    implementation: build.implementation,
-    wotsVerifier: build.wotsVerifier.name,
-    main: { verifier: getAddress(verifier), verifierKind: combinedVerifierOf(verifier), key, generation, checker: getAddress(checker), updates: Number(updates) },
-    devices: active,
-  }
-}
-
 /** An AdminOwner's admin key and filled slots, read from its storage at the context's block (it has
  * no view functions). */
 async function readAdmin(ctx: Context, owner: Address): Promise<OwnerFacts> {
@@ -336,10 +310,6 @@ async function readOwner(ctx: Context, safe: Address, owner: Address, depth: num
   if (c === '0x') return { kind: 'key', nonce: nonce.value, ...flag }
   // EIP-7702: 0xef0100 followed by the delegate's address
   if (c.length === 2 + 23 * 2 && c.startsWith('0xef0100')) return { kind: 'delegated-key', nonce: nonce.value, delegate: getAddress(`0x${c.slice(8)}`), ...flag }
-  const winterlock = winterlockOwnerOf(owner, c)
-  if (winterlock) return { kind: 'winterlock', ...winterlock }
-  const combined = combinedOwnerOf(owner, c)
-  if (combined) return readCombined(ctx, owner, combined.build)
   if (isAdminOwner(c)) return readAdmin(ctx, owner)
   const standard = standardOwnerOf(c)
   if (standard) {
