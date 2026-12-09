@@ -7,12 +7,15 @@
 //   - this browser has no gas account. A transaction's refund goes to the relayer (relayer.ts),
 //     whose quote fixes it before anyone signs; once enough owners have, the relayer sends it.
 //   - it signs nothing on a chain that hasn't applied every admin operation this browser knows of,
-//     or where its slot no longer holds this browser's key.
+//     or where its slot no longer holds this browser's key;
+//   - a 1-of-1 Safe's transaction goes to the relayer at once (adminSendTx), with no proposal at
+//     Safe's service; the member's own Safe (lib/solo.ts) may not exist yet, and its first setup
+//     creates it.
 
 import { type Address, encodeFunctionData, formatUnits, getAddress, isAddressEqual, zeroAddress } from 'viem'
 import { readAdminTree, readOwner } from './admin-chain'
 import { type Ctx, type SafeState, ctxFor, isValidSignature, safeState } from './chain'
-import { type AdminDeviceRecord, type Hex, type TreeRecord, ops, treesFor } from './db'
+import { type AdminDeviceRecord, type Hex, type TreeRecord, ops, putSetting, setting, treesFor } from './db'
 import {
   type Env,
   type Proposed,
@@ -34,22 +37,33 @@ import { type Quote, type RelayedView, type RelayerTerms, type SafeTxJson, askQu
 import { ERC20_ABI, SAFE_ABI, type SafeTx, batchCalls, contractSignature, encodeForCore, fromService, pack, parseSignature, signatureDevice } from './safe'
 import { writerFor } from './service'
 import { chainById } from './chains'
+import { setupUnderWay } from './admin-join'
+import { factoryProblem, isSoloSafe } from './solo'
 import { sources, staleLogCheck } from './stale'
 
 // --- this browser's key on a chain ---
 
 /** Why this browser signs nothing on the chain now, or null. Read at `block` if given. */
 export async function chainProblem(env: Env, dev: AdminDeviceRecord, ctx: Ctx, block?: bigint): Promise<string | null> {
+  return (await chainCheck(env, dev, ctx, block)).problem
+}
+
+/** The problem, and whether it is only that the chain lacks admin operations this browser holds
+ * signed (a setup through the relayer sends them: joining a Safe there resolves it). */
+async function chainCheck(env: Env, dev: AdminDeviceRecord, ctx: Ctx, block?: bigint): Promise<{ problem: string | null; behind: boolean }> {
   const st = await readOwner(ctx, env.core, getAddress(dev.owner), block)
   const name = ctx.chain.name
-  if (!st.exists) return `Your owner isn’t on ${name} yet: join a Safe there first.`
+  if (!st.exists) return { problem: `Your owner isn’t on ${name} yet: join a Safe there first.`, behind: true }
   const known = Math.max(dev.setting, ...(await ops(env.db)).filter((o) => o.call).map((o) => o.number))
   if (st.counter < known)
-    return `${name} has applied ${st.counter} of the ${known} admin operations this browser knows. It signs nothing on ${name} until the chain has applied all of them: one of them may take a key out.`
+    return {
+      problem: `${name} has applied ${st.counter} of the ${known} admin operations this browser knows. It signs nothing on ${name} until the chain has applied all of them: one of them may take a key out.`,
+      behind: true,
+    }
   const slot = st.slots[dev.slot]
   if (!slot || slot.setting !== dev.setting || slot.key.key.toLowerCase() !== dev.publicKey.toLowerCase())
-    return `Slot ${dev.slot} of your owner no longer holds this browser’s key on ${name}: an admin operation took it out. This browser signs nothing more there.`
-  return null
+    return { problem: `Slot ${dev.slot} of your owner no longer holds this browser’s key on ${name}: an admin operation took it out. This browser signs nothing more there.`, behind: false }
+  return { problem: null, behind: false }
 }
 
 /** The key log's tree that the owner holds for this browser's slot and the Safe, if it counts. */
@@ -65,23 +79,36 @@ export interface AdminSafeView {
   isOwner: boolean
   /** why this browser can't sign on this chain, if it can't */
   problem: string | null
+  /** the problem is only admin operations the chain hasn't applied: joining the Safe sends them */
+  behind?: boolean
   tree: TreeRecord | null
   /** the nonces the tree has left from the Safe's nonce on, and how many it covers */
   left: number
   capacity: number
+  /** the member's own Safe, not deployed on this chain yet: its first transfer creates it */
+  toCreate?: boolean
+  /** the Safe's ETH, in wei */
+  balance: bigint
 }
 
 /** Where this browser stands with a Safe, read at one block. */
 export async function adminSafeView(env: Env, dev: AdminDeviceRecord, chainId: number, safe: Address): Promise<AdminSafeView> {
   const ctx = await ctxFor(env.db, chainId)
   const block = await ctx.client.getBlockNumber({ cacheTime: 0 })
+  const balance = await ctx.client.getBalance({ address: safe, blockNumber: block })
+  const code = await ctx.client.getCode({ address: safe, blockNumber: block })
+  if ((!code || code === '0x') && isSoloSafe(safe, getAddress(dev.owner))) {
+    // its parameters are known: one owner, this member's, threshold 1
+    const state = { nonce: 0, threshold: 1, owners: [getAddress(dev.owner)], version: '1.4.1' }
+    return { state, isOwner: true, problem: await factoryProblem(ctx), tree: null, left: 0, capacity: 0, toCreate: true, balance }
+  }
   const state = await safeState(ctx, safe, block)
   const isOwner = isOwnerOf(state.owners, dev.owner)
-  const problem = isOwner ? await chainProblem(env, dev, ctx, block) : null
+  const { problem, behind } = isOwner ? await chainCheck(env, dev, ctx, block) : { problem: null, behind: false }
   const tree = isOwner && !problem ? await adminTree(env, dev, ctx, safe, block) : null
   const capacity = tree ? 2 ** (tree.height - 1) : 0
   const left = tree ? Math.max(0, Math.min(capacity, tree.start + capacity - state.nonce)) : 0
-  return { state, isOwner, problem, tree, left, capacity }
+  return { state, isOwner, problem, behind, tree, left, capacity, balance }
 }
 
 // --- before a one-time signature ---
@@ -183,6 +210,8 @@ export interface Quoted {
 export async function adminQuote(env: Env, chainId: number, safe: Address, call: { to: Address; value: bigint; data: Hex; operation: 0 | 1 }, nonce: number): Promise<Quoted> {
   const { url, terms } = await relayerOf(env)
   if (!terms.chains.some((c) => c.chainId === chainId)) throw new Refused(`The relayer at ${url} doesn’t serve ${chainById(chainId).name}.`)
+  // a quote now would leave out the setup's gas, and the relayer would refuse the signed transaction
+  if (await setupUnderWay(env, chainId, safe)) throw new Refused('The relayer is still setting up your owner on this Safe. Ask again once its setup is included: the quote then counts it.')
   const quote = await askQuote(url, { chainId, safe, to: call.to, value: call.value.toString(), data: call.data, operation: call.operation, nonce: String(nonce) })
   const tx = fromService(quote.safeTx)
   if (!isAddressEqual(tx.to, call.to) || tx.value !== call.value || tx.data.toLowerCase() !== call.data.toLowerCase() || tx.operation !== call.operation || tx.nonce !== BigInt(nonce))
@@ -293,13 +322,64 @@ export async function adminRelay(env: Env, chainId: number, safe: Address, hash:
   if (c.sigs.length < c.threshold) throw new Error(`${c.sigs.length} valid signature${c.sigs.length === 1 ? '' : 's'} of ${c.threshold} needed.`)
   const blob = pack(c.sigs.sort((a, b) => (BigInt(a.owner) < BigInt(b.owner) ? -1 : 1)).slice(0, c.threshold))
   step('Handing it to the relayer')
-  let v = await handIn(url, { chainId, safe: getAddress(safe), safeTx: toJson(tx), signatures: blob })
-  // followed for up to five minutes; one at a later nonce waits for the earlier ones
-  for (let i = 0; i < 100 && (v.status === 'sent' || (v.status === 'waiting' && Number(v.nonce) <= c.nonce)); i++) {
+  return follow(url, await handIn(url, { chainId, safe: getAddress(safe), safeTx: toJson(tx), signatures: blob }), c.nonce, step, signal)
+}
+
+/** Follows a transaction the relayer has for up to five minutes; one at a later nonce than `nonce`
+ * waits for the earlier ones. */
+async function follow(url: string, v: RelayedView, nonce: number, step: Step, signal?: AbortSignal): Promise<RelayedView> {
+  for (let i = 0; i < 100 && (v.status === 'sent' || (v.status === 'waiting' && Number(v.nonce) <= nonce)); i++) {
     if (signal?.aborted) break
     step(v.status === 'sent' ? `The relayer sent it${v.txHash ? ` (${v.txHash.slice(0, 10)}…)` : ''}: waiting for a block` : 'The relayer is sending it')
     await new Promise((ok) => setTimeout(ok, 3000))
     v = await relayedStatus(url, v.id)
   }
   return v
+}
+
+// --- a 1-of-1 Safe: signed and handed to the relayer at once ---
+
+/** A transaction this browser signed for a 1-of-1 Safe, kept before the relayer sees it: if the
+ * hand-in fails, it is handed in again as it is, never signed again. */
+interface Direct {
+  chainId: number
+  safe: Address
+  safeTx: SafeTxJson
+  signatures: Hex
+}
+const directKey = (hash: Hex) => `direct:${hash.toLowerCase()}`
+
+export interface Sent {
+  hash: Hex
+  nonce: number
+  slot: number
+  /** the relayer's view, or why the hand-in failed: the signed transaction is kept either way */
+  relay: RelayedView | null
+  handInError?: string
+}
+
+/** Signs a quoted transaction of a 1-of-1 Safe and hands it to the relayer, then follows it. */
+export async function adminSendTx(env: Env, dev: AdminDeviceRecord, chainId: number, safe: Address, tx: SafeTx, step: Step, signal?: AbortSignal): Promise<Sent> {
+  const p = await adminPrepare(env, dev, chainId, safe, tx, step)
+  if (p.state.threshold !== 1) throw new Refused(`This Safe needs ${p.state.threshold} owners’ signatures: propose it, and the other owners confirm it.`)
+  const { terms } = await relayerOf(env)
+  if (!paysRelayer(tx, terms.feeAccount)) throw new Refused('This transaction pays the relayer nothing: it wouldn’t send it.')
+  const s = await adminSign(env, dev, p, tx, step)
+  const d: Direct = { chainId, safe: getAddress(safe), safeTx: toJson(tx), signatures: pack([{ owner: getAddress(dev.owner), data: s.data, contract: true }]) }
+  await putSetting(env.db, directKey(p.hash), d)
+  const sent = { hash: p.hash, nonce: Number(tx.nonce), slot: s.slot }
+  try {
+    return { ...sent, relay: await handInDirect(env, p.hash, step, signal) }
+  } catch (e) {
+    return { ...sent, relay: null, handInError: e instanceof Error ? e.message : String(e) }
+  }
+}
+
+/** Hands a kept 1-of-1 transaction to the relayer (again), then follows it. */
+export async function handInDirect(env: Env, hash: Hex, step: Step, signal?: AbortSignal): Promise<RelayedView> {
+  const d = await setting<Direct | null>(env.db, directKey(hash))
+  if (!d) throw new Error('This browser keeps no such signed transaction.')
+  step('Handing it to the relayer')
+  const url = await relayerUrl(env.db)
+  return follow(url, await handIn(url, d), Number(d.safeTx.nonce), step, signal)
 }

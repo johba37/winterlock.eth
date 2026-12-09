@@ -44,3 +44,98 @@ export async function setUpBrowser(p: Page, baseURL: string, seed: string): Prom
   await expect(tid(p, 'admin-home')).toBeVisible({ timeout: 30_000 })
   return owner
 }
+
+// --- the admin key in this browser (screens/setup.tsx, BrowserKey) ---
+
+type Snap = (p: Page, name: string) => Promise<void>
+const noSnap: Snap = async () => {}
+
+/** The device record this browser keeps (IndexedDB, store 'device'). */
+export function deviceRecord(p: Page) {
+  return p.evaluate(
+    () =>
+      new Promise<any>((res) => {
+        const r = indexedDB.open('winterlock')
+        r.onsuccess = () => {
+          const g = r.result.transaction('device', 'readonly').objectStore('device').get('this')
+          g.onsuccess = () => res(g.result)
+        }
+      }),
+  )
+}
+
+/** A setting the app keeps (IndexedDB, store 'settings'). */
+export function settingOf(p: Page, key: string) {
+  return p.evaluate(
+    (k) =>
+      new Promise<any>((res) => {
+        const r = indexedDB.open('winterlock')
+        r.onsuccess = () => {
+          const g = r.result.transaction('settings', 'readonly').objectStore('settings').get(k)
+          g.onsuccess = () => res(g.result?.value)
+        }
+      }),
+    key,
+  )
+}
+
+/** Setup with the admin key in this browser, from 12 new words (a wrong word tried first): the
+ * words and the owner. */
+export async function newWords(p: Page, baseURL: string, snap: Snap = noSnap): Promise<{ words: string[]; owner: Address }> {
+  await p.goto(`${baseURL}/#/`)
+  await tid(p, 'go-setup').click()
+  await expect(tid(p, 'admin-browser-note')).toBeVisible()
+  await snap(p, '1-choose')
+  await tid(p, 'admin-browser').click()
+  await snap(p, '2-words-or-new')
+  await tid(p, 'browser-new').click()
+  await expect(tid(p, 'admin-words')).toBeVisible()
+  await snap(p, '3-words')
+  const words = (await tid(p, 'admin-words').getAttribute('data-value'))!.split(' ')
+  expect(words).toHaveLength(12)
+  await tid(p, 'admin-words-written').click()
+  const first = Number(await tid(p, 'check-word-0').getAttribute('data-position'))
+  await tid(p, 'check-word-0').fill(words[first - 1] === 'zoo' ? 'abandon' : 'zoo')
+  for (let i = 1; i < 3; i++) await tid(p, `check-word-${i}`).fill(words[Number(await tid(p, `check-word-${i}`).getAttribute('data-position')) - 1])
+  await tid(p, 'check-submit').click()
+  await expect(p.getByText(`Word ${first} doesn’t match your words.`)).toBeVisible()
+  await snap(p, '4-check-wrong')
+  await tid(p, 'check-word-0').fill(words[first - 1])
+  await tid(p, 'check-submit').click()
+  await expect(tid(p, 'owner-read')).toBeVisible({ timeout: 60_000 })
+  await snap(p, '5-owner')
+  return { words, owner: getAddress((await tid(p, 'owner-address').getAttribute('data-value'))!) }
+}
+
+/** Setup with the admin key in this browser, from 12 words the member has: the owner. */
+export async function haveWords(p: Page, baseURL: string, words: string[]): Promise<Address> {
+  await p.goto(`${baseURL}/#/`)
+  await tid(p, 'go-setup').click()
+  await tid(p, 'admin-browser').click()
+  await tid(p, 'browser-have').click()
+  await tid(p, 'admin-phrase-input').fill(words.join(' '))
+  await tid(p, 'admin-phrase-submit').click()
+  await expect(tid(p, 'owner-read')).toBeVisible({ timeout: 60_000 })
+  return getAddress((await tid(p, 'owner-address').getAttribute('data-value'))!)
+}
+
+/** The pairing, signed by the admin key in this browser. */
+export async function pairHere(p: Page, slot: number, snap: Snap = noSnap) {
+  await tid(p, 'key-next').click()
+  await expect(tid(p, 'browser-sign-panel')).toBeVisible({ timeout: 120_000 })
+  await expect(tid(p, 'browser-sign-panel')).toContainText(`slot ${slot} holds this browser’s key`)
+  await snap(p, `6-sign-slot-${slot}`)
+  await tid(p, 'browser-sign').click()
+  await expect(tid(p, 'admin-home')).toBeVisible({ timeout: 120_000 })
+  await expect(tid(p, 'admin-in-browser')).toBeVisible()
+  await snap(p, `7-home-slot-${slot}`)
+}
+
+/** The relayer this browser uses. */
+export async function useRelayer(p: Page, baseURL: string, url: string) {
+  await p.goto(`${baseURL}/#/settings`)
+  await tid(p, 'relayer-edit').click()
+  await tid(p, 'relayer-input').fill(url)
+  await tid(p, 'relayer-save').click()
+  await expect(tid(p, 'relayer-url')).toHaveText(url)
+}

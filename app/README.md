@@ -76,12 +76,13 @@ WINTERLOCK_PYTHON=../signer/.venv/bin/python E2E_PORT=5291 npx playwright test e
 
 ```sh
 E2E_FORK_URL=https://ethereum-sepolia-rpc.publicnode.com E2E_PORT=5291 \
-npx playwright test e2e/admin-setup.spec.ts e2e/admin-board.spec.ts e2e/admin-join.spec.ts e2e/admin-sign.spec.ts e2e/admin-browser.spec.ts
+npx playwright test e2e/admin-setup.spec.ts e2e/admin-board.spec.ts e2e/admin-join.spec.ts e2e/admin-sign.spec.ts e2e/admin-browser.spec.ts e2e/admin-solo.spec.ts
 ```
 
 - `admin-setup`, `admin-board`: the setup with the phone example, and with the virtual board, as the admin device.
 - `admin-join`, `admin-sign`: a Safe joined through the relayer; transfers proposed, confirmed and sent through it.
 - `admin-browser`: the admin key in this browser. 12 new words, three of them checked; the pairing signed here; a 1-of-1 Safe joined and a transfer sent through the relayer; then the same words in a fresh browser give the same owner, and that browser pairs as slot 2. With `E2E_DIR`, screenshots of its screens at the side panel's size.
+- `admin-solo`: a member's own Safe (`src/lib/solo.ts`). The 1-of-1 Safe's address is known before it exists and checked against Safe's factory. It is funded at that address. The first transfer has the relayer create the Safe with the setup, quotes the transfer with that debt, and hands the signed transfer to the relayer at once, with no proposal at Safe's service. Then a second transfer, and the same words in a fresh browser joining the same Safe as slot 2.
 
 **With the virtual board, live on Sepolia** (as the live run above, from the same `.env`; stops past 0.03 ETH): `E2E_DIR=... WINTERLOCK_ENV_FILE=... npx playwright test e2e/live-board.spec.ts`. A Safe made by script whose ECDSA test owner adds the board's owner with threshold 2; the board and that owner each propose a transfer the other confirms.
 
@@ -109,7 +110,8 @@ npx playwright test e2e/live.spec.ts
 
 - `WINTERLOCK_ENV_FILE` needs `ALCHEMY_API_KEY` and `FRESH_EYES_GAS_KEY` (a funded Sepolia account). The run stops past 0.025 ETH.
 - `E2E_DIR` gets the run's state, the browser profiles, a throwaway phrase and test keys, and screenshots at phone and desktop sizes. Keep it out of the repository.
-- `e2e/admin-extension-live.spec.ts` runs the AdminOwner path live the same way, with the phone example as the admin device and `RELAYER_URL` naming the live relayer. The browser joins a fresh 1-of-1 Safe through the relayer, then proposes a transfer at Safe's service and hands it to the relayer. It also makes a 2-of-3 Safe of the same owner and two ECDSA keys. It stops past 0.02 ETH.
+- `e2e/admin-extension-live.spec.ts` runs the AdminOwner path live the same way, with the phone example as the admin device and `RELAYER_URL` naming the live relayer. The browser joins a fresh 1-of-1 Safe through the relayer, then signs a transfer and hands it to the relayer. It also makes a 2-of-3 Safe of the same owner and two ECDSA keys. It stops past 0.02 ETH.
+- `e2e/admin-solo-live.spec.ts`: a fresh browser from setup to a sent transfer with no screen of Safe's app, through `RELAYER_URL`. The admin key is in the browser, and the member's own Safe is funded at its address before it exists, then created by the first transfer's setup. It stops past 0.01 ETH.
 - The Python signer plays the Safe's other member. It reads `SAFE_API_KEY` from the same file; the app uses no key.
 
 ## Build
