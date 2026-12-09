@@ -28,8 +28,9 @@ fn h(b: &[u8]) -> String {
 
 // --- requests ---
 
-/// A request's QR text. `kind` is set, empty, update or new-words; the fields a kind doesn't use
-/// are ignored.
+/// A request's QR text. `kind` is set, empty, update, new-words or as-new-key (an update of the
+/// owner's admin key to the device's own key, which the device signs as the new key: a board's
+/// ADMIN_NEW_KEY); the fields a kind doesn't use are ignored.
 pub fn make_request(owner: &str, number: &str, kind: &str, slot: u8, verifier: &str, key: &str, reset: bool) -> R<String> {
     let owner = bytes::<20>(owner, "the owner")?;
     let number: u64 = number.trim().parse().map_err(|_| "the number: a whole number from 1".to_string())?;
@@ -40,6 +41,7 @@ pub fn make_request(owner: &str, number: &str, kind: &str, slot: u8, verifier: &
         "empty" => Ask::Op(Op::Set { slot, key: KeyRef::NONE }),
         "update" => Ask::Op(Op::Update { key: key_ref()?, reset }),
         "new-words" => Ask::UpdateToNewWords { reset },
+        "as-new-key" => Ask::AsNewKey { reset },
         _ => return Err(format!("no request of kind {kind}")),
     };
     let req = admin::Request { owner, number, ask };
@@ -181,7 +183,36 @@ pub fn answer_call(cbor: &[u8]) -> R<String> {
     ))
 }
 
-/// An answer's fields and what its signatures say, as JSON.
+/// The two halves of an update to another admin key joined into one answer (core
+/// `admin::join_update`): `current`, the current admin key's answer to the update, and `new`, the
+/// answer of the device that holds the new key (an update as the new key: a board's
+/// ADMIN_NEW_KEY, or a second admin key in the browser). As JSON: the owner, the operation's
+/// number and op, the current admin key that signed, the calldata of `update` for the owner (to
+/// send on every chain where the owner's counter is the number less one and its admin key is the
+/// signer), and the joined answer's CBOR, which [`describe`] and [`answer_call`] read as an update
+/// to new words.
+pub fn join_update(current: &[u8], new: &[u8]) -> R<String> {
+    let cur = admin::Response::from_cbor(current).map_err(|e| format!("the current key's half: {e}"))?;
+    let new = admin::Response::from_cbor(new).map_err(|e| format!("the new key's half: {e}"))?;
+    let joined = admin::join_update(&cur, &new).map_err(|e| e.to_string())?;
+    let Op::Update { key, reset } = joined.op else { unreachable!("join_update joins updates") };
+    let call = admin_owner::update_call(&key, reset, &joined.signature, joined.new_key_signature.as_deref().unwrap_or_default()).map_err(|e| e.to_string())?;
+    Ok(format!(
+        r#"{{"owner":"{}","number":"{}","op":{{"kind":"update","verifier":"{}","key":"{}","reset":{reset}}},"signer":{{"verifier":"{}","key":"{}"}},"call":"{}","answer":"{}"}}"#,
+        h(&joined.owner),
+        joined.number,
+        h(&key.verifier),
+        h(&key.key),
+        h(&joined.signer.verifier),
+        h(&joined.signer.key),
+        h(&call),
+        h(&joined.to_cbor())
+    ))
+}
+
+/// An answer's fields and what its signatures say, as JSON. `signerIsNewKey`: an update signed by
+/// the key it updates to, with no second signature: a device's half as the new key, or the current
+/// admin key keeping itself; only the first goes into [`join_update`].
 pub fn describe(cbor: &[u8]) -> R<String> {
     let resp = admin::Response::from_cbor(cbor).map_err(|e| e.to_string())?;
     let checked = admin::check(&resp).map_err(|e| e.to_string())?;
@@ -210,7 +241,8 @@ pub fn describe(cbor: &[u8]) -> R<String> {
         (Some(s), Some(ok)) => write!(j, r#""newKeySignature":{{"bytes":{},"valid":{ok}}},"#, s.len()).unwrap(),
         (None, Some(_)) => j.push_str(r#""newKeySignature":"missing","#),
     }
-    write!(j, r#""bytes":{}}}"#, cbor.len()).unwrap();
+    let signer_is_new_key = matches!(resp.op, Op::Update { key, .. } if key == resp.signer) && resp.new_key_signature.is_none();
+    write!(j, r#""signerIsNewKey":{signer_is_new_key},"bytes":{}}}"#, cbor.len()).unwrap();
     Ok(j)
 }
 
@@ -281,6 +313,12 @@ pub fn read_admin_key_cbor_js(cbor: &[u8]) -> Result<String, JsError> {
 #[wasm_bindgen(js_name = describeAnswer)]
 pub fn describe_js(cbor: &[u8]) -> Result<String, JsError> {
     js(describe(cbor))
+}
+
+/// Two answers' bytes, the current admin key's half and the new key's: one update, as [`join_update`].
+#[wasm_bindgen(js_name = joinUpdate)]
+pub fn join_update_js(current: &[u8], new: &[u8]) -> Result<String, JsError> {
+    js(join_update(current, new))
 }
 
 /// An answer's bytes: the call that applies it, as [`answer_call`].
@@ -484,5 +522,32 @@ mod tests {
         assert!(call.contains(&hex::encode0x(&want)), "{call}");
         // another kind of code is refused
         assert!(Collector::default().take("UR:WINTERLOCK-ADMIN-REQUEST/AEAE").is_err());
+    }
+
+    /// An update to a key held elsewhere, in two halves: the current admin key's, and the new key's
+    /// own as the new key (here a second key in this process, as a second browser key's), joined
+    /// into one answer and its call.
+    #[test]
+    fn two_halves_join() {
+        let current = admin::admin_key(&[0; 16]).unwrap();
+        let next = admin::admin_key(&[2; 16]).unwrap();
+        let owner = admin::admin_key_info(&current).unwrap().owner;
+        let nk = KeyRef::f(next.public_key());
+        let text = make_request(&h(&owner), "5", "as-new-key", 0, "", "", true).unwrap();
+        let req = admin::Request::from_cbor(&request_cbor(&text).unwrap()).unwrap();
+        assert_eq!(req.ask, Ask::AsNewKey { reset: true });
+        let half_new = admin::sign(&next, &req, None).unwrap().to_cbor();
+        assert!(describe(&half_new).unwrap().contains(r#""signerIsNewKey":true"#));
+        let up = admin::Request { owner, number: 5, ask: Ask::Op(Op::Update { key: nk, reset: true }) };
+        let half_cur = admin::sign(&current, &up, None).unwrap().to_cbor();
+        assert!(describe(&half_cur).unwrap().contains(r#""signerIsNewKey":false"#));
+        let j = join_update(&half_cur, &half_new).unwrap();
+        let both = admin::Response::from_cbor(&hex::decode(j.split(r#""answer":""#).nth(1).unwrap().trim_end_matches("\"}")).unwrap()).unwrap();
+        let want = admin_owner::update_call(&nk, true, &both.signature, both.new_key_signature.as_ref().unwrap()).unwrap();
+        assert!(j.contains(&format!(r#""number":"5""#)) && j.contains(&hex::encode0x(&want)), "{j}");
+        // the joined answer reads as an update to new words does: both signatures, its call the same
+        assert!(answer_call(&both.to_cbor()).unwrap().contains(&hex::encode0x(&want)));
+        // the halves the wrong way round, or one twice
+        assert!(join_update(&half_new, &half_cur).is_err() && join_update(&half_cur, &half_cur).is_err());
     }
 }

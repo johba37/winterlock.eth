@@ -29,10 +29,20 @@
 //!            kind 0, a slot setting: 2, 3, 4 (verifier and key zero for an empty slot)
 //!            kind 1, an update: 3, 4, 5
 //!            kind 2, an update to a key the admin device makes from new words (a request only): 5
+//!            kind 3, an update to the admin device's own key, signed by it as the new key (a
+//!                    request only): 5
 //! ```
 //!
 //! Addresses are byte strings of 20, keys of 32, numbers unsigned integers. An operation's number
 //! is the owner's counter plus one: from [`FIRST_NUMBER`] to [`LAST_NUMBER`].
+//!
+//! **Moving the admin key to a device** (`update` takes the current admin key's signature and the
+//! new key's): the online side asks the current admin key for `Op::Update { key: device's key }`
+//! ([`Ask::Op`]), and the device for the same update as the new key ([`Ask::AsNewKey`]); it learns
+//! the device's key from that answer. [`join_update`] checks the two halves and makes one answer
+//! of them, which [`crate::admin_owner::update_call`] turns into the call. A device that signs as the
+//! new key serves that owner from then on ([`device_serves`]): one owner per device's record of
+//! operations, for the life of its setup.
 
 use alloc::vec::Vec;
 
@@ -135,6 +145,22 @@ pub enum Ask {
     /// Make new words, and sign an update to their key (with `reset`) by the current admin key and
     /// by the new one.
     UpdateToNewWords { reset: bool },
+    /// Sign the update of the request's owner's admin key to this device's own key (with
+    /// `reset`), as the new key: the current admin key's half comes from where it lives. The
+    /// device then serves that owner ([`device_serves`]).
+    AsNewKey { reset: bool },
+}
+
+impl Ask {
+    /// The operation this ask signs on a device whose admin key is `own`: an update to new words
+    /// has no operation until the words are made.
+    pub fn op_for(&self, own: &KeyRef) -> Option<Op> {
+        match self {
+            Ask::Op(op) => Some(*op),
+            Ask::AsNewKey { reset } => Some(Op::Update { key: *own, reset: *reset }),
+            Ask::UpdateToNewWords { .. } => None,
+        }
+    }
 }
 
 /// A request from the online side: the owner, the admin counter's number, what to sign.
@@ -269,8 +295,92 @@ pub fn sign(admin: &leansphincs_f::Key, req: &Request, new_key: Option<&leansphi
             let n = new_key.ok_or(Error::Invalid("an update to new words needs the new words' key"))?;
             (Op::Update { key: KeyRef::f(n.public_key()), reset }, Some(n))
         }
+        Ask::AsNewKey { reset } => {
+            if owner_address(&signer)? == req.owner {
+                return Err(Error::Invalid(ALREADY_ADMIN));
+            }
+            (Op::Update { key: signer, reset }, None)
+        }
     };
     sign_with(admin, signer, req, op, new)
+}
+
+/// A request for another owner than the one the device serves.
+pub const OTHER_OWNER: &str = "this request is for another owner";
+/// An update to this device's key as the new key, for the owner this key already is the admin key of.
+pub const ALREADY_ADMIN: &str = "this device's key already is this owner's admin key";
+/// A device that has signed for the owner it was set up for doesn't become another's admin key.
+pub const SIGNED_FOR_OWN: &str = "this device has signed for its own owner; erase it and set it up with new words to become another owner's admin key";
+/// A device becomes another owner's admin key once per setup.
+pub const ADOPTED_ONCE: &str = "this device already became another owner's admin key; erase it and set it up with new words for another";
+
+/// The rules by which an admin device takes a request, so that every record in its log of signed
+/// operations (number, digest) belongs to one owner, for the life of its setup:
+///
+/// - The log's owner is the one the device adopted (it signed [`Ask::AsNewKey`] for it) once that
+///   is recorded, else the owner its own key makes ([`owner_address`]). Every request but an
+///   adoption must be for the log's owner: [`OTHER_OWNER`].
+/// - [`Ask::AsNewKey`] on a device that hasn't adopted an owner: for another owner than its own
+///   ([`ALREADY_ADMIN`]), and only with an empty log ([`SIGNED_FOR_OWN`]).
+/// - [`Ask::AsNewKey`] on a device that has: only for that owner and number, while the log is empty
+///   or holds only this operation (the same request again, after a cut before its answer); any
+///   other is [`ADOPTED_ONCE`].
+///
+/// The device records the adoption first, then the number, then signs: at every point each record
+/// in its log is the log's owner's. `adopted` is (owner, number) as the device recorded it; `log`
+/// its signed operations.
+pub fn device_serves(own: &KeyRef, adopted: Option<([u8; 20], u64)>, log: &[(u64, [u8; 32])], req: &Request) -> Result<(), Error> {
+    let mine = owner_address(own)?;
+    match (req.ask, adopted) {
+        (Ask::AsNewKey { .. }, None) => {
+            if req.owner == mine {
+                return Err(Error::Invalid(ALREADY_ADMIN));
+            }
+            if !log.is_empty() {
+                return Err(Error::Invalid(SIGNED_FOR_OWN));
+            }
+            Ok(())
+        }
+        (Ask::AsNewKey { reset }, Some((owner, number))) => {
+            let d = digest(&req.owner, req.number, &Op::Update { key: *own, reset });
+            let again = req.owner == owner && req.number == number && (log.is_empty() || log == [(number, d)]);
+            if again { Ok(()) } else { Err(Error::Invalid(ADOPTED_ONCE)) }
+        }
+        (_, adopted) => {
+            if req.owner != adopted.map_or(mine, |(o, _)| o) {
+                return Err(Error::Invalid(OTHER_OWNER));
+            }
+            Ok(())
+        }
+    }
+}
+
+/// The two halves of an update to another key, joined: `current`, the current admin key's answer
+/// to `Op::Update { key }`, and `new`, the answer of the device whose key is `key`
+/// ([`Ask::AsNewKey`]). Both must be for the same owner, number and operation, and both
+/// signatures must hold. The result is one answer with both signatures, as an update to new words
+/// gives: its owner, number and operation are the operation's, and
+/// [`crate::admin_owner::update_call`] makes its call.
+pub fn join_update(current: &Response, new: &Response) -> Result<Response, Error> {
+    let Op::Update { key, .. } = current.op else {
+        return Err(Error::Invalid("only an update has a new key's half"));
+    };
+    if (current.owner, current.number, current.op) != (new.owner, new.number, new.op) {
+        return Err(Error::Invalid("the two halves are for different owners, numbers or operations"));
+    }
+    if new.signer != key {
+        return Err(Error::Invalid("the new key's half isn't signed by the new key"));
+    }
+    if current.signer == key {
+        return Err(Error::Invalid("the update keeps the admin key: it has no new key's half"));
+    }
+    if !check(current)?.signature {
+        return Err(Error::Invalid("the current admin key's signature doesn't hold"));
+    }
+    if !check(new)?.signature {
+        return Err(Error::Invalid("the new key's signature doesn't hold"));
+    }
+    Ok(Response { new_key_signature: Some(new.signature.clone()), ..current.clone() })
 }
 
 fn sign_with(admin: &leansphincs_f::Key, signer: KeyRef, req: &Request, op: Op, new: Option<&leansphincs_f::Key>) -> Result<Response, Error> {
@@ -370,6 +480,7 @@ fn boolean(out: &mut Vec<u8>, k: u64, b: bool) {
 const KIND_SET: u64 = 0;
 const KIND_UPDATE: u64 = 1;
 const KIND_NEW_WORDS: u64 = 2;
+const KIND_AS_NEW_KEY: u64 = 3;
 
 fn op_map(out: &mut Vec<u8>, k: u64, ask: &Ask) {
     head(out, UINT, k);
@@ -391,6 +502,11 @@ fn op_map(out: &mut Vec<u8>, k: u64, ask: &Ask) {
         Ask::UpdateToNewWords { reset } => {
             head(out, MAP, 2);
             uint(out, 1, KIND_NEW_WORDS);
+            boolean(out, 5, *reset);
+        }
+        Ask::AsNewKey { reset } => {
+            head(out, MAP, 2);
+            uint(out, 1, KIND_AS_NEW_KEY);
             boolean(out, 5, *reset);
         }
     }
@@ -520,6 +636,10 @@ fn read_op(r: &mut Reader, request: bool) -> Result<Ask, Error> {
         (KIND_NEW_WORDS, 2) if request => {
             r.expect_key(5)?;
             Ok(Ask::UpdateToNewWords { reset: r.boolean()? })
+        }
+        (KIND_AS_NEW_KEY, 2) if request => {
+            r.expect_key(5)?;
+            Ok(Ask::AsNewKey { reset: r.boolean()? })
         }
         _ => Err(Error::Invalid("an operation of an unknown kind, or with other fields")),
     }
@@ -723,6 +843,8 @@ mod tests {
             Ask::Op(Op::Set { slot: 3, key: KeyRef::NONE }),
             Ask::Op(Op::Update { key: k, reset: false }),
             Ask::UpdateToNewWords { reset: true },
+            Ask::AsNewKey { reset: false },
+            Ask::AsNewKey { reset: true },
         ] {
             let req = Request { owner: OWNER, number: LAST_NUMBER, ask };
             assert_eq!(Request::from_cbor(&req.to_cbor()), Ok(req));
@@ -795,5 +917,91 @@ mod tests {
         // an update to a key held elsewhere: the admin key's half only, and the check says so
         let half = sign(&admin, &Request { owner: info.owner, number: 4, ask: Ask::Op(Op::Update { key: device, reset: false }) }, None).unwrap();
         assert_eq!(check(&half), Ok(Checked { signature: true, new_key: Some(false) }));
+    }
+
+    /// The request in bytes: kind 3 and the reset flag, nothing else; a response can't carry it
+    #[test]
+    fn as_new_key_in_bytes() {
+        let req = Request { owner: OWNER, number: 7, ask: Ask::AsNewKey { reset: true } };
+        let b = req.to_cbor();
+        assert_eq!(&b[b.len() - 6..], &[0x04, 0xa2, 0x01, 0x03, 0x05, 0xf5]);
+        assert_eq!(Request::from_cbor(&b), Ok(req));
+        // the same op map in a response's place doesn't parse
+        let resp = Response { owner: OWNER, number: 7, op: Op::Set { slot: 1, key: KeyRef::NONE }, signer: KeyRef::f([1; 32]), signature: alloc::vec![9; 8], new_key_signature: None };
+        let (mut set, mut as_new) = (Vec::new(), Vec::new());
+        op_map(&mut set, 4, &Ask::Op(resp.op));
+        op_map(&mut as_new, 4, &Ask::AsNewKey { reset: false });
+        let rb = resp.to_cbor();
+        let at = rb.windows(set.len()).position(|w| w == set).unwrap();
+        let swapped = [&rb[..at], &as_new[..], &rb[at + set.len()..]].concat();
+        assert!(Response::from_cbor(&rb).is_ok() && Response::from_cbor(&swapped).is_err());
+    }
+
+    /// Moving the admin key to another key, as #14 does it: the current admin key signs the update
+    /// to the device's key, the device signs it as the new key, and the two halves join into one
+    /// answer whose call AdminOwner takes (both keys in this process here, as two browsers').
+    #[test]
+    fn the_new_keys_half_and_the_join() {
+        let current = admin_key(&[0; 16]).unwrap();
+        let device = admin_key(&[9; 16]).unwrap();
+        let (cur, dev) = (KeyRef::f(current.public_key()), KeyRef::f(device.public_key()));
+        let owner = owner_address(&cur).unwrap();
+        for reset in [false, true] {
+            let half_new = sign(&device, &Request { owner, number: 5, ask: Ask::AsNewKey { reset } }, None).unwrap();
+            assert_eq!((half_new.op, half_new.signer, half_new.new_key_signature.as_ref()), (Op::Update { key: dev, reset }, dev, None));
+            assert_eq!(check(&half_new), Ok(Checked { signature: true, new_key: None }));
+            let half_cur = sign(&current, &Request { owner, number: 5, ask: Ask::Op(Op::Update { key: dev, reset }) }, None).unwrap();
+            assert_eq!(check(&half_cur), Ok(Checked { signature: true, new_key: Some(false) }));
+            let joined = join_update(&half_cur, &half_new).unwrap();
+            assert_eq!((joined.owner, joined.number, joined.op, joined.signer), (owner, 5, Op::Update { key: dev, reset }, cur));
+            assert_eq!(check(&joined), Ok(Checked { signature: true, new_key: Some(true) }));
+            assert_eq!(Response::from_cbor(&joined.to_cbor()), Ok(joined.clone()));
+            let call = crate::admin_owner::update_call(&dev, reset, &joined.signature, joined.new_key_signature.as_ref().unwrap()).unwrap();
+            assert_eq!(&call[..4], &crate::keccak::keccak256(b"update(address,bytes32,bool,bytes,bytes)")[..4]);
+            // halves that don't match, in the wrong places, or with a bad signature
+            assert!(join_update(&half_new, &half_cur).is_err());
+            assert!(join_update(&half_cur, &Response { number: 6, ..half_new.clone() }).is_err());
+            assert!(join_update(&half_cur, &Response { owner: [2; 20], ..half_new.clone() }).is_err());
+            let mut bad = half_new.clone();
+            bad.signature[40] ^= 1;
+            assert!(join_update(&half_cur, &bad).is_err());
+            let mut bad = half_cur.clone();
+            bad.signature[40] ^= 1;
+            assert!(join_update(&bad, &half_new).is_err());
+        }
+        // a key doesn't sign as the new key for the owner it already is the admin key of
+        assert_eq!(sign(&current, &Request { owner, number: 5, ask: Ask::AsNewKey { reset: false } }, None), Err(Error::Invalid(ALREADY_ADMIN)));
+        // a keep-key update has no new key's half to join
+        let keep = sign(&current, &Request { owner, number: 5, ask: Ask::Op(Op::Update { key: cur, reset: true }) }, None).unwrap();
+        assert!(join_update(&keep, &keep).is_err());
+    }
+
+    /// One owner per device's log, for the life of its setup
+    #[test]
+    fn whom_a_device_serves() {
+        let own = KeyRef::f([0x42; 32]);
+        let mine = owner_address(&own).unwrap();
+        let other = [0x77; 20];
+        let set = |owner: [u8; 20], number: u64| Request { owner, number, ask: Ask::Op(Op::Set { slot: 1, key: KeyRef::f([1; 32]) }) };
+        let adopt = |owner: [u8; 20], number: u64| Request { owner, number, ask: Ask::AsNewKey { reset: false } };
+        let d = |owner: [u8; 20], number: u64| digest(&owner, number, &Op::Update { key: own, reset: false });
+        let refused = |r: Result<(), Error>, why: &'static str| assert_eq!(r, Err(Error::Invalid(why)));
+        // before an adoption: its own owner's requests; an adoption of another owner, with an empty log
+        assert_eq!(device_serves(&own, None, &[], &set(mine, 1)), Ok(()));
+        refused(device_serves(&own, None, &[], &set(other, 1)), OTHER_OWNER);
+        assert_eq!(device_serves(&own, None, &[], &adopt(other, 4)), Ok(()));
+        refused(device_serves(&own, None, &[], &adopt(mine, 4)), ALREADY_ADMIN);
+        refused(device_serves(&own, None, &[(1, [3; 32])], &adopt(other, 4)), SIGNED_FOR_OWN);
+        // adopted: the adopted owner's requests only, and the same adoption again while nothing else is recorded
+        let a = Some((other, 4));
+        assert_eq!(device_serves(&own, a, &[], &set(other, 5)), Ok(()));
+        refused(device_serves(&own, a, &[], &set(mine, 1)), OTHER_OWNER);
+        assert_eq!(device_serves(&own, a, &[], &adopt(other, 4)), Ok(()));
+        assert_eq!(device_serves(&own, a, &[(4, d(other, 4))], &adopt(other, 4)), Ok(()));
+        refused(device_serves(&own, a, &[(4, d(other, 4)), (5, [1; 32])], &adopt(other, 4)), ADOPTED_ONCE);
+        refused(device_serves(&own, a, &[(4, [1; 32])], &adopt(other, 4)), ADOPTED_ONCE);
+        refused(device_serves(&own, a, &[], &adopt(other, 5)), ADOPTED_ONCE);
+        refused(device_serves(&own, a, &[], &adopt([0x55; 20], 4)), ADOPTED_ONCE);
+        refused(device_serves(&own, a, &[], &adopt(mine, 4)), ADOPTED_ONCE);
     }
 }
