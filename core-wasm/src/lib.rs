@@ -104,6 +104,21 @@ pub fn phrase_to_seed(text: &str) -> Result<Vec<u8>, JsError> {
     phrase::to_seed(text).map(|s| s.to_vec()).map_err(js)
 }
 
+/// The 12 words of a 16-byte seed (an admin key's phrase), separated by single spaces.
+#[wasm_bindgen]
+pub fn phrase_12_of_seed(seed: &[u8]) -> Result<String, JsError> {
+    let mut s = arr::<16>(seed, "seed")?;
+    let words = phrase::to_phrase_12(&s).join(" ");
+    wipe(&mut s);
+    Ok(words)
+}
+
+/// The 16-byte seed a 12-word phrase encodes, as typed (forgiving as phrase_to_seed is).
+#[wasm_bindgen]
+pub fn phrase_12_to_seed(text: &str) -> Result<Vec<u8>, JsError> {
+    phrase::to_seed_12(text).map(|s| s.to_vec()).map_err(js)
+}
+
 /// The word of the list a typed token means, if one.
 #[wasm_bindgen]
 pub fn phrase_word(token: &str) -> Option<String> {
@@ -735,6 +750,38 @@ pub fn admin_slot_state(word: &[u8], key_word: &[u8]) -> Result<Option<Vec<u8>>,
 pub fn admin_tree_word(word: &[u8]) -> Result<Option<Vec<u8>>, JsError> {
     Ok(admin_owner::TreeWord::parse(&arr(word, "word")?)
         .map(|t| [&t.root[..], &t.setting.to_be_bytes(), &t.start.to_be_bytes(), &t.height.to_be_bytes()].concat()))
+}
+
+/// An admin key held in this browser: AdminOwner's admin key of a 12-word phrase's seed (ERC-8499's
+/// root, its leanSphincs-f key), as the phone and the board derive it. It gives the setup payload
+/// and signs admin requests as they do, so the app reads both as it reads theirs.
+#[wasm_bindgen]
+pub struct AdminKey {
+    key: leansphincs_f::Key,
+}
+
+#[wasm_bindgen]
+impl AdminKey {
+    /// The admin key of a 12-word phrase's 16-byte seed.
+    pub fn from_seed(seed: &[u8]) -> Result<AdminKey, JsError> {
+        let mut s = arr::<16>(seed, "seed")?;
+        let key = admin::admin_key(&s).map_err(js);
+        wipe(&mut s);
+        Ok(AdminKey { key: key? })
+    }
+
+    /// The setup payload (CBOR): the admin key and the owner it gives, as the phone's setup code
+    /// and the board's ADMIN_INFO carry it.
+    pub fn info(&self) -> Result<Vec<u8>, JsError> {
+        Ok(admin::admin_key_info(&self.key).map_err(js)?.to_cbor())
+    }
+
+    /// Signs an admin request (CBOR) and returns the answer (CBOR), as the phone and the board do:
+    /// every signature is checked before it is returned. An update to new words is refused here.
+    pub fn sign(&self, request: &[u8]) -> Result<Vec<u8>, JsError> {
+        let req = admin::Request::from_cbor(request).map_err(js)?;
+        Ok(admin::sign(&self.key, &req, None).map_err(js)?.to_cbor())
+    }
 }
 
 /// AdminOwner's code and the leanSphincs-f key verifier, 20 bytes each, the same on every chain.

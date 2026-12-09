@@ -62,9 +62,14 @@ export function AdminHome() {
       <Panel title="Your owner">
         <OwnerAddress address={dev.owner} />
         <p class="muted small">
-          This browser’s key is in slot {dev.slot}, put there by operation {dev.setting}. Your admin key is on your {dev.adminDevice === 'phone' ? 'phone' : 'board'}. The app keeps {answered} signed admin operation{answered === 1 ? '' : 's'}.
+          This browser’s key is in slot {dev.slot}, put there by operation {dev.setting}. Your admin key is {dev.adminDevice === 'browser' ? 'in this browser too' : `on your ${dev.adminDevice === 'phone' ? 'phone' : 'board'}`}. The app keeps {answered} signed admin operation{answered === 1 ? '' : 's'}.
         </p>
       </Panel>
+      {dev.adminDevice === 'browser' && (
+        <Panel tone="warn" testid="admin-in-browser">
+          <p>Your admin key and this browser’s key are in one place: anything that takes over this browser controls your owner. Keep small amounts here. Your 12 words are the way back; removing the extension deletes both keys.</p>
+        </Panel>
+      )}
       {rows.map((r) => (
         <ChainStatus key={r.chain.id} row={r} dev={dev} list={list} />
       ))}

@@ -1,20 +1,24 @@
 // Setting up this browser under an AdminOwner (the design "Owner state machine"): the admin key
-// lives on an admin device (an offline phone, later the board); this browser makes its own device
-// key, and the admin key puts it into one of the owner's slots. Three screens:
+// lives on an admin device (an offline phone or the board), or in this browser to try Winterlock
+// without one; this browser makes its own device key, and the admin key puts it into one of the
+// owner's slots. Three screens:
 //
 //   /setup        where the admin key is
-//   /setup/key    the admin device's setup code read: the admin key and the owner, whose first and
-//                 last 8 characters the member notes
+//   /setup/key    the admin key read: the admin device's setup code, or in this browser 12 words
+//                 made and checked, or entered; and the owner, whose first and last 8 characters
+//                 the member notes
 //   /setup/pair   this browser's device key, the request that a slot holds it, and the admin
-//                 device's answer read and checked; then this browser is set up
+//                 device's answer read and checked (in this browser: signed here after its own
+//                 screen, and read as the board's answer is); then this browser is set up
 //
 // Until the answer is in, the setup's state is kept in settings ('adminSetup'); the operation itself
 // goes into the owner's list (db.ts, ops) before its request is shown, and keeps its number.
 
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { bytesToHex, getAddress, hexToBytes } from 'viem'
 import { useApp } from '../app'
 import { ADMIN_LEVEL } from '../board/client'
+import { type MemberSession, memberSession } from '../core/client'
 import { choosePort, serialSupported } from '../board/serial'
 import { link, useLink } from '../board/link'
 import { type AnswerCall, type AnswerRead, type AnswerReader as Reader, AnswerReader, addressParts, answers, boardAnswer, readAdminKey, requestCbor, requestText } from '../lib/admin'
@@ -32,6 +36,8 @@ interface PendingSetup {
   adminDevice: AdminDevice
   firstAdmin?: KeyRef
   owner?: Hex
+  /** with the admin key in this browser: its 12 words' seed */
+  adminSeed?: Hex
   device?: { seed: Hex; publicKey: Hex; keptLeaves: Hex }
   /** the pairing operation, once planned: its number and slot, and the admin key that must sign it */
   number?: number
@@ -70,7 +76,7 @@ export function ChooseAdminDevice() {
         <p>
           <strong>Your 12 words give one admin key.</strong> It only manages keys: it puts this browser’s key into your owner and can take it out again. It never signs for your Safe.
         </p>
-        <p class="muted small">Keep it on a device that stays offline. This browser makes its own key and never sees your words.</p>
+        <p class="muted small">Keep it on a device that stays offline: then it can take this browser’s key out again if this browser is lost or taken over. With a phone or the board, this browser makes its own key and never sees your words.</p>
       </Panel>
       <div class="actions">
         <button type="button" data-testid="admin-phone" onClick={() => choose('phone')}>
@@ -79,9 +85,15 @@ export function ChooseAdminDevice() {
         <button type="button" class="secondary" data-testid="admin-board" onClick={() => choose('board')}>
           The Winterlock board, over USB
         </button>
+        <button type="button" class="secondary" data-testid="admin-browser" onClick={() => choose('browser')}>
+          In this browser, to try Winterlock
+        </button>
       </div>
       <p class="muted small">
         The phone and this browser talk through QR codes: one code to the phone, an animated code back. The board talks over its USB cable and needs firmware 0.2.0 or newer. It keeps nothing but your 12 words, and shows each operation before it signs.
+      </p>
+      <p class="muted small" data-testid="admin-browser-note">
+        In this browser, your admin key and this browser’s key are in one place. Anything that takes over this browser can spend from your Safes, and can also replace your admin key, which locks your words out. Use it to try Winterlock with small amounts. Your 12 words are the way back if this browser’s data is lost.
       </p>
     </Screen>
   )
@@ -91,7 +103,7 @@ export function ChooseAdminDevice() {
 
 export function ReadAdminKey() {
   const { env } = useApp()
-  const [read, setRead] = useState<{ firstAdmin: KeyRef; owner: Hex } | null>(null)
+  const [read, setRead] = useState<{ firstAdmin: KeyRef; owner: Hex; adminSeed?: Hex } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -115,13 +127,14 @@ export function ReadAdminKey() {
   }, [])
 
   async function next() {
-    await putSetting(env.db, PENDING, { adminDevice: device ?? 'phone', firstAdmin: read!.firstAdmin, owner: read!.owner } satisfies PendingSetup)
+    await putSetting(env.db, PENDING, { adminDevice: device ?? 'phone', firstAdmin: read!.firstAdmin, owner: read!.owner, adminSeed: read!.adminSeed } satisfies PendingSetup)
     go('/setup/pair')
   }
 
   return (
-    <Screen title="Read your admin key" back="/setup" testid="setup-key">
+    <Screen title={device === 'browser' ? 'Your admin key' : 'Read your admin key'} back="/setup" testid="setup-key">
       {!read && device === 'board' && <BoardKey onRead={setRead} />}
+      {!read && device === 'browser' && <BrowserKey onRead={setRead} />}
       {!read && device === 'phone' ? (
         <>
           <Panel>
@@ -135,7 +148,7 @@ export function ReadAdminKey() {
           <Panel title="Your owner" tone="ok" testid="owner-read">
             <OwnerAddress address={read.owner} />
             <p>
-              <strong>Write down the first 8 and the last 8 characters</strong> in bold. The {device === 'board' ? 'board' : 'phone'} shows the same. When your Safe’s other owners add your owner, compare these 16 characters with the address their wallet shows.
+              <strong>Write down the first 8 and the last 8 characters</strong> in bold.{device === 'browser' ? '' : ` The ${device === 'board' ? 'board' : 'phone'} shows the same.`} When your Safe’s other owners add your owner, compare these 16 characters with the address their wallet shows.
             </p>
             <p class="muted small">The same address on every chain: it follows from your words alone.</p>
           </Panel>
@@ -152,6 +165,179 @@ export function ReadAdminKey() {
         </>
       )}
     </Screen>
+  )
+}
+
+/** Three positions of 12, for the check of a written copy. */
+function randomPositions12(): number[] {
+  const out = new Set<number>()
+  const r = new Uint32Array(1)
+  while (out.size < 3) {
+    crypto.getRandomValues(r)
+    out.add((r[0] % 12) + 1)
+  }
+  return [...out].sort((a, b) => a - b)
+}
+
+/** The admin key in this browser: 12 new words, shown once and three of them checked, or the 12
+ * words of an owner this member has; then the admin key, read as the board's setup payload is. The
+ * words live in a member session (a worker of their own), which ends when this screen does. */
+function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSeed: Hex }): void }) {
+  const [stage, setStage] = useState<'choose' | 'show' | 'check' | 'enter'>('choose')
+  const [words, setWords] = useState<string[]>([])
+  const [positions, setPositions] = useState<number[]>([])
+  const [answers, setAnswers] = useState<string[]>(['', '', ''])
+  const [text, setText] = useState('')
+  const [wrong, setWrong] = useState<string | null>(null)
+  const session = useRef<MemberSession | null>(null)
+  const act = useAction()
+  useEffect(() => () => session.current?.end(), [])
+
+  function fresh() {
+    session.current?.end()
+    session.current = memberSession()
+    return session.current
+  }
+  async function makeWords() {
+    await persist()
+    const ws = await act.run(() => fresh().call<string[]>('newAdminPhrase'))
+    if (ws) {
+      setWords(ws)
+      setStage('show')
+    }
+  }
+  function hide() {
+    setPositions(randomPositions12())
+    setAnswers(['', '', ''])
+    setWrong(null)
+    setStage('check')
+  }
+  async function done() {
+    const r = await act.run(async (step) => {
+      const s = session.current!
+      step('Making your admin key from your words')
+      const k = await readAdminKey(await s.call<Uint8Array>('adminInfo'))
+      if (!k.ownerMatches) throw new Error('The owner doesn’t follow from this admin key: don’t use it.')
+      const seed = bytesToHex(await s.call<Uint8Array>('adminSeed')) as Hex
+      return { firstAdmin: { verifier: k.verifier, key: k.key }, owner: getAddress(k.owner) as Hex, adminSeed: seed }
+    })
+    session.current?.end()
+    session.current = null
+    setWords([])
+    if (r) props.onRead(r)
+  }
+  async function check(e: Event) {
+    e.preventDefault()
+    const s = session.current!
+    for (let i = 0; i < 3; i++) {
+      if (!(await s.call<boolean>('checkWord', { position: positions[i], answer: answers[i] }))) {
+        setWrong(`Word ${positions[i]} doesn’t match your words. Check your written copy.`)
+        return
+      }
+    }
+    await done()
+  }
+  async function enter(e: Event) {
+    e.preventDefault()
+    setWrong(null)
+    await persist()
+    try {
+      await fresh().call('fromAdminPhrase', { text })
+    } catch (err) {
+      setWrong(`Those aren’t 12 words of an admin key: ${short(err)}`)
+      return
+    }
+    setText('')
+    await done()
+  }
+
+  if (act.busy) return <Progress step={act.step} started={act.started} />
+  if (stage === 'show')
+    return (
+      <>
+        <Panel tone="warn">
+          <p>Write these 12 words down, in order, on paper. You’ll need three of them in a moment. They are the only way back to your owner if this browser’s data is lost.</p>
+          <ol class="words" data-testid="admin-words" data-value={words.join(' ')}>
+            {words.map((w, i) => (
+              <li key={i}>{w}</li>
+            ))}
+          </ol>
+        </Panel>
+        <div class="actions">
+          <button type="button" data-testid="admin-words-written" onClick={hide}>
+            I wrote them down: hide them
+          </button>
+        </div>
+      </>
+    )
+  if (stage === 'check')
+    return (
+      <form class="panel" onSubmit={check} data-testid="admin-words-check">
+        <p>The words are hidden. Type these from your written copy.</p>
+        {positions.map((p, i) => (
+          <label key={p}>
+            Word {p}
+            <input
+              data-testid={`check-word-${i}`}
+              data-position={p}
+              autocomplete="off"
+              autocapitalize="none"
+              spellcheck={false}
+              value={answers[i]}
+              onInput={(e) => {
+                const a = [...answers]
+                a[i] = (e.target as HTMLInputElement).value
+                setAnswers(a)
+              }}
+            />
+          </label>
+        ))}
+        <ErrorLine error={wrong ?? act.error} />
+        <div class="actions row">
+          <button type="submit" data-testid="check-submit">
+            Check
+          </button>
+          {wrong && (
+            <button type="button" class="secondary" onClick={() => setStage('show')}>
+              Show the words again
+            </button>
+          )}
+        </div>
+      </form>
+    )
+  if (stage === 'enter')
+    return (
+      <form class="panel" onSubmit={enter}>
+        <label>
+          Your 12 words
+          <textarea data-testid="admin-phrase-input" rows={3} autocomplete="off" autocapitalize="none" spellcheck={false} value={text} onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} />
+        </label>
+        <ErrorLine error={wrong ?? act.error} />
+        <div class="actions row">
+          <button type="submit" data-testid="admin-phrase-submit" disabled={!text.trim()}>
+            Use these words
+          </button>
+          <button type="button" class="secondary" onClick={() => setStage('choose')}>
+            Back
+          </button>
+        </div>
+      </form>
+    )
+  return (
+    <>
+      <Panel>
+        <p>Your admin key comes from 12 words. Make new ones, or enter the 12 words of an owner you have: then this browser pairs as one more of its devices.</p>
+      </Panel>
+      <ErrorLine error={act.error} />
+      <div class="actions">
+        <button type="button" data-testid="browser-new" onClick={makeWords}>
+          Make my 12 words
+        </button>
+        <button type="button" class="secondary" data-testid="browser-have" onClick={() => setStage('enter')}>
+          I have my 12 words
+        </button>
+      </div>
+    </>
   )
 }
 
@@ -347,6 +533,7 @@ export function PairDevice() {
       owner: p!.owner!,
       firstAdmin: p!.firstAdmin!,
       adminDevice: p!.adminDevice,
+      ...(p!.adminDevice === 'browser' ? { adminSeed: p!.adminSeed } : {}),
       seed: p!.device!.seed,
       publicKey: p!.device!.publicKey,
       keptLeaves: p!.device!.keptLeaves,
@@ -360,6 +547,24 @@ export function PairDevice() {
     go('/')
   }
 
+  const here = useAction()
+  /** The admin key in this browser signs the request, in a member session that ends at once; its
+   * answer is read and checked as the board's is. */
+  async function signHere() {
+    await here.run(async (step) => {
+      if (!p!.adminSeed) throw new Error('This setup has no admin key in this browser: start it again.')
+      step('Signing with your admin key')
+      const s = memberSession()
+      let cbor: Uint8Array
+      try {
+        await s.call('fromAdminSeed', { seed: hexToBytes(p!.adminSeed) })
+        cbor = await s.call<Uint8Array>('adminSign', { request: await requestCbor(op!.request) })
+      } finally {
+        s.end()
+      }
+      await finish(await boardAnswer(cbor))
+    })
+  }
   const board = useAction()
   async function signOnBoard() {
     await board.run(async (step, signal) => {
@@ -388,6 +593,21 @@ export function PairDevice() {
           ) : (
             <button type="button" data-testid="board-sign" onClick={signOnBoard}>
               Sign it on the board
+            </button>
+          )}
+        </Panel>
+      )}
+      {p && op && p.adminDevice === 'browser' && (
+        <Panel title={`Operation ${op.number}: slot ${p.slot} holds this browser’s key`} testid="browser-sign-panel">
+          <p>Your admin key in this browser signs this operation, and nothing else: it puts this browser’s key into slot {p.slot} of your owner:</p>
+          <OwnerAddress address={p.owner!} testid="browser-sign-owner" />
+          <p class="muted small">An admin operation counts on every chain where your owner is; this one has number {op.number}.</p>
+          <ErrorLine error={here.error} />
+          {here.busy ? (
+            <Progress step={here.step} started={here.started} />
+          ) : (
+            <button type="button" data-testid="browser-sign" onClick={signHere}>
+              Sign it with my admin key
             </button>
           )}
         </Panel>
