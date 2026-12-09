@@ -23,14 +23,14 @@ Proved here, about the log these rules build (`Built`):
 
 namespace Keylog
 
-/-- Keys per nonce (owner.rs `SLOTS`). -/
+/-- Keys per nonce (keylog.rs `SLOTS`). -/
 def SLOTS : Nat := 2
 
-/-- The nonces a tree of `height` covers (owner.rs `capacity`). -/
+/-- The nonces a tree of `height` covers (keylog.rs `capacity`). -/
 def capacity (height : Nat) : Option Nat :=
   if height = 0 ∨ 64 < height then none else some (2 ^ (height - 1))
 
-/-- The index of the key for `slot` at `nonce`, in a tree whose first nonce is `start` (owner.rs `key_index`):
+/-- The index of the key for `slot` at `nonce`, in a tree whose first nonce is `start` (keylog.rs `key_index`):
 `(nonce - start) * 2 + slot`, for a nonce the tree covers and a slot below 2. -/
 def keyIndex (nonce start slot height : Nat) : Option Nat :=
   if SLOTS ≤ slot then none else
