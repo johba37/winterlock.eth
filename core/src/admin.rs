@@ -38,7 +38,6 @@ use alloc::vec::Vec;
 
 use crate::Error;
 use crate::abi::{create2, word_address, word_u64};
-use crate::combined;
 use crate::hex::h32;
 use crate::keccak::{keccak256, keccak256_parts};
 use crate::leansphincs_f;
@@ -51,8 +50,10 @@ pub const UPDATE_DOMAIN: [u8; 32] = h32("063e6325ca3bcc3aa2243aab7d437c235d02f69
 pub const VERSION: u64 = 1;
 /// The owner's device slots: 1 to 3.
 pub const SLOTS: u8 = 3;
-/// The verifier of a leanSphincs-f key: LeanSphincsFVerifier, the same on every chain.
-pub const VERIFIER_F: [u8; 20] = combined::KEY_VERIFIER_F;
+/// The verifier of a leanSphincs-f key: LeanSphincsFVerifier, the same on every chain: CREATE2 by
+/// [`DEPLOYER`] with salt keccak256("Winterlock.leansphincs-f-verifier.v1") and its pinned creation
+/// code (tests/admin_owner.rs, `the_key_verifier`).
+pub const VERIFIER_F: [u8; 20] = crate::hex::h20("065259C4799A415065184B1e4d622517859A2adf");
 /// An owner's first operation: the counter starts at 0, and each operation is signed for the
 /// counter plus one.
 pub const FIRST_NUMBER: u64 = 1;

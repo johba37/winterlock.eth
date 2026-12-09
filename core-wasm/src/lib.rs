@@ -8,22 +8,22 @@
 //!    key would sign the hash: the use to record.
 //! 2. The app writes that use to IndexedDB (a strict-durability transaction, completed), under a
 //!    Web Lock for the device.
-//! 3. [`sign_transaction`] gets the uses read back from IndexedDB, now including the new one, and
+//! 3. [`admin_sign_transaction`] gets the uses read back from IndexedDB, now including the new one, and
 //!    runs the core's `keylog::record` over a store that can't append. It finds the use already
 //!    recorded and returns the core's `Recorded`, which is the only thing that signs. If the use
 //!    isn't in what was read back, the append fails and nothing is signed.
 //!
-//! Keys follow ERC-8499 (`derive::erc8499`): a phrase's seed (its BIP-39 entropy) gives the phrase
-//! root, from which come the member key and the gas key; a device's 32 random bytes give its random
-//! root, from which come its device key and its trees. The earlier derivation (`derive`'s own
-//! functions, the app's builds up to 494703c) isn't reachable from here.
+//! Keys follow ERC-8499 (`derive::erc8499`): a 12-word phrase's seed gives the admin key
+//! ([`AdminKey`]); a device's 32 random bytes give its random root, from which come its device key
+//! and its trees. The earlier derivation (`derive`'s own functions, the app's builds up to 494703c)
+//! isn't reachable from here.
 //!
-//! Owners and keys: a member's owner is a combined owner (CombinedOwner, `combined`). Its main key
-//! is the phrase's key, device 0; devices 1 to 3 hold device keys that the main key certifies, and
-//! each device's trees of one-time keys sign transactions. Every key here is of the key type
-//! leanSphincs-f (D16, `winterlock.eth/leanSPHINCS-f-keccak/b13`), checked on-chain by the
-//! leanSphincs-f key verifier LeanSphincsFVerifier (`combined::KEY_VERIFIER_F`). The earlier owners
-//! (WinterlockOwner v2, the standard owner) and the leanSphincs key type aren't reachable from here.
+//! Owners and keys: a member's owner is an AdminOwner (`admin`, `admin_owner`). Its admin key sets
+//! the device slots 1 to 3; a device's key in a slot enrolls trees of one-time keys, which sign
+//! transactions. Every key here is of the key type leanSphincs-f (D16,
+//! `winterlock.eth/leanSPHINCS-f-keccak/b13`), checked on-chain by the leanSphincs-f key verifier
+//! LeanSphincsFVerifier (`admin::VERIFIER_F`). The earlier owners (WinterlockOwner v2, the standard
+//! owner, the combined owner) and the leanSphincs key type aren't reachable from here.
 //!
 //! Secrets: wrappers zero their own copies of seeds and roots when dropped. The core's leanSphincs key keeps
 //! its own copy, which this crate can't reach; the app holds the member key only in a worker it
@@ -32,13 +32,13 @@
 #![forbid(unsafe_code)]
 
 use wasm_bindgen::prelude::*;
-use winterlock_core::derive::{self, TreePlace, erc8499};
+use winterlock_core::derive::{self, erc8499};
 use winterlock_core::keylog::{self, KeyLogStore, KeyUse, TreeRef};
 use winterlock_core::leansphincs::Node;
 use winterlock_core::safe::{Operation, SafeTx};
 use winterlock_core::stateless::{self, KeyType, Signer};
 use winterlock_core::admin::KeyRef;
-use winterlock_core::{U256, admin, admin_owner, combined, keccak, leansphincs_f, owner, phrase, safe, wots};
+use winterlock_core::{U256, admin, admin_owner, keccak, leansphincs_f, phrase, safe, wots};
 
 fn js(e: impl core::fmt::Display) -> JsError {
     JsError::new(&e.to_string())
@@ -74,16 +74,6 @@ fn stateless_seed(mut root: erc8499::Root) -> Result<[u8; 32], JsError> {
     let k = erc8499::stateless_f_key_seed(&root);
     wipe(&mut root);
     k.map_err(js)
-}
-
-/// A tree's secret seed from its device's random bytes: its ERC-8499 context is the place's digest
-/// under the combined owner's domain.
-fn tree_secret(device_seed: &[u8], at: &TreePlace, height: u32, salt: &[u8]) -> Result<[u8; 32], JsError> {
-    let salt = arr::<32>(salt, "salt")?;
-    let mut root = device_root(device_seed)?;
-    let sk = erc8499::tree_secret_seed_in(&root, &combined::tree_place_digest(at), height, &salt).map_err(js);
-    wipe(&mut root);
-    sk
 }
 
 // --- phrase ---
@@ -135,12 +125,6 @@ pub fn phrase_matches(words: &str, position: usize, answer: &str) -> bool {
     phrase::matches(&ws, position, answer)
 }
 
-/// The pairing check code: five words for (owner, device, key).
-#[wasm_bindgen]
-pub fn check_code(owner_addr: &[u8], device: u8, key: &[u8]) -> Result<String, JsError> {
-    Ok(phrase::check_code_text(&arr(owner_addr, "owner")?, device, &arr(key, "key")?))
-}
-
 // --- keys ---
 
 /// The gas account's private key for a phrase's seed (refused if zero or not below n).
@@ -173,11 +157,6 @@ impl KeyBuilder {
     fn with_seed(key_seed: [u8; 32]) -> Result<KeyBuilder, JsError> {
         let plan = leansphincs_f::plan(&key_seed, derive::STATELESS_F_B, leansphincs_f::DEFAULT_KEPT_LEVEL).map_err(js)?;
         Ok(KeyBuilder { seed: key_seed, plan, nodes: vec![[0u8; 16]; plan.count as usize], done: 0 })
-    }
-
-    /// The main key of a recovery phrase's seed.
-    pub fn member(phrase_seed: &[u8]) -> Result<KeyBuilder, JsError> {
-        KeyBuilder::with_seed(stateless_seed(phrase_root(phrase_seed)?)?)
     }
 
     /// The device key of a device's random seed.
@@ -221,13 +200,6 @@ pub struct StatelessKey {
     key: stateless::Key,
 }
 
-impl StatelessKey {
-    /// The owner of this key as the main key (the factory's clone for it and the key verifier).
-    fn own_owner(&self) -> Result<[u8; 20], JsError> {
-        combined::owner_address_f(&self.key.public_key()).map_err(js)
-    }
-}
-
 #[wasm_bindgen]
 impl StatelessKey {
     /// A device key from its seed and its cached kept nodes (public values), checked against the
@@ -267,61 +239,9 @@ impl StatelessKey {
         }
     }
 
-    /// The owner address of this key as the main key, the same on every chain.
-    pub fn owner(&self) -> Result<Vec<u8>, JsError> {
-        Ok(self.own_owner()?.to_vec())
-    }
-
-    /// As the main key, at its generation `main_generation` on `chain`: the certificate of
-    /// `device_key`, checked by the leanSphincs-f key verifier, as device `device` at
-    /// `generation` (a key signature of the device digest, checked before it is returned).
-    pub fn certify_device(&self, chain: u64, main_generation: u16, device: u8, generation: u16, device_key: &[u8]) -> Result<Vec<u8>, JsError> {
-        let own = self.own_owner()?;
-        let dk = arr(device_key, "device key")?;
-        combined::certify_device(&self.key, chain, &own, main_generation, device, generation, &combined::KEY_VERIFIER_F, &dk).map_err(js)
-    }
-
-    /// As the main key, at its generation `main_generation`: the revocation of device `device` at
-    /// `generation` on `chain`.
-    pub fn revoke_device(&self, chain: u64, main_generation: u16, device: u8, generation: u16) -> Result<Vec<u8>, JsError> {
-        let own = self.own_owner()?;
-        combined::revoke_device(&self.key, chain, &own, main_generation, device, generation).map_err(js)
-    }
-
-    /// As the device's key (the main key for device 0): the certificate of a key tree, a key
-    /// signature of the certificate digest. The app records it before calling this.
-    #[allow(clippy::too_many_arguments)]
-    pub fn certify_tree(
-        &self,
-        chain: u64,
-        owner_addr: &[u8],
-        safe_addr: &[u8],
-        device: u8,
-        generation: u16,
-        root: &[u8],
-        height: u32,
-        start: u64,
-    ) -> Result<Vec<u8>, JsError> {
-        let (o, sa, r) = (arr(owner_addr, "owner")?, arr(safe_addr, "safe")?, arr(root, "root")?);
-        combined::certify_tree(&self.key, chain, &o, &sa, device, generation, &r, height, start).map_err(js)
-    }
-
-    /// As the device's key: the owner's signature data for a SafeMessage of `safe_addr` (`message`
-    /// is what the Safe hashes, an app's bytes32 for isValidSignature(bytes32, bytes)). The app
-    /// records it before calling this.
-    #[allow(clippy::too_many_arguments)]
-    pub fn sign_message(&self, chain: u64, owner_addr: &[u8], safe_addr: &[u8], device: u8, generation: u16, message: &[u8]) -> Result<Vec<u8>, JsError> {
-        combined::sign_message(&self.key, chain, &arr(owner_addr, "owner")?, &arr(safe_addr, "safe")?, device, generation, message)
-            .map_err(js)
-    }
 }
 
 // --- key trees ---
-
-#[allow(clippy::too_many_arguments)]
-fn place(chain: u64, owner_addr: &[u8], safe_addr: &[u8], device: u8, generation: u16, start: u64) -> Result<TreePlace, JsError> {
-    Ok(TreePlace { chain, owner: arr(owner_addr, "owner")?, safe: arr(safe_addr, "safe")?, device, generation, start })
-}
 
 /// Makes a device's key tree for a Safe a few leaves at a time.
 #[wasm_bindgen]
@@ -341,29 +261,6 @@ impl Drop for TreeBuilder {
 
 #[wasm_bindgen]
 impl TreeBuilder {
-    /// The tree of `device_seed` for (chain, owner, safe, device, generation, start) with the
-    /// key log's random `salt`, of `height` (2^(height-1) nonces).
-    #[wasm_bindgen(constructor)]
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        device_seed: &[u8],
-        chain: u64,
-        owner_addr: &[u8],
-        safe_addr: &[u8],
-        device: u8,
-        generation: u16,
-        start: u64,
-        salt: &[u8],
-        height: u32,
-    ) -> Result<TreeBuilder, JsError> {
-        if height == 0 || height > wots::MAX_REAL_HEIGHT {
-            return Err(JsError::new("a key tree here is 1 to 20 high"));
-        }
-        let at = place(chain, owner_addr, safe_addr, device, generation, start)?;
-        let sk = tree_secret(device_seed, &at, height, salt)?;
-        Ok(TreeBuilder { seed: combined::tree_seed(&at), sk, height, leaves: vec![[0u8; wots::N]; 1 << height], done: 0 })
-    }
-
     pub fn total(&self) -> u32 {
         1 << self.height
     }
@@ -477,81 +374,10 @@ pub fn pick_use(chain: u64, safe_addr: &[u8], root: &[u8], start: u64, height: u
     let store = DurableUses { chain, safe: tree.safe, root: tree.root, uses };
     let h = arr::<32>(hash, "hash")?;
     let pick = keylog::pick_slot(&store, &tree, nonce, &h).map_err(js)?;
-    let k = owner::key_index(nonce, start, pick.slot, height).map_err(js)?;
+    let k = keylog::key_index(nonce, start, pick.slot, height).map_err(js)?;
     let mut out = vec![pick.slot, pick.already as u8];
     out.extend_from_slice(&k.to_be_bytes());
     Ok(out)
-}
-
-/// Step 3: the owner signature data for `tx`, from the tree's one-time key that the durable log
-/// already records for this hash. `uses` are read back from that log after the record was
-/// committed. Checked against the tree before it is returned.
-#[wasm_bindgen]
-#[allow(clippy::too_many_arguments)]
-pub fn sign_transaction(
-    device_seed: &[u8],
-    chain: u64,
-    owner_addr: &[u8],
-    safe_addr: &[u8],
-    device: u8,
-    generation: u16,
-    start: u64,
-    salt: &[u8],
-    tree_cache: &[u8],
-    uses: &[u8],
-    tx: &[u8],
-) -> Result<Vec<u8>, JsError> {
-    let at = place(chain, owner_addr, safe_addr, device, generation, start)?;
-    let t = decode_tx(tx)?;
-    let tree = wots::Tree::from_bytes(tree_cache).map_err(js)?;
-    if tree.seed != combined::tree_seed(&at) {
-        return Err(JsError::new("the tree cache is for another place"));
-    }
-    let hash = t.hash(chain, &at.safe);
-    let nonce = nonce_u64(&t.nonce)?;
-    let tref = TreeRef { chain, safe: at.safe, root: tree.root, start, height: tree.height };
-    let mut store = DurableUses { chain, safe: at.safe, root: tree.root, uses };
-    let rec = keylog::record(&mut store, &tref, nonce, &hash).map_err(js)?;
-    let mut sk = tree_secret(device_seed, &at, tree.height, salt)?;
-    let out = owner::sign_transaction(&rec, &tree, &sk, device, &t).map_err(js);
-    wipe(&mut sk);
-    out
-}
-
-/// If `data` (an owner's transaction signature data) was signed by the tree of (chain, owner,
-/// safe, device, generation, start) with this root: key index (8) ‖ nonce (8) ‖ slot (1) ‖ hash
-/// (32). Otherwise undefined: another device, another tree or Safe, or not a transaction
-/// signature. The stale-log check compares these uses with the durable log.
-#[wasm_bindgen]
-#[allow(clippy::too_many_arguments)]
-pub fn tree_signature_use(
-    data: &[u8],
-    chain: u64,
-    owner_addr: &[u8],
-    safe_addr: &[u8],
-    device: u8,
-    generation: u16,
-    start: u64,
-    height: u32,
-    root: &[u8],
-) -> Result<Option<Vec<u8>>, JsError> {
-    let at = place(chain, owner_addr, safe_addr, device, generation, start)?;
-    let root: wots::Value = arr(root, "root")?;
-    let Some(sig) = owner::parse_tx_signature_data(data) else { return Ok(None) };
-    if sig.device != device || sig.safe != at.safe || sig.height() != height as usize {
-        return Ok(None);
-    }
-    let Some(nonce) = sig.nonce().to_u64() else { return Ok(None) };
-    let Ok(k) = owner::key_index(nonce, start, sig.slot, height) else { return Ok(None) };
-    let hash = safe::hash_of_words(chain, &at.safe, &sig.words);
-    if wots::verify_root(&combined::tree_seed(&at), k, &hash, sig.wots_sig, sig.path) != Some(root) {
-        return Ok(None);
-    }
-    let mut out = k.to_be_bytes().to_vec();
-    out.extend_from_slice(&nonce.to_be_bytes());
-    out.push(sig.slot);
-    out.extend_from_slice(&hash);
-    Ok(Some(out))
 }
 
 // --- AdminOwner: a device's key in a slot, and its trees ---
@@ -600,8 +426,9 @@ impl TreeBuilder {
     }
 }
 
-/// As [`sign_transaction`], for a tree under an AdminOwner: the owner's transaction signature from
-/// the one-time key the durable log already records for this hash. Checked against the tree.
+/// Step 3: the owner's transaction signature for `tx` from a tree under an AdminOwner, from the
+/// one-time key the durable log already records for this hash. `uses` are read back from that log
+/// after the record was committed. Checked against the tree before it is returned.
 #[wasm_bindgen]
 #[allow(clippy::too_many_arguments)]
 pub fn admin_sign_transaction(
@@ -641,8 +468,10 @@ pub fn admin_sign_transaction(
     Ok(out)
 }
 
-/// As [`tree_signature_use`], for a tree under an AdminOwner: key index (8) ‖ nonce (8) ‖ which
-/// (1) ‖ hash (32) if `data` was signed by this tree, else undefined.
+/// If `data` (an owner's transaction signature) was signed by this tree under an AdminOwner: key
+/// index (8) ‖ nonce (8) ‖ which (1) ‖ hash (32). Otherwise undefined: another slot, another tree
+/// or Safe, or not a transaction signature. The stale-log check compares these uses with the
+/// durable log.
 #[wasm_bindgen]
 #[allow(clippy::too_many_arguments)]
 pub fn admin_tree_signature_use(
@@ -790,21 +619,7 @@ pub fn admin_contracts() -> Vec<u8> {
     [admin::OWNER_CODE, admin::VERIFIER_F].concat()
 }
 
-// --- owners ---
-
-/// The owner address of a leanSphincs-f main key: the pinned factory's clone for it and the key verifier.
-#[wasm_bindgen]
-pub fn owner_address(main_key: &[u8]) -> Result<Vec<u8>, JsError> {
-    Ok(combined::owner_address_f(&arr(main_key, "main key")?).map_err(js)?.to_vec())
-}
-
-/// The digest a tree certificate signs (the owner's `enroll` checks it). For device 0 the
-/// generation is the main key's.
-#[wasm_bindgen]
-#[allow(clippy::too_many_arguments)]
-pub fn certificate_digest(chain: u64, owner_addr: &[u8], safe_addr: &[u8], device: u8, generation: u16, root: &[u8], height: u32, start: u64) -> Result<Vec<u8>, JsError> {
-    Ok(combined::certificate_digest(chain, &arr(owner_addr, "owner")?, &arr(safe_addr, "safe")?, device, generation, &arr(root, "root")?, height, start).to_vec())
-}
+// --- checks ---
 
 /// Whether `signature` is a stateless signature of `message` (32 bytes) by `public_key` (root ‖ P),
 /// as the stateless verifier of its key type checks it: the signature's length names the key type.
@@ -812,31 +627,6 @@ pub fn certificate_digest(chain: u64, owner_addr: &[u8], safe_addr: &[u8], devic
 pub fn stateless_verify(public_key: &[u8], message: &[u8], signature: &[u8]) -> Result<bool, JsError> {
     let (pk, m) = (arr(public_key, "public key")?, arr(message, "message")?);
     Ok(KeyType::of_sig_len(signature.len()).is_some_and(|kt| kt.verify(&pk, &m, signature)))
-}
-
-/// Whether `key_signature` is a leanSphincs-f key's signature of `digest` as the owner takes it
-/// ([0x01] ‖ the signature), by `public_key`.
-#[wasm_bindgen]
-pub fn key_signature_valid(public_key: &[u8], digest: &[u8], key_signature: &[u8]) -> Result<bool, JsError> {
-    Ok(combined::key_signature_valid(&arr(public_key, "public key")?, &arr(digest, "digest")?, key_signature))
-}
-
-/// The first main key in `code` if it is the code of an owner of the pinned implementation at
-/// `address` whose first main key is a leanSphincs-f key (its verifier the key verifier). An update
-/// since doesn't change the code: the owner's current main key is its `mainKey()`.
-#[wasm_bindgen]
-pub fn main_key_of(address: &[u8], code: &[u8]) -> Result<Option<Vec<u8>>, JsError> {
-    Ok(combined::first_main_key_of(&arr(address, "address")?, code)
-        .filter(|(verifier, _)| *verifier == combined::KEY_VERIFIER_F)
-        .map(|(_, k)| k.to_vec()))
-}
-
-/// The pinned contracts, 20 bytes each and the same on every chain: the leanSphincs-f key verifier
-/// (LeanSphincsFVerifier), the D6 WOTS verifier (WotsVerifierD6), the combined owner's
-/// implementation and its factory.
-#[wasm_bindgen]
-pub fn pinned_contracts() -> Vec<u8> {
-    [combined::KEY_VERIFIER_F, combined::WOTS_VERIFIER_D6, combined::IMPLEMENTATION, combined::FACTORY].concat()
 }
 
 /// keccak256, for checks.

@@ -9,7 +9,8 @@ use wasm_bindgen_test::wasm_bindgen_test as test;
 use winterlock_core::keccak::{self, keccak256};
 use winterlock_core::keylog::{self, MemoryLog, TreeRef};
 use winterlock_core::safe::SafeTx;
-use winterlock_core::{U256, leansphincs, owner, phrase, safe, wots};
+use winterlock_core::admin_owner;
+use winterlock_core::{U256, leansphincs, phrase, safe, wots};
 
 fn k(label: &str, i: u32) -> [u8; 32] {
     keccak::keccak256_parts(&[label.as_bytes(), &i.to_be_bytes()])
@@ -70,10 +71,10 @@ fn wots_every_key_of_a_small_tree() {
             let h = tx.hash(tr.chain, &tr.safe);
             let rec = keylog::record(&mut log, &tr, nonce, &h).unwrap();
             assert_eq!(rec.key_use().slot, slot);
-            let data = owner::sign_transaction(&rec, &tree, &sk, 3, &tx).unwrap();
-            let p = owner::parse_tx_signature_data(&data).unwrap();
-            assert_eq!((p.slot, p.device, p.height()), (slot, 3, 4));
-            let ki = owner::key_index(nonce, tr.start, slot, 4).unwrap();
+            let data = admin_owner::sign_transaction(&rec, &tree, &sk, 3, &tx).unwrap();
+            let p = admin_owner::parse_tx_signature(&data).unwrap();
+            assert_eq!((p.which, p.slot, p.path.len()), (slot, 3, 4 * wots::N));
+            let ki = keylog::key_index(nonce, tr.start, slot, 4).unwrap();
             assert_eq!(ki, rec.key_use().key_index);
             let hw = safe::hash_of_words(tr.chain, &p.safe, &p.words);
             assert_eq!(wots::verify_root(&seed, ki, &hw, p.wots_sig, p.path), Some(tree.root));
@@ -100,10 +101,10 @@ fn python_edges() {
     let words = phrase::to_phrase(&[0; 32]);
     assert!(phrase::matches(&words, 0, words[23]));
     assert!(!phrase::matches(&words, 25, words[23]));
-    // owner.key_index takes heights above 40 (no certificate does)
-    assert_eq!(owner::key_index(5, 0, 1, 41), Ok(11));
-    assert_eq!(owner::capacity(64), Ok(1 << 63));
-    assert!(owner::key_index(0, 0, 0, 0).is_err());
+    // owner.key_index takes heights above 40 (no owner does)
+    assert_eq!(keylog::key_index(5, 0, 1, 41), Ok(11));
+    assert_eq!(keylog::capacity(64), Ok(1 << 63));
+    assert!(keylog::key_index(0, 0, 0, 0).is_err());
 }
 
 #[test]

@@ -22,6 +22,8 @@
 //! It isn't an owner, and keccak256 keeps the phrase's seed out of reach of anyone who holds it.
 
 use crate::abi::{label_hash, word_address, word_u64};
+use crate::hex::h32;
+use crate::keccak::keccak256_parts;
 use crate::leansphincs::{self, DEFAULT_B};
 use crate::leansphincs_f;
 use crate::Error;
@@ -30,6 +32,9 @@ pub const MEMBER_KEY_LABEL: &[u8] = b"winterlock.signer.stateless.v1";
 pub const DEVICE_KEY_LABEL: &[u8] = b"winterlock.signer.device-key.v1";
 pub const TREE_SECRET_LABEL: &[u8] = b"winterlock.signer.ops.v2";
 pub const GAS_KEY_LABEL: &[u8] = b"winterlock.app.gas.v1";
+/// keccak256("Winterlock.safe-owner.tree-seed.v2"): the tree-seed domain of WinterlockOwner v2,
+/// whose trees these places are ([`tree_place_digest`]).
+pub const TREE_SEED_DOMAIN: [u8; 32] = h32("3bd3f583e8b28b1950b16718f61a2f49c8a16e6c6de5c0921a47afbf5062bae1");
 /// secp256k1's group order n, big-endian: a private key is 1 to n - 1.
 pub const SECP256K1_N: [u8; 32] = crate::hex::h32("fffffffffffffffffffffffffffffffebaaedce6af48a03bbfd25e8cd0364141");
 /// The kept-subtree height of member and device keys.
@@ -85,9 +90,25 @@ pub fn tree_secret_seed(seed: &[u8; 32], at: &TreePlace, salt: &[u8; 32]) -> [u8
     )
 }
 
-/// The tree's public seed (owner::tree_seed) for the same place.
+/// Where a tree belongs, as WinterlockOwner v2 hashes it: keccak256(abi.encode(TREE_SEED_DOMAIN,
+/// chain, owner, safe, device, generation, start)). Its first 16 bytes are the tree's public seed
+/// ([`tree_public_seed`]); ERC-8499's trees take all 32 as their context ([`erc8499::tree_context`]).
+/// AdminOwner's trees have their own place and digest ([`crate::admin_owner::tree_place_digest`]).
+pub fn tree_place_digest(at: &TreePlace) -> [u8; 32] {
+    keccak256_parts(&[
+        &TREE_SEED_DOMAIN,
+        &word_u64(at.chain),
+        &word_address(&at.owner),
+        &word_address(&at.safe),
+        &word_u64(at.device as u64),
+        &word_u64(at.generation as u64),
+        &word_u64(at.start),
+    ])
+}
+
+/// The tree's public seed for the same place: the first 16 bytes of [`tree_place_digest`].
 pub fn tree_public_seed(at: &TreePlace) -> crate::wots::Seed {
-    crate::owner::tree_seed(at.chain, &at.owner, &at.safe, at.device, at.generation, at.start)
+    tree_place_digest(at)[..16].try_into().unwrap()
 }
 
 /// Whether `key` is a secp256k1 private key: not zero, and below the group order n.
@@ -120,8 +141,9 @@ pub fn gas_key(seed: &[u8; 32]) -> Result<[u8; 32], Error> {
 ///   member key    stateless, phrase root, key type KEY_TYPE, L = 32, account 0
 ///   device key    stateless, device root, key type KEY_TYPE, L = 32, account 0
 ///   tree secret   stateful, the root of the device that holds the tree, key type
-///                 tree_key_type(height), L = 32, account 0; context = owner::tree_place_digest of
-///                 the tree's place, instance = the tree's salt (32 random bytes made with the tree)
+///                 tree_key_type(height), L = 32, account 0; context = the digest of the tree's
+///                 place (tree_place_digest; AdminOwner's own for its trees), instance = the tree's
+///                 salt (32 random bytes made with the tree)
 ///   gas key       application secret, phrase root, label GAS_LABEL, L = 32, account 0
 /// ```
 ///
@@ -145,7 +167,7 @@ pub fn gas_key(seed: &[u8; 32]) -> Result<[u8; 32], Error> {
 #[cfg(feature = "hbkd")]
 pub mod erc8499 {
     use super::{STATELESS_B, STATELESS_F_B, TreePlace, check_secp256k1_key};
-    use crate::{Error, hbkd, leansphincs, leansphincs_f, owner};
+    use crate::{Error, hbkd, leansphincs, leansphincs_f};
 
     /// The key type of member and device keys.
     pub const KEY_TYPE: &str = "winterlock.eth/leanSPHINCS-keccak/b10";
@@ -162,6 +184,8 @@ pub mod erc8499 {
     pub const GAS_LABEL: &str = "winterlock.eth/gas";
     /// The one account a phrase's member uses.
     pub const ACCOUNT: u32 = 0;
+    /// The highest tree, as an owner allows it ([`crate::admin_owner::MAX_HEIGHT`]).
+    pub const MAX_TREE_HEIGHT: u32 = 40;
 
     /// A root: 64 bytes.
     pub type Root = [u8; hbkd::HASH_LEN];
@@ -215,10 +239,10 @@ pub mod erc8499 {
         key
     }
 
-    /// The key type of a tree of `height`, 1 to the owner's [`owner::MAX_HEIGHT`]: written into
-    /// `buf`, which it borrows.
+    /// The key type of a tree of `height`, 1 to [`MAX_TREE_HEIGHT`]: written into `buf`, which it
+    /// borrows.
     pub fn tree_key_type(height: u32, buf: &mut [u8; TREE_KEY_TYPE_MAX]) -> Result<&str, Error> {
-        if height == 0 || height > owner::MAX_HEIGHT {
+        if height == 0 || height > MAX_TREE_HEIGHT {
             return Err(Error::Invalid("a tree is 1 to 40 high"));
         }
         let p = TREE_KEY_TYPE.len();
@@ -236,7 +260,7 @@ pub mod erc8499 {
 
     /// A tree's context: its place's digest.
     pub fn tree_context(at: &TreePlace) -> [u8; 32] {
-        owner::tree_place_digest(at.chain, &at.owner, &at.safe, at.device, at.generation, at.start)
+        super::tree_place_digest(at)
     }
 
     /// The secret seed (wots::Prf's skSeed) of the tree of `height` at `at` with its `salt`, from
@@ -245,8 +269,8 @@ pub mod erc8499 {
         tree_secret_seed_in(root, &tree_context(at), height, salt)
     }
 
-    /// The same for a tree whose context is given: a CombinedOwner's tree takes its place's digest
-    /// under that owner's domain ([`crate::combined::tree_place_digest`]).
+    /// The same for a tree whose context is given: an AdminOwner's tree takes its place's digest
+    /// under that owner's domain ([`crate::admin_owner::tree_place_digest`]).
     pub fn tree_secret_seed_in(root: &Root, context: &[u8; 32], height: u32, salt: &[u8; 32]) -> Result<[u8; 32], Error> {
         let mut kt = [0u8; TREE_KEY_TYPE_MAX];
         let key_type = tree_key_type(height, &mut kt)?;
@@ -318,6 +342,7 @@ pub mod erc8499 {
             for h in 1..=40 {
                 assert!(hbkd::is_key_type(tree_key_type(h, &mut b).unwrap()));
             }
+            assert_eq!(MAX_TREE_HEIGHT, crate::admin_owner::MAX_HEIGHT);
         }
 
         #[test]
@@ -373,6 +398,11 @@ mod tests {
         high[..15].copy_from_slice(&SECP256K1_N[..15]);
         high[15] = 0xff;
         assert!(check_secp256k1_key(&high).is_err());
+    }
+
+    #[test]
+    fn tree_seed_domain_is_the_strings_hash() {
+        assert_eq!(TREE_SEED_DOMAIN, crate::keccak::keccak256(b"Winterlock.safe-owner.tree-seed.v2"));
     }
 
     #[test]

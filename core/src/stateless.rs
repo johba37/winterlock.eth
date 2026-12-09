@@ -6,7 +6,7 @@
 //! WinterlockOwner's KEY. The two make the same public key from the same seed, so the public key
 //! alone doesn't tell them apart: the key type travels with it (in the owner's implementation, in
 //! the signature's length, in the platform's records). [`Signer`] is what the owner's signing code
-//! ([`crate::owner`]) takes, so it signs with a key of either type.
+//! ([`crate::admin_owner`], through [`stateless_sign`]) takes, so it signs with a key of either type.
 
 use alloc::vec::Vec;
 
@@ -123,4 +123,15 @@ impl Signer for Key {
             Key::LeanSphincsF(k) => Signer::sign_digest(k, m),
         }
     }
+}
+
+/// A stateless signature of `digest` by a key of either type, verified before it is returned (as
+/// the signer's stateless_sign). It counts against the key's signature budget: a platform records
+/// it first.
+pub fn stateless_sign<K: Signer + ?Sized>(key: &K, digest: &[u8; 32]) -> Result<Vec<u8>, Error> {
+    let sig = key.sign_digest(digest)?;
+    if !key.key_type().verify(&key.public_key(), digest, &sig) {
+        return Err(Error::SelfCheck("stateless signature"));
+    }
+    Ok(sig)
 }

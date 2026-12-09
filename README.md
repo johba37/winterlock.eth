@@ -27,7 +27,7 @@ Their addresses depend only on their code, through CREATE2 and the deterministic
 
 ### The earlier owners
 
-Before AdminOwner came owner v2 (`WinterlockOwner`) and the combined owner (`CombinedOwner`), each with its factory. They stay deployed on Sepolia and the exposure check still recognises them, but the extension and the board are dropping them, and their source will follow. What has gone already (the Kernel validator, the protocol key owner, the EIP-8141 frame accounts and the benchmarks) is at the tag [`pre-cleanup-2026-12`](https://github.com/winterlock-eth/winterlock/tree/pre-cleanup-2026-12).
+Before AdminOwner came owner v2 (`WinterlockOwner`) and the combined owner (`CombinedOwner`), each with its factory. They stay deployed on Sepolia and the exposure check still recognises them, but the extension, the board and the core no longer sign for them, and their contracts' source will follow. What has gone already (the Kernel validator, the protocol key owner, the EIP-8141 frame accounts and the benchmarks) is at the tag [`pre-cleanup-2026-12`](https://github.com/winterlock-eth/winterlock/tree/pre-cleanup-2026-12).
 
 The Python signer (`signer/`) signs for those earlier owners. It stays as the reference implementation: the shared test vectors in `core/tests/vectors/` come from it, and the key-log proofs (`formal/keylog/`) model it.
 

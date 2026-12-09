@@ -9,7 +9,7 @@ use wasm_bindgen_test::wasm_bindgen_test as test;
 use common::*;
 use winterlock_core::keylog::{self, KeyLogStore, MemoryLog, Refused, TreeRef};
 use winterlock_core::phrase::{self, PhraseError};
-use winterlock_core::{U256, derive, hex, keccak::keccak256, leansphincs, owner, safe, wordlist, wots};
+use winterlock_core::{derive, hex, keccak::keccak256, leansphincs, safe, wordlist, wots};
 
 // --- phrase ---
 
@@ -91,7 +91,6 @@ fn member_and_device_keys() {
         for (i, l) in c["member_leaves_first"].as_array().unwrap().iter().enumerate() {
             assert_eq!(mk.kept_leaves()[i], arr::<16>(l));
         }
-        assert_eq!(owner::owner_address(&mk.public_key()).unwrap(), address(&c["owner"]));
         assert_eq!(derive::device_key_seed(&seed), arr::<32>(&c["device_key_seed"]));
         assert_eq!(derive::device_key(&seed).unwrap().public_key(), arr::<32>(&c["device_key"]));
         assert_eq!(derive::gas_key(&seed).unwrap(), arr::<32>(&c["gas_key"]));
@@ -312,8 +311,6 @@ fn wots_trees_and_signatures() {
             assert_eq!(hex::encode0x(&path), str_(&s["path"]));
             let (_, _, tries) = wots::encode(&seed, &sk, rec.key_use().key_index, &h, &wots::Prf::SIGNER).unwrap();
             assert_eq!(tries as u64, uint(&s["tries"]));
-            let data = owner::sign_transaction(&rec, &tree, &sk, 0, &tx).unwrap();
-            assert_eq!(hex::encode0x(&data), str_(&s["data"]));
             let k = rec.key_use().key_index;
             assert_eq!(wots::verify_root(&seed, k, &h, &sig, &path), Some(tree.root));
             // a changed byte anywhere, another message or key index: not the root
@@ -419,185 +416,20 @@ fn safe_tx_hashes() {
     }
 }
 
-// --- owner v2 ---
+// --- key indices ---
 
+/// Which one-time key a nonce and slot use (owner.json's key_indices, from owner.py): the key log's
+/// rule for AdminOwner's trees as for the earlier owners'.
 #[test]
-fn owner_constants_and_pinned_addresses() {
+fn key_indices() {
     let v = load(OWNER);
-    let d = &v["domains"];
-    for (name, value, text) in [
-        ("DEVICE_DOMAIN", owner::DEVICE_DOMAIN, "Winterlock.safe-owner.device.v2"),
-        ("REVOCATION_DOMAIN", owner::REVOCATION_DOMAIN, "Winterlock.safe-owner.revocation.v2"),
-        ("CERTIFICATE_DOMAIN", owner::CERTIFICATE_DOMAIN, "Winterlock.safe-owner.certificate.v2"),
-        ("MESSAGE_DOMAIN", owner::MESSAGE_DOMAIN, "Winterlock.safe-owner.message.v2"),
-        ("TREE_SEED_DOMAIN", owner::TREE_SEED_DOMAIN, "Winterlock.safe-owner.tree-seed.v2"),
-        ("VERIFIER_SALT", owner::VERIFIER_SALT, "Winterlock.stateless-verifier.v1"),
-        ("WOTS_VERIFIER_SALT", owner::WOTS_VERIFIER_SALT, "Winterlock.wots-verifier.v1"),
-        ("IMPLEMENTATION_SALT", owner::IMPLEMENTATION_SALT, "Winterlock.safe-owner.implementation.v2"),
-        ("FACTORY_SALT", owner::FACTORY_SALT, "Winterlock.safe-owner.factory.v2"),
-    ] {
-        assert_eq!(value, arr::<32>(&d[name]), "{name}");
-        assert_eq!(value, keccak256(text.as_bytes()), "{name}");
-    }
-    let p = &v["pinned"];
-    assert_eq!(owner::PROXY, address(&p["proxy"]));
-    assert_eq!(uint(&p["params"]), wots::PARAMS);
-    // the pinned addresses, derived from the pinned creation code as the Python signer does
-    let c = load(CONTRACTS);
-    assert_eq!(str_(&c["commit"]), str_(&p["commit"]));
-    let code = |name: &str| bytes(&c[name]["creation_code"]);
-    let verifier = owner::verifier_address(&code("LeanSphincsAsm"));
-    let wots_verifier = owner::wots_verifier_address(&code("SharedWotsVerifier"));
-    let implementation =
-        owner::implementation_address(&code("WinterlockOwner"), wots::PARAMS, &verifier, &wots_verifier, owner::STATELESS_SIG_LEN);
-    let factory = owner::factory_address(&code("WinterlockOwnerFactory"), &implementation);
-    for (ours, derived, py) in [
-        (owner::VERIFIER, verifier, &p["verifier"]),
-        (owner::WOTS_VERIFIER, wots_verifier, &p["wots_verifier"]),
-        (owner::IMPLEMENTATION, implementation, &p["implementation"]),
-        (owner::FACTORY, factory, &p["factory"]),
-    ] {
-        assert_eq!(ours, derived);
-        assert_eq!(ours, address(py));
-    }
-    // the second key type's (D16), which the Python signer doesn't make: derived the same way, with
-    // the leanSphincs-f verifier and its signature length
-    let verifier_f = owner::verifier_f_address(&code("LeanSphincsFAsm"));
-    let implementation_f =
-        owner::implementation_address(&code("WinterlockOwner"), wots::PARAMS, &verifier_f, &wots_verifier, owner::STATELESS_SIG_LEN_F);
-    assert_eq!(owner::VERIFIER_F, verifier_f);
-    assert_eq!(owner::IMPLEMENTATION_F, implementation_f);
-    assert_eq!(owner::FACTORY_F, owner::factory_address(&code("WinterlockOwnerFactory"), &implementation_f));
-    assert_eq!(owner::VERIFIER_F_SALT, keccak256(b"Winterlock.stateless-verifier-f.v1"));
-    assert_eq!(owner::STANDARD_OWNER_SALT, keccak256(b"Winterlock.standard-owner.v1"));
-    assert_eq!(owner::STANDARD_OWNER_CREATION.to_vec(), code("SphincsOwnerAccount"));
-}
-
-#[test]
-fn owner_digests_and_key_indices() {
-    let v = load(OWNER);
-    for c in v["digests"].as_array().unwrap() {
-        let (chain, o, sf) = (uint(&c["chain"]), address(&c["owner"]), address(&c["safe"]));
-        let (dev, generation) = (uint(&c["device"]) as u8, uint(&c["generation"]) as u16);
-        let (height, start) = (uint(&c["height"]) as u32, uint(&c["start"]));
-        assert_eq!(owner::device_digest(chain, &o, dev, generation, &arr(&c["key"])), arr::<32>(&c["device_digest"]));
-        assert_eq!(owner::revocation_digest(chain, &o, dev, generation), arr::<32>(&c["revocation_digest"]));
-        assert_eq!(
-            owner::certificate_digest(chain, &o, &sf, dev, generation, &arr(&c["root"]), height, start),
-            arr::<32>(&c["certificate_digest"])
-        );
-        assert_eq!(owner::message_digest(chain, &o, &sf, dev, generation, &arr(&c["smh"])), arr::<32>(&c["message_digest"]));
-        assert_eq!(owner::tree_seed(chain, &o, &sf, dev, generation, start), arr::<16>(&c["tree_seed"]));
-    }
     for c in v["key_indices"].as_array().unwrap() {
-        let got = owner::key_index(uint(&c["nonce"]), uint(&c["start"]), uint(&c["slot"]) as u8, uint(&c["height"]) as u32);
+        let got = keylog::key_index(uint(&c["nonce"]), uint(&c["start"]), uint(&c["slot"]) as u8, uint(&c["height"]) as u32);
         match c.get("index") {
             Some(i) => assert_eq!(got, Ok(uint(i)), "{c}"),
             None => assert_eq!(got.unwrap_err().to_string(), str_(&c["error"]), "{c}"),
         }
     }
-}
-
-#[test]
-fn owner_addresses() {
-    let v = load(OWNER);
-    for c in v["addresses"].as_array().unwrap() {
-        let key: [u8; 32] = arr(&c["key"]);
-        assert_eq!(owner::owner_address(&key).unwrap(), address(&c["owner"]));
-        assert_eq!(owner::proxy_init_code(&owner::IMPLEMENTATION, &key).unwrap().to_vec(), bytes(&c["init_code"]));
-        assert_eq!(owner::proxy_runtime(&owner::IMPLEMENTATION, &key).to_vec(), bytes(&c["runtime"]));
-    }
-    for c in v["member_key_of"].as_array().unwrap() {
-        let got = owner::member_key_of(&address(&c["address"]), &bytes(&c["code"]));
-        assert_eq!(got, c["key"].as_str().map(|_| arr::<32>(&c["key"])));
-    }
-    let mut half_zero = [0u8; 32];
-    half_zero[0] = 1;
-    assert!(owner::owner_address(&half_zero).is_err());
-}
-
-#[test]
-fn owner_signature_layouts() {
-    let v = load(OWNER);
-    let l = &v["layouts"];
-    // transaction: built through the key log, then parsed back
-    let t = &l["tx"];
-    let place = &t["tree"];
-    let board = load(BOARD);
-    let at = derive::TreePlace {
-        chain: uint(&place["chain"]),
-        owner: address(&place["owner"]),
-        safe: address(&place["safe"]),
-        device: 0,
-        generation: 0,
-        start: uint(&place["start"]),
-    };
-    let sk = derive::tree_secret_seed(&arr(&board["seed"]), &at, &arr(&place["salt"]));
-    let tree = wots::Tree::create(&derive::tree_public_seed(&at), &sk, 6, &wots::Prf::SIGNER).unwrap();
-    assert_eq!(tree.root, arr::<24>(&t["root"]));
-    let tx = safe_tx(&t["tx"]);
-    let tr = tree_ref(place, tree.root, 6);
-    let h = tx.hash(tr.chain, &tr.safe);
-    assert_eq!(h, arr::<32>(&t["hash"]));
-    let mut log = MemoryLog::default();
-    let rec = keylog::record_sign(&mut log, &tr, tx.nonce.to_u64().unwrap(), uint(&t["slot"]) as u8, &h).unwrap();
-    let data = owner::sign_transaction(&rec, &tree, &sk, uint(&t["device"]) as u8, &tx).unwrap();
-    assert_eq!(hex::encode0x(&data), str_(&t["data"]));
-    let p = owner::parse_tx_signature_data(&data).unwrap();
-    let pp = &t["parsed"];
-    assert_eq!((p.slot as u64, p.device as u64), (uint(&pp["slot"]), uint(&pp["device"])));
-    assert_eq!(p.safe, address(&pp["safe"]));
-    assert_eq!(p.words.to_vec(), pp["words"].as_array().unwrap().iter().map(arr).collect::<Vec<[u8; 32]>>());
-    assert_eq!(p.wots_sig, &bytes(&pp["sig"])[..]);
-    assert_eq!(p.path, &bytes(&pp["path"])[..]);
-    assert_eq!(p.height(), 6);
-    assert_eq!(p.nonce(), tx.nonce);
-    assert_eq!(safe::hash_of_words(tr.chain, &p.safe, &p.words), h);
-    assert!(matches!(owner::parse_signature_data(&data), Some(owner::OwnerSignature::Transaction(_))));
-    for bad in l["not_tx"].as_array().unwrap() {
-        assert!(owner::parse_tx_signature_data(&bytes(bad)).is_none());
-    }
-    // a record for another transaction or tree is refused
-    let mut other = tx.clone();
-    other.value = U256::from_u64(1);
-    assert!(owner::sign_transaction(&rec, &tree, &sk, 2, &other).is_err());
-    assert!(owner::sign_transaction(&rec, &tree, &sk, 4, &tx).is_err());
-    // message: the member key signs the message digest
-    let m = &l["message"];
-    let key = derive::member_key(&arr(&board["seed"])).unwrap();
-    let o = address(&m["owner"]);
-    let app = bytes(&m["app_hash"]);
-    let smh = safe::safe_message_hash(tr.chain, &tr.safe, &app);
-    assert_eq!(smh, arr::<32>(&m["safe_message_hash"]));
-    assert_eq!(owner::message_digest(tr.chain, &o, &tr.safe, 0, 0, &smh), arr::<32>(&m["digest"]));
-    let data = owner::sign_message(&key, tr.chain, &o, &tr.safe, 0, 0, &app).unwrap();
-    assert_eq!(hex::encode0x(&data), str_(&m["data"]));
-    let pm = owner::parse_message_signature_data(&data).unwrap();
-    assert_eq!((pm.device, pm.safe, pm.msg_hash), (0, tr.safe, safe::message_hash(&app)));
-    assert!(leansphincs::verify(&key.public_key(), &arr(&m["digest"]), pm.stateless_sig));
-    assert!(owner::parse_message_signature_data(&data[1..]).is_none());
-    // approved: no key
-    let a = &l["approved"];
-    let ad = owner::approved_signature_data(&tr.safe, &arr(&a["msg_hash"]));
-    assert_eq!(hex::encode0x(&ad), str_(&a["data"]));
-    assert_eq!(owner::parse_approved_signature_data(&ad), Some((tr.safe, arr(&a["msg_hash"]))));
-    assert!(matches!(owner::parse_signature_data(&ad), Some(owner::OwnerSignature::Approved { .. })));
-    assert!(owner::parse_approved_signature_data(&ad[..52]).is_none());
-}
-
-#[test]
-fn device_certificate_and_revocation() {
-    let v = load(OWNER);
-    let c = &v["digests"][4];
-    let board = load(BOARD);
-    let key = derive::member_key(&arr(&board["seed"])).unwrap();
-    let o = address(&c["owner"]);
-    let dk: [u8; 32] = arr(&c["key"]);
-    let sig = owner::certify_device(&key, uint(&c["chain"]), &o, 1, 1, &dk).unwrap();
-    assert!(leansphincs::verify(&key.public_key(), &arr(&c["device_digest"]), &sig));
-    assert!(owner::certify_device(&key, uint(&c["chain"]), &o, 0, 1, &dk).is_err());
-    let rev = owner::revoke_device(&key, uint(&c["chain"]), &o, 1, 1).unwrap();
-    assert!(leansphincs::verify(&key.public_key(), &arr(&c["revocation_digest"]), &rev));
 }
 
 // --- the key log ---
@@ -718,7 +550,6 @@ fn erc8499_member_device_and_gas_keys() {
         let mk = erc8499::stateless_key(&root).unwrap();
         assert_eq!(mk.public_key(), arr::<32>(&c["member_key"]));
         assert_eq!(keccak256(&mk.kept_leaves_bytes()), arr::<32>(&c["member_leaves_hash"]));
-        assert_eq!(owner::owner_address(&mk.public_key()).unwrap(), address(&c["owner"]));
         assert_eq!(erc8499::gas_key(&root).unwrap(), arr::<32>(&c["gas_key"]));
         let droot = erc8499::device_root(&seed);
         assert_eq!(droot, arr::<64>(&c["device_root"]));
