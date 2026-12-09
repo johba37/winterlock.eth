@@ -1,106 +1,112 @@
 # Winterlock in one page
 
-**Winterlock lets a team's Safe be controlled by hash-based signatures instead of ECDSA, with the Safe, Safe's app and dapps working as before.** Hash-based signatures are the kind a quantum computer can't break.
+**Winterlock gives a Safe owners whose signatures rest on hash functions alone, with the Safe, Safe's app and dapps working as before.** Hash-based signatures are the kind a quantum computer can't forge.
 
-Every Ethereum account today rests on ECDSA, which a large quantum computer would break. The protocol can fix its own signatures in a hard fork, but it can't swap your keys for you: each team has to move funds or change owners itself, and that takes time. Hash-based signatures rest only on the security of a hash function, the most conservative assumption on offer.
+Every Ethereum account today rests on ECDSA, which a large quantum computer would break. The protocol can replace its own signatures in a hard fork, and may first turn ECDSA off (a freeze), but it can't swap anyone's keys for them: each Safe has to change its owners itself, and that takes time. Hash-based signatures rest only on the security of a hash function, the most conservative assumption on offer.
 
 ## How it works
 
 ```mermaid
 flowchart LR
-    phrase["Recovery phrase<br/>24 words"] --> stateless["Stateless key<br/>(leanSphincs-keccak)"]
-    phrase --> tree["Key tree<br/>one-time keys,<br/>two per Safe nonce"]
-    stateless -- "certifies, on-chain" --> tree
+    words["12 words"] --> admin["Admin key<br/>(leanSphincs-f)"]
+    admin -- "sets or empties<br/>slots 1 to 3" --> device["Device key, one per browser<br/>(leanSphincs-f)"]
+    device -- "enrols, per Safe and chain" --> tree["Key tree<br/>one-time keys (WOTS),<br/>two per Safe nonce"]
     tree -- "signs" --> tx["Safe transaction"]
-    stateless -- "signs" --> msg["Message or sign-in"]
-    tx --> owner["Owner contract<br/>one per member"]
+    device -- "signs" --> msg["Message or sign-in"]
+    tx --> owner["Owner<br/>one per person"]
     msg --> owner
     owner -- "valid / invalid" --> safe["Safe<br/>counts k of n, unchanged"]
 ```
 
-- **Each member has a recovery phrase.** From it, the member's signer derives two kinds of key:
-  - **A stateless key** (leanSphincs-keccak) can sign many times. It certifies key trees and signs messages. Its signature is 5.7 KB.
-  - **Key trees** of one-time keys (WOTS) sign transactions. Their signature is 1.2 KB plus a short proof that the key belongs to the tree, and it's cheaper to check.
-- **One owner contract per member is listed in the Safe as that member's owner.** When the Safe checks signatures, it asks the owner contract, which verifies the hash-based signature (EIP-1271).
-  - The owner contract is a 77-byte proxy, and its address follows from the stateless key, so it's the same on every chain.
-- **A key tree covers a range of Safe nonces.** Each nonce has its own keys, so a key signs for one nonce only, and once that nonce has executed, its key is useless.
-  - The stateless key certifies each tree on-chain.
-  - A fresh tree takes over before the old one runs out. The default tree covers 512 nonces.
-- **Safe's contracts, Transaction Service and web app are unchanged.** Members sign with the Winterlock signer. Anyone can execute, including from Safe's app.
-- **Owner v2 (live on Sepolia since 2026-11-06) adds device keys.** The stateless key from the phrase becomes the member key. It certifies, on each chain, up to three device keys that a member's other devices make without the phrase, and revokes a lost one. Each device keeps its own key trees, so the phrase can stay offline while laptops and phones sign.
+- **Each person has an owner contract,** listed in the Safe as that person's owner. When the Safe checks a signature, it asks the owner, which verifies the hash-based signature (EIP-1271).
+  - The owner is a 45-byte proxy in front of one shared contract, **AdminOwner** (`contracts/src/safe/AdminOwner.sol`).
+  - Its address follows from the person's first admin key, so it is the same on every chain.
+- **The admin key** comes from the person's 12 words (ERC-8499). It signs nothing for a Safe; it only manages the owner's keys:
+  - it sets each of three device slots to a device's key, or empties it;
+  - it can replace itself, with the new key signing too, and if asked empty every slot at the same time.
+  - Its operations are numbered and name no chain, so one signature applies on every chain where the owner exists.
+  - It lives on an old Android phone kept offline (QR codes), on the board (USB), or, to try Winterlock, in the browser.
+- **A device key** is what a browser signs with. Each browser makes its own from a random seed, and the admin key puts it in a slot. It signs two things:
+  - for each Safe and chain, a tree of one-time keys, which then sign that Safe's transactions;
+  - the Safe's messages for dapps: sign-in, Permit2 and other typed data.
+  - Emptying or refilling a slot ends everything its earlier key signed, at once, on every Safe: trees and messages alike.
+- **One-time keys sign transactions.** The extension's trees have height 10: 1,024 keys for 512 Safe nonces, two per nonce. A key signs for one nonce only, and once that nonce has executed, its key is useless. The extension records each key in its key log before the signature leaves it.
+- **Safe's contracts, Transaction Service and app are unchanged.** People propose and confirm through Safe's service; anyone can execute.
+- **The relayer** sends the transactions, since a Safe whose owners are all hash-based has no ordinary key to pay gas with. The Safe pays it back through Safe's own gas refund, in USDC or ETH.
 
 ## Numbers
 
-| Safe v1.4.1, 2-of-3 | Winterlock owners | ECDSA owners |
+Safe v1.4.1, Foundry under Prague pricing, each call its own transaction (`contracts/test/integration/SafeAdminOwner.t.sol`, `test_gas`; Safe v1.5.0 within about 1,300 gas):
+
+| | Gas | Calldata |
 |---|---|---|
-| Signature per owner | about 1.8 KB | 65 bytes |
-| ETH transfer | 247k gas | 66k gas |
-| Extra per signing owner | about +90k gas | — |
-| One-time, per member and chain | about 0.6M gas (owner and first key tree, on Sepolia) | — |
-| One-time, per chain | about 20M gas on Sepolia for the shared contracts (stateless verifier, owner implementation, factory), deployed once for everyone | — |
+| ETH transfer from a 1-of-1 Safe, tree height 4 | 149,436 | 2,180 B |
+| One owner's transaction signature, at the extension's height 10 | about 71,000; an ECDSA owner's: about 6,000 | 1,832 B; ECDSA: 65 B |
+| Each tree level more | about 340 | 24 B |
+| A person's owner (the proxy), once per chain | 108,747 | 160 B |
+| A device key into a slot (`setSlot`) | 254,426; a slot set again: 217,402 | 4,836 B |
+| A device's first tree for a Safe (`enroll`) | 230,454; a later tree: 213,306 | 4,900 B |
+| Another admin key (`update`, two signatures) | 397,040 | 9,572 B |
+| AdminOwner's code, once per chain for everyone | 651,433 | 2,827 B |
 
-Checking one one-time signature costs about 55k gas, and a stateless signature 52.8k. Gas figures are from Foundry under Prague pricing, unless they name Sepolia. Details are in [decisions.md](decisions.md).
-
-These are v1's numbers. **Owner v2** costs about 7k more per 2-of-3 transaction (WOTS verification moved into a shared contract to keep the owner's code deployable), and about 2k more per signature from a device key. Certifying or revoking a device key costs about 0.25M gas per chain, 0.39M on Sepolia. Its shared contracts took 19.5M gas once on Sepolia, on top of the stateless verifier it shares with v1.
+- **A signature's cost in a transaction** comes from the refund's gas table (`app/src/lib/refund-gas.ts`), measured in `contracts/test/integration/SafeRefundGas.t.sol`.
+- **Messages** (`contracts/test/integration/SafeAdminOwnerMessages.t.sol`): a device key's signature makes a 4,885-byte entry in Safe's Transaction Service, under its 5,000-byte cap. A dapp's check of it, an `eth_call`, costs 154k gas on Safe v1.5.0 and 174k on v1.4.1. Sign-in with Ethereum and Permit2 accept it; tokens whose permit accepts only ECDSA can't. Details in [notes/safe-messages.md](notes/safe-messages.md).
 
 ## Live on Sepolia
 
-- **Safe:** Safe v1.4.1 Safes with Winterlock owners work end to end through Safe's hosted Transaction Service.
-  - Members propose, confirm and execute with the signer.
-  - Safe's app shows the confirmations.
-  - An account that isn't an owner executed a confirmed transaction from Safe's app with MetaMask.
-- **Dapps over WalletConnect,** through Reown's relay:
-  - **A real dapp,** Reown's AppKit lab: transactions, sign message, sign typed data.
-  - **A dapp on the official SDK:** a sign-in signature that viem verifies on-chain, transactions with receipts, and Permit2.
-- **The signer:**
-  - a recovery phrase and an encrypted seed
-  - a key log saved to disk before any signature leaves it
-  - moving to a new device
-  - restoring after a lost device, after which the old device can no longer undo the restore
-  - a newcomer followed the README from scratch to a working 2-of-3 Safe
-- **Owner v2,** on a 2-of-2 test Safe of v2 owners (shared contracts on Sepolia: WOTS verifier `0x272138c7D3b508bd510bE5166fbE2461561e410D`, implementation `0x114caAB223BaccD9BcA92C28ABBCf1edC0C3bCdf`, factory `0x90835a46Fb205B7f038B0EE46e798ead45a6fA7F`; the stateless verifier `0x6Dc4DFBccDe0fbeC30b0a4078aB6f45496Fec254` is shared with v1):
-  - a member paired a device key and signed from it, without the phrase
-  - the device was revoked while a transaction it had confirmed was pending: its confirmation stopped counting at once, and the member confirmed again from the phrase's home. Safe's service keeps an owner's first confirmation, so the signer hands the new one to whoever executes in a proposal file.
-  - a dapp on the official SDK got a Permit2 permit answered with the owners' approved signatures, and viem's `verifyTypedData` accepted it
-  - v1's contracts stay deployed and keep working; the earlier test Safes still have v1 owners
-- **For individuals: a Kernel (ERC-7579) validator** with built-in k-of-n. An earlier version ran live with the same address on Ethereum Sepolia and Arbitrum Sepolia. Pimlico, Candide and Alchemy accepted its operations.
+- **The contracts:** AdminOwner and its two verifiers, at the addresses in the [README](../README.md#how-it-works). The verifiers' addresses depend only on their code, so they will be the same on every chain.
+- **The browser extension** (release `extension-v0.1.0`, Chromium): setup with the admin key on an offline phone or on the board, joining a team's Safe, and proposing, confirming and sending through the relayer.
+- **The board** (firmware `board-v0.2.0`, an ESP32 with a small screen and two buttons) as the admin device over USB, flashed from the site's board page.
+- **The Android admin app** for an offline phone. Tested on an old phone; not released yet.
+- **The relayer,** paid back by the Safe's own refund; a full trial on Sepolia passed.
+- **The exposure check** at [winterlock.eth/check](https://winterlock.eth.limo/check/): how a wallet or a Safe stands against an attacker who can derive private keys from public keys.
+- **On main, not released yet:**
+  - the admin key in the browser, to try Winterlock without a device;
+  - a 1-of-1 Safe for one person, created by the relayer (the "Winterlock Wallet");
+  - dapps through EIP-6963 and WalletConnect, with messages for 1-of-1 Safes;
+  - the board and the phone signing as a new admin key;
+  - taking a lost browser's key out of its slot.
+
+## Proofs and tests
+
+- **Machine-checked proofs in Lean** cover the bytecode of both verifiers and of AdminOwner, and a model of the signers' key logs. What each proves, and what it assumes, is in [claims.md](claims.md). AdminOwner's proof covers Prague to BPO2, not yet Amsterdam.
+- **Tests** run on Safe v1.4.1 and v1.5.0, including after a freeze that turns off `ecrecover`: transfers, admin operations and messages keep working, since none of the owner's checks calls it.
 
 ## Security, briefly
 
-- **Hash functions only** (keccak). No ECDSA key controls the account.
-- **One-time keys can't be silently reused.**
-  - Keys are tied to Safe nonces, so a reused key could only matter for a nonce that hasn't executed yet.
-  - The signer saves its key log before releasing a signature.
-  - It refuses copied or rolled-back key logs.
-  - It checks Safe's service for signatures it doesn't know.
-- **Strength:** NIST category 1 overall, set by the stateless key's 16-byte hashes. The one-time keys use 24-byte hashes.
+- **Hash functions only** (keccak). No ECDSA key controls an owner.
+- **One-time keys can't be silently reused.** Keys are tied to Safe nonces, and the extension records each key in its key log before the signature leaves it. The board records each admin operation's number the same way.
+- **A device key has a budget:** about 31,500 signatures, estimated (20,000 as rated upstream). The extension doesn't count them yet ([#42](https://github.com/winterlock-eth/winterlock/issues/42)).
+- **Whoever controls a browser controls its device key,** and with the admin key in that browser, the owner. A lost browser's key is taken out with the admin key.
+- **Strength:** NIST category 1 overall, set by leanSphincs-f's 16-byte hashes. The one-time keys use 24-byte hashes.
 - **Not audited.** Testnet only.
 - **Found a vulnerability?** Report it privately: see [SECURITY.md](../SECURITY.md).
 
 ## Not yet
 
-- **Moving the earlier test Safes to owner v2.** Each member swaps their v1 owner for their v2 owner in a Safe transaction; not done yet.
-- **A hardware signer.** Hashing speed on secure elements needs measuring first.
-- **An audit.**
-- **Frame transactions (EIP-8141).** A native account is live on Daisugi, a public test network that runs EIP-8141 (decisions.md, 2026-11-08). The member key enrols a tree of one-time keys, and then each transaction costs about 102k gas with a 1.4 KB one-time signature, against 240k with the member key. Device keys work there too: the member key adds and revokes up to three devices, and each device signs from its own tree.
-- **A key that EIP-8288 can check.** EIP-8288 would check a leanSPHINCS signature off-chain for about 33,000 gas: 3,000 for its frame and 30,000 for its share of the block's proof. It checks leanVM's version of leanSPHINCS, not ours. leanVM runs on keccak too, but with other parameters (three layers, FIPS 205 addresses, another target sum), so the same seed gives another public key. leanVM calls its hash a placeholder; SHA2, BLAKE2s and BLAKE3 are being considered. A second stateless key in leanVM's version, derived from the same recovery phrase and certified by today's key, would let members move without a new backup. Nothing to build until leanVM fixes its hash and parameters.
+- **Moving the admin key** from the browser to the phone or the board ([#14](https://github.com/winterlock-eth/winterlock/issues/14)).
+- **Team Safes from the extension:** adding owners and changing the threshold ([#40](https://github.com/winterlock-eth/winterlock/issues/40)), and messages.
+- **A new tree before the old one runs out** ([#16](https://github.com/winterlock-eth/winterlock/issues/16)), and **counting a device key's signatures** ([#42](https://github.com/winterlock-eth/winterlock/issues/42)).
+- **Sending without the relayer** ([#11](https://github.com/winterlock-eth/winterlock/issues/11)), and **a post-quantum account for the relayer,** whose own key is ECDSA and would stop working after a freeze ([#38](https://github.com/winterlock-eth/winterlock/issues/38)).
+- **AdminOwner's proof on Amsterdam,** an audit, and mainnet.
+
+The earlier owners (owner v2, the combined owner), the Kernel validator, the protocol key owner and the EIP-8141 frame accounts are at the tag [`pre-cleanup-2026-12`](https://github.com/winterlock-eth/winterlock/tree/pre-cleanup-2026-12); [findings.md](findings.md) has their numbers.
 
 ## Terms
 
-- **Member:** a person on the team.
-- **Signer:** the Winterlock program on the member's device.
-- **Owner:** the member's owner contract, the address listed in the Safe.
-- **Stateless key:** a leanSphincs-keccak key: the keccak version of leanSPHINCS, since keccak is the hash the EVM computes cheaply. It certifies key trees and signs messages. "leanSPHINCS" on its own, as in EIP-8288, means leanVM's version, which also runs on keccak for now but has other parameters and other public keys.
-- **Member key:** the member's stateless key from the recovery phrase, fixed in the owner contract (device 0). It is the way back after a lost device, and in owner v2 it certifies and revokes device keys.
-- **Device key (owner v2):** a stateless key that one of the member's devices makes from its own random seed, without the phrase, certified on-chain by the member key on each chain. It certifies that device's key trees and signs messages, until it is revoked. A member has at most three.
-- **Device home:** the signer's directory on such a device: its device key, its own key log, no phrase.
-- **Key tree:** one-time keys for a range of Safe nonces, certified on-chain.
-- **Key log:** the signer's record of which one-time keys it has used.
-- **Gas account:** any funded account that pays for enrolling and executing. It isn't an owner.
+- **Owner:** a person's proxy in front of AdminOwner, the address listed in the Safe.
+- **Admin key:** the leanSphincs-f key from the person's 12 words. It manages the device slots and can replace itself.
+- **Admin device:** where the admin key lives: an offline Android phone, the board, or the browser.
+- **Device key** (also slot key): a leanSphincs-f key a browser makes from its own random seed, in one of the owner's three slots. It enrols key trees and signs messages.
+- **Setting:** the number of the admin operation that filled a slot. Trees and messages count only while their slot keeps that setting.
+- **Key tree:** one-time keys for a range of one Safe's nonces on one chain, enrolled by a device key.
+- **Key log:** a signer's record of the keys it has used, written before a signature leaves it.
+- **leanSphincs-f:** the stateless, many-time hash-based signature the admin and device keys use: a keccak version of leanSPHINCS from the SPHINCs- project, with 4,660-byte signatures.
 
 ## Where next
 
-- [README](../README.md): set up the signer and try it on Sepolia.
-- [findings.md](findings.md): what building it showed, with the numbers, on a few pages.
+- [README](../README.md): the files, how to build and test, and the contracts on Sepolia.
+- [claims.md](claims.md): what is proved and what is tested, claim by claim.
 - [decisions.md](decisions.md): every decision and measurement, in order.
-- Notes on [messages](notes/safe-messages.md), [WalletConnect](notes/walletconnect.md) and [recovery](notes/signer-recovery.md).
+- [findings.md](findings.md): what building the earlier prototypes showed, with the numbers.
+- Notes on [messages](notes/safe-messages.md) and [WalletConnect](notes/walletconnect.md).

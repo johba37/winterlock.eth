@@ -4,11 +4,11 @@ An app for an old Android phone kept offline: the one place where the owner's 12
 It signs the admin key's operations only: setting device slot 1 to 3 to a key (or to empty), and
 replacing the admin key (keeping the devices, or emptying their slots).
 
-**Provisional.** The admin messages and the owner's address follow AdminOwner
-(`contracts/src/safe/AdminOwner.sol` on branch formal-owner, and `formal/owner/README.md`, "The
-contract"). That is a first version: not deployed and not audited, and no proof covers its bytes.
-Its address, and with it every owner's, moves with each change to its bytes. Use it on test
-networks only.
+**Testnet only.** The admin messages and the owner's address follow AdminOwner
+(`contracts/src/safe/AdminOwner.sol`, and `formal/owner/README.md`, "The contract"). It is on
+Sepolia for tests, `formal/owner-evm` proves its bytes against the model (on Prague to BPO2, not
+Amsterdam), and it is not audited. Its address, and with it every owner's, moves with any change
+to its bytes.
 
 ## What it does
 

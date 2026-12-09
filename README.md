@@ -10,18 +10,18 @@
 
 Each person's owner is a small proxy in front of **AdminOwner** (`contracts/src/safe/AdminOwner.sol`). The Safe counts it like any other owner, and Safe does the k-of-n.
 
-- **The admin key** (leanSphincs-f, from the person's 12 words) only manages the owner's keys: it sets each of three device slots to a key or empties it, and it can replace itself. It can start in the browser and move offline later: to an old Android phone (`android/`) or to the board (`hardware/board-signer/`, over USB).
-- **Device slots 1 to 3** each hold a tree of one-time keys (WOTS), which sign the Safe's transactions and messages. The browser extension keeps its slot's keys in the browser.
+- **The admin key** (leanSphincs-f, from the person's 12 words) only manages the owner's keys: it sets each of three device slots to a key or empties it, and it can replace itself. It lives on an old Android phone kept offline (`android/`), on the board (`hardware/board-signer/`, over USB), or, to try Winterlock, in the browser; moving it from the browser to a device later is being built ([#14](https://github.com/winterlock-eth/winterlock/issues/14)).
+- **Device slots 1 to 3** each hold one device's key (leanSphincs-f, made in that browser, not from the 12 words). A device key signs two things: for each Safe, a tree of one-time keys (WOTS), which then sign the Safe's transactions, two keys per nonce; and the Safe's messages for dapps. Emptying or refilling a slot ends everything its earlier key signed. The browser extension keeps its device key and trees in the browser.
 - **The extension** (`app/`, Chromium) proposes and confirms through Safe's Transaction Service. It can set up a 1-of-1 Safe for one person (the "Winterlock Wallet"), and sites use it as their wallet through EIP-6963.
 - **The relayer** (`relayer/`) sends the transactions, since a Safe with only hash-based owners has no ordinary key to pay gas with. The Safe pays it back through Safe's own gas refund, in USDC or ETH.
 
-An owner's signature is about 1.8 KB and adds about 95,000 gas to a transaction. One contract checks every one-time key and one every admin key; on Sepolia:
+An owner's transaction signature is about 1.8 KB, and checking it costs about 71,000 gas, against about 6,000 for an ECDSA owner's (at the extension's tree height of 10: `app/src/lib/refund-gas.ts`, measured in `contracts/test/integration/SafeRefundGas.t.sol`). One contract checks every one-time key, and one every admin key and device key; on Sepolia:
 
 | Contract | What it does | Sepolia |
 |---|---|---|
 | AdminOwner | the owner's code, behind each person's proxy | `0xa07154557F38ccbd43aB113aEb7A84E355328B11` |
 | WotsVerifierD6 | checks one-time keys' signatures | `0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2` |
-| LeanSphincsFVerifier | checks admin keys' signatures | `0x065259C4799A415065184B1e4d622517859A2adf` |
+| LeanSphincsFVerifier | checks admin keys' and device keys' signatures | `0x065259C4799A415065184B1e4d622517859A2adf` |
 
 Their addresses depend only on their code, through CREATE2 and the deterministic deployment proxy, so they are the same on every chain. A person's proxy is deployed the same way, so its address follows from the first admin key (`contracts/script/DeployAdminOwner.s.sol`).
 
@@ -42,7 +42,7 @@ Before AdminOwner came owner v2 (`WinterlockOwner`) and the combined owner (`Com
 | `formal/` | Machine-checked proofs in Lean, one project each: `wots` and `wots-evm` (the one-time keys' verifier), `lsf` and `lsf-evm` (the admin keys' verifier), `owner` and `owner-evm` (AdminOwner), `keylog` (key logs) |
 | `exposure/` | The exposure check: a TypeScript library on viem and the page at winterlock.eth/check; `exposure/README.md` |
 | `signer/` | The Python reference and the tools that write the shared test vectors; `signer/README.md` |
-| `docs/` | `claims.md`, `decisions.md`, `findings.md`, `overview.md` (one page, as of November), `notes/` (longer design notes) and `brand/` (mark, lockups, colours) |
+| `docs/` | `claims.md`, `decisions.md`, `findings.md`, `overview.md` (one page), `notes/` (longer design notes) and `brand/` (mark, lockups, colours) |
 | `index.html`, `img/`, `fonts/`, `freeze/`, `proof/`, `board/`, `extension/` | The site at winterlock.eth: the landing page, the freeze scenario, the proofs, the board's flash page and the extension's page |
 | `build-site.sh` | Assembles the site to publish |
 | `Cargo.toml` | The Rust workspace: `core/`, `core-wasm/`, the board's `logic/` and `wasm/`, and `android/`'s crates, with one `Cargo.lock` and `target/` |
