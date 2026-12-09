@@ -33,9 +33,8 @@ contract RefundToken {
 /// estimate covers it, and by at most 15% more. Safe v1.4.1 and v1.5.0, each as Safe and as SafeL2 (whose
 /// execTransaction logs the whole transaction; Safe's app deploys it on Sepolia). Gas on forge's own schedule (Prague):
 /// a chain that prices gas otherwise needs the table's margin, or a table of its own.
-/// The table was measured with the earlier CombinedOwner signers (until December 2026, tag pre-cleanup-2026-12); an
-/// AdminOwner signer, a device's one-time key checked by the same WotsVerifierD6, is checked against the same terms
-/// (`combined` in the table: one hash-based owner's signature).
+/// The table's AdminOwner terms were measured here on 2026-12-09 (before, with the earlier CombinedOwner signers, about
+/// 3,500 gas more a signer; tag pre-cleanup-2026-12).
 abstract contract SafeRefundGasTest is AdminOwnerBase {
     using SafeHarness for ISafe;
 
@@ -50,8 +49,8 @@ abstract contract SafeRefundGasTest is AdminOwnerBase {
 
     // app/src/lib/refund-gas.ts, GAS and MARGIN_PERCENT
     uint256 internal constant GAS_SAFE = 31_500;
-    uint256 internal constant GAS_COMBINED = 72_750; // at height 4
-    uint256 internal constant GAS_PER_LEVEL = 330;
+    uint256 internal constant GAS_ADMIN = 69_250; // at height 4
+    uint256 internal constant GAS_PER_LEVEL = 340;
     uint256 internal constant GAS_EOA = 6_100;
     uint256 internal constant GAS_FIRST_NONCE = 17_100;
     uint256 internal constant GAS_L2 = 2_400;
@@ -120,29 +119,29 @@ abstract contract SafeRefundGasTest is AdminOwnerBase {
     ISafe internal safe;
     uint256 internal eoaCount;
 
-    /// A Safe of `combined` AdminOwners (the device's trees of height h) and `eoas` EOAs (0 or 1), all signing
-    function _setup(uint256 combined, uint256 eoas, uint256 h) internal {
+    /// A Safe of `admins` AdminOwners (the device's trees of height h) and `eoas` EOAs (0 or 1), all signing
+    function _setup(uint256 admins, uint256 eoas, uint256 h) internal {
         delete os;
         delete ts;
         eoaCount = eoas;
-        for (uint256 i; i < combined; ++i) {
+        for (uint256 i; i < admins; ++i) {
             os.push(owners[i]);
         }
-        address[] memory list = new address[](combined + eoas);
-        for (uint256 i; i < combined; ++i) {
+        address[] memory list = new address[](admins + eoas);
+        for (uint256 i; i < admins; ++i) {
             list[i] = address(os[i]);
         }
-        if (eoas == 1) list[combined] = vm.addr(EOA_PK);
+        if (eoas == 1) list[admins] = vm.addr(EOA_PK);
         safe = SafeHarness.createSafe(rel, list, list.length, ++salt);
         vm.deal(address(safe), 10 ether);
-        for (uint256 i; i < combined; ++i) {
+        for (uint256 i; i < admins; ++i) {
             ts.push(_enrol(os[i], vm.toString(i), address(safe), h));
         }
     }
 
     /// A transfer with a refund to the sender, at the Safe's nonce after one plain transfer if `warm`
-    function _measure(uint256 combined, uint256 eoas, uint256 h, bool warm) internal returns (Run memory r) {
-        _setup(combined, eoas, h);
+    function _measure(uint256 admins, uint256 eoas, uint256 h, bool warm) internal returns (Run memory r) {
+        _setup(admins, eoas, h);
         if (warm) {
             SafeTx memory first = SafeHarness.transfer(recipient, 1 gwei, 0);
             (bool ok0,) = _relay(safe, SafeHarness.execCalldata(first, _sigs(first)));
@@ -159,8 +158,8 @@ abstract contract SafeRefundGasTest is AdminOwnerBase {
         r.total = gasUsed;
         r.inner = (before - address(safe).balance - 1 gwei) / TX_PRICE;
         _calldata(r, cd);
-        _log(r, combined, eoas, h, warm);
-        _check(r, _tableExec(r, combined, eoas, h, warm), 15);
+        _log(r, admins, eoas, h, warm);
+        _check(r, _tableExec(r, admins, eoas, h, warm), 15);
     }
 
     /// A transfer at the Safe's second nonce whose refund goes to an account that isn't the sender, as a relayer's
@@ -229,12 +228,12 @@ abstract contract SafeRefundGasTest is AdminOwnerBase {
     }
 
     /// The table's execution gas for this transaction, before the margin
-    function _tableExec(Run memory r, uint256 combined, uint256 eoas, uint256 h, bool warm)
+    function _tableExec(Run memory r, uint256 admins, uint256 eoas, uint256 h, bool warm)
         internal
         pure
         returns (uint256 exec)
     {
-        exec = GAS_SAFE + combined * (GAS_COMBINED + GAS_PER_LEVEL * h - GAS_PER_LEVEL * 4) + eoas * GAS_EOA;
+        exec = GAS_SAFE + admins * (GAS_ADMIN + GAS_PER_LEVEL * h - GAS_PER_LEVEL * 4) + eoas * GAS_EOA;
         if (!warm) exec += GAS_FIRST_NONCE;
         if (_l2()) exec += GAS_L2 + GAS_L2_PER_TWO_BYTES * r.cdLen / 2;
     }
@@ -250,13 +249,13 @@ abstract contract SafeRefundGasTest is AdminOwnerBase {
         assertLe(baseGas * 100, rest * (100 + maxOver), "the app's baseGas is too far over");
     }
 
-    function _log(Run memory r, uint256 combined, uint256 eoas, uint256 h, bool warm) internal pure {
+    function _log(Run memory r, uint256 admins, uint256 eoas, uint256 h, bool warm) internal pure {
         console.log(
             string.concat(
                 _version(),
                 _l2() ? " L2" : "",
-                " combined ",
-                vm.toString(combined),
+                " admin ",
+                vm.toString(admins),
                 " eoa ",
                 vm.toString(eoas),
                 " h ",

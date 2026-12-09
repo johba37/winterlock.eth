@@ -60,7 +60,7 @@ export interface Quote {
 /** The owners whose signatures the quote counts: those named, or the threshold's costliest. */
 export function signersFor(s: SafeState, named?: Address[]) {
   if (!named) {
-    const order = { combined: 0, contract: 1, eoa: 2 } as const
+    const order = { admin: 0, contract: 1, eoa: 2 } as const
     return [...s.owners].sort((a, b) => order[a.kind] - order[b.kind]).slice(0, s.threshold)
   }
   const seen = new Set<string>()

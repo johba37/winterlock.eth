@@ -3,7 +3,7 @@
 // gas table, and the ETH a transaction sends.
 // contracts/test/integration/SafeRefundGas.t.sol checks the gas table against measured transactions.
 
-import { type Hex, concat, encodeAbiParameters, getAddress, padHex, size } from 'viem'
+import { type Hex, concat, encodeAbiParameters, getAddress, keccak256, padHex, size } from 'viem'
 import { describe, expect, it } from 'vitest'
 import {
   ASSUMED_HEIGHT,
@@ -11,7 +11,7 @@ import {
   MARGIN_PERCENT,
   baseGasFor,
   calldataGas,
-  combinedSignatureLength,
+  adminSignatureLength,
   decodeSimulation,
   ethOut,
   standIns,
@@ -50,25 +50,38 @@ describe('the calldata', () => {
     expect(calldataGas('0x0001ff')).toEqual({ standard: 36n, tokens: 9n })
   })
 
-  it('stands in for a CombinedOwner signature with one of the same size', () => {
+  it('stands in for an AdminOwner signature with one of the same size', () => {
     const tx = refundTx()
-    const real = contractSignature(OWNER, new Uint8Array(combinedSignatureLength(ASSUMED_HEIGHT)).fill(7))
-    const parsed = { owner: OWNER, data: new Uint8Array(combinedSignatureLength(ASSUMED_HEIGHT)).fill(7), contract: true }
-    expect(size(real)).toBe(97 + 1734)
-    expect(size(standIns(tx, SAFE, [{ owner: OWNER, kind: 'combined' }]))).toBe(size(pack([parsed])))
-    expect(size(standIns(tx, SAFE, [{ owner: OWNER, kind: 'combined' }, { owner: OTHER, kind: 'eoa' }]))).toBe(size(pack([parsed])) + 65)
+    const real = contractSignature(OWNER, new Uint8Array(adminSignatureLength(ASSUMED_HEIGHT)).fill(7))
+    const parsed = { owner: OWNER, data: new Uint8Array(adminSignatureLength(ASSUMED_HEIGHT)).fill(7), contract: true }
+    expect(size(real)).toBe(97 + 1_832)
+    expect(size(standIns(tx, SAFE, [{ owner: OWNER, kind: 'admin' }]))).toBe(size(pack([parsed])))
+    expect(size(standIns(tx, SAFE, [{ owner: OWNER, kind: 'admin' }, { owner: OTHER, kind: 'eoa' }]))).toBe(size(pack([parsed])) + 65)
+  })
+
+  it('has the zero bytes where AdminOwner’s signature has them: its header words and the SafeTx’s', () => {
+    const tx = refundTx()
+    // one signer: 65 bytes of static part, the length word, then the signature
+    const data = standIns(tx, SAFE, [{ owner: OWNER, kind: 'admin' }]).slice(2 + 2 * 97)
+    const header = encodeAbiParameters([{ type: 'uint8' }, { type: 'uint8' }, { type: 'address' }], [1, 1, SAFE])
+    const words = encodeAbiParameters(
+      [{ type: 'address' }, { type: 'uint256' }, { type: 'bytes32' }, { type: 'uint8' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'uint256' }, { type: 'address' }, { type: 'address' }, { type: 'uint256' }],
+      [tx.to, tx.value, keccak256(tx.data), tx.operation, tx.safeTxGas, tx.baseGas, tx.gasPrice, tx.gasToken, tx.refundReceiver, tx.nonce],
+    )
+    expect(`0x${data.slice(0, 2 * 416)}`).toBe(concat([header, words]))
+    expect(data.slice(2 * 416).match(/../g)!.includes('00')).toBe(false)
   })
 })
 
 describe('baseGas', () => {
-  const one = [{ owner: OWNER, kind: 'combined' as const }]
+  const one = [{ owner: OWNER, kind: 'admin' as const }]
   const plain = { l2: false, firstNonce: false, receiverSends: true, inner: 9_694n }
   const withMargin = (x: bigint) => x + (x * MARGIN_PERCENT) / 100n
 
   it('is intrinsic gas, the calldata, and the table’s execution with the margin', () => {
     const tx = refundTx()
     const { standard } = calldataGas(execCalldata(tx, standIns(tx, SAFE, one)))
-    const signer = GAS.combined + GAS.combinedPerLevel * BigInt(ASSUMED_HEIGHT - 4)
+    const signer = GAS.admin + GAS.adminPerLevel * BigInt(ASSUMED_HEIGHT - 4)
     expect(baseGasFor(tx, SAFE, one, plain)).toBe(21_000n + standard + withMargin(GAS.safe + signer))
   })
 
@@ -93,8 +106,8 @@ describe('baseGas', () => {
 
   it('counts each signer', () => {
     const tx = refundTx()
-    const two = baseGasFor(tx, SAFE, [...one, { owner: OTHER, kind: 'combined' }], plain)
-    expect(two - baseGasFor(tx, SAFE, one, plain)).toBeGreaterThan(withMargin(GAS.combined))
+    const two = baseGasFor(tx, SAFE, [...one, { owner: OTHER, kind: 'admin' }], plain)
+    expect(two - baseGasFor(tx, SAFE, one, plain)).toBeGreaterThan(withMargin(GAS.admin))
     const eoa = baseGasFor(tx, SAFE, [...one, { owner: OTHER, kind: 'eoa' }], plain)
     expect(eoa - baseGasFor(tx, SAFE, one, plain)).toBeLessThan(15_000n)
   })
