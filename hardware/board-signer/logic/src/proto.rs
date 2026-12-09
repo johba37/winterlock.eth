@@ -17,35 +17,31 @@
 use alloc::string::String;
 use alloc::vec::Vec;
 
-use winterlock_core::U256;
 use winterlock_core::admin;
-use winterlock_core::safe::{Operation, SafeTx};
 
 use crate::crc::{crc16, crc32};
-use crate::store::Role;
 #[cfg(feature = "test-hooks")]
 use crate::input::Button;
 
 pub const MAGIC: [u8; 4] = [0xA5, b'W', b'L', 0x5A];
 pub const VERSION: u8 = 1;
-/// STATUS's first byte: the messages the board knows. 1 up to 0.1.8; 2 from 0.2.0, which adds the
-/// admin device (SETUP's and RECOVER's role byte, ADMIN_INFO, ADMIN_SIGN). Frames stay at
-/// [`VERSION`] 1, so an app that knows only level 1 still talks to it.
-pub const LEVEL: u8 = 2;
+/// STATUS's first byte: the messages the board knows. 1 up to 0.1.8; 2 in 0.2.0, which adds the
+/// admin device (SETUP's and RECOVER's role byte, ADMIN_INFO, ADMIN_SIGN); 3 after 0.2.0, which
+/// has only the admin device: the member's requests (GAS_KEY, TREES, ENROL, SIGN) are gone, and
+/// SETUP and RECOVER need the role byte 1. Frames stay at [`VERSION`] 1.
+pub const LEVEL: u8 = 3;
 pub const HEADER: usize = 12;
 pub const MAX_PAYLOAD: usize = 16 * 1024;
 /// A frame's bytes around its payload.
 pub const OVERHEAD: usize = HEADER + 4;
 
 /// Message types: requests from the app (below 0x80), answers and events from the board.
+/// 0x04 to 0x07 and 0x84 to 0x87 were a member's board's (up to 0.2.0): GAS_KEY, TREES, ENROL,
+/// SIGN and their answers. This firmware doesn't know them.
 pub mod ty {
     pub const STATUS: u8 = 0x01;
     pub const SETUP: u8 = 0x02;
     pub const RECOVER: u8 = 0x03;
-    pub const GAS_KEY: u8 = 0x04;
-    pub const TREES: u8 = 0x05;
-    pub const ENROL: u8 = 0x06;
-    pub const SIGN: u8 = 0x07;
     pub const CANCEL: u8 = 0x08;
     pub const ADMIN_INFO: u8 = 0x09;
     pub const ADMIN_SIGN: u8 = 0x0A;
@@ -65,10 +61,6 @@ pub mod ty {
 
     pub const A_STATUS: u8 = 0x81;
     pub const A_IDENTITY: u8 = 0x82;
-    pub const A_GAS_KEY: u8 = 0x84;
-    pub const A_TREES: u8 = 0x85;
-    pub const A_ENROLLED: u8 = 0x86;
-    pub const A_SIGNED: u8 = 0x87;
     pub const A_DONE: u8 = 0x88;
     pub const A_ADMIN_INFO: u8 = 0x89;
     pub const A_ADMIN_SIGNED: u8 = 0x8A;
@@ -279,79 +271,26 @@ impl<'a> Reader<'a> {
 
 const BAD: Fail = Fail::new(Code::BadPayload, "the request's fields don't parse");
 
-/// A role byte, if one is left: SETUP's and RECOVER's, missing for a member's board (level 1).
-fn role(r: &mut Reader) -> Result<Role, Fail> {
+/// SETUP's and RECOVER's role byte: 1, the admin device. A request without it, or with 0, is an
+/// app's that wants a member's board (up to 0.2.0), which this firmware doesn't make.
+fn admin_role(r: &mut Reader) -> Result<(), Fail> {
     if r.is_empty() {
-        return Ok(Role::Member);
+        return Err(MEMBER_ROLE);
     }
     match r.u8()? {
-        0 => Ok(Role::Member),
-        1 => Ok(Role::Admin),
-        _ => Err(Fail::new(Code::BadPayload, "a role is 0 (member) or 1 (admin)")),
+        1 => Ok(()),
+        0 => Err(MEMBER_ROLE),
+        _ => Err(Fail::new(Code::BadPayload, "the role is 1 (admin device)")),
     }
 }
 
-/// The app's SafeTx encoding (as core-wasm's): to (20) | value (32) | operation (1) |
-/// safeTxGas (32) | baseGas (32) | gasPrice (32) | gasToken (20) | refundReceiver (20) |
-/// nonce (32) | data.
-pub const TX_HEAD: usize = 20 + 32 + 1 + 32 * 3 + 20 + 20 + 32;
-
-pub fn decode_tx(b: &[u8]) -> Result<SafeTx, Fail> {
-    if b.len() < TX_HEAD {
-        return Err(BAD);
-    }
-    let u = |o: usize| U256::from_be_bytes(b[o..o + 32].try_into().unwrap());
-    let operation = Operation::from_u8(b[52]).ok_or(Fail::new(Code::BadPayload, "operation must be 0 or 1"))?;
-    Ok(SafeTx {
-        to: b[0..20].try_into().unwrap(),
-        value: u(20),
-        operation,
-        safe_tx_gas: u(53),
-        base_gas: u(85),
-        gas_price: u(117),
-        gas_token: b[149..169].try_into().unwrap(),
-        refund_receiver: b[169..189].try_into().unwrap(),
-        nonce: u(189),
-        data: b[TX_HEAD..].to_vec(),
-    })
-}
-
-pub fn encode_tx(t: &SafeTx) -> Vec<u8> {
-    let mut b = Vec::with_capacity(TX_HEAD + t.data.len());
-    b.extend_from_slice(&t.to);
-    b.extend_from_slice(&t.value.0);
-    b.push(t.operation as u8);
-    b.extend_from_slice(&t.safe_tx_gas.0);
-    b.extend_from_slice(&t.base_gas.0);
-    b.extend_from_slice(&t.gas_price.0);
-    b.extend_from_slice(&t.gas_token);
-    b.extend_from_slice(&t.refund_receiver);
-    b.extend_from_slice(&t.nonce.0);
-    b.extend_from_slice(&t.data);
-    b
-}
-
-/// A transaction to confirm: its fields, the Safe and chain, which key tree, and for an
-/// approveHash on a parent Safe, the parent's fields.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SignRequest {
-    pub chain: u64,
-    pub safe: [u8; 20],
-    /// The key tree to sign with (its root), or all zeros for the newest one for this Safe.
-    pub root: [u8; 24],
-    pub tx: SafeTx,
-    pub parent: Option<SafeTx>,
-}
+const MEMBER_ROLE: Fail = Fail::new(Code::Refused, "this firmware makes admin devices only: the role byte must be 1");
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Request {
     Status,
-    Setup { app_random: [u8; 32], role: Role },
-    Recover { role: Role },
-    GasKey,
-    Trees,
-    Enrol { chain: u64, safe: [u8; 20], start: u64 },
-    Sign(SignRequest),
+    Setup { app_random: [u8; 32] },
+    Recover,
     Cancel,
     AdminInfo,
     AdminSign(admin::Request),
@@ -365,20 +304,14 @@ pub fn parse_request(ty: u8, payload: &[u8]) -> Result<Request, Fail> {
     let mut r = Reader::new(payload);
     let req = match ty {
         ty::STATUS => Request::Status,
-        ty::SETUP => Request::Setup { app_random: r.arr()?, role: role(&mut r)? },
-        ty::RECOVER => Request::Recover { role: role(&mut r)? },
-        ty::GAS_KEY => Request::GasKey,
-        ty::TREES => Request::Trees,
-        ty::ENROL => Request::Enrol { chain: r.u64()?, safe: r.arr()?, start: r.u64()? },
-        ty::SIGN => {
-            let chain = r.u64()?;
-            let safe = r.arr()?;
-            let root = r.arr()?;
-            let n = r.u16()? as usize;
-            let tx = decode_tx(r.take(n)?)?;
-            let n = r.u16()? as usize;
-            let parent = if n == 0 { None } else { Some(decode_tx(r.take(n)?)?) };
-            Request::Sign(SignRequest { chain, safe, root, tx, parent })
+        ty::SETUP => {
+            let app_random = r.arr()?;
+            admin_role(&mut r)?;
+            Request::Setup { app_random }
+        }
+        ty::RECOVER => {
+            admin_role(&mut r)?;
+            Request::Recover
         }
         ty::CANCEL => Request::Cancel,
         ty::ADMIN_INFO => Request::AdminInfo,
@@ -468,7 +401,7 @@ mod tests {
     #[test]
     fn frames_survive_noise_and_damage() {
         let a = encode(ty::STATUS, 7, b"");
-        let b = encode(ty::SETUP, 8, &[0x11; 32]);
+        let b = encode(ty::SETUP, 8, &[0x11; 33]);
         let mut d = Deframer::new();
         // bootloader text, half a magic, a frame, a damaged copy of it, a frame split in pieces
         d.push(b"ets Jun  8 2016 00:22:57\r\nrst:0x1 (POWERON_RESET),boot:0x13\r\n\xA5W");
@@ -484,7 +417,7 @@ mod tests {
         d.push(&b[10..]);
         let f = d.next_frame().unwrap();
         assert_eq!((f.ty, f.id), (ty::SETUP, 8));
-        assert_eq!(f.payload, [0x11; 32]);
+        assert_eq!(f.payload, [0x11; 33]);
         assert!(d.next_frame().is_none());
         // a frame whose tail never came, then a good one: given up after a pause
         d.push(&a[..13]);
@@ -496,15 +429,15 @@ mod tests {
 
     #[test]
     fn a_frame_inside_a_bad_one_is_found() {
-        let inner = encode(ty::TREES, 3, b"");
+        let inner = encode(ty::ADMIN_INFO, 3, b"");
         // a header claiming 40 bytes, whose payload holds a whole frame: the outer CRC fails,
         // and the reader finds the inner frame in the bytes it skipped
-        let mut outer = encode(ty::SIGN, 9, &[0u8; 40]);
+        let mut outer = encode(ty::ADMIN_SIGN, 9, &[0u8; 40]);
         outer[HEADER + 2..HEADER + 2 + inner.len()].copy_from_slice(&inner);
         let mut d = Deframer::new();
         d.push(&outer);
         let f = d.next_frame().unwrap();
-        assert_eq!((f.ty, f.id), (ty::TREES, 3));
+        assert_eq!((f.ty, f.id), (ty::ADMIN_INFO, 3));
     }
 
     #[test]
@@ -512,25 +445,23 @@ mod tests {
         assert_eq!(parse_request(ty::STATUS, b""), Ok(Request::Status));
         assert_eq!(parse_request(ty::STATUS, b"x").unwrap_err().code, Code::BadPayload);
         assert_eq!(parse_request(0x55, b"").unwrap_err().code, Code::UnknownType);
-        let tx = SafeTx { to: [1; 20], nonce: U256::from_u64(5), data: alloc::vec![1, 2, 3], ..Default::default() };
-        let enc = encode_tx(&tx);
-        assert_eq!(decode_tx(&enc).unwrap(), tx);
-        let mut w = Writer::new();
-        w.u64(42161).bytes(&[2; 20]).bytes(&[0; 24]).u16(enc.len() as u16).bytes(&enc).u16(0);
-        let Request::Sign(s) = parse_request(ty::SIGN, &w.0).unwrap() else { panic!() };
-        assert_eq!((s.chain, s.safe, s.tx, s.parent), (42161, [2; 20], tx, None));
-        let mut short = w.0.clone();
-        short.pop();
-        assert!(parse_request(ty::SIGN, &short).is_err());
-        // the role byte: missing is a member's board (level 1's frames), 1 an admin device
-        assert_eq!(parse_request(ty::SETUP, &[7; 32]), Ok(Request::Setup { app_random: [7; 32], role: Role::Member }));
+        // a member's board's requests (up to 0.2.0) are unknown
+        for t in 0x04..=0x07 {
+            assert_eq!(parse_request(t, b"").unwrap_err().code, Code::UnknownType);
+        }
+        // the role byte: 1, the admin device; missing or 0 is a member's board, refused
         let mut p = [7u8; 33];
         p[32] = 1;
-        assert_eq!(parse_request(ty::SETUP, &p), Ok(Request::Setup { app_random: [7; 32], role: Role::Admin }));
+        assert_eq!(parse_request(ty::SETUP, &p), Ok(Request::Setup { app_random: [7; 32] }));
+        assert_eq!(parse_request(ty::SETUP, &[7; 32]), Err(MEMBER_ROLE));
+        p[32] = 0;
+        assert_eq!(parse_request(ty::SETUP, &p), Err(MEMBER_ROLE));
         p[32] = 2;
         assert_eq!(parse_request(ty::SETUP, &p).unwrap_err().code, Code::BadPayload);
-        assert_eq!(parse_request(ty::RECOVER, b""), Ok(Request::Recover { role: Role::Member }));
-        assert_eq!(parse_request(ty::RECOVER, &[1]), Ok(Request::Recover { role: Role::Admin }));
+        assert_eq!(parse_request(ty::SETUP, &[7; 31]).unwrap_err().code, Code::BadPayload);
+        assert_eq!(parse_request(ty::RECOVER, &[1]), Ok(Request::Recover));
+        assert_eq!(parse_request(ty::RECOVER, b""), Err(MEMBER_ROLE));
+        assert_eq!(parse_request(ty::RECOVER, &[0]), Err(MEMBER_ROLE));
         assert!(parse_request(ty::RECOVER, &[1, 0]).is_err());
         // an admin request: its CBOR behind a length
         let req = admin::Request { owner: [3; 20], number: 4, ask: admin::Ask::Op(admin::Op::Set { slot: 1, key: admin::KeyRef::f([5; 32]) }) };
@@ -540,6 +471,9 @@ mod tests {
         assert_eq!(parse_request(ty::ADMIN_SIGN, &w.0), Ok(Request::AdminSign(req)));
         w.0.push(0);
         assert!(parse_request(ty::ADMIN_SIGN, &w.0).is_err());
+        let mut short = w.0.clone();
+        short.truncate(short.len() - 2);
+        assert!(parse_request(ty::ADMIN_SIGN, &short).is_err());
         let bad = admin::Request { number: 0, ..req }.to_cbor();
         let mut w = Writer::new();
         w.u16(bad.len() as u16).bytes(&bad);

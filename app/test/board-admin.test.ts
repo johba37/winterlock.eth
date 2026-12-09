@@ -1,12 +1,11 @@
-// The board as AdminOwner's admin device (firmware 0.2.0): the app's frames against the firmware's
-// vectors (hardware/board-signer/logic/tests/vectors/frames.json, its admin section), and the
-// board's answers for fixed 12 words read by the same code as the phone's (admin.json).
+// The board as AdminOwner's admin device: its message types and status, and the board's answers
+// for fixed 12 words read by the same code as the phone's (admin.json). board-frames.test.ts checks
+// the frames and payloads against the Python client's vectors (frames.json).
 
 import { readFileSync } from 'node:fs'
-import { toHex } from 'viem'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { adminSignPayload, parseSized, parseStatus, setupPayload } from '../src/board/client'
-import { T, encode } from '../src/board/frame'
+import { parseStatus, setupPayload } from '../src/board/client'
+import { T } from '../src/board/frame'
 import { answers, boardAnswer, readAdminKey } from '../src/lib/admin'
 import * as adminWasm from '../src/wasm/admin.js'
 import { hexBytes } from './helpers'
@@ -15,7 +14,6 @@ const vectors = (name: string) => JSON.parse(readFileSync(new URL(`../../hardwar
 const frames = vectors('frames.json')
 const admin = vectors('admin.json')
 const b = (h: string) => hexBytes(`0x${h}`)
-const h = (x: Uint8Array) => toHex(x).slice(2)
 
 beforeAll(() => {
   adminWasm.initSync({ module: readFileSync(new URL('../src/wasm/admin_bg.wasm', import.meta.url)) })
@@ -26,41 +24,19 @@ describe('the admin device’s frames (the firmware’s vectors)', () => {
     expect([T.ADMIN_INFO, T.ADMIN_SIGN, T.A_ADMIN_INFO, T.A_ADMIN_SIGNED]).toEqual([0x09, 0x0a, 0x89, 0x8a])
   })
 
-  it('makes each request’s payload and frame', () => {
-    const made: Record<string, (a: any) => Uint8Array> = {
-      setup: (a) => setupPayload(b(a.appRandom), a.role === 1 ? 'admin' : 'member'),
-      recover: (a) => (a.role === 1 ? Uint8Array.of(1) : new Uint8Array()),
-      adminInfo: () => new Uint8Array(),
-      adminSign: (a) => adminSignPayload(b(a.cbor)),
-    }
-    expect(frames.admin.requests.map((r: any) => r.name).sort()).toEqual(Object.keys(made).sort())
-    for (const r of frames.admin.requests) {
-      const payload = made[r.name](r.args)
-      expect(h(payload), r.name).toBe(r.payload)
-      expect(h(encode(r.type, r.id, payload)), r.name).toBe(r.frame)
-    }
-    // a member's setup is the randomness alone, as before 0.2.0
-    expect(setupPayload(new Uint8Array(32))).toHaveLength(32)
+  it('sets up and recovers as an admin device only: the role byte 1', () => {
+    const p = setupPayload(new Uint8Array(32))
+    expect([p.length, p[32]]).toEqual([33, 1])
+    expect(() => setupPayload(new Uint8Array(31))).toThrow()
   })
 
-  it('reads the answers’ CBOR', () => {
-    for (const k of ['adminInfo', 'adminSigned']) {
-      const a = frames.admin.answers[k]
-      if (a.cbor) expect(h(parseSized(b(a.payload))), k).toBe(a.cbor)
-      else expect(parseSized(b(a.payload)).length + 2, k).toBe(b(a.payload).length)
-    }
-    expect(() => parseSized(Uint8Array.of(0, 3, 1, 2))).toThrow()
-  })
-
-  it('reads an admin device’s status: level 2, flag bit 2', () => {
-    const s = frames.answers.status ? parseStatus(b(frames.answers.status.payload)) : null
-    if (s) expect(s.admin).toBe(false)
+  it('reads an admin device’s status: level 3, flag bit 2', () => {
     const p = b(frames.answers.status.payload)
+    expect(parseStatus(p)).toMatchObject({ protocol: 3, admin: true, trees: 0 })
     // the flags byte follows the level, the version's length and text, the state and busy
     const at = 1 + 1 + p[1] + 2
-    p[0] = 2
-    p[at] |= 4
-    expect(parseStatus(p)).toMatchObject({ protocol: 2, admin: true })
+    p[at] &= ~4
+    expect(parseStatus(p).admin).toBe(false)
   })
 })
 

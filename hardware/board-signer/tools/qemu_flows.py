@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""The board signer's firmware in QEMU, driven over its serial port by the Python client (board_client.py) and checked
-with the Python signer: setup, a restart and unlock, enrolment, an ETH transfer, an approveHash with the parent's
-fields, an execTransaction on a parent Safe, a call that isn't decoded, a refused delegate call, QEMU killed in the middle of a key log write (twice: after
-the record's header, and after the whole record) and started again from the same flash image, three wrong PINs that
-erase the board, and a recovery from the words. The release image is booted too: it starts, and refuses the test
-hooks' message types. The member key is leanSphincs-f, which `lsfk` makes and checks (lsfk.py); the owner is the
-combined owner (the Python signer's combined.py).
+"""The board signer's firmware in QEMU, driven over its serial port by the Python client (board_client.py): a setup as
+AdminOwner's admin device with 12 words, a restart and unlock, an admin operation for its own owner, QEMU killed in
+the middle of the number's record (twice: after the record's header, and after the whole record) and started again
+from the same flash image, three wrong PINs that erase the board, and a recovery from the words. The release image is
+booted too: it starts, and refuses the test hooks' message types. qemu_admin.py checks the admin key, owner and
+responses against the core's vectors; this checks the flows around them.
 
-Needs Espressif's QEMU (QEMU=...), `lsfk` (LSFK=...) and the test image (firmware built with --features test-hooks,
-merged and padded to 4 MB with the partition table); the Python signer's virtualenv for the checks.
+Needs Espressif's QEMU (QEMU=...) and the test image (firmware built with --features test-hooks, merged and padded to
+4 MB with the partition table); the Python signer's virtualenv for the word list.
 
 usage: signer/.venv/bin/python -I hardware/board-signer/tools/qemu_flows.py TEST_IMAGE [RELEASE_IMAGE] [OUT_DIR]
 """
+import json
 import os
 import shutil
 import socket
@@ -24,18 +24,14 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(HERE)))
 sys.path.insert(0, os.path.join(ROOT, "signer"))
 sys.path.insert(0, HERE)
 
-import lsfk  # noqa: E402
-from board_client import (TEST_BUTTONS, Board, BoardError, TcpLink, encode_tx)  # noqa: E402
-from winterlock_signer import combined, erc8499, owner, phrase, safe as safemod, wots  # noqa: E402
-from winterlock_signer.abi import b2h, calldata, checksum  # noqa: E402
-from winterlock_signer.keccak import keccak256  # noqa: E402
+from board_client import TEST_BUTTONS, Board, BoardError, TcpLink  # noqa: E402
+from frame_vectors import admin_request_cbor  # noqa: E402
+from winterlock_signer import phrase  # noqa: E402
+from winterlock_signer.abi import checksum  # noqa: E402
 
 QEMU = os.environ.get("QEMU", "qemu-system-xtensa")
 PIN = [2, 0, 2, 6]
-CHAIN = 11155111
-SAFE = keccak256(b"qemu flows: Safe")[12:]
-PARENT = keccak256(b"qemu flows: parent Safe")[12:]
-BOB = keccak256(b"qemu flows: recipient")[12:]
+VECTORS = os.path.join(os.path.dirname(HERE), "logic", "tests", "vectors", "admin.json")
 
 
 def key_line(*a):
@@ -84,30 +80,40 @@ def pin_keys(digits):
     return "".join("R" * d + "B" for d in digits) + "LB"
 
 
-def setup(q: Qemu, app_random: bytes):
-    b = q.board
-    rid = b.setup(app_random)
+def read_words(b: Board, s):
+    """The words of a setup's pages, from the first page on; returns them and the "All written?" screen."""
     words = []
-    s = b.press("R")
-    for _ in range(6):
-        assert s[0].startswith("Your words"), s
+    while s[0].startswith("Your words"):
         words += [line.split()[1] for line in s[1:5]]
         s = b.press("R")
     assert s[0] == "All written?", s
+    return words, s
+
+
+def check_words(b: Board, words):
+    """Holds both on "All written?" and picks the right word three times."""
     s = b.press("B")
     for _ in range(3):
         pos = int(s[0].split()[1].rstrip("?"))
         choices = [line[2:] for line in s[1:5]]
         s = b.press("R" * choices.index(words[pos - 1]) + "B")
     assert s[0] == "Choose a PIN", s
-    s = b.press("R" + pin_keys(PIN) + pin_keys(PIN))
-    ident = b.parse_identity(b.wait(rid, 600))
-    return words, ident, s
+    return b.press("R" + pin_keys(PIN) + pin_keys(PIN))
 
 
-def recover(q: Qemu, words, admin=False):
+def setup(q: Qemu, app_random: bytes):
+    """A setup as the admin device: (12 words, identity, the screen after)."""
     b = q.board
-    rid = b.recover(admin)
+    rid = b.setup(app_random)
+    words, _ = read_words(b, b.press("R"))
+    assert len(words) == 12, words
+    s = check_words(b, words)
+    return words, b.parse_identity(b.wait(rid, 600)), s
+
+
+def recover(q: Qemu, words):
+    b = q.board
+    rid = b.recover()
     s = b.press("R")
     wl = phrase._M.wordlist
     for i, w in enumerate(words):
@@ -134,46 +140,45 @@ def recover(q: Qemu, words, admin=False):
     return b.parse_identity(b.wait(rid, 600)), s
 
 
-def confirm(b: Board, rid, first_screen_needed=True):
-    """Steps through a request's pages and holds both on the last (and the second confirmation)."""
+def confirm(b: Board, rid):
+    """Steps through a request's pages and holds both on the last."""
     s = b.screen()
     pages = [s]
-    while not s[-1].endswith("hold both: sign") and not s[-1].endswith("hold both: enrol"):
+    while not s[-1].endswith("hold both: sign"):
         s = b.press("R")
         pages.append(s)
     s = b.press("B")
-    if s[0] == "Not decoded":
-        pages.append(s)
-        s = b.press("B")
     return pages, s
 
 
-def parse_tx_sig(data):
-    slot, device, safe = data[0], data[1], data[2:22]
-    words = [data[22 + 32 * i:54 + 32 * i] for i in range(10)]
-    sig = data[342:342 + wots.SIG_BYTES]
-    path = data[342 + wots.SIG_BYTES:]
-    return slot, device, safe, words, sig, path
+def verifier():
+    """The key verifier of the core's vectors (KeyRef::f's): the first request's slot key names it."""
+    cbor = bytes.fromhex(json.load(open(VECTORS))["requests"][0]["cbor"])
+    at = cbor.index(bytes([0x03, 0x54]), 25)  # the operation's 3: verifier, after the owner
+    return cbor[at + 2:at + 22]
 
 
-def check_signature(ident, tree, st: safemod.SafeTx, signed, ledger, tree_seed=combined.tree_seed):
-    """What the owner contract checks, in Python: the SafeTx words hash to the Safe's hash, and the WOTS signature
-    and path lead to the enrolled root. `tree_seed`: the owner's, the combined owner's unless an earlier firmware's
-    (owner v2's: owner.tree_seed, for 0.1.4 and older)."""
-    owner_addr = checksum(ident["owner"])
-    safe_addr = checksum(SAFE)
-    slot, device, safe, words, sig, path = parse_tx_sig(signed["data"])
-    assert (device, safe) == (0, SAFE)
-    assert words == st.words(), "the SafeTx words"
-    h = st.hash(CHAIN, safe_addr)
-    assert h == signed["hash"] == safemod.SafeTx.hash(st, CHAIN, safe_addr)
-    k = owner.key_index(st.nonce, tree["start"], slot, tree["height"])
-    assert k == signed["key_index"]
-    tseed = tree_seed(CHAIN, owner_addr, safe_addr, 0, 0, tree["start"])
-    assert wots.verify_root(tseed, k, h, sig, path) == tree["root"], "the signature leads to the enrolled root"
-    prior = ledger.setdefault((tree["root"], k), h)
-    assert prior == h, f"one-time key {k} signed two hashes"
-    return k
+def op(owner: bytes, number: int, key: int) -> bytes:
+    """Slot 1 gets the key `key` (32 times that byte) under `number`, for `owner`."""
+    return admin_request_cbor(owner, number, 1, verifier(), bytes([key]) * 32)
+
+
+def sign(b: Board, cbor: bytes, timeout=120):
+    rid = b.admin_sign(cbor)
+    pages, _ = confirm(b, rid)
+    resp = b.parse_admin_signed(b.wait(rid, timeout))
+    b.press("R")
+    return pages, resp
+
+
+def refused(b: Board, cbor: bytes):
+    """The board's error for a request it must refuse before any page (another operation under a used number)."""
+    try:
+        b.wait(b.admin_sign(cbor), 60)
+        raise AssertionError("signed")
+    except BoardError as err:
+        b.press("R")
+        return err
 
 
 def main():
@@ -183,128 +188,52 @@ def main():
     os.makedirs(out, exist_ok=True)
     flash = os.path.join(out, "flash.bin")
     shutil.copyfile(test_image, flash)
-    ledger = {}
     t0 = time.time()
 
     # --- setup ---
     q = Qemu(flash, out, "1-setup")
     st = q.board.wait_booted(120)
-    key_line("booted:", st["version"], "state", st["state"], "test hooks", st["test_hooks"],
+    key_line("booted:", st["version"], "level", st["protocol"], "state", st["state"], "test hooks", st["test_hooks"],
              f"storage {st['storage_used']}/{st['storage_size']}")
     words, ident, s = setup(q, os.urandom(32))
-    seed = phrase.to_seed(" ".join(words))
-    root = erc8499.phrase_root(seed)  # the keys follow ERC-8499 (decisions.md, D15)
-    mk = lsfk.public_key(lsfk.key_seed(root))
-    assert ident["member_key"] == mk, "the member key is lsfk's for these words"
-    owner_addr = combined.owner_address(mk)
-    assert checksum(ident["owner"]) == owner_addr
-    key_line("setup: 24 words shown, 3 checked; member key", b2h(mk)[:18] + "...", "owner", owner_addr,
-             "(lsfk and the Python signer agree)")
-    key_line("setup screen after:", s[0], "/", s[1].strip())
+    info = q.board.admin_info()
+    assert ident["key"].hex() in info.hex() and ident["owner"].hex() in info.hex(), "ADMIN_INFO names them"
+    st = q.board.status()
+    assert st["admin"] and (st["key"], st["owner"]) == (ident["key"], ident["owner"]), st
+    owner_addr = checksum(ident["owner"])
+    key_line("setup: 12 words shown, 3 checked; admin key", ident["key"].hex()[:16] + "...", "owner", owner_addr,
+             "| screen after:", s[0])
     s = q.board.press("RR")
-    assert s[0] == "Winterlock", s
-    gas = q.board.gas_key()
-    assert gas == erc8499.gas_key(root)
-    key_line("gas key: matches the Python signer's for the seed")
-    mem = q.board.memory()
-    key_line("memory after setup:", mem)
+    assert s[0] == "Winterlock" and s[1] == "Admin device.", s
+    key_line("memory after setup:", q.board.memory())
     q.kill()
 
-    # --- a restart: locked; unlock; enrol; sign ---
+    # --- a restart: locked; unlock; an operation ---
     q = Qemu(flash, out, "2-sign")
     st = q.board.wait_booted(120)
     assert st["state"] == "locked", st
     key_line("restart: state", st["state"], "owner", checksum(st["owner"]))
     try:
-        q.board.gas_key()
-        raise AssertionError("a locked board answered")
+        q.board.wait(q.board.admin_sign(op(ident["owner"], 1, 0x11)), 60)
+        raise AssertionError("a locked board signed")
     except BoardError as err:
-        key_line("a request while locked:", err)
+        assert err.code == 5, err
+        key_line("an operation while locked:", err)
+    assert q.board.admin_info() == info, "ADMIN_INFO is public, as STATUS's key and owner: no PIN"
     s = q.board.press(pin_keys(PIN))
     assert s[0] == "Winterlock", s
-    rid = q.board.enrol(CHAIN, SAFE, 0)
     t = time.time()
-    pages, s = confirm(q.board, rid)
-    e = q.board.parse_enrolled(q.board.wait(rid, 900))
-    digest = combined.certificate_digest(CHAIN, owner_addr, checksum(SAFE), 0, 0, e["root"], e["height"], e["start"])
-    assert lsfk.key_signature_valid(mk, digest, e["signature"]), "the certificate verifies"
-    key_line(f"enrol: tree root {b2h(e['root'])}, height {e['height']}, start {e['start']}; certificate "
-             f"({len(e['signature'])} bytes) verifies (lsfk); {time.time() - t:.1f} s in QEMU, pages included")
-    q.board.press("R")
-    tree = {"root": e["root"], "start": e["start"], "height": e["height"]}
+    pages, r1 = sign(q.board, op(ident["owner"], 1, 0x11))
+    key_line(f"operation 1: pages {[p[0] for p in pages]}; signed in {time.time() - t:.0f} s, pages included; "
+             f"response {len(r1)} bytes")
+    err = refused(q.board, op(ident["owner"], 1, 0x22))
+    assert "already used" in str(err), err
+    key_line("another operation under number 1:", err)
 
-    # an ETH transfer
-    eth = safemod.SafeTx(to=checksum(BOB), value=15 * 10**16, nonce=0)
-    rid = q.board.sign(CHAIN, SAFE, encode_tx(BOB, value=eth.value, nonce=0))
-    pages, s = confirm(q.board, rid)
-    sg = q.board.parse_signed(q.board.wait(rid, 120))
-    k = check_signature(ident, tree, eth, sg, ledger)
-    key_line(f"ETH transfer: pages {[p[0] for p in pages]}; '{pages[0][2].strip()}'; key {k} slot {sg['slot']}; "
-             "verifies to the root in Python")
-    q.board.press("R")
-
-    # approveHash on a parent Safe, with the parent's fields
-    parent = safemod.SafeTx(to=checksum(BOB), value=2 * 10**18, nonce=5)
-    ph = parent.hash(CHAIN, checksum(PARENT))
-    approve = safemod.SafeTx(to=checksum(PARENT), data=bytes.fromhex("d4d9bdcd") + ph, nonce=1)
-    rid = q.board.sign(CHAIN, SAFE, encode_tx(PARENT, data=approve.data, nonce=1),
-                       parent=encode_tx(BOB, value=parent.value, nonce=5))
-    pages, s = confirm(q.board, rid)
-    sg = q.board.parse_signed(q.board.wait(rid, 120))
-    k = check_signature(ident, tree, approve, sg, ledger)
-    key_line(f"approveHash: pages {[p[0] for p in pages]}; parent page '{pages[1][0]}: {pages[1][2].strip()}'; "
-             f"key {k}; verifies")
-    q.board.press("R")
-
-    # execTransaction on a parent Safe: the parent's transfer is in the call
-    exec_data = calldata("execTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes)",
-                         ["address", "uint256", "bytes", "uint8", "uint256", "uint256", "uint256", "address", "address",
-                          "bytes"],
-                         [checksum(BOB), 3 * 10**18, b"", 0, 0, 0, 0, checksum(bytes(20)), checksum(bytes(20)),
-                          bytes(12) + SAFE + bytes(32) + b"\x01"])
-    execute = safemod.SafeTx(to=checksum(PARENT), data=exec_data, nonce=6)
-    rid = q.board.sign(CHAIN, SAFE, encode_tx(PARENT, data=exec_data, nonce=6))
-    pages, s = confirm(q.board, rid)
-    assert pages[0][0].startswith("Execute") and pages[1][0].startswith("Nested: Send"), pages
-    sg = q.board.parse_signed(q.board.wait(rid, 120))
-    k = check_signature(ident, tree, execute, sg, ledger)
-    key_line(f"execTransaction: pages {[p[0] for p in pages]}; parent page '{pages[1][0]}: {pages[1][2].strip()}'; "
-             f"{len(exec_data)} bytes of call data; key {k}; verifies")
-    q.board.press("R")
-    # the same call with bytes after it isn't read
-    rid = q.board.sign(CHAIN, SAFE, encode_tx(PARENT, data=exec_data + bytes(32), nonce=7))
-    assert q.board.screen()[0].startswith("NOT DECODED"), q.board.screen()
-    q.board.press("L")
-    try:
-        q.board.wait(rid, 60)
-        raise AssertionError("signed after a reject")
-    except BoardError:
-        pass
-    q.board.press("R")
-
-    # a call that isn't decoded: a second confirmation
-    raw = safemod.SafeTx(to=checksum(PARENT), value=7, data=bytes.fromhex("095ea7b3") + bytes(64), nonce=2)
-    rid = q.board.sign(CHAIN, SAFE, encode_tx(PARENT, value=7, data=raw.data, nonce=2))
-    pages, s = confirm(q.board, rid)
-    sg = q.board.parse_signed(q.board.wait(rid, 120))
-    k = check_signature(ident, tree, raw, sg, ledger)
-    key_line(f"not decoded: pages {[p[0] for p in pages]}; '{pages[0][2].strip()}'; second confirmation "
-             f"'{pages[-1][0]}'; key {k}; verifies")
-    q.board.press("R")
-
-    # a delegate call: refused
-    rid = q.board.sign(CHAIN, SAFE, encode_tx(BOB, operation=1, nonce=3))
-    try:
-        q.board.wait(rid, 60)
-        raise AssertionError("a delegate call was signed")
-    except BoardError as err:
-        key_line("delegate call:", err, "| screen:", " / ".join(x.strip() for x in q.board.screen()[:3]))
-    q.board.press("R")
-
-    # --- QEMU killed in the middle of a key log write ---
-    def killed_sign(q, st_tx, enc, after_writes, name):
+    # --- QEMU killed in the middle of the number's record ---
+    def killed_sign(q, cbor, after_writes, name):
         q.board.stall(after_writes)
-        rid = q.board.sign(CHAIN, SAFE, enc)
+        rid = q.board.admin_sign(cbor)
         s = q.board.screen()
         while not s[-1].endswith("hold both: sign"):
             s = q.board.press("R")
@@ -312,45 +241,36 @@ def main():
         q.wait_text("STALLED", 60)
         answered = any(f.id == rid for f in q.board.frames)
         q.kill()
-        key_line(f"{name}: firmware stopped after flash write {after_writes} of the key use record; QEMU killed; "
-                 f"signature sent before the kill: {answered}")
+        key_line(f"{name}: firmware stopped after flash write {after_writes} of the number's record; QEMU killed; "
+                 f"response sent before the kill: {answered}")
         return answered
 
-    used_before = None
     for after, name in ((1, "kill after the record's header"), (2, "kill after the whole record")):
-        nonce = 3 + after
-        txk = safemod.SafeTx(to=checksum(BOB), value=100 + after, nonce=nonce)
-        q2 = q
-        trees = q2.board.trees()
-        used_before = trees[0]["used"]
-        answered = killed_sign(q2, txk, encode_tx(BOB, value=txk.value, nonce=nonce), after, name)
-        assert not answered
+        number = 1 + after
+        cbor = op(ident["owner"], number, 0x30 + after)
+        before = q.board.status()["stateless_signatures"]
+        assert not killed_sign(q, cbor, after, name)
         q = Qemu(flash, out, f"3-after-kill-{after}")
         st = q.board.wait_booted(120)
         q.board.press(pin_keys(PIN))
-        used_after = q.board.trees()[0]["used"]
-        survived = used_after == used_before + 1
-        key_line(f"  restarted from the same flash: state {st['state']}, keys used {used_before} -> {used_after}: "
+        now = q.board.status()["stateless_signatures"]
+        survived = now == before + 1
+        key_line(f"  restarted from the same flash: state {st['state']}, operations recorded {before} -> {now}: "
                  f"the record {'survived' if survived else 'was torn and skipped'}")
         assert survived == (after == 2), "a whole record survives, a header alone doesn't"
-        # the same transaction again: the key the record names, or the first free one
-        rid = q.board.sign(CHAIN, SAFE, encode_tx(BOB, value=txk.value, nonce=nonce))
-        confirm(q.board, rid)
-        sg = q.board.parse_signed(q.board.wait(rid, 120))
-        k = check_signature(ident, tree, txk, sg, ledger)
-        q.board.press("R")
-        # another transaction at the same nonce: the other key
-        tx2 = safemod.SafeTx(to=checksum(BOB), value=999, nonce=nonce)
-        rid = q.board.sign(CHAIN, SAFE, encode_tx(BOB, value=999, nonce=nonce))
-        confirm(q.board, rid)
-        sg2 = q.board.parse_signed(q.board.wait(rid, 120))
-        k2 = check_signature(ident, tree, tx2, sg2, ledger)
-        q.board.press("R")
-        key_line(f"  then the same tx signs with key {k} (slot {sg['slot']}), another tx at nonce {nonce} with key "
-                 f"{k2} (slot {sg2['slot']}): no key signed two hashes")
-        assert k != k2
-    mem = q.board.memory()
-    key_line("memory after enrol and signing:", mem)
+        # another operation under that number: signed if the record was torn, refused if it survived
+        other = op(ident["owner"], number, 0x40 + after)
+        if survived:
+            err = refused(q.board, other)
+            assert "already used" in str(err), err
+            _, again = sign(q.board, cbor)
+            key_line(f"  another operation under number {number}: {err}; the recorded one signs")
+        else:
+            _, again = sign(q.board, other)
+            err = refused(q.board, cbor)
+            assert "already used" in str(err), err
+            key_line(f"  number {number} free again: another operation signs, then the first is refused: {err}")
+    key_line("memory after signing:", q.board.memory())
     q.kill()
 
     # --- three wrong PINs erase the board ---
@@ -365,38 +285,23 @@ def main():
     assert st["state"] == "blank", st
     q.kill()
     image = open(flash, "rb").read()
-    assert seed not in image and e["root"] not in image, "the seed and the key log are gone from the flash"
-    key_line("after 3 wrong PINs: state blank; the seed and the tree's root are no longer in the flash image")
+    assert ident["key"] not in image, "the admin key is gone from the flash"
+    key_line("after 3 wrong PINs: state blank; the admin key is no longer in the flash image")
 
     # --- recovery ---
     q = Qemu(flash, out, "5-recover")
     q.board.wait_booted(120)
     rident, s = recover(q, words)
-    assert rident["member_key"] == mk and rident["owner"] == ident["owner"] and rident["recovered"]
-    key_line("recovery: 24 words typed letter by letter; same member key and owner", owner_addr, "| screen:", s[0])
+    assert (rident["key"], rident["owner"], rident["recovered"]) == (ident["key"], ident["owner"], True), rident
+    key_line("recovery: 12 words typed letter by letter; same admin key and owner", owner_addr, "| screen:", s[0])
     s = q.board.press("R")
     key_line("  then:", s[0], "/", " ".join(x.strip() for x in s[1:5]))
     q.board.press("R")
-    try:
-        q.board.wait(q.board.sign(CHAIN, SAFE, encode_tx(BOB, value=1, nonce=9)), 60)
-        raise AssertionError("a recovered board signed without a tree")
-    except BoardError as err:
-        key_line("  signing before enrolling:", err)
-    q.board.press("R")
-    rid = q.board.enrol(CHAIN, SAFE, 9)
-    confirm(q.board, rid)
-    e2 = q.board.parse_enrolled(q.board.wait(rid, 900))
-    d2 = combined.certificate_digest(CHAIN, owner_addr, checksum(SAFE), 0, 0, e2["root"], 10, 9)
-    assert lsfk.key_signature_valid(mk, d2, e2["signature"])
-    q.board.press("R")
-    t9 = safemod.SafeTx(to=checksum(BOB), value=1, nonce=9)
-    rid = q.board.sign(CHAIN, SAFE, encode_tx(BOB, value=1, nonce=9))
-    confirm(q.board, rid)
-    sg = q.board.parse_signed(q.board.wait(rid, 120))
-    k = check_signature(ident, {"root": e2["root"], "start": 9, "height": 10}, t9, sg, ledger)
-    key_line(f"  enrolled a new tree from nonce 9 (certificate verifies), then signed nonce 9 with key {k}")
-    mem = q.board.memory()
-    key_line("memory at the end:", mem)
+    # its log starts empty: number 1 signs again, with the same bytes as before the erase
+    _, again = sign(q.board, op(ident["owner"], 1, 0x11))
+    assert again == r1, "the same operation, the same response"
+    key_line("  operation 1 again after the recovery: the same response, byte for byte")
+    key_line("memory at the end:", q.board.memory())
     st = q.board.status()
     key_line(f"storage used: {st['storage_used']} of {st['storage_size']} bytes")
     q.kill()

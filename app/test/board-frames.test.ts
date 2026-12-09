@@ -4,8 +4,7 @@
 import { readFileSync } from 'node:fs'
 import { toHex } from 'viem'
 import { describe, expect, it } from 'vitest'
-import { encodeForCore, safeTx } from '../src/lib/safe'
-import { parseEnrolled, parseError, parseIdentity, parseSigned, parseStatus, parseTrees, signPayload, enrolPayload } from '../src/board/client'
+import { adminSignPayload, parseError, parseIdentity, parseSized, parseStatus, setupPayload } from '../src/board/client'
 import { Deframer, crc16, crc32, encode } from '../src/board/frame'
 import { hexBytes } from './helpers'
 
@@ -36,32 +35,17 @@ describe('board frames (the Python client’s vectors)', () => {
   })
 
   it('builds the request payloads the Python client builds', () => {
-    for (const r of v.requests) {
-      let payload: Uint8Array
-      if (r.name === 'setup') payload = b(r.args.appRandom)
-      else if (r.name === 'recover') payload = new Uint8Array()
-      else if (r.name === 'enrol') payload = enrolPayload(r.args.chain, `0x${r.args.safe}`, r.args.start)
-      else payload = signPayload({ chain: r.args.chain, safe: `0x${r.args.safe}`, root: /^0+$/.test(r.args.root) ? undefined : `0x${r.args.root}`, tx: b(r.args.tx), parent: r.args.parent ? b(r.args.parent) : undefined })
-      expect(h(payload)).toBe(r.payload)
-      expect(h(encode(r.type, r.id, payload))).toBe(r.frame)
+    const made: Record<string, (a: any) => Uint8Array> = {
+      setup: (a) => setupPayload(b(a.appRandom)),
+      recover: () => Uint8Array.of(1),
+      adminInfo: () => new Uint8Array(),
+      adminSign: (a) => adminSignPayload(b(a.cbor)),
     }
-  })
-
-  it('encodes a transaction’s fields as the board reads them (the app’s core encoding)', () => {
-    for (const t of v.transactions) {
-      const f = t.fields
-      const tx = safeTx({
-        to: `0x${f.to}`,
-        value: BigInt(f.value ?? 0),
-        data: f.data ? `0x${f.data}` : '0x',
-        nonce: BigInt(f.nonce),
-        safeTxGas: BigInt(f.safeTxGas ?? 0),
-        baseGas: BigInt(f.baseGas ?? 0),
-        gasPrice: BigInt(f.gasPrice ?? 0),
-        ...(f.gasToken ? { gasToken: `0x${f.gasToken}` } : {}),
-        ...(f.refundReceiver ? { refundReceiver: `0x${f.refundReceiver}` } : {}),
-      })
-      expect(h(encodeForCore(tx))).toBe(t.encoded)
+    expect(v.requests.map((r: any) => r.name).sort()).toEqual(Object.keys(made).sort())
+    for (const r of v.requests) {
+      const payload = made[r.name](r.args)
+      expect(h(payload), r.name).toBe(r.payload)
+      expect(h(encode(r.type, r.id, payload)), r.name).toBe(r.frame)
     }
   })
 
@@ -77,25 +61,18 @@ describe('board frames (the Python client’s vectors)', () => {
       testHooks: ps.test_hooks,
       recovered: ps.recovered,
       admin: ps.admin,
-      memberKey: ps.member_key,
+      memberKey: ps.key,
       owner: ps.owner,
-      trees: ps.trees,
+      trees: 0,
       storageUsed: ps.storage_used,
       storageSize: ps.storage_size,
       statelessSignatures: ps.stateless_signatures,
     })
-    const sg = parseSigned(b(a.signed.payload))
-    expect([sg.slot, sg.keyIndex, sg.hash.slice(2), h(sg.data)]).toEqual([a.signed.parsed.slot, a.signed.parsed.key_index, a.signed.parsed.hash, a.signed.parsed.data])
-    const en = parseEnrolled(b(a.enrolled.payload))
-    const pe = a.enrolled.parsed
-    expect([en.chain, en.safe.slice(2).toLowerCase(), en.start, en.height, en.root.slice(2), h(en.signature)]).toEqual([pe.chain, pe.safe, pe.start, pe.height, pe.root, pe.signature])
-    const tr = parseTrees(b(a.trees.payload))
-    expect(tr.map((t) => [t.chain, t.safe.slice(2).toLowerCase(), t.start, t.height, t.root.slice(2), t.used, t.certified])).toEqual(
-      a.trees.parsed.map((t: any) => [t.chain, t.safe, t.start, t.height, t.root, t.used, t.certified]),
-    )
     const id = parseIdentity(b(a.identity.payload))
-    expect([id.memberKey.slice(2), id.owner.slice(2).toLowerCase(), id.recovered]).toEqual([a.identity.parsed.member_key, a.identity.parsed.owner, a.identity.parsed.recovered])
+    expect([id.memberKey.slice(2), id.owner.slice(2).toLowerCase(), id.recovered]).toEqual([a.identity.parsed.key, a.identity.parsed.owner, a.identity.parsed.recovered])
     expect(parseError(b(a.error.payload))).toEqual({ code: a.error.code, text: a.error.text })
+    for (const k of ['adminInfo', 'adminSigned']) expect(h(parseSized(b(a[k].payload))), k).toBe(a[k].cbor)
+    expect(() => parseSized(Uint8Array.of(0, 3, 1, 2))).toThrow()
   })
 
   it('finds the frames in a noisy stream, in pieces, as the Python reader does', () => {

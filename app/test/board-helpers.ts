@@ -88,12 +88,12 @@ export function pinKeys(digits: number[]): string {
   return digits.map((d) => 'R'.repeat(d) + 'B').join('') + 'LB'
 }
 
-/** Goes through setup on the board's screens; returns the 24 words read off them. */
+/** Goes through setup on the board's screens; returns the 12 words read off them. */
 export async function setupOnBoard(b: DirectBoard, pin = PIN): Promise<string[]> {
   await b.until('New board')
   await b.press('R')
   const words: string[] = []
-  for (let p = 0; p < 6; p++) {
+  for (let p = 0; p < 3; p++) {
     if (b.title() !== 'Your words') throw new Error(`not the words: ${b.lines()}`)
     for (const l of b.lines().slice(1, 5)) words.push(l.trim().split(/\s+/)[1])
     await b.press('R')
@@ -137,19 +137,15 @@ export async function typeWord(b: DirectBoard, word: string) {
   throw new Error(`couldn't type ${word}`)
 }
 
-/** Steps through a request's pages and holds both on the last (and again if it asks). Returns the
- * titles of the pages it saw. */
+/** Steps through an admin operation's pages and holds both on the last. Returns the titles of the
+ * pages it saw. */
 export async function confirmOnBoard(b: DirectBoard): Promise<string[]> {
-  await b.until(/^(Send|Approve|Execute|NOT DECODED|Cancel|Enrol key tree)$/)
+  await b.until('Admin operation')
   const seen = [b.lines()[0]]
-  for (let i = 0; i < 20 && !/hold both: (sign|enrol)$/.test(b.lines().at(-1)!); i++) {
+  for (let i = 0; i < 20 && !/hold both: sign$/.test(b.lines().at(-1)!); i++) {
     await b.press('R')
     seen.push(b.lines()[0])
   }
   await b.press('B')
-  if (b.title() === 'Not decoded') {
-    seen.push('Not decoded')
-    await b.press('B')
-  }
   return seen
 }

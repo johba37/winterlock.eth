@@ -2,18 +2,20 @@
 // board's answers and errors. It agrees with the Python client (tools/board_client.py) byte for
 // byte; the tests check its frames against that client's.
 //
+// The board is AdminOwner's admin device: ADMIN_INFO and ADMIN_SIGN carry the same CBOR as the
+// admin phone's codes (core admin::AdminKeyInfo, Request, Response). SETUP and RECOVER take the
+// role as a last byte, always 1 (admin device) now. A board that firmware 0.2.0 or older set up as
+// a member's signer (24 words) reports damaged storage, refuses every request and only erases; the
+// member's requests (GAS_KEY, TREES, ENROL, SIGN) are gone with STATUS level 3.
+//
 // Some requests wait for the member on the board: setup and recovery (minutes, at the member's
-// pace), an enrolment (the member confirms, then about 42 s for the tree and up to 32 s for its
-// certificate on the chip) and a signature. They have no timeout: the caller shows progress and
-// may cancel (an AbortSignal sends CANCEL). Once the member has confirmed on the board, the board
-// finishes the job and answers with its result, cancelled or not.
+// pace) and an admin signature (the member confirms, then a few seconds on the chip). They have no
+// timeout: the caller shows progress and may cancel (an AbortSignal sends CANCEL). Once the member
+// has confirmed on the board, the board finishes the job and answers with its result, cancelled or
+// not.
 //
 // While the board computes it doesn't read the port, and bytes sent then may be lost: the short
-// requests (STATUS, GAS_KEY, TREES, ADMIN_INFO, CANCEL) are retried after a timeout.
-//
-// Since firmware 0.2.0 (STATUS level 2) a board is either a member's or AdminOwner's admin device:
-// SETUP and RECOVER take the role as a last byte; ADMIN_INFO and ADMIN_SIGN carry the same CBOR as
-// the admin phone's codes (core admin::AdminKeyInfo, Request, Response).
+// requests (STATUS, ADMIN_INFO, CANCEL) are retried after a timeout.
 
 import { type Address, type Hex, getAddress, toHex } from 'viem'
 import { Deframer, type Frame, Reader, T, Writer, encode } from './frame'
@@ -73,14 +75,19 @@ export class BoardError extends Error {
 export type BoardState = 'blank' | 'locked' | 'unlocked' | 'damaged'
 const STATES: BoardState[] = ['blank', 'locked', 'unlocked', 'damaged']
 
-/** What a board is set up as: a member's signer (24 words) or AdminOwner's admin device (12 words). */
-export type BoardRole = 'member' | 'admin'
+/** What a board is set up as: AdminOwner's admin device (12 words). Up to firmware 0.2.0 a board
+ * could also be a member's signer (24 words); such a board is now damaged until it is erased. */
+export type BoardRole = 'admin'
+
+/** SETUP's and RECOVER's role byte. */
+const ROLE: Record<BoardRole, number> = { admin: 1 }
 
 /** The first STATUS level with the admin device's messages (firmware 0.2.0). */
 export const ADMIN_LEVEL = 2
 
 export interface BoardStatus {
-  /** the level: 1 up to firmware 0.1.8, 2 from 0.2.0 (the admin device's messages) */
+  /** the level: 1 up to firmware 0.1.8, 2 for 0.2.0 (the admin device's messages), 3 since (admin
+   * devices only) */
   protocol: number
   version: string
   state: BoardState
@@ -89,9 +96,11 @@ export interface BoardStatus {
   recovered: boolean
   /** set up as an admin device: memberKey and owner are then the admin key and its AdminOwner */
   admin: boolean
-  /** null while blank */
+  /** the board's key: the admin key, or on a member's board of firmware 0.2.0 or older (damaged
+   * now) its member key; null while blank */
   memberKey: Hex | null
   owner: Address | null
+  /** a member's board's key trees: always 0 since level 3 */
   trees: number
   storageUsed: number
   storageSize: number
@@ -99,49 +108,10 @@ export interface BoardStatus {
 }
 
 export interface Identity {
+  /** the admin key */
   memberKey: Hex
   owner: Address
   recovered: boolean
-}
-
-export interface BoardTree {
-  chain: number
-  safe: Address
-  start: number
-  height: number
-  /** 24 bytes */
-  root: Hex
-  used: number
-  certified: boolean
-}
-
-export interface Enrolled {
-  chain: number
-  safe: Address
-  start: number
-  height: number
-  root: Hex
-  /** the member key's stateless signature of the tree certificate */
-  signature: Uint8Array
-}
-
-export interface Signed {
-  slot: number
-  keyIndex: number
-  hash: Hex
-  /** the owner signature data: [slot][device 0][Safe][SafeTx words][WOTS][path] */
-  data: Uint8Array
-}
-
-export interface SignRequest {
-  chain: number
-  safe: Address
-  /** the key tree to sign with (24 bytes), or none for the board's newest for this Safe */
-  root?: Hex
-  /** the SafeTx fields in the core's encoding (safe.ts, encodeForCore) */
-  tx: Uint8Array
-  /** for approveHash on a parent Safe: the parent transaction's fields */
-  parent?: Uint8Array
 }
 
 export interface Waiting {
@@ -149,7 +119,6 @@ export interface Waiting {
 }
 
 const hex = (b: Uint8Array) => toHex(b)
-const bytes = (h: string) => Uint8Array.from((h.startsWith('0x') ? h.slice(2) : h).match(/../g) ?? [], (x) => parseInt(x, 16))
 const isZero = (b: Uint8Array) => b.every((x) => x === 0)
 
 export function parseStatus(p: Uint8Array): BoardStatus {
@@ -188,43 +157,6 @@ export function parseIdentity(p: Uint8Array): Identity {
   return id
 }
 
-export function parseTrees(p: Uint8Array): BoardTree[] {
-  const r = new Reader(p)
-  const n = r.u16()
-  const out: BoardTree[] = []
-  for (let i = 0; i < n; i++) {
-    out.push({
-      chain: Number(r.u64()),
-      safe: getAddress(hex(r.take(20))),
-      start: Number(r.u64()),
-      height: r.u8(),
-      root: hex(r.take(24)),
-      used: r.u16(),
-      certified: r.u8() === 1,
-    })
-  }
-  r.end()
-  return out
-}
-
-export function parseEnrolled(p: Uint8Array): Enrolled {
-  const r = new Reader(p)
-  const e = { chain: Number(r.u64()), safe: getAddress(hex(r.take(20))), start: Number(r.u64()), height: r.u8(), root: hex(r.take(24)), signature: r.take(r.rest()) }
-  // the main key's signature as the combined owner takes it: 0x01 ‖ a leanSphincs-f signature (4,660 bytes)
-  if (e.signature.length !== 4661 || e.signature[0] !== 1) throw new Error(`a tree certificate is 0x01 and 4,660 bytes, not ${e.signature.length} bytes`)
-  return e
-}
-
-export function parseSigned(p: Uint8Array): Signed {
-  const r = new Reader(p)
-  const slot = r.u8()
-  const keyIndex = Number(r.u64())
-  const hash = hex(r.take(32))
-  const data = r.take(r.u16())
-  r.end()
-  return { slot, keyIndex, hash, data }
-}
-
 /** ADMIN_INFO's and ADMIN_SIGNED's payload: a length (2), then that many bytes of CBOR. */
 export function parseSized(p: Uint8Array): Uint8Array {
   const r = new Reader(p)
@@ -239,10 +171,10 @@ export function adminSignPayload(cbor: Uint8Array): Uint8Array {
   return new Writer().u16(cbor.length).bytes(cbor).out()
 }
 
-/** SETUP's payload: the app's randomness, and for an admin device the role byte. */
-export function setupPayload(appRandom: Uint8Array, role: BoardRole = 'member'): Uint8Array {
+/** SETUP's payload: the app's randomness and the role byte. */
+export function setupPayload(appRandom: Uint8Array, role: BoardRole = 'admin'): Uint8Array {
   if (appRandom.length !== 32) throw new Error('the app’s randomness is 32 bytes')
-  return role === 'admin' ? new Writer().bytes(appRandom).u8(1).out() : appRandom
+  return new Writer().bytes(appRandom).u8(ROLE[role]).out()
 }
 
 export function parseError(p: Uint8Array): { code: number; text: string } {
@@ -254,17 +186,6 @@ export function parseScreen(p: Uint8Array): string[] {
   const r = new Reader(p)
   const n = r.u8()
   return Array.from({ length: n }, () => r.text())
-}
-
-export function enrolPayload(chain: number, safe: Address, start: number): Uint8Array {
-  return new Writer().u64(chain).bytes(bytes(safe)).u64(start).out()
-}
-
-export function signPayload(s: SignRequest): Uint8Array {
-  const root = s.root ? bytes(s.root) : new Uint8Array(24)
-  if (root.length !== 24) throw new Error('a tree root is 24 bytes')
-  const parent = s.parent ?? new Uint8Array()
-  return new Writer().u64(s.chain).bytes(bytes(s.safe)).bytes(root).u16(s.tx.length).bytes(s.tx).u16(parent.length).bytes(parent).out()
 }
 
 interface Pending {
@@ -455,15 +376,15 @@ export class BoardClient {
     return parseStatus((await this.short(T.STATUS, new Uint8Array(), T.A_STATUS)).payload)
   }
 
-  /** Setup on the board, with the app's 32 random bytes; the member goes through it on the board. As
-   * an admin device (firmware 0.2.0): 12 words, and the identity is the admin key and its AdminOwner. */
-  async setup(appRandom: Uint8Array, w: Waiting = {}, role: BoardRole = 'member'): Promise<Identity> {
+  /** Setup on the board as an admin device, with the app's 32 random bytes; the member goes through
+   * it on the board (12 words). The identity is the admin key and its AdminOwner. */
+  async setup(appRandom: Uint8Array, w: Waiting = {}, role: BoardRole = 'admin'): Promise<Identity> {
     return parseIdentity((await this.request(T.SETUP, setupPayload(appRandom, role), T.A_IDENTITY, w)).payload)
   }
 
-  /** Recovery: the member enters the 24 words (12 for an admin device) and a PIN on the board. */
-  async recover(w: Waiting = {}, role: BoardRole = 'member'): Promise<Identity> {
-    return parseIdentity((await this.request(T.RECOVER, role === 'admin' ? Uint8Array.of(1) : new Uint8Array(), T.A_IDENTITY, w)).payload)
+  /** Recovery: the member enters the 12 words and a PIN on the board. */
+  async recover(w: Waiting = {}, role: BoardRole = 'admin'): Promise<Identity> {
+    return parseIdentity((await this.request(T.RECOVER, Uint8Array.of(ROLE[role]), T.A_IDENTITY, w)).payload)
   }
 
   /** An admin device's key: core admin::AdminKeyInfo's CBOR, as the phone's setup code carries it. */
@@ -475,25 +396,6 @@ export class BoardClient {
    * the response's CBOR (admin::Response). */
   async adminSign(request: Uint8Array, w: Waiting = {}): Promise<Uint8Array> {
     return parseSized((await this.request(T.ADMIN_SIGN, adminSignPayload(request), T.A_ADMIN_SIGNED, w)).payload)
-  }
-
-  /** The gas account's private key (unlocked boards only). */
-  async gasKey(): Promise<Uint8Array> {
-    const k = (await this.short(T.GAS_KEY, new Uint8Array(), T.A_GAS_KEY)).payload
-    if (k.length !== 32) throw new Error('a gas key is 32 bytes')
-    return k
-  }
-
-  async trees(): Promise<BoardTree[]> {
-    return parseTrees((await this.short(T.TREES, new Uint8Array(), T.A_TREES)).payload)
-  }
-
-  async enrol(chain: number, safe: Address, start: number, w: Waiting = {}): Promise<Enrolled> {
-    return parseEnrolled((await this.request(T.ENROL, enrolPayload(chain, safe, start), T.A_ENROLLED, w)).payload)
-  }
-
-  async sign(s: SignRequest, w: Waiting = {}): Promise<Signed> {
-    return parseSigned((await this.request(T.SIGN, signPayload(s), T.A_SIGNED, w)).payload)
   }
 
   /** Cancels the request the board is working on, if any. */

@@ -1,13 +1,12 @@
-//! Winterlock's board signer without its hardware (docs/notes/signer-app.md, "The board"): button
-//! events and USB requests in, 128x64 screens and answers out, over winterlock-core for all of its
+//! Winterlock's board signer without its hardware: AdminOwner's admin device. Button events and
+//! USB requests in, 128x64 screens and answers out, over winterlock-core for all of its
 //! cryptography and a NOR flash partition for its storage. The firmware
 //! (`hardware/board-signer/firmware`) runs it on an ESP32; the tests, the screen renderer and the
 //! virtual board run it on a computer.
 //!
-//! - [`board`]: the flows (setup, unlock, recovery, enrolment, confirming transactions, erase)
-//! - [`store`]: the flash partition as an append-only log of records, and the key log
+//! - [`board`]: the flows (setup, unlock, recovery, confirming admin operations, erase)
+//! - [`store`]: the flash partition as an append-only log of records, and the admin operations' log
 //! - [`proto`]: the USB link's frames and messages
-//! - [`decode`]: what a Safe transaction does, from its fields; the built-in token list
 //! - [`keys`]: every key derived from the seed, in one place
 //! - [`ui`]: screens and the frame buffer
 //! - [`input`]: the two buttons, debounced
@@ -26,7 +25,6 @@ extern crate std;
 
 pub mod board;
 pub mod crc;
-pub mod decode;
 pub mod input;
 pub mod keys;
 pub mod platform;
