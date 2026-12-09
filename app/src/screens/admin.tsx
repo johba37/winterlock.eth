@@ -13,6 +13,7 @@ import { soloSafe } from '../lib/solo'
 import { type AdminDeviceRecord, type OpRecord, ops } from '../lib/db'
 import { Panel, Screen, go } from '../ui'
 import { OwnerAddress } from './setup'
+import { ConnectedSites } from './dapp-ask'
 
 export function useAdminDevice(): AdminDeviceRecord {
   const d = useApp().adminDevice
@@ -108,6 +109,7 @@ export function AdminHome() {
           </a>
         </p>
       </Panel>
+      <ConnectedSites />
       <p class="small">
         <a href="#/settings">Settings</a>
       </p>

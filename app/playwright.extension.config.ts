@@ -1,10 +1,10 @@
 import { defineConfig } from '@playwright/test'
 
-// The extension's test (e2e/extension.spec.ts): its own Chromium with the package loaded
+// The extension's tests (e2e/extension.spec.ts, e2e/extension-dapp.spec.ts): their own Chromium with the package loaded
 // (EXTENSION_DIR), no dev server. No traces or videos.
 export default defineConfig({
   testDir: 'e2e',
-  testMatch: 'extension.spec.ts',
+  testMatch: /extension(-dapp)?\.spec\.ts$/,
   timeout: 10 * 60_000,
   workers: 1,
   reporter: 'list',

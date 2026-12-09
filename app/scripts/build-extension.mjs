@@ -23,5 +23,12 @@ try {
 manifest.version_name = `${manifest.version} (${commit})`
 writeFileSync(`${out}/manifest.json`, `${JSON.stringify(manifest, null, 2)}\n`)
 cpSync('extension/background.js', `${out}/background.js`)
+// the dapps' side (src/lib/dapp-ext.ts): the provider, which announces itself with the icon, and the
+// content script that carries its requests
+const icon = `data:image/png;base64,${readFileSync('extension/icons/icon-128.png').toString('base64')}`
+const inpage = readFileSync('extension/inpage.js', 'utf8')
+if (!inpage.includes("'__WINTERLOCK_ICON__'")) throw new Error('extension/inpage.js has no icon placeholder')
+writeFileSync(`${out}/inpage.js`, inpage.replace("'__WINTERLOCK_ICON__'", JSON.stringify(icon)))
+cpSync('extension/content.js', `${out}/content.js`)
 cpSync('extension/icons', `${out}/icons`, { recursive: true })
 console.log(`${out}/: the extension, ${manifest.version_name}; load it unpacked from chrome://extensions`)

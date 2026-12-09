@@ -1,0 +1,200 @@
+// The side panel's answers to pages (lib/dapp-ext.ts), in Node: messages and their hashes, what a
+// site gets before and after it is connected, the queue the member approves from, reads passed to
+// the RPC with their errors, and that a panel answers only its own window's top frames.
+
+import { type Address, hashMessage, hashTypedData, toHex } from 'viem'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { CODE, RpcFail } from '../src/lib/dapp'
+import { CHANGED, DAPP, answer, asks, connectSite, disconnect, personalMessage, reject, rpcError, sites, startDapps, typedMessage } from '../src/lib/dapp-ext'
+import type { AdminDeviceRecord } from '../src/lib/db'
+import type { Env } from '../src/lib/flows'
+import { freshDb } from './helpers'
+
+const SAFE = '0x7e3ad4Cd7d0f546c22aA19635066cfA859fD12c1' as Address
+const OTHER = '0x1FD721fE2C564fFcf6Ef60ac7514fca1FeA056A2' as Address
+const SITE = 'https://app.example'
+const DEV = { owner: '0x4896d2dA92365388A0f9FA553c23dD50361d986a' } as unknown as AdminDeviceRecord
+
+const PERMIT = {
+  types: {
+    EIP712Domain: [
+      { name: 'name', type: 'string' },
+      { name: 'version', type: 'string' },
+      { name: 'chainId', type: 'uint256' },
+      { name: 'verifyingContract', type: 'address' },
+    ],
+    Permit: [
+      { name: 'owner', type: 'address' },
+      { name: 'spender', type: 'address' },
+      { name: 'value', type: 'uint256' },
+      { name: 'nonce', type: 'uint256' },
+      { name: 'deadline', type: 'uint256' },
+    ],
+  },
+  primaryType: 'Permit',
+  domain: { name: 'USDC', version: '2', chainId: 11155111, verifyingContract: '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238' },
+  message: { owner: SAFE, spender: OTHER, value: '1000000', nonce: '0', deadline: '1893456000' },
+} as const
+
+async function env(): Promise<Env> {
+  return { db: (await freshDb()).db } as unknown as Env
+}
+
+/** The request's failure, as the page gets it. */
+async function failure(p: Promise<unknown>) {
+  try {
+    await p
+  } catch (e) {
+    return rpcError(e)
+  }
+  throw new Error('it was answered')
+}
+
+afterEach(() => {
+  for (const a of [...asks()]) a.fail(new RpcFail(4900, 'test over'))
+  vi.unstubAllGlobals()
+  delete (globalThis as any).chrome
+  delete (globalThis as any).location
+})
+
+describe('messages', () => {
+  it('personal_sign: text as bytes or as a string, in either order, for the site’s Safe only', () => {
+    const text = 'Sign in to app.example\nNonce: 42'
+    const bytes = toHex(new TextEncoder().encode(text))
+    expect(personalMessage([bytes, SAFE], SAFE)).toEqual({ hash: hashMessage({ raw: bytes }), view: { text } })
+    expect(personalMessage([SAFE, bytes], SAFE).hash).toBe(hashMessage({ raw: bytes }))
+    expect(personalMessage(['hello', SAFE.toLowerCase()], SAFE)).toEqual({ hash: hashMessage('hello'), view: { text: 'hello' } })
+    // bytes that aren't text are shown as bytes
+    expect(personalMessage(['0xff00fe', SAFE], SAFE).view).toEqual({ hex: '0xff00fe' })
+    // hidden characters are shown as a mark, never raw
+    expect(personalMessage(['a‮b', SAFE], SAFE).view.text).toBe('a·b')
+    expect(() => personalMessage([bytes, OTHER], SAFE)).toThrow(/not this site’s Safe/)
+  })
+
+  it('eth_signTypedData_v4: EIP-712’s hash, on the site’s chain only', () => {
+    const { hash, view } = typedMessage([SAFE, JSON.stringify(PERMIT)], SAFE, 11155111)
+    expect(hash).toBe(hashTypedData(PERMIT as any))
+    expect(view.typed?.primaryType).toBe('Permit')
+    expect(view.typed?.domain).toContainEqual(['chainId', '11155111'])
+    expect(view.typed?.message).toContain('"spender"')
+    expect(typedMessage([SAFE, PERMIT], SAFE, 11155111).hash).toBe(hash)
+    expect(() => typedMessage([SAFE, { ...PERMIT, domain: { ...PERMIT.domain, chainId: 1 } }], SAFE, 11155111)).toThrow(/for chain 1, not 11155111/)
+    expect(() => typedMessage([OTHER, PERMIT], SAFE, 11155111)).toThrow(/not this site’s Safe/)
+    expect(() => typedMessage([SAFE, '{'], SAFE, 11155111)).toThrow(/not JSON/)
+  })
+})
+
+describe('a site’s requests', () => {
+  it('the chain and no account before it connects; the member connects it once', async () => {
+    const e = await env()
+    expect(await answer(e, DEV, SITE, 1, 'eth_chainId', [])).toBe('0xaa36a7')
+    expect(await answer(e, DEV, SITE, 1, 'net_version', [])).toBe('11155111')
+    expect(await answer(e, DEV, SITE, 1, 'eth_accounts', [])).toEqual([])
+    expect(await failure(answer(e, DEV, SITE, 1, 'personal_sign', ['0x00', SAFE]))).toMatchObject({ code: 4100 })
+    // asking for accounts waits for the member; asked twice, one approval answers both
+    const first = answer(e, DEV, SITE, 1, 'eth_requestAccounts', [])
+    const second = answer(e, DEV, SITE, 1, 'eth_requestAccounts', [])
+    await vi.waitFor(() => expect(asks()).toHaveLength(2))
+    expect(asks()[0]).toMatchObject({ origin: SITE, tabId: 1, want: { kind: 'connect' } })
+    await connectSite(e.db, asks()[0], SAFE)
+    expect(await first).toEqual([SAFE])
+    expect(await second).toEqual([SAFE])
+    expect(asks()).toHaveLength(0)
+    expect(await answer(e, DEV, SITE, 1, 'eth_accounts', [])).toEqual([SAFE])
+    expect(await answer(e, DEV, SITE, 1, 'eth_requestAccounts', [])).toEqual([SAFE])
+    // another site sees nothing
+    expect(await answer(e, DEV, 'https://other.example', 2, 'eth_accounts', [])).toEqual([])
+    // the member disconnects it
+    await disconnect(e.db, SITE)
+    expect(await sites(e.db)).toEqual([])
+    expect(await answer(e, DEV, SITE, 1, 'eth_accounts', [])).toEqual([])
+  })
+
+  it('Sepolia only, and nothing before the browser is set up', async () => {
+    const e = await env()
+    expect(await answer(e, DEV, SITE, 1, 'wallet_switchEthereumChain', [{ chainId: '0xaa36a7' }])).toBeNull()
+    expect(await failure(answer(e, DEV, SITE, 1, 'wallet_switchEthereumChain', [{ chainId: '0x1' }]))).toMatchObject({ code: CODE.unknownChain })
+    expect(await answer(e, null, SITE, 1, 'eth_accounts', [])).toEqual([])
+    expect(await failure(answer(e, null, SITE, 1, 'eth_requestAccounts', []))).toMatchObject({ code: 4100 })
+  })
+
+  it('transactions and messages wait for the member; what isn’t supported says so', async () => {
+    const e = await env()
+    const c = answer(e, DEV, SITE, 1, 'eth_requestAccounts', [])
+    await vi.waitFor(() => expect(asks()).toHaveLength(1))
+    await connectSite(e.db, asks()[0], SAFE)
+    await c
+    const tx = answer(e, DEV, SITE, 1, 'eth_sendTransaction', [{ from: SAFE, to: OTHER, value: '0x2386f26fc10000', data: '0x' }])
+    await vi.waitFor(() => expect(asks()).toHaveLength(1))
+    expect(asks()[0].want).toEqual({ kind: 'tx', call: { to: OTHER, value: 10n ** 16n, data: '0x' } })
+    reject(asks()[0])
+    expect(await failure(tx)).toEqual({ code: CODE.rejected, message: 'the member rejected the request' })
+    const msg = answer(e, DEV, SITE, 1, 'personal_sign', [toHex('hi'), SAFE])
+    await vi.waitFor(() => expect(asks()).toHaveLength(1))
+    expect(asks()[0].want).toMatchObject({ kind: 'message', method: 'personal_sign', hash: hashMessage('hi') })
+    asks()[0].done('0xsig')
+    expect(await msg).toBe('0xsig')
+    // a transaction from another account, or one that changes the Safe's owners: refused at once
+    expect(await failure(answer(e, DEV, SITE, 1, 'eth_sendTransaction', [{ from: OTHER, to: OTHER }]))).toMatchObject({ code: CODE.params })
+    expect(await failure(answer(e, DEV, SITE, 1, 'eth_sign', [SAFE, '0x00']))).toMatchObject({ code: CODE.unsupported })
+    expect(await failure(answer(e, DEV, SITE, 1, 'wallet_sendCalls', [{ calls: [] }]))).toMatchObject({ code: CODE.unsupported })
+    expect(await failure(answer(e, DEV, SITE, 1, 'eth_signTransaction', [{}]))).toMatchObject({ code: CODE.unsupported })
+    expect(asks()).toHaveLength(0)
+  })
+
+  it('reads go to the member’s RPC as they are, errors and their data included', async () => {
+    const e = await env()
+    const sent: any[] = []
+    vi.stubGlobal('fetch', async (_url: string, init: { body: string }) => {
+      const q = JSON.parse(init.body)
+      sent.push(q)
+      if (q.method === 'eth_call') return new Response(JSON.stringify({ jsonrpc: '2.0', id: q.id, error: { code: 3, message: 'execution reverted', data: '0x08c379a0' } }))
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id: q.id, result: '0x10' }))
+    })
+    expect(await answer(e, DEV, SITE, 1, 'eth_blockNumber', [])).toBe('0x10')
+    expect(await failure(answer(e, DEV, SITE, 1, 'eth_call', [{ to: OTHER, data: '0x' }, 'latest']))).toEqual({ code: 3, message: 'execution reverted', data: '0x08c379a0' })
+    expect(sent.map((q) => q.method)).toEqual(['eth_blockNumber', 'eth_call'])
+    expect(sent[1].params).toEqual([{ to: OTHER, data: '0x' }, 'latest'])
+  })
+})
+
+describe('the panel’s listener', () => {
+  it('answers its own window’s top frames, with the browser’s origin', async () => {
+    const e = await env()
+    let listener: (m: unknown, sender: unknown, reply: (r: unknown) => void) => unknown = () => undefined
+    const told: number[] = []
+    ;(globalThis as any).location = { protocol: 'chrome-extension:', hash: '' }
+    ;(globalThis as any).chrome = {
+      runtime: { onMessage: { addListener: (f: any) => (listener = f), removeListener: () => {} } },
+      tabs: {
+        getCurrent: async () => undefined,
+        query: async () => [{ id: 5 }, { id: 6 }],
+        sendMessage: async (id: number, m: { type: string }) => {
+          if (m.type === CHANGED) told.push(id)
+        },
+        onRemoved: { addListener: () => {}, removeListener: () => {} },
+        onUpdated: { addListener: () => {}, removeListener: () => {} },
+      },
+      windows: { getCurrent: async () => ({ id: 1 }) },
+    }
+    const stop = await startDapps(e, () => DEV)
+    // a panel that opens tells the pages
+    await vi.waitFor(() => expect(told).toEqual([5, 6]))
+    const ask = (sender: object) =>
+      new Promise((ok) => {
+        const kept = listener({ type: DAPP, method: 'eth_chainId', params: [] }, sender, ok)
+        if (kept !== true) ok('not answered here')
+      })
+    expect(await ask({ tab: { id: 5, windowId: 1 }, frameId: 0, origin: SITE })).toEqual({ result: '0xaa36a7' })
+    expect(await ask({ tab: { id: 9, windowId: 2 }, frameId: 0, origin: SITE })).toBe('not answered here')
+    expect(await ask({ tab: { id: 5, windowId: 1 }, frameId: 3, origin: SITE })).toBe('not answered here')
+    expect(await ask({ frameId: 0, origin: SITE })).toBe('not answered here')
+    // the origin is the browser's, from the sender
+    const pending = new Promise((ok) => listener({ type: DAPP, method: 'eth_requestAccounts' }, { tab: { id: 5, windowId: 1 }, frameId: 0, url: `${SITE}/swap?x=1` }, ok))
+    await vi.waitFor(() => expect(asks()).toHaveLength(1))
+    expect(asks()[0].origin).toBe(SITE)
+    // the panel closing tells the page
+    stop()
+    expect(await pending).toEqual({ error: { code: 4900, message: 'Winterlock’s side panel closed' } })
+  })
+})

@@ -190,7 +190,7 @@ export interface UseRecord {
 
 export interface StatelessRecord {
   id?: number
-  kind: 'device-cert' | 'revocation' | 'tree-cert'
+  kind: 'device-cert' | 'revocation' | 'tree-cert' | 'message'
   signer: 'member' | 'device'
   chain: number
   detail: string

@@ -1,0 +1,407 @@
+// What sites ask of the member, in the extension's side panel (lib/dapp-ext.ts): connecting, a
+// transaction, a message. The first waiting request is shown; the panel comes here when one
+// arrives and goes back once none is left. Plus the list of connected sites, on the home.
+
+import { useEffect, useState } from 'preact/hooks'
+import { type Address, formatUnits, getAddress } from 'viem'
+import { useApp } from '../app'
+import { type AdminSafeView, type Quoted, type Sent, adminProposeTx, adminSafeView, adminSendTx, adminSignMessage, createSolo, handInDirect, quoteCall } from '../lib/admin-flows'
+import { type JoinedSafe, addSafe, joinedSafes } from '../lib/admin-join'
+import { ctxFor, safeCallFails } from '../lib/chain'
+import { chainById } from '../lib/chains'
+import { CODE, RpcFail } from '../lib/dapp'
+import { type Ask, DAPP_CHAIN, type Site, asks, connectSite, disconnect, reject, sites, watchAsks } from '../lib/dapp-ext'
+import type { AdminDeviceRecord } from '../lib/db'
+import { ext } from '../lib/extension'
+import { refusePaymentToOwner } from '../lib/flows'
+import { type Call, decode, safeTx } from '../lib/safe'
+import { isSoloSafe, soloSafe } from '../lib/solo'
+import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
+import { Describe, useTokens } from './safe'
+
+/** The requests waiting for the member, kept current. */
+export function useAsks(): Ask[] {
+  const [, setN] = useState(0)
+  useEffect(() => watchAsks(() => setN((n) => n + 1)), [])
+  return asks()
+}
+
+const short = (a: string) => `${a.slice(0, 10)}…${a.slice(-8)}`
+
+function safeLabel(safe: Address, owner: Address): string {
+  return isSoloSafe(safe, owner) ? 'your Winterlock Wallet' : 'the Safe'
+}
+
+/** A bar on every other screen while a site waits. */
+export function AskBar() {
+  const list = useAsks()
+  if (!list.length || location.hash === '#/dapp') return null
+  return (
+    <a class="dappbar" href="#/dapp" data-testid="dapp-bar">
+      {list.length === 1 ? 'A site is waiting for you' : `${list.length} requests from sites are waiting for you`}
+    </a>
+  )
+}
+
+export function DappAskScreen() {
+  const app = useApp()
+  const list = useAsks()
+  const a = list[0]
+  const dev = app.adminDevice
+  if (!a || !dev)
+    return (
+      <Screen title="Requests from sites" back="/" testid="dapp-ask">
+        <p class="muted">Nothing is waiting.</p>
+      </Screen>
+    )
+  const title = a.want.kind === 'connect' ? 'A site asks to connect' : a.want.kind === 'tx' ? 'A site asks for a transaction' : 'A site asks for a signature'
+  return (
+    <Screen title={title} testid="dapp-ask">
+      <Panel>
+        <p>
+          From <strong data-testid="dapp-origin">{a.origin}</strong>
+        </p>
+        {list.length > 1 && <p class="muted small">{list.length - 1} more waiting after this one.</p>}
+      </Panel>
+      {a.want.kind === 'connect' ? <ConnectAsk key={a.id} a={a} dev={dev} /> : a.want.kind === 'tx' ? <TxAsk key={a.id} a={a} dev={dev} /> : <MessageAsk key={a.id} a={a} dev={dev} />}
+    </Screen>
+  )
+}
+
+function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
+  const app = useApp()
+  const owner = getAddress(props.dev.owner)
+  const [list, setList] = useState<JoinedSafe[] | null>(null)
+  const [pick, setPick] = useState<Address | null>(null)
+  const act = useAction()
+
+  useEffect(() => {
+    ;(async () => {
+      // the member's Safes on the chain, the Winterlock Wallet among them even before it is made
+      const own = soloSafe(owner)
+      const on = (await joinedSafes(app.env.db)).filter((s) => s.chain === DAPP_CHAIN)
+      const all = on.some((s) => s.solo) ? on : [{ chain: DAPP_CHAIN, safe: own, at: 0, solo: true }, ...on]
+      setList(all)
+      setPick(all[0].safe)
+    })()
+  }, [])
+
+  async function connect() {
+    if (!pick) return
+    await act.run(async () => {
+      if (isSoloSafe(pick, owner)) await addSafe(app.env.db, DAPP_CHAIN, pick, true)
+      await connectSite(app.env.db, props.a, pick)
+    })
+  }
+
+  return (
+    <Panel title="Connect it to">
+      {list === null ? (
+        <p class="muted">Reading your Safes…</p>
+      ) : (
+        <div data-testid="dapp-safes">
+          {list.map((s) => (
+            <label key={s.safe} class="row-label">
+              <input type="radio" name="dapp-safe" data-testid="dapp-safe" data-value={s.safe} checked={pick === s.safe} onChange={() => setPick(s.safe)} />{' '}
+              <span>
+                {s.solo ? 'Your Winterlock Wallet' : 'Safe'} <code>{short(s.safe)}</code>
+              </span>
+            </label>
+          ))}
+        </div>
+      )}
+      <p class="muted small">
+        The site sees this Safe’s address on {chainById(DAPP_CHAIN).name}. It can ask for transactions and signatures; each one waits here for you. Disconnect it on the home screen.
+      </p>
+      <ErrorLine error={act.error} />
+      <div class="actions row">
+        <button type="button" data-testid="dapp-connect" disabled={!pick || act.busy} onClick={connect}>
+          Connect
+        </button>
+        <button type="button" class="secondary" data-testid="dapp-reject" onClick={() => reject(props.a)}>
+          Reject
+        </button>
+      </div>
+    </Panel>
+  )
+}
+
+function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
+  const app = useApp()
+  const { a, dev } = props
+  const site = a.site as Site
+  const w = a.want as Extract<Ask['want'], { kind: 'message' }>
+  const act = useAction()
+
+  async function sign() {
+    a.started = true
+    const sig = await act.run((step) => adminSignMessage(app.env, dev, site.chain, site.safe, w.hash, `${a.origin} ${w.method}`, step))
+    if (sig) a.done(sig)
+  }
+
+  return (
+    <Panel title={`Sign as ${safeLabel(site.safe, getAddress(dev.owner))}`}>
+      <p class="small">
+        <code>{site.safe}</code> on {chainById(site.chain).name}
+      </p>
+      {w.view.text !== undefined && (
+        <pre class="message" data-testid="dapp-message">
+          {w.view.text}
+        </pre>
+      )}
+      {w.view.hex && (
+        <p data-testid="dapp-message">
+          Bytes that aren’t text: <code class="wrap">{w.view.hex}</code>
+        </p>
+      )}
+      {w.view.typed && (
+        <div data-testid="dapp-message">
+          <p class="small">
+            Typed data (EIP-712), <strong>{w.view.typed.primaryType}</strong>
+          </p>
+          <ul class="small">
+            {w.view.typed.domain.map(([k, v]) => (
+              <li key={k}>
+                {k}: <code>{v}</code>
+              </li>
+            ))}
+          </ul>
+          <pre class="message">{w.view.typed.message}</pre>
+        </div>
+      )}
+      <p class="muted small">
+        The site gets your Safe’s signature (EIP-1271): anyone it shows it to takes this message as signed by the Safe. This browser’s key signs it; your Safe checks the signature before the site
+        gets it.
+      </p>
+      <ErrorLine error={act.error} />
+      {act.busy ? (
+        <Progress step={act.step} started={act.started} />
+      ) : (
+        <div class="actions row">
+          <button type="button" data-testid="dapp-sign" onClick={sign}>
+            Sign
+          </button>
+          <button type="button" class="secondary" data-testid="dapp-reject" onClick={() => reject(a)}>
+            Reject
+          </button>
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
+  const app = useApp()
+  const { a, dev } = props
+  const site = a.site as Site
+  const call = (a.want as { kind: 'tx'; call: Call }).call
+  const owner = getAddress(dev.owner)
+  const wallet = isSoloSafe(site.safe, owner)
+  const [av, setAv] = useState<AdminSafeView | null>(null)
+  const [quoted, setQuoted] = useState<Quoted | null>(null)
+  const [fails, setFails] = useState<string | null>(null)
+  const [sent, setSent] = useState<Sent | null>(null)
+  const [created, setCreated] = useState(false)
+  const act = useAction()
+  const { tokens, want } = useTokens(site.chain)
+  const decoding = decode(safeTx({ ...call, nonce: 0n }), site.safe)
+
+  useEffect(() => {
+    if (decoding.decoded.kind === 'erc20' || decoding.decoded.kind === 'allowance') want(decoding.decoded.token)
+    prepare()
+  }, [])
+
+  async function prepare() {
+    await act.run(async (step) => {
+      step('Reading the Safe')
+      const v = await adminSafeView(app.env, dev, site.chain, site.safe)
+      setAv(v)
+      if (!v.isOwner) throw new Error(`Your owner isn’t an owner of ${site.safe}.`)
+      if (v.problem) throw new Error(v.problem)
+      const ctx = await ctxFor(app.env.db, site.chain)
+      await refusePaymentToOwner(app.env, ctx, site.safe, safeTx({ ...call, nonce: 0n }), owner)
+      if (v.toCreate) return
+      setFails(await safeCallFails(ctx, site.safe, call))
+      step('Asking the relayer for its quote')
+      setQuoted(await quoteCall(app.env, site.chain, site.safe, call))
+    })
+  }
+
+  async function create() {
+    const q = await act.run(async (step, signal) => {
+      await createSolo(app.env, dev, site.chain, site.safe, step, signal)
+      const ctx = await ctxFor(app.env.db, site.chain)
+      setFails(await safeCallFails(ctx, site.safe, call))
+      step('Asking the relayer for its quote')
+      return quoteCall(app.env, site.chain, site.safe, call)
+    })
+    if (q) {
+      setCreated(true)
+      setAv(await adminSafeView(app.env, dev, site.chain, site.safe))
+      setQuoted(q)
+    }
+  }
+
+  /** The site gets the transaction's hash once the relayer has sent it. */
+  function answerSent(r: Sent) {
+    setSent(r)
+    if (r.relay?.txHash && (r.relay.status === 'included' || r.relay.status === 'sent')) a.done(r.relay.txHash)
+  }
+
+  async function signSend() {
+    a.started = true
+    const r = await act.run((step, signal) => adminSendTx(app.env, dev, site.chain, site.safe, quoted!.tx, step, signal))
+    if (r) answerSent(r)
+  }
+
+  async function handInAgain() {
+    const v = await act.run((step, signal) => handInDirect(app.env, sent!.hash, step, signal))
+    if (v) answerSent({ ...sent!, relay: v, handInError: undefined })
+  }
+
+  async function propose() {
+    a.started = true
+    const r = await act.run((step) => adminProposeTx(app.env, dev, site.chain, site.safe, quoted!.tx, step))
+    if (r) a.done(r.hash)
+  }
+
+  const solo = av?.state.threshold === 1
+  const problem = sent
+    ? sent.handInError
+      ? `The relayer didn’t take it: ${sent.handInError}`
+      : sent.relay?.status === 'refused'
+        ? `The relayer refused it: ${sent.relay.reason ?? 'no reason given'}.`
+        : !sent.relay?.txHash
+          ? 'The relayer hasn’t sent it yet.'
+          : null
+    : null
+  return (
+    <Panel title={`From ${safeLabel(site.safe, owner)}`}>
+      <p class="small">
+        <code>{site.safe}</code> on {chainById(site.chain).name}
+      </p>
+      <Describe d={decoding.decoded} tokens={tokens} safe={site.safe} />
+      {decoding.warnings.map((w) => (
+        <p key={w} class="error small">
+          {w}
+        </p>
+      ))}
+      {call.value > 0n && decoding.decoded.kind !== 'eth' && (
+        <p class="small" data-testid="dapp-value">
+          With <strong>{formatUnits(call.value, 18)} ETH</strong>.
+        </p>
+      )}
+      {quoted && (
+        <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
+          {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.most}</strong> for sending it
+          {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? 'creating your Winterlock Wallet and setting up your owner on it' : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}` : ''}. Nonce{' '}
+          <code>{String(quoted.tx.nonce)}</code>.
+        </p>
+      )}
+      {av?.toCreate && !quoted && (
+        <p data-testid="create-first">
+          Your Winterlock Wallet isn’t on {chainById(site.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transaction, which pays that
+          back, and you sign.
+        </p>
+      )}
+      {fails && (
+        <p class="error" data-testid="call-fails">
+          Sent now, the Safe’s call would fail ({fails}). Signed as it is, the transaction can’t execute until that changes, and it uses one of the nonce’s two one-time keys.
+        </p>
+      )}
+      {quoted && (
+        <p class="muted small">
+          {solo
+            ? `This browser signs with a one-time key and hands it to the relayer, which sends it at once; the site gets its transaction hash.`
+            : `This browser signs with a one-time key and proposes it at Safe’s Transaction Service; the site gets its SafeTx hash. Nothing moves until enough owners confirm it.`}
+        </p>
+      )}
+      <ErrorLine error={act.error} />
+      {problem && (
+        <p class="error" data-testid="hand-in-problem">
+          {problem} It is signed with your one-time key for nonce {sent!.nonce}, and this browser keeps it: hand it in again, it isn’t signed again.
+        </p>
+      )}
+      {act.busy ? (
+        <Progress step={act.step} started={act.started} />
+      ) : sent ? (
+        <div class="actions row">
+          <button type="button" data-testid="hand-in-again" onClick={handInAgain}>
+            Hand it in again
+          </button>
+          <button type="button" class="secondary" data-testid="dapp-give-up" onClick={() => a.fail(new RpcFail(CODE.failed, problem ?? 'not sent'))}>
+            Tell the site it failed
+          </button>
+        </div>
+      ) : (
+        <div class="actions row">
+          {av?.toCreate && !quoted ? (
+            <button type="button" data-testid="create-safe" disabled={!!av.problem} onClick={create}>
+              Create it, then quote
+            </button>
+          ) : quoted ? (
+            solo ? (
+              <button type="button" data-testid="sign-send" onClick={signSend}>
+                Sign and send
+              </button>
+            ) : (
+              <button type="button" data-testid="sign-propose" onClick={propose}>
+                Sign and propose
+              </button>
+            )
+          ) : (
+            <button type="button" class="secondary" onClick={prepare}>
+              Try again
+            </button>
+          )}
+          <button type="button" class="secondary" data-testid="dapp-reject" onClick={() => reject(a)}>
+            Reject
+          </button>
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+/** The connected sites, on the home: each can be disconnected. Only in the extension. */
+export function ConnectedSites() {
+  const app = useApp()
+  const [list, setList] = useState<Site[] | null>(null)
+  const [n, setN] = useState(0)
+  const owner = app.adminDevice ? getAddress(app.adminDevice.owner) : null
+  useEffect(() => {
+    sites(app.env.db).then(setList)
+  }, [n])
+  // a site connected while this screen shows
+  useEffect(() => watchAsks(() => setN((x) => x + 1)), [])
+  if (!ext() || list === null) return null
+  return (
+    <Panel title="Connected sites">
+      {list.length === 0 ? (
+        <p class="muted small" data-testid="dapp-sites-none">
+          None. A site connects through Winterlock in its list of wallets, and asks here first.
+        </p>
+      ) : (
+        list.map((s) => (
+          <p key={s.origin} class="small row" data-testid="dapp-site" data-origin={s.origin}>
+            <span>
+              <strong>{s.origin}</strong> sees {owner && isSoloSafe(s.safe, owner) ? 'your Winterlock Wallet' : 'the Safe'} <code>{short(s.safe)}</code>
+            </span>{' '}
+            <button
+              type="button"
+              class="secondary"
+              data-testid="dapp-disconnect"
+              onClick={async () => {
+                await disconnect(app.env.db, s.origin)
+                setN((x) => x + 1)
+              }}
+            >
+              Disconnect
+            </button>
+          </p>
+        ))
+      )}
+    </Panel>
+  )
+}
+

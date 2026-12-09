@@ -25,12 +25,12 @@
 //   npx --no-install playwright test -c playwright.extension.config.ts
 
 import { execFileSync } from 'node:child_process'
-import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type Page, chromium, expect, test } from '@playwright/test'
+import { Raw, idOf } from './ext'
 import { VBoard } from './vboard'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -41,84 +41,10 @@ const W = 1400
 const H = 880
 const t = (p: Page, id: string) => p.getByTestId(id)
 
-/** The ID Chromium gives an extension with this manifest key: the first 16 bytes of the key's SHA-256, in letters a to p. */
-function idOf(key: string): string {
-  const h = createHash('sha256').update(Buffer.from(key, 'base64')).digest('hex').slice(0, 32)
-  return [...h].map((c) => String.fromCharCode(97 + Number.parseInt(c, 16))).join('')
-}
-
 /** The whole screen (the browser's window, side panel and choosers), when there is a display. */
 function screen(name: string) {
   if (!HEADED) return
   execFileSync('ffmpeg', ['-loglevel', 'error', '-y', '-f', 'x11grab', '-video_size', `${W}x${H}`, '-i', process.env.DISPLAY!, '-frames:v', '1', join(OUT, `${name}.png`)])
-}
-
-/** A page driven over the DevTools protocol directly: the side panel's. */
-class Raw {
-  private next = 1
-  private waiting = new Map<number, { ok: (v: any) => void; fail: (e: Error) => void }>()
-  readonly problems: string[] = []
-  private constructor(private ws: WebSocket) {
-    ws.onmessage = (ev) => {
-      const m = JSON.parse(String(ev.data))
-      if (m.id) {
-        const w = this.waiting.get(m.id)
-        this.waiting.delete(m.id)
-        if (m.error) w?.fail(new Error(`${m.error.message} (${m.error.code})`))
-        else w?.ok(m.result)
-      } else if (m.method === 'Runtime.exceptionThrown') this.problems.push(`panel: ${m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text}`)
-      else if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && /Content Security Policy|Refused to/i.test(m.params.entry.text))
-        this.problems.push(`panel: ${m.params.entry.text}`)
-      else if (m.method === 'Runtime.consoleAPICalled' && m.params.type === 'error') {
-        const text = m.params.args.map((a: any) => a.value ?? a.description ?? '').join(' ')
-        if (/Content Security Policy|Refused to/i.test(text)) this.problems.push(`panel: ${text}`)
-      }
-    }
-  }
-
-  static async open(url: string): Promise<Raw> {
-    const ws = new WebSocket(url)
-    await new Promise((ok, fail) => {
-      ws.onopen = ok
-      ws.onerror = () => fail(new Error(`no DevTools connection to ${url}`))
-    })
-    const r = new Raw(ws)
-    await r.send('Runtime.enable')
-    await r.send('Log.enable')
-    await r.send('Page.enable')
-    return r
-  }
-
-  send(method: string, params: object = {}): Promise<any> {
-    const id = this.next++
-    this.ws.send(JSON.stringify({ id, method, params }))
-    return new Promise((ok, fail) => this.waiting.set(id, { ok, fail }))
-  }
-
-  /** An expression's value in the page; with gesture, as if the member had acted (a click). */
-  async eval<T = unknown>(expression: string, gesture = false): Promise<T> {
-    const r = await this.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: gesture })
-    if (r.exceptionDetails) throw new Error(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text)
-    return r.result.value as T
-  }
-
-  /** Waits until an expression is truthy. */
-  async until(expression: string, what: string, timeout = 30_000) {
-    await expect.poll(async () => await this.eval(expression).catch(() => false), { timeout, message: `the side panel: ${what}` }).toBeTruthy()
-  }
-
-  click(testid: string) {
-    return this.eval(`document.querySelector('[data-testid="${testid}"]').click()`, true)
-  }
-
-  async screenshot(file: string) {
-    const { data } = await this.send('Page.captureScreenshot', { format: 'png' })
-    writeFileSync(file, Buffer.from(data, 'base64'))
-  }
-
-  close() {
-    this.ws.close()
-  }
 }
 
 test('the app in the extension’s side panel', async () => {

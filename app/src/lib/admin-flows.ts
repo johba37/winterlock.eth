@@ -10,12 +10,14 @@
 //     or where its slot no longer holds this browser's key;
 //   - a 1-of-1 Safe's transaction goes to the relayer at once (adminSendTx), with no proposal at
 //     Safe's service; the member's own Safe (lib/solo.ts) may not exist yet, and its first setup
-//     creates it.
+//     creates it (createSolo);
+//   - a 1-of-1 Safe's message (a dapp's, lib/dapp-ext.ts) is signed by the slot's key and checked
+//     with the Safe itself (EIP-1271) before it is given out (adminSignMessage).
 
-import { type Address, encodeFunctionData, formatUnits, getAddress, isAddressEqual, zeroAddress } from 'viem'
+import { type Address, encodeFunctionData, formatUnits, getAddress, hexToBytes, isAddressEqual, parseAbi, zeroAddress } from 'viem'
 import { readAdminTree, readOwner } from './admin-chain'
 import { type Ctx, type SafeState, ctxFor, isValidSignature, safeState } from './chain'
-import { type AdminDeviceRecord, type Hex, type TreeRecord, ops, putSetting, setting, treesFor } from './db'
+import { type AdminDeviceRecord, type Hex, type TreeRecord, ops, putSetting, setting, treesFor, writeStrict } from './db'
 import {
   type Env,
   type Proposed,
@@ -37,7 +39,7 @@ import { type Quote, type RelayedView, type RelayerTerms, type SafeTxJson, askQu
 import { ERC20_ABI, SAFE_ABI, type SafeTx, batchCalls, contractSignature, encodeForCore, fromService, pack, parseSignature, signatureDevice } from './safe'
 import { writerFor } from './service'
 import { chainById } from './chains'
-import { setupUnderWay } from './admin-join'
+import { askToJoin, setupUnderWay, untilJoined } from './admin-join'
 import { factoryProblem, isSoloSafe } from './solo'
 import { sources, staleLogCheck } from './stale'
 
@@ -233,11 +235,26 @@ export function transferCall(t: Transfer): { to: Address; value: bigint; data: H
     : { to: t.to, value: t.amount, data: '0x', operation: 0 }
 }
 
-/** A transfer at the Safe's next free nonce, with the relayer's refund. */
-export async function quoteTransfer(env: Env, chainId: number, safe: Address, t: Transfer): Promise<Quoted> {
+/** A call (a dapp's, say) at the Safe's next free nonce, with the relayer's refund. */
+export async function quoteCall(env: Env, chainId: number, safe: Address, call: { to: Address; value: bigint; data: Hex }): Promise<Quoted> {
   const ctx = await ctxFor(env.db, chainId)
   const st = await safeState(ctx, safe)
-  return adminQuote(env, chainId, safe, transferCall(t), await nextNonce(chainId, safe, st.nonce))
+  return adminQuote(env, chainId, safe, { ...call, operation: 0 }, await nextNonce(chainId, safe, st.nonce))
+}
+
+/** A transfer at the Safe's next free nonce, with the relayer's refund. */
+export function quoteTransfer(env: Env, chainId: number, safe: Address, t: Transfer): Promise<Quoted> {
+  return quoteCall(env, chainId, safe, transferCall(t))
+}
+
+/** The member's own Safe, not on the chain yet: the relayer creates it with the setup that puts
+ * this browser's key tree on it, followed until that setup is included and counted. */
+export async function createSolo(env: Env, dev: AdminDeviceRecord, chainId: number, safe: Address, step: Step, signal?: AbortSignal): Promise<void> {
+  const ctx = await ctxFor(env.db, chainId)
+  await askToJoin(env, dev, ctx, safe, step)
+  const st = await untilJoined(env, dev, ctx, safe, step, signal)
+  if (st.kind === 'setup' && st.setup.status === 'refused') throw new Error(`The relayer didn’t create it: ${st.setup.reason ?? 'no reason given'}.`)
+  if (st.kind !== 'joined') throw new Error('The relayer’s setup isn’t on the chain yet. Try again in a minute: it is asked for once.')
 }
 
 // --- propose, confirm, reject ---
@@ -382,4 +399,64 @@ export async function handInDirect(env: Env, hash: Hex, step: Step, signal?: Abo
   step('Handing it to the relayer')
   const url = await relayerUrl(env.db)
   return follow(url, await handIn(url, d), Number(d.safeTx.nonce), step, signal)
+}
+
+// --- a 1-of-1 Safe's message ---
+
+const SAFE_1271 = parseAbi(['function isValidSignature(bytes32 _dataHash, bytes _signature) view returns (bytes4)'])
+const MAGIC_1271 = '0x1626ba7e'
+
+/** Whether the Safe takes `signature` for `hash`, as an app asks it (EIP-1271's isValidSignature,
+ * answered by the Safe's fallback handler). */
+export async function safeAccepts(ctx: Ctx, safe: Address, hash: Hex, signature: Hex): Promise<boolean> {
+  try {
+    const r = await ctx.client.readContract({ address: safe, abi: SAFE_1271, functionName: 'isValidSignature', args: [hash, signature] })
+    return r.toLowerCase() === MAGIC_1271
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The Safe's signature of `hash`, an app's bytes32 for EIP-1271 (a message's EIP-191 hash, or typed
+ * data's EIP-712 hash): a SafeMessage signed by this browser's key in its slot (AdminOwner's message
+ * type). Only for a 1-of-1 Safe on the chain, whose owner has applied this browser's slot. The
+ * stateless key's signature counts against its budget, so it is recorded first (`what`: what it
+ * was for, in the record); the Safe itself must accept it before it is given out.
+ */
+export async function adminSignMessage(env: Env, dev: AdminDeviceRecord, chainId: number, safe: Address, hash: Hex, what: string, step: Step): Promise<Hex> {
+  const ctx = await ctxFor(env.db, chainId)
+  const name = chainById(chainId).name
+  step('Checking the Safe and this browser’s key')
+  const block = await ctx.client.getBlockNumber({ cacheTime: 0 })
+  const code = await ctx.client.getCode({ address: safe, blockNumber: block })
+  if (!code || code === '0x') {
+    throw new Refused(
+      isSoloSafe(safe, getAddress(dev.owner))
+        ? `Your Winterlock Wallet isn’t on ${name} yet, and a message signature needs its code there (EIP-1271). Send a first transaction: it creates it.`
+        : `There is no Safe at ${safe} on ${name}.`,
+    )
+  }
+  const state = await safeState(ctx, safe, block)
+  if (!isOwnerOf(state.owners, dev.owner)) throw new Refused(`Your owner ${dev.owner} isn’t an owner of this Safe.`)
+  if (state.threshold !== 1) throw new Refused(`This Safe needs ${state.threshold} owners’ signatures for a message: Winterlock signs messages for 1-of-1 Safes only, for now.`)
+  const problem = await chainProblem(env, dev, ctx, block)
+  if (problem) throw new Refused(problem)
+  step('Recording the signature, then signing')
+  await writeStrict(env.db, 'stateless', [{ kind: 'message', signer: 'device', chain: chainId, detail: `${getAddress(safe)} slot ${dev.slot} setting ${dev.setting} ${what} ${hash}`, at: Date.now() }])
+  const data = await env.core.call<Uint8Array>('adminSignMessage', {
+    seed: hexToBytes(dev.seed),
+    keptLeaves: hexToBytes(dev.keptLeaves),
+    publicKey: hexToBytes(dev.publicKey),
+    chain: chainId,
+    owner: hexToBytes(dev.owner),
+    safe: hexToBytes(safe),
+    slot: dev.slot,
+    setting: dev.setting,
+    message: hexToBytes(hash),
+  })
+  const signature = pack([{ owner: getAddress(dev.owner), data, contract: true }])
+  step('Your Safe checks the signature (EIP-1271)')
+  if (!(await safeAccepts(ctx, safe, hash, signature))) throw new Error('Your Safe doesn’t accept the signature (isValidSignature): not giving it out.')
+  return signature
 }
