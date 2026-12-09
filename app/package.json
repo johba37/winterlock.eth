@@ -1,6 +1,6 @@
 {
   "name": "winterlock-app",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "private": true,
   "description": "Winterlock's signer app: a member of a Safe with Winterlock owners signs from a browser, on the Rust core in WebAssembly.",
   "license": "MIT",
