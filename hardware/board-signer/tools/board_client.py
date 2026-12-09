@@ -280,8 +280,7 @@ class Board:
         adopted_owner, adopted_number = bytes(20), 0
         if proto >= 4:
             adopted_owner, (adopted_number,) = p[at:at + 20], struct.unpack(">I", p[at + 20:at + 24])
-            at += 24
-        assert at == len(p), "STATUS has other fields"
+            assert at + 24 == len(p), "STATUS has other fields"
         return {"protocol": proto, "version": version, "state": STATES.get(state, state), "busy": bool(busy),
                 "test_hooks": bool(flags & 1), "recovered": bool(flags & 2), "admin": bool(flags & 4), "key": key,
                 "owner": owner, "storage_used": used, "storage_size": size, "stateless_signatures": stateless,

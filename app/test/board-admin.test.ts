@@ -30,13 +30,16 @@ describe('the admin device’s frames (the firmware’s vectors)', () => {
     expect(() => setupPayload(new Uint8Array(31))).toThrow()
   })
 
-  it('reads an admin device’s status: level 3, flag bit 2', () => {
+  it('reads an admin device’s status: level 4, flag bit 2, the adopted owner', () => {
     const p = b(frames.answers.status.payload)
-    expect(parseStatus(p)).toMatchObject({ protocol: 3, admin: true })
+    expect(parseStatus(p)).toMatchObject({ protocol: 4, admin: true, adopted: { number: 77 } })
     // the flags byte follows the level, the version's length and text, the state and busy
     const at = 1 + 1 + p[1] + 2
     p[at] &= ~4
     expect(parseStatus(p).admin).toBe(false)
+    // flag bit 3 clear: no adoption, whatever the bytes at the end
+    p[at] &= ~8
+    expect(parseStatus(p).adopted).toBeNull()
   })
 })
 

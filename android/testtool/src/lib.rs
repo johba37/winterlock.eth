@@ -544,7 +544,7 @@ mod tests {
         let j = join_update(&half_cur, &half_new).unwrap();
         let both = admin::Response::from_cbor(&hex::decode(j.split(r#""answer":""#).nth(1).unwrap().trim_end_matches("\"}")).unwrap()).unwrap();
         let want = admin_owner::update_call(&nk, true, &both.signature, both.new_key_signature.as_ref().unwrap()).unwrap();
-        assert!(j.contains(&format!(r#""number":"5""#)) && j.contains(&hex::encode0x(&want)), "{j}");
+        assert!(j.contains(r#""number":"5""#) && j.contains(&hex::encode0x(&want)), "{j}");
         // the joined answer reads as an update to new words does: both signatures, its call the same
         assert!(answer_call(&both.to_cbor()).unwrap().contains(&hex::encode0x(&want)));
         // the halves the wrong way round, or one twice

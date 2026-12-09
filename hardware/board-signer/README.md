@@ -129,9 +129,11 @@ cargo build --release --features test-hooks  # the QEMU build
 
 # QEMU and the Python client (the signer's virtualenv, for the word list; QEMU=<qemu-system-xtensa>)
 python -I ../tools/qemu_flows.py target/images/winterlock-board-test-qemu.bin target/images/winterlock-board-qemu.bin
-python -I ../tools/qemu_admin.py target/images/winterlock-board-test-qemu.bin                      # against the core's vectors
+python -I ../tools/qemu_admin.py target/images/winterlock-board-test-qemu.bin [OUT_DIR]            # against the core's vectors; writes OUT_DIR/new-key.json
 python -I ../tools/qemu_update.py <a 0.2.0 test image> target/images/winterlock-board-test-qemu.bin [--member]   # an update keeps the storage
 ```
+
+**An admin key moved to the board, on a chain** (issue #12): in `app/`, after `npm run wasm`, `QEMU_NEW_KEY=<OUT_DIR>/new-key.json npx --no-install vitest run test/board-new-key.test.ts` joins the browser's half of the update with the new key's (the virtual board's ADMIN_NEW_KEY, a second admin key in the browser, and with `QEMU_NEW_KEY` the firmware's in QEMU) and, with anvil, sends each to AdminOwner on a local chain: the update is taken, the admin key is the new one, the new key's next operation is taken, the old key's isn't. Without `QEMU_NEW_KEY` it runs the other two; it is part of the app's `npm test`.
 
 The vectors: `python3 -I hardware/board-signer/tools/frame_vectors.py` writes `logic/tests/vectors/frames.json` (the frames, the request payloads with the role byte and an admin request, the answers); `UPDATE_VECTORS=1 cargo test --release --test admin` writes `logic/tests/vectors/admin.json` from the core's admin module (the admin device's key, owner and responses for fixed 12 words), which moves whenever AdminOwner's bytes do.
 
@@ -165,7 +167,7 @@ QEMU needs the image padded to 4 MB (without `--skip-padding`): `qemu-system-xte
   - frames through bootloader text and damage, the Python client's frames and payloads, the debouncer, layouts
 - **QEMU** (Espressif's QEMU 9.2.2, the test image):
   - `qemu_flows.py`: a setup with 12 words; a restart, an operation refused while locked, ADMIN_INFO without the PIN, the unlock; an operation signed, another under its number refused; QEMU killed after the number's record's header (the torn record is skipped and the number free) and after the whole record (it survives: another operation under it is refused, the recorded one signs); three wrong PINs erase the board (the admin key is no longer in the flash image); a recovery gives the same key and owner, and the same operation the same bytes. The release image boots, refuses a simulated button, and sends nothing but frames.
-  - `qemu_admin.py`: the key, owner, ADMIN_INFO and responses of the core's vectors, byte for byte, across a restart.
+  - `qemu_admin.py`: the key, owner, ADMIN_INFO and responses of the core's vectors, byte for byte, across a restart. Then ADMIN_NEW_KEY: refused by the board that signed for its own owner; erased and set up anew, the board signs the update of the vectors' owner's admin key to its own, as the new key (its 4 pages); after a restart it unlocks as before, reports the adoption, refuses its setup owner, signs the adopted owner's number 2, and refuses the adoption again; `app/test/board-new-key.test.ts` sends both answers to AdminOwner on anvil (2026-12-09: taken).
   - `qemu_update.py`: from 0.2.0, an admin device and a member's board ("Updating the firmware").
 - **Memory in QEMU:** heap peak 54,576 of 180,224 bytes; first core's stack 16,672 of 73,060; second core's 2,140 of 32,768.
 
@@ -177,6 +179,7 @@ The app talks to the board over Web Serial, or, in development builds only, to t
 
 - **The link's bytes:** the TypeScript client and this crate both match `board_client.py`'s frames, CRCs, request payloads and noisy stream (`tools/frame_vectors.py`; `app/test/board-frames.test.ts`, `logic/tests/frames.rs`).
 - **The virtual board under Node** (`app/test/board.test.ts`), through the app's client: setup with 12 words, the admin key read, an operation confirmed and signed, another under its number and another owner's refused, a restart (locked; ADMIN_INFO still answers), the same operation again with the same bytes, a rejection, a cancel, a busy board, a member's requests unknown, an erase and a recovery. Every answer is read and checked by the admin crate, as the app checks a phone's; a board started from the stored flash knows every number that signed.
+- **An update as the new key** (`app/test/board-new-key.test.ts`): the virtual board's half through the client's `adminNewKey`, its pages, STATUS's adoption across a restart, its setup owner refused; joined with the browser's half by core-wasm's `admin_join_update` and the admin tool's `joinUpdate`, and on anvil AdminOwner takes the update and then the board's next operation.
 - **In Chromium** (`app/e2e/admin-board.spec.ts` and the extension's specs): the AdminOwner screens with the virtual board.
 
 ## On the first wired board (2026-11-15)
