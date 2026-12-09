@@ -241,7 +241,7 @@ footer a { color: var(--slate); }
     <a class="opt" href="../proof/">Proofs</a>
     <a class="opt" href="../extension/">Extension</a>
     <a href="../#contact">Contact</a>
-    <a class="opt" href="https://github.com/johba37/winterlock.eth" rel="noopener noreferrer">GitHub</a>
+    <a class="opt" href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
   </nav>
 </header>
 
@@ -387,7 +387,7 @@ footer a { color: var(--slate); }
       <li>Vitalik Buterin, <a href="https://ethresear.ch/t/how-to-hard-fork-to-save-most-users-funds-in-a-quantum-emergency/18901" rel="noopener noreferrer">“How to hard-fork to save most users’ funds in a quantum emergency”</a>, ethresear.ch, 9 March 2024. Its first step was a rollback: “Revert all blocks after the first block where it’s clear that large-scale theft is happening.”</li>
       <li><a href="https://eips.ethereum.org/EIPS/eip-8425" rel="noopener noreferrer">EIP-8425, “Quantum Freeze and Account Recovery”</a>, a draft created 27 September 2026, as it stood on 6 December: secp256k1 signatures refused, ecRecover removed, recovery by a proof of the wallet seed. A proof is 222,668 bytes; verifying it costs 2,000,000 gas, and its bytes bring the transaction to about 14.3 million. Proving took 17 min 38 s and 7 GB on an Apple M2 Max; a hardware wallet may have no prover. It keeps P-256 checks: “P-256 alone remains vulnerable to quantum forgery.” Existing EIP-7702 delegations “remain callable”. “Users may be unable to withdraw assets if the only withdrawal path relies on ecRecover.” Activating it is “a separate decision”, <a href="https://ethereum-magicians.org/t/eip-8425-quantum-freeze-and-account-recovery/29770" rel="noopener noreferrer">disputed in its discussion</a>.</li>
       <li>The DAO, 2016: drained from 17 June, forked on 20 July at block 1,920,000 by moving the funds, with no rollback. Part of the network stayed on the old chain.</li>
-      <li>Safe v1.4.1 and v1.5.0, and Kernel v3.3 with its ECDSA validator, tested by us with ecRecover removed: key owners locked; back by approvals from recovered owner addresses (Safe) or by calls from them (Kernel); hash-based owners and validators unaffected (<a href="https://github.com/johba37/winterlock.eth/blob/main/contracts/test/integration/SafeWinterlockOwner.t.sol" rel="noopener noreferrer">the Safe tests</a> and <a href="https://github.com/johba37/winterlock.eth/blob/main/contracts/test/integration/KernelWinterlock.t.sol" rel="noopener noreferrer">the Kernel tests</a>, “the freeze”).</li>
+      <li>Safe v1.4.1 and v1.5.0, and Kernel v3.3 with its ECDSA validator, tested by us with ecRecover removed: key owners locked; back by approvals from recovered owner addresses (Safe) or by calls from them (Kernel); hash-based owners and validators unaffected (<a href="https://github.com/winterlock-eth/winterlock/blob/main/contracts/test/integration/SafeWinterlockOwner.t.sol" rel="noopener noreferrer">the Safe tests</a> and <a href="https://github.com/winterlock-eth/winterlock/blob/main/contracts/test/integration/KernelWinterlock.t.sol" rel="noopener noreferrer">the Kernel tests</a>, “the freeze”).</li>
       <li>Passkey accounts, from their code: Coinbase Smart Wallet stores a passkey owner’s public key (<a href="https://github.com/coinbase/smart-wallet/blob/main/src/MultiOwnable.sol" rel="noopener noreferrer">MultiOwnable.sol</a>), and its <a href="https://github.com/base/webauthn-sol/blob/main/src/WebAuthn.sol" rel="noopener noreferrer">WebAuthn library</a> tries the P-256 precompile and falls back to checking in contract code. Safe’s passkey signer is created with the public key (<a href="https://github.com/safe-global/safe-modules/blob/main/modules/passkey/contracts/SafeWebAuthnSignerFactory.sol" rel="noopener noreferrer">SafeWebAuthnSignerFactory.sol</a>).</li>
       <li>The queue: 60 million gas a block on Ethereum today ÷ 14,269,590 gas for the smallest recovery transaction (the draft’s own figure, set by its 222,760 bytes) = 4 a block, × 7,200 blocks a day ≈ 28,800. The draft defines no batched proofs; the 2024 post proposes them.</li>
       <li>The rows about Safes and smart accounts leave out modules, which can move an account’s funds without its owners.</li>
@@ -400,7 +400,7 @@ footer a { color: var(--slate); }
   <div class="wrap">
     <p>Winterlock is an independent community initiative and is not affiliated with Safe or the Safe Ecosystem Foundation. This page loads nothing from other servers: no trackers, no external fonts or scripts.</p>
     <div class="links">
-      <a href="https://github.com/johba37/winterlock.eth" rel="noopener noreferrer">Source</a>
+      <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">Source</a>
       <a href="https://pq.ethereum.org" rel="noopener noreferrer">Ethereum PQ roadmap</a>
     </div>
   </div>

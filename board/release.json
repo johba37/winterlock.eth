@@ -3,8 +3,8 @@
   "date": "2026-12-08",
   "commit": "8200c0a0ae8841fd9f727b68d770ed1f1594e6f1",
   "tag": "board-v0.2.0",
-  "release": "https://github.com/johba37/winterlock.eth/releases/tag/board-v0.2.0",
-  "download": "https://github.com/johba37/winterlock.eth/releases/download/board-v0.2.0/",
+  "release": "https://github.com/winterlock-eth/winterlock/releases/tag/board-v0.2.0",
+  "download": "https://github.com/winterlock-eth/winterlock/releases/download/board-v0.2.0/",
   "images": [
     { "buttons": "push", "file": "winterlock-board-0.2.0.bin", "size": 393872,
       "sha256": "a999871edda400650ef8ea0d26e2807e9b76fe5c76fd4950d5e6fc2637c1ad3b" },
