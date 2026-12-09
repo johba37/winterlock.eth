@@ -248,7 +248,16 @@ owner's number.
     end, using exactly 49,843 + 261·L gas inside the verifier for L levels of Merkle path;
   - `LsfEvm.succeeds`: every call the key verifier's specification accepts, with no ETH and enough gas, succeeds,
     using exactly 96,703 gas inside the verifier.
-- **Not proved for the owner:** that a correctly signed call to AdminOwner succeeds, and its gas ([#23](https://github.com/winterlock-eth/winterlock/issues/23)).
+- **Proved (bytecode), for the owner, on Prague, Osaka, BPO1 and BPO2:** a call that the model accepts succeeds
+  with enough gas, and every execution of it ends in that same result: `setSlot_succeeds`, `update_succeeds`,
+  `enroll_succeeds`, and for `isValidSignature`, in both forms, `query_message_succeeds`, `query_approved_succeeds`
+  and `query_tx_succeeds` (`formal/owner-evm`, "A correctly signed call succeeds"). The gas that suffices is a fixed
+  part between 35,000 and 205,000, plus what copying the signatures costs, plus the gas each called contract uses and
+  1/63 of it.
+  The assumption: each called contract (a verifier, or the Safe for an on-chain approval) answers as expected and
+  uses exactly that gas (`Runs`). That is the form `WotsEvm.succeeds` and `LsfEvm.succeeds` give, but the two are
+  not joined yet ([#22](https://github.com/winterlock-eth/winterlock/issues/22)). The call carries no ETH, and
+  `setSlot`, `update` and `enroll` are not static calls.
 - **Tested:**
   - `AdminOwner.t.sol` (`test_example`);
   - after a freeze of elliptic-curve signatures (winterlock.eth/freeze): `test_freeze` in
@@ -297,9 +306,8 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 
 | Gap | Where |
 |---|---|
-| The verifiers' proofs are not joined to the owner's: `Sound` is an assumption | [#22](https://github.com/winterlock-eth/winterlock/issues/22) |
+| The verifiers' proofs are not joined to the owner's: `Sound` (for safety) and `Runs` (for liveness) are assumptions | [#22](https://github.com/winterlock-eth/winterlock/issues/22) |
 | Amsterdam: the owner's proof covers Prague to BPO2, and Sepolia runs Amsterdam | waits for Blanc to cover Amsterdam |
-| That a correctly signed owner call succeeds, and its gas | [#23](https://github.com/winterlock-eth/winterlock/issues/23) |
 | The ERC-1167 proxy and its creation code: tested, not proved | `AdminOwner.t.sol` |
 | Calls over time: the owner's theorem is about one call | `formal/owner-evm/README.md`, "What is not proved" |
 | One admin operation per number across browsers that pair at nearly the same moment | claim 6; [#28](https://github.com/winterlock-eth/winterlock/issues/28) narrowed it |
