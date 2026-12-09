@@ -255,7 +255,7 @@ p { margin: 0; }
 .device .keys span { width: 2.1rem; height: 2.1rem; border-radius: 50%; background: #3A3D40; box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.14); }
 .join-note { color: var(--slate); }
 .look figcaption .n { display: inline-grid; place-items: center; width: 1.9rem; height: 1.9rem; margin-right: 0.6rem; border: 2px solid var(--ink); border-radius: 50%; font: 700 0.95rem/1 var(--mono); vertical-align: 0.15em; }
-#app .actions { margin-top: 2.75rem; }
+#try .actions { margin-top: 2.75rem; }
 .hero { grid-template-areas: "intro check"; grid-template-rows: auto; }
 
 footer { border-top: 1px solid var(--frost); padding: 2.25rem 0 3rem; font-size: 0.9375rem; color: var(--slate); }
@@ -311,7 +311,7 @@ footer a { color: var(--slate); }
     <a href="check/">Check a wallet</a>
     <a class="opt" href="freeze/">The freeze</a>
     <a class="opt" href="proof/">Proofs</a>
-    <a class="opt" href="#app">Testnet app</a>
+    <a class="opt" href="extension/">Extension</a>
     <a href="#contact">Contact</a>
     <a class="opt" href="https://github.com/johba37/winterlock.eth" rel="noopener noreferrer">GitHub</a>
   </nav>
@@ -326,7 +326,7 @@ footer a { color: var(--slate); }
       <p class="lede">Elliptic curves may not hold for good. See which keys could sign for your wallet if they broke, and try a Safe whose owners sign with hashes instead.</p>
       <p class="actions">
         <a class="button primary" href="#check" id="to-check">Check your wallet</a>
-        <a class="button" href="#app">Try the testnet app</a>
+        <a class="button" href="#try">Try it on Sepolia</a>
       </p>
     </div>
 
@@ -356,35 +356,35 @@ footer a { color: var(--slate); }
     </section>
   </section>
 
-  <section class="block" id="app" aria-labelledby="app-title">
+  <section class="block" id="try" aria-labelledby="try-title">
     <div class="wrap">
-      <h2 id="app-title">Try it on Sepolia</h2>
-      <p class="sub">The Winterlock app gives a Safe owners whose signatures rest on hash functions alone. Same Safe, same address, same Safe app: only the owners change.</p>
+      <h2 id="try-title">Try it on Sepolia</h2>
+      <p class="sub">Winterlock&rsquo;s browser extension gives a Safe owners whose signatures rest on hash functions alone. Same Safe, same address, same Safe app: only the owners change.</p>
       <div class="look">
         <figure>
+          <div class="frame"><a href="extension/"><img class="shot" src="img/extension.png" width="400" height="720" alt="The extension&rsquo;s first screen: Set up this browser with your admin key, and below it the earlier setups with a 24-word recovery phrase or a board." loading="lazy"></a></div>
+          <figcaption><b><span class="n">1</span>Set up the browser</b>Load the extension in Chrome. It holds this browser&rsquo;s signing keys for your Safes; the admin key, which adds and replaces them, stays on an offline device.</figcaption>
+        </figure>
+        <figure>
           <div class="frame">
-            <div class="device" role="img" aria-label="The board&rsquo;s screen, page 4 of 4. Sign? Send 1.5 ETH to 0xB04d..8623, Safe 0x5a11..346f, nonce 41. Left button: reject. Hold both buttons: sign.">
-              <img src="img/board-sign.png" width="384" height="192" alt="">
+            <div class="device" role="img" aria-label="The board&rsquo;s screen, page 2 of 3. Slot 1: new key. Check code: stadium jazz nature alert bean. Left button: back. Right button: next.">
+              <img src="img/board-admin.png" width="384" height="192" alt="">
               <div class="keys" aria-hidden="true"><span></span><span></span></div>
             </div>
           </div>
-          <figcaption><b><span class="n">1</span>Set up a member</b>A 24-word phrase makes the member&rsquo;s keys, in the browser or on a small signing board, and an owner contract with the same address on every network.</figcaption>
-        </figure>
-        <figure>
-          <div class="frame"><a href="img/app.png"><img class="shot" src="img/app.png" width="860" height="1380" alt="The Winterlock app&rsquo;s transaction screen: Send 0.25 ETH, no signatures yet, and the prompt to check the board and confirm there." loading="lazy"></a></div>
-          <figcaption><b><span class="n">2</span>Add the owners to a Safe</b>Add Winterlock owners to a test Safe and raise its threshold above its elliptic-curve owners. The check then reads &ldquo;Protected by hash-based owners&rdquo;.</figcaption>
+          <figcaption><b><span class="n">2</span>Confirm on the board</b>A small signing board holds the 12 words of your admin key. It shows each change of keys on its own screen before it signs, such as this browser&rsquo;s key going into a slot.</figcaption>
         </figure>
         <figure>
           <div class="frame"><a href="https://app.safe.global/transactions/history?safe=sep:0x68f64486FC720D1dB14507bC7Fa64896bE6Bef07" rel="noopener noreferrer"><img class="shot" src="img/safe.png" width="656" height="724" alt="The audit log in Safe&rsquo;s own app for an executed transaction of a test Safe: created, signed 1 of 2 and 2 of 2 by Winterlock owners, then executed." loading="lazy"></a></div>
-          <figcaption><b><span class="n">3</span>Work as before</b>Safe&rsquo;s own app shows the queue and the confirmations, dapps connect over WalletConnect, and anyone can execute.</figcaption>
+          <figcaption><b><span class="n">3</span>Work as before</b>Add your owner to a test Safe. Safe&rsquo;s own app lists each transaction and the owners that confirmed it; the extension sends through a relayer, which the Safe pays back from its balance.</figcaption>
         </figure>
       </div>
       <p class="actions">
-        <a class="button primary" href="https://app.winterlock.eth.limo/" rel="noopener noreferrer">Open the testnet app</a>
-        <a class="button" href="https://github.com/johba37/winterlock.eth#signer" rel="noopener noreferrer">Read the guide</a>
+        <a class="button primary" href="extension/">Get the browser extension</a>
+        <a class="button" href="board/">Put the firmware on your board</a>
         <a class="button" href="check/#/sep:0x68f64486FC720D1dB14507bC7Fa64896bE6Bef07">Check a test Safe</a>
       </p>
-      <p class="testnet-note">A research prototype: unaudited, Sepolia only, no real funds. An owner&rsquo;s signature is 1.8 KB and adds about 90,000 gas to the transaction. <a href="https://github.com/johba37/winterlock.eth/blob/main/docs/overview.md" rel="noopener noreferrer">Winterlock in one page</a>.</p>
+      <p class="testnet-note">A research prototype: unaudited, Sepolia only, no real funds. <a href="https://github.com/johba37/winterlock.eth/blob/main/docs/overview.md" rel="noopener noreferrer">Winterlock in one page</a>.</p>
     </div>
   </section>
 
