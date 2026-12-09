@@ -1,21 +1,31 @@
-// ETH or tokens to a Winterlock owner contract are refused before a key signs: the contract has no
-// receive, fallback or payable function, and can't move tokens. The first wired board signed
-// 0.01 ETH to its own owner contract (2026-11-15): valid on-chain, never executable.
+// ETH or tokens to a Winterlock owner contract are refused before a key signs: AdminOwner has no
+// receive function, its fallback isn't payable, and it can't move tokens. The first wired board
+// signed 0.01 ETH to its own owner contract (2026-11-15): valid on-chain, never executable. Another
+// member's owner is recognized by its code, the ERC-1167 proxy to AdminOwner's code.
 
-import { type Address, createPublicClient, custom, encodeFunctionData } from 'viem'
+import { type Address, bytesToHex, createPublicClient, custom, encodeFunctionData } from 'viem'
 import { describe, expect, it } from 'vitest'
 import { type Ctx, isOwnerContract } from '../src/lib/chain'
 import { CHAINS } from '../src/lib/chains'
 import { type Env, payees, refusePaymentToOwner } from '../src/lib/flows'
 import { ERC20_ABI, batchTx, decode, safeTx } from '../src/lib/safe'
+import { directCore } from './helpers'
 
 const SAFE = '0x00000000000000000000000000000000000000b0' as Address
 const OWN = '0x00000000000000000000000000000000000000a1' as Address
 const OTHER_OWNER = '0x00000000000000000000000000000000000000a2' as Address
 const PERSON = '0x00000000000000000000000000000000000000c3' as Address
 const TOKEN = '0x00000000000000000000000000000000000000d4' as Address
+const CLONE = '0x00000000000000000000000000000000000000e5' as Address
+const EARLIER = '0x00000000000000000000000000000000000000f6' as Address
 
-/** OTHER_OWNER holds an owner proxy (the core says so), TOKEN some other code, the rest nothing. */
+const core = directCore()
+const OWNER_CODE = bytesToHex((await core.call<{ code: Uint8Array }>('adminContracts')).code).slice(2)
+/** The ERC-1167 proxy to `to`, written out here rather than taken from the app. */
+const proxy = (to: string) => `0x363d3d373d3d3d363d73${to}5af43d82803e903d91602b57fd5bf3`
+
+/** OTHER_OWNER holds an AdminOwner (the proxy to AdminOwner's code), CLONE a proxy to another
+ * contract, EARLIER the earlier setup's owner (another code), TOKEN a token; the rest nothing. */
 const ctx: Ctx = {
   chain: CHAINS[0],
   rpcUrl: 'test',
@@ -24,14 +34,14 @@ const ctx: Ctx = {
       async request({ method, params }) {
         if (method !== 'eth_getCode') throw new Error(`unexpected ${method}`)
         const a = (params as [string])[0].toLowerCase()
-        return a === OTHER_OWNER ? '0x01' : a === TOKEN ? '0x02' : '0x'
+        if (a === OTHER_OWNER) return proxy(OWNER_CODE)
+        if (a === CLONE) return proxy('11'.repeat(20))
+        return a === EARLIER ? '0x3d602d80600a3d3981f3' : a === TOKEN ? '0x02' : '0x'
       },
     }),
   }) as unknown as Ctx['client'],
 }
-const env = {
-  core: { call: async (op: string, a: { code: Uint8Array }) => (op === 'mainKeyOf' && a.code[0] === 1 ? new Uint8Array(32) : null) },
-} as unknown as Env
+const env = { core } as unknown as Env
 
 const eth = (to: Address, value = 10n ** 16n) => safeTx({ to, value, nonce: 4n })
 const tokenTo = (to: Address) => safeTx({ to: TOKEN, data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [to, 5n] }), nonce: 4n })
@@ -65,6 +75,12 @@ describe('payments to a Winterlock owner contract', () => {
     await expect(refused(eth(PERSON))).resolves.toBeUndefined()
     await expect(refused(tokenTo(PERSON))).resolves.toBeUndefined()
     await expect(refused(eth(TOKEN))).resolves.toBeUndefined()
+  })
+
+  it('a proxy to another contract, or the earlier setup’s owner, isn’t an AdminOwner: allowed', async () => {
+    await expect(isOwnerContract(ctx, env.core, CLONE)).resolves.toBe(false)
+    await expect(isOwnerContract(ctx, env.core, EARLIER)).resolves.toBe(false)
+    await expect(refused(eth(CLONE))).resolves.toBeUndefined()
   })
 
   it('a call with data and no ETH to the owner contract: allowed (the Safe may call its owner)', async () => {

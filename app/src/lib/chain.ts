@@ -2,7 +2,7 @@
 // answer. The app sends no transactions itself: the relayer does (lib/relayer.ts).
 // No log scans: free RPC tiers limit them (10 blocks on Alchemy's, 2.5 s on Arbitrum).
 
-import { type Address, type PublicClient, createPublicClient, custom, getAddress, hexToBytes, http, parseAbi, toHex } from 'viem'
+import { type Address, type PublicClient, bytesToHex, createPublicClient, custom, getAddress, http, parseAbi, toHex } from 'viem'
 import { type ChainConfig, chainById, safeUrl } from './chains'
 import { type Hex, setting } from './db'
 import type { Core } from './keylog'
@@ -121,11 +121,19 @@ export function short(e: unknown): string {
   return stripUrls(String(m).split('\n')[0]).slice(0, 1000)
 }
 
-/** Whether `address` holds a Winterlock owner contract: a combined owner of the pinned implementation. */
+/** Whether `address` holds a Winterlock owner contract: an AdminOwner, by its code. The earlier
+ * setup's combined owners aren't recognized any more; they are only on Sepolia. */
 export async function isOwnerContract(ctx: Ctx, core: Core, address: Address): Promise<boolean> {
   const code = await ctx.client.getCode({ address })
   if (!code || code === '0x') return false
-  return !!(await core.call<Uint8Array | null>('mainKeyOf', { address: hexToBytes(address), code: hexToBytes(code) }))
+  const { code: ownerCode } = await core.call<{ code: Uint8Array }>('adminContracts')
+  return code.toLowerCase() === adminOwnerProxy(bytesToHex(ownerCode))
+}
+
+/** An AdminOwner's code on chain: the 45-byte ERC-1167 proxy to AdminOwner's code at `ownerCode`
+ * (core admin.rs, owner_init_code), the same for every owner on every chain. */
+export function adminOwnerProxy(ownerCode: Hex): Hex {
+  return `0x363d3d373d3d3d363d73${ownerCode.slice(2)}5af43d82803e903d91602b57fd5bf3`.toLowerCase() as Hex
 }
 
 /** Why the Safe's own call (not its execTransaction) fails at the latest block, if it does: a

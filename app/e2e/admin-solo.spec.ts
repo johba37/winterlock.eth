@@ -4,7 +4,8 @@
 //     address is known before it exists and matches Safe's factory
 //   - the address funded; the first transfer has the relayer create the Safe, the owner, the slot
 //     and the tree in one transaction, then quotes it with that debt, and it is signed and handed
-//     to the relayer at once (no proposal at Safe's service)
+//     to the relayer at once (no proposal at Safe's service); the owner's code is the one the app
+//     recognizes an AdminOwner by (lib/chain.ts, isOwnerContract)
 //   - a second transfer, with nothing owed
 //   - the same words in a fresh browser: the same Safe, joined as slot 2
 // No screen of Safe's app on the way. Spends nothing: nothing is sent to Sepolia itself.
@@ -12,9 +13,12 @@
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
 // relayer's build.
 
+import { readFileSync } from 'node:fs'
 import { type Page, expect, test } from '@playwright/test'
-import { getAddress, parseAbi, parseEther } from 'viem'
+import { getAddress, parseAbi, parseEther, toHex } from 'viem'
+import { adminOwnerProxy } from '../src/lib/chain'
 import { SAFE_141, initializer, soloCreation } from '../src/lib/solo'
+import * as core from '../src/wasm/core.js'
 import { deviceRecord, haveWords, newWords, pairHere, tid, useRelayer } from './admin'
 import { FakeService } from './fake-service'
 import { BOB, LocalChain, shot, useLocalRpc } from './local'
@@ -93,6 +97,9 @@ test.describe('AdminOwner: a Safe of one’s own', () => {
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '0')
     expect(await chain.client().readContract({ address: safe, abi: SAFE_ABI, functionName: 'getOwners' })).toEqual([owner])
     expect(await chain.client().readContract({ address: safe, abi: SAFE_ABI, functionName: 'getThreshold' })).toBe(1n)
+    // the owner as deployed is what the app recognizes an AdminOwner by: a payment to it is refused
+    core.initSync({ module: readFileSync(new URL('../src/wasm/core_bg.wasm', import.meta.url)) })
+    expect((await chain.client().getCode({ address: owner }))?.toLowerCase()).toBe(adminOwnerProxy(toHex(core.admin_contracts().slice(0, 20))))
     await snap(page, '4-quoted')
     await tid(page, 'sign-send').click()
     await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
