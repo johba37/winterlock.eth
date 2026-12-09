@@ -304,7 +304,9 @@ Already found:
 - **The tests:**
   - `forge test` in `contracts/`;
   - `cargo test` for `core/` and `hardware/board-signer/logic/`;
-  - `npm test` in `app/` and `relayer/`;
+  - `npm test` in `app/`, `relayer/` and `exposure/`;
   - `python -m unittest` in `signer/` (`signer/README.md`).
 
-  No single command runs these yet, and CI doesn't run them.
+  CI runs them on every push to main (`.github/workflows/tests.yml`), together with `docs/check-claims.py`, which
+  checks that every file, theorem and test this page cites exists. Not in CI: the Android app (`android/`) and the
+  core's build for the ESP32 (`core/check.sh`).

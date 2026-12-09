@@ -59,6 +59,7 @@ cargo test -p winterlock-core                     # the core; core/check.sh buil
 (cd android && ./gradlew assembleDebug testDebugUnitTest)
 (cd formal/owner-evm && lake exe cache get && lake build)   # the projects on Mathlib (wots, wots-evm, lsf-evm, owner-evm); the others need only lake build
 ./check-proofs.py                                 # every proof and its axioms, the proved bytes, and the code on Sepolia; CI runs it on every push to main
+python3 docs/check-claims.py                      # every file, theorem and test docs/claims.md cites exists; CI runs it and every line here but android's and formal/'s (.github/workflows/tests.yml)
 (cd signer && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/python -m unittest discover -s tests -t .)
 ```
 
