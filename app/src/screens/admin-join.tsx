@@ -3,12 +3,12 @@
 // owner up on the chain and enrols the tree, paid back by the Safe's next transaction through it.
 
 import { useEffect, useState } from 'preact/hooks'
-import { type Address, getAddress, isAddress } from 'viem'
+import { type Address, formatUnits, getAddress, isAddress } from 'viem'
 import { useApp } from '../app'
 import { type JoinState, askToJoin, joinState } from '../lib/admin-join'
 import { ctxFor, short } from '../lib/chain'
 import { chainById, enabledChains } from '../lib/chains'
-import { relayerUrl } from '../lib/relayer'
+import { type ChainOffer, chainOffer, relayerUrl } from '../lib/relayer'
 import { ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { useAdminDevice } from './admin'
 import { OwnerAddress } from './setup'
@@ -35,8 +35,13 @@ export function AdminJoin(props: { safe?: string }) {
     }
   }
 
+  const [offer, setOffer] = useState<ChainOffer | null>(null)
+
   useEffect(() => {
     relayerUrl(env.db).then(setRelayer)
+    chainOffer(env.db, chain.id)
+      .then(setOffer)
+      .catch(() => setOffer(null))
   }, [])
 
   // read on arrival, then again while something is under way elsewhere: the Safe's owners adding
@@ -105,8 +110,11 @@ export function AdminJoin(props: { safe?: string }) {
           {state.kind === 'ready' && (
             <Panel title="Your owner is an owner of this Safe">
               <p>This browser makes a key tree for the Safe: one-time keys for its next 512 transactions. The relayer then sets up your owner on {chain.name} and enrols the tree.</p>
-              <p class="muted small">
-                The relayer pays for this first setup. The Safe pays it back with its next transaction through the relayer. The Safe needs at least 0.001 ETH for that. Relayer: <code>{relayer}</code>
+              <p class="muted small" data-testid="join-cost">
+                {offer?.freeSetups
+                  ? `On ${chain.name} the relayer pays for setups for good: the Safe pays nothing back and needs no ETH for one.${offer.grantUsdc ? ` A Safe’s first setup also gives it ${formatUnits(offer.grantUsdc, 6)} test USDC, once for each Safe and owner, while the relayer has some.` : ''}`
+                  : 'The relayer pays for this first setup. The Safe pays it back with its next transaction through the relayer. The Safe needs at least 0.001 ETH for that.'}{' '}
+                Relayer: <code>{relayer}</code>
               </p>
               <button type="button" data-testid="join-ask" disabled={act.busy} onClick={ask}>
                 Set up this browser for the Safe
