@@ -3,8 +3,7 @@
 verifiers AdminOwner calls at their pinned addresses through the deterministic deployment proxy, from the pinned
 creation code (signer/winterlock_signer/contracts.json): the leanSphincs-f key verifier (LeanSphincsFVerifier) and the
 D6 WOTS verifier; then a Safe v1.4.1 release (SafeL2, proxy factory, fallback handler) on the anvil at RPC_URL. Prints
-their addresses as JSON ("factory", the earlier owner factory, is zero: it left with the combined owner in December
-2026). Pays with anvil's first default account. AdminOwner's own code the callers put in place (relayer/test/local.ts).
+their addresses as JSON. Pays with anvil's first default account. AdminOwner's own code the callers put in place (relayer/test/local.ts).
 
 usage: signer/.venv/bin/python -I app/e2e/local_chain.py RPC_URL
 """
@@ -34,7 +33,6 @@ PINNED = {
     "key_verifier": "0x065259C4799A415065184B1e4d622517859A2adf",
     "wots_verifier": "0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2",
 }
-ZERO = "0x0000000000000000000000000000000000000000"
 
 
 def creation(name):
@@ -59,7 +57,7 @@ def main():
         sim = json.load(f)
     assert "0x" + keccak256(h2b(sim["code"])).hex() == sim["codeHash"], "SimulateTxAccessor's code"
     rpc.call("anvil_setCode", [sim["address"], sim["code"]])
-    print(json.dumps({"chainId": rpc.chain_id(), "factory": ZERO, "keyVerifier": PINNED["key_verifier"],
+    print(json.dumps({"chainId": rpc.chain_id(), "keyVerifier": PINNED["key_verifier"],
                       "safe": release}))
 
 
