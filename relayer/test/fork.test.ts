@@ -14,7 +14,7 @@ import * as p from '../src/parse.ts'
 import { type Quote, quote } from '../src/quote.ts'
 import { type Relayer, relayer } from '../src/relayer.ts'
 import { Sender } from '../src/sender.ts'
-import { ANVIL_KEYS, LocalChain, Member, signatures } from './local.ts'
+import { ANVIL_KEYS, LocalChain, AdminMember, signatures } from './local.ts'
 
 const FORK = process.env.RELAYER_FORK_URL
 const HARDFORK = process.env.RELAYER_FORK_HARDFORK ?? 'osaka'
@@ -59,7 +59,7 @@ describe.skipIf(!FORK)('on a fork of Sepolia', () => {
   })
 
   /** Quote, sign, hand in, send, include; one row for the table. */
-  async function run(what: string, safe: Address, members: Member[], body: object): Promise<Quote> {
+  async function run(what: string, safe: Address, members: AdminMember[], body: object): Promise<Quote> {
     const q = await quote(r, { chainId, safe, ...body })
     const tx = p.safeTx(q.safeTx)
     const rec = await handIn(r, { chainId, safe, safeTx: q.safeTx, signatures: signatures(chainId, safe, tx, members) })
@@ -80,7 +80,7 @@ describe.skipIf(!FORK)('on a fork of Sepolia', () => {
   const transfer = (amount: bigint) => encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [RECIPIENT, amount] })
 
   it('a 1-of-1 Safe: each kind of refund, to a fee account that starts empty', async () => {
-    const m = new Member()
+    const m = new AdminMember('browser')
     const safe = await chain.safe([m.owner], 1)
     await m.enrol(chain, safe)
     await chain.tokens(safe, USDC(20))
@@ -97,7 +97,7 @@ describe.skipIf(!FORK)('on a fork of Sepolia', () => {
   })
 
   it('a 2-of-3 Safe: two Winterlock owners sign', async () => {
-    const [m1, m2] = [new Member(), new Member()]
+    const [m1, m2] = [new AdminMember('browser'), new AdminMember('browser')]
     const eoa = privateKeyToAccount(generatePrivateKey()).address
     const safe = await chain.safe([m1.owner, m2.owner, eoa], 2)
     await m1.enrol(chain, safe)

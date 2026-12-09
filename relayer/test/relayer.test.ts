@@ -16,7 +16,7 @@ import { type Relayer, relayer } from '../src/relayer.ts'
 import { Sender } from '../src/sender.ts'
 import { server } from '../src/server.ts'
 import { mostPaid } from '../src/terms.ts'
-import { ANVIL_KEYS, LocalChain, Member, signatures } from './local.ts'
+import { ANVIL_KEYS, LocalChain, AdminMember, signatures } from './local.ts'
 
 const RECIPIENT = getAddress('0x000000000000000000000000000000000000bEEF')
 const ETH_USD = 1_443_00000000n
@@ -26,15 +26,15 @@ let chain: LocalChain
 let r: Relayer
 let sender: Sender
 let chainId: number
-let member: Member
+let member: AdminMember
 let feeAccount: Address
-let other: Member
+let other: AdminMember
 
 const txOf = (q: Quote): SafeTx => p.safeTx(q.safeTx)
 const transfer = (to: Address, amount: bigint) => encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [to, amount] })
 
 /** A 1-of-1 Safe of `m` with a tree enrolled, holding `usdc` of the test token and `eth`. */
-async function safeOf(m: Member, usdc: bigint, eth: bigint): Promise<Address> {
+async function safeOf(m: AdminMember, usdc: bigint, eth: bigint): Promise<Address> {
   const safe = await chain.safe([m.owner], 1)
   await m.enrol(chain, safe)
   if (usdc) await chain.tokens(safe, usdc)
@@ -71,8 +71,8 @@ beforeAll(async () => {
   }
   r = relayer(config)
   sender = new Sender(r, r.chains.get(chainId)!, { log: () => {} })
-  member = new Member()
-  other = new Member()
+  member = new AdminMember('browser')
+  other = new AdminMember('browser')
 }, 600_000)
 
 afterAll(() => {
@@ -139,7 +139,8 @@ describe('a Safe whose only owner is a Winterlock owner', () => {
     const q = await quote(r, { chainId, safe, to: chain.contracts.token, data: transfer(RECIPIENT, 1n) })
     const sigs = signatures(chainId, safe, txOf(q), [member])
     const raised = { ...q.safeTx, baseGas: (BigInt(q.safeTx.baseGas) + 1n).toString() }
-    await expect(handIn(r, { chainId, safe, safeTx: raised, signatures: sigs })).rejects.toThrow(/GS024/)
+    // AdminOwner reverts without data on a signature that doesn't count, so Safe's GS024 never shows
+    await expect(handIn(r, { chainId, safe, safeTx: raised, signatures: sigs })).rejects.toThrow(/it would fail/)
   })
 
   it('refuses terms that aren’t its own', async () => {
@@ -264,7 +265,7 @@ describe('the HTTP API', () => {
   afterAll(() => http?.close())
 
   it('quotes, takes the signed transaction and reports its status', async () => {
-    const safe = await safeOf(new Member(), USDC(5), 0n)
+    const safe = await safeOf(new AdminMember('browser'), USDC(5), 0n)
     const info = await (await fetch(`${base}/`)).json()
     expect(info.feeAccount).toBe(feeAccount)
     expect(info.chains[0].chainId).toBe(chainId)

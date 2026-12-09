@@ -1,6 +1,6 @@
 // The relayer on Sepolia itself, from the outside, through its HTTP API: a funded throwaway account
-// builds Safes whose owners are Winterlock combined owners (trees of height 10, as the app's, signed
-// with the app's core), and the test quotes, signs, hands in, waits for the relayer to send, and
+// builds Safes whose owners are AdminOwners (trees of height 10, as the app's, signed with the
+// app's core), and the test quotes, signs, hands in, waits for the relayer to send, and
 // reads what each transaction cost against its quote.
 //
 // Runs only with RELAYER_LIVE_URL (the running relayer, e.g. http://127.0.0.1:8547) and
@@ -19,7 +19,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ERC20_ABI, safeTx } from '../../app/src/lib/safe.ts'
 import * as p from '../src/parse.ts'
 import type { Quote } from '../src/quote.ts'
-import { LocalChain, Member, signatures } from './local.ts'
+import { LocalChain, AdminMember, signatures } from './local.ts'
 
 const LIVE = process.env.RELAYER_LIVE_URL
 const TRIAL = process.env.RELAYER_TRIAL_ENV
@@ -67,7 +67,7 @@ describe.skipIf(!LIVE || !TRIAL)('on Sepolia', () => {
   }
 
   /** Quote at `nonce`, sign, hand in, wait until the relayer has sent it and it is in a block; one row. */
-  async function run(what: string, safe: Address, members: Member[], nonce: number, body: object): Promise<{ q: Quote; paid: bigint }> {
+  async function run(what: string, safe: Address, members: AdminMember[], nonce: number, body: object): Promise<{ q: Quote; paid: bigint }> {
     const q = await quoteWhenSeen({ chainId, safe, nonce: String(nonce), ...body })
     const tx = p.safeTx(q.safeTx)
     const handed = await post('/transactions', { chainId, safe, safeTx: q.safeTx, signatures: signatures(chainId, safe, tx, members) })
@@ -90,7 +90,7 @@ describe.skipIf(!LIVE || !TRIAL)('on Sepolia', () => {
 
   /** Sends what `safe` still holds back to the trial account, executed by the trial account itself
    * without a refund: the owners' keys live only as long as the test, so a failed run strands nothing. */
-  async function rescue(safe: Address, members: Member[]) {
+  async function rescue(safe: Address, members: AdminMember[]) {
     await new Promise((ok) => setTimeout(ok, 15_000)) // past the public RPC's lag
     for (const what of ['USDC', 'ETH'] as const) {
       try {
@@ -110,7 +110,7 @@ describe.skipIf(!LIVE || !TRIAL)('on Sepolia', () => {
   const transfer = (amount: bigint) => encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [recipient, amount] })
 
   it('1 of 1: refunds in ETH and in USDC, from the Safe’s first transaction', async () => {
-    const m = new Member()
+    const m = new AdminMember('browser')
     const safe = await chain.safe([m.owner], 1)
     await m.enrol(chain, safe, HEIGHT)
     await chain.send(chain.deployer, safe, '0x', parseEther('0.0008'))
@@ -128,8 +128,8 @@ describe.skipIf(!LIVE || !TRIAL)('on Sepolia', () => {
   }, 1_800_000)
 
   it('2 of 3 with two Winterlock signers: refunds in USDC and ETH', async () => {
-    const m1 = new Member()
-    const m2 = new Member()
+    const m1 = new AdminMember('browser')
+    const m2 = new AdminMember('browser')
     const safe = await chain.safe([m1.owner, m2.owner, recipient], 2)
     await m1.enrol(chain, safe, HEIGHT)
     await m2.enrol(chain, safe, HEIGHT)
