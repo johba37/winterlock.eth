@@ -102,10 +102,15 @@ fn setup_req(app_random: u8) -> Vec<u8> {
 
 /// ADMIN_SIGN for `r`.
 fn ask(b: &mut B, id: u16, r: &Request) {
+    ask_as(b, ty::ADMIN_SIGN, id, r)
+}
+
+/// ADMIN_SIGN or ADMIN_NEW_KEY for `r`.
+fn ask_as(b: &mut B, t: u8, id: u16, r: &Request) {
     let c = r.to_cbor();
     let mut w = Writer::new();
     w.u16(c.len() as u16).bytes(&c);
-    req(b, ty::ADMIN_SIGN, id, &w.0);
+    req(b, t, id, &w.0);
 }
 
 /// Picks the right word in each of the three checks.
@@ -353,8 +358,51 @@ fn main() {
     m.button(Both);
     s.take("earlier-setup-erase", &m);
 
+    // an update as the new key (ADMIN_NEW_KEY): the board becomes another owner's admin key; then
+    // that owner's operations only. With a reset, the slots' page; a board that signed for its own
+    // owner refuses
+    let mut b = set_up_board(8);
+    let other = [0xC4, 0x0F, 0x93, 0x5E, 0x21, 0xB7, 0x6A, 0xD0, 0x48, 0x1C, 0xE9, 0x75, 0x02, 0xAF, 0x36, 0x8B, 0x5D, 0xF1, 0x64, 0x9A];
+    ask_as(&mut b, ty::ADMIN_NEW_KEY, 30, &Request { owner: other, number: 4, ask: Ask::AsNewKey { reset: false } });
+    pages(&mut s, &mut b, "new-key");
+    s.take("new-key-signed", &b);
+    b.button(Right);
+    s.take("new-key-home", &b);
+    let own_owner = b.store.identity().unwrap().owner;
+    ask(&mut b, 31, &Request { owner: own_owner, number: 1, ask: Ask::Op(Op::Set { slot: 1, key: KeyRef::f([0x44; 32]) }) });
+    s.take("new-key-setup-owner-refused", &b);
+    b.button(Right);
+    let mut b = set_up_board(9);
+    ask_as(&mut b, ty::ADMIN_NEW_KEY, 32, &Request { owner: other, number: 4, ask: Ask::AsNewKey { reset: true } });
+    press(&mut b, &[Right, Right]);
+    s.take("new-key-reset", &b);
+    press(&mut b, &[Left, Left, Left]);
+    b.button(Right);
+    let own_owner = b.store.identity().unwrap().owner;
+    ask(&mut b, 33, &Request { owner: own_owner, number: 1, ask: Ask::Op(Op::Set { slot: 1, key: KeyRef::f([0x44; 32]) }) });
+    press(&mut b, &[Right, Right, Both, Right]);
+    ask_as(&mut b, ty::ADMIN_NEW_KEY, 34, &Request { owner: other, number: 4, ask: Ask::AsNewKey { reset: false } });
+    s.take("new-key-signed-for-own", &b);
+
     write_all(&out, &s.list);
     println!("{} screens in {}", s.list.len(), out.display());
+}
+
+/// A board just set up, at its home screen.
+fn set_up_board(rng: u64) -> B {
+    let mut b = Board::new(SimFlash::new(64), P { rng, shown: Vec::new() }, "0.2.0").unwrap();
+    req(&mut b, ty::SETUP, 1, &setup_req(rng as u8));
+    b.button(Right);
+    let words = read_words(&mut b);
+    b.button(Both);
+    checks(&mut b, &words);
+    b.button(Right);
+    pin(&mut b, &[1, 2, 3, 4]);
+    pin(&mut b, &[1, 2, 3, 4]);
+    while b.screen().title != "Winterlock" {
+        b.button(Right);
+    }
+    b
 }
 
 /// A set-up board whose log then holds a record it doesn't know.

@@ -47,9 +47,11 @@ pub const EARLIER_MEMBER: &str = "Set up as a member, for an earlier owner.";
 /// AdminOwner's bytes moved (admin::OWNER_CODE), and every owner address with them. Erasing it and
 /// recovering from the 12 words gives the owner of this firmware.
 pub const EARLIER_ADMIN: &str = "Set up for an earlier AdminOwner: another owner.";
-/// The two refusals of the admin device's number log.
+/// The refusals of the admin device's number log: one operation per number, one owner per log
+/// (`admin::device_serves` gives the others).
 pub const NUMBER_USED: &str = "this number is already used for a different operation";
-pub const OTHER_OWNER: &str = "this request is for another owner";
+pub const OTHER_OWNER: &str = admin::OTHER_OWNER;
+pub const NEW_WORDS: &str = "this board doesn't make new words for an update";
 pub const PIN_MIN: usize = 4;
 pub const PIN_MAX: usize = 8;
 /// The words of the admin device's phrase.
@@ -214,7 +216,9 @@ struct Check {
 
 struct AdminJob {
     id: u16,
+    owner: [u8; 20],
     number: u64,
+    ask: admin::Ask,
     op: admin::Op,
     digest: [u8; 32],
 }
@@ -420,8 +424,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 s("Wrong PIN", &["That PIN is wrong.", &l2, "the board erases", "itself."], "", "next >")
             }
             Mode::Home => {
-                let id = self.store.identity().expect("set up");
-                let o = format!("Owner {}", short_address(&id.owner));
+                let o = format!("Owner {}", short_address(&self.store.log_owner().expect("set up")));
                 let t = match self.store.admin_ops().len() {
                     0 => "No operations yet".to_string(),
                     1 => "1 operation signed".to_string(),
@@ -437,8 +440,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 right: "hold both: open".into(),
             },
             Mode::Address => {
-                let id = self.store.identity().expect("set up");
-                let l = address_lines(&id.owner);
+                let l = address_lines(&self.store.log_owner().expect("set up"));
                 s("Owner address", &[&l[0], &l[1], &l[2]], "< back", "")
             }
             Mode::EraseConfirm if self.store.phase() == Phase::Damaged(EARLIER_MEMBER) => {
@@ -1076,37 +1078,63 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
 
     fn refuse(&mut self, id: u16, text: &'static str) {
         self.fail(id, Fail::new(Code::Refused, text));
-        self.result("Refused", text);
+        // the app gets the whole sentence; the screen, one that fits it
+        let shown = match text {
+            admin::SIGNED_FOR_OWN => "Signed for its own owner already: erase it, set it up with new words.",
+            admin::ADOPTED_ONCE => "Already another owner's admin key: erase it to change that.",
+            t => t,
+        };
+        self.result("Refused", shown);
     }
 
     // --- the admin device ---
 
+    /// Whether the board takes `req`: one owner per log (`admin::device_serves`), with the board's
+    /// adoption and log as they are now.
+    fn serves(&self, own: &admin::KeyRef, req: &admin::Request) -> Result<(), &'static str> {
+        admin::device_serves(own, self.store.adopted(), self.store.admin_ops(), req).map_err(|e| match e {
+            winterlock_core::Error::Invalid(why) => why,
+            _ => "this request can't be checked",
+        })
+    }
+
     fn request_admin_sign(&mut self, id: u16, req: admin::Request) {
-        let i = *self.store.identity().expect("set up");
-        if req.owner != i.owner {
-            return self.refuse(id, OTHER_OWNER);
+        let own = admin::KeyRef::f(self.store.identity().expect("set up").key);
+        if let Err(why) = self.serves(&own, &req) {
+            return self.refuse(id, why);
         }
-        let op = match req.ask {
-            admin::Ask::Op(op) => op,
-            admin::Ask::UpdateToNewWords { .. } => return self.refuse(id, "this board doesn't make new words for an update"),
-        };
+        let Some(op) = req.ask.op_for(&own) else { return self.refuse(id, NEW_WORDS) };
         let digest = admin::digest(&req.owner, req.number, &op);
         if self.store.admin_op(req.number).is_some_and(|d| d != digest) {
             return self.refuse(id, NUMBER_USED);
         }
-        let pages = admin_pages(&req.owner, req.number, &op, &i.key);
-        let job = AdminJob { id, number: req.number, op, digest };
+        let pages = match req.ask {
+            admin::Ask::AsNewKey { reset } => new_key_pages(&req.owner, req.number, reset),
+            _ => admin_pages(&req.owner, req.number, &op, &own.key),
+        };
+        let job = AdminJob { id, owner: req.owner, number: req.number, ask: req.ask, op, digest };
         self.go(Mode::Admin { job: Box::new(job), pages, page: 0 });
     }
 
-    /// Signs a confirmed admin operation: its number and digest recorded (written and read back)
-    /// first, unless this operation is the one recorded under it; then the admin key's signature,
-    /// verified before it leaves.
+    /// Signs a confirmed admin operation. The board's rules are checked again; an update as the
+    /// new key records the adopted owner first (unless recorded), then every operation its number
+    /// and digest (written and read back), unless this operation is the one recorded under it; then
+    /// the admin key's signature, verified before it leaves. So each record in the log is the log's
+    /// owner's at every point, and no signature leaves without its number's record.
     fn admin_sign(&mut self, job: AdminJob) {
         let Some(s) = &self.session else { return self.rest() };
         let signer = admin::KeyRef::f(s.key.public_key());
-        let owner_addr = self.store.identity().expect("set up").owner;
+        let req = admin::Request { owner: job.owner, number: job.number, ask: job.ask };
+        if let Err(why) = self.serves(&signer, &req) {
+            return self.refuse(job.id, why);
+        }
         self.progress("Signing", "Recording the number", 0, 1, "");
+        if matches!(job.ask, admin::Ask::AsNewKey { .. })
+            && self.store.adopted().is_none()
+            && let Err(e) = self.store.record_adopted(&job.owner, job.number)
+        {
+            return self.storage_failed(Some(job.id), e);
+        }
         match self.store.admin_op(job.number) {
             Some(d) if d == job.digest => {}
             Some(_) => return self.refuse(job.id, NUMBER_USED),
@@ -1120,7 +1148,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             Ok(sig) => sig,
             Err(why) => return self.fail_flow(job.id, why),
         };
-        let resp = admin::Response { owner: owner_addr, number: job.number, op: job.op, signer, signature, new_key_signature: None };
+        let resp = admin::Response { owner: job.owner, number: job.number, op: job.op, signer, signature, new_key_signature: None };
         let c = resp.to_cbor();
         let mut w = Writer::new();
         w.u16(c.len() as u16).bytes(&c);
@@ -1149,6 +1177,10 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
         if id.is_some_and(|i| i.role == Role::Admin) {
             flags |= 4;
         }
+        let adopted = self.store.adopted();
+        if adopted.is_some() {
+            flags |= 8;
+        }
         let (used, size) = self.store.usage();
         // a &str in both builds, so `.text(version)` below compiles (and passes clippy) in each
         #[cfg(feature = "test-hooks")]
@@ -1168,7 +1200,10 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             .u16(0)
             .u32(used)
             .u32(size)
-            .u32(self.store.admin_ops().len() as u32);
+            .u32(self.store.admin_ops().len() as u32)
+            // the adopted owner and its update's number (below 2^24), zeros if none (level 4)
+            .bytes(&adopted.map_or([0; 20], |(o, _)| o))
+            .u32(adopted.map_or(0, |(_, n)| n as u32));
         w.0
     }
 }
@@ -1217,6 +1252,28 @@ fn admin_pages(owner_addr: &[u8; 20], number: u64, op: &admin::Op, own_key: &[u8
         out.push(s("Key's verifier", &["Not the usual one:", &l[0], &l[1], &l[2]], "< back", "next >"));
     }
     out.push(s("Sign it?", &["The admin key signs", &n, "for this owner, on", "every chain."], "< back", "hold both: sign"));
-    let total = out.len();
-    out.into_iter().enumerate().map(|(i, p)| p.with_corner(&format!("{}/{}", i + 1, total))).collect()
+    numbered(out)
+}
+
+fn numbered(pages: Vec<Screen>) -> Vec<Screen> {
+    let total = pages.len();
+    pages.into_iter().enumerate().map(|(i, p)| p.with_corner(&format!("{}/{}", i + 1, total))).collect()
+}
+
+/// An update as the new key's pages: the owner and the number, that the board becomes that owner's
+/// admin key and serves it only, what the update does to the slots, then the confirmation.
+fn new_key_pages(owner_addr: &[u8; 20], number: u64, reset: bool) -> Vec<Screen> {
+    let s = |t: &str, l: &[&str], a: &str, b: &str| Screen::lines(t, l, a, b);
+    let n = format!("Operation no. {number}");
+    let slots = if reset {
+        s("Slots emptied", &["Every slot emptied:", "every device key, the", "browser's too, stops", "signing, every chain."], "< back", "next >")
+    } else {
+        s("Slots stay", &["The slots stay as", "they are: their", "device keys still", "sign."], "< back", "next >")
+    };
+    numbered(alloc::vec![
+        s("New admin key", &[&n, "for the owner", &eight_eight(owner_addr), "Same as the app?"], "< reject", "next >"),
+        s("This board", &["This board becomes", "this owner's admin", "key, and signs for", "this owner only."], "< back", "next >"),
+        slots,
+        s("Sign it?", &["This board signs", &n, "as the new admin key", "for this owner."], "< back", "hold both: sign"),
+    ])
 }

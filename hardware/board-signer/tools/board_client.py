@@ -24,6 +24,8 @@ MAX_PAYLOAD = 16 * 1024
 
 # requests (0x04 to 0x07 were a member's board's, up to firmware 0.2.0)
 STATUS, SETUP, RECOVER, CANCEL, ADMIN_INFO, ADMIN_SIGN = 0x01, 0x02, 0x03, 0x08, 0x09, 0x0A
+# since level 4: an update of another owner's admin key to the board's own, signed as the new key
+ADMIN_NEW_KEY = 0x0B
 TEST_BUTTONS, TEST_SCREEN, TEST_MEMORY, TEST_STALL = 0x70, 0x71, 0x72, 0x73
 # answers and events
 A_STATUS, A_IDENTITY, A_DONE, A_ADMIN_INFO, A_ADMIN_SIGNED, A_ERROR = 0x81, 0x82, 0x88, 0x89, 0x8A, 0x8F
@@ -272,9 +274,18 @@ class Board:
         at += 52
         # the key trees' count: a member's board's (up to 0.2.0), always 0 on an admin device
         _trees, used, size, stateless = struct.unpack(">HIII", p[at:at + 14])
+        at += 14
+        # level 4: the owner the board adopted (it signed the update to its key as the new key) and that update's
+        # number, zeros if none; the owner field above stays the one the board's key makes
+        adopted_owner, adopted_number = bytes(20), 0
+        if proto >= 4:
+            adopted_owner, (adopted_number,) = p[at:at + 20], struct.unpack(">I", p[at + 20:at + 24])
+            at += 24
+        assert at == len(p), "STATUS has other fields"
         return {"protocol": proto, "version": version, "state": STATES.get(state, state), "busy": bool(busy),
                 "test_hooks": bool(flags & 1), "recovered": bool(flags & 2), "admin": bool(flags & 4), "key": key,
-                "owner": owner, "storage_used": used, "storage_size": size, "stateless_signatures": stateless}
+                "owner": owner, "storage_used": used, "storage_size": size, "stateless_signatures": stateless,
+                "adopted": bool(flags & 8), "adopted_owner": adopted_owner, "adopted_number": adopted_number}
 
     def status(self) -> dict:
         return self.parse_status(self.short(STATUS).payload)
@@ -303,6 +314,11 @@ class Board:
         """An admin request's CBOR (core admin::Request). Returns the request id: the member confirms on the board,
         and the answer is ADMIN_SIGNED (parse_admin_signed)"""
         return self.send(ADMIN_SIGN, struct.pack(">H", len(request_cbor)) + request_cbor)
+
+    def admin_new_key(self, request_cbor: bytes) -> int:
+        """An admin request's CBOR whose ask is an update as the new key (core admin::Ask::AsNewKey). Returns the
+        request id: the member confirms on the board, and the answer is ADMIN_SIGNED (parse_admin_signed)"""
+        return self.send(ADMIN_NEW_KEY, struct.pack(">H", len(request_cbor)) + request_cbor)
 
     @staticmethod
     def parse_admin_signed(f: Frame) -> bytes:

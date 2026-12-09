@@ -10,6 +10,7 @@ use std::rc::Rc;
 
 use common::*;
 use winterlock_board::board::{EARLIER_ADMIN, NUMBER_USED, OTHER_OWNER, eight_eight};
+use winterlock_board::ui::short_address;
 use winterlock_board::input::Button::{Both, Left, Right};
 use winterlock_board::proto::{self, Code, Reader, ty};
 use winterlock_board::store::{How, Phase, Role, Store};
@@ -41,7 +42,16 @@ fn set(owner: [u8; 20], number: u64, slot: u8, key: [u8; 32]) -> admin::Request 
 
 /// Asks for `req` and confirms it on the board: the response, or the error's (code, text).
 fn admin_sign(b: &mut TestBoard, id: u16, req: &admin::Request) -> Result<admin::Response, (u8, String)> {
-    request(b, ty::ADMIN_SIGN, id, &admin_payload(req));
+    ask_as(b, ty::ADMIN_SIGN, id, req)
+}
+
+/// The same for an update as the new key: ADMIN_NEW_KEY.
+fn new_key(b: &mut TestBoard, id: u16, req: &admin::Request) -> Result<admin::Response, (u8, String)> {
+    ask_as(b, ty::ADMIN_NEW_KEY, id, req)
+}
+
+fn ask_as(b: &mut TestBoard, t: u8, id: u16, req: &admin::Request) -> Result<admin::Response, (u8, String)> {
+    request(b, t, id, &admin_payload(req));
     if answer(b, id).is_none() {
         confirm(b);
     }
@@ -279,6 +289,135 @@ fn an_admin_key_of_an_earlier_admin_owner_is_refused() {
     let (code, text) = parse_error(&answer(&b, 2).unwrap().payload);
     assert_eq!(code, Code::Damaged as u8);
     assert!(text.contains("12 words"), "{text}");
+}
+
+/// STATUS's last fields (level 4): the adopted owner and its update's number, if the flag says so.
+fn adopted(b: &mut TestBoard, id: u16) -> Option<([u8; 20], u32)> {
+    request(b, ty::STATUS, id, b"");
+    let p = answer(b, id).unwrap().payload.clone();
+    let flags = p[2 + p[1] as usize + 2];
+    let tail = &p[p.len() - 24..];
+    let (o, n): ([u8; 20], u32) = (tail[..20].try_into().unwrap(), u32::from_be_bytes(tail[20..].try_into().unwrap()));
+    if flags & 8 == 0 {
+        assert_eq!((o, n), ([0; 20], 0), "zeros when none");
+        return None;
+    }
+    Some((o, n))
+}
+
+/// The browser's admin key, which the board's key replaces: its owner and its half of the update.
+fn browser() -> (leansphincs_f::Key, [u8; 20]) {
+    let k = admin::admin_key(&[0x33; 16]).unwrap();
+    let o = admin::owner_address(&KeyRef::f(k.public_key())).unwrap();
+    (k, o)
+}
+
+fn as_new_key(owner: [u8; 20], number: u64, reset: bool) -> admin::Request {
+    admin::Request { owner, number, ask: Ask::AsNewKey { reset } }
+}
+
+/// The board signs an update of another owner's admin key to its own key, as the new key: its
+/// pages, the core's bytes, the halves joined; from then on it serves that owner only, across a
+/// restart, until it is erased.
+#[test]
+fn a_board_becomes_another_owners_admin_key() {
+    let l = ledger();
+    let (mut b, _, key) = admin_board(l.clone());
+    let me = KeyRef::f(key.public_key());
+    let setup_owner = b.store.identity().unwrap().owner;
+    let (browser_key, owner) = browser();
+    let req = as_new_key(owner, 1, false);
+
+    // the pages: the owner and the number, what the board becomes, the slots, the confirmation
+    request(&mut b, ty::ADMIN_NEW_KEY, 2, &admin_payload(&req));
+    let mut pages = vec![text(&b)];
+    while b.screen().right == "next >" {
+        b.button(Right);
+        pages.push(text(&b));
+    }
+    let titles: Vec<&str> = pages.iter().map(|p| p[0].split(" [").next().unwrap()).collect();
+    assert_eq!(titles, ["New admin key", "This board", "Slots stay", "Sign it?"], "{pages:?}");
+    assert!(pages[0].contains(&"Operation no. 1".to_string()) && pages[0].contains(&eight_eight(&owner)), "{:?}", pages[0]);
+    assert_eq!(pages[1][1..5], ["This board becomes", "this owner's admin", "key, and signs for", "this owner only."]);
+    assert_eq!(pages[2][1..5], ["The slots stay as", "they are: their", "device keys still", "sign."]);
+    assert_eq!(pages[3][1..5], ["This board signs", "Operation no. 1", "as the new admin key", "for this owner."]);
+    b.button(Both);
+    let f = answer(&b, 2).expect("signed").clone();
+    assert_eq!(f.ty, ty::A_ADMIN_SIGNED);
+    let half = parse_admin_signed(&f.payload);
+    b.button(Right);
+    // the core's bytes: the board's key signs the update to itself, alone
+    assert_eq!(half.to_cbor(), admin::sign(&key, &req, None).unwrap().to_cbor());
+    assert_eq!((half.owner, half.number, half.op, half.signer, half.new_key_signature.as_ref()), (owner, 1, Op::Update { key: me, reset: false }, me, None));
+    // the browser's half joins it: an update AdminOwner takes
+    let current = admin::sign(&browser_key, &admin::Request { owner, number: 1, ask: Ask::Op(Op::Update { key: me, reset: false }) }, None).unwrap();
+    let joined = admin::join_update(&current, &half).unwrap();
+    assert_eq!(admin::check(&joined), Ok(admin::Checked { signature: true, new_key: Some(true) }));
+
+    // the board serves that owner now: STATUS says so (its own owner field stays its key's)
+    assert_eq!(b.store.adopted(), Some((owner, 1)));
+    assert_eq!(adopted(&mut b, 3), Some((owner, 1)));
+    assert_eq!(status(&mut b, 4).3, setup_owner);
+    assert_eq!(text(&b)[2], format!("Owner {}", short_address(&owner)));
+    // the owner's next number: a slot for a device, signed by the board's key as the admin key
+    let r2 = admin_sign(&mut b, 5, &set(owner, 2, 1, [0x44; 32])).unwrap();
+    assert_eq!((r2.owner, r2.signer), (owner, me));
+    assert!(admin::check(&r2).unwrap().signature);
+    // its setup owner's requests: refused, and no second adoption
+    assert_eq!(admin_sign(&mut b, 6, &set(setup_owner, 1, 1, [1; 32])), Err((Code::Refused as u8, OTHER_OWNER.to_string())));
+    assert_eq!(new_key(&mut b, 7, &req), Err((Code::Refused as u8, admin::ADOPTED_ONCE.to_string())));
+    assert_eq!(new_key(&mut b, 8, &as_new_key([0x55; 20], 1, false)), Err((Code::Refused as u8, admin::ADOPTED_ONCE.to_string())));
+
+    // after a restart: it unlocks as usual (the stored owner is still its key's), and serves the
+    // adopted owner only
+    let shared = Shared::from(b.platform.flash.snapshot());
+    let mut b = Board::new(shared.clone(), TestPlatform::new(shared, l.clone()), "test").unwrap();
+    assert_eq!(adopted(&mut b, 9), Some((owner, 1)));
+    unlock(&mut b, PIN);
+    assert_eq!(b.store.phase(), Phase::Ready);
+    assert_eq!(admin_sign(&mut b, 10, &set(setup_owner, 1, 1, [1; 32])), Err((Code::Refused as u8, OTHER_OWNER.to_string())));
+    assert_eq!(admin_sign(&mut b, 11, &set(owner, 2, 1, [0x66; 32])), Err((Code::Refused as u8, NUMBER_USED.to_string())));
+    assert_eq!(admin_sign(&mut b, 12, &set(owner, 2, 1, [0x44; 32])).unwrap().to_cbor(), r2.to_cbor());
+    assert_eq!(admin_sign(&mut b, 13, &set(owner, 3, 2, [0x77; 32])).unwrap().number, 3);
+    l.borrow().assert_no_reuse();
+
+    // erased: the adoption goes with the log
+    b.button(Right);
+    b.button(Right);
+    b.button(Both);
+    b.button(Both);
+    assert_eq!((b.store.phase(), b.store.adopted()), (Phase::Blank, None));
+}
+
+#[test]
+fn what_a_board_refuses_as_the_new_key() {
+    let (mut b, _, key) = admin_board(ledger());
+    let setup_owner = b.store.identity().unwrap().owner;
+    let (_, owner) = browser();
+    // its own owner: its key already is that owner's admin key
+    assert_eq!(new_key(&mut b, 2, &as_new_key(setup_owner, 1, false)), Err((Code::Refused as u8, admin::ALREADY_ADMIN.to_string())));
+    // the ask in the other message type: not parsed
+    request(&mut b, ty::ADMIN_SIGN, 3, &admin_payload(&as_new_key(owner, 1, false)));
+    assert_eq!(parse_error(&answer(&b, 3).unwrap().payload).0, Code::BadPayload as u8);
+    request(&mut b, ty::ADMIN_NEW_KEY, 4, &admin_payload(&set(owner, 1, 1, [1; 32])));
+    assert_eq!(parse_error(&answer(&b, 4).unwrap().payload).0, Code::BadPayload as u8);
+    // the reset's pages, then rejected on the board: nothing recorded
+    request(&mut b, ty::ADMIN_NEW_KEY, 5, &admin_payload(&as_new_key(owner, 1, true)));
+    b.button(Right);
+    b.button(Right);
+    assert_eq!(text(&b)[1..5], ["Every slot emptied:", "every device key, the", "browser's too, stops", "signing, every chain."]);
+    b.button(Left);
+    b.button(Left);
+    b.button(Left);
+    assert_eq!(parse_error(&answer(&b, 5).unwrap().payload).0, Code::Rejected as u8);
+    b.button(Right);
+    assert_eq!((b.store.adopted(), b.store.admin_ops().len()), (None, 0));
+    // a board that has signed for its own owner: never another's admin key
+    admin_sign(&mut b, 6, &set(setup_owner, 1, 1, [1; 32])).unwrap();
+    assert_eq!(new_key(&mut b, 7, &as_new_key(owner, 1, false)), Err((Code::Refused as u8, admin::SIGNED_FOR_OWN.to_string())));
+    assert_eq!(new_key(&mut b, 8, &as_new_key(owner, 2, true)), Err((Code::Refused as u8, admin::SIGNED_FOR_OWN.to_string())));
+    assert_eq!(b.store.adopted(), None);
+    let _ = key;
 }
 
 /// The admin device's known answers for fixed words (tests/vectors/admin.json), from the core: the

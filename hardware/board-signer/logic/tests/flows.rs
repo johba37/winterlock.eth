@@ -68,6 +68,8 @@ fn status(b: &mut TestBoard, id: u16) -> (u8, u8, [u8; 32], [u8; 20], u16, u32) 
     let flags = r.u8().unwrap();
     let (key, owner, trees) = (r.arr().unwrap(), r.arr().unwrap(), r.u16().unwrap());
     let (_used, _size, stateless) = (r.take(4).unwrap(), r.take(4).unwrap(), u32::from_be_bytes(r.arr().unwrap()));
+    // the adopted owner and number (level 4): none on these boards
+    assert_eq!(r.take(24).unwrap(), &[0; 24]);
     r.end().unwrap();
     (state, flags, key, owner, trees, stateless)
 }

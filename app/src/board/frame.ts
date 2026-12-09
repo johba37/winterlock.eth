@@ -28,6 +28,8 @@ export const T = {
   // since 0.2.0 (STATUS level 2): the admin device of AdminOwner
   ADMIN_INFO: 0x09,
   ADMIN_SIGN: 0x0a,
+  // since level 4: an update of another owner's admin key to the board's own, signed as the new key
+  ADMIN_NEW_KEY: 0x0b,
   // test builds only (the firmware's test-hooks feature)
   TEST_BUTTONS: 0x70,
   TEST_SCREEN: 0x71,
