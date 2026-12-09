@@ -4,20 +4,23 @@ A one-time (WOTS) key must sign one hash. If it signs two, anyone holding both s
 with it, and the owner contract can't tell that signature from the owner's. The contract can't prevent this, since
 it only sees signatures, not keys; the signers' key log has to. This folder models the key log's rules and the
 three ways the signers keep them (the board, the app, the Python signer), and proves what keeps a key to one hash,
-and what keeps the admin key to one operation per number.
+and what keeps the admin key to one operation per number. The board holds no one-time keys: it is an admin device,
+and its log holds admin operations' numbers.
 Core Lean only, no Mathlib.
 
 ## What is proved
 
 **The rules** (`Keylog/Rules.lean`). They are `core/src/keylog.rs` (`pick_slot`, `record_sign`, `record`), which the
-board and the app run, and `signer/winterlock_signer/keylog.py` has the same rules under the same names.
+app runs, and `signer/winterlock_signer/keylog.py` has the same rules under the same names.
 - `Built.oneHash`: a log built by the rules never holds two hashes for one key.
 - `Built.twoVersions`: at one nonce of one tree, it holds at most two hashes (slot 0, then slot 1, never a third).
 - `recordSign_ok`: what `recordSign` returns is in the log it returns, and was either there already with the same
   hash or appended to a log with no record of the key. `recordSign_reused`, `record_thirdVersion` and
   `record_again` are the refusals and the same hash signed again.
 - `Vectors.vectors_pass`: the model gives every outcome and every final log of `core/tests/vectors/keylog.json`
-  (4 scenarios, 26 steps), the vectors the Python signer, the Rust core and the app run.
+  (4 scenarios, 26 steps), which the Python signer's key log wrote (`signer/tools/core_vectors.py`) and the Rust
+  core runs (`core/tests/python_vectors.rs`, `keylog_scenarios`). The app runs the core's rules through core-wasm,
+  but not this file.
   `Keylog/Vectors.lean` is written from that file by `gen/vectors.py`.
 
 **Requests that overlap, writes that fail, crashes** (`Keylog/Run.lean`). This part is about any names and values:
@@ -48,7 +51,7 @@ Applied to the signers, as their code reads (this mapping is from reading the co
 
 | signer | what it does | result |
 |---|---|---|
-| the board (`board`) | one request at a time; checks memory; `append_use` refuses a key in memory; a log with a key recorded twice leaves it `Damaged`, and it signs nothing | `board_safe` |
+| the board (`board`), for admin numbers | one request at a time; checks memory; `record_admin_op` refuses a number in memory; a log with a number recorded twice leaves it `Damaged`, and it signs nothing | `board_safe` |
 | the app (`app`) | a Web Lock; checks IndexedDB every time; `add` refuses a second use of a key; reads the uses back before the core signs | `app_safe`, and safe without any one of the three |
 | a Python command (`pythonCommand`) | a file lock; checks the records it read at start; refuses a log with a key recorded twice; a failed write ends the command | `pythonCommand_safe` |
 | `connect`'s session (`pythonSession`) | as a command, but `serve` answers a failed request and goes on; after a failed write its key log records nothing more until it is opened again | `pythonSession_safe` |

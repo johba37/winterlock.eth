@@ -36,11 +36,12 @@ slots, and one-time keys for transactions (`formal/owner/README.md`, "The design
 **Also in the repository, tested but without proofs:**
 - the earlier owners and their factories (`WinterlockOwner`, `CombinedOwner`);
 - the earlier one-time and key verifiers, which earlier test Safes still use on Sepolia;
-- the Python signer (`signer/`), for the earlier owners;
-- the board's member role, for the combined owner.
+- the Python signer (`signer/`), for the earlier owners.
 
-The Kernel validator and the protocol key owner were removed in December 2026. Their source and tests are at the tag
-[pre-cleanup-2026-12](https://github.com/winterlock-eth/winterlock/tree/pre-cleanup-2026-12).
+The Kernel validator, the protocol key owner and the board's member role were removed in December 2026. Their
+source and tests are at the tag [pre-cleanup-2026-12](https://github.com/winterlock-eth/winterlock/tree/pre-cleanup-2026-12).
+The released firmware, 0.2.0, still has the member role. From the next release on, a board set up as a member shows
+"Earlier setup" and can only be erased.
 
 The claims below are about the current system unless they say otherwise.
 
@@ -107,26 +108,19 @@ signers' key logs prevent it. (`SECURITY.md`: "a one-time key signing twice for 
   - the rules (`core/src/keylog.rs`; `signer/winterlock_signer/keylog.py` has the same): `Built.oneHash` (never two
     hashes for one key) and `Built.twoVersions` (at most two hashes at one nonce);
   - `Vectors.vectors_pass`: the model gives every outcome in `core/tests/vectors/keylog.json`;
-  - requests that overlap, writes that fail, and restarts: `app_safe` (the extension), `board_safe` (the board),
-    and `pythonCommand_safe` and `pythonSession_safe` (the Python signer);
-  - the board's flash log over restarts: `Flash.restart_finds`.
+  - requests that overlap, writes that fail, and restarts: `app_safe` (the extension), and `pythonCommand_safe` and
+    `pythonSession_safe` (the Python signer).
 - **Tested:**
   - `app/test/keylog.test.ts`;
-  - `signer/tests/test_keylog.py`;
-  - the board's power-cut sweeps in `hardware/board-signer/logic/tests/power_cut.rs`:
-    `a_signature_never_reuses_a_key_or_leaves_early`, `a_write_that_does_not_stick_signs_nothing` and
-    `a_write_that_fails_stops_the_log_until_a_restart`, a cut at every flash operation;
-  - QEMU (`hardware/board-signer/README.md`, "What was verified, and how").
+  - `signer/tests/test_keylog.py`.
 - **Assumed:**
   - one log per tree: no copy, no restored backup, and not the same tree on two devices (claim 4 covers detection);
   - WOTS's one-time property, which is why reuse matters at all.
 - **Not covered:**
   - the mapping from each signer's code to the model, which is by reading;
-  - faults that change records already written;
-  - the real chip's flash (the board's flash was tested in QEMU and as a simulated NOR flash);
-  - an erase cut short ([#19](https://github.com/winterlock-eth/winterlock/issues/19)), which leaves old records readable but is not known to allow reuse.
-- **Under AdminOwner:** the one-time keys are the extension's browser devices. The board's and the Python signer's
-  one-time keys serve the earlier owners.
+  - faults that change records already written.
+- **Under AdminOwner:** the one-time keys are the extension's browser devices. The Python signer's one-time keys
+  serve the earlier owners. The board holds none: it is an admin device (claim 6).
 
 ### 3. A signer signs only what it showed and computed itself
 
@@ -138,13 +132,10 @@ signer signing something it didn't show or didn't compute itself".)
     only if the durable key log holds a use for that hash (`app/src/lib/keylog.ts`; the hash against
     `core/tests/vectors/safe.json`). The screens are run end to end in `app/e2e/` (`admin-sign.spec.ts`,
     `extension-dapp.spec.ts`, `admin-solo.spec.ts`).
-  - **The board in its member role** (for the combined owner): it takes the fields, never a hash. It decodes ETH and listed-token transfers,
-    `approveHash` and `execTransaction` on a parent Safe, and a cancel. Anything else shows "NOT DECODED" and needs a
-    second confirmation. Refund fields need a second confirmation; a delegate call is refused. Tests:
-    `hardware/board-signer/logic/tests/flows.rs`, `vectors.rs`, `app/test/board.test.ts` and QEMU.
   - **The phone and the board as admin devices:** they show the owner, the operation's number, what it does, and the
     five-word check code of a slot's new key. Tests: `android/rust/src/lib.rs`, the Kotlin tests in
-    `android/app/src/test/`, and `hardware/board-signer/logic/tests/admin.rs` (`the_pages_of_each_operation`). The
+    `android/app/src/test/`, `hardware/board-signer/logic/tests/admin.rs` (`the_pages_of_each_operation`),
+    `flows.rs`, `app/test/board.test.ts` and QEMU (`hardware/board-signer/README.md`, "What was verified, and how"). The
     digests match the contract's and the proof's (`core/tests/vectors/admin_owner.json`, claim 1).
 - **Not covered:**
   - nothing here is proved;
@@ -171,9 +162,8 @@ signer signing something it didn't show or didn't compute itself".)
 - **Tested, for the Python signer (earlier owners):** copy detection and fresh trees after a restore
   (`signer/tests/test_move.py`, `test_cli_recovery.py`, `test_e2e_anvil.py`).
 - **Reading:** a tree's secrets come from a random salt kept only in that device's log. A device that lost its log
-  can't remake its trees: a recovered board has none and must enrol new ones.
+  can't remake its trees, and must enrol new ones.
 - **Not covered:**
-  - a board whose flash is copied or rolled back;
   - a chain that hasn't applied the removal yet: an admin operation counts on a chain only once it is applied there
     (`formal/owner/README.md`, "A chain can be behind"; [#17](https://github.com/winterlock-eth/winterlock/issues/17)).
 
@@ -201,16 +191,28 @@ different operations under one number, two chains could apply different ones and
   - in `formal/keylog/Keylog/Admin.lean`: `board_admin` (the board, as an admin device, signs at most one
     operation per number, whatever it is asked), `ops_safe` (the extension's list of operations shows at most one
     per owner and number across tabs, failed writes and restarts) and `shown_one` (so a device that keeps nothing, and is
-    asked by one browser only, signs at most one per number).
+    asked by one browser only, signs at most one per number);
+  - `board_admin` is `board_safe` (`Keylog/Run.lean`: requests that overlap, writes that fail, and restarts) for
+    admin numbers. The run model takes the board's restart as reading back what was written; `Flash.restart_finds`
+    proves that of the board's flash log, in a model of its scan, for a board that writes nothing after a failed
+    write until it restarts (`Keylog/Flash.lean`).
 - **Tested:**
   - `app/test/admin-ops.test.ts`;
   - `hardware/board-signer/logic/tests/admin.rs` (`it_signs_the_phones_answer_and_one_operation_per_number`);
-  - `power_cut.rs` (`an_admin_number_never_signs_two_operations`).
+  - the board's power-cut sweeps in `hardware/board-signer/logic/tests/power_cut.rs`:
+    `an_admin_number_never_signs_two_operations` (a cut at every flash operation),
+    `a_write_that_does_not_stick_signs_nothing` and `a_write_that_fails_stops_the_log_until_a_restart` (a write that
+    fails with the power on: the fix in GHSA-hjvr-3764-ppgv);
+  - QEMU (`hardware/board-signer/README.md`, "What was verified, and how").
 - **Not covered:**
   - `two_unsafe`: two browsers that pair with one admin key (the phone, or the same 12 words in each browser)
     before any chain has applied the first pairing both ask for operation 1, and the admin key signs both. Seen in
     a local run; [#28](https://github.com/winterlock-eth/winterlock/issues/28) narrows it;
-  - a recovered board, or another device with the same words, starts without the board's record.
+  - a recovered board, or another device with the same words, starts without the board's record;
+  - a board whose flash is copied or rolled back;
+  - the real chip's flash (the board's flash was tested in QEMU and as a simulated NOR flash);
+  - an erase cut short ([#19](https://github.com/winterlock-eth/winterlock/issues/19)), which leaves old records
+    readable.
 
 ### 7. A correctly signed call works
 

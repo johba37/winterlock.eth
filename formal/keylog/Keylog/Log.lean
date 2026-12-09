@@ -3,7 +3,7 @@
 
 The key log, seen from far: a list of records, each a name and a value, only ever added to at its end. A lookup
 returns the value of the first record with the name, as every signer's lookup does (keylog.rs `find_use` over a
-`MemoryLog`, keylog.py `used`, the board's `find_use` and `admin_op`). Two kinds of names use it: a one-time key
+`MemoryLog`, keylog.py `used`, the board's `admin_op`). Two kinds of names use it: a one-time key
 (its value is the hash it signed) and an admin operation's number (its value is the operation's digest).
 
 The one fact the rest stands on: adding records at the end never changes a value a lookup has already found.

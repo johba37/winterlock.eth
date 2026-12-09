@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Writes Keylog/Vectors.lean from core/tests/vectors/keylog.json, the key-log scenarios the Python signer, the
-Rust core and the app all run. Run from formal/keylog: python3 gen/vectors.py"""
+"""Writes Keylog/Vectors.lean from core/tests/vectors/keylog.json, the key-log scenarios the Python signer's key log
+wrote (signer/tools/core_vectors.py) and the Rust core runs (core/tests/python_vectors.rs, keylog_scenarios).
+Run from formal/keylog: python3 gen/vectors.py"""
 import json
 import os
 
@@ -24,9 +25,9 @@ def main():
     w("/-!")
     w("# The shared key-log vectors")
     w("")
-    w("Written by `gen/vectors.py` from `core/tests/vectors/keylog.json`, the scenarios the Python signer, the Rust")
-    w("core and the app all run; do not edit. The model's `record` and `recordSign` give every step's outcome and every")
-    w("scenario's final log (`vectors_pass`).")
+    w("Written by `gen/vectors.py` from `core/tests/vectors/keylog.json`, the scenarios the Python signer's key log")
+    w("wrote and the Rust core runs (`keylog_scenarios`); do not edit. The model's `record` and `recordSign` give every")
+    w("step's outcome and every scenario's final log (`vectors_pass`).")
     w("-/")
     w("")
     w("namespace Keylog.Vectors")
