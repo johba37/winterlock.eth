@@ -104,9 +104,9 @@ npm run extension   # the same, as a Chromium extension in dist-extension/ (exte
 
 `dist/` is a static site. Its Content Security Policy allows scripts only from the app itself; nothing loads from another server at run time, and there is no analytics. RPC endpoints, Safe's service and the relayer are the network peers, and WalletConnect's relay (`wss://relay.walletconnect.org`) for dapps in another browser or on a phone. A build has WalletConnect only with `VITE_WALLETCONNECT_PROJECT_ID`; the ID isn't in the repository (extension/README.md, "Dapps through WalletConnect").
 
-## Published
+## Published until 2026-12-09
 
-**`https://app.winterlock.eth.limo`** serves the build of commit `2826e6a` (the combined owner, with leanSphincs-f keys; for a board, firmware 0.1.5), IPFS hash `bafybeietxefhe4a6sjejped3se7fg5ig7huace3sjgtkyyz4ibfp2b4c5q`. The name resolves through a record on winterlock.eth's resolver, not through a subname. The reason is in docs/decisions.md, "2026-11-07: the app published at app.winterlock.eth". The builds before it: `ace7d84` (the owners of 2026-12-05 and the opt-in standard owner; for a board, firmware 0.1.4), `bafybeie67kooykw4jwab6fkqpldzkemidkfk52gy47ggyv6fivdxvx6kei`, which the app links to for devices it set up; `102d703` (key types under `winterlock.eth/`, ERC-8499's naming rule; for a board, firmware 0.1.3), `bafybeig64qtfsk425yfqmaxogls2bmwfzhpukdehlareacx6spufnaiyla`, which the app links to for devices it set up; `4cd616f` (Safe's app as the dapp: the nested Safe's transaction shown for Confirm, Execute and a new transaction; for the board's Execute step, firmware 0.1.2), `bafybeidtidafeilfclkwq2lihow7aip57hk267e3umyktwei66sccc6vpq`, which `102d703` links to for devices it set up; `d33a6ce` (the first with a board), `bafybeih7lsvgq4iiurfnantpers4heu3vdfvucf7vqlhzkw62mrh4vmfwe`; `17118b8` (keys by ERC-8499, no board), `bafybeidntcolypa5x65b6kogxrsv5jqqain7ggrhmeb3apnk2v77x5ddi4`; `494703c` (WalletConnect, keys from before ERC-8499), `bafybeieyirqeaqtufndkvf2a7rcz2lxfhjbj7py6icoy22jfwt6smexuja`, which the app links to for devices it set up; `a20d51c` (no WalletConnect), `bafybeiga42jsit5a4tzyp6cd75lwhbgoe5et6inocbaqxlzypfcjgs6gsi`.
+**`app.winterlock.eth`** served the build of commit `2826e6a` (the combined owner, with leanSphincs-f keys; for a board, firmware 0.1.5) until 2026-12-09, when its content hash was cleared: the extension replaces it (extension/README.md), and the name now resolves to nothing. The build stays on IPFS under its hash, `bafybeietxefhe4a6sjejped3se7fg5ig7huace3sjgtkyyz4ibfp2b4c5q`, for as long as a node keeps it.
 
 To check that the hash comes from this code, build that commit in any folder and hash `dist/` with [kubo](https://docs.ipfs.tech/install/command-line/). The build holds WalletConnect's project ID, which isn't in the repository: it is the 32-character hex string in the published `assets/index-*.js` (`const …="<the ID>"`, just before WalletConnect's state).
 
@@ -120,9 +120,7 @@ Two clean builds in different folders gave the same `dist/` and hash; a build on
 
 **Since `4cd616f`,** the folder doesn't matter. The Rust crates the app builds (`core/`, `core-wasm/`, the board's `logic/` and `wasm/`) are one Cargo workspace rooted at the repository's root (`Cargo.toml`), so cargo hashes their paths from the root, not the folder, into the symbols' names and the order of the code, and their source paths read `core/src/…`; `scripts/build-wasm.sh` maps the checkout's root to `/winterlock` and cargo's home to `/cargo` for any other path. Two clean builds in different folders gave the same `dist/` and hash, and both WebAssembly files, the core's with its function names and the virtual board's, the same in every section.
 
-The site's storage belongs to its origin. Serving the app from another address gives an empty app, without the device keys stored at `app.winterlock.eth.limo`.
-
-The published build is the earlier setup's and stays as it is; the extension replaces it (extension/README.md).
+The site's storage belonged to its origin. A browser that used it keeps its device keys under `app.winterlock.eth.limo`, but no page there reads them any more; the build served from another address starts empty.
 
 ## Rules it keeps (docs/notes/signer-app.md, "Risks a browser adds")
 
