@@ -69,7 +69,7 @@ Safe v1.4.1, Foundry under Prague pricing, each call its own transaction (`contr
 
 ## Proofs and tests
 
-- **Machine-checked proofs in Lean** cover the bytecode of both verifiers and of AdminOwner, and a model of the signers' key logs. What each proves, and what it assumes, is in [claims.md](claims.md). AdminOwner's proof covers Prague to BPO2, not yet Amsterdam.
+- **Machine-checked proofs in Lean** are about the bytecode of both verifiers and of AdminOwner, and about a model of the signers' key logs. AdminOwner's proof takes its verifiers' answers as an assumption (joining the proofs is [#22](https://github.com/winterlock-eth/winterlock/issues/22)) and covers Prague to BPO2, not yet Amsterdam. What each proves, and what it assumes, is in [claims.md](claims.md).
 - **Tests** run on Safe v1.4.1 and v1.5.0, including after a freeze that turns off `ecrecover`: transfers, admin operations and messages keep working, since none of the owner's checks calls it.
 
 ## Security, briefly
