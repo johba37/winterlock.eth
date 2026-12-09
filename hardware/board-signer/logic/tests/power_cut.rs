@@ -21,7 +21,7 @@ use std::rc::Rc;
 use common::*;
 use winterlock_board::input::Button::{Both, Right};
 use winterlock_board::proto::ty;
-use winterlock_board::sim::SimFlash;
+use winterlock_board::sim::{SimFlash, WriteFault};
 use winterlock_board::store::{Phase, Store};
 use winterlock_core::safe::SafeTx;
 use winterlock_core::{U256, phrase};
@@ -320,10 +320,11 @@ fn an_erase_finishes_or_never_started() {
 fn a_write_that_does_not_stick_signs_nothing() {
     let (base, _) = ready_flash(true);
     let l = Rc::new(RefCell::new(Ledger::default()));
-    let mut b = boot(Shared::from(base.reboot()), l.clone());
-    unlock(&mut b, PIN);
-    // the next write is the key use's header, the one after its body: spoil each in turn
+    let mut flash = base.reboot();
+    // the next write is the key use's header, the one after its body: spoil each in turn, in a session of its own
     for (i, spoil) in [0u64, 1].iter().enumerate() {
+        let mut b = boot(Shared::from(flash), l.clone());
+        unlock(&mut b, PIN);
         let ops = b.platform.flash.0.borrow().ops;
         b.platform.flash.0.borrow_mut().corrupt_at = Some(ops + spoil);
         let id = 20 + i as u16;
@@ -333,10 +334,12 @@ fn a_write_that_does_not_stick_signs_nothing() {
         assert_eq!(f.ty, winterlock_board::proto::ty::A_ERROR, "write {spoil} spoiled: refused");
         assert_eq!(parse_error(&f.payload).0, winterlock_board::proto::Code::Storage as u8);
         b.button(Right);
-        b.platform.flash.0.borrow_mut().corrupt_at = None;
+        flash = b.platform.flash.snapshot();
     }
     assert_eq!(l.borrow().signatures, 0);
-    // then a write that works
+    // after a restart, a write that works
+    let mut b = boot(Shared::from(flash), l.clone());
+    unlock(&mut b, PIN);
     request(&mut b, ty::SIGN, 30, &sign_payload(CHAIN, &SAFE, &[0; 24], &tx(4, 1), None));
     confirm(&mut b);
     assert_eq!(answer(&b, 30).unwrap().ty, ty::A_SIGNED);
@@ -346,6 +349,58 @@ fn a_write_that_does_not_stick_signs_nothing() {
     unlock(&mut b, PIN);
     assert_eq!(b.store.trees()[0].used_keys(), 1);
     l.borrow().assert_no_reuse();
+}
+
+/// Asks the board to sign `t` and confirms it if the board asks: the key that signed, or the error code.
+fn sign_tx(b: &mut TestBoard, id: u16, t: &SafeTx) -> Result<u64, u8> {
+    request(b, ty::SIGN, id, &sign_payload(CHAIN, &SAFE, &[0; 24], t, None));
+    if answer(b, id).is_none() {
+        confirm(b);
+    }
+    let f = answer(b, id).unwrap().clone();
+    b.button(Right);
+    if f.ty == ty::A_SIGNED { Ok(parse_signed(&f.payload).key_index) } else { Err(parse_error(&f.payload).0) }
+}
+
+/// A write the flash ignores or tears with the power on: the board writes nothing more until it restarts,
+/// because the next start's scan may end the log at the header the failure left, and wouldn't see what came
+/// after it.
+#[test]
+fn a_write_that_fails_stops_the_log_until_a_restart() {
+    let (base, _) = ready_flash(true);
+    let faults = [(WriteFault::Ignored, 0u64)].into_iter().chain((1..=12).map(|seed| (WriteFault::Torn, seed)));
+    for (fault, seed) in faults {
+        // the key use's header, then its body
+        for write in [0u64, 1] {
+            let l = Rc::new(RefCell::new(Ledger::default()));
+            let mut b = boot(Shared::from(base.reboot()), l.clone());
+            unlock(&mut b, PIN);
+            b.platform.flash.0.borrow_mut().fail_after(write, fault, seed);
+            let storage = Err(winterlock_board::proto::Code::Storage as u8);
+            let at = format!("{fault:?} {seed}, write {write}");
+            assert_eq!(sign_tx(&mut b, 20, &tx(4, 1)), storage, "{at}: refused");
+            assert!(b.store.stopped(), "{at}: the log is stopped");
+            // the same session takes no other transaction at this nonce, nor any other write
+            assert_eq!(sign_tx(&mut b, 21, &tx(4, 2)), storage, "{at}: stopped");
+            assert_eq!(sign_tx(&mut b, 22, &tx(5, 1)), storage, "{at}: stopped");
+            // after a restart it signs again, and every key use is found at the next start
+            let mut b = boot(Shared::from(b.platform.flash.snapshot()), l.clone());
+            unlock(&mut b, PIN);
+            let k2 = sign_tx(&mut b, 23, &tx(4, 2)).expect("signed after a restart");
+            let k5 = sign_tx(&mut b, 24, &tx(5, 1)).expect("signed after a restart");
+            let mut b = boot(Shared::from(b.platform.flash.snapshot()), l.clone());
+            unlock(&mut b, PIN);
+            assert!(b.store.trees()[0].used_keys() >= 2, "{at}: both key uses found");
+            // (a failed write that still left its whole record used a key: then nonce 4 has no key left)
+            for (id, t) in [(25u16, tx(4, 3)), (26, tx(4, 4))] {
+                if let Ok(k) = sign_tx(&mut b, id, &t) {
+                    assert!(k != k2 && k != k5, "{at}: key {k} signed again");
+                }
+            }
+            assert_eq!(sign_tx(&mut b, 27, &tx(5, 1)), Ok(k5), "{at}: the same transaction, the same key");
+            l.borrow().assert_no_reuse();
+        }
+    }
 }
 
 fn admin_req(owner: [u8; 20], key: u8) -> winterlock_core::admin::Request {

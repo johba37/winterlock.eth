@@ -114,6 +114,8 @@ pub enum StoreError {
     NotDurable,
     /// The storage holds something the board can't read.
     Damaged,
+    /// A write failed since the board started: nothing more is written until it restarts.
+    Stopped,
     /// Not in a state that allows it (no seed, already set up).
     State,
 }
@@ -124,6 +126,7 @@ impl From<LogError> for StoreError {
             LogError::Flash => StoreError::Flash,
             LogError::Full => StoreError::Full,
             LogError::ReadBack => StoreError::NotDurable,
+            LogError::Stopped => StoreError::Stopped,
         }
     }
 }
@@ -537,6 +540,11 @@ impl<F: NorFlash> Store<F> {
     pub fn usage(&self) -> (u32, u32) {
         let l = self.log.borrow();
         (l.end(), l.size())
+    }
+
+    /// Whether a write failed since the board started: then nothing more is written until it restarts.
+    pub fn stopped(&self) -> bool {
+        self.log.borrow().stopped()
     }
 
     /// Writes a new board's records: the seed (32 bytes for a member, 16 for an admin device), the

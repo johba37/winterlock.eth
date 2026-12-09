@@ -18,6 +18,13 @@
 //! isn't valid and isn't blank is a torn header: nothing after it was written before the cut, so
 //! the scan moves on 4 bytes at a time until it finds a valid header or blank flash. Blank flash
 //! (8 bytes of 0xFF where a header would be) ends the log.
+//!
+//! So a failed append stops the log until the next start. A write the flash refused or ignored
+//! can leave a header blank or torn with nothing after it, and the next start's scan ends the log
+//! there: a record written after it would be durable now and lost then. After a failed append the
+//! log refuses every append until it is scanned again (the next start) or wiped.
+//! `formal/keylog/Keylog/Flash.lean` proves that this way every start finds what the last one found,
+//! then every record appended since, in order, then whatever a failed write left.
 
 use embedded_storage::nor_flash::NorFlash;
 
@@ -38,6 +45,8 @@ pub enum LogError {
     Full,
     /// A record read back differs from what was written: it isn't durable.
     ReadBack,
+    /// An append failed since the last start: nothing more is written until the next start.
+    Stopped,
 }
 
 /// A record found by a scan.
@@ -85,6 +94,8 @@ pub struct Log<F> {
     pub flash: F,
     size: u32,
     end: u32,
+    /// An append failed since the last scan or wipe.
+    stopped: bool,
 }
 
 impl<F: NorFlash> Log<F> {
@@ -94,7 +105,7 @@ impl<F: NorFlash> Log<F> {
         assert!(F::READ_SIZE <= 4 && 4 % F::READ_SIZE == 0, "reads of 4 bytes must be allowed");
         assert!(F::ERASE_SIZE as u32 == SECTOR, "4 KB sectors");
         let size = (flash.capacity() as u32) / SECTOR * SECTOR;
-        Log { flash, size, end: 0 }
+        Log { flash, size, end: 0, stopped: false }
     }
 
     pub fn size(&self) -> u32 {
@@ -104,6 +115,11 @@ impl<F: NorFlash> Log<F> {
     /// Where the next record goes: the bytes in use.
     pub fn end(&self) -> u32 {
         self.end
+    }
+
+    /// Whether an append failed since the last start: then the log takes no record until the next.
+    pub fn stopped(&self) -> bool {
+        self.stopped
     }
 
     /// Reads any bytes at any offset (the flash may need aligned reads).
@@ -196,13 +212,27 @@ impl<F: NorFlash> Log<F> {
             pos += total;
         }
         self.end = pos.min(self.size);
+        self.stopped = false;
         Ok(s)
     }
 
     /// Appends a record whose payload is `parts` joined, then reads it back. Returns its offset
-    /// only once the flash holds it exactly: durable. A failure leaves the append position past
-    /// whatever was written, so the next record doesn't overlap it.
+    /// only once the flash holds it exactly: durable. A failure other than `Full` (which writes
+    /// nothing) stops the log until the next start: see the top of this file.
     pub fn append(&mut self, ty: u8, parts: &[&[u8]]) -> Result<u32, LogError> {
+        if self.stopped {
+            return Err(LogError::Stopped);
+        }
+        let r = self.write_record(ty, parts);
+        if matches!(r, Err(e) if e != LogError::Full) {
+            self.stopped = true;
+        }
+        r
+    }
+
+    /// `append`'s write and read back. A failure leaves the append position past whatever was
+    /// written.
+    fn write_record(&mut self, ty: u8, parts: &[&[u8]]) -> Result<u32, LogError> {
         let len: usize = parts.iter().map(|p| p.len()).sum();
         assert!(len <= u16::MAX as usize, "record too long");
         let total = record_size(len as u32);
@@ -286,8 +316,15 @@ impl<F: NorFlash> Log<F> {
     }
 
     /// Erases the partition: the first sector first (it holds the seed), then every sector that
-    /// isn't blank. Afterwards the log is empty.
+    /// isn't blank. Afterwards the log is empty and takes records again; an erase that fails
+    /// leaves it stopped.
     pub fn wipe(&mut self) -> Result<(), LogError> {
+        let r = self.erase_all();
+        self.stopped = r.is_err();
+        r
+    }
+
+    fn erase_all(&mut self) -> Result<(), LogError> {
         self.flash.erase(0, SECTOR).map_err(|_| LogError::Flash)?;
         let mut s = SECTOR;
         while s < self.size {
