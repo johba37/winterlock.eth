@@ -5,8 +5,6 @@
 **Start here:** the [one-page overview](docs/overview.md) covers how it works, the numbers and what's live.
 
 **What is proved and what is tested,** claim by claim, with what each claim assumes: [docs/claims.md](docs/claims.md).
-`./check-proofs.py` rebuilds every proof, prints each main theorem's axioms, and checks that the contracts and the
-code on Sepolia are the bytes the proofs are about.
 
 - **Teams:** each member's owner contract is an owner of a [Safe](https://safe.global). Safe does the k-of-n, and teams keep Safe's app and Transaction Service.
   - **One-time keys** (WOTS) sign transactions.
