@@ -14,9 +14,35 @@
 use alloc::vec::Vec;
 use core::fmt;
 
-use crate::owner::{SLOTS, key_index};
 use crate::wots::Value;
-use crate::{Error, hex};
+use crate::{Error, U256, hex};
+
+// --- key indices ---
+
+/// The one-time keys of a nonce in a tree: a second, different SafeTx at the same nonce gets the
+/// second (D4).
+pub const SLOTS: usize = 2;
+
+/// Nonces a tree of `height` covers (two keys each). Like owner.py, this takes heights above 40,
+/// which no owner allows ([`crate::admin_owner::MAX_HEIGHT`]; up to 64 here; Python has no limit).
+pub fn capacity(height: u32) -> Result<u64, Error> {
+    if height == 0 || height > 64 {
+        return Err(Error::Invalid("tree height is 1 to 64"));
+    }
+    Ok(1 << (height - 1))
+}
+
+/// (nonce - start) * 2 + slot, for a nonce the tree covers.
+pub fn key_index(nonce: u64, start: u64, slot: u8, height: u32) -> Result<u64, Error> {
+    if slot as usize >= SLOTS {
+        return Err(Error::Invalid("slot must be 0 or 1"));
+    }
+    let cap = capacity(height)?;
+    if nonce < start || nonce - start >= cap {
+        return Err(Error::NonceOutsideTree { nonce: U256::from_u64(nonce), start, last: start.saturating_add(cap - 1) });
+    }
+    Ok((nonce - start) * SLOTS as u64 + slot as u64)
+}
 
 /// A one-time key tree as the key log knows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -53,7 +79,7 @@ pub trait KeyLogStore {
 }
 
 /// Proof that a key use is in the log: only [`record_sign`] makes one, and signing a one-time
-/// key needs one ([`crate::wots::sign_recorded`], [`crate::owner::sign_transaction`]).
+/// key needs one ([`crate::wots::sign_recorded`], [`crate::admin_owner::sign_transaction`]).
 #[derive(Debug)]
 pub struct Recorded {
     key_use: KeyUse,

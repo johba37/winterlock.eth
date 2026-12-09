@@ -40,9 +40,8 @@ use crate::admin::{KeyRef, LAST_NUMBER, SLOTS};
 use crate::hex::h32;
 use crate::keccak::{keccak256, keccak256_parts};
 use crate::keylog::Recorded;
-use crate::owner::stateless_sign;
 use crate::safe::{SafeTx, SafeTxWords};
-use crate::stateless::Signer;
+use crate::stateless::{Signer, stateless_sign};
 use crate::u256::U256;
 use crate::{Error, wots};
 

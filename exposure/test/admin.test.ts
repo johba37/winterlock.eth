@@ -29,7 +29,7 @@ describe('recognising an AdminOwner', () => {
     expect(coreHex('OWNER_SALT').toLowerCase()).toBe(ADMIN_OWNER_SALT)
     expect(ADMIN_OWNER_SALT).toBe(keccak256(toHex('Winterlock.owner.v1')))
     expect(ADMIN_WOTS_VERIFIER.address).toBe(COMBINED_BUILDS[0].wotsVerifier.address)
-    expect(core).toContain('pub const VERIFIER_F: [u8; 20] = combined::KEY_VERIFIER_F;')
+    expect(getAddress(coreHex('VERIFIER_F'))).toBe(KEY_VERIFIER_F)
   })
 
   it('derives the core’s address vector: 128 bytes of creation code, the 45-byte proxy', () => {

@@ -16,8 +16,10 @@
 //! - [`hbkd`]: hash-based key derivation from BIP-39 (draft ERC), library code not used yet
 //!   (feature `hbkd`, on by default)
 //! - [`stateless`]: the two stateless key types behind one interface
-//! - [`owner`]: WinterlockOwner v2's digests, signature layouts and addresses, for either key
-//!   type, and the standard owner's address
+//! - [`admin`]: AdminOwner's admin key: the digests it signs, the owner's address, and the payloads
+//!   between an online device and the offline admin device
+//! - [`admin_owner`]: AdminOwner's device side: what a slot's key and its trees sign, the Safe
+//!   signatures, the calls that change an owner, and its storage words
 //! - [`safe`]: the SafeTx and SafeMessage hashes, from fields
 //! - [`keylog`]: which one-time key may sign what, recorded before it signs
 
@@ -34,7 +36,6 @@ extern crate std;
 pub mod abi;
 pub mod admin;
 pub mod admin_owner;
-pub mod combined;
 pub mod derive;
 #[cfg(feature = "hbkd")]
 pub mod hbkd;
@@ -43,7 +44,6 @@ pub mod keccak;
 pub mod keylog;
 pub mod leansphincs;
 pub mod leansphincs_f;
-pub mod owner;
 pub mod phrase;
 pub mod safe;
 pub mod stateless;

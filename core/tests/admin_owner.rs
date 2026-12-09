@@ -176,3 +176,14 @@ fn the_proofs_vectors() {
         assert_eq!(h, arr::<32>(&c["hash"]), "{c}");
     }
 }
+
+/// The leanSphincs-f key verifier that every slot key and the admin key name ([`admin::VERIFIER_F`]):
+/// CREATE2 by the deterministic deployment proxy with its salt and LeanSphincsFVerifier's pinned
+/// creation code (signer/winterlock_signer/contracts.json). On Sepolia since 2026-12-08.
+#[test]
+fn the_key_verifier() {
+    let c = common::load(common::CONTRACTS);
+    let code = common::bytes(&c["LeanSphincsFVerifier"]["creation_code"]);
+    let salt = keccak256(b"Winterlock.leansphincs-f-verifier.v1");
+    assert_eq!(winterlock_core::abi::create2(&admin::DEPLOYER, &salt, &keccak256(&code)), admin::VERIFIER_F);
+}
