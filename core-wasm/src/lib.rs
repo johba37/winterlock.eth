@@ -607,10 +607,114 @@ impl AdminKey {
 
     /// Signs an admin request (CBOR) and returns the answer (CBOR), as the phone and the board do:
     /// every signature is checked before it is returned. An update to new words is refused here.
+    /// An update as the new key (`AsNewKey`, [`admin_request_as_new_key`]) is signed by this key as
+    /// the new key, as a board's ADMIN_NEW_KEY is: the target "new 12 words in this browser", whose
+    /// half [`admin_join_update`] joins with the current admin key's. The core refuses it for the
+    /// owner this key already is the admin key of; the app keeps the rest of the device rules
+    /// ([`admin_device_serves`]) for a key it holds.
     pub fn sign(&self, request: &[u8]) -> Result<Vec<u8>, JsError> {
         let req = admin::Request::from_cbor(request).map_err(js)?;
         Ok(admin::sign(&self.key, &req, None).map_err(js)?.to_cbor())
     }
+}
+
+/// The request (CBOR) for an update of `owner`'s admin key to the signing device's own key, signed
+/// by that device as the new key (`admin::Ask::AsNewKey`): a board takes it as ADMIN_NEW_KEY, an
+/// [`AdminKey`] in [`AdminKey::sign`]. The current admin key gets the same update as an ordinary
+/// request, `Op::Update { key: the device's key, reset }` under the same number.
+#[wasm_bindgen]
+pub fn admin_request_as_new_key(owner_addr: &[u8], number: u32, reset: bool) -> Result<Vec<u8>, JsError> {
+    let req = admin::Request { owner: arr(owner_addr, "owner")?, number: number as u64, ask: admin::Ask::AsNewKey { reset } };
+    admin::check_number(req.number).map_err(js)?;
+    Ok(req.to_cbor())
+}
+
+/// An update to another admin key, joined from its two halves ([`admin_join_update`]): what the
+/// app keeps (the relayer's list of admin operations) and sends on every chain the owner is on.
+#[wasm_bindgen]
+pub struct AdminUpdate {
+    owner: [u8; 20],
+    number: u64,
+    key: KeyRef,
+    reset: bool,
+    signer: KeyRef,
+    call: Vec<u8>,
+    answer: Vec<u8>,
+}
+
+#[wasm_bindgen]
+impl AdminUpdate {
+    /// The owner (20 bytes).
+    #[wasm_bindgen(getter)]
+    pub fn owner(&self) -> Vec<u8> {
+        self.owner.to_vec()
+    }
+    /// The operation's number: the owner's counter plus one, below 2^24.
+    #[wasm_bindgen(getter)]
+    pub fn number(&self) -> u32 {
+        self.number as u32
+    }
+    /// The new admin key's verifier (20) and key (32).
+    #[wasm_bindgen(getter)]
+    pub fn verifier(&self) -> Vec<u8> {
+        self.key.verifier.to_vec()
+    }
+    #[wasm_bindgen(getter)]
+    pub fn key(&self) -> Vec<u8> {
+        self.key.key.to_vec()
+    }
+    /// Whether every slot is emptied.
+    #[wasm_bindgen(getter)]
+    pub fn reset(&self) -> bool {
+        self.reset
+    }
+    /// The current admin key that signed (verifier ‖ key, 52 bytes): the owner's admin key where
+    /// the call applies.
+    #[wasm_bindgen(getter)]
+    pub fn signer(&self) -> Vec<u8> {
+        [&self.signer.verifier[..], &self.signer.key].concat()
+    }
+    /// The calldata of `update(verifier, key, reset, signature, newSignature)`, for the owner.
+    #[wasm_bindgen(getter)]
+    pub fn call(&self) -> Vec<u8> {
+        self.call.clone()
+    }
+    /// The joined answer (CBOR, `admin::Response` with both signatures), as an update to new
+    /// words gives it.
+    #[wasm_bindgen(getter)]
+    pub fn answer(&self) -> Vec<u8> {
+        self.answer.clone()
+    }
+}
+
+/// Joins the two halves of an update to another admin key (core `admin::join_update`): `current`,
+/// the current admin key's answer (CBOR) to `Op::Update { key }`, and `new`, the answer of the
+/// holder of `key` to the same update as the new key (a board's ADMIN_NEW_KEY, a phone, or a
+/// second [`AdminKey`]). Same owner, number and operation; both signatures checked.
+#[wasm_bindgen]
+pub fn admin_join_update(current: &[u8], new: &[u8]) -> Result<AdminUpdate, JsError> {
+    let cur = admin::Response::from_cbor(current).map_err(|e| JsError::new(&format!("the current key's half: {e}")))?;
+    let new = admin::Response::from_cbor(new).map_err(|e| JsError::new(&format!("the new key's half: {e}")))?;
+    let joined = admin::join_update(&cur, &new).map_err(js)?;
+    let admin::Op::Update { key, reset } = joined.op else { return Err(JsError::new("not an update")) };
+    let call = admin_owner::update_call(&key, reset, &joined.signature, joined.new_key_signature.as_deref().unwrap_or_default()).map_err(js)?;
+    Ok(AdminUpdate { owner: joined.owner, number: joined.number, key, reset, signer: joined.signer, call, answer: joined.to_cbor() })
+}
+
+/// Whether an admin device whose key is `own_key` (32) takes `request` (CBOR): one owner per log of
+/// signed operations, for the life of its setup (core `admin::device_serves`). `adopted_owner` is
+/// empty, or the owner it adopted with `adopted_number`; `log` its signed operations, 40 bytes
+/// each (number, 8 bytes big-endian ‖ digest). An error says why not.
+#[wasm_bindgen]
+pub fn admin_device_serves(own_key: &[u8], adopted_owner: &[u8], adopted_number: u32, log: &[u8], request: &[u8]) -> Result<(), JsError> {
+    let own = KeyRef::f(arr(own_key, "key")?);
+    let adopted = if adopted_owner.is_empty() { None } else { Some((arr(adopted_owner, "adopted owner")?, adopted_number as u64)) };
+    if log.len() % 40 != 0 {
+        return Err(JsError::new("log: 40 bytes an operation"));
+    }
+    let log: Vec<(u64, [u8; 32])> = log.chunks(40).map(|c| (u64::from_be_bytes(c[..8].try_into().unwrap()), c[8..].try_into().unwrap())).collect();
+    let req = admin::Request::from_cbor(request).map_err(js)?;
+    admin::device_serves(&own, adopted, &log, &req).map_err(js)
 }
 
 /// AdminOwner's code and the leanSphincs-f key verifier, 20 bytes each, the same on every chain.

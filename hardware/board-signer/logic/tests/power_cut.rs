@@ -11,6 +11,9 @@
 //!   the moment each one leaves, by opening a copy of the flash as it is then)
 //! - the board comes back set up as it was, or blank with the seed gone from the flash; never
 //!   half set up, never with fewer wrong PINs counted, never damaged
+//! - one owner per log: a signature leaves only for the owner the flash says the log is for, and
+//!   a board that adopted another owner (an update as the new key) unlocks as before and refuses
+//!   the owner it was set up for
 
 mod common;
 
@@ -18,7 +21,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use common::*;
-use winterlock_board::board::NUMBER_USED;
+use winterlock_board::board::{NUMBER_USED, OTHER_OWNER};
 use winterlock_board::input::Button::{Both, Right};
 use winterlock_board::proto::{Code, ty};
 use winterlock_board::sim::{SimFlash, WriteFault};
@@ -121,6 +124,103 @@ fn sign_op(b: &mut TestBoard, id: u16, req: &admin::Request) -> Result<Vec<u8>, 
     let f = answer(b, id).unwrap().clone();
     b.button(Right);
     if f.ty == ty::A_ADMIN_SIGNED { Ok(parse_admin_signed(&f.payload).to_cbor()) } else { Err(parse_error(&f.payload)) }
+}
+
+/// The same for an update as the new key (ADMIN_NEW_KEY).
+fn sign_new_key(b: &mut TestBoard, id: u16, req: &admin::Request) -> Result<Vec<u8>, (u8, String)> {
+    request(b, ty::ADMIN_NEW_KEY, id, &admin_payload(req));
+    if answer(b, id).is_none() {
+        confirm(b);
+    }
+    let f = answer(b, id).unwrap().clone();
+    b.button(Right);
+    if f.ty == ty::A_ADMIN_SIGNED { Ok(parse_admin_signed(&f.payload).to_cbor()) } else { Err(parse_error(&f.payload)) }
+}
+
+/// An update as the new key writes the adopted owner's record, then the number's, then the
+/// signature leaves; then the owner's next number. A cut at every flash operation of these: the
+/// board unlocks as before (its stored owner is still its key's), holds no number without the
+/// adoption, refuses its setup owner once the adoption is recorded, and the same request sent
+/// again completes the adoption with the same bytes while nothing else is in its log.
+#[test]
+fn an_adoption_survives_a_cut_anywhere() {
+    let (base, words, setup_owner) = ready_flash(0);
+    let key = admin::admin_key(&seed_of(&words)).unwrap();
+    let me = KeyRef::f(key.public_key());
+    let browser = admin::admin_key(&[0x33; 16]).unwrap();
+    let owner = admin::owner_address(&KeyRef::f(browser.public_key())).unwrap();
+    let adopt = admin::Request { owner, number: 1, ask: Ask::AsNewKey { reset: false } };
+    let d1 = admin::digest(&owner, 1, &Op::Update { key: me, reset: false });
+    let half = admin::sign(&key, &adopt, None).unwrap().to_cbor();
+    let next = op(owner, 2, 0xC3);
+    let third = op(owner, 3, 0xE5);
+    let flow = |b: &mut TestBoard| {
+        enter_pin(b, PIN);
+        if !alive(b) {
+            return;
+        }
+        request(b, ty::ADMIN_NEW_KEY, 7, &admin_payload(&adopt));
+        confirm(b);
+        if !alive(b) {
+            return;
+        }
+        b.button(Right);
+        request(b, ty::ADMIN_SIGN, 9, &admin_payload(&next));
+        confirm(b);
+        if !alive(b) {
+            return;
+        }
+        // one more, so that some cuts come after the next number is whole
+        b.button(Right);
+        request(b, ty::ADMIN_SIGN, 10, &admin_payload(&third));
+        confirm(b);
+    };
+    let (mut none, mut adopted_only, mut adopted_and_one, mut more) = (0, 0, 0, 0);
+    let ops = sweep_n("adoption", &base, 8, flow, |b, n, before| {
+        assert!(b.store.tries() <= 1, "cut at {n}: {} tries", b.store.tries());
+        // unlocks as before: no "earlier AdminOwner", whatever was recorded
+        unlock(b, PIN);
+        assert_eq!(b.store.phase(), Phase::Ready, "cut at {n}");
+        let log = b.store.admin_ops().to_vec();
+        assert!(before.signatures == 0 || (b.store.adopted() == Some((owner, 1)) && b.store.admin_op(1) == Some(d1)), "cut at {n}: the half left, so the adoption and its number are recorded");
+        match b.store.adopted() {
+            None => {
+                assert!(log.is_empty(), "cut at {n}: no number is recorded before the adoption");
+                none += 1;
+            }
+            Some(a) => {
+                assert_eq!(a, (owner, 1), "cut at {n}");
+                // the owner it was set up for: refused from here on
+                assert_eq!(sign_op(b, 20, &op(setup_owner, 1, 0xA1)), Err((Code::Refused as u8, OTHER_OWNER.to_string())), "cut at {n}");
+                match log.len() {
+                    0 => adopted_only += 1,
+                    1 => adopted_and_one += 1,
+                    _ => more += 1,
+                }
+            }
+        }
+        // the same request again: the same half while nothing else is in the log; refused once the
+        // owner's next number is
+        let again = sign_new_key(b, 21, &adopt);
+        if log.len() <= 1 {
+            assert_eq!(again, Ok(half.clone()), "cut at {n}: the re-send completes");
+        } else {
+            assert_eq!(again.unwrap_err().1, admin::ADOPTED_ONCE, "cut at {n}");
+        }
+        assert_eq!((b.store.adopted(), b.store.admin_op(1)), (Some((owner, 1)), Some(d1)), "cut at {n}");
+        // the owner's next number signs (again, if it was recorded); after a restart the board
+        // still serves that owner only
+        assert!(sign_op(b, 22, &next).is_ok(), "cut at {n}");
+        let l = b.platform.ledger.clone();
+        let mut b = boot(Shared::from(b.platform.flash.snapshot()), l);
+        unlock(&mut b, PIN);
+        assert_eq!(b.store.adopted(), Some((owner, 1)), "cut at {n}");
+        assert_eq!(sign_op(&mut b, 23, &op(setup_owner, 1, 0xA1)), Err((Code::Refused as u8, OTHER_OWNER.to_string())), "cut at {n}");
+        assert_eq!(sign_op(&mut b, 24, &op(owner, 2, 0xD4)), Err((Code::Refused as u8, NUMBER_USED.to_string())), "cut at {n}");
+        assert!(sign_op(&mut b, 25, &third).is_ok(), "cut at {n}");
+    });
+    println!("adoption: {ops} flash operations, a cut at each (8 ways): {none} before the adoption, {adopted_only} adopted with no number, {adopted_and_one} adopted with its number, {more} with the owner's next numbers too");
+    assert!(none > 0 && adopted_only > 0 && adopted_and_one > 0 && more > 0);
 }
 
 #[test]
