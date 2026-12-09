@@ -11,7 +11,7 @@
 import { expect, test } from '@playwright/test'
 import { type Address, getAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
-import { havePhone, newAdminSeed, setUpBrowser, tid } from './admin'
+import { deviceRecord, havePhone, newAdminSeed, paste, phone, setUpBrowser, tid, useRelayer } from './admin'
 import { LocalChain, useLocalRpc } from './local'
 import { TestRelayer, haveRelayerBuild } from './relayer'
 
@@ -96,5 +96,50 @@ test.describe('AdminOwner: joining a Safe', () => {
     await expect(tid(page, 'join-state')).toHaveAttribute('data-state', 'joined', { timeout: 300_000 })
     await page.goto(`${baseURL}/#/`)
     await expect(tid(page, 'joined-safe')).toHaveCount(2, { timeout: 30_000 })
+  })
+
+  // #27: going back from the pairing screen made a new key for this browser, and the second try took
+  // operation 2 while operation 1 stayed unsigned, so every join was refused. Now this browser's key
+  // stays: a second try is the same operation under the same number, and another owner's numbers
+  // (other words, tried first) don't count.
+  test('back from pairing, other words, back again: operation 1 all along, then a join', async ({ page, baseURL }) => {
+    await useLocalRpc(page, baseURL!, chain.url)
+    const [a, b] = [newAdminSeed(), newAdminSeed()]
+    await page.goto(`${baseURL}/#/`)
+    await tid(page, 'go-setup').click()
+    await tid(page, 'admin-phone').click()
+    const tryPairing = async (seed: string) => {
+      await paste(page, 'key-reader', phone(seed, 'setup')[0])
+      await expect(tid(page, 'owner-read')).toBeVisible()
+      const owner = getAddress((await tid(page, 'owner-address').getAttribute('data-value'))!)
+      await tid(page, 'key-next').click()
+      await expect(tid(page, 'request-qr')).toBeVisible({ timeout: 120_000 })
+      await expect(page.getByText('Operation 1: slot 1 holds this browser’s key')).toBeVisible()
+      return { owner, request: (await tid(page, 'request-qr').getAttribute('data-value'))! }
+    }
+    const back = async () => {
+      await page.locator('a.back').click()
+      await expect(tid(page, 'key-reader')).toBeVisible()
+    }
+    const first = await tryPairing(a)
+    await back()
+    const second = await tryPairing(b)
+    expect(second.owner).not.toBe(first.owner)
+    // the phone signs the second try's request, but the member goes back before reading its answer
+    const answer = phone(b, 'sign', second.request).join('\n')
+    await back()
+    const third = await tryPairing(b)
+    expect(third.request).toBe(second.request)
+    await paste(page, 'answer-reader', answer)
+    await expect(tid(page, 'admin-home')).toBeVisible({ timeout: 30_000 })
+    const dev = await deviceRecord(page)
+    expect([getAddress(dev.owner), dev.slot, dev.setting]).toEqual([third.owner, 1, 1])
+
+    await useRelayer(page, baseURL!, relayerUrl)
+    const safe: Address = await chain.createSafe([third.owner], 27n)
+    await page.goto(`${baseURL}/#/join/${safe}`)
+    await expect(tid(page, 'join-state')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 })
+    await tid(page, 'join-ask').click()
+    await expect(tid(page, 'join-state')).toHaveAttribute('data-state', 'joined', { timeout: 300_000 })
   })
 })

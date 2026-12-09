@@ -22,7 +22,7 @@ import { type MemberSession, memberSession } from '../core/client'
 import { choosePort, serialSupported } from '../board/serial'
 import { link, useLink } from '../board/link'
 import { type AnswerCall, type AnswerRead, type AnswerReader as Reader, AnswerReader, addressParts, answers, boardAnswer, readAdminKey, requestCbor, requestText } from '../lib/admin'
-import { readOwner, sameKey } from '../lib/admin-chain'
+import { type PairingPlan, planPairing, readOwner, sameKey } from '../lib/admin-chain'
 import { ctxFor, short } from '../lib/chain'
 import { persist } from '../lib/platform'
 import { enabledChains } from '../lib/chains'
@@ -49,6 +49,14 @@ async function pending(db: IDBDatabase): Promise<PendingSetup | undefined> {
   return (await setting<PendingSetup | null>(db, PENDING)) ?? undefined
 }
 
+/** The pending setup, written again from an earlier screen. This browser's key stays, once made:
+ * pairing again is then the same operation under the same number, which the admin device may
+ * already have signed (#27). */
+async function restartPending(db: IDBDatabase, fresh: PendingSetup): Promise<void> {
+  const device = (await pending(db))?.device
+  await putSetting(db, PENDING, { ...fresh, ...(device ? { device } : {}) } satisfies PendingSetup)
+}
+
 /** An address with its first and last 8 characters set apart, as the admin device shows it. */
 export function OwnerAddress(props: { address: string; testid?: string }) {
   const p = addressParts(props.address)
@@ -67,7 +75,7 @@ export function OwnerAddress(props: { address: string; testid?: string }) {
 export function ChooseAdminDevice() {
   const { env } = useApp()
   async function choose(adminDevice: AdminDevice) {
-    await putSetting(env.db, PENDING, { adminDevice } satisfies PendingSetup)
+    await restartPending(env.db, { adminDevice })
     go('/setup/key')
   }
   return (
@@ -127,7 +135,7 @@ export function ReadAdminKey() {
   }, [])
 
   async function next() {
-    await putSetting(env.db, PENDING, { adminDevice: device ?? 'phone', firstAdmin: read!.firstAdmin, owner: read!.owner, adminSeed: read!.adminSeed } satisfies PendingSetup)
+    await restartPending(env.db, { adminDevice: device ?? 'phone', firstAdmin: read!.firstAdmin, owner: read!.owner, adminSeed: read!.adminSeed })
     go('/setup/pair')
   }
 
@@ -449,25 +457,10 @@ function BoardKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex }): void }
 
 /** The pairing operation's number and slot: after every operation the chains have applied and the
  * app holds, into the first slot that is empty on every chain where the owner exists. */
-async function plan(env: ReturnType<typeof useApp>['env'], p: PendingSetup): Promise<{ number: number; slot: number; signer: KeyRef }> {
-  const list = await ops(env.db)
-  // an earlier try at this pairing, still waiting for its answer: the same operation, the same number
-  const again = list.find((o) => !o.call && o.op.kind === 'set' && o.op.key.key.toLowerCase() === p.device!.publicKey.toLowerCase())
-  let counter = 0
-  let signer = p.firstAdmin!
-  const used = new Set<number>()
-  for (const c of enabledChains()) {
-    const st = await readOwner(await ctxFor(env.db, c.id), env.core, p.owner!)
-    if (!st.exists) continue
-    counter = Math.max(counter, st.counter)
-    signer = st.admin!
-    for (let s = 1; s <= 3; s++) if (st.slots[s]) used.add(s)
-  }
-  if (again && again.op.kind === 'set' && again.number > counter) return { number: again.number, slot: again.op.slot, signer }
-  const number = Math.max(counter, ...list.map((o) => o.number), 0) + 1
-  const slot = [1, 2, 3].find((s) => !used.has(s))
-  if (!slot) throw new Error('All three of your owner’s slots hold keys. Empty the slot of a device you no longer use, then pair this browser.')
-  return { number, slot, signer }
+/** The pairing's number and slot: this owner's list and its state on each chain (`planPairing`). */
+async function plan(env: ReturnType<typeof useApp>['env'], p: PendingSetup): Promise<PairingPlan> {
+  const states = await Promise.all(enabledChains().map(async (c) => readOwner(await ctxFor(env.db, c.id), env.core, p.owner!)))
+  return planPairing(await ops(env.db, p.owner!), p.device!.publicKey, p.firstAdmin!, states)
 }
 
 export function PairDevice() {
@@ -502,8 +495,11 @@ export function PairDevice() {
       const o: OpRecord['op'] = { kind: 'set', slot: pl.slot, key: { verifier: verifierF, key: cur.device!.publicKey } }
       // an earlier try at this same operation keeps its record; under this number another tab may
       // have put another operation since this one planned, and putOp refuses it
-      const had = (await ops(env.db)).find((x) => x.number === pl.number)
-      const rec: OpRecord = had && JSON.stringify(had.op) === JSON.stringify(o) ? had : { number: pl.number, op: o, request: await requestText(cur.owner!, pl.number, o), at: Date.now() }
+      const had = (await ops(env.db, cur.owner!)).find((x) => x.number === pl.number)
+      const rec: OpRecord =
+        had && JSON.stringify(had.op) === JSON.stringify(o)
+          ? { ...had, owner: cur.owner!.toLowerCase() }
+          : { owner: cur.owner!.toLowerCase(), number: pl.number, op: o, request: await requestText(cur.owner!, pl.number, o), at: Date.now() }
       // into the list before the admin device sees it: this number is this operation's from now on
       await putOp(env.db, rec).catch((e) => {
         throw /already another operation/.test(String(e)) ? new Error(`Another tab took operation ${pl.number} for its own key. Close this tab and go on in the other.`) : e

@@ -63,6 +63,36 @@ export async function readAdminTree(ctx: Ctx, core: Core, owner: Address, safe: 
   return t && { root: hex(t.root), setting: t.setting, start: t.start, height: t.height }
 }
 
+/** A pairing's operation: its number and slot, and the admin key that must sign it. */
+export interface PairingPlan {
+  number: number
+  slot: number
+  signer: KeyRef
+}
+
+/** The number and slot for putting this browser's key (`key`) into the owner, from the owner's
+ * list (`ops(db, owner)`) and its state on each chain. An earlier try of this pairing, unanswered
+ * and not yet passed by a chain, is the same operation: its number and slot again (a number shown
+ * for one operation is never given to another, #20). Otherwise the number after every one the
+ * chains applied and the list holds, and the first slot no chain has filled. */
+export function planPairing(list: OpRecord[], key: Hex, firstAdmin: KeyRef, chains: OwnerState[]): PairingPlan {
+  const again = list.find((o) => !o.call && o.op.kind === 'set' && o.op.key.key.toLowerCase() === key.toLowerCase())
+  let counter = 0
+  let signer = firstAdmin
+  const used = new Set<number>()
+  for (const st of chains) {
+    if (!st.exists) continue
+    counter = Math.max(counter, st.counter)
+    signer = st.admin!
+    for (let s = 1; s <= 3; s++) if (st.slots[s]) used.add(s)
+  }
+  if (again && again.op.kind === 'set' && again.number > counter) return { number: again.number, slot: again.op.slot, signer }
+  const number = Math.max(counter, ...list.map((o) => o.number), 0) + 1
+  const slot = [1, 2, 3].find((s) => !used.has(s))
+  if (!slot) throw new Error('All three of your owner’s slots hold keys. Empty the slot of a device you no longer use, then pair this browser.')
+  return { number, slot, signer }
+}
+
 /** The calls that bring a chain at `counter` up to the app's list: the answered operations from
  * counter + 1 on, in order, as far as they run without a gap. */
 export function catchUp(list: OpRecord[], counter: number): Hex[] {

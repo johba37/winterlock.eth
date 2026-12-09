@@ -183,7 +183,7 @@ export async function askToJoin(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe
 
   step('Reading your owner on this chain')
   const st = await readOwner(ctx, env.core, dev.owner)
-  const list = await ops(env.db)
+  const list = await ops(env.db, dev.owner)
   const operations = catchUp(list, st.counter)
   if (st.counter + operations.length < dev.setting) throw new Error(`This browser lacks the signed admin operations ${st.counter + operations.length + 1} to ${dev.setting}, which this chain hasn’t applied yet.`)
 

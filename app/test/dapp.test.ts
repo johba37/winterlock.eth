@@ -313,7 +313,7 @@ describe('storage', () => {
     v1.close()
     const { openDb, setting, DB_VERSION } = await import('../src/lib/db')
     const db = await openDb(factory)
-    expect(DB_VERSION).toBe(3)
+    expect(DB_VERSION).toBe(4)
     expect(Array.from(db.objectStoreNames)).toContain('dapp')
     expect(Array.from(db.objectStoreNames)).toContain('ops')
     expect(await setting(db, 'rpc:11155111')).toBe('https://example.org')
@@ -325,11 +325,12 @@ describe('storage', () => {
     const db = await openDb(new IDBFactory())
     const key = { verifier: '0x065259C4799A415065184B1e4d622517859A2adf', key: `0x${'42'.repeat(32)}` } as const
     const op = { kind: 'set', slot: 1, key } as const
-    await putOp(db, { number: 1, op, request: 'UR:…', at: 1 })
-    await putOp(db, { number: 1, op, request: 'UR:…', signer: key, call: '0xc9e164a0', at: 2 })
-    await expect(putOp(db, { number: 1, op: { kind: 'empty', slot: 1 }, request: 'UR:…', at: 3 })).rejects.toThrow(/already another operation/)
-    await expect(putOp(db, { number: 1, op: { ...op, slot: 2 }, request: 'UR:…', at: 3 })).rejects.toThrow(/already another operation/)
-    expect(await ops(db)).toMatchObject([{ number: 1, call: '0xc9e164a0' }])
+    const owner = '0x00000000000000000000000000000000000000aa'
+    await putOp(db, { owner, number: 1, op, request: 'UR:…', at: 1 })
+    await putOp(db, { owner, number: 1, op, request: 'UR:…', signer: key, call: '0xc9e164a0', at: 2 })
+    await expect(putOp(db, { owner, number: 1, op: { kind: 'empty', slot: 1 }, request: 'UR:…', at: 3 })).rejects.toThrow(/already another operation/)
+    await expect(putOp(db, { owner, number: 1, op: { ...op, slot: 2 }, request: 'UR:…', at: 3 })).rejects.toThrow(/already another operation/)
+    expect(await ops(db, owner)).toMatchObject([{ number: 1, call: '0xc9e164a0' }])
   })
 })
 
