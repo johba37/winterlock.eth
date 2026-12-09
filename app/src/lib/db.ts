@@ -99,10 +99,12 @@ export interface KeyRef {
 }
 
 /** Where the admin key lives (the design's three ways to reach it; the file way isn't built). */
-export type AdminDevice = 'phone' | 'board'
+/** Where the admin key is: an offline phone, the board, or this browser itself (to try Winterlock
+ * without an offline device; anything that controls the browser then controls the owner). */
+export type AdminDevice = 'phone' | 'board' | 'browser'
 
-/** This browser's device key under an AdminOwner: the admin key (12 words) is on the admin device;
- * this browser holds a device key, in one of the owner's slots. */
+/** This browser's device key under an AdminOwner: the admin key (12 words) is on the admin device,
+ * or here; this browser holds a device key, in one of the owner's slots. */
 export interface AdminDeviceRecord {
   id: 'this'
   kind: 'admin'
@@ -111,6 +113,8 @@ export interface AdminDeviceRecord {
   /** the owner's first admin key, written into it at creation: the owner's address follows from it */
   firstAdmin: KeyRef
   adminDevice: AdminDevice
+  /** with the admin key in this browser: its 12 words' 16-byte seed (screens/setup.tsx) */
+  adminSeed?: Hex
   seed: Hex
   publicKey: Hex
   keptLeaves: Hex

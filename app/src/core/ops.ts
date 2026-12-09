@@ -224,6 +224,13 @@ export function memberOps(w: typeof Wasm): Record<string, Op> {
   let seed: Uint8Array | undefined
   let words: string | undefined
   let key: Wasm.StatelessKey | undefined
+  // an admin key of 12 words (16-byte seed), for the admin key kept in this browser
+  let admin: Wasm.AdminKey | undefined
+  const adminKey = () => {
+    if (!seed || seed.length !== 16) throw new Error('no 12-word phrase in this session')
+    admin ??= w.AdminKey.from_seed(seed)
+    return admin
+  }
 
   return {
     newPhrase() {
@@ -241,6 +248,46 @@ export function memberOps(w: typeof Wasm): Record<string, Op> {
       seed = w.phrase_to_seed(a.text)
       words = undefined
       return true
+    },
+    // --- the admin key in this browser: 12 words, AdminOwner's admin key ---
+
+    newAdminPhrase() {
+      zero(seed)
+      admin?.free()
+      admin = undefined
+      seed = crypto.getRandomValues(new Uint8Array(16))
+      words = w.phrase_12_of_seed(seed)
+      return words.split(' ')
+    },
+    fromAdminPhrase(a: { text: string }) {
+      zero(seed)
+      admin?.free()
+      admin = undefined
+      seed = w.phrase_12_to_seed(a.text)
+      words = undefined
+      return true
+    },
+    fromAdminSeed(a: { seed: Uint8Array }) {
+      zero(seed)
+      admin?.free()
+      admin = undefined
+      if (a.seed.length !== 16) throw new Error('an admin seed is 16 bytes')
+      seed = a.seed.slice()
+      words = undefined
+      return true
+    },
+    /** The setup payload (CBOR): the admin key and the owner, as the phone's and the board's. */
+    adminInfo() {
+      return adminKey().info()
+    },
+    /** An admin request (CBOR) signed: the answer (CBOR), as the phone's and the board's. */
+    adminSign(a: { request: Uint8Array }) {
+      return adminKey().sign(a.request)
+    },
+    /** The 16-byte seed, to keep in this browser: only for the admin key that lives here. */
+    adminSeed() {
+      adminKey()
+      return seed!.slice()
     },
     derive(_a: unknown, progress) {
       if (!seed) throw new Error('no phrase in this session')
@@ -264,6 +311,8 @@ export function memberOps(w: typeof Wasm): Record<string, Op> {
       words = undefined
       key?.free()
       key = undefined
+      admin?.free()
+      admin = undefined
       return true
     },
   }

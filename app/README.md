@@ -72,6 +72,17 @@ WINTERLOCK_PYTHON=../signer/.venv/bin/python E2E_PORT=5291 npx playwright test e
 - `device-local.spec.ts`: the app without a board, on the same local chain.
 - `walletconnect-board.spec.ts`: a dapp with the virtual board: its transaction signed on the board, its batch refused, and an `approveHash` and an `execTransaction` on another Safe with that Safe's transaction's fields after them, as Safe's app sends them. Needs `WINTERLOCK_ENV_FILE` with `WALLETCONNECT_PROJECT_ID`, as below.
 
+**AdminOwner, locally** (spends nothing; the join, signing and browser tests fork Sepolia with anvil and run the relayer's build against the fork, with a stand-in for Safe's service; build the relayer in `../relayer`, and the phone example with `cargo build --release -p winterlock-admin-tool --example phone`):
+
+```sh
+E2E_FORK_URL=https://ethereum-sepolia-rpc.publicnode.com E2E_PORT=5291 \
+npx playwright test e2e/admin-setup.spec.ts e2e/admin-board.spec.ts e2e/admin-join.spec.ts e2e/admin-sign.spec.ts e2e/admin-browser.spec.ts
+```
+
+- `admin-setup`, `admin-board`: the setup with the phone example, and with the virtual board, as the admin device.
+- `admin-join`, `admin-sign`: a Safe joined through the relayer; transfers proposed, confirmed and sent through it.
+- `admin-browser`: the admin key in this browser. 12 new words, three of them checked; the pairing signed here; a 1-of-1 Safe joined and a transfer sent through the relayer; then the same words in a fresh browser give the same owner, and that browser pairs as slot 2. With `E2E_DIR`, screenshots of its screens at the side panel's size.
+
 **With the virtual board, live on Sepolia** (as the live run above, from the same `.env`; stops past 0.03 ETH): `E2E_DIR=... WINTERLOCK_ENV_FILE=... npx playwright test e2e/live-board.spec.ts`. A Safe made by script whose ECDSA test owner adds the board's owner with threshold 2; the board and that owner each propose a transfer the other confirms.
 
 **WalletConnect on a local chain** (spends nothing; needs anvil, the Python signer's virtualenv and Reown's live relay):
