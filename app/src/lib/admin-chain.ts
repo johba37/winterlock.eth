@@ -110,11 +110,25 @@ export interface SlotView {
   applied: boolean
 }
 
-/** The furthest chain's counter, and the admin key it holds (the first one on no chain). */
-function furthest(chains: OwnerState[], firstAdmin?: KeyRef): { top: OwnerState | null; counter: number; signer?: KeyRef } {
+/** The furthest chain's counter, and the admin key for the list's next operation: the one that
+ * chain holds (the first one on no chain), or the key of an answered update in the list past its
+ * counter (#14: the admin key moved, not yet applied everywhere). */
+function furthest(chains: OwnerState[], firstAdmin?: KeyRef, list: OpRecord[] = []): { top: OwnerState | null; counter: number; signer?: KeyRef } {
   let top: OwnerState | null = null
   for (const st of chains) if (st.exists && (!top || st.counter > top.counter)) top = st
-  return { top, counter: top?.counter ?? 0, signer: top?.admin ?? firstAdmin }
+  const counter = top?.counter ?? 0
+  let signer = top?.admin ?? firstAdmin
+  const by = new Map(list.map((o) => [o.number, o]))
+  for (let n = counter + 1; by.get(n)?.call; n++) {
+    const o = by.get(n)!.op
+    if (o.kind === 'update') signer = o.key
+  }
+  return { top, counter, signer }
+}
+
+/** The owner's admin key once every chain has applied the list's answered operations. */
+export function adminKeyNow(list: OpRecord[], firstAdmin: KeyRef, chains: OwnerState[]): KeyRef {
+  return furthest(chains, firstAdmin, list).signer!
 }
 
 /** The owner's three slots (index 0 is slot 1): the furthest chain's, then the list's answered
@@ -156,7 +170,7 @@ const nextNumber = (list: OpRecord[], counter: number) => Math.max(counter, ...l
  * place of (#39). Every slot full and none to replace: `SlotsFull`. `list` is sorted by number. */
 export function planPairing(list: OpRecord[], key: Hex, firstAdmin: KeyRef, chains: OwnerState[], replace?: number): PairingPlan {
   const again = list.find((o) => !o.call && o.op.kind === 'set' && o.op.key.key.toLowerCase() === key.toLowerCase() && (replace === undefined || o.op.slot === replace))
-  const { counter, signer } = furthest(chains, firstAdmin)
+  const { counter, signer } = furthest(chains, firstAdmin, list)
   const used = new Set<number>()
   for (const st of chains) if (st.exists) for (let s = 1; s <= 3; s++) if (st.slots[s]) used.add(s)
   if (again && again.op.kind === 'set' && again.number > counter) return { number: again.number, slot: again.op.slot, signer: signer! }
@@ -180,9 +194,25 @@ export function planPairing(list: OpRecord[], key: Hex, firstAdmin: KeyRef, chai
 /** The number for emptying `slot` (#39), as `planPairing` picks one: an earlier unanswered try to
  * empty it that no chain has passed keeps its number; otherwise the next one. */
 export function planEmpty(list: OpRecord[], slot: number, firstAdmin: KeyRef, chains: OwnerState[]): PairingPlan {
-  const { counter, signer } = furthest(chains, firstAdmin)
+  const { counter, signer } = furthest(chains, firstAdmin, list)
   const again = list.find((o) => !o.call && o.op.kind === 'empty' && o.op.slot === slot && o.number > counter)
   return { number: again?.number ?? nextNumber(list, counter), slot, signer: signer! }
+}
+
+/** The move of the admin key to `key` (#14). `answered`: an update to that key, answered and in the
+ * list past the furthest chain's counter: the move is signed already, and only sent. Otherwise its
+ * number and the admin key that must sign it: an earlier try of this same move that no chain has
+ * passed keeps its number (the current admin key may have signed it before the answer was kept;
+ * signing the same operation again is fine), else the next one. */
+export type UpdatePlan = { answered: OpRecord } | { number: number; signer: KeyRef }
+
+export function planUpdate(list: OpRecord[], key: KeyRef, firstAdmin: KeyRef, chains: OwnerState[]): UpdatePlan {
+  const { counter, signer } = furthest(chains, firstAdmin, list)
+  const mine = list.filter((o) => o.number > counter && o.op.kind === 'update' && sameKey(o.op.key, key))
+  const answered = mine.find((o) => o.call)
+  if (answered) return { answered }
+  if (sameKey(signer, key)) throw new Error('That device’s key already is your owner’s admin key.')
+  return { number: mine[0]?.number ?? nextNumber(list, counter), signer: signer! }
 }
 
 /** The calls that bring a chain at `counter` up to the app's list: the answered operations from

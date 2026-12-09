@@ -15,7 +15,7 @@
 // goes into the owner's list (db.ts, ops) before its request is shown, and keeps its number.
 
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { bytesToHex, getAddress, hexToBytes } from 'viem'
+import { type Address, bytesToHex, getAddress, hexToBytes } from 'viem'
 import { useApp } from '../app'
 import { ADMIN_LEVEL } from '../board/client'
 import { type MemberSession, memberSession } from '../core/client'
@@ -23,7 +23,7 @@ import { choosePort, serialSupported } from '../board/serial'
 import { link, useLink } from '../board/link'
 import { type AnswerCall, addressParts, readAdminKey, requestText } from '../lib/admin'
 import { type PairingPlan, type SlotView, SlotsFull, ownerSlots, planPairing, readOwner, withRelayerOps } from '../lib/admin-chain'
-import { applyEverywhere } from '../lib/admin-apply'
+import { applyEverywhere, firstAdminOf } from '../lib/admin-apply'
 import { ctxFor, short } from '../lib/chain'
 import { persist } from '../lib/platform'
 import { enabledChains } from '../lib/chains'
@@ -116,9 +116,21 @@ export function ChooseAdminDevice() {
 
 export function ReadAdminKey() {
   const { env } = useApp()
-  const [read, setRead] = useState<{ firstAdmin: KeyRef; owner: Hex; adminSeed?: Hex } | null>(null)
+  const [read, setRead] = useState<{ firstAdmin: KeyRef; owner: Hex; adminSeed?: Hex; moved?: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+
+  /** The board's key, or the owner it became the admin key of (#14): that owner's first admin key,
+   * which its address follows from, comes from the relayer, checked here. */
+  async function fromBoard(r: BoardRead) {
+    setError(null)
+    if (!r.adopted) return setRead({ firstAdmin: r.firstAdmin, owner: r.owner })
+    try {
+      setRead({ firstAdmin: await firstAdminOf(env.db, r.adopted.owner), owner: getAddress(r.adopted.owner), moved: r.adopted.number })
+    } catch (e) {
+      setError(short(e))
+    }
+  }
 
   function onText(text: string): boolean {
     if (!/^ur:winterlock-admin-key\//i.test(text.trim())) throw new Error('That isn’t the admin app’s setup code.')
@@ -146,7 +158,12 @@ export function ReadAdminKey() {
 
   return (
     <Screen title={device === 'browser' ? 'Your admin key' : 'Read your admin key'} back="/setup" testid="setup-key">
-      {!read && device === 'board' && <BoardKey onRead={setRead} />}
+      {!read && device === 'board' && (
+        <>
+          <BoardKey onRead={fromBoard} />
+          <ErrorLine error={error} />
+        </>
+      )}
       {!read && device === 'browser' && <BrowserKey onRead={setRead} />}
       {!read && device === 'phone' ? (
         <>
@@ -160,10 +177,19 @@ export function ReadAdminKey() {
         <>
           <Panel title="Your owner" tone="ok" testid="owner-read">
             <OwnerAddress address={read.owner} />
+            {read.moved !== undefined && (
+              <p data-testid="owner-moved">
+                The board became this owner’s admin key with operation {read.moved}: it signs for this owner only.
+              </p>
+            )}
             <p>
               <strong>Write down the first 8 and the last 8 characters</strong> in bold.{device === 'browser' ? '' : ` The ${device === 'board' ? 'board' : 'phone'} shows the same.`} When your Safe’s other owners add your owner, compare these 16 characters with the address their wallet shows.
             </p>
-            <p class="muted small">The same address on every chain: it follows from your words alone.</p>
+            <p class="muted small">
+              {read.moved !== undefined
+                ? 'The same address on every chain: it follows from your owner’s first admin key, not from the board’s words.'
+                : 'The same address on every chain: it follows from your words alone.'}
+            </p>
           </Panel>
           <div class="actions">
             <button type="button" data-testid="key-next" onClick={next}>
@@ -354,9 +380,18 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
   )
 }
 
+/** What the board's admin key reading gives: its own key and the owner that key makes, and the
+ * owner it became the admin key of, if any (#14: STATUS's `adopted`). */
+export interface BoardRead {
+  firstAdmin: KeyRef
+  owner: Hex
+  adopted: { owner: Address; number: number } | null
+}
+
 /** The board as the admin device: connected, set up or recovered with 12 words if blank, unlocked;
- * then its admin key, read as the phone's setup code is. */
-function BoardKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex }): void }) {
+ * then its admin key, read as the phone's setup code is. `fresh`: for a move of the admin key to
+ * it, set up with new words only. */
+export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean }) {
   const s = useLink()
   const act = useAction()
   const st = s.phase === 'connected' ? s.status : null
@@ -372,9 +407,10 @@ function BoardKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex }): void }
 
   async function readKey() {
     const r = await act.run(async () => {
-      const k = await readAdminKey(await link.need().adminInfo())
+      const c = link.need()
+      const k = await readAdminKey(await c.adminInfo())
       if (!k.ownerMatches) throw new Error('The owner the board names doesn’t follow from its admin key: don’t use it.')
-      return { firstAdmin: { verifier: k.verifier, key: k.key }, owner: getAddress(k.owner) }
+      return { firstAdmin: { verifier: k.verifier, key: k.key }, owner: getAddress(k.owner) as Hex, adopted: (await c.status()).adopted }
     })
     if (r) props.onRead(r)
   }
@@ -425,7 +461,12 @@ function BoardKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex }): void }
   return (
     <Panel title="Your board" testid="board-admin-state" tone={old || (st.state === 'unlocked' && !st.admin) || st.state === 'damaged' ? 'warn' : 'plain'}>
       {old && <p data-testid="board-old">This board runs firmware {st.version}, which can’t be an admin device. Update it to 0.2.0 or newer.</p>}
-      {!old && st.state === 'blank' && <p>A new or erased board. Set it up as your admin device to make 12 new words, or recover your 12 words on it.</p>}
+      {!old && st.state === 'blank' &&
+        (props.fresh ? (
+          <p>A new or erased board. Set it up: it makes 12 new words, and the key they give becomes your admin key.</p>
+        ) : (
+          <p>A new or erased board. Set it up as your admin device to make 12 new words, or recover your 12 words on it.</p>
+        ))}
       {!old && st.state === 'locked' && <p data-testid="enter-pin">Enter your PIN on the board: left and right change the digit, both held take it.</p>}
       {!old && st.state === 'damaged' && !st.admin && st.key && (
         <p data-testid="board-earlier-member">
@@ -450,9 +491,11 @@ function BoardKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex }): void }
               <button type="button" data-testid="board-setup" onClick={() => begin('setup')}>
                 Set it up as my admin device
               </button>
-              <button type="button" class="secondary" data-testid="board-recover" onClick={() => begin('recover')}>
-                Recover my 12 words on it
-              </button>
+              {!props.fresh && (
+                <button type="button" class="secondary" data-testid="board-recover" onClick={() => begin('recover')}>
+                  Recover my 12 words on it
+                </button>
+              )}
             </>
           )}
           {!old && st.state === 'unlocked' && st.admin && act.error && (

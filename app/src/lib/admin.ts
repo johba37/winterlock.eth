@@ -7,7 +7,7 @@
 // a phone keeps nothing between sessions, so the app keeps the owner's list of operations (db.ts,
 // ops) and asks for each number once.
 
-import { getAddress } from 'viem'
+import { getAddress, hexToBytes } from 'viem'
 import type * as AdminWasm from '../wasm/admin.js'
 import type { Hex, KeyRef, OpRecord } from './db'
 
@@ -39,6 +39,8 @@ export interface AnswerRead {
   signer: { verifier: Hex; key: Hex; isFirstAdminKey: boolean }
   signature: { bytes: number; valid: boolean }
   newKeySignature: null | 'missing' | { bytes: number; valid: boolean }
+  /** an update's half signed by its new key alone (a device's answer to `asNewKeyRequest`) */
+  signerIsNewKey?: boolean
 }
 
 /** The call that applies an answer whose signatures hold. */
@@ -66,6 +68,40 @@ export async function requestText(owner: Hex, number: number, op: OpRecord['op']
     case 'update':
       return a.makeRequest(owner, String(number), 'update', 0, op.key.verifier, op.key.key, op.reset)
   }
+}
+
+/** The request's text for the device that becomes the owner's admin key (#14): an update to its
+ * own key at `number`, which it signs as the new key (core admin::Ask::AsNewKey). */
+export async function asNewKeyRequest(owner: Hex, number: number, reset: boolean): Promise<string> {
+  return (await adminWasm()).makeRequest(owner, String(number), 'as-new-key', 0, '', '', reset)
+}
+
+/** The new key's half of an update, read and checked: for this owner, number and reset, an update
+ * to `key`, signed by that key itself. */
+export async function newKeyHalf(half: Uint8Array, owner: Hex, number: number, key: KeyRef, reset: boolean): Promise<void> {
+  const read: AnswerRead = JSON.parse((await adminWasm()).describeAnswer(half))
+  if (read.owner.toLowerCase() !== owner.toLowerCase()) throw new Error('The device signed an update of another owner.')
+  if (read.number !== String(number)) throw new Error(`The device signed operation ${read.number}, not ${number}.`)
+  const sameKey = read.op.key?.toLowerCase() === key.key.toLowerCase() && read.op.verifier?.toLowerCase() === key.verifier.toLowerCase()
+  if (read.op.kind !== 'update' || !sameKey || read.op.reset !== reset) throw new Error('The device signed another operation than the move of your admin key to it.')
+  if (!read.signerIsNewKey || !read.signature.valid) throw new Error('The device’s signature as the new admin key doesn’t hold.')
+}
+
+/** The update joined from its halves: the current admin key's and the new key's, each an answer's
+ * bytes; checked as one answer with both signatures. */
+export async function joinHalves(current: Uint8Array, half: Uint8Array): Promise<{ read: AnswerRead; call: AnswerCall }> {
+  const a = await adminWasm()
+  const j: { answer: Hex } = JSON.parse(a.joinUpdate(current, half))
+  const bytes = hexToBytes(j.answer)
+  const read: AnswerRead = JSON.parse(a.describeAnswer(bytes))
+  const nk = read.newKeySignature
+  if (!read.signature.valid || !nk || nk === 'missing' || !nk.valid) throw new Error('The two signatures of the update don’t both hold.')
+  return { read, call: JSON.parse(a.answerCall(bytes)) }
+}
+
+/** The owner whose address follows from `first`, its first admin key. */
+export async function ownerOf(first: KeyRef): Promise<Hex> {
+  return getAddress((await adminWasm()).ownerOf(first.verifier, first.key)) as Hex
 }
 
 /** Whether an answer is for this operation: the same owner, number and operation. */
@@ -106,6 +142,11 @@ export class AnswerReader {
 
   read(): AnswerRead {
     return JSON.parse(this.inner.result())
+  }
+
+  /** The answer's bytes, as a board's answer is (`newKeyHalf`, `joinHalves`). */
+  bytes(): Uint8Array {
+    return this.inner.bytes()
   }
 
   call(): AnswerCall {
