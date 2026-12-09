@@ -80,13 +80,20 @@ export interface RelayerOp {
 }
 
 /** GET /admin-operations/{owner}: the operations of this owner that browsers handed in. */
-export const relayerOps = (url: string, owner: Address) => call<{ owner: Address; operations: RelayerOp[] }>(url, `/admin-operations/${owner}`)
+/** GET /admin-operations/{owner}: the owner's list, and its first admin key once a setup or a
+ * hand-in named it (#14): unchecked, as the relayer says it (`firstAdminOf` checks it). */
+export const relayerOps = (url: string, owner: Address) =>
+  call<{ owner: Address; firstAdmin?: { verifier: Address; key: Hex }; operations: RelayerOp[] }>(url, `/admin-operations/${owner}`)
 
 /** POST /admin-operations: an answer, handed in as soon as the browser has it. 409: another
  * operation holds that number there. */
 export const handInOps = (url: string, req: { chainId: number; firstAdmin: { verifier: Address; key: Hex }; operations: { number: number; call: Hex }[] }) =>
   call<{ owner: Address; operations: RelayerOp[] }>(url, '/admin-operations', req)
 export const setupStatus = (url: string, id: Hex) => call<SetupView>(url, `/setup/${id}`)
+/** POST /admin-operations/apply (#39): the owner's handed-in operations that the chain hasn't
+ * applied, sent now at the relayer's cost; the owner's next transaction through it pays it back.
+ * A setup without a Safe: `setupStatus` follows it. */
+export const askApply = (url: string, req: { chainId: number; owner: Address }) => call<SetupView>(url, '/admin-operations/apply', req)
 
 /** GET /: the chains served, the account refunds go to, the fee, the setup terms. */
 export interface RelayerTerms {

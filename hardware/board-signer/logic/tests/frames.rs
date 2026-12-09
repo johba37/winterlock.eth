@@ -27,8 +27,8 @@ fn frames_match_the_python_client() {
         assert_eq!(enc, b(&f["frame"]));
     }
     // the requests the Python client builds parse on the board as what was asked: SETUP and
-    // RECOVER with the role byte 1, ADMIN_INFO, and ADMIN_SIGN with a request's CBOR as the Python
-    // vectors encode it, parsed by the core as the fields asked
+    // RECOVER with the role byte 1, ADMIN_INFO, and ADMIN_SIGN and ADMIN_NEW_KEY with a request's
+    // CBOR as the Python vectors encode it, parsed by the core as the fields asked
     use winterlock_core::admin::{Ask, KeyRef, Op};
     for r in v["requests"].as_array().unwrap() {
         let mut d = Deframer::new();
@@ -44,6 +44,11 @@ fn frames_match_the_python_client() {
                 let key = KeyRef { verifier: b(&args["verifier"]).try_into().unwrap(), key: b(&args["key"]).try_into().unwrap() };
                 let slot = args["slot"].as_u64().unwrap() as u8;
                 assert_eq!((q.owner.to_vec(), q.number, q.ask), (b(&args["owner"]), args["number"].as_u64().unwrap(), Ask::Op(Op::Set { slot, key })));
+                assert_eq!(q.to_cbor(), b(&args["cbor"]), "the core writes the same CBOR");
+            }
+            ("adminNewKey", Request::AdminSign(q)) => {
+                let reset = args["reset"].as_bool().unwrap();
+                assert_eq!((q.owner.to_vec(), q.number, q.ask), (b(&args["owner"]), args["number"].as_u64().unwrap(), Ask::AsNewKey { reset }));
                 assert_eq!(q.to_cbor(), b(&args["cbor"]), "the core writes the same CBOR");
             }
             (n, q) => panic!("{n} parsed as {q:?}"),

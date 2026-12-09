@@ -4,7 +4,10 @@
 //
 // The board is AdminOwner's admin device: ADMIN_INFO and ADMIN_SIGN carry the same CBOR as the
 // admin phone's codes (core admin::AdminKeyInfo, Request, Response). SETUP and RECOVER take the
-// role as a last byte, always 1 (admin device). A board that firmware 0.2.0 or older set up as a
+// role as a last byte, always 1 (admin device). Since STATUS level 4, ADMIN_NEW_KEY carries a
+// request whose ask is an update as the new key (core admin::Ask::AsNewKey): the board signs the
+// update of another owner's admin key to its own key, and from then on serves that owner only
+// (STATUS's `adopted`). A board that firmware 0.2.0 or older set up as a
 // member's signer (24 words) reports damaged storage with its member key and the admin flag clear,
 // refuses every request and only erases; the member's requests (GAS_KEY, TREES, ENROL, SIGN) are
 // gone with STATUS level 3.
@@ -83,6 +86,8 @@ const ADMIN_ROLE = 1
 
 /** The first STATUS level with the admin device's messages (firmware 0.2.0). */
 export const ADMIN_LEVEL = 2
+/** The first STATUS level with ADMIN_NEW_KEY and the adopted owner in STATUS. */
+export const NEW_KEY_LEVEL = 4
 
 export interface BoardStatus {
   /** the level: 1 up to firmware 0.1.8, 2 for 0.2.0 (the admin device's messages), 3 since (admin
@@ -102,6 +107,11 @@ export interface BoardStatus {
   storageUsed: number
   storageSize: number
   statelessSignatures: number
+  /** The owner the board adopted (level 4): it signed the update of that owner's admin key to its
+   * own key, as the new key, under `number`, and serves that owner only from then on. Its admin key
+   * is that owner's only once the update is applied on a chain (the owner's admin key word holds
+   * the board's key); `owner` above stays the one the board's key makes. null if none. */
+  adopted: { owner: Address; number: number } | null
 }
 
 export interface Identity {
@@ -130,6 +140,13 @@ export function parseStatus(p: Uint8Array): BoardStatus {
   const owner = r.take(20)
   // a member's board's key trees (2): always 0 since level 3
   r.u16()
+  const [storageUsed, storageSize, statelessSignatures] = [r.u32(), r.u32(), r.u32()]
+  // level 4: the adopted owner and its update's number, zeros if none
+  let adopted: BoardStatus['adopted'] = null
+  if (protocol >= NEW_KEY_LEVEL) {
+    const [o, n] = [r.take(20), r.u32()]
+    if (flags & 8) adopted = { owner: getAddress(hex(o)), number: n }
+  }
   const s: BoardStatus = {
     protocol,
     version,
@@ -140,9 +157,10 @@ export function parseStatus(p: Uint8Array): BoardStatus {
     admin: (flags & 4) !== 0,
     key: isZero(mk) ? null : hex(mk),
     owner: isZero(owner) ? null : getAddress(hex(owner)),
-    storageUsed: r.u32(),
-    storageSize: r.u32(),
-    statelessSignatures: r.u32(),
+    storageUsed,
+    storageSize,
+    statelessSignatures,
+    adopted,
   }
   r.end()
   return s
@@ -394,6 +412,15 @@ export class BoardClient {
    * the response's CBOR (admin::Response). */
   async adminSign(request: Uint8Array, w: Waiting = {}): Promise<Uint8Array> {
     return parseSized((await this.request(T.ADMIN_SIGN, adminSignPayload(request), T.A_ADMIN_SIGNED, w)).payload)
+  }
+
+  /** An update as the new key (level 4): `request` is an admin request's CBOR whose ask is
+   * AsNewKey. The board shows it, the member confirms, and the answer is the board's half of the
+   * update, signed by its key as the new key (ADMIN_SIGNED, core admin::Response). Join it with the
+   * current admin key's half (core admin::join_update) for the call. Before level 4 the board
+   * refuses the type as unknown. */
+  async adminNewKey(request: Uint8Array, w: Waiting = {}): Promise<Uint8Array> {
+    return parseSized((await this.request(T.ADMIN_NEW_KEY, adminSignPayload(request), T.A_ADMIN_SIGNED, w)).payload)
   }
 
   /** Cancels the request the board is working on, if any. */

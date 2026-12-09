@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Board firmware 0.2.0: put the signer on your board · Winterlock</title>
+<title>Board firmware 0.3.0: put the signer on your board · Winterlock</title>
 <meta name="description" content="Write the firmware of Winterlock's board, an ESP32 that holds your keys and shows what it signs, from your browser over USB. Reproducible images, their SHA-256s, and what an update keeps.">
-<meta property="og:title" content="Winterlock board firmware 0.2.0">
+<meta property="og:title" content="Winterlock board firmware 0.3.0">
 <meta property="og:description" content="Write the board's firmware from your browser over USB. The images are reproducible: the same commit and tools give the same bytes.">
 <meta name="color-scheme" content="light dark">
 <script>document.documentElement.classList.add("js")</script>
@@ -196,7 +196,7 @@ footer a { color: var(--slate); }
 <main class="wrap">
   <header class="page-head">
     <div>
-      <p class="kicker">Board firmware 0.2.0</p>
+      <p class="kicker">Board firmware 0.3.0</p>
       <div class="trackrule" aria-hidden="true"></div>
       <h1>Put the signer on your board</h1>
       <p class="lede">Winterlock's board is an ESP32 with a small screen and two buttons. It holds your keys and shows what it signs before you confirm. This page writes its firmware from your browser, over USB.</p>
@@ -219,7 +219,8 @@ footer a { color: var(--slate); }
           <label class="choice"><input type="radio" name="buttons" value="push" checked><span>Push buttons<small>wired to GND</small></span></label>
           <label class="choice"><input type="radio" name="buttons" value="touch"><span>Touch modules<small>high while touched</small></span></label>
         </fieldset>
-        <button class="go" id="go" type="button" disabled>Connect and write 0.2.0</button>
+        <p>If the board is connected in the Winterlock extension, close the extension's side panel first: it keeps the board's port while it's open.</p>
+        <button class="go" id="go" type="button" disabled>Connect and write 0.3.0</button>
         <p class="state" id="state" aria-live="polite"></p>
         <progress id="bar" max="100" value="0" hidden></progress>
         <details><summary>What the flasher said</summary><pre id="log"></pre></details>
@@ -230,7 +231,7 @@ footer a { color: var(--slate); }
         <ul class="notlist">
           <li><b>Chrome, Edge or Brave, on a computer.</b> Other browsers, and phones, can't reach serial ports.</li>
           <li><b>A cable that carries data.</b> Some USB cables carry power only: then no port shows up in the list.</li>
-          <li><b>Nothing else on the port.</b> Close the Winterlock extension's board window and any serial monitor.</li>
+          <li><b>Nothing else on the port.</b> Close the Winterlock extension's side panel and any serial monitor.</li>
           <li><b>The right buttons.</b> Not sure? Push buttons click, touch modules don't. With the wrong image the buttons don't work, or work the wrong way round: write the other image before you use the board.</li>
           <li><b>If the board doesn't answer,</b> hold BOOT, press and release EN (or RST), release BOOT, and try again.</li>
         </ul>
@@ -242,13 +243,14 @@ footer a { color: var(--slate); }
     <h2 id="h-keeps">What an update keeps</h2>
     <div class="cols">
       <div>
-        <p>The firmware fills the first 385 KB of the board's flash. What the board stores begins after the first megabyte, and writing the firmware doesn't touch it. Whether the board still signs after the update depends on the version it had:</p>
+        <p>The firmware fills the first 311 KB of the board's flash. What the board stores begins after the first megabyte, and writing the firmware doesn't touch it. Whether the board still signs after the update depends on the version it had:</p>
       </div>
       <ul class="notlist">
-        <li><b>From 0.1.8:</b> it works as before, with the same keys and owner.</li>
-        <li><b>From 0.1.7 or older:</b> after the PIN, the board shows "Older firmware" and signs nothing, because the same words now give another owner (from 0.1.4 or older, other keys too). Hold both buttons to erase it. Then, in the app, forget the board, add it again and recover it from its 24 words. Safes that the earlier owner joined need the new one added.</li>
-        <li><b>A blank board:</b> set it up in the app.</li>
-        <li><b>New in 0.2.0:</b> a board can be set up as the admin device of AdminOwner, the next owner contract: it holds the 12 words of the admin key and signs only operations that change keys, one for each number. A board set up as a member works as before.</li>
+        <li><b>From 0.2.0, set up as an admin device:</b> it works as before, with the same 12 words, PIN and owner, and its record of signed operations.</li>
+        <li><b>Set up as a member's signer</b> (24 words, 0.2.0 or older): after the update the board shows "Earlier setup" and signs nothing, since the owner it signed for is retired. Erase it on the board, then set it up in the extension as an admin device, with 12 words.</li>
+        <li><b>A blank board:</b> set it up in the extension.</li>
+        <li><b>New in 0.3.0:</b> the board can become an owner's admin key in place of another: it signs the update to its own key as the new key, then serves that owner only. This is how the extension moves an admin key from the browser to the board. And an erase that a power cut interrupts is finished at the next start, so nothing of the old record stays in the flash.</li>
+        <li><b>Use extension 0.2.0 or later:</b> extension 0.1.0 can't read a board on 0.3.0.</li>
       </ul>
     </div>
   </section>
@@ -263,7 +265,7 @@ footer a { color: var(--slate); }
 espup install --targets esp32 --toolchain-version 1.97.0.0 --crosstool-toolchain-version 16.1.0_20260609
 git clone https://github.com/winterlock-eth/winterlock
 cd winterlock
-hardware/board-signer/firmware/build-release.sh board-v0.2.0 ../board-images
+hardware/board-signer/firmware/build-release.sh board-v0.3.0 ../board-images
 cat ../board-images/SHA256SUMS</code></pre>
         <button class="copy" type="button" data-c="c1">Copy commands</button> <span class="note" id="m-c1" aria-live="polite"></span>
         <p class="note">The last command prints the two SHA-256s that this page checks before it writes. The script and the reasons for each of its steps are in <code>hardware/board-signer/firmware/build-release.sh</code>.</p>
@@ -271,7 +273,7 @@ cat ../board-images/SHA256SUMS</code></pre>
       <div>
         <h3>Write it without this page</h3>
         <p class="note">With espflash, at address 0x0:</p>
-        <pre id="c2"><code>espflash write-bin 0x0 winterlock-board-0.2.0.bin</code></pre>
+        <pre id="c2"><code>espflash write-bin 0x0 winterlock-board-0.3.0.bin</code></pre>
         <button class="copy" type="button" data-c="c2">Copy command</button> <span class="note" id="m-c2" aria-live="polite"></span>
         <h3>The flasher</h3>
         <p class="note">This page writes with <a href="https://github.com/espressif/esptool-js">esptool-js</a> 0.7.1, Espressif's flasher for the browser (Apache License 2.0, <a href="esptool-js-LICENSE.txt">its license</a>), served from this site next to the images. After writing, it compares the board's flash with the image.</p>

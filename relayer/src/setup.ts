@@ -71,6 +71,9 @@ export async function setup(r: Relayer, body: unknown, now = Date.now()): Promis
   const same = mine.find((x) => x.data.toLowerCase().includes(enroll.slice(2).toLowerCase()))
   if (same) return same
   if (mine.some((x) => x.status === 'waiting' || x.status === 'sent')) throw new Refused('a setup for this owner and Safe is on its way: wait until it is included', 409)
+  // the owner's operations sent alone (apply-ops.ts): this setup's would clash with them on the chain
+  if (r.store.setupsOfOwnerInFlight(c.id, owner).some((x) => isAddressEqual(x.safe, zeroAddress)))
+    throw new Refused('this owner’s admin operations are on their way here: wait until they are included', 409)
   if (r.store.setupsSince(now - DAY_MS) >= terms.perDay) throw new Refused('this relayer has paid for as many setups today as it does: try again tomorrow', 429)
   if (r.store.setupsOfSafeSince(c.id, safe, now - DAY_MS) >= terms.perSafePerDay) throw new Refused(`this relayer pays for ${terms.perSafePerDay} setups a day for one Safe: try again tomorrow`, 429)
 
@@ -140,6 +143,7 @@ export async function setup(r: Relayer, body: unknown, now = Date.now()): Promis
   // it holds keeping its operation
   for (const [i, call] of operations.entries()) r.store.putAdminOp({ owner, number: counter + i + 1, call, chain: c.id }, now)
 
+  r.store.putFirstAdmin(owner, first)
   const id = setupId(c.id, data)
   const again = r.store.getSetup(id)
   if (again && again.status !== 'refused') return again

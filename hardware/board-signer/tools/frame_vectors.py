@@ -52,6 +52,13 @@ def admin_request_cbor(owner: bytes, number: int, slot: int, verifier: bytes, ke
     return cbor_head(5, 4) + u(1, 1) + bs(2, owner) + u(3, number) + cbor_head(0, 4) + op
 
 
+def admin_new_key_cbor(owner: bytes, number: int, reset: bool) -> bytes:
+    """core admin::Request for an update as the new key: {1: 1, 2: owner, 3: number, 4: {1: 3, 5: reset}}"""
+    u = lambda k, v: cbor_head(0, k) + cbor_head(0, v)  # noqa: E731
+    op = cbor_head(5, 2) + u(1, 3) + cbor_head(0, 5) + (b"\xf5" if reset else b"\xf4")
+    return cbor_head(5, 4) + u(1, 1) + cbor_head(0, 2) + cbor_head(2, len(owner)) + owner + u(3, number) + cbor_head(0, 4) + op
+
+
 def fake_link():
     """A Board whose sends are kept, not written: the payloads the client builds"""
     class Link:
@@ -92,6 +99,7 @@ def main():
         (bc.A_ADMIN_SIGNED, 300, det("signed", 4802)),
         (bc.A_ADMIN_INFO, 301, det("info", 89)),
         (bc.ADMIN_SIGN, 302, det("max", bc.MAX_PAYLOAD)),
+        (bc.ADMIN_NEW_KEY, 303, det("new key", 40)),
     ]:
         frames.append({"type": ty, "id": ident, "payload": h(payload), "frame": h(bc.encode(ty, ident, payload))})
     v["frames"] = frames
@@ -110,6 +118,9 @@ def main():
     b.admin_sign(cbor)
     requests.append(dict(name="adminSign", args={"owner": h(owner_a), "number": 300, "slot": 1, "verifier": h(verifier),
                                                  "key": h(dkey), "cbor": h(cbor)}))
+    cbor = admin_new_key_cbor(owner_a, 301, True)
+    b.admin_new_key(cbor)
+    requests.append(dict(name="adminNewKey", args={"owner": h(owner_a), "number": 301, "reset": True, "cbor": h(cbor)}))
     for r, raw in zip(requests, b.link.sent):
         d = bc.Deframer()
         d.push(raw)
@@ -120,8 +131,9 @@ def main():
     # --- answers, as the client parses them ---
     key, owner = det("admin key", 32), det("owner", 20)
     version = b"0.2.0 WINTERLOCK-TEST-HOOKS"
-    status = (bytes([3, len(version)]) + version + bytes([2, 1, 5]) + key + owner
-              + struct.pack(">HIII", 0, 123456, 3080192, 5))
+    # level 4, an admin device (flag 4) with test hooks (1) that adopted another owner (8) by its update number 77
+    status = (bytes([4, len(version)]) + version + bytes([2, 1, 13]) + key + owner
+              + struct.pack(">HIII", 0, 123456, 3080192, 5) + det("adopted owner", 20) + struct.pack(">I", 77))
     st = bc.Board.parse_status(status)
     identity = key + owner + bytes([1])
     idn = bc.Board.parse_identity(bc.Frame(1, bc.A_IDENTITY, 1, identity))

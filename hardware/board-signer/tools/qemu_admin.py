@@ -4,7 +4,12 @@ a setup with 12 words, its home and menu; an erase; a recovery from the fixed wo
 (written from the core's admin module), whose key, owner and ADMIN_INFO must be the vectors'; an admin operation
 confirmed on the board, whose response must be the vectors' byte for byte (the phone's answer for the same request);
 QEMU killed and started again from the same flash image: another operation under the same number refused, the same
-one signed again with the same bytes, the next number signed.
+one signed again with the same bytes, the next number signed. Then the board as another owner's admin key
+(ADMIN_NEW_KEY): the recovered board, which has signed for its own owner, refuses it; erased and set up with new words,
+it signs the update of the vectors' owner's admin key to its own key, as the new key; QEMU killed and started again:
+it unlocks as before, reports the adoption, refuses its setup owner and signs the adopted owner's next number. Its two
+answers go to OUT_DIR/new-key.json, for app/test/board-new-key.test.ts (QEMU_NEW_KEY=), which joins the first with the
+current admin key's half and sends both to AdminOwner on a local chain.
 
 Needs Espressif's QEMU (QEMU=...) and the test image (firmware built with --features test-hooks, merged and padded to
 4 MB with the partition table); runs with the Python signer's virtualenv, as qemu_flows.py does.
@@ -21,7 +26,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 from board_client import BoardError  # noqa: E402
-from qemu_flows import PIN, Qemu, confirm, key_line, pin_keys, recover, setup  # noqa: E402
+from frame_vectors import admin_new_key_cbor  # noqa: E402
+from qemu_flows import PIN, Qemu, confirm, key_line, op, pin_keys, recover, setup  # noqa: E402
 
 VECTORS = os.path.join(os.path.dirname(HERE), "logic", "tests", "vectors", "admin.json")
 
@@ -31,6 +37,24 @@ def sign(b, cbor: bytes, timeout=120):
     pages, s = confirm(b, rid)
     resp = b.parse_admin_signed(b.wait(rid, timeout))
     return pages, resp
+
+
+def new_key(b, cbor: bytes, timeout=120):
+    """ADMIN_NEW_KEY for an update as the new key, confirmed on the board: (pages, the board's half)"""
+    rid = b.admin_new_key(cbor)
+    pages, s = confirm(b, rid)
+    resp = b.parse_admin_signed(b.wait(rid, timeout))
+    b.press("R")
+    return pages, resp
+
+
+def refused_new_key(b, cbor: bytes):
+    try:
+        b.wait(b.admin_new_key(cbor), 60)
+        raise AssertionError("signed as the new key")
+    except BoardError as err:
+        b.press("R")
+        return err
 
 
 def main():
@@ -45,7 +69,7 @@ def main():
     # --- a setup as the admin device: 12 words ---
     q = Qemu(flash, out, "1-setup")
     st = q.board.wait_booted(120)
-    assert st["protocol"] == 3, st
+    assert st["protocol"] == 4, st
     key_line("booted:", st["version"], "level", st["protocol"], "state", st["state"])
     words, ident, s = setup(q, os.urandom(32))
     assert len(words) == 12
@@ -121,6 +145,67 @@ def main():
     key_line("the same operation again: the same bytes; number 2: the core's bytes;",
              f"2 operations recorded; storage used {st['storage_used']} of {st['storage_size']}")
     q.kill()
+
+    # --- the board as another owner's admin key: ADMIN_NEW_KEY ---
+    # the current admin key is the vectors' (in the browser, in the app's test); its owner gets the board's key
+    owner = bytes.fromhex(v["owner"])
+    q = Qemu(flash, out, "4-new-key")
+    q.board.wait_booted(120)
+    s = q.board.press(pin_keys(PIN))
+    assert s[0] == "Winterlock", s
+    # this board has signed for its own owner (the vectors' words): never another's admin key
+    err = refused_new_key(q.board, admin_new_key_cbor(bytes([0xC4]) * 20, 1, False))
+    assert "signed for its own owner" in str(err), err
+    key_line("a board that signed for its own owner, asked to become another's admin key:", err)
+    # erased, and set up with new words
+    s = q.board.press("RRB")
+    assert s[0] == "Erase board?", s
+    s = q.board.press("B")
+    assert s[0] == "Erased", s
+    q.board.press("R")
+    words, ident, s = setup(q, os.urandom(32))
+    s = q.board.press("RR")
+    assert s[0] == "Winterlock", s
+    assert ident["owner"] != owner
+    t1 = time.time()
+    pages, half = new_key(q.board, admin_new_key_cbor(owner, 1, False))
+    titles = [p[0].split(" [")[0].split("  ")[0].strip() for p in pages]
+    assert [t.startswith(w) for t, w in zip(titles, ("New admin key", "This board", "Slots stay", "Sign it?"))] == [True] * 4 \
+        and len(pages) == 4, pages
+    key_line(f"ADMIN_NEW_KEY for the vectors' owner, number 1: {len(pages)} pages, signed in {time.time() - t1:.0f} s")
+    for p in pages:
+        key_line("  page:", " | ".join(x.strip() for x in p))
+    st = q.board.status()
+    assert st["protocol"] == 4 and st["adopted"] and st["adopted_owner"] == owner and st["adopted_number"] == 1, st
+    assert st["owner"] == ident["owner"] and st["stateless_signatures"] == 1, st
+    key_line("STATUS: adopted owner", owner.hex(), "number 1; its own owner field stays", ident["owner"].hex())
+    q.kill()
+
+    # --- a restart: it unlocks as before, and serves the adopted owner only ---
+    q = Qemu(flash, out, "5-adopted")
+    st = q.board.wait_booted(120)
+    assert st["adopted"] and st["adopted_owner"] == owner, st
+    s = q.board.press(pin_keys(PIN))
+    assert s[0] == "Winterlock", s
+    try:
+        q.board.wait(q.board.admin_sign(op(ident["owner"], 1, 0x44)), 60)
+        raise AssertionError("signed for its setup owner")
+    except BoardError as err:
+        assert "another owner" in str(err), err
+        q.board.press("R")
+        key_line("after a restart: unlocked as before; its setup owner's request:", err)
+    _, nxt = sign(q.board, op(owner, 2, 0x44))
+    q.board.press("R")
+    # with the owner's next number in its log, the same adoption isn't a re-send after a cut: refused
+    err = refused_new_key(q.board, admin_new_key_cbor(owner, 1, False))
+    assert "already became another owner's admin key" in str(err), err
+    key_line("the adopted owner's number 2 (slot 1 gets a key): signed; then the same adoption again:", err)
+    q.kill()
+    with open(os.path.join(out, "new-key.json"), "w") as f:
+        json.dump({"note": "qemu_admin.py: the board's answers as another owner's admin key, for app/test/board-new-key.test.ts",
+                   "owner": owner.hex(), "boardKey": ident["key"].hex(), "half": half.hex(), "next": nxt.hex(),
+                   "nextKey": "44" * 32}, f, indent=1)
+    key_line("wrote", os.path.join(out, "new-key.json"))
     key_line(f"all QEMU admin flows passed in {time.time() - t0:.0f} s")
 
 

@@ -2,7 +2,7 @@
 // (hardware/board-signer/tools/frame_vectors.py writes them from board_client.py).
 
 import { readFileSync } from 'node:fs'
-import { toHex } from 'viem'
+import { getAddress, toHex } from 'viem'
 import { describe, expect, it } from 'vitest'
 import { adminSignPayload, parseError, parseIdentity, parseSized, parseStatus, setupPayload } from '../src/board/client'
 import { Deframer, crc16, crc32, encode } from '../src/board/frame'
@@ -40,6 +40,7 @@ describe('board frames (the Python client’s vectors)', () => {
       recover: () => Uint8Array.of(1),
       adminInfo: () => new Uint8Array(),
       adminSign: (a) => adminSignPayload(b(a.cbor)),
+      adminNewKey: (a) => adminSignPayload(b(a.cbor)),
     }
     expect(v.requests.map((r: any) => r.name).sort()).toEqual(Object.keys(made).sort())
     for (const r of v.requests) {
@@ -66,7 +67,9 @@ describe('board frames (the Python client’s vectors)', () => {
       storageUsed: ps.storage_used,
       storageSize: ps.storage_size,
       statelessSignatures: ps.stateless_signatures,
+      adopted: ps.adopted ? { owner: getAddress(`0x${ps.adopted_owner}`), number: ps.adopted_number } : null,
     })
+    expect(s.adopted).not.toBeNull()
     const id = parseIdentity(b(a.identity.payload))
     expect([id.key.slice(2), id.owner.slice(2).toLowerCase(), id.recovered]).toEqual([a.identity.parsed.key, a.identity.parsed.owner, a.identity.parsed.recovered])
     expect(parseError(b(a.error.payload))).toEqual({ code: a.error.code, text: a.error.text })

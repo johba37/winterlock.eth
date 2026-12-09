@@ -6,6 +6,9 @@
 //   operation 2 (slot 2), and joins a Safe with the first one's operation 1 from the relayer.
 // - Two browsers at the same moment both ask for operation 1; the second to hand its answer in is
 //   told so, pairs again as operation 2, and both join one Safe.
+// - One browser takes the other's key out of its slot (#39): the relayer sends the operation at
+//   once, the emptied browser shows it is removed, and its Safe screen signs nothing.
+// - All three slots full: a fourth browser replaces the key in slot 2, sent at once the same way.
 // Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com) and the relayer's
@@ -18,6 +21,7 @@ import { LocalChain, useLocalRpc } from './local'
 import { TestRelayer, haveRelayerBuild } from './relayer'
 
 const FORK = process.env.E2E_FORK_URL
+const SEPOLIA = 11155111
 
 test.describe('AdminOwner: two browsers, one admin key', () => {
   const chain = new LocalChain()
@@ -121,5 +125,89 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     const safe = await chain.createSafe([owner], 29n)
     await join(p2, baseURL!, safe)
     await join(p1, baseURL!, safe)
+  })
+
+  test('one browser takes the other’s key out: sent at once, and the other signs nothing (#39)', async ({ browser, baseURL }) => {
+    test.setTimeout(600_000)
+    const p1 = await fresh(browser, baseURL!)
+    const { words, owner } = await newWords(p1, baseURL!)
+    await toPairing(p1, 1, 1)
+    await signHere(p1)
+    const p2 = await fresh(browser, baseURL!)
+    expect(await haveWords(p2, baseURL!, words)).toBe(owner)
+    await toPairing(p2, 2, 2)
+    await signHere(p2)
+    const safe = await chain.createSafe([owner], 30n)
+    await join(p1, baseURL!, safe)
+    await join(p2, baseURL!, safe)
+
+    // the first browser's home: its slot, the other's, and an empty one
+    await p1.goto(`${baseURL}/#/`)
+    await expect(tid(p1, 'slot-1')).toHaveAttribute('data-holds', 'this', { timeout: 60_000 })
+    await expect(tid(p1, 'slot-2')).toHaveAttribute('data-holds', 'other')
+    await expect(tid(p1, 'slot-3')).toHaveAttribute('data-holds', 'empty')
+    await expect(tid(p1, 'empty-slot-1')).toHaveCount(0)
+    await tid(p1, 'empty-slot-2').click()
+    await expect(tid(p1, 'empty-warning')).toContainText('stops signing for every Safe your owner is in, on every chain', { timeout: 60_000 })
+    await expect(tid(p1, 'empty-admin-key')).toBeVisible()
+    await expect(tid(p1, 'browser-sign-panel')).toContainText('Operation 3: slot 2 is emptied')
+    await tid(p1, 'browser-sign').click()
+    // handed in, and sent by the relayer at once
+    await expect(tid(p1, `apply-${SEPOLIA}`)).toHaveAttribute('data-status', 'applied', { timeout: 300_000 })
+    await expect(tid(p1, 'empty-done')).toBeVisible()
+    expect(await listed(owner)).toEqual([1, 2, 3])
+    await p1.goto(`${baseURL}/#/`)
+    await expect(tid(p1, 'slot-2')).toHaveAttribute('data-holds', 'empty', { timeout: 60_000 })
+    await expect(tid(p1, 'slot-2')).toHaveAttribute('data-applied', 'yes')
+    await expect(tid(p1, `chain-${SEPOLIA}-status`)).toHaveAttribute('data-status', 'active')
+
+    // the emptied browser: removed on the chain, and its Safe screen signs nothing
+    await p2.goto(`${baseURL}/#/`)
+    await expect(tid(p2, `chain-${SEPOLIA}-status`)).toHaveAttribute('data-status', 'removed', { timeout: 60_000 })
+    await expect(tid(p2, 'slot-2')).toHaveAttribute('data-holds', 'empty')
+    await p2.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await expect(tid(p2, 'chain-problem')).toContainText('no longer holds this browser’s key', { timeout: 60_000 })
+    await expect(tid(p2, 'new-transfer')).toBeDisabled()
+  })
+
+  test('all three slots full: a fourth browser replaces the key in slot 2 (#39)', async ({ browser, baseURL }) => {
+    test.setTimeout(600_000)
+    const p1 = await fresh(browser, baseURL!)
+    const { words, owner } = await newWords(p1, baseURL!)
+    await toPairing(p1, 1, 1)
+    await signHere(p1)
+    const [p2, p3] = [await fresh(browser, baseURL!), await fresh(browser, baseURL!)]
+    for (const [i, p] of [p2, p3].entries()) {
+      expect(await haveWords(p, baseURL!, words)).toBe(owner)
+      await toPairing(p, i + 2, i + 2)
+      await signHere(p)
+    }
+    // the relayer sets the owner up in a Safe, with operations 1 to 3
+    const safe = await chain.createSafe([owner], 31n)
+    await join(p1, baseURL!, safe)
+
+    const p4 = await fresh(browser, baseURL!)
+    expect(await haveWords(p4, baseURL!, words)).toBe(owner)
+    await tid(p4, 'key-next').click()
+    await expect(tid(p4, 'slots-full')).toBeVisible({ timeout: 120_000 })
+    await expect(tid(p4, 'slots-full')).toContainText('stops signing for every Safe your owner is in')
+    await tid(p4, 'replace-slot-2').click()
+    await expect(tid(p4, 'browser-sign-panel')).toContainText('Operation 4: slot 2 holds this browser’s key', { timeout: 120_000 })
+    await expect(tid(p4, 'pair-replaces')).toBeVisible()
+    await signHere(p4)
+    expect(await listed(owner)).toEqual([1, 2, 3, 4])
+    expect([(await deviceRecord(p4)).slot, (await deviceRecord(p4)).setting]).toEqual([2, 4])
+
+    // sent at once: the chain applies it without a join, and the replaced browser is removed
+    const status = (p: typeof p4) => async () => {
+      // the home reads the chain when it opens: a page already there is loaded again
+      await p.goto(`${baseURL}/#/`)
+      await p.reload()
+      await p.waitForTimeout(3_000)
+      return tid(p, `chain-${SEPOLIA}-status`).getAttribute('data-status')
+    }
+    await expect.poll(status(p4), { timeout: 300_000, intervals: [2_000] }).toBe('active')
+    await expect.poll(status(p2), { timeout: 300_000, intervals: [2_000] }).toBe('removed')
+    await expect(tid(p4, 'slot-2')).toHaveAttribute('data-holds', 'this')
   })
 })

@@ -327,7 +327,16 @@ export class AdminMember {
   /** Operation `number`, signed by the admin key: slot `slot` holds `key`. */
   operationCall(number: number, slot: number, key: Hex): Hex {
     const verifierF = toHex(wasm.admin_contracts().slice(20))
-    const request = admin.makeRequest(this.owner, String(number), 'set', slot, verifierF, key, false)
+    return this.signed(admin.makeRequest(this.owner, String(number), 'set', slot, verifierF, key, false))
+  }
+
+  /** Operation `number`, signed by the admin key: slot `slot` is emptied. */
+  emptyCall(number: number, slot: number): Hex {
+    return this.signed(admin.makeRequest(this.owner, String(number), 'empty', slot, '', '', false))
+  }
+
+  /** The call of an admin request, signed by the admin key where it is held. */
+  private signed(request: string): Hex {
     if (this.key) return JSON.parse(admin.answerCall(this.key.sign(admin.requestCbor(request)))).call
     const answer = new admin.Answer()
     for (const part of this.phone('sign', request)) if (JSON.parse(answer.take(part)).done) break

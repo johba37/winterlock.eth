@@ -110,6 +110,9 @@ impl TestPlatform {
         let r = parse_admin_signed(&f.payload);
         let d = admin::digest(&r.owner, r.number, &r.op);
         assert_eq!(store.admin_op(r.number), Some(d), "the operation's number is durable before its signature leaves");
+        // one owner per log: the signature is for the owner the flash says the log is for (an
+        // update as the new key: its adoption is durable first)
+        assert_eq!(store.log_owner(), Some(r.owner), "a signature leaves only for the log's owner");
         l.admin.entry(r.number).or_default().push(d);
         l.signatures += 1;
     }

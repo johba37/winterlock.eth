@@ -86,12 +86,18 @@ or after the append position, and nothing before it changes.
 **Admin operation numbers** (`Keylog/Admin.lean`). `formal/owner` assumes the admin key signs at most one operation
 per number. Here a name is an owner and an operation's number (each owner counts its own), and a value the operation.
 There are two roles. The asker keeps the owner's list of operations and shows a request only once the list holds it:
-the app's `ops` store (`putOp` in `app/src/lib/db.ts`, called by `PairDevice` in `app/src/screens/setup.tsx`). Since
+the app's `ops` store (`putOp` in `app/src/lib/db.ts`, called by `PairDevice` in `app/src/screens/setup.tsx`, by
+`app/src/screens/slots.tsx` and by `app/src/screens/admin-move.tsx`). Since
 version 4 of the app's database it keeps one record per owner and number; records from before version 4 have the
 owner `''` and count for every owner, and `putOp` reads both in its one transaction. The admin device signs: the board checks
 its own log (`Store::record_admin_op`); the phone (`android/`) and the admin key in the browser (`adminSign` in
-`app/src/core/ops.ts`) keep nothing, and sign the request they are shown.
-- `board_admin`: the board signs at most one operation per number, whatever it is asked.
+`app/src/core/ops.ts`) keep nothing, and sign the request they are shown. An update a device signs as the new key
+(issues #12 and #13) is the owner's operation under the update's number, like any other: the board records it after
+an ADOPT record and serves that owner only from then on (`device_serves` in `core/src/admin.rs`); the phone and the
+browser key sign it as any request. The move screen (`app/src/screens/admin-move.tsx`, #14) asks the device for its
+half before the list holds the update, and has the browser's admin key sign only after `putOp`: `shown_one` covers
+the browser key's half, not the phone's.
+- `board_admin`: the board signs at most one operation per number, whatever it is asked, as the new key too.
 - `ops_safe`: the `ops` store shows at most one operation per owner and number, with any number of tabs at once,
   failed writes and restarts.
 - `shown_one`: so a device that signs only what one such store has shown signs at most one operation per number.
@@ -113,8 +119,9 @@ same operation; `putOp` checks the moved-over records too, so the upgrade frees 
 
 - **The mapping.** The table above says how each signer behaves, and `Flash.lean` how `log.rs` scans and appends.
   That is from reading the code, not proved.
-- **The erase, and faults behind the append position.** `Flash.lean` has no erase: `Log::wipe`, and `Store::open`
-  formatting a partition whose first sector is blank, are left to the power-cut tests. And it lets a failed write
+- **The erase, and faults behind the append position.** `Flash.lean` has no erase: `Log::wipe`, and `Store::open` on
+  a partition whose first sector is blank (it finishes an erase cut short, #19, or formats an empty partition), are
+  left to the power-cut tests. And it lets a failed write
   change words at or after the append position only; a fault that changes words written before (a bit that flips in
   an old record) is outside it.
 - **One log per key.** A tree's keys are used through one log. A copied log, a backup restored over a newer log, or
@@ -128,7 +135,12 @@ same operation; `putOp` checks the moved-over records too, so the upgrade frees 
   before any chain has applied the first pairing, each browser's list is empty and every chain's counter is 0, so
   both ask for number 1, and the admin key signs two different operations under it. A local run of the app's setup
   screens on 2026-12-09 showed it. On one chain only the first applied counts and the other browser can't use its
-  slot there; on two chains, slot 1 can hold different keys. Only the board, which keeps its own log, is outside this.
+  slot there; on two chains, slot 1 can hold different keys. Since issue #28 (main a1b450a) a browser reads the
+  relayer's list of the owner's operations before it picks a number and hands in each answer at once, and the relayer
+  refuses a second operation under a number it holds: two browsers that pair one after the other no longer clash
+  (`app/e2e/admin-ops.spec.ts`). Two that ask at nearly the same moment still both get a signature under one number;
+  the second is refused by the relayer and pairs again under the next. Only the board, which keeps its own log, is
+  outside this.
 - **Rollback.** Storage only grows: nothing removes a record except erasing the board or deleting the app's data,
   which also removes the salts the keys come from.
 

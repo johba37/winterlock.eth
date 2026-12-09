@@ -28,8 +28,10 @@ pub const VERSION: u8 = 1;
 /// STATUS's first byte: the messages the board knows. 1 up to 0.1.8; 2 in 0.2.0, which adds the
 /// admin device (SETUP's and RECOVER's role byte, ADMIN_INFO, ADMIN_SIGN); 3 after 0.2.0, which
 /// has only the admin device: the member's requests (GAS_KEY, TREES, ENROL, SIGN) are gone, and
-/// SETUP and RECOVER need the role byte 1. Frames stay at [`VERSION`] 1.
-pub const LEVEL: u8 = 3;
+/// SETUP and RECOVER need the role byte 1; 4 adds ADMIN_NEW_KEY (the board signs an update of
+/// another owner's admin key to its own, as the new key) and the adopted owner at STATUS's end.
+/// Frames stay at [`VERSION`] 1.
+pub const LEVEL: u8 = 4;
 pub const HEADER: usize = 12;
 pub const MAX_PAYLOAD: usize = 16 * 1024;
 /// A frame's bytes around its payload.
@@ -45,6 +47,8 @@ pub mod ty {
     pub const CANCEL: u8 = 0x08;
     pub const ADMIN_INFO: u8 = 0x09;
     pub const ADMIN_SIGN: u8 = 0x0A;
+    /// An admin request whose ask is `AsNewKey`; answered with A_ADMIN_SIGNED.
+    pub const ADMIN_NEW_KEY: u8 = 0x0B;
     /// Test builds only: button events, as if pressed (feature `test-hooks`).
     #[cfg(feature = "test-hooks")]
     pub const TEST_BUTTONS: u8 = 0x70;
@@ -315,10 +319,17 @@ pub fn parse_request(ty: u8, payload: &[u8]) -> Result<Request, Fail> {
         }
         ty::CANCEL => Request::Cancel,
         ty::ADMIN_INFO => Request::AdminInfo,
-        ty::ADMIN_SIGN => {
+        ty::ADMIN_SIGN | ty::ADMIN_NEW_KEY => {
             let n = r.u16()? as usize;
             let b = r.take(n)?;
-            Request::AdminSign(admin::Request::from_cbor(b).map_err(|_| Fail::new(Code::BadPayload, "the admin request doesn't parse"))?)
+            let req = admin::Request::from_cbor(b).map_err(|_| Fail::new(Code::BadPayload, "the admin request doesn't parse"))?;
+            // an update as the new key comes as ADMIN_NEW_KEY, and only it: a board of level 3
+            // refuses that type as unknown
+            match (ty == ty::ADMIN_NEW_KEY, matches!(req.ask, admin::Ask::AsNewKey { .. })) {
+                (false, true) => return Err(Fail::new(Code::BadPayload, "an update as the new key comes as ADMIN_NEW_KEY")),
+                (true, false) => return Err(Fail::new(Code::BadPayload, "ADMIN_NEW_KEY carries an update as the new key only")),
+                _ => Request::AdminSign(req),
+            }
         }
         #[cfg(feature = "test-hooks")]
         ty::TEST_BUTTONS => {
@@ -479,6 +490,17 @@ mod tests {
         w.u16(bad.len() as u16).bytes(&bad);
         assert_eq!(parse_request(ty::ADMIN_SIGN, &w.0).unwrap_err().text, "the admin request doesn't parse");
         assert_eq!(parse_request(ty::ADMIN_INFO, b""), Ok(Request::AdminInfo));
+        // an update as the new key: as ADMIN_NEW_KEY only, which takes nothing else
+        let sized = |r: &admin::Request| {
+            let c = r.to_cbor();
+            let mut w = Writer::new();
+            w.u16(c.len() as u16).bytes(&c);
+            w.0
+        };
+        let as_new = admin::Request { owner: [3; 20], number: 4, ask: admin::Ask::AsNewKey { reset: true } };
+        assert_eq!(parse_request(ty::ADMIN_NEW_KEY, &sized(&as_new)), Ok(Request::AdminSign(as_new)));
+        assert_eq!(parse_request(ty::ADMIN_SIGN, &sized(&as_new)).unwrap_err().code, Code::BadPayload);
+        assert_eq!(parse_request(ty::ADMIN_NEW_KEY, &sized(&req)).unwrap_err().code, Code::BadPayload);
     }
 
     /// Without the test hooks, their message types are unknown: the release image can't take

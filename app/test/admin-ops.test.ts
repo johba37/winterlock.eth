@@ -5,7 +5,7 @@
 import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it } from 'vitest'
 import { encodeFunctionData, getAddress, parseAbi } from 'viem'
-import { type OwnerState, opOfCall, planPairing, withRelayerOps } from '../src/lib/admin-chain'
+import { type OwnerState, SlotsFull, adminKeyNow, opOfCall, ownerSlots, planEmpty, planPairing, planUpdate, withRelayerOps } from '../src/lib/admin-chain'
 import { type Hex, type OpRecord, openDb, ops, putOp } from '../src/lib/db'
 
 const key = (n: number) => ({ verifier: '0x00000000000000000000000000000000000000f1' as Hex, key: `0x${n.toString(16).padStart(64, '0')}` as Hex })
@@ -122,8 +122,100 @@ describe('the pairing’s number (planPairing)', () => {
     expect(planPairing([{ ...set(1, 0xa), call: '0x12' }], mine, first, [none])).toMatchObject({ number: 2 })
   })
 
-  it('all three slots filled: refused', () => {
-    expect(() => planPairing([], mine, first, [at(3, [1, 2, 3])])).toThrow(/All three of your owner’s slots hold keys/)
+  it('all three slots filled: refused, unless a slot is to be replaced (#39)', () => {
+    expect(() => planPairing([], mine, first, [at(3, [1, 2, 3])])).toThrow(SlotsFull)
+    expect(planPairing([], mine, first, [at(3, [1, 2, 3])], 2)).toEqual({ number: 4, slot: 2, signer: key(0xad) })
+    // a second try at that replacement: the same operation; with another slot picked, a new one
+    const tried = { ...set(4, 0xa), op: { kind: 'set' as const, slot: 2, key: key(0xa) } }
+    expect(planPairing([tried], mine, first, [at(3, [1, 2, 3])])).toEqual({ number: 4, slot: 2, signer: key(0xad) })
+    expect(planPairing([tried], mine, first, [at(3, [1, 2, 3])], 3)).toEqual({ number: 5, slot: 3, signer: key(0xad) })
+  })
+})
+
+describe('the slots, and emptying one (#39)', () => {
+  const first = key(0xf1)
+  const at = (counter: number, filled: number[]): OwnerState => ({
+    exists: true,
+    admin: key(0xad),
+    counter,
+    slots: [null, 1, 2, 3].map((s) => (s !== null && filled.includes(s) ? { key: key(0x50 + s), setting: s } : null)),
+  })
+  const answered = (number: number, op: OpRecord['op']): OpRecord => ({ owner: OWNER, number, op, request: '', call: '0x12', at: 0 })
+  const none: OwnerState = { exists: false, counter: 0, slots: [null, null, null, null] }
+
+  it('the chains’ slots, then the answered operations past them', () => {
+    const list = [answered(3, { kind: 'empty', slot: 2 }), answered(4, { kind: 'set', slot: 3, key: key(0xc) })]
+    expect(ownerSlots(list, [at(2, [1, 2])])).toEqual([
+      { slot: 1, key: key(0x51), setting: 1, applied: true },
+      { slot: 2, key: null, setting: 3, applied: false },
+      { slot: 3, key: key(0xc), setting: 4, applied: false },
+    ])
+    // a gap stops the list: 5 isn't counted without 4
+    expect(ownerSlots([answered(5, { kind: 'empty', slot: 1 })], [at(2, [1, 2])])[0]).toMatchObject({ key: key(0x51), applied: true })
+    // unanswered tries count for nothing
+    expect(ownerSlots([{ ...answered(3, { kind: 'empty', slot: 1 }), call: undefined }], [at(2, [1, 2])])[0]).toMatchObject({ key: key(0x51) })
+  })
+
+  it('a chain behind another: its slots aren’t applied everywhere', () => {
+    const slots = ownerSlots([], [at(3, [1]), at(2, [1, 2])])
+    expect(slots.map((s) => [s.key !== null, s.applied])).toEqual([
+      [true, true],
+      [false, false],
+      [false, true],
+    ])
+    // the owner on no chain: nothing applied anywhere
+    expect(ownerSlots([answered(1, { kind: 'set', slot: 1, key: key(0xa) })], [none])[0]).toEqual({ slot: 1, key: key(0xa), setting: 1, applied: false })
+  })
+
+  it('an empty operation: the next number, or an earlier unanswered try of it', () => {
+    expect(planEmpty([], 2, first, [at(2, [1, 2])])).toEqual({ number: 3, slot: 2, signer: key(0xad) })
+    const tried: OpRecord = { owner: OWNER, number: 3, op: { kind: 'empty', slot: 2 }, request: 'r', at: 0 }
+    expect(planEmpty([tried], 2, first, [at(2, [1, 2])])).toMatchObject({ number: 3 })
+    // a try for another slot, or one a chain has passed, isn't taken up again
+    expect(planEmpty([tried], 1, first, [at(2, [1, 2])])).toMatchObject({ number: 4 })
+    expect(planEmpty([tried], 2, first, [at(3, [1, 2])])).toMatchObject({ number: 4 })
+    // the owner on no chain: signed by the first admin key
+    expect(planEmpty([answered(1, { kind: 'set', slot: 1, key: key(0xa) })], 1, first, [none])).toEqual({ number: 2, slot: 1, signer: first })
+  })
+})
+
+describe('the admin key moved to a device (#14)', () => {
+  const first = key(0xf1)
+  const at = (counter: number, admin = key(0xad)): OwnerState => ({ exists: true, admin, counter, slots: [null, { key: key(0x51), setting: 1 }, null, null] })
+  const none: OwnerState = { exists: false, counter: 0, slots: [null, null, null, null] }
+  const device = key(0xde)
+  const update = (number: number, k = device, call?: Hex): OpRecord => ({ owner: OWNER, number, op: { kind: 'update', key: k, reset: false }, request: 'r', at: 0, ...(call ? { call } : {}) })
+
+  it('the next number, signed by the chain’s admin key, or the first one on no chain', () => {
+    expect(planUpdate([], device, first, [at(2)])).toEqual({ number: 3, signer: key(0xad) })
+    expect(planUpdate([], device, first, [none])).toEqual({ number: 1, signer: first })
+  })
+
+  it('an earlier unanswered try of the same move keeps its number; one to another device doesn’t', () => {
+    expect(planUpdate([update(3)], device, first, [at(2)])).toEqual({ number: 3, signer: key(0xad) })
+    expect(planUpdate([update(3, key(0xd2))], device, first, [at(2)])).toEqual({ number: 4, signer: key(0xad) })
+    // a chain has passed it: the next number
+    expect(planUpdate([update(3)], device, first, [at(3)])).toEqual({ number: 4, signer: key(0xad) })
+  })
+
+  it('answered and not yet applied everywhere: only sent', () => {
+    const done = update(3, device, '0x12')
+    expect(planUpdate([done], device, first, [at(2)])).toEqual({ answered: done })
+  })
+
+  it('the device’s key already the admin key: refused', () => {
+    expect(() => planUpdate([], device, first, [at(4, device)])).toThrow(/already is your owner’s admin key/)
+  })
+
+  it('after an answered update, the next operations are the new key’s to sign', () => {
+    const list = [update(3, device, '0x12')]
+    expect(adminKeyNow(list, first, [at(2)])).toEqual(device)
+    expect(planPairing(list, key(0xa).key, first, [at(2)])).toMatchObject({ number: 4, signer: device })
+    expect(planEmpty(list, 1, first, [at(2)])).toMatchObject({ number: 4, signer: device })
+    // a gap before it: it isn't applied, so the key stays the chain's
+    expect(adminKeyNow([update(4, device, '0x12')], first, [at(2)])).toEqual(key(0xad))
+    // on no chain yet, the update past the first key's operations counts as well
+    expect(adminKeyNow([{ ...update(1, key(0xa)), op: { kind: 'set', slot: 1, key: key(0xa) }, call: '0x11' }, update(2, device, '0x12')], first, [none])).toEqual(device)
   })
 })
 

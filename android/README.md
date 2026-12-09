@@ -4,11 +4,11 @@ An app for an old Android phone kept offline: the one place where the owner's 12
 It signs the admin key's operations only: setting device slot 1 to 3 to a key (or to empty), and
 replacing the admin key (keeping the devices, or emptying their slots).
 
-**Provisional.** The admin messages and the owner's address follow AdminOwner
-(`contracts/src/safe/AdminOwner.sol` on branch formal-owner, and `formal/owner/README.md`, "The
-contract"). That is a first version: not deployed and not audited, and no proof covers its bytes.
-Its address, and with it every owner's, moves with each change to its bytes. Use it on test
-networks only.
+**Testnet only.** The admin messages and the owner's address follow AdminOwner
+(`contracts/src/safe/AdminOwner.sol`, and `formal/owner/README.md`, "The contract"). It is on
+Sepolia for tests, `formal/owner-evm` proves its bytes against the model (on Prague to BPO2, not
+Amsterdam), and it is not audited. Its address, and with it every owner's, moves with any change
+to its bytes.
 
 ## What it does
 
@@ -28,6 +28,17 @@ networks only.
   new key's signature when this phone made the new words.
   - Updating to new words made here: both keys sign.
   - Updating to a key held elsewhere: this phone gives its half only, and says so.
+  - Becoming the admin key (an update as the new key, issue #13): another owner's admin key
+    becomes these words' key. The phone signs the update to its own key with that key alone; the
+    current admin key (in a browser, on a board) signs the same request, and the computer joins
+    both halves into the owner's `update` call. The screen shows the owner to compare with the
+    computer, the number, and what reset means. It refuses the request for the owner these words
+    already are the admin key of.
+
+An owner whose admin key became these words' key isn't the one the words made at first. The phone
+keeps nothing, so it can't remember that owner: it signs its later requests as any other, shows
+the owner in full with "not the owner these words made at first", and asks to compare the first and
+last 8 characters with what was written next to the words when it became the admin key.
 
 The app keeps nothing. It writes no files and has no backup. Screenshots are blocked, and the
 recent-apps screen shows no picture. Leaving the app, "Forget the words", or the end of an update
@@ -87,3 +98,18 @@ Chromium can use as a fake camera (`--use-file-for-fake-video-capture`).
 
 Install on a phone with USB debugging: `adb install app/build/outputs/apk/debug/app-debug.apk`.
 Then turn the phone's network off for good.
+
+**Release builds** are signed with Winterlock's release key. Android installs an update over the
+app only if it carries the same key. Check a downloaded APK before installing it:
+
+```sh
+$ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs winterlock-admin-<version>.apk
+# Signer #1 certificate DN: CN=Winterlock
+# Signer #1 certificate SHA-256 digest: c07ef398868293f9ae523225dc2e4d508ac839952a4a01cb46874ec7f0de4a03
+```
+
+`./sign-release.sh` builds the release APK and signs it (v1, v2 and v3 schemes, for Android 6
+and later). The key and its password are files outside the repository
+(`WINTERLOCK_ANDROID_KEYSTORE`, `WINTERLOCK_ANDROID_PASS_FILE`); `apksigner` reads the password
+from its file. The app keeps nothing, so if the key were ever replaced, installing a build signed
+with the new one would mean uninstalling the old app first, and nothing would be lost.

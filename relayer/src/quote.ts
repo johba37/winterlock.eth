@@ -131,7 +131,11 @@ export async function quote(r: Relayer, body: unknown): Promise<Quote> {
     ]),
   ])
   const out = outflows(inner, c.usdc)
-  const debtWei = r.store.debtOf(c.id, s.address)
+  const debtWei = r.store.debtFor(
+    c.id,
+    s.address,
+    s.owners.filter((o) => o.ours).map((o) => o.address),
+  ).wei
 
   const terms = (currency: Currency) => {
     const token = currency === 'USDC' ? c.usdc : zeroAddress

@@ -12,9 +12,11 @@ counts its own), a value is the operation (for the board, its digest, which name
 There are two roles:
 - **The asker** keeps the owner's list of operations and shows an operation's request only once the list holds it
   durably: the app's `ops` store (`app/src/lib/db.ts`, `putOp`, called by `PairDevice` in
-  `app/src/screens/setup.tsx`). The requests it has shown are its run's `out`. Its checks are the number it plans
-  (`planPairing` in `app/src/lib/admin-chain.ts`: one above every number on a chain and in the list) and `putOp`'s
-  own. Since version 4 of the app's database (2026-12-09, issue #27) the store keeps one record per owner and
+  `app/src/screens/setup.tsx`, by the slots screen, `app/src/screens/slots.tsx`, and by the move screen,
+  `app/src/screens/admin-move.tsx`). The requests it has shown are its run's `out`. Its checks are the number it plans
+  (`planPairing`, `planEmpty` and `planUpdate` in `app/src/lib/admin-chain.ts`: one above every number on a chain and
+  in the list, which since issue #28 includes the relayer's list of the owner's operations, `withRelayerOps`; or, for
+  `planUpdate`, the number of the same update already in the list) and `putOp`'s own. Since version 4 of the app's database (2026-12-09, issue #27) the store keeps one record per owner and
   number. Records kept before version 4 were moved over with the owner `''` and count for every owner: `putOp`
   reads the owner's record and the `''` record under the number in its one transaction, and refuses when either
   holds another operation. It refuses an owner that is not an address, so no write after the upgrade makes a `''`
@@ -26,8 +28,23 @@ There are two roles:
   - the phone (`android/`) and the admin key in the browser (`app/src/core/ops.ts`, `adminSign`) keep nothing, and
     sign the request they are shown.
 
+An admin device can also sign an update as the new key (`Ask::AsNewKey` in `core/src/admin.rs`, issues #12 and #13):
+the update to its own key, for the owner whose admin key it becomes. The current admin key signs the same update, so
+this is that owner's operation under the update's number, a request like any other here:
+- the board writes an ADOPT record (the owner and the number), then the number's record, then signs, each record
+  read back. From then on it serves that owner only (`device_serves` in `core/src/admin.rs`: every record in its log
+  is one owner's, for the life of its setup), and a log with an admin record before its ADOPT, or two ADOPTs, is
+  damaged. These rules only refuse requests, which is the run's `drop`; the ADOPT record holds no operation,
+  and `Flash.lean`'s scan reads records of every type alike. So `board_admin` covers what the board
+  signs as the new key.
+- the phone and the browser key sign it as any request. The extension asks for it when the admin key moves to an
+  offline device (`app/src/screens/admin-move.tsx`, issue #14): the device signs as the new key first, then the
+  screen puts the update in the list (`putOp`), and only then does the browser's admin key sign it. So `shown_one`
+  covers the browser key's half. The phone is shown its request before the list holds the update, so this model does
+  not cover the phone's half.
+
 Proved:
-- `board_admin`: the board signs at most one operation per number, whatever it is asked.
+- `board_admin`: the board signs at most one operation per number, whatever it is asked, as the new key too.
 - `ops_safe`: the `ops` store as fixed on 2026-12-09 (`putOp` reads and writes in one transaction) shows at most one
   operation per owner and number, with any number of tabs at once, failed writes and restarts.
 - `shown_one`: a device that signs only requests one such store has shown signs at most one operation per number.
@@ -37,7 +54,9 @@ What goes wrong:
 - `opsBefore_unsafe`: the `ops` store before 2026-12-09 read the number in one transaction and wrote it in another,
   with no lock: two tabs both find number 0 free, and each shows its own operation under it.
 - `two_unsafe`: two lists that are each kept safely, but not shared, show one number with two operations: two
-  browsers asking one phone, or one set of 12 words on two admin devices.
+  browsers asking one phone, or one set of 12 words on two admin devices. Since issue #28 a browser reads the
+  relayer's list before it plans a number and hands in each answer at once, so it takes two browsers asking at
+  nearly the same moment.
 
 IndexedDB's `put` replaces a record where the model's `append` adds one. With `.ifAbsent` the store never holds a
 second operation under a number, so the two agree; before the fix, the second tab's `put` replaced the first's
@@ -72,7 +91,7 @@ theorem ops_safe {s0 s : St K V} (h0 : Start ops s0) (hr : Reach ops s0 s) : Saf
   safe_of_storage_ifAbsent rfl rfl h0 hr
 
 /-- The board, as an admin device, signs at most one operation per number, whatever it is asked: its requests are
-the run's `check` steps, which take any number and operation. -/
+the run's `check` steps, which take any number and operation; an update it signs as the new key is one of them. -/
 theorem board_admin {s0 s : St K V} (h0 : Start board s0) (hr : Reach board s0 s) : OnePer s.out :=
   board_safe h0 hr
 

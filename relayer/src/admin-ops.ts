@@ -1,5 +1,7 @@
 // The owners' admin operations, as signed (#28): POST /admin-operations keeps them, GET
-// /admin-operations/{owner} serves an owner's list. The admin key signs at most one operation per
+// /admin-operations/{owner} serves an owner's list, with its first admin key once a setup or a
+// hand-in named it (a device that becomes the owner's admin key needs it, #14; the app checks that
+// the owner's address follows from it). The admin key signs at most one operation per
 // number (#20); the phone and the admin key in a browser keep no list of their own, so the browser
 // that asks picks the number. Two browsers of one owner don't share their lists: a browser hands each
 // answer here as soon as it has it, and reads this list before it picks a number. That narrows
@@ -41,9 +43,10 @@ export function opCall(x: unknown, name: string): Hex {
 /** An operation as the API shows it. */
 export const opView = (o: AdminOpRecord) => ({ number: o.number, call: o.call, chainId: o.chain, createdAt: new Date(o.createdAt).toISOString() })
 
-/** The owner's list (GET /admin-operations/{owner}). */
+/** The owner's list (GET /admin-operations/{owner}), and its first admin key if known. */
 export function adminOps(r: Relayer, owner: Address) {
-  return { owner: getAddress(owner), operations: r.store.adminOps(owner).map(opView) }
+  const firstAdmin = r.store.firstAdmin(owner)
+  return { owner: getAddress(owner), ...(firstAdmin ? { firstAdmin } : {}), operations: r.store.adminOps(owner).map(opView) }
 }
 
 /** POST /admin-operations: { chainId, firstAdmin: { verifier, key }, operations: [{ number, call }] }.
@@ -106,5 +109,6 @@ export async function putAdminOps(r: Relayer, body: unknown, now = Date.now()) {
     conflicts()
     for (const n of fresh) r.store.putAdminOp({ owner, number: n, call: given.get(n)!, chain: chain.config.id }, now)
   }
+  r.store.putFirstAdmin(owner, first)
   return adminOps(r, owner)
 }
