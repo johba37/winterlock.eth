@@ -28,6 +28,17 @@ networks only.
   new key's signature when this phone made the new words.
   - Updating to new words made here: both keys sign.
   - Updating to a key held elsewhere: this phone gives its half only, and says so.
+  - Becoming the admin key (an update as the new key, issue #13): another owner's admin key
+    becomes these words' key. The phone signs the update to its own key with that key alone; the
+    current admin key (in a browser, on a board) signs the same request, and the computer joins
+    both halves into the owner's `update` call. The screen shows the owner to compare with the
+    computer, the number, and what reset means. It refuses the request for the owner these words
+    already are the admin key of.
+
+An owner whose admin key became these words' key isn't the one the words made at first. The phone
+keeps nothing, so it can't remember that owner: it signs its later requests as any other, shows
+the owner in full with "not the owner these words made at first", and asks to compare the first and
+last 8 characters with what was written next to the words when it became the admin key.
 
 The app keeps nothing. It writes no files and has no backup. Screenshots are blocked, and the
 recent-apps screen shows no picture. Leaving the app, "Forget the words", or the end of an update

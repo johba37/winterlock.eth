@@ -149,6 +149,15 @@ impl Collector {
     pub fn call(&self) -> R<String> {
         answer_call(self.whole.as_ref().ok_or("not every part is in yet")?)
     }
+
+    /// The answer's bytes, checked as [`describe`] checks them: for a half of an update (a phone's
+    /// as the new key), which goes into [`join_update`] with the other half; its own call would be
+    /// refused by the owner, whose admin key didn't sign it. An error until every part is in.
+    pub fn bytes(&self) -> R<Vec<u8>> {
+        let whole = self.whole.as_ref().ok_or("not every part is in yet")?;
+        describe(whole)?;
+        Ok(whole.clone())
+    }
 }
 
 /// The call that applies an answer whose signatures hold, as JSON: the owner, the operation's
@@ -359,6 +368,10 @@ impl AnswerJs {
     pub fn call(&self) -> Result<String, JsError> {
         js(self.0.call())
     }
+
+    pub fn bytes(&self) -> Result<Vec<u8>, JsError> {
+        js(self.0.bytes())
+    }
 }
 
 #[cfg(test)]
@@ -538,6 +551,12 @@ mod tests {
         assert_eq!(req.ask, Ask::AsNewKey { reset: true });
         let half_new = admin::sign(&next, &req, None).unwrap().to_cbor();
         assert!(describe(&half_new).unwrap().contains(r#""signerIsNewKey":true"#));
+        // the half as the phone shows it, read back whole
+        let mut enc = ur::Encoder::new(&half_new, 200, SIGNATURE_TYPE).unwrap();
+        let mut c = Collector::default();
+        assert!(c.bytes().is_err());
+        while !c.take(&enc.next_part().unwrap().to_uppercase()).unwrap().contains(r#""done":true"#) {}
+        assert_eq!(c.bytes().unwrap(), half_new);
         let up = admin::Request { owner, number: 5, ask: Ask::Op(Op::Update { key: nk, reset: true }) };
         let half_cur = admin::sign(&current, &up, None).unwrap().to_cbor();
         assert!(describe(&half_cur).unwrap().contains(r#""signerIsNewKey":false"#));

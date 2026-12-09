@@ -40,6 +40,7 @@
         <option value="reset">Keep the admin key, empty every slot</option>
         <option value="new-words">New words made on the phone</option>
         <option value="update">Hand the admin key to another key</option>
+        <option value="as-new-key">The phone's key becomes the admin key (it signs as the new key)</option>
       </select>
     </label>
     <label data-for="set empty">Slot
@@ -49,7 +50,7 @@
     <label data-for="set update">Key
       <span class="with"><input id="keyhex" placeholder="0x… (32 bytes)" spellcheck="false"><button class="quiet" id="random">Random test key</button></span>
     </label>
-    <label data-for="new-words update" class="check"><input type="checkbox" id="reset"> Also empty every slot</label>
+    <label data-for="new-words update as-new-key" class="check"><input type="checkbox" id="reset"> Also empty every slot</label>
   </div>
   <div class="row"><button id="make">Show the request</button></div>
   <p id="request-error" class="error" hidden></p>
