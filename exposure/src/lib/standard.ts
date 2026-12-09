@@ -15,7 +15,7 @@
 // are recorded; test/live.test.ts re-reads those deployments when EXPOSURE_LIVE=1.
 
 import { type Address, type Hex, getAddress, keccak256 } from 'viem'
-import type { WinterlockKeyType } from './winterlock'
+import type { KeyType } from './types'
 
 export type StandardBuild = 'winterlock' | 'upstream'
 
@@ -47,7 +47,7 @@ export const STANDARD_OWNER_BUILDS: readonly StandardOwnerBuild[] = [
 export interface StatelessVerifier {
   name: string
   /** the signature scheme it verifies; how the keys were made is the signer's matter, not the verifier's */
-  scheme: WinterlockKeyType
+  scheme: KeyType
   build: StandardBuild
   length: number
   /** keccak256 of its runtime code without the CBOR metadata */

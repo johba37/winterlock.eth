@@ -1,17 +1,16 @@
 // AdminOwner: the port of owner_init_code and owner_address against the core's pins and its address
-// vector (core/src/admin.rs, the_owners_address, which is AdminOwner's test_addressVector), and the
-// check reading an owner's admin key and slots from storage.
+// vector (core/src/admin.rs, the_owners_address, which is AdminOwner's test_addressVector), the
+// verifiers it knows derived from the creation code the signer pins, and the check reading an
+// owner's admin key and slots from storage.
 
 import { readFileSync } from 'node:fs'
-import { type Hex, getAddress, keccak256, size, toHex } from 'viem'
+import { type Hex, concat, encodeAbiParameters, getAddress, getContractAddress, keccak256, size, toHex } from 'viem'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { ADMIN_OWNER_CODE, ADMIN_OWNER_SALT, ADMIN_WOTS_VERIFIER, adminOwnerAddress, adminOwnerInitCode, adminOwnerRuntime, isAdminOwner } from '../src/lib/admin'
-import { COMBINED_BUILDS } from '../src/lib/combined'
+import { ADMIN_DEPLOYER, ADMIN_OWNER_CODE, ADMIN_OWNER_SALT, ADMIN_WOTS_VERIFIER, KEY_VERIFIERS, adminOwnerAddress, adminOwnerInitCode, adminOwnerRuntime, isAdminOwner } from '../src/lib/admin'
 import { accountKind, ownerEvidence, signerNote } from '../src/lib/explain'
 import { safeFindings } from '../src/lib/findings'
 import { checkSafe } from '../src/lib/read'
 import type { OwnerFacts, SafeReport } from '../src/lib/types'
-import { combinedRuntime } from '../src/lib/combined'
 import { ADAPTER_F, FakeChain, FakeService, KEY_VERIFIER_F, SERVICE_URL, addr } from './fake'
 
 const core = readFileSync(new URL('../../core/src/admin.rs', import.meta.url), 'utf8')
@@ -20,6 +19,7 @@ const coreHex = (name: string) => {
   if (!m) throw new Error(`${name} not found in core/src/admin.rs`)
   return `0x${m[1]}`
 }
+const pinned = JSON.parse(readFileSync(new URL('../../signer/winterlock_signer/contracts.json', import.meta.url), 'utf8'))
 const ADMIN_KEY: Hex = `0x${'ab'.repeat(32)}`
 const SLOT_KEY: Hex = `0x${'cd'.repeat(32)}`
 
@@ -28,8 +28,17 @@ describe('recognising an AdminOwner', () => {
     expect(getAddress(coreHex('OWNER_CODE'))).toBe(ADMIN_OWNER_CODE)
     expect(coreHex('OWNER_SALT').toLowerCase()).toBe(ADMIN_OWNER_SALT)
     expect(ADMIN_OWNER_SALT).toBe(keccak256(toHex('Winterlock.owner.v1')))
-    expect(ADMIN_WOTS_VERIFIER.address).toBe(COMBINED_BUILDS[0].wotsVerifier.address)
     expect(getAddress(coreHex('VERIFIER_F'))).toBe(KEY_VERIFIER_F)
+    expect(Object.keys(KEY_VERIFIERS)).toEqual([KEY_VERIFIER_F.toLowerCase(), ADAPTER_F.toLowerCase()])
+  })
+
+  it('derives the verifiers from the pinned creation code: WotsVerifierD6, LeanSphincsFVerifier, and the adapter in front of LeanSphincsFAsm', () => {
+    const create2 = (salt: string, creation: Hex) => getContractAddress({ opcode: 'CREATE2', from: ADMIN_DEPLOYER, salt: keccak256(toHex(salt)), bytecodeHash: keccak256(creation) })
+    expect(create2('Winterlock.wots-verifier-d6.v3', pinned.WotsVerifierD6.creation_code)).toBe(ADMIN_WOTS_VERIFIER.address)
+    expect(create2('Winterlock.leansphincs-f-verifier.v1', pinned.LeanSphincsFVerifier.creation_code)).toBe(KEY_VERIFIER_F)
+    const fasm = create2('Winterlock.stateless-verifier-f.v1', pinned.LeanSphincsFAsm.creation_code)
+    const adapter = concat([pinned.StatelessVerifierAdapter.creation_code as Hex, encodeAbiParameters([{ type: 'address' }], [fasm])])
+    expect(create2('Winterlock.stateless-verifier-adapter.v1', adapter)).toBe(ADAPTER_F)
   })
 
   it('derives the core’s address vector: 128 bytes of creation code, the 45-byte proxy', () => {
@@ -42,7 +51,8 @@ describe('recognising an AdminOwner', () => {
   it('knows the proxy to AdminOwner’s code and nothing else', () => {
     expect(isAdminOwner(adminOwnerRuntime())).toBe(true)
     expect(isAdminOwner(adminOwnerRuntime(addr('other code')))).toBe(false)
-    expect(isAdminOwner(combinedRuntime(ADMIN_OWNER_CODE, KEY_VERIFIER_F, ADMIN_KEY))).toBe(false)
+    // the proxy followed by more bytes, as the earlier combined owner's clones were
+    expect(isAdminOwner(concat([adminOwnerRuntime(), KEY_VERIFIER_F, ADMIN_KEY]))).toBe(false)
     expect(isAdminOwner('0x')).toBe(false)
   })
 })

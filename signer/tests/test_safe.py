@@ -108,39 +108,30 @@ if __name__ == "__main__":
 
 
 class PinnedBytecode(unittest.TestCase):
-    """The signer computes and deploys owners from winterlock_signer/contracts.json; it must be the repository's
-    build, or every member's owner address silently differs from the contracts' tests and scripts"""
+    """The signer computes owners and the core, the check and the app's local chain deploy verifiers from
+    winterlock_signer/contracts.json; each contract still in the repository must be its build, or the addresses
+    silently differ from the contracts' tests and scripts. The earlier owners' entries (WinterlockOwner, CombinedOwner
+    and their factories) are frozen: their sources are at the tag pre-cleanup-2026-12."""
 
     def test_matches_build(self):
         import json
         import os
         root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        pinned_by_name = {"WinterlockOwner": owner.IMPLEMENTATION_CREATION,
-                          "WinterlockOwnerFactory": owner.FACTORY_CREATION, "LeanSphincsAsm": owner.VERIFIER_CREATION,
-                          "SharedWotsVerifier": owner.WOTS_VERIFIER_CREATION}
-        for name, pinned in pinned_by_name.items():
-            sol = f"{name}.sol"
+        with open(os.path.join(root, "signer", "winterlock_signer", "contracts.json")) as f:
+            pins = json.load(f)
+        self.assertEqual(owner.VERIFIER_CREATION, abi.h2b(pins["LeanSphincsAsm"]["creation_code"]))
+        self.assertEqual(owner.WOTS_VERIFIER_CREATION, abi.h2b(pins["SharedWotsVerifier"]["creation_code"]))
+        built = {"LeanSphincsAsm": "LeanSphincsAsm.sol", "SharedWotsVerifier": "SharedWotsVerifier.sol",
+                 "LeanSphincsFAsm": "LeanSphincs-FAsm.sol", "SphincsOwnerAccount": "SphincsOwnerAccount.sol",
+                 "StatelessVerifierAdapter": "StatelessVerifierAdapter.sol",
+                 "LeanSphincsFVerifier": "LeanSphincsFVerifier.sol", "WotsVerifierD6": "WotsVerifierD6.sol"}
+        self.assertEqual(set(pins) - {"_comment", "commit"} - set(built),
+                         {"WinterlockOwner", "WinterlockOwnerFactory", "CombinedOwner", "CombinedOwnerFactory"})
+        for name, sol in built.items():
             path = os.path.join(root, "contracts", "out", sol, f"{name}.json")
             if not os.path.exists(path):
                 self.skipTest("contracts/ not built")
             with open(path) as f:
-                built = abi.h2b(json.load(f)["bytecode"]["object"])
-            self.assertEqual(keccak256(pinned), keccak256(built),
-                             f"{name} changed: re-run signer/tools/pin_contracts.py (owner addresses change)")
-
-    def test_combined_matches_build(self):
-        """The combined owner's contracts, which the core predicts owners with and the app's local chain deploys"""
-        import json
-        import os
-        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-        with open(os.path.join(root, "signer", "winterlock_signer", "contracts.json")) as f:
-            pins = json.load(f)
-        for name in ("CombinedOwner", "CombinedOwnerFactory", "StatelessVerifierAdapter", "LeanSphincsFVerifier",
-                     "WotsVerifierD6"):
-            path = os.path.join(root, "contracts", "out", f"{name}.sol", f"{name}.json")
-            if not os.path.exists(path):
-                self.skipTest("contracts/ not built")
-            with open(path) as f:
-                built = json.load(f)["bytecode"]["object"]
-            self.assertEqual(pins[name]["creation_code"], built,
-                             f"{name} changed: re-run signer/tools/pin_contracts.py (owner addresses change)")
+                code = json.load(f)["bytecode"]["object"]
+            self.assertEqual(pins[name]["creation_code"], code,
+                             f"{name} changed: re-run signer/tools/pin_contracts.py (addresses change)")

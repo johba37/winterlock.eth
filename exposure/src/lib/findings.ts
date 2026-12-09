@@ -4,7 +4,6 @@
 
 import type { Address } from 'viem'
 import { adminUnknowns } from './admin'
-import { combinedUnknowns } from './combined'
 import { exposingCount } from './model'
 import type { AccountReport, OwnerFacts, SafeReport } from './types'
 
@@ -24,10 +23,8 @@ export type Way =
   | 'delegation'
   /** A standard owner with a frame module: EIP-8141 transactions can sign for it. */
   | 'frame-module'
-  /** A standard owner whose verifier isn't a known build, or a combined owner's or an AdminOwner's key whose verifier the check doesn't know. */
+  /** A standard owner whose verifier isn't a known build, or an AdminOwner's key whose verifier the check doesn't know. */
   | 'unknown-verifier'
-  /** A combined owner that names a checker: its answer counts as the main key's signature. */
-  | 'checker'
 
 export interface FindingItem {
   /** The signer; for a Safe-wide way in, the Safe; for same-key, a Safe the key is an owner of. */
@@ -80,16 +77,8 @@ function signerFindings(address: Address, facts: OwnerFacts, via: Address[], add
     case 'safe':
       safeFindingsInto(facts.report, [...via, address], add)
       break
-    case 'combined': {
-      const u = combinedUnknowns(facts)
-      if (u.verifiers.length > 0) add('another-way-in', { address, via, way: 'unknown-verifier' })
-      if (u.checker) add('another-way-in', { address, via, way: 'checker' })
-      break
-    }
     case 'admin':
       if (adminUnknowns(facts).length > 0) add('another-way-in', { address, via, way: 'unknown-verifier' })
-      break
-    case 'winterlock':
       break
     case 'cycle':
     case 'not-read':

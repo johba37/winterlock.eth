@@ -8,7 +8,7 @@ import { privateKeyToAccount } from 'viem/accounts'
 import { sepolia } from 'viem/chains'
 import { log, rpcUrl, secrets } from './env'
 
-// Safe v1.4.1 canonical deployments on Sepolia (signer/tools/live_check.py)
+// Safe v1.4.1 canonical deployments on Sepolia (signer/tools/live_check.py, tag pre-cleanup-2026-12)
 export const SAFE_141 = {
   singleton: '0x29fcB43b46531BcA003ddC8FCB67FFE91900C762' as Address,
   factory: '0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67' as Address,

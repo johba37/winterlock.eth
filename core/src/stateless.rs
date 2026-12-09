@@ -2,8 +2,8 @@
 //! ([`crate::leansphincs`], key type `winterlock.eth/leanSPHINCS-keccak/b10`) and leanSphincs-f
 //! ([`crate::leansphincs_f`], `winterlock.eth/leanSPHINCS-f-keccak/b13`).
 //!
-//! A key of either type signs a 32-byte digest and has a 32-byte public key, root ‖ P, which is
-//! WinterlockOwner's KEY. The two make the same public key from the same seed, so the public key
+//! A key of either type signs a 32-byte digest and has a 32-byte public key, root ‖ P, the key an
+//! owner stores and passes to its verifier. The two make the same public key from the same seed, so the public key
 //! alone doesn't tell them apart: the key type travels with it (in the owner's implementation, in
 //! the signature's length, in the platform's records). [`Signer`] is what the owner's signing code
 //! ([`crate::admin_owner`], through [`stateless_sign`]) takes, so it signs with a key of either type.
@@ -62,7 +62,7 @@ impl KeyType {
 /// A stateless key that signs 32-byte digests.
 pub trait Signer {
     fn key_type(&self) -> KeyType;
-    /// root ‖ P: WinterlockOwner's KEY
+    /// root ‖ P: the key an owner stores and passes to its verifier
     fn public_key(&self) -> [u8; 32];
     /// Its signature of `m`, not yet checked (the owner's signing code verifies it before it releases it).
     fn sign_digest(&self, m: &[u8; 32]) -> Result<Vec<u8>, Error>;

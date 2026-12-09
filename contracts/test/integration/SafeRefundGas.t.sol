@@ -4,20 +4,39 @@ pragma solidity ^0.8.24;
 import {console} from "forge-std/Test.sol";
 import {ISafe} from "safe-v1.5.0/interfaces/ISafe.sol";
 
-import {ICombinedOwner} from "../../src/safe/ICombinedOwner.sol";
-import {WotsKey, WotsTree} from "../utils/WotsSigner.sol";
-import {StatelessKey} from "../utils/StatelessSigner.sol";
+import {IAdminOwner} from "../../src/safe/IAdminOwner.sol";
+import {AdminOwnerDeployment} from "../../script/DeployAdminOwner.s.sol";
+import {WotsKey} from "../utils/WotsSigner.sol";
+import {StatelessKey, StatelessSigner} from "../utils/StatelessSigner.sol";
+import {StatelessSignerF} from "../utils/StatelessSignerF.sol";
 import {SafeHarness, SafeRelease, SafeTx, OwnerSignature} from "../utils/SafeHarness.sol";
-import {CombinedOwnerBase} from "../utils/CombinedOwnerHarness.sol";
-import {RefundToken} from "./SafeCombinedOwnerRefund.t.sol";
+import {AdminOwnerBase} from "../utils/AdminOwnerHarness.sol";
 
-/// What a Safe transaction costs besides its inner call, with CombinedOwner and ECDSA signers: what a SafeTx's baseGas
+/// A token with balances and transfer only, for refunds in a token
+contract RefundToken {
+    mapping(address account => uint256) public balanceOf;
+
+    constructor(address to, uint256 amount) {
+        balanceOf[to] = amount;
+    }
+
+    function transfer(address to, uint256 amount) external returns (bool) {
+        balanceOf[msg.sender] -= amount;
+        balanceOf[to] += amount;
+        return true;
+    }
+}
+
+/// What a Safe transaction costs besides its inner call, with AdminOwner and ECDSA signers: what a SafeTx's baseGas
 /// pays for when the Safe refunds the account that sends it, in ETH. The app sets baseGas before anyone signs, from a gas
 /// table (app/src/lib/refund-gas.ts, GAS and baseGasFor); these tests measure the transaction and check that the table's
 /// estimate covers it, and by at most 15% more. Safe v1.4.1 and v1.5.0, each as Safe and as SafeL2 (whose
 /// execTransaction logs the whole transaction; Safe's app deploys it on Sepolia). Gas on forge's own schedule (Prague):
 /// a chain that prices gas otherwise needs the table's margin, or a table of its own.
-abstract contract SafeRefundGasTest is CombinedOwnerBase {
+/// The table was measured with the earlier CombinedOwner signers (until December 2026, tag pre-cleanup-2026-12); an
+/// AdminOwner signer, a device's one-time key checked by the same WotsVerifierD6, is checked against the same terms
+/// (`combined` in the table: one hash-based owner's signature).
+abstract contract SafeRefundGasTest is AdminOwnerBase {
     using SafeHarness for ISafe;
 
     SafeRelease internal rel;
@@ -49,28 +68,36 @@ abstract contract SafeRefundGasTest is CombinedOwnerBase {
         return false;
     }
 
+    /// LeanSphincsFVerifier, for the admin keys and the device's key
+    address internal verifier;
+    /// Two owners' admin keys, and the device key both pair in slot 1 (leanSphincs-f keys, kept: their keygen is costly)
+    StatelessKey[2] internal adminSks;
+    StatelessKey internal deviceSk;
+    IAdminOwner[2] internal owners;
+
     function setUp() public {
         rel = SafeHarness.deployRelease(_version());
         if (_l2()) rel.singleton = vm.deployCode(SafeHarness.artifact(_version(), "SafeL2"));
-        _deployOwner();
+        _deployShared();
+        verifier = AdminOwnerDeployment.deployKeyVerifierF();
+        deviceSk = StatelessSignerF.testKey("refund gas: device");
+        bytes32 device = StatelessSigner.publicKey(deviceSk);
+        for (uint256 i; i < 2; ++i) {
+            adminSks[i] = StatelessSignerF.testKey(string(abi.encode("refund gas: admin", i)));
+            owners[i] = _deployOwner(verifier, StatelessSigner.publicKey(adminSks[i]));
+            // operation 1: the device's key in slot 1
+            bytes memory sig = StatelessSigner.sign(adminSks[i], _slotDigest(owners[i], 1, 1, verifier, device));
+            owners[i].setSlot(1, verifier, device, sig);
+        }
         vm.deal(relayer, 100 ether);
         vm.deal(recipient, 1 wei);
     }
 
-    function _treeOf(ICombinedOwner o, string memory label, address safe, uint256 h)
-        internal
-        view
-        returns (WotsKey memory)
-    {
-        bytes32 skSeed = keccak256(abi.encode(label, "safe ops", block.chainid, safe, h));
-        return WotsTree.create(_p(), o.treeSeed(safe, 0, 0, 0), skSeed, h, h);
-    }
-
-    function _enrol(ICombinedOwner o, StatelessKey memory sk, address safe, WotsKey memory t) internal {
-        // forge-lint: disable-next-line(unsafe-typecast)
-        bytes32 d = o.certificateDigest(safe, 0, 0, t.root, uint8(t.height), 0);
-        // forge-lint: disable-next-line(unsafe-typecast)
-        o.enroll(safe, 0, t.root, uint8(t.height), 0, _signF(sk, d));
+    /// The device's tree of height h for `safe` under owner o's slot 1 (setting 1), from nonce 0, enrolled
+    function _enrol(IAdminOwner o, string memory label, address safe, uint256 h) internal returns (WotsKey memory t) {
+        t = _tree(o, label, safe, 1, 1, 0, h);
+        bytes32 digest = _treeDigest(o, safe, 1, 1, t.root, h, 0);
+        o.enroll(safe, 1, t.root, h, 0, StatelessSigner.sign(deviceSk, digest));
     }
 
     function _relay(ISafe to, bytes memory cd) internal returns (bool ok, uint256 gasUsed) {
@@ -88,18 +115,19 @@ abstract contract SafeRefundGasTest is CombinedOwnerBase {
         uint256 cdFloor;
     }
 
-    ICombinedOwner[] internal os;
+    IAdminOwner[] internal os;
     WotsKey[] internal ts;
     ISafe internal safe;
     uint256 internal eoaCount;
 
-    /// A Safe of `combined` CombinedOwners (trees of height h) and `eoas` EOAs (0 or 1), all signing
+    /// A Safe of `combined` AdminOwners (the device's trees of height h) and `eoas` EOAs (0 or 1), all signing
     function _setup(uint256 combined, uint256 eoas, uint256 h) internal {
         delete os;
         delete ts;
         eoaCount = eoas;
-        os.push(owner);
-        if (combined > 1) os.push(ICombinedOwner(factory.deploy(address(adapter), _pub(boardSk))));
+        for (uint256 i; i < combined; ++i) {
+            os.push(owners[i]);
+        }
         address[] memory list = new address[](combined + eoas);
         for (uint256 i; i < combined; ++i) {
             list[i] = address(os[i]);
@@ -108,8 +136,7 @@ abstract contract SafeRefundGasTest is CombinedOwnerBase {
         safe = SafeHarness.createSafe(rel, list, list.length, ++salt);
         vm.deal(address(safe), 10 ether);
         for (uint256 i; i < combined; ++i) {
-            ts.push(_treeOf(os[i], vm.toString(i), address(safe), h));
-            _enrol(os[i], i == 0 ? mainSk : boardSk, address(safe), ts[i]);
+            ts.push(_enrol(os[i], vm.toString(i), address(safe), h));
         }
     }
 
@@ -143,7 +170,11 @@ abstract contract SafeRefundGasTest is CombinedOwnerBase {
     function _measureReceiver(bool token, bool empty) internal returns (Run memory r) {
         (SafeTx memory st, RefundToken t) = _receiverTx(token, empty);
         r = _runRefund(st, t);
-        console.log(string.concat("refund ", token ? "in a token" : "in ETH", empty ? " to an empty receiver" : " to a receiver"));
+        console.log(
+            string.concat(
+                "refund ", token ? "in a token" : "in ETH", empty ? " to an empty receiver" : " to a receiver"
+            )
+        );
         _log(r, 1, 0, 4, true);
         uint256 extra = GAS_COLD_RECEIVER + (token ? GAS_TOKEN_REFUND : 0);
         if (empty) extra += token ? GAS_NEW_RECEIVER_TOKEN : GAS_NEW_RECEIVER_ETH;
@@ -257,7 +288,7 @@ abstract contract SafeRefundGasTest is CombinedOwnerBase {
         bytes32 hash = safe.hash(st);
         OwnerSignature[] memory sigs = new OwnerSignature[](os.length + eoaCount);
         for (uint256 i; i < os.length; ++i) {
-            sigs[i] = SafeHarness.contractSig(address(os[i]), _txSig(ts[i], 0, 0, address(safe), st, hash));
+            sigs[i] = SafeHarness.contractSig(address(os[i]), _txSig(ts[i], 0, 0, 1, address(safe), st, hash));
         }
         if (eoaCount == 1) sigs[os.length] = SafeHarness.ecdsa(EOA_PK, hash);
         return SafeHarness.pack(sigs);

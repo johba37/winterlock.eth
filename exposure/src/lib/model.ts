@@ -4,7 +4,6 @@
 // classes give the verdict.
 
 import { adminHashBased } from './admin'
-import { combinedHashBased } from './combined'
 import type { Change, OwnerClass, OwnerFacts, Rotation, SafeReport, SigningHistory, Verdict, VerdictKind } from './types'
 
 /** Signature types at Safe's service that carry or reveal the signer's public key: an ECDSA
@@ -40,11 +39,6 @@ export function classify(facts: OwnerFacts): OwnerClass {
       return 'not-known'
     case 'delegated-key':
       return 'exposed'
-    case 'winterlock':
-      return 'hash-based'
-    case 'combined':
-      // hash-based when every key in use names a known verifier and no checker answers for the main key
-      return combinedHashBased(facts) ? 'hash-based' : 'unknown'
     case 'admin':
       // hash-based when the admin key and every filled slot name a known verifier
       return adminHashBased(facts) ? 'hash-based' : 'unknown'

@@ -22,20 +22,14 @@ export interface OwnerSignatures {
   example?: SignatureSeen
 }
 
-/** A key of a combined owner: the verifier it names, which `verifierKind` describes when the check
- * knows it (null otherwise), the key, and its generation. */
-export interface CombinedKey {
-  verifier: Address
-  verifierKind: { name: string; scheme: 'leanSphincs' | 'leanSphincs-f' } | null
-  key: Hex
-  generation: number
-}
+/** The stateless key types a known verifier checks. */
+export type KeyType = 'leanSphincs' | 'leanSphincs-f'
 
 /** A key of an AdminOwner: the verifier it names, which `verifierKind` describes when the check
  * knows it (null otherwise), and the key. */
 export interface AdminKey {
   verifier: Address
-  verifierKind: { name: string; scheme: 'leanSphincs' | 'leanSphincs-f' } | null
+  verifierKind: { name: string; scheme: KeyType } | null
   key: Hex
 }
 
@@ -47,19 +41,6 @@ export type OwnerFacts =
   | { kind: 'key'; nonce: number; signatures?: OwnerSignatures | null; published?: string }
   /** An EOA with an EIP-7702 delegation: still an ECDSA key, and it signed the delegation. */
   | { kind: 'delegated-key'; nonce: number; delegate: Address; published?: string }
-  /** A Winterlock owner: owner v3 (either stateless key type), or the earlier owners v2 and v1. */
-  | { kind: 'winterlock'; version: 1 | 2 | 3; keyType: 'leanSphincs' | 'leanSphincs-f'; memberKey: Hex }
-  /** A combined owner (combined.ts): the implementation of its build and the WOTS verifier that
-   * implementation pins; its main key now, which an update may have replaced, with the checker it
-   * names for claims (zero when none) and its count of updates; and its active device keys (devices
-   * 1 to 3). Each key's `verifierKind` names its verifier when the check knows it. */
-  | {
-      kind: 'combined'
-      implementation: Address
-      wotsVerifier: string
-      main: CombinedKey & { checker: Address; updates: number }
-      devices: (CombinedKey & { device: number })[]
-    }
   /** An AdminOwner (admin.ts): the proxy's target, AdminOwner's code, and the WOTS verifier that code
    * pins; its admin key now, with the count of admin operations applied; and its filled device slots
    * (1 to 3), each with its setting, the number of the operation that filled it. Each key's
@@ -79,7 +60,7 @@ export type OwnerFacts =
       build: 'winterlock' | 'upstream'
       key: Hex
       verifier: Address
-      verifierKind: { name: string; scheme: 'leanSphincs' | 'leanSphincs-f' } | null
+      verifierKind: { name: string; scheme: KeyType } | null
       frameModule: Address
     }
   /** Safe's passkey signer: a P-256 key whose public key (x, y) is in the contract's code. */

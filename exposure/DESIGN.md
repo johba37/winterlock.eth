@@ -43,7 +43,7 @@ Each thing has one picture, the same everywhere.
 
    Picture: blockie, short address, and what it holds. A contract account is drawn as a box, at the top and as a signer alike; a key is not.
 
-2. **Signer:** what an account accepts signatures from. That is a key, or another contract: a Winterlock owner, a combined owner, a standard owner, a nested Safe.
+2. **Signer:** what an account accepts signatures from. That is a key, or another contract: a Winterlock owner (AdminOwner), a standard owner, a nested Safe.
    - Safe calls its signers owners, so the page says "owner" for a Safe.
    - A key account is its own single signer.
 

@@ -1,44 +1,19 @@
 // The check's sentences, separate from the page so that another checker can reuse them or write
 // its own. Plain strings: no markup. The typographic apostrophe is deliberate.
 
-import { type Address, formatUnits, isAddressEqual } from 'viem'
+import { type Address, formatUnits } from 'viem'
 import { chainById } from './chains'
 import { adminHashBased, adminUnknowns } from './admin'
-import { COMBINED_IMPLEMENTATION, combinedHashBased, combinedUnknowns } from './combined'
 import { nameOf } from './known'
 import type { Finding, FindingId } from './findings'
 import { exposingCount, nestedClass } from './model'
-import type { AccountReport, AdminKey, Change, CombinedKey, Limit, OwnerClass, OwnerFacts, RotationKind, SafeReport, Verdict, VerdictKind } from './types'
+import type { AccountReport, AdminKey, Change, Limit, OwnerClass, OwnerFacts, RotationKind, SafeReport, Verdict, VerdictKind } from './types'
 
 export const BACKGROUND =
   'An attacker who could derive a private key from its public key, with a quantum computer or with a better classical attack on elliptic curves, could sign for that key. This check doesn’t say whether such an attacker exists; it says which keys would be open to one. An ECDSA key, the kind almost every wallet uses, is open to such an attack only once its public key is known, and its public key becomes known when it signs.'
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 
-type Combined = OwnerFacts & { kind: 'combined' }
-
-/** The schemes of a combined owner's keys in use, for a short line. */
-function combinedSchemes(f: Combined): string {
-  return [...new Set([f.main, ...f.devices].map((k) => k.verifierKind?.scheme).filter(Boolean))].join(', ')
-}
-
-/** What a combined owner's code and state show (combined.ts). */
-function combinedEvidence(f: Combined): string {
-  const by = (k: CombinedKey) => (k.verifierKind ? `checked by ${k.verifierKind.name} (${k.verifierKind.scheme})` : `checked by ${k.verifier}, a verifier this check doesn’t know`)
-  const m = f.main
-  const which = isAddressEqual(f.implementation, COMBINED_IMPLEMENTATION) ? '' : ' (its first build, of 6 December 2026)'
-  const out = [
-    `Its code is a Winterlock combined owner of the pinned implementation${which}. Its main key, ${m.key.slice(0, 10)}…, is ${m.updates === 0 ? 'the one it was created with' : `the one it was updated to (${plural(m.updates, 'update')})`}, ${by(m)}.`,
-    f.devices.length === 0
-      ? 'It has no device keys.'
-      : `${f.devices.length === 1 ? 'One device key' : `${f.devices.length} device keys`}: ${f.devices.map((d) => `device ${d.device}, ${by(d)}`).join('; ')}. Their one-time keys are checked by the implementation’s WOTS verifier, ${f.wotsVerifier}.`,
-  ]
-  const u = combinedUnknowns(f)
-  if (u.checker) out.push(`Its main key names a checker, ${m.checker}: the checker’s answer counts as the main key’s signature, and this check doesn’t analyse it.`)
-  if (u.verifiers.length > 0) out.push('The check can’t tell what the signatures of a key with an unknown verifier rest on.')
-  if (!u.checker && u.verifiers.length === 0) out.push('It names no checker, so it signs with hash-based keys only.')
-  return out.join(' ')
-}
 type Admin = OwnerFacts & { kind: 'admin' }
 
 /** The schemes of an AdminOwner's keys in use, for a short line. */
@@ -264,10 +239,6 @@ export function ownerKind(f: OwnerFacts): string {
       return 'Key (ECDSA)'
     case 'delegated-key':
       return 'Key (ECDSA) with EIP-7702 delegation'
-    case 'winterlock':
-      return 'Winterlock owner'
-    case 'combined':
-      return 'Winterlock combined owner'
     case 'admin':
       return 'Winterlock AdminOwner'
     case 'standard':
@@ -314,17 +285,6 @@ export function ownerEvidence(f: OwnerFacts, chainId: number): string {
     }
     case 'delegated-key':
       return `A key with an EIP-7702 delegation to ${f.delegate}${nameOf(f.delegate) ? ` (${nameOf(f.delegate)})` : ''}. Signing the delegation made its public key known, and the key can still sign on its own.${f.published ? ` Its private key is published, as one of ${f.published}: anyone can sign for it.` : ''}`
-    case 'winterlock': {
-      const which =
-        f.version === 3
-          ? ` for ${f.keyType} keys`
-          : f.version === 2
-            ? ' (the version before December 2026)'
-            : ' (the earlier version, without device keys)'
-      return `Its code is a Winterlock owner v${f.version} of the pinned implementation${which}, with member key ${f.memberKey.slice(0, 10)}…; it signs with hash-based keys only.`
-    }
-    case 'combined':
-      return combinedEvidence(f)
     case 'admin':
       return adminEvidence(f)
     case 'standard': {
@@ -384,8 +344,6 @@ export function accountText(r: AccountReport): string[] {
         `This address is a key (ECDSA) with an EIP-7702 delegation to ${f.delegate}${nameOf(f.delegate) ? ` (${nameOf(f.delegate)})` : ''}. Signing the delegation made its public key known, and the key can still sign for the address on its own, whatever the delegate’s code allows.${f.published ? ` Its private key is published, as one of ${f.published}: anyone can sign for it.` : ''}`,
         MOVE,
       ]
-    case 'winterlock':
-    case 'combined':
     case 'admin':
     case 'standard':
     case 'passkey':
@@ -518,10 +476,6 @@ export function accountLine(r: AccountReport): string {
     case 'delegated-key':
       if (f.published) return 'One elliptic-curve key signs for this account and its private key is published: anyone can sign for it. An EIP-7702 delegation adds its delegate’s code.'
       return 'One elliptic-curve key signs for this account and its public key is known; an EIP-7702 delegation adds its delegate’s code.'
-    case 'winterlock':
-      return 'A Winterlock owner: a Safe owner that signs with hash-based keys only.'
-    case 'combined':
-      return r.class === 'hash-based' ? 'A Winterlock combined owner: a Safe owner that signs with hash-based keys only.' : 'A Winterlock combined owner with a verifier or checker the check can’t judge.'
     case 'admin':
       return r.class === 'hash-based' ? 'A Winterlock AdminOwner: a Safe owner that signs with hash-based keys only.' : 'A Winterlock AdminOwner with a verifier the check can’t judge.'
     case 'standard':
@@ -596,7 +550,6 @@ export function findingLine(f: Finding, chainId: number, top: 'safe' | 'account'
       if (unknown > 0) parts.push(top === 'account' ? 'Its code isn’t one the check recognises.' : `${plural(unknown, 'owner')} ${unknown === 1 ? 'is a contract' : 'are contracts'} the check doesn’t recognise or couldn’t read.`)
       if (of('delegation').length > 0) parts.push('An EIP-7702 delegation runs its delegate’s code for the key.')
       if (of('unknown-verifier').length > 0) parts.push('Its verifier isn’t one the check knows.')
-      if (of('checker').length > 0) parts.push('A checker can answer for its main key, and the check doesn’t analyse it.')
       if (of('frame-module').length > 0) parts.push('A frame module can sign for it through EIP-8141 transactions.')
       return parts.join(' ')
     }
@@ -612,10 +565,6 @@ export function accountKind(f: OwnerFacts): string {
       return f.nonce > 0 ? 'Key account' : 'Address with no code'
     case 'delegated-key':
       return 'Key account with a delegation'
-    case 'winterlock':
-      return `Winterlock owner v${f.version}`
-    case 'combined':
-      return 'Winterlock combined owner'
     case 'admin':
       return 'Winterlock AdminOwner'
     case 'standard':
@@ -664,10 +613,6 @@ export function signerNote(f: OwnerFacts, chainId: number): string {
     }
     case 'delegated-key':
       return f.published ? `Private key published, as one of ${f.published}` : `Signed its delegation on ${chain}`
-    case 'winterlock':
-      return `Signs with hash-based keys (${f.keyType})`
-    case 'combined':
-      return combinedHashBased(f) ? `Signs with hash-based keys (${combinedSchemes(f)})` : 'A verifier or checker can’t be judged'
     case 'admin':
       return adminHashBased(f) ? `Signs with hash-based keys (${adminSchemes(f)})` : 'A verifier can’t be judged'
     case 'standard':
@@ -698,10 +643,6 @@ export function keyKind(f: OwnerFacts): { glyph: 'ec' | 'hash'; label: string } 
     case 'passkey':
     case 'passkey-shared':
       return f.kind === 'passkey-shared' && !f.configured ? null : { glyph: 'ec', label: 'Passkey, elliptic-curve' }
-    case 'winterlock':
-      return { glyph: 'hash', label: 'Hash-based keys' }
-    case 'combined':
-      return combinedHashBased(f) ? { glyph: 'hash', label: 'Hash-based keys' } : null
     case 'admin':
       return adminHashBased(f) ? { glyph: 'hash', label: 'Hash-based keys' } : null
     case 'standard':

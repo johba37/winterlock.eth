@@ -1,117 +1,40 @@
-# Python signer
+# Python reference: the vector tools
 
-The reference signer for the earlier owners, owner v2 (`WinterlockOwner`) and the combined owner, from the command line. It stays as the reference implementation: the shared test vectors in `core/tests/vectors/` come from it, and the key-log proofs (`formal/keylog/`) model it. The browser extension, the board and the phone app work with AdminOwner instead (see the [README](../README.md)).
+This directory holds the Python reference for Winterlock's formats and the tools that write the shared test vectors from it. The Rust core (`core/`), the board's logic, the app's tests and the formal models check against these vectors. Every input is a fixed public test value, so a vector file changes only when its source does.
 
-The commands below run from the repository's root. This guide was the repository's README until December 2026.
-
-
-A minimal signer for members of a Safe whose owners are Winterlock contracts.
-- **Keys:** WOTS and leanSphincs-keccak are implemented natively, checked byte for byte against the Solidity signers and the upstream known answers.
-- **Safety:** it keeps a key log that is saved before any signature leaves it, refuses to reuse a key, and computes every hash it signs itself.
-- **Service:** it posts to Safe's Transaction Service.
-- **Backup:** a 24-word recovery phrase (BIP-39) is the only backup. `init` shows it once and checks three of its words. On the device, the seed is encrypted with a passphrase.
-- **One copy of each key log:** a key log is bound to its machine. A copied or rolled-back key log signs nothing, and a move locks the old machine for good.
-- **Device keys (owner v2):** the home with the phrase holds the member key (device 0). Up to three more devices each get a device home with its own key, certified and revoked on-chain by the member key, per chain. So the phrase can stay offline while laptops and phones sign.
-
-Each member runs their own signer. It lives in `~/.winterlock-signer`; `--home DIR` (or `WINTERLOCK_HOME`) picks another directory, for example to try several members on one machine.
+Until December 2026 this was also a signer: a command-line wallet for the earlier owners, owner v2 (`WinterlockOwner`) and the combined owner, with device keys, moves between machines, a WalletConnect bridge and live Sepolia runs. That signer left the repository with those owners (tag [`pre-cleanup-2026-12`](https://github.com/winterlock-eth/winterlock/tree/pre-cleanup-2026-12/signer), whose README is the guide to it). The browser extension, the board and the phone app work with AdminOwner (see the [README](../README.md)).
 
 ```sh
 python3 -m venv signer/.venv && signer/.venv/bin/pip install -r signer/requirements.txt
-signer/winterlock-signer init            # a new signer: write down the phrase, confirm three words, set a passphrase
-signer/winterlock-signer address         # your owner address, the same on every chain: give it to whoever creates the Safe
-export WINTERLOCK_RPC=https://...        # the chain's JSON-RPC URL
-export WINTERLOCK_GAS_KEY=0x...          # the private key of any funded account: it pays for enroll and execute, and isn't an owner
-export SAFE_API_KEY=...                  # Safe's Transaction Service API key, from developer.safe.global
+cd signer && .venv/bin/python -m unittest      # the tests below; the build check skips until contracts/ is built
 ```
 
-**The Safe.** Its owners are the members' owner addresses. They don't have to exist on-chain yet: each member's first `enroll` creates theirs. Any way of creating a Safe works, Safe's web app included. With `cast`, from Safe's canonical v1.4.1 deployments (the same addresses on every chain; about 1.5M gas on Sepolia for three owners):
+The commands below run from the repository's root.
 
-```sh
-FACTORY=0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67 SAFE_L2=0x29fcB43b46531BcA003ddC8FCB67FFE91900C762 SALT=$RANDOM
-HANDLER=0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99 ZERO=0x0000000000000000000000000000000000000000
-SETUP=$(cast calldata "setup(address[],uint256,address,bytes,address,address,uint256,address)" \
-  "[0xOWNER1,0xOWNER2,0xOWNER3]" 2 $ZERO 0x $HANDLER $ZERO 0 $ZERO)   # the owner addresses, then the threshold
-cast call $FACTORY "createProxyWithNonce(address,bytes,uint256)(address)" $SAFE_L2 $SETUP $SALT --rpc-url $WINTERLOCK_RPC   # its address
-cast send $FACTORY "createProxyWithNonce(address,bytes,uint256)" $SAFE_L2 $SETUP $SALT --rpc-url $WINTERLOCK_RPC --private-key $WINTERLOCK_GAS_KEY
-```
+## The tools: what each writes, and how to rerun it
 
-Then each member enrolls, and the team signs through Safe's Transaction Service:
+| Tool | Writes | Rerun |
+|---|---|---|
+| `tools/core_vectors.py` | `core/tests/vectors/`: `phrase.json` (the word list, parser cases, check codes), `keys.json`, `leansphincs.json`, `wots.json`, `owner.json` (owner v2's digests, key indices, layouts and addresses), `safe.json` (SafeTx and SafeMessage hashes, amounts), `keylog.json` (sign requests and the key log's answers, which `formal/keylog` replays), `board.json`, `hbkd.json` (ERC-8499) and `erc8499.json` | `signer/.venv/bin/python signer/tools/core_vectors.py [OUT_DIR]` |
+| `tools/lsfk_vectors.py` | `core/tests/vectors/leansphincs_f.json`, from the upstream leanSphincs-f signer `lsfk` (its docstring says how to build it) and the ERC-8499 seeds of `hbkd.py` | `signer/.venv/bin/python signer/tools/lsfk_vectors.py PATH_TO_LSFK` |
+| `tools/gen_vectors.py` | `signer/tests/vectors/solidity.json`: known answers from the Solidity reference signers in `contracts/test/utils` (`tests/sol/SignerVectors.sol`, `tests/sol/SafeSignerHelper.sol`), on a local anvil. The `deployment` part (owner v2's predicted addresses) is carried over from the file it replaces: the script that predicted it left with WinterlockOwner | `forge build` in `contracts/`, then `signer/.venv/bin/python signer/tools/gen_vectors.py` (needs Foundry's `forge` and `anvil`) |
+| `tools/pin_contracts.py` | `winterlock_signer/contracts.json`: the creation code of the verifiers and the standard owner, from `contracts/out`. The earlier owners' entries (WinterlockOwner, CombinedOwner and their factories) are carried over as pinned: owner v2's vector addresses derive from them | `forge build` in `contracts/`, then `signer/.venv/bin/python signer/tools/pin_contracts.py` |
+| `tools/pin_safe_libs.py` | `winterlock_signer/safe_libs.json`: Safe v1.4.1's SignMessageLib and MultiSendCallOnly, from the release build `contracts/setup.sh` makes | `signer/.venv/bin/python signer/tools/pin_safe_libs.py` |
 
-```sh
-signer/winterlock-signer enroll  --chain sepolia --safe 0x...   # once per Safe: certify a key tree; creates your owner if needed
-signer/winterlock-signer propose --chain sepolia --safe 0x... --to 0x... --value 0.01   # the value in ETH
-signer/winterlock-signer queue   --chain sepolia --safe 0x...   # pending transactions, decoded, with their SafeTx hashes
-signer/winterlock-signer confirm --chain sepolia --safe-tx-hash 0x...
-signer/winterlock-signer execute --chain sepolia --safe-tx-hash 0x...   # anyone, once enough members have signed
-(cd signer && .venv/bin/python -m unittest discover -s tests -t .)   # tests; the on-chain ones skip without anvil and contracts/setup.sh
-```
+Each tool also writes a `commit` field: the last commit that changed its sources. A rerun with nothing else changed differs only there; leave that line as it was rather than commit it.
 
-v1's and v2's owner contracts are both deployed on Sepolia. On a chain without them, `enroll` says so, and `enroll --deploy` deploys them once for that chain (four shared contracts in v2: the two verifiers, the implementation and the factory).
+`tools/devchain.py` (a local anvil, deployments from build artifacts, Safe creation) serves `gen_vectors.py` and the app's and relayer's local chain (`app/e2e/local_chain.py`). `tools/bench.py` times the Python signing code; `core/examples/speed.rs` uses its inputs.
 
-**Backup, recovery and new devices.** `status` shows the device state (active, locked or moved) and when the phrase was last checked. It also warns if the key log looks like a copy or a restored backup.
+## Who else reads this directory
 
-```sh
-signer/winterlock-signer backup --check      # check the phrase now and then (status reminds you after 90 days)
-signer/winterlock-signer passphrase          # change the seed file's passphrase (--forgot: set a new one from the phrase)
+- `core/tests/common/mod.rs` and `core/tests/admin_owner.rs` read `winterlock_signer/contracts.json`; so do `exposure/test/admin.test.ts` and `app/e2e/local_chain.py`.
+- `app/test/multisend-check.test.ts` reads `tests/vectors/safe_libs_canonical.json`; `app/src/lib/safe.ts` cites `winterlock_signer/safe_libs.json`.
+- `app/e2e/local_chain.py` imports `owner`, `abi`, `ethtx`, `keccak` and `rpc`; the board's QEMU tools (`hardware/board-signer/tools/qemu_flows.py`, `qemu_update.py`) import `phrase` and `abi` and run with this virtualenv; `formal/wots/test/gen_cases.py` imports `keccak` and `wots`.
 
-# A new device, and the old one still works: a move keeps the same key trees, with no fee
-signer/winterlock-signer move start                                # new device: type the phrase; it shows a move code
-signer/winterlock-signer move export --code CODE --out move.json --chain sepolia   # old device: checks its log, locks itself for good, writes the bundle
-signer/winterlock-signer move import move.json --chain sepolia     # new device: checks the bundle against the chain and the service
+## The modules
 
-# The old device is lost: restore with fresh trees, one enroll per Safe and chain (about 0.25M gas each; 0.39M on Sepolia)
-signer/winterlock-signer init --restore --lost --chain sepolia     # lists the approvals that stop counting
-signer/winterlock-signer enroll --chain sepolia --safe 0x...
-```
+`winterlock_signer/`: `abi`, `keccak` (a C-backed keccak256 when one is installed), `ethtx` (EIP-1559 transactions), `rpc`, `phrase` (BIP-39), `hbkd` (ERC-8499's hash-based key derivation) and `erc8499` (Winterlock's keys under it), `wots` and `leansphincs` (the signatures), `owner` (owner v2's formats and addresses), `safe` (SafeTx, signature blobs), `eip712`, `messages` and `safelibs` (messages and the Safe libraries a delegatecall may target), `keylog` (the key log, as `formal/keylog` models it), and `member`, `device` and `seedfile` (a signer home: `core_vectors.py` takes the member and device keys and the check codes from it). `member`'s messages still name the old command-line wallet's commands.
 
-- **The old device turns up again:** it sees it was replaced and refuses to sign or enroll for that Safe, so it can't undo the restore. `enroll --take-over` overrides that, only if the other device is gone for good.
-- **Phrase or device compromised:** if someone else may have your phrase or your device, restoring doesn't help. The team replaces your owner in the Safe; `init --restore` explains how.
-- **Changing owners** is an ordinary Safe transaction, which the signer decodes and flags: `propose --safe SAFE --to SAFE --data $(cast calldata "swapOwner(address,address,address)" PREV OLD NEW)`, where PREV is the owner listed just before OLD in the Safe's `getOwners()`, or `0x0000000000000000000000000000000000000001` if OLD is first.
-- **Copied or rolled-back key log:** it signs nothing. `device fresh-trees` retires its trees, and `enroll` then certifies fresh ones.
-- **More:** design, threat model and limits are in [docs/notes/signer-recovery.md](../docs/notes/signer-recovery.md).
+## The tests
 
-## Device keys (owner v2)
-
-A member's other devices sign without the recovery phrase. Each has a **device home** with its own device key; the **member key's home** (the one with the phrase) certifies it on each chain, and revokes it if the device is lost.
-
-```sh
-# 1. On the new device: a device home for your owner (`address` on the phrase's home shows it) and a device number 1-3
-signer/winterlock-signer --home ~/.winterlock-laptop device new --owner 0x... --device 1
-#    it shows the device key and a check code of five words
-
-# 2. On the member key's home: certify that key, on each chain (several --chain, each with its --rpc in order)
-signer/winterlock-signer device certify --device 1 --key 0x... --chain sepolia
-#    it shows the check code for what it certifies: sign only if the new device shows the same five words
-
-# 3. On the new device: one key tree per Safe and chain, then it signs as you do today
-signer/winterlock-signer --home ~/.winterlock-laptop enroll  --chain sepolia --safe 0x...
-signer/winterlock-signer --home ~/.winterlock-laptop confirm --chain sepolia 0x...
-signer/winterlock-signer --home ~/.winterlock-laptop status  --chain sepolia   # ACTIVE, REVOKED or REPLACED, in words
-
-# A device is lost: revoke it on every chain where it was certified (the report says where it was, and wasn't)
-signer/winterlock-signer device revoke --device 1 --chain sepolia --rpc $SEPOLIA_RPC --chain base-sepolia --rpc $BASE_RPC
-signer/winterlock-signer device list --chain sepolia             # the member's devices, from the contract
-```
-
-- **Revocations are per chain,** like certificates: a device revoked on one chain still signs on the others. `revoke` covers every chain the key log certified the device on and fails while any of them lacks an RPC.
-- **What a revoke stops:** everything the device signed on that chain, its confirmations of pending transactions included. Confirm those again from another home.
-- **Confirming again:** Safe's Transaction Service keeps an owner's first confirmation and doesn't replace it, so it keeps the revoked device's. `confirm` notices and writes a proposal file with your new signature; whoever executes runs `execute --file FILE`, which adds the service's other confirmations. Safe's app can't execute that transaction. The same happens after a restore or `enroll --rotate`.
-- **A device home has no phrase:** no `backup`, no `move` and no restore. A lost device, or a forgotten passphrase on one, means revoke and pair a new one.
-- **Costs:** a certificate or a revocation is one transaction per chain, about 0.25M gas (0.39M on Sepolia), paid by any gas account; the device then enrolls a key tree per Safe and chain, as members do.
-
-## Connect to a dapp
-
-`connect` pairs the signer with a dapp over WalletConnect v2. The dapp sees the team's Safe as its account. Each request is decoded and shown, and is signed only after you agree.
-- **Transactions** (`eth_sendTransaction`, `wallet_sendCalls`): you sign one as a member, and it is proposed to Safe's Transaction Service like `propose`. The dapp gets the SafeTx hash. The other members confirm and execute as usual.
-- **Sign-in and other off-chain messages:** your stateless key signs, and a message file is written. The other members sign it with `message` and send it back, or post their signatures to a collection endpoint. Once enough members have signed, the dapp gets the Safe's combined signature.
-- **Permits and other messages checked on-chain:** a Safe transaction approves the message through Safe's SignMessageLib. After it executes, the dapp gets the owners' approved signatures (owner v2: 150 bytes each, which viem accepts), or `0x` if the Safe has too few v2 owners.
-- **Refused:** requests the signer can't decode or that look like an attack (a bare hash, `eth_sign`, another site's sign-in, the Safe's own typed data).
-
-```sh
-export WALLETCONNECT_PROJECT_ID=...      # from cloud.reown.com; Reown's relay requires one
-signer/winterlock-signer connect --chain sepolia --safe 0x...   # paste the dapp's wc: URI when asked (it isn't shown)
-signer/winterlock-signer message --chain sepolia --file safe-message-....json   # another member signs a message
-(cd signer && .venv/bin/python -m winterlock_signer.collect --rpc $WINTERLOCK_RPC)   # optional collection endpoint
-```
-
-This works live on Sepolia through Reown's relay, with a dapp built on the official SDK: sign-in, transfers and Permit2 (`signer/tools/live_walletconnect.py`). With owner v2, viem's `verifyTypedData` accepts the permit's approved signatures there too. The design, its limits and the live results are described in [docs/notes/walletconnect.md](../docs/notes/walletconnect.md).
+`tests/`: `test_crypto` (WOTS and leanSphincs against the upstream known answers), `test_vectors` (against `solidity.json`), `test_hbkd`, `test_erc8499`, `test_phrase`, `test_keylog`, `test_messages` (typed data and personal messages against ethers' answers, and the Safe libraries against their release build) and `test_safe` (encodings, and `contracts.json` against the repository's build).

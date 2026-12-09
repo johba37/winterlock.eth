@@ -4,8 +4,6 @@
 import { type Address, type Hex, concat, createPublicClient, custom, decodeFunctionData, encodeFunctionData, encodeFunctionResult, encodePacked, getAddress, keccak256, pad, parseAbi, size, toHex } from 'viem'
 import { PASSKEY_FACTORIES, PASSKEY_SHARED_SIGNER, SENTINEL, SLOTS } from '../src/lib/known'
 import { adminOwnerAddress, adminOwnerRuntime } from '../src/lib/admin'
-import { COMBINED_ABI, COMBINED_BUILDS, type CombinedBuild, combinedOwnerAddress, combinedRuntime } from '../src/lib/combined'
-import { WINTERLOCK_VERSIONS, ownerAddress, proxyRuntime } from '../src/lib/winterlock'
 import { readFileSync } from 'node:fs'
 
 /** The standard owner's builds and the verifiers' code (test/vectors/standard-owner.json). */
@@ -37,9 +35,9 @@ const SHARED_SIGNER_ABI = parseAbi(['function getConfiguration(address account) 
 
 type Call = (data: Hex) => Hex
 
-/** The leanSphincs-f key verifier that the app's combined owners name (LeanSphincsFVerifier). */
+/** The leanSphincs-f key verifier that the extension's AdminOwners name (LeanSphincsFVerifier). */
 export const KEY_VERIFIER_F: Address = '0x065259C4799A415065184B1e4d622517859A2adf'
-/** The adapter of the leanSphincs-f verifier that the published app's combined owners name. */
+/** The adapter of upstream's leanSphincs-f verifier, which the earlier app's owners named. */
 export const ADAPTER_F: Address = '0xDba932c1D13f052770414C47D6d6c35a2348529f'
 
 export interface Account {
@@ -154,41 +152,6 @@ export class FakeChain {
 
   key(address: Address, nonce = 0): Address {
     return this.set(address, { nonce })
-  }
-
-  /** A Winterlock owner (v3 for leanSphincs keys unless told) for a member key, at its real address. */
-  winterlock(key: Hex, version: 1 | 2 | 3 = 3, keyType: 'leanSphincs' | 'leanSphincs-f' = 'leanSphincs'): Address {
-    const v = WINTERLOCK_VERSIONS.find((x) => x.version === version && x.keyType === keyType)!
-    return this.set(ownerAddress(key, v), { code: proxyRuntime(v.implementation, key) })
-  }
-
-  /** A combined owner whose first main key is (verifier, key); `main` is mainKey() if an update
-   * changed it, `devices` the device keys by number (devices() answers inactive for the others). */
-  combined(
-    key: Hex,
-    o: {
-      verifier?: Address
-      build?: CombinedBuild
-      main?: { verifier: Address; key: Hex; checker?: Address; updates?: number; generation?: number }
-      devices?: Record<number, { verifier: Address; key: Hex; generation?: number; active?: boolean }>
-    } = {},
-  ): Address {
-    const verifier = o.verifier ?? KEY_VERIFIER_F
-    const build = o.build ?? COMBINED_BUILDS[0]
-    const main = o.main ?? { verifier, key }
-    const zero = '0x0000000000000000000000000000000000000000'
-    return this.set(combinedOwnerAddress(verifier, key, build), {
-      code: combinedRuntime(build.implementation, verifier, key),
-      call: (data) => {
-        const { functionName, args } = decodeFunctionData({ abi: COMBINED_ABI, data })
-        if (functionName === 'mainKey')
-          return encodeFunctionResult({ abi: COMBINED_ABI, functionName, result: [main.verifier, main.key, main.checker ?? zero, BigInt(main.updates ?? 0), main.generation ?? 0] })
-        const n = Number(args[0])
-        if (n === 0) return encodeFunctionResult({ abi: COMBINED_ABI, functionName, result: [main.verifier, main.key, main.generation ?? 0, true] })
-        const d = o.devices?.[n]
-        return encodeFunctionResult({ abi: COMBINED_ABI, functionName, result: d ? [d.verifier, d.key, d.generation ?? 1, d.active ?? true] : [zero, pad('0x00'), 0, false] })
-      },
-    })
   }
 
   /** An AdminOwner whose first admin key is (verifier, key), with its storage words as AdminOwner.sol

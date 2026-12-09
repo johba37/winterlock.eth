@@ -11,7 +11,7 @@ This note covers how they are built (`phrase.py`, `seedfile.py`, `device.py`, `m
 - "lost" restores with fresh trees, for a fee per network
 - "someone may have my phrase" is a member replacement, not a recovery
 
-**Owner v2 (2026-11-06) adds device keys** ([owner-v2.md](owner-v2.md); `cli_devices.py`). Everything below about the phrase, moves and restores applies to **the member key's home**: the signer home that holds the phrase's seed, device 0. **A device home** holds a device key without the phrase. It is never restored or moved: a lost one is revoked and a new device paired (see "Device keys", below).
+**Owner v2 (2026-11-06) adds device keys** ([owner-v2.md](https://github.com/winterlock-eth/winterlock/blob/pre-cleanup-2026-12/docs/notes/owner-v2.md); `cli_devices.py`). Everything below about the phrase, moves and restores applies to **the member key's home**: the signer home that holds the phrase's seed, device 0. **A device home** holds a device key without the phrase. It is never restored or moved: a lost one is revoked and a new device paired (see "Device keys", below).
 
 ## Recovery phrase
 

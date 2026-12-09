@@ -20,8 +20,8 @@ describe('vectors', () => {
     }
   })
 
-  // the member key, the device key, their owner and trees are the combined owner's with leanSphincs-f keys, which the
-  // Python signer doesn't make: combined.test.ts checks them against the core's fixture that the contracts check
+  // the member key, the device key, their owner and trees were the combined owner's, which left in December 2026
+  // with its test (combined.test.ts, tag pre-cleanup-2026-12); AdminOwner's are the core's (admin_owner.json)
 
   it('SafeTx hashes from the app encoding of the fields', () => {
     for (const c of vec('safe.json').cases) {

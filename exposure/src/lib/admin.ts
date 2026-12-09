@@ -11,15 +11,17 @@
 // of one-time keys, which AdminOwner checks with WotsVerifierD6 at its pinned address. So the check
 // reads the admin key and the slots from storage (AdminOwner has no view functions) and judges each
 // key's verifier: the owner is hash-based when the admin key and every filled slot name a verifier
-// the check knows (the same leanSphincs-f verifiers the combined owner's keys can name).
+// the check knows (KEY_VERIFIERS). The check knows only AdminOwner among Winterlock's owners; the
+// earlier ones (WinterlockOwner, the combined owner) were on test networks only and left the
+// repository in December 2026 (tag pre-cleanup-2026-12).
 
 import { type Address, type Hex, getAddress, getContractAddress, keccak256, pad, toHex } from 'viem'
-import { combinedVerifierOf } from './combined'
-import type { OwnerFacts } from './types'
+import type { KeyType, OwnerFacts } from './types'
 
 /** AdminOwner's code (core/src/admin.rs OWNER_CODE), the same on every chain. */
 export const ADMIN_OWNER_CODE: Address = '0xa07154557F38ccbd43aB113aEb7A84E355328B11'
-/** The WOTS verifier AdminOwner's code pins for one-time keys (core/src/combined.rs WOTS_VERIFIER_D6). */
+/** The WOTS verifier AdminOwner's code pins for one-time keys (contracts/src/safe/AdminOwner.sol;
+ * contracts/script/DeployAdminOwner.s.sol deploys it). */
 export const ADMIN_WOTS_VERIFIER = { name: 'WotsVerifierD6', address: '0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2' as Address }
 /** The deterministic deployment proxy, which deploys every member's owner. */
 export const ADMIN_DEPLOYER: Address = '0x4e59b44847b379578588920cA78FbF26c0B4956C'
@@ -27,6 +29,26 @@ export const ADMIN_DEPLOYER: Address = '0x4e59b44847b379578588920cA78FbF26c0B495
 export const ADMIN_OWNER_SALT: Hex = '0xe318ddfecec1af0d9ef6fde54b90fa01fcef2b7aa008155d58545e9d5c82e1aa'
 /** Slots 1 to 3 hold device keys. */
 export const ADMIN_SLOTS = [1, 2, 3] as const
+
+export interface KeyVerifier {
+  name: string
+  scheme: KeyType
+}
+
+/** The verifiers an AdminOwner's keys can name that this check knows, by address: CREATE2
+ * deployments of pinned creation code (test/admin.test.ts derives their addresses). */
+export const KEY_VERIFIERS: Readonly<Record<string, KeyVerifier>> = {
+  // LeanSphincsFVerifier (core/src/admin.rs VERIFIER_F), the extension's key verifier
+  '0x065259c4799a415065184b1e4d622517859a2adf': { name: 'LeanSphincsFVerifier', scheme: 'leanSphincs-f' },
+  // StatelessVerifierAdapter over upstream's LeanSphincsFAsm: the same leanSphincs-f keys, the key
+  // verifier the earlier app named
+  '0xdba932c1d13f052770414c47d6d6c35a2348529f': { name: 'StatelessVerifierAdapter for LeanSphincsFAsm', scheme: 'leanSphincs-f' },
+}
+
+/** The known verifier at `verifier`, or null. */
+export function keyVerifierOf(verifier: Address): KeyVerifier | null {
+  return KEY_VERIFIERS[verifier.toLowerCase()] ?? null
+}
 
 const CLONE_HEAD = '363d3d373d3d3d363d73'
 const CLONE_TAIL = '5af43d82803e903d91602b57fd5bf3'
@@ -72,13 +94,13 @@ export function adminFactsOf(words: readonly Hex[]): AdminFacts {
     // an empty slot has setting 0; a filled one, the number of the operation that filled it
     if (setting === 0) continue
     const verifier = verifierOf(head)
-    slots.push({ slot: s, verifier, verifierKind: combinedVerifierOf(verifier), key: key(words[3 + 2 * i]), setting })
+    slots.push({ slot: s, verifier, verifierKind: keyVerifierOf(verifier), key: key(words[3 + 2 * i]), setting })
   }
   return {
     kind: 'admin',
     code: ADMIN_OWNER_CODE,
     wotsVerifier: ADMIN_WOTS_VERIFIER.name,
-    admin: { verifier: admin, verifierKind: combinedVerifierOf(admin), key: key(words[1]), operations: low(words[0]) },
+    admin: { verifier: admin, verifierKind: keyVerifierOf(admin), key: key(words[1]), operations: low(words[0]) },
     slots,
   }
 }

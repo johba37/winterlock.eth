@@ -11,7 +11,15 @@ const a = (n: number) => `0x${n.toString(16).padStart(40, '0')}` as Address
 const KEY: OwnerFacts = { kind: 'key', nonce: 115 }
 const SIGNED_AT_SERVICE: OwnerFacts = { kind: 'key', nonce: 0, signatures: { byType: { EOA: 2, CONTRACT_SIGNATURE: 1 } } }
 const QUIET: OwnerFacts = { kind: 'key', nonce: 0, signatures: { byType: {} } }
-const WL: OwnerFacts = { kind: 'winterlock', version: 3, keyType: 'leanSphincs-f', memberKey: `0x${'11'.repeat(32)}` }
+const KEY_VERIFIER_F = '0x065259C4799A415065184B1e4d622517859A2adf'
+const LSF = { name: 'LeanSphincsFVerifier', scheme: 'leanSphincs-f' } as const
+const WL: OwnerFacts = {
+  kind: 'admin',
+  code: '0xa07154557F38ccbd43aB113aEb7A84E355328B11',
+  wotsVerifier: 'WotsVerifierD6',
+  admin: { verifier: KEY_VERIFIER_F, verifierKind: LSF, key: `0x${'11'.repeat(32)}`, operations: 1 },
+  slots: [{ slot: 1, verifier: KEY_VERIFIER_F, verifierKind: LSF, key: `0x${'12'.repeat(32)}`, setting: 1 }],
+}
 const ZERO = '0x0000000000000000000000000000000000000000'
 
 function safe(address: Address, owners: OwnerFacts[], o: { threshold?: number; modules?: number; official?: boolean } = {}): SafeReport {
@@ -129,6 +137,6 @@ describe('the short answers', () => {
   it('one sentence per kind of address', () => {
     expect(explain.accountLine(account(KEY))).toBe('One elliptic-curve key signs for this account, and its public key is known.')
     expect(explain.accountLine(account(QUIET))).toBe('No code and no transaction on Sepolia: a key that hasn’t signed here, or an account not deployed on Sepolia.')
-    expect(explain.accountLine(account(WL))).toBe('A Winterlock owner: a Safe owner that signs with hash-based keys only.')
+    expect(explain.accountLine(account(WL))).toBe('A Winterlock AdminOwner: a Safe owner that signs with hash-based keys only.')
   })
 })

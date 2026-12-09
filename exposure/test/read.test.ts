@@ -40,27 +40,17 @@ const facts = <K extends OwnerFacts['kind']>(r: SafeReport, i: number, kind: K) 
 }
 
 describe('owners and verdicts', () => {
-  it('2 of 2 Winterlock owners: protected, without asking the service', async () => {
-    chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0]), chain.winterlock(KEYS[1])], threshold: 2 })
+  it('2 of 2 AdminOwners: protected, without asking the service', async () => {
+    chain.safe(SAFE, { owners: [chain.admin(KEYS[0]), chain.admin(KEYS[1])], threshold: 2 })
     const r = await run()
-    expect(kinds(r)).toEqual(['winterlock', 'winterlock'])
-    expect(facts(r, 0, 'winterlock').memberKey).toBe(KEYS[0].toLowerCase())
+    expect(kinds(r)).toEqual(['admin', 'admin'])
+    expect(facts(r, 0, 'admin').admin.key).toBe(KEYS[0].toLowerCase())
     expect(r.verdict.kind).toBe('protected')
     expect(r.official).toEqual({ proxy: true, singleton: true })
     expect(r.version).toBe('1.4.1')
     expect(r.l2).toBe(true)
     expect(r.service).toBeNull()
     expect(service.urls).toEqual([])
-  })
-
-  it('Winterlock owners v3 for leanSphincs-f keys and v2: hash-based too, with their version and key type', async () => {
-    chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0], 3, 'leanSphincs-f'), chain.winterlock(KEYS[1], 2)], threshold: 2 })
-    const r = await run()
-    expect(r.owners.map((o) => (o.facts.kind === 'winterlock' ? [o.facts.version, o.facts.keyType, o.class] : null))).toEqual([
-      [3, 'leanSphincs-f', 'hash-based'],
-      [2, 'leanSphincs', 'hash-based'],
-    ])
-    expect(r.verdict.kind).toBe('protected')
   })
 
   it('standard owners of either build with a known verifier: hash-based', async () => {
@@ -102,19 +92,8 @@ describe('owners and verdicts', () => {
     expect(r.verdict.kind).toBe('cannot-tell')
   })
 
-  it('Winterlock owners v1: hash-based too, with their version', async () => {
-    chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0], 1), chain.winterlock(KEYS[1], 1), chain.key(addr('alice'), 2)], threshold: 2 })
-    const r = await run()
-    expect(r.owners.map((o) => [o.facts.kind, o.facts.kind === 'winterlock' ? o.facts.version : null, o.class])).toEqual([
-      ['winterlock', 1, 'hash-based'],
-      ['winterlock', 1, 'hash-based'],
-      ['key', null, 'exposed'],
-    ])
-    expect(r.verdict.kind).toBe('protected')
-  })
-
   it("a key that sent transactions: exposed, and the service isn't needed", async () => {
-    chain.safe(SAFE, { owners: [chain.key(addr('alice'), 5), chain.winterlock(KEYS[0])], threshold: 1 })
+    chain.safe(SAFE, { owners: [chain.key(addr('alice'), 5), chain.admin(KEYS[0])], threshold: 1 })
     const r = await run()
     expect(classes(r)).toEqual(['exposed', 'hash-based'])
     expect(r.verdict.kind).toBe('exposed')
@@ -123,10 +102,10 @@ describe('owners and verdicts', () => {
 
   it('a key that only signed at the service: exposed, with the signature as evidence', async () => {
     const alice = chain.key(addr('alice'))
-    chain.safe(SAFE, { owners: [alice, chain.winterlock(KEYS[0])], threshold: 1 })
+    chain.safe(SAFE, { owners: [alice, chain.admin(KEYS[0])], threshold: 1 })
     service.add(SAFE, {
       transactions: [
-        { safeTxHash: pad('0x1'), nonce: 0, isExecuted: true, confirmations: [{ owner: chain.winterlock(KEYS[0]), signatureType: 'CONTRACT_SIGNATURE' }] },
+        { safeTxHash: pad('0x1'), nonce: 0, isExecuted: true, confirmations: [{ owner: chain.admin(KEYS[0]), signatureType: 'CONTRACT_SIGNATURE' }] },
         { safeTxHash: pad('0x2'), nonce: 1, isExecuted: false, confirmations: [{ owner: alice, signatureType: 'EOA' }] },
       ],
     })
@@ -147,7 +126,7 @@ describe('owners and verdicts', () => {
   })
 
   it('keys with no signature found: not known to be exposed, and the Safe is exposed as owners sign', async () => {
-    chain.safe(SAFE, { owners: [chain.key(addr('a')), chain.key(addr('b')), chain.winterlock(KEYS[0])], threshold: 2 })
+    chain.safe(SAFE, { owners: [chain.key(addr('a')), chain.key(addr('b')), chain.admin(KEYS[0])], threshold: 2 })
     service.add(SAFE, {})
     const r = await run()
     expect(classes(r)).toEqual(['not-known', 'not-known', 'hash-based'])
@@ -167,10 +146,10 @@ describe('owners and verdicts', () => {
   it("a passkey signer: exposed; look-alike code the factory doesn't vouch for: unknown", async () => {
     const pk = chain.passkey(addr('passkey'), 7n, 8n)
     const fake = chain.set(addr('lookalike'), { ...chain.get(pk) })
-    chain.safe(SAFE, { owners: [pk, fake, chain.winterlock(KEYS[0])], threshold: 2 })
+    chain.safe(SAFE, { owners: [pk, fake, chain.admin(KEYS[0])], threshold: 2 })
     const r = await run()
     expect(facts(r, 0, 'passkey')).toEqual({ kind: 'passkey', factoryVersion: PASSKEY_FACTORIES[1].version, x: 7n, y: 8n })
-    expect(kinds(r)).toEqual(['passkey', 'contract', 'winterlock'])
+    expect(kinds(r)).toEqual(['passkey', 'contract', 'admin'])
     expect(classes(r)).toEqual(['exposed', 'unknown', 'hash-based'])
     expect(r.verdict).toMatchObject({ kind: 'cannot-tell', reasons: ['unknown-owners'] })
   })
@@ -180,7 +159,7 @@ describe('owners and verdicts', () => {
     chain.safe(SAFE, { owners: [shared], threshold: 1 })
     expect((await run()).owners[0]).toMatchObject({ class: 'exposed', facts: { kind: 'passkey-shared', configured: true } })
     const other = addr('other safe')
-    chain.safe(other, { owners: [shared, chain.winterlock(KEYS[0])], threshold: 1 })
+    chain.safe(other, { owners: [shared, chain.admin(KEYS[0])], threshold: 1 })
     const r = await run(other)
     expect(r.owners[0]).toMatchObject({ class: 'unknown', facts: { kind: 'passkey-shared', configured: false } })
     expect(r.verdict.kind).toBe('cannot-tell')
@@ -197,7 +176,7 @@ describe('owners and verdicts', () => {
   it("an owner the endpoint doesn't answer for: unknown", async () => {
     const k = chain.key(addr('flaky'), 1)
     chain.failing.add(k.toLowerCase())
-    chain.safe(SAFE, { owners: [k, chain.winterlock(KEYS[0])], threshold: 1 })
+    chain.safe(SAFE, { owners: [k, chain.admin(KEYS[0])], threshold: 1 })
     const r = await run()
     expect(r.owners[0]).toMatchObject({ class: 'unknown', facts: { kind: 'unread' } })
   })
@@ -206,7 +185,7 @@ describe('owners and verdicts', () => {
 describe('modules, guard, fallback handler, singletons', () => {
   it("a module: can't tell, and it's listed", async () => {
     const m = addr('module')
-    chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0])], threshold: 1, modules: [m] })
+    chain.safe(SAFE, { owners: [chain.admin(KEYS[0])], threshold: 1, modules: [m] })
     const r = await run()
     expect(r.modules).toEqual([m])
     expect(r.verdict).toMatchObject({ kind: 'cannot-tell', reasons: ['modules'], modules: 1 })
@@ -220,7 +199,7 @@ describe('modules, guard, fallback handler, singletons', () => {
 
   it('more modules than one page: the limit is reported', async () => {
     const modules = Array.from({ length: 12 }, (_, i) => addr(`m${i}`))
-    chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0])], threshold: 1, modules })
+    chain.safe(SAFE, { owners: [chain.admin(KEYS[0])], threshold: 1, modules })
     const r = await run()
     expect(r.modules).toHaveLength(10)
     expect(r.modulesComplete).toBe(false)
@@ -231,7 +210,7 @@ describe('modules, guard, fallback handler, singletons', () => {
   it('reads the guard and the fallback handler as information', async () => {
     const guard = addr('guard')
     const fallbackHandler = '0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99'
-    chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0])], threshold: 1, guard, fallbackHandler })
+    chain.safe(SAFE, { owners: [chain.admin(KEYS[0])], threshold: 1, guard, fallbackHandler })
     const r = await run()
     expect(r.guard).toBe(guard)
     expect(r.fallbackHandler).toBe(fallbackHandler)
@@ -241,14 +220,14 @@ describe('modules, guard, fallback handler, singletons', () => {
 
   it('a Safe 1.0.0 lists its modules with getModules()', async () => {
     chain.chainId = 1
-    chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0])], threshold: 1, v100: true, modules: [addr('m')] })
+    chain.safe(SAFE, { owners: [chain.admin(KEYS[0])], threshold: 1, v100: true, modules: [addr('m')] })
     const r = await run()
     expect(r.version).toBe('1.0.0')
     expect(r.modules).toEqual([addr('m')])
   })
 
   it("a singleton that isn't official on this chain: can't tell", async () => {
-    chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0])], threshold: 1, singleton: addr('my singleton') })
+    chain.safe(SAFE, { owners: [chain.admin(KEYS[0])], threshold: 1, singleton: addr('my singleton') })
     const r = await run()
     expect(r.official).toEqual({ proxy: true, singleton: false })
     expect(r.verdict).toMatchObject({ kind: 'cannot-tell', reasons: ['unofficial-safe'] })
@@ -256,12 +235,12 @@ describe('modules, guard, fallback handler, singletons', () => {
   })
 
   it("Safe 1.0.0's singleton on Sepolia, where safe-deployments doesn't list it: not official", async () => {
-    chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0])], threshold: 1, singleton: '0xb6029EA3B2c51D09a50B53CA8012FeEB05bDa35A' })
+    chain.safe(SAFE, { owners: [chain.admin(KEYS[0])], threshold: 1, singleton: '0xb6029EA3B2c51D09a50B53CA8012FeEB05bDa35A' })
     expect((await run()).official.singleton).toBe(false)
   })
 
   it("a proxy that isn't official: can't tell", async () => {
-    chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0])], threshold: 1, code: SOME_CODE })
+    chain.safe(SAFE, { owners: [chain.admin(KEYS[0])], threshold: 1, code: SOME_CODE })
     const r = await run()
     expect(r.official).toEqual({ proxy: false, singleton: true })
     expect(r.verdict.reasons).toEqual(['unofficial-safe'])
@@ -270,11 +249,11 @@ describe('modules, guard, fallback handler, singletons', () => {
 
 describe('nested Safes', () => {
   it('a protected Safe owner counts as hash-based; an exposed one as exposed', async () => {
-    const inner = chain.safe(addr('inner'), { owners: [chain.winterlock(KEYS[0]), chain.winterlock(KEYS[1])], threshold: 2 })
+    const inner = chain.safe(addr('inner'), { owners: [chain.admin(KEYS[0]), chain.admin(KEYS[1])], threshold: 2 })
     const exposed = chain.safe(addr('exposed inner'), { owners: [chain.key(addr('x'), 9)], threshold: 1 })
-    chain.safe(SAFE, { owners: [inner, exposed, chain.winterlock(KEYS[2])], threshold: 2 })
+    chain.safe(SAFE, { owners: [inner, exposed, chain.admin(KEYS[2])], threshold: 2 })
     const r = await run()
-    expect(kinds(r)).toEqual(['safe', 'safe', 'winterlock'])
+    expect(kinds(r)).toEqual(['safe', 'safe', 'admin'])
     expect(classes(r)).toEqual(['hash-based', 'exposed', 'hash-based'])
     expect(facts(r, 0, 'safe').report.depth).toBe(1)
     expect(r.verdict.kind).toBe('protected')
@@ -293,8 +272,8 @@ describe('nested Safes', () => {
   it("Safes that own each other: the cycle stops, and counts as can't tell", async () => {
     const a = addr('A')
     const b = addr('B')
-    chain.safe(a, { owners: [b, chain.winterlock(KEYS[0])], threshold: 1 })
-    chain.safe(b, { owners: [a, chain.winterlock(KEYS[1])], threshold: 1 })
+    chain.safe(a, { owners: [b, chain.admin(KEYS[0])], threshold: 1 })
+    chain.safe(b, { owners: [a, chain.admin(KEYS[1])], threshold: 1 })
     const r = await run(a)
     const inner = facts(r, 0, 'safe').report
     expect(inner.owners[0].facts).toEqual({ kind: 'cycle' })
@@ -306,10 +285,10 @@ describe('nested Safes', () => {
   it("an owner not read doesn't stop a verdict the others settle", async () => {
     const a = addr('A')
     const b = addr('B')
-    chain.safe(a, { owners: [b, chain.winterlock(KEYS[0])], threshold: 1 })
+    chain.safe(a, { owners: [b, chain.admin(KEYS[0])], threshold: 1 })
     // B needs both: A (the cycle, unknown) and a hash-based owner, so B can't be signed for by
     // elliptic-curve keys alone
-    chain.safe(b, { owners: [a, chain.winterlock(KEYS[1])], threshold: 2 })
+    chain.safe(b, { owners: [a, chain.admin(KEYS[1])], threshold: 2 })
     const r = await run(a)
     expect(facts(r, 0, 'safe').report.verdict.kind).toBe('protected')
     expect(r.verdict.kind).toBe('protected')
@@ -318,15 +297,15 @@ describe('nested Safes', () => {
   it("two Safes owning each other from both sides of a diamond don't wait on each other", async () => {
     const b = addr('B')
     const c = addr('C')
-    chain.safe(b, { owners: [c, chain.winterlock(KEYS[0])], threshold: 1 })
-    chain.safe(c, { owners: [b, chain.winterlock(KEYS[1])], threshold: 1 })
+    chain.safe(b, { owners: [c, chain.admin(KEYS[0])], threshold: 1 })
+    chain.safe(c, { owners: [b, chain.admin(KEYS[1])], threshold: 1 })
     chain.safe(SAFE, { owners: [b, c], threshold: 1 })
     const r = await run()
     expect(kinds(r)).toEqual(['safe', 'safe'])
   })
 
   it('the depth limit', async () => {
-    let owner = chain.winterlock(KEYS[0])
+    let owner = chain.admin(KEYS[0])
     for (let i = 4; i >= 1; i--) owner = chain.safe(addr(`level ${i}`), { owners: [owner], threshold: 1 })
     chain.safe(SAFE, { owners: [owner], threshold: 1 })
     const deep = await run(SAFE, { maxDepth: 3 })
@@ -338,7 +317,7 @@ describe('nested Safes', () => {
   })
 
   it('the cap on Safes read', async () => {
-    const inner = [1, 2, 3].map((i) => chain.safe(addr(`inner ${i}`), { owners: [chain.winterlock(KEYS[i])], threshold: 1 }))
+    const inner = [1, 2, 3].map((i) => chain.safe(addr(`inner ${i}`), { owners: [chain.admin(KEYS[i])], threshold: 1 }))
     chain.safe(SAFE, { owners: inner, threshold: 1 })
     const r = await run(SAFE, { maxSafes: 3 })
     expect(r.owners.filter((o) => o.facts.kind === 'not-read')).toHaveLength(1)
@@ -476,7 +455,7 @@ describe('rotation', () => {
   })
 
   it('hash-based owners only: no keys to rotate', async () => {
-    chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0]), chain.winterlock(KEYS[1])], threshold: 2 })
+    chain.safe(SAFE, { owners: [chain.admin(KEYS[0]), chain.admin(KEYS[1])], threshold: 2 })
     expect((await run()).rotation).toMatchObject({ kind: 'no-keys', keyOwners: 0 })
   })
 
@@ -503,7 +482,7 @@ describe('rotation', () => {
     const inner = addr('inner safe')
     chain.safe(inner, { owners: fresh(a2), threshold: 1 })
     service.add(inner, { transactions: [payAndReplace(inner, 0, [[a, a2]])] })
-    chain.safe(SAFE, { owners: [inner, chain.winterlock(KEYS[0])], threshold: 2 })
+    chain.safe(SAFE, { owners: [inner, chain.admin(KEYS[0])], threshold: 2 })
     const r = await run()
     expect(r.rotation.kind).toBe('no-keys')
     expect(facts(r, 0, 'safe').report.rotation).toMatchObject({ kind: 'rotating', streak: 1 })
@@ -512,7 +491,7 @@ describe('rotation', () => {
 
 describe('reading', () => {
   it('reads every chain value at one block, a little behind the latest', async () => {
-    chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0])], threshold: 1 })
+    chain.safe(SAFE, { owners: [chain.admin(KEYS[0])], threshold: 1 })
     const r = await run()
     expect(r.block).toBe(998n)
     const tagged = chain.requests.filter((q) => !['eth_chainId', 'eth_blockNumber'].includes(q.method))
@@ -522,7 +501,7 @@ describe('reading', () => {
 
   it('balances of the native currency and the tokens asked for', async () => {
     const usdc = chain.token(addr('usdc'), { [SAFE.toLowerCase()]: 1_500_000n })
-    chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0])], threshold: 1, balance: 10n ** 18n })
+    chain.safe(SAFE, { owners: [chain.admin(KEYS[0])], threshold: 1, balance: 10n ** 18n })
     const r = await run(SAFE, { tokens: [{ address: usdc, symbol: 'USDC', decimals: 6 }] })
     expect(r.balances).toEqual({ native: 10n ** 18n, tokens: [{ token: { address: usdc, symbol: 'USDC', decimals: 6 }, balance: 1_500_000n }] })
   })
@@ -576,7 +555,7 @@ describe('checkAddress: any address', () => {
   }
 
   it('a Safe: the whole report, as checkSafe gives it', async () => {
-    chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0]), chain.key(addr('alice'), 2)], threshold: 2 })
+    chain.safe(SAFE, { owners: [chain.admin(KEYS[0]), chain.key(addr('alice'), 2)], threshold: 2 })
     const r = await check(SAFE)
     expect(r.kind).toBe('safe')
     if (r.kind === 'safe') expect(r.report.verdict.kind).toBe('protected')
@@ -612,7 +591,7 @@ describe('checkAddress: any address', () => {
 
   it('a key whose private key is published: exposed before it signs, as owner and on its own', async () => {
     const dev = '0x70997970C51812dc3A010C7d01b50e0d17dc79C8' as Address
-    chain.safe(SAFE, { owners: [chain.winterlock(KEYS[0]), chain.key(dev, 0)], threshold: 1 })
+    chain.safe(SAFE, { owners: [chain.admin(KEYS[0]), chain.key(dev, 0)], threshold: 1 })
     service.add(SAFE, {})
     const r = await checkSafe(SAFE, { client: chain.client(), chainId: chain.chainId, service: { url: SERVICE_URL, fetch: service.fetch, interval: 0 } })
     expect(r.owners[1]).toMatchObject({ facts: { kind: 'key', nonce: 0, published: 'Hardhat’s and Anvil’s default accounts' }, class: 'exposed' })
@@ -637,8 +616,8 @@ describe('checkAddress: any address', () => {
     expect(r).toMatchObject({ facts: { kind: 'delegated-key', nonce: 4, delegate: SAFE_L2_141 }, class: 'exposed' })
   })
 
-  it('a Winterlock owner and a standard owner on their own: hash-based', async () => {
-    expect(await account(chain.winterlock(KEYS[0], 3, 'leanSphincs-f'))).toMatchObject({ facts: { kind: 'winterlock', version: 3, keyType: 'leanSphincs-f' }, class: 'hash-based' })
+  it('an AdminOwner and a standard owner on their own: hash-based', async () => {
+    expect(await account(chain.admin(KEYS[0]))).toMatchObject({ facts: { kind: 'admin' }, class: 'hash-based' })
     const s = chain.standard(addr('standard'), { key: KEYS[1], verifier: addr('verifier') })
     expect(await account(s)).toMatchObject({ facts: { kind: 'standard', build: 'winterlock' }, class: 'hash-based' })
   })

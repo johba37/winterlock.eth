@@ -7,10 +7,10 @@ import {IStatelessVerifier} from "../interfaces/IStatelessVerifier.sol";
 /// @notice A stateless verifier with SPHINCs-' interface (IStatelessVerifier, such as the leanSphincs-f verifier),
 ///         called the way EIP-8141 calls a contract verifier: on key (32 bytes) | message (32 bytes) | signature, raw,
 ///         it returns the word 1 when VERIFIER accepts the signature, and reverts otherwise. So an owner that calls every
-///         key the same way (ProofCheck), as CombinedOwner does, can hold a key of that type.
+///         key the same way, as AdminOwner does, can hold a key of that type.
 ///
-///         The key is WinterlockOwner's: root (16 bytes) ‖ public parameter P (16 bytes). VERIFIER takes P ‖ 0^16 and
-///         root ‖ 0^16.
+///         The key is a leanSphincs-f public key as the core gives it: root (16 bytes) ‖ public parameter P (16 bytes).
+///         VERIFIER takes P ‖ 0^16 and root ‖ 0^16.
 ///
 ///         It reaches VERIFIER with a call, which EIP-8141's proof frames don't allow: it is for calls from contracts,
 ///         not a verifier a proof frame could name.

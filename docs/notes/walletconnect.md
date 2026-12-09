@@ -175,7 +175,7 @@ The flow:
 
 ## Live test
 
-`signer/tools/live_walletconnect.py` runs it. A dapp on the official SDK (`tools/live_dapp.js`) pairs with member 1's `connect` through Reown's relay and sees the team's Safe. The script plays member 2 and the gas account: it signs message files and confirms and executes only the two transactions the run expects. The dapp checks each answer against the chain with viem.
+`signer/tools/live_walletconnect.py` runs it (with the Python signer, at the [tag pre-cleanup-2026-12](https://github.com/winterlock-eth/winterlock/tree/pre-cleanup-2026-12/signer/tools)). A dapp on the official SDK (`tools/live_dapp.js`) pairs with member 1's `connect` through Reown's relay and sees the team's Safe. The script plays member 2 and the gas account: it signs message files and confirms and executes only the two transactions the run expects. The dapp checks each answer against the chain with viem.
 
 **Needs:**
 - a directory with two signer homes, `m1` and `m2`, whose owners are enrolled on the Safe (as `tools/live_check.py` leaves them)

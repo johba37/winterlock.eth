@@ -1,5 +1,5 @@
 """A signer home: the secret seed, the key log, and everything derived from them. Two kinds (owner v2,
-docs/notes/owner-v2.md):
+docs/notes/owner-v2.md at the tag pre-cleanup-2026-12):
 
   the member key's home  device 0. Its seed is the recovery phrase's: the member key (the stateless key fixed in the
                          member's owner, whose address follows from it) certifies and revokes device keys and can sign
