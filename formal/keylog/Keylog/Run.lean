@@ -490,9 +490,9 @@ theorem unsafe_memory_firstWins :
 
 /-! ## The signers -/
 
-/-- The board: one request at a time; it checks what it read at start and has appended since (its trees' `used`
-bits), and `append_use` (for admin numbers `record_admin_op`) refuses a key in memory; a log with a key recorded
-twice leaves it `Damaged`, and it signs nothing. -/
+/-- The board, an admin device: one request at a time; it checks what it read at start and has appended since (its
+admin numbers), and `record_admin_op` refuses a number in memory; a log with a number recorded twice leaves it
+`Damaged`, and it signs nothing. -/
 def board : Signer := ⟨.ifAbsent, .afterAppend, true, .memory, .refuses, false⟩
 
 /-- The app: a Web Lock per device; IndexedDB, read every time; an `add` that refuses a second use of a key; the uses
