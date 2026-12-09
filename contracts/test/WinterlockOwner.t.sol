@@ -9,7 +9,7 @@ import {SharedWotsVerifier} from "../src/SharedWotsVerifier.sol";
 import {IStatelessVerifier} from "../src/interfaces/IStatelessVerifier.sol";
 import {IWotsVerifier} from "../src/interfaces/IWotsVerifier.sol";
 import {WotsVerifier} from "../src/WotsVerifier.sol";
-import {ValidatorDeployment} from "../script/DeployValidator.s.sol";
+import {Create2Deployment} from "../script/Create2Deployment.sol";
 import {SafeOwnerDeployment} from "../script/DeploySafeOwner.s.sol";
 import {WotsParams, WotsKey, WotsSigner, WotsTree, Ops} from "./utils/WotsSigner.sol";
 import {StatelessKey, StatelessSigner} from "./utils/StatelessSigner.sol";
@@ -143,8 +143,8 @@ contract WinterlockOwnerTest is Test {
     }
 
     function setUp() public {
-        if (ValidatorDeployment.DEPLOYER.code.length == 0) {
-            vm.etch(ValidatorDeployment.DEPLOYER, ValidatorDeployment.DEPLOYER_CODE);
+        if (Create2Deployment.DEPLOYER.code.length == 0) {
+            vm.etch(Create2Deployment.DEPLOYER, Create2Deployment.DEPLOYER_CODE);
         }
         sk = _testKey(LABEL);
         laptopKey = _testKey("laptop");

@@ -8,7 +8,7 @@ import {IOwnerManager} from "safe-v1.5.0/interfaces/IOwnerManager.sol";
 
 import {WinterlockOwner} from "../../src/safe/WinterlockOwner.sol";
 import {WinterlockOwnerFactory} from "../../src/safe/WinterlockOwnerFactory.sol";
-import {ValidatorDeployment} from "../../script/DeployValidator.s.sol";
+import {Create2Deployment} from "../../script/Create2Deployment.sol";
 import {SafeOwnerDeployment} from "../../script/DeploySafeOwner.s.sol";
 import {WotsParams, WotsKey, Ops} from "../utils/WotsSigner.sol";
 import {StatelessKey, StatelessSigner} from "../utils/StatelessSigner.sol";
@@ -131,8 +131,8 @@ abstract contract SafeWinterlockOwnerTest is Test {
     }
 
     function setUp() public {
-        if (ValidatorDeployment.DEPLOYER.code.length == 0) {
-            vm.etch(ValidatorDeployment.DEPLOYER, ValidatorDeployment.DEPLOYER_CODE);
+        if (Create2Deployment.DEPLOYER.code.length == 0) {
+            vm.etch(Create2Deployment.DEPLOYER, Create2Deployment.DEPLOYER_CODE);
         }
         rel = SafeHarness.deployRelease(_version());
         for (uint256 i; i < 3; ++i) {
@@ -874,10 +874,10 @@ abstract contract SafeWinterlockOwnerTest is Test {
     /// Once per chain: the stateless verifier, the shared WOTS verifier, the implementation and the factory
     function _gasShared() internal returns (WinterlockOwnerFactory factory) {
         uint256 params = Ops.params(_p());
-        address deployer = ValidatorDeployment.DEPLOYER;
+        address deployer = Create2Deployment.DEPLOYER;
         bool lean = _keyType() == SafeOwnerDeployment.LEAN_SPHINCS;
-        bytes memory init = lean ? ValidatorDeployment.verifierInitCode() : SafeOwnerDeployment.verifierFInitCode();
-        bytes32 salt = lean ? ValidatorDeployment.VERIFIER_SALT : SafeOwnerDeployment.VERIFIER_F_SALT;
+        bytes memory init = lean ? Create2Deployment.verifierInitCode() : SafeOwnerDeployment.verifierFInitCode();
+        bytes32 salt = lean ? Create2Deployment.VERIFIER_SALT : SafeOwnerDeployment.VERIFIER_F_SALT;
         uint256 verifierGas = _txGas(deployer, abi.encodePacked(salt, init));
         address verifier = SafeOwnerDeployment.predictStatelessVerifier(_keyType());
         init = SafeOwnerDeployment.wotsVerifierInitCode();
@@ -928,8 +928,8 @@ abstract contract SafeWinterlockOwnerTest is Test {
                 _key(2)
             )
         );
-        uint256 fullGas = _txGas(ValidatorDeployment.DEPLOYER, abi.encodePacked(_key(2), init));
-        address full = ValidatorDeployment._create2(_key(2), init);
+        uint256 fullGas = _txGas(Create2Deployment.DEPLOYER, abi.encodePacked(_key(2), init));
+        address full = Create2Deployment._create2(_key(2), init);
         console.log("per member and chain, tx gas (runtime bytes):");
         console.log("  owner, proxy             ", proxyGas, address(owner0).code.length);
         console.log("  owner, proxy + 1st tree  ", deployAndEnrolGas, ", calldata bytes", cd.length);

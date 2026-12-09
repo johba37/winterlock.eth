@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {Test} from "forge-std/Test.sol";
 import {WinterlockOwner} from "../src/safe/WinterlockOwner.sol";
 import {SphincsOwnerAccount} from "../src/vendor/sphincs-minus/SphincsOwnerAccount.sol";
-import {ValidatorDeployment} from "../script/DeployValidator.s.sol";
+import {Create2Deployment} from "../script/Create2Deployment.sol";
 import {SafeOwnerDeployment, StandardOwnerDeployment} from "../script/DeploySafeOwner.s.sol";
 import {WotsParams, Ops} from "./utils/WotsSigner.sol";
 
@@ -19,8 +19,8 @@ contract OwnerFCoreTest is Test {
     bytes32 internal key;
 
     function setUp() public {
-        if (ValidatorDeployment.DEPLOYER.code.length == 0) {
-            vm.etch(ValidatorDeployment.DEPLOYER, ValidatorDeployment.DEPLOYER_CODE);
+        if (Create2Deployment.DEPLOYER.code.length == 0) {
+            vm.etch(Create2Deployment.DEPLOYER, Create2Deployment.DEPLOYER_CODE);
         }
         json = vm.readFile(FIXTURE);
         assertEq(vm.parseJsonUint(json, ".chain"), block.chainid);

@@ -2,7 +2,7 @@
 """Known answers from the repository's Solidity reference signers, for signer/tests/test_vectors.py.
 
 Builds signer/tests/sol/SignerVectors.sol (WotsSigner, WotsTree and StatelessSigner from contracts/test/utils) and
-contracts/bench/safe/SafeSignerHelper.sol (the v1 live test's signer: WOTS trees, transaction signatures in v1's
+signer/tests/sol/SafeSignerHelper.sol (the v1 live test's signer: WOTS trees, transaction signatures in v1's
 layout, which v2's adds a device byte to, and certificates) with forge into a temporary directory, deploys them on a
 local anvil, asks them for keys, trees and signatures with eth_call, and writes inputs and outputs to
 signer/tests/vectors/solidity.json. The helper's trees use v2's tree seed for device 0 (passed in). The deterministic
@@ -57,11 +57,11 @@ def main():
     # the last commit that changed what the vectors come from: the contracts, the deployment scripts, the Solidity
     # signers and this tool's contract
     out["commit"] = subprocess.run(["git", "log", "-1", "--format=%h", "--", "contracts/src", "contracts/script",
-                                    "contracts/test/utils", "contracts/bench/safe", "signer/tests/sol"],
+                                    "contracts/test/utils", "signer/tests/sol"],
                                    capture_output=True, text=True, cwd=ROOT).stdout.strip()
     out["forge"] = subprocess.run([tool("forge"), "--version"], capture_output=True, text=True).stdout.split("\n")[0]
     with tempfile.TemporaryDirectory() as tmp:
-        build = forge_build(["../signer/tests/sol/SignerVectors.sol", "bench/safe/SafeSignerHelper.sol"], tmp)
+        build = forge_build(["../signer/tests/sol/SignerVectors.sol", "../signer/tests/sol/SafeSignerHelper.sol"], tmp)
         chain = Anvil()
         try:
             rpc, acct = chain.rpc, chain.account
@@ -111,7 +111,7 @@ def main():
             out["stateless"] = stateless
             print(f"stateless vectors: {time.time() - t0:.1f} s")
 
-            # the live test's signer: owner-level formats (bench/safe/SafeSignerHelper.sol)
+            # the live test's signer: owner-level formats (signer/tests/sol/SafeSignerHelper.sol)
             t0 = time.time()
             tag = k("winterlock signer vectors: public tag")
             chain_id, safe = 11155111, abi.checksum("0x5B81D3ce1Ca48be48F154D8AD060Cf9f883E86B2")

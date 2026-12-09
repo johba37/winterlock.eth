@@ -2,8 +2,6 @@
 pragma solidity ^0.8.24;
 
 import {Vm} from "forge-std/Vm.sol";
-import {PackedUserOperation} from "account-abstraction/interfaces/PackedUserOperation.sol";
-import {WinterlockValidator} from "../../src/WinterlockValidator.sol";
 import {WotsVerifier} from "../../src/WotsVerifier.sol";
 import {IStatelessVerifier} from "../../src/interfaces/IStatelessVerifier.sol";
 import {StatelessKey, StatelessSigner} from "./StatelessSigner.sol";
@@ -281,27 +279,14 @@ library Ops {
     uint256 internal constant FLAG_CERTIFICATE = 0x80;
     Vm private constant VM = Vm(address(uint160(uint256(keccak256("hevm cheat code")))));
 
-    /// Deploys a stateless verifier (tests and local scripts; deterministic deployments use ValidatorDeployment)
+    /// Deploys a stateless verifier (tests and local scripts; deterministic deployments use Create2Deployment)
     function deployStatelessVerifier() internal returns (IStatelessVerifier) {
         return IStatelessVerifier(VM.deployCode(STATELESS_VERIFIER_ARTIFACT));
     }
 
-    /// Packed parameter word for WotsVerifier and WinterlockValidator
+    /// Packed parameter word for WotsVerifier
     function params(WotsParams memory p) internal pure returns (uint256) {
         return WotsVerifier.encodeParams(p.n, p.logW, p.hashFn, p.targetSum);
-    }
-
-    function build(address sender, uint256 nonce, bytes memory callData, uint256 verificationGasLimit)
-        internal
-        pure
-        returns (PackedUserOperation memory op)
-    {
-        op.sender = sender;
-        op.nonce = nonce;
-        op.callData = callData;
-        op.accountGasLimits = bytes32((verificationGasLimit << 128) | 60_000);
-        op.preVerificationGas = 60_000;
-        op.gasFees = bytes32((MAX_PRIORITY_FEE << 128) | MAX_FEE);
     }
 
     /// Test keys for one member, derived from a public label: the stateless key (keygen of a kept subtree of height
@@ -351,38 +336,8 @@ library Ops {
         return WotsTree.create(p, seed, keccak256(abi.encode(label, "ops sk", tree, start)), h, k);
     }
 
-    /// m with its operation tree built for member `memberIndex` of `account` on this chain
-    function forAccount(WinterlockValidator val, address account, uint256 memberIndex, MemberKeys memory m)
-        internal
-        view
-        returns (MemberKeys memory)
-    {
-        m.ops = opsTree(m.p, m.label, m.tree, m.start, val.statelessTreeSeed(account, memberIndex, m.start), m.h, m.k);
-        return m;
-    }
-
-    /// The certificate for m's operation tree (from m.start) for `account` on `val`'s chain
-    function certificate(WinterlockValidator val, address account, uint256 memberIndex, MemberKeys memory m)
-        internal
-        view
-        returns (bytes memory)
-    {
-        return _certificate(val, account, memberIndex, forAccount(val, account, memberIndex, m));
-    }
-
-    /// The certificate for m's operation tree; m.ops must be built
-    function _certificate(WinterlockValidator val, address account, uint256 memberIndex, MemberKeys memory m)
-        private
-        view
-        returns (bytes memory)
-    {
-        // forge-lint: disable-next-line(unsafe-typecast)
-        bytes32 digest = val.statelessCertificateDigest(account, memberIndex, m.ops.root, uint8(m.ops.height), m.start);
-        return certificateFor(m, digest);
-    }
-
     /// [root: 32][height: 1][start: 8][stateless signature], with the stateless key signing `digest`
-    /// (WinterlockValidator.statelessCertificateDigest on the target chain). m.ops must be built.
+    /// (the owner's certificate digest on the target chain). m.ops must be built.
     function certificateFor(MemberKeys memory m, bytes32 digest) internal pure returns (bytes memory) {
         return certificateFor(m.ops, m.start, m.sk, digest);
     }
@@ -428,47 +383,6 @@ library Ops {
             WotsSigner.sign(ops.p, ops.seed, ops.skSeed, keyIndex, userOpHash),
             WotsTree.path(ops, keyIndex)
         );
-    }
-
-    /// One member's entry, with a certificate if the validator doesn't have this operation tree for the member
-    /// yet (first operation on this chain, a rotation, or a fresh tree after a loss of state)
-    function memberSignature(
-        WinterlockValidator val,
-        address account,
-        MemberKeys memory m,
-        uint256 memberIndex,
-        uint256 slot,
-        uint256 sequence,
-        bytes32 userOpHash
-    ) internal view returns (bytes memory) {
-        m = forAccount(val, account, memberIndex, m);
-        bytes memory cert;
-        if (val.tree(account, memberIndex).root != m.ops.root) cert = _certificate(val, account, memberIndex, m);
-        return entry(m, memberIndex, slot, sequence, cert, userOpHash);
-    }
-
-    /// One member's ERC-1271 entry for `hash` checked by `account`:
-    /// [member index: 1][stateless signature of messageDigest]
-    function messageEntry(
-        WinterlockValidator val,
-        address account,
-        MemberKeys memory m,
-        uint256 memberIndex,
-        bytes32 hash
-    ) internal view returns (bytes memory) {
-        // forge-lint: disable-next-line(unsafe-typecast)
-        return abi.encodePacked(uint8(memberIndex), StatelessSigner.sign(m.sk, val.messageDigest(account, hash)));
-    }
-
-    /// Signature of a 1-of-1 account (member 0) for `op`
-    function wotsSignature(
-        WinterlockValidator val,
-        MemberKeys memory m,
-        uint256 slot,
-        PackedUserOperation memory op,
-        bytes32 userOpHash
-    ) internal view returns (bytes memory) {
-        return memberSignature(val, op.sender, m, 0, slot, uint64(op.nonce), userOpHash);
     }
 
     /// The members' stateless public keys

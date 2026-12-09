@@ -16,16 +16,12 @@ gas_limit = "max"
 remappings = [
   "forge-std/=lib/forge-std/src/",
   "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
-  "account-abstraction/=lib/account-abstraction/contracts/",
-  "kernel/=lib/kernel/src/",
+  # solady's LibClone, for the earlier owners' factories; it comes with the kernel submodule, which goes with them
   "solady/=lib/kernel/lib/solady/src/",
-  "ExcessivelySafeCall/=lib/kernel/lib/ExcessivelySafeCall/src/",
   "safe-v1.4.1/=lib/safe-smart-account-v1.4.1/contracts/",
   "safe-v1.5.0/=lib/safe-smart-account-v1.5.0/contracts/",
 ]
 fs_permissions = [
-  { access = "read-write", path = "./bench" },
-  { access = "read", path = "./lib/kernel/out" },
   { access = "read", path = "./test/fixtures" },
   # the shared vectors (core/tests/vectors/admin_owner.json), which the owner's proof checks too
   { access = "read", path = "../core/tests/vectors" },

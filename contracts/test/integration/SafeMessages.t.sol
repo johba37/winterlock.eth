@@ -12,7 +12,7 @@ import {SignMessageLib as SignMessageLibV150} from "safe-v1.5.0/libraries/SignMe
 
 import {WinterlockOwner} from "../../src/safe/WinterlockOwner.sol";
 import {IStatelessVerifier} from "../../src/interfaces/IStatelessVerifier.sol";
-import {ValidatorDeployment} from "../../script/DeployValidator.s.sol";
+import {Create2Deployment} from "../../script/Create2Deployment.sol";
 import {SafeOwnerDeployment} from "../../script/DeploySafeOwner.s.sol";
 import {WotsParams, WotsKey, WotsSigner, WotsTree, Ops} from "../utils/WotsSigner.sol";
 import {StatelessKey, StatelessSigner} from "../utils/StatelessSigner.sol";
@@ -143,8 +143,8 @@ abstract contract SafeMessagesTest is Test {
     }
 
     function setUp() public {
-        if (ValidatorDeployment.DEPLOYER.code.length == 0) {
-            vm.etch(ValidatorDeployment.DEPLOYER, ValidatorDeployment.DEPLOYER_CODE);
+        if (Create2Deployment.DEPLOYER.code.length == 0) {
+            vm.etch(Create2Deployment.DEPLOYER, Create2Deployment.DEPLOYER_CODE);
         }
         rel = SafeHarness.deployRelease(_version());
         signMessageLib = _deploySignMessageLib();

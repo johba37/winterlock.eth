@@ -3,7 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Vm} from "forge-std/Vm.sol";
 import {LibClone} from "solady/utils/LibClone.sol";
-import {ValidatorDeployment} from "./DeployValidator.s.sol";
+import {Create2Deployment} from "./Create2Deployment.sol";
 import {WotsVerifierD6} from "../src/WotsVerifierD6.sol";
 import {LeanSphincsFVerifier} from "../src/LeanSphincsFVerifier.sol";
 
@@ -35,12 +35,12 @@ library CombinedOwnerDeployment {
     }
 
     function predictWotsVerifierD6() internal pure returns (address) {
-        return ValidatorDeployment._create2(WOTS_D6_SALT, wotsVerifierD6InitCode());
+        return Create2Deployment._create2(WOTS_D6_SALT, wotsVerifierD6InitCode());
     }
 
     /// Deploys the D6 WOTS verifier unless it exists; returns its address either way
     function deployWotsVerifierD6() internal returns (address) {
-        return ValidatorDeployment._deploy(WOTS_D6_SALT, wotsVerifierD6InitCode());
+        return Create2Deployment._deploy(WOTS_D6_SALT, wotsVerifierD6InitCode());
     }
 
     /// The leanSphincs-f key verifier: its creation code (no constructor arguments), whose runtime bytes the formal
@@ -50,12 +50,12 @@ library CombinedOwnerDeployment {
     }
 
     function predictKeyVerifierF() internal pure returns (address) {
-        return ValidatorDeployment._create2(KEY_VERIFIER_F_SALT, keyVerifierFInitCode());
+        return Create2Deployment._create2(KEY_VERIFIER_F_SALT, keyVerifierFInitCode());
     }
 
     /// Deploys the leanSphincs-f key verifier unless it exists; returns its address either way
     function deployKeyVerifierF() internal returns (address) {
-        return ValidatorDeployment._deploy(KEY_VERIFIER_F_SALT, keyVerifierFInitCode());
+        return Create2Deployment._deploy(KEY_VERIFIER_F_SALT, keyVerifierFInitCode());
     }
 
     /// The implementation: creation code ‖ abi.encode(params, the D6 WOTS verifier)
@@ -64,7 +64,7 @@ library CombinedOwnerDeployment {
     }
 
     function predictImplementation(uint256 params) internal view returns (address) {
-        return ValidatorDeployment._create2(IMPLEMENTATION_SALT, implementationInitCode(params));
+        return Create2Deployment._create2(IMPLEMENTATION_SALT, implementationInitCode(params));
     }
 
     /// The factory: creation code ‖ abi.encode(implementation)
@@ -73,7 +73,7 @@ library CombinedOwnerDeployment {
     }
 
     function predictFactory(uint256 params) internal view returns (address) {
-        return ValidatorDeployment._create2(FACTORY_SALT, factoryInitCode(predictImplementation(params)));
+        return Create2Deployment._create2(FACTORY_SALT, factoryInitCode(predictImplementation(params)));
     }
 
     /// A member's owner for a first main key of leanSphincs-f
@@ -87,7 +87,7 @@ library CombinedOwnerDeployment {
     function deployShared(uint256 params) internal returns (address factory) {
         deployKeyVerifierF();
         deployWotsVerifierD6();
-        address implementation = ValidatorDeployment._deploy(IMPLEMENTATION_SALT, implementationInitCode(params));
-        factory = ValidatorDeployment._deploy(FACTORY_SALT, factoryInitCode(implementation));
+        address implementation = Create2Deployment._deploy(IMPLEMENTATION_SALT, implementationInitCode(params));
+        factory = Create2Deployment._deploy(FACTORY_SALT, factoryInitCode(implementation));
     }
 }

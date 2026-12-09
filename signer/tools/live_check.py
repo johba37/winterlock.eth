@@ -38,7 +38,7 @@ from winterlock_signer.rpc import Rpc  # noqa: E402
 from winterlock_signer.service import Service, default_url  # noqa: E402
 
 CHAIN = 11155111
-# Safe v1.4.1 canonical deployments (safe-deployments), as in contracts/bench/safe/live.py
+# Safe v1.4.1 canonical deployments (safe-deployments), as in contracts/bench/safe/live.py (at the tag pre-cleanup-2026-12)
 RELEASE = {"singleton": "0x29fcB43b46531BcA003ddC8FCB67FFE91900C762",
            "factory": "0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67",
            "fallback_handler": "0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99"}

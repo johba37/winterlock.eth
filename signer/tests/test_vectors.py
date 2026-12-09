@@ -69,7 +69,7 @@ class DeploymentAgainstSolidity(unittest.TestCase):
 
 
 class OwnerFormatsAgainstSolidity(unittest.TestCase):
-    """bench/safe/SafeSignerHelper.sol, which signed v1's live Sepolia run: its derivations, rebuilt here, with v2's
+    """signer/tests/sol/SafeSignerHelper.sol, which signed v1's live Sepolia run: its derivations, rebuilt here, with v2's
     tree seed for device 0 (the generator passes it in) and v2's device byte after the slot"""
 
     def setUp(self):

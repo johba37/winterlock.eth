@@ -4,7 +4,7 @@ pragma solidity ^0.8.24;
 import {Test} from "forge-std/Test.sol";
 import {ICombinedOwner} from "../src/safe/ICombinedOwner.sol";
 import {CombinedOwnerFactory} from "../src/safe/CombinedOwnerFactory.sol";
-import {ValidatorDeployment} from "../script/DeployValidator.s.sol";
+import {Create2Deployment} from "../script/Create2Deployment.sol";
 import {CombinedOwnerDeployment} from "../script/DeployCombinedOwner.s.sol";
 import {WotsParams, Ops} from "./utils/WotsSigner.sol";
 
@@ -22,8 +22,8 @@ contract CombinedCoreTest is Test {
     address internal safe;
 
     function setUp() public {
-        if (ValidatorDeployment.DEPLOYER.code.length == 0) {
-            vm.etch(ValidatorDeployment.DEPLOYER, ValidatorDeployment.DEPLOYER_CODE);
+        if (Create2Deployment.DEPLOYER.code.length == 0) {
+            vm.etch(Create2Deployment.DEPLOYER, Create2Deployment.DEPLOYER_CODE);
         }
         json = vm.readFile(FIXTURE);
         assertEq(vm.parseJsonUint(json, ".chain"), block.chainid);

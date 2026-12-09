@@ -9,10 +9,10 @@ import {WinterlockOwnerFactory} from "../src/safe/WinterlockOwnerFactory.sol";
 import {SphincsOwnerAccount} from "../src/vendor/sphincs-minus/SphincsOwnerAccount.sol";
 import {SharedWotsVerifier} from "../src/SharedWotsVerifier.sol";
 import {WotsVerifier} from "../src/WotsVerifier.sol";
-import {ValidatorDeployment} from "./DeployValidator.s.sol";
+import {Create2Deployment} from "./Create2Deployment.sol";
 
 /// @notice Members' Safe owners (WinterlockOwner v2) at the same address on every chain.
-///         - Once per chain, for every parameter set: the stateless verifier (ValidatorDeployment) and the shared WOTS
+///         - Once per chain, for every parameter set: the stateless verifier (Create2Deployment) and the shared WOTS
 ///           verifier (SharedWotsVerifier), each with CREATE2 through the deterministic deployment proxy and a fixed
 ///           salt.
 ///         - Once per chain and parameter set: the WinterlockOwner implementation and its WinterlockOwnerFactory, the
@@ -31,7 +31,7 @@ library SafeOwnerDeployment {
     bytes32 internal constant WOTS_VERIFIER_SALT = keccak256("Winterlock.wots-verifier.v1");
     bytes32 internal constant IMPLEMENTATION_SALT = keccak256("Winterlock.safe-owner.implementation.v2");
     bytes32 internal constant FACTORY_SALT = keccak256("Winterlock.safe-owner.factory.v2");
-    /// The verifier of the second key type, leanSphincs-f; the first's is ValidatorDeployment's
+    /// The verifier of the second key type, leanSphincs-f; the first's is Create2Deployment's
     bytes32 internal constant VERIFIER_F_SALT = keccak256("Winterlock.stateless-verifier-f.v1");
     string internal constant VERIFIER_F_ARTIFACT = "LeanSphincs-FAsm.sol:LeanSphincsFAsm";
 
@@ -52,17 +52,17 @@ library SafeOwnerDeployment {
     }
 
     function predictVerifierF() internal view returns (address) {
-        return ValidatorDeployment._create2(VERIFIER_F_SALT, verifierFInitCode());
+        return Create2Deployment._create2(VERIFIER_F_SALT, verifierFInitCode());
     }
 
     /// Deploys the leanSphincs-f verifier unless it exists; returns its address either way
     function deployVerifierF() internal returns (address) {
-        return ValidatorDeployment._deploy(VERIFIER_F_SALT, verifierFInitCode());
+        return Create2Deployment._deploy(VERIFIER_F_SALT, verifierFInitCode());
     }
 
     /// The stateless verifier of `keyType`
     function predictStatelessVerifier(uint256 keyType) internal view returns (address) {
-        return keyType == LEAN_SPHINCS ? ValidatorDeployment.predictVerifier() : predictVerifierF();
+        return keyType == LEAN_SPHINCS ? Create2Deployment.predictVerifier() : predictVerifierF();
     }
 
     /// The length of a stateless signature of `keyType`
@@ -77,12 +77,12 @@ library SafeOwnerDeployment {
     }
 
     function predictWotsVerifier() internal pure returns (address) {
-        return ValidatorDeployment._create2(WOTS_VERIFIER_SALT, wotsVerifierInitCode());
+        return Create2Deployment._create2(WOTS_VERIFIER_SALT, wotsVerifierInitCode());
     }
 
     /// Deploys the shared WOTS verifier unless it exists; returns its address either way
     function deployWotsVerifier() internal returns (address) {
-        return ValidatorDeployment._deploy(WOTS_VERIFIER_SALT, wotsVerifierInitCode());
+        return Create2Deployment._deploy(WOTS_VERIFIER_SALT, wotsVerifierInitCode());
     }
 
     /// The implementation's init code for `params` and `keyType`: creation code ‖ abi.encode(params, the key type's
@@ -95,7 +95,7 @@ library SafeOwnerDeployment {
     }
 
     function predictImplementation(uint256 params, uint256 keyType) internal view returns (address) {
-        return ValidatorDeployment._create2(IMPLEMENTATION_SALT, implementationInitCode(params, keyType));
+        return Create2Deployment._create2(IMPLEMENTATION_SALT, implementationInitCode(params, keyType));
     }
 
     function factoryInitCode(address implementation) internal pure returns (bytes memory) {
@@ -103,26 +103,26 @@ library SafeOwnerDeployment {
     }
 
     function predictFactory(uint256 params, uint256 keyType) internal view returns (address) {
-        return ValidatorDeployment._create2(FACTORY_SALT, factoryInitCode(predictImplementation(params, keyType)));
+        return Create2Deployment._create2(FACTORY_SALT, factoryInitCode(predictImplementation(params, keyType)));
     }
 
     /// The owner of the member with stateless key `key` of `keyType` (WinterlockOwnerFactory.predict, without the
     /// factory deployed)
     function predict(uint256 params, bytes32 key, uint256 keyType) internal view returns (address) {
         address implementation = predictImplementation(params, keyType);
-        address factory = ValidatorDeployment._create2(FACTORY_SALT, factoryInitCode(implementation));
+        address factory = Create2Deployment._create2(FACTORY_SALT, factoryInitCode(implementation));
         return LibClone.predictDeterministicAddress(implementation, abi.encodePacked(key), key, factory);
     }
 
     /// Once per chain and key type: deploys the key type's stateless verifier, the shared WOTS verifier, the
     /// implementation and the factory, each unless it exists; returns the factory either way
     function deployShared(uint256 params, uint256 keyType) internal returns (WinterlockOwnerFactory) {
-        if (keyType == LEAN_SPHINCS) ValidatorDeployment.deployVerifier();
+        if (keyType == LEAN_SPHINCS) Create2Deployment.deployVerifier();
         else deployVerifierF();
         deployWotsVerifier();
         address implementation =
-            ValidatorDeployment._deploy(IMPLEMENTATION_SALT, implementationInitCode(params, keyType));
-        return WinterlockOwnerFactory(ValidatorDeployment._deploy(FACTORY_SALT, factoryInitCode(implementation)));
+            Create2Deployment._deploy(IMPLEMENTATION_SALT, implementationInitCode(params, keyType));
+        return WinterlockOwnerFactory(Create2Deployment._deploy(FACTORY_SALT, factoryInitCode(implementation)));
     }
 
     /// Deploys what deployShared deploys, then the member's owner, each unless it exists; returns the owner's address
@@ -176,14 +176,14 @@ library StandardOwnerDeployment {
     }
 
     function predict(bytes32 key) internal view returns (address) {
-        return ValidatorDeployment._create2(SALT, initCode(key));
+        return Create2Deployment._create2(SALT, initCode(key));
     }
 
     /// Deploys the leanSphincs-f verifier, then the standard owner of `key`, each unless it exists; returns the
     /// owner's address either way
     function deploy(bytes32 key) internal returns (address) {
         SafeOwnerDeployment.deployVerifierF();
-        return ValidatorDeployment._deploy(SALT, initCode(key));
+        return Create2Deployment._deploy(SALT, initCode(key));
     }
 }
 
