@@ -16,8 +16,6 @@ gas_limit = "max"
 remappings = [
   "forge-std/=lib/forge-std/src/",
   "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
-  # solady's LibClone, for the earlier owners' factories; it comes with the kernel submodule, which goes with them
-  "solady/=lib/kernel/lib/solady/src/",
   "safe-v1.4.1/=lib/safe-smart-account-v1.4.1/contracts/",
   "safe-v1.5.0/=lib/safe-smart-account-v1.5.0/contracts/",
 ]
@@ -29,16 +27,11 @@ fs_permissions = [
   { access = "read", path = "./lib/safe-smart-account-v1.4.1/build/forge-out" },
   { access = "read", path = "./lib/safe-smart-account-v1.5.0/build/forge-out" },
 ]
-additional_compiler_profiles = [{ name = "via-ir", via_ir = true }, { name = "size", optimizer_runs = 200 }]
+additional_compiler_profiles = [{ name = "via-ir", via_ir = true }]
 compilation_restrictions = [
   { paths = "src/vendor/sphincs-minus/LeanSphincsAsm.sol", via_ir = true },
   # the second stateless key type's verifier, as upstream measures it
   { paths = "src/vendor/sphincs-minus/LeanSphincs-FAsm.sol", via_ir = true },
-  # the protocol key type's verifier (95K gas a verification here, 101K without)
-  { paths = "src/protocol/LeanSphincsProtocolVerifier.sol", via_ir = true },
-  # the combined owner, for its size: under Glamsterdam's price of new state (EIP-8037) its implementation, at 1,000,000
-  # runs, comes within 0.7M gas of the transaction cap (EIP-7825). Nothing imports it (src/safe/ICombinedOwner.sol)
-  { paths = "src/safe/CombinedOwner.sol", optimizer_runs = 200 },
 ]
 
 [lint]

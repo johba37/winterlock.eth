@@ -9,7 +9,7 @@ pragma solidity ^0.8.24;
 ///         fields combined with ADD (never OR), every hash result and every value read masked to its 16 bytes, one
 ///         check at the end.
 ///
-///         Called as the owner calls a key's verifier (ProofCheck, and EIP-8141 a contract verifier): the calldata is
+///         Called as the owner calls a key's verifier (AdminOwner, and EIP-8141 a contract verifier): the calldata is
 ///         key | message | signature, raw, with key = root ‖ P (16 bytes each). It returns the word 1 when the
 ///         signature is valid and reverts otherwise, also for any other calldata length. So it accepts exactly what
 ///         StatelessVerifierAdapter in front of LeanSphincsFAsm accepts (contracts/test/LeanSphincsFVerifier.t.sol),
@@ -31,9 +31,9 @@ pragma solidity ^0.8.24;
 /// t | step << 5, eight zero bytes; as a number, bswap32(lo) << 96 + bswap24(hi) << 72 + (t + 32 step) << 64. Every
 /// little-endian field is built from BYTE: byte m of x as a little-endian number is byte(31 - m, x).
 ///
-/// @dev Status: written for the formal verification in formal/lsf-evm, which is about these runtime bytes. The combined
-///      owner's key verifier since 2026-12-08, through the deterministic deployment proxy with salt
-///      keccak256("Winterlock.leansphincs-f-verifier.v1") (script/DeployCombinedOwner.s.sol); on Sepolia only.
+/// @dev Status: written for the formal verification in formal/lsf-evm, which is about these runtime bytes. The key
+///      verifier of the combined owner since 2026-12-08, and of AdminOwner, through the deterministic deployment proxy
+///      with salt keccak256("Winterlock.leansphincs-f-verifier.v1") (script/DeployAdminOwner.s.sol); on Sepolia only.
 ///      Unaudited.
 contract LeanSphincsFVerifier {
     fallback() external {

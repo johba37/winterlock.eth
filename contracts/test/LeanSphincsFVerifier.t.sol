@@ -7,7 +7,7 @@ import {StatelessVerifierAdapter} from "../src/protocol/StatelessVerifierAdapter
 import {LeanSphincsFVerifier} from "../src/LeanSphincsFVerifier.sol";
 
 /// LeanSphincsFVerifier against StatelessVerifierAdapter in front of LeanSphincsFAsm, both called as the owner calls a
-/// key's verifier (ProofCheck): key | message | signature, valid only for a successful call returning the word 1.
+/// key's verifier (AdminOwner): key | message | signature, valid only for a successful call returning the word 1.
 contract LeanSphincsFVerifierTest is Test {
     address internal ours;
     address internal theirs;
@@ -52,7 +52,7 @@ contract LeanSphincsFVerifierTest is Test {
         assertEq(n, expected);
     }
 
-    /// ProofCheck's reading of a call
+    /// The owner's reading of a call (AdminOwner: a successful call returning the word 1)
     function _valid(address verifier, bytes memory data) internal view returns (bool valid, uint256 gasUsed) {
         uint256 g = gasleft();
         (bool ok, bytes memory ret) = verifier.staticcall(data);

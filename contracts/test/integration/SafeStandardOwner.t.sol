@@ -5,21 +5,11 @@ import {Test, console} from "forge-std/Test.sol";
 import {ISafe} from "safe-v1.5.0/interfaces/ISafe.sol";
 
 import {SphincsOwnerAccount} from "../../src/vendor/sphincs-minus/SphincsOwnerAccount.sol";
-import {WinterlockOwner} from "../../src/safe/WinterlockOwner.sol";
 import {Create2Deployment} from "../../script/Create2Deployment.sol";
-import {SafeOwnerDeployment, StandardOwnerDeployment} from "../../script/DeploySafeOwner.s.sol";
-import {WotsParams, WotsKey, Ops} from "../utils/WotsSigner.sol";
+import {StandardOwnerDeployment} from "../../script/DeployStandardOwner.s.sol";
 import {StatelessKey, StatelessSigner} from "../utils/StatelessSigner.sol";
 import {StatelessSignerF} from "../utils/StatelessSignerF.sol";
-import {
-    SafeHarness,
-    SafeRelease,
-    SafeTx,
-    OwnerSignature,
-    Member,
-    OwnerSigner,
-    IERC1271
-} from "../utils/SafeHarness.sol";
+import {SafeHarness, SafeRelease, SafeTx, OwnerSignature, IERC1271} from "../utils/SafeHarness.sol";
 
 /// The standard owner (SphincsOwnerAccount, vendored unchanged from SPHINCs-) with leanSphincs-f keys (D16), as
 /// Winterlock deploys it (StandardOwnerDeployment: deterministic address, frame module zero, so a co-signer only):
@@ -27,7 +17,7 @@ import {
 ///   may hold, the frame entry points closed;
 /// - in a 2-of-3 Safe of three standard owners, on Safe v1.4.1 and v1.5.0: transfers, the signatures blob with two
 ///   contract signatures packed static parts first (what Safe's service gets wrong, safe-transaction-service#3154),
-///   messages through the fallback handler, and a Safe with a standard owner next to a leanSphincs-f WinterlockOwner;
+///   messages through the fallback handler;
 /// - sizes: the signature entry each owner adds, against the Transaction Service's 5,000-byte cap.
 abstract contract SafeStandardOwnerTest is Test {
     using SafeHarness for ISafe;
@@ -86,7 +76,7 @@ abstract contract SafeStandardOwnerTest is Test {
         bytes32 key = _key(0);
         assertEq(o.pkSeed(), key << 128, "pkSeed: P, high-aligned");
         assertEq(o.pkRoot(), key & bytes32(HIGH), "pkRoot: the root, high-aligned");
-        assertEq(o.verifier(), SafeOwnerDeployment.predictVerifierF());
+        assertEq(o.verifier(), StandardOwnerDeployment.predictVerifierF());
         assertEq(o.frameModule(), address(0));
         assertEq(address(o), StandardOwnerDeployment.predict(key));
         assertEq(StandardOwnerDeployment.deploy(key), address(o));
@@ -95,11 +85,11 @@ abstract contract SafeStandardOwnerTest is Test {
     }
 
     /// The constructor refuses a key with low bits set and a verifier or module without code. Created with CREATE,
-    /// not `new` under vm.expectRevert (see WinterlockOwnerTest.test_constructorChecks).
+    /// not `new` under vm.expectRevert.
     function test_constructorChecks() public {
         bytes32 seed = _key(0) << 128;
         bytes32 root = _key(0) & bytes32(HIGH);
-        address v = SafeOwnerDeployment.predictVerifierF();
+        address v = StandardOwnerDeployment.predictVerifierF();
         bytes memory code = type(SphincsOwnerAccount).creationCode;
         assertEq(_create(abi.encodePacked(code, abi.encode(seed, root, v, address(0)))), ""); // control
         bytes memory nonCanonical = abi.encodeWithSelector(SphincsOwnerAccount.NonCanonicalKey.selector);
@@ -273,39 +263,6 @@ abstract contract SafeStandardOwnerTest is Test {
         vm.prank(app);
         vm.expectRevert(bytes("GS024"));
         IERC1271(address(safe)).isValidSignature(appHash, forTwin);
-    }
-
-    /// A Safe whose owners are a standard owner and a member's leanSphincs-f WinterlockOwner (with its operation tree
-    /// enrolled) and a third: one signature of each kind executes a transfer, and the two answer a message together.
-    function test_nextToWinterlockOwner() public {
-        uint256 params = Ops.params(WotsParams(24, 431, 4, 0));
-        StatelessKey memory memberKey = StatelessSignerF.testKey("winterlock owner");
-        WinterlockOwner w = WinterlockOwner(
-            SafeOwnerDeployment.deploy(params, StatelessSigner.publicKey(memberKey), SafeOwnerDeployment.LEAN_SPHINCS_F)
-        );
-        address[] memory list = new address[](3);
-        (list[0], list[1], list[2]) = (address(owners[0]), address(w), address(owners[1]));
-        ISafe mixed = SafeHarness.createSafe(rel, list, 2, 2);
-        vm.deal(address(mixed), 1 ether);
-        Member memory m = Member("winterlock owner", memberKey, w);
-        WotsKey memory tree = OwnerSigner.opsTree(WotsParams(24, 431, 4, 0), m, address(mixed), 0, 4, 4);
-        (bool ok,) = address(w).call(OwnerSigner.enrollCalldata(m, tree, address(mixed), 0));
-        assertTrue(ok, "enroll");
-
-        SafeTx memory t = SafeHarness.transfer(recipient, 0.5 ether, 0);
-        bytes memory wSig = OwnerSigner.txSignature(tree, 0, 0, address(mixed), t, mixed.hash(t));
-        assertTrue(mixed.exec(t, SafeHarness.pack(_sign(0, mixed, t), SafeHarness.contractSig(address(w), wSig))));
-        assertEq(recipient.balance, 0.5 ether);
-
-        bytes32 appHash = keccak256("an app's hash");
-        bytes32 msgHash = SafeHarness.messageHash(appHash);
-        bytes memory wMsg =
-            OwnerSigner.messageSignature(m, address(mixed), msgHash, SafeHarness.safeMessageHash(mixed, msgHash));
-        assertEq(wMsg.length, 22 + 32 + 4660);
-        bytes memory sigs = SafeHarness.pack(_messageSig(1, mixed, appHash), SafeHarness.contractSig(address(w), wMsg));
-        vm.prank(app);
-        assertEq(IERC1271(address(mixed)).isValidSignature(appHash, sigs), MAGIC);
-        console.log("WinterlockOwner (leanSphincs-f) message entry, bytes", 65 + 32 + wMsg.length);
     }
 }
 

@@ -6,7 +6,6 @@ import {ISafe} from "safe-v1.5.0/interfaces/ISafe.sol";
 
 import {IAdminOwner} from "../../src/safe/IAdminOwner.sol";
 import {Create2Deployment} from "../../script/Create2Deployment.sol";
-import {CombinedOwnerDeployment} from "../../script/DeployCombinedOwner.s.sol";
 import {AdminOwnerDeployment} from "../../script/DeployAdminOwner.s.sol";
 import {WotsKey} from "../utils/WotsSigner.sol";
 import {StatelessKey, StatelessSigner} from "../utils/StatelessSigner.sol";
@@ -16,7 +15,8 @@ import {AdminOwnerBase} from "../utils/AdminOwnerHarness.sol";
 
 /// An AdminOwner as the owner of a 1-of-1 Safe, on Safe v1.4.1 and v1.5.0, with the real verifiers: leanSphincs-f keys
 /// through LeanSphincsFVerifier (the admin key and a device's), one-time keys through WotsVerifierD6. Transfers, a
-/// reset, a keep update to another admin key, an app's message through the fallback handler, and the gas figures.
+/// reset, a keep update to another admin key, an app's message through the fallback handler, all of it after the
+/// freeze too (EIP-8425: no ecRecover), and the gas figures.
 abstract contract SafeAdminOwnerTest is AdminOwnerBase {
     using SafeHarness for ISafe;
 
@@ -34,7 +34,7 @@ abstract contract SafeAdminOwnerTest is AdminOwnerBase {
     function setUp() public {
         rel = SafeHarness.deployRelease(_version());
         _deployShared();
-        verifier = CombinedOwnerDeployment.deployKeyVerifierF();
+        verifier = AdminOwnerDeployment.deployKeyVerifierF();
         adminSk = StatelessSignerF.testKey("admin owner: admin");
         extSk = StatelessSignerF.testKey("admin owner: extension");
         owner = _deployOwner(verifier, StatelessSigner.publicKey(adminSk));
@@ -182,6 +182,73 @@ abstract contract SafeAdminOwnerTest is AdminOwnerBase {
         // not another message
         vm.expectRevert();
         IERC1271(address(safe)).isValidSignature(keccak256("other typed data"), sigs);
+    }
+
+    // --- the freeze: EIP-8425 (Draft) refuses secp256k1 transactions and removes the ecRecover precompile ---
+
+    /// After the freeze a call to the ecRecover precompile (address 1) succeeds and returns nothing, as a call to an
+    /// account without code does: "Contracts relying on ecRecover must handle empty return data" (EIP-8425). An
+    /// elliptic-curve signature that recovered its signer before recovers nobody after.
+    function _freeze() internal {
+        bytes32 m = keccak256("m");
+        (uint8 v, bytes32 r, bytes32 s) = vm.sign(0xA11CE, m);
+        assertEq(ecrecover(m, v, r, s), vm.addr(0xA11CE), "before the freeze");
+        vm.mockCall(address(1), bytes(""), bytes(""));
+        (bool ok, bytes memory ret) = address(1).staticcall(abi.encode(m, v, r, s));
+        assertTrue(ok, "a call to address 1 succeeds");
+        assertEq(ret.length, 0, "ecRecover returns nothing");
+        assertEq(ecrecover(m, v, r, s), address(0), "after the freeze");
+    }
+
+    /// A Safe whose owner is an AdminOwner works after the freeze as before: none of its checks calls ecRecover. A
+    /// device's one-time keys sign transfers; the admin key sets another slot, whose device enrols a tree and signs;
+    /// an app's message is answered through the fallback handler. (On a network the transactions must then come from
+    /// an account whose own signature isn't secp256k1.)
+    function test_freeze() public {
+        WotsKey memory tree = _pairAndEnrol();
+        assertTrue(_send(address(safe), _transfer(tree, 0)), "transfer before the freeze");
+
+        _freeze();
+        assertTrue(_send(address(safe), _transfer(tree, 0)), "transfer after the freeze");
+        assertTrue(_send(address(safe), _transfer(tree, 0)), "another");
+        assertEq(recipient.balance, 1 wei + 3 gwei);
+
+        // operation 2: the admin key sets slot 2 (setting 2); its device enrols a tree from the Safe's nonce and signs
+        bytes32 key = StatelessSigner.publicKey(extSk);
+        assertTrue(
+            _send(
+                address(owner),
+                abi.encodeCall(
+                    IAdminOwner.setSlot,
+                    (2, verifier, key, StatelessSigner.sign(adminSk, _slotDigest(owner, 2, 2, verifier, key)))
+                )
+            ),
+            "setSlot after the freeze"
+        );
+        uint256 start = safe.nonce();
+        WotsKey memory tree2 = _tree(owner, "second device", address(safe), 2, 2, start, H);
+        bytes32 digest = _treeDigest(owner, address(safe), 2, 2, tree2.root, H, start);
+        assertTrue(
+            _send(
+                address(owner),
+                abi.encodeCall(
+                    IAdminOwner.enroll, (address(safe), 2, tree2.root, H, start, StatelessSigner.sign(extSk, digest))
+                )
+            ),
+            "enroll after the freeze"
+        );
+        SafeTx memory t = SafeHarness.transfer(recipient, 1 gwei, safe.nonce());
+        bytes memory cd = SafeHarness.execCalldata(t, _one(_txSig(tree2, start, 0, 2, address(safe), t, safe.hash(t))));
+        assertTrue(_send(address(safe), cd), "slot 2's transfer after the freeze");
+        assertEq(safe.nonce(), 4);
+
+        // an app's message, signed by slot 1's key
+        bytes32 appHash = keccak256("an app's typed data");
+        bytes32 msgHash = SafeHarness.messageHash(appHash);
+        bytes32 smh = safe.safeMessageHash(msgHash);
+        bytes memory keySig = StatelessSigner.sign(extSk, _messageDigest(owner, address(safe), 1, 1, smh));
+        bytes memory sigs = _one(_messageSig(1, address(safe), msgHash, keySig));
+        assertEq(IERC1271(address(safe)).isValidSignature(appHash, sigs), MAGIC, "message after the freeze");
     }
 
     /// Gas of each step as a transaction of its own (Forge's isolate mode: intrinsic gas and the calldata floor
