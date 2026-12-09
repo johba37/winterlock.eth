@@ -24,3 +24,9 @@ open Keylog
 #print axioms board_safe
 #print axioms pythonCommand_safe
 #print axioms app_safe
+
+-- the board's flash log
+#print axioms Flash.restart_finds
+#print axioms Flash.goes_on_loses
+#print axioms Flash.Part.Path.det
+#print axioms Flash.Part.Path.append
