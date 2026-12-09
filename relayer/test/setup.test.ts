@@ -317,6 +317,18 @@ describe.skipIf(!FORK || !AdminMember.available())('setups on a fork of Sepolia'
       expect(await usdcOf(w5.safe)).toBe(USDC(2))
       expect(await usdcOf(w6.safe)).toBe(0n)
 
+      // a first balance that would take a setup past the gas limit: the setup goes without it
+      const tight = relayer({ ...config, setup: { ...config.setup, maxGas: r6.gas + 20_000n }, chains: new Map([[chainId, { ...sepolia, freeSetups: true, grant: { usdc: USDC(2), perDay: 3 } }]]) })
+      try {
+        const m7 = new AdminMember()
+        const w7 = await toCreate([m7.owner], 1, 0n)
+        const r7 = await setup(tight, { ...m7.setupRequest(chainId, w7.safe), safeCreation: w7.body })
+        expect(r7.grantUsdc).toBe(0n)
+        expect(r7.gas).toBeLessThanOrEqual(r6.gas + 20_000n)
+      } finally {
+        tight.store.close()
+      }
+
       // where setups aren't free (the relayer `r`), a Safe without ETH is still refused
       const pm = new AdminMember()
       const poor = await toCreate([pm.owner], 1, 0n)
