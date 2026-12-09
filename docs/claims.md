@@ -1,0 +1,288 @@
+# Claims and their evidence
+
+This page lists what Winterlock claims, and for each claim what supports it: a proof, a test, or an argument from
+reading the code. It also says what each claim assumes and what nothing covers yet. It is for reviewers and
+auditors, so they can aim at the gaps rather than rebuild the map. Winterlock is a research prototype: unaudited,
+on testnets only.
+
+A line here is never stronger than the theorem or test it names. Each proof's README gives the exact statement;
+where this page and a README differ, the README is right and this page is wrong.
+
+**Levels of evidence:**
+- **Proved (bytecode):** a Lean theorem, checked by Lean's kernel, about the exact runtime bytes of a contract,
+  running on the EVM as Jaune defines it in Lean, under the forks the theorem names.
+- **Proved (model):** a Lean theorem about a model. The code is mapped to the model by reading it; that mapping is
+  not proved.
+- **Tested:** the code run on cases: unit tests, fuzzing, power-cut sweeps, end-to-end runs on a local chain or a
+  fork, and live runs on Sepolia.
+- **Reading:** an argument from the code, written down, not checked by a machine.
+
+## What is in scope
+
+The current system is AdminOwner's: an owner contract for Safes with one admin key from 12 words, three device
+slots, and one-time keys for transactions (`formal/owner/README.md`, "The design").
+
+| Part | Code | On Sepolia (not on mainnet) |
+|---|---|---|
+| One-time verifier, `WotsVerifierD6` | `contracts/src/WotsVerifierD6.sol` | `0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2`, 1,013 bytes |
+| Key verifier, `LeanSphincsFVerifier` | `contracts/src/LeanSphincsFVerifier.sol` | `0x065259C4799A415065184B1e4d622517859A2adf`, 1,284 bytes |
+| The owner, `AdminOwner` | `contracts/src/safe/AdminOwner.sol` | `0xa07154557F38ccbd43aB113aEb7A84E355328B11`, 2,767 bytes |
+| Each person's owner: an ERC-1167 proxy and its creation code | `contracts/script/DeployAdminOwner.s.sol` | one per admin key, at the same address on every chain |
+| The browser extension: device keys in slots, and the admin key in the browser | `app/` | |
+| The board: an admin device since firmware 0.2.0 | `hardware/board-signer/` | |
+| The admin phone app | `android/` | |
+| The relayer | `relayer/` | |
+
+**Also in the repository, tested but without proofs:**
+- the earlier owners and their factories (`WinterlockOwner`, `CombinedOwner`);
+- the earlier one-time and key verifiers, which earlier test Safes still use on Sepolia;
+- the Kernel validator;
+- the Python signer (`signer/`), for the earlier owners;
+- the board's member role, for the combined owner.
+
+The claims below are about the current system unless they say otherwise.
+
+## The claims
+
+### 1. A transaction counts only with the right one-time key, for its Safe, chain and nonce
+
+When the owner answers that a Safe transaction is signed, a one-time key signed exactly that transaction's hash for
+that Safe and chain. The key comes from a tree enrolled for that Safe under the slot's current setting, and it
+belongs to the transaction's nonce. The same holds for a device's message signature. (`SECURITY.md`: "a signature
+that verifies for the wrong Safe, chain, nonce or message".)
+
+- **Proved (bytecode):** `OwnerEvm.refines` (`formal/owner-evm`), for AdminOwner's 2,767 bytes, under Prague,
+  Osaka, BPO1 and BPO2. Every call of `isValidSignature` that succeeds, in either of Safe's two forms, changes no
+  account's storage. It returns the answer that means valid only for a hash the model counts: Safe's own hash, for
+  this chain and the Safe the signature names, of a transaction the model counts as signed, or of a message it
+  counts as signed or as approved by that Safe. A call of any other function fails (`selector_cases`).
+- **Proved (model):** in `formal/owner`:
+  - `tx_counts`: a transaction that counts was signed by a one-time key of a tree enrolled under the setting the
+    slot holds now;
+  - `message_counts`: a message that counts was signed by the key the slot holds now;
+  - `key_index_inj`: within a tree, a key's index belongs to one nonce and one of that nonce's two keys;
+  - `counts_of_slots_trees`: what counts depends only on the slots and the trees.
+- **Proved (bytecode), separately:** the verifiers.
+  - `WotsEvm.returns` (`formal/wots-evm`): every call to the one-time verifier that returns, returns the root the
+    specification gives.
+  - `LsfEvm.returns` (`formal/lsf-evm`): no call to the key verifier succeeds unless the specification accepts it.
+  - Neither is joined to the owner's proof yet ([#22](https://github.com/johba37/winterlock.eth/issues/22)).
+- **Tested:**
+  - `contracts/test/AdminOwner.t.sol`: `test_tx_keyOfAnotherNonce`, `test_tx_refused`, `test_tx_legacyForm`,
+    `test_message_notATransaction` and `test_digestVectors`;
+  - `contracts/test/WotsVerifierD6.t.sol`: `testFuzz_tampered`;
+  - `contracts/test/LeanSphincsFVerifier.t.sol`: `testFuzz_oneByteChanged` and `test_rustCoreCases`;
+  - Safe's hashes in `core/tests/vectors/safe.json`, written by the Python signer (`signer/tools/core_vectors.py`)
+    and checked by the Rust core and the app (`app/test/vectors.test.ts`).
+- **Assumed:**
+  - `Sound`: what the verifiers' answers mean (the owner's proof never looks inside them);
+  - keccak256 has no collisions;
+  - the signed messages' encoding is injective ([#21](https://github.com/johba37/winterlock.eth/issues/21));
+  - the specifications are the schemes intended: for the one-time verifier this rests on reading; for the key
+    verifier, also on its agreement with the Rust core on 2,304 cases (`formal/lsf/README.md`, "Tests");
+  - the code at the addresses is the proved bytes (claim 8).
+- **Not covered:**
+  - Amsterdam, which Sepolia runs;
+  - the proxy and its creation code;
+  - calls over time, since the owner's theorem is about one call;
+  - the security of the signature schemes.
+
+### 2. A one-time key signs one hash, and a Safe nonce gets at most two
+
+Each Safe nonce has two one-time keys, for a transaction and one replacement. Each key signs at most one hash. A
+key that signs two lets anyone holding both signatures sign a third message, and the contract can't tell. Only the
+signers' key logs prevent it. (`SECURITY.md`: "a one-time key signing twice for the same Safe nonce".)
+
+- **Proved (model):** in `formal/keylog`:
+  - the rules (`core/src/keylog.rs`; `signer/winterlock_signer/keylog.py` has the same): `Built.oneHash` (never two
+    hashes for one key) and `Built.twoVersions` (at most two hashes at one nonce);
+  - `Vectors.vectors_pass`: the model gives every outcome in `core/tests/vectors/keylog.json`;
+  - requests that overlap, writes that fail, and restarts: `app_safe` (the extension), `board_safe` (the board),
+    and `pythonCommand_safe` and `pythonSession_safe` (the Python signer);
+  - the board's flash log over restarts: `Flash.restart_finds`.
+- **Tested:**
+  - `app/test/keylog.test.ts`;
+  - `signer/tests/test_keylog.py`;
+  - the board's power-cut sweeps in `hardware/board-signer/logic/tests/power_cut.rs`:
+    `a_signature_never_reuses_a_key_or_leaves_early`, `a_write_that_does_not_stick_signs_nothing` and
+    `a_write_that_fails_stops_the_log_until_a_restart`, a cut at every flash operation;
+  - QEMU (`hardware/board-signer/README.md`, "What was verified, and how").
+- **Assumed:**
+  - one log per tree: no copy, no restored backup, and not the same tree on two devices (claim 4 covers detection);
+  - WOTS's one-time property, which is why reuse matters at all.
+- **Not covered:**
+  - the mapping from each signer's code to the model, which is by reading;
+  - faults that change records already written;
+  - the real chip's flash (the board's flash was tested in QEMU and as a simulated NOR flash);
+  - an erase cut short ([#19](https://github.com/johba37/winterlock.eth/issues/19)), which leaves old records readable but is not known to allow reuse.
+- **Under AdminOwner:** the one-time keys are the extension's browser devices. The board's and the Python signer's
+  one-time keys serve the earlier owners.
+
+### 3. A signer signs only what it showed and computed itself
+
+A device signs the hash it computed from fields it showed, never a hash it was handed. (`SECURITY.md`: "the
+signer signing something it didn't show or didn't compute itself".)
+
+- **Tested:**
+  - **The extension:** the core signs a transaction's fields, not a hash. It computes Safe's hash itself and signs
+    only if the durable key log holds a use for that hash (`app/src/lib/keylog.ts`; the hash against
+    `core/tests/vectors/safe.json`). The screens are run end to end in `app/e2e/` (`admin-sign.spec.ts`,
+    `extension-dapp.spec.ts`, `admin-solo.spec.ts`).
+  - **The board in its member role** (for the combined owner): it takes the fields, never a hash. It decodes ETH and listed-token transfers,
+    `approveHash` and `execTransaction` on a parent Safe, and a cancel. Anything else shows "NOT DECODED" and needs a
+    second confirmation. Refund fields need a second confirmation; a delegate call is refused. Tests:
+    `hardware/board-signer/logic/tests/flows.rs`, `vectors.rs`, `app/test/board.test.ts` and QEMU.
+  - **The phone and the board as admin devices:** they show the owner, the operation's number, what it does, and the
+    five-word check code of a slot's new key. Tests: `android/rust/src/lib.rs`, the Kotlin tests in
+    `android/app/src/test/`, and `hardware/board-signer/logic/tests/admin.rs` (`the_pages_of_each_operation`). The
+    digests match the contract's (`core/src/admin.rs`, `digests_are_abi_encodes`; `AdminOwner.t.sol`,
+    `test_digestVectors`).
+- **Not covered:**
+  - nothing here is proved;
+  - whether a screen shows enough to judge a call: there is no clear-signing standard in use, and an undecoded call
+    shows only its target, value and selector;
+  - what a dapp asks for, beyond the fields signed.
+
+### 4. A lost, copied or rolled-back device doesn't reuse a key or undo a removal
+
+(`SECURITY.md`: "a lost, copied or rolled-back device undoing a restore or reusing a key".)
+
+- **Proved (model), for a lost device:** the admin key empties its slot, and everything signed under the slot's
+  setting stops counting.
+  - `tx_of_left_setting`: no transaction counts through a tree whose setting the slot no longer holds;
+  - `left_setting_never_returns`: a setting that left a slot never comes back;
+  - `reset_ends_devices`: an update with reset ends every device.
+
+  `OwnerEvm.refines` ties the bytes to these steps under claim 1's assumptions. Tested in `AdminOwner.t.sol`:
+  `test_tx_slotSetAgain` and `test_message_slotSetAgain`.
+- **Tested, for a copied or restored browser:** before every one-time signature, the extension's stale-log check
+  (`app/src/lib/stale.ts`) looks on Safe's Transaction Service and on the chain for signatures by its tree that its
+  log lacks. Test: `app/test/stale.test.ts`. Its header lists what it can't see: signatures never posted,
+  executions the service hasn't indexed, a copy that signs after the check, a service that withholds data.
+- **Tested, for the Python signer (earlier owners):** copy detection and fresh trees after a restore
+  (`signer/tests/test_move.py`, `test_cli_recovery.py`, `test_e2e_anvil.py`).
+- **Reading:** a tree's secrets come from a random salt kept only in that device's log. A device that lost its log
+  can't remake its trees: a recovered board has none and must enrol new ones.
+- **Not covered:**
+  - a board whose flash is copied or rolled back;
+  - a chain that hasn't applied the removal yet: an admin operation counts on a chain only once it is applied there
+    (`formal/owner/README.md`, "A chain can be behind"; [#17](https://github.com/johba37/winterlock.eth/issues/17)).
+
+### 5. Only the admin key changes keys, and each admin operation applies once on a chain
+
+- **Proved (model):** in `formal/owner`:
+  - `keys_change_only_by_admin`: only an admin operation, signed by the current admin key for the next number,
+    changes the admin key, the counter or a slot;
+  - `new_admin_key_signed`: an update to a new admin key carries that key's signature too;
+  - `counter_admin` and `Steps.counter_le`: each operation raises the counter by exactly one, and it never falls;
+  - `enrol_keeps_keys`: an enrolment, the only call a device's key signs, changes no key.
+- **Proved (bytecode):** `OwnerEvm.refines`: every call of `setSlot`, `update` or `enroll` that succeeds is one step
+  of the model, under claim 1's assumptions and forks.
+- **Tested:** `AdminOwner.t.sol`: `test_setSlot_refused`, `test_setSlot_number`, `test_update_newKeySigns`,
+  `test_update_number`, `test_counterStops` and `test_adminSignatureOnEveryChain`.
+
+### 6. The admin key signs one operation per number, so every chain applies the same operations
+
+Admin operations name no chain, so one signature applies wherever the owner exists. If the admin key signed two
+different operations under one number, two chains could apply different ones and then hold different keys.
+
+- **Proved (model):**
+  - `admin_any_chain`, `replay` and `replay_new_chain` (`formal/owner`): one history of operations replays on any
+    chain with the same result;
+  - in `formal/keylog/Keylog/Admin.lean`: `board_admin` (the board, as an admin device, signs at most one
+    operation per number, whatever it is asked), `ops_safe` (the extension's list of operations shows at most one
+    per number across tabs, failed writes and restarts) and `shown_one` (so a device that keeps nothing, and is
+    asked by one browser only, signs at most one per number).
+- **Tested:**
+  - `app/test/admin-ops.test.ts`;
+  - `hardware/board-signer/logic/tests/admin.rs` (`it_signs_the_phones_answer_and_one_operation_per_number`);
+  - `power_cut.rs` (`an_admin_number_never_signs_two_operations`).
+- **Not covered:**
+  - `two_unsafe`: two browsers that pair with one admin key (the phone, or the same 12 words in each browser)
+    before any chain has applied the first pairing both ask for operation 1, and the admin key signs both. Seen in
+    a local run; [#28](https://github.com/johba37/winterlock.eth/issues/28) narrows it;
+  - a recovered board, or another device with the same words, starts without the board's record;
+  - going back during pairing leaves a number unsigned and blocks joining ([#27](https://github.com/johba37/winterlock.eth/issues/27); liveness, not this claim).
+
+### 7. A correctly signed call works
+
+- **Proved (bytecode), for the verifiers, from Shanghai on:**
+  - `WotsEvm.succeeds`: every call that passes the one-time verifier's input checks with enough gas runs to the
+    end, using exactly 49,843 + 261·L gas inside the verifier for L levels of Merkle path;
+  - `LsfEvm.succeeds`: every call the key verifier's specification accepts, with no ETH and enough gas, succeeds,
+    using exactly 96,703 gas inside the verifier.
+- **Not proved for the owner:** that a correctly signed call to AdminOwner succeeds, and its gas ([#23](https://github.com/johba37/winterlock.eth/issues/23)).
+- **Tested:**
+  - `AdminOwner.t.sol` (`test_example`);
+  - live runs on Sepolia: `app/e2e/admin-owner-live.spec.ts`, `admin-solo-live.spec.ts` and
+    `relayer/test/sepolia.test.ts`.
+
+### 8. The code on chain is the code proved
+
+- **Proved:** each bytecode proof is about the bytes in one file, whose SHA-256 is in the proof's `scripts/lift.sh`:
+  - `formal/wots/test/WotsVerifierD6.runtime.hex`;
+  - `formal/lsf/LeanSphincsFVerifier.runtime.hex`;
+  - `formal/owner-evm/AdminOwner.runtime.hex`.
+- **Tested:** `test_runtimeIsTheLiftedBytes` in `AdminOwner.t.sol` and `LeanSphincsFVerifier.t.sol` checks that the
+  source compiles to those bytes. No test checks this for `WotsVerifierD6.sol`.
+- **By hand:** `eth_getCode` at the three addresses gave the proved bytes on 7 and 8 December 2026. The site's proof
+  page gives the command and the three SHA-256s.
+- **Not covered:**
+  - a script, and CI, that repeat these checks ([#25](https://github.com/johba37/winterlock.eth/issues/25));
+  - the proxy's code, and its creation code (`AdminOwner.t.sol`: `test_deployment` and `test_addressVector`).
+
+### 9. The relayer can delay or refuse a transaction, not change it
+
+The relayer sends Safe transactions and is paid by Safe's gas refund.
+
+- **Reading:** the owners sign all of a Safe transaction's fields, including its five refund fields, and Safe's
+  `execTransaction` checks those signatures (Safe's contracts, outside this project). So the relayer can't change the
+  transaction or take more than the refund signed.
+- **Tested:** `relayer/test/` (`terms.test.ts`, `relayer.test.ts`, `fork.test.ts`, `sepolia.test.ts`).
+- **Not covered:** availability. A relayer that is down or refuses leaves a Safe without hash-based owners unable
+  to send until another relayer, or anyone, hands the signed transaction in.
+
+## What nothing covers yet
+
+| Gap | Where |
+|---|---|
+| The verifiers' proofs are not joined to the owner's: `Sound` is an assumption | [#22](https://github.com/johba37/winterlock.eth/issues/22) |
+| Amsterdam: the owner's proof covers Prague to BPO2, and Sepolia runs Amsterdam | waits for Blanc to cover Amsterdam |
+| That a correctly signed owner call succeeds, and its gas | [#23](https://github.com/johba37/winterlock.eth/issues/23) |
+| The signed messages' encoding is injective | [#21](https://github.com/johba37/winterlock.eth/issues/21) |
+| The ERC-1167 proxy and its creation code: tested, not proved | `AdminOwner.t.sol` |
+| Calls over time: the owner's theorem is about one call | `formal/owner-evm/README.md`, "What is not proved" |
+| One admin operation per number across browsers | [#28](https://github.com/johba37/winterlock.eth/issues/28) |
+| The key log's mapping from code to model is by reading; one log per tree | `formal/keylog/README.md`, "What is not proved" |
+| An erase cut short leaves old records on the board | [#19](https://github.com/johba37/winterlock.eth/issues/19) |
+| What the screens show is tested, not proved | claim 3 |
+| `WotsVerifierD6.sol` compiled to the proved bytes: no test | [#25](https://github.com/johba37/winterlock.eth/issues/25) |
+| That Jaune's EVM matches the Ethereum clients: not proved; measured gas agrees with both proved figures | |
+| The security of WOTS, leanSphincs-f and keccak256: outside these proofs | |
+| The earlier owners and verifiers: tested, no proofs | |
+
+## Known issues
+
+Already found:
+- Two advisories, both fixed: [GHSA-vj3m-6qrh-548w](https://github.com/johba37/winterlock.eth/security/advisories/GHSA-vj3m-6qrh-548w)
+  (the Python signer's `connect` session after a failed write) and
+  [GHSA-hjvr-3764-ppgv](https://github.com/johba37/winterlock.eth/security/advisories/GHSA-hjvr-3764-ppgv) (the
+  board's flash log after a failed write). The board's fix is not in a firmware release yet.
+- Open issues: [#19](https://github.com/johba37/winterlock.eth/issues/19) (erase cut), [#27](https://github.com/johba37/winterlock.eth/issues/27) (going back during pairing), [#28](https://github.com/johba37/winterlock.eth/issues/28) (two browsers, one admin key).
+- The one-time verifier's notes in `formal/wots/README.md`:
+  - bits 24..31 of the parameter word are not read;
+  - there is no bound on the path length (AdminOwner caps it at 40);
+  - the SHA-256 path doesn't check whether the precompile call succeeded.
+
+## Checking it
+
+- **The proofs:** each folder's README under `formal/` says how to build it and print its axioms: Lean's three
+  standard axioms at most, no `sorry`. The site's proof page lists the commands for the three bytecode
+  proofs and the code on Sepolia.
+- **The tests:**
+  - `forge test` in `contracts/`;
+  - `cargo test` for `core/` and `hardware/board-signer/logic/`;
+  - `npm test` in `app/` and `relayer/`;
+  - `python -m unittest discover -s tests -t .` in `signer/` (`README.md`, "Signer").
+
+  One command for all of it is [#25](https://github.com/johba37/winterlock.eth/issues/25).
