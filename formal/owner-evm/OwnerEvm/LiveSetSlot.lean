@@ -149,7 +149,7 @@ theorem setSlot_halts {sevm : Sevm} {b : Devm} {G V : Nat} (hfork : CoveredFork 
     have hemp : cdw sevm 68 = 0 → cdw sevm 36 % 1461501637330902918203684832716283019655932542976 = 0 := hempty
     rw [e, e, show (Mem.empty.read 192 0).1 = [] from rfl, List.append_nil, digest_set_code _ _ _ _ _ hs hemp,
       ← hLs]
-    unfold AdminRuns KeyRuns at hrun
+    unfold AdminRuns KeyRuns VerifierRuns at hrun
     rw [setOp_eq hs] at hrun
     simp only [Nat.reducePow] at hrun
     exact hrun

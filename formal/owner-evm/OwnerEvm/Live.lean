@@ -6,9 +6,9 @@ import Blanc.ExecDeterminism
 # What the liveness theorems assume of the calls
 
 Names for the arguments as the code reads them (`argLen`, `argBytes`), for what copying a signature into memory costs
-(`copyCost`), and for what the theorems need of a key's verifier (`KeyRuns`, `AdminRuns`): called with the key, the
-digest of the operation under the next number and the signature, it answers the word 1 and uses exactly `V` gas, on
-every message the owner's call can build (`Runs`). A verifier's own liveness theorem discharges that.
+(`copyCost`), and for what the theorems need of a key's verifier (`VerifierRuns`, and for admin operations `KeyRuns`
+and `AdminRuns`): called with the key, the digest and the signature, it answers the word 1 and uses exactly `V` gas,
+on every message the owner's call can build (`Runs`). A verifier's own liveness theorem discharges that.
 -/
 
 namespace OwnerEvm
@@ -27,13 +27,14 @@ def argBytes (sevm : Sevm) (w : Nat) : Bytes :=
 def copyCost (n i L : Nat) : Nat :=
   3 + 3 * ceilDiv L 32 + (calculateMemoryGasCost (memExtSize n i L) - calculateMemoryGasCost n)
 
-/-- The verifier at `ver`, called with `key`, the digest of `op` under the next number, and `sig`, answers the word 1
-and uses exactly `V` gas. -/
+/-- The verifier at `ver`, called with `key`, the digest `dig` and `sig`, answers the word 1 and uses exactly `V` gas,
+on every message the owner's call can build. -/
+def VerifierRuns (sevm : Sevm) (pre : Devm) (ver key dig : Nat) (sig : Bytes) (V : Nat) : Prop :=
+  Runs sevm (pre.state.getCode (Nat.toB256 ver).toAdr) (toU8 (be 32 key) ++ (toU8 (be 32 dig) ++ sig)) (toU8 (be 32 1)) V
+
+/-- `VerifierRuns` for an admin operation `op`: the digest of `op` under the next number. -/
 def KeyRuns (sevm : Sevm) (pre : Devm) (ver key : Nat) (op : Owner.Op) (sig : Bytes) (V : Nat) : Prop :=
-  Runs sevm (pre.state.getCode (Nat.toB256 ver).toAdr)
-    (toU8 (be 32 key) ++
-      (toU8 (be 32 (digest (.admin (ownerOf sevm) (sto pre sevm.currentTarget 0 % 2 ^ 24 + 1) op))) ++ sig))
-    (toU8 (be 32 1)) V
+  VerifierRuns sevm pre ver key (digest (.admin (ownerOf sevm) (sto pre sevm.currentTarget 0 % 2 ^ 24 + 1) op)) sig V
 
 /-- `KeyRuns` for the admin key. -/
 def AdminRuns (sevm : Sevm) (pre : Devm) (op : Owner.Op) (sig : Bytes) (V : Nat) : Prop :=
@@ -41,6 +42,12 @@ def AdminRuns (sevm : Sevm) (pre : Devm) (op : Owner.Op) (sig : Bytes) (V : Nat)
 
 /-- The size of memory built by word writes from empty, by evaluation. -/
 macro "msz" : tactic => `(tactic| (simp only [Mem.size_write_word_at]; decide))
+
+/-- `MSTORE` of a word at a literal offset into memory of a known size, in a `Halts` walk: its side goals (the size,
+by `msz`, and the charge) are solved once the step has met the goal. -/
+macro "hmst " n:term:max c:term:max : tactic =>
+  `(tactic| (hby rx_mstoreN (n := $n) (c := $c) rfl ?_ ?_ rfl
+             all_goals first | (msz; done) | (decide; done) | skip))
 
 /-- A storage read leaves every account's code as it was. -/
 theorem afterSload_code (sevm : Sevm) (x : Devm) (k : B256) (a : Adr) :

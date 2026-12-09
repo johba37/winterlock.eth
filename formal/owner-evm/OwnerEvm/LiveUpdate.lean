@@ -210,7 +210,7 @@ theorem update_halts {sevm : Sevm} {b : Devm} {G V V2 : Nat} (hfork : CoveredFor
     simp only [OwnerEvm.toNat_toB256', Nat.reducePow, Nat.reduceMod, Nat.mod_eq_of_lt (show L + 64 < 115792089237316195423570985008687907853269984665640564039457584007913129639936 by omega)]
     mem_simp_kds
     rw [e, e, show (Mem.empty.read 192 0).1 = [] from rfl, List.append_nil, digest_update_code, ← hLs]
-    unfold AdminRuns KeyRuns updateOp at hrun
+    unfold AdminRuns KeyRuns VerifierRuns updateOp at hrun
     simp only [Nat.reducePow] at hrun
     exact hrun
   case k =>
@@ -277,7 +277,7 @@ theorem update_halts {sevm : Sevm} {b : Devm} {G V V2 : Nat} (hfork : CoveredFor
       dsimp only
       exact update_tail_halts hfork hstatic hMs hL32 (by omega) (by simp only [List.length_cons, List.length_nil]; omega) (by omega)
     · obtain ⟨hcode2, hplain2, hpre2, hrun2⟩ := hnew.resolve_left hsame
-      unfold KeyRuns updateOp at hrun2
+      unfold KeyRuns VerifierRuns updateOp at hrun2
       hby rx_btz ?otherCond
       case otherCond =>
         onorm

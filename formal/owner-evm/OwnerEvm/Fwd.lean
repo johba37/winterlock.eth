@@ -43,6 +43,17 @@ theorem rx_address (hroom : S.length < 1024)
   .next (Ninst.runCompiled_pushItem (devm := St b S M (G + 2)) (G := G) (cost := gBase)
     (by rintro ⟨⟩) rfl rfl hroom) k
 
+/-- Every covered fork has `CHAINID`. -/
+theorem rules_chainid {s : BenvStat} (h : CoveredFork s.fork) : s.rules.op.chainId = true :=
+  h.cases (motive := fun f => (Fork.ruleSet f).op.chainId = true) rfl rfl rfl rfl
+
+/-- `CHAINID`, on a fork that has it. -/
+theorem rx_chainid (hc : sevm.benvStat.rules.op.chainId = true) (hroom : S.length < 1024)
+    (k : SFunc.RunExact fs sevm (St b (sevm.benvStat.chainId.toB256 :: S) M G) f o) :
+    SFunc.RunExact fs sevm (St b S M (G + 2)) (.next (.reg .chainid) f) o :=
+  .next (Ninst.runCompiled_pushItem (devm := St b S M (G + 2)) (G := G) (cost := gBase)
+    (by rintro ⟨⟩) (by simp only [Rinst.runCore, hc, ↓reduceIte]) rfl hroom) k
+
 /-- The gas split as `G' + c`, for a charge `c` the gas covers: a step whose charge is not a numeral (or a run of
 numeral charges summed up front) then takes it by Nat-offset unification. The walk keeps how `G` was split. -/
 theorem rx_split (c : Nat) (hc : c ≤ G)
@@ -246,6 +257,7 @@ macro "ostep" : tactic => `(tactic| first
   | refine rx_calldataload (by wroom) ?_
   | refine rx_callvalue (by wroom) ?_
   | refine rx_address (by wroom) ?_
+  | refine rx_chainid (by assumption) (by wroom) ?_
   | refine rx_gas (by wroom) ?_
   | refine rx_returndatasize (by wroom) ?_)
 
