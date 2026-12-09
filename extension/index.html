@@ -3,9 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Browser extension 0.2.0: Winterlock in Chrome · Winterlock</title>
+<title>Browser extension 0.2.1: Winterlock in Chrome · Winterlock</title>
 <meta name="description" content="Winterlock's app as a Chrome extension: it holds this browser's keys for your Safes and sends their transactions through a relayer. A zip to load by hand, its SHA-256, and how to build the same bytes.">
-<meta property="og:title" content="Winterlock browser extension 0.2.0">
+<meta property="og:title" content="Winterlock browser extension 0.2.1">
 <meta property="og:description" content="Winterlock's app in Chrome's side panel. The zip is reproducible: the same commit and tools give the same bytes.">
 <meta name="color-scheme" content="light dark">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22 width=%2232%22 height=%2232%22 role=%22img%22 aria-label=%22Winterlock Permanent Way mark: a stencilled hash sign that is also a stretch of track%22%3E%3Cstyle%3E.ink%7Bfill:#131517%7D.lamp%7Bfill:#B36F05%7D.ink-s%7Bstroke:#131517;fill:none%7D.lamp-s%7Bstroke:#B36F05;fill:none%7D.muted%7Bfill:#4E5458%7D.acc%7Bfill:#19566E%7D%40media (prefers-color-scheme:dark)%7B.ink%7Bfill:#EFEAE0%7D.lamp%7Bfill:#F2A73C%7D.ink-s%7Bstroke:#EFEAE0%7D.lamp-s%7Bstroke:#F2A73C%7D.muted%7Bfill:#A6A196%7D.acc%7Bfill:#86C0D4%7D%7D%3C/style%3E%3Cpath class=%22ink%22 d=%22M1 7.6H31V12.4H1ZM1 19.6H31V24.4H1ZM10.88 1.5H15.88L14.33 6.2H9.33ZM6.83 13.8H11.83L10.37 18.2H5.37ZM2.87 25.8H7.87L6.31 30.5H1.31ZM20.68 1.5H25.68L24.13 6.2H19.13ZM12.67 25.8H17.67L16.11 30.5H11.11Z%22/%3E%3Cpath class=%22lamp%22 d=%22M16.63 13.8H21.63L20.17 18.2H15.17Z%22/%3E%3C/svg%3E%0A">
@@ -199,7 +199,7 @@ ol.steps li { padding: 0.35rem 0; }
 <main class="wrap">
   <header class="page-head">
     <div>
-      <p class="kicker">Browser extension 0.2.0</p>
+      <p class="kicker">Browser extension 0.2.1</p>
       <div class="trackrule" aria-hidden="true"></div>
       <h1>Winterlock in your browser</h1>
       <p class="lede">The extension is Winterlock's app in Chrome's side panel. It holds this browser's signing keys for your Safes, and proposes, confirms and sends their transactions through a relayer. Sites use it as their wallet, in the same browser or over WalletConnect. The admin key, which adds and replaces those keys, lives on your board or an offline phone; to try Winterlock, it can start in the browser and move to a device later.</p>
@@ -214,23 +214,23 @@ ol.steps li { padding: 0.35rem 0; }
     <h2 id="h-get">Download</h2>
     <div class="cols">
       <div class="tool">
-        <a class="go dl" href="https://github.com/winterlock-eth/winterlock/releases/download/extension-v0.2.0/winterlock-extension-0.2.0.zip" rel="noopener noreferrer">Download the extension (1.8 MB)</a>
+        <a class="go dl" href="https://github.com/winterlock-eth/winterlock/releases/download/extension-v0.2.1/winterlock-extension-0.2.1.zip" rel="noopener noreferrer">Download the extension (1.8 MB)</a>
         <p class="note">The download comes from the GitHub release. Its SHA-256 is below: compare it before you unpack.</p>
         <dl class="facts">
-          <dt>File</dt><dd><code>winterlock-extension-0.2.0.zip</code>, 1,845,217 bytes</dd>
-          <dt>SHA-256</dt><dd><code>6bd852899a32c049679cda03680d2101ba01afcf3b5272b835aba45bcf143434</code></dd>
-          <dt>Built from</dt><dd><a href="https://github.com/winterlock-eth/winterlock/commit/26a0bcababc75f694ddeaba82dccef7b87734968" rel="noopener noreferrer"><code>26a0bcababc7</code></a>, tag <a href="https://github.com/winterlock-eth/winterlock/releases/tag/extension-v0.2.0" rel="noopener noreferrer"><code>extension-v0.2.0</code></a></dd>
+          <dt>File</dt><dd><code>winterlock-extension-0.2.1.zip</code>, 1,847,380 bytes</dd>
+          <dt>SHA-256</dt><dd><code>52081fc05bf4fa9fdb6cb5cc9e33834b19e66e51d27be86d9f73ae39b030583f</code></dd>
+          <dt>Built from</dt><dd><a href="https://github.com/winterlock-eth/winterlock/commit/74baea1b04ecd226e740112e33cabbd3d3fda03e" rel="noopener noreferrer"><code>74baea1b04ec</code></a>, tag <a href="https://github.com/winterlock-eth/winterlock/releases/tag/extension-v0.2.1" rel="noopener noreferrer"><code>extension-v0.2.1</code></a></dd>
           <dt>Extension ID</dt><dd><code>ejblmljcmhepodkhfkhjnahbdipehhib</code></dd>
           <dt>Relayer</dt><dd><code>https://relayer.offbearin.gs</code>, on Sepolia; Settings can name another</dd>
         </dl>
-        <p class="note">To compare the SHA-256: <code>shasum -a 256 winterlock-extension-0.2.0.zip</code> on a Mac, <code>sha256sum</code> on Linux.</p>
+        <p class="note">To compare the SHA-256: <code>shasum -a 256 winterlock-extension-0.2.1.zip</code> on a Mac, <code>sha256sum</code> on Linux.</p>
       </div>
       <div>
         <h3>What you need</h3>
         <ul class="notlist">
           <li><b>Chrome, Edge or Brave, on a computer.</b> The tests run in Chromium.</li>
           <li><b>An admin device</b> for the admin key's 12 words, which signs each change of keys: the board with firmware 0.3.0 (<a href="../board/">put it on your board</a>), or the <a href="https://github.com/winterlock-eth/winterlock/releases/tag/android-v0.1.0" rel="noopener noreferrer">Android admin app</a> on a phone kept offline. To try Winterlock first, the admin key can start in the browser: the extension then moves it to the board or the phone, with new words, when you're ready.</li>
-          <li><b>A Safe on Sepolia</b> whose owners add your owner address to it. The relayer sends its transactions, and the Safe pays it back from its balance. Before you sign, the extension shows the most the relayer can be paid.</li>
+          <li><b>A Safe on Sepolia</b> whose owners add your owner address to it, or none: the extension makes you a Winterlock Wallet, a Safe of your own. The relayer sends its transactions, and the Safe pays it back from its balance; before you sign, the extension shows the most the relayer can be paid. On Sepolia the relayer sets up your owner for free, and gives a new Safe 2 test USDC to start, while it has some: no faucet needed.</li>
         </ul>
       </div>
     </div>
@@ -240,10 +240,10 @@ ol.steps li { padding: 0.35rem 0; }
     <h2 id="h-install">Load it</h2>
     <div class="cols">
       <ol class="steps">
-        <li>Unpack the zip. It holds one folder, <code>winterlock-extension-0.2.0</code>. Put that folder where it can stay: Chrome loads the extension from it each time it starts.</li>
+        <li>Unpack the zip. It holds one folder, <code>winterlock-extension-0.2.1</code>. Put that folder where it can stay: Chrome loads the extension from it each time it starts.</li>
         <li>Open <code>chrome://extensions</code> and turn on <b>Developer mode</b>, top right.</li>
         <li>Click <b>Load unpacked</b> and choose the folder.</li>
-        <li>Check that the ID under Winterlock is <code>ejblmljcmhepodkhfkhjnahbdipehhib</code>, and the version 0.2.0 (26a0bcababc7).</li>
+        <li>Check that the ID under Winterlock is <code>ejblmljcmhepodkhfkhjnahbdipehhib</code>, and the version 0.2.1 (74baea1b04ec).</li>
         <li>Pin Winterlock in the toolbar. Its button opens the app in the side panel.</li>
       </ol>
       <div>
@@ -267,9 +267,9 @@ ol.steps li { padding: 0.35rem 0; }
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
 git clone https://github.com/winterlock-eth/winterlock
 cd winterlock/app
-git checkout extension-v0.2.0
+git checkout extension-v0.2.1
 npm ci
-WC=$(unzip -p ~/Downloads/winterlock-extension-0.2.0.zip 'winterlock-extension-0.2.0/assets/index-*.js' | grep -oE '"[0-9a-f]{32}"' | tr -d '"')
+WC=$(unzip -p ~/Downloads/winterlock-extension-0.2.1.zip 'winterlock-extension-0.2.1/assets/index-*.js' | grep -oE '"[0-9a-f]{32}"' | tr -d '"')
 RUSTUP_TOOLCHAIN=1.98.1 RELAYER_URL=https://relayer.offbearin.gs VITE_WALLETCONNECT_PROJECT_ID=$WC npm run extension:zip
 cat release-extension/SHA256SUMS</code></pre>
         <p class="note">The last command prints the SHA-256 above. The relayer's address is part of the build, and so is the WalletConnect project ID, as in every WalletConnect wallet's code: a rebuild needs the same ones. The third line reads the ID from the zip you downloaded (change the path to where it is). How the zip is packed, and why, is in <code>app/scripts/pack-extension.mjs</code>.</p>
