@@ -18,7 +18,6 @@ import {
   toBytes,
   toHex,
 } from 'viem'
-import { combinedOwnerOf } from '../../exposure/src/lib/combined.ts'
 import { decodeSimulation, type SignerKind } from '../../app/src/lib/refund-gas.ts'
 import { isAdminOwnerCode } from './admin-owner.ts'
 import { ERC20_ABI, SAFE_ABI, type SafeTx, execCalldata } from '../../app/src/lib/safe.ts'
@@ -88,8 +87,7 @@ const L2_TOPIC = keccak256(toBytes('SafeMultiSigTransaction(address,uint256,byte
 export interface Owner {
   address: Address
   kind: SignerKind
-  /** a combined owner of one of the pinned builds (exposure/src/lib/combined.ts), or a member's
-   * AdminOwner (admin-owner.ts) */
+  /** a member's AdminOwner (admin-owner.ts) */
   ours: boolean
 }
 
@@ -127,7 +125,7 @@ async function ownerOf(client: PublicClient, address: Address): Promise<Owner> {
   if (!code || code === '0x') return { address, kind: 'eoa', ours: false }
   // an AdminOwner's signature is counted as a combined owner's (the gas table hasn't measured it
   // yet), and so is an owner contract that isn't ours (refund-gas.ts)
-  const ours = combinedOwnerOf(address, code) !== null || isAdminOwnerCode(code)
+  const ours = isAdminOwnerCode(code)
   return { address, kind: ours ? 'combined' : 'contract', ours }
 }
 
