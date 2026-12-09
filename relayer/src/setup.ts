@@ -1,20 +1,23 @@
 // POST /setup: a device's key tree for a Safe, enrolled at the relayer's cost: the device's first
 // tree for that Safe, or a new one when its tree is nearly used. One transaction to Multicall3
 // makes, all or nothing, the calls a member's browser can't pay for:
-// the owner's creation through the deterministic deployment proxy (unless it exists), the admin
+// the Safe's creation through Safe's proxy factory, if it isn't deployed yet and the request gives
+// its parameters (safe-create.ts); the owner's creation through the deterministic deployment proxy (unless it exists), the admin
 // operations the chain hasn't applied (each signed by the admin key), and the enrolment of the
 // browser's key tree for the Safe (signed by the slot's key). Nothing in it needs the relayer's
 // trust: anyone could send the same calls.
 //
 // Its gas becomes the Safe's debt, which the Safe's next transaction through the relayer pays with
-// its refund (quote.ts). Against abuse: the Safe lists the owner and holds some ETH; a device's tree
+// its refund (quote.ts); the Safe's creation is part of that gas. Against abuse: the Safe lists the
+// owner (a Safe to create: its owners do) and holds some ETH (at its address, before it exists); a device's tree
 // for a Safe is paid once per setting, and again only when fewer than `renewWithin` of its nonces
 // are left; one setup at a time for an owner and a Safe; a number of setups a day, and fewer for
-// one Safe; and it must execute at the latest block.
+// one Safe; one creation of a Safe at a time; and it must execute at the latest block.
 
 import { type Address, type Hex, concat, encodeFunctionData, getAddress, isAddressEqual, keccak256, parseAbi, size, slice, toHex, zeroAddress } from 'viem'
 import { COUNTER_WORD, DEPLOYER, MULTICALL3, SELECTOR, createOwnerData, enrollSafe, enrollSlot, enrollTree, isAdminOwnerCode, low24, ownerAddress, readTree, setSlotSlot, slotWord, treeWord } from './admin-owner.ts'
 import { explain, pinned, readSafe, revertReason } from './chain.ts'
+import { SAFE_141, createSafeData, parseCreation, proxyCreationCode, safeAddress } from './safe-create.ts'
 import { Refused } from './errors.ts'
 import * as p from './parse.ts'
 import { type Relayer, chainOf } from './relayer.ts'
@@ -24,9 +27,15 @@ export const MULTICALL3_ABI = parseAbi(['struct Call3 { address target; bool all
 
 const DAY_MS = 24 * 3600 * 1000
 
-/** The transaction's data: Multicall3's aggregate3 of the calls, none allowed to fail. */
-export function setupData(owner: Address, create: Hex | null, operations: Hex[], enroll: Hex): Hex {
-  const calls = [...(create ? [{ target: DEPLOYER, allowFailure: false, callData: create }] : []), ...operations.map((d) => ({ target: owner, allowFailure: false, callData: d })), { target: owner, allowFailure: false, callData: enroll }]
+/** The transaction's data: Multicall3's aggregate3 of the calls, none allowed to fail: the Safe's
+ * creation first, then the owner's, its operations and the enrolment. */
+export function setupData(owner: Address, create: Hex | null, operations: Hex[], enroll: Hex, createSafe: Hex | null = null): Hex {
+  const calls = [
+    ...(createSafe ? [{ target: SAFE_141.factory, allowFailure: false, callData: createSafe }] : []),
+    ...(create ? [{ target: DEPLOYER, allowFailure: false, callData: create }] : []),
+    ...operations.map((d) => ({ target: owner, allowFailure: false, callData: d })),
+    { target: owner, allowFailure: false, callData: enroll },
+  ]
   return encodeFunctionData({ abi: MULTICALL3_ABI, functionName: 'aggregate3', args: [calls] })
 }
 
@@ -56,6 +65,7 @@ export async function setup(r: Relayer, body: unknown, now = Date.now()): Promis
   const named = enrollSafe(enroll)
   if (!named) throw new Refused('enroll is not an enroll call')
   if (!isAddressEqual(named, safe)) throw new Refused(`the enroll call is for ${named}, not for the Safe ${safe}`)
+  const creation = b.safeCreation === undefined || b.safeCreation === null ? null : parseCreation(b.safeCreation)
 
   // the same enrolment asked again (a retry): its setup, whatever calls come with it
   const mine = r.store.setupsFor(c.id, owner, safe)
@@ -67,9 +77,24 @@ export async function setup(r: Relayer, body: unknown, now = Date.now()): Promis
 
   // every read sees one block
   const { view: client } = await pinned(chain.client)
-  const s = await readSafe(client, safe)
-  if (!s) throw new Refused(`${safe} is not a Safe on ${c.name}`)
-  if (!s.owners.some((o) => isAddressEqual(o.address, owner))) throw new Refused(`the Safe doesn’t list ${owner} as an owner yet: its owners add it first`)
+  const safeCode = await client.getCode({ address: safe })
+  // a Safe that exists: whatever creation the request gives, it is read as it is
+  const createSafe = !!creation && (!safeCode || safeCode === '0x')
+  let s: { address: Address; nonce: bigint }
+  if (createSafe) {
+    const code = await proxyCreationCode(client, c.id)
+    if (!code) throw new Refused(`Safe’s proxy factory v1.4.1 isn’t on ${c.name}`)
+    const at = safeAddress(creation, code)
+    if (!isAddressEqual(at, safe)) throw new Refused(`those parameters give the Safe ${at}, not ${safe}`)
+    if (!creation.owners.some((o) => isAddressEqual(o, owner))) throw new Refused(`the Safe to create doesn’t list ${owner} as an owner`)
+    if (r.store.setupsOfSafeInFlight(c.id, safe) > 0) throw new Refused('another setup creates this Safe: wait until it is included', 409)
+    s = { address: getAddress(safe), nonce: 0n }
+  } else {
+    const read = await readSafe(client, safe)
+    if (!read) throw new Refused(`${safe} is not a Safe on ${c.name}${creation ? '' : ': to have the relayer create it, give its parameters (safeCreation)'}`)
+    if (!read.owners.some((o) => isAddressEqual(o.address, owner))) throw new Refused(`the Safe doesn’t list ${owner} as an owner yet: its owners add it first`)
+    s = read
+  }
   const balance = await client.getBalance({ address: safe })
   if (balance < terms.minSafeBalance) throw new Refused(`the Safe holds less than ${terms.minSafeBalance} wei in ETH: the relayer pays for setups of Safes that hold at least that`)
 
@@ -95,7 +120,7 @@ export async function setup(r: Relayer, body: unknown, now = Date.now()): Promis
     if (enrollTree(enroll).start <= had.start) throw new Refused(`a new tree starts after the old one’s first nonce ${had.start}`)
   }
 
-  const data = setupData(owner, exists ? null : createOwnerData(first), operations, enroll)
+  const data = setupData(owner, exists ? null : createOwnerData(first), operations, enroll, createSafe ? createSafeData(creation!) : null)
   let gas: bigint
   try {
     gas = await client.estimateGas({ account: r.sender.address, to: MULTICALL3, data })

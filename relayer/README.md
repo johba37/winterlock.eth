@@ -50,6 +50,33 @@ The owners sign `safeTxHash`. A quote has no expiry: the signed transaction is c
 
 `GET /transactions/{id}`: `status` is `waiting`, `sent`, `included` or `refused`, with a `reason`; once sent, `txHash`; once included, `callSuccess` and `payment` (what the Safe paid), and `sentByOthers` if someone else executed it first.
 
+`POST /setup`: a member's owner (AdminOwner) set up for a Safe at the relayer's cost (`src/setup.ts`).
+
+```json
+{ "chainId": 11155111, "safe": "0x…", "firstAdmin": { "verifier": "0x…", "key": "0x…" },
+  "operations": ["0x…"], "enroll": "0x…",
+  "safeCreation": { "singleton": "0x29fcB43b46531BcA003ddC8FCB67FFE91900C762", "owners": ["0x…"], "threshold": 1,
+    "fallbackHandler": "0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99", "saltNonce": "…" } }
+```
+
+One transaction to Multicall3 does it all or nothing:
+
+1. The Safe's creation, if it isn't deployed yet: `safeCreation` gives its parameters (a Safe that exists ignores them).
+2. The owner's creation, if it doesn't exist yet.
+3. The admin operations the chain hasn't applied, signed by the admin key.
+4. The enrolment of the device's key tree for the Safe.
+
+Its gas is the Safe's debt, and the Safe's next transaction through the relayer pays it back with its refund. `GET /setup/{id}` gives its status.
+
+A Safe to create is a SafeL2 v1.4.1 through Safe's proxy factory (`0x4e1DCf7AD4e460CfD30791CCC4F9c8a4f820ec67`), with Safe's own fallback handler, 1 to 10 owners, and no modules or payment at creation: the relayer writes its `setup` call itself (`src/safe-create.ts`). The relayer checks:
+
+- the parameters give the address `safe`;
+- the owners include the member's owner;
+- the address already holds at least `RELAYER_SETUP_MIN_SAFE_WEI` (0.001 ETH by default);
+- no other setup is creating that Safe.
+
+The other terms are as for any setup: a number a day, fewer for one Safe, and one at a time for an owner and a Safe.
+
 Requests are limited per client address and per Safe; over the limit the answer is 429.
 
 ## What it checks

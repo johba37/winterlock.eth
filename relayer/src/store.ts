@@ -254,6 +254,12 @@ export class Store {
     return Number(row.n)
   }
 
+  /** A Safe's setups waiting or sent, whoever's owner: a Safe to create is created by one at a time. */
+  setupsOfSafeInFlight(chain: number, safe: Address): number {
+    const row = this.db.prepare("SELECT COUNT(*) AS n FROM setups WHERE chain = ? AND safe = ? AND status IN ('waiting', 'sent')").get(chain, getAddress(safe)) as { n: number }
+    return Number(row.n)
+  }
+
   /** Setups asked for since `since` (ms) on any chain and not refused, for the daily limit. */
   setupsSince(since: number): number {
     const row = this.db.prepare("SELECT COUNT(*) AS n FROM setups WHERE created_at >= ? AND status != 'refused'").get(since) as { n: number }
