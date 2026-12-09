@@ -202,7 +202,7 @@ footer a { color: var(--slate); }
     <a class="opt" href="./" aria-current="page">Proofs</a>
     <a class="opt" href="../extension/">Extension</a>
     <a href="../#contact">Contact</a>
-    <a class="opt" href="https://github.com/johba37/winterlock.eth" rel="noopener noreferrer">GitHub</a>
+    <a class="opt" href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
   </nav>
 </header>
 
@@ -315,9 +315,9 @@ footer a { color: var(--slate); }
       </div>
       <div>
         <h3>The proof</h3>
-        <p class="note">In the repository's <a href="https://github.com/johba37/winterlock.eth/tree/main/formal">formal</a> folder: <code>wots-evm</code> for the one-time verifier, <code>lsf-evm</code> for the key verifier, <code>owner</code> for the owner's model and <code>owner-evm</code> for its bytecode. It needs elan, Lean's installer. Tested in a fresh clone, on one core: <code>wots-evm</code> on 7 December 2026, about 18 minutes and at most 4.5 GiB of memory; <code>lsf-evm</code> on 8 December 2026, about 19 minutes and at most 2.6 GiB; <code>owner-evm</code> on 8 December 2026, about 18 minutes and at most 7.1 GiB. <code>owner</code> needs no package and builds in seconds. mathlib comes prebuilt; Blanc and Jaune are compiled in each folder. Each folder's last command prints, for each result, no axiom beyond Lean's three standard ones.</p>
-        <pre id="c2"><code>git clone https://github.com/johba37/winterlock.eth
-cd winterlock.eth/formal/wots-evm
+        <p class="note">In the repository's <a href="https://github.com/winterlock-eth/winterlock/tree/main/formal">formal</a> folder: <code>wots-evm</code> for the one-time verifier, <code>lsf-evm</code> for the key verifier, <code>owner</code> for the owner's model and <code>owner-evm</code> for its bytecode. It needs elan, Lean's installer. Tested in a fresh clone, on one core: <code>wots-evm</code> on 7 December 2026, about 18 minutes and at most 4.5 GiB of memory; <code>lsf-evm</code> on 8 December 2026, about 19 minutes and at most 2.6 GiB; <code>owner-evm</code> on 8 December 2026, about 18 minutes and at most 7.1 GiB. <code>owner</code> needs no package and builds in seconds. mathlib comes prebuilt; Blanc and Jaune are compiled in each folder. Each folder's last command prints, for each result, no axiom beyond Lean's three standard ones.</p>
+        <pre id="c2"><code>git clone https://github.com/winterlock-eth/winterlock
+cd winterlock/formal/wots-evm
 lake exe cache get
 LEAN_NUM_THREADS=1 lake build
 lake env lean test/axioms.lean
@@ -350,7 +350,7 @@ lake env lean test/axioms.lean</code></pre>
   <div class="wrap">
     <p>Winterlock is an independent community initiative and is not affiliated with Safe or the Safe Ecosystem Foundation. This page loads nothing from other servers: no trackers, no external fonts or scripts.</p>
     <div class="links">
-      <a href="https://github.com/johba37/winterlock.eth" rel="noopener noreferrer">Source</a>
+      <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">Source</a>
       <a href="https://pq.ethereum.org" rel="noopener noreferrer">Ethereum PQ roadmap</a>
     </div>
   </div>

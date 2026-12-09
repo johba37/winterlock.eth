@@ -192,7 +192,7 @@ ol.steps li { padding: 0.35rem 0; }
     <a class="opt" href="../proof/">Proofs</a>
     <a class="opt" href="./" aria-current="page">Extension</a>
     <a href="../#contact">Contact</a>
-    <a class="opt" href="https://github.com/johba37/winterlock.eth" rel="noopener noreferrer">GitHub</a>
+    <a class="opt" href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
   </nav>
 </header>
 
@@ -214,12 +214,12 @@ ol.steps li { padding: 0.35rem 0; }
     <h2 id="h-get">Download</h2>
     <div class="cols">
       <div class="tool">
-        <a class="go dl" href="https://github.com/johba37/winterlock.eth/releases/download/extension-v0.1.0/winterlock-extension-0.1.0.zip" rel="noopener noreferrer">Download the extension (1.4 MB)</a>
+        <a class="go dl" href="https://github.com/winterlock-eth/winterlock/releases/download/extension-v0.1.0/winterlock-extension-0.1.0.zip" rel="noopener noreferrer">Download the extension (1.4 MB)</a>
         <p class="note">The download comes from the GitHub release. Its SHA-256 is below: compare it before you unpack.</p>
         <dl class="facts">
           <dt>File</dt><dd><code>winterlock-extension-0.1.0.zip</code>, 1,406,257 bytes</dd>
           <dt>SHA-256</dt><dd><code>131e8f3edafd26501d2aa03d8b99a5776b9c81aff771f0d0da108e0befe5837d</code></dd>
-          <dt>Built from</dt><dd><a href="https://github.com/johba37/winterlock.eth/commit/1955da15f95bada1a5cfd1298c13d86157c6f20c" rel="noopener noreferrer"><code>1955da15f95b</code></a>, tag <a href="https://github.com/johba37/winterlock.eth/releases/tag/extension-v0.1.0" rel="noopener noreferrer"><code>extension-v0.1.0</code></a></dd>
+          <dt>Built from</dt><dd><a href="https://github.com/winterlock-eth/winterlock/commit/1955da15f95bada1a5cfd1298c13d86157c6f20c" rel="noopener noreferrer"><code>1955da15f95b</code></a>, tag <a href="https://github.com/winterlock-eth/winterlock/releases/tag/extension-v0.1.0" rel="noopener noreferrer"><code>extension-v0.1.0</code></a></dd>
           <dt>Extension ID</dt><dd><code>ejblmljcmhepodkhfkhjnahbdipehhib</code></dd>
           <dt>Relayer</dt><dd><code>https://relayer.offbearin.gs</code>, on Sepolia; Settings can name another</dd>
         </dl>
@@ -265,8 +265,8 @@ ol.steps li { padding: 0.35rem 0; }
         <p class="note">The zip is reproducible: the same commit and the same tools give the same bytes. Two builds in different folders, one from a fresh checkout, gave the zip on this page; a build on another machine hasn't been compared yet. With Rust's installer, rustup, and Node 24.14.0 in place:</p>
         <pre class="wrapcode"><code>rustup toolchain install 1.98.1 --target wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
-git clone https://github.com/johba37/winterlock.eth
-cd winterlock.eth/app
+git clone https://github.com/winterlock-eth/winterlock
+cd winterlock/app
 git checkout extension-v0.1.0
 npm ci
 RUSTUP_TOOLCHAIN=1.98.1 RELAYER_URL=https://relayer.offbearin.gs npm run extension:zip
@@ -285,7 +285,7 @@ cat release-extension/SHA256SUMS</code></pre>
   <div class="wrap">
     <p>Winterlock is an independent community initiative and is not affiliated with Safe or the Safe Ecosystem Foundation. This page loads nothing from other servers: no trackers, no external fonts or scripts.</p>
     <div class="links">
-      <a href="https://github.com/johba37/winterlock.eth" rel="noopener noreferrer">Source</a>
+      <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">Source</a>
       <a href="https://pq.ethereum.org" rel="noopener noreferrer">Ethereum PQ roadmap</a>
     </div>
   </div>

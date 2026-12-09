@@ -4,7 +4,7 @@ Winterlock is a research prototype. It is unaudited and runs on testnets only, s
 
 ## Reporting a vulnerability
 
-Report it privately through GitHub: **[Report a vulnerability](https://github.com/johba37/winterlock.eth/security/advisories/new)** (also under the repository's Security tab). Only you and the maintainers see the report.
+Report it privately through GitHub: **[Report a vulnerability](https://github.com/winterlock-eth/winterlock/security/advisories/new)** (also under the repository's Security tab). Only you and the maintainers see the report.
 
 Please don't open a public issue, pull request or forum post about a vulnerability.
 

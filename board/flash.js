@@ -162,7 +162,7 @@ function showFacts(release) {
   const rows = [
     ["Version", release.version],
     ["Released", new Date(release.date + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })],
-    ["Source", el("a", release.commit.slice(0, 12), { href: `https://github.com/johba37/winterlock.eth/tree/${release.commit}` })],
+    ["Source", el("a", release.commit.slice(0, 12), { href: `https://github.com/winterlock-eth/winterlock/tree/${release.commit}` })],
     ["On GitHub", el("a", `Release ${release.tag}`, { href: release.release })]
   ];
   for (const image of release.images) {
