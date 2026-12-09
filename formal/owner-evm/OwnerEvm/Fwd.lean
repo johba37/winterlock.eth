@@ -191,6 +191,11 @@ theorem Halts.back {X Y : Devm} {f' : SFunc}
 
 theorem Halts.stop {D : Devm} : Halts fs sevm D (.last .stop) := ⟨D, rx_stop⟩
 
+/-- `RETURN` of a window inside memory of a size known as a multiple of 32 halts. -/
+theorem Halts.returnIn {i sz : B256} {i' sz' n : Nat} (hi : i.toNat = i') (hsz : sz.toNat = sz') (hn : M.size = n)
+    (h32 : n % 32 = 0) (hin : i' + sz' ≤ n) : Halts fs sevm (St b (i :: sz :: S) M G) (.last .return_) :=
+  ⟨_, rx_return (by rw [St.extCost_eq hn, hi, hsz, memExtSize_of_le h32 hin, Nat.sub_self]) rfl⟩
+
 /-- The gas split as `G' + c`, for a charge `c` the gas covers (see `rx_split`). -/
 theorem Halts.split (c : Nat) (hc : c ≤ G) (k : ∀ G', G = G' + c → Halts fs sevm (St b S M (G' + c)) f) :
     Halts fs sevm (St b S M G) f :=

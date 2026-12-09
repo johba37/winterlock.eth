@@ -49,6 +49,24 @@ macro "hmst " n:term:max c:term:max : tactic =>
   `(tactic| (hby rx_mstoreN (n := $n) (c := $c) rfl ?_ ?_ rfl
              all_goals first | (msz; done) | (decide; done) | skip))
 
+/-- `msz` over memory `M` whose size `h : M.size = n` gives. -/
+macro "mszAt " h:ident : tactic => `(tactic| (simp only [Mem.size_write_word_at, $h:ident]; try decide))
+
+/-- `hmst` over memory whose size `h` gives. -/
+macro "hmstAt " n:term:max c:term:max h:ident : tactic =>
+  `(tactic| (hby rx_mstoreN (n := $n) (c := $c) rfl ?_ ?_ rfl
+             all_goals first | (mszAt $h; done) | (decide; done) | skip))
+
+/-- `KECCAK256` of a window inside memory of a known size, its side goals solved once it has met the goal. -/
+macro "hkec " n:term:max c:term:max : tactic =>
+  `(tactic| (hby rx_keccakN (n := $n) (c := $c) rfl rfl ?_ ?_ ?_ ?_ rfl ?_
+             all_goals first | (msz; done) | (decide; done) | (wroom; done) | skip))
+
+/-- `hkec` over memory whose size `h` gives. -/
+macro "hkecAt " n:term:max c:term:max h:ident : tactic =>
+  `(tactic| (hby rx_keccakN (n := $n) (c := $c) rfl rfl ?_ ?_ ?_ ?_ rfl ?_
+             all_goals first | (mszAt $h; done) | (decide; done) | (wroom; done) | skip))
+
 /-- A storage read leaves every account's code as it was. -/
 theorem afterSload_code (sevm : Sevm) (x : Devm) (k : B256) (a : Adr) :
     (afterSload sevm x k).state.getCode a = x.state.getCode a :=
