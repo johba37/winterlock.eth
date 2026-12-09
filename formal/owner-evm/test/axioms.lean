@@ -8,6 +8,12 @@ import OwnerEvm
 #print axioms OwnerEvm.query_refines
 #print axioms OwnerEvm.selector_cases
 #print axioms OwnerEvm.refines
+#print axioms OwnerEvm.setSlot_succeeds
+#print axioms OwnerEvm.update_succeeds
+#print axioms OwnerEvm.enroll_succeeds
+#print axioms OwnerEvm.query_message_succeeds
+#print axioms OwnerEvm.query_approved_succeeds
+#print axioms OwnerEvm.query_tx_succeeds
 #print axioms OwnerEvm.digest_encode
 #print axioms OwnerEvm.encode_inj
 #print axioms OwnerEvm.digest_collision

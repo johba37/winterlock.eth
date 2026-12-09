@@ -32,6 +32,41 @@ model's state (`stateOf`). Then, given `Sound`, one of two things holds:
 
 A call with any other selector does not succeed (`selector_cases`).
 
+## A correctly signed call succeeds
+
+The converse, liveness, for every call the model accepts. Each theorem takes a call frame that runs these bytes,
+entered with an empty stack and empty memory, on Prague, Osaka, BPO1 or BPO2, carrying no ETH and leaving the call
+depth room for one more call, with a call that passes the code's checks on its arguments and enough gas. Then the
+frame ends without error, and every execution of it ends in that same result:
+`∃ post, Nonempty (Exec 0 sevm pre (.ok post)) ∧ ∀ out, Exec 0 sevm pre out → out = .ok post`.
+
+| Theorem | Call | Gas that suffices |
+|---|---|---|
+| `setSlot_succeeds` (`LiveSetSlot.lean`) | `setSlot` | 100,000 + c + V + V/63 |
+| `update_succeeds` (`LiveUpdate.lean`) | `update` | 200,000 + c + V + V/63 + c₂ + V₂ + V₂/63 |
+| `enroll_succeeds` (`LiveEnroll.lean`) | `enroll` | 100,000 + c + V + V/63 |
+| `query_message_succeeds` (`LiveQuery.lean`) | `isValidSignature`, a message signed by a slot's key | 95,000 + c + V + V/63 |
+| `query_approved_succeeds` | `isValidSignature`, a message the Safe approved on-chain | 35,000 + V + V/63 |
+| `query_tx_succeeds` | `isValidSignature`, a transaction signed by a one-time key | 205,000 + c + V + V/63 |
+
+`V` is the gas the called contract uses (a verifier, or the Safe for `signedMessages`), `c` what copying the signature
+costs (`copyCost`, for the signature's length). `update` calls a second verifier, the new key's, with its own `c₂` and
+`V₂`, unless the new key is the current one (`SameKey`). Each figure is an amount that suffices, not the least.
+The queries hold for both forms of `isValidSignature` (`QueryForm`); for the one-time key's transaction the
+signature's length is fixed by the tree's height, so `c` is bounded.
+
+The assumptions, besides the checks on the arguments:
+
+- **The called contract answers** (`Runs`): called with the input the owner builds, it returns the expected output
+  (the word 1 for a key's verifier, the tree's root for the one-time verifier, a word that is not zero for the
+  Safe) without error and uses exactly `V` gas. This is the form the verifiers' own liveness theorems
+  (`WotsEvm.succeeds`, `LsfEvm.succeeds`) give; joining them to these is issue #22.
+- Its code is not a delegation designator, and its address is not a precompile.
+- `setSlot`, `update` and `enroll` are not static calls; a query may be.
+
+The proofs build the run forward (`Fwd.lean`, `FwdCall.lean`) and lift it to the EVM semantics with Blanc's
+exact-gas lifter, the certificate's jump destinations checked (`Jumps.lean`).
+
 What is in the statement, in `OwnerEvm/Spec.lean`:
 
 - `stateOf`: word 0 is the admin key's verifier (high 20 bytes) and the counter (low 3 bytes), word 1 the admin
@@ -80,8 +115,9 @@ All theorems depend only on Lean's three standard axioms (`propext`, `Classical.
 
 - **Amsterdam (Glamsterdam) is not covered**, so neither is Sepolia's current fork. Blanc's description of
   STATICCALL covers Prague to BPO2.
-- **Only successful calls.** That a correctly signed call succeeds (liveness) is not proved, nor anything about
-  gas.
+- **Liveness rests on the callee's answer.** That the called contract answers (`Runs`) is an assumption here, not
+  joined to the verifiers' own liveness theorems (issue #22). Gas is a sufficient amount for each call, not the
+  least, and nothing is proved about a call with less.
 - The proxy: the ERC-1167 bytes that forward to these, and the creation code that stores the first admin key,
   are outside the proof.
 - Logs (the events) are not described.

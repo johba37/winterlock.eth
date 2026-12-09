@@ -21,7 +21,7 @@ sevm` succeeds, given enough gas, in each of the three ways a query counts in th
 The callee's answer is an assumption (`Runs`): the callee's own liveness theorem discharges it. The callee's code
 must not be a delegation designator and its address not a precompile; the call must carry no value and leave the
 call depth room for one more call. The call may be static. Every execution of such a call ends in the same
-successful result. `query_refines` (which assumes `Sound`) says what any successful query does: it leaves storage as
+successful result. Each figure is a sufficient amount, not the least. `query_refines` (which assumes `Sound`) says what any successful query does: it leaves storage as
 it was, returns the call's selector, and is about a query that counts in the model.
 -/
 
