@@ -232,8 +232,9 @@ owner's number.
   - a recovered board, or another device with the same words, starts without the board's record;
   - a board whose flash is copied or rolled back;
   - the real chip's flash (the board's flash was tested in QEMU and as a simulated NOR flash);
-  - an erase cut short ([#19](https://github.com/winterlock-eth/winterlock/issues/19)), which leaves old records
-    readable.
+  - erasing the board is not in the model. Its power-cut sweeps check that an erase cut at any flash operation leaves
+    nothing of the earlier log (`an_erase_finishes_or_never_started`, `the_third_wrong_pin_erases_even_if_cut`;
+    the fix for [#19](https://github.com/winterlock-eth/winterlock/issues/19)).
 
 ### 7. A correctly signed call works
 
@@ -298,7 +299,7 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 | Calls over time: the owner's theorem is about one call | `formal/owner-evm/README.md`, "What is not proved" |
 | One admin operation per number across browsers that pair at nearly the same moment | claim 6; [#28](https://github.com/winterlock-eth/winterlock/issues/28) narrowed it |
 | The key log's mapping from code to model is by reading; one log per tree | `formal/keylog/README.md`, "What is not proved" |
-| An erase cut short leaves old records on the board | [#19](https://github.com/winterlock-eth/winterlock/issues/19) |
+| Erasing the board: tested, not in the model | claim 6 |
 | What the screens show is tested, not proved | claim 3 |
 | That Jaune's EVM matches the Ethereum clients: not proved; measured gas agrees with both proved figures | |
 | The security of WOTS, leanSphincs-f and keccak256: outside these proofs | |
@@ -312,7 +313,8 @@ Already found:
   (the Python signer's `connect` session after a failed write) and
   [GHSA-hjvr-3764-ppgv](https://github.com/winterlock-eth/winterlock/security/advisories/GHSA-hjvr-3764-ppgv) (the
   board's flash log after a failed write). The board's fix is not in a firmware release yet.
-- Open issue: [#19](https://github.com/winterlock-eth/winterlock/issues/19) (erase cut).
+- Fixed: [#19](https://github.com/winterlock-eth/winterlock/issues/19) (an erase cut after its first sector left the
+  earlier log readable), main 64b140c; not in a firmware release yet.
 - Narrowed, not closed: [#28](https://github.com/winterlock-eth/winterlock/issues/28) (two browsers, one admin key;
   claim 6, "Not covered"), main a1b450a.
 - Fixed: [#27](https://github.com/winterlock-eth/winterlock/issues/27) (going back during pairing left an operation
