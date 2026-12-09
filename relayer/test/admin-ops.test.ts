@@ -139,6 +139,10 @@ describe.skipIf(!FORK || !AdminMember.available())('admin operations on a fork o
     expect(asked).toMatchObject({ status: 'waiting', owner: m.owner, safe: zeroAddress })
     // asked again before it is sent: the same record
     expect((await applyOps(r, { chainId, owner: m.owner })).id).toBe(asked.id)
+    // a setup of the owner in another Safe meanwhile: its operations would clash on the chain
+    const safe2 = await chain.safe([m.owner], 1)
+    await chain.send(chain.deployer, safe2, '0x', parseEther('0.01'))
+    await refused(setup(r, m.setupRequest(chainId, safe2)), /admin operations are on their way/, 409)
     const applied = await done(asked.id)
     expect(low24(await word(m.owner, COUNTER_WORD))).toBe(3)
     expect([await word(m.owner, slotWord(2)), await word(m.owner, toHex(5, { size: 32 }))]).toEqual([0n, 0n])

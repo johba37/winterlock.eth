@@ -1,0 +1,220 @@
+// The owner's three slots, and taking a key out of one (#39). A lost or stolen browser's key signs
+// for every Safe the owner is in until its slot is emptied: an `empty` operation, signed on the
+// admin device as pairing's is, handed to the relayer, and sent by it at once on every chain where
+// the owner is (lib/admin-apply.ts). The owner's next transaction through the relayer pays it back.
+
+import { useEffect, useState } from 'preact/hooks'
+import { getAddress } from 'viem'
+import { useApp } from '../app'
+import type { AnswerCall } from '../lib/admin'
+import { requestText } from '../lib/admin'
+import { type ApplyState, applyOn, ownerNow } from '../lib/admin-apply'
+import { type SlotView, ownerSlots, planEmpty } from '../lib/admin-chain'
+import { type ChainConfig, enabledChains } from '../lib/chains'
+import { type AdminDeviceRecord, type KeyRef, type OpRecord, ops, putOp } from '../lib/db'
+import { RelayerError, handInOps, relayerUrl } from '../lib/relayer'
+import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
+import { SignOperation, StopsSigning } from './admin-sign'
+import { OwnerAddress } from './setup'
+
+/** Whether a slot holds this browser's key, at the setting that put it there. */
+const isMine = (dev: AdminDeviceRecord, s: SlotView) => !!s.key && s.setting === dev.setting && s.key.key.toLowerCase() === dev.publicKey.toLowerCase()
+
+/** The home screen's list of the three slots; `slots` null while the chains are read. */
+export function OwnerSlots(props: { dev: AdminDeviceRecord; slots: SlotView[] | null; onChain: boolean }) {
+  const { dev, slots } = props
+  return (
+    <Panel title="Your owner’s slots" testid="owner-slots">
+      <p class="muted small">Your owner signs with the keys in its three slots: one for each browser you paired. Take out the key of a browser you lost or no longer use, and it signs nothing more.</p>
+      {!slots && <p class="muted">Reading…</p>}
+      {slots?.map((s) => {
+        const holds = isMine(dev, s) ? 'this' : s.key ? 'other' : 'empty'
+        return (
+          <div key={s.slot} data-testid={`slot-${s.slot}`} data-holds={holds} data-applied={s.applied ? 'yes' : 'no'}>
+            <p class="small">
+              <strong>Slot {s.slot}:</strong> {holds === 'this' ? 'this browser’s key' : holds === 'other' ? 'another browser’s key' : 'empty'}
+              {s.setting ? `, by operation ${s.setting}` : ''}
+              {s.applied ? '.' : props.onChain ? '. Not yet on every chain where your owner is.' : '. Your owner is on no chain yet.'}
+            </p>
+            {holds === 'other' && (
+              <button type="button" class="secondary" data-testid={`empty-slot-${s.slot}`} onClick={() => go(`/slot/${s.slot}`)}>
+                Take this key out
+              </button>
+            )}
+          </div>
+        )
+      })}
+    </Panel>
+  )
+}
+
+export function EmptySlot(props: { slot: number }) {
+  const { env, adminDevice } = useApp()
+  const dev = adminDevice!
+  const owner = getAddress(dev.owner)
+  const act = useAction()
+  const send = useAction()
+  const [op, setOp] = useState<OpRecord | null>(null)
+  const [signer, setSigner] = useState<KeyRef | null>(null)
+  /** the operation once answered: handed in, then sent on each chain */
+  const [answered, setAnswered] = useState<OpRecord | null>(null)
+  const [clash, setClash] = useState<string | null>(null)
+  const [unread, setUnread] = useState<string | null>(null)
+  const [rows, setRows] = useState<{ [chain: number]: ApplyState }>({})
+
+  useEffect(() => {
+    start()
+  }, [])
+
+  function start() {
+    setClash(null)
+    setOp(null)
+    setAnswered(null)
+    setRows({})
+    act.run(async (step) => {
+      step('Reading your owner on each chain, and its operations at the relayer')
+      const { list, states, unread: why } = await ownerNow(env, owner)
+      setUnread(why ?? null)
+      const t = ownerSlots(list, states)[props.slot - 1]
+      if (!t) throw new Error('A slot is 1, 2 or 3.')
+      if (!t.key) {
+        // emptied already, but not on every chain: the answered operation is sent, not signed again
+        const done = t.setting ? list.find((o) => o.number === t.setting && o.call) : undefined
+        if (done && !t.applied) {
+          setAnswered(done)
+          void handInAndApply(done)
+          return
+        }
+        throw new Error(`Slot ${props.slot} is empty${t.applied ? ' on every chain where your owner is' : ''}.`)
+      }
+      if (isMine(dev, t)) throw new Error(`Slot ${props.slot} holds this browser’s own key. Take it out from another browser of yours.`)
+      const pl = planEmpty(list, props.slot, dev.firstAdmin, states)
+      const o: OpRecord['op'] = { kind: 'empty', slot: props.slot }
+      // an earlier try at this same operation keeps its record (its request may be on a phone)
+      const had = (await ops(env.db, owner)).find((x) => x.number === pl.number && !x.call)
+      const rec: OpRecord =
+        had && JSON.stringify(had.op) === JSON.stringify(o) ? had : { owner: owner.toLowerCase(), number: pl.number, op: o, request: await requestText(dev.owner, pl.number, o), at: Date.now() }
+      // into the list before the admin device sees it: this number is this operation's from now on
+      await putOp(env.db, rec).catch((e) => {
+        throw /already another operation/.test(String(e)) ? new Error(`Another tab took operation ${pl.number}. Go on there, or come back once it is done.`) : e
+      })
+      setSigner(pl.signer)
+      setOp(rec)
+    })
+  }
+
+  async function signed(call: AnswerCall) {
+    const rec = { ...op!, signer: call.signer, call: call.call, at: Date.now() }
+    await putOp(env.db, rec)
+    setAnswered(rec)
+    await handInAndApply(rec)
+  }
+
+  /** To the relayer's list, then sent on every chain where the owner is. */
+  function handInAndApply(rec: OpRecord) {
+    setRows({})
+    return send.run(async (step) => {
+      step('Handing the operation to the relayer')
+      try {
+        await handInOps(await relayerUrl(env.db), { chainId: enabledChains()[0].id, firstAdmin: dev.firstAdmin, operations: [{ number: rec.number, call: rec.call! }] })
+      } catch (e) {
+        if (e instanceof RelayerError && e.status === 409) {
+          setClash(`Another browser of yours handed in operation ${rec.number} just before this one: this one is never used. Sign it again, and it gets the next number.`)
+          return
+        }
+        throw e
+      }
+      step('The relayer sends it on each chain where your owner is')
+      await Promise.all(enabledChains().map((c) => applyOn(env, c, owner, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })))))
+    })
+  }
+
+  const chains = enabledChains()
+  const done = answered && chains.every((c) => rows[c.id]?.kind === 'applied' || rows[c.id]?.kind === 'not-created')
+  return (
+    <Screen title={`Take the key out of slot ${props.slot}`} back="/" testid="empty-slot">
+      <Progress step={act.step} started={act.started} />
+      <ErrorLine error={act.error} />
+      {unread && !answered && (
+        <p class="muted small" data-testid="relayer-unread">
+          The relayer’s list of your admin operations wasn’t read: {unread} The relayer sends this operation only once it can read and take it.
+        </p>
+      )}
+      {op && !answered && !clash && (
+        <>
+          <Panel tone="warn" testid="empty-warning">
+            <p>
+              Operation {op.number} empties slot {props.slot} of your owner. Use it for a browser you lost or no longer use.
+            </p>
+            <StopsSigning />
+            <p data-testid="empty-admin-key">
+              If that browser also held your admin key (set up with the admin key in the browser), taking its key out isn’t enough: whoever has that browser can sign a key into a slot again. The extension can’t replace your admin key yet. Until it can,
+              move your funds to Safes of a new owner, made with new 12 words.
+            </p>
+          </Panel>
+          <SignOperation
+            key={op.number}
+            owner={dev.owner}
+            op={op}
+            signer={signer!}
+            adminDevice={dev.adminDevice}
+            adminSeed={dev.adminSeed}
+            title={`Operation ${op.number}: slot ${props.slot} is emptied`}
+            what={
+              <>
+                <p>Your admin key in this browser signs this operation, and nothing else: it empties slot {props.slot} of your owner:</p>
+                <OwnerAddress address={dev.owner} testid="browser-sign-owner" />
+              </>
+            }
+            boardCheck={`Check on the board: operation ${op.number}, slot ${props.slot} emptied. Then hold both buttons`}
+            onSigned={signed}
+          />
+        </>
+      )}
+      {clash && (
+        <Panel title="Sign it again" testid="empty-clash">
+          <p>{clash}</p>
+          <button type="button" data-testid="empty-again" onClick={start}>
+            Sign it again
+          </button>
+        </Panel>
+      )}
+      {answered && !clash && (
+        <Panel title={`Operation ${answered.number}: slot ${props.slot} is emptied`} testid="empty-chains">
+          {chains.map((c) => (
+            <ApplyRow key={c.id} chain={c} state={rows[c.id]} />
+          ))}
+          <Progress step={send.step} started={send.started} />
+          <ErrorLine error={send.error} />
+          {!send.busy && !done && (
+            <button type="button" class="secondary" data-testid="empty-retry" onClick={() => handInAndApply(answered)}>
+              Ask the relayer again
+            </button>
+          )}
+          {done && (
+            <p data-testid="empty-done">
+              Slot {props.slot} is empty on every chain where your owner is: its key signs nothing more. <a href="#/">Back</a>
+            </p>
+          )}
+        </Panel>
+      )}
+    </Screen>
+  )
+}
+
+/** One chain's line while the relayer sends an operation there. */
+export function ApplyRow(props: { chain: ChainConfig; state?: ApplyState }) {
+  const { chain: c, state: s } = props
+  return (
+    <p class="small" data-testid={`apply-${c.id}`} data-status={s?.kind ?? 'asking'}>
+      <strong>{c.name}:</strong>{' '}
+      {!s && 'asking the relayer…'}
+      {s?.kind === 'not-created' && 'your owner isn’t here yet. Its first setup here applies this operation with the others.'}
+      {s?.kind === 'applied' && 'applied.'}
+      {s?.kind === 'sending' && (s.setup.status === 'sent' ? 'the relayer sent it: waiting for a block.' : 'the relayer sends it shortly.')}
+      {s?.kind === 'busy' && `the relayer is asked again shortly (${s.reason.replace(/^The relayer: /, '')}).`}
+      {s?.kind === 'refused' && `the relayer didn’t send it: ${s.reason} It goes there with your next setup of a Safe there.`}
+      {s?.kind === 'error' && s.reason}
+    </p>
+  )
+}

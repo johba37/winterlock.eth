@@ -140,7 +140,7 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
       return send(res, 200, adminOps(r, getAddress(mo[1])), cors)
     }
     if (req.method === 'POST' && url.pathname === '/admin-operations/apply') {
-      if (!limit.take(`setup:${ip}`, L.setupsPerIp)) return over()
+      if (!limit.take(`apply:${ip}`, L.appliesPerIp)) return over()
       return send(res, 200, setupView(await applyOps(r, await readBody(req))), cors)
     }
     if (req.method === 'POST' && url.pathname === '/admin-operations') {
