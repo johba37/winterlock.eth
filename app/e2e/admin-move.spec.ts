@@ -1,0 +1,248 @@
+// The admin key moved from the browser to an offline device (#14), on a local fork of Sepolia with
+// the relayer's build running against it, and the virtual board (the board's own code in the page):
+//   - a member starts with the admin key in the browser (12 new words), and joins a 1-of-1 Safe
+//   - the admin key moves to the board, set up with 12 new words: the board signs the update as the
+//     new key, the browser's admin key signs it as the current one, the relayer sends it, and the
+//     browser deletes its words; its own key stays in its slot and still signs
+//   - the same board (its flash carried to a second browser) sets up that browser for the moved
+//     owner: the owner's first admin key comes from the relayer; the board signs the pairing, and
+//     the second browser joins the Safe and sends from it
+//   - the old words' signature on the next operation is refused on chain
+// Spends nothing: nothing is sent to Sepolia itself.
+//
+// Runs only with E2E_FORK_URL, anvil, the relayer's build and the development build (the virtual
+// board).
+
+import { readFileSync } from 'node:fs'
+import { type Browser, type Page, expect, test } from '@playwright/test'
+import { type Address, type Hex, getAddress, hexToBytes, parseEther, toHex } from 'viem'
+import * as admin from '../src/wasm/admin.js'
+import * as core from '../src/wasm/core.js'
+import { deviceRecord, havePhone, newAdminSeed, newWords, pairHere, paste, phone, tid, useRelayer } from './admin'
+import { FakeService } from './fake-service'
+import { BOB, LocalChain, shot, useLocalRpc } from './local'
+import { TestRelayer, haveRelayerBuild } from './relayer'
+import { VBoard } from './vboard'
+
+const FORK = process.env.E2E_FORK_URL
+const SEPOLIA = 11155111
+const snap = async (p: Page, name: string) => {
+  if (process.env.E2E_DIR) await shot(p, `${process.env.E2E_DIR}/shots`, `move-${name}`)
+}
+
+test.describe('AdminOwner: the admin key moved to the board', () => {
+  const chain = new LocalChain()
+  const relayer = new TestRelayer()
+
+  test.beforeAll(async () => {
+    test.skip(!FORK || !haveRelayerBuild() || !!process.env.E2E_PREVIEW, 'needs E2E_FORK_URL, the relayer’s build and the development build')
+    await chain.fork(FORK!)
+    await relayer.start(chain)
+    core.initSync({ module: readFileSync(new URL('../src/wasm/core_bg.wasm', import.meta.url)) })
+    admin.initSync({ module: readFileSync(new URL('../src/wasm/admin_bg.wasm', import.meta.url)) })
+  })
+
+  test.afterAll(async ({}, info) => {
+    if (info.status !== 'passed' && relayer.log) console.log(`the relayer said:\n${relayer.log}`)
+    relayer.stop()
+    chain.stop()
+  })
+
+  async function browserFor(browser: Browser, baseURL: string, svc: FakeService): Promise<Page> {
+    const p = await (await browser.newContext()).newPage()
+    await svc.install(p)
+    await useLocalRpc(p, baseURL, chain.url)
+    await useRelayer(p, baseURL, relayer.url)
+    return p
+  }
+
+  /** Joins `safe`, and waits until the relayer counts the setup as included. */
+  async function join(p: Page, baseURL: string, safe: Address) {
+    await p.goto(`${baseURL}/#/join/${safe}`)
+    await expect(tid(p, 'join-state')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 })
+    await tid(p, 'join-ask').click()
+    await expect(tid(p, 'join-state')).toHaveAttribute('data-state', 'joined', { timeout: 300_000 })
+    const id = await p.evaluate(
+      (k) =>
+        new Promise<string>((res) => {
+          const r = indexedDB.open('winterlock')
+          r.onsuccess = () => {
+            const g = r.result.transaction('settings', 'readonly').objectStore('settings').get(k)
+            g.onsuccess = () => res(g.result.value.id)
+          }
+        }),
+      `adminSetup:${SEPOLIA}:${safe.toLowerCase()}`,
+    )
+    await expect.poll(async () => (await relayer.get(`/setup/${id}`)).status, { timeout: 60_000 }).toBe('included')
+  }
+
+  /** The owner's admin key and counter, from its storage words (word 0: verifier and counter, word 1: key). */
+  async function adminOf(owner: Address): Promise<{ key: Hex; counter: number }> {
+    const w = async (n: number) => (await chain.client().getStorageAt({ address: owner, slot: toHex(n, { size: 32 }) }))!
+    return { key: (await w(1)).toLowerCase() as Hex, counter: Number(BigInt(await w(0)) & 0xffffffn) }
+  }
+
+  /** The virtual board's flash, as one browser profile keeps it (board/flash-store.ts). */
+  const readFlash = (p: Page) =>
+    p.evaluate(
+      () =>
+        new Promise<[number, number[]][]>((res) => {
+          const r = indexedDB.open('winterlock-board', 1)
+          r.onupgradeneeded = () => r.result.createObjectStore('sectors')
+          r.onsuccess = () => {
+            const s = r.result.transaction('sectors', 'readonly').objectStore('sectors')
+            const keys = s.getAllKeys()
+            const values = s.getAll()
+            values.onsuccess = () => res(keys.result.map((k, i) => [Number(k), Array.from(new Uint8Array(values.result[i] as ArrayBuffer))]))
+          }
+        }),
+    )
+  const writeFlash = (p: Page, sectors: [number, number[]][]) =>
+    p.evaluate(
+      (sectors) =>
+        new Promise<void>((res) => {
+          const r = indexedDB.open('winterlock-board', 1)
+          r.onupgradeneeded = () => r.result.createObjectStore('sectors')
+          r.onsuccess = () => {
+            const t = r.result.transaction('sectors', 'readwrite')
+            for (const [k, v] of sectors) t.objectStore('sectors').put(new Uint8Array(v).buffer, k)
+            t.oncomplete = () => res()
+          }
+        }),
+      sectors,
+    )
+
+  test('browser to board; the board pairs a second browser; the old words are refused on chain', async ({ browser, baseURL }) => {
+    test.setTimeout(900_000)
+    const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
+
+    // the member with the admin key in the browser, in a 1-of-1 Safe
+    const a = await browserFor(browser, baseURL!, svc)
+    const { owner } = await newWords(a, baseURL!)
+    await pairHere(a, 1)
+    const oldSeed = (await deviceRecord(a)).adminSeed as Hex
+    const oldKey = (await deviceRecord(a)).firstAdmin.key.toLowerCase() as Hex
+    const safe = await chain.createSafe([owner], 41n)
+    await join(a, baseURL!, safe)
+    expect(await adminOf(owner)).toEqual({ key: oldKey, counter: 1 })
+
+    // the move: to the board, set up with 12 new words
+    await a.goto(`${baseURL}/#/`)
+    await tid(a, 'go-move-admin').click()
+    await expect(tid(a, 'move-why')).toBeVisible({ timeout: 60_000 })
+    await snap(a, '1-why')
+    await tid(a, 'move-board').click()
+    await tid(a, 'connect-virtual').click()
+    await expect(tid(a, 'board-recover')).toHaveCount(0)
+    await tid(a, 'board-setup').click()
+    const vb = new VBoard(a)
+    const boardWords = await vb.setup()
+    expect(boardWords).toHaveLength(12)
+    await vb.until('Owner address')
+    await vb.press('R')
+    await vb.until('Ready')
+    await vb.press('R')
+    await vb.until('Winterlock')
+    await expect(tid(a, 'move-number')).toHaveAttribute('data-value', '2', { timeout: 60_000 })
+    await snap(a, '2-sign')
+    await tid(a, 'move-board-sign').click()
+    const pages = await vb.confirm('New admin key')
+    expect(pages).toEqual(['New admin key [1/4]', 'This board [2/4]', 'Slots stay [3/4]', 'Sign it? [4/4]'])
+    await vb.dismiss('Signed')
+    await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })
+    await expect(tid(a, `apply-${SEPOLIA}`)).toHaveAttribute('data-status', 'applied')
+    await snap(a, '3-done')
+
+    // on chain: the board's key is the admin key; this browser's words are gone, its slot stays
+    const now = await adminOf(owner)
+    expect(now.counter).toBe(2)
+    expect(now.key).not.toBe(oldKey)
+    const rec = await deviceRecord(a)
+    expect(rec).toMatchObject({ adminDevice: 'board', slot: 1, setting: 1 })
+    expect(rec.adminSeed).toBeUndefined()
+    await a.goto(`${baseURL}/#/`)
+    await expect(tid(a, 'admin-in-browser')).toHaveCount(0)
+    await expect(a.getByText('Your admin key is on your board')).toBeVisible()
+    await expect(tid(a, `chain-${SEPOLIA}-status`)).toHaveAttribute('data-status', 'active', { timeout: 60_000 })
+
+    // the same board in a second browser: set up for the moved owner, the pairing signed on it
+    const flash = await readFlash(a)
+    await a.close()
+    const b = await browserFor(browser, baseURL!, svc)
+    await b.goto(`${baseURL}/#/`)
+    await writeFlash(b, flash)
+    await tid(b, 'go-setup').click()
+    await tid(b, 'admin-board').click()
+    await tid(b, 'connect-virtual').click()
+    const vb2 = new VBoard(b)
+    await vb2.unlock()
+    await expect(tid(b, 'owner-read')).toBeVisible({ timeout: 60_000 })
+    expect(getAddress((await tid(b, 'owner-address').getAttribute('data-value'))!)).toBe(owner)
+    await expect(tid(b, 'owner-moved')).toContainText('operation 2')
+    await snap(b, '4-second-browser')
+    await tid(b, 'key-next').click()
+    await expect(tid(b, 'board-sign')).toBeVisible({ timeout: 120_000 })
+    await tid(b, 'board-sign').click()
+    await vb2.confirm()
+    await expect(tid(b, 'admin-home')).toBeVisible({ timeout: 60_000 })
+    await vb2.dismiss('Signed')
+    await expect(b.getByText('This browser’s key is in slot 2, put there by operation 3')).toBeVisible()
+
+    // it joins the Safe, and sends from it
+    await join(b, baseURL!, safe)
+    expect((await adminOf(owner)).counter).toBe(3)
+    const before = await chain.client().getBalance({ address: BOB })
+    await b.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await tid(b, 'new-transfer').click()
+    await tid(b, 'to-input').fill(BOB)
+    await tid(b, 'amount-input').fill('0.01')
+    await tid(b, 'review').click()
+    await tid(b, 'sign-send').click()
+    await expect(tid(b, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
+    expect(await chain.client().getBalance({ address: BOB })).toBe(before + parseEther('0.01'))
+
+    // the old words sign the next operation: AdminOwner refuses it
+    const request = admin.makeRequest(owner, '4', 'set', 3, admin.verifierF(), toHex(new Uint8Array(32).fill(0x44)), false)
+    const answer = core.AdminKey.from_seed(hexToBytes(oldSeed)).sign(admin.requestCbor(request))
+    const { call } = JSON.parse(admin.answerCall(answer)) as { call: Hex }
+    const refused = await chain
+      .client()
+      .call({ to: owner, data: call })
+      .then(
+        () => null,
+        (e: Error) => e.message,
+      )
+    expect(refused, 'the old admin key’s operation applied').not.toBeNull()
+    expect((await adminOf(owner)).counter).toBe(3)
+  })
+
+  test('browser to the phone’s admin app (its stand-in): QR codes both ways', async ({ browser, baseURL }) => {
+    test.skip(!havePhone(), 'needs the phone stand-in (cargo build --release -p winterlock-admin-tool --example phone)')
+    test.setTimeout(600_000)
+    const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
+    const a = await browserFor(browser, baseURL!, svc)
+    const { owner } = await newWords(a, baseURL!)
+    await pairHere(a, 1)
+    const safe = await chain.createSafe([owner], 42n)
+    await join(a, baseURL!, safe)
+
+    // the phone's new words: its setup code, then its half as the new key
+    const seed = newAdminSeed()
+    const setupCode = phone(seed, 'setup')[0]
+    const phoneKey = (JSON.parse(admin.readAdminKey(setupCode)).key as string).toLowerCase()
+    await a.goto(`${baseURL}/#/admin-key/move`)
+    await tid(a, 'move-phone').click()
+    await paste(a, 'move-key-reader', setupCode)
+    await expect(tid(a, 'move-request-qr')).toBeVisible({ timeout: 60_000 })
+    const request = (await tid(a, 'move-request-qr').getAttribute('data-value'))!
+    await paste(a, 'move-answer-reader', phone(seed, 'sign', request).join('\n'))
+    await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })
+    expect(await adminOf(owner)).toEqual({ key: phoneKey, counter: 2 })
+    expect(await deviceRecord(a)).toMatchObject({ adminDevice: 'phone' })
+    expect((await deviceRecord(a)).adminSeed).toBeUndefined()
+
+    // a second move from here: the admin key isn't in this browser any more
+    await a.reload()
+    await expect(tid(a, 'move-elsewhere')).toContainText('on your phone', { timeout: 60_000 })
+  })
+})

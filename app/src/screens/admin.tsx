@@ -87,6 +87,11 @@ export function AdminHome() {
       {dev.adminDevice === 'browser' && (
         <Panel tone="warn" testid="admin-in-browser">
           <p>Your admin key and this browser’s key are in one place: anything that takes over this browser controls your owner. Keep small amounts here. Your 12 words are the way back; removing the extension deletes both keys.</p>
+          <p>
+            <a href="#/admin-key/move" data-testid="go-move-admin">
+              Move your admin key to an offline device
+            </a>
+          </p>
         </Panel>
       )}
       <OwnerSlots dev={dev} slots={slots} onChain={rows.some((r) => r.state?.exists)} />

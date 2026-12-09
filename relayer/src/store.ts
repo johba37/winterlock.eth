@@ -165,6 +165,11 @@ export class Store {
         created_at INTEGER NOT NULL,
         PRIMARY KEY (owner, number)
       );
+      CREATE TABLE IF NOT EXISTS first_admins (
+        owner TEXT PRIMARY KEY,
+        verifier TEXT NOT NULL,
+        key TEXT NOT NULL
+      );
     `)
     // a database from before setups: its transactions owe nothing
     const cols = this.db.prepare('PRAGMA table_info(transactions)').all() as { name: string }[]
@@ -256,6 +261,18 @@ export class Store {
   /** Keeps an operation under its number; a number already kept keeps its operation. */
   putAdminOp(r: Pick<AdminOpRecord, 'owner' | 'number' | 'call' | 'chain'>, now = Date.now()) {
     this.db.prepare('INSERT OR IGNORE INTO admin_ops (owner, number, call, chain, created_at) VALUES (?, ?, ?, ?, ?)').run(getAddress(r.owner), r.number, r.call, r.chain, now)
+  }
+
+  /** An owner's first admin key, from which its address follows (admin-owner.ts, ownerAddress):
+   * kept from its setups and hand-ins, and served with its list, for a device that becomes the
+   * owner's admin key (#14). `owner` must be ownerAddress(first). */
+  putFirstAdmin(owner: Address, first: { verifier: Address; key: Hex }) {
+    this.db.prepare('INSERT OR IGNORE INTO first_admins (owner, verifier, key) VALUES (?, ?, ?)').run(getAddress(owner), getAddress(first.verifier), first.key.toLowerCase())
+  }
+
+  firstAdmin(owner: Address): { verifier: Address; key: Hex } | undefined {
+    const r = this.db.prepare('SELECT verifier, key FROM first_admins WHERE owner = ?').get(getAddress(owner)) as { verifier: string; key: string } | undefined
+    return r && { verifier: getAddress(r.verifier), key: r.key as Hex }
   }
 
   // --- setups ---

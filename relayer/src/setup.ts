@@ -143,6 +143,7 @@ export async function setup(r: Relayer, body: unknown, now = Date.now()): Promis
   // it holds keeping its operation
   for (const [i, call] of operations.entries()) r.store.putAdminOp({ owner, number: counter + i + 1, call, chain: c.id }, now)
 
+  r.store.putFirstAdmin(owner, first)
   const id = setupId(c.id, data)
   const again = r.store.getSetup(id)
   if (again && again.status !== 'refused') return again

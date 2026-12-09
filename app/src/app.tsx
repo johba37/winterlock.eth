@@ -18,6 +18,7 @@ import { SafeScreen, Send, TxScreen } from './screens/safe'
 import { AdminHome } from './screens/admin'
 import { EmptySlot } from './screens/slots'
 import { OwnersScreen } from './screens/owners'
+import { MoveAdminKey } from './screens/admin-move'
 import { AdminJoin } from './screens/admin-join'
 import { ChooseAdminDevice, PairDevice, ReadAdminKey } from './screens/setup'
 import { Screen } from './ui'
@@ -149,6 +150,7 @@ function page(path: string, adminDevice: AdminDeviceRecord | null) {
     if (p[0] === 'dapp') return <DappAskScreen />
     if (p[0] === 'safe' && p[1] && p[2]) return safePage(p)
     if (p[0] === 'slot' && p[1]) return <EmptySlot key={p[1]} slot={Number(p[1])} />
+    if (p[0] === 'admin-key' && p[1] === 'move') return <MoveAdminKey />
     return <AdminHome />
   }
   if (p[0] === 'setup' && p[1] === 'key') return <ReadAdminKey />
