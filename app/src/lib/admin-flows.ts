@@ -56,7 +56,7 @@ async function chainCheck(env: Env, dev: AdminDeviceRecord, ctx: Ctx, block?: bi
   const st = await readOwner(ctx, env.core, getAddress(dev.owner), block)
   const name = ctx.chain.name
   if (!st.exists) return { problem: `Your owner isn’t on ${name} yet: join a Safe there first.`, behind: true }
-  const known = Math.max(dev.setting, ...(await ops(env.db)).filter((o) => o.call).map((o) => o.number))
+  const known = Math.max(dev.setting, ...(await ops(env.db, dev.owner)).filter((o) => o.call).map((o) => o.number))
   if (st.counter < known)
     return {
       problem: `${name} has applied ${st.counter} of the ${known} admin operations this browser knows. It signs nothing on ${name} until the chain has applied all of them: one of them may take a key out.`,

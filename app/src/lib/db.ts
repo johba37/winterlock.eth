@@ -28,7 +28,7 @@
 export type Hex = `0x${string}`
 
 export const DB_NAME = 'winterlock'
-export const DB_VERSION = 3
+export const DB_VERSION = 4
 
 /** The derivation this build's keys follow and the owner contracts it computes: ERC-8499 (core: derive::erc8499) under
  * the key type winterlock.eth/leanSPHINCS-f-keccak/b13, and the combined owner (CombinedOwner) on WotsVerifierD6 v3,
@@ -126,6 +126,9 @@ export interface AdminDeviceRecord {
 
 /** An admin operation, as the app keeps the owner's list. */
 export interface OpRecord {
+  /** the owner it is for, lowercase: each owner counts its own numbers. '' for one kept before
+   * version 4 of this database, which didn't say whose it was: it counts for every owner. */
+  owner: string
   number: number
   op: { kind: 'set'; slot: number; key: KeyRef } | { kind: 'empty'; slot: number } | { kind: 'update'; key: KeyRef; reset: boolean }
   /** the request as the admin device got it (the phone's QR text) */
@@ -285,6 +288,15 @@ export function openDb(factory: IDBFactory = indexedDB, name = DB_NAME, onNewer?
       }
       if (e.oldVersion < 2) db.createObjectStore('dapp', { keyPath: 'safeTxHash' })
       if (e.oldVersion < 3) db.createObjectStore('ops', { keyPath: 'number' })
+      // version 4: the list is per owner; operations already kept get owner '' (any owner)
+      if (e.oldVersion < 4) {
+        const kept = req.transaction!.objectStore('ops').getAll()
+        kept.onsuccess = () => {
+          db.deleteObjectStore('ops')
+          const s = db.createObjectStore('ops', { keyPath: ['owner', 'number'] })
+          for (const r of kept.result as OpRecord[]) s.put({ ...r, owner: '' })
+        }
+      }
     }
     req.onsuccess = () => {
       const db = req.result
@@ -368,22 +380,35 @@ export async function getAdminDevice(db: IDBDatabase): Promise<AdminDeviceRecord
   return r && (r as AdminDeviceRecord).kind === 'admin' ? (r as AdminDeviceRecord) : undefined
 }
 
-export const ops = async (db: IDBDatabase) => (await all<OpRecord>(db, 'ops')).sort((a, b) => a.number - b.number)
+/** One owner's list of admin operations, by number, with those kept before the list was per owner
+ * (owner ''). Of two under one number (a kept one taken up again, the same operation), the answered
+ * one comes last. */
+export async function ops(db: IDBDatabase, owner: string): Promise<OpRecord[]> {
+  const o = owner.toLowerCase()
+  const list = (await all<OpRecord>(db, 'ops')).filter((r) => r.owner === o || r.owner === '')
+  return list.sort((a, b) => a.number - b.number || Number(!!a.call) - Number(!!b.call))
+}
 
-/** Keeps an operation; refuses another operation under a number already kept, unless it is the
- * same operation (its answer arriving, or another tab with the same request), and keeps an answer
- * already there. The number is read and written in one readwrite transaction: IndexedDB runs those
- * on one store one after another, so two tabs can't both find a number free
- * (formal/keylog/Keylog/Admin.lean, `ops_safe`). */
+/** Keeps an operation; refuses another operation under an (owner, number) already kept, or under
+ * the number in a record kept before version 4 (owner ''), unless it is the same operation (its answer arriving, or another tab with the same request), and keeps an
+ * answer already there. The number is read and written in one readwrite transaction: IndexedDB runs
+ * those on one store one after another, so two tabs can't both find a number free
+ * (formal/keylog/Keylog/Admin.lean, `ops_safe`, its key being the owner and the number). */
 export async function putOp(db: IDBDatabase, rec: OpRecord): Promise<void> {
+  if (!/^0x[0-9a-f]{40}$/i.test(rec.owner)) throw new Error('an admin operation is kept with its owner')
+  rec = { ...rec, owner: rec.owner.toLowerCase() }
   const t = db.transaction('ops', 'readwrite', STRICT)
   const s = t.objectStore('ops')
   const fin = done(t)
   let refused: Error | undefined
-  const read = s.get(rec.number)
-  read.onsuccess = () => {
-    const had = read.result as OpRecord | undefined
-    if (had && JSON.stringify(had.op) !== JSON.stringify(rec.op)) {
+  // the owner's record under this number, and one kept before version 4 (owner '', any owner):
+  // both read in this transaction, and either holding another operation refuses
+  const mine = s.get([rec.owner, rec.number])
+  const before = s.get(['', rec.number])
+  before.onsuccess = () => {
+    const had = mine.result as OpRecord | undefined
+    const old = before.result as OpRecord | undefined
+    if ([had, old].some((r) => r && JSON.stringify(r.op) !== JSON.stringify(rec.op))) {
       refused = new Error(`operation ${rec.number} is already another operation`)
       t.abort()
     } else if (!(had?.call && !rec.call)) {

@@ -82,6 +82,7 @@ npx playwright test e2e/admin-setup.spec.ts e2e/admin-board.spec.ts e2e/admin-jo
 
 - `admin-setup`, `admin-board`: the setup with the phone example, and with the virtual board, as the admin device.
 - `admin-join`, `admin-sign`: a Safe joined through the relayer; transfers proposed, confirmed and sent through it.
+- `admin-join` also goes back from the pairing screen twice, with other words first, and is asked for operation 1 each time; the phone's answer to an earlier try is taken, and the Safe is joined (#27).
 - `admin-browser`: the admin key in this browser. 12 new words, three of them checked; the pairing signed here; a 1-of-1 Safe joined and a transfer sent through the relayer; then the same words in a fresh browser give the same owner, and that browser pairs as slot 2. With `E2E_DIR`, screenshots of its screens at the side panel's size.
 - `admin-solo`: a member's own Safe, shown as their Winterlock Wallet (`src/lib/solo.ts`). The 1-of-1 Safe's address is known before it exists and checked against Safe's factory. It is funded at that address. The first transfer has the relayer create the Safe with the setup, quotes the transfer with that debt, and hands the signed transfer to the relayer at once, with no proposal at Safe's service. Then a second transfer, and the same words in a fresh browser joining the same Safe as slot 2.
 

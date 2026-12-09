@@ -47,7 +47,7 @@ export function AdminHome() {
   const [safes, setSafes] = useState<JoinedSafe[]>([])
 
   useEffect(() => {
-    ops(env.db).then(setList)
+    ops(env.db, dev.owner).then(setList)
     joinedSafes(env.db).then(setSafes)
     for (const chain of enabledChains())
       ctxFor(env.db, chain.id)
