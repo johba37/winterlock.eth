@@ -98,6 +98,7 @@ npx playwright test e2e/live.spec.ts
 
 - `WINTERLOCK_ENV_FILE` needs `ALCHEMY_API_KEY` and `FRESH_EYES_GAS_KEY` (a funded Sepolia account). The run stops past 0.025 ETH.
 - `E2E_DIR` gets the run's state, the browser profiles, a throwaway phrase and test keys, and screenshots at phone and desktop sizes. Keep it out of the repository.
+- `e2e/admin-extension-live.spec.ts` runs the AdminOwner path live the same way, with the phone example as the admin device and `RELAYER_URL` naming the live relayer. The browser joins a fresh 1-of-1 Safe through the relayer, then proposes a transfer at Safe's service and hands it to the relayer. It also makes a 2-of-3 Safe of the same owner and two ECDSA keys. It stops past 0.02 ETH.
 - The Python signer plays the Safe's other member. It reads `SAFE_API_KEY` from the same file; the app uses no key.
 
 ## Build
