@@ -13,12 +13,10 @@ members  = [
   "android/rust",
   "android/testtool",
 ]
-# Not members, each with its own Cargo.lock and target/: the board's firmware (Espressif's toolchain
+# Not a member, with its own Cargo.lock and target/: the board's firmware (Espressif's toolchain
 # and its own .cargo/config.toml; its path dependencies on core/ and logic/ still work).
-# leansphincs-protocol/signer: leanVM's signer, for the protocol verifier's differential vectors.
 exclude = [
   "hardware/board-signer/firmware",
-  "contracts/tools/leansphincs-protocol/signer",
 ]
 
 # A workspace's profiles are the root's: the members' own, which they all shared.
