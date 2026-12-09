@@ -3,7 +3,7 @@ pragma solidity ^0.8.24;
 
 import {Test} from "forge-std/Test.sol";
 import {IAdminOwner} from "../../src/safe/IAdminOwner.sol";
-import {ValidatorDeployment} from "../../script/DeployValidator.s.sol";
+import {Create2Deployment} from "../../script/Create2Deployment.sol";
 import {CombinedOwnerDeployment} from "../../script/DeployCombinedOwner.s.sol";
 import {AdminOwnerDeployment} from "../../script/DeployAdminOwner.s.sol";
 import {WotsParams, WotsKey, WotsTree, WotsSigner} from "./WotsSigner.sol";
@@ -66,8 +66,8 @@ abstract contract AdminOwnerBase is Test {
 
     /// The deterministic deployment proxy and WotsVerifierD6 at the address AdminOwner calls
     function _deployShared() internal {
-        if (ValidatorDeployment.DEPLOYER.code.length == 0) {
-            vm.etch(ValidatorDeployment.DEPLOYER, ValidatorDeployment.DEPLOYER_CODE);
+        if (Create2Deployment.DEPLOYER.code.length == 0) {
+            vm.etch(Create2Deployment.DEPLOYER, Create2Deployment.DEPLOYER_CODE);
         }
         assertEq(
             CombinedOwnerDeployment.deployWotsVerifierD6(), WOTS_D6, "WotsVerifierD6 is not where AdminOwner calls it"

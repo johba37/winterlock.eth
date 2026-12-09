@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.24;
 
-import {ValidatorDeployment} from "./DeployValidator.s.sol";
+import {Create2Deployment} from "./Create2Deployment.sol";
 import {AdminOwner} from "../src/safe/AdminOwner.sol";
 
 /// @notice Members' owners (AdminOwner) at the same address on every chain:
@@ -17,12 +17,12 @@ library AdminOwnerDeployment {
     bytes32 internal constant SALT = keccak256("Winterlock.owner.v1");
 
     function predictCode() internal pure returns (address) {
-        return ValidatorDeployment._create2(CODE_SALT, type(AdminOwner).creationCode);
+        return Create2Deployment._create2(CODE_SALT, type(AdminOwner).creationCode);
     }
 
     /// Deploys AdminOwner's code unless it exists; returns its address either way
     function deployCode() internal returns (address) {
-        return ValidatorDeployment._deploy(CODE_SALT, type(AdminOwner).creationCode);
+        return Create2Deployment._deploy(CODE_SALT, type(AdminOwner).creationCode);
     }
 
     /// The 45 bytes of a member's owner: the ERC-1167 minimal proxy to `code`
@@ -49,12 +49,12 @@ library AdminOwnerDeployment {
     }
 
     function predict(address verifier, bytes32 key) internal pure returns (address) {
-        return ValidatorDeployment._create2(SALT, initCode(predictCode(), verifier, key));
+        return Create2Deployment._create2(SALT, initCode(predictCode(), verifier, key));
     }
 
     /// Deploys AdminOwner's code and the owner of (verifier, key), each unless it exists; returns the owner's address
     /// either way
     function deploy(address verifier, bytes32 key) internal returns (address) {
-        return ValidatorDeployment._deploy(SALT, initCode(deployCode(), verifier, key));
+        return Create2Deployment._deploy(SALT, initCode(deployCode(), verifier, key));
     }
 }

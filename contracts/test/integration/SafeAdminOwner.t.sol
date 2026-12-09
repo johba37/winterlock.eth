@@ -5,7 +5,7 @@ import {console} from "forge-std/Test.sol";
 import {ISafe} from "safe-v1.5.0/interfaces/ISafe.sol";
 
 import {IAdminOwner} from "../../src/safe/IAdminOwner.sol";
-import {ValidatorDeployment} from "../../script/DeployValidator.s.sol";
+import {Create2Deployment} from "../../script/Create2Deployment.sol";
 import {CombinedOwnerDeployment} from "../../script/DeployCombinedOwner.s.sol";
 import {AdminOwnerDeployment} from "../../script/DeployAdminOwner.s.sol";
 import {WotsKey} from "../utils/WotsSigner.sol";
@@ -189,12 +189,12 @@ abstract contract SafeAdminOwnerTest is AdminOwnerBase {
     function test_gas() public {
         console.log(string.concat("Safe ", _version(), ", transaction gas"));
         bytes memory cd = abi.encodePacked(keccak256("gas"), vm.getCode("AdminOwner.sol:AdminOwner"));
-        _log("AdminOwner's code, once per chain", _gas(ValidatorDeployment.DEPLOYER, cd), cd.length);
+        _log("AdminOwner's code, once per chain", _gas(Create2Deployment.DEPLOYER, cd), cd.length);
         cd = abi.encodePacked(
             AdminOwnerDeployment.SALT,
             AdminOwnerDeployment.initCode(AdminOwnerDeployment.predictCode(), verifier, keccak256("another member"))
         );
-        _log("a member's owner", _gas(ValidatorDeployment.DEPLOYER, cd), cd.length);
+        _log("a member's owner", _gas(Create2Deployment.DEPLOYER, cd), cd.length);
 
         cd = _setCall(adminSk, 1, 1, extSk);
         _log("setSlot: a device's key in an empty slot", _gas(address(owner), cd), cd.length);

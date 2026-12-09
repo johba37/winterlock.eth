@@ -6,7 +6,7 @@ import {CombinedOwnerFactory} from "../../src/safe/CombinedOwnerFactory.sol";
 import {StatelessVerifierAdapter} from "../../src/protocol/StatelessVerifierAdapter.sol";
 import {IStatelessVerifier} from "../../src/interfaces/IStatelessVerifier.sol";
 import {IWotsVerifier} from "../../src/interfaces/IWotsVerifier.sol";
-import {ValidatorDeployment} from "../../script/DeployValidator.s.sol";
+import {Create2Deployment} from "../../script/Create2Deployment.sol";
 import {SafeOwnerDeployment} from "../../script/DeploySafeOwner.s.sol";
 import {CombinedOwnerDeployment} from "../../script/DeployCombinedOwner.s.sol";
 import {WotsParams, WotsKey, WotsTree, Ops} from "./WotsSigner.sol";
@@ -56,8 +56,8 @@ abstract contract CombinedOwnerBase is ProtocolKeyFixture {
     /// implementation, the factory, a mock checker, and the owner of the first main key
     function _deployOwner() internal {
         _loadFixture();
-        if (ValidatorDeployment.DEPLOYER.code.length == 0) {
-            vm.etch(ValidatorDeployment.DEPLOYER, ValidatorDeployment.DEPLOYER_CODE);
+        if (Create2Deployment.DEPLOYER.code.length == 0) {
+            vm.etch(Create2Deployment.DEPLOYER, Create2Deployment.DEPLOYER_CODE);
         }
         wots = IWotsVerifier(CombinedOwnerDeployment.deployWotsVerifierD6());
         verifierF = SafeOwnerDeployment.deployVerifierF();

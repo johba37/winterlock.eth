@@ -6,7 +6,7 @@ import {ISafe} from "safe-v1.5.0/interfaces/ISafe.sol";
 
 import {SphincsOwnerAccount} from "../../src/vendor/sphincs-minus/SphincsOwnerAccount.sol";
 import {WinterlockOwner} from "../../src/safe/WinterlockOwner.sol";
-import {ValidatorDeployment} from "../../script/DeployValidator.s.sol";
+import {Create2Deployment} from "../../script/Create2Deployment.sol";
 import {SafeOwnerDeployment, StandardOwnerDeployment} from "../../script/DeploySafeOwner.s.sol";
 import {WotsParams, WotsKey, Ops} from "../utils/WotsSigner.sol";
 import {StatelessKey, StatelessSigner} from "../utils/StatelessSigner.sol";
@@ -48,8 +48,8 @@ abstract contract SafeStandardOwnerTest is Test {
     function _version() internal pure virtual returns (string memory);
 
     function setUp() public {
-        if (ValidatorDeployment.DEPLOYER.code.length == 0) {
-            vm.etch(ValidatorDeployment.DEPLOYER, ValidatorDeployment.DEPLOYER_CODE);
+        if (Create2Deployment.DEPLOYER.code.length == 0) {
+            vm.etch(Create2Deployment.DEPLOYER, Create2Deployment.DEPLOYER_CODE);
         }
         rel = SafeHarness.deployRelease(_version());
         address[] memory list = new address[](3);
