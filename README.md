@@ -27,15 +27,13 @@ Their addresses depend only on their code, through CREATE2 and the deterministic
 
 ### The earlier owners
 
-Before AdminOwner came owner v2 (`WinterlockOwner`) and the combined owner (`CombinedOwner`), each with its factory. They stay deployed on Sepolia and the exposure check still recognises them, but the extension, the board and the core no longer sign for them, and their contracts' source will follow. What has gone already (the Kernel validator, the protocol key owner, the EIP-8141 frame accounts and the benchmarks) is at the tag [`pre-cleanup-2026-12`](https://github.com/winterlock-eth/winterlock/tree/pre-cleanup-2026-12).
-
-The Python signer (`signer/`) signs for those earlier owners. It stays as the reference implementation: the shared test vectors in `core/tests/vectors/` come from it, and the key-log proofs (`formal/keylog/`) model it.
+Before AdminOwner came owner v2 (`WinterlockOwner`) and the combined owner (`CombinedOwner`), each with its factory. They stay deployed on Sepolia, but nothing here signs for them any more, and the exposure check reads them as contracts it doesn't recognise. Their sources and tests, the command-line signer for them, and what went before them (the Kernel validator, the protocol key owner, the EIP-8141 frame accounts and the benchmarks) are at the tag [`pre-cleanup-2026-12`](https://github.com/winterlock-eth/winterlock/tree/pre-cleanup-2026-12).
 
 ## Files
 
 | Path | What it is |
 |---|---|
-| `contracts/` | The contracts (Foundry): AdminOwner, the two verifiers, the earlier owners, their tests and deployment helpers |
+| `contracts/` | The contracts (Foundry): AdminOwner and its two verifiers, the verifiers they grew from, the SPHINCS- project's standard owner and verifiers (vendored), their tests and deployment helpers |
 | `app/` | The browser extension (Chromium, Manifest V3) on the core in WebAssembly; `app/README.md`, `app/extension/README.md` |
 | `relayer/` | The relayer: TypeScript, Node and SQLite; `relayer/README.md` |
 | `android/` | The admin app for an offline Android phone (Kotlin, the core over UniFFI); `android/README.md` |
@@ -43,7 +41,7 @@ The Python signer (`signer/`) signs for those earlier owners. It stays as the re
 | `core/`, `core-wasm/` | The keys' cryptography and rules in `no_std` Rust, for the browser, the board and the phone, and its WebAssembly bindings |
 | `formal/` | Machine-checked proofs in Lean, one project each: `wots` and `wots-evm` (the one-time keys' verifier), `lsf` and `lsf-evm` (the admin keys' verifier), `owner` and `owner-evm` (AdminOwner), `keylog` (key logs) |
 | `exposure/` | The exposure check: a TypeScript library on viem and the page at winterlock.eth/check; `exposure/README.md` |
-| `signer/` | The Python reference signer, for the earlier owners; `signer/README.md` |
+| `signer/` | The Python reference and the tools that write the shared test vectors; `signer/README.md` |
 | `docs/` | `claims.md`, `decisions.md`, `findings.md`, `overview.md` (one page, as of November), `notes/` (longer design notes) and `brand/` (mark, lockups, colours) |
 | `index.html`, `img/`, `fonts/`, `freeze/`, `proof/`, `board/`, `extension/` | The site at winterlock.eth: the landing page, the freeze scenario, the proofs, the board's flash page and the extension's page |
 | `build-site.sh` | Assembles the site to publish |

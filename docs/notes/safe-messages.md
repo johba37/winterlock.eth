@@ -19,7 +19,7 @@ On the Safe route (D13) a member's message signature is a 5,834-byte Transaction
 
 ## Evidence
 
-Tests: `test/integration/SafeMessages.t.sol` (9 per release) and `test/StatelessVerifierS.t.sol` (6).
+Tests: `test/integration/SafeMessages.t.sol` (9 per release; it left with WinterlockOwner in December 2026, [tag pre-cleanup-2026-12](https://github.com/winterlock-eth/winterlock/blob/pre-cleanup-2026-12/contracts/test/integration/SafeMessages.t.sol)) and `test/StatelessVerifierS.t.sol` (6).
 
 **A.**
 - **Vendored:** the leanSphincs-s verifier, test-only, from SPHINCs- at `4c76aaf` (MIT; the production verifier's commit), with its known answers. The test signer reproduces the four with b ≥ 10 byte for byte.
