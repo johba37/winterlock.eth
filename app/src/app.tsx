@@ -1,7 +1,7 @@
 // The app's shell: storage, the device worker, this device's record, and a hash router.
 
 import { createContext } from 'preact'
-import { useContext, useEffect, useState } from 'preact/hooks'
+import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { link, useLink } from './board/link'
 import { core } from './core/client'
 import { short } from './lib/chain'
@@ -12,6 +12,8 @@ import { BoardDock, BoardHome, BoardInfo, BoardStart } from './screens/board'
 import { Create, EarlierKeys, Install, Pair, Welcome } from './screens/onboarding'
 import { Devices, Home, Join, Revoke, Settings } from './screens/member'
 import { DappBar, DappsScreen } from './screens/dapps'
+import { AskBar, DappAskScreen } from './screens/dapp-ask'
+import { startDapps } from './lib/dapp-ext'
 import { SafeScreen, Send, TxScreen } from './screens/safe'
 import { AdminHome } from './screens/admin'
 import { AdminJoin } from './screens/admin-join'
@@ -69,6 +71,24 @@ export function App() {
   const linkState = useLink()
   const [path, setPath] = useState(route())
   const [fatal, setFatal] = useState<string | null>(null)
+  // the AdminOwner record as it is now, for the dapps' requests (lib/dapp-ext.ts)
+  const adminNow = useRef<AdminDeviceRecord | null>(null)
+  adminNow.current = adminDevice
+
+  // in the extension's side panel: pages ask it through the content scripts
+  useEffect(() => {
+    if (!env) return
+    let stop: (() => void) | null = null
+    let gone = false
+    startDapps(env, () => adminNow.current).then(
+      (s) => (gone ? s() : (stop = s)),
+      () => {},
+    )
+    return () => {
+      gone = true
+      stop?.()
+    }
+  }, [env])
 
   useEffect(() => {
     const on = () => {
@@ -140,6 +160,7 @@ export function App() {
     <AppContext.Provider value={state}>
       <div class={dock ? 'with-dock' : ''}>
         {(device || board) && <DappBar />}
+        {adminDevice && <AskBar />}
         {page(path, device, board, adminDevice)}
         {dock && <BoardDock />}
       </div>
@@ -153,7 +174,8 @@ function page(path: string, device: DeviceRecord | null, board: BoardRecord | nu
   if (adminDevice) {
     if (p[0] === 'settings') return <Settings />
     if (p[0] === 'join') return <AdminJoin key={p[1] ?? ''} safe={p[1]} />
-    // no dapps yet: a browser under an AdminOwner signs transfers and Safe's queue
+    // dapps reach a browser under an AdminOwner through the extension (lib/dapp-ext.ts), not WalletConnect
+    if (p[0] === 'dapp') return <DappAskScreen />
     if (p[0] === 'safe' && p[1] && p[2] && p[3] !== 'dapps') return safePage(p)
     return <AdminHome />
   }

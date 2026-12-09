@@ -12,6 +12,7 @@ The signer without a terminal: a browser app for members of a Safe whose owners 
 - **Enrol:** a key tree per Safe and chain, height 10 (512 one-time keys, two per nonce).
 - **Transactions:** the Safe's queue from Safe's Transaction Service, decoded (ETH, ERC-20 transfers, anything else marked raw); confirm; propose an ETH or ERC-20 transfer; reject a pending one (a cancel at its nonce, 0 ETH from the Safe to itself, as Safe's app makes it; confirmed instead if it exists already), signed with the nonce's other one-time key; execute once confirmed. ETH or tokens to a Winterlock owner contract are refused before anything is signed: it can't receive ETH or move tokens.
 - **Dapps over WalletConnect** (transactions): paste a dapp's `wc:` link on a Safe's dapps screen, and the dapp sees the Safe as its account. Each transaction or batch it asks for shows decoded; on a confirm the app proposes it with this device's confirmation, and the dapp gets the SafeTx hash, then the execution's receipt and status. With threshold 1 the app executes it at once, and a transaction's answer is the execution's hash. Message requests are refused.
+- **Dapps in the extension** (under an AdminOwner): a site finds Winterlock in its list of wallets (EIP-6963) and asks the side panel. The member connects it to one of their Safes once; each transaction it asks for is reviewed and sent through the relayer, and its `personal_sign` and `eth_signTypedData_v4` messages are signed for a 1-of-1 Safe and checked with the Safe (EIP-1271) first. Sepolia only. See extension/README.md, "Dapps".
 - **Revoke a device,** with the phrase.
 - **Settings:** the RPC URL per chain, the gas account with its balance and a QR code.
 
@@ -57,7 +58,7 @@ npm run typecheck
 npx playwright test e2e/bench.spec.ts    # the core's timings in Chromium's worker
 ```
 
-The unit tests cover the Python vectors through the app's encodings, the key log store (record, then sign), two and three tabs racing for one key, the stale-log check against a copied browser, and what the app answers dapps (`test/dapp.test.ts`). With a board: the link's frames, CRCs and payloads against the Python client's (`hardware/board-signer/tools/frame_vectors.py`), and the virtual board through the board client in whole flows, every output checked with the core (`test/board.test.ts`).
+The unit tests cover the Python vectors through the app's encodings, the key log store (record, then sign), two and three tabs racing for one key, the stale-log check against a copied browser, what the app answers dapps (`test/dapp.test.ts`), and what the extension's side panel answers pages (`test/dapp-ext.test.ts`). With a board: the link's frames, CRCs and payloads against the Python client's (`hardware/board-signer/tools/frame_vectors.py`), and the virtual board through the board client in whole flows, every output checked with the core (`test/board.test.ts`).
 
 **With a board, on a local chain** (anvil with Sepolia's chain id, the contracts at their pinned addresses, a stand-in for Safe's service; spends nothing):
 
@@ -83,6 +84,13 @@ npx playwright test e2e/admin-setup.spec.ts e2e/admin-board.spec.ts e2e/admin-jo
 - `admin-join`, `admin-sign`: a Safe joined through the relayer; transfers proposed, confirmed and sent through it.
 - `admin-browser`: the admin key in this browser. 12 new words, three of them checked; the pairing signed here; a 1-of-1 Safe joined and a transfer sent through the relayer; then the same words in a fresh browser give the same owner, and that browser pairs as slot 2. With `E2E_DIR`, screenshots of its screens at the side panel's size.
 - `admin-solo`: a member's own Safe, shown as their Winterlock Wallet (`src/lib/solo.ts`). The 1-of-1 Safe's address is known before it exists and checked against Safe's factory. It is funded at that address. The first transfer has the relayer create the Safe with the setup, quotes the transfer with that debt, and hands the signed transfer to the relayer at once, with no proposal at Safe's service. Then a second transfer, and the same words in a fresh browser joining the same Safe as slot 2.
+
+**A site and the extension, locally** (spends nothing): `e2e/extension-dapp.spec.ts`, in Chromium with an extension package (`EXTENSION_DIR`, as extension/README.md builds it), on the same fork and relayer build. A test page finds Winterlock through EIP-6963. With no side panel open it gets Sepolia and no accounts; asking to connect opens the panel, where the member connects the site to the Winterlock Wallet. The page's transaction has the relayer create the wallet, then is quoted, signed and sent, and the page gets its hash. Its `personal_sign` and `eth_signTypedData_v4` signatures are checked by the page with the Safe's `isValidSignature`, through the provider. A request that arrives on another screen shows the bar; one is rejected; the member disconnects the site, and the page hears `accountsChanged`.
+
+```sh
+EXTENSION_DIR=... E2E_FORK_URL=https://ethereum-sepolia-rpc.publicnode.com SAFE_141_BUILD=... WINTERLOCK_PYTHON=../signer/.venv/bin/python \
+  xvfb-run -a npx --no-install playwright test -c playwright.extension.config.ts extension-dapp
+```
 
 **With the virtual board, live on Sepolia** (as the live run above, from the same `.env`; stops past 0.03 ETH): `E2E_DIR=... WINTERLOCK_ENV_FILE=... npx playwright test e2e/live-board.spec.ts`. A Safe made by script whose ECDSA test owner adds the board's owner with threshold 2; the board and that owner each propose a transfer the other confirms.
 
@@ -154,6 +162,7 @@ The site's storage belongs to its origin. Serving the app from another address g
 - **Record before signing:** every one-time signature is recorded in a strict-durability IndexedDB transaction, completed, under a Web Lock for the device, before the core signs. The core signs only from a store that already holds the use (`core-wasm/src/lib.rs`, `src/lib/keylog.ts`).
 - **Stale-log check:** before every one-time signature, the app compares the signatures of this device's key tree at Safe's service and in executions on-chain with its key log, and refuses if any is missing (`src/lib/stale.ts`).
 - **Dapps sign nothing by themselves:** every transaction a dapp asks for is decoded, shown and confirmed by the member, and goes through the same checks and key log as any proposal. The app picks the nonce, the gas fields are zero, and a batch goes only through Safe's MultiSendCallOnly v1.4.1, whose code is checked first. A dapp's name and URL are shown as unverified.
+- **Sites ask, the member decides** (the extension): a site is connected, and each of its transactions and messages signed, only once the member approves it in the side panel. Its origin is the browser's word for the page's top frame, never what the page says; frames inside a page get nothing. A message signature is recorded against the stateless key's budget before it is made, and the Safe must accept it (EIP-1271) before the site gets it.
 - **Heavy work in workers:** keys, trees and signatures run in Web Workers, with progress. The member key lives only in a worker that is terminated after it signs.
 
 ## Development notes

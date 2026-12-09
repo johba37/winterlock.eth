@@ -6,8 +6,7 @@ import { short } from '../lib/chain'
 import { useApp } from '../app'
 import { link, useLink } from '../board/link'
 import { type BoardSafeView, approveHashOf, boardConfirm, boardPropose, boardReject, boardSafeView } from '../lib/board-flows'
-import { type AdminSafeView, type Quoted, type Sent, adminConfirm, adminProposeTx, adminReject, adminRelay, adminSafeView, adminSendTx, handInDirect, mostPaid, paysRelayer, quoteTransfer, relayed } from '../lib/admin-flows'
-import { askToJoin, untilJoined } from '../lib/admin-join'
+import { type AdminSafeView, type Quoted, type Sent, adminConfirm, createSolo, adminProposeTx, adminReject, adminRelay, adminSafeView, adminSendTx, handInDirect, mostPaid, paysRelayer, quoteTransfer, relayed } from '../lib/admin-flows'
 import { type RelayedView, relayerTerms, relayerUrl } from '../lib/relayer'
 import { BoardTreePanel, gapLine } from './board'
 import { ctxFor, fmtEth, safeCallFails, usableCtx } from '../lib/chain'
@@ -759,11 +758,7 @@ export function Send(props: { chain: number; safe: Address }) {
   /** The member's own Safe, not deployed yet: the relayer creates it with the setup, then quotes. */
   async function createThenQuote() {
     const q = await act.run(async (step, signal) => {
-      const ctx = await ctxFor(app.env.db, props.chain)
-      await askToJoin(app.env, admin!, ctx, props.safe, step)
-      const st = await untilJoined(app.env, admin!, ctx, props.safe, step, signal)
-      if (st.kind === 'setup' && st.setup.status === 'refused') throw new Error(`The relayer didn’t create it: ${st.setup.reason ?? 'no reason given'}.`)
-      if (st.kind !== 'joined') throw new Error('The relayer’s setup isn’t on the chain yet. Try again in a minute: it is asked for once.')
+      await createSolo(app.env, admin!, props.chain, props.safe, step, signal)
       step('Asking the relayer for its quote')
       return quoteTransfer(app.env, props.chain, props.safe, review!)
     })

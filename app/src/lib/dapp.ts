@@ -74,11 +74,12 @@ export const CODE = {
 export const MESSAGES_LATER = "messages aren't supported yet"
 export const MEMBER_REFUSED = 'the member rejected the transaction'
 
-/** An error for the dapp. */
+/** An error for the dapp; `data` as an RPC gave it (a revert's data, say). */
 export class RpcFail extends Error {
   constructor(
     readonly code: number,
     message: string,
+    readonly data?: unknown,
   ) {
     super(message)
   }
@@ -233,7 +234,7 @@ export function parseCall(tx: unknown, where: string, ctx: Ctx, checkFrom = true
   if (typeof raw !== 'string' || !(raw === '' || isHex(raw)) || raw.length % 2 !== 0) throw new RpcFail(CODE.params, `${where}: the data is not hex`)
   const call: Call = { to: getAddress(t.to), value: quantity(t.value, 'value'), data: (raw === '' ? '0x' : raw.toLowerCase()) as Hex }
   if (controlsSafe(call, ctx.safe)) {
-    throw new RpcFail(CODE.rejected, 'a dapp asks the Safe to change its owners, threshold, modules, guard or fallback handler: refused over WalletConnect')
+    throw new RpcFail(CODE.rejected, 'a dapp asks the Safe to change its owners, threshold, modules, guard or fallback handler: refused to a dapp')
   }
   return call
 }

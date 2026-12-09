@@ -3,7 +3,8 @@
 // and one by its hash, with the Safe's nonce read from the chain. Only what the app uses.
 // It keeps an owner's first confirmation and refuses a signature over 5,000 bytes, as the real service does.
 
-import type { Page, Route } from '@playwright/test'
+import type { Page } from '@playwright/test'
+import type { RouteLike } from './ext'
 import { type Address, type Hex, type PublicClient, getAddress, hexToBytes, parseAbi, parseAbiItem, toHex } from 'viem'
 
 const SAFE = parseAbi(['function nonce() view returns (uint256)', 'function getThreshold() view returns (uint256)', 'function getOwners() view returns (address[])'])
@@ -69,11 +70,12 @@ export class FakeService {
     return { ...t, isExecuted: logs.length > 0, transactionHash: logs[0]?.transactionHash ?? t.transactionHash }
   }
 
-  private json(r: Route, status: number, body: unknown) {
+  private json(r: RouteLike, status: number, body: unknown) {
     return r.fulfill({ status, headers: { ...CORS, 'content-type': 'application/json' }, body: JSON.stringify(body) })
   }
 
-  private async handle(r: Route) {
+  /** One request to the service (Playwright's route, or the side panel's: ext.ts). */
+  async handle(r: RouteLike) {
     const req = r.request()
     if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS })
     const url = new URL(req.url())

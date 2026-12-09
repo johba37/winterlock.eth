@@ -2,15 +2,19 @@
 
 A spike (December 2026): the signer app, unchanged, as a Chromium extension (Manifest V3) whose
 side panel holds it. The side panel stays open while the member moves between tabs, so the board's
-serial port, opened there, stays open with it. Nothing here talks to dapps yet; that comes next
-(an EIP-6963 provider through a content script).
+serial port, opened there, stays open with it. Sites reach it as their wallet through an EIP-6963
+provider and a content script ("Dapps" below).
 
 - `manifest.json`: the extension. Its `side_panel` is the app's `index.html`, and its Content
   Security Policy is the web app's (`script-src 'self' 'wasm-unsafe-eval'`). Its only permission is
-  `sidePanel`. Its `key` fixes the extension's ID while it is loaded unpacked:
+  `sidePanel`; its content scripts run on https sites and on localhost, top frames only, so Chrome
+  says on installing that it can read and change data on those sites. Its `key` fixes the extension's ID while it is loaded unpacked:
   `ejblmljcmhepodkhfkhjnahbdipehhib`, wherever the folder is, so its storage stays. A store listing
   gets the store's own ID, and the store doesn't take the `key` field.
-- `background.js`: the service worker. The toolbar button opens the side panel.
+- `background.js`: the service worker. The toolbar button opens the side panel, and a page's request
+  opens it when it is closed.
+- `inpage.js`, `content.js`: the provider in the page and the script that carries its requests
+  ("Dapps" below). The build puts the icon into `inpage.js`.
 - `icons/`: rendered from the brand mark by `scripts/make-icons.mjs extension`.
 - `../scripts/build-extension.mjs`: puts these next to a production build of the app.
 
@@ -63,9 +67,52 @@ is a normal one: a popup-type window got no chooser either, at least on a virtua
 window manager. The code is in `src/lib/extension.ts` and `src/board/serial.ts` (`choosePort`); in
 the web app nothing changes.
 
+## Dapps
+
+Under an AdminOwner, a site uses the extension as its wallet; the code is
+`src/lib/dapp-ext.ts` (the side panel's answers) and `src/screens/dapp-ask.tsx` (what the member
+approves).
+
+1. `inpage.js` runs in the page's own world and announces an EIP-1193 provider through EIP-6963:
+   name Winterlock, rdns `eth.winterlock`, the extension's icon. It doesn't take `window.ethereum`.
+2. Its requests go by `window.postMessage` to `content.js`, which sends them to the extension
+   (`chrome.runtime.sendMessage`). The side panel answers its own window's tabs; the site is the
+   browser's word for the sender's origin.
+3. With no panel open in the window, `content.js` answers `eth_chainId` (Sepolia) and
+   `eth_accounts` (none) itself. For anything else it asks `background.js` to open the panel
+   (`chrome.sidePanel.open`), waits until the panel says it is there, and asks again; if the panel
+   doesn't open, the page gets 4900 and is told to open it from the toolbar. Chromium for Testing
+   opened it even for a request the page made at load, with no click (2026-12-09); Chrome may want
+   the member's gesture.
+
+What a site gets:
+
+- `eth_requestAccounts`: the member connects the site once, to one of their Safes on Sepolia (the
+  Winterlock Wallet is offered even before it exists). Connected sites are listed on the home,
+  each with Disconnect; the site then hears `accountsChanged([])`.
+- `eth_sendTransaction`: reviewed in the panel as the transfer screen shows a transaction, and
+  quoted by the relayer. A 1-of-1 Safe's is signed and handed to the relayer, and the site gets the
+  transaction's hash once it is sent; a Winterlock Wallet not on the chain yet is created first.
+  With more owners it is proposed at Safe's service, and the site gets the SafeTx hash.
+- `personal_sign`, `eth_signTypedData_v4`: shown as text or as typed data's fields, then a
+  SafeMessage signed by this browser's key (AdminOwner's message type) for a 1-of-1 Safe on the
+  chain. The Safe must accept the signature (`isValidSignature`, EIP-1271) before the site gets it.
+  A Safe that isn't on the chain yet can't sign messages (ERC-6492 may come later).
+- `wallet_switchEthereumChain` to Sepolia; any other chain is refused (4902) while the owner
+  contract is unaudited. Reads go to the member's RPC as they are. `eth_sign`, the older typed-data
+  methods, `wallet_sendCalls` and raw transactions are refused (4200).
+
+A request arriving while the panel shows the home goes straight to its screen; on any other screen
+a bar says a site is waiting, so nothing the member is doing is cut off. A page that closes or
+navigates drops its requests the member hasn't approved.
+
 ## Tests
 
 - `test/extension.test.ts`: the panel's side of the window, with a fake `chrome` and Web Serial.
+- `test/dapp-ext.test.ts`: the panel's answers to pages: messages and their hashes, connecting,
+  the queue, reads with their errors, and the window and frame a request must come from.
+- `e2e/extension-dapp.spec.ts`: a test page using the extension as its wallet, on a fork of Sepolia
+  with the relayer's build (app/README.md, "A site and the extension, locally").
 - `e2e/extension.spec.ts`: Chromium with the package loaded (a build with `VIRTUAL_BOARD=1`). It checks:
   - the ID and the side panel's behaviour;
   - the app in an extension page, with Web Serial present;

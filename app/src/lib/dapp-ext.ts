@@ -1,0 +1,377 @@
+// Dapps in the extension, under an AdminOwner: web pages reach the side panel through the
+// extension's content scripts. extension/inpage.js is the EIP-1193 provider, announced through
+// EIP-6963 in the page's own world; extension/content.js carries its requests to the extension. The
+// side panel answers them here: it holds this browser's keys, and the member approves there what a
+// site asks for (screens/dapp-ask.tsx).
+//
+//   eth_chainId, net_version      Sepolia: the only chain while the owner contract is unaudited
+//   eth_accounts                  the site's Safe once it is connected, none before
+//   eth_requestAccounts           the site's Safe; a site not connected yet asks the member once,
+//                                 who picks one of their Safes on the chain
+//   wallet_switchEthereumChain    Sepolia only (4902 for any other chain)
+//   eth_sendTransaction           a SafeTx the member reviews in the panel. A 1-of-1 Safe's is
+//                                 signed and handed to the relayer, and the answer is the relayer's
+//                                 transaction hash; with more owners it is proposed at Safe's
+//                                 service, and the answer is its SafeTx hash, as Safe's own app answers
+//   personal_sign,                a SafeMessage of the message's EIP-191 or EIP-712 hash, signed by
+//   eth_signTypedData_v4          this browser's key in its slot, for a 1-of-1 Safe on the chain:
+//                                 the Safe must accept it (EIP-1271) before it is given out
+//   reads                         passed to the member's RPC as they are, for any site
+//   anything else                 lib/dapp.ts's plan, or 4200
+//
+// A request counts only from a tab's top frame, and its site is the browser's own word for that
+// frame's origin (MessageSender.origin), never what the page says. A side panel belongs to one
+// window: each answers its own window's tabs. With no panel open, the content script answers the
+// chain and "no accounts" itself, and has the extension open the panel for anything else.
+
+import { type Address, getAddress, hashMessage, hashTypedData, hexToBytes, isAddress, isAddressEqual, isHex, toHex } from 'viem'
+import { type AdminDeviceRecord, type Hex, putSetting, setting } from './db'
+import { CODE, READ_METHODS, RpcFail, plan, printable } from './dapp'
+import { ext, inPanel } from './extension'
+import type { Env } from './flows'
+import { Refused } from './keylog'
+import { rpcUrlFor } from './chain'
+import { safeUrl } from './chains'
+import type { Call } from './safe'
+
+/** A page's request, from the content script. */
+export const DAPP = 'winterlock:dapp'
+/** The panel's word to the content scripts: the sites, accounts or chain changed, or the panel opened. */
+export const CHANGED = 'winterlock:dapp-changed'
+/** The one chain dapps get while the owner contract is unaudited. */
+export const DAPP_CHAIN = 11155111
+
+const NOT_SET_UP = 'Winterlock isn’t set up in this browser yet: set it up in its side panel.'
+const READS = new Set([...READ_METHODS.filter((m) => !['eth_accounts', 'eth_requestAccounts', 'eth_chainId', 'net_version'].includes(m)), 'eth_feeHistory', 'eth_maxPriorityFeePerGas'])
+const OLD_MESSAGES = new Set(['eth_sign', 'eth_signTypedData', 'eth_signTypedData_v1', 'eth_signTypedData_v3'])
+
+// --- connected sites ---
+
+/** A site the member connected, to one of their Safes. */
+export interface Site {
+  origin: string
+  chain: number
+  safe: Address
+  at: number
+}
+
+export async function sites(db: IDBDatabase): Promise<Site[]> {
+  return (await setting<Site[] | null>(db, 'dappSites')) ?? []
+}
+
+/** Forgets a site: it sees no account until it asks again. */
+export async function disconnect(db: IDBDatabase, origin: string): Promise<void> {
+  await putSetting(
+    db,
+    'dappSites',
+    (await sites(db)).filter((s) => s.origin !== origin),
+  )
+  broadcast()
+}
+
+// --- messages ---
+
+/** A message as the panel shows it: text, bytes that aren't text, or typed data's fields. */
+export interface MessageView {
+  text?: string
+  hex?: Hex
+  typed?: { domain: [string, string][]; primaryType: string; message: string }
+}
+
+/** A dapp's text as the panel shows it: its lines kept, each line printable (lib/dapp.ts). */
+function lines(s: string, limit = 4000): string {
+  const out = s
+    .split('\n')
+    .map((l) => printable(l, limit))
+    .join('\n')
+  return out.length > limit ? `${out.slice(0, limit)}…` : out
+}
+
+/** Bytes as UTF-8 text, if they are text: valid UTF-8 with no control characters but line breaks and tabs. */
+function asText(b: Uint8Array): string | undefined {
+  let s: string
+  try {
+    s = new TextDecoder('utf-8', { fatal: true }).decode(b)
+  } catch {
+    return undefined
+  }
+  for (const ch of s) {
+    const c = ch.codePointAt(0)!
+    if ((c < 0x20 && c !== 0x0a && c !== 0x0d && c !== 0x09) || c === 0x7f) return undefined
+  }
+  return s
+}
+
+const isSafe = (v: unknown, safe: Address) => typeof v === 'string' && isAddress(v, { strict: false }) && isAddressEqual(v, safe)
+
+/** personal_sign's message and its EIP-191 hash. The usual order is [message, address]; some dapps
+ * send [address, message]. Hex is the message's bytes, as other wallets read it. */
+export function personalMessage(ps: unknown[], safe: Address): { hash: Hex; view: MessageView } {
+  let m: unknown
+  if (isSafe(ps[1], safe)) m = ps[0]
+  else if (isSafe(ps[0], safe) && ps.length > 1) m = ps[1]
+  else throw new RpcFail(CODE.params, `personal_sign names ${printable(ps[1] ?? ps[0], 50)}, not this site’s Safe ${safe}`)
+  if (typeof m !== 'string') throw new RpcFail(CODE.params, 'personal_sign’s message is not a string')
+  if (isHex(m) && m.length % 2 === 0) {
+    const text = asText(hexToBytes(m))
+    return { hash: hashMessage({ raw: m }), view: text !== undefined ? { text: lines(text) } : { hex: m.toLowerCase() as Hex } }
+  }
+  return { hash: hashMessage(m), view: { text: lines(m) } }
+}
+
+/** eth_signTypedData_v4's typed data and its EIP-712 hash, for the site's chain only. */
+export function typedMessage(ps: unknown[], safe: Address, chain: number): { hash: Hex; view: MessageView } {
+  if (!isSafe(ps[0], safe)) throw new RpcFail(CODE.params, `eth_signTypedData_v4 names ${printable(ps[0], 50)}, not this site’s Safe ${safe}`)
+  let td: any
+  try {
+    td = typeof ps[1] === 'string' ? JSON.parse(ps[1]) : ps[1]
+  } catch {
+    throw new RpcFail(CODE.params, 'the typed data is not JSON')
+  }
+  if (!td || typeof td !== 'object' || typeof td.primaryType !== 'string' || !td.types || typeof td.types !== 'object' || td.message === undefined) {
+    throw new RpcFail(CODE.params, 'the typed data needs types, primaryType and message')
+  }
+  const domain = td.domain && typeof td.domain === 'object' ? td.domain : {}
+  if (domain.chainId !== undefined && domain.chainId !== null) {
+    let c: bigint
+    try {
+      c = BigInt(domain.chainId)
+    } catch {
+      throw new RpcFail(CODE.params, 'the typed data’s chainId is not a number')
+    }
+    if (c !== BigInt(chain)) throw new RpcFail(CODE.params, `the typed data is for chain ${c}, not ${chain}: refused`)
+  }
+  let hash: Hex
+  try {
+    hash = hashTypedData({ domain, types: td.types, primaryType: td.primaryType, message: td.message })
+  } catch (e) {
+    throw new RpcFail(CODE.params, `the typed data doesn’t hash as EIP-712 says: ${printable(e instanceof Error ? e.message.split('\n')[0] : e, 200)}`)
+  }
+  const fields: [string, string][] = []
+  for (const k of ['name', 'version', 'chainId', 'verifyingContract', 'salt']) {
+    if (domain[k] !== undefined) fields.push([k, printable(String(domain[k]), 100)])
+  }
+  const message = lines(JSON.stringify(td.message, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2))
+  return { hash, view: { typed: { domain: fields, primaryType: printable(td.primaryType, 80), message } } }
+}
+
+// --- what the member approves ---
+
+export type Want = { kind: 'connect' } | { kind: 'tx'; call: Call } | { kind: 'message'; method: 'personal_sign' | 'eth_signTypedData_v4'; hash: Hex; view: MessageView }
+
+/** A request waiting for the member, in the panel's queue. */
+export interface Ask {
+  id: number
+  origin: string
+  tabId: number
+  /** the site's connection, for anything but connecting */
+  site: Site | null
+  want: Want
+  /** once the member has approved it: it finishes even if the page goes */
+  started: boolean
+  done(result: unknown): void
+  fail(e: RpcFail): void
+}
+
+let queue: Ask[] = []
+let nextId = 1
+/** the screen the panel showed before a request took it to #/dapp */
+let back: string | null = null
+const watchers = new Set<() => void>()
+
+export const asks = (): Ask[] => queue
+export function watchAsks(f: () => void): () => void {
+  watchers.add(f)
+  return () => watchers.delete(f)
+}
+const notify = () => {
+  for (const f of watchers) f()
+}
+
+function enqueue(origin: string, tabId: number, site: Site | null, want: Want): Promise<unknown> {
+  return new Promise((ok, no) => {
+    const a: Ask = {
+      id: nextId++,
+      origin,
+      tabId,
+      site,
+      want,
+      started: false,
+      done: (r) => {
+        finish(a)
+        ok(r)
+      },
+      fail: (e) => {
+        finish(a)
+        no(e)
+      },
+    }
+    queue = [...queue, a]
+    notify()
+    // from the home (where a panel opened for a site starts) the panel goes to the request; on any
+    // other screen the member may be in the middle of something, and the bar says a site waits
+    if (typeof location !== 'undefined' && HOME.has(location.hash)) {
+      back = location.hash || '#/'
+      location.hash = '#/dapp'
+    }
+  })
+}
+
+const HOME = new Set(['', '#', '#/'])
+
+function finish(a: Ask) {
+  if (!queue.includes(a)) return
+  queue = queue.filter((x) => x !== a)
+  notify()
+  if (!queue.length && typeof location !== 'undefined' && location.hash === '#/dapp') {
+    location.hash = back ?? '#/'
+  }
+  if (!queue.length) back = null
+}
+
+/** The member says no. */
+export function reject(a: Ask) {
+  a.fail(new RpcFail(CODE.rejected, 'the member rejected the request'))
+}
+
+/** The member connects the site to `safe`: every request of that site to connect gets it. */
+export async function connectSite(db: IDBDatabase, a: Ask, safe: Address): Promise<void> {
+  const site: Site = { origin: a.origin, chain: DAPP_CHAIN, safe: getAddress(safe), at: Date.now() }
+  await putSetting(db, 'dappSites', [...(await sites(db)).filter((s) => s.origin !== a.origin), site])
+  for (const x of queue.filter((x) => x.origin === a.origin && x.want.kind === 'connect')) x.done([site.safe])
+  broadcast()
+}
+
+/** A page closed or left: its requests the member hasn't approved go. */
+function dropTab(tabId: number, why: string) {
+  for (const a of queue.filter((x) => x.tabId === tabId && !x.started)) a.fail(new RpcFail(4900, why))
+}
+
+// --- answers ---
+
+/** Tells the extension's content scripts to ask again for their accounts and chain. */
+export function broadcast() {
+  const c = ext()
+  if (!c?.tabs?.query) return
+  c.tabs.query({}).then(
+    (tabs: { id?: number }[]) => {
+      for (const t of tabs) if (t.id !== undefined) c.tabs.sendMessage(t.id, { type: CHANGED }).catch(() => {})
+    },
+    () => {},
+  )
+}
+
+/** A read, passed to the member's RPC as it is, its error included (a revert's data, say). */
+async function rpc(db: IDBDatabase, chain: number, method: string, params: unknown[]): Promise<unknown> {
+  const url = await rpcUrlFor(db, chain)
+  let r: Response
+  try {
+    r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })
+  } catch {
+    throw new RpcFail(CODE.internal, `the RPC at ${safeUrl(url)} doesn’t answer`)
+  }
+  const j = await r.json().catch(() => null)
+  if (!j || typeof j !== 'object') throw new RpcFail(CODE.internal, `the RPC at ${safeUrl(url)} answered ${r.status}`)
+  if (j.error) throw new RpcFail(typeof j.error.code === 'number' ? j.error.code : CODE.internal, String(j.error.message ?? 'the RPC refused it'), j.error.data)
+  return j.result
+}
+
+/** What the content script gets for an error. */
+export function rpcError(e: unknown): { code: number; message: string; data?: unknown } {
+  if (e instanceof RpcFail) return { code: e.code, message: e.message, ...(e.data !== undefined ? { data: e.data } : {}) }
+  return { code: e instanceof Refused ? CODE.failed : CODE.internal, message: e instanceof Error ? e.message : String(e) }
+}
+
+/** The answer to one request of `origin`'s page in tab `tabId`, or RpcFail. */
+export async function answer(env: Env, dev: AdminDeviceRecord | null, origin: string, tabId: number, method: string, params: unknown): Promise<unknown> {
+  const ps: unknown[] = Array.isArray(params) ? params : params === undefined || params === null ? [] : [params]
+  const site = dev ? ((await sites(env.db)).find((s) => s.origin === origin) ?? null) : null
+  const chain = site?.chain ?? DAPP_CHAIN
+  if (method === 'eth_chainId') return toHex(chain)
+  if (method === 'net_version') return String(chain)
+  if (method === 'eth_accounts') return site ? [site.safe] : []
+  if (method === 'eth_requestAccounts') {
+    if (!dev) throw new RpcFail(4100, NOT_SET_UP)
+    if (site) return [site.safe]
+    return enqueue(origin, tabId, null, { kind: 'connect' })
+  }
+  if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') {
+    const p = ps[0] as { chainId?: unknown } | undefined
+    let want: bigint | null = null
+    try {
+      want = BigInt(p?.chainId as string)
+    } catch {
+      /* below */
+    }
+    if (want === BigInt(chain)) return null
+    throw new RpcFail(CODE.unknownChain, `Winterlock serves Sepolia (${DAPP_CHAIN}) only while its owner contract is unaudited`)
+  }
+  if (READS.has(method)) return rpc(env.db, chain, method, ps)
+  if (!dev) throw new RpcFail(4100, NOT_SET_UP)
+  if (!site) throw new RpcFail(4100, `${origin} isn’t connected: ask for accounts first (eth_requestAccounts)`)
+  if (method === 'personal_sign') return enqueue(origin, tabId, site, { kind: 'message', method, ...personalMessage(ps, site.safe) })
+  if (method === 'eth_signTypedData_v4') return enqueue(origin, tabId, site, { kind: 'message', method, ...typedMessage(ps, site.safe, site.chain) })
+  if (OLD_MESSAGES.has(method)) throw new RpcFail(CODE.unsupported, `${method} isn’t supported: use personal_sign or eth_signTypedData_v4`)
+  if (method === 'wallet_sendCalls' || method === 'wallet_getCallsStatus' || method === 'wallet_getCapabilities') {
+    throw new RpcFail(CODE.unsupported, `${method} isn’t supported yet: use eth_sendTransaction`)
+  }
+  const p = plan(method, ps, undefined, { chain: site.chain, safe: site.safe, batches: false })
+  if (p.kind === 'answer') return p.result
+  if (p.kind === 'rpc' || p.kind === 'lookup') return rpc(env.db, site.chain, p.method, p.params)
+  if (p.kind === 'tx') return enqueue(origin, tabId, site, { kind: 'tx', call: p.calls[0] })
+  throw new RpcFail(CODE.unsupported, `${printable(method, 60)} is not supported`)
+}
+
+/** The site of a request: the browser's own word for the sending frame's origin. */
+function siteOf(sender: { origin?: string; url?: string }): string | null {
+  let o = sender.origin
+  if (!o && sender.url) {
+    try {
+      o = new URL(sender.url).origin
+    } catch {
+      return null
+    }
+  }
+  return o && o !== 'null' ? o : null
+}
+
+/**
+ * In the side panel: answers its window's pages from now on. `adminOf` is the browser's AdminOwner
+ * record as it is now (none before setup). Returns a function that stops it.
+ */
+export async function startDapps(env: Env, adminOf: () => AdminDeviceRecord | null): Promise<() => void> {
+  const c = ext()
+  if (!c?.runtime?.onMessage || !c.windows?.getCurrent || !(await inPanel())) return () => {}
+  const windowId: number = (await c.windows.getCurrent()).id
+  const onMessage = (m: any, sender: any, reply: (r: unknown) => void) => {
+    if (m?.type !== DAPP || typeof m.method !== 'string') return
+    const tab = sender?.tab
+    // another window's tab is that window's panel's to answer; a frame inside the page isn't the site
+    if (!tab || tab.windowId !== windowId || sender.frameId !== 0) return
+    const origin = siteOf(sender)
+    if (!origin) {
+      reply({ error: { code: 4100, message: 'a page without an origin' } })
+      return
+    }
+    answer(env, adminOf(), origin, tab.id, m.method, m.params).then(
+      (result) => reply({ result: result === undefined ? null : result }),
+      (e) => reply({ error: rpcError(e) }),
+    )
+    return true
+  }
+  const onRemoved = (tabId: number) => dropTab(tabId, 'the page was closed')
+  const onUpdated = (tabId: number, info: { status?: string }) => {
+    if (info?.status === 'loading') dropTab(tabId, 'the page was left')
+  }
+  c.runtime.onMessage.addListener(onMessage)
+  c.tabs?.onRemoved?.addListener(onRemoved)
+  c.tabs?.onUpdated?.addListener(onUpdated)
+  // the pages that asked while the panel was closed are waiting for it
+  broadcast()
+  return () => {
+    c.runtime.onMessage.removeListener(onMessage)
+    c.tabs?.onRemoved?.removeListener(onRemoved)
+    c.tabs?.onUpdated?.removeListener(onUpdated)
+    for (const a of [...queue]) a.fail(new RpcFail(4900, 'Winterlock’s side panel closed'))
+  }
+}

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Winterlock",
   "version": "0.1.0",
-  "description": "Sign for a Safe with Winterlock's hash-based owners, from the Winterlock board. Research prototype, testnet only.",
+  "description": "Sign for a Safe with Winterlock's hash-based owners, in the side panel and for the sites you connect. Research prototype, testnet only.",
   "minimum_chrome_version": "116",
   "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
   "action": {
@@ -12,6 +12,10 @@
   "side_panel": { "default_path": "index.html" },
   "background": { "service_worker": "background.js" },
   "permissions": ["sidePanel"],
+  "content_scripts": [
+    { "matches": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"], "js": ["inpage.js"], "run_at": "document_start", "world": "MAIN" },
+    { "matches": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"], "js": ["content.js"], "run_at": "document_start" }
+  ],
   "content_security_policy": {
     "extension_pages": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https: http://localhost:* http://127.0.0.1:* wss://relay.walletconnect.org; base-uri 'none'; form-action 'none'; object-src 'none'"
   },
