@@ -556,6 +556,18 @@ describe('limits before work (the denial-of-service review)', () => {
     expect(t.confirmations).toHaveLength(1)
   })
 
+  it('takes its turn checking a Safe that doesn’t answer nonce(), and leaves the others theirs', async () => {
+    // a row for an address without code: nonce() doesn't answer there, and the node is fine
+    const mute = getAddress(`0x${'5a'.repeat(20)}`)
+    r.store.queuePut({ hash: `0x${'5a'.repeat(32)}`, chain: chainId, safe: mute, tx: safeTx({ to: RECIPIENT, nonce: 0n, data: '0x01' }), threshold: 1 }, [])
+    // and an open row with data of the Safe, checked in the test before
+    r.store.queuePut({ hash: `0x${'5b'.repeat(32)}`, chain: chainId, safe, tx: safeTx({ to: RECIPIENT, nonce: 15n, data: '0x02' }), threshold: 1 }, [])
+    expect(r.store.queueToCheck(chainId, 2)).toEqual([mute, safe])
+    // one Safe a run: the mute one, checked now, so the other comes first at the next
+    await prune(r, () => {}, Date.now() + 400 * 86_400_000, 1)
+    expect(r.store.queueToCheck(chainId, 2)).toEqual([safe, mute])
+  })
+
   it('answers 503 with Retry-After when its node fails', async () => {
     const dead = createPublicClient({ transport: httpTransport('http://127.0.0.1:9', { retryCount: 0, timeout: 2_000 }) }) as PublicClient
     const s = await serve({}, dead)

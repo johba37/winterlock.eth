@@ -436,8 +436,11 @@ export async function prune(r: Relayer, log: (m: string) => void = () => {}, now
     for (const safe of r.store.queueToCheck(id, perRun)) {
       try {
         r.store.queueMarkUsed(id, safe, await safeNonce(chain.client, safe), now)
-      } catch {
-        /* the node didn't answer: next run */
+      } catch (e) {
+        if (nodeFailed(e)) break // the node didn't answer: next run
+        // the Safe doesn't answer nonce() (its owners may have pointed it elsewhere): checked, so
+        // that it waits its turn with the others
+        r.store.queueMarkUsed(id, safe, 0n, now)
       }
     }
     const n = r.store.queueDropData(id, now - r.config.limits.queueKeepDataDays * 86_400_000)
