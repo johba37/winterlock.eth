@@ -8,6 +8,8 @@ import Owner
 #print axioms Owner.tx_counts
 #print axioms Owner.message_counts
 #print axioms Owner.left_setting_never_returns
+#print axioms Owner.tx_of_left_setting
+#print axioms Owner.message_of_left_setting
 #print axioms Owner.reset_ends_devices
 #print axioms Owner.enrol_keeps_keys
 #print axioms Owner.key_index_inj
