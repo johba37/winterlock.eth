@@ -9,6 +9,7 @@ import { configFromEnv } from './config.ts'
 import { tokenBalance } from './chain.ts'
 import type { Relayer } from './relayer.ts'
 import { relayer } from './relayer.ts'
+import { backfill } from './queue.ts'
 import { Sender } from './sender.ts'
 import { server } from './server.ts'
 
@@ -53,6 +54,8 @@ async function serve() {
   if (existsSync(envFile)) process.loadEnvFile(envFile)
   const config = configFromEnv()
   const r = relayer(config)
+  // hand-ins from before the queue, into it, before it answers anyone (queue.ts)
+  await backfill(r, (m) => console.log(m))
   const senders = [...r.chains.values()].map((c) => new Sender(r, c))
   const http = server(r)
   await new Promise<void>((resolve) => http.listen(config.port, config.host, resolve))

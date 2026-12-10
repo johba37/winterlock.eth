@@ -8,6 +8,8 @@
 //   POST /setup               a device's key tree for a Safe (and the owner's creation and admin
 //                             operations it needs), paid by the relayer → its id
 //   GET  /setup/{id}          waiting, sent, included or refused
+//   /queue/{chainId}/api/…    a queue of proposals and confirmations per chain and Safe, in the
+//                             shapes of Safe's Transaction Service (queue.ts)
 
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http'
 import { getAddress, isAddress } from 'viem'
@@ -17,7 +19,8 @@ import { handIn } from './handin.ts'
 import { RateLimit } from './limits.ts'
 import { setup, setupView } from './setup.ts'
 import { applyOps } from './apply-ops.ts'
-import { safeTxJson } from './parse.ts'
+import { chainId as chainIdOf, safeTxJson } from './parse.ts'
+import { confirm, propose, queueList, queueOne, queueView } from './queue.ts'
 import { quote } from './quote.ts'
 import type { Relayer } from './relayer.ts'
 import type { Record } from './store.ts'
@@ -117,6 +120,7 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
             chainId: c.config.id,
             name: c.config.name,
             currencies: { USDC: c.config.usdc, ETH: null },
+            queue: `/queue/${c.config.id}/api`,
             // a test network's free setups, and the first balance a Safe gets with its first setup
             ...(c.config.freeSetups ? { freeSetups: true } : {}),
             ...(c.config.grant ? { grant: { usdc: c.config.grant.usdc.toString(), perDay: c.config.grant.perDay } } : {}),
@@ -145,6 +149,29 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
     if (req.method === 'GET' && mo) {
       if (!limit.take(`read:${ip}`, L.readsPerIp)) return over()
       return send(res, 200, adminOps(r, getAddress(mo[1])), cors)
+    }
+    const mq = /^\/queue\/(\d{1,16})\/api(\/.*)$/.exec(url.pathname)
+    if (mq) {
+      const chainId = chainIdOf(mq[1])
+      const path = mq[2].endsWith('/') ? mq[2] : `${mq[2]}/`
+      const one = /^\/v2\/multisig-transactions\/(0x[0-9a-fA-F]{64})\/$/.exec(path)
+      const list = /^\/v2\/safes\/(0x[0-9a-fA-F]{40})\/multisig-transactions\/$/.exec(path)
+      const confirmation = /^\/v1\/multisig-transactions\/(0x[0-9a-fA-F]{64})\/confirmations\/$/.exec(path)
+      if (req.method === 'GET' && (one || list)) {
+        if (!limit.take(`read:${ip}`, L.readsPerIp)) return over()
+        if (one) return send(res, 200, queueOne(r, chainId, one[1]), cors)
+        const self = new URL(req.url ?? '/', r.config.publicUrl ?? `http://${req.headers.host ?? 'relayer'}`)
+        return send(res, 200, queueList(r, chainId, list![1], self), cors)
+      }
+      if (req.method === 'POST' && (list || confirmation)) {
+        if (!limit.take(`queue:${ip}`, L.queueWritesPerIp)) return over()
+        const safe = list ? getAddress(list[1]) : r.store.queueTx(confirmation![1] as `0x${string}`)?.safe
+        if (safe && !limit.take(`queue-safe:${safe}`, L.queueWritesPerSafe)) return over()
+        const body = await readBody(req)
+        if (list) return send(res, 201, queueView(r, await propose(r, chainId, list[1], body)), cors)
+        return send(res, 201, await confirm(r, chainId, confirmation![1], body), cors)
+      }
+      return send(res, 404, { error: 'not found in the queue’s API' }, cors)
     }
     if (req.method === 'POST' && url.pathname === '/admin-operations/apply') {
       if (!limit.take(`apply:${ip}`, L.appliesPerIp)) return over()

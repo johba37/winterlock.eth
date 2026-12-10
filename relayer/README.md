@@ -105,6 +105,47 @@ The other terms are as for any setup: a number a day, fewer for one Safe, and on
 
 This narrows the window for one number signed twice to two browsers that pair at nearly the same moment. Only an admin device that keeps its own list, as the board does, closes it.
 
+### The queue
+
+A queue of proposals and confirmations per chain and Safe, in the shapes of Safe's Transaction Service (`src/queue.ts`). The app's client for Safe's service (`app/src/lib/service.ts`) can point at it: its base for a chain is `/queue/{chainId}/api` (`GET /` names it for each chain). It serves the part of Safe's API that the client uses:
+
+| Request | What |
+|---|---|
+| `POST /v2/safes/{safe}/multisig-transactions/` | A proposal: the transaction's fields, `contractTransactionHash`, `sender` and the sender's `signature`. 201. |
+| `POST /v1/multisig-transactions/{safeTxHash}/confirmations/` | A confirmation: `{ "signature": "0x…" }`. 201. |
+| `GET /v2/multisig-transactions/{safeTxHash}/` | One transaction, with every signature kept. |
+| `GET /v2/safes/{safe}/multisig-transactions/` | The Safe's list. Filters: `executed`, `nonce`, `nonce__gte`, `nonce__lt`, `ordering` (`nonce` or `-nonce`, the default), `limit` (at most 100) and `offset`. Pages link to each other through `next` and `previous`. |
+
+The app's stale-log check relies on this list holding every signature of a key tree that isn't executed (issue #47). So:
+
+- **A signature is taken only when it counts.** The Safe recomputes the hash from the fields, which must give `contractTransactionHash`. Then the Safe's own `checkNSignatures` checks the one signature, as at execution:
+  - its signer is an owner now;
+  - an owner contract answers `isValidSignature` in the form the Safe's version uses;
+  - an ordinary key is recovered, also in the `eth_sign` form (v 31 or 32);
+  - an approved hash (v 1) must be approved on chain.
+
+  A proposal's signature must be its sender's. A signature is standalone: 65 bytes, or a contract signature with its data at offset 65.
+- **Every signature is kept.** An owner may have several for one transaction: each device of a Winterlock owner signs with keys of its own, and the list shows them all (`confirmations`, in the order they came, the same owner perhaps more than once). Safe's service keeps an owner's first only.
+- **A write is answered only once it is on disk:** one SQLite transaction with `synchronous = FULL`. The same signature again is taken without an error. Nothing kept is ever dropped, and reads come from the database, with no cache.
+- **Hand-ins are in the list too.** A transaction handed in (`POST /transactions`) puts each of its signatures that counts into the queue as soon as the Safe and the nonce check out, before anything else about it is checked. So even a hand-in refused for its refund leaves its signatures in the list. Its `proposer` is null.
+- **Executed** means this relayer saw it included: sent by itself, or by someone else while it waited. Then `transactionHash` and `isSuccessful` are set, and `signatures` is the blob it was sent with, when this relayer sent it. The queue doesn't watch the chain beyond that: an execution it didn't wait for shows as not executed, and the app's own scan of the chain finds it.
+- **The Safes it serves:** v1.3.0 to v1.5.0 with a Winterlock owner, as for hand-ins (whose Safe must now be of these versions too).
+- **Nonces:** not used yet, and at most `queueAhead` past the Safe's. A hand-in further ahead is refused too.
+- **Public data only,** readable by anyone, as at Safe's service.
+
+Hand-ins from before the queue are added to it once, when the relayer starts (`backfill`).
+
+Its limits, for the user to decide (`DEFAULT_LIMITS` in `src/config.ts`):
+
+| Limit | Proposed | Why |
+|---|---|---|
+| Transactions at one nonce of a Safe | 5 | A transaction, its rejection, and a few others. A hand-in isn't held to it. |
+| Nonces past the Safe's | 16 | With 5 a nonce, at most 80 pending: under the page of 100 that the app's client reads. |
+| A signature's size | 8,192 bytes | A Winterlock owner's transaction signature is about 1.9 KB standalone. Safe's service takes at most 5,000 bytes. |
+| Signatures of one owner for one transaction | 4 | A Winterlock owner has 3 slots, each a device that signs apart. |
+| A transaction's data | 65,536 bytes | |
+| Writes per minute, per client address and per Safe | 30 and 30 | Each is checked on chain. |
+
 Requests are limited per client address and per Safe; over the limit the answer is 429.
 
 ## What it checks

@@ -3,7 +3,9 @@
 // of members' owners the relayer paid for (setup.ts): their gas is the Safe's debt, which its next
 // transaction through the relayer pays back. A setup without a Safe (`safe` zero) sends an owner's
 // admin operations alone (apply-ops.ts): its gas is the owner's debt, which the next transaction of
-// any Safe the owner is in pays back.
+// any Safe the owner is in pays back. And the queue (queue.ts): Safe transactions proposed or
+// confirmed here, or handed in, with every signature of them that counts, as Safe's Transaction
+// Service keeps them.
 
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
@@ -99,6 +101,31 @@ function txFromJson(s: string): SafeTx {
 
 const big = (v: unknown) => (v === null || v === undefined ? undefined : BigInt(v as string))
 
+/** A Safe transaction in the queue (queue.ts): proposed, or handed in. */
+export interface QueueTx {
+  hash: Hex
+  chain: number
+  safe: Address
+  tx: SafeTx
+  /** the owner who proposed it; none for one handed in */
+  proposer?: Address
+  /** the Safe's threshold when it came in */
+  threshold: number
+  createdAt: number
+}
+
+export type SignatureType = 'CONTRACT_SIGNATURE' | 'EOA' | 'ETH_SIGN' | 'APPROVED_HASH'
+
+/** One signature of a queued transaction, in the standalone form Safe's service takes. An owner
+ * may have several: each device of a Winterlock owner signs with keys of its own. */
+export interface QueueSig {
+  hash: Hex
+  owner: Address
+  signature: Hex
+  type: SignatureType
+  createdAt: number
+}
+
 /** An owner's admin operation, as signed (admin-ops.ts): kept once it would apply on `chain`. */
 export interface AdminOpRecord {
   owner: Address
@@ -116,6 +143,7 @@ export class Store {
     this.db = new DatabaseSync(path)
     this.db.exec(`
       PRAGMA journal_mode = WAL;
+      PRAGMA synchronous = FULL;
       CREATE TABLE IF NOT EXISTS transactions (
         id TEXT PRIMARY KEY,
         chain INTEGER NOT NULL,
@@ -170,6 +198,25 @@ export class Store {
         chain INTEGER NOT NULL,
         created_at INTEGER NOT NULL,
         PRIMARY KEY (owner, number)
+      );
+      CREATE TABLE IF NOT EXISTS queue_txs (
+        hash TEXT PRIMARY KEY,
+        chain INTEGER NOT NULL,
+        safe TEXT NOT NULL,
+        nonce INTEGER NOT NULL,
+        tx TEXT NOT NULL,
+        proposer TEXT,
+        threshold INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS queue_by_safe ON queue_txs (chain, safe, nonce, created_at);
+      CREATE TABLE IF NOT EXISTS queue_sigs (
+        hash TEXT NOT NULL,
+        signature TEXT NOT NULL,
+        owner TEXT NOT NULL,
+        type TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (hash, signature)
       );
       CREATE TABLE IF NOT EXISTS first_admins (
         owner TEXT PRIMARY KEY,
@@ -254,6 +301,62 @@ export class Store {
   waitingFor(chain: number, safe: Address): number {
     const row = this.db.prepare("SELECT COUNT(*) AS n FROM transactions WHERE chain = ? AND safe = ? AND status IN ('waiting', 'sent')").get(chain, getAddress(safe)) as { n: number }
     return Number(row.n)
+  }
+
+  // --- the queue (queue.ts) ---
+
+  /** A transaction and signatures of it, kept in one SQLite transaction, which is on disk when this
+   * returns (synchronous = FULL): the queue answers a write only after that. A transaction or a
+   * signature already kept stays as it is. */
+  queuePut(t: Omit<QueueTx, 'createdAt'>, sigs: Omit<QueueSig, 'hash' | 'createdAt'>[], now = Date.now()) {
+    const hash = t.hash.toLowerCase()
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      this.db
+        .prepare('INSERT OR IGNORE INTO queue_txs (hash, chain, safe, nonce, tx, proposer, threshold, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(hash, t.chain, getAddress(t.safe), Number(t.tx.nonce), txToJson(t.tx), t.proposer ? getAddress(t.proposer) : null, t.threshold, now)
+      const q = this.db.prepare('INSERT OR IGNORE INTO queue_sigs (hash, signature, owner, type, created_at) VALUES (?, ?, ?, ?, ?)')
+      for (const s of sigs) q.run(hash, s.signature.toLowerCase(), getAddress(s.owner), s.type, now)
+      this.db.exec('COMMIT')
+    } catch (e) {
+      this.db.exec('ROLLBACK')
+      throw e
+    }
+  }
+
+  queueTx(hash: Hex): QueueTx | undefined {
+    const row = this.db.prepare('SELECT * FROM queue_txs WHERE hash = ?').get(hash.toLowerCase())
+    return row ? queueFromRow(row) : undefined
+  }
+
+  /** A transaction's signatures, in the order they came. */
+  queueSigs(hash: Hex): QueueSig[] {
+    return (this.db.prepare('SELECT * FROM queue_sigs WHERE hash = ? ORDER BY created_at, rowid').all(hash.toLowerCase()) as { [k: string]: string | number }[]).map((r) => ({
+      hash: r.hash as Hex,
+      owner: getAddress(r.owner as string),
+      signature: r.signature as Hex,
+      type: r.type as SignatureType,
+      createdAt: Number(r.created_at),
+    }))
+  }
+
+  /** A Safe's queued transactions with a nonce in [from, to), in nonce order, then as they came. */
+  queueOf(chain: number, safe: Address, from = 0, to = Number.MAX_SAFE_INTEGER): QueueTx[] {
+    return this.db
+      .prepare('SELECT * FROM queue_txs WHERE chain = ? AND safe = ? AND nonce >= ? AND nonce < ? ORDER BY nonce, created_at, hash')
+      .all(chain, getAddress(safe), from, to)
+      .map(queueFromRow)
+  }
+
+  /** How many transactions the queue holds for a Safe at a nonce. */
+  queueAtNonce(chain: number, safe: Address, nonce: bigint): number {
+    const row = this.db.prepare('SELECT COUNT(*) AS n FROM queue_txs WHERE chain = ? AND safe = ? AND nonce = ?').get(chain, getAddress(safe), Number(nonce)) as { n: number }
+    return Number(row.n)
+  }
+
+  /** Every transaction handed in, for the queue's backfill (queue.ts). */
+  allHandedIn(): Record[] {
+    return this.db.prepare('SELECT * FROM transactions ORDER BY created_at, id').all().map(fromRow)
   }
 
   // --- admin operations ---
@@ -426,6 +529,19 @@ export class Store {
   /** The Safe's debt paid by transaction `by`: for a transaction from before `debtSetups` was kept. */
   settleDebt(chain: number, safe: Address, by: Hex, now = Date.now()) {
     this.db.prepare("UPDATE setups SET paid_by = ?, updated_at = ? WHERE chain = ? AND safe = ? AND status = 'included' AND paid_by IS NULL").run(by.toLowerCase(), now, chain, getAddress(safe))
+  }
+}
+
+function queueFromRow(row: unknown): QueueTx {
+  const r = row as { [k: string]: string | number | null }
+  return {
+    hash: r.hash as Hex,
+    chain: Number(r.chain),
+    safe: getAddress(r.safe as string),
+    tx: txFromJson(r.tx as string),
+    proposer: r.proposer ? getAddress(r.proposer as string) : undefined,
+    threshold: Number(r.threshold),
+    createdAt: Number(r.created_at),
   }
 }
 

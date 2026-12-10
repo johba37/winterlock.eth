@@ -75,6 +75,8 @@ export function clientFor(c: ChainConfig): PublicClient {
 const SAFE_EXTRA_ABI = parseAbi([
   'function checkSignatures(bytes32 dataHash, bytes data, bytes signatures) view',
   'function checkSignatures(address executor, bytes32 dataHash, bytes signatures) view',
+  'function checkNSignatures(bytes32 dataHash, bytes data, bytes signatures, uint256 requiredSignatures) view',
+  'function checkNSignatures(address executor, bytes32 dataHash, bytes signatures, uint256 requiredSignatures) view',
   'function encodeTransactionData(address to, uint256 value, bytes data, uint8 operation, uint256 safeTxGas, uint256 baseGas, uint256 gasPrice, address gasToken, address refundReceiver, uint256 _nonce) view returns (bytes)',
   'function simulateAndRevert(address targetContract, bytes calldataPayload)',
 ])
@@ -245,6 +247,30 @@ export async function checkSignatures(client: PublicClient, s: SafeState, t: Saf
     args: [t.to, t.value, t.data, t.operation, t.safeTxGas, t.baseGas, t.gasPrice, t.gasToken, t.refundReceiver, t.nonce],
   })
   await client.readContract({ address: s.address, abi: SAFE_EXTRA_ABI, functionName: 'checkSignatures', args: [hash, data, signatures] })
+}
+
+/** Whether the Safe's version has the checks the queue uses (queue.ts): v1.3.0 to v1.5.0. */
+export const queueable = (version: string) => /^1\.[345]\./.test(version)
+
+/**
+ * Checks one signature, standalone, as the Safe checks each at execution: Safe's own
+ * checkNSignatures for one signature of `hash`. So its signer is an owner now; an owner contract is
+ * asked through isValidSignature in the form the Safe's version uses; an ordinary key is
+ * recovered, in the eth_sign form too; an approved hash must be approved on chain. Throws the
+ * Safe's reason.
+ */
+export async function checkOne(client: PublicClient, s: SafeState, t: SafeTx, hash: Hex, signature: Hex, executor: Address): Promise<void> {
+  if (s.version.startsWith('1.5')) {
+    await client.readContract({ account: executor, address: s.address, abi: SAFE_EXTRA_ABI, functionName: 'checkNSignatures', args: [executor, hash, signature, 1n] })
+    return
+  }
+  const data = await client.readContract({
+    address: s.address,
+    abi: SAFE_EXTRA_ABI,
+    functionName: 'encodeTransactionData',
+    args: [t.to, t.value, t.data, t.operation, t.safeTxGas, t.baseGas, t.gasPrice, t.gasToken, t.refundReceiver, t.nonce],
+  })
+  await client.readContract({ account: executor, address: s.address, abi: SAFE_EXTRA_ABI, functionName: 'checkNSignatures', args: [hash, data, signature, 1n] })
 }
 
 /** The most gas an execTransaction simulation may use (EIP-7825's cap for one transaction). */
