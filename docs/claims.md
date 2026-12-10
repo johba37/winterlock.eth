@@ -226,18 +226,18 @@ owner's number.
 The extension plans an operation only under the first number without an answered operation in its list, and the
 admin key that signs it is the one the operations below that number leave: number and signer come from one walk
 (`app/src/lib/admin-chain.ts`). An unanswered request under that number is replaced by the next operation planned
-there. The list keeps at most one operation answered per number, and only that one leaves the browser
-(`putOp` in `app/src/lib/db.ts`). A board signs one operation per number from its own log: when it refuses the
-replacement, the extension asks it again for the operation it signed.
+there. `putOp` (`app/src/lib/db.ts`) never replaces an answered record, and the screens hand on only an answer
+`putOp` kept. A board signs one operation per number from its own log: when it refuses the replacement, the
+extension asks it again for the requests its list replaced under that number.
 
 - **Proved (model):**
   - `admin_any_chain`, `replay` and `replay_new_chain` (`formal/owner`): one history of operations replays on any
     chain with the same result;
-  - in `formal/keylog/Keylog/Admin.lean`: `answered_one` (the extension keeps at most one answered operation per
-    owner and number, across tabs, failed writes and restarts, and hands on only that one), `kept_one` (so the
-    browser's admin key, whose signatures leave only in answers the list kept, gives out at most one per number)
-    and `board_admin` (the board, as an admin device, signs at most one operation per number, whatever it is asked,
-    as the new key too). The phone may sign two requests under one number; the browser keeps one;
+  - in `formal/keylog/Keylog/Admin.lean`: `answered_one` (the answers the extension hands on hold at most one
+    operation per owner and number, across tabs, failed writes and restarts), `kept_one` (so the browser's admin
+    key, whose signatures leave only in answers the list kept, gives out at most one per number) and `board_admin`
+    (the board, as an admin device, signs at most one operation per number, whatever it is asked, as the new key
+    too). The phone may sign two requests under one number; `answered_one` covers only what the browser hands on;
   - `board_admin` is `board_safe` (`Keylog/Run.lean`: requests that overlap, writes that fail, and restarts) for
     admin numbers. The run model takes the board's restart as reading back what was written; `Flash.restart_finds`
     proves that of the board's flash log, in a model of its scan, for a board that writes nothing after a failed
