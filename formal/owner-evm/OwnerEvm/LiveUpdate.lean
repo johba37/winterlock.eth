@@ -21,10 +21,6 @@ namespace OwnerEvm
 
 open Jaune Blanc Blanc.Lift Blanc.Lift.AdminOwner
 
-/-- The operation `update(verifier, key, reset, signature, newSignature)` asks for. -/
-def updateOp (sevm : Sevm) : Owner.Op :=
-  .update ⟨cdw sevm 4 % 2 ^ 160, cdw sevm 36⟩ (decide (¬cdw sevm 68 = 0))
-
 /-- The new key is the admin key: no other verifier is asked. -/
 def SameKey (sevm : Sevm) (pre : Devm) : Prop :=
   cdw sevm 4 % 2 ^ 160 = sto pre sevm.currentTarget 0 / 2 ^ 96 ∧ cdw sevm 36 = sto pre sevm.currentTarget 1

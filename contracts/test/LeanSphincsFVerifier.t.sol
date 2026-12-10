@@ -128,10 +128,14 @@ contract LeanSphincsFVerifierTest is Test {
 
     /// The cases of formal/lsf/gen (key | message | signature, then the Rust core's verdict), when generated into
     /// test/fixtures/lsf-cases.txt: both verifiers give the core's verdict on every one. Read a line at a time, so the
-    /// file's size doesn't matter. Skipped without the file.
+    /// file's size doesn't matter. Skipped without the file, unless LSF_CASES_REQUIRED is set: CI generates the file
+    /// and sets it, so there a missing file fails.
     function test_rustCoreCases() public {
         string memory path = "test/fixtures/lsf-cases.txt";
-        if (!vm.exists(path)) return;
+        if (!vm.exists(path)) {
+            assertFalse(vm.envOr("LSF_CASES_REQUIRED", false), "test/fixtures/lsf-cases.txt is missing");
+            return;
+        }
         uint256 n;
         for (string memory line = vm.readLine(path); bytes(line).length != 0; line = vm.readLine(path)) {
             string[] memory parts = vm.split(line, " ");
@@ -140,6 +144,7 @@ contract LeanSphincsFVerifierTest is Test {
             ++n;
         }
         vm.closeFile(path);
+        assertGt(n, 0, "no cases");
         console.log("cases", n);
     }
 

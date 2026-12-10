@@ -8,11 +8,16 @@
             (the bytes Lean checks) holds exactly those bytes, and the contract's source compiles to them with the
             repository's settings (contracts/foundry.toml).
   deployed  The code at each Sepolia address is those bytes (eth_getCode).
+  spec      Each specification against code written apart from it, on generated cases: leanSphincs-f's against the
+            Rust core's verdicts (formal/lsf/gen, 2,304 cases), WOTS's against the earlier deployed verifier run on
+            anvil and the Python signer (formal/wots/test/gen_cases.py). What ties a specification to the scheme
+            meant is these tests and reading; the proofs take the specifications as given.
 
-Usage:  ./check-proofs.py [proofs] [bytes] [deployed]       all three when none is named
+Usage:  ./check-proofs.py [proofs] [bytes] [deployed] [spec]       all four when none is named
 
-Needs elan (Lean), forge, and network access for `deployed`; Python's standard library only. SEPOLIA_RPC overrides
-the public RPC. Lean builds one file at a time (LEAN_NUM_THREADS=1 unless set): the bytecode proofs need up to about
+Needs elan (Lean), forge, and network access for `deployed`; for `spec` also cargo, anvil and the Python signer's
+keccak256 (signer/requirements.txt; signer/.venv is used when it exists). Python's standard library only otherwise.
+SEPOLIA_RPC overrides the public RPC. Lean builds one file at a time (LEAN_NUM_THREADS=1 unless set): the bytecode proofs need up to about
 7 GiB of memory that way. With SHARE_LAKE_PACKAGES=1 the three bytecode proofs and their join, which pin the same
 Blanc, Jaune and mathlib, share formal/wots-evm's packages folder, so Blanc and Jaune build once (CI does this; it
 adds symlinks under formal/*/.lake): from scratch the checks then take about 20 minutes (17 on GitHub's runner on 9
@@ -26,6 +31,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -211,6 +217,56 @@ def check_bytes():
                "" if built == want else ("forge build failed" if code else f"compiled to {len(built)} other bytes"))
 
 
+# --- spec ---
+
+def check_spec():
+    env = dict(os.environ)
+    env.setdefault("LEAN_NUM_THREADS", "1")
+
+    # leanSphincs-f: calls with the Rust core's verdicts, written where the contracts' test reads them too
+    gen = os.path.join(FORMAL, "lsf", "gen")
+    cases = os.path.join(ROOT, "contracts", "test", "fixtures", "lsf-cases.txt")
+    code, _ = run(["cargo", "build", "--release"], gen, "lsf-gen-build.log")
+    if code == 0:
+        with open(cases, "w") as f:
+            code = subprocess.run([os.path.join(gen, "target", "release", "lsf-gen"), "8", "32"], cwd=gen,
+                                  stdout=f).returncode
+    n = 0
+    if code == 0:
+        with open(cases) as f:
+            n = sum(1 for line in f if line.strip())
+    if report(code == 0 and n == 2304, "spec leanSphincs-f: cases from the Rust core", f"{n:,} cases"):
+        lsf = os.path.join(FORMAL, "lsf")
+        code, out = run(["lake", "build", "lsf-test"], lsf, "lsf-test-build.log", env)
+        if code == 0:
+            code, out = run([os.path.join(lsf, ".lake", "build", "bin", "lsf-test"), cases], lsf, "lsf-test.log", env)
+        report(code == 0, "spec leanSphincs-f: the specification gives the core's verdict on every case",
+               out.strip().splitlines()[0] if code == 0 and out.strip() else "")
+
+    # WOTS: cases from the earlier deployed verifier, run on anvil, and from the Python signer
+    wots = os.path.join(FORMAL, "wots")
+    py = os.path.join(ROOT, "signer", ".venv", "bin", "python")
+    if not os.path.exists(py):
+        py = sys.executable
+    wenv = dict(env)
+    anvil = shutil.which("anvil")
+    if anvil and "ANVIL" not in wenv:
+        wenv["ANVIL"] = anvil
+    wcases = os.path.join(LOGS, "wots-cases.json")
+    with open(wcases, "w") as f, open(os.path.join(LOGS, "wots-gen.log"), "w") as log:
+        code = subprocess.run([py, "test/gen_cases.py", "6", "1"], cwd=wots, env=wenv, stdout=f,
+                              stderr=log).returncode
+    if report(code == 0, "spec WOTS: cases from the deployed verifier and the Python signer",
+              "" if code == 0 else f"gen_cases.py exited {code}; its log is wots-gen.log"):
+        # the test and the specification import nothing of mathlib, so no mathlib module is built here
+        code, out = run(["lake", "build", "wots-test"], wots, "wots-test-build.log", env)
+        if code == 0:
+            code, out = run([os.path.join(wots, ".lake", "build", "bin", "wots-test"), wcases], wots, "wots-test.log",
+                            env)
+        report(code == 0, "spec WOTS: the specification gives the expected answer on every case",
+               out.strip().splitlines()[-1] if code == 0 and out.strip() else "")
+
+
 # --- deployed ---
 
 def get_code(address):
@@ -234,14 +290,14 @@ def check_deployed():
 
 
 def main():
-    parts = sys.argv[1:] or ["proofs", "bytes", "deployed"]
-    unknown = [p for p in parts if p not in ("proofs", "bytes", "deployed")]
+    parts = sys.argv[1:] or ["proofs", "bytes", "deployed", "spec"]
+    unknown = [p for p in parts if p not in ("proofs", "bytes", "deployed", "spec")]
     if unknown:
         sys.exit(__doc__ + f"\nunknown: {' '.join(unknown)}")
     start = time.time()
-    for p in ("bytes", "deployed", "proofs"):  # the quick checks first
+    for p in ("bytes", "deployed", "proofs", "spec"):  # the quick checks first; spec after proofs, which build wots
         if p in parts:
-            {"proofs": check_proofs, "bytes": check_bytes, "deployed": check_deployed}[p]()
+            {"proofs": check_proofs, "bytes": check_bytes, "deployed": check_deployed, "spec": check_spec}[p]()
     failed = [n for ok, n in results if not ok]
     print(f"\n{len(results) - len(failed)} passed, {len(failed)} failed, in {time.time() - start:.0f} s; logs in {LOGS}")
     for n in failed:

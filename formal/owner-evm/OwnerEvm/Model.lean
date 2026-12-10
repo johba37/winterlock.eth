@@ -201,7 +201,7 @@ theorem step_enrol {w : World} {e : Env} {σ σ' : Nat → Nat} {safe s root hei
       (.tree e.chain e.owner safe ⟨s - 1, by omega⟩ (σ (s * 2) % 2 ^ 24) root height start) sig = true)
     (hW : W = root + σ (s * 2) % 2 ^ 24 * 2 ^ 40 + start * 2 ^ 8 + height)
     (hσ' : ∀ k, σ' k = if k % 2 ^ 256 = K % 2 ^ 256 then W % 2 ^ 256 else σ k) :
-    ∃ c, step w e (stateOf σ) c = some (stateOf σ') := by
+    step w e (stateOf σ) (.enrol safe ⟨s - 1, by omega⟩ root height start sig) = some (stateOf σ') := by
   subst hK
   have htk : treeKey safe ⟨s - 1, by omega⟩ = 2 ^ 255 + safe * 2 ^ 8 + s := by
     unfold treeKey
@@ -255,7 +255,6 @@ theorem step_enrol {w : World} {e : Env} {σ σ' : Nat → Nat} {safe s root hei
           rw [htk]
           omega
       · rw [if_neg hsafe', if_neg hsafe', if_neg (fun h => hsafe' (by rw [h.1]; exact hsafe))]
-  refine ⟨.enrol safe ⟨s - 1, by omega⟩ root height start sig, ?_⟩
   show (match (stateOf σ).slots ⟨s - 1, by omega⟩ with
     | none => none
     | some h => _) = _

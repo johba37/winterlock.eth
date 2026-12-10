@@ -78,9 +78,12 @@ theorem refines {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Owner.Env
       ((∀ a, Devm.getStor post a = Devm.getStor pre a) ∧ post.output = toU8 (be 32 (selector sevm * 2 ^ 224)) ∧
         ∃ q, Owner.counts w e (stateOf (sto pre sevm.currentTarget)) q = true ∧ About e.chain q (asked sevm)) := by
   rcases selector_cases image fresh fork run with h | h | h | h | h
-  · exact .inl (setSlot_refines image fresh fork sound run h)
-  · exact .inl (update_refines image fresh fork sound run h)
-  · exact .inl (enroll_refines image fresh fork sound run h)
+  · obtain ⟨_, h⟩ := setSlot_refines image fresh fork sound run h
+    exact .inl ⟨_, h⟩
+  · obtain ⟨_, _, h⟩ := update_refines image fresh fork sound run h
+    exact .inl ⟨_, h⟩
+  · obtain ⟨_, h⟩ := enroll_refines image fresh fork sound run h
+    exact .inl ⟨_, h⟩
   · exact .inr (query_refines image fresh fork sound run (.inl h))
   · exact .inr (query_refines image fresh fork sound run (.inr h))
 

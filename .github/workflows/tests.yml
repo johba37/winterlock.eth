@@ -48,8 +48,15 @@ jobs:
           version: v1.9.0
       - name: Submodules, and Safe's releases with their own settings
         run: contracts/setup.sh
+      - name: The key verifier's cases from the Rust core (formal/lsf/gen), for test_rustCoreCases
+        working-directory: formal/lsf/gen
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          cargo +"$RUST_TOOLCHAIN" run --release -- 8 32 > ../../../contracts/test/fixtures/lsf-cases.txt
       - name: forge test
         working-directory: contracts
+        env:
+          LSF_CASES_REQUIRED: "true"
         run: forge test
 
   rust:

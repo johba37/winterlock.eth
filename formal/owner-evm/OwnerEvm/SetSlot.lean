@@ -3,14 +3,25 @@ import OwnerEvm.Call
 /-!
 # `setSlot`
 
-A successful `setSlot(slot, verifier, key, signature)` is the model's admin operation `set`: the admin key's
-verifier accepted the operation's digest, word 0 counts one more, and the slot holds the key with this operation's
-number as its setting (or nothing, for the zero key).
+A successful `setSlot(slot, verifier, key, signature)` is the model's admin operation `set` its arguments name
+(`setOp`): the admin key's verifier accepted the operation's digest, word 0 counts one more, and the slot holds the
+key with this operation's number as its setting (or nothing, for the zero key).
 -/
 
 namespace OwnerEvm
 
 open Jaune Blanc Blanc.Lift Blanc.Lift.AdminOwner
+
+/-- The operation `setSlot(slot, verifier, key, signature)` asks for: slot `slot - 1` of the model, emptied when the
+key is 0. -/
+def setOp (sevm : Sevm) : Owner.Op :=
+  .set ⟨(cdw sevm 4 - 1) % 3, Nat.mod_lt _ (by decide)⟩
+    (if cdw sevm 68 = 0 then none else some ⟨cdw sevm 36 % 2 ^ 160, cdw sevm 68⟩)
+
+theorem setOp_eq {sevm : Sevm} (hs : 1 ≤ cdw sevm 4 ∧ cdw sevm 4 ≤ 3) :
+    setOp sevm = .set ⟨cdw sevm 4 - 1, by omega⟩
+      (if cdw sevm 68 = 0 then none else some ⟨cdw sevm 36 % 2 ^ 160, cdw sevm 68⟩) := by
+  simp only [setOp, Nat.mod_eq_of_lt (show cdw sevm 4 - 1 < 3 by omega)]
 
 /-- The slot digest, as the code lays it out in memory. -/
 theorem digest_set_code (owner number s ver key : Nat) (hs : 1 ≤ s ∧ s ≤ 3) (hempty : key = 0 → ver = 0) :
@@ -30,7 +41,8 @@ set_option maxHeartbeats 1000000 in
 theorem setSlot_refines {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Owner.Env}
     (image : sevm.code = code) (fresh : Exec.FreshEntry sevm pre) (fork : CoveredFork sevm.benvStat.fork)
     (sound : Sound w e sevm pre) (run : Exec 0 sevm pre (.ok post)) (hsel : selector sevm = 0xc9e164a0) :
-    ∃ c, Owner.step w e (stateOf (sto pre sevm.currentTarget)) c = some (stateOf (sto post sevm.currentTarget)) := by
+    ∃ sig, Owner.step w e (stateOf (sto pre sevm.currentTarget)) (.admin (setOp sevm) sig []) =
+      some (stateOf (sto post sevm.currentTarget)) := by
   have hS : ShanghaiOnwards sevm.benvStat.fork := fork.shanghaiOnwards
   obtain ⟨f, hf, srun⟩ := lifted image run
   have hf0 : prog[0]? = some t_0000_c0 := rfl
@@ -127,6 +139,6 @@ theorem setSlot_refines {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : O
     (s := cdw sevm 4) (ver := cdw sevm 36 % 1461501637330902918203684832716283019655932542976)
     (key := cdw sevm 68) (V := V) hs (by omega) (by norm_num; exact hc68) (by norm_num; exact hσ0)
     (by norm_num; omega) hV hemp hσ'
-  exact step_admin (newSig := []) hver rfl hstate
+  exact ⟨_, by rw [setOp_eq hs]; exact step_admin (newSig := []) hver rfl hstate⟩
 
 end OwnerEvm

@@ -1,7 +1,9 @@
 # Runs ./check-proofs.py on every push to main (issue #25): each Lean proof under formal/ builds and its main
-# theorems use Lean's standard axioms only, the contracts compile to the bytes the bytecode proofs are about, and the
-# code at the Sepolia addresses is those bytes. From scratch it takes about 20 minutes (the first run, on 9 December
-# 2026: 17 minutes for the checks, 10 of them for the first bytecode proof with Blanc and Jaune).
+# theorems use Lean's standard axioms only, the contracts compile to the bytes the bytecode proofs are about, the
+# code at the Sepolia addresses is those bytes, and each specification gives the expected answers on generated cases
+# (the Rust core's for leanSphincs-f; the earlier deployed verifier's and the Python signer's for WOTS). From scratch
+# it takes about 20 minutes (the first run, on 9 December 2026: 17 minutes for the checks, 10 of them for the first
+# bytecode proof with Blanc and Jaune), plus the specification cases.
 name: check-proofs
 
 on:
@@ -11,6 +13,10 @@ on:
 
 permissions:
   contents: read
+
+env:
+  # as tests.yml
+  RUST_TOOLCHAIN: "1.98.1"
 
 concurrency:
   group: check-proofs
@@ -35,6 +41,19 @@ jobs:
         uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
         with:
           version: v1.9.0
+
+      # the specification cases: the Rust core makes leanSphincs-f's, the Python signer checks WOTS's
+      - name: Rust
+        run: |
+          rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
+          rustup default "$RUST_TOOLCHAIN"
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: The Python signer's keccak256
+        run: |
+          python -m venv signer/.venv
+          signer/.venv/bin/pip install -r signer/requirements.txt
 
       - name: Check
         env:

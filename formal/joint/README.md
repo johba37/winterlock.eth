@@ -23,10 +23,15 @@ The world (`Joint.world lsf`) is the one the two verifiers' bytes define:
   except a Safe message's signature of 2⁶⁴ − 64 bytes or more, which the world counts without the specification
   (see "What it leaves out");
 - a one-time signature verifies (`World.wots`) exactly when the WOTS specification (`Wots.sharedComputeRoot`) gives
-  the tree's root for it.
+  the tree's root for it and that root is not 0. The specification gives 0 for a signature that misses its target
+  sum, and the owner refuses that answer: without the condition, a junk signature would verify for a tree enrolled
+  with root 0.
 
-It says nothing of a key whose verifier is another contract. Safe approvals (`Joint.env`) are what the Safe's
-`signedMessages(hash)` answers in the state the call starts in.
+It says nothing of a key whose verifier is another contract. Approvals (`Joint.env`) are what the address a
+signature names as the Safe answers to `signedMessages(hash)`, in a state with the contract code and storage the
+call starts with (`Answers`). Nothing checks that the address is a Safe: the SHA-256 and RIPEMD-160 precompiles
+(addresses 2 and 3) answer 32 bytes that are not zero for practically every input. That is harmless for a Safe,
+since Safe's message hash names the Safe's own address (`docs/claims.md`, "Known issues").
 
 **`Joint.tx_valid`.** A successful `isValidSignature` call, in either of Safe's two forms, changes no account's
 storage and returns the answer that means valid. Either the hash asked is Safe's hash, on this chain, of a
@@ -36,8 +41,8 @@ transaction of some Safe with some nonce, and then
 - if the key's verifier is `lsf`, a signature of the tree's enrolment (its root, height and first nonce, for this
   chain, owner, Safe, slot and setting) exists that the leanSphincs-f specification accepts for the key
   (`Joint.KeySigned`);
-- the tree covers the nonce, and the one-time signature gives the tree's root for the hash asked, by the WOTS
-  specification, with the key that belongs to the nonce and the tree's seed (`Joint.OneTimeSigned`);
+- the tree covers the nonce, and the one-time signature gives the tree's root, which is not 0, for the hash asked,
+  by the WOTS specification, with the key that belongs to the nonce and the tree's seed (`Joint.OneTimeSigned`);
 
 or the hash asked is some Safe's hash of a message, on this chain.
 
@@ -67,8 +72,12 @@ once.
   other signature the owner passes to a key verifier is shorter than 2³² bytes (`OwnerEvm.ShortSig`), and the
   one-time signature too. Issue #45 has the contract change that would let the proof cover messages: cutting the
   length to 32 bits, as the other paths do.
+- **The admin key.** `tx_valid` follows a transaction down to the slot's key. That only the admin key puts a key in
+  a slot is the model's (`Owner.keys_change_only_by_admin`), under the history premise; no theorem here joins the
+  admin key's signatures to the key verifier's specification.
 - **Liveness.** That a correctly signed call succeeds (`OwnerEvm.setSlot_succeeds` and the others) still assumes the
-  verifiers' answers and gas (`OwnerEvm.Runs`); joining `WotsEvm.succeeds` and `LsfEvm.succeeds` to them is not done.
+  verifiers' answers and gas, for a call with no ETH (`OwnerEvm.Runs`); joining `WotsEvm.succeeds` and
+  `LsfEvm.succeeds` to them is not done (issue #48).
 - **Amsterdam**, which Sepolia runs, as for the owner's proof.
 
 ## Build
