@@ -44,7 +44,9 @@ interface ChainRow {
   error?: string
 }
 
-export function AdminHome() {
+/** The owner's screen: its address, slots and chains, the Safes it joined. The home while it has no
+ * Safe; after that one step away (#/owner, the switcher's "Your owner and keys"). */
+export function AdminHome(props: { back?: string }) {
   const { env } = useApp()
   const dev = useAdminDevice()
   const [rows, setRows] = useState<ChainRow[]>(enabledChains().map((chain) => ({ chain })))
@@ -77,7 +79,7 @@ export function AdminHome() {
     go(`/safe/${chain.id}/${own}`)
   }
   return (
-    <Screen title="Winterlock" testid="admin-home">
+    <Screen title={props.back !== undefined ? 'Your owner and keys' : 'Winterlock'} back={props.back} testid="admin-home">
       <Panel title="Your owner">
         <OwnerAddress address={dev.owner} />
         <p class="muted small">
