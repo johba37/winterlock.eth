@@ -3,6 +3,7 @@
 #   index.html, fonts/, img/   the landing page
 #   check/                     the exposure check (exposure/), built
 #   freeze/                    the freeze, a scenario page
+#   freeze-or-fork/            freeze or fork: both scenarios and where they end, for users
 #   proof/                     proofs: which parts of the core are proved in Lean
 #   board/                     the board's firmware: the page, esptool-js, and the images that
 #                              board/release.json names, checked against their SHA-256
@@ -27,6 +28,7 @@ cp "$here/index.html" "$out/"
 cp -r "$here/fonts" "$out/fonts"
 cp -r "$here/img" "$out/img"
 cp -r "$here/freeze" "$out/freeze"
+cp -r "$here/freeze-or-fork" "$out/freeze-or-fork"
 cp -r "$here/proof" "$out/proof"
 cp -r "$here/exposure/dist" "$out/check"
 mkdir -p "$out/board"

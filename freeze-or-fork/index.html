@@ -1,0 +1,401 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Freeze or fork: what happens to your ETH when Ethereum leaves elliptic-curve keys behind · Winterlock</title>
+<meta name="description" content="Ethereum can leave elliptic-curve keys behind in two ways: a planned fork, or a freeze in an emergency. What each would mean for your ETH, what you can do before either, and where both lead.">
+<meta property="og:title" content="Freeze or fork: what happens to your ETH">
+<meta property="og:description" content="Two ways Ethereum could leave elliptic-curve keys behind, what each would mean for your account, and the one kind of account both end at.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22 width=%2232%22 height=%2232%22 role=%22img%22 aria-label=%22Winterlock Permanent Way mark: a stencilled hash sign that is also a stretch of track%22%3E%3Cstyle%3E.ink%7Bfill:#131517%7D.lamp%7Bfill:#B36F05%7D.ink-s%7Bstroke:#131517;fill:none%7D.lamp-s%7Bstroke:#B36F05;fill:none%7D.muted%7Bfill:#4E5458%7D.acc%7Bfill:#19566E%7D%40media (prefers-color-scheme:dark)%7B.ink%7Bfill:#EFEAE0%7D.lamp%7Bfill:#F2A73C%7D.ink-s%7Bstroke:#EFEAE0%7D.lamp-s%7Bstroke:#F2A73C%7D.muted%7Bfill:#A6A196%7D.acc%7Bfill:#86C0D4%7D%7D%3C/style%3E%3Cpath class=%22ink%22 d=%22M1 7.6H31V12.4H1ZM1 19.6H31V24.4H1ZM10.88 1.5H15.88L14.33 6.2H9.33ZM6.83 13.8H11.83L10.37 18.2H5.37ZM2.87 25.8H7.87L6.31 30.5H1.31ZM20.68 1.5H25.68L24.13 6.2H19.13ZM12.67 25.8H17.67L16.11 30.5H11.11Z%22/%3E%3Cpath class=%22lamp%22 d=%22M16.63 13.8H21.63L20.17 18.2H15.17Z%22/%3E%3C/svg%3E%0A">
+<style>
+@font-face {
+  font-family: "Atkinson Next";
+  src: url("../fonts/atkinson-next.woff2") format("woff2-variations"), url("../fonts/atkinson-next.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Atkinson Mono";
+  src: url("../fonts/atkinson-mono.woff2") format("woff2-variations"), url("../fonts/atkinson-mono.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --bg: #E3E5E4;
+  --surface: #F0F1EF;
+  --ink: #131517;
+  --slate: #4E5458;
+  --frost: #B4BAB9;
+  --glacier: #19566E;
+  --lamp: #B36F05;
+  --lamp-ink: #864C00;
+  --band: rgba(179, 111, 5, 0.14);
+  --breach: #A62C1B;
+  --clear: #2E6B3F;
+  --on-ink: #E3E5E4;
+
+  --sans: "Atkinson Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Atkinson Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111315;
+    --surface: #1B1E21;
+    --ink: #EFEAE0;
+    --slate: #A6A196;
+    --frost: #34383C;
+    --glacier: #86C0D4;
+    --lamp: #F2A73C;
+    --lamp-ink: #F2A73C;
+    --band: rgba(242, 167, 60, 0.13);
+    --breach: #FF8266;
+    --clear: #7FC98F;
+    --on-ink: #111315;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 1.125rem;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+a { color: var(--glacier); text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--lamp); outline-offset: 3px; border-radius: 4px; }
+h1, h2, h3 { margin: 0; }
+p { margin: 0; }
+
+.wrap { max-width: 72rem; margin: 0 auto; padding-inline: 1.5rem; }
+
+/* Masthead */
+.masthead { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding-top: 1.5rem; }
+.wordmark { display: inline-flex; align-items: flex-end; gap: 0.45rem; color: var(--ink); text-decoration: none; }
+.wm-mark { width: 1.6rem; height: 1.6rem; flex: none; align-self: center; }
+.wm-word { height: 1.05rem; width: auto; }
+.wm-eth { height: 0.55rem; width: auto; color: var(--lamp-ink); margin-left: -0.15rem; }
+.masthead nav { display: flex; gap: 1.5rem; font-size: 1rem; }
+.masthead nav a { color: var(--ink); text-decoration: none; white-space: nowrap; }
+.masthead nav a:hover { text-decoration: underline; }
+.masthead nav a[aria-current] { text-decoration: underline; text-decoration-thickness: 2px; }
+
+.kicker { margin: 0; font-weight: 800; font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--slate); }
+.trackrule { height: 14px; margin: 0.8rem 0 1.6rem; max-width: 30rem;
+  background: linear-gradient(var(--ink), var(--ink)) 0 3px / 100% 2px no-repeat,
+              linear-gradient(var(--ink), var(--ink)) 0 9px / 100% 2px no-repeat,
+              repeating-linear-gradient(-70deg, transparent 0 10px, var(--slate) 10px 13px); }
+.button {
+  display: inline-block;
+  padding: 0.7rem 1.15rem;
+  border-radius: 8px;
+  border: 1.5px solid var(--ink);
+  font-size: 1rem;
+  font-weight: 600;
+  text-decoration: none;
+  color: var(--ink);
+  line-height: 1.2;
+}
+.button:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.button.primary { background: var(--ink); color: var(--on-ink); }
+.button.primary:hover { background: color-mix(in srgb, var(--ink) 86%, var(--glacier)); }
+footer { border-top: 1px solid var(--frost); padding: 2.25rem 0 3rem; font-size: 0.9375rem; color: var(--slate); }
+footer .wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.6rem 2rem; }
+footer p { max-width: 44rem; }
+footer .links { display: flex; gap: 1.25rem; align-items: start; }
+footer a { color: var(--slate); }
+
+.page-head { padding-block: 3.5rem 2rem; max-width: 52rem; }
+.page-head h1 { font-size: clamp(2.5rem, 5.4vw, 4.1rem); font-weight: 300; line-height: 1.02; letter-spacing: -0.035em; }
+.lede { margin-top: 1.25rem; font-size: 1.3125rem; line-height: 1.5; }
+.num { font-family: var(--mono); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--slate); }
+.sig { width: 1rem; height: 1rem; flex: none; }
+.c-clear { color: var(--clear); }
+.nb { white-space: nowrap; }
+
+/* The short answer */
+.answer { max-width: 52rem; padding: 1.25rem 1.5rem; background: var(--surface); border: 1px solid var(--frost); border-left: 4px solid var(--ink); }
+.answer ul { margin: 0.6rem 0 0; padding-left: 1.15rem; display: grid; gap: 0.45rem; }
+
+/* The tree: Ethereum at the top, two lines down, one place at the end */
+.tree { margin-top: 3rem; }
+.node { background: var(--surface); border: 1px solid var(--frost); padding: 1.25rem 1.4rem; }
+.node h2 { font-size: 1.45rem; line-height: 1.2; margin-top: 0.3rem; }
+.node p { margin-top: 0.5rem; }
+.root { max-width: 34rem; margin: 0 auto; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 1.1rem; align-items: center; border-top: 4px solid var(--ink); }
+.eth { width: 2.6rem; height: auto; color: var(--ink); grid-row: 1 / span 3; }
+.root > :not(.eth) { grid-column: 2; }
+
+/* The track between the nodes: two rails, drawn as a wide ink line with a thin gap of background inside */
+.track { display: block; width: 100%; height: 5.5rem; overflow: visible; }
+.track.tall { height: 7rem; }
+.track .r1 { fill: none; stroke: var(--ink); stroke-width: 8; vector-effect: non-scaling-stroke; }
+.track .r2 { fill: none; stroke: var(--bg); stroke-width: 3; vector-effect: non-scaling-stroke; }
+.split { position: relative; }
+.split .ask { position: absolute; left: 50%; top: 1.45rem; transform: translate(-50%, -50%); padding: 0.25rem 0.75rem; border: 1.5px solid var(--ink); border-radius: 4px; background: var(--bg); font-family: var(--mono); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--lamp-ink); white-space: nowrap; }
+.or { display: none; margin: 0.75rem 0; text-align: center; font-family: var(--mono); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase; color: var(--slate); }
+.rail { display: none; width: 8px; height: 2.25rem; margin: 0 auto; border-inline: 2.5px solid var(--ink); }
+
+.branches { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.branch { margin: 0 1rem; border-top: 4px solid var(--ink); }
+.branch summary { list-style: none; cursor: pointer; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 1rem; }
+.branch summary::-webkit-details-marker { display: none; }
+.branch summary > * { grid-column: 2; }
+.branch summary > .b-icon { grid-column: 1; grid-row: 1 / span 4; width: 2.75rem; height: 2.75rem; color: var(--ink); margin-top: 0.15rem; }
+.branch .gist { margin-top: 0.45rem; }
+.hint { margin-top: 0.7rem; font-size: 0.95rem; font-weight: 600; color: var(--glacier); }
+.hint::after { content: " \25BE"; }
+.branch[open] .hint::after { content: " \25B4"; }
+.branch summary:hover .hint { text-decoration: underline; }
+.stations { list-style: none; margin: 1.1rem 0 0; padding: 0; counter-reset: st; border-top: 1px solid var(--frost); }
+.stations li { counter-increment: st; display: grid; grid-template-columns: 2.25rem minmax(0, 1fr); padding: 0.8rem 0 0; font-size: 0.98rem; line-height: 1.5; }
+.stations li::before { content: "0" counter(st); font-family: var(--mono); font-size: 0.75rem; font-weight: 700; letter-spacing: 0.1em; color: var(--slate); padding-top: 0.2rem; }
+.ends { display: flex; gap: 0.55rem; margin-top: 1rem; padding: 0.8rem 0.9rem; font-size: 0.98rem; line-height: 1.5; background: color-mix(in srgb, var(--clear) 9%, transparent); border-left: 3px solid var(--clear); }
+.ends .sig { margin-top: 0.25rem; }
+.more-link { display: inline-block; margin-top: 0.9rem; font-size: 0.98rem; font-weight: 600; }
+
+.dest { max-width: 50rem; margin: 0 auto; border: 2px solid var(--ink); }
+.dest h2 { display: flex; gap: 0.55rem; align-items: center; font-size: 1.7rem; }
+.dest h2 .sig { width: 1.3rem; height: 1.3rem; }
+.after { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; margin-top: 1.1rem; padding-top: 1rem; border-top: 1px solid var(--frost); }
+.after h3 { font-size: 1rem; }
+.after p { margin-top: 0.3rem; font-size: 0.98rem; line-height: 1.5; }
+.dest .who { margin-top: 1.1rem; padding-top: 1rem; border-top: 1px solid var(--frost); }
+.dest .small { font-size: 0.92rem; color: var(--slate); }
+
+/* Before either happens */
+.before { margin-top: 4rem; }
+.before > h2, .talk > h2 { font-size: 1.85rem; font-weight: 400; letter-spacing: -0.02em; }
+.before > p.sub, .talk > p.sub { margin-top: 0.4rem; max-width: 46rem; color: var(--slate); }
+.steps { list-style: none; margin: 1.5rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.steps li { display: flex; flex-direction: column; gap: 0.5rem; padding: 1.25rem 1.3rem; background: var(--surface); border: 1px solid var(--frost); }
+.steps h3 { font-size: 1.2rem; line-height: 1.25; }
+.steps p { font-size: 0.98rem; line-height: 1.5; }
+.steps .button { margin-top: auto; align-self: flex-start; }
+.steps li.signup { border: 2px solid var(--ink); }
+.steps .small { font-size: 0.85rem; color: var(--slate); }
+.after-steps { margin-top: 1.1rem; font-size: 0.98rem; }
+
+/* What is being discussed */
+.talk { margin-top: 4rem; max-width: 56rem; }
+.talk ul { list-style: none; margin: 1.25rem 0 0; padding: 0; border-top: 1px solid var(--frost); }
+.talk li { padding: 0.9rem 0; border-bottom: 1px solid var(--frost); display: grid; grid-template-columns: 11rem minmax(0, 1fr); gap: 0.25rem 1.5rem; font-size: 1rem; line-height: 1.5; }
+.talk li > b { font-weight: 700; }
+
+.sources { margin: 3.5rem 0 4rem; max-width: 56rem; font-size: 0.9rem; color: var(--slate); }
+.sources summary { cursor: pointer; }
+.sources summary h2 { display: inline; }
+.sources ol { margin: 0.75rem 0 0; padding-left: 1.25rem; display: grid; gap: 0.5rem; }
+
+/* Narrow screens: one line down, the two branches one after the other */
+@media (max-width: 52rem) {
+  .track { display: none; }
+  .split .ask { position: static; display: block; transform: none; margin: 0 auto; width: max-content; padding: 0.35rem 0; }
+  .rail, .or { display: block; }
+  .branches { grid-template-columns: 1fr; }
+  .branch { margin: 0; }
+  .after { grid-template-columns: 1fr; }
+  .steps { grid-template-columns: 1fr; }
+  .talk li { grid-template-columns: 1fr; }
+}
+@media (max-width: 520px) {
+  body { font-size: 1.0625rem; }
+  .wrap { padding-inline: 1rem; }
+  .masthead nav { gap: 1rem; }
+  .masthead nav a.opt { display: none; }
+  .lede { font-size: 1.1875rem; }
+  .answer, .node { padding: 1.1rem 1rem; }
+  .root { grid-template-columns: 1fr; }
+  .eth { grid-row: auto; width: 2.1rem; margin-bottom: 0.5rem; }
+  .root > :not(.eth) { grid-column: 1; }
+  footer .wrap { grid-template-columns: 1fr; }
+}
+@media (max-width: 400px) {
+  .masthead nav { gap: 0.75rem; font-size: 0.9375rem; }
+}
+@media (max-width: 340px) {
+  .masthead { flex-wrap: wrap; row-gap: 0.5rem; }
+}
+</style>
+</head>
+<body>
+
+<header class="wrap masthead">
+  <a class="wordmark" href="../" aria-label="winterlock.eth"><svg class="wm-mark" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/><path fill="var(--lamp)" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/></svg><svg class="wm-word" viewBox="0 0 130.4 20" aria-hidden="true"><path fill="currentColor" d="M0 0L3.6 0L3.6 20L2.4 20L0 17.6ZM16 17.6L13.6 20L12.4 20L12.4 0L16 0ZM4.9 20L4.9 16.4L6.2 16.4L6.2 7L9.8 7L9.8 16.4L11.1 16.4L11.1 20ZM18.2 0L21.8 0L21.8 20L18.2 20ZM24 0L28 0L37 20L33 20ZM24 3.17L27.6 11.17L27.6 20L24 20ZM37 16.83L33.4 8.83L33.4 0L37 0ZM39.2 0L50.2 0L50.2 3.6L39.2 3.6ZM42.9 4.9L46.5 4.9L46.5 20L42.9 20ZM52.4 0L56 0L56 20L52.4 20ZM57.3 0L62.4 0L62.4 3.6L57.3 3.6ZM57.3 8.2L61.2 8.2L61.2 11.8L57.3 11.8ZM57.3 16.4L62.4 16.4L62.4 20L57.3 20ZM64.6 0L68.2 0L68.2 20L64.6 20ZM69.5 0L74.2 0L76.6 2.4L76.6 10.6L75.4 11.8L69.5 11.8L69.5 8.2L73 8.2L73 3.6L69.5 3.6ZM70 13.1L73.8 13.1L76.6 20L72.8 20ZM78.8 0L82.4 0L82.4 20L78.8 20ZM83.7 16.4L88.8 16.4L88.8 20L83.7 20ZM96.35 0L93.4 0L91 2.4L91 17.6L93.4 20L96.35 20L96.35 16.4L94.6 16.4L94.6 3.6L96.35 3.6ZM97.65 3.6L99.4 3.6L99.4 16.4L97.65 16.4L97.65 20L100.6 20L103 17.6L103 2.4L100.6 0L97.65 0ZM110.55 0L107.6 0L105.2 2.4L105.2 17.6L107.6 20L110.55 20L110.55 16.4L108.8 16.4L108.8 3.6L110.55 3.6ZM111.85 0L113.8 0L116.2 2.4L116.2 6L112.6 6L112.6 3.6L111.85 3.6ZM111.85 16.4L112.6 16.4L112.6 14L116.2 14L116.2 17.6L113.8 20L111.85 20ZM118.4 0L122 0L122 20L118.4 20ZM123.3 6.4L126.1 0L130.4 0L126.4 10L130.4 20L126.1 20L123.3 13.6Z"/></svg><svg class="wm-eth" viewBox="0 0 43.2 20" aria-hidden="true"><path fill="currentColor" d="M0 16.4L3.6 16.4L3.6 20L0 20ZM5.8 0L9.4 0L9.4 20L5.8 20ZM10.7 0L15.8 0L15.8 3.6L10.7 3.6ZM10.7 8.2L14.6 8.2L14.6 11.8L10.7 11.8ZM10.7 16.4L15.8 16.4L15.8 20L10.7 20ZM18 0L29 0L29 3.6L18 3.6ZM21.7 4.9L25.3 4.9L25.3 20L21.7 20ZM31.2 0L34.8 0L34.8 8.2L38.3 8.2L38.3 11.8L34.8 11.8L34.8 20L31.2 20ZM39.6 0L43.2 0L43.2 20L39.6 20Z"/></svg></a>
+  <nav aria-label="Project links">
+    <a href="../check/">Check a wallet</a>
+    <a class="opt" href="./" aria-current="page">Freeze or fork</a>
+    <a class="opt" href="../proof/">Proofs</a>
+    <a class="opt" href="../#app">Testnet app</a>
+    <a href="../#contact">Contact</a>
+    <a class="opt" href="https://github.com/johba37/winterlock.eth" rel="noopener noreferrer">GitHub</a>
+  </nav>
+</header>
+
+<main class="wrap">
+  <header class="page-head">
+    <p class="kicker">Two scenarios</p>
+    <div class="trackrule" aria-hidden="true"></div>
+    <h1>Freeze or fork</h1>
+    <p class="lede">Almost every Ethereum account signs with an elliptic-curve key, and elliptic curves may not hold for good. Ethereum can leave them behind in two ways: a planned fork, or a freeze in an emergency. What each would mean for your ETH, and where both lead.</p>
+  </header>
+
+  <section class="answer" aria-labelledby="answer-title">
+    <h2 id="answer-title" class="num">The short answer</h2>
+    <ul>
+      <li><b>Ethereum’s own answer is: nothing yet.</b> For now, ethereum.org says, there is nothing users need to do, and wallets will likely handle the move.</li>
+      <li><b>Which way comes first decides what your account goes through:</b> a fork Ethereum plans, or a freeze it would need if keys could be computed before then.</li>
+      <li><b>Both end at the same kind of account:</b> one whose signers use hash-based keys. A few things are worth doing before either; they are below.</li>
+    </ul>
+  </section>
+
+  <section class="tree" aria-label="Ethereum today, the two ways off elliptic-curve keys, and where both end">
+    <div class="node root">
+      <svg class="eth" viewBox="0 0 256 417" aria-hidden="true"><g fill="currentColor"><path fill-opacity="0.85" d="M127.96 0l-2.8 9.5v275.67l2.8 2.79 127.96-75.64z"/><path fill-opacity="0.5" d="M127.96 0L0 212.32l127.96 75.64V154.16z"/><path fill-opacity="0.85" d="M127.96 312.19l-1.58 1.92v98.2l1.58 4.6L256 236.59z"/><path fill-opacity="0.5" d="M127.96 416.9V312.19L0 236.59z"/><path d="M127.96 287.96l127.96-75.64-127.96-58.16z"/><path fill-opacity="0.7" d="M0 212.32l127.96 75.64v-133.8z"/></g></svg>
+      <span class="num">Where every account starts</span>
+      <h2>Ethereum today</h2>
+      <p>An ordinary account signs with its own elliptic-curve key, a Safe with its owners’ keys. Anyone who could compute such a key from its public key could sign as its owner.</p>
+    </div>
+
+    <div class="split">
+      <svg class="track tall" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><path class="r1" d="M500 0V42C500 76 250 70 250 100M500 42C500 76 750 70 750 100"/><path class="r2" d="M500 0V42C500 76 250 70 250 100M500 42C500 76 750 70 750 100"/></svg>
+      <div class="rail" aria-hidden="true"></div>
+      <p class="ask">Which comes first?</p>
+      <div class="rail" aria-hidden="true"></div>
+    </div>
+
+    <div class="branches">
+      <details class="node branch" id="freeze">
+        <summary>
+          <svg class="b-icon" viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><g><path d="M20 3V37M15 5L20 10L25 5M15 35L20 30L25 35"/></g><g transform="rotate(60 20 20)"><path d="M20 3V37M15 5L20 10L25 5M15 35L20 30L25 35"/></g><g transform="rotate(120 20 20)"><path d="M20 3V37M15 5L20 10L25 5M15 35L20 30L25 35"/></g></g></svg>
+          <span class="num">If keys break first · an emergency</span>
+          <h2>The freeze</h2>
+          <p class="gist">Someone can compute keys before Ethereum has moved. A hard fork stops elliptic-curve signatures, and accounts come back one at a time.</p>
+          <span class="hint">What happens</span>
+        </summary>
+        <ol class="stations">
+          <li><span><b>It starts quietly.</b> Keys whose public key is known get computed, the largest accounts first. A computed key signs exactly as its owner does: nobody can tell a theft from a transfer.</span></li>
+          <li><span><b>The freeze.</b> A hard fork refuses elliptic-curve signatures from a set time on. The draft, <span class="nb">EIP-8425</span>, does not roll back: what was taken stays taken. Whether to freeze at all is disputed.</span></li>
+          <li><span><b>The queue.</b> Frozen accounts come back one at a time, each with a proof of its recovery phrase: by the draft’s numbers, about 29,000 a day. An account with only a private key and no phrase has no way back.</span></li>
+        </ol>
+        <p class="ends"><svg class="sig c-clear" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg><span><b>A Safe with hash-based owners keeps working.</b> Their checks don’t use the one the freeze removes. Tested.</span></p>
+        <a class="more-link" href="../freeze/">The freeze step by step, for six kinds of account</a>
+      </details>
+
+      <p class="or">or</p>
+
+      <details class="node branch" id="fork">
+        <summary>
+          <svg class="b-icon" viewBox="0 0 40 40" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round"><path d="M20 38V25C20 16 9 13 9 2M20 25C20 16 31 13 31 2"/><path d="M15.5 33H24.5M15.5 28H24.5M5 7.5L12.5 6.5M27.5 6.5L35 7.5" stroke-width="1.75"/></g></svg>
+          <span class="num">If Ethereum moves first · planned</span>
+          <h2>The fork</h2>
+          <p class="gist">An upgrade lets each account choose a hash-based signature. Nothing is switched off: each account moves itself, and until it does, its key is as open as before.</p>
+          <span class="hint">What happens</span>
+        </summary>
+        <ol class="stations">
+          <li><span><b>The upgrade.</b> Hegotá, the upgrade after Glamsterdam, is set to include frame transactions (<span class="nb">EIP-8141</span>): an account decides for itself what counts as its signature, a hash-based one included. Planned; no date is set.</span></li>
+          <li><span><b>Each account moves.</b> The fork adds a new kind of key; it doesn’t take the old one away. An ordinary account can adopt wallet code at its own address (<span class="nb">EIP-8298</span>, a draft), and a Safe changes its owners. ethereum.org expects wallets to handle much of this.</span></li>
+          <li><span><b>The ones that don’t.</b> An account that hasn’t moved keeps signing with its elliptic-curve key, and so does anyone who computes that key. Whether such accounts are ever switched off is undecided: that is the freeze.</span></li>
+        </ol>
+        <p class="ends"><svg class="sig c-clear" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg><span><b>A Safe with hash-based owners is already there.</b> Its owners can switch to the protocol’s own check at the same address, from the same words. Tested with a stand-in for that check.</span></p>
+        <a class="more-link" href="https://ethereum.org/roadmap/hegota/" rel="noopener noreferrer">Hegotá on ethereum.org</a>
+      </details>
+    </div>
+
+    <svg class="track" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true"><path class="r1" d="M250 0C250 42 500 38 500 78V100M750 0C750 42 500 38 500 78"/><path class="r2" d="M250 0C250 42 500 38 500 78V100M750 0C750 42 500 38 500 78"/></svg>
+    <div class="rail" aria-hidden="true"></div>
+
+    <section class="node dest" aria-labelledby="dest-title">
+      <span class="num">Where both lines end</span>
+      <h2 id="dest-title"><svg class="sig c-clear" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1" width="4" height="14" rx="1" fill="currentColor"/></svg>A Safe with hash-based owners</h2>
+      <p>A Safe whose owners sign with hash-based keys, enough of them to meet its threshold on their own. A hash-based signature rests on a hash function alone, so breaking elliptic curves gives nothing to sign with. A Safe can have a single owner: one person, one Safe.</p>
+      <div class="after">
+        <div>
+          <h3>After the freeze</h3>
+          <p>It keeps working. Its owners’ checks don’t use ecRecover, the elliptic-curve check the freeze removes. Tested on Safe v1.4.1 and v1.5.0.</p>
+        </div>
+        <div>
+          <h3>After the fork</h3>
+          <p>It switches over in place. Each owner’s main key moves to the protocol’s key type and names the protocol’s check: same owner address, same 24 words, same place in the Safe. The move ran on Sepolia; no network runs the protocol’s check yet, so a stand-in answered for it in the tests.</p>
+        </div>
+      </div>
+      <div class="who">
+        <p><b>Winterlock builds these owners:</b> an app and a small signing board that make them from 24 words, for Safe as it is.</p>
+        <p class="small">On test networks only, and unaudited. Don’t move funds to them yet.</p>
+      </div>
+    </section>
+  </section>
+
+  <section class="before" aria-labelledby="before-title">
+    <h2 id="before-title">Before either happens</h2>
+    <p class="sub">Three things that help whichever way comes first.</p>
+    <ol class="steps">
+      <li>
+        <span class="num">01</span>
+        <h3>See who can sign for your wallet</h3>
+        <p>The check shows which keys can sign for an address, and which of their public keys are already known. Free; nothing to connect, nothing to sign.</p>
+        <a class="button" href="../check/">Check a wallet</a>
+      </li>
+      <li>
+        <span class="num">02</span>
+        <h3>Know where your recovery phrase is</h3>
+        <p>After a freeze, a proof of the phrase is the only way back for an ordinary account. One made from an imported private key, with no phrase, has none.</p>
+        <a class="button" href="../freeze/#s4">How the queue works</a>
+      </li>
+      <li class="signup" id="updates">
+        <span class="num">03</span>
+        <h3>Hear when there’s somewhere to move</h3>
+        <p>We post when Winterlock’s owners are audited and on Ethereum, and when the fork or the freeze takes a step. Announcements only.</p>
+        <a class="button primary" href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Follow on Telegram</a>
+      </li>
+    </ol>
+    <p class="after-steps">Planning ahead for a treasury or a DAO? <a href="https://cal.com/winterlock/30min" rel="noopener noreferrer">Book a 30-minute call</a>: we help read a result, weigh the options and try a migration on a testnet. Nobody will ask you to move funds.</p>
+  </section>
+
+  <section class="talk" aria-labelledby="talk-title">
+    <h2 id="talk-title">What’s being discussed</h2>
+    <p class="sub">As of 7 December 2026. Nothing here has a fork date.</p>
+    <ul>
+      <li><b>The Ethereum Foundation</b><span>aims to help Ethereum reach post-quantum security before the end of 2027, it said on 2 December: in its own words, a goal, not a confirmed fork date. Its roadmap moves validators to hash-based signatures.</span></li>
+      <li><b>Frame transactions</b><span>(<span class="nb">EIP-8141</span>, by Vitalik Buterin, lightclient and others) are scheduled for Hegotá: the planned way for an account to choose a new kind of signature. On its own, ethereum.org notes, it sets no date for wallets to move.</span></li>
+      <li><b>The freeze</b><span>is a draft, <span class="nb">EIP-8425</span> (Liyi Guo, 27 September), argued over on Ethereum Magicians. Some want no freeze for accounts that never move. For funds nobody moves, the Foundation’s FAQ names the same two choices: do nothing, or freeze.</span></li>
+      <li><b>Keeping an address</b><span>while moving off its key: <span class="nb">EIP-8298</span> (a draft, June) lets an ordinary account adopt wallet code. The key retires for good.</span></li>
+      <li><b>Lost and dormant accounts</b><span>can’t move: nobody holds their keys. Whether they are frozen or left as they are is open. ethereum.org: “The Ethereum community has not yet reached consensus on this.”</span></li>
+    </ul>
+  </section>
+
+  <details class="sources" open>
+    <summary><h2 class="num">What this rests on</h2></summary>
+    <ol>
+      <li>ethereum.org, <a href="https://ethereum.org/roadmap/security/quantum-resistance/" rel="noopener noreferrer">“Quantum resistance”</a>, page updated 23 October 2026. Under “What do users need to do?”: “For now, there is nothing you need to do.” “Wallet software will likely handle this transition for you.” On frame transactions: “The upgrade alone would not make accounts quantum-safe or set a date for wallet migrations.” On dormant accounts: “The Ethereum community has not yet reached consensus on this.”</li>
+      <li>ethereum.org, <a href="https://ethereum.org/roadmap/hegota/" rel="noopener noreferrer">“Hegotá”</a>, page updated 16 October 2026: “In planning”, mainnet “Date not yet confirmed”. Frame transactions are listed under “Scheduled for inclusion”: they “let an account decide for itself what counts as a valid transaction”, and an account “can also choose a signature scheme that a quantum computer could not break.”</li>
+      <li><a href="https://pq.ethereum.org/" rel="noopener noreferrer">pq.ethereum.org</a>, the Ethereum Foundation’s post-quantum site, FAQ: in its 2 December 2026 statement the Foundation “aims to help Ethereum reach post-quantum security before the end of 2027”, “a goal, not a confirmed fork date or a deadline for wallets and applications to finish migrating.” On dormant funds: “Two natural scenarios exist: do nothing, or freeze vulnerable coins.” Validators move to “hash-based signatures (leanXMSS)”.</li>
+      <li><a href="https://eips.ethereum.org/EIPS/eip-8141" rel="noopener noreferrer">EIP-8141, “Frame Transaction”</a>, a draft created 29 January 2026 (Vitalik Buterin, lightclient, Felix Lange, Yoav Weiss and others): proof frames, the <code>HASCLAIM</code> instruction, and a protocol verifier for leanSPHINCS, a hash-based scheme, at a provisional address. The secp256k1 verifier stays alongside it.</li>
+      <li><a href="https://eips.ethereum.org/EIPS/eip-8298" rel="noopener noreferrer">EIP-8298, “SETCODEFROM Code Reuse Instruction”</a>, a draft created 11 June 2026 (Liyi Guo, Ben Adams, Carlos Perez, Nicolas Consigny): an account adopts wallet code through an EIP-7702 delegation and “keeps its address, and with it its balances, approvals and positions”. The adoption can’t be undone, and the account’s key retires.</li>
+      <li><a href="https://eips.ethereum.org/EIPS/eip-8425" rel="noopener noreferrer">EIP-8425, “Quantum Freeze and Account Recovery”</a>, a draft created 27 September 2026 (Liyi Guo), as it stood on 6 December: “Whether to activate this response, when to do so, or whether to choose another course remains a separate decision.” Its <a href="https://ethereum-magicians.org/t/eip-8425-quantum-freeze-and-account-recovery/29770" rel="noopener noreferrer">discussion</a> (41 posts, the latest on 6 December) includes a proposal to exempt accounts that never opt in. Vitalik Buterin’s <a href="https://ethresear.ch/t/how-to-hard-fork-to-save-most-users-funds-in-a-quantum-emergency/18901" rel="noopener noreferrer">2024 post</a> began with a rollback; the draft has none. The freeze’s steps, the queue’s arithmetic and their sources are on <a href="../freeze/">the freeze page</a>.</li>
+      <li>Winterlock’s tests: Safe v1.4.1 and v1.5.0 with hash-based owners and ecRecover removed (<a href="https://github.com/johba37/winterlock.eth/blob/main/contracts/test/integration/SafeWinterlockOwner.t.sol" rel="noopener noreferrer">SafeWinterlockOwner.t.sol</a> and <a href="https://github.com/johba37/winterlock.eth/blob/main/contracts/test/integration/SafeCombinedOwner.t.sol" rel="noopener noreferrer">SafeCombinedOwner.t.sol</a>, “the freeze”). An owner’s main key moved from leanSphincs-f to the protocol’s key type on Sepolia on 6 December 2026, and its switch to the protocol’s check is tested with a stand-in checker (<a href="https://github.com/johba37/winterlock.eth/blob/main/docs/notes/combined-owner.md" rel="noopener noreferrer">the combined owner’s design note</a>).</li>
+      <li>Our estimates: which keys go first after a break.</li>
+    </ol>
+  </details>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Winterlock is an independent community initiative and is not affiliated with Safe, the Safe Ecosystem Foundation or the Ethereum Foundation. This page loads nothing from other servers: no trackers, no external fonts or scripts.</p>
+    <div class="links">
+      <a href="https://github.com/johba37/winterlock.eth" rel="noopener noreferrer">Source</a>
+      <a href="https://pq.ethereum.org" rel="noopener noreferrer">Ethereum PQ roadmap</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>
