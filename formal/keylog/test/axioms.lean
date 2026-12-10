@@ -37,7 +37,7 @@ open Keylog
 
 -- admin operation numbers
 #print axioms board_admin
-#print axioms ops_safe
-#print axioms shown_one
+#print axioms answered_one
+#print axioms kept_one
 #print axioms opsBefore_unsafe
 #print axioms two_unsafe

@@ -85,6 +85,57 @@ or after the append position, and nothing before it changes.
 
 **Admin operation numbers** (`Keylog/Admin.lean`). `formal/owner` assumes the admin key signs at most one operation
 per number. Here a name is an owner and an operation's number (each owner counts its own), and a value the operation.
+There are two roles. The asker keeps the owner's list of operations: the app's `ops` store (`putOp` in
+`app/src/lib/db.ts`, one record per owner and number), used by `PairDevice` in `app/src/screens/setup.tsx`, by
+`app/src/screens/slots.tsx` and by `app/src/screens/admin-move.tsx`. A screen keeps its request unanswered, shows
+it, and keeps the answer with a second `putOp` before it hands the answer to the relayer; an answer `putOp` refuses
+is never used. It plans the first number past the furthest chain's counter that has no answered operation in the
+list (`furthest` in `app/src/lib/admin-chain.ts`), so an unanswered request may be replaced by another under its
+number; `putOp` never replaces an answered record and keeps an answer already there. The run here is the answered
+records: an answer's `putOp` is a check and an append in one transaction, and what is handed on is `out`. The admin
+device signs: the board checks its own log (`Store::record_admin_op`); the admin key in the browser (`adminSign` in
+`app/src/core/ops.ts`) keeps nothing, and what it signs leaves the browser only in a kept answer; the phone
+(`android/`) keeps nothing, and what it signs leaves on its screen. An update a device signs as the new key (issues
+#12 and #13) is the owner's operation under the update's number, like any other: the board records it after an
+ADOPT record and serves that owner only from then on (`device_serves` in `core/src/admin.rs`); the phone signs it
+as any request. The move screen (`app/src/screens/admin-move.tsx`, #14) asks the device for its half first, and has
+the browser's admin key sign the update it keeps: `kept_one` covers the browser key's half.
+- `board_admin`: the board signs at most one operation per number, whatever it is asked, as the new key too.
+- `answered_one`: the `ops` store keeps at most one answered operation per owner and number, and hands on only
+  those, with any number of tabs at once, failed writes and restarts.
+- `kept_one`: so of a device whose signatures leave only in answers one such store kept, at most one operation per
+  number leaves. That is the admin key in the browser, whose seed is in that browser's storage. The phone may sign
+  two requests under one number (one that replaced the other, or two browsers'); the browser keeps one answer.
+- `opsBefore_unsafe`: the store before 2026-12-09 let two tabs both find a number free and both keep their own
+  operation under it.
+- `two_unsafe`: two lists, each kept safely but not shared, keep one number with two operations.
+
+**Fixed on 2026-12-09.** Before, `connect`'s session went on recording after a failed write, and the Python key log
+took a key's first record when it opened a log (`pythonSessionBefore`). `pythonSessionBefore_unsafe` is a run of the
+model, and it matched the code: an `fsync` that fails after its line reached the file leaves the record out of the
+session's memory, the session signs another hash with that key, and after a restart the first record wins, so the
+failed hash is signed too. Each of the two changes alone makes it safe (`pythonSessionBefore_refuses_safe`,
+`pythonSessionBefore_failStops_safe`); the signer now has both.
+
+**The board's flash log** (`Keylog/Flash.lean`). The run model takes a completed write as durable: a restart reads
+everything written, plus whatever failed writes left (`log ++ junk`). On the board the log is an append-only area of
+NOR flash (`hardware/board-signer/logic/src/store/log.rs`) read back by a scan at each start. The model has the scan
+word by word, as `Log::scan` does it (two blank words end the log; an invalid header is skipped a word at a time; a
+valid one with a bad checksum is skipped by its length), for any checksum function. An append that completes leaves
+its record exactly (`Log::append` reads it all back); one that fails, or a power cut during one, may leave anything at
+or after the append position, and nothing before it changes.
+- `restart_finds`: a board that writes nothing after a failed append until the next start finds, at every start,
+  what its last start found, then every record appended since, in order, then whatever the failed write left: the
+  run model's restart. The proof follows the scan through what was found before: a record written at the append
+  position can't turn the header before it valid, since a valid header's second word carries the complement of the
+  mark where a record's first word carries the mark.
+- `goes_on_loses`: a board that goes on after a failed append can lose a record it completed: the flash ignores a
+  header's write, the next record goes after it and reads back, and the next start's scan ends the log at the blank
+  header. The board did go on before 2026-12-09; now `Log::append` stops the log after any failure but `Full` (which
+  writes nothing) until the next start, and the power-cut tests fail a write with the power on to check it.
+
+**Admin operation numbers** (`Keylog/Admin.lean`). `formal/owner` assumes the admin key signs at most one operation
+per number. Here a name is an owner and an operation's number (each owner counts its own), and a value the operation.
 There are two roles. The asker keeps the owner's list of operations and shows a request only once the list holds it:
 the app's `ops` store (`putOp` in `app/src/lib/db.ts`, called by `PairDevice` in `app/src/screens/setup.tsx`, by
 `app/src/screens/slots.tsx` and by `app/src/screens/admin-move.tsx`). Since
@@ -113,7 +164,8 @@ the browser key's half, not the phone's.
 numbers. `putOp` now reads and writes in one readwrite transaction, refuses another operation under a number it holds,
 and keeps an answer already there; `PairDevice` no longer takes another tab's operation for its own. Later the same
 day (issue #27, main ff46c91) the store was keyed by owner and number, so that going back during pairing keeps the
-same operation; `putOp` checks the moved-over records too, so the upgrade frees no number a browser had shown.
+same operation. On 2026-12-10 the planning changed to the first open number, so that an unanswered request below
+later ones no longer leaves a gap, and `putOp` may replace an unanswered record; what it keeps answered is as before.
 
 ## What is not proved
 
