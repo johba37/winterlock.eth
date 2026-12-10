@@ -237,7 +237,8 @@
     if (label && document.activeElement !== label) label.focus({ focusVisible: false });
   });
   document.addEventListener("pointerdown", (e) => {
-    const a = document.activeElement, term = a && a.classList && a.classList.contains("term__label") ? termOf(a) : null;
+    // Focus on the label or on a link in the tip: a tap outside the term hides the tip.
+    const a = document.activeElement, term = termOf(a);
     if (term && !term.contains(e.target)) a.blur();
   });
   document.addEventListener("keydown", (e) => {

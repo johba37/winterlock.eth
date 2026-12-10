@@ -145,7 +145,11 @@
    keyboard or a tap reaches it. The tip shows below it on hover and on focus, above it when there
    is no room below, and the pointer can cross onto it. visuals/kit.js keeps it inside the
    viewport, hides it on Escape, and makes a tap show it and a tap elsewhere hide it.
-   <span class="term"><button type="button" class="term__label" aria-describedby="term-ID">Label</button><span class="term__tip" role="tooltip" id="term-ID">Text</span></span> */
+   <span class="term"><button type="button" class="term__label" aria-describedby="term-ID">Label</button><span class="term__tip" role="tooltip" id="term-ID">Text</span></span>
+   A tip with links: no role="tooltip" (a tooltip holds text only), and the links on one line at
+   its end, in .term__links. The tip stays open while focus is inside it, so Tab goes from the
+   label to its links; hidden, its links can't be reached. Keep it no longer than a text tip.
+   <span class="term__tip" id="term-ID">Text <span class="term__links"><a href="…">One</a> · <a href="…">Two</a></span></span> */
 .term {
   position: relative;
   display: inline-block;
@@ -201,6 +205,20 @@
   white-space: normal;
   visibility: hidden;
   opacity: 0;
+}
+
+.term__links {
+  display: block;
+  margin-top: var(--space-1);
+}
+
+.term__tip a {
+  display: inline-block;
+  padding-block: var(--space-1);
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-thickness: var(--rule-w);
+  text-underline-offset: var(--underline-offset);
 }
 
 /* A bridge over the gap, so the pointer can cross from the label onto the tip. */
