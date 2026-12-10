@@ -9,14 +9,16 @@ provider and a content script ("Dapps" below).
   Security Policy is the web app's (`script-src 'self' 'wasm-unsafe-eval'`). Its only permission is
   `sidePanel`; its content scripts run on https sites and on localhost, top frames only, so Chrome
   says on installing that it can read and change data on those sites. Its `key` fixes the extension's ID while it is loaded unpacked:
-  `ejblmljcmhepodkhfkhjnahbdipehhib`, wherever the folder is, so its storage stays. A store listing
-  gets the store's own ID, and the store doesn't take the `key` field.
+  `ejblmljcmhepodkhfkhjnahbdipehhib`, wherever the folder is, so its storage stays. The store's
+  copy has the store's own ID: its upload leaves the `key` field out.
 - `background.js`: the service worker. The toolbar button opens the side panel, and a page's request
   opens it when it is closed.
 - `inpage.js`, `content.js`: the provider in the page and the script that carries its requests
   ("Dapps" below). The build puts the icon into `inpage.js`.
 - `icons/`: rendered from the brand mark by `scripts/make-icons.mjs extension`.
 - `../scripts/build-extension.mjs`: puts these next to a production build of the app.
+- `store/`: the Chrome Web Store listing (texts, privacy answers, reviewer steps) and its pictures,
+  taken by `../e2e/store-shots.spec.ts` and framed by `../scripts/store-images.mjs`.
 
 ## Build and load
 
@@ -40,7 +42,9 @@ VITE_WALLETCONNECT_PROJECT_ID=… RELAYER_URL=https://… npm run extension:zip 
 ```
 
 `scripts/pack-extension.mjs` packs `dist-extension/` into `winterlock-extension-<version>.zip`,
-one folder inside, to unpack and load as above. The same build gives the same zip on any machine:
+one folder inside, to unpack and load as above. From the same build it writes
+`winterlock-extension-<version>-store.zip`, the Chrome Web Store's upload: the files at the zip's
+root and the manifest without `key` (`store/README.md` has the listing). The same build gives the same zip on any machine:
 the files sorted, stored without compression, one fixed date. It refuses a build with uncommitted
 changes, whose commit wouldn't say what is in it. `RELAYER_URL` is the build's default relayer
 (`src/lib/relayer.ts`) and the project ID is WalletConnect's; both are part of the build, so a
