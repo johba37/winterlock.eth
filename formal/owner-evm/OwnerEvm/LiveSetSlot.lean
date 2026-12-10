@@ -11,7 +11,8 @@ next number and the call's signature, answers the word 1 within `V` gas, succeed
 costs): every execution of it
 ends in the same successful result. With `setSlot_refines` that result is the model's step.
 
-The verifier is an assumption (`AdminRuns`, in the form `Runs` takes): its own liveness theorem discharges it. The
+The verifier is an assumption (`AdminRuns`, in the form `Runs` takes, for a message with no value); deriving it from
+the verifier's own liveness theorem is not done (issue #48). The
 admin verifier's code must not be a delegation designator and its address not a precompile; the call must not be
 static, must carry no value, and must leave the call depth room for one more call.
 
@@ -22,17 +23,6 @@ with the certificate's jump destinations checked (`Jumps`).
 namespace OwnerEvm
 
 open Jaune Blanc Blanc.Lift Blanc.Lift.AdminOwner
-
-/-- The operation `setSlot(slot, verifier, key, signature)` asks for: slot `slot - 1` of the model, emptied when the
-key is 0. -/
-def setOp (sevm : Sevm) : Owner.Op :=
-  .set ⟨(cdw sevm 4 - 1) % 3, Nat.mod_lt _ (by decide)⟩
-    (if cdw sevm 68 = 0 then none else some ⟨cdw sevm 36 % 2 ^ 160, cdw sevm 68⟩)
-
-theorem setOp_eq {sevm : Sevm} (hs : 1 ≤ cdw sevm 4 ∧ cdw sevm 4 ≤ 3) :
-    setOp sevm = .set ⟨cdw sevm 4 - 1, by omega⟩
-      (if cdw sevm 68 = 0 then none else some ⟨cdw sevm 36 % 2 ^ 160, cdw sevm 68⟩) := by
-  simp only [setOp, Nat.mod_eq_of_lt (show cdw sevm 4 - 1 < 3 by omega)]
 
 set_option maxHeartbeats 1000000 in
 /-- The lifted program, from the start of a `setSlot` call that passes the checks, halts. -/

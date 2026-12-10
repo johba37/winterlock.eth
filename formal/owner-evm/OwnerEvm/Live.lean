@@ -8,7 +8,8 @@ import Blanc.ExecDeterminism
 Names for the arguments as the code reads them (`argLen`, `argBytes`), for what copying a signature into memory costs
 (`copyCost`), and for what the theorems need of a key's verifier (`VerifierRuns`, and for admin operations `KeyRuns`
 and `AdminRuns`): called with the key, the digest and the signature, it answers the word 1 and uses exactly `V` gas,
-on every message the owner's call can build (`Runs`). A verifier's own liveness theorem discharges that.
+on every message with no value that the owner's call can build (`Runs`). Deriving that from a verifier's own liveness
+theorem (`WotsEvm.succeeds`, `LsfEvm.succeeds`) is not done (issue #48).
 -/
 
 namespace OwnerEvm

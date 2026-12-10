@@ -22,7 +22,9 @@ model's state (`stateOf`). Then, given `Sound`, one of two things holds:
 
 1. **A step.** Some call `c` of the model leads from the state before to the state after:
    `Owner.step w e (stateOf before) c = some (stateOf after)`. This is the case for `setSlot`, `update` and
-   `enroll`.
+   `enroll`, and for each `c` is the call its arguments name: `setSlot_refines`, `update_refines` and
+   `enroll_refines` give the step for the operation `setOp`, `updateOp` or the call `enrolOf` reads from the
+   calldata, with some signature.
 2. **A query.** No account's storage changed, the output is the call's selector as a word, and some query `q` of
    the model counts in the state before (`Owner.counts w e (stateOf before) q = true`). The query is about the hash
    asked (`asked`: the first argument, or for Safe's older form the keccak256 of the 66 bytes passed), and that
@@ -35,7 +37,9 @@ A call with any other selector does not succeed (`selector_cases`).
 
 ## A correctly signed call succeeds
 
-The converse, liveness, for every call the model accepts. Each theorem takes a call frame that runs these bytes,
+The converse, liveness, for every call that passes the code's checks. Those are stricter than the model: a tree's
+height is at most 40, its first nonce below 2³² and its root's low 8 bytes zero, and the counter stops at 2²⁴ − 1;
+a call the model accepts can still fail on them. Each theorem takes a call frame that runs these bytes,
 entered with an empty stack and empty memory, on Prague, Osaka, BPO1 or BPO2, carrying no ETH and leaving the call
 depth room for one more call, with a call that passes the code's checks on its arguments and enough gas. Then the
 frame ends without error, and every execution of it ends in that same result:
@@ -58,10 +62,10 @@ signature's length is fixed by the tree's height, so `c` is bounded.
 
 The assumptions, besides the checks on the arguments:
 
-- **The called contract answers** (`Runs`): called with the input the owner builds, it returns the expected output
-  (the word 1 for a key's verifier, the tree's root for the one-time verifier, a word that is not zero for the
-  Safe) without error and uses exactly `V` gas. This is the form the verifiers' own liveness theorems
-  (`WotsEvm.succeeds`, `LsfEvm.succeeds`) give; joining them to these is not done.
+- **The called contract answers** (`Runs`): called with the input the owner builds and no ETH, as a STATICCALL
+  calls, it returns the expected output (the word 1 for a key's verifier, the tree's root for the one-time verifier,
+  a word that is not zero for the Safe) without error and uses exactly `V` gas. Deriving that from the verifiers' own
+  liveness theorems (`WotsEvm.succeeds`, `LsfEvm.succeeds`) is not done (issue #48).
 - Its code is not a delegation designator, and its address is not a precompile.
 - `setSlot`, `update` and `enroll` are not static calls; a query may be.
 
@@ -82,7 +86,8 @@ What is in the statement, in `OwnerEvm/Spec.lean`:
     as a 32-bit number;
   - the one-time verifier at `0xE267…e6d2`, called with `computeRoot(params, seed, index, hash, signature)` and a
     signature shorter than 2³² bytes, answers the tree's root → `w.wots` accepts;
-  - a Safe's `signedMessages(hash)` answers a word that is not zero → `e.approved` holds.
+  - the address a signature names as the Safe answers `signedMessages(hash)` with a word that is not zero →
+    `e.approved` holds. Nothing checks that the address is a Safe (`docs/claims.md`, "Known issues").
 
   "Answers" means: called by STATICCALL, it returns that output without error, in a state with the same contract
   code and storage as when the owner's call began (`SameContracts`). The proof never looks inside a verifier;
@@ -120,7 +125,7 @@ All theorems depend only on Lean's three standard axioms (`propext`, `Classical.
 - **Amsterdam (Glamsterdam) is not covered**, so neither is Sepolia's current fork. Blanc's description of
   STATICCALL covers Prague to BPO2.
 - **Liveness rests on the callee's answer.** That the called contract answers (`Runs`) is an assumption here, not
-  joined to the verifiers' own liveness theorems. Gas is a sufficient amount for each call, not the
+  joined to the verifiers' own liveness theorems (issue #48). Gas is a sufficient amount for each call, not the
   least, and nothing is proved about a call with less.
 - The proxy: the ERC-1167 bytes that forward to these, and the creation code that stores the first admin key,
   are outside the proof.

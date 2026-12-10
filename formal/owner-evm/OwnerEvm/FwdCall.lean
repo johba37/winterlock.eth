@@ -12,7 +12,9 @@ window and kept as the return data, every storage word and every account's code 
 the gas less the access charge and `V`.
 
 The callee's behaviour is the premise `hrun`, stated for every message with the callee's code, the call's input as
-its calldata, the call's rules and enough gas: the form a verifier's own liveness theorem gives.
+its calldata, the call's rules, no value and enough gas. A STATICCALL's message carries no value. The one-time
+verifier refuses a call that carries some (`WotsEvm.checks`), and the key verifier's liveness theorem covers only calls
+without (`LsfEvm.succeeds`): asked of every message, value or not, `Runs` could not be met by either.
 -/
 
 namespace OwnerEvm
@@ -25,10 +27,10 @@ theorem accessDelegation_plain {d : Devm} {a : Adr} (h : getDelegatedCodeAddress
   unfold accessDelegation
   simp only [h]
 
-/-- A callee whose code, run on any message with calldata `input`, the call's rules and at least `V` gas, succeeds
-with output `out` and leaves exactly the gas above `V`. -/
+/-- A callee whose code, run on any message with calldata `input`, the call's rules, no value and at least `V` gas,
+succeeds with output `out` and leaves exactly the gas above `V`. -/
 def Runs (sevm : Sevm) (code : ByteArray) (input out : Bytes) (V : Nat) : Prop :=
-  ∀ msg : Msg, msg.code = code → msg.data = input → msg.benv.stat = sevm.benvStat → V ≤ msg.gas →
+  ∀ msg : Msg, msg.code = code → msg.data = input → msg.benv.stat = sevm.benvStat → msg.value = 0 → V ≤ msg.gas →
     ∃ cpost, Nonempty (Exec 0 (initSevm msg) (initDevm msg) (.ok cpost)) ∧ cpost.error = none ∧
       cpost.output = out ∧ cpost.gasLeft = msg.gas - V
 
@@ -71,7 +73,7 @@ theorem staticcall_code_post {g t ii is oi os : B256} {G n V : Nat} {out : Bytes
     show calculateMemoryGasCost (memExtsSize M.size _) - calculateMemoryGasCost M.size = 0
     rw [hn, memExtsSize_two h32 hin hout, Nat.sub_self]
   obtain ⟨cpost, hex, herr, hcout, hcgas⟩ := hrun
-    (staticMsg sevm d0 (mcs + acc) 0 mcs t ii is oi os t.toAdr (d0.state.getCode t.toAdr) false) hcode rfl rfl
+    (staticMsg sevm d0 (mcs + acc) 0 mcs t ii is oi os t.toAdr (d0.state.getCode t.toAdr) false) hcode rfl rfl rfl
     (by show V ≤ mcs; exact hV)
   have hstep := staticcall_child (sevm := sevm) (devm := D) (hfork.callEra false) rfl hext
     (accessDelegation_plain hplain) (by show acc + 0 = acc; rfl) hsplit

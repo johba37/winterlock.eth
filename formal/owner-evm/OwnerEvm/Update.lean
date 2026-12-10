@@ -3,14 +3,19 @@ import OwnerEvm.Call
 /-!
 # `update`
 
-A successful `update(verifier, key, reset, signature, newSignature)` is the model's admin operation `update`: the
-admin key's verifier accepted the operation's digest; the new key is the admin key itself, or its own verifier
-accepted the same digest; words 0 and 1 hold the new key and the counter one higher; a reset empties the slots.
+A successful `update(verifier, key, reset, signature, newSignature)` is the model's admin operation `update` its
+arguments name (`updateOp`): the admin key's verifier accepted the operation's digest; the new key is the admin key
+itself, or its own verifier accepted the same digest; words 0 and 1 hold the new key and the counter one higher; a
+reset empties the slots.
 -/
 
 namespace OwnerEvm
 
 open Jaune Blanc Blanc.Lift Blanc.Lift.AdminOwner
+
+/-- The operation `update(verifier, key, reset, signature, newSignature)` asks for. -/
+def updateOp (sevm : Sevm) : Owner.Op :=
+  .update ⟨cdw sevm 4 % 2 ^ 160, cdw sevm 36⟩ (decide (¬cdw sevm 68 = 0))
 
 /-- The update digest, as the code lays it out in memory. -/
 theorem digest_update_code (owner number ver key c : Nat) :
@@ -60,7 +65,8 @@ set_option maxHeartbeats 1000000 in
 theorem update_refines {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Owner.Env}
     (image : sevm.code = code) (fresh : Exec.FreshEntry sevm pre) (fork : CoveredFork sevm.benvStat.fork)
     (sound : Sound w e sevm pre) (run : Exec 0 sevm pre (.ok post)) (hsel : selector sevm = 0xa272d2cb) :
-    ∃ c, Owner.step w e (stateOf (sto pre sevm.currentTarget)) c = some (stateOf (sto post sevm.currentTarget)) := by
+    ∃ sig newSig, Owner.step w e (stateOf (sto pre sevm.currentTarget)) (.admin (updateOp sevm) sig newSig) =
+      some (stateOf (sto post sevm.currentTarget)) := by
   have hS : ShanghaiOnwards sevm.benvStat.fork := fork.shanghaiOnwards
   obtain ⟨f, hf, srun⟩ := lifted image run
   have hf0 : prog[0]? = some t_0000_c0 := rfl
@@ -197,6 +203,6 @@ theorem update_refines {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Ow
     (ver := cdw sevm 4 % 1461501637330902918203684832716283019655932542976) (key := cdw sevm 36)
     (W := cdw sevm 4 * 2 ^ 96 % 2 ^ 256 / 2 ^ 96 * 2 ^ 96 + sto pre sevm.currentTarget 0 % 16777216 + 1)
     (R := ¬cdw sevm 68 = 0) (by omega) (by norm_num; exact hc36) (by norm_num; omega) (by omega) hσ'
-  exact step_admin hver hnew hstate
+  exact ⟨_, _, step_admin hver hnew hstate⟩
 
 end OwnerEvm
