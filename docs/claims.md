@@ -68,7 +68,8 @@ that verifies for the wrong Safe, chain, nonce or message".)
   Osaka, BPO1 and BPO2. Every call of `isValidSignature` that succeeds, in either of Safe's two forms, changes no
   account's storage. It returns the answer that means valid only for a hash the model counts: some Safe's hash,
   for this chain, of a transaction the model counts as signed for that Safe, or of a message it counts as signed for
-  that Safe or as approved by it. A call of any other function fails (`selector_cases`).
+  that Safe or as approved by the address named as the Safe (its `signedMessages` answered a word that is not zero;
+  see "Known issues"). A call of any other function fails (`selector_cases`).
 - **Proved (model):** in `formal/owner`:
   - `tx_counts`: a transaction that counts was signed by a one-time key of a tree enrolled under the setting the
     slot holds now;
@@ -84,15 +85,16 @@ that verifies for the wrong Safe, chain, nonce or message".)
   - the Safe's tree for the slot has the setting the slot holds;
   - if the slot's key names the proved key verifier, a signature of the tree's enrolment exists that the
     leanSphincs-f specification accepts for that key;
-  - the tree covers the transaction's nonce, and the one-time signature gives the tree's root for that hash by the
-    WOTS specification, with the key that belongs to the nonce;
+  - the tree covers the transaction's nonce, and the one-time signature gives the tree's root, which is not 0, for
+    that hash by the WOTS specification, with the key that belongs to the nonce;
 
   or the hash asked is some Safe's hash of a message, for this chain, and nothing more is joined for messages.
   `Joint.sound` derives `Sound`'s two verifier clauses from `WotsEvm.returns` and `LsfEvm.returns` (with
-  `Joint.StaticAnswered.run`: a call's answer is a run of the callee's code); a Safe's approval is what its
-  `signedMessages` answers (`Joint.env`). `tx_valid` takes as a premise that the owner's state is one the model
-  reaches from a first admin key (`Owner.enrolledBySlot_reachable` and `Owner.tx_counts_enrolled` in `formal/owner`
-  do the rest).
+  `Joint.StaticAnswered.run`: a call's answer is a run of the callee's code); an approval is what the address named
+  as the Safe answers to `signedMessages` (`Joint.env`). `tx_valid` takes as a premise that the owner's state is one
+  the model reaches from a first admin key (`Owner.enrolledBySlot_reachable` and `Owner.tx_counts_enrolled` in
+  `formal/owner` do the rest). The join ends at the slot's key: that only the admin key puts a key in a slot is the
+  model's (claim 5), not joined to the key verifier's specification.
 - **Proved, about the encoding:** `encode_inj` (`formal/owner-evm/OwnerEvm/Encoding.lean`): two different messages
   have different encodings when every field is a word and a slot's new key is not the zero key, and every message
   the code hashes meets both (`fits_set_code` and the other three). So one digest for two different messages would
@@ -114,14 +116,17 @@ that verifies for the wrong Safe, chain, nonce or message".)
     it when the code at `0xE267…e6d2` and at the key verifier's address is the proved bytes, neither address a
     precompile; it says nothing of a key whose verifier is another contract;
   - keccak256 has no collisions;
-  - the specifications are the schemes intended: for the one-time verifier this rests on reading; for the key
-    verifier, also on its agreement with the Rust core on 2,304 cases (`formal/lsf/README.md`, "Tests");
+  - the specifications are the schemes intended: for the one-time verifier this rests on reading, and on its
+    agreement with the Python signer and the earlier deployed verifier on generated cases (`formal/wots/README.md`,
+    "Running it"); for the key verifier, also on its agreement with the Rust core on 2,304 cases
+    (`formal/lsf/README.md`, "Tests"). `./check-proofs.py` reruns both on every push to main (its "spec" check);
   - the code at the addresses is the proved bytes (claim 8).
 - **Not covered:**
   - Amsterdam, which Sepolia runs;
   - the proxy and its creation code;
   - calls over time, since the owner's theorem is about one call (`Joint.tx_valid` takes the owner's history in the
     model as a premise);
+  - the admin key in the joined proof: `Joint.tx_valid` stops at the slot's key;
   - the security of the signature schemes.
 
 ### 2. A one-time key signs one hash, and a Safe nonce gets at most two
@@ -204,7 +209,8 @@ signer signing something it didn't show or didn't compute itself".)
   - `counter_admin` and `Steps.counter_le`: each operation raises the counter by exactly one, and it never falls;
   - `enrol_keeps_keys`: an enrolment, the only call a device's key signs, changes no key.
 - **Proved (bytecode):** `OwnerEvm.refines`: every call of `setSlot`, `update` or `enroll` that succeeds is one step
-  of the model, under claim 1's assumptions and forks.
+  of the model, under claim 1's assumptions and forks; `setSlot_refines`, `update_refines` and `enroll_refines`: it
+  is the step for the operation or tree its arguments name (`setOp`, `updateOp`, `enrolOf`).
 - **Tested:** `AdminOwner.t.sol`: `test_setSlot_refused`, `test_setSlot_number`, `test_update_newKeySigns`,
   `test_update_number`, `test_counterStops` and `test_adminSignatureOnEveryChain`.
 
@@ -267,15 +273,17 @@ owner's number.
     end, using exactly 49,843 + 261·L gas inside the verifier for L levels of Merkle path;
   - `LsfEvm.succeeds`: every call the key verifier's specification accepts, with no ETH and enough gas, succeeds,
     using exactly 96,703 gas inside the verifier.
-- **Proved (bytecode), for the owner, on Prague, Osaka, BPO1 and BPO2:** a call that the model accepts succeeds
-  with enough gas, and every execution of it ends in that same result: `setSlot_succeeds`, `update_succeeds`,
+- **Proved (bytecode), for the owner, on Prague, Osaka, BPO1 and BPO2:** a call that passes the code's checks
+  succeeds with enough gas, and every execution of it ends in that same result. The checks are stricter than the
+  model's: a tree's height is at most 40, its first nonce below 2³² and its root's low 8 bytes zero, and the counter
+  stops at 2²⁴ − 1. The theorems: `setSlot_succeeds`, `update_succeeds`,
   `enroll_succeeds`, and for `isValidSignature`, in both forms, `query_message_succeeds`, `query_approved_succeeds`
   and `query_tx_succeeds` (`formal/owner-evm`, "A correctly signed call succeeds"). The gas that suffices is a fixed
   part between 35,000 and 205,000, plus what copying the signatures costs, plus the gas each called contract uses and
   1/63 of it.
-  The assumption: each called contract (a verifier, or the Safe for an on-chain approval) answers as expected and
-  uses exactly that gas (`Runs`). That is the form `WotsEvm.succeeds` and `LsfEvm.succeeds` give, but the two are
-  not joined to these yet. The call carries no ETH, and
+  The assumption: each called contract (a verifier, or the Safe for an on-chain approval), called with no ETH as a
+  STATICCALL calls, answers as expected and uses exactly that gas (`Runs`). Deriving that from `WotsEvm.succeeds`
+  and `LsfEvm.succeeds` is not done yet (#48). The call carries no ETH, and
   `setSlot`, `update` and `enroll` are not static calls.
 - **Tested:**
   - `AdminOwner.t.sol` (`test_example`);
@@ -326,7 +334,8 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 
 | Gap | Where |
 |---|---|
-| The verifiers' liveness theorems are not joined to the owner's: `Runs` is an assumption | claim 7 |
+| The verifiers' liveness theorems are not joined to the owner's: `Runs` is an assumption | claim 7; [#48](https://github.com/winterlock-eth/winterlock/issues/48) |
+| The admin key in the joined proof: `Joint.tx_valid` stops at the slot's key, and the admin key's part is the model's | claims 1 and 5 |
 | Safe messages in the joined proof: `Joint.tx_valid` says only that the hash is a Safe message's hash, because the owner does not bound a message signature's length and the key verifier's proof covers calls shorter than 2⁶⁴ bytes (#45 has the contract change that would close it) | claim 1, `formal/joint/README.md` |
 | Amsterdam: the owner's proof covers Prague to BPO2, and Sepolia runs Amsterdam | waits for Blanc to cover Amsterdam |
 | The ERC-1167 proxy and its creation code: tested, not proved | `AdminOwner.t.sol` |
@@ -354,6 +363,12 @@ Already found:
   claim 6, "Not covered"), main a1b450a.
 - Fixed: [#27](https://github.com/winterlock-eth/winterlock/issues/27) (going back during pairing left an operation
   that was never answered, and joining stopped there), main ff46c91.
+- The owner doesn't check that the address an on-chain approval names is a Safe: it asks that address's
+  `signedMessages(hash)` and takes any answer of 32 bytes that are not zero. The SHA-256 and RIPEMD-160 precompiles
+  (addresses 2 and 3) give such an answer for practically every input, so the owner answers "valid", with no
+  signature, for Safe's message hash of any message with address 2 as the Safe. A Safe never asks about such a hash:
+  Safe's hash names the Safe's own address. It matters only to a contract that asks the owner about a hash that
+  someone else picks.
 - The one-time verifier's notes in `formal/wots/README.md`:
   - bits 24..31 of the parameter word are not read;
   - there is no bound on the path length (AdminOwner caps it at 40);
@@ -362,8 +377,10 @@ Already found:
 ## Checking it
 
 - **The proofs, the bytes and the deployed code:** `./check-proofs.py` builds each project under `formal/`, checks
-  that its main theorems use Lean's three standard axioms at most (no `sorry`), runs the owner's vector check, and
-  checks the bytes and the code on Sepolia (claim 8). It prints a pass or a fail for each check; CI runs it on every
+  that its main theorems use Lean's three standard axioms at most (no `sorry`), runs the owner's vector check, runs
+  both specifications on generated cases (the Rust core's for the key verifier, through both its contracts too;
+  the Python signer's and the earlier deployed verifier's for the one-time verifier), and checks the bytes and the
+  code on Sepolia (claim 8). It prints a pass or a fail for each check; CI runs it on every
   push to main. Each folder's README under `formal/` says how to build that project alone.
 - **The tests:**
   - `forge test` in `contracts/`;
