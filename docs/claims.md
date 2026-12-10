@@ -66,9 +66,9 @@ that verifies for the wrong Safe, chain, nonce or message".)
 
 - **Proved (bytecode):** `OwnerEvm.refines` (`formal/owner-evm`), for AdminOwner's 2,767 bytes, under Prague,
   Osaka, BPO1 and BPO2. Every call of `isValidSignature` that succeeds, in either of Safe's two forms, changes no
-  account's storage. It returns the answer that means valid only for a hash the model counts: Safe's own hash, for
-  this chain and a Safe, of a transaction the model counts as signed for that Safe, or of a message it counts as
-  signed for that Safe or as approved by it. A call of any other function fails (`selector_cases`).
+  account's storage. It returns the answer that means valid only for a hash the model counts: some Safe's hash,
+  for this chain, of a transaction the model counts as signed for that Safe, or of a message it counts as signed for
+  that Safe or as approved by it. A call of any other function fails (`selector_cases`).
 - **Proved (model):** in `formal/owner`:
   - `tx_counts`: a transaction that counts was signed by a one-time key of a tree enrolled under the setting the
     slot holds now;
@@ -80,18 +80,19 @@ that verifies for the wrong Safe, chain, nonce or message".)
     specification gives.
   - `LsfEvm.returns` (`formal/lsf-evm`): no call to the key verifier succeeds unless the specification accepts it.
 - **Proved (bytecode), joined:** `Joint.tx_valid` (`formal/joint`), on the same forks. When the owner answers that a
-  signature is valid, either the hash asked is Safe's hash of a transaction of a Safe, and
+  signature is valid, either the hash asked is some Safe's hash of a transaction, for this chain, and
   - the Safe's tree for the slot has the setting the slot holds;
   - if the slot's key names the proved key verifier, a signature of the tree's enrolment exists that the
     leanSphincs-f specification accepts for that key;
   - the tree covers the transaction's nonce, and the one-time signature gives the tree's root for that hash by the
     WOTS specification, with the key that belongs to the nonce;
 
-  or the hash asked is Safe's hash of a message, and nothing more is joined for messages. `Joint.sound` derives
-  `Sound`'s two verifier clauses from `WotsEvm.returns` and `LsfEvm.returns` (with `Joint.StaticAnswered.run`: a
-  call's answer is a run of the callee's code); a Safe's approval is what its `signedMessages` answers
-  (`Joint.env`). `tx_valid` takes as a premise that the owner's state is one the model reaches from a first admin
-  key (`Owner.enrolledBySlot_reachable` and `Owner.tx_counts_enrolled` in `formal/owner` do the rest).
+  or the hash asked is some Safe's hash of a message, for this chain, and nothing more is joined for messages.
+  `Joint.sound` derives `Sound`'s two verifier clauses from `WotsEvm.returns` and `LsfEvm.returns` (with
+  `Joint.StaticAnswered.run`: a call's answer is a run of the callee's code); a Safe's approval is what its
+  `signedMessages` answers (`Joint.env`). `tx_valid` takes as a premise that the owner's state is one the model
+  reaches from a first admin key (`Owner.enrolledBySlot_reachable` and `Owner.tx_counts_enrolled` in `formal/owner`
+  do the rest).
 - **Proved, about the encoding:** `encode_inj` (`formal/owner-evm/OwnerEvm/Encoding.lean`): two different messages
   have different encodings when every field is a word and a slot's new key is not the zero key, and every message
   the code hashes meets both (`fits_set_code` and the other three). So one digest for two different messages would
@@ -322,7 +323,7 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 | Gap | Where |
 |---|---|
 | The verifiers' liveness theorems are not joined to the owner's: `Runs` is an assumption | claim 7 |
-| Safe messages in the joined proof: `Joint.tx_valid` says only that the hash is a Safe message's hash, because the signature is not tied to the call's calldata (the owner passes its length as a whole word) | claim 1, `formal/joint/README.md` |
+| Safe messages in the joined proof: `Joint.tx_valid` says only that the hash is a Safe message's hash, because the owner does not bound a message signature's length and the key verifier's proof covers calls shorter than 2⁶⁴ bytes (#45 has the contract change that would close it) | claim 1, `formal/joint/README.md` |
 | Amsterdam: the owner's proof covers Prague to BPO2, and Sepolia runs Amsterdam | waits for Blanc to cover Amsterdam |
 | The ERC-1167 proxy and its creation code: tested, not proved | `AdminOwner.t.sol` |
 | Calls over time: the owner's theorem is about one call | `formal/owner-evm/README.md`, "What is not proved" |
