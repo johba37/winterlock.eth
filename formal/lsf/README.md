@@ -40,6 +40,9 @@ Run on 8 December 2026: the specification agrees with the core on all 2,304 case
 the 10 signatures of the contracts' fixtures (`contracts/test/fixtures/leansphincs-f-keccak-kat.json`, made by the
 upstream signer, and `leansphincs-f-core.json`).
 
+CI reruns both on every push to main: `check-proofs.py` generates the cases and runs `lsf-test` on them (its spec
+check), and the contracts' job in `.github/workflows/tests.yml` generates them before `forge test`.
+
 The same file drives the contracts' test (`contracts/test/LeanSphincsFVerifier.t.sol`, `test_rustCoreCases`, skipped
-when the file is absent): `LeanSphincsFVerifier` and
+when the file is absent, except where `LSF_CASES_REQUIRED` is set, as CI sets it): `LeanSphincsFVerifier` and
 the adapter in front of `LeanSphincsFAsm` both give the core's verdict on all 2,304.

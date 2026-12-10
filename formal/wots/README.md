@@ -124,6 +124,8 @@ python test/gen_cases.py 6 1 > test/cases.json
 .lake/build/bin/wots-test test/cases.json
 ```
 
+`check-proofs.py` runs the differential test on every push to main (its spec check).
+
 ## A prototype for a smaller proof: `WotsVerifierD6`
 
 `contracts/src/WotsVerifierD6.sol` is a second verifier: `SharedWotsVerifier.computeRoot` for parameter set D6 only.
