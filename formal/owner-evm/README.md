@@ -27,8 +27,9 @@ model's state (`stateOf`). Then, given `Sound`, one of two things holds:
    the model counts in the state before (`Owner.counts w e (stateOf before) q = true`). The query is about the hash
    asked (`asked`: the first argument, or for Safe's older form the keccak256 of the 66 bytes passed), and that
    hash is Safe's EIP-712 hash, on this chain and for the query's Safe, of a transaction with the query's nonce or
-   of a message (`About`). The query's Safe is the one its signature names; who calls is not part of the
-   statement. This is the case for both forms of `isValidSignature`.
+   of a message (`About`). The code reads the Safe from the signature, but the statement only says that some
+   query counts, for some Safe; who calls is not part of the statement either. This is the case for both forms of
+   `isValidSignature`.
 
 A call with any other selector does not succeed (`selector_cases`).
 

@@ -67,8 +67,8 @@ that verifies for the wrong Safe, chain, nonce or message".)
 - **Proved (bytecode):** `OwnerEvm.refines` (`formal/owner-evm`), for AdminOwner's 2,767 bytes, under Prague,
   Osaka, BPO1 and BPO2. Every call of `isValidSignature` that succeeds, in either of Safe's two forms, changes no
   account's storage. It returns the answer that means valid only for a hash the model counts: Safe's own hash, for
-  this chain and the Safe the signature names, of a transaction the model counts as signed, or of a message it
-  counts as signed or as approved by that Safe. A call of any other function fails (`selector_cases`).
+  this chain and a Safe, of a transaction the model counts as signed for that Safe, or of a message it counts as
+  signed for that Safe or as approved by it. A call of any other function fails (`selector_cases`).
 - **Proved (model):** in `formal/owner`:
   - `tx_counts`: a transaction that counts was signed by a one-time key of a tree enrolled under the setting the
     slot holds now;
@@ -80,10 +80,10 @@ that verifies for the wrong Safe, chain, nonce or message".)
     specification gives.
   - `LsfEvm.returns` (`formal/lsf-evm`): no call to the key verifier succeeds unless the specification accepts it.
 - **Proved (bytecode), joined:** `Joint.tx_valid` (`formal/joint`), on the same forks. When the owner answers that a
-  signature is valid, either the hash asked is Safe's hash of a transaction, and
+  signature is valid, either the hash asked is Safe's hash of a transaction of a Safe, and
   - the Safe's tree for the slot has the setting the slot holds;
-  - if the slot's key names the proved key verifier, that key signed the tree's enrolment, by the leanSphincs-f
-    specification;
+  - if the slot's key names the proved key verifier, a signature of the tree's enrolment exists that the
+    leanSphincs-f specification accepts for that key;
   - the tree covers the transaction's nonce, and the one-time signature gives the tree's root for that hash by the
     WOTS specification, with the key that belongs to the nonce;
 
