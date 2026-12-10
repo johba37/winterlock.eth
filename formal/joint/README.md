@@ -18,9 +18,12 @@ and states the result as one theorem (issue #22).
 
 The world (`Joint.world lsf`) is the one the two verifiers' bytes define:
 
-- a key whose verifier is the address `lsf` signed exactly what the leanSphincs-f specification
-  (`LeanSphincsF.verifyCall`) accepts, in the call the owner makes: key | digest | signature;
-- a one-time key signed exactly what the WOTS specification (`Wots.sharedComputeRoot`) gives the tree's root for.
+- for a key whose verifier is the address `lsf`, a signature verifies (`World.verify`) exactly when the leanSphincs-f
+  specification (`LeanSphincsF.verifyCall`) accepts it, in the call the owner makes: key | digest | signature;
+  except a Safe message's signature of 2⁶⁴ − 64 bytes or more, which the world counts without the specification
+  (see "What it leaves out");
+- a one-time signature verifies (`World.wots`) exactly when the WOTS specification (`Wots.sharedComputeRoot`) gives
+  the tree's root for it.
 
 It says nothing of a key whose verifier is another contract. Safe approvals (`Joint.env`) are what the Safe's
 `signedMessages(hash)` answers in the state the call starts in.
@@ -30,12 +33,17 @@ storage and returns the answer that means valid. Either the hash asked is Safe's
 transaction of some Safe with some nonce, and then
 
 - slot `i` holds a key, and the Safe's tree for that slot has the setting the slot holds;
-- if the key's verifier is `lsf`, the key signed the tree's enrolment (its root, height and first nonce, for this
-  chain, owner, Safe, slot and setting) by the leanSphincs-f specification (`Joint.KeySigned`);
+- if the key's verifier is `lsf`, a signature of the tree's enrolment (its root, height and first nonce, for this
+  chain, owner, Safe, slot and setting) exists that the leanSphincs-f specification accepts for the key
+  (`Joint.KeySigned`);
 - the tree covers the nonce, and the one-time signature gives the tree's root for the hash asked, by the WOTS
   specification, with the key that belongs to the nonce and the tree's seed (`Joint.OneTimeSigned`);
 
-or the hash asked is Safe's hash of a message.
+or the hash asked is some Safe's hash of a message, on this chain.
+
+"Signed", in `KeySigned` and `OneTimeSigned`, means a signature that the specification accepts. That only a key's
+holder can make one is the schemes' security, which nothing here proves; it also needs each one-time key to sign
+once.
 
 ## What it assumes
 
@@ -53,9 +61,12 @@ or the hash asked is Safe's hash of a message.
 
 - **Safe messages.** For a Safe message, `tx_valid` says only that the hash asked is Safe's hash of a message. The
   owner passes a message signature's length as a whole word, while the key verifier's theorem covers calls shorter
-  than 2⁶⁴ bytes; so the world says nothing of a message signature of 2⁶⁴ − 64 bytes or more, and tying the
-  signature in the model to the call's calldata is not done. Every other signature the owner passes to a key
-  verifier is shorter than 2³² bytes (`OwnerEvm.ShortSig`), and the one-time signature too.
+  than 2⁶⁴ bytes; so the world says nothing of a message signature of 2⁶⁴ − 64 bytes or more. That length is the
+  only obstacle: the model counts a message only when the world verifies the slot key's signature of it
+  (`Owner.messageCounts`), as for an enrolment. Every
+  other signature the owner passes to a key verifier is shorter than 2³² bytes (`OwnerEvm.ShortSig`), and the
+  one-time signature too. Issue #45 has the contract change that would let the proof cover messages: cutting the
+  length to 32 bits, as the other paths do.
 - **Liveness.** That a correctly signed call succeeds (`OwnerEvm.setSlot_succeeds` and the others) still assumes the
   verifiers' answers and gas (`OwnerEvm.Runs`); joining `WotsEvm.succeeds` and `LsfEvm.succeeds` to them is not done.
 - **Amsterdam**, which Sepolia runs, as for the owner's proof.
