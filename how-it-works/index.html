@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>How it works · Winterlock</title>
+  <meta name="description" content="How Winterlock gives a Safe hash-based owners: what a signature reveals, how owners are swapped in place, who signs what, and what it costs. A research prototype, unaudited, on Sepolia only.">
+  <meta property="og:title" content="How Winterlock works">
+  <meta property="og:description" content="Same Safe, same address, same threshold: only the owners change, to owners whose signatures rest on hash functions alone.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="../design/tokens.css">
+  <link rel="stylesheet" href="../design/base.css">
+  <link rel="stylesheet" href="../design/components.css">
+  <style>
+    /* Page-local layout. Tokens only. */
+    .how-text {
+      max-width: var(--measure);
+    }
+
+    /* B-V-20 and B-V-23 set their own height once mounted; this holds the space until then. */
+    .how-reveal {
+      min-height: var(--space-10);
+      height: calc(var(--space-10) * 3.5);
+    }
+
+    .how-sizes {
+      min-height: var(--space-10);
+      height: calc(var(--space-10) * 4);
+    }
+
+    .how-steps {
+      display: grid;
+      gap: var(--space-4);
+      max-width: var(--measure);
+      padding-inline-start: var(--space-6);
+    }
+
+    .how-steps li::marker {
+      font-weight: var(--weight-semibold);
+      color: var(--text-amber);
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap site-header__inner">
+      <a class="brand" href="../">
+        <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/>
+          <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/>
+        </svg>
+        <span>Winterlock</span>
+      </a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="../how-it-works/" aria-current="page">How it works</a>
+        <a href="../compare/">Compare</a>
+        <a href="../check/">Check</a>
+        <a href="../freeze-or-fork/">Freeze or fork</a>
+        <a href="../proof/">Proof</a>
+      </nav>
+      <div class="site-header__actions">
+        <a class="btn btn--primary" href="../extension/">Get the extension</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="stratum stratum--snow stratum--flush stratum--grain" aria-labelledby="h-title">
+      <div class="wrap stack">
+        <p class="t-label">How it works</p>
+        <h1 id="h-title" class="t-display">Same Safe, new owners</h1>
+        <p class="t-lead">Winterlock gives a Safe owners whose signatures rest on hash functions alone. The Safe keeps its address, its signers and its threshold, and Safe’s app and Transaction Service keep working: only the owners change.</p>
+        <p class="t-small t-muted">Research prototype: unaudited, on Sepolia only.</p>
+      </div>
+    </section>
+
+    <!-- 1. What a signature reveals -->
+    <section id="reveal" class="stratum stratum--sky stratum--grain" aria-labelledby="h-reveal">
+      <div class="wrap stack stack--lg">
+        <div class="stack stack--sm">
+          <h2 id="h-reveal">What a signature reveals</h2>
+          <p class="t-lead">An ordinary account’s address is a hash of its public key. Its first signature reveals the key itself.</p>
+        </div>
+        <div class="stack stack--sm">
+          <div class="visual how-reveal" data-v="B-V-20"></div>
+          <p class="t-small t-muted">Transaction by transaction. Among the Winterlock owner’s keys, dots are keys not used yet, the amber mark is the key signing now, and crosses are retired keys. The address, root and key are samples.</p>
+        </div>
+        <div class="columns">
+          <div class="stack stack--sm">
+            <h3>An ordinary account</h3>
+            <p><span class="state-mark state-mark--danger"><span class="state-mark__bar" aria-hidden="true"></span>Public key known from its first signature on</span></p>
+            <p class="how-text">Before its first signature, the chain holds only the account’s address, a hash of its public key. From that first signature on, the public key itself is out: anyone can recover it from a signature, and each transaction the account sends puts one on the chain. The account signs every transaction with that same key. So anyone who could derive private keys from public keys, as they could if elliptic curves broke, could take the account.</p>
+          </div>
+          <div class="stack stack--sm">
+            <h3>A Winterlock owner</h3>
+            <p><span class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>A fresh one-time key for each transaction</span></p>
+            <p class="how-text">Each transaction is signed with a one-time key (WOTS), used once and then retired. The next transaction uses a fresh key from a tree that was certified in advance. A signature reveals only the key it used, never the keys still to come, and it rests on a hash function, keccak, alone.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. Owners change, the Safe stays -->
+    <section id="owners" class="stratum stratum--snow" aria-labelledby="h-owners">
+      <div class="wrap stack stack--lg">
+        <div class="stack stack--sm">
+          <h2 id="h-owners">Owners change, the Safe stays</h2>
+          <p class="t-lead">A Safe moves to Winterlock in place. Its address, balances, signers and threshold stay as they are, and nothing is transferred.</p>
+        </div>
+        <ol class="how-steps">
+          <li>Each signer gets a Winterlock owner: a small contract that checks their hash-based signatures. The Safe asks it whether a signature is valid (ERC-1271), as it asks any contract owner, and still counts k of n itself.</li>
+          <li>The Safe swaps each signer’s old key for their Winterlock owner with Safe’s own <code>swapOwner</code>, one owner at a time. Each swap is an ordinary Safe transaction, approved by the threshold as before.</li>
+          <li>Safe’s code is unchanged. Its contracts, its Transaction Service and its app work as they are, and owners propose and confirm through Safe’s Transaction Service, as with ordinary keys.</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- 3. Who signs what -->
+    <section id="signers" class="stratum stratum--snow" aria-labelledby="h-signers">
+      <div class="wrap stack stack--lg">
+        <div class="stack stack--sm">
+          <h2 id="h-signers">Who signs what</h2>
+          <p class="t-lead">Two jobs, kept apart: one key signs the Safe’s transactions, another only manages keys.</p>
+        </div>
+        <div class="columns">
+          <div class="stack stack--sm">
+            <h3>The browser extension signs transactions</h3>
+            <p class="how-text">The extension signs the Safe’s transactions with one-time keys from a tree of 1,024 keys: two for each of the Safe’s next 512 nonces, so a transaction can be replaced or cancelled. The browser’s device key, made from the browser’s own random seed, certifies the tree. The extension records each key in a log before the signature leaves the browser.</p>
+          </div>
+          <div class="stack stack--sm">
+            <h3>The admin key only manages keys</h3>
+            <p class="how-text">The admin key comes from your 12 words. It lives on an old Android phone kept offline, on the Winterlock USB board or, to try Winterlock, in the browser. It manages the owner’s three device slots, putting a device’s key in or taking it out, and it can replace itself. It never signs a Safe transaction.</p>
+            <p class="how-text">If a browser is lost, the admin key can empty its slot, and every tree that browser’s key certified stops counting.</p>
+          </div>
+        </div>
+        <div class="note">
+          <p class="note__title">Who pays the gas</p>
+          <p>A Safe whose owners are all hash-based has no ordinary key to pay gas with, so a relayer sends its transactions. The Safe pays it back through Safe’s own gas refund, in USDC or ETH.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- 4. Size and cost -->
+    <section id="size" class="stratum stratum--snow" aria-labelledby="h-size">
+      <div class="wrap stack stack--lg">
+        <div class="stack stack--sm">
+          <h2 id="h-size">Size and cost</h2>
+          <p class="t-lead">Hash-based signatures are larger than ECDSA signatures, and cost more gas to check.</p>
+        </div>
+        <div class="stack stack--sm">
+          <div class="visual how-sizes" data-v="B-V-23"></div>
+          <p class="how-text">To scale: an ECDSA signature is 65 bytes. A Winterlock transaction signature is 1,832 bytes, at the extension’s tree height of 10. The admin key’s and device keys’ signatures (leanSphincs-f) are 4,660 bytes. The Ethereum Foundation’s leanSPHINCS signature is 5,646 bytes, by <a href="https://github.com/ethereum/lean-sphincs">the Foundation’s own figure</a>, read on 10 December 2026.</p>
+          <p class="how-text">Safe’s Transaction Service, where owners collect each other’s signatures, stores a signature of at most 5,000 bytes (<a href="https://github.com/safe-global/safe-transaction-service/blob/main/safe_transaction_service/utils/constants.py"><code>SIGNATURE_LENGTH</code></a>, checked on 10 December 2026). That is the service’s limit, which Safe runs and can change, not a limit of Safe’s contracts. A Winterlock transaction signature is under it; a 5,646-byte leanSPHINCS signature is over it.</p>
+        </div>
+        <div class="columns">
+          <div class="note note--protected">
+            <p class="note__title">About 71,000 gas</p>
+            <p>to check one Winterlock owner’s transaction signature.</p>
+          </div>
+          <div class="note">
+            <p class="note__title">About 6,000 gas</p>
+            <p>to check an ECDSA owner’s signature.</p>
+          </div>
+        </div>
+        <p class="t-small t-muted">At the extension’s tree height of 10, measured in <a href="https://github.com/winterlock-eth/winterlock/blob/main/contracts/test/integration/SafeRefundGas.t.sol">the contracts’ tests</a>.</p>
+      </div>
+    </section>
+
+    <div class="breaker breaker--grain" data-v="V-31"></div>
+
+    <!-- 5. Status and proof -->
+    <section id="status" class="stratum stratum--snow" aria-labelledby="h-status">
+      <div class="wrap stack stack--lg">
+        <h2 id="h-status">Status and proof</h2>
+        <div class="note">
+          <p class="note__title">Research prototype</p>
+          <p>Winterlock is unaudited and runs on Sepolia only. Don’t move real funds into it yet.</p>
+        </div>
+        <p class="how-text">7 of 8 pieces of its core have a machine-checked proof in Lean. The proof page says what each one proves and what it assumes. Every claim, with the proof or test behind it, is listed in the repository.</p>
+        <div class="cluster">
+          <a class="btn btn--secondary" href="../proof/">See the proofs</a>
+          <a class="btn btn--quiet" href="https://github.com/winterlock-eth/winterlock/blob/main/docs/claims.md">Read the claims on GitHub</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="page-end stratum--dusk" data-v="V-17"></div>
+
+  <footer class="stratum stratum--conifer stratum--grain site-footer">
+    <div class="wrap">
+      <div class="site-footer__grid">
+        <div class="stack stack--sm">
+          <a class="brand" href="../">
+            <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+              <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/>
+              <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/>
+            </svg>
+            <span>Winterlock</span>
+          </a>
+          <p class="t-small t-muted">Research prototype: unaudited, on Sepolia only.</p>
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
+          <a href="../board/">Board firmware</a>
+          <a href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Telegram</a>
+          <a href="https://github.com/winterlock-eth/winterlock/blob/main/SECURITY.md" rel="noopener noreferrer">Security policy</a>
+          <a href="https://pq.ethereum.org" rel="noopener noreferrer">Source: Ethereum PQ roadmap</a>
+        </nav>
+      </div>
+      <div class="site-footer__base">
+        <p class="t-small t-muted">Winterlock is an independent community initiative and is not affiliated with Safe or the Safe Ecosystem Foundation. This page loads nothing from other servers: no trackers, no external fonts or scripts.</p>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../design/visuals/kit.js"></script>
+  <script src="../design/visuals/snowfield.js"></script>
+  <script src="../design/visuals/mountain.js"></script>
+  <script src="how.js"></script>
+  <script src="sizes.js"></script>
+</body>
+</html>

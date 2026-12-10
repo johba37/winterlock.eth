@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 # Assembles the landing site as it is published at winterlock.eth:
 #   index.html, fonts/, img/   the landing page
+#   design/                    the design system the pages load (Alpenglow, a copy of the private
+#                              repository's), without its README.md and its reference page index.html
 #   check/                     the exposure check (exposure/), built
+#   how-it-works/              how Winterlock works, step by step
+#   compare/                   how Winterlock compares with other post-quantum options
 #   freeze/                    the freeze, a scenario page
 #   freeze-or-fork/            freeze or fork: both scenarios and where they end, for users
 #   proof/                     proofs: which parts of the core are proved in Lean
@@ -26,7 +30,11 @@ fi
 mkdir -p "$out"
 cp "$here/index.html" "$out/"
 cp -r "$here/fonts" "$out/fonts"
+cp -r "$here/design" "$out/design"
+rm -f "$out/design/README.md"
 cp -r "$here/img" "$out/img"
+cp -r "$here/how-it-works" "$out/how-it-works"
+cp -r "$here/compare" "$out/compare"
 cp -r "$here/freeze" "$out/freeze"
 cp -r "$here/freeze-or-fork" "$out/freeze-or-fork"
 cp -r "$here/proof" "$out/proof"

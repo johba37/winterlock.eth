@@ -1,0 +1,507 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Compare · Winterlock</title>
+  <meta name="description" content="Post-quantum wallets, signers and accounts for Ethereum, side by side: how each treats your Safe, its signature, its own gas figure, Safe's app and its status, with sources. Last checked 10 December 2026.">
+  <meta property="og:title" content="How Winterlock compares">
+  <meta property="og:description" content="Post-quantum wallets, signers and accounts for Ethereum, each described from its own pages and figures, with sources.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="../design/tokens.css">
+  <link rel="stylesheet" href="../design/base.css">
+  <link rel="stylesheet" href="../design/components.css">
+  <style>
+    /* Page-local layout. Tokens only. */
+    .cmp-text {
+      max-width: var(--measure);
+    }
+
+    /* Eight columns: wide enough to read on a desktop; narrower screens scroll inside .table-wrap,
+       with the first column kept in view. */
+    .cmp-table {
+      min-width: calc(var(--table-min) * 1.75);
+    }
+
+    /* State chips: a glyph and a word, so a state never rests on colour alone. Amber with a
+       check: yes. Violet with a half mark: partly, announced or in progress. Ink with a cross:
+       no. Dashed: not published, which is not the same as no. */
+    .cmp-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-1);
+      max-width: 100%;
+      padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
+      border: var(--rule-w) solid;
+      border-radius: var(--radius);
+      font-size: var(--text-small);
+      font-weight: var(--weight-semibold);
+      line-height: var(--leading-tight);
+    }
+
+    .cmp-chip__glyph {
+      flex: none;
+      width: var(--space-4);
+      height: var(--space-4);
+    }
+
+    .cmp-chip--yes {
+      background: var(--state-amber);
+      border-color: var(--state-amber);
+      color: var(--state-amber-ink);
+    }
+
+    .cmp-chip--part {
+      border-color: var(--state-violet);
+      color: var(--text-violet);
+    }
+
+    .cmp-chip--no {
+      border-color: var(--text-main);
+      color: var(--text-main);
+    }
+
+    .cmp-chip--unknown {
+      border-style: dashed;
+      border-color: var(--text-muted);
+      color: var(--text-muted);
+    }
+
+    /* Figures: one bar per row on a scale shared down the column, whose end is the column's
+       largest figure, so a shorter bar is a smaller figure. --n is the row's figure. */
+    .cmp-bar {
+      display: block;
+      height: var(--space-2);
+      margin-block: var(--space-1) var(--space-2);
+      border-bottom: var(--rule-w) solid var(--rule);
+    }
+
+    .cmp-bar::before {
+      content: "";
+      display: block;
+      width: calc(var(--n) / var(--max) * 100%);
+      height: 100%;
+      background: var(--text-main);
+    }
+
+    .cmp-bar--size {
+      --max: 41824; /* bytes: ZKNox, with its key */
+    }
+
+    .cmp-bar--gas {
+      --max: 4949950; /* gas: ZKNox, two post-quantum signers */
+    }
+
+    .cmp-figure {
+      display: block;
+      font-weight: var(--weight-semibold);
+    }
+
+    .cmp-detail {
+      display: block;
+      margin-top: var(--space-2);
+      font-size: var(--text-small);
+      line-height: var(--leading-small);
+      color: var(--text-muted);
+    }
+
+    .cmp-detail:first-child {
+      margin-top: 0;
+    }
+
+    /* The key: the four chips, the bar and the dash, in a row that wraps. */
+    .cmp-legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-3) var(--space-6);
+      padding: 0;
+      list-style: none;
+      font-size: var(--text-small);
+      line-height: var(--leading-small);
+    }
+
+    .cmp-legend li {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-2);
+    }
+
+    .cmp-legend .cmp-bar {
+      width: var(--space-9);
+      margin: 0;
+    }
+
+    .cmp-table td,
+    .cmp-table th {
+      font-size: var(--text-label);
+      line-height: var(--leading-label);
+    }
+
+    .cmp-table tbody tr > :first-child {
+      width: calc(var(--space-10) * 2.25);
+    }
+
+    .cmp-table .cmp-what {
+      display: block;
+      margin-top: var(--space-1);
+      font-size: var(--text-small);
+      font-weight: var(--weight-regular);
+      line-height: var(--leading-small);
+      color: var(--text-muted);
+    }
+
+    .cmp-sources {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-1);
+      padding: 0;
+      list-style: none;
+    }
+
+    .cmp-list {
+      display: grid;
+      gap: var(--space-4);
+      max-width: var(--measure);
+      padding-inline-start: var(--space-5);
+    }
+
+    @media (max-width: 37.5em) {
+      .cmp-table tbody tr > :first-child {
+        width: calc(var(--space-10) + var(--space-9));
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap site-header__inner">
+      <a class="brand" href="../">
+        <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/>
+          <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/>
+        </svg>
+        <span>Winterlock</span>
+      </a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="../how-it-works/">How it works</a>
+        <a href="../compare/" aria-current="page">Compare</a>
+        <a href="../check/">Check</a>
+        <a href="../freeze-or-fork/">Freeze or fork</a>
+        <a href="../proof/">Proof</a>
+      </nav>
+      <div class="site-header__actions">
+        <a class="btn btn--primary" href="../extension/">Get the extension</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <!-- The chips' glyphs: a check, a half mark, a cross and a dashed ring. -->
+    <svg class="sr-only" aria-hidden="true" focusable="false">
+      <symbol id="cmp-yes" viewBox="0 0 16 16"><path d="M3.5 8.5 6.5 11.5 12.5 4.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+      <symbol id="cmp-part" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 2.75a5.25 5.25 0 0 0 0 10.5Z" fill="currentColor"/></symbol>
+      <symbol id="cmp-no" viewBox="0 0 16 16"><path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
+      <symbol id="cmp-unknown" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.4 1.72"/></symbol>
+    </svg>
+    <section class="stratum stratum--snow stratum--flush stratum--grain" aria-labelledby="h-title">
+      <div class="wrap stack">
+        <p class="t-label">Compare</p>
+        <h1 id="h-title" class="t-display">How Winterlock compares</h1>
+        <p class="t-lead">Other teams are building post-quantum signing for Safes and Ethereum accounts too. Here is where each stands, described from its own pages, with its own figures.</p>
+        <p class="t-small t-muted">Last checked <time datetime="2026-12-10">10 December 2026</time>.</p>
+      </div>
+    </section>
+
+    <section id="table" class="stratum stratum--snow" aria-labelledby="h-table">
+      <div class="wrap stack stack--lg">
+        <h2 id="h-table" class="sr-only">The comparison</h2>
+        <div class="stack stack--sm">
+          <ul class="cmp-legend" aria-label="Key to the table">
+            <li><span class="cmp-chip cmp-chip--yes"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-yes"/></svg>Yes</span></li>
+            <li><span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Partly, announced or in progress</span></li>
+            <li><span class="cmp-chip cmp-chip--no"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-no"/></svg>No</span></li>
+            <li><span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span> <span class="t-muted">We found no public figure or statement</span></li>
+            <li><span class="cmp-bar" style="--n: 2; --max: 5" aria-hidden="true"></span> <span class="t-muted">The project’s own figure, on one scale down each column: a shorter bar is a smaller figure</span></li>
+            <li><span aria-hidden="true">—</span> <span class="t-muted">Not applicable</span></li>
+          </ul>
+          <div class="table-wrap" role="region" aria-labelledby="cmp-caption" tabindex="0">
+            <table class="table cmp-table">
+              <caption id="cmp-caption">Post-quantum wallets, signers and accounts for Ethereum. Figures for other projects are their own, from the sources in each row, read on 10 December 2026. Each project measured its gas in its own way, so the figures and their bars don’t rank them. “Not published” means we found no public figure or statement, not that the thing is missing.</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Project</th>
+                  <th scope="col">Your existing Safe</th>
+                  <th scope="col">Signature<span class="cmp-what">Size: smaller is better</span></th>
+                  <th scope="col">Gas, each project’s own figure<span class="cmp-what">Smaller is better; measured in different ways</span></th>
+                  <th scope="col">Safe’s app</th>
+                  <th scope="col">Status</th>
+                  <th scope="col">Audit</th>
+                  <th scope="col">Sources</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <th scope="row">Winterlock<span class="cmp-what">Safe owners and signer</span></th>
+                  <td>
+                    <span class="cmp-chip cmp-chip--yes"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-yes"/></svg>Same Safe and address</span>
+                    <span class="cmp-detail">Owners swapped one at a time; Safe’s code unchanged</span>
+                  </td>
+                  <td>
+                    <span class="cmp-bar cmp-bar--size" style="--n: 1832" aria-hidden="true"></span><span class="cmp-figure">1.8 KB</span>
+                    <span class="cmp-detail">Hash-based</span>
+                  </td>
+                  <td>
+                    <span class="cmp-bar cmp-bar--gas" style="--n: 257760" aria-hidden="true"></span><span class="cmp-figure">258k per 2-of-3 transfer, measured with our earlier owner</span>
+                    <span class="cmp-detail">About 71k per owner check</span>
+                  </td>
+                  <td><span class="cmp-chip cmp-chip--yes"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-yes"/></svg>Works</span></td>
+                  <td><span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Sepolia only</span></td>
+                  <td>
+                    <span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Under way</span>
+                    <span class="cmp-detail">Not audited yet</span>
+                  </td>
+                  <td>
+                    <ul class="cmp-sources">
+                      <li><a href="https://github.com/winterlock-eth/winterlock/blob/main/README.md">Our README</a></li>
+                      <li><a href="https://github.com/winterlock-eth/winterlock/blob/main/docs/findings.md">Our findings</a></li>
+                    </ul>
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">Safe and the Ethereum Foundation<span class="cmp-what">leanSPHINCS signer adapter</span></th>
+                  <td>
+                    <span class="cmp-chip cmp-chip--yes"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-yes"/></svg>Same Safe</span>
+                    <span class="cmp-detail">A post-quantum owner is added</span>
+                  </td>
+                  <td>
+                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Size not published</span>
+                    <span class="cmp-detail">leanSPHINCS, hash-based</span>
+                  </td>
+                  <td><span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span></td>
+                  <td><span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span></td>
+                  <td>
+                    <span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Announced</span>
+                    <span class="cmp-detail">Not released</span>
+                  </td>
+                  <td><span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span></td>
+                  <td>
+                    <ul class="cmp-sources">
+                      <li><a href="https://x.com/safe/status/2129947381273612686">Safe on X, 7 Dec</a></li>
+                      <li><a href="https://github.com/safe-fndn/safe-smart-account/releases">Safe’s releases</a></li>
+                    </ul>
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">PQ1<span class="cmp-what">Freedom Factory: hardware wallet</span></th>
+                  <td>
+                    <span class="cmp-chip cmp-chip--yes"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-yes"/></svg>Same Safe</span>
+                    <span class="cmp-detail">The PQ1’s own account is added as an owner and approves each transaction on-chain</span>
+                  </td>
+                  <td>
+                    <span class="cmp-bar cmp-bar--size" style="--n: 4008" aria-hidden="true"></span><span class="cmp-figure">4.0 KB</span>
+                    <span class="cmp-detail">SPHINCS+ variant, hash-based</span>
+                  </td>
+                  <td><span class="cmp-bar cmp-bar--gas" style="--n: 229399" aria-hidden="true"></span><span class="cmp-figure">229k per approval</span></td>
+                  <td>
+                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span>
+                    <span class="cmp-detail">Through Ambire</span>
+                  </td>
+                  <td>
+                    <span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Contracts on Base</span>
+                    <span class="cmp-detail">No devices shipped</span>
+                  </td>
+                  <td><span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Under way</span></td>
+                  <td>
+                    <ul class="cmp-sources">
+                      <li><a href="https://github.com/EthereumPhone/PQ1">PQ1 repository</a></li>
+                      <li><a href="https://freedomfactory.io/learn/25-quantum-wallet-myths-answered">Freedom Factory’s answers</a></li>
+                      <li><a href="https://github.com/AmbireTech/extension/releases/tag/v6.27.0">Ambire’s release</a></li>
+                    </ul>
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">safu<span class="cmp-what">Bermuda: modified Safe</span></th>
+                  <td>
+                    <span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Same address</span>
+                    <span class="cmp-detail">Safe’s code replaced by Safu 2.0.5; modules and guards removed</span>
+                  </td>
+                  <td>
+                    <span class="cmp-bar cmp-bar--size" style="--n: 7740" aria-hidden="true"></span><span class="cmp-figure">7.7 KB</span>
+                    <span class="cmp-detail">leanSPHINCS (earlier draft), hash-based</span>
+                  </td>
+                  <td><span class="cmp-bar cmp-bar--gas" style="--n: 645390" aria-hidden="true"></span><span class="cmp-figure">645k per 2-of-3 transfer</span></td>
+                  <td>
+                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span>
+                    <span class="cmp-detail">Its own app</span>
+                  </td>
+                  <td>
+                    <span class="cmp-chip cmp-chip--yes"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-yes"/></svg>On Ethereum and Gnosis</span>
+                    <span class="cmp-detail">Alpha</span>
+                  </td>
+                  <td>
+                    <span class="cmp-chip cmp-chip--no"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-no"/></svg>Not audited</span>
+                    <span class="cmp-detail">Its request for audit quotes is public</span>
+                  </td>
+                  <td>
+                    <ul class="cmp-sources">
+                      <li><a href="https://github.com/BermudaBay/safu">safu repository</a></li>
+                      <li><a href="https://github.com/BermudaBay/safu/blob/main/AUDIT_RFQ.md">safu’s audit request</a></li>
+                      <li><a href="https://cryptonews.net/news/ethereum/33859517/">The Defiant, 7 Dec</a></li>
+                    </ul>
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">ZKNox<span class="cmp-what">Hybrid accounts as owners, also in Kohaku</span></th>
+                  <td>
+                    <span class="cmp-chip cmp-chip--yes"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-yes"/></svg>Same Safe</span>
+                    <span class="cmp-detail">Owners regrouped into an ECDSA Safe and a post-quantum Safe</span>
+                  </td>
+                  <td>
+                    <span class="cmp-bar cmp-bar--size" style="--n: 41824" aria-hidden="true"></span><span class="cmp-figure">About 42 KB with the key</span>
+                    <span class="cmp-detail">ECDSA and ML-DSA (lattice)</span>
+                  </td>
+                  <td><span class="cmp-bar cmp-bar--gas" style="--n: 4949950" aria-hidden="true"></span><span class="cmp-figure">4.95M per transaction with two post-quantum signers</span></td>
+                  <td><span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>A fork of Safe’s app</span></td>
+                  <td><span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Sepolia</span></td>
+                  <td><span class="cmp-chip cmp-chip--no"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-no"/></svg>Not audited</span></td>
+                  <td>
+                    <ul class="cmp-sources">
+                      <li><a href="https://github.com/ZKNoxHQ/pq-wallet/blob/main/safe/README.md">pq-wallet’s Safe notes</a></li>
+                      <li><a href="https://github.com/ethereum/kohaku/tree/master/packages/pq-account">Kohaku’s account</a></li>
+                    </ul>
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">Ethlabs<span class="cmp-what">leanSPHINCS smart account</span></th>
+                  <td>
+                    <span class="cmp-chip cmp-chip--no"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-no"/></svg>Not a Safe</span>
+                    <span class="cmp-detail">A new single-user account</span>
+                  </td>
+                  <td>
+                    <span class="cmp-bar cmp-bar--size" style="--n: 7740" aria-hidden="true"></span><span class="cmp-figure">7.7 KB</span>
+                    <span class="cmp-detail">leanSPHINCS (earlier draft), hash-based</span>
+                  </td>
+                  <td><span class="cmp-bar cmp-bar--gas" style="--n: 339130" aria-hidden="true"></span><span class="cmp-figure">339k per transfer</span></td>
+                  <td><span class="cmp-detail">Not a Safe</span></td>
+                  <td><span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Prototype code</span></td>
+                  <td><span class="cmp-chip cmp-chip--no"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-no"/></svg>Not audited</span></td>
+                  <td>
+                    <ul class="cmp-sources">
+                      <li><a href="https://github.com/ethlabs-org/PQAI-Accounts">PQAI-Accounts repository</a></li>
+                    </ul>
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">Ambire Ice<span class="cmp-what">Hardware wallet for Safe</span></th>
+                  <td><span class="cmp-chip cmp-chip--yes"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-yes"/></svg>Signs as a Safe owner</span></td>
+                  <td>
+                    <span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Planned</span>
+                    <span class="cmp-detail">A post-quantum key; no scheme named</span>
+                  </td>
+                  <td><span aria-hidden="true">—</span><span class="sr-only">Not applicable</span></td>
+                  <td>
+                    <span class="cmp-chip cmp-chip--yes"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-yes"/></svg>Works</span>
+                    <span class="cmp-detail">With ordinary keys today</span>
+                  </td>
+                  <td>
+                    <span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Delivery expected</span>
+                    <span class="cmp-detail">Batch 2: in up to 6 months</span>
+                  </td>
+                  <td><span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span></td>
+                  <td>
+                    <ul class="cmp-sources">
+                      <li><a href="https://www.ambire.com/ice">Ambire Ice</a></li>
+                    </ul>
+                  </td>
+                </tr>
+                <tr>
+                  <th scope="row">MetaMask, Ledger, Trezor, Rabby, Coinbase<span class="cmp-what">Wallets</span></th>
+                  <td><span aria-hidden="true">—</span><span class="sr-only">Not applicable</span></td>
+                  <td>
+                    <span class="cmp-chip cmp-chip--no"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-no"/></svg>Not announced</span>
+                    <span class="cmp-detail">No post-quantum signing for Ethereum accounts</span>
+                  </td>
+                  <td><span aria-hidden="true">—</span><span class="sr-only">Not applicable</span></td>
+                  <td><span aria-hidden="true">—</span><span class="sr-only">Not applicable</span></td>
+                  <td>
+                    <span class="cmp-chip cmp-chip--no"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-no"/></svg>Not announced</span>
+                    <span class="cmp-detail">Ledger plans post-quantum hardware in 2027</span>
+                  </td>
+                  <td><span aria-hidden="true">—</span><span class="sr-only">Not applicable</span></td>
+                  <td>
+                    <ul class="cmp-sources">
+                      <li><a href="https://www.ledger.com/blog-preparing-post-quantum-cryptography">Ledger, 3 Dec</a></li>
+                      <li><a href="https://guardian.security/blog/quantum-resistant-crypto-list/">Guardian’s tracker, 6 Dec</a></li>
+                    </ul>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="notes" class="stratum stratum--snow" aria-labelledby="h-notes">
+      <div class="wrap stack stack--lg">
+        <h2 id="h-notes">What’s the same, and what’s different</h2>
+        <div class="columns">
+          <div class="stack stack--sm">
+            <h3>The same</h3>
+            <ul class="cmp-list">
+              <li><strong>Hash functions only.</strong> Winterlock owners rest on keccak alone, with no lattice and no elliptic curve, like PQ1, safu and Safe’s leanSPHINCS adapter.</li>
+              <li><strong>Your Safe stays your Safe.</strong> Winterlock replaces owners one at a time with Safe’s own <code>swapOwner</code>. The address, the balances and Safe’s contracts stay as they are. PQ1 and ZKNox also leave Safe’s code as it is, and Safe’s adapter adds an owner to the same Safe.</li>
+            </ul>
+          </div>
+          <div class="stack stack--sm">
+            <h3>Different</h3>
+            <ul class="cmp-list">
+              <li><strong>Small signatures.</strong> At 1.8 KB, a Winterlock transaction signature is the smallest of the post-quantum Safe owners whose sizes are published: PQ1 4.0 KB, safu 7.7 KB and ZKNox about 42 KB with its key, each by its own figure. The Ethereum Foundation’s leanSPHINCS is 5.6 KB; the parameters Safe’s adapter uses aren’t published. The trade-off: Winterlock’s one-time keys are stateful, so the signer has to track which it has used.</li>
+              <li><strong>Safe’s own tools keep working.</strong> A Winterlock transaction signature is under the 5,000-byte limit that Safe’s Transaction Service sets for a confirmation, so owners confirm through Safe’s Transaction Service and app, as ECDSA owners do. Safe runs the service and can change the limit.</li>
+              <li><strong>Gas, measured differently.</strong> A Safe 2-of-3 ETH transfer costs 257,760 gas with Winterlock owners, against 65,794 with ECDSA owners, measured with our earlier owner under Prague pricing. Checking one owner’s signature costs about 71,000 gas. safu’s 645,390 is for its 2-of-3 transfer on a mainnet fork, and PQ1’s 229,399 is for one approval, each by its own measurement.</li>
+            </ul>
+          </div>
+        </div>
+        <div class="note">
+          <p class="note__title">Where Winterlock stands</p>
+          <p>A research prototype: unaudited, on Sepolia only. Its code is under the MIT licence, and 7 of 8 pieces of its core have a machine-checked proof in Lean: <a href="../proof/">see the proofs</a>.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="page-end stratum--dusk" data-v="V-17"></div>
+
+  <footer class="stratum stratum--conifer stratum--grain site-footer">
+    <div class="wrap">
+      <div class="site-footer__grid">
+        <div class="stack stack--sm">
+          <a class="brand" href="../">
+            <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+              <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/>
+              <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/>
+            </svg>
+            <span>Winterlock</span>
+          </a>
+          <p class="t-small t-muted">Research prototype: unaudited, on Sepolia only.</p>
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
+          <a href="../board/">Board firmware</a>
+          <a href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Telegram</a>
+          <a href="https://github.com/winterlock-eth/winterlock/blob/main/SECURITY.md" rel="noopener noreferrer">Security policy</a>
+          <a href="https://pq.ethereum.org" rel="noopener noreferrer">Source: Ethereum PQ roadmap</a>
+        </nav>
+      </div>
+      <div class="site-footer__base">
+        <p class="t-small t-muted">Winterlock is an independent community initiative and is not affiliated with Safe or the Safe Ecosystem Foundation. This page loads nothing from other servers: no trackers, no external fonts or scripts.</p>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../design/visuals/kit.js"></script>
+  <script src="../design/visuals/mountain.js"></script>
+</body>
+</html>
