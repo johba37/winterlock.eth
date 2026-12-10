@@ -6,7 +6,8 @@ import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { useLink } from './board/link'
 import { core } from './core/client'
 import { short } from './lib/chain'
-import { type AdminDeviceRecord, DB_NAME, type Earlier, getAdminDevice, getEarlier, openDb } from './lib/db'
+import { type AdminDeviceRecord, type Earlier, getAdminDevice, getEarlier, openDb } from './lib/db'
+import { activeProfile } from './lib/profiles'
 import type { Env } from './lib/flows'
 import { BoardDock } from './screens/board'
 import { EarlierSetup, Install, Welcome } from './screens/onboarding'
@@ -89,8 +90,10 @@ export function App() {
       try {
         if (!globalThis.indexedDB) throw new Error('This browser has no IndexedDB (a private window?): the app can’t keep a device key here.')
         if (!navigator.locks) throw new Error('This browser has no Web Locks: update it to use the app.')
-        const db = await openDb(indexedDB, DB_NAME, () => setFatal('A newer version of the app opened in another tab: reload this page to use it.'))
-        setEnv({ db, core: core() })
+        // the active profile's database (lib/profiles.ts): the first profile's is the one the app always used
+        const profile = await activeProfile(indexedDB)
+        const db = await openDb(indexedDB, profile.db, () => setFatal('A newer version of the app opened in another tab: reload this page to use it.'))
+        setEnv({ db, core: core(), profile })
         setEarlier((await getEarlier(db)) ?? null)
         setAdminDevice((await getAdminDevice(db)) ?? null)
       } catch (err) {

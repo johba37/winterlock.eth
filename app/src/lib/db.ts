@@ -49,8 +49,18 @@ export interface KeyRef {
  * without an offline device; anything that controls the browser then controls the owner). */
 export type AdminDevice = 'phone' | 'board' | 'browser'
 
+/** Where the key that signs the Safe's transactions lives. Today only 'browser': this record holds
+ * it (seed, publicKey, keptLeaves, slot). Later a board or phone too, with the extension as their
+ * companion holding no key (cold/cold): not built yet. */
+export type TxDevice = 'browser' | 'board' | 'phone'
+
+/** Where this owner's transaction key lives: a record from before the field is this browser. */
+export const txDeviceOf = (d: Pick<AdminDeviceRecord, 'txDevice'>): TxDevice => d.txDevice ?? 'browser'
+
 /** This browser's device key under an AdminOwner: the admin key (12 words) is on the admin device,
- * or here; this browser holds a device key, in one of the owner's slots. */
+ * or here; this browser holds a device key, in one of the owner's slots. Three setups follow:
+ * hot/hot (both keys in the browser), hot/cold (the admin key on a board or phone) and, later,
+ * cold/cold (`txDevice` a board or phone too). */
 export interface AdminDeviceRecord {
   id: 'this'
   kind: 'admin'
@@ -59,6 +69,8 @@ export interface AdminDeviceRecord {
   /** the owner's first admin key, written into it at creation: the owner's address follows from it */
   firstAdmin: KeyRef
   adminDevice: AdminDevice
+  /** where the transaction key lives (TxDevice); missing on records from before: this browser */
+  txDevice?: TxDevice
   /** with the admin key in this browser: its 12 words' 16-byte seed (screens/setup.tsx) */
   adminSeed?: Hex
   seed: Hex
