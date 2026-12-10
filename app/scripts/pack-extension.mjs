@@ -4,9 +4,10 @@
 // with one fixed date and the same permissions. Source maps stay out. Writes the zip and
 // SHA256SUMS into the folder given.
 //
-// From the same build it also writes the Chrome Web Store's upload, winterlock-extension-<version>-store.zip:
-// the files at the zip's root, as the store wants them, and the manifest without its `key`, which
-// the store refuses (the store gives the item an ID of its own).
+// From the same build it also writes the stores' uploads, with the files at the zip's root as the
+// stores want them and each its own manifest (scripts/manifests.mjs):
+//   winterlock-extension-<version>-store.zip     the Chrome Web Store's: no `key`
+//   winterlock-extension-<version>-firefox.zip   addons.mozilla.org's: the sidebar, Firefox's settings
 //
 //   npm run extension:zip     npm run extension, then this step into release-extension/
 //   node scripts/pack-extension.mjs <built folder> <out folder>
@@ -14,6 +15,7 @@ import { createHash } from 'node:crypto'
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { crc32 } from 'node:zlib'
+import { firefoxManifest, manifestBytes, storeManifest } from './manifests.mjs'
 
 const [from = 'dist-extension', out = 'release-extension'] = process.argv.slice(2)
 const manifest = JSON.parse(readFileSync(join(from, 'manifest.json'), 'utf8'))
@@ -23,6 +25,7 @@ if (manifest.version_name?.includes('+changes')) {
 const top = `winterlock-extension-${manifest.version}`
 const name = `${top}.zip`
 const storeName = `${top}-store.zip`
+const firefoxName = `${top}-firefox.zip`
 
 function files(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((e) =>
@@ -93,17 +96,17 @@ function zipOf(entries) {
 
 // the download: one folder inside, to unpack and load
 const zip = zipOf(built.map((f) => ({ path: `${top}/${f.path}`, data: f.data })))
-// the store's upload: the files at the root, the manifest without `key`
-const { key: _key, ...storeManifest } = manifest
-const store = zipOf(
-  built.map((f) => (f.path === 'manifest.json' ? { path: f.path, data: Buffer.from(`${JSON.stringify(storeManifest, null, 2)}\n`) } : f)),
-)
+// the stores' uploads: the files at the root, each with its manifest
+const withManifest = (m) => built.map((f) => (f.path === 'manifest.json' ? { path: f.path, data: manifestBytes(m) } : f))
+const store = zipOf(withManifest(storeManifest(manifest)))
+const firefox = zipOf(withManifest(firefoxManifest(manifest)))
 
 mkdirSync(out, { recursive: true })
 const sums = []
 for (const [file, bytes, what] of [
   [name, zip, 'to download'],
   [storeName, store, 'for the Chrome Web Store'],
+  [firefoxName, firefox, 'for addons.mozilla.org'],
 ]) {
   writeFileSync(join(out, file), bytes)
   const sha = createHash('sha256').update(bytes).digest('hex')
