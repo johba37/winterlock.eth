@@ -1,6 +1,8 @@
-// The relayer's build (relayer/dist/relayer.js: npm run build in relayer/) as a process for a test,
-// against a local chain: its own fee account, anvil's second default account as its sender, its
-// database in memory. Its output is kept, to print when a test fails.
+// The relayer's build as a process for a test, against a local chain: its own fee account, anvil's
+// second default account as its sender, its database in memory. Its output is kept, to print when
+// a test fails. The relayer is in its own repository (winterlock-eth/relayer, private for now):
+// RELAYER_BUILD names its dist/relayer.js (npm run build there); unset, a checkout of it next to
+// this repository's, ../relayer. Without the build, the tests that need it skip.
 
 import { type ChildProcess, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
@@ -11,7 +13,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { type LocalChain, freePort } from './local'
 
 const here = dirname(fileURLToPath(import.meta.url))
-export const RELAYER_BUILD = join(here, '..', '..', 'relayer', 'dist', 'relayer.js')
+export const RELAYER_BUILD = process.env.RELAYER_BUILD || join(here, '..', '..', '..', 'relayer', 'dist', 'relayer.js')
 // anvil's second default account (a public test key, local chains only)
 const SENDER_KEY = '0x59c6995e998f97a5a0044966f0945389dc9e86dae88c7a8412f4603b6b78690d'
 

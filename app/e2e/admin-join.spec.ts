@@ -1,6 +1,6 @@
 // Joining a Safe under an AdminOwner (screens/admin-join.tsx), on a local fork of Sepolia with
 // AdminOwner's code, its key verifier, the deployment proxy, Multicall3 and Safe v1.4.1 as deployed
-// there, and the relayer's build (relayer/dist/relayer.js: npm run build in relayer/) running against
+// there, and the relayer's build (RELAYER_BUILD: e2e/relayer.ts) running against
 // the fork. The phone is the `phone` example. A Safe that doesn't list the owner waits; one that does is joined: the browser
 // makes its tree, the relayer creates the owner, applies operation 1 and enrols the tree, and the
 // Safe owes the setup's gas. Spends nothing: nothing is sent to Sepolia itself.

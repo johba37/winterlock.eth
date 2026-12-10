@@ -47,7 +47,7 @@ The unit tests cover the Python vectors through the app's encodings, the key log
 
 **The earlier setup** (no chain; spends nothing): `npx playwright test e2e/earlier-setup.spec.ts`. A browser holding a record of the earlier setup, with a recovery phrase or with a board, is told on every route that it is no longer supported, and starts again only after a second click.
 
-**AdminOwner, locally** (spends nothing; the join, signing and browser tests fork Sepolia with anvil and run the relayer's build against the fork, with a stand-in for Safe's service; build the relayer in `../relayer`, and the phone example with `cargo build --release -p winterlock-admin-tool --example phone`):
+**AdminOwner, locally** (spends nothing; the join, signing and browser tests fork Sepolia with anvil and run the relayer's build against the fork, with a stand-in for Safe's service; build the relayer in its own repository (private for now) and set `RELAYER_BUILD` to its `dist/relayer.js` (`e2e/relayer.ts`), and the phone example with `cargo build --release -p winterlock-admin-tool --example phone`):
 
 ```sh
 E2E_FORK_URL=https://ethereum-sepolia-rpc.publicnode.com E2E_PORT=5291 \

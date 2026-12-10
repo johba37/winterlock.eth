@@ -13,7 +13,7 @@ Each person's owner is a small proxy in front of **AdminOwner** (`contracts/src/
 - **The admin key** (leanSphincs-f, from the person's 12 words) only manages the owner's keys: it sets each of three device slots to a key or empties it, and it can replace itself. It lives on an old Android phone kept offline (`android/`), on the board (`hardware/board-signer/`, over USB), or, to try Winterlock, in the browser; moving it from the browser to a device later is being built ([#14](https://github.com/winterlock-eth/winterlock/issues/14)).
 - **Device slots 1 to 3** each hold one device's key (leanSphincs-f, made in that browser, not from the 12 words). A device key signs two things: for each Safe, a tree of one-time keys (WOTS), which then sign the Safe's transactions, two keys per nonce; and the Safe's messages for dapps. Emptying or refilling a slot ends everything its earlier key signed. The browser extension keeps its device key and trees in the browser.
 - **The extension** (`app/`, Chromium) proposes and confirms through Safe's Transaction Service. It can set up a 1-of-1 Safe for one person (the "Winterlock Wallet"), and sites use it as their wallet through EIP-6963.
-- **The relayer** (`relayer/`) sends the transactions, since a Safe with only hash-based owners has no ordinary key to pay gas with. The Safe pays it back through Safe's own gas refund, in USDC or ETH.
+- **The relayer** (in a repository of its own, private for now) sends the transactions, since a Safe with only hash-based owners has no ordinary key to pay gas with. The Safe pays it back through Safe's own gas refund, in USDC or ETH.
 
 An owner's transaction signature is about 1.8 KB, and checking it costs about 71,000 gas, against about 6,000 for an ECDSA owner's (at the extension's tree height of 10: `app/src/lib/refund-gas.ts`, measured in `contracts/test/integration/SafeRefundGas.t.sol`). One contract checks every one-time key, and one every admin key and device key; on Sepolia:
 
@@ -35,7 +35,6 @@ Before AdminOwner came owner v2 (`WinterlockOwner`) and the combined owner (`Com
 |---|---|
 | `contracts/` | The contracts (Foundry): AdminOwner and its two verifiers, the verifiers they grew from, the SPHINCS- project's standard owner and verifiers (vendored), their tests and deployment helpers |
 | `app/` | The browser extension (Chromium, Manifest V3) on the core in WebAssembly; `app/README.md`, `app/extension/README.md` |
-| `relayer/` | The relayer: TypeScript, Node and SQLite; `relayer/README.md` |
 | `android/` | The admin app for an offline Android phone (Kotlin, the core over UniFFI); `android/README.md` |
 | `hardware/board-signer/` | The board: ESP32 firmware, its logic as a library, and a virtual board in WebAssembly; its README |
 | `core/`, `core-wasm/` | The keys' cryptography and rules in `no_std` Rust, for the browser, the board and the phone, and its WebAssembly bindings |

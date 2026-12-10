@@ -1,6 +1,7 @@
 # Runs the test suites on every push to main, and by hand from the Actions tab (on any branch): that every file and
-# name docs/claims.md cites exists (docs/check-claims.py), the contracts, the Rust core and the board's logic, the app
-# and the relayer, the exposure check, and the Python reference. Tests that need a network or keys skip themselves.
+# name docs/claims.md cites exists (docs/check-claims.py), the contracts, the Rust core and the board's logic, the app,
+# the exposure check, and the Python reference. Tests that need a network or keys skip themselves. The relayer is in
+# its own repository (private for now), with its own workflow.
 # Not here: the Android app (Gradle and the NDK; android/README.md) and the core's no_std build for the ESP32
 # (Espressif's toolchain; core/check.sh). The proofs have their own workflow, check-proofs.yml.
 name: tests
@@ -87,9 +88,9 @@ jobs:
           cargo test
           cargo test --features test-hooks
 
-  app-and-relayer:
-    # the relayer's tests load the app's WebAssembly and start a local chain with Safe v1.4.1's release build
-    # through the Python reference (app/e2e/local_chain.py, signer/.venv)
+  app:
+    # some of the app's tests start a local chain with Safe v1.4.1's release build through the Python reference
+    # (app/e2e/local_chain.py, signer/.venv)
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -122,12 +123,6 @@ jobs:
         run: |
           npm ci --no-audit --no-fund
           npm run wasm
-          npm run typecheck
-          npm test
-      - name: The relayer
-        working-directory: relayer
-        run: |
-          npm ci --no-audit --no-fund
           npm run typecheck
           npm test
 
