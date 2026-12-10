@@ -99,6 +99,10 @@ export interface TreeRecord {
   cache: Hex
   createdAt: number
   enrolTx?: Hex
+  /** made under the rule that each of its signatures goes out only once the relayer's queue has
+   * recorded it (queues.ts, #47): its stale-log check needs the relayer and the chain, not Safe's
+   * service. Unset for a tree made before. */
+  relayerFirst?: boolean
 }
 
 export interface UseRecord {

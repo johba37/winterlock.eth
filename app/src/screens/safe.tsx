@@ -11,7 +11,8 @@ import { ctxFor, fmtEth, safeCallFails } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { isSoloSafe } from '../lib/solo'
 import type { Hex } from '../lib/db'
-import { type Collected, type QueueItem, collect, parseAddress, type Rejected, queue, refusePaymentToOwner, safeTxHash, service, tokenInfo } from '../lib/flows'
+import { type Collected, type QueueItem, collect, parseAddress, type Rejected, queue, refusePaymentToOwner, safeTxHash, tokenInfo } from '../lib/flows'
+import { type Away, queuesFor, transaction } from '../lib/queues'
 import { type Decoded, ERC20_ABI, MAX_UINT256, decode, formatUnits, fromService, parseSignature, parseUnits, safeTx, signatureDevice, tokensOf } from '../lib/safe'
 import type { ServiceTx } from '../lib/service'
 import { Addr, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
@@ -166,6 +167,7 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
   const admin = app.adminDevice!
   const [aview, setAview] = useState<AdminSafeView | null>(null)
   const [items, setItems] = useState<QueueItem[] | null>(null)
+  const [away, setAway] = useState<Away[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [k, setK] = useState(0)
   const { tokens, want } = useTokens(props.chain)
@@ -222,8 +224,9 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
         }
         const q = await queue(app.env, admin, props.chain, props.safe, av.state.nonce)
         if (!live) return
-        setItems(q)
-        for (const it of q) for (const tk of tokensOf(it.decoding.decoded)) want(tk)
+        setItems(q.items)
+        setAway(q.away)
+        for (const it of q.items) for (const tk of tokensOf(it.decoding.decoded)) want(tk)
       } catch (e) {
         if (live) setLoadError(short(e))
       }
@@ -361,7 +364,8 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
         </Panel>
       )}
       <Panel title="Waiting for signatures" testid="queue">
-        {items === null && !loadError && <p class="muted">Reading Safe’s Transaction Service…</p>}
+        {items === null && !loadError && <p class="muted">Reading the queues…</p>}
+        <QueuesAway away={away} shared={(state?.threshold ?? 1) > 1} />
         {items?.length === 0 && <p class="muted">Nothing pending.</p>}
         <ul class="list">
           {items?.map((it) => (
@@ -369,10 +373,11 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
               <a class="item" href={`#/safe/${props.chain}/${props.safe}/tx/${it.hash}`} data-testid="queue-item" data-hash={it.hash}>
                 <span class="small mono">NONCE {String(it.tx.nonce).padStart(3, '0')}</span>
                 <Describe d={it.decoding.decoded} tokens={tokens} safe={props.safe} />
-                {!it.hashOk && <span class="error">The service’s hash differs from the one computed here: don’t sign.</span>}
+                {!it.hashOk && <span class="error">The queue’s hash differs from the one computed here: don’t sign.</span>}
                 <span class="small">
                   {it.confirmations} of {state?.threshold ?? '?'} signatures{it.mine ? ', including yours' : ''}
                 </span>
+                {(state?.threshold ?? 1) > 1 && <NotAtService held={it.held} onlyRelayer={it.onlyRelayer} />}
               </a>
             </li>
           ))}
@@ -395,10 +400,51 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
   )
 }
 
+/** The queues that didn't answer, and what the list then is. `shared`: a Safe with more than one
+ * owner, whose co-owners may read Safe's service. */
+function QueuesAway(props: { away: Away[]; shared: boolean }) {
+  const relayer = props.away.find((a) => a.source === 'relayer')
+  const service = props.away.find((a) => a.source === 'service')
+  return (
+    <>
+      {relayer && (
+        <p class="small error" data-testid="queue-away" data-source="relayer">
+          {relayer.error} This list is Safe’s service’s. This browser signs once the relayer’s queue answers: it records each signature there first.
+        </p>
+      )}
+      {service && props.shared && (
+        <p class="small muted" data-testid="queue-away" data-source="service">
+          Safe’s Transaction Service doesn’t answer: this list is the relayer’s queue.
+        </p>
+      )}
+    </>
+  )
+}
+
+/** For a Safe with more than one owner: what Safe's service doesn't hold, which co-owners who
+ * use Safe's app don't see. */
+function NotAtService(props: { held: string[]; onlyRelayer: number }) {
+  if (!props.held.includes('relayer')) return null
+  if (!props.held.includes('service'))
+    return (
+      <span class="small muted" data-testid="not-at-service">
+        Only in the relayer’s queue: co-owners who use Safe’s app don’t see it.
+      </span>
+    )
+  if (props.onlyRelayer > 0)
+    return (
+      <span class="small muted" data-testid="not-at-service">
+        {props.onlyRelayer === 1 ? 'One of its signatures is' : `${props.onlyRelayer} of its signatures are`} only in the relayer’s queue: Safe’s app doesn’t show {props.onlyRelayer === 1 ? 'it' : 'them'}.
+      </span>
+    )
+  return null
+}
+
 export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   const app = useApp()
   const admin = app.adminDevice!
   const [rec, setRec] = useState<ServiceTx | null>(null)
+  const [away, setAway] = useState<Away[]>([])
   const [hashOk, setHashOk] = useState<boolean | null>(null)
   const [col, setCol] = useState<Collected | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -421,8 +467,11 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
           .then((t) => setFeeAccount(getAddress(t.feeAccount)))
           .catch(() => setFeeAccount(null))
         relayed(app.env, props.hash).then(setRelay)
-        const r = await service(props.chain).transaction(props.hash)
+        const got = await transaction(await queuesFor(app.env.db, props.chain), props.hash)
+        const r = got.value
         setRec(r)
+        setAway(got.away)
+        if (r.dataDropped) return
         const t = fromService(r)
         setHashOk((await safeTxHash(app.env.core, props.chain, props.safe, t)).toLowerCase() === props.hash.toLowerCase())
         for (const tk of tokensOf(decode(t, props.safe).decoded)) want(tk)
@@ -456,7 +505,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
     }
     setK(k + 1)
   }
-  const t = rec ? fromService(rec) : null
+  const t = rec && !rec.dataDropped ? fromService(rec) : null
   const decoding = t ? decode(t, props.safe) : null
   const mineValid = col?.sigs.some((s) => s.owner.toLowerCase() === admin.owner.toLowerCase())
   const ready = col && t && col.sigs.length >= col.threshold && Number(t.nonce) === col.nonce
@@ -466,6 +515,18 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   return (
     <Screen title="Transaction" back={`/safe/${props.chain}/${props.safe}`} testid="tx">
       {loadError && <p class="error">{loadError}</p>}
+      {rec?.dataDropped && (
+        <Panel>
+          <p class="small mono">NONCE {String(rec.nonce).padStart(3, '0')}</p>
+          <p class="mono small">
+            <code>{props.hash}</code>
+          </p>
+          <p class="muted" data-testid="data-dropped">
+            No queue holds this transaction’s data any more: the relayer’s queue lets it go 30 days after the nonce was used, when the relayer didn’t see it executed. Its hash and {rec.confirmations?.length ?? 0} confirmation
+            {(rec.confirmations?.length ?? 0) === 1 ? '' : 's'} remain.
+          </p>
+        </Panel>
+      )}
       {rec && t && decoding && (
         <>
           <Panel>
@@ -500,6 +561,12 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                     <Explorer base={c.explorer} tx={relay.txHash} />
                   </>
                 )}
+              </p>
+            )}
+            <QueuesAway away={away} shared={(col?.threshold ?? 1) > 1} />
+            {(col?.threshold ?? 1) > 1 && (
+              <p>
+                <NotAtService held={rec.held ?? []} onlyRelayer={(rec.confirmations ?? []).filter((x) => !x.held?.includes('service')).length} />
               </p>
             )}
             <dl class="kv small">
@@ -702,8 +769,11 @@ export function Send(props: { chain: number; safe: Address }) {
       const recipient = parseAddress(to)
       let r: { to: Address; amount: bigint; token?: Address }
       if (asset !== 'eth') {
-        if (!info) throw new Error('That token doesn’t answer as an ERC-20 token on this network.')
-        r = { to: recipient, amount: parseUnits(amount, info.decimals), token: getAddress(parseAddress(tokenText)) }
+        const token = getAddress(parseAddress(tokenText))
+        // the token's details may still be on their way (read when the token was chosen)
+        const i = info ?? (await tokenInfo(await ctxFor(app.env.db, props.chain), token).catch(() => null))
+        if (!i) throw new Error('That token doesn’t answer as an ERC-20 token on this network.')
+        r = { to: recipient, amount: parseUnits(amount, i.decimals), token }
       } else {
         r = { to: recipient, amount: parseUnits(amount, 18) }
       }
@@ -751,7 +821,7 @@ export function Send(props: { chain: number; safe: Address }) {
 
   async function sign() {
     const r = await act.run((step) => adminProposeTx(app.env, admin, props.chain, props.safe, quoted!.tx, step))
-    if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. The other owners confirm it in Safe’s app or this app.${r.refund ? ` ${r.refund}` : ''}`, hash: r.hash })
+    if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.note ?? 'The other owners confirm it in Safe’s app or this app.'}${r.refund ? ` ${r.refund}` : ''}`, hash: r.hash })
   }
 
   return (

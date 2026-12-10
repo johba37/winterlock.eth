@@ -84,7 +84,7 @@ export function Settings() {
             </dd>
           </div>
         ))}
-        <p class="muted small">An RPC URL may hold an API key: the app shows only its host. Safe’s Transaction Service: api.safe.global.</p>
+        <p class="muted small">An RPC URL may hold an API key: the app shows only its host.</p>
         <ErrorLine error={act.error} />
         <Progress step={act.step} />
       </Panel>
@@ -98,7 +98,16 @@ export function Settings() {
   )
 }
 
-/** The relayer that sets up the owner on a chain (lib/relayer.ts). */
+const host = (u: string) => {
+  try {
+    return new URL(u).host
+  } catch {
+    return u
+  }
+}
+
+/** The relayer that sets up the owner on a chain (lib/relayer.ts), and keeps the queue that
+ * signatures reach first (lib/queues.ts). */
 function RelayerSetting() {
   const app = useApp()
   const [url, setUrl] = useState('')
@@ -126,6 +135,10 @@ function RelayerSetting() {
             Change
           </button>
         )}
+      </p>
+      <p class="small" data-testid="queue-hosts">
+        Proposals and confirmations go to two queues: first the relayer’s, at <code>{host(url)}/queue/…</code>, which must record each signature before this browser gives it out; then a copy to Safe’s Transaction Service,
+        at <code>api.safe.global</code>, for co-owners who use Safe’s app. Before it signs, this browser reads both and the chain for signatures it doesn’t know of.
       </p>
       {editing && (
         <form

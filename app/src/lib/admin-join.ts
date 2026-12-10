@@ -152,6 +152,7 @@ export async function askToJoin(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe
       root: bytesToHex(built.root),
       cache: bytesToHex(built.cache),
       createdAt: Date.now(),
+      relayerFirst: true,
     }
     salt.fill(0)
     await putTree(env.db, tree)

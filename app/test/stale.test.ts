@@ -41,7 +41,7 @@ function serviceTx(tree: TreeRecord, nonce: number, hash: string, confirmations:
 }
 
 function src(txs: ServiceTx[], inputs: Record<string, string> = {}): StaleSources {
-  return { serviceTxs: async () => txs, executionInput: async (h) => inputs[h] as any }
+  return { queues: async () => [{ source: 'service', txs }], executionInput: async (h) => inputs[h] as any }
 }
 
 describe('stale-log check', () => {

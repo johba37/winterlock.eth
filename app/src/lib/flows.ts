@@ -7,8 +7,9 @@ import { chainById } from './chains'
 import { type Ctx, ctxFor, isOwnerContract, isValidSignature, safeState } from './chain'
 import { type HeldRecord, type Hex, get, writeStrict } from './db'
 import { type Core, Refused } from './keylog'
+import { type Away, holds, pending, queuesFor, transaction } from './queues'
 import { type Decoded, ERC20_ABI, MULTISEND, type SafeTx, cancelTx, decode, encodeForCore, fromService, parseSignature, stripMetadata } from './safe'
-import { Service, ServiceError, type ServiceTx } from './service'
+import { SAFE_SERVICE, Service, type ServiceTx, type Source } from './service'
 
 export interface Env {
   db: IDBDatabase
@@ -20,6 +21,7 @@ export type Step = (label: string, progress?: { done: number; total: number }) =
 export const TREE_HEIGHT = 10
 const hex = (b: Uint8Array) => toHex(b)
 
+/** Safe's Transaction Service on a chain, alone: the flows read both queues (queues.ts). */
 export function service(chainId: number): Service {
   return new Service(chainById(chainId).service)
 }
@@ -40,15 +42,25 @@ export interface QueueItem {
   decoding: ReturnType<typeof decode>
   confirmations: number
   mine: boolean
+  /** the queues that hold it */
+  held: Source[]
+  /** its confirmations that only the relayer's queue holds */
+  onlyRelayer: number
+}
+
+export interface Queued {
+  items: QueueItem[]
+  /** the queues that didn't answer */
+  away: Away[]
 }
 
 export async function safeTxHash(core: Core, chainId: number, safe: Address, tx: SafeTx): Promise<Hex> {
   return hex(await core.call<Uint8Array>('safeTxHash', { chain: chainId, safe: hexToBytes(safe), tx: encodeForCore(tx) }))
 }
 
-/** The Safe's pending transactions from Safe's service, each decoded and its hash checked here. */
-export async function queue(env: Env, dev: { owner: Hex }, chainId: number, safe: Address, fromNonce: number): Promise<QueueItem[]> {
-  const items = await service(chainId).pending(safe, fromNonce)
+/** The Safe's pending transactions from both queues, each decoded and its hash checked here. */
+export async function queue(env: Env, dev: { owner: Hex }, chainId: number, safe: Address, fromNonce: number): Promise<Queued> {
+  const { value: items, away } = await pending(await queuesFor(env.db, chainId), safe, fromNonce)
   const out: QueueItem[] = []
   for (const s of items) {
     let tx: SafeTx
@@ -64,11 +76,14 @@ export async function queue(env: Env, dev: { owner: Hex }, chainId: number, safe
       hashOk: hash.toLowerCase() === s.safeTxHash.toLowerCase(),
       service: s,
       decoding: decode(tx, safe),
-      confirmations: (s.confirmations ?? []).length,
+      // the Safe counts an owner once
+      confirmations: new Set((s.confirmations ?? []).map((c) => c.owner?.toLowerCase())).size,
       mine: (s.confirmations ?? []).some((c) => c.owner?.toLowerCase() === dev.owner.toLowerCase()),
+      held: s.held ?? [],
+      onlyRelayer: (s.confirmations ?? []).filter((c) => !c.held?.includes('service')).length,
     })
   }
-  return out
+  return { items: out, away }
 }
 
 /** A batch delegatecalls MultiSendCallOnly: its code on this chain must be Safe v1.4.1's
@@ -120,22 +135,11 @@ export async function refusePaymentToOwner(env: Env, ctx: Ctx, safe: Address, tx
   }
 }
 
-/** The next free nonce: after the Safe's, the queue's, and any in `also` (proposals made here that
- * the service may not list yet). */
-export async function nextNonce(chainId: number, safe: Address, safeNonce: number, also: number[] = []): Promise<number> {
-  const pending = await service(chainId).pending(safe, safeNonce)
-  return Math.max(safeNonce, ...pending.map((p) => Number(p.nonce) + 1), ...also.filter((n) => n >= safeNonce).map((n) => n + 1))
-}
-
-/** Whether Safe's service holds a transaction with this SafeTx hash. */
-export async function serviceHas(chainId: number, hash: Hex): Promise<boolean> {
-  try {
-    await service(chainId).transaction(hash)
-    return true
-  } catch (e) {
-    if (e instanceof ServiceError && e.status === 404) return false
-    throw e
-  }
+/** The next free nonce: after the Safe's, the queues', and any in `also` (proposals made here that
+ * a queue may not list yet). Either queue's answer is enough. */
+export async function nextNonce(db: IDBDatabase, chainId: number, safe: Address, safeNonce: number, also: number[] = []): Promise<number> {
+  const { value: queued } = await pending(await queuesFor(db, chainId), safe, safeNonce)
+  return Math.max(safeNonce, ...queued.map((p) => Number(p.nonce) + 1), ...also.filter((n) => n >= safeNonce).map((n) => n + 1))
 }
 
 /** What a reject did: the cancel's SafeTx hash, and whether it was proposed here or confirmed. */
@@ -148,15 +152,16 @@ export function isCancel(tx: SafeTx, safe: Address): boolean {
   return tx.to.toLowerCase() === safe.toLowerCase() && tx.value === 0n && (tx.data === '0x' || size(tx.data) === 0) && tx.operation === 0 && BigInt(tx.gasToken) === 0n
 }
 
-/** The SafeTx hash of a cancel at `nonce` that Safe's service holds, if any: the one without
- * refund fields (as Safe's app makes it), else the first proposed. Cancels made here carry a
- * refund to their proposer's gas account, so two members' cancels differ; the second member
- * confirms the first one's rather than proposing another. */
+/** The SafeTx hash of a cancel at `nonce` that a queue holds, if any: the one without refund
+ * fields (as Safe's app makes it), else the first proposed. Cancels made here carry a refund to
+ * the relayer, so two members' cancels may differ; the second member confirms the first one's
+ * rather than proposing another. */
 export async function queuedCancel(env: Env, chainId: number, safe: Address, nonce: number): Promise<Hex | null> {
+  const q = await queuesFor(env.db, chainId)
   const plain = await safeTxHash(env.core, chainId, safe, cancelTx(safe, BigInt(nonce)))
-  if (await serviceHas(chainId, plain)) return plain
-  const pending = await service(chainId).pending(safe, nonce)
-  const c = pending.find((p) => Number(p.nonce) === nonce && isCancel(fromService(p), safe))
+  if (await holds(q, plain)) return plain
+  const { value: queued } = await pending(q, safe, nonce)
+  const c = queued.find((p) => Number(p.nonce) === nonce && isCancel(fromService(p), safe))
   return c ? (c.safeTxHash.toLowerCase() as Hex) : null
 }
 
@@ -177,9 +182,10 @@ export interface Proposed {
 }
 
 /**
- * After a proposal or confirmation: whether the service holds this signature. It keeps an
- * owner's first confirmation (get_or_create), so after a revoke or a fresh tree it may keep one
- * that no longer counts. Then this device keeps the new signature and uses it when it executes.
+ * After a proposal or confirmation that Safe's service took: whether it holds this signature. It
+ * keeps an owner's first confirmation (get_or_create), so after a revoke or a fresh tree it may
+ * keep one that no longer counts; co-owners who use Safe's app then see that one. The relayer's
+ * queue keeps every signature, so the flows here find the new one there; this device keeps it too.
  */
 export async function keptCheck(env: Env, dev: { owner: Hex }, chainId: number, safe: Address, hash: Hex, sig: Hex): Promise<string | undefined> {
   const ctx = await ctxFor(env.db, chainId)
@@ -189,14 +195,14 @@ export async function keptCheck(env: Env, dev: { owner: Hex }, chainId: number, 
     if (held && held.toLowerCase() === sig.toLowerCase()) return undefined
     if (held) {
       const p = parseSignature(held)
-      if (p.contract && (await isValidSignature(ctx, dev.owner, hash, p.data))) return 'The service holds another confirmation of your owner that counts.'
+      if (p.contract && (await isValidSignature(ctx, dev.owner, hash, p.data))) return `${SAFE_SERVICE} holds another confirmation of your owner that counts.`
       const rec2: HeldRecord = { safeTxHash: hash.toLowerCase() as Hex, chain: chainId, safe, signature: sig, at: Date.now() }
       await writeStrict(env.db, 'held', [rec2])
-      return 'Safe’s service kept your owner’s earlier confirmation, which no longer counts. Your new signature is kept on this device: execute it from here.'
+      return `${SAFE_SERVICE} kept your owner’s earlier confirmation, which no longer counts: co-owners who use Safe’s app see that one. The relayer’s queue holds your new signature, and this device keeps it too.`
     }
     await new Promise((r) => setTimeout(r, 1500))
   }
-  return 'The service doesn’t show your confirmation yet.'
+  return `${SAFE_SERVICE} doesn’t show your confirmation yet. The relayer’s queue holds it.`
 }
 
 export interface Collected {
@@ -211,11 +217,12 @@ export interface Collected {
   nonce: number
 }
 
-/** The signatures that count for a proposal: each owner once, checked by its owner contract. */
+/** The signatures that count for a proposal, from both queues: each owner once, checked by its
+ * owner contract. */
 export async function collect(env: Env, chainId: number, safe: Address, hash: Hex, rec?: ServiceTx): Promise<Collected> {
   const ctx = await ctxFor(env.db, chainId)
   const st = await safeState(ctx, safe)
-  rec ??= await service(chainId).transaction(hash)
+  rec ??= (await transaction(await queuesFor(env.db, chainId), hash)).value
   const owners = new Set(st.owners.map((o) => o.toLowerCase()))
   const held = await get<HeldRecord>(env.db, 'held', hash.toLowerCase())
   const found = [...(held ? [{ owner: undefined as Address | undefined, signature: held.signature }] : []), ...(rec.confirmations ?? [])]

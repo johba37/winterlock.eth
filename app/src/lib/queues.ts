@@ -1,0 +1,284 @@
+// A Safe's two queues of proposals and confirmations (#47): the relayer's (relayer/src/queue.ts),
+// in the shapes of Safe's Transaction Service, and Safe's service itself.
+//
+// The rule (docs/decisions.md, "2026-12-10: the relayer first"): this browser gives a one-time
+// signature out only once the relayer's queue has recorded it. Safe's service then gets a copy, best
+// effort, for co-owners who use Safe's app. So the relayer's list holds every signature this
+// browser's key trees gave out, and the stale-log check (stale.ts) can rely on it and the chain
+// when Safe's service doesn't answer.
+//
+// Reads ask both and merge them by SafeTx hash, with the union of the confirmations; each
+// transaction and confirmation says where it is held. A queue that doesn't answer is reported
+// next to what the other one gave. Everything is decoded and checked as before: neither queue is
+// trusted for more than holding public data.
+
+import type { Address } from 'viem'
+import { chainById } from './chains'
+import type { Hex } from './db'
+import { Refused } from './keylog'
+import { type QueueLimits, cachedTerms, relayerUrl } from './relayer'
+import type { SafeTx } from './safe'
+import { DirectWriter, SAFE_SERVICE, Service, ServiceError, type ServiceTx, type ServiceWriter, type Source, writerFor } from './service'
+
+export const RELAYER_QUEUE = 'The relayer’s queue'
+
+export interface Queues {
+  chainId: number
+  relayerUrl: string
+  /** the relayer's queue on the chain, or null if this relayer keeps none there */
+  relayer: { read: Service; write: ServiceWriter } | null
+  /** its limits, as its terms name them (null if they don't) */
+  limits?: QueueLimits | null
+  service: { read: Service; write: ServiceWriter }
+}
+
+/** The queues on a chain, with the relayer at `relayerUrl`. Its terms name its queue's path; if
+ * they can't be read, the usual path is taken, and its reads then say it doesn't answer. */
+export async function queuesAt(relayerUrl: string, chainId: number): Promise<Queues> {
+  let base: string | null = `${relayerUrl}/queue/${chainId}/api`
+  let limits: QueueLimits | null = null
+  try {
+    const terms = await cachedTerms(relayerUrl)
+    const c = terms.chains.find((x) => x.chainId === chainId)
+    base = c?.queue ? `${relayerUrl}${c.queue}` : null
+    limits = terms.queueLimits ?? null
+  } catch {
+    /* the relayer doesn't answer now: keep the usual path */
+  }
+  const svc = chainById(chainId).service
+  return {
+    chainId,
+    relayerUrl,
+    relayer: base ? { read: new Service(base, RELAYER_QUEUE), write: new DirectWriter(base, RELAYER_QUEUE) } : null,
+    limits,
+    service: { read: new Service(svc), write: writerFor(svc) },
+  }
+}
+
+/** The queues on a chain, with the relayer this browser uses. */
+export async function queuesFor(db: IDBDatabase, chainId: number): Promise<Queues> {
+  return queuesAt(await relayerUrl(db), chainId)
+}
+
+/** Why a queue's answer is missing, as one line. */
+const why = (e: unknown) => (e instanceof Error ? e.message : String(e))
+
+export interface Away {
+  source: Source
+  error: string
+}
+
+export interface Answer<T> {
+  value: T
+  /** the queues that didn't answer */
+  away: Away[]
+}
+
+/** What `f` gives from each queue that answers; throws if none does. */
+async function ask<T>(q: Queues, f: (s: Service) => Promise<T>): Promise<{ got: { source: Source; value: T }[]; away: Away[] }> {
+  const asked: { source: Source; p: Promise<T> }[] = [
+    ...(q.relayer ? [{ source: 'relayer' as const, p: f(q.relayer.read) }] : []),
+    { source: 'service' as const, p: f(q.service.read) },
+  ]
+  const settled = await Promise.allSettled(asked.map((a) => a.p))
+  const got: { source: Source; value: T }[] = []
+  const away: Away[] = q.relayer ? [] : [{ source: 'relayer', error: `The relayer at ${q.relayerUrl} keeps no queue on ${chainById(q.chainId).name}.` }]
+  settled.forEach((r, i) => (r.status === 'fulfilled' ? got.push({ source: asked[i].source, value: r.value }) : away.push({ source: asked[i].source, error: why(r.reason) })))
+  if (!got.length) throw new ServiceError(away.map((a) => a.error).join(' '))
+  return { got, away }
+}
+
+const lower = (s: string | null | undefined) => (s ?? '').toLowerCase()
+
+/** The transactions of several queues as one list, by SafeTx hash: each with the queues that hold
+ * it, its confirmations the union of theirs (one per owner and signature), in nonce order. The
+ * fields are the first queue's; the app checks them against the hash as before. */
+export function merge(lists: { source: Source; txs: ServiceTx[] }[]): ServiceTx[] {
+  const byHash = new Map<string, ServiceTx>()
+  for (const { source, txs } of lists) {
+    for (const t of txs) {
+      const confs = (t.confirmations ?? []).map((c) => ({ ...c, held: [source] }))
+      const have = byHash.get(lower(t.safeTxHash))
+      if (!have) {
+        byHash.set(lower(t.safeTxHash), { ...t, held: [source], confirmations: confs })
+        continue
+      }
+      if (!have.held!.includes(source)) have.held!.push(source)
+      // the relayer's queue lets an old transaction's data go: the other queue's copy has it
+      if (have.dataDropped && !t.dataDropped) {
+        have.data = t.data
+        delete have.dataDropped
+      }
+      for (const c of confs) {
+        const same = have.confirmations!.find((x) => lower(x.owner) === lower(c.owner) && lower(x.signature) === lower(c.signature))
+        if (same) {
+          if (!same.held!.includes(source)) same.held!.push(source)
+        } else have.confirmations!.push(c)
+      }
+      // an execution either one saw
+      have.isExecuted ||= t.isExecuted
+      have.transactionHash ??= t.transactionHash
+      have.isSuccessful ??= t.isSuccessful
+      have.executionDate ??= t.executionDate
+      have.proposer ??= t.proposer
+      // Safe's service's index of an execution's signatures (stale.ts reads them)
+      const indexed = (t as { signatures?: Hex | null }).signatures
+      if (indexed && !(have as { signatures?: Hex | null }).signatures) (have as { signatures?: Hex | null }).signatures = indexed
+    }
+  }
+  return [...byHash.values()].sort((a, b) => Number(a.nonce) - Number(b.nonce) || (a.submissionDate ?? '').localeCompare(b.submissionDate ?? ''))
+}
+
+/** The Safe's pending transactions from `fromNonce` on, from both queues. */
+export async function pending(q: Queues, safe: Address, fromNonce: number): Promise<Answer<ServiceTx[]>> {
+  const { got, away } = await ask(q, (s) => s.pending(safe, fromNonce))
+  return { value: merge(got.map((g) => ({ source: g.source, txs: g.value }))).filter((t) => !t.isExecuted), away }
+}
+
+/** Refuses a transaction whose data no queue still holds: the relayer's queue lets it go 30 days
+ * after its nonce was used (if it didn't see it executed), so its fields no longer give its hash. */
+export function withData(t: ServiceTx): ServiceTx {
+  if (t.dataDropped) throw new Refused(`No queue holds this transaction’s data any more: the relayer’s queue let it go once its nonce (${t.nonce}) had been used for a while. Its hash and confirmations remain; there is nothing to sign or send.`)
+  return t
+}
+
+/** The transactions at one nonce, from both queues. */
+export async function atNonce(q: Queues, safe: Address, nonce: number): Promise<Answer<ServiceTx[]>> {
+  const { got, away } = await ask(q, (s) => s.atNonce(safe, nonce))
+  return { value: merge(got.map((g) => ({ source: g.source, txs: g.value }))), away }
+}
+
+/** One transaction by its SafeTx hash, from the queues that hold it. Throws a ServiceError with
+ * status 404 if none of those that answer does. */
+export async function transaction(q: Queues, hash: Hex): Promise<Answer<ServiceTx>> {
+  const { got, away } = await ask(q, (s) =>
+    s.transaction(hash).catch((e) => {
+      if (e instanceof ServiceError && e.status === 404) return null
+      throw e
+    }),
+  )
+  const held = got.filter((g) => g.value) as { source: Source; value: ServiceTx }[]
+  if (!held.length) {
+    if (away.length) throw new ServiceError(`No queue that answers holds ${hash}. ${away.map((a) => a.error).join(' ')}`)
+    throw new ServiceError(`Neither the relayer’s queue nor ${SAFE_SERVICE} holds ${hash}.`, 404)
+  }
+  return { value: merge(held.map((g) => ({ source: g.source, txs: [g.value] })))[0], away }
+}
+
+/** Whether either queue holds a transaction with this SafeTx hash. */
+export async function holds(q: Queues, hash: Hex): Promise<boolean> {
+  try {
+    await transaction(q, hash)
+    return true
+  } catch (e) {
+    if (e instanceof ServiceError && e.status === 404) return false
+    throw e
+  }
+}
+
+// --- writes: the relayer first ---
+
+/** The relayer's queue, which a signature must reach before it goes anywhere else. */
+function relayerFirst(q: Queues): { read: Service; write: ServiceWriter } {
+  if (!q.relayer)
+    throw new Refused(
+      `The relayer at ${q.relayerUrl} keeps no queue on ${chainById(q.chainId).name}. This browser gives a signature out only once the relayer has recorded it: use a relayer that keeps one (Settings).`,
+    )
+  return q.relayer
+}
+
+/** A write to the relayer's queue, asked again while it says to wait, at most three times: its rate
+ * limit (429), or busy (503, with Retry-After). Its other refusals stop the flow: the signature
+ * then went to no one. */
+async function toRelayer(write: () => Promise<void>, step: (label: string) => void): Promise<void> {
+  for (let i = 0; ; i++) {
+    try {
+      return await write()
+    } catch (e) {
+      const wait = e instanceof ServiceError && (e.status === 429 || (e.status === 503 && e.retryAfter !== undefined))
+      if (wait && i < 3) {
+        const s = Math.min((e as ServiceError).retryAfter ?? 20, 60)
+        step(`The relayer’s queue asks to wait ${s} seconds (${(e as ServiceError).status === 429 ? 'its rate limit' : 'busy'}): asking again then`)
+        await new Promise((ok) => setTimeout(ok, s * 1000))
+        continue
+      }
+      throw new Refused(`${why(e)} This browser gave the signature to no one else.`)
+    }
+  }
+}
+
+/** A copy for Safe's service: its refusal or silence is a note, not an error. */
+async function mirror(write: () => Promise<void>): Promise<string | undefined> {
+  try {
+    await write()
+    return undefined
+  } catch (e) {
+    return `${SAFE_SERVICE} didn’t take it (${why(e)}). The relayer’s queue holds it; co-owners who use Safe’s app don’t see it there.`
+  }
+}
+
+export interface Posted {
+  /** why Safe's service has no copy, if it hasn't */
+  mirror?: string
+}
+
+/** A proposal, signed by `sender`: the relayer's queue records it, then Safe's service gets it. */
+export async function postProposal(q: Queues, safe: Address, tx: SafeTx, hash: Hex, sender: Address, signature: Hex, step: (label: string) => void): Promise<Posted> {
+  const r = relayerFirst(q)
+  step('Recording it in the relayer’s queue')
+  await toRelayer(() => r.write.propose(safe, tx, hash, sender, signature), step)
+  step(`Proposing it at ${SAFE_SERVICE} too`)
+  return { mirror: await mirror(() => q.service.write.propose(safe, tx, hash, sender, signature)) }
+}
+
+/** A confirmation by `owner`: the relayer's queue records it, then Safe's service gets it. A queue
+ * that doesn't hold the transaction yet (proposed at the other one) gets it as a proposal with
+ * this signature: the queue recomputes its hash from the fields. */
+export async function postConfirmation(q: Queues, safe: Address, tx: SafeTx, hash: Hex, owner: Address, signature: Hex, step: (label: string) => void): Promise<Posted> {
+  const r = relayerFirst(q)
+  const confirmOrPropose = (w: ServiceWriter) => async () => {
+    try {
+      await w.confirm(hash, signature)
+    } catch (e) {
+      if (!(e instanceof ServiceError && e.status === 404)) throw e
+      await w.propose(safe, tx, hash, owner, signature)
+    }
+  }
+  step('Recording the confirmation in the relayer’s queue')
+  await toRelayer(confirmOrPropose(r.write), step)
+  step(`Sending it to ${SAFE_SERVICE} too`)
+  return { mirror: await mirror(confirmOrPropose(q.service.write)) }
+}
+
+/** A cancel, as the relayer's queue counts one (relayer/src/queue.ts): to the Safe itself, nothing
+ * sent, no data, a call. */
+export const isQueueCancel = (safe: Address, t: { to: string; value: string | bigint; data: string | null; operation: number }) =>
+  lower(t.to) === lower(safe) && BigInt(t.value) === 0n && (t.data ?? '0x') === '0x' && Number(t.operation) === 0
+
+/**
+ * Refuses before a one-time key signs a proposal by `owner` that the relayer's queue couldn't
+ * take, with the limits its terms name (else 5 a nonce): at most `perNonce` transactions at a
+ * nonce and `perOwnerPerNonce` of one owner, cancels apart and at most `cancelsPerOwnerPerNonce`
+ * of one owner. A refusal after signing would leave the nonce's key used for nothing. The same
+ * transaction there already is a confirmation, which always has room.
+ */
+export async function roomAt(q: Queues, safe: Address, tx: SafeTx, hash: Hex, owner: Address): Promise<void> {
+  const r = relayerFirst(q)
+  const L: QueueLimits = q.limits ?? { perNonce: 5 }
+  const nonce = Number(tx.nonce)
+  const there = await r.read.atNonce(safe, nonce)
+  if (there.some((t) => lower(t.safeTxHash) === lower(hash))) return
+  const mine = (t: ServiceTx) => lower(t.proposer) === lower(owner)
+  const cancel = (t: ServiceTx) => isQueueCancel(safe, t)
+  if (L.cancelsApart && isQueueCancel(safe, { ...tx, value: tx.value, data: tx.data })) {
+    const n = there.filter((t) => cancel(t) && mine(t)).length
+    if (n >= (L.cancelsPerOwnerPerNonce ?? 1)) throw new Refused(`The relayer’s queue holds a rejection of yours at nonce ${nonce} already: confirm that one.`)
+    return
+  }
+  const counted = L.cancelsApart ? there.filter((t) => !cancel(t)) : there
+  if (counted.length >= L.perNonce)
+    throw new Refused(`The relayer’s queue holds ${counted.length} transactions at nonce ${nonce}, its most for one nonce. Confirm one of them, or reject them all${L.cancelsApart ? ': a rejection still has room' : ''}.`)
+  const yours = counted.filter(mine).length
+  if (L.perOwnerPerNonce !== undefined && yours >= L.perOwnerPerNonce)
+    throw new Refused(`The relayer’s queue holds ${yours} proposals of yours at nonce ${nonce}, its most for one owner. Propose at the next nonce, or reject them${L.cancelsApart ? ': a rejection still has room' : ''}.`)
+}

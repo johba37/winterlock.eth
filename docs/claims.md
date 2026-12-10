@@ -183,9 +183,12 @@ signer signing something it didn't show or didn't compute itself".)
   `OwnerEvm.refines` ties the bytes to these steps under claim 1's assumptions. Tested in `AdminOwner.t.sol`:
   `test_tx_slotSetAgain` and `test_message_slotSetAgain`.
 - **Tested, for a copied or restored browser:** before every one-time signature, the extension's stale-log check
-  (`app/src/lib/stale.ts`) looks on Safe's Transaction Service and on the chain for signatures by its tree that its
-  log lacks. Test: `app/test/stale.test.ts`. Its header lists what it can't see: signatures never posted,
-  executions the service hasn't indexed, a copy that signs after the check, a service that withholds data.
+  (`app/src/lib/stale.ts`) looks in the relayer's queue, on Safe's Transaction Service when it answers, and on the
+  chain (a scan of the Safe's executions) for signatures by its tree that its log lacks. The extension gives a
+  signature out only once the relayer's queue has recorded it (`app/src/lib/queues.ts`, #47). Tests:
+  `app/test/stale.test.ts`, `app/test/queues.test.ts`, `app/e2e/admin-queues.spec.ts`. Its header lists what it
+  can't see: signatures never posted, an execution that reverted and never reached the relayer, a copy that signs
+  after the check, a queue that withholds data.
 - **Reading:** a tree's secrets come from a random salt kept only in that device's log. A device that lost its log
   can't remake its trees, and must enrol new ones.
 - **Not covered:**
