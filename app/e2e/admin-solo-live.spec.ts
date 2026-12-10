@@ -79,7 +79,7 @@ test('a Safe of one’s own, live on Sepolia', async ({ baseURL }) => {
     })
 
     await step('own', async () => {
-      await page.goto(`${baseURL}/#/`)
+      await page.goto(`${baseURL}/#/owner`)
       await tid(page, 'make-own').click()
       await expect(tid(page, 'to-create')).toBeVisible({ timeout: 60_000 })
       s.safe = getAddress((await tid(page, 'safe-address').getAttribute('data-value'))!)

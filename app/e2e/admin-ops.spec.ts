@@ -142,7 +142,7 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     await join(p2, baseURL!, safe)
 
     // the first browser's home: its slot, the other's, and an empty one
-    await p1.goto(`${baseURL}/#/`)
+    await p1.goto(`${baseURL}/#/owner`)
     await expect(tid(p1, 'slot-1')).toHaveAttribute('data-holds', 'this', { timeout: 60_000 })
     await expect(tid(p1, 'slot-2')).toHaveAttribute('data-holds', 'other')
     await expect(tid(p1, 'slot-3')).toHaveAttribute('data-holds', 'empty')
@@ -156,13 +156,13 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     await expect(tid(p1, `apply-${SEPOLIA}`)).toHaveAttribute('data-status', 'applied', { timeout: 300_000 })
     await expect(tid(p1, 'empty-done')).toBeVisible()
     expect(await listed(owner)).toEqual([1, 2, 3])
-    await p1.goto(`${baseURL}/#/`)
+    await p1.goto(`${baseURL}/#/owner`)
     await expect(tid(p1, 'slot-2')).toHaveAttribute('data-holds', 'empty', { timeout: 60_000 })
     await expect(tid(p1, 'slot-2')).toHaveAttribute('data-applied', 'yes')
     await expect(tid(p1, `chain-${SEPOLIA}-status`)).toHaveAttribute('data-status', 'active')
 
     // the emptied browser: removed on the chain, and its Safe screen signs nothing
-    await p2.goto(`${baseURL}/#/`)
+    await p2.goto(`${baseURL}/#/owner`)
     await expect(tid(p2, `chain-${SEPOLIA}-status`)).toHaveAttribute('data-status', 'removed', { timeout: 60_000 })
     await expect(tid(p2, 'slot-2')).toHaveAttribute('data-holds', 'empty')
     await p2.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
@@ -201,7 +201,7 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     // sent at once: the chain applies it without a join, and the replaced browser is removed
     const status = (p: typeof p4) => async () => {
       // the home reads the chain when it opens: a page already there is loaded again
-      await p.goto(`${baseURL}/#/`)
+      await p.goto(`${baseURL}/#/owner`)
       await p.reload()
       await p.waitForTimeout(3_000)
       return tid(p, `chain-${SEPOLIA}-status`).getAttribute('data-status')

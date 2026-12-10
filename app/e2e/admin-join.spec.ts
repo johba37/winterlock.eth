@@ -59,7 +59,7 @@ test.describe('AdminOwner: joining a Safe', () => {
     // a Safe that lists it and holds a little ETH, entered by hand
     // (createSafe gives it 1 ETH)
     const safe: Address = await chain.createSafe([owner], 2n)
-    await page.goto(`${baseURL}/#/`)
+    await page.goto(`${baseURL}/#/owner`)
     await tid(page, 'go-join').click()
     await tid(page, 'join-safe-input').fill(safe.toLowerCase())
     await tid(page, 'join-check').click()
@@ -83,7 +83,7 @@ test.describe('AdminOwner: joining a Safe', () => {
     expect(BigInt(setup.gasCost)).toBeGreaterThan(0n)
 
     // the status screen: this browser signs on the chain; the Safe listed
-    await page.goto(`${baseURL}/#/`)
+    await page.goto(`${baseURL}/#/owner`)
     await expect(tid(page, 'chain-11155111-status')).toHaveAttribute('data-status', 'active', { timeout: 30_000 })
     await expect(tid(page, 'joined-safe')).toHaveCount(1)
 
@@ -94,7 +94,7 @@ test.describe('AdminOwner: joining a Safe', () => {
     await expect(tid(page, 'join-state')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 })
     await tid(page, 'join-ask').click()
     await expect(tid(page, 'join-state')).toHaveAttribute('data-state', 'joined', { timeout: 300_000 })
-    await page.goto(`${baseURL}/#/`)
+    await page.goto(`${baseURL}/#/owner`)
     await expect(tid(page, 'joined-safe')).toHaveCount(2, { timeout: 30_000 })
   })
 

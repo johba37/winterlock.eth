@@ -127,7 +127,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     expect(await adminOf(owner)).toEqual({ key: oldKey, counter: 1 })
 
     // the move: to the board, set up with 12 new words
-    await a.goto(`${baseURL}/#/`)
+    await a.goto(`${baseURL}/#/owner`)
     await tid(a, 'go-move-admin').click()
     await expect(tid(a, 'move-why')).toBeVisible({ timeout: 60_000 })
     await snap(a, '1-why')
@@ -160,7 +160,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     const rec = await deviceRecord(a)
     expect(rec).toMatchObject({ adminDevice: 'board', slot: 1, setting: 1 })
     expect(rec.adminSeed).toBeUndefined()
-    await a.goto(`${baseURL}/#/`)
+    await a.goto(`${baseURL}/#/owner`)
     await expect(tid(a, 'admin-in-browser')).toHaveCount(0)
     await expect(a.getByText('Your admin key is on your board')).toBeVisible()
     await expect(tid(a, `chain-${SEPOLIA}-status`)).toHaveAttribute('data-status', 'active', { timeout: 60_000 })

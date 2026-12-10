@@ -11,7 +11,8 @@ import { type JoinedSafe, addSafe, joinedSafes } from '../lib/admin-join'
 import { ctxFor, safeCallFails } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { CODE, RpcFail } from '../lib/dapp'
-import { type Ask, DAPP_CHAIN, type Site, asks, begin, connectSite, disconnect, reject, sites, watchAsks } from '../lib/dapp-ext'
+import { currentSafe } from '../lib/current'
+import { type Ask, DAPP_CHAIN, type Site, asks, begin, connectSite, disconnect, moveSite, reject, sites, watchAsks } from '../lib/dapp-ext'
 import type { AdminDeviceRecord } from '../lib/db'
 import { ext } from '../lib/extension'
 import { refusePaymentToOwner } from '../lib/flows'
@@ -97,10 +98,14 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
     ;(async () => {
       // the member's Safes on the chain, the Winterlock Wallet among them even before it is made
       const own = soloSafe(owner)
-      const on = (await joinedSafes(app.env.db)).filter((s) => s.chain === DAPP_CHAIN)
+      const joined = await joinedSafes(app.env.db)
+      const on = joined.filter((s) => s.chain === DAPP_CHAIN)
       const all = on.some((s) => s.solo) ? on : [{ chain: DAPP_CHAIN, safe: own, at: 0, solo: true }, ...on]
       setList(all)
-      setPick(all[0].safe)
+      // the Safe the member has chosen (the switcher's), if the site's chain has it
+      const c = await currentSafe(app.env.db, joined)
+      const chosen = c && c.chain === DAPP_CHAIN ? all.find((s) => s.safe.toLowerCase() === c.safe.toLowerCase()) : undefined
+      setPick((chosen ?? all[0]).safe)
     })()
   }, [])
 
@@ -389,8 +394,9 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   )
 }
 
-/** The connected sites, on the home: each can be disconnected. Only in the extension. */
-export function ConnectedSites() {
+/** The connected sites, under a Safe's screen (`here`) and on the owner's: each can be
+ * disconnected, and one on another Safe moved to `here`. Only in the extension. */
+export function ConnectedSites(props: { here?: { chain: number; safe: Address } }) {
   const app = useApp()
   const [list, setList] = useState<Site[] | null>(null)
   const [n, setN] = useState(0)
@@ -411,8 +417,28 @@ export function ConnectedSites() {
         list.map((s) => (
           <p key={s.origin} class="small row" data-testid="dapp-site" data-origin={s.origin}>
             <span>
-              <strong>{s.origin}</strong> sees {owner && isSoloSafe(s.safe, owner) ? 'your Winterlock Wallet' : 'the Safe'} <code>{short(s.safe)}</code>
+              <strong>{s.origin}</strong>{' '}
+              {props.here && s.chain === props.here.chain && s.safe.toLowerCase() === props.here.safe.toLowerCase() ? (
+                'sees this Safe'
+              ) : (
+                <>
+                  sees {owner && isSoloSafe(s.safe, owner) ? 'your Winterlock Wallet' : 'the Safe'} <code>{short(s.safe)}</code>
+                </>
+              )}
             </span>{' '}
+            {props.here && !(s.chain === props.here.chain && s.safe.toLowerCase() === props.here.safe.toLowerCase()) && (
+              <button
+                type="button"
+                class="secondary"
+                data-testid="dapp-move"
+                onClick={async () => {
+                  await moveSite(app.env.db, s.origin, props.here!.chain, props.here!.safe)
+                  setN((x) => x + 1)
+                }}
+              >
+                Use this Safe
+              </button>
+            )}{' '}
             <button
               type="button"
               class="secondary"

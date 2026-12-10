@@ -1,7 +1,7 @@
 // Small shared pieces of the screens.
 
-import type { ComponentChildren } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { type ComponentChildren, createContext } from 'preact'
+import { useContext, useEffect, useState } from 'preact/hooks'
 import qrcode from 'qrcode-generator'
 import { short } from './lib/chain'
 
@@ -9,19 +9,26 @@ export function go(path: string) {
   location.hash = path
 }
 
+/** What the app puts under each screen's title: the Safe switcher once the browser has an owner. */
+export const HeaderExtra = createContext<ComponentChildren>(null)
+
 export function Screen(props: { title: string; back?: string; children: ComponentChildren; testid?: string }) {
+  const extra = useContext(HeaderExtra)
   return (
     <main class="screen" data-testid={props.testid}>
-      <header class="bar">
-        {props.back !== undefined ? (
-          <a class="back" href={`#${props.back}`} aria-label="Back">
-            ‹
-          </a>
-        ) : (
-          <Mark />
-        )}
-        <h1>{props.title}</h1>
-      </header>
+      <div class="top">
+        <header class="bar">
+          {props.back !== undefined ? (
+            <a class="back" href={`#${props.back}`} aria-label="Back">
+              ‹
+            </a>
+          ) : (
+            <Mark />
+          )}
+          <h1>{props.title}</h1>
+        </header>
+        {extra}
+      </div>
       <div class="body">{props.children}</div>
     </main>
   )
