@@ -195,7 +195,21 @@ describe('a 2-of-3 Safe: two Winterlock owners and an ordinary key', () => {
       const h = (await safeTxHash(chain.client, safe, t)) as Hex
       codes.push(await writer.propose(safe, t, h, eoa.address, await eoa.sign({ hash: h })).then(() => 201, status))
     }
-    expect(codes).toEqual([...Array(DEFAULT_LIMITS.queuePerNonce - 1).fill(201), 429])
+    expect(codes).toEqual([...Array(DEFAULT_LIMITS.queuePerNonce - 1).fill(201), 409])
+  })
+
+  it('answers 429 with Retry-After over the rate limit', async () => {
+    const limited = relayer({ ...r.config, limits: { ...r.config.limits, queueWritesPerIp: 1 } }, new Map([[chainId, chain.client]]))
+    const h = server(limited, () => {})
+    await new Promise<void>((ok) => h.listen(0, '127.0.0.1', ok))
+    const url = `http://127.0.0.1:${(h.address() as AddressInfo).port}/queue/${chainId}/api/v1/multisig-transactions/0x${'33'.repeat(32)}/confirmations/`
+    const first = await fetch(url, { method: 'POST', body: JSON.stringify({ signature: '0x' }) })
+    const second = await fetch(url, { method: 'POST', body: JSON.stringify({ signature: '0x' }) })
+    h.close()
+    limited.store.close()
+    expect(first.status).toBe(404)
+    expect(second.status).toBe(429)
+    expect(second.headers.get('retry-after')).toBe('60')
   })
 
   it('pages and filters as Safe’s service does', async () => {

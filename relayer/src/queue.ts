@@ -143,10 +143,11 @@ function kept(r: Relayer, hash: Hex, signature: Hex): boolean {
   return r.store.queueSigs(hash).some((s) => s.signature === signature.toLowerCase())
 }
 
-/** Refuses a new signature of `owner` past `queueSigsPerOwner` for one transaction. */
+/** Refuses a new signature of `owner` past `queueSigsPerOwner` for one transaction: 409, since
+ * asking again doesn't help (429 is the rate limit's, with Retry-After). */
 function ownerRoom(r: Relayer, hash: Hex, owner: Address) {
   const n = r.store.queueSigs(hash).filter((s) => s.owner === owner).length
-  if (n >= r.config.limits.queueSigsPerOwner) throw new Refused(`the queue holds ${n} signatures of ${owner} for this transaction, as many as it keeps`, 429)
+  if (n >= r.config.limits.queueSigsPerOwner) throw new Refused(`the queue holds ${n} signatures of ${owner} for this transaction, as many as it keeps`, 409)
 }
 
 /** A proposal's fields, as the client sends them (app/src/lib/safe.ts, toService). */
@@ -192,7 +193,7 @@ export async function propose(r: Relayer, chainId: number, safeParam: string, bo
   if (c.owner !== sender) throw new Refused(`the signature is ${c.owner}’s, not the sender’s`, 422)
   if (!kept(r, hash, c.signature)) {
     if (!r.store.queueTx(hash) && r.store.queueAtNonce(chain.config.id, safe, tx.nonce) >= L.queuePerNonce) {
-      throw new Refused(`the queue holds ${L.queuePerNonce} transactions of this Safe at nonce ${tx.nonce}, as many as it keeps`, 429)
+      throw new Refused(`the queue holds ${L.queuePerNonce} transactions of this Safe at nonce ${tx.nonce}, as many as it keeps`, 409)
     }
     ownerRoom(r, hash, c.owner)
   }

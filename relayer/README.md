@@ -146,7 +146,7 @@ Its limits, for the user to decide (`DEFAULT_LIMITS` in `src/config.ts`):
 | A transaction's data | 65,536 bytes | |
 | Writes per minute, per client address and per Safe | 30 and 30 | Each is checked on chain. |
 
-Requests are limited per client address and per Safe; over the limit the answer is 429.
+Requests are limited per client address and per Safe; over the limit the answer is 429, with Retry-After. A queue that holds as many transactions at a nonce, or signatures of an owner for a transaction, as it keeps answers 409: asking again doesn't help.
 
 ## What it checks
 
