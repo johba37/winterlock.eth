@@ -31,7 +31,7 @@ A useful report says:
   This includes how they use the vendored leanSphincs-keccak verifier. A flaw in that verifier itself is also welcome here; we'll coordinate with its upstream author.
 - **The construction,** as described in [docs/decisions.md](docs/decisions.md): parameters, tweaks, nonce binding, certificates, and the wrapping of ERC-1271 messages.
 - **The signers:** the browser extension (`app/`), the board (`hardware/board-signer/`) and the admin phone app (`android/`), and the Python reference that writes the shared test vectors (`signer/`). This covers key derivation, the key logs, device binding, recovery, the handling of Safe transactions and of dapps, and what each shows before it signs.
-- **The relayer** (`relayer/`).
+- **The relayer** (in a repository of its own, private for now): report it here as the rest.
 - **The landing page** (`index.html`).
 
 **Especially wanted:**

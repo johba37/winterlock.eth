@@ -1,7 +1,0 @@
-node_modules/
-dist/
-# the sending key, the fee account's key and the settings (relayer.env.example names them)
-.env
-fee-account.env
-# the database
-data/

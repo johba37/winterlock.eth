@@ -31,7 +31,7 @@ slots, and one-time keys for transactions (`formal/owner/README.md`, "The design
 | The browser extension: device keys in slots, and the admin key in the browser | `app/` | |
 | The board: an admin device since firmware 0.2.0 | `hardware/board-signer/` | |
 | The admin phone app | `android/` | |
-| The relayer | `relayer/` | |
+| The relayer | its own repository, private for now | its tests are not run from here |
 
 **For a review:** the tag `review-2026-12` marks the commit a review covers: the three contracts above with
 `contracts/src/safe/IAdminOwner.sol`, the proxy's creation code, the proofs in `formal/`, and the signers and the
@@ -290,8 +290,8 @@ owner's number.
     (`test_afterTheFreeze`); so does a dapp's check of an on-chain approval through SignMessageLib
     (`test_onChainApproval`). OpenZeppelin's ERC20Permit refuses it, as it refuses any Safe: it takes only ECDSA
     signatures (`test_erc20Permit_refused`);
-  - live runs on Sepolia: `app/e2e/admin-owner-live.spec.ts`, `admin-solo-live.spec.ts` and
-    `relayer/test/sepolia.test.ts`.
+  - live runs on Sepolia: `app/e2e/admin-owner-live.spec.ts`, `admin-solo-live.spec.ts`, and the relayer's own
+    Sepolia test in its repository.
 
 ### 8. The code on chain is the code proved
 
@@ -317,7 +317,8 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 - **Reading:** the owners sign all of a Safe transaction's fields, including its five refund fields, and Safe's
   `execTransaction` checks those signatures (Safe's contracts, outside this project). So the relayer can't change the
   transaction or take more than the refund signed.
-- **Tested:** `relayer/test/` (`terms.test.ts`, `relayer.test.ts`, `fork.test.ts`, `sepolia.test.ts`).
+- **Tested:** in the relayer's own repository, private for now: its tests of the terms, the quotes and sending, on a
+  fork of Sepolia and on Sepolia.
 - **Not covered:** availability. A relayer that is down or refuses leaves a Safe without hash-based owners unable
   to send until another relayer, or anyone, hands the signed transaction in.
 
@@ -367,7 +368,7 @@ Already found:
 - **The tests:**
   - `forge test` in `contracts/`;
   - `cargo test` for `core/` and `hardware/board-signer/logic/`;
-  - `npm test` in `app/`, `relayer/` and `exposure/`;
+  - `npm test` in `app/` and `exposure/` (the relayer's in its own repository);
   - `python -m unittest` in `signer/` (`signer/README.md`).
 
   CI runs them on every push to main (`.github/workflows/tests.yml`), together with `docs/check-claims.py`, which
