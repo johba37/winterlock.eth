@@ -70,8 +70,9 @@ same files. The build here is reproducible: the same commit and tools give the s
   > The source is the repository at the tag extension-v<version> (https://github.com/winterlock-eth/winterlock). The add-on's JavaScript is bundled by Vite; its WebAssembly is compiled from the Rust crates in the same repository. To build:
   >
   > 1. Node 24.14.0 and npm; Rust 1.98.1 (rustup) with the target wasm32-unknown-unknown (`rustup target add wasm32-unknown-unknown`); wasm-bindgen-cli 0.2.130 (`cargo install wasm-bindgen-cli --version 0.2.130`).
-  > 2. In app/: `npm ci`, then `VITE_WALLETCONNECT_PROJECT_ID=<id> RELAYER_URL=https://relayer.offbearin.gs npm run extension:zip`. The WalletConnect project ID is public in the package: it is the only 32-digit hexadecimal string in assets/index-*.js.
-  > 3. The add-on is release-extension/winterlock-extension-<version>-firefox.zip; its files are the submitted package's, byte for byte.
+  > 2. The WalletConnect project ID is part of the build, and public in the package, as in every WalletConnect wallet's code. From the submitted package: `WC=$(unzip -p winterlock-extension-<version>-firefox.zip 'assets/index-*.js' | grep -oE '"[0-9a-f]{32}"' | tr -d '"')`
+  > 3. In app/: `npm ci`, then `VITE_WALLETCONNECT_PROJECT_ID=$WC RELAYER_URL=https://relayer.offbearin.gs npm run extension:zip`.
+  > 4. The add-on is release-extension/winterlock-extension-<version>-firefox.zip: the same bytes as the submitted package (SHA-256 in release-extension/SHA256SUMS).
   >
   > app/extension/README.md and the page https://winterlock.eth.limo/extension/ describe the build in full.
 
