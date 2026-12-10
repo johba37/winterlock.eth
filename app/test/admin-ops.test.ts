@@ -6,7 +6,7 @@
 import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it, vi } from 'vitest'
 import { encodeFunctionData, getAddress, parseAbi } from 'viem'
-import { type OwnerState, SlotsFull, adminKeyNow, catchUp, moveUnderWay, opOfCall, ownerSlots, planEmpty, planPairing, planUpdate, withRelayerOps } from '../src/lib/admin-chain'
+import { type OwnerState, SlotsFull, adminKeyNow, catchUp, moveUnderWay, opOfCall, ownerSlots, planEmpty, planPairing, planUpdate, sameOp, verdict, withRelayerOps } from '../src/lib/admin-chain'
 import { earlierOps } from '../src/lib/admin'
 import { keepEarlier } from '../src/lib/admin-apply'
 import { type Hex, type OpRecord, openDb, ops, putOp } from '../src/lib/db'
@@ -387,5 +387,44 @@ describe('a pairing or a move that stopped after its answer was kept', () => {
     // only the browser's own move: an update another browser kept carries no device here
     const theirs = [{ ...local[0], device: undefined }]
     expect(moveUnderWay(theirs, theirs, first, [at(2)])).toBeNull()
+  })
+})
+
+describe('applied means this operation: the relayer’s list, else the chain’s effect, not the counter', () => {
+  const abi = parseAbi(['function setSlot(uint256, address, bytes32, bytes)', 'function update(address, bytes32, bool, bytes, bytes)'])
+  const setCall = (slot: number, k: number) => encodeFunctionData({ abi, functionName: 'setSlot', args: [BigInt(slot), key(k).verifier, key(k).key, '0x12'] })
+  const emptyCall = (slot: number) => encodeFunctionData({ abi, functionName: 'setSlot', args: [BigInt(slot), '0x0000000000000000000000000000000000000000', `0x${'00'.repeat(32)}`, '0x12'] })
+  const chain = (counter: number, slots: ({ k: number; setting: number } | null)[], admin = key(0xad)): OwnerState => ({
+    exists: true,
+    admin,
+    counter,
+    slots: [null, ...slots.map((s) => (s ? { key: key(s.k), setting: s.setting } : null))],
+  })
+  const emptying = (number: number, slot: number): OpRecord => ({ owner: OWNER, number, op: { kind: 'empty', slot }, request: 'r', signer: key(0xad), call: '0x12', at: 0 })
+  const pairing = (number: number, slot: number, k: number): OpRecord => ({ owner: OWNER, number, op: { kind: 'set', slot, key: { ...key(k), verifier: key(k).verifier.toLowerCase() as Hex } }, request: 'r', signer: key(0xad), call: '0x12', at: 0 })
+
+  it('the relayer’s list decides when it holds the number, whatever the chain’s counter', () => {
+    // its verifier checksummed, the browser's lowercase: the same operation
+    expect(verdict([{ number: 4, call: emptyCall(2) }], chain(4, [null, { k: 0x52, setting: 2 }, null]), emptying(4, 2))).toBe('mine')
+    // another operation took 4 and the chain applied it: this one is never used
+    expect(verdict([{ number: 4, call: emptyCall(1) }], chain(4, [null, { k: 0x52, setting: 2 }, null]), emptying(4, 2))).toBe('other')
+    expect(verdict([{ number: 2, call: setCall(2, 0xb) }], chain(2, [{ k: 0x51, setting: 1 }, { k: 0xb, setting: 2 }, null]), pairing(2, 2, 0xa))).toBe('other')
+    expect(verdict([{ number: 2, call: setCall(2, 0xa) }], chain(1, [{ k: 0x51, setting: 1 }, null, null]), pairing(2, 2, 0xa))).toBe('mine')
+  })
+
+  it('without the relayer’s list: the chain’s effect once it has passed the number, else not decided', () => {
+    // an empty: slot 2 still holds its key under 4, so 4 was another operation
+    expect(verdict(null, chain(4, [null, { k: 0x52, setting: 2 }, null]), emptying(4, 2))).toBe('other')
+    expect(verdict(null, chain(4, [{ k: 0x51, setting: 1 }, null, null]), emptying(4, 2))).toBe('mine')
+    // a pairing: its key in its slot under its number, or not
+    expect(verdict(null, chain(2, [{ k: 0x51, setting: 1 }, { k: 0xb, setting: 2 }, null]), pairing(2, 2, 0xa))).toBe('other')
+    expect(verdict(null, chain(2, [{ k: 0x51, setting: 1 }, { k: 0xa, setting: 2 }, null]), pairing(2, 2, 0xa))).toBe('mine')
+    // an update: the admin key is its key
+    const move: OpRecord = { owner: OWNER, number: 3, op: { kind: 'update', key: key(0xde), reset: false }, request: 'r', call: '0x12', at: 0 }
+    expect(verdict(null, chain(3, [null, null, null], key(0xde)), move)).toBe('mine')
+    expect(verdict(null, chain(3, [null, null, null]), move)).toBe('other')
+    // the chain hasn't passed the number
+    expect(verdict(null, chain(1, [{ k: 0x51, setting: 1 }, null, null]), pairing(2, 2, 0xa))).toBe('open')
+    expect(sameOp(opOfCall(setCall(2, 0xa))!, pairing(2, 2, 0xa).op)).toBe(true)
   })
 })

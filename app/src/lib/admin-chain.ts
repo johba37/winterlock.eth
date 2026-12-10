@@ -249,4 +249,36 @@ export function catchUp(list: OpRecord[], counter: number): Hex[] {
   return unsent(list, counter).map((o) => o.call)
 }
 
+/** Two operations alike: kind, slot, key (in any case: the relayer's list gives a checksummed
+ * verifier) and reset. */
+export function sameOp(a: OpRecord['op'], b: OpRecord['op']): boolean {
+  if (a.kind === 'update') return b.kind === 'update' && sameKey(a.key, b.key) && a.reset === b.reset
+  if (a.kind === 'set') return b.kind === 'set' && a.slot === b.slot && sameKey(a.key, b.key)
+  return b.kind === 'empty' && a.slot === b.slot
+}
+
+/** Whether a chain shows `rec`'s effect: its key in its slot, put there under its number; its slot
+ * empty; the admin key moved to its key. */
+export function shows(st: OwnerState, rec: OpRecord): boolean {
+  const o = rec.op
+  if (o.kind === 'update') return sameKey(st.admin, o.key)
+  const s = st.slots[o.slot]
+  if (o.kind === 'empty') return !s
+  return !!s && s.setting === rec.number && sameKey(s.key, o.key)
+}
+
+/** Whether `mine` is the operation under its number. The relayer's list says so when it holds one
+ * there: it keeps one per number, also after a chain has applied it. Without a record there, a chain
+ * that has passed the number says by the operation's effect (`shows`). Otherwise it isn't decided
+ * yet: 'open'. 'other': another operation took the number, and this one is never used. */
+export function verdict(remote: { number: number; call: Hex }[] | null, st: OwnerState, mine: OpRecord): 'mine' | 'other' | 'open' {
+  const r = remote?.find((x) => x.number === mine.number)
+  if (r) {
+    const op = opOfCall(r.call)
+    return op && sameOp(op, mine.op) ? 'mine' : 'other'
+  }
+  if (st.counter < mine.number) return 'open'
+  return shows(st, mine) ? 'mine' : 'other'
+}
+
 export const sameKey = (a: KeyRef | undefined, b: KeyRef | undefined) => !!a && !!b && a.verifier.toLowerCase() === b.verifier.toLowerCase() && a.key.toLowerCase() === b.key.toLowerCase()

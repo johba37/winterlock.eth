@@ -13,7 +13,7 @@ import { NEW_KEY_LEVEL } from '../board/client'
 import { link } from '../board/link'
 import { memberSession } from '../core/client'
 import { AnswerReader, answers, asNewKeyRequest, joinHalves, newKeyHalf, readAdminKey, requestCbor, requestText } from '../lib/admin'
-import { type ApplyState, applyOn, handInUnsent, ownerNow } from '../lib/admin-apply'
+import { type ApplyState, applyOn, handInUnsent, ownerNow, whoseNumber } from '../lib/admin-apply'
 import { type OwnerState, moveUnderWay, planUpdate, sameKey } from '../lib/admin-chain'
 import { short } from '../lib/chain'
 import { enabledChains } from '../lib/chains'
@@ -324,6 +324,14 @@ function SendMove(props: { rec: OpRecord; device: Device; owner: Address; dev: A
         }
         throw e
       }
+      // this browser's words go only once the move is the operation under its number: the relayer
+      // ignores one under a number a chain has passed, which its list read before couldn't show
+      const whose = await whoseNumber(env, enabledChains()[0], getAddress(props.owner), rec)
+      if (whose === 'other') {
+        setClash(`Operation ${rec.number} of your owner is another operation: this move is never used, and your admin key stays in this browser. A board that signed it becomes no other owner’s admin key: erase it from its menu, set it up again, and start the move again.`)
+        return
+      }
+      if (whose === 'open') throw new Error('The relayer doesn’t list the move yet. Try again.')
       // the move is kept where every browser of the owner reads it: this browser's words go
       const d = await getAdminDevice(env.db)
       if (d && d.adminDevice === 'browser') {
@@ -333,7 +341,7 @@ function SendMove(props: { rec: OpRecord; device: Device; owner: Address; dev: A
       setMoved(true)
       await props.onMoved()
       step('The relayer sends it on each chain where your owner is')
-      await Promise.all(enabledChains().map((c) => applyOn(env, c, props.owner, props.dev.firstAdmin, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })))))
+      await Promise.all(enabledChains().map((c) => applyOn(env, c, props.owner, props.dev.firstAdmin, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })), undefined, rec)))
     })
   }
 

@@ -5,7 +5,7 @@
 
 import { type Address, getAddress } from 'viem'
 import { ownerOf } from './admin'
-import { type OwnerState, readOwner, unsent, withRelayerOps } from './admin-chain'
+import { type OwnerState, readOwner, unsent, verdict, withRelayerOps } from './admin-chain'
 import { ctxFor, short } from './chain'
 import { type ChainConfig, enabledChains } from './chains'
 import { type Hex, type KeyRef, type OpRecord, ops, putOp } from './db'
@@ -29,6 +29,8 @@ export type ApplyState =
    * asked again after `pauseMs` */
   | { kind: 'busy'; reason: string; pauseMs: number }
   | { kind: 'refused'; reason: string }
+  /** another operation took the number on this chain, or at the relayer: this one is never used */
+  | { kind: 'other'; reason: string }
   | { kind: 'error'; reason: string }
 
 const PAUSE_MS = 3000
@@ -56,10 +58,11 @@ const OPS_PER_HAND_IN = 8
  * number): the merged list's answered operations, so under a number the relayer holds its operation
  * is the one in the list, and this browser's other one there is never sent. The relayer's own are
  * left out; the rest go in order. It plans and signs nothing: it hands on only answers putOp kept.
- * `mine`: the operation the caller hands in. If the merged list holds another one under its number,
- * it is never used: a RelayerError 409, as the relayer says it. A 409 from the relayer (a list read
- * before another browser's hand-in, or one that couldn't be read): the list read again and merged,
- * and one more try; what is still refused is thrown. */
+ * `mine`: the operation the caller hands in. If another one took its number (`verdict`: at the
+ * relayer, or on this chain once it has passed the number, whatever its counter says), it is never
+ * used: a RelayerError 409, as the relayer says it. A 409 from the relayer (a list read before
+ * another browser's hand-in, or one that couldn't be read): the lists read again and merged, and one
+ * more try; what is still refused is thrown. */
 export async function handInUnsent(env: Env, owner: Address, firstAdmin: KeyRef, chain: ChainConfig, opts: { upTo?: number; mine?: OpRecord } = {}): Promise<void> {
   const url = await relayerUrl(env.db)
   const st = await readOwner(await ctxFor(env.db, chain.id), env.core, owner)
@@ -72,10 +75,10 @@ export async function handInUnsent(env: Env, owner: Address, firstAdmin: KeyRef,
     const list = remote ? withRelayerOps(local, owner, remote) : local
     const mine = opts.mine
     const upTo = opts.upTo ?? mine?.number
-    if (mine && mine.number > st.counter) {
-      const there = list.find((o) => o.number === mine.number && o.call)
-      if (there && JSON.stringify(there.op) !== JSON.stringify(mine.op)) throw new RelayerError(`The relayer: operation ${mine.number} of ${owner} is already another operation here.`, 409)
-      if (!unsent(list, st.counter, upTo).some((o) => o.number === mine.number))
+    if (mine) {
+      const v = verdict(remote, st, mine)
+      if (v === 'other') throw new RelayerError(`Operation ${mine.number} of your owner is another operation ${remote?.some((r) => r.number === mine.number) ? 'at the relayer' : `on ${chain.name}`}.`, 409)
+      if (v === 'open' && !unsent(list, st.counter, upTo).some((o) => o.number === mine.number))
         throw new Error(`Operation ${mine.number} can’t be sent: an operation below it is in neither this browser’s list nor the relayer’s.`)
     }
     const held = new Set((remote ?? []).map((r) => r.number))
@@ -88,6 +91,15 @@ export async function handInUnsent(env: Env, owner: Address, firstAdmin: KeyRef,
     if (!(e instanceof RelayerError && e.status === 409)) throw e
     await once()
   }
+}
+
+/** `verdict` read afresh: the relayer's list, if it can be read, and `chain`'s state. */
+export async function whoseNumber(env: Env, chain: ChainConfig, owner: Address, rec: OpRecord): Promise<'mine' | 'other' | 'open'> {
+  const remote = await relayerOps(await relayerUrl(env.db), owner).then(
+    (r) => r.operations,
+    () => null,
+  )
+  return verdict(remote, await readOwner(await ctxFor(env.db, chain.id), env.core, owner), rec)
 }
 
 /** An operation the board signed again under its number, one this browser asked for before and
@@ -125,16 +137,14 @@ export async function applyEverywhere(env: Env, owner: Address, upTo: number, si
  * relayer refuses, or about five minutes pass. The relayer sends at most a few operations at a
  * time: a chain further behind is asked again; so is one where another setup of the owner was on
  * its way (a join just made, say). `onState` sees every state on the way. */
-export async function applyOn(env: Env, chain: ChainConfig, owner: Address, firstAdmin: KeyRef, upTo: number, onState: (s: ApplyState) => void, signal?: AbortSignal): Promise<ApplyState> {
+export async function applyOn(env: Env, chain: ChainConfig, owner: Address, firstAdmin: KeyRef, upTo: number, onState: (s: ApplyState) => void, signal?: AbortSignal, mine?: OpRecord): Promise<ApplyState> {
   const url = await relayerUrl(env.db)
   // what the relayer doesn't hold yet first: it sends only operations it holds
   try {
-    await handInUnsent(env, owner, firstAdmin, chain, { upTo })
+    await handInUnsent(env, owner, firstAdmin, chain, { upTo, mine })
   } catch (e) {
     const s: ApplyState =
-      e instanceof RelayerError && e.status === 409
-        ? { kind: 'refused', reason: `${short(e)} This browser’s operation there is never used.` }
-        : { kind: e instanceof RelayerError ? 'refused' : 'error', reason: short(e) }
+      e instanceof RelayerError && e.status === 409 ? { kind: 'other', reason: short(e) } : { kind: e instanceof RelayerError ? 'refused' : 'error', reason: short(e) }
     onState(s)
     return s
   }
@@ -158,6 +168,14 @@ export async function applyOn(env: Env, chain: ChainConfig, owner: Address, firs
     } catch (e) {
       s = { kind: 'error', reason: short(e) }
     }
+  }
+  // applied is this operation only if it is the one under its number: not on the counter alone
+  if (s.kind === 'applied' && mine) {
+    const remote = await relayerOps(url, owner).then(
+      (r) => r.operations,
+      () => null,
+    )
+    if (verdict(remote, s.state, mine) === 'other') s = { kind: 'other', reason: `Operation ${mine.number} of your owner is another operation on ${chain.name}.` }
   }
   onState(s)
   return s

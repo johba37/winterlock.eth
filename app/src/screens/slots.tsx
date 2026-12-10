@@ -142,7 +142,10 @@ export function EmptySlot(props: { slot: number }) {
         throw e
       }
       step('The relayer sends it on each chain where your owner is')
-      await Promise.all(enabledChains().map((c) => applyOn(env, c, owner, dev.firstAdmin, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })))))
+      const got = await Promise.all(enabledChains().map((c) => applyOn(env, c, owner, dev.firstAdmin, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })), undefined, rec)))
+      // done only for this operation: another one under its number, and this one is never used
+      const other = got.find((s) => s.kind === 'other')
+      if (other) setClash(`${other.reason} This one is never used, and slot ${props.slot} keeps its key there. Sign it again, and it gets the next number.`)
     })
   }
 
@@ -232,6 +235,7 @@ export function ApplyRow(props: { chain: ChainConfig; state?: ApplyState }) {
       {s?.kind === 'sending' && (s.setup.status === 'sent' ? 'the relayer sent it: waiting for a block.' : 'the relayer sends it shortly.')}
       {s?.kind === 'busy' && `the relayer is asked again shortly (${s.reason.replace(/^The relayer: /, '')}).`}
       {s?.kind === 'refused' && `the relayer didn’t send it: ${s.reason} It goes there with your next setup of a Safe there.`}
+      {s?.kind === 'other' && `${s.reason} This browser’s operation is never used.`}
       {s?.kind === 'error' && s.reason}
     </p>
   )

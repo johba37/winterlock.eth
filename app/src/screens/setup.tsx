@@ -624,8 +624,9 @@ export function PairDevice() {
    * relayer, then this browser's device record. */
   async function handInThenRecord(p: PendingSetup, number: number, rec: OpRecord | null, step: (what: string) => void) {
     // to the relayer at once, where this owner's other browsers read it before they pick a number
-    // (#28). Another operation there under this number was handed in first: this one is never used.
-    // Any other refusal, or no answer: the first join hands it to the relayer with its setup.
+    // (#28). Another operation under this number, at the relayer or applied on the chain: this one
+    // is never used, and no device record is written. Any other refusal, or no answer: the record is
+    // written, and "Send them now" or the first join hands it to the relayer.
     let handedIn = false
     if (rec?.call) {
       step('Handing the operation to the relayer')
@@ -636,7 +637,7 @@ export function PairDevice() {
       } catch (e) {
         if (e instanceof RelayerError && e.status === 409) {
           setClash(
-            `Another browser of yours was paired as operation ${number} just before this one: the relayer holds its answer. This browser’s operation ${number} is never used. Pair it again: it gets the next number.`,
+            `${short(e)} This browser’s operation ${number} is never used. Pair it again: it gets the next number.`,
           )
           return
         }
