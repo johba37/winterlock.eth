@@ -117,16 +117,12 @@ export class Service {
     return this.get(`/v2/multisig-transactions/${safeTxHash}/`)
   }
 
-  /** Pending transactions from `fromNonce` on, in nonce order. */
-  async pending(safe: Address, fromNonce: number): Promise<ServiceTx[]> {
-    const r = await this.get(`/v2/safes/${safe}/multisig-transactions/?executed=false&nonce__gte=${fromNonce}&limit=100&ordering=nonce`)
-    return (r.results as ServiceTx[]).sort((a, b) => Number(a.nonce) - Number(b.nonce) || (a.submissionDate ?? '').localeCompare(b.submissionDate ?? ''))
-  }
-
-  /** Every transaction the service holds for the Safe at nonces in [from, to), executed or not. */
-  async inRange(safe: Address, from: number, to: number): Promise<ServiceTx[]> {
+  /** A list, page after page along its `next` links (at most 20 pages). A page can hold fewer
+   * rows than its limit (the relayer's queue stops a page at 2 MB), so only `next` says there is
+   * more. */
+  private async pages(first: string): Promise<ServiceTx[]> {
     const out: ServiceTx[] = []
-    let path: string | null = `/v2/safes/${safe}/multisig-transactions/?nonce__gte=${from}&nonce__lt=${to}&limit=100&ordering=nonce`
+    let path: string | null = first
     for (let page = 0; path && page < 20; page++) {
       const r: any = await this.get(path)
       out.push(...(r.results as ServiceTx[]))
@@ -135,9 +131,19 @@ export class Service {
     return out
   }
 
+  /** Pending transactions from `fromNonce` on, in nonce order. */
+  async pending(safe: Address, fromNonce: number): Promise<ServiceTx[]> {
+    const all = await this.pages(`/v2/safes/${safe}/multisig-transactions/?executed=false&nonce__gte=${fromNonce}&limit=100&ordering=nonce`)
+    return all.sort((a, b) => Number(a.nonce) - Number(b.nonce) || (a.submissionDate ?? '').localeCompare(b.submissionDate ?? ''))
+  }
+
+  /** Every transaction the service holds for the Safe at nonces in [from, to), executed or not. */
+  async inRange(safe: Address, from: number, to: number): Promise<ServiceTx[]> {
+    return this.pages(`/v2/safes/${safe}/multisig-transactions/?nonce__gte=${from}&nonce__lt=${to}&limit=100&ordering=nonce`)
+  }
+
   async atNonce(safe: Address, nonce: number): Promise<ServiceTx[]> {
-    const r = await this.get(`/v2/safes/${safe}/multisig-transactions/?nonce=${nonce}`)
-    return r.results as ServiceTx[]
+    return this.pages(`/v2/safes/${safe}/multisig-transactions/?nonce=${nonce}&limit=100`)
   }
 }
 

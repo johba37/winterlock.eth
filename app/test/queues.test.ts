@@ -4,13 +4,13 @@
 
 import { IDBFactory } from 'fake-indexeddb'
 import { type Address, encodeAbiParameters, parseAbiParameters, toHex } from 'viem'
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type TreeRecord, all, openDb, writeStrict } from '../src/lib/db'
 import { type Core, Refused, recordThenSign } from '../src/lib/keylog'
 import { type Queues, merge, postProposal, roomAt, withData } from '../src/lib/queues'
 import { contractSignature, encodeForCore, execCalldata, pack, safeTx } from '../src/lib/safe'
 import { EXECUTION_FAILURE, EXECUTION_SUCCESS, SAFE_MULTISIG_TRANSACTION, keepCursor, scanSince } from '../src/lib/scan'
-import { ServiceError, type ServiceTx } from '../src/lib/service'
+import { Service, ServiceError, type ServiceTx } from '../src/lib/service'
 import { StaleLog, type StaleSources, sources, staleLogCheck } from '../src/lib/stale'
 import { deviceWithTree, freshDb, hexBytes, randAddress, wasm } from './helpers'
 
@@ -73,6 +73,27 @@ describe('the merge of two queues', () => {
     // an execution either queue saw
     expect(out[0].isExecuted).toBe(true)
     expect(out[0].transactionHash).toBe('0xee')
+  })
+})
+
+describe('lists, page after page', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  it('the pending list follows `next`, also when a page holds fewer rows than its limit', async () => {
+    const base = 'https://relayer.example/queue/11155111/api'
+    const safe = randAddress()
+    const asked: string[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(url)
+      const second = new URL(url).searchParams.get('offset') === '3'
+      const rows = (second ? [3, 4] : [0, 1, 2]).map((i) => qtx(safe, 7 + (i % 2), toHex(new Uint8Array(32).fill(i + 1)), []))
+      const next = second ? null : `${base}/v2/safes/${safe}/multisig-transactions/?executed=false&nonce__gte=7&limit=100&ordering=nonce&offset=3`
+      return new Response(JSON.stringify({ count: 5, next, previous: null, results: rows }), { status: 200, headers: { 'content-type': 'application/json' } })
+    })
+    const got = await new Service(base, 'The relayer’s queue').pending(safe, 7)
+    expect(got).toHaveLength(5)
+    expect(asked).toHaveLength(2)
+    expect(asked[1]).toContain('/queue/11155111/api/v2/safes/')
+    expect(got.map((t) => Number(t.nonce))).toEqual([7, 7, 7, 8, 8])
   })
 })
 

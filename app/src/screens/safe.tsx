@@ -769,8 +769,11 @@ export function Send(props: { chain: number; safe: Address }) {
       const recipient = parseAddress(to)
       let r: { to: Address; amount: bigint; token?: Address }
       if (asset !== 'eth') {
-        if (!info) throw new Error('That token doesn’t answer as an ERC-20 token on this network.')
-        r = { to: recipient, amount: parseUnits(amount, info.decimals), token: getAddress(parseAddress(tokenText)) }
+        const token = getAddress(parseAddress(tokenText))
+        // the token's details may still be on their way (read when the token was chosen)
+        const i = info ?? (await tokenInfo(await ctxFor(app.env.db, props.chain), token).catch(() => null))
+        if (!i) throw new Error('That token doesn’t answer as an ERC-20 token on this network.')
+        r = { to: recipient, amount: parseUnits(amount, i.decimals), token }
       } else {
         r = { to: recipient, amount: parseUnits(amount, 18) }
       }
