@@ -11,12 +11,14 @@ accept at least what the contracts on the chain answer. Here the world is fixed 
 
 * `world lsf`: a key whose verifier is the address `lsf` signed exactly what the leanSphincs-f specification
   (`LeanSphincsF.verifyCall`, `formal/lsf`) accepts, and a one-time key signed exactly what the WOTS specification
-  (`Wots.sharedComputeRoot`, `formal/wots`) gives the tree's root for. It says nothing of a key with another
+  (`Wots.sharedComputeRoot`, `formal/wots`) gives the tree's root for, a root that is not 0: the specification gives 0
+  for a signature that misses its target sum, and the owner refuses that answer. It says nothing of a key with another
   verifier, nor of a Safe message's signature of 2⁶⁴ − 64 bytes or more: the owner passes that signature's length
   on whole, and the key verifier's theorem covers calls shorter than 2⁶⁴ bytes. Every other signature the owner
   passes to a key verifier is shorter than 2³² bytes (`OwnerEvm.ShortSig`).
-* `env sevm pre`: a Safe approved a hash when its `signedMessages(hash)` answers a word that is not zero, in the
-  state the call starts in.
+* `env sevm pre`: the address a signature names as the Safe approved a hash when its `signedMessages(hash)` answers
+  a word that is not zero, in a state with the contract code and storage the call starts with (`Answers`). Nothing
+  checks that the address is a Safe.
 
 `sound` derives `Sound (world lsf) (env sevm pre) sevm pre` from the code at the two addresses: the one-time
 verifier's proved bytes at `OwnerEvm.WOTS`, the key verifier's proved bytes at `lsf`. Neither address may be a
@@ -39,12 +41,12 @@ def world (lsf : Nat) : Owner.World where
     key.verifier != lsf || (isMessage m && decide (2 ^ 64 ≤ 64 + sig.length)) ||
       LeanSphincsF.verifyCall LsfEvm.Hk ((be 32 key.key ++ be 32 (digest m) ++ sig).map (· % 256))
   wots root chain owner safe i setting start index tx sig :=
-    Wots.sharedComputeRoot WotsEvm.Hk WOTS_PARAMS (seed chain owner safe i setting start) (index % 2 ^ 256)
-      (tx.rest % 2 ^ 256) (toU8 sig) == .word root
+    decide (root ≠ 0) && (Wots.sharedComputeRoot WotsEvm.Hk WOTS_PARAMS (seed chain owner safe i setting start)
+      (index % 2 ^ 256) (tx.rest % 2 ^ 256) (toU8 sig) == .word root)
 
 open Classical in
-/-- The call's chain and owner, and the hashes each Safe has approved, as its `signedMessages` answers them in the
-state the call starts in. -/
+/-- The call's chain and owner, and the hashes each address has approved, as its `signedMessages` answers them in a
+state with the contract code and storage the call starts with. -/
 noncomputable def env (sevm : Sevm) (pre : Devm) : Owner.Env where
   chain := chainOf sevm
   owner := ownerOf sevm
@@ -196,10 +198,10 @@ theorem sound {sevm : Sevm} {pre : Devm} {lsf : Nat}
     subst hwr
     rw [Nat.mod_eq_of_lt (seed_lt chain owner safe i setting start),
       Nat.mod_eq_of_lt (by unfold WOTS_PARAMS; norm_num : WOTS_PARAMS < 2 ^ 256)] at hw
-    show (Wots.sharedComputeRoot WotsEvm.Hk WOTS_PARAMS (seed chain owner safe i setting start) (index % 2 ^ 256)
-      (tx.rest % 2 ^ 256) (toU8 sig) == .word w) = true
-    rw [hw]
-    exact beq_self_eq_true _
+    show (decide (w ≠ 0) && (Wots.sharedComputeRoot WotsEvm.Hk WOTS_PARAMS (seed chain owner safe i setting start)
+      (index % 2 ^ 256) (tx.rest % 2 ^ 256) (toU8 sig) == .word w)) = true
+    rw [hw, Bool.and_eq_true, decide_eq_true_eq]
+    exact ⟨h0, beq_self_eq_true _⟩
   approved := by
     intro safe hash v hv hlt hans
     show @decide _ (Classical.propDecidable _) = true

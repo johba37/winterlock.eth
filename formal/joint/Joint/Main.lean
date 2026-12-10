@@ -8,9 +8,14 @@ import Owner.Props
 world the two proved verifiers define (`Joint.world`), with the Safe approvals as Safe answers them (`Joint.env`).
 
 `tx_valid`: when the owner answers that a signature is valid, either the hash asked is Safe's hash of a transaction,
-and the transaction went through a tree that the slot's key enrolled, by the leanSphincs-f specification, and that a
-one-time key of the tree signed, by the WOTS specification; or the hash asked is Safe's hash of a message. It needs
-the model's history: the owner's state, as read from its storage, is one the model reaches from a first admin key.
+and the transaction went through a tree enrolled under the slot's setting, which the slot's key signed by the
+leanSphincs-f specification when the key names the key verifier at `lsf`, and a one-time key of the tree signed the
+hash, by the WOTS specification; or the hash asked is Safe's hash of a message. It needs the model's history: the
+owner's state, as read from its storage, is one the model reaches from a first admin key.
+
+The join ends at the slot's key. That only the admin key puts a key in a slot is the model's
+(`Owner.keys_change_only_by_admin`); no theorem here joins the admin key's signatures to the key verifier's
+specification.
 
 What both still assume: the code at the two verifier addresses is the proved bytes, neither address is a precompile,
 and the fork is one all three proofs cover (Prague, Osaka, BPO1, BPO2).
@@ -25,10 +30,11 @@ key's verifier: key | digest | signature. -/
 def KeySigned (key : Owner.Key) (m : Owner.Signed) (sig : List Nat) : Prop :=
   LeanSphincsF.verifyCall LsfEvm.Hk ((be 32 key.key ++ be 32 (digest m) ++ sig).map (· % 256)) = true
 
-/-- The WOTS specification gives the root `root` for the one-time signature `sig` of `hash` by key `index` of the
-tree with public seed `sd`. -/
+/-- The WOTS specification gives the root `root`, which is not 0, for the one-time signature `sig` of `hash` by key
+`index` of the tree with public seed `sd`. (The specification gives 0 for a signature that misses its target sum: a
+root of 0 would be given by such a signature too.) -/
 def OneTimeSigned (root sd index hash : Nat) (sig : List Nat) : Prop :=
-  Wots.sharedComputeRoot WotsEvm.Hk WOTS_PARAMS sd index hash (toU8 sig) = .word root
+  root ≠ 0 ∧ Wots.sharedComputeRoot WotsEvm.Hk WOTS_PARAMS sd index hash (toU8 sig) = .word root
 
 theorem height_lt {σ : Nat → Nat} {safe : Nat} {i : Owner.Slot} {t : Owner.Tree}
     (h : (stateOf σ).trees safe i = some t) : t.height < 256 := by
@@ -70,8 +76,8 @@ either the hash asked is Safe's hash of a transaction of some Safe, on this chai
 * slot `i` holds a key, and the Safe's tree for the slot has the slot's setting;
 * if the key names the key verifier at `lsf`, the key signed the tree's enrolment, by the leanSphincs-f
   specification: the tree's root, height and first nonce, for this chain, owner, Safe, slot and setting;
-* the tree covers the nonce, and the one-time signature, by the WOTS specification, gives the tree's root for the
-  hash asked, by the key that belongs to the nonce, under the tree's seed;
+* the tree covers the nonce, and the one-time signature, by the WOTS specification, gives the tree's root, which is
+  not 0, for the hash asked, by the key that belongs to the nonce, under the tree's seed;
 
 or the hash asked is Safe's hash of a message.
 
@@ -122,11 +128,13 @@ theorem tx_valid {sevm : Sevm} {pre post : Devm} {lsf : Nat} {k : Owner.Key} {e0
       have hidx : (tx.nonce - t.start) * 2 + which.val < 2 ^ 256 := by
         have := which.isLt
         omega
-      have hw' : (Wots.sharedComputeRoot WotsEvm.Hk WOTS_PARAMS
+      have hw' : (decide (t.root ≠ 0) && (Wots.sharedComputeRoot WotsEvm.Hk WOTS_PARAMS
           (seed (chainOf sevm) (ownerOf sevm) safe i t.setting t.start)
-          (((tx.nonce - t.start) * 2 + which.val) % 2 ^ 256) (tx.rest % 2 ^ 256) (toU8 sig) == .word t.root) = true :=
+          (((tx.nonce - t.start) * 2 + which.val) % 2 ^ 256) (tx.rest % 2 ^ 256) (toU8 sig) == .word t.root)) =
+            true :=
         hw
-      rw [beq_iff_eq, Nat.mod_eq_of_lt hidx, hrest, Nat.mod_eq_of_lt (asked_lt sevm)] at hw'
+      rw [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq, Nat.mod_eq_of_lt hidx, hrest,
+        Nat.mod_eq_of_lt (asked_lt sevm)] at hw'
       exact hw'
   | message safe i hash sig =>
     right
