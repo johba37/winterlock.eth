@@ -7,7 +7,7 @@ import { type Address, encodeAbiParameters, parseAbiParameters, toHex } from 'vi
 import { describe, expect, it } from 'vitest'
 import { type TreeRecord, all, openDb, writeStrict } from '../src/lib/db'
 import { type Core, Refused, recordThenSign } from '../src/lib/keylog'
-import { type Queues, merge, postProposal } from '../src/lib/queues'
+import { type Queues, merge, postProposal, roomAt, withData } from '../src/lib/queues'
 import { contractSignature, encodeForCore, execCalldata, pack, safeTx } from '../src/lib/safe'
 import { EXECUTION_FAILURE, EXECUTION_SUCCESS, SAFE_MULTISIG_TRANSACTION, keepCursor, scanSince } from '../src/lib/scan'
 import { ServiceError, type ServiceTx } from '../src/lib/service'
@@ -73,6 +73,73 @@ describe('the merge of two queues', () => {
     // an execution either queue saw
     expect(out[0].isExecuted).toBe(true)
     expect(out[0].transactionHash).toBe('0xee')
+  })
+})
+
+describe('room at a nonce, with the limits the relayer’s terms name', () => {
+  const safe = randAddress()
+  const me = randAddress()
+  const other = randAddress()
+  const LIMITS = { perNonce: 5, perOwnerPerNonce: 2, cancelsApart: true, cancelsPerOwnerPerNonce: 1 }
+  const at = (proposer: Address, i: number, more: Partial<ServiceTx> = {}) =>
+    qtx(safe, 4, toHex(new Uint8Array(32).fill(i)), [], { proposer, to: randAddress(), value: '1', data: null, operation: 0, ...more } as Partial<ServiceTx>)
+  const cancelAt = (proposer: Address, i: number) => at(proposer, i, { to: safe, value: '0', data: null })
+  function queues(there: ServiceTx[], limits: Queues['limits']): Queues {
+    return {
+      chainId: 11155111,
+      relayerUrl: 'https://relayer.example',
+      relayer: { read: { atNonce: async () => there } as any, write: null as any },
+      limits,
+      service: { read: null as any, write: null as any },
+    }
+  }
+  const proposal = safeTx({ to: randAddress(), value: 1n, nonce: 4n })
+  const cancel = safeTx({ to: safe, nonce: 4n })
+  const fresh = toHex(new Uint8Array(32).fill(99))
+
+  it('two of one owner fill its share; the others still have room, and a cancel too', async () => {
+    const there = [at(me, 1), at(me, 2)]
+    await expect(roomAt(queues(there, LIMITS), safe, proposal, fresh, me)).rejects.toThrow(/2 proposals of yours at nonce 4.*a rejection still has room/)
+    await roomAt(queues(there, LIMITS), safe, proposal, fresh, other)
+    await roomAt(queues(there, LIMITS), safe, cancel, fresh, me)
+  })
+
+  it('five at the nonce fill it, cancels apart; one cancel of each owner', async () => {
+    const there = [at(other, 1), at(other, 2), at(randAddress(), 3), at(randAddress(), 4), at(randAddress(), 5), cancelAt(other, 6)]
+    await expect(roomAt(queues(there, LIMITS), safe, proposal, fresh, me)).rejects.toThrow(/holds 5 transactions at nonce 4.*a rejection still has room/)
+    await roomAt(queues(there, LIMITS), safe, cancel, fresh, me)
+    await expect(roomAt(queues(there, LIMITS), safe, cancel, fresh, other)).rejects.toThrow(/a rejection of yours at nonce 4 already: confirm that one/)
+  })
+
+  it('the same transaction there already is a confirmation: always room', async () => {
+    const there = [at(me, 1), at(me, 2)]
+    await roomAt(queues(there, LIMITS), safe, proposal, toHex(new Uint8Array(32).fill(2)), me)
+  })
+
+  it('a relayer whose terms name no limits: 5 a nonce, cancels counted', async () => {
+    const there = [at(me, 1), at(me, 2), at(me, 3), at(me, 4)]
+    await roomAt(queues(there, null), safe, proposal, fresh, me)
+    await expect(roomAt(queues([...there, cancelAt(other, 5)], null), safe, cancel, fresh, me)).rejects.toThrow(/holds 5 transactions at nonce 4/)
+  })
+})
+
+describe('a transaction whose data the relayer’s queue let go', () => {
+  const safe = randAddress()
+  const h = toHex(new Uint8Array(32).fill(3))
+  const conf = { owner: randAddress(), signature: '0x01' }
+  it('the merge takes the data from Safe’s service when it has it', () => {
+    const [t] = merge([
+      { source: 'relayer', txs: [qtx(safe, 2, h, [conf], { data: null, dataDropped: true })] },
+      { source: 'service', txs: [qtx(safe, 2, h, [], { data: '0xabcd' })] },
+    ])
+    expect(t.dataDropped).toBeUndefined()
+    expect(t.data).toBe('0xabcd')
+    expect(t.confirmations).toHaveLength(1)
+    expect(withData(t)).toBe(t)
+  })
+  it('kept by no queue: confirming or sending it is refused with the reason', () => {
+    const [t] = merge([{ source: 'relayer', txs: [qtx(safe, 2, h, [conf], { data: null, dataDropped: true })] }])
+    expect(() => withData(t)).toThrow(/No queue holds this transaction’s data any more/)
   })
 })
 

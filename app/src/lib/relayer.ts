@@ -116,7 +116,26 @@ export interface RelayerTerms {
   feeAccount: Address
   feeUsd: string
   usdDecimals: number
+  /** its queue's limits (queues.ts checks the room at a nonce with them before a key signs) */
+  queueLimits?: QueueLimits
   setup?: { perDay: number; perSafePerDay?: number; renewWithin?: number; minSafeBalance: string }
+}
+
+/** The relayer queue's limits, as GET / names them (relayer/src/queue.ts). */
+export interface QueueLimits {
+  /** transactions at one nonce, cancels apart if `cancelsApart` */
+  perNonce: number
+  /** of them, proposed by one owner */
+  perOwnerPerNonce?: number
+  /** a cancel (to the Safe, no value, no data, a call) doesn't count toward the two above */
+  cancelsApart?: boolean
+  cancelsPerOwnerPerNonce?: number
+  /** nonces past the Safe's it takes */
+  ahead?: number
+  signatureBytes?: number
+  sigsPerOwner?: number
+  /** days a transaction's data is kept after its nonce was used, if the relayer didn't see it executed */
+  keepDataDays?: number
 }
 
 export const relayerTerms = (url: string) => call<RelayerTerms>(url, '/')

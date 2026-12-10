@@ -471,6 +471,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
         const r = got.value
         setRec(r)
         setAway(got.away)
+        if (r.dataDropped) return
         const t = fromService(r)
         setHashOk((await safeTxHash(app.env.core, props.chain, props.safe, t)).toLowerCase() === props.hash.toLowerCase())
         for (const tk of tokensOf(decode(t, props.safe).decoded)) want(tk)
@@ -504,7 +505,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
     }
     setK(k + 1)
   }
-  const t = rec ? fromService(rec) : null
+  const t = rec && !rec.dataDropped ? fromService(rec) : null
   const decoding = t ? decode(t, props.safe) : null
   const mineValid = col?.sigs.some((s) => s.owner.toLowerCase() === admin.owner.toLowerCase())
   const ready = col && t && col.sigs.length >= col.threshold && Number(t.nonce) === col.nonce
@@ -514,6 +515,18 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   return (
     <Screen title="Transaction" back={`/safe/${props.chain}/${props.safe}`} testid="tx">
       {loadError && <p class="error">{loadError}</p>}
+      {rec?.dataDropped && (
+        <Panel>
+          <p class="small mono">NONCE {String(rec.nonce).padStart(3, '0')}</p>
+          <p class="mono small">
+            <code>{props.hash}</code>
+          </p>
+          <p class="muted" data-testid="data-dropped">
+            No queue holds this transaction’s data any more: the relayer’s queue lets it go 30 days after the nonce was used, when the relayer didn’t see it executed. Its hash and {rec.confirmations?.length ?? 0} confirmation
+            {(rec.confirmations?.length ?? 0) === 1 ? '' : 's'} remain.
+          </p>
+        </Panel>
+      )}
       {rec && t && decoding && (
         <>
           <Panel>

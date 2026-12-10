@@ -36,7 +36,7 @@ import {
 import { Refused, recordThenSign } from './keylog'
 import { type Quote, type RelayedView, type RelayerTerms, type SafeTxJson, askQuote, handIn, relayedStatus, relayerTerms, relayerUrl } from './relayer'
 import { ERC20_ABI, SAFE_ABI, type SafeTx, batchCalls, contractSignature, encodeForCore, fromService, pack, parseSignature, signatureDevice } from './safe'
-import { type Queues, postConfirmation, postProposal, queuesFor, roomAt, transaction } from './queues'
+import { postConfirmation, postProposal, type Queues, queuesFor, roomAt, transaction, withData } from './queues'
 import { chainById } from './chains'
 import { askToJoin, setupUnderWay, untilJoined } from './admin-join'
 import { factoryProblem, isSoloSafe } from './solo'
@@ -265,7 +265,7 @@ export async function createSolo(env: Env, dev: AdminDeviceRecord, chainId: numb
 export async function adminProposeTx(env: Env, dev: AdminDeviceRecord, chainId: number, safe: Address, tx: SafeTx, step: Step): Promise<Proposed> {
   const p = await adminPrepare(env, dev, chainId, safe, tx, step)
   // a proposal the relayer's queue can't take would use the nonce's key for nothing
-  await roomAt(p.queues, safe, Number(tx.nonce), p.hash)
+  await roomAt(p.queues, safe, tx, p.hash, getAddress(dev.owner))
   const s = await adminSign(env, dev, p, tx, step)
   const { mirror } = await postProposal(p.queues, safe, tx, p.hash, getAddress(dev.owner), s.signature, step)
   const note = mirror ?? (await keptCheck(env, dev, chainId, safe, p.hash, s.signature))
@@ -277,7 +277,7 @@ export async function adminProposeTx(env: Env, dev: AdminDeviceRecord, chainId: 
 export async function adminConfirm(env: Env, dev: AdminDeviceRecord, chainId: number, safe: Address, hash: Hex, step: Step): Promise<{ note?: string; slot?: number }> {
   const ctx = await ctxFor(env.db, chainId)
   step('Fetching the proposal')
-  const rec = (await transaction(await queuesFor(env.db, chainId), hash)).value
+  const rec = withData((await transaction(await queuesFor(env.db, chainId), hash)).value)
   if (getAddress(rec.safe) !== getAddress(safe)) throw new Refused('That proposal is for another Safe.')
   const tx = fromService(rec)
   const owner = getAddress(dev.owner)
@@ -331,7 +331,7 @@ export async function relayed(env: Env, hash: Hex): Promise<RelayedView | null> 
  */
 export async function adminRelay(env: Env, chainId: number, safe: Address, hash: Hex, step: Step, signal?: AbortSignal): Promise<RelayedView> {
   step('Fetching the proposal and its confirmations')
-  const rec = (await transaction(await queuesFor(env.db, chainId), hash)).value
+  const rec = withData((await transaction(await queuesFor(env.db, chainId), hash)).value)
   const tx = fromService(rec)
   if ((await safeTxHash(env.core, chainId, safe, tx)).toLowerCase() !== hash.toLowerCase()) throw new Refused('The proposal’s fields don’t hash to its SafeTx hash: refusing.')
   const { url, terms } = await relayerOf(env)

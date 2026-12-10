@@ -53,6 +53,9 @@ export interface ServiceTx {
   confirmations?: { owner: Address; signature: Hex | null; signatureType?: string; submissionDate?: string; held?: Source[] }[]
   submissionDate?: string
   executionDate?: string | null
+  /** the relayer's queue let its data go (30 days after its nonce was used): `data` is null, and
+   * the fields no longer give its hash */
+  dataDropped?: boolean
   /** set by queues.ts's merge */
   held?: Source[]
 }
