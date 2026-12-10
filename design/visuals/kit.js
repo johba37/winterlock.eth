@@ -1,0 +1,253 @@
+// Shared helpers for the Alpenglow visuals. Every visual uses them, so frame pacing, pausing off
+// screen, reduced motion and colours behave the same everywhere. A plain script, no modules: load it
+// before the visuals. Colours and the slant are read from tokens.css at runtime, never written here.
+(function () {
+  "use strict";
+  const WLV = (window.WLV = window.WLV || {});
+  const registry = (WLV.registry = WLV.registry || {});
+
+  // A visual registers a mount function under its ID: WLV.register("V-15", (el, ctx) => {...}).
+  // { eager: true } mounts it as soon as WLV.mountAll runs, not when it nears the screen: for a
+  // visual that opens the page and has to move from the first frame.
+  WLV.register = (id, mount, opts) => { registry[id] = mount; mount.eager = !!(opts && opts.eager); };
+
+  const motionQuery = matchMedia("(prefers-reduced-motion: reduce)");
+  WLV.reduced = () => motionQuery.matches;
+
+  // A CSS custom property, resolved. Canvas needs real colours, not var().
+  WLV.css = (name, el) => getComputedStyle(el || document.documentElement).getPropertyValue(name).trim();
+
+  // The palette, from tokens.css. surface, text and heading are the context of the stratum `el`
+  // sits on, so a visual drawn on sky gets sky's inks.
+  WLV.palette = (el) => {
+    const c = (n) => WLV.css(n, el);
+    return {
+      snow: c("--stratum-snow"), snowAlt: c("--stratum-snow-alt"), dusk: c("--stratum-dusk"),
+      sky: c("--stratum-sky"), conifer: c("--stratum-conifer"),
+      ink: c("--ink"), inkMuted: c("--ink-muted"), headline: c("--ink-headline"), onDark: c("--ink-on-dark"),
+      ruleSnow: c("--rule-snow"), ruleSky: c("--rule-sky"),
+      amber: c("--state-amber"), amberText: c("--state-amber-text"), amberTextDark: c("--state-amber-text-dark"),
+      violet: c("--state-violet"), violetText: c("--state-violet-text"), violetTextDark: c("--state-violet-text-dark"),
+      danger: c("--state-danger"),
+      surface: c("--surface"), text: c("--text-main"), heading: c("--heading-color")
+    };
+  };
+
+  // A tint between two colours, as color-mix(in srgb, a, b t) makes it. Takes hex or computed rgb values.
+  const channels = (s) => {
+    const h = /^#([0-9a-f]{6})$/i.exec(String(s).trim());
+    if (h) { const n = parseInt(h[1], 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+    const f = /rgba?\(\s*([\d.]+)[\s,]+([\d.]+)[\s,]+([\d.]+)/.exec(String(s));
+    return f ? [+f[1], +f[2], +f[3]] : null;
+  };
+  WLV.mix = (a, b, t) => {
+    const A = channels(a), B = channels(b);
+    if (!A || !B) return a;
+    return "#" + A.map((v, i) => Math.round(v + (B[i] - v) * t).toString(16).padStart(2, "0")).join("");
+  };
+
+  // The slant, from --slant: 18.3 degrees. Light and progress only.
+  WLV.slantDeg = () => Math.abs(parseFloat(WLV.css("--slant"))) || 0;
+  WLV.slantSlope = () => Math.tan((WLV.slantDeg() * Math.PI) / 180);
+  Object.defineProperty(WLV, "SLANT_DEG", { get: WLV.slantDeg, configurable: true });
+  Object.defineProperty(WLV, "SLANT_SLOPE", { get: WLV.slantSlope, configurable: true });
+
+  // Seeded random, so a drawing is the same on every load.
+  WLV.rng = (seed) => {
+    let s = (seed >>> 0) % 2147483647 || 1;
+    return () => (s = (s * 16807) % 2147483647) / 2147483647;
+  };
+
+  // A page-unique id prefix, for ids inside inline SVG.
+  let uids = 0;
+  WLV.uid = (prefix) => prefix + "-" + ++uids;
+
+  // Runs draw(t, dt) at most `fps` times a second, in seconds of time the element was on screen.
+  // Off screen it pauses, and picks up where it left off. With reduced motion it draws one still
+  // frame at `stillT`, and again on resize. A draw that returns false rests the loop: no frames,
+  // and no time passes, until wake(), a resize, or the element coming back on screen. A draw that
+  // returns a number of seconds asks for its next frame that much later: the loop sleeps on a timer
+  // meanwhile, requesting no frames, and wake() ends the sleep early.
+  // { eager: true } takes the element to be on screen from the start: the first frame is drawn and
+  // the next one requested during this call, without waiting for the IntersectionObserver.
+  // Returns { stop, redraw, wake }.
+  WLV.loop = (el, draw, opts) => {
+    const fps = (opts && opts.fps) || 30;
+    const stillT = (opts && opts.stillT) || 0;
+    let visible = !!(opts && opts.eager), raf = 0, last = 0, t = 0, stopped = false, timer = 0, nap = 0;
+    const frame = (now) => {
+      raf = 0;
+      if (stopped || !visible || WLV.reduced()) return;
+      if (!last) last = now;
+      const dt = (now - last) / 1000;
+      let sleep = 0;
+      if (dt >= 1 / fps - 0.002) {
+        t += Math.min(dt, 0.1 + nap);
+        last = now;
+        const next = draw(t, dt);
+        if (next === false) return;
+        sleep = nap = typeof next === "number" ? next : 0;
+      }
+      if (sleep > 0) timer = setTimeout(() => { timer = 0; raf = requestAnimationFrame(frame); }, sleep * 1000);
+      else raf = requestAnimationFrame(frame);
+    };
+    const start = () => {
+      if (stopped) return;
+      if (WLV.reduced()) { draw(stillT, 0); return; }
+      if (timer) { clearTimeout(timer); timer = 0; raf = requestAnimationFrame(frame); return; } // asleep: keep the clock
+      if (!raf) { last = 0; raf = requestAnimationFrame(frame); }
+    };
+    const io = new IntersectionObserver((entries) => {
+      visible = entries.some((e) => e.isIntersecting);
+      if (visible) start();
+    });
+    io.observe(el);
+    const onMotion = () => { if (visible) start(); };
+    motionQuery.addEventListener("change", onMotion);
+    const ro = new ResizeObserver(() => { if (WLV.reduced() || !visible) draw(WLV.reduced() ? stillT : t, 0); else start(); });
+    ro.observe(el);
+    if (visible) { if (!WLV.reduced()) draw(0, 0); start(); }
+    return {
+      stop() { stopped = true; io.disconnect(); ro.disconnect(); motionQuery.removeEventListener("change", onMotion); if (raf) cancelAnimationFrame(raf); clearTimeout(timer); },
+      redraw() { draw(WLV.reduced() ? stillT : t, 0); },
+      wake() { if (visible) start(); }
+    };
+  };
+
+  // A canvas that fills its box at the device's pixel ratio. resize() returns { w, h, ctx } in CSS pixels.
+  WLV.canvas = (el) => {
+    const cv = document.createElement("canvas");
+    cv.setAttribute("aria-hidden", "true");
+    el.appendChild(cv);
+    const ctx = cv.getContext("2d");
+    const resize = () => {
+      const r = el.getBoundingClientRect();
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+      if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
+        cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+        cv.style.width = w + "px"; cv.style.height = h + "px";
+      }
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      return { w, h, ctx };
+    };
+    return { cv, ctx, resize };
+  };
+
+  // SVG writers for drawn scenes. A shape names a scene class (s-trunk and so on, in components.css),
+  // never a colour; a shape with no class inherits its fill, so one <use> can paint a group.
+  const n1 = (v) => Math.round(v * 10) / 10;
+  const pts = (a) => a.map((p) => n1(p[0]) + "," + n1(p[1])).join(" ");
+  const cls = (c) => (c ? ` class="s-${c}"` : "");
+  WLV.draw = {
+    n1,
+    box: (x, y, w, h) => [[x, y], [x + w, y], [x + w, y + h], [x, y + h]],
+    poly: (a, c, attr) => `<polygon points="${pts(a)}"${cls(c)}${attr || ""}/>`,
+    rect: (x, y, w, h, c, attr) => `<rect x="${n1(x)}" y="${n1(y)}" width="${n1(w)}" height="${n1(h)}"${cls(c)}${attr || ""}/>`,
+    use: (id, c) => `<use href="#${id}"${cls(c)}/>`,
+    svg: (w, h, body, par) =>
+      `<svg class="visual__art" viewBox="0 0 ${w} ${h}" preserveAspectRatio="${par || "xMidYMax slice"}" aria-hidden="true" focusable="false">${body}</svg>`,
+    // A gouache edge: each side of the polygon split into steps of about `step` units, each inner
+    // point nudged across the side by up to `amp`. The corners stay where they are.
+    wobble: (pl, amp, step, r) => {
+      const out = [];
+      for (let i = 0; i < pl.length; i++) {
+        const a = pl[i], b = pl[(i + 1) % pl.length];
+        const len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+        const k = Math.max(1, Math.round(len / step));
+        const nx = -(b[1] - a[1]) / len, ny = (b[0] - a[0]) / len;
+        out.push(a);
+        for (let j = 1; j < k; j++) {
+          const t = j / k, d = (r() * 2 - 1) * amp;
+          out.push([a[0] + (b[0] - a[0]) * t + nx * d, a[1] + (b[1] - a[1]) * t + ny * d]);
+        }
+      }
+      return out;
+    }
+  };
+
+  // Adds .is-paused to `target` while `watch` is off screen, so a CSS loop (.bands--loading) rests.
+  WLV.pauseOffscreen = (watch, target) => {
+    const t = target || watch;
+    const io = new IntersectionObserver((entries) => t.classList.toggle("is-paused", !entries.some((e) => e.isIntersecting)));
+    io.observe(watch);
+    return () => io.disconnect();
+  };
+
+  // Mounts each [data-v] visual under root once, when it comes within 300px of the screen (an
+  // eager one at once), and marks it aria-hidden: these visuals are decoration. An ID with no
+  // registered visual gets data-missing, so a missing script never blanks the page. Also pauses
+  // loading bands off screen. Safe to call again after new content arrives: nothing mounts twice.
+  WLV.mountAll = (root) => {
+    const scope = root || document;
+    const mountOne = (el) => {
+      const id = el.dataset.v, mount = registry[id];
+      if (!mount) { el.dataset.missing = "true"; return; }
+      el.dataset.mounted = "true";
+      try { mount(el, { variant: el.dataset.variant || "", palette: WLV.palette(el) }); }
+      catch (err) { el.dataset.failed = "true"; console.error(id, err); }
+    };
+    const io = new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        io.unobserve(e.target);
+        mountOne(e.target);
+      }
+    }, { rootMargin: "300px 0px" });
+    scope.querySelectorAll("[data-v]").forEach((el) => {
+      if (el.dataset.mounting) return;
+      el.dataset.mounting = "true";
+      el.setAttribute("aria-hidden", "true");
+      const mount = registry[el.dataset.v];
+      if (mount && mount.eager) mountOne(el); else io.observe(el);
+    });
+    scope.querySelectorAll(".bands--loading").forEach((el) => {
+      if (el.dataset.paused) return;
+      el.dataset.paused = "watched";
+      WLV.pauseOffscreen(el);
+    });
+  };
+
+  // Terms (.term in components.css): CSS shows a term's tip on hover and focus. This places the tip
+  // below its label, or above it when there is no room, and inside the viewport; hides it on
+  // Escape until the pointer or focus comes back; and makes a tap focus the label (Safari doesn't)
+  // and a tap elsewhere hide it. Listens on the document, so terms rendered later work too.
+  const termOf = (n) => (n && n.closest ? n.closest(".term") : null);
+  const placeTip = (term) => {
+    const tip = term.querySelector(".term__tip");
+    if (!tip) return;
+    term.classList.remove("term--above");
+    tip.style.left = "";
+    const edge = parseFloat(WLV.css("--space-4")) || 16;
+    const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+    const r = tip.getBoundingClientRect(), below = r.bottom - term.getBoundingClientRect().bottom;
+    if (r.bottom > vh - edge && term.getBoundingClientRect().top - below >= edge) term.classList.add("term--above");
+    let shift = Math.min(0, vw - edge - r.right);
+    if (r.left + shift < edge) shift = edge - r.left;
+    if (shift) tip.style.left = shift + "px";
+  };
+  const openTerm = (term) => { term.classList.remove("is-dismissed"); placeTip(term); };
+  document.addEventListener("pointerover", (e) => {
+    const term = termOf(e.target);
+    if (term && !term.contains(e.relatedTarget)) openTerm(term);
+  });
+  document.addEventListener("focusin", (e) => { const term = termOf(e.target); if (term) openTerm(term); });
+  document.addEventListener("click", (e) => {
+    const label = e.target.closest && e.target.closest(".term__label");
+    if (label && document.activeElement !== label) label.focus({ focusVisible: false });
+  });
+  document.addEventListener("pointerdown", (e) => {
+    const a = document.activeElement, term = a && a.classList && a.classList.contains("term__label") ? termOf(a) : null;
+    if (term && !term.contains(e.target)) a.blur();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    document.querySelectorAll(".term").forEach((term) => {
+      if (term.matches(":hover, :focus-within")) term.classList.add("is-dismissed");
+    });
+  });
+
+  // A page whose scripts load while it is parsed (at the end of <body>, or with defer) mounts by
+  // itself; an app that renders later calls WLV.mountAll(itsRoot).
+  if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", () => WLV.mountAll());
+})();
