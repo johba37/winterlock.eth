@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Privacy: the browser extension · Winterlock</title>
+<meta name="description" content="What Winterlock's browser extension keeps in your browser, what it sends, to whom, and why. No accounts, no analytics, no ads.">
+<meta property="og:title" content="Winterlock browser extension: privacy">
+<meta property="og:description" content="Your keys stay in your browser. What the extension sends, to whom, and why.">
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22 width=%2232%22 height=%2232%22 role=%22img%22 aria-label=%22Winterlock Permanent Way mark: a stencilled hash sign that is also a stretch of track%22%3E%3Cstyle%3E.ink%7Bfill:#131517%7D.lamp%7Bfill:#B36F05%7D.ink-s%7Bstroke:#131517;fill:none%7D.lamp-s%7Bstroke:#B36F05;fill:none%7D.muted%7Bfill:#4E5458%7D.acc%7Bfill:#19566E%7D%40media (prefers-color-scheme:dark)%7B.ink%7Bfill:#EFEAE0%7D.lamp%7Bfill:#F2A73C%7D.ink-s%7Bstroke:#EFEAE0%7D.lamp-s%7Bstroke:#F2A73C%7D.muted%7Bfill:#A6A196%7D.acc%7Bfill:#86C0D4%7D%7D%3C/style%3E%3Cpath class=%22ink%22 d=%22M1 7.6H31V12.4H1ZM1 19.6H31V24.4H1ZM10.88 1.5H15.88L14.33 6.2H9.33ZM6.83 13.8H11.83L10.37 18.2H5.37ZM2.87 25.8H7.87L6.31 30.5H1.31ZM20.68 1.5H25.68L24.13 6.2H19.13ZM12.67 25.8H17.67L16.11 30.5H11.11Z%22/%3E%3Cpath class=%22lamp%22 d=%22M16.63 13.8H21.63L20.17 18.2H15.17Z%22/%3E%3C/svg%3E%0A">
+<style>
+@font-face {
+  font-family: "Atkinson Next";
+  src: url("../../fonts/atkinson-next.woff2") format("woff2-variations"), url("../../fonts/atkinson-next.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Atkinson Mono";
+  src: url("../../fonts/atkinson-mono.woff2") format("woff2-variations"), url("../../fonts/atkinson-mono.woff2") format("woff2");
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --bg: #E3E5E4;
+  --surface: #F0F1EF;
+  --ink: #131517;
+  --slate: #4E5458;
+  --frost: #B4BAB9;
+  --glacier: #19566E;
+  --lamp: #B36F05;
+  --lamp-ink: #864C00;
+  --on-ink: #E3E5E4;
+  --clear: #2E6B3F;
+  --on-clear: #FFFFFF;
+
+  --sans: "Atkinson Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Atkinson Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #111315;
+    --surface: #1B1E21;
+    --ink: #EFEAE0;
+    --slate: #A6A196;
+    --frost: #34383C;
+    --glacier: #86C0D4;
+    --lamp: #F2A73C;
+    --lamp-ink: #F2A73C;
+    --on-ink: #111315;
+    --clear: #7FC98F;
+    --on-clear: #111315;
+  }
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; scroll-padding-top: 1.5rem; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 1.125rem;
+  line-height: 1.55;
+  font-variant-numeric: tabular-nums;
+}
+a { color: var(--glacier); text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--lamp); outline-offset: 3px; border-radius: 4px; }
+code { font-family: var(--mono); font-size: 0.92em; overflow-wrap: anywhere; }
+h1, h2, h3 { margin: 0; }
+p { margin: 0; }
+
+.wrap { max-width: 72rem; margin: 0 auto; padding-inline: 1.5rem; }
+
+/* Masthead, as on the other pages */
+.masthead { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding-top: 1.5rem; }
+.wordmark { display: inline-flex; align-items: flex-end; gap: 0.45rem; color: var(--ink); text-decoration: none; }
+.wm-mark { width: 1.6rem; height: 1.6rem; flex: none; align-self: center; }
+.wm-word { height: 1.05rem; width: auto; }
+.wm-eth { height: 0.55rem; width: auto; color: var(--lamp-ink); margin-left: -0.15rem; }
+.masthead nav { display: flex; gap: 1.5rem; font-size: 1rem; }
+.masthead nav a { color: var(--ink); text-decoration: none; white-space: nowrap; }
+.masthead nav a:hover { text-decoration: underline; }
+/* between the phone layout and room for every link, the links wrap under the wordmark */
+@media (min-width: 521px) and (max-width: 48rem) {
+  .masthead { flex-wrap: wrap; row-gap: 0.6rem; }
+  .masthead nav { flex-wrap: wrap; gap: 0.4rem 1.25rem; }
+}
+.masthead nav a[aria-current] { text-decoration: underline; text-decoration-thickness: 2px; }
+
+.kicker { margin: 0; font-weight: 800; font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--slate); }
+.trackrule { height: 14px; margin: 0.8rem 0 1.6rem; max-width: 30rem;
+  background: linear-gradient(var(--ink), var(--ink)) 0 3px / 100% 2px no-repeat,
+              linear-gradient(var(--ink), var(--ink)) 0 9px / 100% 2px no-repeat,
+              repeating-linear-gradient(-70deg, transparent 0 10px, var(--slate) 10px 13px); }
+
+.page-head { padding-block: 3.5rem 2rem; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1.5rem 3rem; align-items: end; }
+.page-head h1 { font-size: clamp(2.5rem, 5.4vw, 4.1rem); font-weight: 300; line-height: 1.02; letter-spacing: -0.035em; max-width: 14ch; }
+.lede { margin-top: 1.25rem; font-size: 1.3125rem; line-height: 1.5; max-width: 40rem; }
+.caveats { grid-column: 1 / -1; display: grid; gap: 0.6rem; max-width: 50rem; font-size: 1rem; color: var(--slate); }
+.caveats .app { color: var(--ink); border-left: 4px solid var(--lamp); padding-left: 0.8rem; }
+
+section { padding-block: 2.75rem; border-top: 1px solid var(--frost); }
+section h2 { font-size: clamp(1.6rem, 3vw, 2.1rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.15; margin-bottom: 1rem; max-width: 36rem; }
+h3 { font-size: 1.1875rem; font-weight: 700; line-height: 1.3; margin-bottom: 0.5rem; }
+h3 + .notlist { margin-top: 0.75rem; }
+.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2rem 3rem; align-items: start; }
+.cols > div > p + p { margin-top: 0.75rem; }
+.notlist { list-style: none; margin: 0; padding: 0; }
+.notlist li { padding: 0.75rem 0; border-top: 1px solid var(--frost); }
+.notlist li:first-child { border-top: 0; padding-top: 0; }
+.notlist b { display: block; }
+
+/* The tool */
+.tool { background: var(--surface); padding: 1.5rem; border-left: 4px solid var(--lamp); }
+fieldset { border: 0; margin: 0 0 1.25rem; padding: 0; }
+legend { font-weight: 700; margin-bottom: 0.4rem; padding: 0; }
+.choice { display: flex; gap: 0.7rem; align-items: start; padding: 0.35rem 0; cursor: pointer; }
+.choice input { width: 1.15rem; height: 1.15rem; margin: 0.3rem 0 0; accent-color: var(--glacier); flex: none; }
+.choice small { display: block; color: var(--slate); font-size: 0.9375rem; }
+.go { font: 700 1.0625rem/1 var(--sans); min-height: 48px; padding: 0 1.4rem; border-radius: 8px; border: 0; background: var(--ink); color: var(--on-ink); cursor: pointer; }
+.go:hover:not(:disabled) { background: color-mix(in srgb, var(--ink) 85%, var(--lamp)); }
+.go:disabled { opacity: 0.45; cursor: not-allowed; }
+.state { margin-top: 1rem; min-height: 1.55em; }
+.state.ok { color: var(--clear); font-weight: 700; }
+.state.bad { color: var(--breach); }
+progress { display: block; width: 100%; height: 0.6rem; margin-top: 0.75rem; accent-color: var(--lamp); }
+progress[hidden] { display: none; }
+details { margin-top: 1rem; font-size: 0.9375rem; }
+summary { cursor: pointer; color: var(--slate); }
+details pre { max-height: 14rem; overflow: auto; white-space: pre-wrap; }
+.warn { border-left: 4px solid var(--breach); padding-left: 0.8rem; margin-bottom: 1.25rem; }
+.warn[hidden] { display: none; }
+.facts { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0.45rem 1.25rem; font-size: 0.9375rem; margin: 1.5rem 0 0; padding-top: 1.25rem; border-top: 1px solid var(--frost); }
+.facts:empty { display: none; }
+.facts dt { color: var(--slate); }
+.facts dd { margin: 0; min-width: 0; }
+
+pre { margin: 0.75rem 0 0.5rem; padding: 0.9rem 1rem; background: var(--surface); border-left: 4px solid var(--clear); overflow-x: auto; font-size: 0.875rem; line-height: 1.5; }
+pre code { font-size: 1em; }
+pre.wrapcode { white-space: pre-wrap; }
+.copy { font: 600 0.9375rem/1 var(--sans); min-height: 44px; padding: 0 1rem; border-radius: 8px; border: 1.5px solid var(--ink); background: transparent; color: var(--ink); cursor: pointer; }
+.copy:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
+.note { font-size: 0.9375rem; color: var(--slate); margin-top: 0.6rem; }
+h3 ~ h3 { margin-top: 1.75rem; }
+
+footer { border-top: 1px solid var(--frost); padding: 2.25rem 0 3rem; font-size: 0.9375rem; color: var(--slate); }
+footer .wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.6rem 2rem; }
+footer p { max-width: 44rem; }
+footer .links { display: flex; gap: 1.25rem; align-items: start; }
+footer a { color: var(--slate); }
+
+@media (max-width: 60rem) {
+  .cols { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 520px) {
+  body { font-size: 1.0625rem; }
+  .wrap { padding-inline: 1rem; }
+  .masthead nav { gap: 1rem; }
+  .masthead nav a.opt { display: none; }
+  .page-head { grid-template-columns: minmax(0, 1fr); padding-block: 2.5rem 1.5rem; }
+  .lede { font-size: 1.1875rem; }
+  .tool { padding: 1.1rem; }
+  .facts { grid-template-columns: minmax(0, 1fr); gap: 0.1rem; }
+  .facts dd + dt { margin-top: 0.5rem; }
+  footer .wrap { grid-template-columns: 1fr; }
+}
+@media (max-width: 400px) {
+  .masthead nav { gap: 0.75rem; font-size: 0.9375rem; }
+}
+@media (max-width: 340px) {
+  .masthead { flex-wrap: wrap; row-gap: 0.5rem; }
+}
+ol.steps { margin: 0; padding-left: 1.4rem; }
+ol.steps li { padding: 0.35rem 0; }
+.dl { display: inline-flex; align-items: center; text-decoration: none; }
+.dl:hover { text-decoration: none; }
+</style>
+</head>
+<body>
+
+<header class="wrap masthead">
+  <a class="wordmark" href="../../" aria-label="winterlock.eth"><svg class="wm-mark" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/><path fill="var(--lamp)" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/></svg><svg class="wm-word" viewBox="0 0 130.4 20" aria-hidden="true"><path fill="currentColor" d="M0 0L3.6 0L3.6 20L2.4 20L0 17.6ZM16 17.6L13.6 20L12.4 20L12.4 0L16 0ZM4.9 20L4.9 16.4L6.2 16.4L6.2 7L9.8 7L9.8 16.4L11.1 16.4L11.1 20ZM18.2 0L21.8 0L21.8 20L18.2 20ZM24 0L28 0L37 20L33 20ZM24 3.17L27.6 11.17L27.6 20L24 20ZM37 16.83L33.4 8.83L33.4 0L37 0ZM39.2 0L50.2 0L50.2 3.6L39.2 3.6ZM42.9 4.9L46.5 4.9L46.5 20L42.9 20ZM52.4 0L56 0L56 20L52.4 20ZM57.3 0L62.4 0L62.4 3.6L57.3 3.6ZM57.3 8.2L61.2 8.2L61.2 11.8L57.3 11.8ZM57.3 16.4L62.4 16.4L62.4 20L57.3 20ZM64.6 0L68.2 0L68.2 20L64.6 20ZM69.5 0L74.2 0L76.6 2.4L76.6 10.6L75.4 11.8L69.5 11.8L69.5 8.2L73 8.2L73 3.6L69.5 3.6ZM70 13.1L73.8 13.1L76.6 20L72.8 20ZM78.8 0L82.4 0L82.4 20L78.8 20ZM83.7 16.4L88.8 16.4L88.8 20L83.7 20ZM96.35 0L93.4 0L91 2.4L91 17.6L93.4 20L96.35 20L96.35 16.4L94.6 16.4L94.6 3.6L96.35 3.6ZM97.65 3.6L99.4 3.6L99.4 16.4L97.65 16.4L97.65 20L100.6 20L103 17.6L103 2.4L100.6 0L97.65 0ZM110.55 0L107.6 0L105.2 2.4L105.2 17.6L107.6 20L110.55 20L110.55 16.4L108.8 16.4L108.8 3.6L110.55 3.6ZM111.85 0L113.8 0L116.2 2.4L116.2 6L112.6 6L112.6 3.6L111.85 3.6ZM111.85 16.4L112.6 16.4L112.6 14L116.2 14L116.2 17.6L113.8 20L111.85 20ZM118.4 0L122 0L122 20L118.4 20ZM123.3 6.4L126.1 0L130.4 0L126.4 10L130.4 20L126.1 20L123.3 13.6Z"/></svg><svg class="wm-eth" viewBox="0 0 43.2 20" aria-hidden="true"><path fill="currentColor" d="M0 16.4L3.6 16.4L3.6 20L0 20ZM5.8 0L9.4 0L9.4 20L5.8 20ZM10.7 0L15.8 0L15.8 3.6L10.7 3.6ZM10.7 8.2L14.6 8.2L14.6 11.8L10.7 11.8ZM10.7 16.4L15.8 16.4L15.8 20L10.7 20ZM18 0L29 0L29 3.6L18 3.6ZM21.7 4.9L25.3 4.9L25.3 20L21.7 20ZM31.2 0L34.8 0L34.8 8.2L38.3 8.2L38.3 11.8L34.8 11.8L34.8 20L31.2 20ZM39.6 0L43.2 0L43.2 20L39.6 20Z"/></svg></a>
+  <nav aria-label="Project links">
+    <a href="../../check/">Check a wallet</a>
+    <a class="opt" href="../../freeze/">The freeze</a>
+    <a class="opt" href="../../proof/">Proofs</a>
+    <a class="opt" href="../">Extension</a>
+    <a href="../../#contact">Contact</a>
+    <a class="opt" href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
+  </nav>
+</header>
+
+<main class="wrap">
+  <header class="page-head">
+    <div>
+      <p class="kicker">Browser extension</p>
+      <div class="trackrule" aria-hidden="true"></div>
+      <h1>Privacy</h1>
+      <p class="lede">The Winterlock extension has no accounts, no analytics and no ads. Your keys stay in your browser. This page lists what the extension sends, to whom, and why.</p>
+    </div>
+    <div class="caveats">
+      <p class="app"><b>For the extension from version 0.2.2,</b> from the Chrome Web Store or as a download from this site. Last changed on 10 December 2026.</p>
+    </div>
+  </header>
+
+  <section aria-labelledby="h-stays">
+    <h2 id="h-stays">What stays in your browser</h2>
+    <div class="cols">
+      <ul class="notlist">
+        <li><b>Your keys.</b> This browser's key for your owner, its one-time keys for each Safe, and your admin key if you keep it in the browser (made from your 12 words). They are kept in the extension's own storage and are never sent anywhere. Only their signatures leave the browser, when you approve one.</li>
+        <li><b>What you set up.</b> The Safes you joined, the Safe you chose, a record of what each one-time key signed, your settings, and the sites you connected.</li>
+      </ul>
+      <ul class="notlist">
+        <li><b>Removing the extension deletes all of it.</b> Your 12 words bring your owner back in a new browser, which then pairs a new key of its own.</li>
+        <li><b>Your board or phone.</b> As your admin device, it talks to the extension over USB or by QR codes, on your desk. Nothing goes over the internet.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-leaves">
+    <h2 id="h-leaves">What leaves it, and to whom</h2>
+    <p class="note" style="margin-bottom:1.25rem">Each of these sees your IP address when the extension calls it.</p>
+    <ul class="notlist">
+      <li><b>An Ethereum node (RPC).</b> To read your Safes and your owner on the chain: addresses, balances, nonces, events. By default a public node (ethereum-sepolia-rpc.publicnode.com); Settings can name your own.</li>
+      <li><b>Safe's Transaction Service</b> (api.safe.global, run by Safe). To read a Safe's pending transactions and, for a Safe with more than one owner, to keep a copy of your proposals and confirmations, with their signatures, for co-owners who use Safe's app. What it holds is public.</li>
+      <li><b>The relayer</b> (by default relayer.offbearin.gs; Settings can name another). It sets your owner up in your Safes, quotes its fee, and sends your Safe's transactions to the chain. For that it receives your Safe and owner addresses, the transactions you approve and their signatures, and it keeps them in its queue so that co-owners can confirm and no one-time key signs twice. It keeps these records while the service runs, and its backups keep a copy for 14 days; most of its queue can be read by anyone, and what it sends is public on the chain. The relayer uses your IP address only to limit how often one address may call it, in memory, and doesn't store it; the web server in front of it keeps no logs. When a request fails, the relayer's log can hold the request's address on the relayer (which can name a Safe or a transaction), for about eight weeks, and the operator's alert chat may receive it.</li>
+      <li><b>WalletConnect's relay</b> (relay.walletconnect.org, run by Reown), only when you connect a site with WalletConnect. It carries the messages between the extension and that site, encrypted end to end, under a random ID. The extension turns WalletConnect's telemetry and its Verify service off.</li>
+      <li><b>The sites you connect.</b> A site you connect sees the address of the Safe you choose for it and the chain, and gets the signatures and transaction hashes you approve. Every https site can see that a wallet named Winterlock is installed, as with other wallets (EIP-6963), but learns no address until you connect it. You disconnect a site on the home screen.</li>
+    </ul>
+  </section>
+
+  <section aria-labelledby="h-not">
+    <h2 id="h-not">What we don't do</h2>
+    <div class="cols">
+      <ul class="notlist">
+        <li><b>No analytics, no ads, no tracking.</b> The extension loads no code from other servers.</li>
+        <li><b>No selling or sharing.</b> Data goes only where the list above says, for the reason it says.</li>
+      </ul>
+      <ul class="notlist">
+        <li><b>No other use.</b> We don't use or pass on what the extension handles for anything but signing and sending your Safe's transactions: not for advertising, and not to judge creditworthiness or for lending.</li>
+        <li><b>No account.</b> There is no sign-up, no email address and no password.</li>
+      </ul>
+    </div>
+  </section>
+
+  <section aria-labelledby="h-public">
+    <h2 id="h-public">Public by nature</h2>
+    <p style="max-width:44rem">A Safe's transactions on Ethereum are public, as are the proposals and confirmations on Safe's Transaction Service. Anyone can link the Safes that share one Winterlock owner, because the owner's address is the same in each. If you want Safes that nothing links, use a separate owner in a separate browser profile.</p>
+  </section>
+
+  <section aria-labelledby="h-contact">
+    <h2 id="h-contact">Questions and changes</h2>
+    <p style="max-width:44rem">Ask through the <a href="../../#contact">contact</a> on this site or an issue on <a href="https://github.com/winterlock-eth/winterlock/issues" rel="noopener noreferrer">GitHub</a>. When this page changes, its date changes, and the change is in the repository's history. The extension's source is public.</p>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <p>Winterlock is an independent community initiative and is not affiliated with Safe or the Safe Ecosystem Foundation. This page loads nothing from other servers: no trackers, no external fonts or scripts.</p>
+    <div class="links">
+      <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">Source</a>
+      <a href="https://pq.ethereum.org" rel="noopener noreferrer">Ethereum PQ roadmap</a>
+    </div>
+  </div>
+</footer>
+</body>
+</html>

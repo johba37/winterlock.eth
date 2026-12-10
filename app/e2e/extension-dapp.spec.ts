@@ -102,7 +102,8 @@ test('a site connects, sends a transaction and has messages signed, through the 
   try {
     const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'))
     const id = new URL(sw.url()).host
-    expect(id).toBe(idOf(manifest.key))
+    // the store's upload has no key: the store gives it an ID of its own
+    if (manifest.key) expect(id).toBe(idOf(manifest.key))
     // the helpers open `${base}/#/…`: the query keeps that on the app's page
     const base = `chrome-extension://${id}/index.html?`
     log(`extension ${id}, ${manifest.version_name}; the site at ${site}`)

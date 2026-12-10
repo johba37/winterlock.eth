@@ -6,7 +6,7 @@
 #   proof/                     proofs: which parts of the core are proved in Lean
 #   board/                     the board's firmware: the page, esptool-js, and the images that
 #                              board/release.json names, checked against their SHA-256
-#   extension/                 the browser extension's page; its zip stays on the GitHub release
+#   extension/                 the browser extension's page and its privacy page; its zip stays on the GitHub release
 #                              (eth.limo serves no .zip), checked there against release.json
 # Usage: ./build-site.sh [out-dir]   (default: site-dist, which must not exist yet)
 # Needs Node and npm. The result is the folder to pin to IPFS; nothing else in the repository
@@ -37,5 +37,7 @@ node "$here/board/images.mjs" "$here/board/release.json" \
   "${BOARD_IMAGES:-$here/hardware/board-signer/firmware/target/release-image}" "$out/board"
 mkdir -p "$out/extension"
 cp "$here/extension/index.html" "$here/extension/release.json" "$out/extension/"
+mkdir -p "$out/extension/privacy"
+cp "$here/extension/privacy/index.html" "$out/extension/privacy/"
 node "$here/extension/zip.mjs" "$here/extension/release.json" "$here/extension/index.html"
 echo "site in $out: $(find "$out" -type f | wc -l) files, $(du -sh "$out" | cut -f1)"
