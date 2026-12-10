@@ -223,13 +223,21 @@ update to a key held elsewhere is signed twice, by the current admin key and by 
 [#13](https://github.com/winterlock-eth/winterlock/issues/13)); for that device it is one more operation under the
 owner's number.
 
+The extension plans an operation only under the first number without an answered operation in its list, and the
+admin key that signs it is the one the operations below that number leave: number and signer come from one walk
+(`app/src/lib/admin-chain.ts`). An unanswered request under that number is replaced by the next operation planned
+there. The list keeps at most one operation answered per number, and only that one leaves the browser
+(`putOp` in `app/src/lib/db.ts`). A board signs one operation per number from its own log: when it refuses the
+replacement, the extension asks it again for the operation it signed.
+
 - **Proved (model):**
   - `admin_any_chain`, `replay` and `replay_new_chain` (`formal/owner`): one history of operations replays on any
     chain with the same result;
   - in `formal/keylog/Keylog/Admin.lean`: `board_admin` (the board, as an admin device, signs at most one
-    operation per number, whatever it is asked, as the new key too), `ops_safe` (the extension's list of operations
-    shows at most one per owner and number across tabs, failed writes and restarts) and `shown_one` (so a device
-    that keeps nothing, and is asked by one browser only, signs at most one per number);
+    operation per number, whatever it is asked, as the new key too) and TODO(answered-one) (the extension's list
+    keeps at most one operation answered per owner and number, across tabs, failed writes and restarts, and hands
+    on only that one). `ops_safe` and `shown_one` model the list before it replaced unanswered requests, when it
+    showed at most one per number;
   - `board_admin` is `board_safe` (`Keylog/Run.lean`: requests that overlap, writes that fail, and restarts) for
     admin numbers. The run model takes the board's restart as reading back what was written; `Flash.restart_finds`
     proves that of the board's flash log, in a model of its scan, for a board that writes nothing after a failed
@@ -249,6 +257,9 @@ owner's number.
     fails with the power on: the fix in GHSA-hjvr-3764-ppgv);
   - QEMU (`hardware/board-signer/README.md`, "What was verified, and how").
 - **Not covered:**
+  - a device that keeps nothing (the phone, or the admin key in another browser) may have signed a request that
+    the list then replaced under its number. The browser never keeps or hands on that signature, but it exists
+    wherever the device's answer was copied;
   - `two_unsafe`: two browsers that pair with one admin key (the phone, or the same 12 words in each browser)
     before any chain has applied the first pairing both ask for operation 1, and the admin key signs both. Seen in
     a local run. Since [#28](https://github.com/winterlock-eth/winterlock/issues/28) a browser reads the relayer's

@@ -84,8 +84,7 @@ export interface AdminDeviceRecord {
 
 /** An admin operation, as the app keeps the owner's list. */
 export interface OpRecord {
-  /** the owner it is for, lowercase: each owner counts its own numbers. '' for one kept before
-   * version 4 of this database, which didn't say whose it was: it counts for every owner. */
+  /** the owner it is for, lowercase: each owner counts its own numbers */
   owner: string
   number: number
   op: { kind: 'set'; slot: number; key: KeyRef } | { kind: 'empty'; slot: number } | { kind: 'update'; key: KeyRef; reset: boolean }
@@ -95,6 +94,10 @@ export interface OpRecord {
   signer?: KeyRef
   call?: Hex
   at: number
+  /** unanswered, other operations this one replaced under its number, oldest first (putOp): a board
+   * that signed one of them signs no other under this number, so the app asks it for that one again.
+   * Dropped once the number is answered. */
+  replaced?: { op: OpRecord['op']; request: string }[]
 }
 
 export interface TreeRecord {
@@ -221,14 +224,10 @@ export function openDb(factory: IDBFactory = indexedDB, name = DB_NAME, onNewer?
       }
       if (e.oldVersion < 2) db.createObjectStore('dapp', { keyPath: 'safeTxHash' })
       if (e.oldVersion < 3) db.createObjectStore('ops', { keyPath: 'number' })
-      // version 4: the list is per owner; operations already kept get owner '' (any owner)
+      // version 4: the list is per owner; operations kept before it, which named no owner, are dropped
       if (e.oldVersion < 4) {
-        const kept = req.transaction!.objectStore('ops').getAll()
-        kept.onsuccess = () => {
-          db.deleteObjectStore('ops')
-          const s = db.createObjectStore('ops', { keyPath: ['owner', 'number'] })
-          for (const r of kept.result as OpRecord[]) s.put({ ...r, owner: '' })
-        }
+        db.deleteObjectStore('ops')
+        db.createObjectStore('ops', { keyPath: ['owner', 'number'] })
       }
     }
     req.onsuccess = () => {
@@ -306,20 +305,21 @@ export async function getEarlier(db: IDBDatabase): Promise<Earlier | undefined> 
   return { kind: r.kind === 'board' ? 'board' : 'device', owner: (r.owner ?? '0x') as Hex }
 }
 
-/** One owner's list of admin operations, by number, with those kept before the list was per owner
- * (owner ''). Of two under one number (a kept one taken up again, the same operation), the answered
- * one comes last. */
+/** One owner's list of admin operations, by number: one record per number. */
 export async function ops(db: IDBDatabase, owner: string): Promise<OpRecord[]> {
   const o = owner.toLowerCase()
-  const list = (await all<OpRecord>(db, 'ops')).filter((r) => r.owner === o || r.owner === '')
-  return list.sort((a, b) => a.number - b.number || Number(!!a.call) - Number(!!b.call))
+  return (await all<OpRecord>(db, 'ops')).filter((r) => r.owner === o).sort((a, b) => a.number - b.number)
 }
 
-/** Keeps an operation; refuses another operation under an (owner, number) already kept, or under
- * the number in a record kept before version 4 (owner ''), unless it is the same operation (its answer arriving, or another tab with the same request), and keeps an
- * answer already there. The number is read and written in one readwrite transaction: IndexedDB runs
- * those on one store one after another, so two tabs can't both find a number free
- * (formal/keylog/Keylog/Admin.lean, `ops_safe`, its key being the owner and the number). */
+/** Keeps an operation under its (owner, number). An ANSWERED record there is never replaced and
+ * never loses its answer: another operation is refused; the same one again keeps the answer. An unanswered record of another
+ * operation is replaced, and its request kept in `replaced` until the number is answered. So per
+ * owner and number at most one operation is ever kept answered, and only a kept answer is handed on
+ * (the screens keep it here before they hand it to the relayer). The record is read and written in
+ * one readwrite transaction: IndexedDB runs those on one store one after another, so of two tabs'
+ * answers under one number one is kept and the other refused (formal/keylog/Keylog/Admin.lean,
+ * TODO(answered-one), its key being the owner and the number; `ops_safe` there is the store before
+ * it replaced unanswered records). */
 export async function putOp(db: IDBDatabase, rec: OpRecord): Promise<void> {
   if (!/^0x[0-9a-f]{40}$/i.test(rec.owner)) throw new Error('an admin operation is kept with its owner')
   rec = { ...rec, owner: rec.owner.toLowerCase() }
@@ -327,19 +327,27 @@ export async function putOp(db: IDBDatabase, rec: OpRecord): Promise<void> {
   const s = t.objectStore('ops')
   const fin = done(t)
   let refused: Error | undefined
-  // the owner's record under this number, and one kept before version 4 (owner '', any owner):
-  // both read in this transaction, and either holding another operation refuses
-  const mine = s.get([rec.owner, rec.number])
-  const before = s.get(['', rec.number])
-  before.onsuccess = () => {
-    const had = mine.result as OpRecord | undefined
-    const old = before.result as OpRecord | undefined
-    if ([had, old].some((r) => r && JSON.stringify(r.op) !== JSON.stringify(rec.op))) {
-      refused = new Error(`operation ${rec.number} is already another operation`)
+  // the record under this number, read and written in this transaction
+  const got = s.get([rec.owner, rec.number])
+  got.onsuccess = () => {
+    const had = got.result as OpRecord | undefined
+    const op = JSON.stringify(rec.op)
+    if (had?.call && JSON.stringify(had.op) !== op) {
+      refused = new Error(`operation ${rec.number} is already another operation, answered`)
       t.abort()
-    } else if (!(had?.call && !rec.call)) {
-      s.put(rec).onerror = (e) => e.preventDefault()
+      return
     }
+    // the same operation answered already: its answer stays
+    if (had?.call && !rec.call) return
+    const { replaced: _, ...out } = rec
+    if (!rec.call) {
+      // the requests this number was shown for before, this one's left out: once each
+      const earlier = [...(had ? [...(had.replaced ?? []), { op: had.op, request: had.request }] : []), ...(rec.replaced ?? [])]
+      const seen = new Set([op])
+      const replaced = earlier.filter((r) => !seen.has(JSON.stringify(r.op)) && !!seen.add(JSON.stringify(r.op)))
+      if (replaced.length) Object.assign(out, { replaced })
+    }
+    s.put(out).onerror = (e) => e.preventDefault()
   }
   try {
     await fin

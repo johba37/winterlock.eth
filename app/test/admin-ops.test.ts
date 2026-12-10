@@ -1,40 +1,62 @@
-// The owner's list of admin operations (db.ts, `putOp`): a number is one operation's, whatever
-// overlaps. formal/keylog/Keylog/Admin.lean models it: `ops_safe`, and `opsBefore_unsafe` for the
-// store before 2026-12-09, which read the number in one transaction and wrote it in another.
+// The owner's list of admin operations (db.ts, `putOp`): per number at most one operation is kept
+// answered, whatever overlaps; an unanswered one is replaced by the next one planned under its
+// number. formal/keylog/Keylog/Admin.lean models the store: TODO(answered-one); `ops_safe` for the
+// store that refused any second operation under a number, and `opsBefore_unsafe` for the store
+// before 2026-12-09, which read the number in one transaction and wrote it in another.
 
 import { IDBFactory } from 'fake-indexeddb'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { encodeFunctionData, getAddress, parseAbi } from 'viem'
-import { type OwnerState, SlotsFull, adminKeyNow, opOfCall, ownerSlots, planEmpty, planPairing, planUpdate, withRelayerOps } from '../src/lib/admin-chain'
+import { type OwnerState, SlotsFull, adminKeyNow, catchUp, opOfCall, ownerSlots, planEmpty, planPairing, planUpdate, withRelayerOps } from '../src/lib/admin-chain'
+import { earlierOps } from '../src/lib/admin'
+import { keepEarlier } from '../src/lib/admin-apply'
 import { type Hex, type OpRecord, openDb, ops, putOp } from '../src/lib/db'
 
 const key = (n: number) => ({ verifier: '0x00000000000000000000000000000000000000f1' as Hex, key: `0x${n.toString(16).padStart(64, '0')}` as Hex })
 const OWNER = '0x00000000000000000000000000000000000000aa'
 const OTHER = '0x00000000000000000000000000000000000000bb'
 const set = (number: number, k: number, owner = OWNER): OpRecord => ({ owner, number, op: { kind: 'set', slot: 1, key: key(k) }, request: `request ${number} ${k}`, at: 0 })
+const answer = (r: OpRecord, call: Hex = `0x${r.op.kind === 'set' ? r.op.key.key.slice(-4) : '00'}`): OpRecord => ({ ...r, signer: key(0xc), call })
 
 describe('the list of admin operations', () => {
-  it('two tabs that ask for one number at once: one gets it, the other is refused', async () => {
+  it('two tabs that ask for one number at once: the later replaces the earlier, unanswered, and keeps its request', async () => {
     const db = await openDb(new IDBFactory())
-    const [a, b] = await Promise.allSettled([putOp(db, set(1, 0xa)), putOp(db, set(1, 0xb))])
-    expect([a.status, b.status].sort()).toEqual(['fulfilled', 'rejected'])
-    const refused = (a.status === 'rejected' ? a : b) as PromiseRejectedResult
-    expect(String(refused.reason)).toMatch(/operation 1 is already another operation/)
+    await Promise.all([putOp(db, set(1, 0xa)), putOp(db, set(1, 0xb))])
     const list = await ops(db, OWNER)
     expect(list).toHaveLength(1)
-    // the one kept is the one that was let through
-    const kept = a.status === 'fulfilled' ? 0xa : 0xb
+    const [kept, other] = list[0].op.kind === 'set' && list[0].op.key.key === key(0xa).key ? [0xa, 0xb] : [0xb, 0xa]
+    expect(list[0].replaced).toEqual([{ op: set(1, other).op, request: set(1, other).request }])
     expect(list[0].op).toEqual(set(1, kept).op)
   })
 
-  it('many tabs at once, over a few numbers: never two operations under one number', async () => {
+  it('two tabs’ answers under one number at once: one is kept, the other refused, whatever the list held', async () => {
+    const db = await openDb(new IDBFactory())
+    await putOp(db, set(1, 0xa))
+    await putOp(db, set(1, 0xb))
+    const [a, b] = await Promise.allSettled([putOp(db, answer(set(1, 0xa))), putOp(db, answer(set(1, 0xb)))])
+    expect([a.status, b.status].sort()).toEqual(['fulfilled', 'rejected'])
+    const refused = (a.status === 'rejected' ? a : b) as PromiseRejectedResult
+    expect(String(refused.reason)).toMatch(/operation 1 is already another operation, answered/)
+    const list = await ops(db, OWNER)
+    expect(list).toHaveLength(1)
+    // the one kept is the one let through; the number answered, the requests it replaced go
+    expect(list[0].op).toEqual(set(1, a.status === 'fulfilled' ? 0xa : 0xb).op)
+    expect(list[0].replaced).toBeUndefined()
+    // an answered record is never replaced, by an unanswered operation either
+    await expect(putOp(db, set(1, 0xd))).rejects.toThrow(/already another operation/)
+  })
+
+  it('many tabs at once, over a few numbers: never two operations answered under one number', async () => {
     const db = await openDb(new IDBFactory())
     const tries = Array.from({ length: 24 }, (_, i) => set(1 + (i % 3), 0x100 + i))
-    const got = await Promise.allSettled(tries.map((r) => putOp(db, r)))
+    // each shows its request, then its answer comes, all at once
+    const got = await Promise.allSettled(tries.map((r) => putOp(db, r).then(() => putOp(db, answer(r)))))
     const through = tries.filter((_, i) => got[i].status === 'fulfilled')
-    // one per number let through, and the list holds exactly those
+    // one answer per number let through, and the list holds exactly those, answered
     expect(through.map((r) => r.number).sort()).toEqual([1, 2, 3])
-    expect((await ops(db, OWNER)).map((r) => r.op)).toEqual(through.sort((x, y) => x.number - y.number).map((r) => r.op))
+    const list = await ops(db, OWNER)
+    expect(list.map((r) => r.op)).toEqual(through.sort((x, y) => x.number - y.number).map((r) => r.op))
+    expect(list.every((r) => r.call)).toBe(true)
   })
 
   it('the same operation again, and its answer later, are taken', async () => {
@@ -61,8 +83,8 @@ describe('the list of admin operations', () => {
   })
 })
 
-describe('the list from before it was per owner (database version 3)', () => {
-  it('keeps every operation, now for any owner, and refuses nothing it held', async () => {
+describe('a list from before it was per owner (database version 3)', () => {
+  it('is dropped on the upgrade: its operations named no owner', async () => {
     const factory = new IDBFactory()
     await new Promise<void>((res, rej) => {
       const r = factory.open('winterlock', 3)
@@ -71,23 +93,15 @@ describe('the list from before it was per owner (database version 3)', () => {
         const s = r.result.createObjectStore('ops', { keyPath: 'number' })
         const { owner: _, ...old } = set(1, 0xa)
         s.put(old)
-        s.put({ ...set(2, 0xb), owner: undefined, signer: key(0xc), call: '0x12' })
       }
       r.onsuccess = () => (r.result.close(), res())
       r.onerror = () => rej(r.error)
     })
     const db = await openDb(factory)
     expect(db.version).toBe(4)
-    const kept = await ops(db, OWNER)
-    expect(kept.map((r) => [r.owner, r.number, r.call])).toEqual([['', 1, undefined], ['', 2, '0x12']])
-    expect((await ops(db, OTHER)).map((r) => r.number)).toEqual([1, 2])
-    // the same operation 1 again, now with its owner: kept beside the old one, the answered last
-    await putOp(db, { ...set(1, 0xa), signer: key(0xc), call: '0x34' })
-    expect((await ops(db, OWNER)).filter((r) => r.number === 1).map((r) => r.call)).toEqual([undefined, '0x34'])
-    // another operation under a number kept from before is refused, for any owner
-    await expect(putOp(db, set(2, 0xd))).rejects.toThrow(/operation 2 is already another operation/)
-    await expect(putOp(db, set(1, 0xd, OTHER))).rejects.toThrow(/operation 1 is already another operation/)
-    await putOp(db, set(3, 0xd, OTHER))
+    expect(await ops(db, OWNER)).toEqual([])
+    await putOp(db, set(1, 0xd))
+    expect((await ops(db, OWNER)).map((r) => r.op)).toEqual([set(1, 0xd).op])
   })
 })
 
@@ -110,8 +124,10 @@ describe('the pairing’s number (planPairing)', () => {
     expect(planPairing([set(1, 0xa)], mine, first, [none])).toEqual({ number: 1, slot: 1, signer: first })
   })
 
-  it('an operation for another key under number 1: the next number', () => {
-    expect(planPairing([set(1, 0xb)], mine, first, [none])).toMatchObject({ number: 2 })
+  it('an unanswered operation for another key under number 1: number 1, which this one takes over', () => {
+    expect(planPairing([set(1, 0xb)], mine, first, [none])).toEqual({ number: 1, slot: 1, signer: first })
+    // answered: the next number, and its slot is taken
+    expect(planPairing([answer(set(1, 0xb))], mine, first, [none])).toEqual({ number: 2, slot: 2, signer: first })
   })
 
   it('a try a chain has passed is not taken up again: the number after the chain’s', () => {
@@ -125,10 +141,11 @@ describe('the pairing’s number (planPairing)', () => {
   it('all three slots filled: refused, unless a slot is to be replaced (#39)', () => {
     expect(() => planPairing([], mine, first, [at(3, [1, 2, 3])])).toThrow(SlotsFull)
     expect(planPairing([], mine, first, [at(3, [1, 2, 3])], 2)).toEqual({ number: 4, slot: 2, signer: key(0xad) })
-    // a second try at that replacement: the same operation; with another slot picked, a new one
+    // a second try at that replacement: the same operation; with another slot picked, another
+    // operation under the same number, which replaces the try
     const tried = { ...set(4, 0xa), op: { kind: 'set' as const, slot: 2, key: key(0xa) } }
     expect(planPairing([tried], mine, first, [at(3, [1, 2, 3])])).toEqual({ number: 4, slot: 2, signer: key(0xad) })
-    expect(planPairing([tried], mine, first, [at(3, [1, 2, 3])], 3)).toEqual({ number: 5, slot: 3, signer: key(0xad) })
+    expect(planPairing([tried], mine, first, [at(3, [1, 2, 3])], 3)).toEqual({ number: 4, slot: 3, signer: key(0xad) })
   })
 })
 
@@ -167,12 +184,12 @@ describe('the slots, and emptying one (#39)', () => {
     expect(ownerSlots([answered(1, { kind: 'set', slot: 1, key: key(0xa) })], [none])[0]).toEqual({ slot: 1, key: key(0xa), setting: 1, applied: false })
   })
 
-  it('an empty operation: the next number, or an earlier unanswered try of it', () => {
+  it('an empty operation: the first number without an answered operation, whatever unanswered try is under it', () => {
     expect(planEmpty([], 2, first, [at(2, [1, 2])])).toEqual({ number: 3, slot: 2, signer: key(0xad) })
     const tried: OpRecord = { owner: OWNER, number: 3, op: { kind: 'empty', slot: 2 }, request: 'r', at: 0 }
     expect(planEmpty([tried], 2, first, [at(2, [1, 2])])).toMatchObject({ number: 3 })
-    // a try for another slot, or one a chain has passed, isn't taken up again
-    expect(planEmpty([tried], 1, first, [at(2, [1, 2])])).toMatchObject({ number: 4 })
+    // a try for another slot is replaced under its number; one a chain has passed is behind
+    expect(planEmpty([tried], 1, first, [at(2, [1, 2])])).toMatchObject({ number: 3 })
     expect(planEmpty([tried], 2, first, [at(3, [1, 2])])).toMatchObject({ number: 4 })
     // the owner on no chain: signed by the first admin key
     expect(planEmpty([answered(1, { kind: 'set', slot: 1, key: key(0xa) })], 1, first, [none])).toEqual({ number: 2, slot: 1, signer: first })
@@ -191,9 +208,10 @@ describe('the admin key moved to a device (#14)', () => {
     expect(planUpdate([], device, first, [none])).toEqual({ number: 1, signer: first })
   })
 
-  it('an earlier unanswered try of the same move keeps its number; one to another device doesn’t', () => {
+  it('the first number without an answered operation, whichever unanswered move is under it', () => {
     expect(planUpdate([update(3)], device, first, [at(2)])).toEqual({ number: 3, signer: key(0xad) })
-    expect(planUpdate([update(3, key(0xd2))], device, first, [at(2)])).toEqual({ number: 4, signer: key(0xad) })
+    // a move to another device, never answered (its board erased, say): replaced under its number
+    expect(planUpdate([update(3, key(0xd2))], device, first, [at(2)])).toEqual({ number: 3, signer: key(0xad) })
     // a chain has passed it: the next number
     expect(planUpdate([update(3)], device, first, [at(3)])).toEqual({ number: 4, signer: key(0xad) })
   })
@@ -251,3 +269,72 @@ describe('the relayer’s list of operations (#28)', () => {
   })
 })
 
+
+describe('an unanswered operation under the first open number (one walk for the number and its signer)', () => {
+  const first = key(0xf1)
+  const at = (counter: number, admin = key(0xad)): OwnerState => ({ exists: true, admin, counter, slots: [null, { key: key(0x51), setting: 1 }, { key: key(0x52), setting: 2 }, null] })
+  const emptyTry = (number: number, slot = 2): OpRecord => ({ owner: OWNER, number, op: { kind: 'empty', slot }, request: `empty ${number} ${slot}`, at: 0 })
+  const move = (number: number, k: number): OpRecord => ({ owner: OWNER, number, op: { kind: 'update', key: key(k), reset: false }, request: `update ${number} ${k}`, at: 0 })
+
+  it('a slot’s emptying left unanswered, then the move: the move takes its number and its signer', async () => {
+    const list = [emptyTry(3)]
+    // the old rule planned the move as 4 past the unanswered 3; now nothing is planned past 3
+    expect(planUpdate(list, key(0xde), first, [at(2)])).toEqual({ number: 3, signer: key(0xad) })
+    const db = await openDb(new IDBFactory())
+    await putOp(db, emptyTry(3))
+    await putOp(db, move(3, 0xde))
+    const [kept] = await ops(db, OWNER)
+    expect([kept.op.kind, kept.replaced]).toEqual(['update', [{ op: emptyTry(3).op, request: emptyTry(3).request }]])
+    // answered: the next operation is the new key's, under 4
+    const moved = [answer(move(3, 0xde))]
+    expect(planEmpty(moved, 2, first, [at(2)])).toEqual({ number: 4, slot: 2, signer: key(0xde) })
+  })
+
+  it('a move left unanswered, then a move to another device: the same number, the first request kept for a board', async () => {
+    const db = await openDb(new IDBFactory())
+    await putOp(db, move(3, 0xd1))
+    const plan = planUpdate(await ops(db, OWNER), key(0xd2), first, [at(2)])
+    expect(plan).toEqual({ number: 3, signer: key(0xad) })
+    await putOp(db, move(3, 0xd2))
+    const [kept] = await ops(db, OWNER)
+    expect(earlierOps(kept).map((r) => [r.number, r.op, r.request])).toEqual([[3, move(3, 0xd1).op, move(3, 0xd1).request]])
+    // its answer kept: the number answered, the earlier request dropped, and the next one signed by the new key
+    await putOp(db, answer(move(3, 0xd2)))
+    const now = await ops(db, OWNER)
+    expect(now[0].replaced).toBeUndefined()
+    expect(planPairing(now, key(0xa).key, first, [at(2)])).toMatchObject({ number: 4, signer: key(0xd2) })
+  })
+
+  it('every plan is under the open number with the key the walk ends on, whatever lies past it', () => {
+    // an answered update past an unanswered operation (planned under a chain view that was ahead,
+    // say): no plan goes past the gap, so none is signed by the key the update hasn't given yet
+    const list = [emptyTry(3), answer(move(4, 0xde))]
+    expect(planEmpty(list, 1, first, [at(2)])).toEqual({ number: 3, slot: 1, signer: key(0xad) })
+    expect(planPairing(list, key(0xa).key, first, [at(2)])).toEqual({ number: 3, slot: 3, signer: key(0xad) })
+    expect(planUpdate(list, key(0xd2), first, [at(2)])).toEqual({ number: 3, signer: key(0xad) })
+    // nothing is sent past the gap
+    expect(catchUp(list, 2)).toEqual([])
+  })
+
+  it('only an answer the list kept is handed to the relayer: of two at one number, one', async () => {
+    const db = await openDb(new IDBFactory())
+    await putOp(db, set(1, 0xa))
+    await putOp(db, set(1, 0xb))
+    const sent: unknown[] = []
+    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+      sent.push(JSON.parse(String(init.body)))
+      return new Response(JSON.stringify({ owner: OWNER, operations: [] }), { status: 200, headers: { 'content-type': 'application/json' } })
+    })
+    vi.stubGlobal('fetch', fetch)
+    try {
+      const env = { db, core: undefined as never }
+      const got = await Promise.allSettled([keepEarlier(env, key(0xf1), answer(set(1, 0xa))), keepEarlier(env, key(0xf1), answer(set(1, 0xb)))])
+      expect(got.map((g) => g.status).sort()).toEqual(['fulfilled', 'rejected'])
+      expect(sent).toHaveLength(1)
+      const [kept] = await ops(db, OWNER)
+      expect(sent[0]).toMatchObject({ operations: [{ number: 1, call: kept.call }] })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+})

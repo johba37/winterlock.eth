@@ -23,7 +23,7 @@ import { choosePort, serialSupported } from '../board/serial'
 import { link, useLink } from '../board/link'
 import { type AnswerCall, addressParts, readAdminKey, requestText } from '../lib/admin'
 import { type PairingPlan, type SlotView, SlotsFull, ownerSlots, planPairing, readOwner, withRelayerOps } from '../lib/admin-chain'
-import { applyEverywhere, firstAdminOf } from '../lib/admin-apply'
+import { applyEverywhere, firstAdminOf, keepEarlier } from '../lib/admin-apply'
 import { ctxFor, short } from '../lib/chain'
 import { persist } from '../lib/platform'
 import { enabledChains } from '../lib/chains'
@@ -583,16 +583,16 @@ export function PairDevice() {
       await putSetting(env.db, PENDING, cur)
       const verifierF = bytesToHex((await env.core.call<{ verifierF: Uint8Array }>('adminContracts')).verifierF) as Hex
       const o: OpRecord['op'] = { kind: 'set', slot: pl.slot, key: { verifier: verifierF, key: cur.device!.publicKey } }
-      // an earlier try at this same operation keeps its record; under this number another tab may
-      // have put another operation since this one planned, and putOp refuses it
+      // an earlier try at this same operation keeps its record; an unanswered one of another
+      // operation is replaced (putOp); one another tab got answered since this one planned refuses it
       const had = (await ops(env.db, cur.owner!)).find((x) => x.number === pl.number)
       const rec: OpRecord =
         had && JSON.stringify(had.op) === JSON.stringify(o)
           ? { ...had, owner: cur.owner!.toLowerCase() }
           : { owner: cur.owner!.toLowerCase(), number: pl.number, op: o, request: await requestText(cur.owner!, pl.number, o), at: Date.now() }
-      // into the list before the admin device sees it: this number is this operation's from now on
+      // into the list before the admin device sees it
       await putOp(env.db, rec).catch((e) => {
-        throw /already another operation/.test(String(e)) ? new Error(`Another tab took operation ${pl.number} for its own key. Close this tab and go on in the other.`) : e
+        throw /already another operation/.test(String(e)) ? new Error(`Another tab of yours got operation ${pl.number} signed just now. Close this tab, or pair again: this one gets the next number.`) : e
       })
       setOp(rec)
       setCode(await env.core.call<string>('adminCheckCode', { owner: hexToBytes(cur.owner!), slot: pl.slot, key: hexToBytes(cur.device!.publicKey) }))
@@ -601,7 +601,14 @@ export function PairDevice() {
   }
 
   async function finish(call: AnswerCall, step: (what: string) => void) {
-    await putOp(env.db, { ...op!, signer: call.signer, call: call.call, at: Date.now() })
+    // kept before it is handed on: another tab's answer kept first under this number refuses it
+    try {
+      await putOp(env.db, { ...op!, signer: call.signer, call: call.call, at: Date.now() })
+    } catch (e) {
+      if (!/already another operation/.test(String(e))) throw e
+      setClash(`Another tab of yours kept another operation under number ${op!.number} first: this answer is never used. Pair again: it gets the next number.`)
+      return
+    }
     // to the relayer at once, where this owner's other browsers read it before they pick a number
     // (#28). Another operation there under this number was handed in first: this one is never used.
     // Any other refusal, or no answer: the first join hands it to the relayer with its setup.
@@ -686,6 +693,11 @@ export function PairDevice() {
           codeFor="this browser’s key"
           boardCheck={`Check on the board: operation ${op.number}, slot ${p.slot}, and the check code below. Then hold both buttons`}
           onSigned={finish}
+          onEarlier={async (rec, step) => {
+            step('Handing the earlier operation to the relayer')
+            await keepEarlier(env, p!.firstAdmin!, rec)
+            start()
+          }}
         />
       )}
       {p && op && !clash && p.replaces && (

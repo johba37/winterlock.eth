@@ -8,9 +8,9 @@ import { ownerOf } from './admin'
 import { type OwnerState, readOwner, withRelayerOps } from './admin-chain'
 import { ctxFor, short } from './chain'
 import { type ChainConfig, enabledChains } from './chains'
-import { type Hex, type KeyRef, type OpRecord, ops } from './db'
+import { type Hex, type KeyRef, type OpRecord, ops, putOp } from './db'
 import type { Core } from './keylog'
-import { RelayerError, type SetupView, askApply, relayerOps, relayerUrl, setupStatus } from './relayer'
+import { RelayerError, type SetupView, askApply, handInOps, relayerOps, relayerUrl, setupStatus } from './relayer'
 
 interface Env {
   db: IDBDatabase
@@ -47,6 +47,21 @@ export async function askOn(env: Env, chain: ChainConfig, owner: Address, upTo: 
     if (e instanceof RelayerError && (e.status === 409 || e.status === 429)) return { kind: 'busy', reason: short(e), pauseMs: e.status === 409 ? BUSY_MS : OVER_MS }
     return { kind: e instanceof RelayerError ? 'refused' : 'error', reason: short(e) }
   }
+}
+
+/** An operation the board signed again under its number, one this browser asked for before and
+ * replaced (admin-sign.tsx): kept answered, then handed to the relayer; one that empties a slot is
+ * also sent on every chain where the owner is, as the member meant when they signed it. Another
+ * operation the relayer holds under that number: this one is never used. */
+export async function keepEarlier(env: Env, firstAdmin: KeyRef, rec: OpRecord): Promise<void> {
+  await putOp(env.db, rec)
+  try {
+    await handInOps(await relayerUrl(env.db), { chainId: enabledChains()[0].id, firstAdmin, operations: [{ number: rec.number, call: rec.call! }] })
+  } catch (e) {
+    if (e instanceof RelayerError && e.status === 409) throw new Error(`Another browser of yours handed in operation ${rec.number} first: the one the board signed again is never used. Start again.`)
+    throw e
+  }
+  if (rec.op.kind === 'empty') await applyEverywhere(env, getAddress(rec.owner), rec.number).catch(() => {})
 }
 
 /** Asks on every chain where the owner is, without following the transactions: a key replaced

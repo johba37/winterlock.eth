@@ -122,8 +122,16 @@ export function MoveAdminKey() {
       if (wrong) throw new Error(wrong)
       if (!sameKey(got.call.signer, st.signer)) throw new Error('The update is signed by another admin key than your owner’s.')
       const done = { ...rec, signer: got.call.signer, call: got.call.call, at: Date.now() }
+      // kept answered before anything names it: another tab's answer kept first under this number
+      // refuses it, and this one leaves the browser nowhere
+      await putOp(env.db, done).catch((e) => {
+        throw /already another operation/.test(String(e))
+          ? new Error(
+              `Another tab of yours kept another operation under number ${st.number} first: this move is never used, and your admin key stays in this browser. A board that signed it becomes no other owner’s admin key: erase it from its menu, set it up again, and start the move again.`,
+            )
+          : e
+      })
       await putSetting(env.db, MOVE, { owner: owner.toLowerCase(), number: st.number, device: st.device } satisfies MoveSetting)
-      await putOp(env.db, done)
       setStage({ kind: 'send', device: st.device, rec: done })
     })
   }

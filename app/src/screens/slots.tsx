@@ -8,7 +8,7 @@ import { getAddress } from 'viem'
 import { useApp } from '../app'
 import type { AnswerCall } from '../lib/admin'
 import { requestText } from '../lib/admin'
-import { type ApplyState, applyOn, ownerNow } from '../lib/admin-apply'
+import { type ApplyState, applyOn, keepEarlier, ownerNow } from '../lib/admin-apply'
 import { type SlotView, ownerSlots, planEmpty } from '../lib/admin-chain'
 import { type ChainConfig, enabledChains } from '../lib/chains'
 import { type AdminDeviceRecord, type KeyRef, type OpRecord, ops, putOp } from '../lib/db'
@@ -90,13 +90,14 @@ export function EmptySlot(props: { slot: number }) {
       if (isMine(dev, t)) throw new Error(`Slot ${props.slot} holds this browser’s own key. Take it out from another browser of yours.`)
       const pl = planEmpty(list, props.slot, dev.firstAdmin, states)
       const o: OpRecord['op'] = { kind: 'empty', slot: props.slot }
-      // an earlier try at this same operation keeps its record (its request may be on a phone)
+      // an earlier try at this same operation keeps its record (its request may be on a phone);
+      // an unanswered one of another operation is replaced (putOp)
       const had = (await ops(env.db, owner)).find((x) => x.number === pl.number && !x.call)
       const rec: OpRecord =
         had && JSON.stringify(had.op) === JSON.stringify(o) ? had : { owner: owner.toLowerCase(), number: pl.number, op: o, request: await requestText(dev.owner, pl.number, o), at: Date.now() }
-      // into the list before the admin device sees it: this number is this operation's from now on
+      // into the list before the admin device sees it
       await putOp(env.db, rec).catch((e) => {
-        throw /already another operation/.test(String(e)) ? new Error(`Another tab took operation ${pl.number}. Go on there, or come back once it is done.`) : e
+        throw /already another operation/.test(String(e)) ? new Error(`Another tab of yours got operation ${pl.number} signed just now. Come back: this one gets the next number.`) : e
       })
       setSigner(pl.signer)
       setOp(rec)
@@ -105,9 +106,24 @@ export function EmptySlot(props: { slot: number }) {
 
   async function signed(call: AnswerCall) {
     const rec = { ...op!, signer: call.signer, call: call.call, at: Date.now() }
-    await putOp(env.db, rec)
+    // kept before it is handed on: another tab's answer kept first under this number refuses it
+    try {
+      await putOp(env.db, rec)
+    } catch (e) {
+      if (!/already another operation/.test(String(e))) throw e
+      setClash(`Another tab of yours kept another operation under number ${rec.number} first: this answer is never used. Sign it again, and it gets the next number.`)
+      return
+    }
     setAnswered(rec)
     await handInAndApply(rec)
+  }
+
+  /** The board signed again an operation this browser asked for before under this number: kept,
+   * handed in, then this one is planned again. */
+  async function earlier(rec: OpRecord, step: (what: string) => void) {
+    step('Handing the earlier operation to the relayer')
+    await keepEarlier(env, dev.firstAdmin, rec)
+    start()
   }
 
   /** To the relayer's list, then sent on every chain where the owner is. */
@@ -168,6 +184,7 @@ export function EmptySlot(props: { slot: number }) {
             }
             boardCheck={`Check on the board: operation ${op.number}, slot ${props.slot} emptied. Then hold both buttons`}
             onSigned={signed}
+            onEarlier={earlier}
           />
         </>
       )}
