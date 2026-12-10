@@ -69,16 +69,21 @@ function routeOf(chain: Chain, top: Address, path: Address[]): string {
 
 function copyButton(a: Address): HTMLElement {
   const b = h('button', { type: 'button', class: 'btn btn--secondary copy', 'aria-label': `Copy ${a}` }, 'Copy')
+  let timer: number | undefined
   b.addEventListener('click', async () => {
+    clearTimeout(timer)
     try {
       await navigator.clipboard.writeText(a)
       b.textContent = 'Copied'
+      b.classList.add('is-done')
     } catch {
+      b.classList.remove('is-done')
       b.textContent = 'Select it to copy'
     }
-    setTimeout(() => {
+    timer = window.setTimeout(() => {
+      b.classList.remove('is-done')
       b.textContent = 'Copy'
-    }, 2000)
+    }, 1600)
   })
   return b
 }
@@ -232,6 +237,7 @@ function plate(v: View, chain: Chain, top: Address, path: Address[]): HTMLElemen
     { class: 'answer' },
     h('p', { class: 'kick' }, h('span', null, `${kind} · ${chain.name}`), source('Chain'), h('span', { class: 'mono at-block' }, `Block ${r.block.toLocaleString('en-US')}`)),
     h('div', { class: `title sig-${sig}` }, signalEl(sig, 52, title), h('h2', { id: 'verdict' }, title)),
+    h('p', { class: 'sentence', id: 'sentence' }, v.kind === 'safe' ? explain.verdictLine(v.report) : explain.accountLine(v.report)),
     h(
       'div',
       { class: 'addr' },
@@ -241,7 +247,6 @@ function plate(v: View, chain: Chain, top: Address, path: Address[]): HTMLElemen
       h('a', { href: `${chain.explorer}/address/${r.address}`, rel: 'noopener noreferrer' }, 'Explorer'),
       v.kind === 'safe' && h('a', { href: `https://app.safe.global/home?safe=${chain.shortName}:${r.address}`, rel: 'noopener noreferrer' }, 'Safe’s app'),
     ),
-    h('p', { class: 'sentence', id: 'sentence' }, v.kind === 'safe' ? explain.verdictLine(v.report) : explain.accountLine(v.report)),
     h('h3', { class: 'kick' }, 'Findings'),
     findingsList(findings, v, chain, top, path),
     h('p', { class: 'more' }, ...links),
@@ -413,7 +418,7 @@ function safeEvidence(r: SafeReport, chain: Chain): Node[] {
   out.push(h('h4', { id: 'change' }, 'What would change this'))
   out.push(r.changes.length ? h('ul', { class: 'plain' }, ...r.changes.map((c) => h('li', null, explain.changeText(c, v)))) : h('p', null, 'Nothing the check can name.'))
   if (r.changes.some((c) => c.type === 'replace-owners' || c.type === 'raise-threshold')) {
-    out.push(h('p', { class: 'hint' }, 'Hash-based owners for Safe are at the research stage: Winterlock’s run on Sepolia only, and its contracts are not audited.'))
+    out.push(h('p', { class: 'hint' }, 'Hash-based owners for Safe are at the research stage: Winterlock’s run on Sepolia only; an audit is under way and its contracts are not audited yet.'))
   }
   const extras = h('ul', { class: 'plain' })
   extras.append(h('li', null, r.modules.length ? `Modules: ${r.modules.map(named).join(', ')}${r.modulesComplete ? '' : ', and more'}.` : 'No module is enabled.'))
@@ -499,9 +504,18 @@ export function renderResult(top: AddressReport, path: Address[], chain: Chain):
   out.push(
     h(
       'details',
-      { class: 'evidence', id: 'evidence' },
-      h('summary', null, 'The evidence in full'),
-      ...(v.kind === 'safe' ? safeEvidence(v.report, chain) : accountEvidence(v.report)),
+      { class: 'evidence disclosure', id: 'evidence' },
+      h(
+        'summary',
+        null,
+        h(
+          'span',
+          { class: 'evidence__summary' },
+          h('span', { class: 'evidence__title' }, 'The evidence in full'),
+          h('span', { class: 'evidence__hint' }, v.kind === 'safe' ? 'Owners table, modules, limits' : 'Account details, limits'),
+        ),
+      ),
+      h('div', { class: 'disclosure__body disclosure__body--wide evidence__body' }, ...(v.kind === 'safe' ? safeEvidence(v.report, chain) : accountEvidence(v.report))),
     ),
   )
   out.push(
