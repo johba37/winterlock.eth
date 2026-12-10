@@ -51,7 +51,9 @@ content leaves the browser: the list of connected sites stays in it.
 - **Description, screenshots, support and homepage URLs:** as for Chrome (`README.md`). The
   screenshots show Chrome's side panel; Firefox's sidebar shows the same page.
 - **Privacy policy:** https://winterlock.eth.limo/extension/privacy/
-- **Firefox for Android:** not supported (no sidebar there); leave Android unticked.
+- **Firefox for Android:** not supported (no sidebar there); leave Android unticked. The validator
+  then still warns that Firefox for Android 140 doesn't know `data_collection_permissions` (it
+  came in 142): harmless for a desktop-only add-on, and explained in the notes below.
 
 ## Source code for the reviewers
 
@@ -75,6 +77,11 @@ same files. The build here is reproducible: the same commit and tools give the s
   > 4. The add-on is release-extension/winterlock-extension-<version>-firefox.zip: the same bytes as the submitted package (SHA-256 in release-extension/SHA256SUMS).
   >
   > app/extension/README.md and the page https://winterlock.eth.limo/extension/ describe the build in full.
+  >
+  > The validator's warnings, explained:
+  > - `sidePanel.setPanelBehavior` and `sidePanel.open` (background.js): the same background script serves Chrome; in Firefox it takes the other branch (`browser.sidebarAction`), and those two calls never run.
+  > - `innerHTML` (assets/index-*.js): Preact's renderer, which sets it only for an element given `dangerouslySetInnerHTML`; the add-on's code never passes that property (app/src has no such use).
+  > - `data_collection_permissions` and Firefox for Android: the add-on is for Firefox on the desktop only (Android has no sidebar), and Android isn't selected.
 
   The build has been checked to give the same bytes on x86-64 Linux. The reviewers' default
   machine is ARM64 Ubuntu; a WebAssembly build should not depend on the host, but that hasn't been
