@@ -31,8 +31,8 @@ export function blockieEl(address: string, size: number): SVGElement {
   return root
 }
 
-/** The signal's states: stop in amber (public key known) or red (private key known), caution in
- * blue (not known, or another way in), clear in green (hash-based). */
+/** The signal's states: stop in red (public key known, or solid red when private key known),
+ * caution in violet (not known, or another way in), clear in amber (hash-based). */
 export type Signal = 'known' | 'private' | 'caution' | 'clear'
 
 export const SIGNAL_OF_CLASS: Record<OwnerClass, Signal> = { exposed: 'known', 'not-known': 'caution', 'hash-based': 'clear', unknown: 'caution' }

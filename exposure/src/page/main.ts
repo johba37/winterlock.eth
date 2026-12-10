@@ -13,6 +13,14 @@ import { $, h } from './dom'
 import { type Signal, SIGNAL_OF_CLASS, blockieEl, keyGlyph, signalEl } from './draw'
 import { renderResult } from './result'
 
+declare global {
+  interface Window {
+    WLV?: {
+      mountAll?: (root?: ParentNode) => void
+    }
+  }
+}
+
 const form = $<HTMLFormElement>('lookup')
 const input = $<HTMLInputElement>('safe')
 const select = $<HTMLSelectElement>('chain')
@@ -20,6 +28,21 @@ const rpcInput = $<HTMLInputElement>('rpc')
 const formError = $<HTMLParagraphElement>('form-error')
 const result = $<HTMLElement>('result')
 const go = $<HTMLButtonElement>('go')
+
+// --- signer bands (V-36 loading, V-38 failed) ---
+
+function bandsEl(variant: 'loading' | 'failed' | 'idle', small = false): HTMLElement {
+  const classes = ['bands']
+  if (small) classes.push('bands--small')
+  else classes.push('check-bands')
+  if (variant === 'loading') classes.push('bands--loading')
+  else if (variant === 'failed') classes.push('bands--failed')
+  return h(
+    small ? 'span' : 'div',
+    { class: classes.join(' '), 'aria-hidden': 'true' },
+    ...Array.from({ length: 5 }, () => h('span', { class: 'band' })),
+  )
+}
 
 // --- the RPC endpoint, per network, kept in this browser only ---
 
@@ -85,7 +108,7 @@ function reveal() {
   result.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
 }
 
-function failure(e: unknown, chain: Chain, address: Address): Node {
+function failure(e: unknown, chain: Chain, address: Address, bands?: HTMLElement): HTMLElement {
   const lines: string[] = []
   if (e instanceof CheckError) {
     if (e.code === 'no-contract') lines.push(`There is no contract at ${address} on ${chain.name}.`, 'Is the Safe on another network?')
@@ -95,7 +118,7 @@ function failure(e: unknown, chain: Chain, address: Address): Node {
   } else {
     lines.push(`The check stopped: ${(e as Error)?.message ?? String(e)}`)
   }
-  return h('div', { class: 'error', role: 'alert' }, ...lines.map((l) => h('p', null, l)))
+  return h('div', { class: 'error', role: 'alert' }, bands, ...lines.map((l) => h('p', null, l)))
 }
 
 // --- running a check ---
@@ -105,7 +128,7 @@ let current = 0
 let last: { key: string; report: AddressReport } | null = null
 
 function show(r: AddressReport, path: Address[], chain: Chain) {
-  result.replaceChildren(...renderResult(r, path, chain))
+  result.replaceChildren(h('div', { class: 'wrap result-inner stack stack--lg' }, ...renderResult(r, path, chain)))
 }
 
 async function run(chain: Chain, address: Address, path: Address[]) {
@@ -117,10 +140,15 @@ async function run(chain: Chain, address: Address, path: Address[]) {
   }
   const id = ++current
   const status = h('p', { class: 'status', role: 'status' }, 'Starting')
-  result.replaceChildren(status)
+  result.replaceChildren(h('div', { class: 'wrap check-state stack stack--sm' }, bandsEl('loading'), status))
+  window.WLV?.mountAll?.(result)
   result.setAttribute('aria-busy', 'true')
   reveal()
   go.disabled = true
+  go.setAttribute('aria-busy', 'true')
+  go.setAttribute('aria-disabled', 'true')
+  go.replaceChildren(bandsEl('loading', true), 'Checking')
+  window.WLV?.mountAll?.(go)
   try {
     const client = createPublicClient({ transport: http(rpcFor(chain), { batch: { batchSize: 40 }, retryCount: 1, timeout: 20_000 }) })
     const r = await checkAddress(address, {
@@ -137,11 +165,20 @@ async function run(chain: Chain, address: Address, path: Address[]) {
     show(r, path, chain)
   } catch (e) {
     if (id !== current) return
-    result.replaceChildren(failure(e, chain, address))
+    const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    const bands = bandsEl(reduce ? 'failed' : 'idle')
+    result.replaceChildren(h('div', { class: 'wrap' }, failure(e, chain, address, bands)))
+    if (!reduce) {
+      void bands.offsetWidth
+      bands.classList.add('bands--failed')
+    }
   } finally {
     if (id === current) {
       result.setAttribute('aria-busy', 'false')
       go.disabled = false
+      go.removeAttribute('aria-busy')
+      go.removeAttribute('aria-disabled')
+      go.textContent = 'Check'
     }
   }
 }
@@ -158,10 +195,12 @@ function fromHash() {
   if (!p.ok) {
     formError.textContent = p.error
     formError.hidden = false
+    input.setAttribute('aria-invalid', 'true')
     return
   }
   const path = rest.filter((x) => isAddress(x, { strict: false })).map((x) => getAddress(x))
   formError.hidden = true
+  input.removeAttribute('aria-invalid')
   document.body.classList.add('showing')
   input.value = `${p.chain.shortName}:${p.address}`
   select.value = p.chain.shortName
@@ -188,19 +227,29 @@ for (const c of CHAINS) select.append(h('option', { value: c.shortName }, c.test
 select.value = CHAINS[0].shortName
 showPeers()
 
-select.addEventListener('change', showPeers)
+select.addEventListener('change', () => {
+  if (rpcInput.getAttribute('aria-invalid') === 'true') {
+    rpcInput.removeAttribute('aria-invalid')
+    formError.hidden = true
+  }
+  showPeers()
+})
 rpcInput.addEventListener('change', () => {
   const url = rpcInput.value.trim()
   if (url && !validRpc(url)) {
     formError.textContent = 'The RPC endpoint must start with https:// (or http://localhost for a local node).'
     formError.hidden = false
+    rpcInput.setAttribute('aria-invalid', 'true')
     return
   }
   formError.hidden = true
+  rpcInput.removeAttribute('aria-invalid')
   storeRpc(chosen(), url)
   showPeers()
 })
 $('rpc-reset').addEventListener('click', () => {
+  formError.hidden = true
+  rpcInput.removeAttribute('aria-invalid')
   storeRpc(chosen(), '')
   showPeers()
 })
@@ -211,9 +260,12 @@ form.addEventListener('submit', (e) => {
   if (!p.ok) {
     formError.textContent = p.error
     formError.hidden = false
+    input.setAttribute('aria-invalid', 'true')
+    input.focus()
     return
   }
   formError.hidden = true
+  input.removeAttribute('aria-invalid')
   const route = routeFor(p.chain, p.address)
   if (location.hash === route) fromHash()
   else location.hash = route
