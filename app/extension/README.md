@@ -6,8 +6,11 @@ serial port, opened there, stays open with it. Sites reach it as their wallet th
 provider and a content script ("Dapps" below).
 
 - `manifest.json`: the extension. Its `side_panel` is the app's `index.html`, and its Content
-  Security Policy is the web app's (`script-src 'self' 'wasm-unsafe-eval'`). Its only permission is
-  `sidePanel`; its content scripts run on https sites and on localhost, top frames only, so Chrome
+  Security Policy is the web app's (`script-src 'self' 'wasm-unsafe-eval'`). Its permissions are
+  `sidePanel` and `unlimitedStorage`: the keys are in the extension's IndexedDB, which Chrome
+  counts as best-effort storage it may evict under storage pressure (`navigator.storage.persist()`
+  answers no in an extension's page), and the permission exempts it. Chrome names no warning for
+  it at install. Its content scripts run on https sites and on localhost, top frames only, so Chrome
   says on installing that it can read and change data on those sites. Its `key` fixes the extension's ID while it is loaded unpacked:
   `ejblmljcmhepodkhfkhjnahbdipehhib`, wherever the folder is, so its storage stays. The store's
   copy has the store's own ID: its upload leaves the `key` field out.
