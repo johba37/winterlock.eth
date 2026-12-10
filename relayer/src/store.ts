@@ -116,6 +116,8 @@ export interface QueueTx {
   /** the Safe's threshold when it came in */
   threshold: number
   createdAt: number
+  /** its data was let go: its nonce was used a while ago and this relayer didn't see it executed */
+  dataDropped?: boolean
 }
 
 export type SignatureType = 'CONTRACT_SIGNATURE' | 'EOA' | 'ETH_SIGN' | 'APPROVED_HASH'
@@ -316,9 +318,12 @@ export class Store {
         data BLOB NOT NULL,
         proposer TEXT,
         threshold INTEGER NOT NULL,
-        created_at INTEGER NOT NULL
+        created_at INTEGER NOT NULL,
+        unserved INTEGER NOT NULL DEFAULT 0,
+        used_at INTEGER,
+        data_dropped INTEGER NOT NULL DEFAULT 0
       );
-      CREATE INDEX IF NOT EXISTS ${q}.queue_by_safe ON queue_txs (safe, nonce, created_at);
+      CREATE INDEX IF NOT EXISTS ${q}.queue_by_safe ON queue_txs (safe, nonce, created_at, hash);
       CREATE TABLE IF NOT EXISTS ${q}.queue_sigs (
         hash TEXT NOT NULL,
         signature BLOB NOT NULL,
@@ -330,6 +335,12 @@ export class Store {
       CREATE TABLE IF NOT EXISTS ${q}.queue_usage (
         kind TEXT PRIMARY KEY,
         bytes INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS ${q}.queue_day (
+        safe TEXT NOT NULL,
+        day INTEGER NOT NULL,
+        bytes INTEGER NOT NULL,
+        PRIMARY KEY (safe, day)
       );
     `)
     const page = Number((this.db.prepare(`PRAGMA ${q}.page_size`).get() as { page_size: number }).page_size)
@@ -343,7 +354,8 @@ export class Store {
    * returns (synchronous = FULL): the queue answers a write only after that. A transaction or a
    * signature already kept stays as it is. A full queue file refuses it (507). `unserved`: the
    * Safe is one the relayer hasn't served, so what is stored counts toward their share. Returns
-   * how many bytes were stored new: 0 for a repeat.
+   * how many bytes were stored new, with each new row's cost (QUEUE_TX_ROW, QUEUE_SIG_ROW): 0 for a
+   * repeat. They count toward the Safe's bytes of the day too.
    */
   queuePut(t: Omit<QueueTx, 'createdAt'>, sigs: Omit<QueueSig, 'hash' | 'createdAt'>[], o: { now?: number; unserved?: boolean } = {}): number {
     const q = this.q(t.chain)
@@ -354,14 +366,18 @@ export class Store {
     try {
       const data = hexToBytes(t.tx.data)
       const added = this.db
-        .prepare(`INSERT OR IGNORE INTO ${q}.queue_txs (hash, chain, safe, nonce, tx, data, proposer, threshold, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(hash, t.chain, getAddress(t.safe), Number(t.tx.nonce), txToJson({ ...t.tx, data: '0x' }), data, t.proposer ? getAddress(t.proposer) : null, t.threshold, now)
-      // a transaction kept with no bytes of its own still counts as stored
-      if (Number(added.changes) > 0) stored += Math.max(1, data.length)
+        .prepare(`INSERT OR IGNORE INTO ${q}.queue_txs (hash, chain, safe, nonce, tx, data, proposer, threshold, created_at, unserved) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(hash, t.chain, getAddress(t.safe), Number(t.tx.nonce), txToJson({ ...t.tx, data: '0x' }), data, t.proposer ? getAddress(t.proposer) : null, t.threshold, now, o.unserved ? 1 : 0)
+      if (Number(added.changes) > 0) stored += data.length + QUEUE_TX_ROW
       const put = this.db.prepare(`INSERT OR IGNORE INTO ${q}.queue_sigs (hash, signature, owner, type, created_at) VALUES (?, ?, ?, ?, ?)`)
       for (const sig of sigs) {
         const b = hexToBytes(sig.signature)
-        if (Number(put.run(hash, b, getAddress(sig.owner), sig.type, now).changes) > 0) stored += b.length
+        if (Number(put.run(hash, b, getAddress(sig.owner), sig.type, now).changes) > 0) stored += b.length + QUEUE_SIG_ROW
+      }
+      if (stored > 0) {
+        this.db
+          .prepare(`INSERT INTO ${q}.queue_day (safe, day, bytes) VALUES (?, ?, ?) ON CONFLICT (safe, day) DO UPDATE SET bytes = bytes + excluded.bytes`)
+          .run(getAddress(t.safe), Math.floor(now / 86_400_000), stored)
       }
       if (o.unserved && stored > 0) {
         this.db.prepare(`INSERT INTO ${q}.queue_usage (kind, bytes) VALUES ('unserved', ?) ON CONFLICT (kind) DO UPDATE SET bytes = bytes + excluded.bytes`).run(stored)
@@ -417,7 +433,8 @@ export class Store {
     const where = `WHERE x.safe = ? AND x.nonce >= ? AND x.nonce < ?${o.executed === undefined ? '' : ` AND (COALESCE(t.status, '') = 'included') = ${o.executed ? 1 : 0}`}`
     const args = [getAddress(safe), o.from, o.to]
     const from = `FROM ${q}.queue_txs x LEFT JOIN main.transactions t ON t.id = x.hash`
-    const count = Number((this.db.prepare(`SELECT COUNT(*) AS n ${from} ${where}`).get(...args) as { n: number }).n)
+    // counted up to QUEUE_COUNT_MAX: past it the count says only "more"
+    const count = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 ${from} ${where} LIMIT ${QUEUE_COUNT_MAX})`).get(...args) as { n: number }).n)
     const dir = o.desc ? 'DESC' : 'ASC'
     const sized = this.db
       .prepare(
@@ -443,21 +460,63 @@ export class Store {
     }
   }
 
-  /** How many transactions the queue holds for a Safe at a nonce. */
-  queueAtNonce(chain: number, safe: Address, nonce: bigint): number {
-    const row = this.db.prepare(`SELECT COUNT(*) AS n FROM ${this.q(chain)}.queue_txs WHERE safe = ? AND nonce = ?`).get(getAddress(safe), Number(nonce)) as { n: number }
-    return Number(row.n)
+  /** The transactions the queue holds for a Safe at a nonce. */
+  queueAtNonce(chain: number, safe: Address, nonce: bigint): QueueTx[] {
+    return (this.db.prepare(`SELECT * FROM ${this.q(chain)}.queue_txs WHERE safe = ? AND nonce = ? ORDER BY created_at, hash`).all(getAddress(safe), Number(nonce)) as unknown[]).map(queueFromRow)
   }
 
-  /** The bytes a Safe's queued transactions from `nonce` on hold: their data and signatures. */
+  // --- what the queue lets go (queue.ts, prune): the data of transactions never executed, a while
+  // after their nonce was used. Signatures are kept for good: the app's stale-key check reads them.
+
+  /** Safes with transactions whose data is kept and whose nonce isn't known to be used: the
+   * oldest first, at most `limit`. */
+  queueToCheck(chain: number, limit: number): Address[] {
+    return (
+      this.db
+        .prepare(`SELECT safe FROM ${this.q(chain)}.queue_txs WHERE used_at IS NULL AND LENGTH(data) > 0 GROUP BY safe ORDER BY MIN(created_at) LIMIT ?`)
+        .all(limit) as { safe: string }[]
+    ).map((r) => getAddress(r.safe))
+  }
+
+  /** Marks a Safe's transactions below `nonce` (the Safe's now) as at a used nonce, from `now`. */
+  queueMarkUsed(chain: number, safe: Address, nonce: bigint, now = Date.now()): number {
+    return Number(this.db.prepare(`UPDATE ${this.q(chain)}.queue_txs SET used_at = ? WHERE safe = ? AND nonce < ? AND used_at IS NULL`).run(now, getAddress(safe), Number(nonce)).changes)
+  }
+
+  /** Drops the data of transactions whose nonce was used before `before` and that this relayer
+   * didn't see included; their signatures stay. Returns how many. */
+  queueDropData(chain: number, before: number): number {
+    const q = this.q(chain)
+    const which = `FROM ${q}.queue_txs x WHERE x.used_at < ? AND LENGTH(x.data) > 0 AND NOT EXISTS (SELECT 1 FROM main.transactions t WHERE t.id = x.hash AND t.status = 'included')`
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const freed = Number((this.db.prepare(`SELECT COALESCE(SUM(LENGTH(x.data)), 0) AS n ${which} AND x.unserved = 1`).get(before) as { n: number }).n)
+      const n = Number(this.db.prepare(`UPDATE ${q}.queue_txs SET data = X'', data_dropped = 1 WHERE hash IN (SELECT x.hash ${which})`).run(before).changes)
+      if (freed) this.db.prepare(`UPDATE ${q}.queue_usage SET bytes = MAX(0, bytes - ?) WHERE kind = 'unserved'`).run(freed)
+      this.db.exec('COMMIT')
+      return n
+    } catch (e) {
+      if (this.db.isTransaction) this.db.exec('ROLLBACK')
+      throw e
+    }
+  }
+
+  /** The bytes a Safe's queued transactions from `nonce` on hold: their data and signatures, and
+   * each row's cost. */
   queueBytesFrom(chain: number, safe: Address, nonce: bigint): number {
     const q = this.q(chain)
     const a = [getAddress(safe), Number(nonce)]
-    const data = this.db.prepare(`SELECT COALESCE(SUM(LENGTH(data)), 0) AS n FROM ${q}.queue_txs WHERE safe = ? AND nonce >= ?`).get(...a) as { n: number }
+    const data = this.db.prepare(`SELECT COALESCE(SUM(LENGTH(data) + ${QUEUE_TX_ROW}), 0) AS n FROM ${q}.queue_txs WHERE safe = ? AND nonce >= ?`).get(...a) as { n: number }
     const sigs = this.db
-      .prepare(`SELECT COALESCE(SUM(LENGTH(s.signature)), 0) AS n FROM ${q}.queue_sigs s JOIN ${q}.queue_txs x ON x.hash = s.hash WHERE x.safe = ? AND x.nonce >= ?`)
+      .prepare(`SELECT COALESCE(SUM(LENGTH(s.signature) + ${QUEUE_SIG_ROW}), 0) AS n FROM ${q}.queue_sigs s JOIN ${q}.queue_txs x ON x.hash = s.hash WHERE x.safe = ? AND x.nonce >= ?`)
       .get(...a) as { n: number }
     return Number(data.n) + Number(sigs.n)
+  }
+
+  /** The bytes the queue stored for a Safe today (UTC), at any nonce, with each row's cost. */
+  queueBytesToday(chain: number, safe: Address, now = Date.now()): number {
+    const row = this.db.prepare(`SELECT bytes FROM ${this.q(chain)}.queue_day WHERE safe = ? AND day = ?`).get(getAddress(safe), Math.floor(now / 86_400_000)) as { bytes: number } | undefined
+    return Number(row?.bytes ?? 0)
   }
 
   /** How full a chain's queue file is, in bytes; and what Safes the relayer hadn't served stored. */
@@ -466,7 +525,8 @@ export class Store {
     const n = (pragma: string) => Number(Object.values(this.db.prepare(`PRAGMA ${q}.${pragma}`).get() as object)[0])
     const page = n('page_size')
     const unserved = this.db.prepare(`SELECT bytes FROM ${q}.queue_usage WHERE kind = 'unserved'`).get() as { bytes: number } | undefined
-    return { used: n('page_count') * page, max: n('max_page_count') * page, unserved: Number(unserved?.bytes ?? 0) }
+    // free pages (data let go) are used again before the file grows
+    return { used: (n('page_count') - n('freelist_count')) * page, max: n('max_page_count') * page, unserved: Number(unserved?.bytes ?? 0) }
   }
 
   /** Whether the relayer has served the Safe on the chain: a setup or a transaction of it included. */
@@ -661,6 +721,13 @@ export function queuePath(path: string, chain: number): string {
   return path === ':memory:' ? ':memory:' : `${path.replace(/\.sqlite$/, '')}-queue-${chain}.sqlite`
 }
 
+/** What a row costs the queue's file beyond its data or signature, counted with them: SQLite keeps
+ * a transaction's hash, fields and index entries, a signature's hash and owner. */
+export const QUEUE_TX_ROW = 1024
+export const QUEUE_SIG_ROW = 512
+/** The list counts a Safe's transactions up to this many. */
+export const QUEUE_COUNT_MAX = 10_001
+
 /** The most a chain's queue file holds, unless the relayer is given another (RELAYER_QUEUE_MAX_BYTES). */
 export const QUEUE_MAX_BYTES = 512 * 1024 * 1024
 
@@ -671,6 +738,7 @@ function queueFromRow(row: unknown): QueueTx {
     chain: Number(r.chain),
     safe: getAddress(r.safe as string),
     tx: { ...txFromJson(r.tx as string), data: toHex(r.data as Uint8Array) },
+    ...(r.data_dropped ? { dataDropped: true } : {}),
     proposer: r.proposer ? getAddress(r.proposer as string) : undefined,
     threshold: Number(r.threshold),
     createdAt: Number(r.created_at),

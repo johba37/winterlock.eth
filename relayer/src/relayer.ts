@@ -3,7 +3,7 @@
 
 import type { PublicClient } from 'viem'
 import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts'
-import { clientFor, officialSafes } from './chain.ts'
+import { CallBudget, clientFor, officialSafes } from './chain.ts'
 import type { ChainConfig, Config } from './config.ts'
 import { Refused } from './errors.ts'
 import { Store } from './store.ts'
@@ -12,8 +12,8 @@ export interface Chain {
   config: ChainConfig
   /** for requests */
   client: PublicClient
-  /** for the senders: the same node unless the chain has a second RPC URL (sendRpcUrl), which
-   * requests can't use up */
+  /** for the senders: a client of their own, outside the requests' budget, on a second RPC URL
+   * if the chain has one (sendRpcUrl), so that requests can't use up the senders' node or key */
   sendClient: PublicClient
 }
 
@@ -27,10 +27,12 @@ export interface Relayer {
 export function relayer(config: Config, clients?: Map<number, PublicClient>): Relayer {
   const chains = new Map<number, Chain>()
   for (const [id, c] of config.chains) {
-    const client = clients?.get(id) ?? clientFor(c)
+    const given = clients?.get(id)
+    // requests' node calls are counted against a budget; the senders' aren't
+    const client = given ?? clientFor(c, new CallBudget(config.limits.chainCallsPerMinute, config.limits.chainCallsPerDay))
+    const sendClient = given ?? clientFor({ ...c, rpcUrl: c.sendRpcUrl ?? c.rpcUrl })
     // the Safes served: Safe's official ones on this chain, unless the chain names its own
-    const config = { ...c, safes: c.safes ?? officialSafes(id) }
-    chains.set(id, { config, client, sendClient: c.sendRpcUrl && !clients?.get(id) ? clientFor({ ...c, rpcUrl: c.sendRpcUrl }) : client })
+    chains.set(id, { config: { ...c, safes: c.safes ?? officialSafes(id) }, client, sendClient })
   }
   return { config, store: new Store(config.db, config.queueMaxBytes), chains, sender: privateKeyToAccount(config.senderKey) }
 }

@@ -14,14 +14,14 @@
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http'
 import { type Address, getAddress, isAddress } from 'viem'
 import { adminOps, putAdminOps } from './admin-ops.ts'
-import { nodeFailed } from './chain.ts'
+import { nodeFailed, overBudget } from './chain.ts'
 import { Refused, Unavailable } from './errors.ts'
 import { handIn } from './handin.ts'
 import { RateLimit } from './limits.ts'
 import { setup, setupView } from './setup.ts'
 import { applyOps } from './apply-ops.ts'
 import { chainId as chainIdOf, safeTxJson } from './parse.ts'
-import { confirm, propose, queueList, queueOne, queueView } from './queue.ts'
+import { confirm, propose, queueLimits, queueList, queueOne, queueView } from './queue.ts'
 import { chainOf } from './relayer.ts'
 import { quote } from './quote.ts'
 import type { Relayer } from './relayer.ts'
@@ -104,6 +104,15 @@ function chainOfBody(body: unknown): number | undefined {
 
 export function server(r: Relayer, log: (m: string) => void = (m) => console.log(m)): Server {
   const limit = new RateLimit()
+  // a ceiling that answers 503 says so in the log, at most once per five minutes each: the host's
+  // relayer watch sends "ALERT:" lines on
+  const alerted = new Map<string, number>()
+  const alert = (kind: string, line: string) => {
+    const now = Date.now()
+    if (now - (alerted.get(kind) ?? 0) < 300_000) return
+    alerted.set(kind, now)
+    log(`ALERT: ${line}`)
+  }
   const sweep = setInterval(() => limit.sweep(), 60_000)
   sweep.unref()
   const L = r.config.limits
@@ -117,10 +126,10 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
     // them together have a ceiling, so that many clients can't use up the node; served Safes pass
     const busy = (chainId: number | undefined, safe: Address | undefined) =>
       safe !== undefined && chainId !== undefined && !r.store.knowsSafe(chainId, safe) && !limit.take('unknown-safes', L.unknownSafesPerMinute)
-    const tooBusy = () => send(res, 503, { error: 'the relayer is busy with Safes it hasn’t served before: try again in a minute' }, { ...cors, 'retry-after': '60' })
-    // and all requests that read the chain together, served Safes too, have a larger one
-    const full = () => !limit.take('rpc', L.chainRequestsPerMinute)
-    const tooFull = () => send(res, 503, { error: 'the relayer is busy: try again in a minute' }, { ...cors, 'retry-after': '60' })
+    const tooBusy = () => {
+      alert('unknown-safes', `requests for Safes not yet served passed ${L.unknownSafesPerMinute} a minute: they are answered 503`)
+      return send(res, 503, { error: 'the relayer is busy with Safes it hasn’t served before: try again in a minute' }, { ...cors, 'retry-after': '60' })
+    }
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204, { ...cors, 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' })
@@ -145,6 +154,8 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
           feeAccount: r.config.feeAccount,
           feeUsd: r.config.pricing.feeUsd.toString(),
           usdDecimals: 6,
+          // the queue's limits, for clients to check before they sign (queue.ts)
+          queueLimits: queueLimits(r.config.limits),
           setup: { perDay: r.config.setup.perDay, perSafePerDay: r.config.setup.perSafePerDay, renewWithin: r.config.setup.renewWithin, minSafeBalance: r.config.setup.minSafeBalance.toString() },
         },
         cors,
@@ -188,7 +199,6 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
         const safe = list ? getAddress(list[1]) : r.store.queueTx(chainId, confirmation![1] as `0x${string}`)?.safe
         if (safe && !limit.room(`queue-safe:${safe}`, L.queueWritesPerSafe)) return over()
         if (busy(chainId, safe)) return tooBusy()
-        if (full()) return tooFull()
         const body = await readBody(req)
         let stored: boolean
         let answer: unknown
@@ -206,17 +216,14 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
     }
     if (req.method === 'POST' && url.pathname === '/admin-operations/apply') {
       if (!limit.take(`apply:${ip}`, L.appliesPerIp)) return over()
-      if (full()) return tooFull()
       return send(res, 200, setupView(await applyOps(r, await readBody(req))), cors)
     }
     if (req.method === 'POST' && url.pathname === '/admin-operations') {
       if (!limit.take(`admin-ops:${ip}`, L.adminOpsPerIp)) return over()
-      if (full()) return tooFull()
       return send(res, 200, await putAdminOps(r, await readBody(req)), cors)
     }
     if (req.method === 'POST' && url.pathname === '/setup') {
       if (!limit.take(`setup:${ip}`, L.setupsPerIp)) return over()
-      if (full()) return tooFull()
       return send(res, 200, setupView(await setup(r, await readBody(req))), cors)
     }
     if (req.method === 'POST' && (url.pathname === '/quote' || url.pathname === '/transactions')) {
@@ -229,7 +236,6 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
       if (isQuote && safe && !limit.take(`quote-safe:${safe}:${ip}`, L.quotesPerSafe)) return over()
       if (!isQuote && safe && !limit.room(`handin-safe:${safe}`, L.handInsPerSafe)) return over()
       if (busy(chainOfBody(body), safe)) return tooBusy()
-      if (full()) return tooFull()
       if (isQuote) return send(res, 200, await quote(r, body), cors)
       // a hand-in already known (its fields are public) doesn't count for the Safe
       const taken = { stored: false }
@@ -245,6 +251,10 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
       const cors = { 'access-control-allow-origin': '*' }
       if (e instanceof Refused) return send(res, e.status, { error: e.message }, cors)
       if (e instanceof Unavailable) return send(res, 503, { error: e.message }, { ...cors, 'retry-after': '30' })
+      if (overBudget(e)) {
+        alert('calls', `requests used the node calls the relayer allows them (${r.config.limits.chainCallsPerMinute} a minute, ${r.config.limits.chainCallsPerDay} a day): they are answered 503`)
+        return send(res, 503, { error: 'the relayer is busy: try again in a minute' }, { ...cors, 'retry-after': '60' })
+      }
       if (nodeFailed(e)) {
         log(`node failed on ${req.method} ${req.url}: ${e instanceof Error ? e.message.split('\n')[0] : e}`)
         return send(res, 503, { error: 'the relayer’s node didn’t answer: try again shortly' }, { ...cors, 'retry-after': '30' })

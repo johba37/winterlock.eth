@@ -77,9 +77,46 @@ export async function pinned(client: PublicClient): Promise<{ view: PublicClient
   return { view: at(client, block), block }
 }
 
-export function clientFor(c: ChainConfig): PublicClient {
-  return createPublicClient({ transport: http(c.rpcUrl, { timeout: 20_000, retryCount: 2 }) }) as PublicClient
+/** The node calls a budget allows, per minute and per day, all requests together; past it, a call
+ * is refused before it leaves (OverBudget), so that requests can't use up the node's key. */
+export class CallBudget {
+  private minute = { start: 0, n: 0 }
+  private day = { start: 0, n: 0 }
+  constructor(
+    readonly perMinute: number,
+    readonly perDay: number,
+  ) {}
+
+  take(now = Date.now()) {
+    if (now - this.minute.start >= 60_000) this.minute = { start: now, n: 0 }
+    if (now - this.day.start >= 86_400_000) this.day = { start: now, n: 0 }
+    if (this.minute.n >= this.perMinute) throw new OverBudget('minute')
+    if (this.day.n >= this.perDay) throw new OverBudget('day')
+    this.minute.n++
+    this.day.n++
+  }
 }
+
+/** A node call refused by the requests' CallBudget. */
+export class OverBudget extends Error {
+  constructor(readonly per: 'minute' | 'day') {
+    super(`the relayer used its node calls for this ${per}`)
+  }
+}
+
+/** A client for the chain; with a budget, each call (each HTTP request to the node) is counted. */
+export function clientFor(c: ChainConfig, budget?: CallBudget): PublicClient {
+  return createPublicClient({
+    transport: http(c.rpcUrl, {
+      timeout: 20_000,
+      retryCount: 2,
+      ...(budget ? { onFetchRequest: () => budget.take() } : {}),
+    }),
+  }) as PublicClient
+}
+
+/** Whether `e` comes from the requests' CallBudget. */
+export const overBudget = (e: unknown) => e instanceof OverBudget || (e instanceof BaseError && !!e.walk((x) => x instanceof OverBudget))
 
 const SAFE_EXTRA_ABI = parseAbi([
   'function checkSignatures(bytes32 dataHash, bytes data, bytes signatures) view',
@@ -146,6 +183,12 @@ export const MAX_OWNERS = 32
 /** Gas for reading a Safe's nonce, threshold or owners: far above what 32 owners take. */
 const READ_GAS = 1_000_000n
 
+/** A Safe's nonce now, read with READ_GAS (the queue's prune; the Safe passed readSafe once). */
+export async function safeNonce(client: PublicClient, safe: Address): Promise<bigint> {
+  const abi = parseAbi(['function nonce() view returns (uint256)'])
+  return decodeFunctionResult({ abi, functionName: 'nonce', data: await view(client, safe, encodeFunctionData({ abi, functionName: 'nonce' }), READ_GAS) })
+}
+
 /** Safes read per chain, Safe and block (`safeAt`). */
 const readsAt = new Map<string, Promise<SafeState | null>>()
 
@@ -159,7 +202,7 @@ export function safeAt(chain: number, view: PublicClient, safe: Address, block: 
   const hit = readsAt.get(key)
   if (hit) return hit
   if (readsAt.size >= 2_000) readsAt.clear()
-  const read = readSafe(view, safe, code)
+  const read = readSafe(view, safe, code, chain)
   readsAt.set(key, read)
   read.catch((e) => {
     if (!(e instanceof Refused)) readsAt.delete(key)
@@ -189,7 +232,7 @@ export interface SafeState {
  * of `code`'s. Both are read and compared before anything else, so what the rest reads is Safe's
  * own code. Refuses a Safe of more than MAX_OWNERS owners before reading any owner.
  */
-export async function readSafe(client: PublicClient, safe: Address, code: SafeCode = OFFICIAL_SAFES): Promise<SafeState | null> {
+export async function readSafe(client: PublicClient, safe: Address, code: SafeCode = OFFICIAL_SAFES, chain?: number): Promise<SafeState | null> {
   const [proxy, slot0] = await Promise.all([client.getCode({ address: safe }), client.getStorageAt({ address: safe, slot: '0x0' })])
   if (!proxy || proxy === '0x' || !code.proxies[keccak256(proxy)]) return null
   if (!slot0 || !/^0x0{24}[0-9a-fA-F]{40}$/.test(slot0)) return null
@@ -210,7 +253,7 @@ export async function readSafe(client: PublicClient, safe: Address, code: SafeCo
     return null
   }
   if (owners.length > MAX_OWNERS) throw new Refused(`this relayer serves Safes of at most ${MAX_OWNERS} owners; this one has ${owners.length}`, 422)
-  const kinds = await Promise.all(owners.map((o) => ownerOf(client, o)))
+  const kinds = await Promise.all(owners.map((o) => (chain === undefined ? ownerOf(client, o) : ownerCached(chain, client, o))))
   return { address: getAddress(safe), version: singleton.version, nonce, threshold: Number(threshold), owners: kinds, l2: singleton.l2 }
 }
 
@@ -233,6 +276,21 @@ const SAFE_TX_TYPES = {
  * without asking the chain. */
 export function localSafeTxHash(chainId: number, safe: Address, t: SafeTx): Hex {
   return hashTypedData({ domain: { chainId, verifyingContract: safe }, types: SAFE_TX_TYPES, primaryType: 'SafeTx', message: t })
+}
+
+/** Owners read per chain and address, for five minutes: an owner's code rarely changes, and a
+ * Safe of many owners would otherwise cost a call per owner per read. */
+const owners = new Map<string, { at: number; owner: Promise<Owner> }>()
+
+function ownerCached(chain: number, client: PublicClient, address: Address, now = Date.now()): Promise<Owner> {
+  const key = `${chain}:${getAddress(address)}`
+  const hit = owners.get(key)
+  if (hit && now - hit.at < 300_000) return hit.owner
+  if (owners.size >= 10_000) owners.clear()
+  const owner = ownerOf(client, address)
+  owners.set(key, { at: now, owner })
+  owner.catch(() => owners.delete(key))
+  return owner
 }
 
 async function ownerOf(client: PublicClient, address: Address): Promise<Owner> {
@@ -346,7 +404,7 @@ async function view(client: PublicClient, to: Address, data: Hex, gas: bigint, a
 /** Whether `e` is the node's failure (unreachable, slow, over its limits), not an answer from the
  * chain such as a revert: the relayer answers it 503, to be asked again. */
 export function nodeFailed(e: unknown): boolean {
-  if (e instanceof Unavailable) return true
+  if (e instanceof Unavailable || e instanceof OverBudget) return true
   if (!(e instanceof BaseError)) return false
   return !!e.walk((x) => x instanceof HttpRequestError || x instanceof TimeoutError || x instanceof LimitExceededRpcError || x instanceof ResourceUnavailableRpcError)
 }

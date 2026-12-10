@@ -9,7 +9,7 @@ import { configFromEnv } from './config.ts'
 import { tokenBalance } from './chain.ts'
 import type { Relayer } from './relayer.ts'
 import { relayer } from './relayer.ts'
-import { backfill } from './queue.ts'
+import { backfill, prune } from './queue.ts'
 import { Sender } from './sender.ts'
 import { server } from './server.ts'
 
@@ -94,6 +94,10 @@ async function serve() {
   for (const c of r.chains.values()) console.log(`  ${c.config.name} (${c.config.id}), USDC ${c.config.usdc}`)
   await feeAccountWarnings(r)
   watchQueues(r)
+  // the queue's old data, let go once an hour (queue.ts, prune)
+  const pruning = () => prune(r, (m) => console.log(m)).catch((e) => console.log(`queue: prune failed: ${e instanceof Error ? e.message : e}`))
+  void pruning()
+  setInterval(pruning, 3_600_000).unref()
   for (const s of senders) s.start()
   const stop = async () => {
     http.close()
