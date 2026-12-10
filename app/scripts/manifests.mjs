@@ -12,13 +12,17 @@ import { cpSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-/** Firefox's settings for the add-on. data_collection_permissions: Firefox 140 and later. */
+/** Firefox's settings for the add-on. data_collection_permissions (Firefox 140 and later): the
+ * Safe transactions the member approves, with their signatures, go to the relayer and, for a Safe
+ * with more than one owner, to Safe's Transaction Service. That is Firefox's financial and payment
+ * information ("transactions"), and the wallet can't work without it, so it is required: the member
+ * agrees to it on installing. Nothing else leaves the computer (extension/privacy/ at the
+ * repository's root). */
 export const GECKO = {
   id: 'winterlock@citizentech.de',
   strict_min_version: '140.0',
   data_collection_permissions: {
-    required: ['none'],
-    optional: ['financialAndPaymentInfo', 'websiteActivity'],
+    required: ['financialAndPaymentInfo'],
   },
 }
 

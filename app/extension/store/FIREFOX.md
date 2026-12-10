@@ -34,7 +34,15 @@ turns it on from the add-on (`permissions.request`).
 
 The extension sends the Safe transactions the user approves, with their signatures, to the
 relayer, and for a Safe with more than one owner to Safe's Transaction Service. That is Firefox's
-`financialAndPaymentInfo` ("transactions"), and the wallet can't work without it.
+`financialAndPaymentInfo` ("transactions"), and the wallet can't work without it. So the manifest
+declares it as required, the only type: the user agrees to it on installing.
+
+```json
+"data_collection_permissions": { "required": ["financialAndPaymentInfo"] }
+```
+
+Nothing about the user's activity on sites (`websiteActivity`, `browsingActivity`) or their
+content leaves the browser: the list of connected sites stays in it.
 
 ## Listing
 
