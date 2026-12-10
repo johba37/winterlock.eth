@@ -85,8 +85,7 @@ What the extension sends, and to whom, is on the privacy page. The keys never le
 
 ## Before submitting
 
-- The privacy page is published on the site (`build-site.sh` copies it), and its "To confirm"
-  note about the relayer's web server is settled.
+- The privacy page is published on the site (`build-site.sh` copies it).
 - The publisher details in the developer account are the account holder's choice: the account
   asks whether you trade under EU law, and a trader's contact details are shown on the listing.
 - Visibility: Public, Unlisted (anyone with the link) or Private (named testers). Every update
