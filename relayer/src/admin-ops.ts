@@ -16,7 +16,7 @@
 
 import { type Address, type Hex, encodeFunctionData, getAddress, isAddressEqual, size, slice, zeroAddress } from 'viem'
 import { COUNTER_WORD, DEPLOYER, MULTICALL3, MULTICALL3_ABI, SELECTOR, createOwnerData, isAdminOwnerCode, low24, ownerAddress } from './admin-owner.ts'
-import { explain, pinned, revertReason } from './chain.ts'
+import { explain, nodeFailed, pinned, revertReason } from './chain.ts'
 import { Refused } from './errors.ts'
 import * as p from './parse.ts'
 import { type Relayer, chainOf } from './relayer.ts'
@@ -103,6 +103,7 @@ export async function putAdminOps(r: Relayer, body: unknown, now = Date.now()) {
     try {
       await client.estimateGas({ account: r.sender.address, to: MULTICALL3, data })
     } catch (e) {
+      if (nodeFailed(e)) throw e
       throw new Refused(`operations ${counter + 1} to ${top} wouldn’t apply on ${chain.config.name}: ${explain(revertReason(e))}`)
     }
     // read again after the simulation: a request that came meanwhile may hold one of these numbers

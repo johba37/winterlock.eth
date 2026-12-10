@@ -38,6 +38,7 @@ import * as wasm from '../../app/src/wasm/core.js'
 import { TEST_TOKEN_CODE } from '../../app/e2e/test-token.ts'
 import { ERC20_ABI, SAFE_ABI, type SafeTx, encodeForCore, execCalldata, pack } from '../../app/src/lib/safe.ts'
 import { DEPLOYER, OWNER_CODE, createOwnerData } from '../src/admin-owner.ts'
+import { type SafeCode, releaseCode } from '../src/chain.ts'
 import { SIMULATOR_141 } from '../src/config.ts'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -95,6 +96,9 @@ export class LocalChain {
   readonly client: PublicClient
   readonly wallets: WalletClient[]
   contracts!: Contracts
+  /** The Safes the relayer serves here (ChainConfig.safes): this chain's own deployment's proxy and
+   * singleton; undefined on a fork or a real chain, where they are Safe's official ones. */
+  safes?: SafeCode
   private constructor(
     url: string,
     private readonly proc: ChildProcess | null,
@@ -121,6 +125,7 @@ export class LocalChain {
   static async start(): Promise<LocalChain> {
     const c = await LocalChain.spawn([])
     await c.deploy()
+    c.safes = await releaseCode(c.client, c.contracts.proxyFactory, c.contracts.singleton)
     return c
   }
 

@@ -5,10 +5,11 @@
 // (setup.ts) goes the same way, ahead of the Safe transactions: the relayer pays for it, and the
 // Safe's next transaction pays it back; the debt is settled when that one is included.
 
-import { type Hex, decodeAbiParameters, isAddressEqual, toEventSelector } from 'viem'
+import { type Address, type Hex, type PublicClient, decodeAbiParameters, isAddressEqual, toEventSelector } from 'viem'
 import { SAFE_ABI, execCalldata } from '../../app/src/lib/safe.ts'
 import { MULTICALL3 } from './admin-owner.ts'
-import { MAX_TX_GAS, estimateExec, ethUsd, explain, gasPrice, pinned, readSafe, revertReason, simulateExec } from './chain.ts'
+import { MAX_TX_GAS, type SafeState, estimateExec, ethUsd, explain, gasPrice, pinned, readSafe, revertReason, simulateExec } from './chain.ts'
+import { Refused } from './errors.ts'
 import { grantGiven } from './grant.ts'
 import type { Chain, Relayer } from './relayer.ts'
 import type { Record, SetupRecord } from './store.ts'
@@ -60,6 +61,15 @@ export class Sender {
     this.o = { ...DEFAULTS, ...o }
   }
 
+  /** The Safe as the relayer serves it, or null: one it no longer serves (more owners than it
+   * reads) is left alone, as one that isn't a Safe. */
+  private safe(client: PublicClient, safe: Address): Promise<SafeState | null> {
+    return readSafe(client, safe, this.chain.config.safes).catch((e) => {
+      if (e instanceof Refused) return null
+      throw e
+    })
+  }
+
   start() {
     const loop = async () => {
       if (this.stopped) return
@@ -109,7 +119,7 @@ export class Sender {
   private async trySend(rec: Record): Promise<boolean> {
     const { config: c } = this.chain
     // every read of this decision sees one block
-    const { view: client } = await pinned(this.chain.client)
+    const { view: client } = await pinned(this.chain.sendClient)
     const { config, sender, store } = this.r
     const now = this.o.now()
     if (now - rec.createdAt > config.maxWaitSeconds * 1000) {
@@ -120,7 +130,7 @@ export class Sender {
       )
       return false
     }
-    const s = await readSafe(client, rec.safe)
+    const s = await this.safe(client, rec.safe)
     if (!s) return false
     if (s.nonce > rec.tx.nonce) {
       await this.settleElsewhere(rec)
@@ -156,7 +166,7 @@ export class Sender {
       this.wait(rec, 'the relayer’s sending account is low on ETH')
       return false
     }
-    const counted = await this.chain.client.getTransactionCount({ address: sender.address, blockTag: 'pending' })
+    const counted = await this.chain.sendClient.getTransactionCount({ address: sender.address, blockTag: 'pending' })
     const nonce = Math.max(counted, this.next)
     const txHash = await this.broadcast(rec, nonce, limit, maxFee, price.tip)
     this.next = nonce + 1
@@ -177,12 +187,12 @@ export class Sender {
       maxPriorityFeePerGas: tip,
       value: 0n,
     })
-    return this.chain.client.sendRawTransaction({ serializedTransaction: raw })
+    return this.chain.sendClient.sendRawTransaction({ serializedTransaction: raw })
   }
 
   /** A sent transaction: included, executed by someone else, or still pending (and perhaps stuck). */
   private async follow(rec: Record) {
-    const { client } = this.chain
+    const { sendClient: client } = this.chain
     const receipt = rec.txHash ? await client.getTransactionReceipt({ hash: rec.txHash }).catch(() => null) : null
     if (receipt) {
       const ex = executionIn(receipt.logs, rec)
@@ -203,7 +213,7 @@ export class Sender {
       return
     }
     const { view } = await pinned(client)
-    const s = await readSafe(view, rec.safe)
+    const s = await this.safe(view, rec.safe)
     const mined = await view.getTransactionCount({ address: this.r.sender.address, blockTag: 'latest' })
     if (s && s.nonce > rec.tx.nonce && rec.senderNonce !== undefined && mined > rec.senderNonce) {
       // the Safe moved on and our nonce was used: an earlier version of ours, or someone else's
@@ -215,7 +225,7 @@ export class Sender {
 
   /** Sends `rec` again at the same nonce with fees at least 25% higher, if its refund still covers them. */
   private async bump(rec: Record) {
-    const { client, config: c } = this.chain
+    const { sendClient: client, config: c } = this.chain
     if (rec.senderNonce === undefined || rec.maxFee === undefined || rec.tip === undefined) return
     const [price, usd] = await Promise.all([gasPrice(client), ethUsd(client, c)])
     const tip = max((rec.tip * 125n) / 100n, price.tip)
@@ -245,7 +255,7 @@ export class Sender {
       const ours = rec.txHash !== undefined && ex.txHash.toLowerCase() === rec.txHash.toLowerCase()
       let gasCost: bigint | undefined
       if (ours) {
-        const receipt = await this.chain.client.getTransactionReceipt({ hash: ex.txHash }).catch(() => null)
+        const receipt = await this.chain.sendClient.getTransactionReceipt({ hash: ex.txHash }).catch(() => null)
         if (receipt) gasCost = receipt.gasUsed * receipt.effectiveGasPrice
       }
       this.r.store.update(rec.id, {
@@ -281,7 +291,7 @@ export class Sender {
    * for nothing signed that could wait, and the member may ask again. */
   private async trySendSetup(rec: SetupRecord): Promise<boolean> {
     const { config: c } = this.chain
-    const { view: client } = await pinned(this.chain.client)
+    const { view: client } = await pinned(this.chain.sendClient)
     const { sender, store } = this.r
     const now = this.o.now()
     if (now - rec.createdAt > this.r.config.maxWaitSeconds * 1000) {
@@ -308,7 +318,7 @@ export class Sender {
       if (rec.reason !== 'the relayer’s sending account is low on ETH') store.updateSetup(rec.id, { reason: 'the relayer’s sending account is low on ETH' }, now)
       return false
     }
-    const counted = await this.chain.client.getTransactionCount({ address: sender.address, blockTag: 'pending' })
+    const counted = await this.chain.sendClient.getTransactionCount({ address: sender.address, blockTag: 'pending' })
     const nonce = Math.max(counted, this.next)
     const txHash = await this.broadcastSetup(rec, nonce, limit, maxFee, price.tip)
     this.next = nonce + 1
@@ -319,12 +329,12 @@ export class Sender {
 
   private async broadcastSetup(rec: SetupRecord, nonce: number, gas: bigint, maxFee: bigint, tip: bigint): Promise<Hex> {
     const raw = await this.r.sender.signTransaction({ type: 'eip1559', chainId: this.chain.config.id, nonce, to: MULTICALL3, data: rec.data, gas, maxFeePerGas: maxFee, maxPriorityFeePerGas: tip, value: 0n })
-    return this.chain.client.sendRawTransaction({ serializedTransaction: raw })
+    return this.chain.sendClient.sendRawTransaction({ serializedTransaction: raw })
   }
 
   /** A sent setup: one of its transactions included, or still pending (and perhaps stuck). */
   private async followSetup(rec: SetupRecord) {
-    const { client, config: c } = this.chain
+    const { sendClient: client, config: c } = this.chain
     for (const hash of [...rec.txHashes].reverse()) {
       const receipt = await client.getTransactionReceipt({ hash }).catch(() => null)
       if (!receipt) continue
@@ -351,7 +361,7 @@ export class Sender {
 
   /** Sends a setup again at the same nonce with fees at least 25% higher. */
   private async bumpSetup(rec: SetupRecord) {
-    const { client, config: c } = this.chain
+    const { sendClient: client, config: c } = this.chain
     if (rec.senderNonce === undefined || rec.maxFee === undefined || rec.tip === undefined) return
     const price = await gasPrice(client)
     const tip = max((rec.tip * 125n) / 100n, price.tip)
@@ -368,7 +378,7 @@ export class Sender {
 
   private async findExecution(rec: Record): Promise<Execution | null> {
     try {
-      const logs = (await this.chain.client.request({
+      const logs = (await this.chain.sendClient.request({
         method: 'eth_getLogs',
         params: [{ address: rec.safe, fromBlock: `0x${rec.fromBlock.toString(16)}`, toBlock: 'latest', topics: [[SUCCESS, FAILURE], rec.id] }],
       })) as { topics: Hex[]; data: Hex; transactionHash: Hex; address: Hex }[]

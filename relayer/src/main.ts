@@ -9,7 +9,7 @@ import { configFromEnv } from './config.ts'
 import { tokenBalance } from './chain.ts'
 import type { Relayer } from './relayer.ts'
 import { relayer } from './relayer.ts'
-import { backfill } from './queue.ts'
+import { backfill, prune } from './queue.ts'
 import { Sender } from './sender.ts'
 import { server } from './server.ts'
 
@@ -49,6 +49,36 @@ async function feeAccountWarnings(r: Relayer) {
   }
 }
 
+/**
+ * The queue's files, watched: a line starting "ALERT:" each time a chain's file passes half, 80%
+ * or 95% of its room, or the Safes not yet served pass 80% of their share. Nothing in the queue is
+ * dropped, so a full file stays full until someone acts; the host's watcher sends these lines on.
+ */
+function watchQueues(r: Relayer, everyMs = 5 * 60_000) {
+  const said = new Map<string, number>()
+  const say = (key: string, level: number, line: string) => {
+    if ((said.get(key) ?? 0) >= level) return
+    said.set(key, level)
+    console.log(`ALERT: ${line}`)
+  }
+  const check = () => {
+    for (const c of r.chains.values()) {
+      try {
+        const u = r.store.queueUsage(c.config.id)
+        const pct = (100 * u.used) / u.max
+        const level = [95, 80, 50].find((x) => pct >= x)
+        if (level) say(`file:${c.config.id}`, level, `the queue on ${c.config.name} is ${pct.toFixed(0)}% full (${u.used} of ${u.max} bytes)`)
+        const share = (u.max * r.config.limits.queueNewSafesPercent) / 100
+        if (share > 0 && u.unserved >= 0.8 * share) say(`new:${c.config.id}`, 80, `Safes not yet served hold ${u.unserved} of their ${share.toFixed(0)} bytes in the queue on ${c.config.name}`)
+      } catch (e) {
+        console.log(`ALERT: couldn't read the queue's file on ${c.config.name}: ${e instanceof Error ? e.message : e}`)
+      }
+    }
+  }
+  check()
+  setInterval(check, everyMs).unref()
+}
+
 async function serve() {
   const envFile = process.env.RELAYER_ENV_FILE ?? '.env'
   if (existsSync(envFile)) process.loadEnvFile(envFile)
@@ -63,6 +93,11 @@ async function serve() {
   console.log(`  sending account ${r.sender.address}, fee account ${config.feeAccount}`)
   for (const c of r.chains.values()) console.log(`  ${c.config.name} (${c.config.id}), USDC ${c.config.usdc}`)
   await feeAccountWarnings(r)
+  watchQueues(r)
+  // the queue's old data, let go once an hour (queue.ts, prune)
+  const pruning = () => prune(r, (m) => console.log(m)).catch((e) => console.log(`queue: prune failed: ${e instanceof Error ? e.message : e}`))
+  void pruning()
+  setInterval(pruning, 3_600_000).unref()
   for (const s of senders) s.start()
   const stop = async () => {
     http.close()

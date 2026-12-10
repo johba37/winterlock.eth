@@ -5,14 +5,18 @@
 // admin operations alone (apply-ops.ts): its gas is the owner's debt, which the next transaction of
 // any Safe the owner is in pays back. And the queue (queue.ts): Safe transactions proposed or
 // confirmed here, or handed in, with every signature of them that counts, as Safe's Transaction
-// Service keeps them.
+// Service keeps them. Each chain's queue is in a database file of its own, attached as `q<chain
+// id>`, whose size is capped (max_page_count): a full queue refuses new writes, and leaves the
+// relayer's own records and the other chains' queues their room. What Safes the relayer hasn't
+// served have stored is counted apart (queue_usage), for its share.
 
 import { DatabaseSync } from 'node:sqlite'
 import { mkdirSync } from 'node:fs'
 import { dirname } from 'node:path'
-import { type Address, type Hex, getAddress, zeroAddress } from 'viem'
+import { type Address, type Hex, getAddress, hexToBytes, toHex, zeroAddress } from 'viem'
 import type { SafeTx } from '../../app/src/lib/safe.ts'
 import type { Currency } from './terms.ts'
+import { Refused } from './errors.ts'
 
 export type Status = 'waiting' | 'sent' | 'included' | 'refused'
 
@@ -112,6 +116,8 @@ export interface QueueTx {
   /** the Safe's threshold when it came in */
   threshold: number
   createdAt: number
+  /** its data was let go: its nonce was used a while ago and this relayer didn't see it executed */
+  dataDropped?: boolean
 }
 
 export type SignatureType = 'CONTRACT_SIGNATURE' | 'EOA' | 'ETH_SIGN' | 'APPROVED_HASH'
@@ -137,8 +143,13 @@ export interface AdminOpRecord {
 
 export class Store {
   readonly db: DatabaseSync
+  private readonly queues = new Map<number, string>()
 
-  constructor(path: string) {
+  /** `queueMaxBytes`: the most each chain's queue file holds (QUEUE_MAX_BYTES unless given). */
+  constructor(
+    private readonly path: string,
+    private readonly queueMaxBytes = QUEUE_MAX_BYTES,
+  ) {
     if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true })
     this.db = new DatabaseSync(path)
     this.db.exec(`
@@ -199,25 +210,6 @@ export class Store {
         created_at INTEGER NOT NULL,
         PRIMARY KEY (owner, number)
       );
-      CREATE TABLE IF NOT EXISTS queue_txs (
-        hash TEXT PRIMARY KEY,
-        chain INTEGER NOT NULL,
-        safe TEXT NOT NULL,
-        nonce INTEGER NOT NULL,
-        tx TEXT NOT NULL,
-        proposer TEXT,
-        threshold INTEGER NOT NULL,
-        created_at INTEGER NOT NULL
-      );
-      CREATE INDEX IF NOT EXISTS queue_by_safe ON queue_txs (chain, safe, nonce, created_at);
-      CREATE TABLE IF NOT EXISTS queue_sigs (
-        hash TEXT NOT NULL,
-        signature TEXT NOT NULL,
-        owner TEXT NOT NULL,
-        type TEXT NOT NULL,
-        created_at INTEGER NOT NULL,
-        PRIMARY KEY (hash, signature)
-      );
       CREATE TABLE IF NOT EXISTS first_admins (
         owner TEXT PRIMARY KEY,
         verifier TEXT NOT NULL,
@@ -233,6 +225,7 @@ export class Store {
     if (!scols.some((c) => c.name === 'free')) this.db.exec('ALTER TABLE setups ADD COLUMN free INTEGER NOT NULL DEFAULT 0')
     if (!scols.some((c) => c.name === 'grant_usdc')) this.db.exec("ALTER TABLE setups ADD COLUMN grant_usdc TEXT NOT NULL DEFAULT '0'")
     if (!scols.some((c) => c.name === 'granted')) this.db.exec('ALTER TABLE setups ADD COLUMN granted INTEGER')
+
   }
 
   close() {
@@ -305,53 +298,255 @@ export class Store {
 
   // --- the queue (queue.ts) ---
 
-  /** A transaction and signatures of it, kept in one SQLite transaction, which is on disk when this
+  /** The schema of a chain's queue: its own file, attached on first use. Only for chains the
+   * relayer serves (the caller checks). */
+  private q(chain: number): string {
+    const known = this.queues.get(chain)
+    if (known) return known
+    if (!Number.isSafeInteger(chain) || chain <= 0) throw new Error(`not a chain id: ${chain}`)
+    const q = `q${chain}`
+    this.db.prepare(`ATTACH DATABASE ? AS ${q}`).run(queuePath(this.path, chain))
+    this.db.exec(`
+      PRAGMA ${q}.journal_mode = WAL;
+      PRAGMA ${q}.synchronous = FULL;
+      CREATE TABLE IF NOT EXISTS ${q}.queue_txs (
+        hash TEXT PRIMARY KEY,
+        chain INTEGER NOT NULL,
+        safe TEXT NOT NULL,
+        nonce INTEGER NOT NULL,
+        tx TEXT NOT NULL,
+        data BLOB NOT NULL,
+        proposer TEXT,
+        threshold INTEGER NOT NULL,
+        created_at INTEGER NOT NULL,
+        unserved INTEGER NOT NULL DEFAULT 0,
+        used_at INTEGER,
+        data_dropped INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX IF NOT EXISTS ${q}.queue_by_safe ON queue_txs (safe, nonce, created_at, hash);
+      CREATE TABLE IF NOT EXISTS ${q}.queue_sigs (
+        hash TEXT NOT NULL,
+        signature BLOB NOT NULL,
+        owner TEXT NOT NULL,
+        type TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (hash, signature)
+      );
+      CREATE TABLE IF NOT EXISTS ${q}.queue_usage (
+        kind TEXT PRIMARY KEY,
+        bytes INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS ${q}.queue_checked (
+        safe TEXT PRIMARY KEY,
+        at INTEGER NOT NULL
+      );
+      CREATE TABLE IF NOT EXISTS ${q}.queue_day (
+        safe TEXT NOT NULL,
+        day INTEGER NOT NULL,
+        bytes INTEGER NOT NULL,
+        PRIMARY KEY (safe, day)
+      );
+    `)
+    const page = Number((this.db.prepare(`PRAGMA ${q}.page_size`).get() as { page_size: number }).page_size)
+    this.db.exec(`PRAGMA ${q}.max_page_count = ${Math.max(16, Math.floor(this.queueMaxBytes / page))}`)
+    this.queues.set(chain, q)
+    return q
+  }
+
+  /**
+   * A transaction and signatures of it, kept in one SQLite transaction, which is on disk when this
    * returns (synchronous = FULL): the queue answers a write only after that. A transaction or a
-   * signature already kept stays as it is. */
-  queuePut(t: Omit<QueueTx, 'createdAt'>, sigs: Omit<QueueSig, 'hash' | 'createdAt'>[], now = Date.now()) {
+   * signature already kept stays as it is. A full queue file refuses it (507). `unserved`: the
+   * Safe is one the relayer hasn't served, so what is stored counts toward their share. Returns
+   * how many bytes were stored new, with each new row's cost (QUEUE_TX_ROW, QUEUE_SIG_ROW): 0 for a
+   * repeat. They count toward the Safe's bytes of the day too.
+   */
+  queuePut(t: Omit<QueueTx, 'createdAt'>, sigs: Omit<QueueSig, 'hash' | 'createdAt'>[], o: { now?: number; unserved?: boolean } = {}): number {
+    const q = this.q(t.chain)
+    const now = o.now ?? Date.now()
     const hash = t.hash.toLowerCase()
+    let stored = 0
     this.db.exec('BEGIN IMMEDIATE')
     try {
-      this.db
-        .prepare('INSERT OR IGNORE INTO queue_txs (hash, chain, safe, nonce, tx, proposer, threshold, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
-        .run(hash, t.chain, getAddress(t.safe), Number(t.tx.nonce), txToJson(t.tx), t.proposer ? getAddress(t.proposer) : null, t.threshold, now)
-      const q = this.db.prepare('INSERT OR IGNORE INTO queue_sigs (hash, signature, owner, type, created_at) VALUES (?, ?, ?, ?, ?)')
-      for (const s of sigs) q.run(hash, s.signature.toLowerCase(), getAddress(s.owner), s.type, now)
+      const data = hexToBytes(t.tx.data)
+      const added = this.db
+        .prepare(`INSERT OR IGNORE INTO ${q}.queue_txs (hash, chain, safe, nonce, tx, data, proposer, threshold, created_at, unserved) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(hash, t.chain, getAddress(t.safe), Number(t.tx.nonce), txToJson({ ...t.tx, data: '0x' }), data, t.proposer ? getAddress(t.proposer) : null, t.threshold, now, o.unserved ? 1 : 0)
+      if (Number(added.changes) > 0) stored += data.length + QUEUE_TX_ROW
+      const put = this.db.prepare(`INSERT OR IGNORE INTO ${q}.queue_sigs (hash, signature, owner, type, created_at) VALUES (?, ?, ?, ?, ?)`)
+      for (const sig of sigs) {
+        const b = hexToBytes(sig.signature)
+        if (Number(put.run(hash, b, getAddress(sig.owner), sig.type, now).changes) > 0) stored += b.length + QUEUE_SIG_ROW
+      }
+      if (stored > 0) {
+        this.db
+          .prepare(`INSERT INTO ${q}.queue_day (safe, day, bytes) VALUES (?, ?, ?) ON CONFLICT (safe, day) DO UPDATE SET bytes = bytes + excluded.bytes`)
+          .run(getAddress(t.safe), Math.floor(now / 86_400_000), stored)
+      }
+      if (o.unserved && stored > 0) {
+        this.db.prepare(`INSERT INTO ${q}.queue_usage (kind, bytes) VALUES ('unserved', ?) ON CONFLICT (kind) DO UPDATE SET bytes = bytes + excluded.bytes`).run(stored)
+      }
       this.db.exec('COMMIT')
+      return stored
     } catch (e) {
-      this.db.exec('ROLLBACK')
+      // SQLite has rolled back already when its file is full
+      if (this.db.isTransaction) this.db.exec('ROLLBACK')
+      if (/full/i.test(e instanceof Error ? e.message : String(e))) throw new Refused('the queue is full: it takes nothing new for now', 507)
       throw e
     }
   }
 
-  queueTx(hash: Hex): QueueTx | undefined {
-    const row = this.db.prepare('SELECT * FROM queue_txs WHERE hash = ?').get(hash.toLowerCase())
+  queueTx(chain: number, hash: Hex): QueueTx | undefined {
+    const row = this.db.prepare(`SELECT * FROM ${this.q(chain)}.queue_txs WHERE hash = ?`).get(hash.toLowerCase())
     return row ? queueFromRow(row) : undefined
   }
 
   /** A transaction's signatures, in the order they came. */
-  queueSigs(hash: Hex): QueueSig[] {
-    return (this.db.prepare('SELECT * FROM queue_sigs WHERE hash = ? ORDER BY created_at, rowid').all(hash.toLowerCase()) as { [k: string]: string | number }[]).map((r) => ({
-      hash: r.hash as Hex,
-      owner: getAddress(r.owner as string),
-      signature: r.signature as Hex,
-      type: r.type as SignatureType,
-      createdAt: Number(r.created_at),
-    }))
+  queueSigs(chain: number, hash: Hex): QueueSig[] {
+    return this.queueSigsOf(chain, [hash]).get(hash.toLowerCase()) ?? []
   }
 
-  /** A Safe's queued transactions with a nonce in [from, to), in nonce order, then as they came. */
-  queueOf(chain: number, safe: Address, from = 0, to = Number.MAX_SAFE_INTEGER): QueueTx[] {
-    return this.db
-      .prepare('SELECT * FROM queue_txs WHERE chain = ? AND safe = ? AND nonce >= ? AND nonce < ? ORDER BY nonce, created_at, hash')
-      .all(chain, getAddress(safe), from, to)
-      .map(queueFromRow)
+  /** The signatures of these transactions, each's in the order they came. */
+  queueSigsOf(chain: number, hashes: Hex[]): Map<string, QueueSig[]> {
+    const out = new Map<string, QueueSig[]>()
+    if (!hashes.length) return out
+    const rows = this.db
+      .prepare(`SELECT * FROM ${this.q(chain)}.queue_sigs WHERE hash IN (${hashes.map(() => '?').join(', ')}) ORDER BY created_at, rowid`)
+      .all(...hashes.map((h) => h.toLowerCase())) as { [k: string]: string | number | Uint8Array }[]
+    for (const r of rows) {
+      const list = out.get(r.hash as string) ?? []
+      list.push({ hash: r.hash as Hex, owner: getAddress(r.owner as string), signature: toHex(r.signature as Uint8Array), type: r.type as SignatureType, createdAt: Number(r.created_at) })
+      out.set(r.hash as string, list)
+    }
+    return out
   }
 
-  /** How many transactions the queue holds for a Safe at a nonce. */
-  queueAtNonce(chain: number, safe: Address, nonce: bigint): number {
-    const row = this.db.prepare('SELECT COUNT(*) AS n FROM queue_txs WHERE chain = ? AND safe = ? AND nonce = ?').get(chain, getAddress(safe), Number(nonce)) as { n: number }
-    return Number(row.n)
+  /**
+   * A page of a Safe's queued transactions with a nonce in [from, to), executed or not (as this
+   * relayer saw it: its hand-in included), in nonce order or the reverse, then as they came; and
+   * how many there are in all. Each with its hand-in, if any. The rows are chosen by their size
+   * first (data, signatures, the blob sent): the page ends before `maxBytes`, with one row at
+   * least, and only the rows that go out are loaded.
+   */
+  queuePage(
+    chain: number,
+    safe: Address,
+    o: { from: number; to: number; executed?: boolean; desc: boolean; limit: number; offset: number; maxBytes: number },
+  ): { count: number; rows: { tx: QueueTx; sent?: Record }[] } {
+    const q = this.q(chain)
+    const where = `WHERE x.safe = ? AND x.nonce >= ? AND x.nonce < ?${o.executed === undefined ? '' : ` AND (COALESCE(t.status, '') = 'included') = ${o.executed ? 1 : 0}`}`
+    const args = [getAddress(safe), o.from, o.to]
+    const from = `FROM ${q}.queue_txs x LEFT JOIN main.transactions t ON t.id = x.hash`
+    // counted up to QUEUE_COUNT_MAX: past it the count says only "more"
+    const count = Number((this.db.prepare(`SELECT COUNT(*) AS n FROM (SELECT 1 ${from} ${where} LIMIT ${QUEUE_COUNT_MAX})`).get(...args) as { n: number }).n)
+    const dir = o.desc ? 'DESC' : 'ASC'
+    const sized = this.db
+      .prepare(
+        `SELECT x.hash AS hash, LENGTH(x.data) + COALESCE((SELECT SUM(LENGTH(s.signature)) FROM ${q}.queue_sigs s WHERE s.hash = x.hash), 0) + COALESCE(LENGTH(t.signatures) / 2, 0) AS size ${from} ${where} ORDER BY x.nonce ${dir}, x.created_at ${dir}, x.hash LIMIT ? OFFSET ?`,
+      )
+      .all(...args, o.limit, o.offset) as { hash: string; size: number }[]
+    const chosen: string[] = []
+    let bytes = 0
+    for (const r of sized) {
+      bytes += Number(r.size)
+      if (chosen.length && bytes > o.maxBytes) break
+      chosen.push(r.hash)
+    }
+    if (!chosen.length) return { count, rows: [] }
+    const full = this.db.prepare(`SELECT * FROM ${q}.queue_txs WHERE hash IN (${chosen.map(() => '?').join(', ')})`).all(...chosen) as { [k: string]: unknown }[]
+    const byHash = new Map(full.map((r) => [r.hash as string, r]))
+    return {
+      count,
+      rows: chosen.map((h) => {
+        const tx = queueFromRow(byHash.get(h))
+        return { tx, sent: this.get(tx.hash) }
+      }),
+    }
+  }
+
+  /** The transactions the queue holds for a Safe at a nonce. */
+  queueAtNonce(chain: number, safe: Address, nonce: bigint): QueueTx[] {
+    return (this.db.prepare(`SELECT * FROM ${this.q(chain)}.queue_txs WHERE safe = ? AND nonce = ? ORDER BY created_at, hash`).all(getAddress(safe), Number(nonce)) as unknown[]).map(queueFromRow)
+  }
+
+  // --- what the queue lets go (queue.ts, prune): the data of transactions never executed, a while
+  // after their nonce was used. Signatures are kept for good: the app's stale-key check reads them.
+
+  /** Safes with transactions whose data is kept and whose nonce isn't known to be used: the
+   * oldest first, at most `limit`. */
+  queueToCheck(chain: number, limit: number): Address[] {
+    const q = this.q(chain)
+    return (
+      this.db
+        // the Safes checked longest ago first, so that Safes whose open rows stay open (a proposal
+        // left pending) don't keep the others from their turn
+        .prepare(
+          `SELECT x.safe FROM (SELECT DISTINCT safe FROM ${q}.queue_txs WHERE used_at IS NULL AND LENGTH(data) > 0) x LEFT JOIN ${q}.queue_checked c ON c.safe = x.safe ORDER BY COALESCE(c.at, 0) LIMIT ?`,
+        )
+        .all(limit) as { safe: string }[]
+    ).map((r) => getAddress(r.safe))
+  }
+
+  /** Marks a Safe's transactions below `nonce` (the Safe's now) as at a used nonce, from `now`. */
+  queueMarkUsed(chain: number, safe: Address, nonce: bigint, now = Date.now()): number {
+    const q = this.q(chain)
+    this.db.prepare(`INSERT INTO ${q}.queue_checked (safe, at) VALUES (?, ?) ON CONFLICT (safe) DO UPDATE SET at = excluded.at`).run(getAddress(safe), now)
+    return Number(this.db.prepare(`UPDATE ${q}.queue_txs SET used_at = ? WHERE safe = ? AND nonce < ? AND used_at IS NULL`).run(now, getAddress(safe), Number(nonce)).changes)
+  }
+
+  /** Drops the data of transactions whose nonce was used before `before` and that this relayer
+   * didn't see included; their signatures stay. Returns how many. */
+  queueDropData(chain: number, before: number): number {
+    const q = this.q(chain)
+    const which = `FROM ${q}.queue_txs x WHERE x.used_at < ? AND LENGTH(x.data) > 0 AND NOT EXISTS (SELECT 1 FROM main.transactions t WHERE t.id = x.hash AND t.status = 'included')`
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const freed = Number((this.db.prepare(`SELECT COALESCE(SUM(LENGTH(x.data)), 0) AS n ${which} AND x.unserved = 1`).get(before) as { n: number }).n)
+      const n = Number(this.db.prepare(`UPDATE ${q}.queue_txs SET data = X'', data_dropped = 1 WHERE hash IN (SELECT x.hash ${which})`).run(before).changes)
+      if (freed) this.db.prepare(`UPDATE ${q}.queue_usage SET bytes = MAX(0, bytes - ?) WHERE kind = 'unserved'`).run(freed)
+      this.db.exec('COMMIT')
+      return n
+    } catch (e) {
+      if (this.db.isTransaction) this.db.exec('ROLLBACK')
+      throw e
+    }
+  }
+
+  /** The bytes a Safe's queued transactions from `nonce` on hold: their data and signatures, and
+   * each row's cost. */
+  queueBytesFrom(chain: number, safe: Address, nonce: bigint): number {
+    const q = this.q(chain)
+    const a = [getAddress(safe), Number(nonce)]
+    const data = this.db.prepare(`SELECT COALESCE(SUM(LENGTH(data) + ${QUEUE_TX_ROW}), 0) AS n FROM ${q}.queue_txs WHERE safe = ? AND nonce >= ?`).get(...a) as { n: number }
+    const sigs = this.db
+      .prepare(`SELECT COALESCE(SUM(LENGTH(s.signature) + ${QUEUE_SIG_ROW}), 0) AS n FROM ${q}.queue_sigs s JOIN ${q}.queue_txs x ON x.hash = s.hash WHERE x.safe = ? AND x.nonce >= ?`)
+      .get(...a) as { n: number }
+    return Number(data.n) + Number(sigs.n)
+  }
+
+  /** The bytes the queue stored for a Safe today (UTC), at any nonce, with each row's cost. */
+  queueBytesToday(chain: number, safe: Address, now = Date.now()): number {
+    const row = this.db.prepare(`SELECT bytes FROM ${this.q(chain)}.queue_day WHERE safe = ? AND day = ?`).get(getAddress(safe), Math.floor(now / 86_400_000)) as { bytes: number } | undefined
+    return Number(row?.bytes ?? 0)
+  }
+
+  /** How full a chain's queue file is, in bytes; and what Safes the relayer hadn't served stored. */
+  queueUsage(chain: number): { used: number; max: number; unserved: number } {
+    const q = this.q(chain)
+    const n = (pragma: string) => Number(Object.values(this.db.prepare(`PRAGMA ${q}.${pragma}`).get() as object)[0])
+    const page = n('page_size')
+    const unserved = this.db.prepare(`SELECT bytes FROM ${q}.queue_usage WHERE kind = 'unserved'`).get() as { bytes: number } | undefined
+    // free pages (data let go) are used again before the file grows
+    return { used: (n('page_count') - n('freelist_count')) * page, max: n('max_page_count') * page, unserved: Number(unserved?.bytes ?? 0) }
+  }
+
+  /** Whether the relayer has served the Safe on the chain: a setup or a transaction of it included. */
+  knowsSafe(chain: number, safe: Address): boolean {
+    const a = getAddress(safe)
+    return !!(
+      this.db.prepare("SELECT 1 FROM setups WHERE chain = ? AND safe = ? AND status = 'included' LIMIT 1").get(chain, a) ??
+      this.db.prepare("SELECT 1 FROM transactions WHERE chain = ? AND safe = ? AND status = 'included' LIMIT 1").get(chain, a)
+    )
   }
 
   /** Every transaction handed in, for the queue's backfill (queue.ts). */
@@ -532,13 +727,29 @@ export class Store {
   }
 }
 
+/** A chain's queue file next to the relayer's: relayer.sqlite → relayer-queue-11155111.sqlite. */
+export function queuePath(path: string, chain: number): string {
+  return path === ':memory:' ? ':memory:' : `${path.replace(/\.sqlite$/, '')}-queue-${chain}.sqlite`
+}
+
+/** What a row costs the queue's file beyond its data or signature, counted with them: SQLite keeps
+ * a transaction's hash, fields and index entries, a signature's hash and owner. */
+export const QUEUE_TX_ROW = 1024
+export const QUEUE_SIG_ROW = 512
+/** The list counts a Safe's transactions up to this many. */
+export const QUEUE_COUNT_MAX = 10_001
+
+/** The most a chain's queue file holds, unless the relayer is given another (RELAYER_QUEUE_MAX_BYTES). */
+export const QUEUE_MAX_BYTES = 512 * 1024 * 1024
+
 function queueFromRow(row: unknown): QueueTx {
-  const r = row as { [k: string]: string | number | null }
+  const r = row as { [k: string]: string | number | null | Uint8Array }
   return {
     hash: r.hash as Hex,
     chain: Number(r.chain),
     safe: getAddress(r.safe as string),
-    tx: txFromJson(r.tx as string),
+    tx: { ...txFromJson(r.tx as string), data: toHex(r.data as Uint8Array) },
+    ...(r.data_dropped ? { dataDropped: true } : {}),
     proposer: r.proposer ? getAddress(r.proposer as string) : undefined,
     threshold: Number(r.threshold),
     createdAt: Number(r.created_at),

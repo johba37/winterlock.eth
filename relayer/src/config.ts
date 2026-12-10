@@ -2,6 +2,7 @@
 // environment (relayer.env.example names every variable); the tests build them directly.
 
 import { type Address, type Hex, getAddress, isAddress, isHex } from 'viem'
+import { type SafeCode, parseSafeCode } from './chain.ts'
 import type { Pricing } from './terms.ts'
 
 /**
@@ -49,6 +50,11 @@ export interface ChainConfig {
   /** a first balance for a member's Safe, with its first setup (a test network; grant.ts): `usdc` in
    * millionths, at most `perDay` a day */
   grant?: { usdc: bigint; perDay: number }
+  /** the Safes served: Safe's official proxies and singletons of v1.3.0 to v1.5.0 unless given (a
+   * local chain's own deployment) */
+  safes?: SafeCode
+  /** a second RPC URL for the sender alone, so that requests can't use up the sender's (unset: rpcUrl) */
+  sendRpcUrl?: string
 }
 
 export interface Limits {
@@ -70,10 +76,15 @@ export interface Limits {
    * minute and Safe (each is checked on chain) */
   queueWritesPerIp: number
   queueWritesPerSafe: number
-  /** transactions a Safe's queue holds at one nonce */
+  /** transactions a Safe's queue holds at one nonce, cancels apart; of them, proposals of one
+   * owner; and cancels (to the Safe itself, nothing sent, no data, a call) of one owner, which
+   * don't count toward the others, so that a nonce full of one owner's proposals can still be
+   * rejected */
   queuePerNonce: number
-  /** how far past the Safe's nonce the queue takes a transaction: with `queuePerNonce`, at most
-   * 80 pending, under the page of 100 that the app's client reads */
+  queuePerOwnerPerNonce: number
+  queueCancelsPerOwnerPerNonce: number
+  /** how far past the Safe's nonce the queue takes a transaction: with `queuePerNonce` and the
+   * cancels apart, at most 17 × (5 + owners) pending; the app's client reads them page by page */
   queueAhead: number
   /** a signature's size in bytes, in its standalone form */
   queueSignatureBytes: number
@@ -81,6 +92,28 @@ export interface Limits {
   queueSigsPerOwner: number
   /** a transaction's data in bytes */
   queueDataBytes: number
+  /** days after a transaction's nonce was used before its data is let go, if this relayer didn't
+   * see it executed; signatures are kept for good */
+  queueKeepDataDays: number
+  /** the bytes (data and signatures) of a Safe's pending transactions in the queue; and of a Safe
+   * the relayer hasn't served yet (no setup or transaction of it included) */
+  queueBytesPerSafe: number
+  queueBytesPerNewSafe: number
+  /** the bytes the queue stores for a Safe a day (UTC), at any nonce: history too */
+  queueBytesPerSafePerDay: number
+  /** the share of a chain's queue file, in percent, that Safes the relayer hadn't served may fill:
+   * nothing is dropped, so the rest stays for the Safes it serves */
+  queueNewSafesPercent: number
+  /** requests per minute, all clients together, that name a Safe this relayer hasn't served yet
+   * (quotes, hand-ins, queue writes): each is read from the chain, so many clients at once can't
+   * use up the node. Safes it has served aren't counted. */
+  unknownSafesPerMinute: number
+  /** node calls per minute and per day that requests may cause, all together (chain.ts,
+   * CallBudget): counted where they happen, so a request that never reaches the chain costs
+   * nothing. Past it: 503. The senders' calls are apart. RELAYER_CALLS_PER_MINUTE and
+   * RELAYER_CALLS_PER_DAY set them for the node's plan; 0 is no limit (the day's, by default). */
+  chainCallsPerMinute: number
+  chainCallsPerDay: number
 }
 
 /**
@@ -109,8 +142,10 @@ export interface Config {
   /** where clients reach the relayer (https://…), for the queue's links to its next pages; unset:
    * from the request's Host header */
   publicUrl?: string
-  /** the SQLite file; ':memory:' for tests */
+  /** the SQLite file; ':memory:' for tests. The queue's is next to it (store.ts, queuePath). */
   db: string
+  /** the most the queue's file holds, in bytes (store.ts, QUEUE_MAX_BYTES unless set) */
+  queueMaxBytes?: number
   /** the sending account's private key: it pays the gas, holds a little ETH and nothing else */
   senderKey: Hex
   /** the refund receiver: an ordinary account, since Safe v1.4.1 pays a refund in ETH with 2,300 gas */
@@ -160,10 +195,29 @@ export const DEFAULT_LIMITS: Limits = {
   queueWritesPerIp: 30,
   queueWritesPerSafe: 30,
   queuePerNonce: 5,
+  queuePerOwnerPerNonce: 2,
+  queueCancelsPerOwnerPerNonce: 1,
   queueAhead: 16,
   queueSignatureBytes: 8_192,
   queueSigsPerOwner: 4,
   queueDataBytes: 65_536,
+  queueKeepDataDays: 30,
+  queueBytesPerSafe: 1_048_576,
+  queueBytesPerNewSafe: 65_536,
+  queueBytesPerSafePerDay: 4_194_304,
+  queueNewSafesPercent: 25,
+  unknownSafesPerMinute: 300,
+  chainCallsPerMinute: 2_000,
+  chainCallsPerDay: 0,
+}
+
+/** A whole number from the environment, or `fallback` if unset or empty. */
+function wholeFrom(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const v = env[name]
+  if (v === undefined || v.trim() === '') return fallback
+  const n = Number(v)
+  if (!Number.isSafeInteger(n) || n < 0) throw new Error(`${name} must be a whole number, 0 or more`)
+  return n
 }
 
 export const DEFAULT_SETUP: SetupTerms = { perDay: 20, perSafePerDay: 3, renewWithin: 32, minSafeBalance: 10n ** 15n, maxGas: 3_000_000n, maxOperations: 4 }
@@ -173,6 +227,13 @@ export function parseUsd(s: string): bigint {
   const m = /^(\d+)(?:\.(\d{1,6}))?$/.exec(s.trim())
   if (!m) throw new Error(`not an amount in dollars: ${s}`)
   return BigInt(m[1]) * 1_000_000n + BigInt((m[2] ?? '').padEnd(6, '0'))
+}
+
+function queueMaxBytes(v: string | undefined): number | undefined {
+  if (!v) return undefined
+  const n = Number(v)
+  if (!Number.isSafeInteger(n) || n < 1_048_576) throw new Error('RELAYER_QUEUE_MAX_BYTES must be a whole number of bytes, at least 1048576')
+  return n
 }
 
 function need(env: NodeJS.ProcessEnv, name: string): string {
@@ -195,7 +256,11 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): Config {
     if ((freeSetups || grantUsdc) && !c.testnet) throw new Error(`${c.name} isn’t a test network: setups there aren’t free, and the relayer gives no first balance`)
     const grant = grantUsdc ? { usdc: parseUsd(grantUsdc), perDay: Number(env[`RELAYER_GRANTS_PER_DAY_${c.id}`] ?? 20) } : undefined
     if (grant && (grant.usdc <= 0n || !(grant.perDay > 0))) throw new Error(`RELAYER_GRANT_USDC_${c.id} and RELAYER_GRANTS_PER_DAY_${c.id} must be more than zero`)
-    chains.set(c.id, { ...c, rpcUrl, freeSetups, grant })
+    const sendRpcUrl = env[`RELAYER_SEND_RPC_${c.id}`] || undefined
+    // a local test chain's own Safe release, in place of Safe's official ones
+    const safesJson = env[`RELAYER_SAFES_${c.id}`]
+    const safes = safesJson ? parseSafeCode(safesJson) : undefined
+    chains.set(c.id, { ...c, rpcUrl, sendRpcUrl, freeSetups, grant, ...(safes ? { safes } : {}) })
   }
   if (!chains.size) throw new Error(`no chain: set RELAYER_RPC_<chain id> for one of ${KNOWN_CHAINS.map((c) => c.id).join(', ')}`)
   return {
@@ -203,6 +268,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): Config {
     port: Number(env.RELAYER_PORT ?? 8547),
     publicUrl: env.RELAYER_PUBLIC_URL || undefined,
     db: env.RELAYER_DB ?? 'data/relayer.sqlite',
+    queueMaxBytes: queueMaxBytes(env.RELAYER_QUEUE_MAX_BYTES),
     senderKey: senderKey as Hex,
     feeAccount: getAddress(feeAccount),
     pricing: {
@@ -212,7 +278,13 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): Config {
     keepUsd: parseUsd(env.RELAYER_KEEP_USD ?? env.RELAYER_FEE_USD ?? '0.50'),
     maxWaitSeconds: Number(env.RELAYER_MAX_WAIT_SECONDS ?? 7 * 24 * 3600),
     trustProxy: env.RELAYER_TRUST_PROXY === '1',
-    limits: DEFAULT_LIMITS,
+    limits: {
+      ...DEFAULT_LIMITS,
+      chainCallsPerMinute: wholeFrom(env, 'RELAYER_CALLS_PER_MINUTE', DEFAULT_LIMITS.chainCallsPerMinute),
+      chainCallsPerDay: wholeFrom(env, 'RELAYER_CALLS_PER_DAY', DEFAULT_LIMITS.chainCallsPerDay),
+      queueBytesPerSafePerDay: wholeFrom(env, 'RELAYER_QUEUE_BYTES_PER_SAFE_PER_DAY', DEFAULT_LIMITS.queueBytesPerSafePerDay),
+      queueKeepDataDays: wholeFrom(env, 'RELAYER_QUEUE_KEEP_DATA_DAYS', DEFAULT_LIMITS.queueKeepDataDays),
+    },
     setup: {
       ...DEFAULT_SETUP,
       perDay: Number(env.RELAYER_SETUPS_PER_DAY ?? DEFAULT_SETUP.perDay),

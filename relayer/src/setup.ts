@@ -20,7 +20,7 @@
 import { type Address, type Hex, concat, encodeFunctionData, getAddress, isAddressEqual, keccak256, size, slice, toHex, zeroAddress } from 'viem'
 import { COUNTER_WORD, DEPLOYER, MULTICALL3, MULTICALL3_ABI, SELECTOR, createOwnerData, enrollSafe, enrollSlot, enrollTree, isAdminOwnerCode, low24, ownerAddress, readTree, setSlotSlot, slotWord, treeWord } from './admin-owner.ts'
 import { opContent } from './admin-ops.ts'
-import { explain, pinned, readSafe, revertReason } from './chain.ts'
+import { explain, nodeFailed, pinned, readSafe, revertReason } from './chain.ts'
 import { type Grant, grantFor } from './grant.ts'
 import { SAFE_141, createSafeData, parseCreation, proxyCreationCode, safeAddress } from './safe-create.ts'
 import { Refused } from './errors.ts'
@@ -98,7 +98,7 @@ export async function setup(r: Relayer, body: unknown, now = Date.now()): Promis
     if (r.store.setupsOfSafeInFlight(c.id, safe) > 0) throw new Refused('another setup creates this Safe: wait until it is included', 409)
     s = { address: getAddress(safe), nonce: 0n }
   } else {
-    const read = await readSafe(client, safe)
+    const read = await readSafe(client, safe, chain.config.safes)
     if (!read) throw new Refused(`${safe} is not a Safe on ${c.name}${creation ? '' : ': to have the relayer create it, give its parameters (safeCreation)'}`)
     if (!read.owners.some((o) => isAddressEqual(o.address, owner))) throw new Refused(`the Safe doesn’t list ${owner} as an owner yet: its owners add it first`)
     s = read
@@ -142,6 +142,7 @@ export async function setup(r: Relayer, body: unknown, now = Date.now()): Promis
     try {
       return await client.estimateGas({ account: r.sender.address, to: MULTICALL3, data: d })
     } catch (e) {
+      if (nodeFailed(e)) throw e
       throw new Refused(`it would fail: ${explain(revertReason(e))}`)
     }
   }
