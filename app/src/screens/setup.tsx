@@ -577,10 +577,17 @@ export function PairDevice() {
         setFull(planned.full)
         return
       }
-      const { unread: why, ...pl } = planned
+      const { unread: why, done, ...pl } = planned
       setUnread(why ?? null)
       cur = { ...cur, ...pl }
       await putSetting(env.db, PENDING, cur)
+      if (done !== undefined) {
+        // this browser's key is in its slot already: the answer was kept before the pairing ended,
+        // or the board signed it again. On from the hand-in; nothing is signed again.
+        setP(cur)
+        await handInThenRecord(cur, pl.number, done, step)
+        return
+      }
       const verifierF = bytesToHex((await env.core.call<{ verifierF: Uint8Array }>('adminContracts')).verifierF) as Hex
       const o: OpRecord['op'] = { kind: 'set', slot: pl.slot, key: { verifier: verifierF, key: cur.device!.publicKey } }
       // an earlier try at this same operation keeps its record; an unanswered one of another
@@ -602,49 +609,58 @@ export function PairDevice() {
 
   async function finish(call: AnswerCall, step: (what: string) => void) {
     // kept before it is handed on: another tab's answer kept first under this number refuses it
+    const rec: OpRecord = { ...op!, signer: call.signer, call: call.call, at: Date.now() }
     try {
-      await putOp(env.db, { ...op!, signer: call.signer, call: call.call, at: Date.now() })
+      await putOp(env.db, rec)
     } catch (e) {
       if (!/already another operation/.test(String(e))) throw e
       setClash(`Another tab of yours kept another operation under number ${op!.number} first: this answer is never used. Pair again: it gets the next number.`)
       return
     }
+    await handInThenRecord(p!, op!.number, rec, step)
+  }
+
+  /** The pairing's answered operation `number` (`rec`; null when only the chains hold it) to the
+   * relayer, then this browser's device record. */
+  async function handInThenRecord(p: PendingSetup, number: number, rec: OpRecord | null, step: (what: string) => void) {
     // to the relayer at once, where this owner's other browsers read it before they pick a number
     // (#28). Another operation there under this number was handed in first: this one is never used.
     // Any other refusal, or no answer: the first join hands it to the relayer with its setup.
-    const url = await relayerUrl(env.db)
     let handedIn = false
-    try {
-      await handInOps(url, { chainId: enabledChains()[0].id, firstAdmin: p!.firstAdmin!, operations: [{ number: op!.number, call: call.call }] })
-      handedIn = true
-    } catch (e) {
-      if (e instanceof RelayerError && e.status === 409) {
-        setClash(
-          `Another browser of yours was paired as operation ${op!.number} just before this one: the relayer holds its answer. This browser’s operation ${op!.number} is never used. Pair it again: it gets the next number.`,
-        )
-        return
+    if (rec?.call) {
+      step('Handing the operation to the relayer')
+      try {
+        await handInOps(await relayerUrl(env.db), { chainId: enabledChains()[0].id, firstAdmin: p.firstAdmin!, operations: [{ number, call: rec.call }] })
+        handedIn = true
+      } catch (e) {
+        if (e instanceof RelayerError && e.status === 409) {
+          setClash(
+            `Another browser of yours was paired as operation ${number} just before this one: the relayer holds its answer. This browser’s operation ${number} is never used. Pair it again: it gets the next number.`,
+          )
+          return
+        }
       }
     }
     // a key replaced (#39): it stops signing only once each chain has applied this operation, so
     // the relayer sends it now on every chain where the owner is; the home screen shows how far
-    if (p!.replaces && handedIn) {
+    if (p.replaces && handedIn) {
       step('The relayer sends it on each chain where your owner is')
-      await applyEverywhere(env, getAddress(p!.owner!), op!.number).catch(() => {})
+      await applyEverywhere(env, getAddress(p.owner!), number).catch(() => {})
     }
     const dev: AdminDeviceRecord = {
       id: 'this',
       kind: 'admin',
       keys: ADMIN_KEYS,
-      owner: p!.owner!,
-      firstAdmin: p!.firstAdmin!,
-      adminDevice: p!.adminDevice,
+      owner: p.owner!,
+      firstAdmin: p.firstAdmin!,
+      adminDevice: p.adminDevice,
       txDevice: 'browser',
-      ...(p!.adminDevice === 'browser' ? { adminSeed: p!.adminSeed } : {}),
-      seed: p!.device!.seed,
-      publicKey: p!.device!.publicKey,
-      keptLeaves: p!.device!.keptLeaves,
-      slot: p!.slot!,
-      setting: op!.number,
+      ...(p.adminDevice === 'browser' ? { adminSeed: p.adminSeed } : {}),
+      seed: p.device!.seed,
+      publicKey: p.device!.publicKey,
+      keptLeaves: p.device!.keptLeaves,
+      slot: p.slot!,
+      setting: number,
       createdAt: Date.now(),
     }
     await writeStrict(env.db, 'device', [dev])

@@ -1,13 +1,12 @@
 // The owner's list of admin operations (db.ts, `putOp`): per number at most one operation is kept
 // answered, whatever overlaps; an unanswered one is replaced by the next one planned under its
-// number. formal/keylog/Keylog/Admin.lean models the store: TODO(answered-one); `ops_safe` for the
-// store that refused any second operation under a number, and `opsBefore_unsafe` for the store
-// before 2026-12-09, which read the number in one transaction and wrote it in another.
+// number. formal/keylog/Keylog/Admin.lean models the store: `answered_one`, and `opsBefore_unsafe`
+// for the store before 2026-12-09, which read the number in one transaction and wrote it in another.
 
 import { IDBFactory } from 'fake-indexeddb'
 import { describe, expect, it, vi } from 'vitest'
 import { encodeFunctionData, getAddress, parseAbi } from 'viem'
-import { type OwnerState, SlotsFull, adminKeyNow, catchUp, opOfCall, ownerSlots, planEmpty, planPairing, planUpdate, withRelayerOps } from '../src/lib/admin-chain'
+import { type OwnerState, SlotsFull, adminKeyNow, catchUp, moveUnderWay, opOfCall, ownerSlots, planEmpty, planPairing, planUpdate, withRelayerOps } from '../src/lib/admin-chain'
 import { earlierOps } from '../src/lib/admin'
 import { keepEarlier } from '../src/lib/admin-apply'
 import { type Hex, type OpRecord, openDb, ops, putOp } from '../src/lib/db'
@@ -134,8 +133,9 @@ describe('the pairing’s number (planPairing)', () => {
     expect(planPairing([set(1, 0xa)], mine, first, [at(1, [1])])).toEqual({ number: 2, slot: 2, signer: key(0xad) })
   })
 
-  it('an answered try is done: a new number', () => {
-    expect(planPairing([{ ...set(1, 0xa), call: '0x12' }], mine, first, [none])).toMatchObject({ number: 2 })
+  it('an answered try is done: the pairing goes on from it, under its number, and asks for nothing again', () => {
+    const done = { ...set(1, 0xa), call: '0x12' as Hex }
+    expect(planPairing([done], mine, first, [none])).toEqual({ number: 1, slot: 1, signer: first, done })
   })
 
   it('all three slots filled: refused, unless a slot is to be replaced (#39)', () => {
@@ -336,5 +336,52 @@ describe('an unanswered operation under the first open number (one walk for the 
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+})
+
+describe('a pairing or a move that stopped after its answer was kept', () => {
+  const first = key(0xf1)
+  const none: OwnerState = { exists: false, counter: 0, slots: [null, null, null, null] }
+  const at = (counter: number, admin = key(0xad), slots: (number | null)[] = [null, null, null]): OwnerState => ({
+    exists: true,
+    admin,
+    counter,
+    slots: [null, ...slots.map((k, i) => (k === null ? null : { key: key(k), setting: i + 1 }))],
+  })
+  const mine = key(0xa)
+  const pairing = (number: number, slot: number, call = '0x11' as Hex): OpRecord => ({ owner: OWNER, number, op: { kind: 'set', slot, key: mine }, request: 'r', signer: first, call, at: 0 })
+  const empty = (number: number, slot: number): OpRecord => ({ owner: OWNER, number, op: { kind: 'empty', slot }, request: 'r', signer: first, call: '0x12', at: 0 })
+
+  it('this browser’s key in a slot once the walk applies: done, nothing signed again', () => {
+    const done = pairing(1, 1)
+    expect(planPairing([done], mine.key, first, [none])).toEqual({ number: 1, slot: 1, signer: first, done })
+    // a chain holds it already, and the list doesn't: done, with no record to hand in
+    expect(planPairing([], mine.key, first, [at(2, key(0xad), [0x51, 0xa, null])])).toEqual({ number: 2, slot: 2, signer: key(0xad), done: null })
+  })
+
+  it('not done when a later operation of the walk emptied that slot, or reset the slots', () => {
+    expect(planPairing([pairing(1, 1), empty(2, 1)], mine.key, first, [none])).toEqual({ number: 3, slot: 1, signer: first })
+    const reset: OpRecord = { owner: OWNER, number: 2, op: { kind: 'update', key: key(0xde), reset: true }, request: 'r', signer: first, call: '0x13', at: 0 }
+    expect(planPairing([pairing(1, 1), reset], mine.key, first, [none])).toEqual({ number: 3, slot: 1, signer: key(0xde) })
+  })
+
+  it('a move kept answered, then a reload: the list alone says it is under way, until the relayer holds another', async () => {
+    const db = await openDb(new IDBFactory())
+    const move: OpRecord = { owner: OWNER, number: 3, op: { kind: 'update', key: key(0xde), reset: false }, request: 'r', at: 0 }
+    await putOp(db, move)
+    // the device signed, the browser's key signed: one write keeps the answer and the device
+    await putOp(db, { ...move, signer: key(0xad), call: '0x14', device: 'board' })
+    // reload: the list read again
+    const local = await ops(db, OWNER)
+    expect(moveUnderWay(local, local, first, [at(2)])).toMatchObject({ number: 3, device: 'board' })
+    // a chain applied it already: still under way, until the device record says so
+    expect(moveUnderWay(local, local, first, [at(3, key(0xde))])).toMatchObject({ number: 3, device: 'board' })
+    // the relayer holds another operation under 3: this move is never used
+    const abi = parseAbi(['function setSlot(uint256, address, bytes32, bytes)'])
+    const other = encodeFunctionData({ abi, functionName: 'setSlot', args: [1n, key(0xb).verifier, key(0xb).key, '0x12'] })
+    expect(moveUnderWay(withRelayerOps(local, OWNER, [{ number: 3, call: other }]), local, first, [at(2)])).toBeNull()
+    // only the browser's own move: an update another browser kept carries no device here
+    const theirs = [{ ...local[0], device: undefined }]
+    expect(moveUnderWay(theirs, theirs, first, [at(2)])).toBeNull()
   })
 })

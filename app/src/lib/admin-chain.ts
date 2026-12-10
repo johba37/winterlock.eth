@@ -92,11 +92,16 @@ export function withRelayerOps(list: OpRecord[], owner: string, remote: { number
   return [...by.values()].sort((a, b) => a.number - b.number)
 }
 
-/** A pairing's operation: its number and slot, and the admin key that must sign it. */
+/** A pairing's operation: its number and slot, and the admin key that must sign it. `done`: this
+ * browser's key is in `slot` already, once the walk's operations apply (`ownerSlots`), under
+ * operation `number`: the answer was kept and the pairing stopped before its end (a crash, a closed
+ * tab), or the board signed it again (admin-sign.tsx). Its answered record, or null when only the
+ * chains hold it: the pairing goes on from the hand-in, and nothing is signed again. */
 export interface PairingPlan {
   number: number
   slot: number
   signer: KeyRef
+  done?: OpRecord | null
 }
 
 /** A slot of the owner as it will be once every chain has applied the list's answered operations. */
@@ -177,6 +182,8 @@ export class SlotsFull extends Error {
  * to replace: `SlotsFull`. `list` is sorted by number. */
 export function planPairing(list: OpRecord[], key: Hex, firstAdmin: KeyRef, chains: OwnerState[], replace?: number): PairingPlan {
   const { counter, number, signer, open } = furthest(chains, firstAdmin, list)
+  const held = ownerSlots(list, chains).find((s) => s.key?.key.toLowerCase() === key.toLowerCase())
+  if (held) return { number: held.setting, slot: held.slot, signer: signer!, done: list.find((o) => o.number === held.setting && o.call) ?? null }
   if (open?.op.kind === 'set' && open.op.key.key.toLowerCase() === key.toLowerCase() && (replace === undefined || open.op.slot === replace)) return { number, slot: open.op.slot, signer: signer! }
   const used = new Set<number>()
   for (const st of chains) if (st.exists) for (let s = 1; s <= 3; s++) if (st.slots[s]) used.add(s)
@@ -216,6 +223,16 @@ export function planUpdate(list: OpRecord[], key: KeyRef, firstAdmin: KeyRef, ch
   if (answered) return { answered }
   if (sameKey(signer, key)) throw new Error('That device’s key already is your owner’s admin key.')
   return { number, signer: signer! }
+}
+
+/** A move this browser signed and kept (`device` on its answered update) that hasn't ended: after
+ * the walk the owner's admin key is the move's key, and this browser still holds its words. The move
+ * screen goes on with it from the hand-in. One record says it, written once (putOp), so a reload at
+ * any point after the answer is kept finds it. */
+export function moveUnderWay(list: OpRecord[], local: OpRecord[], firstAdmin: KeyRef, chains: OwnerState[]): (OpRecord & { device: 'board' | 'phone' }) | null {
+  const now = furthest(chains, firstAdmin, list).signer
+  const rec = [...local].reverse().find((o) => o.call && o.device && o.op.kind === 'update' && sameKey(o.op.key, now))
+  return rec ? (rec as OpRecord & { device: 'board' | 'phone' }) : null
 }
 
 /** The calls that bring a chain at `counter` up to the app's list: the answered operations from

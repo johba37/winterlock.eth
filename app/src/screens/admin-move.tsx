@@ -14,10 +14,10 @@ import { link } from '../board/link'
 import { memberSession } from '../core/client'
 import { AnswerReader, answers, asNewKeyRequest, joinHalves, newKeyHalf, readAdminKey, requestCbor, requestText } from '../lib/admin'
 import { type ApplyState, applyOn, ownerNow } from '../lib/admin-apply'
-import { type OwnerState, planUpdate, sameKey } from '../lib/admin-chain'
+import { type OwnerState, moveUnderWay, planUpdate, sameKey } from '../lib/admin-chain'
 import { short } from '../lib/chain'
 import { enabledChains } from '../lib/chains'
-import { type AdminDeviceRecord, type KeyRef, type OpRecord, getAdminDevice, putOp, putSetting, setting, writeStrict } from '../lib/db'
+import { type AdminDeviceRecord, type KeyRef, type OpRecord, getAdminDevice, ops, putOp, writeStrict } from '../lib/db'
 import { RelayerError, handInOps, relayerUrl } from '../lib/relayer'
 import { ErrorLine, Panel, Progress, Qr, Screen, useAction } from '../ui'
 import { useAdminDevice } from './admin'
@@ -26,14 +26,6 @@ import { BoardKey, type BoardRead, OwnerAddress } from './setup'
 import { ApplyRow } from './slots'
 
 type Device = 'board' | 'phone'
-
-/** A move signed and kept, before the device record says so (a reload in between finds it). */
-interface MoveSetting {
-  owner: string
-  number: number
-  device: Device
-}
-const MOVE = 'adminMove'
 
 const deviceName = (d: Device) => (d === 'board' ? 'board' : 'phone')
 const UPDATE = (key: KeyRef): OpRecord['op'] => ({ kind: 'update', key, reset: false })
@@ -61,10 +53,10 @@ export function MoveAdminKey() {
       step('Reading your owner on each chain, and its operations at the relayer')
       const n = await ownerNow(env, owner)
       setNow(n)
-      // a move signed here before, not yet handed in and recorded: go on with it
-      const m = await setting<MoveSetting>(env.db, MOVE)
-      const rec = m && m.owner === owner.toLowerCase() ? n.list.find((o) => o.number === m.number && o.call && o.op.kind === 'update') : undefined
-      if (rec && dev.adminDevice === 'browser') return setStage({ kind: 'send', device: m!.device, rec })
+      // a move signed and kept here that hasn't ended (its answered update, the words still here):
+      // go on with it from the hand-in
+      const rec = dev.adminDevice === 'browser' && dev.adminSeed ? moveUnderWay(n.list, await ops(env.db, owner), dev.firstAdmin, n.states) : null
+      if (rec) return setStage({ kind: 'send', device: rec.device, rec })
       setStage(dev.adminDevice === 'browser' && dev.adminSeed ? { kind: 'choose' } : { kind: 'elsewhere' })
     })
   }, [])
@@ -121,9 +113,10 @@ export function MoveAdminKey() {
       const wrong = answers(got.read, owner, st.number, op)
       if (wrong) throw new Error(wrong)
       if (!sameKey(got.call.signer, st.signer)) throw new Error('The update is signed by another admin key than your owner’s.')
-      const done = { ...rec, signer: got.call.signer, call: got.call.call, at: Date.now() }
-      // kept answered before anything names it: another tab's answer kept first under this number
-      // refuses it, and this one leaves the browser nowhere
+      // one write: the answer and the device that holds the new key, which a reload resumes from
+      // (moveUnderWay); another tab's answer kept first under this number refuses it, and this one
+      // leaves the browser nowhere
+      const done: OpRecord = { ...rec, signer: got.call.signer, call: got.call.call, at: Date.now(), device: st.device }
       await putOp(env.db, done).catch((e) => {
         throw /already another operation/.test(String(e))
           ? new Error(
@@ -131,7 +124,6 @@ export function MoveAdminKey() {
             )
           : e
       })
-      await putSetting(env.db, MOVE, { owner: owner.toLowerCase(), number: st.number, device: st.device } satisfies MoveSetting)
       setStage({ kind: 'send', device: st.device, rec: done })
     })
   }
@@ -322,8 +314,8 @@ function SendMove(props: { rec: OpRecord; device: Device; owner: Address; dev: A
         await handInOps(await relayerUrl(env.db), { chainId: enabledChains()[0].id, firstAdmin: props.dev.firstAdmin, operations: [{ number: rec.number, call: rec.call! }] })
       } catch (e) {
         if (e instanceof RelayerError && e.status === 409) {
-          // never used: the next visit starts a new move
-          await putSetting(env.db, MOVE, null)
+          // never used: the relayer's operation under this number comes first in the list, so the
+          // walk's admin key isn't this move's, and the next visit starts a new move
           setClash(
             `Another browser of yours handed in operation ${rec.number} just before this one: this move is never used, and your admin key stays in this browser. A board that signed it becomes no other owner’s admin key: erase it from its menu, set it up again, and start the move again.`,
           )

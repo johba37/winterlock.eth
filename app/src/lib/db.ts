@@ -94,6 +94,8 @@ export interface OpRecord {
   signer?: KeyRef
   call?: Hex
   at: number
+  /** an update the move kept (admin-move.tsx): the kind of device that holds the new key */
+  device?: 'board' | 'phone'
   /** unanswered, other operations this one replaced under its number, oldest first (putOp): a board
    * that signed one of them signs no other under this number, so the app asks it for that one again.
    * Dropped once the number is answered. */
@@ -318,8 +320,7 @@ export async function ops(db: IDBDatabase, owner: string): Promise<OpRecord[]> {
  * (the screens keep it here before they hand it to the relayer). The record is read and written in
  * one readwrite transaction: IndexedDB runs those on one store one after another, so of two tabs'
  * answers under one number one is kept and the other refused (formal/keylog/Keylog/Admin.lean,
- * TODO(answered-one), its key being the owner and the number; `ops_safe` there is the store before
- * it replaced unanswered records). */
+ * `answered_one`, its key being the owner and the number). */
 export async function putOp(db: IDBDatabase, rec: OpRecord): Promise<void> {
   if (!/^0x[0-9a-f]{40}$/i.test(rec.owner)) throw new Error('an admin operation is kept with its owner')
   rec = { ...rec, owner: rec.owner.toLowerCase() }
