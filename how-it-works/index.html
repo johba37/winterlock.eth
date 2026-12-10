@@ -12,7 +12,19 @@
   <link rel="stylesheet" href="../design/base.css">
   <link rel="stylesheet" href="../design/components.css">
   <style>
-    /* Page-local layout. Tokens only. */
+    /* Page-local layout and walkthrough components. Tokens only. */
+    [hidden] {
+      display: none;
+    }
+
+    .columns > * {
+      min-width: 0;
+    }
+
+    code {
+      overflow-wrap: anywhere;
+    }
+
     .how-text {
       max-width: var(--measure);
     }
@@ -28,18 +40,460 @@
       height: calc(var(--space-10) * 4);
     }
 
-    .how-steps {
-      display: grid;
-      gap: var(--space-4);
-      max-width: var(--measure);
-      padding-inline-start: var(--space-6);
+    /* Ruled numbered rows for #owners */
+    .how-rows {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      counter-reset: owner-step;
+      border-top: var(--rule-w) solid var(--rule);
     }
 
-    .how-steps li::marker {
+    .how-rows li {
+      counter-increment: owner-step;
+      display: grid;
+      grid-template-columns: 2.5rem minmax(10rem, 13rem) minmax(0, 1fr);
+      gap: var(--space-2) var(--space-5);
+      align-items: baseline;
+      padding-block: var(--space-4);
+      border-bottom: var(--rule-w) solid var(--rule);
+    }
+
+    .how-rows li::before {
+      content: "0" counter(owner-step);
+      font-size: var(--text-label);
       font-weight: var(--weight-semibold);
+      line-height: var(--leading-label);
+      font-variant-numeric: tabular-nums;
       color: var(--text-amber);
     }
+
+    .how-rows__title {
+      font-weight: var(--weight-semibold);
+      color: var(--text-main);
+    }
+
+    .how-rows__body {
+      max-width: var(--measure);
+      color: var(--text-main);
+    }
+
+    /* Disclosures: flat on snow, dusk, and sky with a 44 px summary target */
+    .disclosure {
+      border-top: var(--rule-w) solid var(--rule);
+      border-bottom: var(--rule-w) solid var(--rule);
+    }
+
+    .disclosure > summary {
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-4);
+      min-height: var(--target);
+      padding: var(--space-3) var(--space-2);
+      margin-inline: calc(-1 * var(--space-2));
+      border-radius: var(--radius);
+      font-size: var(--text-ui);
+      font-weight: var(--weight-semibold);
+      line-height: var(--leading-label);
+      color: var(--text-main);
+      cursor: pointer;
+      transition: background-color var(--duration) var(--ease), color var(--duration) var(--ease);
+    }
+
+    .disclosure > summary::-webkit-details-marker {
+      display: none;
+    }
+
+    .disclosure > summary::after {
+      content: "+";
+      flex: none;
+      font-family: var(--font-display);
+      font-size: var(--text-h3);
+      font-weight: var(--weight-medium);
+      line-height: 1;
+      color: var(--text-muted);
+    }
+
+    .disclosure[open] > summary::after {
+      content: "\2212";
+    }
+
+    .disclosure > summary:hover {
+      background: var(--tint-hover);
+      color: var(--heading-color);
+    }
+
+    .disclosure > summary:hover::after {
+      color: var(--heading-color);
+    }
+
+    .disclosure__body {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+      padding-block: var(--space-3) var(--space-5);
+      max-width: var(--measure);
+    }
+
+    .disclosure__body h3 {
+      margin-top: var(--space-2);
+    }
+
+    .disclosure__body h3:first-child {
+      margin-top: 0;
+    }
+
+    /* Interactive "Who signs what" walkthrough on dusk */
+    .flow {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-5);
+    }
+
+    .flow__head {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+    }
+
+    .flow__tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-2);
+      border-bottom: var(--rule-w) solid var(--rule);
+    }
+
+    .flow__tab {
+      appearance: none;
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      min-height: var(--target);
+      margin: 0 0 calc(-1 * var(--rule-w));
+      padding: var(--space-2) var(--space-3);
+      border: var(--rule-w) solid transparent;
+      border-top-width: var(--rule-w-strong);
+      border-bottom-width: var(--rule-w-strong);
+      border-radius: var(--radius) var(--radius) 0 0;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: var(--font-sans);
+      font-size: var(--text-ui);
+      font-weight: var(--weight-semibold);
+      line-height: var(--leading-tight);
+      text-align: start;
+      cursor: pointer;
+      transition: background-color var(--duration) var(--ease), color var(--duration) var(--ease), border-color var(--duration) var(--ease);
+    }
+
+    .flow__tab-num {
+      font-size: var(--text-label);
+      font-variant-numeric: tabular-nums;
+      color: var(--text-muted);
+    }
+
+    .flow__tab:hover {
+      background: var(--tint-hover);
+      color: var(--text-main);
+    }
+
+    .flow__tab:hover .flow__tab-num {
+      color: var(--text-main);
+    }
+
+    .flow__tab[aria-selected="true"] {
+      background: var(--stratum-snow);
+      color: var(--ink);
+      border-inline-color: var(--field-edge);
+      border-top-color: var(--state-amber);
+      border-bottom-color: var(--state-amber-text-dusk);
+    }
+
+    .flow__tab[aria-selected="true"] .flow__tab-num {
+      color: var(--state-amber-text);
+    }
+
+    /* 3-actor diagram: flat snow cards on dusk with explicit snow-context tokens */
+    .flow-actors {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr) auto minmax(0, 1fr);
+      gap: var(--space-3);
+      align-items: stretch;
+    }
+
+    .flow-actor {
+      --surface: var(--stratum-snow);
+      --rule: var(--rule-snow);
+      --text-main: var(--ink);
+      --text-muted: var(--ink-muted);
+      --heading-color: var(--ink-headline);
+      --text-amber: var(--state-amber-text);
+      --text-violet: var(--state-violet-text);
+      --text-danger: var(--state-danger);
+      --focus-ring: var(--state-violet);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      min-width: 0;
+      padding: var(--space-4);
+      background: var(--stratum-snow);
+      color: var(--ink);
+      border: var(--rule-w) solid var(--rule-field-dusk);
+      border-top: var(--rule-w-strong) solid var(--rule-snow);
+      border-inline-start: var(--rule-w-strong) solid var(--rule-snow);
+      border-radius: var(--radius);
+      transition: border-color var(--duration) var(--ease);
+    }
+
+    .flow-actor[data-tone="active"] {
+      border-top-color: var(--state-amber);
+      border-inline-start-color: var(--state-amber);
+    }
+
+    .flow-actor[data-tone="danger"] {
+      border-top-color: var(--state-danger);
+      border-inline-start-color: var(--state-danger);
+    }
+
+    .flow-actor__head {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-1);
+    }
+
+    .flow-actor__title {
+      font-family: var(--font-display);
+      font-size: var(--text-h3);
+      font-weight: var(--weight-semibold);
+      line-height: var(--leading-h3);
+      letter-spacing: var(--tracking-h3);
+      color: var(--ink-headline);
+    }
+
+    .flow-actor__sub {
+      font-size: var(--text-small);
+      font-weight: var(--weight-semibold);
+      line-height: var(--leading-small);
+      color: var(--ink-muted);
+    }
+
+    .flow-actor__sub code {
+      font-size: inherit;
+    }
+
+    .flow-actor__role {
+      font-size: var(--text-small);
+      line-height: var(--leading-small);
+      color: var(--ink-muted);
+    }
+
+    .flow-actor__status {
+      margin-top: auto;
+      padding-top: var(--space-3);
+      border-top: var(--rule-w) solid var(--rule-snow);
+      font-size: var(--text-label);
+      font-weight: var(--weight-semibold);
+      line-height: var(--leading-label);
+      color: var(--ink-muted);
+    }
+
+    .flow-actor[data-tone="active"] .flow-actor__status {
+      color: var(--state-amber-text);
+    }
+
+    .flow-actor[data-tone="danger"] .flow-actor__status {
+      color: var(--state-danger);
+    }
+
+    /* Slot rows inside Actor 2 */
+    .flow-slots {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      border-top: var(--rule-w) solid var(--rule-snow);
+    }
+
+    .flow-slot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-2);
+      padding-block: var(--space-1);
+      border-bottom: var(--rule-w) solid var(--rule-snow);
+      font-size: var(--text-small);
+      line-height: var(--leading-small);
+    }
+
+    .flow-slot__name {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+      font-weight: var(--weight-semibold);
+      color: var(--ink);
+    }
+
+    .flow-slot__bar {
+      flex: none;
+      width: var(--space-2);
+      height: var(--space-3);
+      background: var(--rule-snow);
+      transform: skewX(var(--slant));
+      transition: background-color var(--duration) var(--ease);
+    }
+
+    .flow-slot[data-slot-state="filled"] .flow-slot__bar,
+    .flow-slot[data-slot-state="active"] .flow-slot__bar {
+      background: var(--state-amber);
+    }
+
+    .flow-slot[data-slot-state="cleared"] .flow-slot__bar {
+      background: var(--state-danger);
+    }
+
+    .flow-slot__state {
+      font-weight: var(--weight-semibold);
+      color: var(--ink-muted);
+    }
+
+    .flow-slot[data-slot-state="filled"] .flow-slot__state,
+    .flow-slot[data-slot-state="active"] .flow-slot__state {
+      color: var(--state-amber-text);
+    }
+
+    .flow-slot[data-slot-state="cleared"] .flow-slot__state {
+      color: var(--state-danger);
+    }
+
+    /* Directional connectors between actors (desktop only) */
+    .flow-link {
+      align-self: center;
+      font-size: var(--text-h3);
+      font-weight: var(--weight-bold);
+      line-height: 1;
+      text-align: center;
+      color: var(--ink-muted-dusk);
+      user-select: none;
+    }
+
+    .flow-link[data-state="active"] {
+      color: var(--state-amber-text-dusk);
+    }
+
+    .flow-link[data-state="revoked"] {
+      color: var(--state-danger-text-dusk);
+    }
+
+    /* Active step panel: flat snow card on dusk */
+    .flow__panel {
+      --surface: var(--stratum-snow);
+      --rule: var(--rule-snow);
+      --text-main: var(--ink);
+      --text-muted: var(--ink-muted);
+      --heading-color: var(--ink-headline);
+      --text-amber: var(--state-amber-text);
+      --focus-ring: var(--state-violet);
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+      padding: var(--space-5);
+      background: var(--stratum-snow);
+      color: var(--ink);
+      border: var(--rule-w) solid var(--rule-field-dusk);
+      border-inline-start: var(--rule-w-strong) solid var(--state-amber);
+      border-radius: var(--radius);
+    }
+
+    .flow__panel[hidden] {
+      display: none;
+    }
+
+    .flow__panel-title {
+      font-variant-numeric: tabular-nums;
+      color: var(--ink-headline);
+    }
+
+    .flow__panel-body {
+      max-width: var(--measure);
+      color: var(--ink);
+    }
+
+    .flow__panel-meta {
+      padding-top: var(--space-2);
+      border-top: var(--rule-w) solid var(--rule-snow);
+      font-size: var(--text-small);
+      font-weight: var(--weight-semibold);
+      line-height: var(--leading-small);
+      color: var(--state-amber-text);
+    }
+
+    /* Previous / Next controls */
+    .flow__controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: var(--space-3);
+    }
+
+    .flow__counter {
+      font-size: var(--text-label);
+      font-weight: var(--weight-semibold);
+      line-height: var(--leading-label);
+      font-variant-numeric: tabular-nums;
+      color: var(--text-main);
+    }
+
+    @media (max-width: 52rem) {
+      .flow-actors {
+        grid-template-columns: minmax(0, 1fr);
+      }
+
+      .flow-link {
+        display: none;
+      }
+    }
+
+    @media (max-width: 40rem) {
+      .how-rows li {
+        grid-template-columns: 2.25rem minmax(0, 1fr);
+        gap: var(--space-1) var(--space-3);
+      }
+
+      .how-rows__body {
+        grid-column: 2;
+      }
+    }
   </style>
+  <noscript>
+    <style>
+      .flow__tabs,
+      .flow__controls,
+      .flow-link,
+      .flow-actor__status,
+      .flow-slot__state {
+        display: none;
+      }
+
+      .flow-actor[data-tone] {
+        border-top-color: var(--rule-snow);
+        border-inline-start-color: var(--rule-snow);
+      }
+
+      .flow-slot[data-slot-state] .flow-slot__bar {
+        background: var(--rule-field);
+      }
+
+      .flow__panel[hidden] {
+        display: flex;
+      }
+
+      .flow__panel + .flow__panel {
+        margin-top: var(--space-4);
+      }
+    </style>
+  </noscript>
 </head>
 <body>
   <header class="site-header">
@@ -69,8 +523,8 @@
       <div class="wrap stack">
         <p class="t-label">How it works</p>
         <h1 id="h-title" class="t-display">Same Safe, new owners</h1>
-        <p class="t-lead">Winterlock gives a Safe owners whose signatures rest on hash functions alone. The Safe keeps its address, its signers and its threshold, and Safe’s app and Transaction Service keep working: only the owners change.</p>
-        <p class="t-small t-muted">Research prototype: unaudited, on Sepolia only.</p>
+        <p class="t-lead">Winterlock gives a Safe owners whose signatures rest on hash functions alone. Same address, balances, and threshold—only the owners change.</p>
+        <p class="t-small t-muted">Research prototype: audit under way — not audited yet, on Sepolia only.</p>
       </div>
     </section>
 
@@ -79,24 +533,31 @@
       <div class="wrap stack stack--lg">
         <div class="stack stack--sm">
           <h2 id="h-reveal">What a signature reveals</h2>
-          <p class="t-lead">An ordinary account’s address is a hash of its public key. Its first signature reveals the key itself.</p>
+          <p class="t-lead">An ordinary account’s address is a hash of its public key; its first signature reveals the key itself.</p>
         </div>
         <div class="stack stack--sm">
           <div class="visual how-reveal" data-v="B-V-20"></div>
-          <p class="t-small t-muted">Transaction by transaction. Among the Winterlock owner’s keys, dots are keys not used yet, the amber mark is the key signing now, and crosses are retired keys. The address, root and key are samples.</p>
+          <p class="t-small t-muted">Transaction by transaction: dots are unused keys, amber signs now, crosses are retired keys (sample values).</p>
         </div>
         <div class="columns">
           <div class="stack stack--sm">
             <h3>An ordinary account</h3>
             <p><span class="state-mark state-mark--danger"><span class="state-mark__bar" aria-hidden="true"></span>Public key known from its first signature on</span></p>
-            <p class="how-text">Before its first signature, the chain holds only the account’s address, a hash of its public key. From that first signature on, the public key itself is out: anyone can recover it from a signature, and each transaction the account sends puts one on the chain. The account signs every transaction with that same key. So anyone who could derive private keys from public keys, as they could if elliptic curves broke, could take the account.</p>
+            <p class="how-text">It reuses that key forever, so if elliptic curves broke, anyone could derive its private key.</p>
           </div>
           <div class="stack stack--sm">
             <h3>A Winterlock owner</h3>
             <p><span class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>A fresh one-time key for each transaction</span></p>
-            <p class="how-text">Each transaction is signed with a one-time key (WOTS), used once and then retired. The next transaction uses a fresh key from a tree that was certified in advance. A signature reveals only the key it used, never the keys still to come, and it rests on a hash function, keccak, alone.</p>
+            <p class="how-text">Each transaction uses one WOTS key over keccak and retires it, never revealing keys to come.</p>
           </div>
         </div>
+        <details class="disclosure">
+          <summary>How public-key exposure differs</summary>
+          <div class="disclosure__body">
+            <p><strong>An ordinary account.</strong> Before its first signature, the chain holds only the account’s address, a hash of its public key. From that first signature on, the public key itself is out: anyone can recover it from a signature, and each transaction the account sends puts one on the chain. The account signs every transaction with that same key. So anyone who could derive private keys from public keys, as they could if elliptic curves broke, could take the account.</p>
+            <p><strong>A Winterlock owner.</strong> Each transaction is signed with a one-time key (WOTS), used once and then retired. The next transaction uses a fresh key from a tree that was certified in advance. A signature reveals only the key it used, never the keys still to come, and it rests on a hash function, keccak, alone.</p>
+          </div>
+        </details>
       </div>
     </section>
 
@@ -105,38 +566,150 @@
       <div class="wrap stack stack--lg">
         <div class="stack stack--sm">
           <h2 id="h-owners">Owners change, the Safe stays</h2>
-          <p class="t-lead">A Safe moves to Winterlock in place. Its address, balances, signers and threshold stay as they are, and nothing is transferred.</p>
+          <p class="t-lead">A Safe moves to Winterlock in place, keeping its address, balances, signers, and threshold.</p>
         </div>
-        <ol class="how-steps">
-          <li>Each signer gets a Winterlock owner: a small contract that checks their hash-based signatures. The Safe asks it whether a signature is valid (ERC-1271), as it asks any contract owner, and still counts k of n itself.</li>
-          <li>The Safe swaps each signer’s old key for their Winterlock owner with Safe’s own <code>swapOwner</code>, one owner at a time. Each swap is an ordinary Safe transaction, approved by the threshold as before.</li>
-          <li>Safe’s code is unchanged. Its contracts, its Transaction Service and its app work as they are, and owners propose and confirm through Safe’s Transaction Service, as with ordinary keys.</li>
+        <ol class="how-rows">
+          <li>
+            <span class="how-rows__title">ERC-1271 owners</span>
+            <p class="how-rows__body">Each signer gets a Winterlock owner contract that checks hash-based signatures while Safe counts k of n itself.</p>
+          </li>
+          <li>
+            <span class="how-rows__title">Swapped in place</span>
+            <p class="how-rows__body">Safe’s <code>swapOwner</code> replaces each old key one at a time, approved by your threshold as before.</p>
+          </li>
+          <li>
+            <span class="how-rows__title">Safe unchanged</span>
+            <p class="how-rows__body">Safe’s contracts, Transaction Service, and app work as they are, with owners confirming as usual.</p>
+          </li>
         </ol>
       </div>
     </section>
 
     <!-- 3. Who signs what -->
-    <section id="signers" class="stratum stratum--snow" aria-labelledby="h-signers">
+    <section id="signers" class="stratum stratum--dusk stratum--grain" aria-labelledby="h-signers">
       <div class="wrap stack stack--lg">
         <div class="stack stack--sm">
           <h2 id="h-signers">Who signs what</h2>
-          <p class="t-lead">Two jobs, kept apart: one key signs the Safe’s transactions, another only manages keys.</p>
+          <p class="t-lead">Two jobs stay apart: the browser signs Safe transactions; the admin key only manages keys.</p>
         </div>
-        <div class="columns">
-          <div class="stack stack--sm">
+
+        <div id="signer-flow" class="flow" data-step="1">
+          <div class="flow__head">
+            <p id="signer-flow-title" class="t-label">Four steps</p>
+            <div class="flow__tabs" role="tablist" aria-labelledby="signer-flow-title">
+              <button type="button" class="flow__tab" role="tab" id="step-tab-1" aria-selected="true" aria-controls="step-panel-1" tabindex="0">
+                <span class="flow__tab-num">01</span>
+                <span>Fill a slot</span>
+              </button>
+              <button type="button" class="flow__tab" role="tab" id="step-tab-2" aria-selected="false" aria-controls="step-panel-2" tabindex="-1">
+                <span class="flow__tab-num">02</span>
+                <span>Certify a tree</span>
+              </button>
+              <button type="button" class="flow__tab" role="tab" id="step-tab-3" aria-selected="false" aria-controls="step-panel-3" tabindex="-1">
+                <span class="flow__tab-num">03</span>
+                <span>Sign a Safe tx</span>
+              </button>
+              <button type="button" class="flow__tab" role="tab" id="step-tab-4" aria-selected="false" aria-controls="step-panel-4" tabindex="-1">
+                <span class="flow__tab-num">04</span>
+                <span>Revoke a device</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="flow-actors">
+            <div class="flow-actor" data-actor="admin" data-active="true" data-tone="active">
+              <div class="flow-actor__head">
+                <p class="flow-actor__title">Admin key</p>
+                <p class="flow-actor__sub">12 words · leanSphincs-f</p>
+              </div>
+              <p class="flow-actor__role">Offline Android phone, USB board, or browser to try; never signs Safe transactions.</p>
+              <p class="flow-actor__status" data-actor-status="admin">Active: signs setSlot</p>
+            </div>
+
+            <span class="flow-link" data-link="admin-slots" data-state="active" aria-hidden="true">&#8594;</span>
+
+            <div class="flow-actor" data-actor="slots" data-active="true" data-tone="active">
+              <div class="flow-actor__head">
+                <p class="flow-actor__title">3 device slots</p>
+                <p class="flow-actor__sub"><code>AdminOwner</code> contract</p>
+              </div>
+              <ul class="flow-slots">
+                <li class="flow-slot" data-slot="1" data-slot-state="filled">
+                  <span class="flow-slot__name"><span class="flow-slot__bar" aria-hidden="true"></span>Slot 1</span>
+                  <span class="flow-slot__state">Filled</span>
+                </li>
+                <li class="flow-slot" data-slot="2" data-slot-state="empty">
+                  <span class="flow-slot__name"><span class="flow-slot__bar" aria-hidden="true"></span>Slot 2</span>
+                  <span class="flow-slot__state">Empty</span>
+                </li>
+                <li class="flow-slot" data-slot="3" data-slot-state="empty">
+                  <span class="flow-slot__name"><span class="flow-slot__bar" aria-hidden="true"></span>Slot 3</span>
+                  <span class="flow-slot__state">Empty</span>
+                </li>
+              </ul>
+              <p class="flow-actor__status" data-actor-status="slots">Slot 1 filled with device key</p>
+            </div>
+
+            <span class="flow-link" data-link="slots-browser" data-state="muted" aria-hidden="true">&#8592;</span>
+
+            <div class="flow-actor" data-actor="browser" data-active="false" data-tone="idle">
+              <div class="flow-actor__head">
+                <p class="flow-actor__title">Browser extension</p>
+                <p class="flow-actor__sub">Device key + 1,024 one-time keys</p>
+              </div>
+              <p class="flow-actor__role">Chrome side panel or web app; the only signer for Safe transactions.</p>
+              <p class="flow-actor__status" data-actor-status="browser">Provides device key</p>
+            </div>
+          </div>
+
+          <div class="flow__panels">
+            <div class="flow__panel" role="tabpanel" id="step-panel-1" aria-labelledby="step-tab-1" tabindex="0">
+              <h3 class="flow__panel-title">01. Fill a slot</h3>
+              <p class="flow__panel-body">The browser creates a device key from a random seed. Your admin key signs <code>setSlot</code> to place it into Slot 1 on <code>AdminOwner</code>.</p>
+              <p class="flow__panel-meta">Signed by: Admin key (leanSphincs-f, 4,660 B)</p>
+            </div>
+
+            <div class="flow__panel" role="tabpanel" id="step-panel-2" aria-labelledby="step-tab-2" tabindex="0" hidden>
+              <h3 class="flow__panel-title">02. Certify a tree</h3>
+              <p class="flow__panel-body">The browser builds a tree of 1,024 one-time keys—two for each of the Safe’s next 512 nonces—and its device key certifies that tree under Slot 1.</p>
+              <p class="flow__panel-meta">Signed by: Browser device key (leanSphincs-f, 4,660 B) · Admin key stays offline</p>
+            </div>
+
+            <div class="flow__panel" role="tabpanel" id="step-panel-3" aria-labelledby="step-tab-3" tabindex="0" hidden>
+              <h3 class="flow__panel-title">03. Sign a Safe transaction</h3>
+              <p class="flow__panel-body">Only the browser signs Safe transactions. It uses one fresh one-time key (WOTS), logs it locally first, and Slot 1 verifies it when Safe asks <code>AdminOwner</code> via ERC-1271.</p>
+              <p class="flow__panel-meta">Signed by: One-time key (WOTS, 1,832 B) · Relayer pays gas; Safe refunds in USDC or ETH</p>
+            </div>
+
+            <div class="flow__panel" role="tabpanel" id="step-panel-4" aria-labelledby="step-tab-4" tabindex="0" hidden>
+              <h3 class="flow__panel-title">04. Revoke a device</h3>
+              <p class="flow__panel-body">If a browser is lost, the admin key signs <code>setSlot</code> to empty Slot 1. Every tree that device key certified stops counting immediately; the admin key can also replace itself.</p>
+              <p class="flow__panel-meta">Signed by: Admin key (leanSphincs-f, 4,660 B) · Lost device locked out</p>
+            </div>
+          </div>
+
+          <div class="flow__controls">
+            <button type="button" class="btn btn--secondary" data-step-prev disabled>Previous</button>
+            <p class="flow__counter" data-step-counter>Step 1 of 4</p>
+            <button type="button" class="btn btn--secondary" data-step-next>Next</button>
+          </div>
+          <p class="sr-only" id="signer-flow-status" aria-live="polite"></p>
+        </div>
+
+        <details class="disclosure">
+          <summary>Key details, device options, and who pays the gas</summary>
+          <div class="disclosure__body">
             <h3>The browser extension signs transactions</h3>
-            <p class="how-text">The extension signs the Safe’s transactions with one-time keys from a tree of 1,024 keys: two for each of the Safe’s next 512 nonces, so a transaction can be replaced or cancelled. The browser’s device key, made from the browser’s own random seed, certifies the tree. The extension records each key in a log before the signature leaves the browser.</p>
-          </div>
-          <div class="stack stack--sm">
+            <p>The extension signs the Safe’s transactions with one-time keys from a tree of 1,024 keys: two for each of the Safe’s next 512 nonces, so a transaction can be replaced or cancelled. The browser’s device key, made from the browser’s own random seed, certifies the tree. The extension records each key in a log before the signature leaves the browser.</p>
             <h3>The admin key only manages keys</h3>
-            <p class="how-text">The admin key comes from your 12 words. It lives on an old Android phone kept offline, on the Winterlock USB board or, to try Winterlock, in the browser. It manages the owner’s three device slots, putting a device’s key in or taking it out, and it can replace itself. It never signs a Safe transaction.</p>
-            <p class="how-text">If a browser is lost, the admin key can empty its slot, and every tree that browser’s key certified stops counting.</p>
+            <p>The admin key comes from your 12 words. It lives on an old Android phone kept offline, on the Winterlock USB board or, to try Winterlock, in the browser. It manages the owner’s three device slots, putting a device’s key in or taking it out, and it can replace itself. It never signs a Safe transaction.</p>
+            <p>If a browser is lost, the admin key can empty its slot, and every tree that browser’s key certified stops counting.</p>
+            <div class="note">
+              <p class="note__title">Who pays the gas</p>
+              <p>A Safe whose owners are all hash-based has no ordinary key to pay gas with, so a relayer sends its transactions. The Safe pays it back through Safe’s own gas refund, in USDC or ETH.</p>
+            </div>
           </div>
-        </div>
-        <div class="note">
-          <p class="note__title">Who pays the gas</p>
-          <p>A Safe whose owners are all hash-based has no ordinary key to pay gas with, so a relayer sends its transactions. The Safe pays it back through Safe’s own gas refund, in USDC or ETH.</p>
-        </div>
+        </details>
       </div>
     </section>
 
@@ -145,12 +718,11 @@
       <div class="wrap stack stack--lg">
         <div class="stack stack--sm">
           <h2 id="h-size">Size and cost</h2>
-          <p class="t-lead">Hash-based signatures are larger than ECDSA signatures, and cost more gas to check.</p>
+          <p class="t-lead">Hash-based signatures are larger than ECDSA signatures and cost more gas to check.</p>
         </div>
         <div class="stack stack--sm">
           <div class="visual how-sizes" data-v="B-V-23"></div>
-          <p class="how-text">To scale: an ECDSA signature is 65 bytes. A Winterlock transaction signature is 1,832 bytes, at the extension’s tree height of 10. The admin key’s and device keys’ signatures (leanSphincs-f) are 4,660 bytes. The Ethereum Foundation’s leanSPHINCS signature is 5,646 bytes, by <a href="https://github.com/ethereum/lean-sphincs">the Foundation’s own figure</a>, read on 10 December 2026.</p>
-          <p class="how-text">Safe’s Transaction Service, where owners collect each other’s signatures, stores a signature of at most 5,000 bytes (<a href="https://github.com/safe-global/safe-transaction-service/blob/main/safe_transaction_service/utils/constants.py"><code>SIGNATURE_LENGTH</code></a>, checked on 10 December 2026). That is the service’s limit, which Safe runs and can change, not a limit of Safe’s contracts. A Winterlock transaction signature is under it; a 5,646-byte leanSPHINCS signature is over it.</p>
+          <p class="how-text">At height 10, a Winterlock transaction signature is 1,832 B—under the 5,000 B limit of Safe’s Transaction Service (the service’s limit, which Safe can change, not a limit of Safe’s contracts), versus 65 B for ECDSA, 4,660 B for admin and device keys (leanSphincs-f), and 5,646 B for Ethereum Foundation’s leanSPHINCS.</p>
         </div>
         <div class="columns">
           <div class="note note--protected">
@@ -163,6 +735,13 @@
           </div>
         </div>
         <p class="t-small t-muted">At the extension’s tree height of 10, measured in <a href="https://github.com/winterlock-eth/winterlock/blob/main/contracts/test/integration/SafeRefundGas.t.sol">the contracts’ tests</a>.</p>
+        <details class="disclosure">
+          <summary>Sources and Transaction Service limit details</summary>
+          <div class="disclosure__body">
+            <p>To scale: an ECDSA signature is 65 bytes. A Winterlock transaction signature is 1,832 bytes, at the extension’s tree height of 10. The admin key’s and device keys’ signatures (leanSphincs-f) are 4,660 bytes. The Ethereum Foundation’s leanSPHINCS signature is 5,646 bytes, by <a href="https://github.com/ethereum/lean-sphincs">the Foundation’s own figure</a>, read on 10 December 2026.</p>
+            <p>Safe’s Transaction Service, where owners collect each other’s signatures, stores a signature of at most 5,000 bytes (<a href="https://github.com/safe-global/safe-transaction-service/blob/main/safe_transaction_service/utils/constants.py"><code>SIGNATURE_LENGTH</code></a>, checked on 10 December 2026). That is the service’s limit, which Safe runs and can change, not a limit of Safe’s contracts. A Winterlock transaction signature is under it; a 5,646-byte leanSPHINCS signature is over it.</p>
+          </div>
+        </details>
       </div>
     </section>
 
@@ -174,9 +753,9 @@
         <h2 id="h-status">Status and proof</h2>
         <div class="note">
           <p class="note__title">Research prototype</p>
-          <p>Winterlock is unaudited and runs on Sepolia only. Don’t move real funds into it yet.</p>
+          <p>Audit under way — Winterlock is not audited yet and runs on Sepolia only. Don’t move real funds into it yet.</p>
         </div>
-        <p class="how-text">7 of 8 pieces of its core have a machine-checked proof in Lean. The proof page says what each one proves and what it assumes. Every claim, with the proof or test behind it, is listed in the repository.</p>
+        <p class="how-text">7 of 8 pieces of AdminOwner’s core have a machine-checked proof in Lean, with every claim and test listed in the repository.</p>
         <div class="cluster">
           <a class="btn btn--secondary" href="../proof/">See the proofs</a>
           <a class="btn btn--quiet" href="https://github.com/winterlock-eth/winterlock/blob/main/docs/claims.md">Read the claims on GitHub</a>
@@ -219,5 +798,6 @@
   <script src="../design/visuals/mountain.js"></script>
   <script src="how.js"></script>
   <script src="sizes.js"></script>
+  <script src="stepper.js" defer></script>
 </body>
 </html>
