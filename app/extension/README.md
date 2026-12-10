@@ -21,7 +21,11 @@ provider and a content script ("Dapps" below).
 - `icons/`: rendered from the brand mark by `scripts/make-icons.mjs extension`.
 - `../scripts/build-extension.mjs`: puts these next to a production build of the app.
 - `store/`: the Chrome Web Store listing (texts, privacy answers, reviewer steps) and its pictures,
-  taken by `../e2e/store-shots.spec.ts` and framed by `../scripts/store-images.mjs`.
+  taken by `../e2e/store-shots.spec.ts` and framed by `../scripts/store-images.mjs`; and
+  `store/FIREFOX.md`, the same for addons.mozilla.org.
+- Firefox: the same files with a manifest of Firefox's, which `../scripts/manifests.mjs` writes
+  from this one (a sidebar for the side panel, a background script for the service worker, the
+  add-on's ID and data declaration). `background.js` and `content.js` serve both browsers.
 
 ## Build and load
 
@@ -47,7 +51,8 @@ VITE_WALLETCONNECT_PROJECT_ID=… RELAYER_URL=https://… npm run extension:zip 
 `scripts/pack-extension.mjs` packs `dist-extension/` into `winterlock-extension-<version>.zip`,
 one folder inside, to unpack and load as above. From the same build it writes
 `winterlock-extension-<version>-store.zip`, the Chrome Web Store's upload: the files at the zip's
-root and the manifest without `key` (`store/README.md` has the listing). The same build gives the same zip on any machine:
+root and the manifest without `key` (`store/README.md` has the listing); and
+`winterlock-extension-<version>-firefox.zip`, addons.mozilla.org's (`store/FIREFOX.md`). The same build gives the same zip on any machine:
 the files sorted, stored without compression, one fixed date. It refuses a build with uncommitted
 changes, whose commit wouldn't say what is in it. `RELAYER_URL` is the build's default relayer
 (`src/lib/relayer.ts`) and the project ID is WalletConnect's; both are part of the build, so a
