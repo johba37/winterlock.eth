@@ -103,7 +103,7 @@ export function AdminJoin(props: { safe?: string }) {
             </Panel>
           )}
           {state.kind === 'removed' && (
-            <Panel title="Your admin key took this browser out" tone="warn">
+            <Panel title="This browser’s key isn’t in its slot" tone="warn">
               <p>On {chain.name}, slot {dev.slot} no longer holds this browser’s key. It can’t join Safes there.</p>
             </Panel>
           )}
