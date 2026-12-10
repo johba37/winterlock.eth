@@ -7,7 +7,7 @@ import { type Address, encodeAbiParameters, parseAbiParameters, toHex } from 'vi
 import { describe, expect, it } from 'vitest'
 import { type TreeRecord, all, openDb, writeStrict } from '../src/lib/db'
 import { type Core, Refused, recordThenSign } from '../src/lib/keylog'
-import { type Queues, merge } from '../src/lib/queues'
+import { type Queues, merge, postProposal } from '../src/lib/queues'
 import { contractSignature, encodeForCore, execCalldata, pack, safeTx } from '../src/lib/safe'
 import { EXECUTION_FAILURE, EXECUTION_SUCCESS, SAFE_MULTISIG_TRANSACTION, keepCursor, scanSince } from '../src/lib/scan'
 import { ServiceError, type ServiceTx } from '../src/lib/service'
@@ -73,6 +73,53 @@ describe('the merge of two queues', () => {
     // an execution either queue saw
     expect(out[0].isExecuted).toBe(true)
     expect(out[0].transactionHash).toBe('0xee')
+  })
+})
+
+describe('writes: the relayer’s queue first', () => {
+  const tx = safeTx({ to: randAddress(), nonce: 3n })
+  const hash = toHex(new Uint8Array(32).fill(7))
+  function writers(relayer: (() => Promise<void>)[], service: () => Promise<void>) {
+    const calls: string[] = []
+    const q: Queues = {
+      chainId: 11155111,
+      relayerUrl: 'https://relayer.example',
+      relayer: { read: null as any, write: { propose: async () => (calls.push('relayer'), relayer.shift()!()), confirm: async () => {} } },
+      service: { read: null as any, write: { propose: async () => (calls.push('service'), service()), confirm: async () => {} } },
+    }
+    return { q, calls }
+  }
+
+  it('asks again when the relayer says to wait (busy, 503), then copies to Safe’s service; its refusal is a note', async () => {
+    const { q, calls } = writers(
+      [
+        async () => {
+          throw new ServiceError('The relayer’s queue: HTTP 503: busy', 503, 1)
+        },
+        async () => {},
+      ],
+      async () => {
+        throw new ServiceError('Safe’s Transaction Service: HTTP 422', 422)
+      },
+    )
+    const steps: string[] = []
+    const r = await postProposal(q, randAddress(), tx, hash, randAddress(), '0x01', (s) => steps.push(s))
+    expect(calls).toEqual(['relayer', 'relayer', 'service'])
+    expect(steps.some((s) => s.includes('wait 1 seconds (busy)'))).toBe(true)
+    expect(r.mirror).toMatch(/didn’t take it .*HTTP 422.*The relayer’s queue holds it/)
+  })
+
+  it('a refusal by the relayer’s queue stops the flow: Safe’s service gets nothing', async () => {
+    const { q, calls } = writers(
+      [
+        async () => {
+          throw new ServiceError('The relayer’s queue didn’t take the proposal: HTTP 409: the queue holds 5 transactions', 409)
+        },
+      ],
+      async () => {},
+    )
+    await expect(postProposal(q, randAddress(), tx, hash, randAddress(), '0x01', () => {})).rejects.toThrow(/HTTP 409.*gave the signature to no one else/)
+    expect(calls).toEqual(['relayer'])
   })
 })
 

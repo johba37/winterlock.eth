@@ -169,16 +169,18 @@ function relayerFirst(q: Queues): { read: Service; write: ServiceWriter } {
   return q.relayer
 }
 
-/** A write to the relayer's queue, asked again while it names a rate limit (429), at most three
- * times. Its other refusals stop the flow: the signature then went to no one. */
+/** A write to the relayer's queue, asked again while it says to wait, at most three times: its rate
+ * limit (429), or busy (503, with Retry-After). Its other refusals stop the flow: the signature
+ * then went to no one. */
 async function toRelayer(write: () => Promise<void>, step: (label: string) => void): Promise<void> {
   for (let i = 0; ; i++) {
     try {
       return await write()
     } catch (e) {
-      if (e instanceof ServiceError && e.status === 429 && i < 3) {
-        const s = Math.min(e.retryAfter ?? 20, 60)
-        step(`The relayer’s queue asks to wait ${s} seconds (its rate limit): asking again then`)
+      const wait = e instanceof ServiceError && (e.status === 429 || (e.status === 503 && e.retryAfter !== undefined))
+      if (wait && i < 3) {
+        const s = Math.min((e as ServiceError).retryAfter ?? 20, 60)
+        step(`The relayer’s queue asks to wait ${s} seconds (${(e as ServiceError).status === 429 ? 'its rate limit' : 'busy'}): asking again then`)
         await new Promise((ok) => setTimeout(ok, s * 1000))
         continue
       }
