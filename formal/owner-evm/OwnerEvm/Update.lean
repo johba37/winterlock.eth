@@ -122,7 +122,7 @@ theorem update_refines {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Ow
   rw [digest_update_code] at hans'
   have same : SameContracts pre (afterSload sevm (afterSload sevm pre (Nat.toB256 0)) (Nat.toB256 1)) :=
     ((SameContracts.refl pre).sload _).sload _
-  have hver := sound.verify_admin same (sto pre sevm.currentTarget) _ hans' hout
+  have hver := sound.verify_admin same (sto pre sevm.currentTarget) _ (by rw [sliceD_length]; omega) hans' hout
   have same1 : SameContracts pre d1 := same.call hpost.stor hcode
   have hstor1 := sto_of_stor hpost.stor sevm.currentTarget
   clear hans' hcode same
@@ -169,7 +169,8 @@ theorem update_refines {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Ow
       onorm at hans2'
       mem_simp_kds at hans2'
       rw [digest_update_code] at hans2'
-      have hnewv := sound.verify_new same1 (sto pre sevm.currentTarget) _ _ _ hans2' hout2
+      have hnewv := sound.verify_new same1 (sto pre sevm.currentTarget) _ _ _ (by rw [sliceD_length]; omega) hans2'
+        hout2
       clear hans2'
       onorm at runC
       have hσ' := update_tail hS runC

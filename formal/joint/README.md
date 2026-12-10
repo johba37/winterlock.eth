@@ -1,0 +1,72 @@
+# The owner's proof joined to its verifiers' proofs
+
+Three bytecode proofs stand apart: the owner's (`../owner-evm`, AdminOwner's 2,767 bytes against the model in
+`../owner`), the one-time verifier's (`../wots-evm`, WotsVerifierD6 against the specification in `../wots`) and the
+key verifier's (`../lsf-evm`, LeanSphincsFVerifier against the specification in `../lsf`). The owner's proof takes
+what the verifiers answer as an assumption, `Sound`. This project derives that assumption from the verifiers' proofs
+and states the result as one theorem (issue #22).
+
+## What is proved
+
+| Theorem | States |
+|---|---|
+| `Joint.StaticAnswered.run` | a STATICCALL's answer is a run of the callee's code, from pc 0 in a fresh frame with the call's input and fork, to a successful end with the answer as output; when the callee's address is not a precompile and its code is not an EIP-7702 delegation. Nothing in it names a contract |
+| `Joint.sound` | `Sound (world lsf) (env sevm pre) sevm pre`, when the code at `OwnerEvm.WOTS` is the proved one-time verifier and the code at the address `lsf` is the proved key verifier |
+| `Joint.wots_not_precompile` | the one-time verifier's address is no precompile in Prague, Osaka, BPO1 or BPO2 |
+| `Joint.refines` | `OwnerEvm.refines` in that world: every successful call of the owner's bytes is a step of the model, or a question the model counts |
+| `Joint.tx_valid` | see below |
+
+The world (`Joint.world lsf`) is the one the two verifiers' bytes define:
+
+- a key whose verifier is the address `lsf` signed exactly what the leanSphincs-f specification
+  (`LeanSphincsF.verifyCall`) accepts, in the call the owner makes: key | digest | signature;
+- a one-time key signed exactly what the WOTS specification (`Wots.sharedComputeRoot`) gives the tree's root for.
+
+It says nothing of a key whose verifier is another contract. Safe approvals (`Joint.env`) are what the Safe's
+`signedMessages(hash)` answers in the state the call starts in.
+
+**`Joint.tx_valid`.** A successful `isValidSignature` call, in either of Safe's two forms, changes no account's
+storage and returns the answer that means valid. Either the hash asked is Safe's hash, on this chain, of a
+transaction of some Safe with some nonce, and then
+
+- slot `i` holds a key, and the Safe's tree for that slot has the setting the slot holds;
+- if the key's verifier is `lsf`, the key signed the tree's enrolment (its root, height and first nonce, for this
+  chain, owner, Safe, slot and setting) by the leanSphincs-f specification (`Joint.KeySigned`);
+- the tree covers the nonce, and the one-time signature gives the tree's root for the hash asked, by the WOTS
+  specification, with the key that belongs to the nonce and the tree's seed (`Joint.OneTimeSigned`);
+
+or the hash asked is Safe's hash of a message.
+
+## What it assumes
+
+- **The code at the two addresses is the proved bytes**, in the state the call starts in, and the key verifier's
+  address is no precompile (the address is a parameter; for the one-time verifier's, `Joint.wots_not_precompile`
+  proves it). `check-proofs.py` compares the code at the Sepolia addresses with the bytes (claim 8 of
+  `docs/claims.md`).
+- **A fork all three proofs cover:** Prague, Osaka, BPO1 or BPO2.
+- **The owner's history** (`tx_valid` only): the owner's state, as read from its storage, is one the model reaches
+  from a first admin key, in the same world, on this chain and for this owner (`Owner.Steps`). Each successful call
+  is one step (`Joint.refines`); that the calls of a chain compose into such a run is not proved.
+- **The specifications are the schemes intended**, and keccak256 has no collisions, as for the proofs joined here.
+
+## What it leaves out
+
+- **Safe messages.** For a Safe message, `tx_valid` says only that the hash asked is Safe's hash of a message. The
+  owner passes a message signature's length as a whole word, while the key verifier's theorem covers calls shorter
+  than 2⁶⁴ bytes; so the world says nothing of a message signature of 2⁶⁴ − 64 bytes or more, and tying the
+  signature in the model to the call's calldata is not done. Every other signature the owner passes to a key
+  verifier is shorter than 2³² bytes (`OwnerEvm.ShortSig`), and the one-time signature too.
+- **Liveness.** That a correctly signed call succeeds (`OwnerEvm.setSlot_succeeds` and the others) still assumes the
+  verifiers' answers and gas (`OwnerEvm.Runs`); joining `WotsEvm.succeeds` and `LsfEvm.succeeds` to them is not done.
+- **Amsterdam**, which Sepolia runs, as for the owner's proof.
+
+## Build
+
+The project requires `../owner-evm`, `../wots-evm` and `../lsf-evm` by path, and builds each in its own folder.
+It pins nothing of its own: its manifest lists the three, then their git packages at the same revisions. With the
+packages shared as `check-proofs.py` shares them (`SHARE_LAKE_PACKAGES=1`), Blanc, Jaune and mathlib build once.
+
+```
+lake build
+lake env lean test/axioms.lean
+```

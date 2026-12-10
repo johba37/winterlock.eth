@@ -4,8 +4,8 @@ import Owner.Model
 # Properties of the owner's state machine
 
 Every theorem here is about the model in `Owner.Model`, on any world (any answers of the verifiers) and any chain.
-None is about a contract's code: `contracts/src/safe/AdminOwner.sol` is written after the model, and no proof
-connects its bytes to the model yet.
+None is about a contract's code: `../owner-evm` proves `AdminOwner`'s bytes against this model, and `../joint` joins
+that proof to the verifiers'.
 -/
 
 namespace Owner
@@ -436,6 +436,77 @@ theorem seed_never_reused {s s1 s2 s3 : State} {a : Nat} {i : Slot} {r1 h1 st1 r
     | inl heq => subst heq; exact h23 _ ht2
     | inr hb => exact hb.trans (h23 t2 ht2)
   exact hb.seed_ne
+
+/-! ## Who enrolled a tree -/
+
+/-- In `s`, every tree of a Safe whose setting its slot still holds was enrolled with a signature by the key the
+slot holds. -/
+def EnrolledBySlot (w : World) (e : Env) (s : State) : Prop :=
+  ∀ a i t hd, s.trees a i = some t → s.slots i = some hd → hd.setting = t.setting →
+    ∃ sig, w.verify hd.key (.tree e.chain e.owner a i t.setting t.root t.height t.start) sig = true
+
+theorem enrolledBySlot_step {s s' : State} {c : Call} (hinv : Inv s) (h : EnrolledBySlot w e s)
+    (hs : step w e s c = some s') : EnrolledBySlot w e s' := by
+  intro a i t hd ht hi hset
+  cases c with
+  | admin op sig newSig =>
+    rcases slots_step hs hi with hprev | hnew
+    · obtain ⟨-, -, rfl⟩ := step_admin hs
+      rw [applyOp_trees] at ht
+      exact h a i t hd ht hprev hset
+    · obtain ⟨-, -, rfl⟩ := step_admin hs
+      rw [applyOp_trees] at ht
+      have := hinv.tree_le_counter a i t ht
+      omega
+  | enrol safe j root height start sig =>
+    obtain ⟨hd0, hslot0, -, -, hver, rfl⟩ := step_enrol hs
+    simp only [setTree] at ht hi
+    by_cases hc : a = safe ∧ i = j
+    · obtain ⟨rfl, rfl⟩ := hc
+      simp only [and_self, ite_true, Option.some.injEq] at ht
+      subst ht
+      rw [hslot0, Option.some.injEq] at hi
+      subst hi
+      exact ⟨sig, hver⟩
+    · simp only [hc, ite_false] at ht
+      exact h a i t hd ht hi hset
+
+/-- **A slot's key enrolled every tree of its setting.** In every state a new owner reaches, a Safe's tree whose
+setting the slot still holds was enrolled with a signature by the key the slot holds now, of the tree's fields on
+this chain for this owner. -/
+theorem enrolledBySlot_reachable {k : Key} {s : State} (hs : Steps w e (init k) s) : EnrolledBySlot w e s := by
+  induction hs with
+  | refl => intro a i t hd ht; simp [init] at ht
+  | tail c hst hstep ih => exact enrolledBySlot_step (inv_reachable hst) ih hstep
+
+/-- **A transaction that counts went through a tree the slot's key enrolled**, in a state a new owner reaches: the
+Safe's tree for the slot has the slot's setting, the slot's key signed the tree's enrolment, the tree covers the
+transaction's nonce, and the one-time verifier accepts the signature for the key that belongs to the nonce. -/
+theorem tx_counts_enrolled {k : Key} {s : State} (hs : Steps w e (init k) s) {safe : Nat} {i : Slot}
+    {which : Fin 2} {tx : SafeTx} {sig : Sig} (h : txCounts w e s safe i which tx sig = true) :
+    ∃ t hd, s.trees safe i = some t ∧ s.slots i = some hd ∧ hd.setting = t.setting ∧
+      (∃ esig, w.verify hd.key (.tree e.chain e.owner safe i t.setting t.root t.height t.start) esig = true) ∧
+      t.start ≤ tx.nonce ∧ tx.nonce - t.start < 2 ^ (t.height - 1) ∧
+      w.wots t.root e.chain e.owner safe i t.setting t.start ((tx.nonce - t.start) * 2 + which.val) tx sig
+        = true := by
+  obtain ⟨t, ht, ⟨hd, hi, hset⟩, hst, hlt, hw⟩ := tx_counts h
+  exact ⟨t, hd, ht, hi, hset, enrolledBySlot_reachable hs safe i t hd ht hi hset, hst, hlt, hw⟩
+
+/-- A call does the same on two environments with the same chain and owner: Safe approvals play no part in a
+step. -/
+theorem step_env {e' : Env} (hc : e.chain = e'.chain) (ho : e.owner = e'.owner) (s : State) (c : Call) :
+    step w e s c = step w e' s c := by
+  obtain ⟨c1, o1, a1⟩ := e
+  obtain ⟨c2, o2, a2⟩ := e'
+  simp only at hc ho
+  subst hc ho
+  cases c <;> rfl
+
+theorem Steps.env {e' : Env} (hc : e.chain = e'.chain) (ho : e.owner = e'.owner) {s s' : State}
+    (h : Steps w e s s') : Steps w e' s s' := by
+  induction h with
+  | refl => exact .refl _
+  | tail c _ hstep ih => exact .tail c ih (by rw [← step_env hc ho]; exact hstep)
 
 /-! ## The same operations give the same keys on every chain -/
 

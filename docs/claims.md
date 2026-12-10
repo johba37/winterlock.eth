@@ -79,7 +79,19 @@ that verifies for the wrong Safe, chain, nonce or message".)
   - `WotsEvm.returns` (`formal/wots-evm`): every call to the one-time verifier that returns, returns the root the
     specification gives.
   - `LsfEvm.returns` (`formal/lsf-evm`): no call to the key verifier succeeds unless the specification accepts it.
-  - Neither is joined to the owner's proof yet ([#22](https://github.com/winterlock-eth/winterlock/issues/22)).
+- **Proved (bytecode), joined:** `Joint.tx_valid` (`formal/joint`), on the same forks. When the owner answers that a
+  signature is valid, either the hash asked is Safe's hash of a transaction, and
+  - the Safe's tree for the slot has the setting the slot holds;
+  - if the slot's key names the proved key verifier, that key signed the tree's enrolment, by the leanSphincs-f
+    specification;
+  - the tree covers the transaction's nonce, and the one-time signature gives the tree's root for that hash by the
+    WOTS specification, with the key that belongs to the nonce;
+
+  or the hash asked is Safe's hash of a message, and nothing more is joined for messages. `Joint.sound` derives
+  `Sound`'s two verifier clauses from `WotsEvm.returns` and `LsfEvm.returns` (with `Joint.StaticAnswered.run`: a
+  call's answer is a run of the callee's code); a Safe's approval is what its `signedMessages` answers
+  (`Joint.env`). `tx_valid` takes as a premise that the owner's state is one the model reaches from a first admin
+  key (`Owner.enrolledBySlot_reachable` and `Owner.tx_counts_enrolled` in `formal/owner` do the rest).
 - **Proved, about the encoding:** `encode_inj` (`formal/owner-evm/OwnerEvm/Encoding.lean`): two different messages
   have different encodings when every field is a word and a slot's new key is not the zero key, and every message
   the code hashes meets both (`fits_set_code` and the other three). So one digest for two different messages would
@@ -97,7 +109,9 @@ that verifies for the wrong Safe, chain, nonce or message".)
   - both files against the definitions the bytecode proof states, evaluated in Lean
     (`formal/owner-evm/test/vectors.lean`).
 - **Assumed:**
-  - `Sound`: what the verifiers' answers mean (the owner's proof never looks inside them);
+  - `Sound`: what the verifiers' answers mean (the owner's proof never looks inside them). `Joint.sound` derives
+    it when the code at `0xE267…e6d2` and at the key verifier's address is the proved bytes, neither address a
+    precompile; it says nothing of a key whose verifier is another contract;
   - keccak256 has no collisions;
   - the specifications are the schemes intended: for the one-time verifier this rests on reading; for the key
     verifier, also on its agreement with the Rust core on 2,304 cases (`formal/lsf/README.md`, "Tests");
@@ -105,7 +119,8 @@ that verifies for the wrong Safe, chain, nonce or message".)
 - **Not covered:**
   - Amsterdam, which Sepolia runs;
   - the proxy and its creation code;
-  - calls over time, since the owner's theorem is about one call;
+  - calls over time, since the owner's theorem is about one call (`Joint.tx_valid` takes the owner's history in the
+    model as a premise);
   - the security of the signature schemes.
 
 ### 2. A one-time key signs one hash, and a Safe nonce gets at most two
@@ -256,7 +271,7 @@ owner's number.
   1/63 of it.
   The assumption: each called contract (a verifier, or the Safe for an on-chain approval) answers as expected and
   uses exactly that gas (`Runs`). That is the form `WotsEvm.succeeds` and `LsfEvm.succeeds` give, but the two are
-  not joined yet ([#22](https://github.com/winterlock-eth/winterlock/issues/22)). The call carries no ETH, and
+  not joined to these yet. The call carries no ETH, and
   `setSlot`, `update` and `enroll` are not static calls.
 - **Tested:**
   - `AdminOwner.t.sol` (`test_example`);
@@ -306,7 +321,8 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 
 | Gap | Where |
 |---|---|
-| The verifiers' proofs are not joined to the owner's: `Sound` (for safety) and `Runs` (for liveness) are assumptions | [#22](https://github.com/winterlock-eth/winterlock/issues/22) |
+| The verifiers' liveness theorems are not joined to the owner's: `Runs` is an assumption | claim 7 |
+| Safe messages in the joined proof: `Joint.tx_valid` says only that the hash is a Safe message's hash, because the signature is not tied to the call's calldata (the owner passes its length as a whole word) | claim 1, `formal/joint/README.md` |
 | Amsterdam: the owner's proof covers Prague to BPO2, and Sepolia runs Amsterdam | waits for Blanc to cover Amsterdam |
 | The ERC-1167 proxy and its creation code: tested, not proved | `AdminOwner.t.sol` |
 | Calls over time: the owner's theorem is about one call | `formal/owner-evm/README.md`, "What is not proved" |

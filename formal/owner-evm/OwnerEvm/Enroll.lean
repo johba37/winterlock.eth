@@ -136,7 +136,8 @@ theorem enroll_refines {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Ow
     (sto pre sevm.currentTarget (cdw sevm 36 * 2 + 1))
     (.tree (chainOf sevm) (ownerOf sevm) (cdw sevm 4 % 1461501637330902918203684832716283019655932542976)
       ⟨cdw sevm 36 - 1, by omega⟩ (sto pre sevm.currentTarget (cdw sevm 36 * 2) % 16777216) (cdw sevm 68)
-      (cdw sevm 100) (cdw sevm 132)) hans' hout
+      (cdw sevm 100) (cdw sevm 132))
+    (show (List.map UInt8.toNat _).length < 2 ^ 32 by rw [List.length_map, sliceD_length]; omega) hans' hout
   rw [← sound.chain, ← sound.owner] at hver
   clear hans' hcode
   -- the storage after the call

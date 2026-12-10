@@ -55,7 +55,7 @@ theorem word_out {out : Bytes} {v : Nat} (hlen : out.length = 32) (h : Bytes.toB
 
 /-- The admin key's verifier answered 1 to the digest of an operation, in the form the walks leave it. -/
 theorem Sound.verify_admin {w : Owner.World} {e : Owner.Env} {sevm : Sevm} {pre b : Devm} (sound : Sound w e sevm pre)
-    (same : SameContracts pre b) (σ : Nat → Nat) (op : Owner.Op) {sig out : Bytes}
+    (same : SameContracts pre b) (σ : Nat → Nat) (op : Owner.Op) {sig out : Bytes} (hshort : sig.length < 2 ^ 32)
     (ans : StaticAnswered sevm b (Nat.toB256 (σ 0 / 79228162514264337593543950336)).toAdr
       (toU8 (be 32 (σ 1)) ++ (toU8 (be 32 (digest (.admin (ownerOf sevm) (σ 0 % 16777216 + 1) op))) ++ sig)) out)
     (hout : out = toU8 (be 32 1)) :
@@ -64,11 +64,13 @@ theorem Sound.verify_admin {w : Owner.World} {e : Owner.Env} {sevm : Sevm} {pre 
   have e24 : (16777216 : Nat) = 2 ^ 24 := by norm_num
   rw [e96, e24] at ans
   rw [sound.owner]
-  exact sound.verify_of same ⟨σ 0 / 2 ^ 96, σ 1⟩ (.admin (ownerOf sevm) (σ 0 % 2 ^ 24 + 1) op) ans hout
+  exact sound.verify_of same ⟨σ 0 / 2 ^ 96, σ 1⟩ (.admin (ownerOf sevm) (σ 0 % 2 ^ 24 + 1) op)
+    (show (sig.map UInt8.toNat).length < 2 ^ 32 by rw [List.length_map]; exact hshort) ans hout
 
 /-- Another key's verifier answered 1 to the same digest. -/
 theorem Sound.verify_new {w : Owner.World} {e : Owner.Env} {sevm : Sevm} {pre b : Devm} (sound : Sound w e sevm pre)
     (same : SameContracts pre b) (σ : Nat → Nat) (ver key : Nat) (op : Owner.Op) {sig out : Bytes}
+    (hshort : sig.length < 2 ^ 32)
     (ans : StaticAnswered sevm b (Nat.toB256 ver).toAdr
       (toU8 (be 32 key) ++ (toU8 (be 32 (digest (.admin (ownerOf sevm) (σ 0 % 16777216 + 1) op))) ++ sig)) out)
     (hout : out = toU8 (be 32 1)) :
@@ -76,14 +78,16 @@ theorem Sound.verify_new {w : Owner.World} {e : Owner.Env} {sevm : Sevm} {pre b 
   have e24 : (16777216 : Nat) = 2 ^ 24 := by norm_num
   rw [e24] at ans
   rw [sound.owner]
-  exact sound.verify_of same ⟨ver, key⟩ (.admin (ownerOf sevm) (σ 0 % 2 ^ 24 + 1) op) ans hout
+  exact sound.verify_of same ⟨ver, key⟩ (.admin (ownerOf sevm) (σ 0 % 2 ^ 24 + 1) op)
+    (show (sig.map UInt8.toNat).length < 2 ^ 32 by rw [List.length_map]; exact hshort) ans hout
 
 /-- A slot key's verifier answered 1 to the digest of a message. -/
 theorem Sound.verify_key {w : Owner.World} {e : Owner.Env} {sevm : Sevm} {pre b : Devm} (sound : Sound w e sevm pre)
     (same : SameContracts pre b) (ver key : Nat) (m : Owner.Signed) {sig out : Bytes}
+    (hshort : ShortSig m (sig.map UInt8.toNat))
     (ans : StaticAnswered sevm b (Nat.toB256 ver).toAdr (toU8 (be 32 key) ++ (toU8 (be 32 (digest m)) ++ sig)) out)
     (hout : out = toU8 (be 32 1)) : w.verify ⟨ver, key⟩ m (sig.map UInt8.toNat) = true :=
-  sound.verify_of same ⟨ver, key⟩ m ans hout
+  sound.verify_of same ⟨ver, key⟩ m hshort ans hout
 
 /-- The Safe's `signedMessages(hash)` answered a word that is not zero. -/
 theorem Sound.approved_of {w : Owner.World} {e : Owner.Env} {sevm : Sevm} {pre b : Devm} (sound : Sound w e sevm pre)
@@ -101,14 +105,15 @@ theorem Sound.approved_of {w : Owner.World} {e : Owner.Env} {sevm : Sevm} {pre b
 /-- The one-time verifier answered a tree's root to `computeRoot(params, seed, index, hash, signature)`. -/
 theorem Sound.wots_of {w : Owner.World} {e : Owner.Env} {sevm : Sevm} {pre b : Devm} (sound : Sound w e sevm pre)
     (same : SameContracts pre b) (root chain owner safe : Nat) (i : Owner.Slot) (setting start index : Nat)
-    (tx : Owner.SafeTx) {sig out : Bytes} (h0 : root ≠ 0) (hlt : root < 2 ^ 256)
+    (tx : Owner.SafeTx) {sig out : Bytes} (h0 : root ≠ 0) (hlt : root < 2 ^ 256) (hshort : sig.length < 2 ^ 32)
     (ans : StaticAnswered sevm b (Nat.toB256 1292540822331977486508637737771098368793375205074).toAdr
       (toU8 (be 4 445804031) ++ (toU8 (be 32 1851130905624) ++
         (toU8 (be 32 (seed chain owner safe i setting start)) ++ (toU8 (be 32 index) ++ (toU8 (be 32 tx.rest) ++
           (toU8 (be 32 160) ++ (toU8 (be 32 sig.length) ++ sig))))))) out)
     (hout : out = toU8 (be 32 root)) :
     w.wots root chain owner safe i setting start index tx (sig.map UInt8.toNat) = true := by
-  refine sound.wots root chain owner safe i setting start index tx _ h0 hlt ⟨b, same, ?_⟩
+  refine sound.wots root chain owner safe i setting start index tx _ h0 hlt (by rw [List.length_map]; exact hshort)
+    ⟨b, same, ?_⟩
   rw [← hout]
   simp only [toU8_append, toU8_map, List.length_map, List.append_assoc]
   exact ans

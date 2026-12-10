@@ -115,18 +115,25 @@ error, in a state with the contract code and storage the owner's call started wi
 def Answers (sevm : Sevm) (pre : Devm) (t : Nat) (input out : List Nat) : Prop :=
   ∃ b, SameContracts pre b ∧ StaticAnswered sevm b (Nat.toB256 t).toAdr (toU8 input) (toU8 out)
 
+/-- A key's signature, as the owner passes it to the key's verifier: for an admin operation or a tree its length is
+read as a 32-bit number, for a Safe message as a whole word. -/
+def ShortSig : Owner.Signed → List Nat → Prop
+  | .admin .., sig => sig.length < 2 ^ 32
+  | .tree .., sig => sig.length < 2 ^ 32
+  | .message .., _ => True
+
 /-- The model's world and surroundings, for one call of the owner: the chain and the owner's address are the
 call's, and the world accepts at least what the contracts on the chain accept. -/
 structure Sound (w : Owner.World) (e : Owner.Env) (sevm : Sevm) (pre : Devm) : Prop where
   chain : e.chain = chainOf sevm
   owner : e.owner = ownerOf sevm
   /-- a key's verifier, called with key | digest | signature, answers the word 1 -/
-  verify : ∀ (key : Owner.Key) (m : Owner.Signed) (sig : List Nat),
+  verify : ∀ (key : Owner.Key) (m : Owner.Signed) (sig : List Nat), ShortSig m sig →
     Answers sevm pre key.verifier (be 32 key.key ++ be 32 (digest m) ++ sig) (be 32 1) → w.verify key m sig = true
   /-- the one-time verifier's `computeRoot(params, seed, keyIndex, message, signature)` answers the tree's root,
-  for the Safe transaction hash `tx.rest` -/
+  for the Safe transaction hash `tx.rest` and a signature shorter than 2³² bytes -/
   wots : ∀ (root chain owner safe : Nat) (i : Owner.Slot) (setting start index : Nat) (tx : Owner.SafeTx)
-      (sig : List Nat), root ≠ 0 → root < 2 ^ 256 →
+      (sig : List Nat), root ≠ 0 → root < 2 ^ 256 → sig.length < 2 ^ 32 →
     Answers sevm pre WOTS
       (be 4 0x1a926dff ++ be 32 WOTS_PARAMS ++ be 32 (seed chain owner safe i setting start) ++ be 32 index ++
         be 32 tx.rest ++ be 32 0xa0 ++ be 32 sig.length ++ sig) (be 32 root) →
@@ -170,10 +177,11 @@ theorem SameContracts.call {pre b d : Devm} (h : SameContracts pre b)
 /-- A verifier's answer 1, as the walks find it. -/
 theorem Sound.verify_of {w : Owner.World} {e : Owner.Env} {sevm : Sevm} {pre b : Devm} (sound : Sound w e sevm pre)
     (same : SameContracts pre b) (key : Owner.Key) (m : Owner.Signed) {sig out : Bytes}
+    (hshort : ShortSig m (sig.map UInt8.toNat))
     (ans : StaticAnswered sevm b (Nat.toB256 key.verifier).toAdr
       (toU8 (be 32 key.key) ++ (toU8 (be 32 (digest m)) ++ sig)) out)
     (hout : out = toU8 (be 32 1)) : w.verify key m (sig.map UInt8.toNat) = true := by
-  apply sound.verify
+  apply sound.verify _ _ _ hshort
   refine ⟨b, same, ?_⟩
   rw [toU8_append, toU8_append, toU8_map, List.append_assoc, ← hout]
   exact ans

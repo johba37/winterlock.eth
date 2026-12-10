@@ -26,6 +26,7 @@ NOT_DEFINED = {
     "sorry": "Lean's placeholder for a missing proof",
     "connect": "the earlier Python signer's command, at the tag pre-cleanup-2026-12",
     "execTransaction": "Safe's function",
+    "signedMessages": "Safe's mapping of the messages it approved on-chain",
     "isValidSignature": "ERC-1271's function, which AdminOwner implements in assembly",
     "setSlot": "AdminOwner's function, implemented in assembly",
     "update": "AdminOwner's function, implemented in assembly",
