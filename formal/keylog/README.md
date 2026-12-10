@@ -126,7 +126,17 @@ same operation; `putOp` checks the moved-over records too, so the upgrade frees 
   an old record) is outside it.
 - **One log per key.** A tree's keys are used through one log. A copied log, a backup restored over a newer log, or
   the same tree used from two devices is outside the model. The signers' defence is elsewhere: a tree's secrets come
-  from a random salt kept only in its log, so a signer that lost its log can't remake the tree.
+  from a random salt kept only in its log, so a signer that lost its log can't remake the tree. And the app's
+  stale-log check (`app/src/lib/stale.ts`) looks, before each one-time signature, for signatures of the tree that its
+  log doesn't record, and signs nothing more if it finds one. Its rule since 2026-12-10 (#47,
+  `app/src/lib/queues.ts`): the app gives a signature out only once the relayer's queue has recorded it, and the
+  relayer answers a write once it is on disk and drops nothing it recorded (`relayer/src/queue.ts`). So the check
+  reads the relayer's queue, Safe's Transaction Service when it answers, and the chain: the queue holds every pending
+  signature of a tree made under the rule, and a scan of the Safe's logs finds every execution. A key of an executed
+  nonce isn't used again, since the owner ties each one-time key to one nonce and the app signs no nonce below the
+  Safe's. A tree made before the rule still needs Safe's service, and the check refuses when the relayer's queue
+  doesn't answer. It can't see a copy that signs after the check passed, an execution that reverted and never reached
+  the relayer (it leaves no log), or signatures passed outside the queues. None of this is in the model.
 - **A key's name is its secret.** The log names a key by chain, Safe, tree root and index. That two names are two
   secrets, and that a signature is a function of the key and the hash (so the same hash signed again shows nothing
   new), are properties of the key derivation and WOTS, not of this model.

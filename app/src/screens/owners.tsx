@@ -178,7 +178,7 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
   }
   async function propose() {
     const r = await act.run((step) => adminProposeTx(app.env, admin, props.chain, props.safe, quoted!.tx, step))
-    if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. The other owners confirm it in this app or in Safe’s app.`, hash: r.hash })
+    if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.note ?? 'The other owners confirm it in this app or in Safe’s app.'}`, hash: r.hash })
   }
   function back() {
     setForm(null)

@@ -109,6 +109,9 @@ export interface RelayerTerms {
     freeSetups?: boolean
     /** a first balance with a Safe's first setup there, in USDC's millionths */
     grant?: { usdc: string; perDay: number }
+    /** its queue of proposals and confirmations on the chain, in Safe's service's shapes: a path
+     * under the relayer's URL (queues.ts) */
+    queue?: string
   }[]
   feeAccount: Address
   feeUsd: string
@@ -126,18 +129,23 @@ export interface ChainOffer {
   grantUsdc: bigint | null
 }
 
-const offers = new Map<string, { at: number; terms: Promise<RelayerTerms> }>()
+const termsRead = new Map<string, { at: number; terms: Promise<RelayerTerms> }>()
+
+/** A relayer's terms, read at most every ten minutes (a failed read isn't kept). */
+export function cachedTerms(url: string): Promise<RelayerTerms> {
+  let o = termsRead.get(url)
+  if (!o || Date.now() - o.at > 600_000) {
+    o = { at: Date.now(), terms: relayerTerms(url) }
+    termsRead.set(url, o)
+    o.terms.catch(() => termsRead.delete(url))
+  }
+  return o.terms
+}
 
 /** The relayer's offer on a chain, its terms read at most every ten minutes. */
 export async function chainOffer(db: IDBDatabase, chainId: number): Promise<ChainOffer> {
   const url = await relayerUrl(db)
-  let o = offers.get(url)
-  if (!o || Date.now() - o.at > 600_000) {
-    o = { at: Date.now(), terms: relayerTerms(url) }
-    offers.set(url, o)
-    o.terms.catch(() => offers.delete(url))
-  }
-  const c = (await o.terms).chains.find((x) => x.chainId === chainId)
+  const c = (await cachedTerms(url)).chains.find((x) => x.chainId === chainId)
   return { usdc: c?.currencies.USDC ? getAddress(c.currencies.USDC) : null, freeSetups: !!c?.freeSetups, grantUsdc: c?.grant ? BigInt(c.grant.usdc) : null }
 }
 

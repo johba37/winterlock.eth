@@ -1,7 +1,7 @@
 // The transactions of a browser whose key is in a slot of an AdminOwner (AdminOwner.sol), as
 // flows.ts does them for a combined owner's device: the same checks before a one-time signature,
-// the key log first, the owner contract's check, Safe's Transaction Service for proposals and
-// confirmations. What differs:
+// the key log first, the owner contract's check, the queues for proposals and confirmations (the
+// relayer's first, then Safe's Transaction Service: queues.ts). What differs:
 //   - the key tree is the slot's for the Safe, under the slot's setting (TreeRecord's device and
 //     generation), and the signature is AdminOwner's form;
 //   - this browser has no gas account. A transaction's refund goes to the relayer (relayer.ts),
@@ -32,12 +32,11 @@ import {
   queuedCancel,
   refusePaymentToOwner,
   safeTxHash,
-  service,
 } from './flows'
 import { Refused, recordThenSign } from './keylog'
 import { type Quote, type RelayedView, type RelayerTerms, type SafeTxJson, askQuote, handIn, relayedStatus, relayerTerms, relayerUrl } from './relayer'
 import { ERC20_ABI, SAFE_ABI, type SafeTx, batchCalls, contractSignature, encodeForCore, fromService, pack, parseSignature, signatureDevice } from './safe'
-import { writerFor } from './service'
+import { type Queues, postConfirmation, postProposal, queuesFor, roomAt, transaction } from './queues'
 import { chainById } from './chains'
 import { askToJoin, setupUnderWay, untilJoined } from './admin-join'
 import { factoryProblem, isSoloSafe } from './solo'
@@ -120,6 +119,7 @@ interface Prepared {
   state: SafeState
   hash: Hex
   tree: TreeRecord
+  queues: Queues
 }
 
 /** The checks before a one-time signature (flows.ts's prepare), with this browser's key and tree on
@@ -155,8 +155,9 @@ async function adminPrepare(env: Env, dev: AdminDeviceRecord, chainId: number, s
     throw new Refused(`Nonce ${tx.nonce} is outside this browser’s key tree for the Safe (nonces ${tree.start} to ${tree.start + cap - 1}).`)
   }
   step('Checking for signatures this browser doesn’t know (the stale-log check)')
-  await staleLogCheck(env.db, env.core, tree, sources(ctx, service(chainId), safe, tree.start, tree.start + cap))
-  return { ctx, state, hash, tree }
+  const queues = await queuesFor(env.db, chainId)
+  await staleLogCheck(env.db, env.core, tree, sources(ctx, env.db, queues, tree, safe, block, state.nonce))
+  return { ctx, state, hash, tree, queues }
 }
 
 /** Signs a prepared transaction with a one-time key of the tree, recorded first. */
@@ -239,7 +240,7 @@ export function transferCall(t: Transfer): { to: Address; value: bigint; data: H
 export async function quoteCall(env: Env, chainId: number, safe: Address, call: { to: Address; value: bigint; data: Hex }): Promise<Quoted> {
   const ctx = await ctxFor(env.db, chainId)
   const st = await safeState(ctx, safe)
-  return adminQuote(env, chainId, safe, { ...call, operation: 0 }, await nextNonce(chainId, safe, st.nonce))
+  return adminQuote(env, chainId, safe, { ...call, operation: 0 }, await nextNonce(env.db, chainId, safe, st.nonce))
 }
 
 /** A transfer at the Safe's next free nonce, with the relayer's refund. */
@@ -259,21 +260,24 @@ export async function createSolo(env: Env, dev: AdminDeviceRecord, chainId: numb
 
 // --- propose, confirm, reject ---
 
-/** Propose a quoted transaction, signed by this browser, to Safe's service. */
+/** Propose a quoted transaction, signed by this browser: recorded in the relayer's queue, then
+ * proposed at Safe's service too. */
 export async function adminProposeTx(env: Env, dev: AdminDeviceRecord, chainId: number, safe: Address, tx: SafeTx, step: Step): Promise<Proposed> {
   const p = await adminPrepare(env, dev, chainId, safe, tx, step)
+  // a proposal the relayer's queue can't take would use the nonce's key for nothing
+  await roomAt(p.queues, safe, Number(tx.nonce), p.hash)
   const s = await adminSign(env, dev, p, tx, step)
-  step('Proposing it at Safe’s service')
-  await writerFor(chainById(chainId).service).propose(safe, tx, p.hash, getAddress(dev.owner), s.signature)
-  const note = await keptCheck(env, dev, chainId, safe, p.hash, s.signature)
+  const { mirror } = await postProposal(p.queues, safe, tx, p.hash, getAddress(dev.owner), s.signature, step)
+  const note = mirror ?? (await keptCheck(env, dev, chainId, safe, p.hash, s.signature))
   return { hash: p.hash, nonce: Number(tx.nonce), slot: s.slot, note }
 }
 
-/** Confirm a proposal from Safe's service with this browser's next one-time key for its nonce. */
+/** Confirm a proposal from either queue with this browser's next one-time key for its nonce:
+ * recorded in the relayer's queue, then sent to Safe's service too. */
 export async function adminConfirm(env: Env, dev: AdminDeviceRecord, chainId: number, safe: Address, hash: Hex, step: Step): Promise<{ note?: string; slot?: number }> {
   const ctx = await ctxFor(env.db, chainId)
   step('Fetching the proposal')
-  const rec = await service(chainId).transaction(hash)
+  const rec = (await transaction(await queuesFor(env.db, chainId), hash)).value
   if (getAddress(rec.safe) !== getAddress(safe)) throw new Refused('That proposal is for another Safe.')
   const tx = fromService(rec)
   const owner = getAddress(dev.owner)
@@ -288,16 +292,15 @@ export async function adminConfirm(env: Env, dev: AdminDeviceRecord, chainId: nu
   }
   const p = await adminPrepare(env, dev, chainId, safe, tx, step, hash)
   const s = await adminSign(env, dev, p, tx, step)
-  step('Sending the confirmation to Safe’s service')
-  await writerFor(chainById(chainId).service).confirm(hash, s.signature)
-  const note = await keptCheck(env, dev, chainId, safe, hash, s.signature)
+  const { mirror } = await postConfirmation(p.queues, safe, tx, hash, owner, s.signature, step)
+  const note = mirror ?? (await keptCheck(env, dev, chainId, safe, hash, s.signature))
   return { note, slot: s.slot }
 }
 
 /**
  * Rejects the transactions at `nonce` with a cancel there (as flows.ts's reject does): another
- * owner's cancel that Safe's service holds is confirmed; otherwise a cancel that pays the relayer
- * is proposed.
+ * owner's cancel that a queue holds is confirmed; otherwise a cancel that pays the relayer is
+ * proposed.
  */
 export async function adminReject(env: Env, dev: AdminDeviceRecord, chainId: number, safe: Address, nonce: number, step: Step): Promise<Rejected> {
   const existing = await queuedCancel(env, chainId, safe, nonce)
@@ -328,7 +331,7 @@ export async function relayed(env: Env, hash: Hex): Promise<RelayedView | null> 
  */
 export async function adminRelay(env: Env, chainId: number, safe: Address, hash: Hex, step: Step, signal?: AbortSignal): Promise<RelayedView> {
   step('Fetching the proposal and its confirmations')
-  const rec = await service(chainId).transaction(hash)
+  const rec = (await transaction(await queuesFor(env.db, chainId), hash)).value
   const tx = fromService(rec)
   if ((await safeTxHash(env.core, chainId, safe, tx)).toLowerCase() !== hash.toLowerCase()) throw new Refused('The proposal’s fields don’t hash to its SafeTx hash: refusing.')
   const { url, terms } = await relayerOf(env)

@@ -39,6 +39,10 @@ const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods
 export class FakeService {
   txs = new Map<string, Tx>()
   posts: { path: string; body: any }[] = []
+  /** away: every request fails as a network error would (an HTTP 503 where the route can't fail) */
+  down = false
+  /** refuses every confirmation with HTTP 422, as the real service does past its limits */
+  refuseConfirmations = false
 
   /** `fromBlock`: where its log searches start; on a fork, its block (a public node refuses a search
    * from block 0) */
@@ -77,6 +81,7 @@ export class FakeService {
   /** One request to the service (Playwright's route, or the side panel's: ext.ts). */
   async handle(r: RouteLike) {
     const req = r.request()
+    if (this.down) return 'abort' in r ? (r as { abort(e: string): Promise<void> }).abort('failed') : r.fulfill({ status: 503, headers: CORS, body: 'away' })
     if (req.method() === 'OPTIONS') return r.fulfill({ status: 204, headers: CORS })
     const url = new URL(req.url())
     const path = url.pathname.replace(/^\/tx-service\/sep\/api/, '')
@@ -125,6 +130,7 @@ export class FakeService {
         if ((String(b.signature).length - 2) / 2 > SIGNATURE_CAP) return this.json(r, 400, { signature: [`over ${SIGNATURE_CAP} bytes`] })
         const t = this.txs.get(m[1].toLowerCase())
         if (!t) return this.json(r, 404, { detail: 'Not found.' })
+        if (this.refuseConfirmations) return this.json(r, 422, { detail: 'refused (the test)' })
         this.confirm(t, b.signature)
         return this.json(r, 201, {})
       }
