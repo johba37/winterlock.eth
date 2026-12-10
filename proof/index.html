@@ -1,501 +1,1018 @@
 <!doctype html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Proofs: Winterlock's core, piece by piece · Winterlock</title>
-<meta name="description" content="Which parts of Winterlock's next contract core have a machine-checked proof, and what each proof states. Seven of eight pieces have one: the two signature verifiers' bytecode, and the next owner contract's bytecode against its rules in Lean. The owner contract is on a testnet only.">
-<meta property="og:title" content="Proving Winterlock's core, piece by piece">
-<meta property="og:description" content="Seven of eight pieces are proved in Lean: the two verifiers compute their specifications, and every successful call of the next owner contract, on a testnet only so far, follows its rules under the EVM's rules from Prague to BPO2.">
-<meta name="color-scheme" content="light dark">
-<script>document.documentElement.classList.add("js")</script>
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22 width=%2232%22 height=%2232%22 role=%22img%22 aria-label=%22Winterlock Permanent Way mark: a stencilled hash sign that is also a stretch of track%22%3E%3Cstyle%3E.ink%7Bfill:#131517%7D.lamp%7Bfill:#B36F05%7D.ink-s%7Bstroke:#131517;fill:none%7D.lamp-s%7Bstroke:#B36F05;fill:none%7D.muted%7Bfill:#4E5458%7D.acc%7Bfill:#19566E%7D%40media (prefers-color-scheme:dark)%7B.ink%7Bfill:#EFEAE0%7D.lamp%7Bfill:#F2A73C%7D.ink-s%7Bstroke:#EFEAE0%7D.lamp-s%7Bstroke:#F2A73C%7D.muted%7Bfill:#A6A196%7D.acc%7Bfill:#86C0D4%7D%7D%3C/style%3E%3Cpath class=%22ink%22 d=%22M1 7.6H31V12.4H1ZM1 19.6H31V24.4H1ZM10.88 1.5H15.88L14.33 6.2H9.33ZM6.83 13.8H11.83L10.37 18.2H5.37ZM2.87 25.8H7.87L6.31 30.5H1.31ZM20.68 1.5H25.68L24.13 6.2H19.13ZM12.67 25.8H17.67L16.11 30.5H11.11Z%22/%3E%3Cpath class=%22lamp%22 d=%22M16.63 13.8H21.63L20.17 18.2H15.17Z%22/%3E%3C/svg%3E%0A">
-<style>
-@font-face {
-  font-family: "Atkinson Next";
-  src: url("../fonts/atkinson-next.woff2") format("woff2-variations"), url("../fonts/atkinson-next.woff2") format("woff2");
-  font-weight: 200 800;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Atkinson Mono";
-  src: url("../fonts/atkinson-mono.woff2") format("woff2-variations"), url("../fonts/atkinson-mono.woff2") format("woff2");
-  font-weight: 200 800;
-  font-style: normal;
-  font-display: swap;
-}
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Proofs: Winterlock's core, piece by piece · Winterlock</title>
+  <meta name="description" content="Which parts of Winterlock's next contract core have a machine-checked proof, and what each proof states. Seven of eight pieces have one: the two signature verifiers' bytecode, and the next owner contract's bytecode against its rules in Lean. The owner contract is on a testnet only.">
+  <meta property="og:title" content="Proving Winterlock's core, piece by piece">
+  <meta property="og:description" content="Seven of eight pieces are proved in Lean: the two verifiers compute their specifications, and every successful call of the next owner contract, on a testnet only so far, follows its rules under the EVM's rules from Prague to BPO2.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
+  <script>document.documentElement.classList.add("js")</script>
+  <link rel="stylesheet" href="../design/tokens.css">
+  <link rel="stylesheet" href="../design/base.css">
+  <link rel="stylesheet" href="../design/components.css">
+  <style>
+    /* Page-local layout and proof components. Tokens only. */
+    [hidden] {
+      display: none !important;
+    }
 
-:root {
-  --bg: #E3E5E4;
-  --surface: #F0F1EF;
-  --ink: #131517;
-  --slate: #4E5458;
-  --frost: #B4BAB9;
-  --glacier: #19566E;
-  --lamp: #B36F05;
-  --lamp-ink: #864C00;
-  --on-ink: #E3E5E4;
-  --clear: #2E6B3F;
-  --on-clear: #FFFFFF;
+    html {
+      scroll-padding-top: var(--space-6);
+    }
 
-  --sans: "Atkinson Next", "Atkinson Hyperlegible", system-ui, -apple-system, "Segoe UI", sans-serif;
-  --mono: "Atkinson Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111315;
-    --surface: #1B1E21;
-    --ink: #EFEAE0;
-    --slate: #A6A196;
-    --frost: #34383C;
-    --glacier: #86C0D4;
-    --lamp: #F2A73C;
-    --lamp-ink: #F2A73C;
-    --on-ink: #111315;
-    --clear: #7FC98F;
-    --on-clear: #111315;
-  }
-}
+    code {
+      overflow-wrap: anywhere;
+    }
 
-*, *::before, *::after { box-sizing: border-box; }
-html { -webkit-text-size-adjust: 100%; scroll-padding-top: 1.5rem; }
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--ink);
-  font-family: var(--sans);
-  font-size: 1.125rem;
-  line-height: 1.55;
-  font-variant-numeric: tabular-nums;
-}
-a { color: var(--glacier); text-decoration-thickness: 1px; text-underline-offset: 0.18em; }
-a:hover { text-decoration-thickness: 2px; }
-:focus-visible { outline: 3px solid var(--lamp); outline-offset: 3px; border-radius: 4px; }
-code { font-family: var(--mono); font-size: 0.92em; overflow-wrap: anywhere; }
-h1, h2, h3 { margin: 0; }
-p { margin: 0; }
+    .proof-head {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: var(--space-6) var(--space-9);
+      align-items: end;
+    }
 
-.wrap { max-width: 72rem; margin: 0 auto; padding-inline: 1.5rem; }
+    .proof-head__intro {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+      min-width: 0;
+    }
 
-/* Masthead, as on the other pages */
-.masthead { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding-top: 1.5rem; }
-.wordmark { display: inline-flex; align-items: flex-end; gap: 0.45rem; color: var(--ink); text-decoration: none; }
-.wm-mark { width: 1.6rem; height: 1.6rem; flex: none; align-self: center; }
-.wm-word { height: 1.05rem; width: auto; }
-.wm-eth { height: 0.55rem; width: auto; color: var(--lamp-ink); margin-left: -0.15rem; }
-.masthead nav { display: flex; gap: 1.5rem; font-size: 1rem; }
-.masthead nav a { color: var(--ink); text-decoration: none; white-space: nowrap; }
-.masthead nav a:hover { text-decoration: underline; }
-/* between the phone layout and room for every link, the links wrap under the wordmark */
-@media (min-width: 521px) and (max-width: 48rem) {
-  .masthead { flex-wrap: wrap; row-gap: 0.6rem; }
-  .masthead nav { flex-wrap: wrap; gap: 0.4rem 1.25rem; }
-}
-.masthead nav a[aria-current] { text-decoration: underline; text-decoration-thickness: 2px; }
+    .proof-head h1 {
+      max-width: 15ch;
+    }
 
-.kicker { margin: 0; font-weight: 800; font-size: 0.85rem; letter-spacing: 0.08em; text-transform: uppercase; color: var(--slate); }
-.trackrule { height: 14px; margin: 0.8rem 0 1.6rem; max-width: 30rem;
-  background: linear-gradient(var(--ink), var(--ink)) 0 3px / 100% 2px no-repeat,
-              linear-gradient(var(--ink), var(--ink)) 0 9px / 100% 2px no-repeat,
-              repeating-linear-gradient(-70deg, transparent 0 10px, var(--slate) 10px 13px); }
+    .tally {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-1);
+      padding-inline-start: var(--space-4);
+      border-inline-start: var(--rule-w-strong) solid var(--state-amber);
+    }
 
-.page-head { padding-block: 3.5rem 2rem; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1.5rem 3rem; align-items: end; }
-.page-head h1 { font-size: clamp(2.5rem, 5.4vw, 4.1rem); font-weight: 300; line-height: 1.02; letter-spacing: -0.035em; max-width: 14ch; }
-.lede { margin-top: 1.25rem; font-size: 1.3125rem; line-height: 1.5; max-width: 40rem; }
-.tally { text-align: right; }
-.tally b { display: block; font-weight: 300; font-size: clamp(3.5rem, 8vw, 6rem); line-height: 1; letter-spacing: -0.04em; color: var(--clear); }
-.tally span { font-size: 1rem; color: var(--slate); }
-.caveats { grid-column: 1 / -1; display: grid; gap: 0.6rem; max-width: 50rem; font-size: 1rem; color: var(--slate); }
-.caveats .app { color: var(--ink); border-left: 4px solid var(--lamp); padding-left: 0.8rem; }
+    .tally b {
+      display: block;
+      font-family: var(--font-display);
+      font-size: var(--text-display);
+      font-weight: var(--weight-bold);
+      line-height: var(--leading-display);
+      letter-spacing: var(--tracking-display);
+      font-variant-numeric: tabular-nums;
+      color: var(--text-amber);
+    }
 
-/* The puzzle */
-.board { position: relative; margin-bottom: 0.75rem; }
-.board svg { display: block; width: 100%; overflow: visible; }
-.board a { cursor: pointer; }
-.piece path { fill: var(--surface); stroke: var(--bg); stroke-width: 4; transition: fill 0.6s ease; }
-.piece.todo path { stroke-dasharray: none; }
-.piece text { fill: var(--slate); transition: fill 0.6s ease; }
-.piece.lit path { fill: var(--clear); }
-.piece.lit text { fill: var(--on-clear); }
-.piece .t { font-weight: 700; }
-.piece .st { font-weight: 700; }
-.piece:hover path { filter: brightness(0.96); }
-.piece:focus-visible { outline: none; }
-.piece:focus-visible path { stroke: var(--lamp); }
-.legend { display: flex; flex-wrap: wrap; gap: 0.5rem 1.5rem; font-size: 0.9375rem; color: var(--slate); }
-.sw { display: inline-block; width: 0.9rem; height: 0.9rem; border-radius: 3px; vertical-align: -0.1rem; margin-right: 0.4rem; }
-.sw.g { background: var(--clear); }
-.sw.n { background: var(--surface); outline: 1px solid var(--frost); }
+    .tally span {
+      font-size: var(--text-label);
+      line-height: var(--leading-label);
+      color: var(--text-muted);
+    }
 
-section { padding-block: 2.75rem; border-top: 1px solid var(--frost); }
-section h2 { font-size: clamp(1.6rem, 3vw, 2.1rem); font-weight: 400; letter-spacing: -0.02em; line-height: 1.15; margin-bottom: 1rem; max-width: 36rem; }
-.intro { max-width: 44rem; color: var(--slate); margin-bottom: 1.5rem; }
+    .proof-caveats {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      max-width: var(--measure);
+      font-size: var(--text-label);
+      line-height: var(--leading-body);
+      color: var(--text-muted);
+    }
 
-/* One entry per piece */
-.pieces { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 3rem; }
-.pieces li { padding: 1.1rem 0 1.2rem; border-top: 1px solid var(--frost); display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 0.9rem; }
-.pieces li:target h3 { text-decoration: underline; text-decoration-color: var(--lamp); text-decoration-thickness: 3px; }
-.pieces .mk { width: 1.3rem; height: 1.3rem; border-radius: 4px; margin-top: 0.25rem; background: var(--surface); outline: 1px solid var(--frost); }
-.pieces .ok .mk { background: var(--clear); outline: 0; }
-.pieces h3 { font-size: 1.1875rem; font-weight: 700; line-height: 1.3; }
-.pieces .state { font-size: 0.9375rem; font-weight: 700; color: var(--slate); margin: 0.1rem 0 0.4rem; }
-.pieces .ok .state { color: var(--clear); }
-.pieces p { font-size: 1rem; }
-.pieces p + p { margin-top: 0.5rem; }
-.pieces .thm { font-size: 0.9375rem; color: var(--slate); }
+    .proof-caveats .note {
+      color: var(--text-main);
+    }
 
-.cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem 3rem; }
-.notlist { list-style: none; margin: 0; padding: 0; }
-.notlist li { padding: 0.75rem 0; border-top: 1px solid var(--frost); }
-.notlist li:first-child { border-top: 0; padding-top: 0; }
-.notlist b { display: block; }
+    /* Interactive 8-piece jigsaw puzzle */
+    .board {
+      position: relative;
+      width: 100%;
+    }
 
-.gas { font-weight: 300; font-size: clamp(2.4rem, 6vw, 3.6rem); letter-spacing: -0.03em; line-height: 1.05; color: var(--clear); margin: 0.25rem 0 0.75rem; white-space: nowrap; }
-pre { margin: 0.75rem 0 0.5rem; padding: 0.9rem 1rem; background: var(--surface); border-left: 4px solid var(--clear); overflow-x: auto; font-size: 0.875rem; line-height: 1.5; }
-pre code { font-size: 1em; }
-pre.wrapcode { white-space: pre-wrap; }
-.copy { font: 600 0.9375rem/1 var(--sans); min-height: 44px; padding: 0 1rem; border-radius: 8px; border: 1.5px solid var(--ink); background: transparent; color: var(--ink); cursor: pointer; }
-.copy:hover { background: color-mix(in srgb, var(--ink) 7%, transparent); }
-.sub { font-size: 1.1875rem; font-weight: 700; line-height: 1.3; margin: 1.75rem 0 0.75rem; }
-.note { font-size: 0.9375rem; color: var(--slate); margin-top: 0.6rem; }
-.chain { list-style: none; margin: 0.5rem 0 0; padding: 0; max-width: 30rem; }
-.chain .node { background: var(--surface); border-left: 4px solid var(--clear); padding: 0.7rem 0.9rem; }
-.chain .node b { display: block; }
-.chain .node span { display: block; font-size: 0.9375rem; color: var(--slate); }
-.chain .link { position: relative; padding: 0.7rem 0 0.7rem 2.4rem; font-size: 0.9375rem; color: var(--slate); }
-.chain .link::before { content: ""; position: absolute; left: 1.05rem; top: 0; bottom: 0; border-left: 2px solid var(--clear); }
-.chain .link::after { content: ""; position: absolute; left: calc(1.05rem - 5px); top: 0; border: 6px solid transparent; border-top: 0; border-bottom: 8px solid var(--clear); }
-.chain .link b { display: block; color: var(--ink); font-weight: 700; }
-.made p { max-width: 46rem; }
-.made p + p { margin-top: 0.75rem; }
+    .board svg {
+      display: block;
+      width: 100%;
+      overflow: visible;
+    }
 
-footer { border-top: 1px solid var(--frost); padding: 2.25rem 0 3rem; font-size: 0.9375rem; color: var(--slate); }
-footer .wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.6rem 2rem; }
-footer p { max-width: 44rem; }
-footer .links { display: flex; gap: 1.25rem; align-items: start; }
-footer a { color: var(--slate); }
+    :root:not(.js) .board svg {
+      display: none;
+    }
 
-@media (prefers-reduced-motion: reduce) {
-  .piece path, .piece text { transition: none; }
-}
-@media (max-width: 60rem) {
-  .pieces, .cols { grid-template-columns: minmax(0, 1fr); }
-}
-@media (max-width: 520px) {
-  body { font-size: 1.0625rem; }
-  .wrap { padding-inline: 1rem; }
-  .masthead nav { gap: 1rem; }
-  .masthead nav a.opt { display: none; }
-  .page-head { grid-template-columns: minmax(0, 1fr); padding-block: 2.5rem 1.5rem; }
-  .tally { text-align: left; }
-  .lede { font-size: 1.1875rem; }
-  footer .wrap { grid-template-columns: 1fr; }
-}
-@media (max-width: 400px) {
-  .masthead nav { gap: 0.75rem; font-size: 0.9375rem; }
-}
-@media (max-width: 340px) {
-  .masthead { flex-wrap: wrap; row-gap: 0.5rem; }
-}
-</style>
+    .board a {
+      cursor: pointer;
+      text-decoration: none;
+    }
+
+    .piece path {
+      fill: var(--stratum-snow-alt);
+      stroke: var(--rule-field);
+      stroke-width: var(--rule-w);
+      stroke-dasharray: var(--space-2) var(--space-1);
+      stroke-linejoin: round;
+      transition: fill var(--duration-fill) var(--ease), stroke var(--duration-fill) var(--ease);
+    }
+
+    .piece text {
+      font-family: var(--font-sans);
+      fill: var(--text-muted);
+      transition: fill var(--duration-fill) var(--ease);
+    }
+
+    .piece .t {
+      font-family: var(--font-display);
+      font-weight: var(--weight-semibold);
+      fill: var(--text-main);
+    }
+
+    .piece .st {
+      font-weight: var(--weight-semibold);
+      fill: var(--text-violet);
+    }
+
+    .piece.lit path {
+      fill: var(--state-amber);
+      stroke: var(--surface);
+      stroke-width: var(--space-1);
+      stroke-dasharray: none;
+    }
+
+    .piece.lit text,
+    .piece.lit .t,
+    .piece.lit .st {
+      fill: var(--state-amber-ink);
+    }
+
+    .piece.lit:hover path,
+    .piece.lit.is-selected path {
+      fill: var(--state-amber-hover);
+    }
+
+    .piece.todo:hover path,
+    .piece.todo.is-selected path {
+      stroke: var(--state-violet);
+    }
+
+    .piece.todo.is-selected path {
+      stroke-dasharray: none;
+    }
+
+    /* No browser outline on a piece: proof.js draws one keyboard focus ring (.puzzle-focus) and
+       one selection ring (.puzzle-ring) over the puzzle, and a click shows neither focus ring. */
+    .piece:focus,
+    .piece:focus-visible {
+      outline: none;
+    }
+
+    /* With the script, the selected piece opens underneath the puzzle, so the full list (which the
+       script reads, and which pages without it link to) isn't shown twice. */
+    .js .pieces-list {
+      display: none;
+    }
+
+    .puzzle-ring,
+    .puzzle-focus {
+      fill: none;
+      stroke-linejoin: round;
+      pointer-events: none;
+    }
+
+    .puzzle-ring {
+      stroke: var(--state-violet);
+      stroke-width: var(--rule-w-strong);
+    }
+
+    .puzzle-ring--proved {
+      stroke: var(--ink);
+    }
+
+    .puzzle-focus {
+      stroke: var(--focus-ring);
+      stroke-width: var(--rule-w-strong);
+    }
+
+    /* No-JS fallback grid linking directly to the full list below */
+    .fallback-grid {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: var(--space-1);
+    }
+
+    .fallback-piece {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: var(--space-1);
+      min-height: calc(var(--target) * 2);
+      padding: var(--space-4) var(--space-3);
+      border: var(--rule-w) dashed var(--rule-field);
+      border-radius: var(--radius);
+      background: var(--stratum-snow-alt);
+      color: var(--text-muted);
+      text-align: center;
+      text-decoration: none;
+      transition: background-color var(--duration) var(--ease), border-color var(--duration) var(--ease);
+    }
+
+    .fallback-piece:hover {
+      border-color: var(--state-violet);
+      color: var(--text-muted);
+    }
+
+    .fallback-piece--ok {
+      background: var(--state-amber);
+      border: var(--rule-w) solid var(--state-amber);
+      color: var(--state-amber-ink);
+    }
+
+    .fallback-piece--ok:hover {
+      background: var(--state-amber-hover);
+      border-color: var(--state-amber-hover);
+      color: var(--state-amber-ink);
+    }
+
+    .fallback-piece__t {
+      font-family: var(--font-display);
+      font-size: var(--text-body);
+      font-weight: var(--weight-semibold);
+      line-height: var(--leading-tight);
+      color: var(--text-main);
+    }
+
+    .fallback-piece__s {
+      font-size: var(--text-label);
+      line-height: var(--leading-label);
+    }
+
+    .fallback-piece__st {
+      font-size: var(--text-small);
+      font-weight: var(--weight-semibold);
+      line-height: var(--leading-small);
+      color: var(--text-violet);
+    }
+
+    .fallback-piece--ok .fallback-piece__t,
+    .fallback-piece--ok .fallback-piece__s,
+    .fallback-piece--ok .fallback-piece__st {
+      color: var(--state-amber-ink);
+    }
+
+    /* Expandable detail panel directly underneath the puzzle */
+    .piece-panel {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-4);
+      max-width: 100%;
+      padding: var(--space-6);
+      background: var(--stratum-snow-alt);
+      border-top: var(--rule-w-strong) solid var(--state-violet);
+      border-bottom: var(--rule-w) solid var(--rule);
+    }
+
+    .piece-panel--proved {
+      border-top-color: var(--state-amber);
+    }
+
+    .piece-panel__head {
+      display: flex;
+      align-items: start;
+      justify-content: space-between;
+      gap: var(--space-3);
+    }
+
+    .piece-panel__title-group {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+      min-width: 0;
+    }
+
+    #piece-panel-title:focus:not(:focus-visible) {
+      outline: none;
+    }
+
+    .piece-panel__close {
+      flex: none;
+    }
+
+    .piece-panel__body {
+      max-width: var(--measure);
+    }
+
+    .piece-panel__thm {
+      max-width: var(--measure);
+      padding-top: var(--space-3);
+      border-top: var(--rule-w) solid var(--rule);
+      font-size: var(--text-small);
+      line-height: var(--leading-small);
+      color: var(--text-muted);
+    }
+
+    .piece-panel__thm code {
+      overflow-wrap: anywhere;
+    }
+
+    @media (prefers-reduced-motion: no-preference) {
+      .piece-panel.is-opening {
+        animation: piece-panel-in var(--duration) var(--ease) both;
+      }
+    }
+
+    @keyframes piece-panel-in {
+      from {
+        opacity: 0;
+        transform: translateY(calc(-1 * var(--space-1)));
+      }
+      to {
+        opacity: 1;
+        transform: none;
+      }
+    }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-2) var(--space-5);
+      font-size: var(--text-label);
+      line-height: var(--leading-label);
+      color: var(--text-muted);
+    }
+
+    .legend__item {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-2);
+    }
+
+    .sw {
+      display: inline-block;
+      flex: none;
+      width: var(--space-4);
+      height: var(--space-4);
+      border-radius: var(--radius);
+    }
+
+    .sw.g {
+      background: var(--state-amber);
+    }
+
+    .sw.n {
+      background: var(--stratum-snow-alt);
+      border: var(--rule-w) dashed var(--rule-field);
+    }
+
+    /* Eight pieces list */
+    .pieces {
+      list-style: none;
+      padding: 0;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0 var(--space-9);
+    }
+
+    .pieces li {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 0 var(--space-4);
+      align-items: start;
+      padding-block: var(--space-5);
+      border-top: var(--rule-w) solid var(--rule);
+    }
+
+    .pieces li:target h3 {
+      text-decoration: underline;
+      text-decoration-color: var(--state-amber);
+      text-decoration-thickness: var(--rule-w-strong);
+      text-underline-offset: var(--underline-offset);
+    }
+
+    .pieces .mk {
+      display: block;
+      width: var(--space-2);
+      height: var(--space-5);
+      margin-top: var(--space-1);
+      background: var(--state-violet);
+      transform: skewX(var(--slant));
+    }
+
+    .pieces .ok .mk {
+      background: var(--state-amber);
+    }
+
+    .pieces .state {
+      margin-block: var(--space-1) var(--space-3);
+      font-size: var(--text-label);
+      font-weight: var(--weight-semibold);
+      line-height: var(--leading-label);
+      color: var(--text-violet);
+    }
+
+    .pieces .ok .state {
+      color: var(--text-amber);
+    }
+
+    .pieces p + p {
+      margin-top: var(--space-3);
+    }
+
+    .pieces .thm {
+      font-size: var(--text-small);
+      line-height: var(--leading-small);
+      color: var(--text-muted);
+    }
+
+    /* Two-column sections, ruled lists, gas callouts and notes */
+    .proof-cols {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-7) var(--space-9);
+      align-items: start;
+    }
+
+    .proof-group {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-5);
+      padding-top: var(--space-7);
+      border-top: var(--rule-w) solid var(--rule);
+    }
+
+    .notlist {
+      list-style: none;
+      padding: 0;
+    }
+
+    .notlist li {
+      padding-block: var(--space-3);
+      border-top: var(--rule-w) solid var(--rule);
+    }
+
+    .notlist:not(.proof-cols) li:first-child {
+      border-top: 0;
+      padding-top: 0;
+    }
+
+    .notlist b {
+      display: block;
+      color: var(--text-main);
+    }
+
+    .notlist p {
+      margin-top: var(--space-2);
+    }
+
+    .gas-block {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      padding-inline-start: var(--space-4);
+      border-inline-start: var(--rule-w-strong) solid var(--state-amber);
+    }
+
+    .gas {
+      font-family: var(--font-display);
+      font-size: var(--text-h1);
+      font-weight: var(--weight-semibold);
+      line-height: var(--leading-h1);
+      letter-spacing: var(--tracking-h1);
+      font-variant-numeric: tabular-nums;
+      color: var(--text-amber);
+    }
+
+    .proof-note {
+      max-width: var(--measure);
+      font-size: var(--text-small);
+      line-height: var(--leading-small);
+      color: var(--text-muted);
+    }
+
+    .proof-note b {
+      color: var(--text-main);
+    }
+
+    /* Joint proof chain diagram on sky stratum */
+    .chain {
+      list-style: none;
+      padding: 0;
+      max-width: var(--measure);
+    }
+
+    .chain .node {
+      padding: var(--space-3) var(--space-4);
+      border: var(--rule-w) solid var(--rule);
+      border-inline-start: var(--rule-w-strong) solid var(--state-amber);
+      border-radius: var(--radius);
+    }
+
+    .chain .node b {
+      display: block;
+      font-family: var(--font-display);
+      font-weight: var(--weight-semibold);
+      color: var(--text-main);
+    }
+
+    .chain .node span {
+      display: block;
+      margin-top: var(--space-1);
+      font-size: var(--text-small);
+      line-height: var(--leading-small);
+      color: var(--text-muted);
+    }
+
+    .chain .link {
+      position: relative;
+      padding: var(--space-4) 0 var(--space-4) var(--space-8);
+      font-size: var(--text-small);
+      line-height: var(--leading-small);
+      color: var(--text-muted);
+    }
+
+    .chain .link::before {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: var(--space-4);
+      border-inline-start: var(--rule-w) solid var(--state-amber);
+    }
+
+    .chain .link::after {
+      content: "";
+      position: absolute;
+      inset-block-start: 0;
+      inset-inline-start: var(--space-4);
+      transform: translateX(calc(-50% + var(--rule-w) / 2));
+      border-inline: var(--space-1) solid transparent;
+      border-top: 0;
+      border-bottom: var(--space-2) solid var(--state-amber);
+    }
+
+    .chain .link b {
+      display: block;
+      font-size: var(--text-label);
+      font-weight: var(--weight-semibold);
+      line-height: var(--leading-label);
+      color: var(--text-amber);
+    }
+
+    /* Verification command blocks */
+    .proof-cmd {
+      padding: var(--space-4);
+      border: var(--rule-w) solid var(--rule);
+      border-inline-start: var(--rule-w-strong) solid var(--state-amber);
+      border-radius: var(--radius);
+      background: var(--stratum-snow);
+      color: var(--ink);
+      font-family: var(--font-mono);
+      font-size: var(--text-mono);
+      line-height: var(--leading-body);
+      overflow-x: auto;
+    }
+
+    .proof-cmd code {
+      font-size: inherit;
+    }
+
+    .wrapcode {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    .proof-subhead {
+      padding-top: var(--space-4);
+      border-top: var(--rule-w) solid var(--rule);
+    }
+
+    .made {
+      max-width: var(--measure);
+    }
+
+    @media (max-width: 56rem) {
+      .pieces,
+      .proof-cols {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
+    @media (max-width: 44rem) {
+      .proof-head {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
+
+    @media (max-width: 37.5em) {
+      .piece-panel {
+        padding: var(--space-5);
+      }
+    }
+
+    @media (max-width: 35rem) {
+      .fallback-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+    }
+  </style>
 </head>
 <body>
-
-<header class="wrap masthead">
-  <a class="wordmark" href="../" aria-label="winterlock.eth"><svg class="wm-mark" viewBox="0 0 32 32" aria-hidden="true"><path fill="currentColor" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/><path fill="var(--lamp)" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/></svg><svg class="wm-word" viewBox="0 0 130.4 20" aria-hidden="true"><path fill="currentColor" d="M0 0L3.6 0L3.6 20L2.4 20L0 17.6ZM16 17.6L13.6 20L12.4 20L12.4 0L16 0ZM4.9 20L4.9 16.4L6.2 16.4L6.2 7L9.8 7L9.8 16.4L11.1 16.4L11.1 20ZM18.2 0L21.8 0L21.8 20L18.2 20ZM24 0L28 0L37 20L33 20ZM24 3.17L27.6 11.17L27.6 20L24 20ZM37 16.83L33.4 8.83L33.4 0L37 0ZM39.2 0L50.2 0L50.2 3.6L39.2 3.6ZM42.9 4.9L46.5 4.9L46.5 20L42.9 20ZM52.4 0L56 0L56 20L52.4 20ZM57.3 0L62.4 0L62.4 3.6L57.3 3.6ZM57.3 8.2L61.2 8.2L61.2 11.8L57.3 11.8ZM57.3 16.4L62.4 16.4L62.4 20L57.3 20ZM64.6 0L68.2 0L68.2 20L64.6 20ZM69.5 0L74.2 0L76.6 2.4L76.6 10.6L75.4 11.8L69.5 11.8L69.5 8.2L73 8.2L73 3.6L69.5 3.6ZM70 13.1L73.8 13.1L76.6 20L72.8 20ZM78.8 0L82.4 0L82.4 20L78.8 20ZM83.7 16.4L88.8 16.4L88.8 20L83.7 20ZM96.35 0L93.4 0L91 2.4L91 17.6L93.4 20L96.35 20L96.35 16.4L94.6 16.4L94.6 3.6L96.35 3.6ZM97.65 3.6L99.4 3.6L99.4 16.4L97.65 16.4L97.65 20L100.6 20L103 17.6L103 2.4L100.6 0L97.65 0ZM110.55 0L107.6 0L105.2 2.4L105.2 17.6L107.6 20L110.55 20L110.55 16.4L108.8 16.4L108.8 3.6L110.55 3.6ZM111.85 0L113.8 0L116.2 2.4L116.2 6L112.6 6L112.6 3.6L111.85 3.6ZM111.85 16.4L112.6 16.4L112.6 14L116.2 14L116.2 17.6L113.8 20L111.85 20ZM118.4 0L122 0L122 20L118.4 20ZM123.3 6.4L126.1 0L130.4 0L126.4 10L130.4 20L126.1 20L123.3 13.6Z"/></svg><svg class="wm-eth" viewBox="0 0 43.2 20" aria-hidden="true"><path fill="currentColor" d="M0 16.4L3.6 16.4L3.6 20L0 20ZM5.8 0L9.4 0L9.4 20L5.8 20ZM10.7 0L15.8 0L15.8 3.6L10.7 3.6ZM10.7 8.2L14.6 8.2L14.6 11.8L10.7 11.8ZM10.7 16.4L15.8 16.4L15.8 20L10.7 20ZM18 0L29 0L29 3.6L18 3.6ZM21.7 4.9L25.3 4.9L25.3 20L21.7 20ZM31.2 0L34.8 0L34.8 8.2L38.3 8.2L38.3 11.8L34.8 11.8L34.8 20L31.2 20ZM39.6 0L43.2 0L43.2 20L39.6 20Z"/></svg></a>
-  <nav aria-label="Project links">
-    <a href="../check/">Check a wallet</a>
-    <a class="opt" href="../freeze-or-fork/">Freeze or fork</a>
-    <a class="opt" href="./" aria-current="page">Proofs</a>
-    <a class="opt" href="../extension/">Extension</a>
-    <a href="../#contact">Contact</a>
-    <a class="opt" href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
-  </nav>
-</header>
-
-<main class="wrap">
-  <header class="page-head">
-    <div>
-      <p class="kicker">Machine-checked proofs</p>
-      <div class="trackrule" aria-hidden="true"></div>
-      <h1>Proving the core, piece by piece</h1>
-      <p class="lede">Winterlock's core is the set of contracts that decide whether a signature counts as an owner's confirmation in a Safe. The aim is to prove all of it in Lean. This page follows the next version of that core, whose owner contract is only on the Sepolia testnet so far: a piece turns green when a proof checked by Lean's kernel covers it, and the page says exactly what that proof states.</p>
-    </div>
-    <p class="tally"><b>7 of 8</b><span>pieces proved, as of 9 December 2026</span></p>
-    <div class="caveats">
-      <p class="app"><b>The browser extension sets up AdminOwner, the owner contract these proofs are about:</b> each person's owner is the grey proxy in front of its code. AdminOwner is on Sepolia only, not on mainnet, and Sepolia runs Amsterdam, which the owner's proof does not cover yet. The earlier testnet app set up the combined owner, which has no proof.</p>
-      <p>The pieces are not equal in size. Three are about the one-time verifier, 1,013 bytes, and one about the key verifier, 1,284 bytes. Three are about AdminOwner, the next owner contract, 2,767 bytes: one about its rules, written in Lean, and two about its bytecode. The grey one is the small proxy that each person's owner is.</p>
-      <p>The owner's proof covers the EVM's rules from Prague to BPO2. It does not cover Amsterdam, which Sepolia already runs. It shows that every call that succeeds follows the model, and that a correctly signed call succeeds with enough gas, given the answers of the contracts it calls. For transactions, <a href="#h-joined">a further proof</a> joins the verifiers' proofs to it; for Safe messages and for liveness, Lean does not join them yet.</p>
-      <p>A green piece is about exact bytes. When the code changes, the piece goes back to grey until the proof is redone.</p>
+  <header class="site-header">
+    <div class="wrap site-header__inner">
+      <a class="brand" href="../">
+        <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/>
+          <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/>
+        </svg>
+        <span>Winterlock</span>
+      </a>
+      <nav class="site-nav" aria-label="Site">
+        <a href="../how-it-works/">How it works</a>
+        <a href="../compare/">Compare</a>
+        <a href="../check/">Check</a>
+        <a href="../freeze-or-fork/">Freeze or fork</a>
+        <a href="../proof/" aria-current="page">Proof</a>
+      </nav>
+      <div class="site-header__actions">
+        <a class="btn btn--primary" href="../extension/">Get the extension</a>
+      </div>
     </div>
   </header>
 
-  <div class="board" id="board"><svg id="puzzle" role="img" aria-label="A puzzle of eight pieces. Green, proved: five properties of the one-time verifier's specification, that the one-time verifier returns what its specification gives, its exact gas, that the key verifier accepts a signature exactly when its specification does, at an exact gas cost, eight properties of the owner's rules, and that every successful call of the owner's bytecode follows those rules, for the admin key's operations and for trees and Safe's questions. Not proved yet: the proxy at each owner's address."></svg></div>
-  <p class="legend"><span><span class="sw g"></span>proved in Lean</span><span><span class="sw n"></span>not proved yet</span><span>Select a piece for what it covers.</span></p>
+  <main>
+    <section class="stratum stratum--snow stratum--flush stratum--grain" aria-labelledby="h-title">
+      <div class="wrap stack stack--lg">
+        <header class="proof-head">
+          <div class="proof-head__intro">
+            <p class="t-label">Machine-checked proofs</p>
+            <h1 id="h-title" class="t-display">Proving the core, piece by piece</h1>
+            <p class="t-lead">Winterlock's core is the set of contracts that decide whether a signature counts as an owner's confirmation in a Safe. The aim is to prove all of it in Lean. This page follows the next version of that core, whose owner contract is only on the Sepolia testnet so far: a piece is marked proved when a proof checked by Lean's kernel covers it, and the page says exactly what that proof states.</p>
+          </div>
+          <p class="tally"><b>7 of 8</b><span>pieces proved, as of 9 December 2026</span></p>
+        </header>
 
-  <section aria-labelledby="h-pieces">
-    <h2 id="h-pieces">The eight pieces</h2>
-    <p class="intro">Together they are the contracts of AdminOwner, the next Safe owner: an admin key from 12 recovery words that only manages keys, three device slots, and one-time keys for transactions. Safe's own contracts, any other verifier a key may name, the signing devices and the extension are not part of this puzzle. Neither is the combined owner, which the earlier testnet app set up and which has no proof.</p>
-    <ul class="pieces" id="list"></ul>
-  </section>
+        <div class="proof-caveats">
+          <div class="note note--protected">
+            <p><b>The browser extension sets up AdminOwner, the owner contract these proofs are about:</b> each person's owner is the unproved proxy in front of its code. AdminOwner is on Sepolia only, not on mainnet, and Sepolia runs Amsterdam, which the owner's proof does not cover yet. The earlier testnet app set up the combined owner, which has no proof.</p>
+          </div>
+          <p>The pieces are not equal in size. Three are about the one-time verifier, 1,013 bytes, and one about the key verifier, 1,284 bytes. Three are about AdminOwner, the next owner contract, 2,767 bytes: one about its rules, written in Lean, and two about its bytecode. The unproved one is the small proxy that each person's owner is.</p>
+          <p>The owner's proof covers the EVM's rules from Prague to BPO2. It does not cover Amsterdam, which Sepolia already runs. It shows that every call that succeeds follows the model, and that a correctly signed call succeeds with enough gas, given the answers of the contracts it calls. For transactions, <a href="#h-joined">a further proof</a> joins the verifiers' proofs to it; for Safe messages and for liveness, Lean does not join them yet.</p>
+          <p>A proved piece is about exact bytes. When the code changes, the piece goes back to unproved until the proof is redone.</p>
+        </div>
 
-  <section aria-labelledby="h-green">
-    <h2 id="h-green">What the green pieces say</h2>
-    <h3 class="sub">The one-time verifier</h3>
-    <div class="cols">
-      <div>
-        <p>For the 1,013-byte version of the one-time verifier (parameter set D6 only; on Sepolia at <code>0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2</code>, not on mainnet), a Lean proof, checked by Lean's kernel, shows for the EVM as the Jaune model defines it:</p>
-        <ul class="notlist" style="margin-top:1rem">
-          <li><b>Every call that returns, returns the value the verifier's Lean specification gives,</b> and passed all of the verifier's input checks.</li>
-          <li><b>Under the rules from Shanghai on, every call that passes the input checks and has enough gas runs to the end</b> and uses exactly 49,843 gas plus 261 per level of the Merkle path inside the verifier.</li>
-        </ul>
-        <p class="note">The verifier computes a root; the owner contract compares it with the stored one. Given enough gas, a call returns a root for any input that passes the checks, valid signature or not.</p>
+        <div class="stack stack--sm">
+          <div class="board" id="board">
+            <svg id="puzzle" role="group" aria-label="A puzzle of eight pieces. Proved: five properties of the one-time verifier's specification, that the one-time verifier returns what its specification gives, its exact gas, that the key verifier accepts a signature exactly when its specification does, at an exact gas cost, eight properties of the owner's rules, and that every successful call of the owner's bytecode follows those rules, for the admin key's operations and for trees and Safe's questions. Not proved yet: the proxy at each owner's address."></svg>
+            <noscript>
+              <div class="fallback-grid" role="group" aria-label="The eight pieces of the core">
+                <a class="fallback-piece fallback-piece--ok" href="#p-spec">
+                  <span class="fallback-piece__t">Specification</span>
+                  <span class="fallback-piece__s">5 properties</span>
+                  <span class="fallback-piece__st">proved</span>
+                </a>
+                <a class="fallback-piece fallback-piece--ok" href="#p-answer">
+                  <span class="fallback-piece__t">One-time verifier</span>
+                  <span class="fallback-piece__s">matches its specification</span>
+                  <span class="fallback-piece__st">proved</span>
+                </a>
+                <a class="fallback-piece fallback-piece--ok" href="#p-gas">
+                  <span class="fallback-piece__t">One-time verifier</span>
+                  <span class="fallback-piece__s">exact gas</span>
+                  <span class="fallback-piece__st">proved</span>
+                </a>
+                <a class="fallback-piece fallback-piece--ok" href="#p-keys">
+                  <span class="fallback-piece__t">Key verifier</span>
+                  <span class="fallback-piece__s">leanSphincs-f</span>
+                  <span class="fallback-piece__st">proved</span>
+                </a>
+                <a class="fallback-piece fallback-piece--ok" href="#p-model">
+                  <span class="fallback-piece__t">Owner</span>
+                  <span class="fallback-piece__s">rules, 8 properties</span>
+                  <span class="fallback-piece__st">proved</span>
+                </a>
+                <a class="fallback-piece fallback-piece--ok" href="#p-admin">
+                  <span class="fallback-piece__t">Owner bytecode</span>
+                  <span class="fallback-piece__s">admin key</span>
+                  <span class="fallback-piece__st">proved</span>
+                </a>
+                <a class="fallback-piece fallback-piece--ok" href="#p-devices">
+                  <span class="fallback-piece__t">Owner bytecode</span>
+                  <span class="fallback-piece__s">trees, signatures</span>
+                  <span class="fallback-piece__st">proved</span>
+                </a>
+                <a class="fallback-piece" href="#p-proxy">
+                  <span class="fallback-piece__t">Proxy</span>
+                  <span class="fallback-piece__s">addresses</span>
+                  <span class="fallback-piece__st">not yet</span>
+                </a>
+              </div>
+            </noscript>
+          </div>
+          <section id="piece-panel" class="piece-panel" aria-labelledby="piece-panel-title" hidden>
+            <div class="piece-panel__head">
+              <div class="piece-panel__title-group">
+                <p class="state-mark" id="piece-panel-state">
+                  <span class="state-mark__bar" aria-hidden="true"></span>
+                  <span id="piece-panel-state-text"></span>
+                </p>
+                <h2 id="piece-panel-title" class="t-h3" tabindex="-1"></h2>
+              </div>
+              <button type="button" class="btn btn--quiet piece-panel__close" id="piece-panel-close" aria-label="Close piece details">Close</button>
+            </div>
+            <div class="piece-panel__body stack stack--sm" id="piece-panel-body"></div>
+            <p class="piece-panel__thm" id="piece-panel-thm" hidden></p>
+          </section>
+          <p class="sr-only" id="piece-announce" aria-live="polite"></p>
+          <p class="legend"><span class="legend__item"><span class="sw g" aria-hidden="true"></span>proved in Lean</span><span class="legend__item"><span class="sw n" aria-hidden="true"></span>not proved yet</span><span>Select a piece for what it covers.</span></p>
+        </div>
       </div>
-      <div>
-        <p>The gas inside the verifier, for L levels of Merkle path:</p>
-        <p class="gas">49,843 + 261·L</p>
-        <p>It does not depend on the message, the key, or whether the digest hits the target sum. So the verifier's part of an estimate made with a dummy signature is exact for a real one with the same path length. The rest of the transaction is not covered.</p>
-      </div>
-    </div>
-    <h3 class="sub">The key verifier</h3>
-    <div class="cols">
-      <div>
-        <p>For the 1,284-byte key verifier, LeanSphincsFVerifier (on Sepolia at <code>0x065259C4799A415065184B1e4d622517859A2adf</code>, not on mainnet), a Lean proof, checked by Lean's kernel, shows for the EVM as the Jaune model defines it:</p>
-        <ul class="notlist" style="margin-top:1rem">
-          <li><b>No call succeeds unless the verifier's Lean specification of leanSphincs-f accepts it,</b> and every call that succeeds returns 1.</li>
-          <li><b>Under the rules from Shanghai on, every call the specification accepts, with no ETH sent and enough gas, succeeds</b> and uses exactly 96,703 gas inside the verifier.</li>
-        </ul>
-        <p class="note">A call carries a key, a 32-byte message and a signature, and the owner's calls send no ETH. So, given enough gas, the verifier accepts a signature exactly when the specification does. Which signatures the owner then counts is the owner's part, below; its proof takes the verifiers' answers as given.</p>
-      </div>
-      <div>
-        <p>The gas inside the key verifier, for every valid signature:</p>
-        <p class="gas">96,703</p>
-        <p>It is the same for every key, message and valid signature: the digits of a valid signature's codeword always add up to 122, so its 64 hash chains always take 70 steps in all. Calls with invalid signatures are not covered.</p>
-      </div>
-    </div>
-    <h3 class="sub">The owner</h3>
-    <div class="cols">
-      <div>
-        <p>For the 2,767-byte owner contract AdminOwner (on Sepolia at <code>0xa07154557F38ccbd43aB113aEb7A84E355328B11</code>, not on mainnet), a Lean proof, checked by Lean's kernel, shows for the EVM as the Jaune model defines it, under the rules of Prague, Osaka, BPO1 and BPO2:</p>
-        <ul class="notlist" style="margin-top:1rem">
-          <li><b>Every call of <code>setSlot</code>, <code>update</code> or <code>enroll</code> that succeeds is one step of our Lean model of the owner:</b> the owner's state, as read from its storage, goes from the state before to the state the model's step gives.</li>
-          <li><b>Every call of <code>isValidSignature</code> that succeeds, in either of Safe's two forms, changes no account's storage, and returns the answer that means valid only for a hash the model counts:</b> some Safe's hash, for this chain, of a transaction the model counts as signed for that Safe, or of a message it counts as signed for that Safe or as approved by it.</li>
-          <li><b>A call of any other function fails.</b></li>
-          <li><b>No message the owner hashes for its keys reads as another.</b> For every message of four kinds that the owner's code hashes for its keys (a slot change, an update, a tree's enrolment, a Safe message), two different messages give different bytes to hash. So the same digest for two different such messages would be a keccak256 collision. This is why the model can treat a signed message as its fields. One pair is left out on purpose: giving a slot the zero key would encode like emptying it; the contract reads the zero key as empty and never hashes the first. Hashes of other contracts' messages, such as Safe's own, are not covered.</li>
-          <li><b>A call the model accepts succeeds:</b> sent with no ETH and enough gas, a correctly signed call of <code>setSlot</code>, <code>update</code>, <code>enroll</code> or <code>isValidSignature</code> ends without error, and every run of it ends the same way. Enough gas is a fixed part between 35,000 and 205,000, plus what copying the signatures costs, plus the gas each contract it calls uses and 1/63 of that.</li>
-        </ul>
-        <p class="note">One assumption. The model is told which signatures verify. The proof assumes it accepts at least every signature that a verifier contract accepts: for the admin key and a device's key the verifier that the key names, for a one-time key the one-time verifier at <code>0xE267…e6d2</code>, when it returns the tree's root. And it treats a message as approved whenever the Safe's own record says so. The proof does not look inside the verifiers; for transactions, <a href="#h-joined">the joined proof</a> puts the verifiers' proofs in place of this assumption. For a correctly signed call to succeed, the proof also assumes that each contract it calls answers as expected (the verifier with 1, or with the tree's root; the Safe with its record) and uses a known amount of gas.</p>
-      </div>
-      <div>
-        <p>The model's eight proved properties are about such steps and about what counts. Among them:</p>
-        <ul class="notlist" style="margin-top:1rem">
-          <li>Only the admin key changes keys. Each of its operations is signed for one number, and the counter rises by exactly one with each and never falls, so an operation applies at most once on a chain.</li>
-          <li>A transaction counts only with a one-time key of a tree enrolled under the setting its slot holds now, and that key belongs to the transaction's nonce.</li>
-          <li>A device that leaves a slot doesn't come back under the same setting, and a reset ends every device.</li>
-        </ul>
-        <p class="note">The theorem is about one call. That the model's properties hold for the contract's storage over time is a step outside Lean. It needs the proxy, which is not proved, to start each owner as the model does and to pass every call to these bytes; the assumption at every call; and that nothing else changes this storage.</p>
-      </div>
-    </div>
-  </section>
+    </section>
 
-  <section aria-labelledby="h-joined">
-    <h2 id="h-joined">How the pieces fit together</h2>
-    <div class="cols">
-      <div>
-        <p>The owner's proof takes the verifiers' answers as given. A further Lean proof, checked by Lean's kernel, puts the verifiers' proofs in their place. It holds when the owner's code and the code at the two verifiers' addresses are the proved bytes, under the rules of Prague, Osaka, BPO1 and BPO2, and when the owner's state, as read from its storage, is one the model reaches from a first admin key. Then every call of <code>isValidSignature</code> that succeeds, in either of Safe's two forms, changes no account's storage, returns the answer that means valid, and:</p>
-        <ul class="notlist" style="margin-top:1rem">
-          <li><b>Either the hash asked is some Safe's hash of a transaction, for this chain, and the call carries a one-time signature of it that the one-time verifier's specification accepts.</b> The signature gives the root of that Safe's tree for the slot, with one of the two one-time keys of the transaction's nonce. The tree covers that nonce and has the setting the slot holds.
-            <p style="margin-top:0.5rem">And a signature of that tree's enrolment exists that the key verifier's specification accepts for the slot's key: the tree's root, height and first nonce, for this chain, owner, Safe, slot and setting. This part holds when the slot's key names the proved key verifier (on Sepolia at <code>0x0652…2adf</code>); of a key that names another verifier, nothing is said.</p></li>
-          <li><b>Or the hash asked is some Safe's hash of a message, for this chain.</b> For messages, nothing more is joined yet.</li>
+    <section class="stratum stratum--dusk stratum--grain pieces-list" aria-labelledby="h-pieces">
+      <div class="wrap stack stack--lg">
+        <div class="stack stack--sm">
+          <h2 id="h-pieces">The eight pieces</h2>
+          <p class="t-lead">Together they are the contracts of AdminOwner, the next Safe owner: an admin key from 12 recovery words that only manages keys, three device slots, and one-time keys for transactions. Safe's own contracts, any other verifier a key may name, the signing devices and the extension are not part of this puzzle. Neither is the combined owner, which the earlier testnet app set up and which has no proof.</p>
+        </div>
+        <ul class="pieces" id="list">
+          <li id="p-spec" class="ok" data-t="Specification" data-s="5 properties">
+            <span class="mk" aria-hidden="true"></span>
+            <div>
+              <h3>The specification of the one-time verifier, and five properties of it</h3>
+              <p class="state">Proved</p>
+              <p>Our specification in Lean of what the one-time verifier computes: WOTS+ chains with a target sum, a leaf, and a Merkle path. A specification can't be proved; these five properties of it are.</p>
+              <p>When two digests both hit the target sum and their digits differ, each has a digit below the other's on some chain. So making one's signature from the other's needs a value earlier on a chain, which hashing further does not give. Equal digits mean equal digests, in the bytes the verifier keeps. With a target sum, as D6 has, every digest takes the same number of chain steps, whether it hits the sum or not. Different positions in the chains get different tweaks, and the values a verification uses fit the tweak's fields.</p>
+              <p>These are properties of the encoding. None is a security proof.</p>
+              <p class="thm">In Lean: <code>formal/wots: Wots/Spec.lean; Wots/Properties.lean: no_domination, trunc_eq_of_codeword_eq, steps_constant, tweak_injective, fields_fit</code></p>
+            </div>
+          </li>
+          <li id="p-answer" class="ok" data-t="One-time verifier" data-s="matches its specification">
+            <span class="mk" aria-hidden="true"></span>
+            <div>
+              <h3>One-time verifier: it returns what the specification gives</h3>
+              <p class="state">Proved</p>
+              <p>For the 1,013 bytes on Sepolia: every call that returns passed all of the verifier's input checks, and returns the value the specification gives for that input.</p>
+              <p class="thm">In Lean: <code>WotsEvm.checks, WotsEvm.returns</code></p>
+            </div>
+          </li>
+          <li id="p-gas" class="ok" data-t="One-time verifier" data-s="exact gas">
+            <span class="mk" aria-hidden="true"></span>
+            <div>
+              <h3>One-time verifier: it finishes, at an exact gas cost</h3>
+              <p class="state">Proved</p>
+              <p>Under the rules from Shanghai on, every call that passes the input checks and has enough gas runs to the end and uses exactly 49,843 gas plus 261 per Merkle level inside the verifier.</p>
+              <p class="thm">In Lean: <code>WotsEvm.succeeds</code></p>
+            </div>
+          </li>
+          <li id="p-keys" class="ok" data-t="Key verifier" data-s="leanSphincs-f">
+            <span class="mk" aria-hidden="true"></span>
+            <div>
+              <h3>The key verifier (leanSphincs-f)</h3>
+              <p class="state">Proved</p>
+              <p>The admin key and the device keys are keys of leanSphincs-f, a hash-based scheme of the SPHINCS family. It is not EIP-8141's leanSPHINCS, which has other parameters. Their signatures are checked by LeanSphincsFVerifier, 1,284 bytes, written for the proof.</p>
+              <p>No call succeeds unless our Lean specification of leanSphincs-f accepts it, and every call that succeeds returns 1. Under the rules from Shanghai on, every call the specification accepts, with no ETH sent and enough gas, succeeds and uses exactly 96,703 gas inside the verifier.</p>
+              <p class="thm">In Lean: <code>formal/lsf: LeanSphincsF/Spec.lean; LsfEvm.returns, LsfEvm.succeeds</code></p>
+            </div>
+          </li>
+          <li id="p-model" class="ok" data-t="Owner" data-s="rules, 8 properties">
+            <span class="mk" aria-hidden="true"></span>
+            <div>
+              <h3>The owner's rules, and eight properties of them</h3>
+              <p class="state">Proved</p>
+              <p>Our model in Lean of the owner: an admin key from the 12 recovery words that only manages keys, three device slots, one counter that numbers the admin key's operations, and for each Safe, trees of one-time keys that a device's key enrols. A model can't be proved; these properties of it are.</p>
+              <p>Only the admin key changes keys. Each of its operations is signed for one number, and the counter rises by exactly one with each and never falls, so an operation applies at most once on a chain. A transaction counts only with a one-time key of a tree enrolled under the setting its slot holds now, and that key belongs to the transaction's nonce; a message only with the slot's key for that setting, or when the Safe has approved it. A device that leaves a slot doesn't come back under the same setting, and a reset ends every device. An enrolment is the only call a device's key signs, and it leaves every key and the counter as they were. The admin key's operations replay, in the same order and with the same signatures, on another chain where the owner has the same address and started with the same keys.</p>
+              <p>These are properties of the rules. None is a security proof.</p>
+              <p class="thm">In Lean: <code>formal/owner: Owner/Model.lean; Owner/Props.lean (eight properties; tx_counts and message_counts are one): keys_change_only_by_admin, counter_admin, Steps.counter_le, tx_counts, message_counts, left_setting_never_returns, reset_ends_devices, enrol_keeps_keys, key_index_inj, replay</code></p>
+            </div>
+          </li>
+          <li id="p-admin" class="ok" data-t="Owner bytecode" data-s="admin key">
+            <span class="mk" aria-hidden="true"></span>
+            <div>
+              <h3>The owner's bytecode: the admin key's operations</h3>
+              <p class="state">Proved</p>
+              <p>On AdminOwner's 2,767 bytes, every call that fills or empties a device slot (setSlot), or replaces the admin key or empties every slot (update), and succeeds is one step of the model: the owner's state, as read from its storage, goes from the state before to the state the step gives. In the model, such a step needs the admin key's signature for the counter's next number, and an update to a new key needs that key's signature too.</p>
+              <p>With no ETH sent and enough gas, a correctly signed call of either succeeds. Both directions are under the rules from Prague to BPO2, and take the verifiers' answers as given.</p>
+              <p class="thm">In Lean: <code>formal/owner-evm: OwnerEvm.setSlot_refines, OwnerEvm.update_refines, OwnerEvm.setSlot_succeeds, OwnerEvm.update_succeeds, OwnerEvm.encode_inj, OwnerEvm.digest_collision</code></p>
+            </div>
+          </li>
+          <li id="p-devices" class="ok" data-t="Owner bytecode" data-s="trees, signatures">
+            <span class="mk" aria-hidden="true"></span>
+            <div>
+              <h3>The owner's bytecode: trees and Safe's questions</h3>
+              <p class="state">Proved</p>
+              <p>On the same bytes, every call that enrols a tree of one-time keys (enroll) and succeeds is one step of the model. Every call of isValidSignature that succeeds, in either of Safe's two forms, changes no account's storage and returns the answer that means valid, and the model counts the hash asked about in one of three ways: as a transaction signed with a one-time key for its nonce, as a message signed with a slot's key, or as a message that Safe has approved. The hash is Safe's own hash of that transaction or message, for this chain and the Safe the model counts it for. Who asks is not part of the statement. A call of any other function fails.</p>
+              <p>With no ETH sent and enough gas, a correctly signed call of either succeeds, in each of the three ways a question counts. Both directions are under the rules from Prague to BPO2, and take the answers of the contracts called as given. For transactions, the joined proof (How the pieces fit together, below) puts the verifiers' proofs in place of those answers in the first direction.</p>
+              <p class="thm">In Lean: <code>formal/owner-evm: OwnerEvm.enroll_refines, OwnerEvm.query_refines, OwnerEvm.refines, OwnerEvm.enroll_succeeds, OwnerEvm.query_message_succeeds, OwnerEvm.query_approved_succeeds, OwnerEvm.query_tx_succeeds</code></p>
+            </div>
+          </li>
+          <li id="p-proxy" data-t="Proxy" data-s="addresses">
+            <span class="mk" aria-hidden="true"></span>
+            <div>
+              <h3>The proxy: each owner at its address</h3>
+              <p class="state">Not proved yet</p>
+              <p>Each person's owner is a 45-byte proxy (ERC-1167) that passes every call to AdminOwner's code, which then runs in the proxy's own storage. Its 128-byte creation code first stores the first admin key and that key's verifier; created with CREATE2, the proxy's address follows from them and from AdminOwner's code. The owner's proof starts from a call already running AdminOwner's code, so neither the proxy nor its creation code is covered.</p>
+            </div>
+          </li>
         </ul>
-        <p class="note">In Lean: <code>formal/joint: Joint.tx_valid</code>. With the same premises, every successful call of the owner is a step of the model or a question it counts, in the world the verifiers' bytes define (<code>Joint.refines</code>).</p>
       </div>
-      <div>
-        <ol class="chain" aria-label="For a transaction: from the hash Safe asks about to the slot's key">
-          <li class="node"><b>Safe's hash of the transaction</b><span>what Safe asks the owner about</span></li>
-          <li class="link"><b>signed by a one-time key of the tree</b>the key for the transaction's nonce, by the one-time verifier's specification</li>
-          <li class="node"><b>The Safe's tree for the slot</b><span>its root, height and first nonce, stored by the owner under the slot's setting</span></li>
-          <li class="link"><b>enrolment signed by the slot's key</b>by the key verifier's specification, when the key names it</li>
-          <li class="node"><b>The slot's key</b><span>a device's key, in one of the three slots</span></li>
-        </ol>
-        <p class="note">Signed means here: there is a signature that the specification accepts. That only the key's holder can make one is the scheme's security, which nothing here proves.</p>
-        <p class="note"><b>It assumes</b> that the owner's code and the code at the two verifiers' addresses are the proved bytes, a check outside Lean (below); that the key verifier's address is no precompile (for the one-time verifier's address, Lean proves it); and that the owner's state is one the model reaches. Lean proves that each call is one step of the model, not yet that the calls on a chain add up to such a run. For the theorem to mean that the keys' holders signed, three things must hold that Lean does not prove: keccak256 has no collisions, the specifications are the schemes intended, and the schemes are secure, with each one-time key used once.</p>
-        <p class="note"><b>It leaves out</b> Safe messages beyond their hash: the owner does not bound a message signature's length, and the key verifier's proof covers calls shorter than 2⁶⁴ bytes. It also leaves out liveness: that a correctly signed call succeeds still takes the answers and gas of the contracts it calls as given.</p>
-      </div>
-    </div>
-  </section>
+    </section>
 
-  <section aria-labelledby="h-not">
-    <h2 id="h-not">What green does not mean</h2>
-    <ul class="notlist cols">
-      <li><b>The specifications are ours.</b> They are our own statements in Lean of what the verifiers should compute. Properties of the one-time verifier's are proved; that each is the scheme we intend rests on reading it. For the key verifier there are also tests: its specification agrees with our Rust implementation of leanSphincs-f on every case tried, and the verifier agrees with Nicolas Consigny's verifier for the scheme on every test signature and every altered one tried. The owner's model is ours too: that its rules are the ones we want rests on reading them and the properties proved about them.</li>
-      <li><b>The grey piece is tested, not proved.</b> So are the combined owner and its factory, which the earlier testnet app set up, the two earlier one-time verifiers on Sepolia, of 2,484 and 1,010 bytes, and the earlier key verifier: Nicolas Consigny's, 3,890 bytes, through a 371-byte adapter of ours.</li>
-      <li><b>The owner's proof has limits of its own.</b> It covers the rules from Prague to BPO2, not Amsterdam. A correctly signed call is shown to succeed with an amount of gas that suffices, not the least amount, and nothing is proved about the events it emits. It takes the answers of the contracts it calls as given; the joined proof removes that for transactions, not for Safe messages or for liveness.</li>
-      <li><b>Nothing about security.</b> The proofs are about what the code computes. They say nothing about the security of the signature scheme or of keccak256.</li>
-      <li><b>A model of the EVM.</b> The proofs are about the EVM as Jaune defines it in Lean. That Jaune matches the Ethereum clients is not proved; the gas measured with Foundry's EVM agrees with both proved figures. Nothing is stated about calls with less gas.</li>
-      <li><b>Not audited.</b> The contracts are a research prototype for testnets.</li>
-      <li><b>All eight green would still mean only this:</b> the verifiers compute what our specifications say, and every successful call of the owner is a step of our model or a question it counts, and a correctly signed call succeeds with enough gas, given the answers of the contracts it calls, in a model of the EVM up to BPO2; and when the owner accepts a transaction, the joined proof traces that to the two verifiers' specifications. Still open then: the join for Safe messages and for liveness, calls over time, and Amsterdam. Not the security of the schemes, not Safe's contracts, not the devices or the app, and not an audit.</li>
-    </ul>
-  </section>
+    <div class="breaker breaker--grain" data-v="V-31"></div>
 
-  <section aria-labelledby="h-check">
-    <h2 id="h-check">Check it yourself</h2>
-    <div class="cols">
-      <div>
-        <h3>The code on Sepolia</h3>
-        <p class="note">That the contracts at the three addresses have the proved bytes is a check outside Lean. The command prints three SHA-256s: <code>98a8acfc1e71d80a20ffbbc9560c8f60ae357317f8cce05b7461f764e1d6ae14</code> for the one-time verifier, <code>aaca057ba0a17214f8faea340d36091346f2ab53c902ab5b66ddd767d47e3011</code> for the key verifier, then <code>f903fc9f4843c0b74cdc935bbb7ccfea2af9f35db1a1005afb50a1890ec295cc</code> for AdminOwner.</p>
-        <pre class="wrapcode" id="c1"><code>for a in 0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2 0x065259C4799A415065184B1e4d622517859A2adf 0xa07154557F38ccbd43aB113aEb7A84E355328B11; do curl -s -X POST -H 'content-type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_getCode","params":["'$a'","latest"]}' https://ethereum-sepolia-rpc.publicnode.com | python3 -c "import sys,json,hashlib; print(hashlib.sha256(bytes.fromhex(json.load(sys.stdin)['result'][2:])).hexdigest())"; done</code></pre>
-        <button class="copy" type="button" data-c="c1">Copy command</button> <span class="note" id="m-c1" aria-live="polite"></span>
-        <h3 style="margin-top:1.5rem">The owner's bytes</h3>
-        <p class="note">The proved bytes are <code>formal/owner-evm/AdminOwner.runtime.hex</code> in the repository. In <code>contracts</code>, <code>forge test --match-test test_runtimeIsTheLiftedBytes</code> checks that the contract's source compiles to them.</p>
+    <section class="stratum stratum--sky stratum--grain" aria-labelledby="h-joined">
+      <div class="wrap stack stack--lg">
+        <h2 id="h-joined">How the pieces fit together</h2>
+        <div class="proof-cols">
+          <div class="stack">
+            <p>The owner's proof takes the verifiers' answers as given. A further Lean proof, checked by Lean's kernel, puts the verifiers' proofs in their place. It holds when the owner's code and the code at the two verifiers' addresses are the proved bytes, under the rules of Prague, Osaka, BPO1 and BPO2, and when the owner's state, as read from its storage, is one the model reaches from a first admin key. Then every call of <code>isValidSignature</code> that succeeds, in either of Safe's two forms, changes no account's storage, returns the answer that means valid, and:</p>
+            <ul class="notlist">
+              <li><b>Either the hash asked is some Safe's hash of a transaction, for this chain, and the call carries a one-time signature of it that the one-time verifier's specification accepts.</b> The signature gives the root of that Safe's tree for the slot, with one of the two one-time keys of the transaction's nonce. The tree covers that nonce and has the setting the slot holds.
+                <p>And a signature of that tree's enrolment exists that the key verifier's specification accepts for the slot's key: the tree's root, height and first nonce, for this chain, owner, Safe, slot and setting. This part holds when the slot's key names the proved key verifier (on Sepolia at <code>0x0652…2adf</code>); of a key that names another verifier, nothing is said.</p></li>
+              <li><b>Or the hash asked is some Safe's hash of a message, for this chain.</b> For messages, nothing more is joined yet.</li>
+            </ul>
+            <p class="proof-note">In Lean: <code>formal/joint: Joint.tx_valid</code>. With the same premises, every successful call of the owner is a step of the model or a question it counts, in the world the verifiers' bytes define (<code>Joint.refines</code>).</p>
+          </div>
+          <div class="stack">
+            <ol class="chain" aria-label="For a transaction: from the hash Safe asks about to the slot's key">
+              <li class="node"><b>Safe's hash of the transaction</b><span>what Safe asks the owner about</span></li>
+              <li class="link"><b>signed by a one-time key of the tree</b>the key for the transaction's nonce, by the one-time verifier's specification</li>
+              <li class="node"><b>The Safe's tree for the slot</b><span>its root, height and first nonce, stored by the owner under the slot's setting</span></li>
+              <li class="link"><b>enrolment signed by the slot's key</b>by the key verifier's specification, when the key names it</li>
+              <li class="node"><b>The slot's key</b><span>a device's key, in one of the three slots</span></li>
+            </ol>
+            <p class="proof-note">Signed means here: there is a signature that the specification accepts. That only the key's holder can make one is the scheme's security, which nothing here proves.</p>
+            <p class="proof-note"><b>It assumes</b> that the owner's code and the code at the two verifiers' addresses are the proved bytes, a check outside Lean (below); that the key verifier's address is no precompile (for the one-time verifier's address, Lean proves it); and that the owner's state is one the model reaches. Lean proves that each call is one step of the model, not yet that the calls on a chain add up to such a run. For the theorem to mean that the keys' holders signed, three things must hold that Lean does not prove: keccak256 has no collisions, the specifications are the schemes intended, and the schemes are secure, with each one-time key used once.</p>
+            <p class="proof-note"><b>It leaves out</b> Safe messages beyond their hash: the owner does not bound a message signature's length, and the key verifier's proof covers calls shorter than 2⁶⁴ bytes. It also leaves out liveness: that a correctly signed call succeeds still takes the answers and gas of the contracts it calls as given.</p>
+          </div>
+        </div>
       </div>
-      <div>
-        <h3>The proof</h3>
-        <p class="note">One command runs all of these checks: every Lean project in the repository's <a href="https://github.com/winterlock-eth/winterlock/tree/main/formal">formal</a> folder builds, each main theorem uses no axiom beyond Lean's three standard ones, the contracts compile to the proved bytes, and the code at the three Sepolia addresses is those bytes. It needs elan (Lean's installer), Foundry's <code>forge</code>, Python 3 and, for the last check, a connection to a public Sepolia node; from scratch it takes about 20 minutes. What rests on reading, the statements, the specifications and the models, no command checks. GitHub runs it on every change to the main branch: <a href="https://github.com/winterlock-eth/winterlock/actions/workflows/check-proofs.yml">the runs</a>.</p>
-        <pre id="c2"><code>git clone https://github.com/winterlock-eth/winterlock
+    </section>
+
+    <section class="stratum stratum--snow" aria-labelledby="h-green">
+      <div class="wrap stack stack--lg">
+        <h2 id="h-green">What the proved pieces say</h2>
+
+        <div class="proof-group">
+          <h3>The one-time verifier</h3>
+          <div class="proof-cols">
+            <div class="stack">
+              <p>For the 1,013-byte version of the one-time verifier (parameter set D6 only; on Sepolia at <code>0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2</code>, not on mainnet), a Lean proof, checked by Lean's kernel, shows for the EVM as the Jaune model defines it:</p>
+              <ul class="notlist">
+                <li><b>Every call that returns, returns the value the verifier's Lean specification gives,</b> and passed all of the verifier's input checks.</li>
+                <li><b>Under the rules from Shanghai on, every call that passes the input checks and has enough gas runs to the end</b> and uses exactly 49,843 gas plus 261 per level of the Merkle path inside the verifier.</li>
+              </ul>
+              <p class="proof-note">The verifier computes a root; the owner contract compares it with the stored one. Given enough gas, a call returns a root for any input that passes the checks, valid signature or not.</p>
+            </div>
+            <div class="gas-block">
+              <p>The gas inside the verifier, for L levels of Merkle path:</p>
+              <p class="gas">49,843 + 261·L</p>
+              <p>It does not depend on the message, the key, or whether the digest hits the target sum. So the verifier's part of an estimate made with a dummy signature is exact for a real one with the same path length. The rest of the transaction is not covered.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="proof-group">
+          <h3>The key verifier</h3>
+          <div class="proof-cols">
+            <div class="stack">
+              <p>For the 1,284-byte key verifier, LeanSphincsFVerifier (on Sepolia at <code>0x065259C4799A415065184B1e4d622517859A2adf</code>, not on mainnet), a Lean proof, checked by Lean's kernel, shows for the EVM as the Jaune model defines it:</p>
+              <ul class="notlist">
+                <li><b>No call succeeds unless the verifier's Lean specification of leanSphincs-f accepts it,</b> and every call that succeeds returns 1.</li>
+                <li><b>Under the rules from Shanghai on, every call the specification accepts, with no ETH sent and enough gas, succeeds</b> and uses exactly 96,703 gas inside the verifier.</li>
+              </ul>
+              <p class="proof-note">A call carries a key, a 32-byte message and a signature, and the owner's calls send no ETH. So, given enough gas, the verifier accepts a signature exactly when the specification does. Which signatures the owner then counts is the owner's part, below; its proof takes the verifiers' answers as given.</p>
+            </div>
+            <div class="gas-block">
+              <p>The gas inside the key verifier, for every valid signature:</p>
+              <p class="gas">96,703</p>
+              <p>It is the same for every key, message and valid signature: the digits of a valid signature's codeword always add up to 122, so its 64 hash chains always take 70 steps in all. Calls with invalid signatures are not covered.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="proof-group">
+          <h3>The owner</h3>
+          <div class="proof-cols">
+            <div class="stack">
+              <p>For the 2,767-byte owner contract AdminOwner (on Sepolia at <code>0xa07154557F38ccbd43aB113aEb7A84E355328B11</code>, not on mainnet), a Lean proof, checked by Lean's kernel, shows for the EVM as the Jaune model defines it, under the rules of Prague, Osaka, BPO1 and BPO2:</p>
+              <ul class="notlist">
+                <li><b>Every call of <code>setSlot</code>, <code>update</code> or <code>enroll</code> that succeeds is one step of our Lean model of the owner:</b> the owner's state, as read from its storage, goes from the state before to the state the model's step gives.</li>
+                <li><b>Every call of <code>isValidSignature</code> that succeeds, in either of Safe's two forms, changes no account's storage, and returns the answer that means valid only for a hash the model counts:</b> some Safe's hash, for this chain, of a transaction the model counts as signed for that Safe, or of a message it counts as signed for that Safe or as approved by it.</li>
+                <li><b>A call of any other function fails.</b></li>
+                <li><b>No message the owner hashes for its keys reads as another.</b> For every message of four kinds that the owner's code hashes for its keys (a slot change, an update, a tree's enrolment, a Safe message), two different messages give different bytes to hash. So the same digest for two different such messages would be a keccak256 collision. This is why the model can treat a signed message as its fields. One pair is left out on purpose: giving a slot the zero key would encode like emptying it; the contract reads the zero key as empty and never hashes the first. Hashes of other contracts' messages, such as Safe's own, are not covered.</li>
+                <li><b>A call the model accepts succeeds:</b> sent with no ETH and enough gas, a correctly signed call of <code>setSlot</code>, <code>update</code>, <code>enroll</code> or <code>isValidSignature</code> ends without error, and every run of it ends the same way. Enough gas is a fixed part between 35,000 and 205,000, plus what copying the signatures costs, plus the gas each contract it calls uses and 1/63 of that.</li>
+              </ul>
+              <p class="proof-note">One assumption. The model is told which signatures verify. The proof assumes it accepts at least every signature that a verifier contract accepts: for the admin key and a device's key the verifier that the key names, for a one-time key the one-time verifier at <code>0xE267…e6d2</code>, when it returns the tree's root. And it treats a message as approved whenever the Safe's own record says so. The proof does not look inside the verifiers; for transactions, <a href="#h-joined">the joined proof</a> puts the verifiers' proofs in place of this assumption. For a correctly signed call to succeed, the proof also assumes that each contract it calls answers as expected (the verifier with 1, or with the tree's root; the Safe with its record) and uses a known amount of gas.</p>
+            </div>
+            <div class="stack">
+              <p>The model's eight proved properties are about such steps and about what counts. Among them:</p>
+              <ul class="notlist">
+                <li>Only the admin key changes keys. Each of its operations is signed for one number, and the counter rises by exactly one with each and never falls, so an operation applies at most once on a chain.</li>
+                <li>A transaction counts only with a one-time key of a tree enrolled under the setting its slot holds now, and that key belongs to the transaction's nonce.</li>
+                <li>A device that leaves a slot doesn't come back under the same setting, and a reset ends every device.</li>
+              </ul>
+              <p class="proof-note">The theorem is about one call. That the model's properties hold for the contract's storage over time is a step outside Lean. It needs the proxy, which is not proved, to start each owner as the model does and to pass every call to these bytes; the assumption at every call; and that nothing else changes this storage.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="stratum stratum--snow" aria-labelledby="h-not">
+      <div class="wrap stack stack--lg">
+        <h2 id="h-not">What proved does not mean</h2>
+        <ul class="notlist proof-cols">
+          <li><b>The specifications are ours.</b> They are our own statements in Lean of what the verifiers should compute. Properties of the one-time verifier's are proved; that each is the scheme we intend rests on reading it. For the key verifier there are also tests: its specification agrees with our Rust implementation of leanSphincs-f on every case tried, and the verifier agrees with Nicolas Consigny's verifier for the scheme on every test signature and every altered one tried. The owner's model is ours too: that its rules are the ones we want rests on reading them and the properties proved about them.</li>
+          <li><b>The unproved piece is tested, not proved.</b> So are the combined owner and its factory, which the earlier testnet app set up, the two earlier one-time verifiers on Sepolia, of 2,484 and 1,010 bytes, and the earlier key verifier: Nicolas Consigny's, 3,890 bytes, through a 371-byte adapter of ours.</li>
+          <li><b>The owner's proof has limits of its own.</b> It covers the rules from Prague to BPO2, not Amsterdam. A correctly signed call is shown to succeed with an amount of gas that suffices, not the least amount, and nothing is proved about the events it emits. It takes the answers of the contracts it calls as given; the joined proof removes that for transactions, not for Safe messages or for liveness.</li>
+          <li><b>Nothing about security.</b> The proofs are about what the code computes. They say nothing about the security of the signature scheme or of keccak256.</li>
+          <li><b>A model of the EVM.</b> The proofs are about the EVM as Jaune defines it in Lean. That Jaune matches the Ethereum clients is not proved; the gas measured with Foundry's EVM agrees with both proved figures. Nothing is stated about calls with less gas.</li>
+          <li><b>Not audited.</b> The contracts are a research prototype for testnets.</li>
+          <li><b>All eight proved would still mean only this:</b> the verifiers compute what our specifications say, and every successful call of the owner is a step of our model or a question it counts, and a correctly signed call succeeds with enough gas, given the answers of the contracts it calls, in a model of the EVM up to BPO2; and when the owner accepts a transaction, the joined proof traces that to the two verifiers' specifications. Still open then: the join for Safe messages and for liveness, calls over time, and Amsterdam. Not the security of the schemes, not Safe's contracts, not the devices or the app, and not an audit.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="stratum stratum--dusk stratum--grain" aria-labelledby="h-check">
+      <div class="wrap stack stack--lg">
+        <h2 id="h-check">Check it yourself</h2>
+        <div class="proof-cols">
+          <div class="stack">
+            <div class="stack stack--sm">
+              <h3>The code on Sepolia</h3>
+              <p class="proof-note">That the contracts at the three addresses have the proved bytes is a check outside Lean. The command prints three SHA-256s: <code>98a8acfc1e71d80a20ffbbc9560c8f60ae357317f8cce05b7461f764e1d6ae14</code> for the one-time verifier, <code>aaca057ba0a17214f8faea340d36091346f2ab53c902ab5b66ddd767d47e3011</code> for the key verifier, then <code>f903fc9f4843c0b74cdc935bbb7ccfea2af9f35db1a1005afb50a1890ec295cc</code> for AdminOwner.</p>
+              <pre class="proof-cmd wrapcode" id="c1"><code>for a in 0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2 0x065259C4799A415065184B1e4d622517859A2adf 0xa07154557F38ccbd43aB113aEb7A84E355328B11; do curl -s -X POST -H 'content-type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_getCode","params":["'$a'","latest"]}' https://ethereum-sepolia-rpc.publicnode.com | python3 -c "import sys,json,hashlib; print(hashlib.sha256(bytes.fromhex(json.load(sys.stdin)['result'][2:])).hexdigest())"; done</code></pre>
+              <div class="cluster">
+                <button class="btn btn--secondary copy" type="button" data-c="c1">Copy command</button>
+                <span class="t-small t-muted" id="m-c1" aria-live="polite"></span>
+              </div>
+            </div>
+            <div class="stack stack--sm proof-subhead">
+              <h3>The owner's bytes</h3>
+              <p class="proof-note">The proved bytes are <code>formal/owner-evm/AdminOwner.runtime.hex</code> in the repository. In <code>contracts</code>, <code>forge test --match-test test_runtimeIsTheLiftedBytes</code> checks that the contract's source compiles to them.</p>
+            </div>
+          </div>
+          <div class="stack stack--sm">
+            <h3>The proof</h3>
+            <p class="proof-note">One command runs all of these checks: every Lean project in the repository's <a href="https://github.com/winterlock-eth/winterlock/tree/main/formal">formal</a> folder builds, each main theorem uses no axiom beyond Lean's three standard ones, the contracts compile to the proved bytes, and the code at the three Sepolia addresses is those bytes. It needs elan (Lean's installer), Foundry's <code>forge</code>, Python 3 and, for the last check, a connection to a public Sepolia node; from scratch it takes about 20 minutes. What rests on reading, the statements, the specifications and the models, no command checks. GitHub runs it on every change to the main branch: <a href="https://github.com/winterlock-eth/winterlock/actions/workflows/check-proofs.yml">the runs</a>.</p>
+            <pre class="proof-cmd" id="c2"><code>git clone https://github.com/winterlock-eth/winterlock
 cd winterlock
 SHARE_LAKE_PACKAGES=1 ./check-proofs.py</code></pre>
-        <button class="copy" type="button" data-c="c2">Copy commands</button> <span class="note" id="m-c2" aria-live="polite"></span>
-        <p class="note">This page's proofs are in the folders <code>wots</code> and <code>wots-evm</code> for the one-time verifier, <code>lsf</code> and <code>lsf-evm</code> for the key verifier, <code>owner</code> for the owner's model, <code>owner-evm</code> for its bytecode, and <code>joint</code> for their join. In each, the script runs <code>lake build</code>, then <code>lake env lean test/axioms.lean</code>, which prints the axioms of each main theorem. Lean builds one file at a time; the bytecode proofs need up to about 7 GiB of memory.</p>
-        <p class="note">Each security claim, with the theorem, test or check behind it and what it leaves out, is on the <a href="https://github.com/winterlock-eth/winterlock/blob/main/docs/claims.md">claims page</a>.</p>
+            <div class="cluster">
+              <button class="btn btn--secondary copy" type="button" data-c="c2">Copy commands</button>
+              <span class="t-small t-muted" id="m-c2" aria-live="polite"></span>
+            </div>
+            <p class="proof-note">This page's proofs are in the folders <code>wots</code> and <code>wots-evm</code> for the one-time verifier, <code>lsf</code> and <code>lsf-evm</code> for the key verifier, <code>owner</code> for the owner's model, <code>owner-evm</code> for its bytecode, and <code>joint</code> for their join. In each, the script runs <code>lake build</code>, then <code>lake env lean test/axioms.lean</code>, which prints the axioms of each main theorem. Lean builds one file at a time; the bytecode proofs need up to about 7 GiB of memory.</p>
+            <p class="proof-note">Each security claim, with the theorem, test or check behind it and what it leaves out, is on the <a href="https://github.com/winterlock-eth/winterlock/blob/main/docs/claims.md">claims page</a>.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="stratum stratum--snow" aria-labelledby="h-made">
+      <div class="wrap stack">
+        <h2 id="h-made">How it was made</h2>
+        <div class="stack stack--sm made">
+          <p>The three proved pieces of the one-time verifier took one day, 7 December 2026. A smaller verifier for parameter set D6 was written for the proof, and then changed so that every loop step costs the same gas, which is what makes the exact figure possible. In our measurements it is also cheaper than both earlier versions: at 3 levels about 1,450 gas less than the first D6 version and about 2,300 less than the 2,484-byte one.</p>
+          <p>The key verifier's piece took the next day, 8 December 2026. Here too a new verifier was written for the proof: 1,284 bytes, against 3,890 for the earlier one and its 371-byte adapter, and written to keep the proof simple. The price is gas: in our measurements it uses about 48,500 more per signature, about twice as much as the earlier one.</p>
+          <p>The owner's three pieces were done the same day, 8 December 2026. The rules came first, as a model in Lean with its properties proved: one admin key that only manages keys, three device slots, one counter for the admin key's operations, and no delay or recovery key. Then the contract, AdminOwner, written for the proof: one block of assembly without loops, storage at numbered keys, and STATICCALL as its only call. It is 2,767 bytes and a 45-byte proxy for each person, where the combined owner has 8,747 bytes and a factory.</p>
+          <p>On 9 December 2026 the owner's proof gained its second direction, that a correctly signed call succeeds with enough gas, given the answers of the contracts it calls, and the verifiers' proofs were joined to it for transactions. The join needed one general result about the EVM model: that a contract's answer to a call is a run of the called contract's code. Since that day, every change to the main branch reruns all of the checks above.</p>
+          <p>The proof was written by Claude, an AI model by Anthropic. Lean's kernel checked every step, so the proofs need no trust in the writer. What still needs a human reader is short: the statements, the specifications, the owner's model, and the EVM model's definition. It builds on <a href="https://github.com/skbaek/jaune">Jaune</a>, an EVM model in Lean, and <a href="https://github.com/skbaek/blanc">Blanc</a>, which lifts bytecode into Lean, both by skbaek.</p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="page-end stratum--dusk" data-v="V-17"></div>
+
+  <footer class="stratum stratum--conifer stratum--grain site-footer">
+    <div class="wrap">
+      <div class="site-footer__grid">
+        <div class="stack stack--sm">
+          <a class="brand" href="../">
+            <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+              <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/>
+              <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/>
+            </svg>
+            <span>Winterlock</span>
+          </a>
+          <p class="t-small t-muted">Research prototype: unaudited, on Sepolia only.</p>
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
+          <a href="../board/">Board firmware</a>
+          <a href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Telegram</a>
+          <a href="https://github.com/winterlock-eth/winterlock/blob/main/SECURITY.md" rel="noopener noreferrer">Security policy</a>
+          <a href="https://pq.ethereum.org" rel="noopener noreferrer">Source: Ethereum PQ roadmap</a>
+        </nav>
+      </div>
+      <div class="site-footer__base">
+        <p class="t-small t-muted">Winterlock is an independent community initiative and is not affiliated with Safe or the Safe Ecosystem Foundation. This page loads nothing from other servers: no trackers, no external fonts or scripts.</p>
       </div>
     </div>
-  </section>
+  </footer>
 
-  <section aria-labelledby="h-made" class="made">
-    <h2 id="h-made">How it was made</h2>
-    <p>The three green pieces of the one-time verifier took one day, 7 December 2026. A smaller verifier for parameter set D6 was written for the proof, and then changed so that every loop step costs the same gas, which is what makes the exact figure possible. In our measurements it is also cheaper than both earlier versions: at 3 levels about 1,450 gas less than the first D6 version and about 2,300 less than the 2,484-byte one.</p>
-    <p>The key verifier's piece took the next day, 8 December 2026. Here too a new verifier was written for the proof: 1,284 bytes, against 3,890 for the earlier one and its 371-byte adapter, and written to keep the proof simple. The price is gas: in our measurements it uses about 48,500 more per signature, about twice as much as the earlier one.</p>
-    <p>The owner's three pieces were done the same day, 8 December 2026. The rules came first, as a model in Lean with its properties proved: one admin key that only manages keys, three device slots, one counter for the admin key's operations, and no delay or recovery key. Then the contract, AdminOwner, written for the proof: one block of assembly without loops, storage at numbered keys, and STATICCALL as its only call. It is 2,767 bytes and a 45-byte proxy for each person, where the combined owner has 8,747 bytes and a factory.</p>
-    <p>On 9 December 2026 the owner's proof gained its second direction, that a correctly signed call succeeds with enough gas, given the answers of the contracts it calls, and the verifiers' proofs were joined to it for transactions. The join needed one general result about the EVM model: that a contract's answer to a call is a run of the called contract's code. Since that day, every change to the main branch reruns all of the checks above.</p>
-    <p>The proof was written by Claude, an AI model by Anthropic. Lean's kernel checked every step, so the proofs need no trust in the writer. What still needs a human reader is short: the statements, the specifications, the owner's model, and the EVM model's definition. It builds on <a href="https://github.com/skbaek/jaune">Jaune</a>, an EVM model in Lean, and <a href="https://github.com/skbaek/blanc">Blanc</a>, which lifts bytecode into Lean, both by skbaek.</p>
-  </section>
-</main>
-
-<footer>
-  <div class="wrap">
-    <p>Winterlock is an independent community initiative and is not affiliated with Safe or the Safe Ecosystem Foundation. This page loads nothing from other servers: no trackers, no external fonts or scripts.</p>
-    <div class="links">
-      <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">Source</a>
-      <a href="https://pq.ethereum.org" rel="noopener noreferrer">Ethereum PQ roadmap</a>
-    </div>
-  </div>
-</footer>
-
-<script>
-{
-  const pieces = [
-    { id: "spec", t: "Specification", s: "5 properties", h: "The specification of the one-time verifier, and five properties of it", ok: true,
-      body: "Our specification in Lean of what the one-time verifier computes: WOTS+ chains with a target sum, a leaf, and a Merkle path. A specification can't be proved; these five properties of it are.\n\nWhen two digests both hit the target sum and their digits differ, each has a digit below the other's on some chain. So making one's signature from the other's needs a value earlier on a chain, which hashing further does not give. Equal digits mean equal digests, in the bytes the verifier keeps. With a target sum, as D6 has, every digest takes the same number of chain steps, whether it hits the sum or not. Different positions in the chains get different tweaks, and the values a verification uses fit the tweak's fields.\n\nThese are properties of the encoding. None is a security proof.",
-      thm: "formal/wots: Wots/Spec.lean; Wots/Properties.lean: no_domination, trunc_eq_of_codeword_eq, steps_constant, tweak_injective, fields_fit" },
-    { id: "answer", t: "One-time verifier", s: "matches its specification", h: "One-time verifier: it returns what the specification gives", ok: true,
-      body: "For the 1,013 bytes on Sepolia: every call that returns passed all of the verifier's input checks, and returns the value the specification gives for that input.",
-      thm: "WotsEvm.checks, WotsEvm.returns" },
-    { id: "gas", t: "One-time verifier", s: "exact gas", h: "One-time verifier: it finishes, at an exact gas cost", ok: true,
-      body: "Under the rules from Shanghai on, every call that passes the input checks and has enough gas runs to the end and uses exactly 49,843 gas plus 261 per Merkle level inside the verifier.",
-      thm: "WotsEvm.succeeds" },
-    { id: "keys", t: "Key verifier", s: "leanSphincs-f", h: "The key verifier (leanSphincs-f)", ok: true,
-      body: "The admin key and the device keys are keys of leanSphincs-f, a hash-based scheme of the SPHINCS family. It is not EIP-8141's leanSPHINCS, which has other parameters. Their signatures are checked by LeanSphincsFVerifier, 1,284 bytes, written for the proof.\n\nNo call succeeds unless our Lean specification of leanSphincs-f accepts it, and every call that succeeds returns 1. Under the rules from Shanghai on, every call the specification accepts, with no ETH sent and enough gas, succeeds and uses exactly 96,703 gas inside the verifier.",
-      thm: "formal/lsf: LeanSphincsF/Spec.lean; LsfEvm.returns, LsfEvm.succeeds" },
-    { id: "model", t: "Owner", s: "rules, 8 properties", h: "The owner's rules, and eight properties of them", ok: true,
-      body: "Our model in Lean of the owner: an admin key from the 12 recovery words that only manages keys, three device slots, one counter that numbers the admin key's operations, and for each Safe, trees of one-time keys that a device's key enrols. A model can't be proved; these properties of it are.\n\nOnly the admin key changes keys. Each of its operations is signed for one number, and the counter rises by exactly one with each and never falls, so an operation applies at most once on a chain. A transaction counts only with a one-time key of a tree enrolled under the setting its slot holds now, and that key belongs to the transaction's nonce; a message only with the slot's key for that setting, or when the Safe has approved it. A device that leaves a slot doesn't come back under the same setting, and a reset ends every device. An enrolment is the only call a device's key signs, and it leaves every key and the counter as they were. The admin key's operations replay, in the same order and with the same signatures, on another chain where the owner has the same address and started with the same keys.\n\nThese are properties of the rules. None is a security proof.",
-      thm: "formal/owner: Owner/Model.lean; Owner/Props.lean (eight properties; tx_counts and message_counts are one): keys_change_only_by_admin, counter_admin, Steps.counter_le, tx_counts, message_counts, left_setting_never_returns, reset_ends_devices, enrol_keeps_keys, key_index_inj, replay" },
-    { id: "admin", t: "Owner bytecode", s: "admin key", h: "The owner's bytecode: the admin key's operations", ok: true,
-      body: "On AdminOwner's 2,767 bytes, every call that fills or empties a device slot (setSlot), or replaces the admin key or empties every slot (update), and succeeds is one step of the model: the owner's state, as read from its storage, goes from the state before to the state the step gives. In the model, such a step needs the admin key's signature for the counter's next number, and an update to a new key needs that key's signature too.\n\nWith no ETH sent and enough gas, a correctly signed call of either succeeds. Both directions are under the rules from Prague to BPO2, and take the verifiers' answers as given.",
-      thm: "formal/owner-evm: OwnerEvm.setSlot_refines, OwnerEvm.update_refines, OwnerEvm.setSlot_succeeds, OwnerEvm.update_succeeds, OwnerEvm.encode_inj, OwnerEvm.digest_collision" },
-    { id: "devices", t: "Owner bytecode", s: "trees, signatures", h: "The owner's bytecode: trees and Safe's questions", ok: true,
-      body: "On the same bytes, every call that enrols a tree of one-time keys (enroll) and succeeds is one step of the model. Every call of isValidSignature that succeeds, in either of Safe's two forms, changes no account's storage and returns the answer that means valid, and the model counts the hash asked about in one of three ways: as a transaction signed with a one-time key for its nonce, as a message signed with a slot's key, or as a message that Safe has approved. The hash is Safe's own hash of that transaction or message, for this chain and the Safe the model counts it for. Who asks is not part of the statement. A call of any other function fails.\n\nWith no ETH sent and enough gas, a correctly signed call of either succeeds, in each of the three ways a question counts. Both directions are under the rules from Prague to BPO2, and take the answers of the contracts called as given. For transactions, the joined proof (How the pieces fit together, below) puts the verifiers' proofs in place of those answers in the first direction.",
-      thm: "formal/owner-evm: OwnerEvm.enroll_refines, OwnerEvm.query_refines, OwnerEvm.refines, OwnerEvm.enroll_succeeds, OwnerEvm.query_message_succeeds, OwnerEvm.query_approved_succeeds, OwnerEvm.query_tx_succeeds" },
-    { id: "proxy", t: "Proxy", s: "addresses", h: "The proxy: each owner at its address", ok: false,
-      body: "Each person's owner is a 45-byte proxy (ERC-1167) that passes every call to AdminOwner's code, which then runs in the proxy's own storage. Its 128-byte creation code first stores the first admin key and that key's verifier; created with CREATE2, the proxy's address follows from them and from AdminOwner's code. The owner's proof starts from a call already running AdminOwner's code, so neither the proxy nor its creation code is covered." }
-  ];
-  const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-
-  document.getElementById("list").innerHTML = pieces.map(p => `
-    <li id="p-${p.id}" class="${p.ok ? "ok" : ""}">
-      <span class="mk" aria-hidden="true"></span>
-      <div>
-        <h3>${esc(p.h)}</h3>
-        <p class="state">${p.ok ? "Proved" : "Not proved yet"}</p>
-        ${p.body.split("\n\n").map(x => `<p>${esc(x)}</p>`).join("")}
-        ${p.thm ? `<p class="thm">In Lean: <code>${esc(p.thm)}</code></p>` : ""}
-      </div>
-    </li>`).join("");
-
-  const svg = document.getElementById("puzzle");
-  const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  const green = pieces.filter(p => p.ok).length;
-  let lit = reduce ? green : 0;
-  const sign = (a, b) => ((a * 5 + b * 3) % 2 === 0 ? 1 : -1);
-
-  // One tab or slot in the middle of an edge, sized by k (the piece's shorter side), not by the edge's length,
-  // so it never reaches the labels; symmetric, so both pieces trace the same curve.
-  const edge = (ax, ay, bx, by, nx, ny, k) => {
-    const L = Math.hypot(bx - ax, by - ay), ex = (bx - ax) / L, ey = (by - ay) / L;
-    const mx = (ax + bx) / 2, my = (ay + by) / 2;
-    const pt = (t, o) => `${(mx + ex * (t - 0.5) * k + nx * o * k).toFixed(1)} ${(my + ey * (t - 0.5) * k + ny * o * k).toFixed(1)}`;
-    return `L${pt(0.37, 0)}C${pt(0.43, 0.02)} ${pt(0.33, 0.2)} ${pt(0.5, 0.21)}C${pt(0.67, 0.2)} ${pt(0.57, 0.02)} ${pt(0.63, 0)}L${bx.toFixed(1)} ${by.toFixed(1)}`;
-  };
-
-  const draw = () => {
-    const W = svg.clientWidth;
-    if (!W) return;
-    const cols = W < 560 ? 2 : 4, rows = pieces.length / cols;
-    const cw = W / cols, ch = cols === 4 ? 150 : 130, k = Math.min(cw, ch) * (cols === 4 ? 1 : 0.8);
-    const H = ch * rows;
-    svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
-    svg.style.height = H + "px";
-    const fs = cols === 4 ? (cw < 200 ? 14 : 16) : 14;
-    svg.innerHTML = pieces.map((p, i) => {
-      const r = Math.floor(i / cols), c = i % cols;
-      const x0 = c * cw, y0 = r * ch, x1 = x0 + cw, y1 = y0 + ch;
-      let d = `M${x0} ${y0}`;
-      d += r === 0 ? `L${x1} ${y0}` : edge(x0, y0, x1, y0, 0, sign(r - 1, c), k);
-      d += c === cols - 1 ? `L${x1} ${y1}` : edge(x1, y0, x1, y1, sign(r, c + 7), 0, k);
-      d += r === rows - 1 ? `L${x0} ${y1}` : edge(x1, y1, x0, y1, 0, sign(r, c), k);
-      d += c === 0 ? `L${x0} ${y0}` : edge(x0, y1, x0, y0, sign(r, c + 6), 0, k);
-      const cx = x0 + cw / 2, cy = y0 + ch / 2;
-      const g = p.ok ? pieces.slice(0, i + 1).filter(q => q.ok).length : 0;
-      return `<a href="#p-${p.id}" data-g="${g}" class="piece ${g && g <= lit ? "lit" : "todo"}" aria-label="${esc(p.h + (p.ok ? ", proved" : ", not proved yet"))}">
-        <path d="${d}Z"/>
-        <text class="t" x="${cx}" y="${cy - fs * 0.9}" text-anchor="middle" font-size="${fs}">${esc(p.t)}</text>
-        <text x="${cx}" y="${cy + fs * 0.35}" text-anchor="middle" font-size="${fs - 1}">${esc(p.s)}</text>
-        <text class="st" x="${cx}" y="${cy + fs * 1.7}" text-anchor="middle" font-size="${fs - 2}">${p.ok ? "proved" : "not yet"}</text>
-      </a>`;
-    }).join("");
-    for (const t of svg.querySelectorAll("text")) {
-      const w = t.getComputedTextLength(), room = cw - 28;
-      if (w > room) t.setAttribute("font-size", (parseFloat(t.getAttribute("font-size")) * room / w).toFixed(1));
-    }
-  };
-  if (document.fonts) document.fonts.ready.then(draw);
-  const ro = new ResizeObserver(draw);
-  ro.observe(document.getElementById("board"));
-
-  if (!reduce) {
-    const step = () => {
-      if (lit >= green) return;
-      lit += 1;
-      const el = svg.querySelector(`[data-g="${lit}"]`);
-      if (el) { el.classList.remove("todo"); el.classList.add("lit"); }
-      setTimeout(step, 650);
-    };
-    setTimeout(step, 500);
-  }
-
-  for (const b of document.querySelectorAll(".copy")) {
-    b.addEventListener("click", async () => {
-      const id = b.dataset.c, msg = document.getElementById("m-" + id);
-      try {
-        await navigator.clipboard.writeText(document.getElementById(id).textContent);
-        msg.textContent = "Copied";
-      } catch (e) {
-        msg.textContent = "Copy did not work here; select the text instead";
-      }
-    });
-  }
-}
-</script>
+  <script src="../design/visuals/kit.js"></script>
+  <script src="../design/visuals/snowfield.js"></script>
+  <script src="../design/visuals/mountain.js"></script>
+  <script src="proof.js"></script>
 </body>
 </html>
