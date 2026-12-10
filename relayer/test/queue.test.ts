@@ -7,15 +7,15 @@
 
 import type { AddressInfo } from 'node:net'
 import type { Server } from 'node:http'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { type Address, type Hex, encodeFunctionData, getAddress, toHex, zeroAddress } from 'viem'
+import { type Address, type Hex, type PublicClient, createPublicClient, encodeFunctionData, getAddress, http as httpTransport, padHex, toHex, zeroAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ERC20_ABI, type SafeTx, contractSignature, pack, safeTx } from '../../app/src/lib/safe.ts'
 import { DirectWriter, Service, ServiceError } from '../../app/src/lib/service.ts'
-import { safeTxHash } from '../src/chain.ts'
+import { MAX_OWNERS, localSafeTxHash, safeTxHash } from '../src/chain.ts'
 import { type Config, DEFAULT_LIMITS, DEFAULT_SETUP, MAINNET_RULES } from '../src/config.ts'
 import { Refused } from '../src/errors.ts'
 import { handIn } from '../src/handin.ts'
@@ -75,7 +75,7 @@ beforeAll(async () => {
     limits: { ...DEFAULT_LIMITS, quotesPerIp: 1000, quotesPerSafe: 1000, handInsPerIp: 1000, handInsPerSafe: 1000, queueWritesPerIp: 1000, queueWritesPerSafe: 1000, readsPerIp: 1000 },
     setup: DEFAULT_SETUP,
     chains: new Map([
-      [chainId, { id: chainId, name: 'local', rpcUrl: chain.url, usdc: chain.contracts.token, ethUsd: { fixed: 1_443_00000000n }, simulator: chain.contracts.simulator, gasRules: MAINNET_RULES, pollMs: 50 }],
+      [chainId, { id: chainId, name: 'local', rpcUrl: chain.url, usdc: chain.contracts.token, ethUsd: { fixed: 1_443_00000000n }, simulator: chain.contracts.simulator, gasRules: MAINNET_RULES, pollMs: 50, safes: chain.safes }],
     ]),
   }
   r = relayer(config)
@@ -296,6 +296,111 @@ describe('hand-ins', () => {
   })
 })
 
+describe('limits before work (the denial-of-service review)', () => {
+  let safe: Address
+  /** A server on `r`'s store and chain with other limits, and the queue's base URL there. */
+  async function serve(limits: Partial<Config['limits']>, client?: PublicClient): Promise<{ url: string; close: () => void }> {
+    const other: Relayer = { ...r, config: { ...r.config, limits: { ...r.config.limits, ...limits } }, chains: client ? new Map([[chainId, { ...r.chains.get(chainId)!, client }]]) : r.chains }
+    const h = server(other, () => {})
+    await new Promise<void>((ok) => h.listen(0, '127.0.0.1', ok))
+    return { url: `http://127.0.0.1:${(h.address() as AddressInfo).port}/queue/${chainId}/api`, close: () => h.close() }
+  }
+  /** A proposal of `tx` for `at`, signed by the ordinary key, as the app's client sends it. */
+  const body = async (at: Address, tx: SafeTx, hash = localSafeTxHash(chainId, at, tx)) =>
+    JSON.stringify({ ...p.safeTxJson(tx), data: tx.data === '0x' ? null : tx.data, nonce: Number(tx.nonce), contractTransactionHash: hash, sender: eoa.address, signature: await eoa.sign({ hash }) })
+  const post = (url: string, at: Address, b: string) => fetch(`${url}/v2/safes/${at}/multisig-transactions/`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: b })
+
+  beforeAll(async () => {
+    safe = await chain.safe([a.owner, eoa.address], 1)
+  })
+
+  it('serves only Safe’s own proxy and singleton', async () => {
+    const tx = safeTx({ to: RECIPIENT, nonce: 0n })
+    // the singleton's code at an address of its own: it answers as a Safe, but isn't a proxy
+    const look = getAddress(`0x${'5a'.repeat(20)}`)
+    const code = await chain.client.getCode({ address: chain.contracts.singleton })
+    await chain.client.request({ method: 'anvil_setCode' as never, params: [look, code] as never })
+    expect((await post(base, look, await body(look, tx))).status).toBe(404)
+    // a real proxy whose singleton is something else
+    const moved = await chain.safe([a.owner, eoa.address], 1)
+    await chain.client.request({ method: 'anvil_setStorageAt' as never, params: [moved, '0x0', padHex(chain.contracts.token, { size: 32 })] as never })
+    expect((await post(base, moved, await body(moved, tx))).status).toBe(404)
+    // more owners than the relayer reads
+    const many = Array.from({ length: MAX_OWNERS }, (_, i) => getAddress(padHex(toHex(i + 0x100), { size: 20 })))
+    const crowd = await chain.safe([a.owner, ...many], 1)
+    const res = await post(base, crowd, await body(crowd, tx))
+    expect(res.status).toBe(422)
+    expect((await res.json()).error).toMatch(/at most 32 owners/)
+    // and the hash is checked before the chain is asked
+    expect((await post(base, safe, await body(safe, tx, `0x${'44'.repeat(32)}`))).status).toBe(422)
+  })
+
+  it('splits a hand-in no further than the Safe has owners, and caps its size', async () => {
+    const part = `${'11'.repeat(64)}1b`
+    expect(splitBlob(`0x${part.repeat(2_000)}`, 2)).toHaveLength(2)
+    const tx = safeTx({ to: RECIPIENT, nonce: 0n })
+    const huge = `0x${part.repeat(Math.ceil((2 * DEFAULT_LIMITS.queueSignatureBytes) / 65) + 1)}`
+    const e = await handIn(r, { chainId, safe, safeTx: p.safeTxJson(tx), signatures: huge }).catch((x) => x)
+    expect(e).toBeInstanceOf(Refused)
+    expect(e.status).toBe(413)
+  })
+
+  it('counts a Safe’s write limit only for writes it takes', async () => {
+    const s = await serve({ queueWritesPerSafe: 1 })
+    try {
+      // anyone's refused writes naming the Safe don't use it up
+      for (let i = 0; i < 3; i++) expect((await post(s.url, safe, await body(safe, safeTx({ to: RECIPIENT, nonce: 0n }), `0x${'55'.repeat(32)}`))).status).toBe(422)
+      expect((await post(s.url, safe, await body(safe, safeTx({ to: RECIPIENT, nonce: 0n, value: 1n })))).status).toBe(201)
+      expect((await post(s.url, safe, await body(safe, safeTx({ to: RECIPIENT, nonce: 0n, value: 2n })))).status).toBe(429)
+    } finally {
+      s.close()
+    }
+  })
+
+  it('keeps a Safe’s pending transactions under queueBytesPerSafe', async () => {
+    const s = await serve({ queueBytesPerSafe: r.store.queueBytesFrom(chainId, safe, 0n) + 300 })
+    try {
+      const res = await post(s.url, safe, await body(safe, safeTx({ to: RECIPIENT, nonce: 1n, data: `0x${'ab'.repeat(300)}` })))
+      expect(res.status).toBe(409)
+      expect((await post(s.url, safe, await body(safe, safeTx({ to: RECIPIENT, nonce: 1n, data: `0x${'ab'.repeat(100)}` })))).status).toBe(201)
+    } finally {
+      s.close()
+    }
+  })
+
+  it('puts a ceiling on Safes it hasn’t served, and lets served ones pass', async () => {
+    const s = await serve({ unknownSafesPerMinute: 1 })
+    const tx = safeTx({ to: RECIPIENT, nonce: 0n })
+    try {
+      const one = getAddress(`0x${'61'.repeat(20)}`)
+      const two = getAddress(`0x${'62'.repeat(20)}`)
+      expect((await post(s.url, one, await body(one, tx))).status).toBe(404)
+      const busy = await post(s.url, two, await body(two, tx))
+      expect(busy.status).toBe(503)
+      expect(busy.headers.get('retry-after')).toBe('60')
+      // a Safe whose transaction this relayer sent
+      const id = `0x${'66'.repeat(32)}` as Hex
+      r.store.put({ id, chain: chainId, safe, tx, signatures: '0x', currency: 'USDC', status: 'included', reason: '', fromBlock: 0n, debt: 0n, debtSetups: [] })
+      expect(r.store.knowsSafe(chainId, safe)).toBe(true)
+      expect((await post(s.url, safe, await body(safe, safeTx({ to: RECIPIENT, nonce: 2n })))).status).toBe(201)
+    } finally {
+      s.close()
+    }
+  })
+
+  it('answers 503 with Retry-After when its node fails', async () => {
+    const dead = createPublicClient({ transport: httpTransport('http://127.0.0.1:9', { retryCount: 0, timeout: 2_000 }) }) as PublicClient
+    const s = await serve({}, dead)
+    try {
+      const res = await post(s.url, safe, await body(safe, safeTx({ to: RECIPIENT, nonce: 3n })))
+      expect(res.status).toBe(503)
+      expect(res.headers.get('retry-after')).toBe('30')
+    } finally {
+      s.close()
+    }
+  })
+})
+
 describe('the database', () => {
   it('is on disk when a write is answered, and keeps what it took', () => {
     const dir = mkdtempSync(join(tmpdir(), 'queue-'))
@@ -303,6 +408,8 @@ describe('the database', () => {
       const path = join(dir, 'relayer.sqlite')
       const s1 = new Store(path)
       expect((s1.db.prepare('PRAGMA synchronous').get() as { synchronous: number }).synchronous).toBe(2)
+      expect((s1.db.prepare('PRAGMA q.synchronous').get() as { synchronous: number }).synchronous).toBe(2)
+      expect(existsSync(join(dir, 'relayer-queue.sqlite'))).toBe(true)
       const tx = safeTx({ to: RECIPIENT, nonce: 3n })
       const hash = `0x${'ab'.repeat(32)}` as Hex
       const safe = getAddress(`0x${'12'.repeat(20)}`)
@@ -313,8 +420,34 @@ describe('the database', () => {
       const s2 = new Store(path)
       expect(s2.queueTx(hash)).toMatchObject({ threshold: 2, proposer: eoa.address, safe })
       expect(s2.queueSigs(hash).map((s) => s.type)).toEqual(['EOA', 'ETH_SIGN'])
-      expect(s2.queueOf(1, safe).map((t) => toHex(t.tx.nonce))).toEqual(['0x3'])
+      expect(s2.queuePage(1, safe, { from: 0, to: 100, desc: false, limit: 10, offset: 0 }).rows.map((x) => toHex(x.tx.tx.nonce))).toEqual(['0x3'])
+      expect(s2.queueBytesFrom(1, safe, 3n)).toBe(2 * 65)
+      expect(s2.queueBytesFrom(1, safe, 4n)).toBe(0)
       s2.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  it('refuses writes once the queue’s file is full, and keeps the relayer’s own records apart', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'queue-'))
+    try {
+      const s = new Store(join(dir, 'relayer.sqlite'), 128 * 1024)
+      const safe = getAddress(`0x${'12'.repeat(20)}`)
+      let refused: unknown
+      for (let i = 0; i < 100 && !refused; i++) {
+        const tx = safeTx({ to: RECIPIENT, nonce: BigInt(i), data: `0x${'cd'.repeat(8_000)}` })
+        try {
+          s.queuePut({ hash: toHex(i + 1, { size: 32 }), chain: 1, safe, tx, threshold: 1 }, [])
+        } catch (e) {
+          refused = e
+        }
+      }
+      expect(refused).toBeInstanceOf(Refused)
+      expect((refused as Refused).status).toBe(507)
+      // the relayer's own tables are in the other file, with room
+      s.put({ id: `0x${'77'.repeat(32)}`, chain: 1, safe, tx: safeTx({ to: RECIPIENT, nonce: 0n }), signatures: '0x', currency: 'USDC', status: 'waiting', reason: '', fromBlock: 0n, debt: 0n, debtSetups: [] })
+      s.close()
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }

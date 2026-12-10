@@ -98,7 +98,7 @@ export async function setup(r: Relayer, body: unknown, now = Date.now()): Promis
     if (r.store.setupsOfSafeInFlight(c.id, safe) > 0) throw new Refused('another setup creates this Safe: wait until it is included', 409)
     s = { address: getAddress(safe), nonce: 0n }
   } else {
-    const read = await readSafe(client, safe)
+    const read = await readSafe(client, safe, chain.config.safes)
     if (!read) throw new Refused(`${safe} is not a Safe on ${c.name}${creation ? '' : ': to have the relayer create it, give its parameters (safeCreation)'}`)
     if (!read.owners.some((o) => isAddressEqual(o.address, owner))) throw new Refused(`the Safe doesn’t list ${owner} as an owner yet: its owners add it first`)
     s = read

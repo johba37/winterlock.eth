@@ -4,7 +4,7 @@
 // whatever else the answer is, each signature that counts is in the queue's list.
 
 import type { Hex } from 'viem'
-import { readSafe, revertReason, explain, checkSignatures, gasPrice, pinned, queueable, safeTxHash, simulateExec, ethUsd } from './chain.ts'
+import { readSafe, revertReason, explain, checkSignatures, gasPrice, localSafeTxHash, nodeFailed, pinned, queueable, simulateExec, ethUsd } from './chain.ts'
 import { Refused } from './errors.ts'
 import * as p from './parse.ts'
 import { inWindow, keepHandIn } from './queue.ts'
@@ -23,12 +23,16 @@ export async function handIn(r: Relayer, body: unknown): Promise<Record> {
   const signatures = p.hex(b.signatures, 'signatures')
   if (signatures.length < 2 + 2 * 65) throw new Refused('signatures must hold at least one signature')
 
-  const s = await readSafe(client, safe)
+  const s = await readSafe(client, safe, c.safes)
   if (!s) throw new Refused(`${safe} is not a Safe on ${c.name}`)
   if (!s.owners.some((o) => o.ours)) throw new Refused('none of the Safe’s owners is a Winterlock owner: this relayer serves only Safes with one')
   if (!queueable(s.version)) throw new Refused(`this relayer serves Safe v1.3.0 to v1.5.0, not v${s.version}`)
+  // a signature per owner at most, each no larger than the queue takes one
+  const most = s.owners.length * r.config.limits.queueSignatureBytes
+  if ((signatures.length - 2) / 2 > most) throw new Refused(`signatures have at most ${most} bytes for this Safe here`, 413)
 
-  const id = (await safeTxHash(client, safe, tx)).toLowerCase() as Hex
+  // readSafe found Safe's own code, so its hash is the one computed here
+  const id = localSafeTxHash(c.id, s.address, tx).toLowerCase() as Hex
   const known = r.store.get(id)
   if (known && known.status !== 'refused') return known
 
@@ -60,6 +64,7 @@ export async function handIn(r: Relayer, body: unknown): Promise<Record> {
     try {
       success = await simulateExec(client, safe, tx, signatures, r.sender.address, price)
     } catch (e) {
+      if (nodeFailed(e)) throw e
       throw new Refused(`it would fail: ${explain(revertReason(e))}`)
     }
     if (!success) throw new Refused('its call fails at the latest block: sent now, the Safe would pay and use up the nonce for nothing')
@@ -68,6 +73,7 @@ export async function handIn(r: Relayer, body: unknown): Promise<Record> {
     try {
       await checkSignatures(client, s, tx, id, signatures, r.sender.address)
     } catch (e) {
+      if (nodeFailed(e)) throw e
       throw new Refused(`its signatures don’t hold: ${explain(revertReason(e))}`)
     }
   }

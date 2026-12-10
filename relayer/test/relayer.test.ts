@@ -66,7 +66,7 @@ beforeAll(async () => {
     limits: { ...DEFAULT_LIMITS, quotesPerSafe: 1000, quotesPerIp: 1000, handInsPerIp: 1000, handInsPerSafe: 1000 },
     setup: DEFAULT_SETUP,
     chains: new Map([
-      [chainId, { id: chainId, name: 'local', rpcUrl: chain.url, usdc: chain.contracts.token, ethUsd: { fixed: ETH_USD }, simulator: chain.contracts.simulator, gasRules: MAINNET_RULES, pollMs: 50 }],
+      [chainId, { id: chainId, name: 'local', rpcUrl: chain.url, usdc: chain.contracts.token, ethUsd: { fixed: ETH_USD }, simulator: chain.contracts.simulator, gasRules: MAINNET_RULES, pollMs: 50, safes: chain.safes }],
     ]),
   }
   r = relayer(config)

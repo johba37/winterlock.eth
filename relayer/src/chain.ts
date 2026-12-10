@@ -5,24 +5,33 @@ import {
   type Address,
   BaseError,
   ContractFunctionRevertedError,
+  concat,
+  isAddress,
+  pad,
+  HttpRequestError,
+  LimitExceededRpcError,
+  ResourceUnavailableRpcError,
+  TimeoutError,
   type Hex,
   type PublicClient,
   createPublicClient,
   custom,
   decodeErrorResult,
+  decodeFunctionResult,
   encodeFunctionData,
   getAddress,
+  hashTypedData,
   http,
   keccak256,
   parseAbi,
-  toBytes,
   toHex,
 } from 'viem'
 import { decodeSimulation, type SignerKind } from '../../app/src/lib/refund-gas.ts'
 import { isAdminOwnerCode } from './admin-owner.ts'
 import { ERC20_ABI, SAFE_ABI, type SafeTx, execCalldata } from '../../app/src/lib/safe.ts'
+import { PROXY_CODE_HASHES, SINGLETONS } from '../../exposure/src/lib/known.ts'
 import type { ChainConfig } from './config.ts'
-import { Unavailable } from './errors.ts'
+import { Refused, Unavailable } from './errors.ts'
 
 /** The reads whose block a pinned view fixes, and where their block parameter sits. */
 const BLOCK_PARAM: { [method: string]: number } = { eth_call: 1, eth_estimateGas: 1, eth_getCode: 1, eth_getStorageAt: 2, eth_getBalance: 1, eth_getTransactionCount: 1 }
@@ -83,8 +92,47 @@ const SAFE_EXTRA_ABI = parseAbi([
 const SIMULATE_ABI = parseAbi(['function simulate(address to, uint256 value, bytes data, uint8 operation) returns (uint256 estimate, bool success, bytes returnData)'])
 const FEED_ABI = parseAbi(['function latestRoundData() view returns (uint80 roundId, int256 answer, uint256 startedAt, uint256 updatedAt, uint80 answeredInRound)'])
 
-/** SafeL2's event with the whole transaction (v1.3.0 to v1.5.0): its topic is in the singleton's code. */
-const L2_TOPIC = keccak256(toBytes('SafeMultiSigTransaction(address,uint256,bytes,uint8,uint256,uint256,uint256,address,address,bytes,bytes)')).slice(2)
+/** The Safes the relayer serves: a proxy whose runtime code has one of these hashes (keccak256),
+ * whose slot 0 holds one of these singletons. */
+export interface SafeCode {
+  singletons: readonly { address: Address; version: string; l2: boolean }[]
+  proxies: Readonly<{ [codeHash: string]: string }>
+}
+
+const SERVED = /^1\.[345]\./
+/** Safe's official proxies and singletons, v1.3.0 to v1.5.0 (exposure/src/lib/known.ts, from
+ * safe-global/safe-deployments). */
+export const OFFICIAL_SAFES: SafeCode = {
+  singletons: SINGLETONS.filter((x) => SERVED.test(x.version)),
+  proxies: Object.fromEntries(Object.entries(PROXY_CODE_HASHES).filter(([, v]) => SERVED.test(v))),
+}
+
+/**
+ * The SafeCode of a chain's own Safe release (a local test chain): its singleton, and the runtime
+ * code of the proxies its factory creates, as an eth_call that creates one returns it. Nothing is
+ * written to the chain.
+ */
+export async function releaseCode(client: PublicClient, factory: Address, singleton: Address, version = '1.4.1', l2 = true): Promise<SafeCode> {
+  const creation = await client.readContract({ address: factory, abi: parseAbi(['function proxyCreationCode() pure returns (bytes)']), functionName: 'proxyCreationCode' })
+  const { data: runtime } = await client.call({ data: concat([creation, pad(singleton)]) })
+  if (!runtime || runtime === '0x') throw new Error('the factory’s proxy code created nothing')
+  return { singletons: [{ address: getAddress(singleton), version, l2 }], proxies: { [keccak256(runtime)]: version } }
+}
+
+/** A SafeCode from JSON (RELAYER_SAFES_<chain id>), checked. */
+export function parseSafeCode(json: string): SafeCode {
+  const v = JSON.parse(json) as SafeCode
+  const ok =
+    Array.isArray(v?.singletons) &&
+    v.singletons.every((x) => isAddress(x?.address) && typeof x.version === 'string' && typeof x.l2 === 'boolean') &&
+    typeof v.proxies === 'object' &&
+    Object.entries(v.proxies).every(([h, ver]) => /^0x[0-9a-f]{64}$/.test(h) && typeof ver === 'string')
+  if (!ok) throw new Error('not a Safe code list: {"singletons":[{"address","version","l2"}],"proxies":{"0x<code hash>":"<version>"}}')
+  return { singletons: v.singletons.map((x) => ({ ...x, address: getAddress(x.address) })), proxies: v.proxies }
+}
+
+/** The most owners of a Safe the relayer serves: it reads each owner's code. */
+export const MAX_OWNERS = 32
 
 export interface Owner {
   address: Address
@@ -102,15 +150,22 @@ export interface SafeState {
   l2: boolean
 }
 
-/** A Safe's version, nonce, threshold and owners, and whether its singleton is SafeL2. Null if
- * `safe` isn't a Safe. */
-export async function readSafe(client: PublicClient, safe: Address): Promise<SafeState | null> {
-  const code = await client.getCode({ address: safe })
-  if (!code || code === '0x') return null
-  let version: string, nonce: bigint, threshold: bigint, owners: readonly Address[]
+/**
+ * A Safe's version, nonce, threshold and owners, and whether its singleton is SafeL2. Null if `safe`
+ * isn't a Safe the relayer serves: a proxy with one of `code`'s runtime codes whose singleton is one
+ * of `code`'s. Both are read and compared before anything else, so what the rest reads is Safe's
+ * own code. Refuses a Safe of more than MAX_OWNERS owners before reading any owner.
+ */
+export async function readSafe(client: PublicClient, safe: Address, code: SafeCode = OFFICIAL_SAFES): Promise<SafeState | null> {
+  const [proxy, slot0] = await Promise.all([client.getCode({ address: safe }), client.getStorageAt({ address: safe, slot: '0x0' })])
+  if (!proxy || proxy === '0x' || !code.proxies[keccak256(proxy)]) return null
+  if (!slot0 || !/^0x0{24}[0-9a-fA-F]{40}$/.test(slot0)) return null
+  const at = `0x${slot0.slice(-40)}`.toLowerCase()
+  const singleton = code.singletons.find((x) => x.address.toLowerCase() === at)
+  if (!singleton) return null
+  let nonce: bigint, threshold: bigint, owners: readonly Address[]
   try {
-    ;[version, nonce, threshold, owners] = await Promise.all([
-      client.readContract({ address: safe, abi: SAFE_ABI, functionName: 'VERSION' }),
+    ;[nonce, threshold, owners] = await Promise.all([
       client.readContract({ address: safe, abi: SAFE_ABI, functionName: 'nonce' }),
       client.readContract({ address: safe, abi: SAFE_ABI, functionName: 'getThreshold' }),
       client.readContract({ address: safe, abi: SAFE_ABI, functionName: 'getOwners' }),
@@ -118,8 +173,30 @@ export async function readSafe(client: PublicClient, safe: Address): Promise<Saf
   } catch {
     return null
   }
-  const [kinds, l2] = await Promise.all([Promise.all(owners.map((o) => ownerOf(client, o))), isL2(client, safe)])
-  return { address: getAddress(safe), version, nonce, threshold: Number(threshold), owners: kinds, l2 }
+  if (owners.length > MAX_OWNERS) throw new Refused(`this relayer serves Safes of at most ${MAX_OWNERS} owners; this one has ${owners.length}`, 422)
+  const kinds = await Promise.all(owners.map((o) => ownerOf(client, o)))
+  return { address: getAddress(safe), version: singleton.version, nonce, threshold: Number(threshold), owners: kinds, l2: singleton.l2 }
+}
+
+const SAFE_TX_TYPES = {
+  SafeTx: [
+    { name: 'to', type: 'address' },
+    { name: 'value', type: 'uint256' },
+    { name: 'data', type: 'bytes' },
+    { name: 'operation', type: 'uint8' },
+    { name: 'safeTxGas', type: 'uint256' },
+    { name: 'baseGas', type: 'uint256' },
+    { name: 'gasPrice', type: 'uint256' },
+    { name: 'gasToken', type: 'address' },
+    { name: 'refundReceiver', type: 'address' },
+    { name: 'nonce', type: 'uint256' },
+  ],
+} as const
+
+/** The SafeTx hash as Safe v1.3.0 to v1.5.0 computes it (EIP-712, domain chain id and Safe), here,
+ * without asking the chain. */
+export function localSafeTxHash(chainId: number, safe: Address, t: SafeTx): Hex {
+  return hashTypedData({ domain: { chainId, verifyingContract: safe }, types: SAFE_TX_TYPES, primaryType: 'SafeTx', message: t })
 }
 
 async function ownerOf(client: PublicClient, address: Address): Promise<Owner> {
@@ -128,13 +205,6 @@ async function ownerOf(client: PublicClient, address: Address): Promise<Owner> {
   // an owner contract that isn't ours is counted as an AdminOwner's (refund-gas.ts)
   const ours = isAdminOwnerCode(code)
   return { address, kind: ours ? 'admin' : 'contract', ours }
-}
-
-async function isL2(client: PublicClient, safe: Address): Promise<boolean> {
-  const slot0 = await client.getStorageAt({ address: safe, slot: '0x0' })
-  if (!slot0) return false
-  const code = await client.getCode({ address: getAddress(`0x${slot0.slice(-40)}`) })
-  return !!code && code.toLowerCase().includes(L2_TOPIC)
 }
 
 /** The inner call's gas as the Safe measures it, through the Safe's simulateAndRevert and Safe's
@@ -231,22 +301,38 @@ export async function safeTxHash(client: PublicClient, safe: Address, t: SafeTx)
   })
 }
 
+/** A view call with a gas limit (readContract takes none): its return data, or the node's revert. */
+async function view(client: PublicClient, to: Address, data: Hex, gas: bigint, account?: Address): Promise<Hex> {
+  const r = await client.call({ to, data, gas, ...(account ? { account } : {}) })
+  return r.data ?? '0x'
+}
+
+/** Whether `e` is the node's failure (unreachable, slow, over its limits), not an answer from the
+ * chain such as a revert: the relayer answers it 503, to be asked again. */
+export function nodeFailed(e: unknown): boolean {
+  if (e instanceof Unavailable) return true
+  if (!(e instanceof BaseError)) return false
+  return !!e.walk((x) => x instanceof HttpRequestError || x instanceof TimeoutError || x instanceof LimitExceededRpcError || x instanceof ResourceUnavailableRpcError)
+}
+
+/** Safe's encodeTransactionData for v1.3.0 and v1.4.1: what their checks pass an owner contract. */
+async function transactionData(client: PublicClient, s: SafeState, t: SafeTx): Promise<Hex> {
+  const args = [t.to, t.value, t.data, t.operation, t.safeTxGas, t.baseGas, t.gasPrice, t.gasToken, t.refundReceiver, t.nonce] as const
+  const out = await view(client, s.address, encodeFunctionData({ abi: SAFE_EXTRA_ABI, functionName: 'encodeTransactionData', args }), CHECK_GAS)
+  return decodeFunctionResult({ abi: SAFE_EXTRA_ABI, functionName: 'encodeTransactionData', data: out })
+}
+
 /**
  * Checks the signatures of a transaction at a later nonce than the Safe's: Safe's own
- * checkSignatures for that nonce's hash. Throws the Safe's reason.
+ * checkSignatures for that nonce's hash, with at most a transaction's gas. Throws the Safe's reason.
  */
 export async function checkSignatures(client: PublicClient, s: SafeState, t: SafeTx, hash: Hex, signatures: Hex, executor: Address): Promise<void> {
   if (s.version.startsWith('1.5')) {
-    await client.readContract({ address: s.address, abi: SAFE_EXTRA_ABI, functionName: 'checkSignatures', args: [executor, hash, signatures] })
+    await view(client, s.address, encodeFunctionData({ abi: SAFE_EXTRA_ABI, functionName: 'checkSignatures', args: [executor, hash, signatures] }), MAX_TX_GAS)
     return
   }
-  const data = await client.readContract({
-    address: s.address,
-    abi: SAFE_EXTRA_ABI,
-    functionName: 'encodeTransactionData',
-    args: [t.to, t.value, t.data, t.operation, t.safeTxGas, t.baseGas, t.gasPrice, t.gasToken, t.refundReceiver, t.nonce],
-  })
-  await client.readContract({ address: s.address, abi: SAFE_EXTRA_ABI, functionName: 'checkSignatures', args: [hash, data, signatures] })
+  const data = await transactionData(client, s, t)
+  await view(client, s.address, encodeFunctionData({ abi: SAFE_EXTRA_ABI, functionName: 'checkSignatures', args: [hash, data, signatures] }), MAX_TX_GAS)
 }
 
 /** Whether the Safe's version has the checks the queue uses (queue.ts): v1.3.0 to v1.5.0. */
@@ -254,24 +340,22 @@ export const queueable = (version: string) => /^1\.[345]\./.test(version)
 
 /**
  * Checks one signature, standalone, as the Safe checks each at execution: Safe's own
- * checkNSignatures for one signature of `hash`. So its signer is an owner now; an owner contract is
- * asked through isValidSignature in the form the Safe's version uses; an ordinary key is
- * recovered, in the eth_sign form too; an approved hash must be approved on chain. Throws the
- * Safe's reason.
+ * checkNSignatures for one signature of `hash`, with CHECK_GAS. So its signer is an owner now; an
+ * owner contract is asked through isValidSignature in the form the Safe's version uses; an approved
+ * hash must be approved on chain. Throws the Safe's reason.
  */
 export async function checkOne(client: PublicClient, s: SafeState, t: SafeTx, hash: Hex, signature: Hex, executor: Address): Promise<void> {
   if (s.version.startsWith('1.5')) {
-    await client.readContract({ account: executor, address: s.address, abi: SAFE_EXTRA_ABI, functionName: 'checkNSignatures', args: [executor, hash, signature, 1n] })
+    await view(client, s.address, encodeFunctionData({ abi: SAFE_EXTRA_ABI, functionName: 'checkNSignatures', args: [executor, hash, signature, 1n] }), CHECK_GAS, executor)
     return
   }
-  const data = await client.readContract({
-    address: s.address,
-    abi: SAFE_EXTRA_ABI,
-    functionName: 'encodeTransactionData',
-    args: [t.to, t.value, t.data, t.operation, t.safeTxGas, t.baseGas, t.gasPrice, t.gasToken, t.refundReceiver, t.nonce],
-  })
-  await client.readContract({ account: executor, address: s.address, abi: SAFE_EXTRA_ABI, functionName: 'checkNSignatures', args: [hash, data, signature, 1n] })
+  const data = await transactionData(client, s, t)
+  await view(client, s.address, encodeFunctionData({ abi: SAFE_EXTRA_ABI, functionName: 'checkNSignatures', args: [hash, data, signature, 1n] }), CHECK_GAS, executor)
 }
+
+/** The gas for one signature's check: an owner contract of the Safe may be anyone's, and burn what
+ * it is given. Far above what Winterlock's owners use. */
+export const CHECK_GAS = 2_000_000n
 
 /** The most gas an execTransaction simulation may use (EIP-7825's cap for one transaction). */
 export const MAX_TX_GAS = 16_777_216n

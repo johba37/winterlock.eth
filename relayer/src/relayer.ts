@@ -10,7 +10,11 @@ import { Store } from './store.ts'
 
 export interface Chain {
   config: ChainConfig
+  /** for requests */
   client: PublicClient
+  /** for the senders: the same node unless the chain has a second RPC URL (sendRpcUrl), which
+   * requests can't use up */
+  sendClient: PublicClient
 }
 
 export interface Relayer {
@@ -22,8 +26,11 @@ export interface Relayer {
 
 export function relayer(config: Config, clients?: Map<number, PublicClient>): Relayer {
   const chains = new Map<number, Chain>()
-  for (const [id, c] of config.chains) chains.set(id, { config: c, client: clients?.get(id) ?? clientFor(c) })
-  return { config, store: new Store(config.db), chains, sender: privateKeyToAccount(config.senderKey) }
+  for (const [id, c] of config.chains) {
+    const client = clients?.get(id) ?? clientFor(c)
+    chains.set(id, { config: c, client, sendClient: c.sendRpcUrl && !clients?.get(id) ? clientFor({ ...c, rpcUrl: c.sendRpcUrl }) : client })
+  }
+  return { config, store: new Store(config.db, config.queueMaxBytes), chains, sender: privateKeyToAccount(config.senderKey) }
 }
 
 export function chainOf(r: Relayer, id: number): Chain {

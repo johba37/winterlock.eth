@@ -9,7 +9,7 @@
 import { type Address, decodeFunctionData, isAddressEqual, zeroAddress } from 'viem'
 import { GAS, baseGasFor } from '../../app/src/lib/refund-gas.ts'
 import { ERC20_ABI, type SafeTx, batchCalls, formatUnits } from '../../app/src/lib/safe.ts'
-import { type SafeState, ethUsd, gasPrice, pinned, readSafe, safeTxHash, simulateInner, tokenBalance } from './chain.ts'
+import { type SafeState, ethUsd, gasPrice, localSafeTxHash, pinned, readSafe, simulateInner, tokenBalance } from './chain.ts'
 import type { GasRules } from './config.ts'
 import { Refused } from './errors.ts'
 import * as p from './parse.ts'
@@ -108,7 +108,7 @@ export async function quote(r: Relayer, body: unknown): Promise<Quote> {
     named = b.signers.map((x, i) => p.address(x, `signers[${i}]`))
   }
 
-  const s = await readSafe(client, safe)
+  const s = await readSafe(client, safe, chain.config.safes)
   if (!s) throw new Refused(`${safe} is not a Safe on ${c.name}`)
   if (!s.owners.some((o) => o.ours)) throw new Refused('none of the Safe’s owners is a Winterlock owner: this relayer serves only Safes with one')
   const nonce = p.uint(b.nonce, 'nonce', s.nonce)
@@ -168,7 +168,7 @@ export async function quote(r: Relayer, body: unknown): Promise<Quote> {
     chainId: c.id,
     safe: s.address,
     safeTx: p.safeTxJson(chosen.tx),
-    safeTxHash: await safeTxHash(client, safe, chosen.tx),
+    safeTxHash: localSafeTxHash(c.id, s.address, chosen.tx),
     currency: chosen.currency,
     token: chosen.currency === 'USDC' ? c.usdc : null,
     decimals,

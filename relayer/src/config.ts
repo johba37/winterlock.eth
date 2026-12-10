@@ -2,6 +2,7 @@
 // environment (relayer.env.example names every variable); the tests build them directly.
 
 import { type Address, type Hex, getAddress, isAddress, isHex } from 'viem'
+import { type SafeCode, parseSafeCode } from './chain.ts'
 import type { Pricing } from './terms.ts'
 
 /**
@@ -49,6 +50,11 @@ export interface ChainConfig {
   /** a first balance for a member's Safe, with its first setup (a test network; grant.ts): `usdc` in
    * millionths, at most `perDay` a day */
   grant?: { usdc: bigint; perDay: number }
+  /** the Safes served: Safe's official proxies and singletons of v1.3.0 to v1.5.0 unless given (a
+   * local chain's own deployment) */
+  safes?: SafeCode
+  /** a second RPC URL for the sender alone, so that requests can't use up the sender's (unset: rpcUrl) */
+  sendRpcUrl?: string
 }
 
 export interface Limits {
@@ -73,7 +79,7 @@ export interface Limits {
   /** transactions a Safe's queue holds at one nonce */
   queuePerNonce: number
   /** how far past the Safe's nonce the queue takes a transaction: with `queuePerNonce`, at most
-   * 80 pending, under the page of 100 that the app's client reads */
+   * 85 pending (17 nonces of 5), under the page of 100 that the app's client reads */
   queueAhead: number
   /** a signature's size in bytes, in its standalone form */
   queueSignatureBytes: number
@@ -81,6 +87,12 @@ export interface Limits {
   queueSigsPerOwner: number
   /** a transaction's data in bytes */
   queueDataBytes: number
+  /** the bytes (data and signatures) of a Safe's pending transactions in the queue */
+  queueBytesPerSafe: number
+  /** requests per minute, all clients together, that name a Safe this relayer hasn't served yet
+   * (quotes, hand-ins, queue writes): each is read from the chain, so many clients at once can't
+   * use up the node. Safes it has served aren't counted. */
+  unknownSafesPerMinute: number
 }
 
 /**
@@ -109,8 +121,10 @@ export interface Config {
   /** where clients reach the relayer (https://…), for the queue's links to its next pages; unset:
    * from the request's Host header */
   publicUrl?: string
-  /** the SQLite file; ':memory:' for tests */
+  /** the SQLite file; ':memory:' for tests. The queue's is next to it (store.ts, queuePath). */
   db: string
+  /** the most the queue's file holds, in bytes (store.ts, QUEUE_MAX_BYTES unless set) */
+  queueMaxBytes?: number
   /** the sending account's private key: it pays the gas, holds a little ETH and nothing else */
   senderKey: Hex
   /** the refund receiver: an ordinary account, since Safe v1.4.1 pays a refund in ETH with 2,300 gas */
@@ -164,6 +178,8 @@ export const DEFAULT_LIMITS: Limits = {
   queueSignatureBytes: 8_192,
   queueSigsPerOwner: 4,
   queueDataBytes: 65_536,
+  queueBytesPerSafe: 1_048_576,
+  unknownSafesPerMinute: 300,
 }
 
 export const DEFAULT_SETUP: SetupTerms = { perDay: 20, perSafePerDay: 3, renewWithin: 32, minSafeBalance: 10n ** 15n, maxGas: 3_000_000n, maxOperations: 4 }
@@ -173,6 +189,13 @@ export function parseUsd(s: string): bigint {
   const m = /^(\d+)(?:\.(\d{1,6}))?$/.exec(s.trim())
   if (!m) throw new Error(`not an amount in dollars: ${s}`)
   return BigInt(m[1]) * 1_000_000n + BigInt((m[2] ?? '').padEnd(6, '0'))
+}
+
+function queueMaxBytes(v: string | undefined): number | undefined {
+  if (!v) return undefined
+  const n = Number(v)
+  if (!Number.isSafeInteger(n) || n < 1_048_576) throw new Error('RELAYER_QUEUE_MAX_BYTES must be a whole number of bytes, at least 1048576')
+  return n
 }
 
 function need(env: NodeJS.ProcessEnv, name: string): string {
@@ -195,7 +218,11 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): Config {
     if ((freeSetups || grantUsdc) && !c.testnet) throw new Error(`${c.name} isn’t a test network: setups there aren’t free, and the relayer gives no first balance`)
     const grant = grantUsdc ? { usdc: parseUsd(grantUsdc), perDay: Number(env[`RELAYER_GRANTS_PER_DAY_${c.id}`] ?? 20) } : undefined
     if (grant && (grant.usdc <= 0n || !(grant.perDay > 0))) throw new Error(`RELAYER_GRANT_USDC_${c.id} and RELAYER_GRANTS_PER_DAY_${c.id} must be more than zero`)
-    chains.set(c.id, { ...c, rpcUrl, freeSetups, grant })
+    const sendRpcUrl = env[`RELAYER_SEND_RPC_${c.id}`] || undefined
+    // a local test chain's own Safe release, in place of Safe's official ones
+    const safesJson = env[`RELAYER_SAFES_${c.id}`]
+    const safes = safesJson ? parseSafeCode(safesJson) : undefined
+    chains.set(c.id, { ...c, rpcUrl, sendRpcUrl, freeSetups, grant, ...(safes ? { safes } : {}) })
   }
   if (!chains.size) throw new Error(`no chain: set RELAYER_RPC_<chain id> for one of ${KNOWN_CHAINS.map((c) => c.id).join(', ')}`)
   return {
@@ -203,6 +230,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): Config {
     port: Number(env.RELAYER_PORT ?? 8547),
     publicUrl: env.RELAYER_PUBLIC_URL || undefined,
     db: env.RELAYER_DB ?? 'data/relayer.sqlite',
+    queueMaxBytes: queueMaxBytes(env.RELAYER_QUEUE_MAX_BYTES),
     senderKey: senderKey as Hex,
     feeAccount: getAddress(feeAccount),
     pricing: {

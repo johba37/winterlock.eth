@@ -118,35 +118,39 @@ A queue of proposals and confirmations per chain and Safe, in the shapes of Safe
 
 The app's stale-log check relies on this list holding every signature of a key tree that isn't executed (issue #47). So:
 
-- **A signature is taken only when it counts.** The Safe recomputes the hash from the fields, which must give `contractTransactionHash`. Then the Safe's own `checkNSignatures` checks the one signature, as at execution:
+- **A signature is taken only when it counts.** The relayer computes the hash from the fields as the Safe does (EIP-712, for a Safe of Safe's own code), and it must give `contractTransactionHash`. Then the one signature is checked as at execution:
   - its signer is an owner now;
-  - an owner contract answers `isValidSignature` in the form the Safe's version uses;
-  - an ordinary key is recovered, also in the `eth_sign` form (v 31 or 32);
-  - an approved hash (v 1) must be approved on chain.
+  - an ordinary key is recovered by the relayer, also in the `eth_sign` form (v 31 or 32), as the Safe recovers it;
+  - an owner contract's signature goes to the Safe's own `checkNSignatures`, where the owner answers `isValidSignature` in the form the Safe's version uses, with at most 2,000,000 gas;
+  - an approved hash (v 1) goes there too, and must be approved on chain.
 
   A proposal's signature must be its sender's. A signature is standalone: 65 bytes, or a contract signature with its data at offset 65.
 - **Every signature is kept.** An owner may have several for one transaction: each device of a Winterlock owner signs with keys of its own, and the list shows them all (`confirmations`, in the order they came, the same owner perhaps more than once). Safe's service keeps an owner's first only.
-- **A write is answered only once it is on disk:** one SQLite transaction with `synchronous = FULL`. The same signature again is taken without an error. Nothing kept is ever dropped, and reads come from the database, with no cache.
+- **A write is answered only once it is on disk:** one SQLite transaction with `synchronous = FULL`. The same signature again is taken without an error. Nothing kept is ever dropped, and reads come from the database, with no cache. The queue has a database file of its own next to the relayer's (`relayer.sqlite` → `relayer-queue.sqlite`), of at most `RELAYER_QUEUE_MAX_BYTES` (512 MB unless set): a full one answers 507 and takes nothing new, and the relayer's own records keep their room.
 - **Hand-ins are in the list too.** A transaction handed in (`POST /transactions`) puts each of its signatures that counts into the queue as soon as the Safe and the nonce check out, before anything else about it is checked. So even a hand-in refused for its refund leaves its signatures in the list. Its `proposer` is null.
 - **Executed** means this relayer saw it included: sent by itself, or by someone else while it waited. Then `transactionHash` and `isSuccessful` are set, and `signatures` is the blob it was sent with, when this relayer sent it. The queue doesn't watch the chain beyond that: an execution it didn't wait for shows as not executed, and the app's own scan of the chain finds it.
-- **The Safes it serves:** v1.3.0 to v1.5.0 with a Winterlock owner, as for hand-ins (whose Safe must now be of these versions too).
+- **The Safes it serves:** Safe's official proxy (its runtime code) whose singleton is one of Safe's official ones of v1.3.0 to v1.5.0 (`exposure/src/lib/known.ts`), with at most 32 owners and a Winterlock owner. The same holds for quotes, hand-ins and setups. Both are read and compared before anything else is read, so a contract that only answers like a Safe is refused at once. A local test chain names its own release instead (`RELAYER_SAFES_<chain id>`).
 - **Nonces:** not used yet, and at most `queueAhead` past the Safe's. A hand-in further ahead is refused too.
 - **Public data only,** readable by anyone, as at Safe's service.
 
 Hand-ins from before the queue are added to it once, when the relayer starts (`backfill`).
+
+Limits come before work: an owner's and the Safe's room are checked before a signature is asked of the chain, the Safe's state is read once per block, and a hand-in's signatures are split into no more parts than the Safe has owners, of at most 8,192 bytes each. The list is read from the database a page at a time; a page carries at most 2 MB of data and signatures, and `next` goes on from where it ends.
 
 Its limits, for the user to decide (`DEFAULT_LIMITS` in `src/config.ts`):
 
 | Limit | Proposed | Why |
 |---|---|---|
 | Transactions at one nonce of a Safe | 5 | A transaction, its rejection, and a few others. A hand-in isn't held to it. |
-| Nonces past the Safe's | 16 | With 5 a nonce, at most 80 pending: under the page of 100 that the app's client reads. |
+| Nonces past the Safe's | 16 | With 5 a nonce, at most 85 pending (17 nonces): under the page of 100 that the app's client reads. |
 | A signature's size | 8,192 bytes | A Winterlock owner's transaction signature is about 1.9 KB standalone. Safe's service takes at most 5,000 bytes. |
 | Signatures of one owner for one transaction | 4 | A Winterlock owner has 3 slots, each a device that signs apart. |
 | A transaction's data | 65,536 bytes | |
-| Writes per minute, per client address and per Safe | 30 and 30 | Each is checked on chain. |
+| Writes per minute, per client address and per Safe | 30 and 30 | Each is checked on chain. A Safe's count only takes writes that are taken, so that nobody else can use it up. |
+| A Safe's pending transactions | 1 MB | Data and signatures from the Safe's nonce on. |
+| Requests per minute for Safes not yet served | 300 | Quotes, hand-ins and queue writes, all clients together. Each is read from the chain; Safes the relayer has served (a setup or a transaction included) don't count. Over it: 503, with Retry-After. |
 
-Requests are limited per client address and per Safe; over the limit the answer is 429, with Retry-After. A queue that holds as many transactions at a nonce, or signatures of an owner for a transaction, as it keeps answers 409: asking again doesn't help.
+Requests are limited per client address and per Safe; over the limit the answer is 429, with Retry-After. A quote's Safe limit is per client too, since a quote asks nothing of the owners; a hand-in's counts only hand-ins that are taken. A queue that holds as many transactions at a nonce, signatures of an owner for a transaction, or bytes of a Safe's pending transactions, as it keeps answers 409: asking again doesn't help. When the relayer's node fails, the answer is 503 with Retry-After. A chain can have a second RPC URL for the senders alone (`RELAYER_SEND_RPC_<chain id>`), so that requests can't use up the senders' node.
 
 ## What it checks
 

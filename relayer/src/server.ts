@@ -12,8 +12,9 @@
 //                             shapes of Safe's Transaction Service (queue.ts)
 
 import { type IncomingMessage, type Server, type ServerResponse, createServer } from 'node:http'
-import { getAddress, isAddress } from 'viem'
+import { type Address, getAddress, isAddress } from 'viem'
 import { adminOps, putAdminOps } from './admin-ops.ts'
+import { nodeFailed } from './chain.ts'
 import { Refused, Unavailable } from './errors.ts'
 import { handIn } from './handin.ts'
 import { RateLimit } from './limits.ts'
@@ -88,9 +89,16 @@ export function clientIp(req: Pick<IncomingMessage, 'headers' | 'socket'>, trust
 }
 
 /** The Safe a request names, for its limit. */
-function safeOf(body: unknown): string | undefined {
+function safeOf(body: unknown): Address | undefined {
   const s = (body as { safe?: unknown } | null)?.safe
   return typeof s === 'string' && isAddress(s, { strict: false }) ? getAddress(s) : undefined
+}
+
+/** The chain a request names, for the ceiling on Safes not yet served. */
+function chainOfBody(body: unknown): number | undefined {
+  const c = (body as { chainId?: unknown } | null)?.chainId
+  const n = typeof c === 'string' ? Number(c) : c
+  return typeof n === 'number' && Number.isSafeInteger(n) ? n : undefined
 }
 
 export function server(r: Relayer, log: (m: string) => void = (m) => console.log(m)): Server {
@@ -104,6 +112,11 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
     const ip = clientIp(req, r.config.trustProxy)
     const cors = { 'access-control-allow-origin': '*' }
     const over = () => send(res, 429, { error: 'too many requests: try again in a minute' }, { ...cors, 'retry-after': '60' })
+    // a Safe this relayer hasn't served costs reads of the chain that nothing has paid for: all of
+    // them together have a ceiling, so that many clients can't use up the node; served Safes pass
+    const busy = (chainId: number | undefined, safe: Address | undefined) =>
+      safe !== undefined && chainId !== undefined && !r.store.knowsSafe(chainId, safe) && !limit.take('unknown-safes', L.unknownSafesPerMinute)
+    const tooBusy = () => send(res, 503, { error: 'the relayer is busy with Safes it hasn’t served before: try again in a minute' }, { ...cors, 'retry-after': '60' })
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204, { ...cors, 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' })
@@ -165,11 +178,14 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
       }
       if (req.method === 'POST' && (list || confirmation)) {
         if (!limit.take(`queue:${ip}`, L.queueWritesPerIp)) return over()
+        // a Safe's limit counts only writes that are taken, so that nobody else can use it up
         const safe = list ? getAddress(list[1]) : r.store.queueTx(confirmation![1] as `0x${string}`)?.safe
-        if (safe && !limit.take(`queue-safe:${safe}`, L.queueWritesPerSafe)) return over()
+        if (safe && !limit.room(`queue-safe:${safe}`, L.queueWritesPerSafe)) return over()
+        if (busy(chainId, safe)) return tooBusy()
         const body = await readBody(req)
-        if (list) return send(res, 201, queueView(r, await propose(r, chainId, list[1], body)), cors)
-        return send(res, 201, await confirm(r, chainId, confirmation![1], body), cors)
+        const answer = list ? queueView(r, await propose(r, chainId, list[1], body)) : await confirm(r, chainId, confirmation![1], body)
+        if (safe) limit.take(`queue-safe:${safe}`, L.queueWritesPerSafe)
+        return send(res, 201, answer, cors)
       }
       return send(res, 404, { error: 'not found in the queue’s API' }, cors)
     }
@@ -190,9 +206,14 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
       if (!limit.take(`${isQuote ? 'quote' : 'handin'}:${ip}`, isQuote ? L.quotesPerIp : L.handInsPerIp)) return over()
       const body = await readBody(req)
       const safe = safeOf(body)
-      if (safe && !limit.take(`${isQuote ? 'quote' : 'handin'}-safe:${safe}`, isQuote ? L.quotesPerSafe : L.handInsPerSafe)) return over()
+      // a quote asks nothing of the owners, so its Safe's limit is per client; a hand-in's counts
+      // only when it is taken, so that nobody else can use it up
+      if (isQuote && safe && !limit.take(`quote-safe:${safe}:${ip}`, L.quotesPerSafe)) return over()
+      if (!isQuote && safe && !limit.room(`handin-safe:${safe}`, L.handInsPerSafe)) return over()
+      if (busy(chainOfBody(body), safe)) return tooBusy()
       if (isQuote) return send(res, 200, await quote(r, body), cors)
       const rec = await handIn(r, body)
+      if (safe) limit.take(`handin-safe:${safe}`, L.handInsPerSafe)
       return send(res, 200, view(rec), cors)
     }
     send(res, 404, { error: 'not found' }, cors)
@@ -202,7 +223,11 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
     handle(req, res).catch((e) => {
       const cors = { 'access-control-allow-origin': '*' }
       if (e instanceof Refused) return send(res, e.status, { error: e.message }, cors)
-      if (e instanceof Unavailable) return send(res, 503, { error: e.message }, cors)
+      if (e instanceof Unavailable) return send(res, 503, { error: e.message }, { ...cors, 'retry-after': '30' })
+      if (nodeFailed(e)) {
+        log(`node failed on ${req.method} ${req.url}: ${e instanceof Error ? e.message.split('\n')[0] : e}`)
+        return send(res, 503, { error: 'the relayer’s node didn’t answer: try again shortly' }, { ...cors, 'retry-after': '30' })
+      }
       log(`error on ${req.method} ${req.url}: ${e instanceof Error ? (e.stack ?? e.message) : e}`)
       send(res, 500, { error: 'the relayer failed on this request' }, cors)
     })

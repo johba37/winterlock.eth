@@ -19,6 +19,12 @@ export class RateLimit {
     return true
   }
 
+  /** Whether a request under `key` would be taken now, without counting it. */
+  room(key: string, max: number, now = Date.now()): boolean {
+    const since = now - this.windowMs
+    return (this.hits.get(key) ?? []).filter((t) => t > since).length < max
+  }
+
   /** Forgets keys with no recent requests. */
   sweep(now = Date.now()) {
     const since = now - this.windowMs
