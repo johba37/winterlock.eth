@@ -9,7 +9,13 @@
 import { type Address, decodeFunctionData, isAddressEqual, zeroAddress } from 'viem'
 import { GAS, baseGasFor } from '../../app/src/lib/refund-gas.ts'
 import { ERC20_ABI, type SafeTx, batchCalls, formatUnits } from '../../app/src/lib/safe.ts'
-import { type SafeState, ethUsd, gasPrice, localSafeTxHash, pinned, safeAt, simulateInner, tokenBalance } from './chain.ts'
+import { type SafeState, ethUsd, gasPrice, localSafeTxHash, nodeFailed, pinned, safeAt, simulateInner, tokenBalance } from './chain.ts'
+
+/** A balance that doesn't answer reads as 0, unless the node failed: then the request does too. */
+const zeroUnlessNode = (e: unknown): bigint => {
+  if (nodeFailed(e)) throw e
+  return 0n
+}
 import type { GasRules } from './config.ts'
 import { Refused } from './errors.ts'
 import * as p from './parse.ts'
@@ -124,9 +130,9 @@ export async function quote(r: Relayer, body: unknown): Promise<Quote> {
     gasPrice(client),
     ethUsd(client, c),
     Promise.all([
-      tokenBalance(client, c.usdc, safe).catch(() => 0n),
+      tokenBalance(client, c.usdc, safe).catch(zeroUnlessNode),
       client.getBalance({ address: safe }),
-      tokenBalance(client, c.usdc, r.config.feeAccount).catch(() => 0n),
+      tokenBalance(client, c.usdc, r.config.feeAccount).catch(zeroUnlessNode),
       client.getBalance({ address: r.config.feeAccount }),
     ]),
   ])

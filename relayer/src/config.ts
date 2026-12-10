@@ -83,8 +83,8 @@ export interface Limits {
   queuePerNonce: number
   queuePerOwnerPerNonce: number
   queueCancelsPerOwnerPerNonce: number
-  /** how far past the Safe's nonce the queue takes a transaction: with `queuePerNonce`, at most
-   * 85 pending (17 nonces of 5), under the page of 100 that the app's client reads */
+  /** how far past the Safe's nonce the queue takes a transaction: with `queuePerNonce` and the
+   * cancels apart, at most 17 × (5 + owners) pending; the app's client reads them page by page */
   queueAhead: number
   /** a signature's size in bytes, in its standalone form */
   queueSignatureBytes: number
@@ -111,7 +111,7 @@ export interface Limits {
   /** node calls per minute and per day that requests may cause, all together (chain.ts,
    * CallBudget): counted where they happen, so a request that never reaches the chain costs
    * nothing. Past it: 503. The senders' calls are apart. RELAYER_CALLS_PER_MINUTE and
-   * RELAYER_CALLS_PER_DAY set them for the node's plan. */
+   * RELAYER_CALLS_PER_DAY set them for the node's plan; 0 is no limit (the day's, by default). */
   chainCallsPerMinute: number
   chainCallsPerDay: number
 }
@@ -208,7 +208,16 @@ export const DEFAULT_LIMITS: Limits = {
   queueNewSafesPercent: 25,
   unknownSafesPerMinute: 300,
   chainCallsPerMinute: 2_000,
-  chainCallsPerDay: 500_000,
+  chainCallsPerDay: 0,
+}
+
+/** A whole number from the environment, or `fallback` if unset or empty. */
+function wholeFrom(env: NodeJS.ProcessEnv, name: string, fallback: number): number {
+  const v = env[name]
+  if (v === undefined || v.trim() === '') return fallback
+  const n = Number(v)
+  if (!Number.isSafeInteger(n) || n < 0) throw new Error(`${name} must be a whole number, 0 or more`)
+  return n
 }
 
 export const DEFAULT_SETUP: SetupTerms = { perDay: 20, perSafePerDay: 3, renewWithin: 32, minSafeBalance: 10n ** 15n, maxGas: 3_000_000n, maxOperations: 4 }
@@ -271,8 +280,10 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): Config {
     trustProxy: env.RELAYER_TRUST_PROXY === '1',
     limits: {
       ...DEFAULT_LIMITS,
-      chainCallsPerMinute: Number(env.RELAYER_CALLS_PER_MINUTE ?? DEFAULT_LIMITS.chainCallsPerMinute),
-      chainCallsPerDay: Number(env.RELAYER_CALLS_PER_DAY ?? DEFAULT_LIMITS.chainCallsPerDay),
+      chainCallsPerMinute: wholeFrom(env, 'RELAYER_CALLS_PER_MINUTE', DEFAULT_LIMITS.chainCallsPerMinute),
+      chainCallsPerDay: wholeFrom(env, 'RELAYER_CALLS_PER_DAY', DEFAULT_LIMITS.chainCallsPerDay),
+      queueBytesPerSafePerDay: wholeFrom(env, 'RELAYER_QUEUE_BYTES_PER_SAFE_PER_DAY', DEFAULT_LIMITS.queueBytesPerSafePerDay),
+      queueKeepDataDays: wholeFrom(env, 'RELAYER_QUEUE_KEEP_DATA_DAYS', DEFAULT_LIMITS.queueKeepDataDays),
     },
     setup: {
       ...DEFAULT_SETUP,

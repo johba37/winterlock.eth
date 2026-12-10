@@ -137,25 +137,25 @@ The app's stale-log check relies on this list holding every signature of a key t
 
 Hand-ins from before the queue are added to it once, when the relayer starts (`backfill`).
 
-Limits come before work: an owner's and the Safe's room are checked before a signature is asked of the chain, the Safe's state is read once per block, and a hand-in's signatures are split into no more parts than the Safe has owners, of at most 8,192 bytes each. The list is read from the database a page at a time; a page carries at most 2 MB of data and signatures, and `next` goes on from where it ends.
+Every room is checked twice: before a signature is asked of the chain, and again right before the write, with nothing awaited in between, so that requests that came together can't all pass it. Limits come before work: an owner's and the Safe's room are checked before a signature is asked of the chain, the Safe's state is read once per block, and a hand-in's signatures are split into no more parts than the Safe has owners, of at most 8,192 bytes each. The list is read from the database a page at a time; a page carries at most 2 MB of data and signatures, and `next` goes on from where it ends.
 
 Its limits, for the user to decide (`DEFAULT_LIMITS` in `src/config.ts`):
 
 | Limit | Proposed | Why |
 |---|---|---|
 | Transactions at one nonce of a Safe | 5, 2 of one owner | Cancels apart: one per owner. A hand-in isn't held to them. |
-| Nonces past the Safe's | 16 | With 5 a nonce, at most 85 pending (17 nonces): under the page of 100 that the app's client reads. |
+| Nonces past the Safe's | 16 | With 5 a nonce and the cancels apart, at most 17 × (5 + owners) pending; a client reads them page by page. |
 | A signature's size | 8,192 bytes | A Winterlock owner's transaction signature is about 1.9 KB standalone. Safe's service takes at most 5,000 bytes. |
 | Signatures of one owner for one transaction | 4 | A Winterlock owner has 3 slots, each a device that signs apart. |
 | A transaction's data | 65,536 bytes | |
 | Writes per minute, per client address and per Safe | 30 and 30 | Each is checked on chain. A Safe's count only takes writes that are taken, so that nobody else can use it up. |
 | A Safe's pending transactions | 1 MB | Data and signatures from the Safe's nonce on, and each row's cost besides (1 KB a transaction, 512 bytes a signature: what SQLite keeps beyond the bytes). 409 over it. |
-| What the queue stores for a Safe in a day (UTC) | 4 MB | At any nonce, history too: a Safe that moves its nonce and fills its room again. 409 over it. |
-| Data of transactions not executed here | 30 days after their nonce was used | Then it is let go; signatures stay. Once an hour. |
+| What the queue stores for a Safe in a day (UTC) | 4 MB | At any nonce, history too: a Safe that moves its nonce and fills its room again. 409 over it. `RELAYER_QUEUE_BYTES_PER_SAFE_PER_DAY` sets it. |
+| Data of transactions not executed here | 30 days after their nonce was used | Then it is let go; signatures stay. Once an hour, up to 200 Safes a chain, those checked longest ago first. `RELAYER_QUEUE_KEEP_DATA_DAYS` sets the days. |
 | The same, for a Safe the relayer hasn't served yet | 64 KB | A Safe is served once a setup or a transaction of it is included. A Safe's first steps go through a setup (`POST /setup`), which gives it the larger room. |
 | What Safes not yet served may store in all | 25% of a chain's file | Nothing is dropped, so the rest stays for the Safes the relayer serves. 507 over it. |
 | Requests per minute for Safes not yet served | 300 | Quotes, hand-ins and queue writes, all clients together. Each is read from the chain; Safes the relayer has served don't count. Over it: 503, with Retry-After. Anyone can use it up with requests that name made-up Safes, so a Safe should be set up through the relayer before it relies on the queue. |
-| Node calls that requests cause | 2,000 a minute, 500,000 a day | Counted where they happen, all requests together (a request that never reaches the chain costs nothing); `RELAYER_CALLS_PER_MINUTE` and `RELAYER_CALLS_PER_DAY` set them for the node's plan. Past them: 503, with Retry-After. The senders have a client of their own, outside this budget. |
+| Node calls that requests cause | 2,000 a minute, none a day | Counted where they happen, all requests together (a request that never reaches the chain costs nothing); `RELAYER_CALLS_PER_MINUTE` and `RELAYER_CALLS_PER_DAY` set them for the node's plan, 0 for none. Past them: 503, with Retry-After; so is a node that fails, wherever the relayer reads it. The senders have a client of their own, outside this budget. |
 
 A ceiling that answers 503 logs an `ALERT:` line, at most once per five minutes each. One SQLite connection takes at most 10 attached files: the relayer serves up to 9 chains' queues.
 

@@ -14,7 +14,7 @@
 
 import { type Address, type Hex, encodeFunctionData, zeroAddress } from 'viem'
 import { COUNTER_WORD, MULTICALL3, MULTICALL3_ABI, isAdminOwnerCode, low24 } from './admin-owner.ts'
-import { explain, pinned, revertReason } from './chain.ts'
+import { explain, nodeFailed, pinned, revertReason } from './chain.ts'
 import { Refused } from './errors.ts'
 import * as p from './parse.ts'
 import { type Relayer, chainOf } from './relayer.ts'
@@ -63,6 +63,7 @@ export async function applyOps(r: Relayer, body: unknown, now = Date.now()): Pro
   try {
     gas = await client.estimateGas({ account: r.sender.address, to: MULTICALL3, data })
   } catch (e) {
+    if (nodeFailed(e)) throw e
     throw new Refused(`operations ${counter + 1} to ${counter + operations.length} wouldn’t apply on ${c.name}: ${explain(revertReason(e))}`)
   }
   if (gas > terms.maxGas) throw new Refused(`it takes ${gas} gas, more than the ${terms.maxGas} a setup may`)

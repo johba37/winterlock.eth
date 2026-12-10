@@ -20,7 +20,7 @@
 import { type Address, type Hex, concat, encodeFunctionData, getAddress, isAddressEqual, keccak256, size, slice, toHex, zeroAddress } from 'viem'
 import { COUNTER_WORD, DEPLOYER, MULTICALL3, MULTICALL3_ABI, SELECTOR, createOwnerData, enrollSafe, enrollSlot, enrollTree, isAdminOwnerCode, low24, ownerAddress, readTree, setSlotSlot, slotWord, treeWord } from './admin-owner.ts'
 import { opContent } from './admin-ops.ts'
-import { explain, pinned, readSafe, revertReason } from './chain.ts'
+import { explain, nodeFailed, pinned, readSafe, revertReason } from './chain.ts'
 import { type Grant, grantFor } from './grant.ts'
 import { SAFE_141, createSafeData, parseCreation, proxyCreationCode, safeAddress } from './safe-create.ts'
 import { Refused } from './errors.ts'
@@ -142,6 +142,7 @@ export async function setup(r: Relayer, body: unknown, now = Date.now()): Promis
     try {
       return await client.estimateGas({ account: r.sender.address, to: MULTICALL3, data: d })
     } catch (e) {
+      if (nodeFailed(e)) throw e
       throw new Refused(`it would fail: ${explain(revertReason(e))}`)
     }
   }

@@ -336,6 +336,10 @@ export class Store {
         kind TEXT PRIMARY KEY,
         bytes INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS ${q}.queue_checked (
+        safe TEXT PRIMARY KEY,
+        at INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS ${q}.queue_day (
         safe TEXT NOT NULL,
         day INTEGER NOT NULL,
@@ -471,16 +475,23 @@ export class Store {
   /** Safes with transactions whose data is kept and whose nonce isn't known to be used: the
    * oldest first, at most `limit`. */
   queueToCheck(chain: number, limit: number): Address[] {
+    const q = this.q(chain)
     return (
       this.db
-        .prepare(`SELECT safe FROM ${this.q(chain)}.queue_txs WHERE used_at IS NULL AND LENGTH(data) > 0 GROUP BY safe ORDER BY MIN(created_at) LIMIT ?`)
+        // the Safes checked longest ago first, so that Safes whose open rows stay open (a proposal
+        // left pending) don't keep the others from their turn
+        .prepare(
+          `SELECT x.safe FROM (SELECT DISTINCT safe FROM ${q}.queue_txs WHERE used_at IS NULL AND LENGTH(data) > 0) x LEFT JOIN ${q}.queue_checked c ON c.safe = x.safe ORDER BY COALESCE(c.at, 0) LIMIT ?`,
+        )
         .all(limit) as { safe: string }[]
     ).map((r) => getAddress(r.safe))
   }
 
   /** Marks a Safe's transactions below `nonce` (the Safe's now) as at a used nonce, from `now`. */
   queueMarkUsed(chain: number, safe: Address, nonce: bigint, now = Date.now()): number {
-    return Number(this.db.prepare(`UPDATE ${this.q(chain)}.queue_txs SET used_at = ? WHERE safe = ? AND nonce < ? AND used_at IS NULL`).run(now, getAddress(safe), Number(nonce)).changes)
+    const q = this.q(chain)
+    this.db.prepare(`INSERT INTO ${q}.queue_checked (safe, at) VALUES (?, ?) ON CONFLICT (safe) DO UPDATE SET at = excluded.at`).run(getAddress(safe), now)
+    return Number(this.db.prepare(`UPDATE ${q}.queue_txs SET used_at = ? WHERE safe = ? AND nonce < ? AND used_at IS NULL`).run(now, getAddress(safe), Number(nonce)).changes)
   }
 
   /** Drops the data of transactions whose nonce was used before `before` and that this relayer

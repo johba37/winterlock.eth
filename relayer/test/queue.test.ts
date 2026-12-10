@@ -444,11 +444,13 @@ describe('limits before work (the denial-of-service review)', () => {
 
   it('answers 503 with an ALERT line once requests used their node calls', async () => {
     const lines: string[] = []
-    const budget = new CallBudget(0, 0)
+    // a budget of one call a minute, used already
+    const budget = new CallBudget(1, 0)
+    budget.take()
     const s = await serve({}, clientFor({ ...r.chains.get(chainId)!.config, rpcUrl: chain.url }, budget), (m) => lines.push(m))
     try {
       for (let i = 0; i < 2; i++) {
-        const res = await post(s.url, safe, await body(safe, safeTx({ to: RECIPIENT, nonce: 0n, value: 17n })))
+        const res = await post(s.url, safe, await body(safe, safeTx({ to: RECIPIENT, nonce: 12n, value: 17n })))
         expect(res.status).toBe(503)
         expect(res.headers.get('retry-after')).toBe('60')
       }
@@ -467,6 +469,34 @@ describe('limits before work (the denial-of-service review)', () => {
     const e = await handIn(tight, { chainId, safe, safeTx: p.safeTxJson(t), signatures: await ethSign(h) }).catch((x) => x)
     expect(e).toBeInstanceOf(Refused)
     expect(e.status).toBe(409)
+  })
+
+  it('refuses a hand-in with a Winterlock owner’s signature not in its one form', async () => {
+    const t = safeTx({ to: RECIPIENT, nonce: 4n, value: 22n })
+    const bad = a.sign(chainId, safe, t)
+    bad[64] = 1
+    const e = await handIn(r, { chainId, safe, safeTx: p.safeTxJson(t), signatures: contractSignature(a.owner, bad) }).catch((x) => x)
+    expect(e).toBeInstanceOf(Refused)
+    expect(e.status).toBe(422)
+  })
+
+  it('checks its rooms again right before it stores: requests that came together don’t pass them all', async () => {
+    // a Winterlock owner's signature is asked of the chain, so both requests are past the first
+    // check before either is stored
+    const s = await serve({ queuePerOwnerPerNonce: 1 })
+    try {
+      const ofA = (t: SafeTx) => {
+        const h = localSafeTxHash(chainId, safe, t)
+        return JSON.stringify({ ...p.safeTxJson(t), data: null, nonce: Number(t.nonce), contractTransactionHash: h, sender: a.owner, signature: signed(a, safe, t) })
+      }
+      // a member signs nonces 0 to 7, two versions of each at most
+      const bodies = [ofA(safeTx({ to: RECIPIENT, nonce: 6n, value: 20n })), ofA(safeTx({ to: RECIPIENT, nonce: 6n, value: 21n }))]
+      const codes = await Promise.all(bodies.map((b) => post(s.url, safe, b).then((x) => x.status)))
+      expect(codes.sort()).toEqual([201, 409])
+      expect(r.store.queueAtNonce(chainId, safe, 6n).filter((x) => x.proposer === a.owner)).toHaveLength(1)
+    } finally {
+      s.close()
+    }
   })
 
   it('gives Safes it hasn’t served a share of the queue’s file, no more', async () => {

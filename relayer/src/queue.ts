@@ -141,7 +141,7 @@ async function ownersSignature(r: Relayer, s: SafeState, hash: Hex, signature: H
   // 12 above must be zero, so that nobody makes copies of a signature that count as others
   if (owner.ours && c.type === 'CONTRACT_SIGNATURE') {
     const data = hexToBytes(c.signature).slice(97)
-    if (data.length >= 96 && data.slice(64, 76).some((x) => x !== 0)) throw new Refused('the Winterlock owner’s signature has bytes above the Safe’s address in its third word: not in its one form', 422)
+    if (data.length >= 96 && data.slice(64, 76).some((x) => x !== 0)) throw new NotOneForm('the Winterlock owner’s signature has bytes above the Safe’s address in its third word: not in its one form', 422)
   }
   return c
 }
@@ -191,10 +191,14 @@ function kept(r: Relayer, chain: Chain, hash: Hex, signature: Hex): boolean {
 }
 
 /** Whether the queue holds `c` already, or one like it: an ordinary key has one signature of each
- * form per transaction (anyone can turn one into another that recovers the same: s → n − s), so a
- * second counts as a repeat. */
+ * form per transaction (anyone can turn one into another that recovers the same: s → n − s), and
+ * an approved hash one (its second word is free), so a second counts as a repeat. */
 const keptLike = (have: QueueSig[], c: Standalone) =>
-  have.some((x) => x.signature === c.signature.toLowerCase() || ((c.type === 'EOA' || c.type === 'ETH_SIGN') && x.owner === c.owner && x.type === c.type))
+  have.some((x) => x.signature === c.signature.toLowerCase() || ((c.type === 'EOA' || c.type === 'ETH_SIGN' || c.type === 'APPROVED_HASH') && x.owner === c.owner && x.type === c.type))
+
+/** A Winterlock owner's signature not in its one form: the Safe would take it, so a hand-in with
+ * it is refused rather than sent with a signature the list doesn't hold. */
+class NotOneForm extends Refused {}
 
 /** Refuses a new signature of `owner` past `queueSigsPerOwner` for one transaction: 409, since
  * asking again doesn't help (429 is the rate limit's, with Retry-After). */
@@ -286,12 +290,19 @@ export async function propose(r: Relayer, chainId: number, safeParam: string, bo
   inWindow(L, s, tx.nonce)
   const c = await ownersSignature(r, s, hash, signature)
   if (c.owner !== sender) throw new Refused(`the signature is ${c.owner}’s, not the sender’s`, 422)
-  const isNew = !r.store.queueTx(chain.config.id, hash)
-  if (!isNew && keptLike(r.store.queueSigs(chain.config.id, hash), c)) return { tx: r.store.queueTx(chain.config.id, hash)!, stored: false }
-  if (isNew) nonceRoom(r, chain, safe, tx, sender)
-  ownerRoom(r, chain, hash, c.owner)
-  safeRoom(r, chain, s, bytesOf(c.signature) + QUEUE_SIG_ROW + (isNew ? bytesOf(tx.data) + QUEUE_TX_ROW : 0))
+  // the rooms: before the chain is asked, and again right before the put, with nothing awaited in
+  // between, since requests that came together all passed the first check while the chain answered
+  const rooms = (): boolean => {
+    const isNew = !r.store.queueTx(chain.config.id, hash)
+    if (!isNew && keptLike(r.store.queueSigs(chain.config.id, hash), c)) return false
+    if (isNew) nonceRoom(r, chain, safe, tx, sender)
+    ownerRoom(r, chain, hash, c.owner)
+    safeRoom(r, chain, s, bytesOf(c.signature) + QUEUE_SIG_ROW + (isNew ? bytesOf(tx.data) + QUEUE_TX_ROW : 0))
+    return true
+  }
+  if (!rooms()) return { tx: r.store.queueTx(chain.config.id, hash)!, stored: false }
   await verified(r, client, s, tx, hash, c)
+  if (!rooms()) return { tx: r.store.queueTx(chain.config.id, hash)!, stored: false }
   const stored = r.store.queuePut({ hash, chain: chain.config.id, safe, tx, proposer: sender, threshold: s.threshold }, [c], { unserved: unserved(r, chain, s) })
   return { tx: r.store.queueTx(chain.config.id, hash)!, stored: stored > 0 }
 }
@@ -310,10 +321,16 @@ export async function confirm(r: Relayer, chainId: number, hashParam: string, bo
   const s = await served(chain, client, q.safe, block)
   inWindow(r.config.limits, s, q.tx.nonce)
   const c = await ownersSignature(r, s, q.hash, signature)
-  if (keptLike(r.store.queueSigs(chain.config.id, q.hash), c)) return { signature: c.signature, stored: false }
-  ownerRoom(r, chain, q.hash, c.owner)
-  safeRoom(r, chain, s, bytesOf(c.signature) + QUEUE_SIG_ROW)
+  // the rooms before the chain is asked and again right before the put (as in propose)
+  const rooms = (): boolean => {
+    if (keptLike(r.store.queueSigs(chain.config.id, q.hash), c)) return false
+    ownerRoom(r, chain, q.hash, c.owner)
+    safeRoom(r, chain, s, bytesOf(c.signature) + QUEUE_SIG_ROW)
+    return true
+  }
+  if (!rooms()) return { signature: c.signature, stored: false }
   await verified(r, client, s, q.tx, q.hash, c)
+  if (!rooms()) return { signature: c.signature, stored: false }
   const stored = r.store.queuePut(q, [c], { unserved: unserved(r, chain, s) })
   return { signature: c.signature, stored: stored > 0 }
 }
@@ -338,6 +355,7 @@ export async function keepHandIn(r: Relayer, client: Chain['client'], chain: Cha
     try {
       c = await ownersSignature(r, s, hash, part)
     } catch (e) {
+      if (e instanceof NotOneForm) throw e
       if (e instanceof Refused) continue // not an owner's: the Safe doesn't count it either
       throw e
     }
@@ -354,7 +372,17 @@ export async function keepHandIn(r: Relayer, client: Chain['client'], chain: Cha
     adding += bytesOf(c.signature) + QUEUE_SIG_ROW
   }
   if (!sigs.length) return 0
+  // again right before the put, with nothing awaited in between (as in propose)
+  const now = r.store.queueSigs(id, hash)
+  const fresh = sigs.filter((c, i) => !keptLike([...now, ...sigs.slice(0, i).map((x) => ({ ...x, hash, createdAt: 0 }))], c))
+  for (const c of fresh) {
+    const n = now.filter((x) => x.owner === c.owner).length + fresh.filter((x) => x.owner === c.owner).length
+    if (n > L.queueSigsPerOwner) throw new Refused(`the queue holds ${n - 1} signatures of ${c.owner} for this transaction, as many as it keeps: it can’t list this one`, 409)
+  }
+  if (!fresh.length) return 0
+  adding = (r.store.queueTx(id, hash) ? 0 : bytesOf(tx.data) + QUEUE_TX_ROW) + fresh.reduce((n, c) => n + bytesOf(c.signature) + QUEUE_SIG_ROW, 0)
   safeRoom(r, chain, s, adding)
+  sigs.splice(0, sigs.length, ...fresh)
   return r.store.queuePut({ hash, chain: id, safe: s.address, tx, threshold: s.threshold }, sigs, { unserved: unserved(r, chain, s) })
 }
 

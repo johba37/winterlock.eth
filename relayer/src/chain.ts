@@ -87,11 +87,12 @@ export class CallBudget {
     readonly perDay: number,
   ) {}
 
+  /** 0: no limit for that span. */
   take(now = Date.now()) {
     if (now - this.minute.start >= 60_000) this.minute = { start: now, n: 0 }
     if (now - this.day.start >= 86_400_000) this.day = { start: now, n: 0 }
-    if (this.minute.n >= this.perMinute) throw new OverBudget('minute')
-    if (this.day.n >= this.perDay) throw new OverBudget('day')
+    if (this.perMinute > 0 && this.minute.n >= this.perMinute) throw new OverBudget('minute')
+    if (this.perDay > 0 && this.day.n >= this.perDay) throw new OverBudget('day')
     this.minute.n++
     this.day.n++
   }
@@ -202,7 +203,7 @@ export function safeAt(chain: number, view: PublicClient, safe: Address, block: 
   const hit = readsAt.get(key)
   if (hit) return hit
   if (readsAt.size >= 2_000) readsAt.clear()
-  const read = readSafe(view, safe, code, chain)
+  const read = readSafe(view, safe, code, chain, block)
   readsAt.set(key, read)
   read.catch((e) => {
     if (!(e instanceof Refused)) readsAt.delete(key)
@@ -232,7 +233,7 @@ export interface SafeState {
  * of `code`'s. Both are read and compared before anything else, so what the rest reads is Safe's
  * own code. Refuses a Safe of more than MAX_OWNERS owners before reading any owner.
  */
-export async function readSafe(client: PublicClient, safe: Address, code: SafeCode = OFFICIAL_SAFES, chain?: number): Promise<SafeState | null> {
+export async function readSafe(client: PublicClient, safe: Address, code: SafeCode = OFFICIAL_SAFES, chain?: number, block?: bigint): Promise<SafeState | null> {
   const [proxy, slot0] = await Promise.all([client.getCode({ address: safe }), client.getStorageAt({ address: safe, slot: '0x0' })])
   if (!proxy || proxy === '0x' || !code.proxies[keccak256(proxy)]) return null
   if (!slot0 || !/^0x0{24}[0-9a-fA-F]{40}$/.test(slot0)) return null
@@ -253,7 +254,7 @@ export async function readSafe(client: PublicClient, safe: Address, code: SafeCo
     return null
   }
   if (owners.length > MAX_OWNERS) throw new Refused(`this relayer serves Safes of at most ${MAX_OWNERS} owners; this one has ${owners.length}`, 422)
-  const kinds = await Promise.all(owners.map((o) => (chain === undefined ? ownerOf(client, o) : ownerCached(chain, client, o))))
+  const kinds = await Promise.all(owners.map((o) => (chain === undefined ? ownerOf(client, o) : ownerCached(chain, client, o, block))))
   return { address: getAddress(safe), version: singleton.version, nonce, threshold: Number(threshold), owners: kinds, l2: singleton.l2 }
 }
 
@@ -278,18 +279,25 @@ export function localSafeTxHash(chainId: number, safe: Address, t: SafeTx): Hex 
   return hashTypedData({ domain: { chainId, verifyingContract: safe }, types: SAFE_TX_TYPES, primaryType: 'SafeTx', message: t })
 }
 
-/** Owners read per chain and address, for five minutes: an owner's code rarely changes, and a
- * Safe of many owners would otherwise cost a call per owner per read. */
-const owners = new Map<string, { at: number; owner: Promise<Owner> }>()
+/** Owners read per chain and address: an owner with code for five minutes (an owner's code rarely
+ * changes, and a Safe of many owners would otherwise cost a call per owner per read); one without
+ * for the block it was read at only, since a setup may put an owner there in the next. */
+const owners = new Map<string, { at: number; block?: bigint; owner: Promise<Owner> }>()
 
-function ownerCached(chain: number, client: PublicClient, address: Address, now = Date.now()): Promise<Owner> {
+function ownerCached(chain: number, client: PublicClient, address: Address, block?: bigint, now = Date.now()): Promise<Owner> {
   const key = `${chain}:${getAddress(address)}`
   const hit = owners.get(key)
-  if (hit && now - hit.at < 300_000) return hit.owner
+  if (hit && now - hit.at < 300_000 && (hit.block === undefined || hit.block === block)) return hit.owner
   if (owners.size >= 10_000) owners.clear()
   const owner = ownerOf(client, address)
-  owners.set(key, { at: now, owner })
-  owner.catch(() => owners.delete(key))
+  const entry: { at: number; block?: bigint; owner: Promise<Owner> } = { at: now, owner }
+  owners.set(key, entry)
+  owner.then(
+    (o) => {
+      if (o.kind === 'eoa') entry.block = block ?? -1n
+    },
+    () => owners.delete(key),
+  )
   return owner
 }
 
@@ -310,6 +318,7 @@ export async function simulateInner(client: PublicClient, simulator: Address, sa
     await client.call({ to: safe, data })
     return null
   } catch (e) {
+    if (nodeFailed(e)) throw e
     const raw = revertData(e)
     return raw ? decodeSimulation(raw) : null
   }
@@ -362,7 +371,11 @@ export function explain(reason: string): string {
 /** Today's gas price for a transaction that wants in soon: the base fee of the latest block plus
  * the node's suggested tip; and the tip. */
 export async function gasPrice(client: PublicClient): Promise<{ baseFee: bigint; tip: bigint; price: bigint }> {
-  const [block, tip] = await Promise.all([client.getBlock({ blockTag: 'latest' }), client.estimateMaxPriorityFeePerGas().catch(() => 1_000_000n)])
+  const [block, tip] = await Promise.all([client.getBlock({ blockTag: 'latest' }), client.estimateMaxPriorityFeePerGas().catch((e) => {
+      if (nodeFailed(e)) throw e
+      return 1_000_000n
+    }),
+  ])
   const baseFee = block.baseFeePerGas ?? 0n
   return { baseFee, tip, price: baseFee + tip }
 }
