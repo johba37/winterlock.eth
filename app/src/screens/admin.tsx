@@ -158,7 +158,7 @@ function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRec
   const sendNow = () =>
     apply.run(async (step, signal) => {
       step(`The relayer sends them on ${chain.name}`)
-      await applyOn(env, chain, getAddress(props.dev.owner), state.counter + behind, setSent, signal)
+      await applyOn(env, chain, getAddress(props.dev.owner), props.dev.firstAdmin, state.counter + behind, setSent, signal)
       await props.reread()
     })
   return (

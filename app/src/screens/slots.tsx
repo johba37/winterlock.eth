@@ -8,11 +8,11 @@ import { getAddress } from 'viem'
 import { useApp } from '../app'
 import type { AnswerCall } from '../lib/admin'
 import { requestText } from '../lib/admin'
-import { type ApplyState, applyOn, keepEarlier, ownerNow } from '../lib/admin-apply'
+import { type ApplyState, applyOn, handInUnsent, keepEarlier, ownerNow } from '../lib/admin-apply'
 import { type SlotView, ownerSlots, planEmpty } from '../lib/admin-chain'
 import { type ChainConfig, enabledChains } from '../lib/chains'
 import { type AdminDeviceRecord, type KeyRef, type OpRecord, ops, putOp } from '../lib/db'
-import { RelayerError, handInOps, relayerUrl } from '../lib/relayer'
+import { RelayerError } from '../lib/relayer'
 import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { SignOperation, StopsSigning } from './admin-sign'
 import { OwnerAddress } from './setup'
@@ -132,7 +132,8 @@ export function EmptySlot(props: { slot: number }) {
     return send.run(async (step) => {
       step('Handing the operation to the relayer')
       try {
-        await handInOps(await relayerUrl(env.db), { chainId: enabledChains()[0].id, firstAdmin: dev.firstAdmin, operations: [{ number: rec.number, call: rec.call! }] })
+        // with what the relayer lacks below it, which it needs first
+        await handInUnsent(env, owner, dev.firstAdmin, enabledChains()[0], { mine: rec })
       } catch (e) {
         if (e instanceof RelayerError && e.status === 409) {
           setClash(`Another browser of yours handed in operation ${rec.number} just before this one: this one is never used. Sign it again, and it gets the next number.`)
@@ -141,7 +142,7 @@ export function EmptySlot(props: { slot: number }) {
         throw e
       }
       step('The relayer sends it on each chain where your owner is')
-      await Promise.all(enabledChains().map((c) => applyOn(env, c, owner, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })))))
+      await Promise.all(enabledChains().map((c) => applyOn(env, c, owner, dev.firstAdmin, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })))))
     })
   }
 

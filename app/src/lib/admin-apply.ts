@@ -5,7 +5,7 @@
 
 import { type Address, getAddress } from 'viem'
 import { ownerOf } from './admin'
-import { type OwnerState, readOwner, withRelayerOps } from './admin-chain'
+import { type OwnerState, readOwner, unsent, withRelayerOps } from './admin-chain'
 import { ctxFor, short } from './chain'
 import { type ChainConfig, enabledChains } from './chains'
 import { type Hex, type KeyRef, type OpRecord, ops, putOp } from './db'
@@ -49,6 +49,47 @@ export async function askOn(env: Env, chain: ChainConfig, owner: Address, upTo: 
   }
 }
 
+/** At most this many operations in one hand-in (the relayer's MAX_OPS_PER_REQUEST). */
+const OPS_PER_HAND_IN = 8
+
+/** Hands the relayer what `chain` lacks of the owner's walk (`unsent`, up to `upTo`, or `mine`'s
+ * number): the merged list's answered operations, so under a number the relayer holds its operation
+ * is the one in the list, and this browser's other one there is never sent. The relayer's own are
+ * left out; the rest go in order. It plans and signs nothing: it hands on only answers putOp kept.
+ * `mine`: the operation the caller hands in. If the merged list holds another one under its number,
+ * it is never used: a RelayerError 409, as the relayer says it. A 409 from the relayer (a list read
+ * before another browser's hand-in, or one that couldn't be read): the list read again and merged,
+ * and one more try; what is still refused is thrown. */
+export async function handInUnsent(env: Env, owner: Address, firstAdmin: KeyRef, chain: ChainConfig, opts: { upTo?: number; mine?: OpRecord } = {}): Promise<void> {
+  const url = await relayerUrl(env.db)
+  const st = await readOwner(await ctxFor(env.db, chain.id), env.core, owner)
+  const once = async () => {
+    const local = await ops(env.db, owner)
+    const remote = await relayerOps(url, owner).then(
+      (r) => r.operations,
+      () => null,
+    )
+    const list = remote ? withRelayerOps(local, owner, remote) : local
+    const mine = opts.mine
+    const upTo = opts.upTo ?? mine?.number
+    if (mine && mine.number > st.counter) {
+      const there = list.find((o) => o.number === mine.number && o.call)
+      if (there && JSON.stringify(there.op) !== JSON.stringify(mine.op)) throw new RelayerError(`The relayer: operation ${mine.number} of ${owner} is already another operation here.`, 409)
+      if (!unsent(list, st.counter, upTo).some((o) => o.number === mine.number))
+        throw new Error(`Operation ${mine.number} can’t be sent: an operation below it is in neither this browser’s list nor the relayer’s.`)
+    }
+    const held = new Set((remote ?? []).map((r) => r.number))
+    const todo = unsent(list, st.counter, upTo).filter((o) => !held.has(o.number))
+    for (let i = 0; i < todo.length; i += OPS_PER_HAND_IN) await handInOps(url, { chainId: chain.id, firstAdmin, operations: todo.slice(i, i + OPS_PER_HAND_IN) })
+  }
+  try {
+    await once()
+  } catch (e) {
+    if (!(e instanceof RelayerError && e.status === 409)) throw e
+    await once()
+  }
+}
+
 /** An operation the board signed again under its number, one this browser asked for before and
  * replaced (admin-sign.tsx): kept answered, then handed to the relayer; one that empties a slot is
  * also sent on every chain where the owner is, as the member meant when they signed it. Another
@@ -56,7 +97,7 @@ export async function askOn(env: Env, chain: ChainConfig, owner: Address, upTo: 
 export async function keepEarlier(env: Env, firstAdmin: KeyRef, rec: OpRecord): Promise<void> {
   await putOp(env.db, rec)
   try {
-    await handInOps(await relayerUrl(env.db), { chainId: enabledChains()[0].id, firstAdmin, operations: [{ number: rec.number, call: rec.call! }] })
+    await handInUnsent(env, getAddress(rec.owner), firstAdmin, enabledChains()[0], { mine: rec })
   } catch (e) {
     if (e instanceof RelayerError && e.status === 409) throw new Error(`Another browser of yours handed in operation ${rec.number} first: the one the board signed again is never used. Start again.`)
     throw e
@@ -84,8 +125,19 @@ export async function applyEverywhere(env: Env, owner: Address, upTo: number, si
  * relayer refuses, or about five minutes pass. The relayer sends at most a few operations at a
  * time: a chain further behind is asked again; so is one where another setup of the owner was on
  * its way (a join just made, say). `onState` sees every state on the way. */
-export async function applyOn(env: Env, chain: ChainConfig, owner: Address, upTo: number, onState: (s: ApplyState) => void, signal?: AbortSignal): Promise<ApplyState> {
+export async function applyOn(env: Env, chain: ChainConfig, owner: Address, firstAdmin: KeyRef, upTo: number, onState: (s: ApplyState) => void, signal?: AbortSignal): Promise<ApplyState> {
   const url = await relayerUrl(env.db)
+  // what the relayer doesn't hold yet first: it sends only operations it holds
+  try {
+    await handInUnsent(env, owner, firstAdmin, chain, { upTo })
+  } catch (e) {
+    const s: ApplyState =
+      e instanceof RelayerError && e.status === 409
+        ? { kind: 'refused', reason: `${short(e)} This browser’s operation there is never used.` }
+        : { kind: e instanceof RelayerError ? 'refused' : 'error', reason: short(e) }
+    onState(s)
+    return s
+  }
   let s = await askOn(env, chain, owner, upTo)
   for (let i = 0; i < 100 && (s.kind === 'sending' || s.kind === 'busy') && !signal?.aborted; i++) {
     onState(s)

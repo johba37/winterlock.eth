@@ -157,7 +157,8 @@ test.describe('AdminOwner setup with the board', () => {
     await expect(tid(page, 'admin-home')).toBeVisible({ timeout: 60_000 })
     await vb.dismiss('Signed')
     await expect(page.getByText('This browser’s key is in slot 1, put there by operation 2')).toBeVisible()
-    expect(handedIn.map((h) => h[0].number)).toEqual([1, 2])
+    // the relayer's list can't be read here, so the pairing's hand-in carries 1 again, below it
+    expect(handedIn.map((h) => h.map((o) => o.number))).toEqual([[1], [1, 2]])
     const list = await page.evaluate(
       () =>
         new Promise<any[]>((res) => {

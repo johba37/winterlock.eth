@@ -23,12 +23,12 @@ import { choosePort, serialSupported } from '../board/serial'
 import { link, useLink } from '../board/link'
 import { type AnswerCall, addressParts, readAdminKey, requestText } from '../lib/admin'
 import { type PairingPlan, type SlotView, SlotsFull, ownerSlots, planPairing, readOwner, withRelayerOps } from '../lib/admin-chain'
-import { applyEverywhere, firstAdminOf, keepEarlier } from '../lib/admin-apply'
+import { applyEverywhere, firstAdminOf, handInUnsent, keepEarlier } from '../lib/admin-apply'
 import { ctxFor, short } from '../lib/chain'
 import { persist } from '../lib/platform'
 import { enabledChains } from '../lib/chains'
 import { ADMIN_KEYS, type AdminDevice, type AdminDeviceRecord, type Hex, type KeyRef, type OpRecord, ops, putOp, putSetting, setting, writeStrict } from '../lib/db'
-import { RelayerError, handInOps, relayerOps, relayerUrl } from '../lib/relayer'
+import { RelayerError, relayerOps, relayerUrl } from '../lib/relayer'
 import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { CodeReader } from './reader'
 import { SignOperation, StopsSigning } from './admin-sign'
@@ -630,7 +630,8 @@ export function PairDevice() {
     if (rec?.call) {
       step('Handing the operation to the relayer')
       try {
-        await handInOps(await relayerUrl(env.db), { chainId: enabledChains()[0].id, firstAdmin: p.firstAdmin!, operations: [{ number, call: rec.call }] })
+        // with what the relayer lacks below it, which it needs first
+        await handInUnsent(env, getAddress(p.owner!), p.firstAdmin!, enabledChains()[0], { mine: rec })
         handedIn = true
       } catch (e) {
         if (e instanceof RelayerError && e.status === 409) {

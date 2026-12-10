@@ -13,12 +13,12 @@ import { NEW_KEY_LEVEL } from '../board/client'
 import { link } from '../board/link'
 import { memberSession } from '../core/client'
 import { AnswerReader, answers, asNewKeyRequest, joinHalves, newKeyHalf, readAdminKey, requestCbor, requestText } from '../lib/admin'
-import { type ApplyState, applyOn, ownerNow } from '../lib/admin-apply'
+import { type ApplyState, applyOn, handInUnsent, ownerNow } from '../lib/admin-apply'
 import { type OwnerState, moveUnderWay, planUpdate, sameKey } from '../lib/admin-chain'
 import { short } from '../lib/chain'
 import { enabledChains } from '../lib/chains'
 import { type AdminDeviceRecord, type KeyRef, type OpRecord, getAdminDevice, ops, putOp, writeStrict } from '../lib/db'
-import { RelayerError, handInOps, relayerUrl } from '../lib/relayer'
+import { RelayerError } from '../lib/relayer'
 import { ErrorLine, Panel, Progress, Qr, Screen, useAction } from '../ui'
 import { useAdminDevice } from './admin'
 import { CodeReader } from './reader'
@@ -311,7 +311,8 @@ function SendMove(props: { rec: OpRecord; device: Device; owner: Address; dev: A
     return send.run(async (step) => {
       step('Handing the move to the relayer')
       try {
-        await handInOps(await relayerUrl(env.db), { chainId: enabledChains()[0].id, firstAdmin: props.dev.firstAdmin, operations: [{ number: rec.number, call: rec.call! }] })
+        // with what the relayer lacks below it, which it needs first
+        await handInUnsent(env, getAddress(props.owner), props.dev.firstAdmin, enabledChains()[0], { mine: rec })
       } catch (e) {
         if (e instanceof RelayerError && e.status === 409) {
           // never used: the relayer's operation under this number comes first in the list, so the
@@ -332,7 +333,7 @@ function SendMove(props: { rec: OpRecord; device: Device; owner: Address; dev: A
       setMoved(true)
       await props.onMoved()
       step('The relayer sends it on each chain where your owner is')
-      await Promise.all(enabledChains().map((c) => applyOn(env, c, props.owner, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })))))
+      await Promise.all(enabledChains().map((c) => applyOn(env, c, props.owner, props.dev.firstAdmin, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })))))
     })
   }
 

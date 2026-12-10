@@ -321,9 +321,13 @@ describe('an unanswered operation under the first open number (one walk for the 
     await putOp(db, set(1, 0xa))
     await putOp(db, set(1, 0xb))
     const sent: unknown[] = []
-    const fetch = vi.fn(async (_url: string, init: RequestInit) => {
-      sent.push(JSON.parse(String(init.body)))
-      return new Response(JSON.stringify({ owner: OWNER, operations: [] }), { status: 200, headers: { 'content-type': 'application/json' } })
+    const json = (v: unknown) => new Response(JSON.stringify(v), { status: 200, headers: { 'content-type': 'application/json' } })
+    // the relayer (an empty list, and hand-ins taken) and the chain (the owner on none yet)
+    const fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
+      const body = init.body ? JSON.parse(String(init.body)) : undefined
+      if (body?.jsonrpc) return json({ jsonrpc: '2.0', id: body.id, result: body.method === 'eth_chainId' ? '0xaa36a7' : '0x' })
+      if (init.method === 'POST' && String(url).endsWith('/admin-operations')) sent.push(body)
+      return json({ owner: OWNER, operations: [] })
     })
     vi.stubGlobal('fetch', fetch)
     try {

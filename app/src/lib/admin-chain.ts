@@ -235,13 +235,18 @@ export function moveUnderWay(list: OpRecord[], local: OpRecord[], firstAdmin: Ke
   return rec ? (rec as OpRecord & { device: 'board' | 'phone' }) : null
 }
 
-/** The calls that bring a chain at `counter` up to the app's list: the answered operations from
- * counter + 1 on, in order, as far as they run without a gap. */
-export function catchUp(list: OpRecord[], counter: number): Hex[] {
+/** What a chain at `counter` lacks of the list: its answered operations from counter + 1 on, in
+ * order, as far as they run without a gap, up to `upTo`. */
+export function unsent(list: OpRecord[], counter: number, upTo = Number.MAX_SAFE_INTEGER): { number: number; call: Hex }[] {
   const by = new Map(list.map((o) => [o.number, o]))
-  const calls: Hex[] = []
-  for (let n = counter + 1; by.get(n)?.call; n++) calls.push(by.get(n)!.call!)
-  return calls
+  const out: { number: number; call: Hex }[] = []
+  for (let n = counter + 1; n <= upTo && by.get(n)?.call; n++) out.push({ number: n, call: by.get(n)!.call! })
+  return out
+}
+
+/** The calls that bring a chain at `counter` up to the app's list (`unsent`'s). */
+export function catchUp(list: OpRecord[], counter: number): Hex[] {
+  return unsent(list, counter).map((o) => o.call)
 }
 
 export const sameKey = (a: KeyRef | undefined, b: KeyRef | undefined) => !!a && !!b && a.verifier.toLowerCase() === b.verifier.toLowerCase() && a.key.toLowerCase() === b.key.toLowerCase()
