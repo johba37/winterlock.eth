@@ -28,7 +28,7 @@
 
 import { type Address, type Hex, getAddress, hashMessage, hexToBytes, recoverAddress, toHex, zeroAddress } from 'viem'
 import { type SafeTx, contractSignature } from '../../app/src/lib/safe.ts'
-import { type SafeState, checkOne, explain, localSafeTxHash, nodeFailed, pinned, queueable, readSafe, revertReason } from './chain.ts'
+import { type SafeState, checkOne, explain, localSafeTxHash, nodeFailed, pinned, queueable, readSafe, revertReason, safeAt } from './chain.ts'
 import type { Limits } from './config.ts'
 import { Refused } from './errors.ts'
 import * as p from './parse.ts'
@@ -113,31 +113,14 @@ export function splitBlob(blob: Hex, max = Number.MAX_SAFE_INTEGER): Hex[] {
   return out
 }
 
-/** Answers of `served` per chain, Safe and block: one read of a Safe per block, whatever comes in. */
-const servedAt = new WeakMap<Chain, Map<string, Promise<SafeState>>>()
-
 /** The Safe the queue serves, at `block`: one of Safe's own code with a Winterlock owner, of v1.3.0
- * to v1.5.0. */
-export function served(chain: Chain, client: Chain['client'], safe: Address, block: bigint): Promise<SafeState> {
-  let m = servedAt.get(chain)
-  if (!m) servedAt.set(chain, (m = new Map()))
-  const key = `${getAddress(safe)}:${block}`
-  const hit = m.get(key)
-  if (hit) return hit
-  if (m.size >= 1_000) m.clear()
-  const read = (async () => {
-    const s = await readSafe(client, safe, chain.config.safes)
-    if (!s) throw new Refused(`${safe} is not a Safe on ${chain.config.name}`, 404)
-    if (!s.owners.some((o) => o.ours)) throw new Refused('none of the Safe’s owners is a Winterlock owner: this queue serves only Safes with one', 422)
-    if (!queueable(s.version)) throw new Refused(`this queue serves Safe v1.3.0 to v1.5.0, not v${s.version}`, 422)
-    return s
-  })()
-  m.set(key, read)
-  // a refusal stays for the block; a failure of the node is asked again
-  read.catch((e) => {
-    if (!(e instanceof Refused)) m.delete(key)
-  })
-  return read
+ * to v1.5.0. Read once per block (chain.ts, safeAt). */
+export async function served(chain: Chain, client: Chain['client'], safe: Address, block: bigint): Promise<SafeState> {
+  const s = await safeAt(chain.config.id, client, safe, block, chain.config.safes)
+  if (!s) throw new Refused(`${safe} is not a Safe on ${chain.config.name}`, 404)
+  if (!s.owners.some((o) => o.ours)) throw new Refused('none of the Safe’s owners is a Winterlock owner: this queue serves only Safes with one', 422)
+  if (!queueable(s.version)) throw new Refused(`this queue serves Safe v1.3.0 to v1.5.0, not v${s.version}`, 422)
+  return s
 }
 
 /** A nonce the queue takes for the Safe: not used, and at most `queueAhead` past the Safe's. */
@@ -171,22 +154,36 @@ async function verified(r: Relayer, client: Chain['client'], s: SafeState, tx: S
   }
 }
 
-/** Refuses what would take the Safe's pending transactions past `queueBytesPerSafe`: 409. */
+/** Whether the relayer hasn't served the Safe yet (no setup or transaction of it included): what
+ * it stores has less room. */
+const unserved = (r: Relayer, chain: Chain, s: SafeState) => !r.store.knowsSafe(chain.config.id, s.address)
+
+/**
+ * Refuses what would take the Safe's pending transactions past its room (409): `queueBytesPerSafe`,
+ * or `queueBytesPerNewSafe` for a Safe the relayer hasn't served; and what would take the bytes
+ * stored for such Safes past their share of the chain's queue file (507).
+ */
 function safeRoom(r: Relayer, chain: Chain, s: SafeState, adding: number) {
   const L = r.config.limits
+  const isNew = unserved(r, chain, s)
+  const room = isNew ? L.queueBytesPerNewSafe : L.queueBytesPerSafe
   const held = r.store.queueBytesFrom(chain.config.id, s.address, s.nonce)
-  if (held + adding > L.queueBytesPerSafe) throw new Refused(`the queue holds ${held} bytes of this Safe’s pending transactions; it keeps at most ${L.queueBytesPerSafe}`, 409)
+  if (held + adding > room) throw new Refused(`the queue holds ${held} bytes of this Safe’s pending transactions; it keeps at most ${room}`, 409)
+  if (isNew) {
+    const u = r.store.queueUsage(chain.config.id)
+    if (u.unserved + adding > (u.max * L.queueNewSafesPercent) / 100) throw new Refused('the queue’s room for Safes this relayer hasn’t served yet is full: a setup through the relayer gives the Safe its own', 507)
+  }
 }
 
 /** Whether the queue holds this signature of `hash` already. */
-function kept(r: Relayer, hash: Hex, signature: Hex): boolean {
-  return r.store.queueSigs(hash).some((s) => s.signature === signature.toLowerCase())
+function kept(r: Relayer, chain: Chain, hash: Hex, signature: Hex): boolean {
+  return r.store.queueSigs(chain.config.id, hash).some((s) => s.signature === signature.toLowerCase())
 }
 
 /** Refuses a new signature of `owner` past `queueSigsPerOwner` for one transaction: 409, since
  * asking again doesn't help (429 is the rate limit's, with Retry-After). */
-function ownerRoom(r: Relayer, hash: Hex, owner: Address) {
-  const n = r.store.queueSigs(hash).filter((s) => s.owner === owner).length
+function ownerRoom(r: Relayer, chain: Chain, hash: Hex, owner: Address) {
+  const n = r.store.queueSigs(chain.config.id, hash).filter((s) => s.owner === owner).length
   if (n >= r.config.limits.queueSigsPerOwner) throw new Refused(`the queue holds ${n} signatures of ${owner} for this transaction, as many as it keeps`, 409)
 }
 
@@ -210,8 +207,9 @@ function proposalTx(b: { [k: string]: unknown }, L: Limits): SafeTx {
 
 const sameTx = (a: SafeTx, b: SafeTx) => JSON.stringify(p.safeTxJson(a)) === JSON.stringify(p.safeTxJson(b))
 
-/** POST /v2/safes/{safe}/multisig-transactions/: a proposal with its sender's signature. */
-export async function propose(r: Relayer, chainId: number, safeParam: string, body: unknown): Promise<QueueTx> {
+/** POST /v2/safes/{safe}/multisig-transactions/: a proposal with its sender's signature. `stored`:
+ * whether anything new was kept (a repeat keeps nothing). */
+export async function propose(r: Relayer, chainId: number, safeParam: string, body: unknown): Promise<{ tx: QueueTx; stored: boolean }> {
   const chain = chainOf(r, chainId)
   const L = r.config.limits
   const b = p.obj(body)
@@ -221,8 +219,8 @@ export async function propose(r: Relayer, chainId: number, safeParam: string, bo
   const sender = p.address(b.sender, 'sender')
   const signature = p.hex(b.signature, 'signature')
   // the same proposal again, with a signature kept: taken without asking the chain
-  const known = r.store.queueTx(given)
-  if (known && known.chain === chain.config.id && known.safe === safe && sameTx(known.tx, tx) && kept(r, given, signature)) return known
+  const known = r.store.queueTx(chain.config.id, given)
+  if (known && known.safe === safe && sameTx(known.tx, tx) && kept(r, chain, given, signature)) return { tx: known, stored: false }
 
   // the hash first, here: a wrong one costs no read of the chain
   const hash = localSafeTxHash(chain.config.id, safe, tx).toLowerCase() as Hex
@@ -232,67 +230,78 @@ export async function propose(r: Relayer, chainId: number, safeParam: string, bo
   inWindow(L, s, tx.nonce)
   const c = await ownersSignature(r, s, hash, signature)
   if (c.owner !== sender) throw new Refused(`the signature is ${c.owner}’s, not the sender’s`, 422)
-  if (!kept(r, hash, c.signature)) {
-    const isNew = !r.store.queueTx(hash)
+  if (!kept(r, chain, hash, c.signature)) {
+    const isNew = !r.store.queueTx(chain.config.id, hash)
     if (isNew && r.store.queueAtNonce(chain.config.id, safe, tx.nonce) >= L.queuePerNonce) {
       throw new Refused(`the queue holds ${L.queuePerNonce} transactions of this Safe at nonce ${tx.nonce}, as many as it keeps`, 409)
     }
-    ownerRoom(r, hash, c.owner)
+    ownerRoom(r, chain, hash, c.owner)
     safeRoom(r, chain, s, bytesOf(c.signature) + (isNew ? bytesOf(tx.data) : 0))
   }
   await verified(r, client, s, tx, hash, c)
-  r.store.queuePut({ hash, chain: chain.config.id, safe, tx, proposer: sender, threshold: s.threshold }, [c])
-  return r.store.queueTx(hash)!
+  const stored = r.store.queuePut({ hash, chain: chain.config.id, safe, tx, proposer: sender, threshold: s.threshold }, [c], { unserved: unserved(r, chain, s) })
+  return { tx: r.store.queueTx(chain.config.id, hash)!, stored: stored > 0 }
 }
 
-/** POST /v1/multisig-transactions/{safeTxHash}/confirmations/: a confirmation of a queued transaction. */
-export async function confirm(r: Relayer, chainId: number, hashParam: string, body: unknown): Promise<{ signature: Hex }> {
+/** POST /v1/multisig-transactions/{safeTxHash}/confirmations/: a confirmation of a queued
+ * transaction. `stored`: whether it was new. */
+export async function confirm(r: Relayer, chainId: number, hashParam: string, body: unknown): Promise<{ signature: Hex; stored: boolean }> {
   const chain = chainOf(r, chainId)
   const hash = p.hex(hashParam, 'safeTxHash')
-  const q = r.store.queueTx(hash)
-  if (!q || q.chain !== chain.config.id) throw new Refused('no such transaction in this queue: propose it first', 404)
+  const q = r.store.queueTx(chain.config.id, hash)
+  if (!q) throw new Refused('no such transaction in this queue: propose it first', 404)
   const signature = p.hex(p.obj(body).signature, 'signature')
-  if (kept(r, q.hash, signature)) return { signature }
+  if (kept(r, chain, q.hash, signature)) return { signature, stored: false }
 
   const { view: client, block } = await pinned(chain.client)
   const s = await served(chain, client, q.safe, block)
   inWindow(r.config.limits, s, q.tx.nonce)
   const c = await ownersSignature(r, s, q.hash, signature)
-  ownerRoom(r, q.hash, c.owner)
+  if (kept(r, chain, q.hash, c.signature)) return { signature: c.signature, stored: false }
+  ownerRoom(r, chain, q.hash, c.owner)
   safeRoom(r, chain, s, bytesOf(c.signature))
   await verified(r, client, s, q.tx, q.hash, c)
-  r.store.queuePut(q, [c])
-  return { signature: c.signature }
+  const stored = r.store.queuePut(q, [c], { unserved: unserved(r, chain, s) })
+  return { signature: c.signature, stored: stored > 0 }
 }
 
 /**
  * A hand-in's signatures into the queue (handin.ts), before anything else can refuse the hand-in:
  * each one that counts, standalone, whatever becomes of the hand-in. The blob is split into at most
- * as many parts as the Safe has owners. One of an owner past `queueSigsPerOwner`, or past the Safe's
- * room, is left out; the limit of transactions at a nonce doesn't apply, since a hand-in has limits
- * of its own. Returns how many were kept.
+ * as many parts as the Safe has owners. An owner's signature the queue can't keep (the owner's or
+ * the Safe's room is full) refuses the hand-in, 409: the list must hold every signature on its way
+ * to the chain. The limit of transactions at a nonce doesn't apply, since a hand-in has limits of
+ * its own. Returns how many bytes were stored new.
  */
 export async function keepHandIn(r: Relayer, client: Chain['client'], chain: Chain, s: SafeState, tx: SafeTx, hash: Hex, blob: Hex): Promise<number> {
   const L = r.config.limits
+  const id = chain.config.id
   const sigs: Standalone[] = []
-  const have = r.store.queueSigs(hash)
-  let adding = r.store.queueTx(hash) ? 0 : bytesOf(tx.data)
-  const room = L.queueBytesPerSafe - r.store.queueBytesFrom(chain.config.id, s.address, s.nonce)
+  const have = r.store.queueSigs(id, hash)
+  let adding = r.store.queueTx(id, hash) ? 0 : bytesOf(tx.data)
   for (const part of splitBlob(blob, s.owners.length)) {
     if (have.some((x) => x.signature === part.toLowerCase())) continue
+    let c: Standalone
     try {
-      const c = await ownersSignature(r, s, hash, part)
-      const n = have.filter((x) => x.owner === c.owner).length + sigs.filter((x) => x.owner === c.owner).length
-      if (n >= L.queueSigsPerOwner || adding + bytesOf(c.signature) > room) continue
-      await verified(r, client, s, tx, hash, c)
-      sigs.push(c)
-      adding += bytesOf(c.signature)
+      c = await ownersSignature(r, s, hash, part)
     } catch (e) {
-      if (!(e instanceof Refused)) throw e
+      if (e instanceof Refused) continue // not an owner's: the Safe doesn't count it either
+      throw e
     }
+    const n = have.filter((x) => x.owner === c.owner).length + sigs.filter((x) => x.owner === c.owner).length
+    if (n >= L.queueSigsPerOwner) throw new Refused(`the queue holds ${n} signatures of ${c.owner} for this transaction, as many as it keeps: it can’t list this one`, 409)
+    try {
+      await verified(r, client, s, tx, hash, c)
+    } catch (e) {
+      if (e instanceof Refused) continue
+      throw e
+    }
+    sigs.push(c)
+    adding += bytesOf(c.signature)
   }
-  if (sigs.length) r.store.queuePut({ hash, chain: chain.config.id, safe: s.address, tx, threshold: s.threshold }, sigs)
-  return sigs.length
+  if (!sigs.length) return 0
+  safeRoom(r, chain, s, adding)
+  return r.store.queuePut({ hash, chain: id, safe: s.address, tx, threshold: s.threshold }, sigs, { unserved: unserved(r, chain, s) })
 }
 
 /**
@@ -304,7 +313,7 @@ export async function backfill(r: Relayer, log: (m: string) => void = () => {}):
   const thresholds = new Map<string, number>()
   let added = 0
   for (const rec of r.store.allHandedIn()) {
-    if (r.store.queueTx(rec.id)) continue
+    if (r.store.queueTx(rec.chain, rec.id)) continue
     const chain = r.chains.get(rec.chain)
     if (!chain) continue
     const key = `${rec.chain}:${rec.safe}`
@@ -325,7 +334,7 @@ export async function backfill(r: Relayer, log: (m: string) => void = () => {}):
       }
     }
     if (!sigs.length) continue
-    r.store.queuePut({ hash: rec.id, chain: rec.chain, safe: rec.safe, tx: rec.tx, threshold: thresholds.get(key)! }, sigs, rec.createdAt)
+    r.store.queuePut({ hash: rec.id, chain: rec.chain, safe: rec.safe, tx: rec.tx, threshold: thresholds.get(key)! }, sigs, { now: rec.createdAt })
     added++
   }
   if (added) log(`queue: ${added} hand-ins from before the queue added to it`)
@@ -336,7 +345,7 @@ const iso = (ms: number) => new Date(ms).toISOString()
 
 /** A queued transaction as Safe's service shows one (app/src/lib/service.ts, ServiceTx). It is
  * executed once this relayer saw it included, sent by itself or by someone else. */
-export function queueView(r: Relayer, q: QueueTx, sent: Record | undefined = r.store.get(q.hash), sigs: QueueSig[] = r.store.queueSigs(q.hash)) {
+export function queueView(r: Relayer, q: QueueTx, sent: Record | undefined = r.store.get(q.hash), sigs: QueueSig[] = r.store.queueSigs(q.chain, q.hash)) {
   const executed = sent?.status === 'included'
   return {
     safe: q.safe,
@@ -367,8 +376,8 @@ export function queueView(r: Relayer, q: QueueTx, sent: Record | undefined = r.s
 /** GET /v2/multisig-transactions/{safeTxHash}/ */
 export function queueOne(r: Relayer, chainId: number, hashParam: string) {
   const chain = chainOf(r, chainId)
-  const q = r.store.queueTx(p.hex(hashParam, 'safeTxHash'))
-  if (!q || q.chain !== chain.config.id) throw new Refused('no such transaction in this queue', 404)
+  const q = r.store.queueTx(chain.config.id, p.hex(hashParam, 'safeTxHash'))
+  if (!q) throw new Refused('no such transaction in this queue', 404)
   return queueView(r, q)
 }
 
@@ -414,16 +423,10 @@ export function queueList(r: Relayer, chainId: number, safeParam: string, self: 
     desc: ordering === '-nonce',
     limit,
     offset,
+    maxBytes: PAGE_BYTES,
   })
-  const sigs = r.store.queueSigsOf(rows.map((x) => x.tx.hash))
-  const results = []
-  let bytes = 0
-  for (const x of rows) {
-    const list = sigs.get(x.tx.hash) ?? []
-    bytes += bytesOf(x.tx.tx.data) + list.reduce((n, s) => n + bytesOf(s.signature), 0) + (x.sent && !x.sent.elsewhere ? bytesOf(x.sent.signatures) : 0)
-    if (results.length && bytes > PAGE_BYTES) break
-    results.push(queueView(r, x.tx, x.sent, list))
-  }
+  const sigs = r.store.queueSigsOf(chain.config.id, rows.map((x) => x.tx.hash))
+  const results = rows.map((x) => queueView(r, x.tx, x.sent, sigs.get(x.tx.hash) ?? []))
   const page = (o: number, l = limit) => {
     const u = new URL(self)
     u.searchParams.set('limit', String(l))

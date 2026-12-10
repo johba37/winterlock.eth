@@ -192,7 +192,7 @@ export class Sender {
 
   /** A sent transaction: included, executed by someone else, or still pending (and perhaps stuck). */
   private async follow(rec: Record) {
-    const { client } = this.chain
+    const { sendClient: client } = this.chain
     const receipt = rec.txHash ? await client.getTransactionReceipt({ hash: rec.txHash }).catch(() => null) : null
     if (receipt) {
       const ex = executionIn(receipt.logs, rec)
@@ -225,7 +225,7 @@ export class Sender {
 
   /** Sends `rec` again at the same nonce with fees at least 25% higher, if its refund still covers them. */
   private async bump(rec: Record) {
-    const { client, config: c } = this.chain
+    const { sendClient: client, config: c } = this.chain
     if (rec.senderNonce === undefined || rec.maxFee === undefined || rec.tip === undefined) return
     const [price, usd] = await Promise.all([gasPrice(client), ethUsd(client, c)])
     const tip = max((rec.tip * 125n) / 100n, price.tip)
@@ -334,7 +334,7 @@ export class Sender {
 
   /** A sent setup: one of its transactions included, or still pending (and perhaps stuck). */
   private async followSetup(rec: SetupRecord) {
-    const { client, config: c } = this.chain
+    const { sendClient: client, config: c } = this.chain
     for (const hash of [...rec.txHashes].reverse()) {
       const receipt = await client.getTransactionReceipt({ hash }).catch(() => null)
       if (!receipt) continue
@@ -361,7 +361,7 @@ export class Sender {
 
   /** Sends a setup again at the same nonce with fees at least 25% higher. */
   private async bumpSetup(rec: SetupRecord) {
-    const { client, config: c } = this.chain
+    const { sendClient: client, config: c } = this.chain
     if (rec.senderNonce === undefined || rec.maxFee === undefined || rec.tip === undefined) return
     const price = await gasPrice(client)
     const tip = max((rec.tip * 125n) / 100n, price.tip)

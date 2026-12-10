@@ -9,7 +9,7 @@
 import { type Address, decodeFunctionData, isAddressEqual, zeroAddress } from 'viem'
 import { GAS, baseGasFor } from '../../app/src/lib/refund-gas.ts'
 import { ERC20_ABI, type SafeTx, batchCalls, formatUnits } from '../../app/src/lib/safe.ts'
-import { type SafeState, ethUsd, gasPrice, localSafeTxHash, pinned, readSafe, simulateInner, tokenBalance } from './chain.ts'
+import { type SafeState, ethUsd, gasPrice, localSafeTxHash, pinned, safeAt, simulateInner, tokenBalance } from './chain.ts'
 import type { GasRules } from './config.ts'
 import { Refused } from './errors.ts'
 import * as p from './parse.ts'
@@ -99,7 +99,7 @@ export async function quote(r: Relayer, body: unknown): Promise<Quote> {
   const { config: c } = chain
   const safe = p.address(b.safe, 'safe')
   // every read of the quote sees one block
-  const { view: client } = await pinned(chain.client)
+  const { view: client, block } = await pinned(chain.client)
   const inner = { to: p.address(b.to, 'to'), value: p.uint(b.value, 'value', 0n), data: p.hex(b.data, 'data', '0x'), operation: p.operation(b.operation) }
   const wanted = p.currency(b.currency)
   let named: Address[] | undefined
@@ -108,7 +108,7 @@ export async function quote(r: Relayer, body: unknown): Promise<Quote> {
     named = b.signers.map((x, i) => p.address(x, `signers[${i}]`))
   }
 
-  const s = await readSafe(client, safe, chain.config.safes)
+  const s = await safeAt(c.id, client, safe, block, chain.config.safes)
   if (!s) throw new Refused(`${safe} is not a Safe on ${c.name}`)
   if (!s.owners.some((o) => o.ours)) throw new Refused('none of the Safe’s owners is a Winterlock owner: this relayer serves only Safes with one')
   const nonce = p.uint(b.nonce, 'nonce', s.nonce)

@@ -15,7 +15,7 @@ import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { ERC20_ABI, type SafeTx, contractSignature, pack, safeTx } from '../../app/src/lib/safe.ts'
 import { DirectWriter, Service, ServiceError } from '../../app/src/lib/service.ts'
-import { MAX_OWNERS, localSafeTxHash, safeTxHash } from '../src/chain.ts'
+import { MAX_OWNERS, localSafeTxHash, officialSafes, safeTxHash } from '../src/chain.ts'
 import { type Config, DEFAULT_LIMITS, DEFAULT_SETUP, MAINNET_RULES } from '../src/config.ts'
 import { Refused } from '../src/errors.ts'
 import { handIn } from '../src/handin.ts'
@@ -289,10 +289,10 @@ describe('hand-ins', () => {
     const id = (await safeTxHash(chain.client, safe, tx)).toLowerCase() as Hex
     const blob = signatures(chainId, safe, tx, [m])
     r.store.put({ id, chain: chainId, safe, tx, signatures: blob, currency: 'USDC', status: 'waiting', reason: '', fromBlock: 0n, debt: 0n, debtSetups: [] })
-    expect(r.store.queueTx(id)).toBeUndefined()
+    expect(r.store.queueTx(chainId, id)).toBeUndefined()
     expect(await backfill(r)).toBe(1)
     expect(await backfill(r)).toBe(0)
-    expect(r.store.queueSigs(id).map((s) => [s.owner, s.type])).toEqual([[m.owner, 'CONTRACT_SIGNATURE']])
+    expect(r.store.queueSigs(chainId, id).map((s) => [s.owner, s.type])).toEqual([[m.owner, 'CONTRACT_SIGNATURE']])
   })
 })
 
@@ -357,8 +357,8 @@ describe('limits before work (the denial-of-service review)', () => {
     }
   })
 
-  it('keeps a Safe’s pending transactions under queueBytesPerSafe', async () => {
-    const s = await serve({ queueBytesPerSafe: r.store.queueBytesFrom(chainId, safe, 0n) + 300 })
+  it('keeps a Safe’s pending transactions under its room: a smaller one while the relayer hasn’t served it', async () => {
+    const s = await serve({ queueBytesPerNewSafe: r.store.queueBytesFrom(chainId, safe, 0n) + 300 })
     try {
       const res = await post(s.url, safe, await body(safe, safeTx({ to: RECIPIENT, nonce: 1n, data: `0x${'ab'.repeat(300)}` })))
       expect(res.status).toBe(409)
@@ -366,6 +366,57 @@ describe('limits before work (the denial-of-service review)', () => {
     } finally {
       s.close()
     }
+  })
+
+  it('counts a repeat of what it keeps for the client alone, not for the Safe', async () => {
+    const t = safeTx({ to: RECIPIENT, nonce: 0n, value: 9n })
+    const again = await body(safe, t)
+    expect((await post(base, safe, again)).status).toBe(201)
+    const s = await serve({ queueWritesPerSafe: 1, handInsPerSafe: 1 })
+    try {
+      // kept signatures are public: posting one again stores nothing and uses up nothing
+      for (let i = 0; i < 3; i++) expect((await post(s.url, safe, again)).status).toBe(201)
+      expect((await post(s.url, safe, await body(safe, safeTx({ to: RECIPIENT, nonce: 0n, value: 10n })))).status).toBe(201)
+      expect((await post(s.url, safe, await body(safe, safeTx({ to: RECIPIENT, nonce: 0n, value: 11n })))).status).toBe(429)
+      // a hand-in already known, whose fields are public, again and again
+      const h = safeTx({ to: RECIPIENT, nonce: 0n, value: 12n })
+      const id = localSafeTxHash(chainId, safe, h).toLowerCase() as Hex
+      r.store.put({ id, chain: chainId, safe, tx: h, signatures: await eoa.sign({ hash: id }), currency: 'USDC', status: 'waiting', reason: '', fromBlock: 0n, debt: 0n, debtSetups: [] })
+      const handInUrl = s.url.replace(/\/queue\/.*$/, '/transactions')
+      const known = JSON.stringify({ chainId, safe, safeTx: p.safeTxJson(h), signatures: await eoa.sign({ hash: id }) })
+      for (let i = 0; i < 3; i++) expect((await fetch(handInUrl, { method: 'POST', headers: { 'content-type': 'application/json' }, body: known })).status).toBe(200)
+    } finally {
+      s.close()
+    }
+  })
+
+  it('refuses a hand-in whose signature it can’t list', async () => {
+    const t = safeTx({ to: RECIPIENT, nonce: 0n, value: 13n })
+    const h = localSafeTxHash(chainId, safe, t)
+    await writer.propose(safe, t, h, eoa.address, await plain(h))
+    // the same key again, in the eth_sign form: past one signature an owner, the queue can't keep it
+    const tight: Relayer = { ...r, config: { ...r.config, limits: { ...r.config.limits, queueSigsPerOwner: 1 } } }
+    const e = await handIn(tight, { chainId, safe, safeTx: p.safeTxJson(t), signatures: await ethSign(h) }).catch((x) => x)
+    expect(e).toBeInstanceOf(Refused)
+    expect(e.status).toBe(409)
+  })
+
+  it('gives Safes it hasn’t served a share of the queue’s file, no more', async () => {
+    const s = await serve({ queueNewSafesPercent: 0 })
+    try {
+      const res = await post(s.url, safe, await body(safe, safeTx({ to: RECIPIENT, nonce: 0n, value: 14n })))
+      expect(res.status).toBe(507)
+      expect(r.store.queueUsage(chainId).unserved).toBeGreaterThan(0)
+    } finally {
+      s.close()
+    }
+  })
+
+  it('takes every official proxy, the old ones too, and the singletons of v1.3.0 to v1.5.0', () => {
+    const sepolia = officialSafes(11155111)
+    expect(Object.values(sepolia.proxies).sort()).toEqual(['1.0.0', '1.1.1', '1.3.0', '1.4.1', '1.5.0'])
+    expect(new Set(sepolia.singletons.map((x) => x.version))).toEqual(new Set(['1.3.0', '1.4.1', '1.5.0']))
+    expect(sepolia.singletons.map((x) => x.address)).toContain(getAddress('0x29fcB43b46531BcA003ddC8FCB67FFE91900C762'))
   })
 
   it('puts a ceiling on Safes it hasn’t served, and lets served ones pass', async () => {
@@ -408,25 +459,42 @@ describe('the database', () => {
       const path = join(dir, 'relayer.sqlite')
       const s1 = new Store(path)
       expect((s1.db.prepare('PRAGMA synchronous').get() as { synchronous: number }).synchronous).toBe(2)
-      expect((s1.db.prepare('PRAGMA q.synchronous').get() as { synchronous: number }).synchronous).toBe(2)
-      expect(existsSync(join(dir, 'relayer-queue.sqlite'))).toBe(true)
       const tx = safeTx({ to: RECIPIENT, nonce: 3n })
       const hash = `0x${'ab'.repeat(32)}` as Hex
       const safe = getAddress(`0x${'12'.repeat(20)}`)
-      s1.queuePut({ hash, chain: 1, safe, tx, proposer: eoa.address, threshold: 2 }, [{ owner: eoa.address, signature: `0x${'01'.repeat(65)}`, type: 'EOA' }])
+      // a new transaction (no data: it counts as one byte) and its signature
+      expect(s1.queuePut({ hash, chain: 1, safe, tx, proposer: eoa.address, threshold: 2 }, [{ owner: eoa.address, signature: `0x${'01'.repeat(65)}`, type: 'EOA' }], { unserved: true })).toBe(66)
+      // each chain's queue in a file of its own, on disk at once
+      expect((s1.db.prepare('PRAGMA q1.synchronous').get() as { synchronous: number }).synchronous).toBe(2)
+      expect(existsSync(join(dir, 'relayer-queue-1.sqlite'))).toBe(true)
       // again, with another threshold and a second signature: the transaction stays as it was
-      s1.queuePut({ hash, chain: 1, safe, tx, threshold: 5 }, [{ owner: eoa.address, signature: `0x${'01'.repeat(65)}`, type: 'EOA' }, { owner: eoa.address, signature: `0x${'02'.repeat(65)}`, type: 'ETH_SIGN' }])
+      expect(s1.queuePut({ hash, chain: 1, safe, tx, threshold: 5 }, [{ owner: eoa.address, signature: `0x${'01'.repeat(65)}`, type: 'EOA' }, { owner: eoa.address, signature: `0x${'02'.repeat(65)}`, type: 'ETH_SIGN' }])).toBe(65)
+      // a repeat stores nothing
+      expect(s1.queuePut({ hash, chain: 1, safe, tx, threshold: 2 }, [{ owner: eoa.address, signature: `0x${'01'.repeat(65)}`, type: 'EOA' }], { unserved: true })).toBe(0)
+      expect(s1.queueUsage(1).unserved).toBe(66)
       s1.close()
       const s2 = new Store(path)
-      expect(s2.queueTx(hash)).toMatchObject({ threshold: 2, proposer: eoa.address, safe })
-      expect(s2.queueSigs(hash).map((s) => s.type)).toEqual(['EOA', 'ETH_SIGN'])
-      expect(s2.queuePage(1, safe, { from: 0, to: 100, desc: false, limit: 10, offset: 0 }).rows.map((x) => toHex(x.tx.tx.nonce))).toEqual(['0x3'])
+      expect(s2.queueTx(1, hash)).toMatchObject({ threshold: 2, proposer: eoa.address, safe })
+      expect(s2.queueTx(11155111, hash)).toBeUndefined()
+      expect(s2.queueSigs(1, hash).map((s) => s.type)).toEqual(['EOA', 'ETH_SIGN'])
+      expect(s2.queuePage(1, safe, { from: 0, to: 100, desc: false, limit: 10, offset: 0, maxBytes: 1_000 }).rows.map((x) => toHex(x.tx.tx.nonce))).toEqual(['0x3'])
       expect(s2.queueBytesFrom(1, safe, 3n)).toBe(2 * 65)
       expect(s2.queueBytesFrom(1, safe, 4n)).toBe(0)
       s2.close()
     } finally {
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  it('chooses a page’s rows by their size before it loads them', () => {
+    const s = new Store(':memory:')
+    const safe = getAddress(`0x${'12'.repeat(20)}`)
+    for (let i = 0; i < 5; i++) s.queuePut({ hash: toHex(i + 1, { size: 32 }), chain: 1, safe, tx: safeTx({ to: RECIPIENT, nonce: BigInt(i), data: `0x${'cd'.repeat(1_000)}` }), threshold: 1 }, [])
+    const o = { from: 0, to: 100, desc: false, limit: 10, offset: 0 }
+    expect(s.queuePage(1, safe, { ...o, maxBytes: 2_500 }).rows).toHaveLength(2)
+    expect(s.queuePage(1, safe, { ...o, maxBytes: 10 }).rows).toHaveLength(1) // one at least
+    expect(s.queuePage(1, safe, { ...o, maxBytes: 2_500 }).count).toBe(5)
+    s.close()
   })
 
   it('refuses writes once the queue’s file is full, and keeps the relayer’s own records apart', () => {

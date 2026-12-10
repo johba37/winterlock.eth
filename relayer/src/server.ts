@@ -22,6 +22,7 @@ import { setup, setupView } from './setup.ts'
 import { applyOps } from './apply-ops.ts'
 import { chainId as chainIdOf, safeTxJson } from './parse.ts'
 import { confirm, propose, queueList, queueOne, queueView } from './queue.ts'
+import { chainOf } from './relayer.ts'
 import { quote } from './quote.ts'
 import type { Relayer } from './relayer.ts'
 import type { Record } from './store.ts'
@@ -117,6 +118,9 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
     const busy = (chainId: number | undefined, safe: Address | undefined) =>
       safe !== undefined && chainId !== undefined && !r.store.knowsSafe(chainId, safe) && !limit.take('unknown-safes', L.unknownSafesPerMinute)
     const tooBusy = () => send(res, 503, { error: 'the relayer is busy with Safes it hasn’t served before: try again in a minute' }, { ...cors, 'retry-after': '60' })
+    // and all requests that read the chain together, served Safes too, have a larger one
+    const full = () => !limit.take('rpc', L.chainRequestsPerMinute)
+    const tooFull = () => send(res, 503, { error: 'the relayer is busy: try again in a minute' }, { ...cors, 'retry-after': '60' })
 
     if (req.method === 'OPTIONS') {
       res.writeHead(204, { ...cors, 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type', 'access-control-max-age': '86400' })
@@ -166,6 +170,7 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
     const mq = /^\/queue\/(\d{1,16})\/api(\/.*)$/.exec(url.pathname)
     if (mq) {
       const chainId = chainIdOf(mq[1])
+      chainOf(r, chainId) // a chain this relayer serves, before its queue is looked at
       const path = mq[2].endsWith('/') ? mq[2] : `${mq[2]}/`
       const one = /^\/v2\/multisig-transactions\/(0x[0-9a-fA-F]{64})\/$/.exec(path)
       const list = /^\/v2\/safes\/(0x[0-9a-fA-F]{40})\/multisig-transactions\/$/.exec(path)
@@ -179,26 +184,39 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
       if (req.method === 'POST' && (list || confirmation)) {
         if (!limit.take(`queue:${ip}`, L.queueWritesPerIp)) return over()
         // a Safe's limit counts only writes that are taken, so that nobody else can use it up
-        const safe = list ? getAddress(list[1]) : r.store.queueTx(confirmation![1] as `0x${string}`)?.safe
+        // (a repeat of what is kept doesn't count either: kept signatures are public)
+        const safe = list ? getAddress(list[1]) : r.store.queueTx(chainId, confirmation![1] as `0x${string}`)?.safe
         if (safe && !limit.room(`queue-safe:${safe}`, L.queueWritesPerSafe)) return over()
         if (busy(chainId, safe)) return tooBusy()
+        if (full()) return tooFull()
         const body = await readBody(req)
-        const answer = list ? queueView(r, await propose(r, chainId, list[1], body)) : await confirm(r, chainId, confirmation![1], body)
-        if (safe) limit.take(`queue-safe:${safe}`, L.queueWritesPerSafe)
+        let stored: boolean
+        let answer: unknown
+        if (list) {
+          const p = await propose(r, chainId, list[1], body)
+          ;[stored, answer] = [p.stored, queueView(r, p.tx)]
+        } else {
+          const c = await confirm(r, chainId, confirmation![1], body)
+          ;[stored, answer] = [c.stored, { signature: c.signature }]
+        }
+        if (safe && stored) limit.take(`queue-safe:${safe}`, L.queueWritesPerSafe)
         return send(res, 201, answer, cors)
       }
       return send(res, 404, { error: 'not found in the queue’s API' }, cors)
     }
     if (req.method === 'POST' && url.pathname === '/admin-operations/apply') {
       if (!limit.take(`apply:${ip}`, L.appliesPerIp)) return over()
+      if (full()) return tooFull()
       return send(res, 200, setupView(await applyOps(r, await readBody(req))), cors)
     }
     if (req.method === 'POST' && url.pathname === '/admin-operations') {
       if (!limit.take(`admin-ops:${ip}`, L.adminOpsPerIp)) return over()
+      if (full()) return tooFull()
       return send(res, 200, await putAdminOps(r, await readBody(req)), cors)
     }
     if (req.method === 'POST' && url.pathname === '/setup') {
       if (!limit.take(`setup:${ip}`, L.setupsPerIp)) return over()
+      if (full()) return tooFull()
       return send(res, 200, setupView(await setup(r, await readBody(req))), cors)
     }
     if (req.method === 'POST' && (url.pathname === '/quote' || url.pathname === '/transactions')) {
@@ -211,9 +229,12 @@ export function server(r: Relayer, log: (m: string) => void = (m) => console.log
       if (isQuote && safe && !limit.take(`quote-safe:${safe}:${ip}`, L.quotesPerSafe)) return over()
       if (!isQuote && safe && !limit.room(`handin-safe:${safe}`, L.handInsPerSafe)) return over()
       if (busy(chainOfBody(body), safe)) return tooBusy()
+      if (full()) return tooFull()
       if (isQuote) return send(res, 200, await quote(r, body), cors)
-      const rec = await handIn(r, body)
-      if (safe) limit.take(`handin-safe:${safe}`, L.handInsPerSafe)
+      // a hand-in already known (its fields are public) doesn't count for the Safe
+      const taken = { stored: false }
+      const rec = await handIn(r, body, taken)
+      if (safe && taken.stored) limit.take(`handin-safe:${safe}`, L.handInsPerSafe)
       return send(res, 200, view(rec), cors)
     }
     send(res, 404, { error: 'not found' }, cors)

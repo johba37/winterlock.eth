@@ -4,7 +4,7 @@
 // whatever else the answer is, each signature that counts is in the queue's list.
 
 import type { Hex } from 'viem'
-import { readSafe, revertReason, explain, checkSignatures, gasPrice, localSafeTxHash, nodeFailed, pinned, queueable, simulateExec, ethUsd } from './chain.ts'
+import { safeAt, revertReason, explain, checkSignatures, gasPrice, localSafeTxHash, nodeFailed, pinned, queueable, simulateExec, ethUsd } from './chain.ts'
 import { Refused } from './errors.ts'
 import * as p from './parse.ts'
 import { inWindow, keepHandIn } from './queue.ts'
@@ -12,7 +12,8 @@ import { type Relayer, chainOf } from './relayer.ts'
 import type { Record } from './store.ts'
 import { currencyOf, leastPaidUsd, weiToUsd } from './terms.ts'
 
-export async function handIn(r: Relayer, body: unknown): Promise<Record> {
+/** `taken.stored` is set once the hand-in is taken as new; a known one is returned as it is. */
+export async function handIn(r: Relayer, body: unknown, taken: { stored: boolean } = { stored: false }): Promise<Record> {
   const b = p.obj(body)
   const chain = chainOf(r, p.chainId(b.chainId))
   const { config: c } = chain
@@ -23,7 +24,7 @@ export async function handIn(r: Relayer, body: unknown): Promise<Record> {
   const signatures = p.hex(b.signatures, 'signatures')
   if (signatures.length < 2 + 2 * 65) throw new Refused('signatures must hold at least one signature')
 
-  const s = await readSafe(client, safe, c.safes)
+  const s = await safeAt(c.id, client, safe, block, c.safes)
   if (!s) throw new Refused(`${safe} is not a Safe on ${c.name}`)
   if (!s.owners.some((o) => o.ours)) throw new Refused('none of the Safe’s owners is a Winterlock owner: this relayer serves only Safes with one')
   if (!queueable(s.version)) throw new Refused(`this relayer serves Safe v1.3.0 to v1.5.0, not v${s.version}`)
@@ -80,5 +81,7 @@ export async function handIn(r: Relayer, body: unknown): Promise<Record> {
 
   const fromBlock = block
   const reason = tx.nonce === s.nonce ? '' : `waiting for the Safe's nonce ${tx.nonce}`
-  return r.store.put({ id, chain: c.id, safe: s.address, tx, signatures, currency, status: 'waiting', reason, fromBlock, debt, debtSetups })
+  const rec = r.store.put({ id, chain: c.id, safe: s.address, tx, signatures, currency, status: 'waiting', reason, fromBlock, debt, debtSetups })
+  taken.stored = true
+  return rec
 }

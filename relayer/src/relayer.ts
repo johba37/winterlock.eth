@@ -3,7 +3,7 @@
 
 import type { PublicClient } from 'viem'
 import { type PrivateKeyAccount, privateKeyToAccount } from 'viem/accounts'
-import { clientFor } from './chain.ts'
+import { clientFor, officialSafes } from './chain.ts'
 import type { ChainConfig, Config } from './config.ts'
 import { Refused } from './errors.ts'
 import { Store } from './store.ts'
@@ -28,7 +28,9 @@ export function relayer(config: Config, clients?: Map<number, PublicClient>): Re
   const chains = new Map<number, Chain>()
   for (const [id, c] of config.chains) {
     const client = clients?.get(id) ?? clientFor(c)
-    chains.set(id, { config: c, client, sendClient: c.sendRpcUrl && !clients?.get(id) ? clientFor({ ...c, rpcUrl: c.sendRpcUrl }) : client })
+    // the Safes served: Safe's official ones on this chain, unless the chain names its own
+    const config = { ...c, safes: c.safes ?? officialSafes(id) }
+    chains.set(id, { config, client, sendClient: c.sendRpcUrl && !clients?.get(id) ? clientFor({ ...c, rpcUrl: c.sendRpcUrl }) : client })
   }
   return { config, store: new Store(config.db, config.queueMaxBytes), chains, sender: privateKeyToAccount(config.senderKey) }
 }

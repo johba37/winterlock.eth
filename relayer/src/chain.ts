@@ -100,12 +100,22 @@ export interface SafeCode {
 }
 
 const SERVED = /^1\.[345]\./
-/** Safe's official proxies and singletons, v1.3.0 to v1.5.0 (exposure/src/lib/known.ts, from
- * safe-global/safe-deployments). */
-export const OFFICIAL_SAFES: SafeCode = {
-  singletons: SINGLETONS.filter((x) => SERVED.test(x.version)),
-  proxies: Object.fromEntries(Object.entries(PROXY_CODE_HASHES).filter(([, v]) => SERVED.test(v))),
+/**
+ * Safe's official proxies of every version and its singletons of v1.3.0 to v1.5.0 on `chain`
+ * (exposure/src/lib/known.ts, from safe-global/safe-deployments; on a chain that list doesn't
+ * cover, the singletons' canonical addresses). Every proxy, since a Safe created with an old one
+ * and moved to a newer singleton keeps its old proxy for good, and every proxy only passes calls
+ * to its slot 0: the version rule is the singleton's.
+ */
+export function officialSafes(chain?: number): SafeCode {
+  const served = SINGLETONS.filter((x) => SERVED.test(x.version))
+  const here = chain === undefined ? [] : served.filter((x) => x.chains.includes(chain))
+  return {
+    singletons: (here.length ? here : served).map(({ address, version, l2 }) => ({ address, version, l2 })),
+    proxies: { ...PROXY_CODE_HASHES },
+  }
 }
+export const OFFICIAL_SAFES: SafeCode = officialSafes()
 
 /**
  * The SafeCode of a chain's own Safe release (a local test chain): its singleton, and the runtime
@@ -133,6 +143,29 @@ export function parseSafeCode(json: string): SafeCode {
 
 /** The most owners of a Safe the relayer serves: it reads each owner's code. */
 export const MAX_OWNERS = 32
+/** Gas for reading a Safe's nonce, threshold or owners: far above what 32 owners take. */
+const READ_GAS = 1_000_000n
+
+/** Safes read per chain, Safe and block (`safeAt`). */
+const readsAt = new Map<string, Promise<SafeState | null>>()
+
+/**
+ * readSafe at `block` of `chain`, read once per block whatever comes in: quotes, hand-ins and
+ * the queue share it. A refusal (too many owners) stays for the block; a failure of the node is
+ * asked again.
+ */
+export function safeAt(chain: number, view: PublicClient, safe: Address, block: bigint, code?: SafeCode): Promise<SafeState | null> {
+  const key = `${chain}:${getAddress(safe)}:${block}`
+  const hit = readsAt.get(key)
+  if (hit) return hit
+  if (readsAt.size >= 2_000) readsAt.clear()
+  const read = readSafe(view, safe, code)
+  readsAt.set(key, read)
+  read.catch((e) => {
+    if (!(e instanceof Refused)) readsAt.delete(key)
+  })
+  return read
+}
 
 export interface Owner {
   address: Address
@@ -164,13 +197,16 @@ export async function readSafe(client: PublicClient, safe: Address, code: SafeCo
   const singleton = code.singletons.find((x) => x.address.toLowerCase() === at)
   if (!singleton) return null
   let nonce: bigint, threshold: bigint, owners: readonly Address[]
+  // Safe's own code, with gas for a few owners: a Safe of thousands fails here, cheaply
+  const READS = parseAbi(['function nonce() view returns (uint256)', 'function getThreshold() view returns (uint256)', 'function getOwners() view returns (address[])'])
+  const call = (functionName: 'nonce' | 'getThreshold' | 'getOwners') => view(client, safe, encodeFunctionData({ abi: READS, functionName }), READ_GAS)
   try {
-    ;[nonce, threshold, owners] = await Promise.all([
-      client.readContract({ address: safe, abi: SAFE_ABI, functionName: 'nonce' }),
-      client.readContract({ address: safe, abi: SAFE_ABI, functionName: 'getThreshold' }),
-      client.readContract({ address: safe, abi: SAFE_ABI, functionName: 'getOwners' }),
-    ])
-  } catch {
+    const [n, t, o] = await Promise.all([call('nonce'), call('getThreshold'), call('getOwners')])
+    nonce = decodeFunctionResult({ abi: READS, functionName: 'nonce', data: n })
+    threshold = decodeFunctionResult({ abi: READS, functionName: 'getThreshold', data: t })
+    owners = decodeFunctionResult({ abi: READS, functionName: 'getOwners', data: o })
+  } catch (e) {
+    if (nodeFailed(e)) throw e
     return null
   }
   if (owners.length > MAX_OWNERS) throw new Refused(`this relayer serves Safes of at most ${MAX_OWNERS} owners; this one has ${owners.length}`, 422)

@@ -87,12 +87,20 @@ export interface Limits {
   queueSigsPerOwner: number
   /** a transaction's data in bytes */
   queueDataBytes: number
-  /** the bytes (data and signatures) of a Safe's pending transactions in the queue */
+  /** the bytes (data and signatures) of a Safe's pending transactions in the queue; and of a Safe
+   * the relayer hasn't served yet (no setup or transaction of it included) */
   queueBytesPerSafe: number
+  queueBytesPerNewSafe: number
+  /** the share of a chain's queue file, in percent, that Safes the relayer hadn't served may fill:
+   * nothing is dropped, so the rest stays for the Safes it serves */
+  queueNewSafesPercent: number
   /** requests per minute, all clients together, that name a Safe this relayer hasn't served yet
    * (quotes, hand-ins, queue writes): each is read from the chain, so many clients at once can't
    * use up the node. Safes it has served aren't counted. */
   unknownSafesPerMinute: number
+  /** requests per minute, all clients and Safes together, that read the chain (quotes, hand-ins,
+   * queue writes, setups, admin operations): a ceiling for the node's key. Over it: 503 */
+  chainRequestsPerMinute: number
 }
 
 /**
@@ -179,7 +187,10 @@ export const DEFAULT_LIMITS: Limits = {
   queueSigsPerOwner: 4,
   queueDataBytes: 65_536,
   queueBytesPerSafe: 1_048_576,
+  queueBytesPerNewSafe: 65_536,
+  queueNewSafesPercent: 25,
   unknownSafesPerMinute: 300,
+  chainRequestsPerMinute: 600,
 }
 
 export const DEFAULT_SETUP: SetupTerms = { perDay: 20, perSafePerDay: 3, renewWithin: 32, minSafeBalance: 10n ** 15n, maxGas: 3_000_000n, maxOperations: 4 }
