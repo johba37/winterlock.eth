@@ -66,6 +66,21 @@ export interface Limits {
   adminOpsPerIp: number
   /** POST /admin-operations/apply, apart from setups: a member's browser asks again while a setup is on its way */
   appliesPerIp: number
+  /** the queue (queue.ts): proposals and confirmations per minute and client address, and per
+   * minute and Safe (each is checked on chain) */
+  queueWritesPerIp: number
+  queueWritesPerSafe: number
+  /** transactions a Safe's queue holds at one nonce */
+  queuePerNonce: number
+  /** how far past the Safe's nonce the queue takes a transaction: with `queuePerNonce`, at most
+   * 80 pending, under the page of 100 that the app's client reads */
+  queueAhead: number
+  /** a signature's size in bytes, in its standalone form */
+  queueSignatureBytes: number
+  /** signatures of one owner for one transaction (a Winterlock owner's devices sign apart) */
+  queueSigsPerOwner: number
+  /** a transaction's data in bytes */
+  queueDataBytes: number
 }
 
 /**
@@ -91,6 +106,9 @@ export interface SetupTerms {
 export interface Config {
   host: string
   port: number
+  /** where clients reach the relayer (https://…), for the queue's links to its next pages; unset:
+   * from the request's Host header */
+  publicUrl?: string
   /** the SQLite file; ':memory:' for tests */
   db: string
   /** the sending account's private key: it pays the gas, holds a little ETH and nothing else */
@@ -139,6 +157,13 @@ export const DEFAULT_LIMITS: Limits = {
   setupsPerIp: 6,
   adminOpsPerIp: 12,
   appliesPerIp: 12,
+  queueWritesPerIp: 30,
+  queueWritesPerSafe: 30,
+  queuePerNonce: 5,
+  queueAhead: 16,
+  queueSignatureBytes: 8_192,
+  queueSigsPerOwner: 4,
+  queueDataBytes: 65_536,
 }
 
 export const DEFAULT_SETUP: SetupTerms = { perDay: 20, perSafePerDay: 3, renewWithin: 32, minSafeBalance: 10n ** 15n, maxGas: 3_000_000n, maxOperations: 4 }
@@ -176,6 +201,7 @@ export function configFromEnv(env: NodeJS.ProcessEnv = process.env): Config {
   return {
     host: env.RELAYER_HOST ?? '127.0.0.1',
     port: Number(env.RELAYER_PORT ?? 8547),
+    publicUrl: env.RELAYER_PUBLIC_URL || undefined,
     db: env.RELAYER_DB ?? 'data/relayer.sqlite',
     senderKey: senderKey as Hex,
     feeAccount: getAddress(feeAccount),

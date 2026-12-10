@@ -1,0 +1,322 @@
+// The queue (src/queue.ts) on a local chain, through the app's own client for Safe's Transaction
+// Service (app/src/lib/service.ts): proposals and confirmations by Winterlock owners and an
+// ordinary key, what it refuses, its pages and filters, hand-ins in its list (a refused one too),
+// its database on disk, and the backfill of hand-ins from before it.
+
+/// <reference types="vite/client" />
+
+import type { AddressInfo } from 'node:net'
+import type { Server } from 'node:http'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { type Address, type Hex, encodeFunctionData, getAddress, toHex, zeroAddress } from 'viem'
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { ERC20_ABI, type SafeTx, contractSignature, pack, safeTx } from '../../app/src/lib/safe.ts'
+import { DirectWriter, Service, ServiceError } from '../../app/src/lib/service.ts'
+import { safeTxHash } from '../src/chain.ts'
+import { type Config, DEFAULT_LIMITS, DEFAULT_SETUP, MAINNET_RULES } from '../src/config.ts'
+import { Refused } from '../src/errors.ts'
+import { handIn } from '../src/handin.ts'
+import * as p from '../src/parse.ts'
+import { backfill, splitBlob } from '../src/queue.ts'
+import { quote } from '../src/quote.ts'
+import { type Relayer, relayer } from '../src/relayer.ts'
+import { Sender } from '../src/sender.ts'
+import { server } from '../src/server.ts'
+import { Store } from '../src/store.ts'
+import { ANVIL_KEYS, AdminMember, LocalChain, signatures } from './local.ts'
+
+const RECIPIENT = getAddress('0x000000000000000000000000000000000000bEEF')
+const USDC = (dollars: number) => BigInt(Math.round(dollars * 1e6))
+
+let chain: LocalChain
+let r: Relayer
+let sender: Sender
+let chainId: number
+let http: Server
+let base: string
+let service: Service
+let writer: DirectWriter
+let a: AdminMember
+let b: AdminMember
+const eoa = privateKeyToAccount(generatePrivateKey())
+const stranger = privateKeyToAccount(generatePrivateKey())
+
+/** An owner contract's standalone signature of `tx`. */
+const signed = (m: AdminMember, safe: Address, tx: SafeTx): Hex => contractSignature(m.owner, m.sign(chainId, safe, tx))
+/** An ordinary key's signature of the hash; in the eth_sign form, of the hash as a message, v + 4. */
+const plain = async (hash: Hex) => eoa.sign({ hash })
+async function ethSign(hash: Hex): Promise<Hex> {
+  const s = await eoa.signMessage({ message: { raw: hash } })
+  return `${s.slice(0, 130)}${(Number.parseInt(s.slice(130), 16) + 4).toString(16)}` as Hex
+}
+const status = (e: unknown) => (e instanceof ServiceError ? e.status : e)
+
+async function until(id: Hex, from: string, n = 5) {
+  for (let i = 0; i < n && r.store.get(id)?.status === from; i++) await sender.tick()
+  return r.store.get(id)!
+}
+
+beforeAll(async () => {
+  chain = await LocalChain.start()
+  chainId = await chain.client.getChainId()
+  const config: Config = {
+    host: '127.0.0.1',
+    port: 0,
+    db: ':memory:',
+    senderKey: ANVIL_KEYS[1],
+    feeAccount: privateKeyToAccount(ANVIL_KEYS[2]).address,
+    pricing: { feeUsd: 500_000n, gasFactorPercent: 200n },
+    keepUsd: 500_000n,
+    maxWaitSeconds: 3600,
+    trustProxy: false,
+    limits: { ...DEFAULT_LIMITS, quotesPerIp: 1000, quotesPerSafe: 1000, handInsPerIp: 1000, handInsPerSafe: 1000, queueWritesPerIp: 1000, queueWritesPerSafe: 1000, readsPerIp: 1000 },
+    setup: DEFAULT_SETUP,
+    chains: new Map([
+      [chainId, { id: chainId, name: 'local', rpcUrl: chain.url, usdc: chain.contracts.token, ethUsd: { fixed: 1_443_00000000n }, simulator: chain.contracts.simulator, gasRules: MAINNET_RULES, pollMs: 50 }],
+    ]),
+  }
+  r = relayer(config)
+  sender = new Sender(r, r.chains.get(chainId)!, { log: () => {} })
+  http = server(r, () => {})
+  await new Promise<void>((ok) => http.listen(0, '127.0.0.1', ok))
+  base = `http://127.0.0.1:${(http.address() as AddressInfo).port}/queue/${chainId}/api`
+  service = new Service(base)
+  writer = new DirectWriter(base)
+  a = new AdminMember('browser')
+  b = new AdminMember('browser')
+}, 600_000)
+
+afterAll(() => {
+  http?.close()
+  r?.store.close()
+  chain?.stop()
+})
+
+describe('a 2-of-3 Safe: two Winterlock owners and an ordinary key', () => {
+  let safe: Address
+  let tx: SafeTx
+  let hash: Hex
+
+  beforeAll(async () => {
+    safe = await chain.safe([a.owner, b.owner, eoa.address], 2)
+    await a.enrol(chain, safe)
+    await b.enrol(chain, safe)
+    tx = safeTx({ to: RECIPIENT, nonce: 0n })
+    hash = (await safeTxHash(chain.client, safe, tx)).toLowerCase() as Hex
+  })
+
+  it('takes a proposal and confirmations, and the app’s client reads them back', async () => {
+    const sig = signed(a, safe, tx)
+    await writer.propose(safe, tx, hash, a.owner, sig)
+    await writer.propose(safe, tx, hash, a.owner, sig) // the same again: no error, no second one
+    let rec = await service.transaction(hash)
+    expect(rec.safeTxHash).toBe(hash)
+    expect(rec.safe).toBe(safe)
+    expect(rec.proposer).toBe(a.owner)
+    expect(rec.data).toBe(null)
+    expect(rec.isExecuted).toBe(false)
+    expect(rec.confirmationsRequired).toBe(2)
+    expect(rec.confirmations).toHaveLength(1)
+    expect(rec.confirmations![0]).toMatchObject({ owner: a.owner, signature: sig.toLowerCase(), signatureType: 'CONTRACT_SIGNATURE' })
+
+    // the ordinary key, plain and in the eth_sign form: both are kept, as its two signatures
+    await writer.confirm(hash, await plain(hash))
+    await writer.confirm(hash, await ethSign(hash))
+    await writer.confirm(hash, await plain(hash))
+    await writer.confirm(hash, signed(b, safe, tx))
+    rec = await service.transaction(hash)
+    expect(rec.confirmations!.map((c) => [c.owner, c.signatureType])).toEqual([
+      [a.owner, 'CONTRACT_SIGNATURE'],
+      [eoa.address, 'EOA'],
+      [eoa.address, 'ETH_SIGN'],
+      [b.owner, 'CONTRACT_SIGNATURE'],
+    ])
+
+    const pending = await service.pending(safe, 0)
+    expect(pending.map((t) => t.safeTxHash)).toEqual([hash])
+    expect((await service.atNonce(safe, 0)).map((t) => t.safeTxHash)).toEqual([hash])
+    expect(await service.atNonce(safe, 1)).toEqual([])
+
+    // what the queue holds executes: the two owners' signatures, as the app packs them
+    const blob = pack(
+      [a, b].map((m) => {
+        const c = rec.confirmations!.find((x) => x.owner === m.owner)!
+        return { owner: m.owner, data: Uint8Array.from(Buffer.from(c.signature!.slice(2 + 2 * 97), 'hex')), contract: true }
+      }),
+    )
+    await chain.execute(chain.deployer, safe, tx, blob)
+    expect(await chain.nonce(safe)).toBe(1n)
+    // a confirmation at a used nonce is refused; the ones kept stay
+    expect(await writer.confirm(hash, contractSignature(a.owner, new Uint8Array(10))).catch(status)).toBe(422)
+    expect((await service.transaction(hash)).confirmations).toHaveLength(4)
+  })
+
+  it('refuses what doesn’t count', async () => {
+    const t1 = safeTx({ to: RECIPIENT, nonce: 1n })
+    const h1 = (await safeTxHash(chain.client, safe, t1)).toLowerCase() as Hex
+    const good = signed(a, safe, t1)
+    // another hash than the fields give, a signature of someone else than the sender
+    expect(await writer.propose(safe, t1, `0x${'11'.repeat(32)}`, a.owner, good).catch(status)).toBe(422)
+    expect(await writer.propose(safe, t1, h1, b.owner, good).catch(status)).toBe(422)
+    // a damaged one: the owner contract refuses it
+    const bad = (good.slice(0, -2) + (good.endsWith('00') ? '01' : '00')) as Hex
+    const res = await fetch(`${base}/v2/safes/${safe}/multisig-transactions/`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ to: t1.to, value: '0', data: null, operation: 0, safeTxGas: '0', baseGas: '0', gasPrice: '0', gasToken: zeroAddress, refundReceiver: zeroAddress, nonce: 1, contractTransactionHash: h1, sender: a.owner, signature: bad }),
+    })
+    expect(res.status).toBe(422)
+    expect((await res.json()).error).toMatch(/doesn’t count/)
+    expect(await service.atNonce(safe, 1)).toEqual([])
+
+    await writer.propose(safe, t1, h1, a.owner, good)
+    // not an owner; no such transaction; too large; an unknown form
+    expect(await writer.confirm(h1, await stranger.sign({ hash: h1 })).catch(status)).toBe(422)
+    expect(await writer.confirm(`0x${'22'.repeat(32)}`, await plain(h1)).catch(status)).toBe(404)
+    expect(await writer.confirm(h1, contractSignature(b.owner, new Uint8Array(9_000))).catch(status)).toBe(413)
+    expect(await writer.confirm(h1, `0x${'00'.repeat(64)}05`).catch(status)).toBe(422)
+    expect((await service.transaction(h1)).confirmations).toHaveLength(1)
+
+    // nonces: used, and more than queueAhead past the Safe's
+    const used = safeTx({ to: RECIPIENT, nonce: 0n, value: 1n })
+    const hu = (await safeTxHash(chain.client, safe, used)) as Hex
+    expect(await writer.propose(safe, used, hu, a.owner, signed(a, safe, used)).catch(status)).toBe(422)
+    const far = safeTx({ to: RECIPIENT, nonce: 1n + BigInt(DEFAULT_LIMITS.queueAhead) + 1n })
+    const hf = (await safeTxHash(chain.client, safe, far)) as Hex
+    expect(await writer.propose(safe, far, hf, eoa.address, await eoa.sign({ hash: hf })).catch(status)).toBe(422)
+
+    // at most queuePerNonce transactions at one nonce
+    const codes: unknown[] = []
+    for (let v = 1n; v <= BigInt(DEFAULT_LIMITS.queuePerNonce); v++) {
+      const t = safeTx({ to: RECIPIENT, nonce: 1n, value: v })
+      const h = (await safeTxHash(chain.client, safe, t)) as Hex
+      codes.push(await writer.propose(safe, t, h, eoa.address, await eoa.sign({ hash: h })).then(() => 201, status))
+    }
+    expect(codes).toEqual([...Array(DEFAULT_LIMITS.queuePerNonce - 1).fill(201), 409])
+  })
+
+  it('answers 429 with Retry-After over the rate limit', async () => {
+    const limited = relayer({ ...r.config, limits: { ...r.config.limits, queueWritesPerIp: 1 } }, new Map([[chainId, chain.client]]))
+    const h = server(limited, () => {})
+    await new Promise<void>((ok) => h.listen(0, '127.0.0.1', ok))
+    const url = `http://127.0.0.1:${(h.address() as AddressInfo).port}/queue/${chainId}/api/v1/multisig-transactions/0x${'33'.repeat(32)}/confirmations/`
+    const first = await fetch(url, { method: 'POST', body: JSON.stringify({ signature: '0x' }) })
+    const second = await fetch(url, { method: 'POST', body: JSON.stringify({ signature: '0x' }) })
+    h.close()
+    limited.store.close()
+    expect(first.status).toBe(404)
+    expect(second.status).toBe(429)
+    expect(second.headers.get('retry-after')).toBe('60')
+  })
+
+  it('pages and filters as Safe’s service does', async () => {
+    const all = await service.inRange(safe, 0, 10)
+    expect(all.map((t) => Number(t.nonce))).toEqual([0, 1, 1, 1, 1, 1])
+    expect(all[0].isExecuted).toBe(false) // executed by someone else than this relayer: the app's chain scan finds it
+    const first = await (await fetch(`${base}/v2/safes/${safe}/multisig-transactions/?nonce__gte=0&ordering=nonce&limit=2`)).json()
+    expect(first.count).toBe(6)
+    expect(first.results).toHaveLength(2)
+    expect(first.previous).toBe(null)
+    const next = new URL(first.next)
+    expect(next.searchParams.get('offset')).toBe('2')
+    expect(next.pathname.replace(/^.*\/api/, '')).toBe(`/v2/safes/${safe}/multisig-transactions/`)
+    const last = await (await fetch(`${base}/v2/safes/${safe}/multisig-transactions/?nonce__gte=0&ordering=nonce&limit=2&offset=4`)).json()
+    expect(last.next).toBe(null)
+    const newest = await (await fetch(`${base}/v2/safes/${safe}/multisig-transactions/`)).json()
+    expect(Number(newest.results[0].nonce)).toBe(1)
+    expect((await fetch(`${base}/v2/safes/${safe}/multisig-transactions/?executed=maybe`)).status).toBe(400)
+    expect((await fetch(`${base}/v2/safes/${safe}/elsewhere/`)).status).toBe(404)
+    expect((await fetch(`${base.replace(`/queue/${chainId}/`, '/queue/1/')}/v2/safes/${safe}/multisig-transactions/`)).status).toBe(400)
+  })
+})
+
+describe('hand-ins', () => {
+  let safe: Address
+  let m: AdminMember
+
+  beforeAll(async () => {
+    m = new AdminMember('browser')
+    safe = await chain.safe([m.owner], 1)
+    await m.enrol(chain, safe)
+    await chain.tokens(safe, USDC(50))
+  })
+
+  it('a transaction handed in is in the list, and executed once included', async () => {
+    const q = await quote(r, { chainId, safe, to: chain.contracts.token, data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [RECIPIENT, USDC(1)] }) })
+    const tx = p.safeTx(q.safeTx)
+    const blob = signatures(chainId, safe, tx, [m])
+    const rec = await handIn(r, { chainId, safe, safeTx: q.safeTx, signatures: blob })
+    let t = await service.transaction(rec.id)
+    expect(t.proposer).toBe(null)
+    expect(t.confirmations!.map((c) => c.owner)).toEqual([m.owner])
+    expect(t.isExecuted).toBe(false)
+    expect(splitBlob(blob)).toEqual([t.confirmations![0].signature])
+
+    await until(rec.id, 'waiting')
+    const done = await until(rec.id, 'sent')
+    expect(done.status).toBe('included')
+    t = await service.transaction(rec.id)
+    expect(t.isExecuted).toBe(true)
+    expect(t.isSuccessful).toBe(true)
+    expect(t.transactionHash).toBe(done.txHash)
+    expect((t as unknown as { signatures: Hex }).signatures).toBe(blob)
+    expect(await service.pending(safe, Number(await chain.nonce(safe)))).toEqual([])
+  })
+
+  it('keeps the signatures of a hand-in that is refused after them', async () => {
+    const n = await chain.nonce(safe)
+    // a refund that doesn't pay this relayer: refused, but its signature was given out
+    const tx = safeTx({ to: RECIPIENT, nonce: n })
+    const id = (await safeTxHash(chain.client, safe, tx)).toLowerCase() as Hex
+    const blob = signatures(chainId, safe, tx, [m])
+    await expect(handIn(r, { chainId, safe, safeTx: p.safeTxJson(tx), signatures: blob })).rejects.toBeInstanceOf(Refused)
+    expect(r.store.get(id)).toBeUndefined()
+    const t = await service.transaction(id)
+    expect(t.confirmations!.map((c) => c.owner)).toEqual([m.owner])
+    // one that doesn't count is not kept
+    const other = safeTx({ to: RECIPIENT, nonce: n, value: 7n })
+    const oid = (await safeTxHash(chain.client, safe, other)).toLowerCase() as Hex
+    await expect(handIn(r, { chainId, safe, safeTx: p.safeTxJson(other), signatures: blob })).rejects.toBeInstanceOf(Refused)
+    expect(await service.transaction(oid).catch(status)).toBe(404)
+  })
+
+  it('backfills hand-ins from before the queue', async () => {
+    const n = await chain.nonce(safe)
+    const tx = safeTx({ to: RECIPIENT, nonce: n + 1n })
+    const id = (await safeTxHash(chain.client, safe, tx)).toLowerCase() as Hex
+    const blob = signatures(chainId, safe, tx, [m])
+    r.store.put({ id, chain: chainId, safe, tx, signatures: blob, currency: 'USDC', status: 'waiting', reason: '', fromBlock: 0n, debt: 0n, debtSetups: [] })
+    expect(r.store.queueTx(id)).toBeUndefined()
+    expect(await backfill(r)).toBe(1)
+    expect(await backfill(r)).toBe(0)
+    expect(r.store.queueSigs(id).map((s) => [s.owner, s.type])).toEqual([[m.owner, 'CONTRACT_SIGNATURE']])
+  })
+})
+
+describe('the database', () => {
+  it('is on disk when a write is answered, and keeps what it took', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'queue-'))
+    try {
+      const path = join(dir, 'relayer.sqlite')
+      const s1 = new Store(path)
+      expect((s1.db.prepare('PRAGMA synchronous').get() as { synchronous: number }).synchronous).toBe(2)
+      const tx = safeTx({ to: RECIPIENT, nonce: 3n })
+      const hash = `0x${'ab'.repeat(32)}` as Hex
+      const safe = getAddress(`0x${'12'.repeat(20)}`)
+      s1.queuePut({ hash, chain: 1, safe, tx, proposer: eoa.address, threshold: 2 }, [{ owner: eoa.address, signature: `0x${'01'.repeat(65)}`, type: 'EOA' }])
+      // again, with another threshold and a second signature: the transaction stays as it was
+      s1.queuePut({ hash, chain: 1, safe, tx, threshold: 5 }, [{ owner: eoa.address, signature: `0x${'01'.repeat(65)}`, type: 'EOA' }, { owner: eoa.address, signature: `0x${'02'.repeat(65)}`, type: 'ETH_SIGN' }])
+      s1.close()
+      const s2 = new Store(path)
+      expect(s2.queueTx(hash)).toMatchObject({ threshold: 2, proposer: eoa.address, safe })
+      expect(s2.queueSigs(hash).map((s) => s.type)).toEqual(['EOA', 'ETH_SIGN'])
+      expect(s2.queueOf(1, safe).map((t) => toHex(t.tx.nonce))).toEqual(['0x3'])
+      s2.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
