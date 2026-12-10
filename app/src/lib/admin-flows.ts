@@ -17,7 +17,7 @@
 import { type Address, encodeFunctionData, formatUnits, getAddress, hexToBytes, isAddressEqual, parseAbi, zeroAddress } from 'viem'
 import { readAdminTree, readOwner } from './admin-chain'
 import { type Ctx, type SafeState, ctxFor, isValidSignature, safeState } from './chain'
-import { type AdminDeviceRecord, type Hex, type TreeRecord, ops, putSetting, setting, treesFor, writeStrict } from './db'
+import { type AdminDeviceRecord, type Hex, type TreeRecord, ops, putSetting, setting, treesFor, txDeviceOf, writeStrict } from './db'
 import {
   type Env,
   type Proposed,
@@ -125,6 +125,8 @@ interface Prepared {
 /** The checks before a one-time signature (flows.ts's prepare), with this browser's key and tree on
  * the chain in place of a device's, then the stale-log check. */
 async function adminPrepare(env: Env, dev: AdminDeviceRecord, chainId: number, safe: Address, tx: SafeTx, step: Step, expect?: Hex): Promise<Prepared> {
+  const where = txDeviceOf(dev)
+  if (where !== 'browser') throw new Refused(`This owner’s transaction key is on its ${where}: this version of the extension signs only with a key in the browser.`)
   const ctx = await ctxFor(env.db, chainId)
   step('Checking the Safe and this browser’s key')
   const block = await ctx.client.getBlockNumber({ cacheTime: 0 })

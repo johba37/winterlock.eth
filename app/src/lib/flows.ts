@@ -10,10 +10,13 @@ import { type Core, Refused } from './keylog'
 import { type Away, holds, pending, queuesFor, transaction } from './queues'
 import { type Decoded, ERC20_ABI, MULTISEND, type SafeTx, cancelTx, decode, encodeForCore, fromService, parseSignature, stripMetadata } from './safe'
 import { SAFE_SERVICE, Service, type ServiceTx, type Source } from './service'
+import type { Profile } from './profiles'
 
 export interface Env {
   db: IDBDatabase
   core: Core
+  /** the profile whose database `db` is (profiles.ts); missing in tests: the first */
+  profile?: Profile
 }
 
 export type Step = (label: string, progress?: { done: number; total: number }) => void

@@ -631,6 +631,7 @@ export function PairDevice() {
       owner: p!.owner!,
       firstAdmin: p!.firstAdmin!,
       adminDevice: p!.adminDevice,
+      txDevice: 'browser',
       ...(p!.adminDevice === 'browser' ? { adminSeed: p!.adminSeed } : {}),
       seed: p!.device!.seed,
       publicKey: p!.device!.publicKey,
