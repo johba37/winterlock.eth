@@ -25,6 +25,108 @@
       background: var(--text-violet);
     }
 
+    /* Account chooser directly on the opening snow stratum */
+    .chooser {
+      padding-top: var(--space-7);
+      border-top: var(--rule-w) solid var(--rule);
+    }
+
+    .chooser__tabs {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-1) var(--space-2);
+      border-bottom: var(--rule-w) solid var(--rule);
+    }
+
+    .chooser__tab {
+      appearance: none;
+      margin: 0 0 calc(-1 * var(--rule-w));
+      padding: var(--space-2) var(--space-3);
+      min-height: var(--target);
+      border: 0;
+      border-bottom: var(--rule-w-strong) solid transparent;
+      background: transparent;
+      color: var(--text-muted);
+      font-family: var(--font-sans);
+      font-size: var(--text-ui);
+      font-weight: var(--weight-semibold);
+      line-height: var(--leading-tight);
+      text-align: start;
+      cursor: pointer;
+      transition: color var(--duration) var(--ease), border-color var(--duration) var(--ease), background-color var(--duration) var(--ease);
+    }
+
+    .chooser__tab:hover {
+      color: var(--heading-color);
+      background: var(--tint-hover);
+    }
+
+    .chooser__tab[aria-selected="true"] {
+      color: var(--heading-color);
+      border-bottom-color: var(--state-amber);
+    }
+
+    .chooser__panel[hidden] {
+      display: none;
+    }
+
+    .chooser__today {
+      display: grid;
+      grid-template-columns: 4rem minmax(0, 1fr);
+      gap: var(--space-1) var(--space-4);
+      align-items: baseline;
+      padding-block: var(--space-4);
+      border-bottom: var(--rule-w) solid var(--rule);
+    }
+
+    .chooser__cols {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-8);
+      align-items: start;
+      padding-top: var(--space-6);
+    }
+
+    .chooser__col {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-3);
+      min-width: 0;
+    }
+
+    .chooser__col-head {
+      display: flex;
+      flex-direction: column;
+      gap: var(--space-2);
+    }
+
+    .chooser__stages {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      counter-reset: stage;
+      border-top: var(--rule-w) solid var(--rule);
+    }
+
+    .chooser__stages li {
+      counter-increment: stage;
+      display: grid;
+      grid-template-columns: 2.25rem minmax(0, 1fr);
+      gap: var(--space-1) var(--space-3);
+      align-items: baseline;
+      padding-block: var(--space-3);
+      border-bottom: var(--rule-w) solid var(--rule);
+    }
+
+    .chooser__stages li::before {
+      content: "0" counter(stage);
+      font-size: var(--text-label);
+      font-weight: var(--weight-semibold);
+      line-height: var(--leading-label);
+      color: var(--text-muted);
+      font-variant-numeric: tabular-nums;
+    }
+
     /* Ruled horizontal ledger directly on flat strata */
     .ledger {
       list-style: none;
@@ -41,10 +143,6 @@
       border-bottom: var(--rule-w) solid var(--rule);
     }
 
-    .ledger-row--num {
-      grid-template-columns: 3rem minmax(0, 1fr);
-    }
-
     .ledger-row--prose {
       grid-template-columns: minmax(11rem, 15rem) minmax(0, 1fr);
     }
@@ -53,22 +151,14 @@
       font-variant-numeric: tabular-nums;
     }
 
-    /* Starting point block at the foot of the opening snow stratum */
-    .start-band {
-      padding-top: var(--space-7);
-      border-top: var(--rule-w) solid var(--rule);
-    }
-
-    .split-ask {
-      padding-top: var(--space-4);
-      border-top: var(--rule-w) solid var(--rule);
-      font-weight: var(--weight-semibold);
-      color: var(--text-main);
-    }
-
     /* Expandable branch disclosure directly on dusk and sky strata */
     .branch-details {
       border-top: var(--rule-w) solid var(--rule);
+      border-bottom: var(--rule-w) solid var(--rule);
+    }
+
+    .branch-details[open] {
+      border-bottom: 0;
     }
 
     .branch-summary {
@@ -188,7 +278,7 @@
       max-width: var(--measure);
     }
 
-    /* Sources disclosure cleanly ruled on snow */
+    /* Disclosures cleanly ruled on snow */
     .disclosure {
       border-top: var(--rule-w) solid var(--rule);
       border-bottom: var(--rule-w) solid var(--rule);
@@ -204,11 +294,14 @@
       justify-content: space-between;
       gap: var(--space-4);
       cursor: pointer;
-      transition: background-color var(--duration) var(--ease);
+      font-weight: var(--weight-semibold);
+      color: var(--text-main);
+      transition: background-color var(--duration) var(--ease), color var(--duration) var(--ease);
     }
 
     .disclosure summary:hover {
       background: var(--tint-hover);
+      color: var(--heading-color);
     }
 
     .disclosure summary::-webkit-details-marker {
@@ -227,9 +320,22 @@
       content: "\2212";
     }
 
+    .disclosure__body {
+      padding: var(--space-2) 0 var(--space-5);
+    }
+
+    .disclosure__body > .ledger {
+      border-top: 0;
+    }
+
+    .disclosure__body > .ledger .ledger-row:last-child {
+      border-bottom: 0;
+      padding-bottom: 0;
+    }
+
     .sources-list {
       margin: 0;
-      padding: 0 0 var(--space-5) var(--space-5);
+      padding: var(--space-2) 0 var(--space-5) var(--space-5);
       max-width: var(--measure);
       display: flex;
       flex-direction: column;
@@ -238,7 +344,7 @@
     }
 
     @media (max-width: 52rem) {
-      .ledger-row--num,
+      .chooser__cols,
       .ledger-row--prose,
       .stations li,
       .after-grid,
@@ -246,13 +352,44 @@
         grid-template-columns: 1fr;
       }
 
-      .ledger-row--num,
+      .chooser__cols {
+        gap: var(--space-6);
+      }
+
       .ledger-row--prose,
       .stations li {
         gap: var(--space-1);
       }
     }
   </style>
+  <noscript>
+    <style>
+      .chooser__tabs {
+        display: none;
+      }
+
+      .chooser__panel[hidden] {
+        display: block;
+      }
+
+      .chooser__panel + .chooser__panel {
+        margin-top: var(--space-8);
+        padding-top: var(--space-6);
+        border-top: var(--rule-w-strong) solid var(--rule);
+      }
+
+      .chooser__panel-title.sr-only {
+        position: static;
+        width: auto;
+        height: auto;
+        padding: 0;
+        margin: 0 0 var(--space-2);
+        overflow: visible;
+        clip: auto;
+        white-space: normal;
+      }
+    </style>
+  </noscript>
 </head>
 <body>
   <header class="site-header">
@@ -283,32 +420,131 @@
         <header class="stack">
           <p class="t-label">Two scenarios</p>
           <h1 id="page-title" class="t-display">Freeze or fork</h1>
-          <p class="t-lead">Almost every Ethereum account signs with an elliptic-curve key, and elliptic curves may not hold for good. Ethereum can leave them behind in two ways: a planned fork, or a freeze in an emergency. What each would mean for your ETH, and where both lead.</p>
+          <p class="t-lead">Ethereum can leave elliptic-curve keys behind via a planned fork or an emergency freeze. For now, ethereum.org says there is nothing users need to do and wallets will likely handle the move; both end at hash-based keys.</p>
         </header>
 
-        <div class="stack stack--sm">
-          <h2 id="answer-title" class="t-h3">The short answer</h2>
-          <ul class="ledger">
-            <li class="ledger-row ledger-row--num">
-              <span class="t-label ledger-num" aria-hidden="true">01</span>
-              <span><b>Ethereum’s own answer is: nothing yet.</b> For now, ethereum.org says, there is nothing users need to do, and wallets will likely handle the move.</span>
-            </li>
-            <li class="ledger-row ledger-row--num">
-              <span class="t-label ledger-num" aria-hidden="true">02</span>
-              <span><b>Which way comes first decides what your account goes through:</b> a fork Ethereum plans, or a freeze it would need if keys could be computed before then.</span>
-            </li>
-            <li class="ledger-row ledger-row--num">
-              <span class="t-label ledger-num" aria-hidden="true">03</span>
-              <span><b>Both end at the same kind of account:</b> one whose signers use hash-based keys. A few things are worth doing before either; they are below.</span>
-            </li>
-          </ul>
-        </div>
+        <div id="chooser" class="chooser stack">
+          <h2 id="chooser-title" class="t-h2">What happens to your account?</h2>
 
-        <div class="start-band stack stack--sm">
-          <p class="t-label">Where every account starts</p>
-          <h2 id="today-title">Ethereum today</h2>
-          <p class="t-lead">An ordinary account signs with its own elliptic-curve key, a Safe with its owners’ keys. Anyone who could compute such a key from its public key could sign as its owner.</p>
-          <p class="split-ask t-label">Which comes first?</p>
+          <div class="chooser__tabs" role="tablist" aria-labelledby="chooser-title">
+            <button type="button" class="chooser__tab" role="tab" id="tab-eoa" aria-selected="true" aria-controls="panel-eoa" tabindex="0">Ordinary account</button>
+            <button type="button" class="chooser__tab" role="tab" id="tab-safe" aria-selected="false" aria-controls="panel-safe" tabindex="-1">Safe with key owners</button>
+            <button type="button" class="chooser__tab" role="tab" id="tab-pq" aria-selected="false" aria-controls="panel-pq" tabindex="-1">Safe with hash-based owners</button>
+          </div>
+
+          <div class="chooser__panel" role="tabpanel" id="panel-eoa" aria-labelledby="tab-eoa" tabindex="0">
+            <h3 class="chooser__panel-title sr-only t-h3">Ordinary account</h3>
+            <p class="chooser__today">
+              <span class="t-label">Today</span>
+              <span>Signs with one elliptic-curve key. Any signature exposes its public key.</span>
+            </p>
+            <div class="chooser__cols">
+              <div class="chooser__col">
+                <div class="chooser__col-head">
+                  <span class="state-mark state-mark--danger">
+                    <span class="state-mark__bar" aria-hidden="true"></span>
+                    <span>Frozen, then queue</span>
+                  </span>
+                  <h4 class="t-h3">The freeze</h4>
+                </div>
+                <ol class="chooser__stages">
+                  <li><span><b>Before freeze.</b> Exposed keys can be computed; <span class="nb">EIP-8425</span> has no rollback.</span></li>
+                  <li><span><b>At freeze.</b> Elliptic-curve signatures stop.</span></li>
+                  <li><span><b>After freeze.</b> Recover with a recovery-phrase proof in a queue (about 29,000/day in draft); an imported private key with no phrase has no way back.</span></li>
+                </ol>
+              </div>
+              <div class="chooser__col">
+                <div class="chooser__col-head">
+                  <span class="state-mark state-mark--pending">
+                    <span class="state-mark__bar" aria-hidden="true"></span>
+                    <span>Planned · must move</span>
+                  </span>
+                  <h4 class="t-h3">The fork</h4>
+                </div>
+                <ol class="chooser__stages">
+                  <li><span><b>Upgrade.</b> Hegotá (<span class="nb">EIP-8141</span>) lets accounts verify hash-based signatures.</span></li>
+                  <li><span><b>Migration.</b> Adopts wallet code at its own address (<span class="nb">EIP-8298</span> draft); old key retires.</span></li>
+                  <li><span><b>If unmoved.</b> Keeps signing with its elliptic-curve key and stays open if elliptic curves broke.</span></li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="chooser__panel" role="tabpanel" id="panel-safe" aria-labelledby="tab-safe" tabindex="0" hidden>
+            <h3 class="chooser__panel-title sr-only t-h3">Safe with key owners</h3>
+            <p class="chooser__today">
+              <span class="t-label">Today</span>
+              <span>Signs with its owners’ elliptic-curve keys up to its threshold; every owner who has signed has a known public key.</span>
+            </p>
+            <div class="chooser__cols">
+              <div class="chooser__col">
+                <div class="chooser__col-head">
+                  <span class="state-mark state-mark--danger">
+                    <span class="state-mark__bar" aria-hidden="true"></span>
+                    <span>Locked until owners recover</span>
+                  </span>
+                  <h4 class="t-h3">The freeze</h4>
+                </div>
+                <ol class="chooser__stages">
+                  <li><span><b>Before freeze.</b> Exposed once enough owners’ keys to meet the threshold can be computed.</span></li>
+                  <li><span><b>At freeze.</b> Locked — Safe checks key owners with <code>ecRecover</code>, which the freeze removes (tested).</span></li>
+                  <li><span><b>After freeze.</b> Back once enough owners recover their addresses via proofs and act from them (tested on Safe).</span></li>
+                </ol>
+              </div>
+              <div class="chooser__col">
+                <div class="chooser__col-head">
+                  <span class="state-mark state-mark--pending">
+                    <span class="state-mark__bar" aria-hidden="true"></span>
+                    <span>Planned · swap owners</span>
+                  </span>
+                  <h4 class="t-h3">The fork</h4>
+                </div>
+                <ol class="chooser__stages">
+                  <li><span><b>Upgrade.</b> Hegotá adds in-protocol hash-based verification (<span class="nb">EIP-8141</span>).</span></li>
+                  <li><span><b>Migration.</b> Swaps its owners to hash-based owners at the same Safe address.</span></li>
+                  <li><span><b>If unmoved.</b> Elliptic-curve owners stay open if elliptic curves broke, until swapped.</span></li>
+                </ol>
+              </div>
+            </div>
+          </div>
+
+          <div class="chooser__panel" role="tabpanel" id="panel-pq" aria-labelledby="tab-pq" tabindex="0" hidden>
+            <h3 class="chooser__panel-title sr-only t-h3">Safe with hash-based owners</h3>
+            <p class="chooser__today">
+              <span class="t-label">Today</span>
+              <span>Each owner verifies a hash-based signature alone. Works for one person (single owner) or a team.</span>
+            </p>
+            <div class="chooser__cols">
+              <div class="chooser__col">
+                <div class="chooser__col-head">
+                  <span class="state-mark state-mark--protected">
+                    <span class="state-mark__bar" aria-hidden="true"></span>
+                    <span>Keeps working · tested</span>
+                  </span>
+                  <h4 class="t-h3">The freeze</h4>
+                </div>
+                <ol class="chooser__stages">
+                  <li><span><b>Before freeze.</b> Breaking elliptic curves gives nothing to sign with.</span></li>
+                  <li><span><b>At freeze.</b> Keeps working — no <code>ecRecover</code> in its owners’ checks (tested on Safe v1.4.1 and v1.5.0).</span></li>
+                  <li><span><b>After freeze.</b> No queue, no proof needed.</span></li>
+                </ol>
+              </div>
+              <div class="chooser__col">
+                <div class="chooser__col-head">
+                  <span class="state-mark state-mark--protected">
+                    <span class="state-mark__bar" aria-hidden="true"></span>
+                    <span>Already off elliptic curves</span>
+                  </span>
+                  <h4 class="t-h3">The fork</h4>
+                </div>
+                <ol class="chooser__stages">
+                  <li><span><b>Upgrade.</b> Already off elliptic curves before the fork lands.</span></li>
+                  <li><span><b>Migration.</b> Switches in place to the protocol’s check at the same owner address.</span></li>
+                  <li><span><b>After fork.</b> Same Safe address, same place in the Safe (tested on Sepolia with a stand-in check).</span></li>
+                </ol>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </section>
@@ -321,23 +557,25 @@
             <span>If keys break first · an emergency</span>
           </span>
           <h2 id="freeze-title" class="t-h1">The freeze</h2>
-          <p class="t-lead">Someone can compute keys before Ethereum has moved. A hard fork stops elliptic-curve signatures, and accounts come back one at a time.</p>
+          <p class="t-lead">If keys could be computed before Ethereum moved, a hard fork would stop elliptic-curve signatures and recover accounts one at a time.</p>
         </div>
 
-        <details class="branch-details" open>
-          <summary class="branch-summary">What happens</summary>
-          <div class="branch-body stack">
+        <div class="note note--protected">
+          <p><b>A Safe with hash-based owners keeps working.</b> Their checks don’t use <code>ecRecover</code>, which the freeze removes. Tested.</p>
+        </div>
+
+        <div class="cluster">
+          <a class="btn btn--secondary" href="../freeze/">The freeze step by step, for six kinds of account</a>
+        </div>
+
+        <details class="branch-details">
+          <summary class="branch-summary">How the freeze unfolds (EIP-8425 draft)</summary>
+          <div class="branch-body">
             <ol class="stations">
               <li><span><b>It starts quietly.</b> Keys whose public key is known get computed, the largest accounts first. A computed key signs exactly as its owner does: nobody can tell a theft from a transfer.</span></li>
               <li><span><b>The freeze.</b> A hard fork refuses elliptic-curve signatures from a set time on. The draft, <span class="nb">EIP-8425</span>, does not roll back: what was taken stays taken. Whether to freeze at all is disputed.</span></li>
               <li><span><b>The queue.</b> Frozen accounts come back one at a time, each with a proof of its recovery phrase: by the draft’s numbers, about 29,000 a day. An account with only a private key and no phrase has no way back.</span></li>
             </ol>
-            <div class="note note--protected">
-              <p><b>A Safe with hash-based owners keeps working.</b> Their checks don’t use the one the freeze removes. Tested.</p>
-            </div>
-            <div class="cluster">
-              <a class="btn btn--secondary" href="../freeze/">The freeze step by step, for six kinds of account</a>
-            </div>
           </div>
         </details>
       </div>
@@ -351,23 +589,25 @@
             <span>If Ethereum moves first · planned</span>
           </span>
           <h2 id="fork-title" class="t-h1">The fork</h2>
-          <p class="t-lead">An upgrade lets each account choose a hash-based signature. Nothing is switched off: each account moves itself, and until it does, its key is as open as before.</p>
+          <p class="t-lead">A planned upgrade lets accounts pick a hash-based signature, without switching elliptic-curve keys off: each account moves itself.</p>
         </div>
 
-        <details class="branch-details" open>
-          <summary class="branch-summary">What happens</summary>
-          <div class="branch-body stack">
+        <div class="note note--protected">
+          <p><b>A Safe with hash-based owners is already there.</b> Its owners switch in place to the protocol’s check (tested on Sepolia with a stand-in).</p>
+        </div>
+
+        <div class="cluster">
+          <a class="btn btn--secondary" href="https://ethereum.org/roadmap/hegota/" rel="noopener noreferrer">Hegotá on ethereum.org</a>
+        </div>
+
+        <details class="branch-details">
+          <summary class="branch-summary">How the fork unfolds (Hegotá and EIP-8141)</summary>
+          <div class="branch-body">
             <ol class="stations">
               <li><span><b>The upgrade.</b> Hegotá, the upgrade after Glamsterdam, is set to include frame transactions (<span class="nb">EIP-8141</span>): an account decides for itself what counts as its signature, a hash-based one included. Planned: on 8 December 2026 the Ethereum Foundation backed targeting mainnet in Q1 2027, but no date is confirmed yet.</span></li>
               <li><span><b>Each account moves.</b> The fork adds a new kind of key; it doesn’t take the old one away. An ordinary account can adopt wallet code at its own address (<span class="nb">EIP-8298</span>, a draft), and a Safe changes its owners. ethereum.org expects wallets to handle much of this.</span></li>
-              <li><span><b>The ones that don’t.</b> An account that hasn’t moved keeps signing with its elliptic-curve key, and so does anyone who computes that key. Whether such accounts are ever switched off is undecided: that is the freeze.</span></li>
+              <li><span><b>The ones that don’t.</b> An account that hasn’t moved keeps signing with its elliptic-curve key, and so would anyone who computed that key. Whether such accounts are ever switched off is undecided: that is the freeze.</span></li>
             </ol>
-            <div class="note note--protected">
-              <p><b>A Safe with hash-based owners is already there.</b> Its owners can switch to the protocol’s own check at the same address, from the same words. Tested with a stand-in for that check.</p>
-            </div>
-            <div class="cluster">
-              <a class="btn btn--secondary" href="https://ethereum.org/roadmap/hegota/" rel="noopener noreferrer">Hegotá on ethereum.org</a>
-            </div>
           </div>
         </details>
       </div>
@@ -383,24 +623,29 @@
             <span>Where both lines end</span>
           </span>
           <h2 id="dest-title" class="t-h1">A Safe with hash-based owners</h2>
-          <p class="t-lead">A Safe whose owners sign with hash-based keys, enough of them to meet its threshold on their own. A hash-based signature rests on a hash function alone, so breaking elliptic curves gives nothing to sign with. A Safe can have a single owner: one person, one Safe.</p>
-        </div>
-
-        <div class="after-grid">
-          <div class="open-col">
-            <h3>After the freeze</h3>
-            <p>It keeps working. Its owners’ checks don’t use ecRecover, the elliptic-curve check the freeze removes. Tested on Safe v1.4.1 and v1.5.0.</p>
-          </div>
-          <div class="open-col">
-            <h3>After the fork</h3>
-            <p>It switches over in place. Each owner’s main key moves to the protocol’s key type and names the protocol’s check: same owner address, same 24 words, same place in the Safe. The move ran on Sepolia; no network runs the protocol’s check yet, so a stand-in answered for it in the tests.</p>
-          </div>
+          <p class="t-lead">A Safe whose hash-based owners can meet its threshold on their own. Hash-based signatures rest on hash functions alone, so breaking elliptic curves gives nothing to sign with — for a single owner or a team.</p>
         </div>
 
         <div class="note note--protected">
-          <p><b>Winterlock builds these owners:</b> an app and a small signing board that make them from 24 words, for Safe as it is.</p>
-          <p class="t-small t-muted">On test networks only, and unaudited. Don’t move funds to them yet.</p>
+          <p><b>Winterlock builds these owners for Safe as it is:</b> a browser extension for signing and a 12-word admin key on an offline phone or USB board.</p>
+          <p class="t-small t-muted">Audit under way — not audited yet, on Sepolia only. Don’t move funds to them yet.</p>
         </div>
+
+        <details class="disclosure">
+          <summary>How these owners were tested</summary>
+          <div class="disclosure__body">
+            <div class="after-grid">
+              <div class="open-col">
+                <h3>After the freeze</h3>
+                <p>It keeps working. Its owners’ checks don’t use <code>ecRecover</code>, the elliptic-curve check the freeze removes. Tested on Safe v1.4.1 and v1.5.0.</p>
+              </div>
+              <div class="open-col">
+                <h3>After the fork</h3>
+                <p>It switches over in place. Tested on Sepolia with the combined owner: each owner’s main key moves to the protocol’s key type and names the protocol’s check — same owner address, same 24 words, same place in the Safe. No network runs the protocol’s check yet, so a stand-in answered for it in the tests.</p>
+              </div>
+            </div>
+          </div>
+        </details>
       </div>
     </section>
 
@@ -415,7 +660,7 @@
           <li class="step-col">
             <span class="t-label ledger-num">01</span>
             <h3>See who can sign for your wallet</h3>
-            <p>The check shows which keys can sign for an address, and which of their public keys are already known. Free; nothing to connect, nothing to sign.</p>
+            <p>Shows which keys can sign for an address and which public keys are exposed — free, nothing to connect or sign.</p>
             <div class="step-col__action">
               <a class="btn btn--secondary" href="../check/">Check a wallet</a>
             </div>
@@ -423,7 +668,7 @@
           <li class="step-col">
             <span class="t-label ledger-num">02</span>
             <h3>Know where your recovery phrase is</h3>
-            <p>After a freeze, a proof of the phrase is the only way back for an ordinary account. One made from an imported private key, with no phrase, has none.</p>
+            <p>After a freeze, a recovery-phrase proof is the only way back for an ordinary account; an imported key with no phrase has none.</p>
             <div class="step-col__action">
               <a class="btn btn--secondary" href="../freeze/#s4">How the queue works</a>
             </div>
@@ -431,14 +676,14 @@
           <li class="step-col step-col--featured" id="updates">
             <span class="t-label ledger-num">03</span>
             <h3>Hear when there’s somewhere to move</h3>
-            <p>We post when Winterlock’s owners are audited and on Ethereum, and when the fork or the freeze takes a step. Announcements only.</p>
+            <p>We post when Winterlock’s audit finishes and mainnet launches, and when the fork or freeze takes a step. Announcements only.</p>
             <div class="step-col__action">
               <a class="btn btn--primary" href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Follow on Telegram</a>
             </div>
           </li>
         </ol>
 
-        <p class="after-steps">Planning ahead for a treasury or a DAO? <a href="https://cal.com/winterlock/30min" rel="noopener noreferrer">Book a 30-minute call</a>: we help read a result, weigh the options and try a migration on a testnet. Nobody will ask you to move funds.</p>
+        <p class="after-steps">Planning for a treasury or DAO? <a href="https://cal.com/winterlock/30min" rel="noopener noreferrer">Book a 30-minute call</a> to read a result, weigh options, and test a migration. Nobody will ask you to move funds.</p>
       </div>
     </section>
 
@@ -446,38 +691,39 @@
       <div class="wrap stack stack--lg">
         <div class="stack stack--sm">
           <h2 id="talk-title">What’s being discussed</h2>
-          <p class="t-label">As of 7 December 2026. Nothing here has a fork date.</p>
+          <p class="t-label">As of 8 December 2026. Every proposal below is a draft or target with no confirmed fork date.</p>
         </div>
 
-        <ul class="ledger">
-          <li class="ledger-row ledger-row--prose">
-            <b>The Ethereum Foundation</b>
-            <span>aims to help Ethereum reach post-quantum security before the end of 2027, it said on 2 December: in its own words, a goal, not a confirmed fork date. Its roadmap moves validators to hash-based signatures.</span>
-          </li>
-          <li class="ledger-row ledger-row--prose">
-            <b>Frame transactions</b>
-            <span>(<span class="nb">EIP-8141</span>, by Vitalik Buterin, lightclient and others) are scheduled for Hegotá: the planned way for an account to choose a new kind of signature. On its own, ethereum.org notes, it sets no date for wallets to move.</span>
-          </li>
-          <li class="ledger-row ledger-row--prose">
-            <b>The freeze</b>
-            <span>is a draft, <span class="nb">EIP-8425</span> (Liyi Guo, 27 September), argued over on Ethereum Magicians. Some want no freeze for accounts that never move. For funds nobody moves, the Foundation’s FAQ names the same two choices: do nothing, or freeze.</span>
-          </li>
-          <li class="ledger-row ledger-row--prose">
-            <b>Keeping an address</b>
-            <span>while moving off its key: <span class="nb">EIP-8298</span> (a draft, June) lets an ordinary account adopt wallet code. The key retires for good.</span>
-          </li>
-          <li class="ledger-row ledger-row--prose">
-            <b>Lost and dormant accounts</b>
-            <span>can’t move: nobody holds their keys. Whether they are frozen or left as they are is open. ethereum.org: “The Ethereum community has not yet reached consensus on this.”</span>
-          </li>
-        </ul>
-      </div>
-    </section>
+        <details class="disclosure">
+          <summary>Read the five open discussions</summary>
+          <div class="disclosure__body">
+            <ul class="ledger">
+              <li class="ledger-row ledger-row--prose">
+                <b>The Ethereum Foundation</b>
+                <span>aims to help Ethereum reach post-quantum security before the end of 2027, it said on 2 December: in its own words, a goal, not a confirmed fork date. Its roadmap moves validators to hash-based signatures.</span>
+              </li>
+              <li class="ledger-row ledger-row--prose">
+                <b>Frame transactions</b>
+                <span>(<span class="nb">EIP-8141</span>, by Vitalik Buterin, lightclient and others) are scheduled for Hegotá: the planned way for an account to choose a new kind of signature. On its own, ethereum.org notes, it sets no date for wallets to move.</span>
+              </li>
+              <li class="ledger-row ledger-row--prose">
+                <b>The freeze</b>
+                <span>is a draft, <span class="nb">EIP-8425</span> (Liyi Guo, 27 September), argued over on Ethereum Magicians. Some want no freeze for accounts that never move. For funds nobody moves, the Foundation’s FAQ names the same two choices: do nothing, or freeze.</span>
+              </li>
+              <li class="ledger-row ledger-row--prose">
+                <b>Keeping an address</b>
+                <span>while moving off its key: <span class="nb">EIP-8298</span> (a draft, June) lets an ordinary account adopt wallet code. The key retires for good.</span>
+              </li>
+              <li class="ledger-row ledger-row--prose">
+                <b>Lost and dormant accounts</b>
+                <span>can’t move: nobody holds their keys. Whether they are frozen or left as they are is open. ethereum.org: “The Ethereum community has not yet reached consensus on this.”</span>
+              </li>
+            </ul>
+          </div>
+        </details>
 
-    <section class="stratum stratum--snow stratum--compact" aria-labelledby="sources-title">
-      <div class="wrap">
-        <details class="sources disclosure" open>
-          <summary><h2 id="sources-title" class="t-h3">What this rests on</h2></summary>
+        <details class="sources disclosure">
+          <summary><h2 id="sources-title" class="t-h3">What this rests on (9 sources)</h2></summary>
           <ol class="sources-list t-small">
             <li>ethereum.org, <a href="https://ethereum.org/roadmap/security/quantum-resistance/" rel="noopener noreferrer">“Quantum resistance”</a>, page updated 23 October 2026. Under “What do users need to do?”: “For now, there is nothing you need to do.” “Wallet software will likely handle this transition for you.” On frame transactions: “The upgrade alone would not make accounts quantum-safe or set a date for wallet migrations.” On dormant accounts: “The Ethereum community has not yet reached consensus on this.”</li>
             <li>ethereum.org, <a href="https://ethereum.org/roadmap/hegota/" rel="noopener noreferrer">“Hegotá”</a>, page updated 16 October 2026: “In planning”, mainnet “Date not yet confirmed”. Frame transactions are listed under “Scheduled for inclusion”: they “let an account decide for itself what counts as a valid transaction”, and an account “can also choose a signature scheme that a quantum computer could not break.”</li>
@@ -526,5 +772,6 @@
   <script src="../design/visuals/kit.js"></script>
   <script src="../design/visuals/birches.js"></script>
   <script src="../design/visuals/mountain.js"></script>
+  <script src="chooser.js" defer></script>
 </body>
 </html>
