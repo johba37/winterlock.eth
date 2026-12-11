@@ -12,6 +12,8 @@
 //     makes: one request, the phone (keeping its log) signs with both keys
 //   - from the board to the phone: the phone signs as the new key, then the board, read and
 //     checked as the one that holds the admin key, signs as the current one
+//   - from the phone to a board: the board signs as the new key; a reload goes on from its half,
+//     kept with the move; then the phone signs as the current one
 // Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL, anvil, the relayer's build and the development build (the virtual
@@ -270,6 +272,14 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     const r = phoneWithLog(seed, log, ['sign'], wordsRequest, newSeed)
     if (!('parts' in r)) throw new Error(`the phone refused: ${r.refused}`)
     await paste(a, 'answer-reader', r.parts.join('\n'))
+    // kept, not handed in until the member says the new words are written down; a reload keeps it so
+    await expect(tid(a, 'move-written-key')).toContainText(newKey.slice(0, 10), { timeout: 60_000 })
+    await a.reload()
+    await expect(tid(a, 'move-written-key')).toContainText(newKey.slice(0, 10), { timeout: 60_000 })
+    await expect(tid(a, 'move-hand-in')).toBeDisabled()
+    expect(await adminOf(owner)).toEqual({ key: phoneKey, counter: 2 })
+    await tid(a, 'move-words-written').check()
+    await tid(a, 'move-hand-in').click()
     await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })
     await expect(tid(a, 'move-new-key')).toContainText(newKey.slice(0, 10))
     expect(await adminOf(owner)).toEqual({ key: newKey, counter: 3 })
@@ -333,5 +343,74 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await expect(tid(a, 'move-new-key')).toContainText(phoneKey.slice(0, 10))
     expect(await adminOf(owner)).toEqual({ key: phoneKey, counter: 2 })
     expect(await deviceRecord(a)).toMatchObject({ adminDevice: 'phone' })
+  })
+
+  test('the admin key on the phone (its stand-in), to a board: the board as the new key, a reload, then the phone as the admin key', async ({ browser, baseURL }) => {
+    test.skip(!havePhone(), 'needs the phone stand-in (cargo build --release -p winterlock-admin-tool --example phone)')
+    test.setTimeout(600_000)
+    const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
+    const a = await browserFor(browser, baseURL!, svc)
+    const { owner } = await newWords(a, baseURL!)
+    await pairHere(a, 1)
+    const safe = await chain.createSafe([owner], 44n)
+    await join(a, baseURL!, safe)
+
+    // first the admin key to the phone, from the browser
+    const seed = newAdminSeed()
+    const setupCode = phone(seed, 'setup')[0]
+    const phoneKey = (JSON.parse(admin.readAdminKey(setupCode)).key as string).toLowerCase()
+    await a.goto(`${baseURL}/#/admin-key/move`)
+    await tid(a, 'move-phone').click()
+    await paste(a, 'move-key-reader', setupCode)
+    await expect(tid(a, 'move-request-qr')).toBeVisible({ timeout: 60_000 })
+    const request = (await tid(a, 'move-request-qr').getAttribute('data-value'))!
+    await paste(a, 'move-answer-reader', phone(seed, 'sign', request).join('\n'))
+    await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })
+    expect(await adminOf(owner)).toEqual({ key: phoneKey, counter: 2 })
+
+    // then from the phone to a board set up with 12 new words: it signs as the new key first
+    await a.goto(`${baseURL}/#/owner`)
+    await tid(a, 'go-move-admin').click({ timeout: 60_000 })
+    await expect(tid(a, 'move-why')).toContainText('Your admin key is on your phone', { timeout: 60_000 })
+    await tid(a, 'move-board').click()
+    await tid(a, 'connect-virtual').click()
+    await tid(a, 'board-setup').click()
+    const vb = new VBoard(a)
+    await vb.setup()
+    await vb.until('Owner address')
+    await vb.press('R')
+    await vb.until('Ready')
+    await vb.press('R')
+    await vb.until('Winterlock')
+    await expect(tid(a, 'move-number')).toHaveAttribute('data-value', '3', { timeout: 60_000 })
+    await tid(a, 'move-board-sign').click()
+    await vb.confirm('New admin key')
+    await vb.dismiss('Signed')
+    await expect(tid(a, 'move-current')).toContainText('Now your phone signs operation 3', { timeout: 60_000 })
+
+    // a reload: the board's half is kept with the move, and the phone's turn comes back
+    await a.reload()
+    await expect(tid(a, 'move-current')).toContainText('Now your phone signs operation 3', { timeout: 60_000 })
+    const current = (await tid(a, 'request-qr').getAttribute('data-value', { timeout: 60_000 }))!
+    await paste(a, 'answer-reader', phone(seed, 'sign', current).join('\n'))
+    await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })
+    const now = await adminOf(owner)
+    expect(now.counter).toBe(3)
+    expect(now.key).not.toBe(phoneKey)
+    await expect(tid(a, 'move-new-key')).toContainText(now.key.slice(0, 10))
+    expect(await deviceRecord(a)).toMatchObject({ adminDevice: 'board' })
+    // the record keeps no half once the move is answered
+    const kept = await a.evaluate(
+      () =>
+        new Promise<any[]>((res) => {
+          const r = indexedDB.open('winterlock')
+          r.onsuccess = () => {
+            const g = r.result.transaction('ops', 'readonly').objectStore('ops').getAll()
+            g.onsuccess = () => res(g.result)
+          }
+        }),
+    )
+    expect(kept.find((o) => o.number === 3)).toMatchObject({ device: 'board' })
+    expect(kept.find((o) => o.number === 3)?.half).toBeUndefined()
   })
 })

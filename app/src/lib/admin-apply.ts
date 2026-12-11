@@ -268,14 +268,18 @@ export async function applyOn(env: Env, chain: ChainConfig, owner: Address, firs
 
 /** The owner's list: this browser's, with the operations its other browsers handed to the relayer
  * (#28). A relayer that doesn't answer leaves this browser's list, and `unread` says why. */
-export async function ownerList(env: Env, owner: Address): Promise<{ list: OpRecord[]; unread?: string }> {
+export async function ownerList(env: Env, owner: Address): Promise<{ list: OpRecord[]; remote: RemoteOps | null; unread?: string }> {
   const local = await ops(env.db, owner)
   try {
-    return { list: withRelayerOps(local, owner, (await relayerOps(await relayerUrl(env.db), owner)).operations) }
+    const remote = (await relayerOps(await relayerUrl(env.db), owner)).operations
+    return { list: withRelayerOps(local, owner, remote), remote }
   } catch (e) {
-    return { list: local, unread: short(e) }
+    return { list: local, remote: null, unread: short(e) }
   }
 }
+
+/** The relayer's list of an owner's operations, as it gives it. */
+type RemoteOps = Awaited<ReturnType<typeof relayerOps>>['operations']
 
 /** The first admin key of `owner`, which its address follows from, as the relayer keeps it from
  * the owner's setups and hand-ins (#14): for a device that became the owner's admin key, in a
@@ -289,7 +293,7 @@ export async function firstAdminOf(db: IDBDatabase, owner: Address): Promise<Key
 }
 
 /** The owner on each enabled chain (in `enabledChains()` order), and its list. */
-export async function ownerNow(env: Env, owner: Address): Promise<{ states: OwnerState[]; list: OpRecord[]; unread?: string }> {
+export async function ownerNow(env: Env, owner: Address): Promise<{ states: OwnerState[]; list: OpRecord[]; remote: RemoteOps | null; unread?: string }> {
   const [states, l] = await Promise.all([Promise.all(enabledChains().map(async (c) => readOwner(await ctxFor(env.db, c.id), env.core, owner))), ownerList(env, owner)])
   return { states, ...l }
 }

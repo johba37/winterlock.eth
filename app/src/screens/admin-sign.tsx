@@ -12,7 +12,7 @@ import { link } from '../board/link'
 import { memberSession } from '../core/client'
 import { type AnswerCall, type AnswerRead, AnswerReader, answers, boardAnswer, earlierOps, opWords, readAnswer, requestCbor, requestText } from '../lib/admin'
 import { type Other, ownerBelow } from '../lib/admin-apply'
-import { effectOn, opOfCall, sameKey } from '../lib/admin-chain'
+import { effectOn, opOfCall, sameKey, unfinishedMove } from '../lib/admin-chain'
 import { short } from '../lib/chain'
 import type { AdminDevice, Hex, KeyRef, OpRecord } from '../lib/db'
 import { ErrorLine, Panel, Progress, Qr, useAction } from '../ui'
@@ -94,6 +94,22 @@ export function SignOperation(props: SignOperationProps) {
 
   async function finish(got: { read: AnswerRead; bytes: Uint8Array; call(): AnswerCall }, step: (what: string) => void = () => {}) {
     setAnswerError(null)
+    const r = got.read
+    // the admin device's half of a move of the admin key to a key held elsewhere, under this number:
+    // the move was never finished, and the device signs nothing else under it
+    const half = r.op.kind === 'update' && r.op.verifier && r.op.key ? { verifier: r.op.verifier, key: r.op.key } : null
+    if (
+      !props.onHalf &&
+      half &&
+      adminDevice !== 'browser' &&
+      r.owner.toLowerCase() === props.owner.toLowerCase() &&
+      r.number === String(op.number) &&
+      r.signature.valid &&
+      !r.signerIsNewKey &&
+      !sameKey(r.signer, half) &&
+      !(r.newKeySignature && r.newKeySignature !== 'missing' && r.newKeySignature.valid)
+    )
+      throw new Error(unfinishedMove(op.number, adminDevice, half))
     const wrong = answers(got.read, props.owner, op.number, op.op)
     // the phone's answer for another operation under this number (it refused this one)
     const otherOp = adminDevice === 'phone' && got.read.owner.toLowerCase() === props.owner.toLowerCase() && got.read.number === String(op.number) && got.read.signature.valid
@@ -190,7 +206,9 @@ export function SignOperation(props: SignOperationProps) {
   function toEarlier(left: OpRecord[]) {
     setEarlier(null)
     if (!left.length)
-      throw new Error(`The board signed another operation under number ${op.number}, one this browser doesn’t hold: another browser of yours may have asked for it. Come back once it has handed it to the relayer.`)
+      throw new Error(
+        `The board signed another operation under number ${op.number}, one this browser doesn’t hold: another browser of yours may have asked for it. Come back once it has handed it to the relayer. If it is the board’s half of a move of your admin key that was never finished, finish the move first: open “Move your admin key” and choose the same device.`,
+      )
     setEarlier({ rec: left[0], left: left.slice(1) })
   }
 

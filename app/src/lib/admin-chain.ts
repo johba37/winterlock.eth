@@ -196,7 +196,6 @@ export function basisBelow(chains: OwnerState[], firstAdmin: KeyRef, list: OpRec
   return b
 }
 
-const shortKey = (k: KeyRef) => `${k.key.slice(0, 10)}…${k.key.slice(-4)}`
 
 /** What `op` does to the owner `b`, in the words the member confirms an answer they didn't ask for
  * in: the slot's key it puts in, replaces or takes out, or the admin key it moves to. */
@@ -383,6 +382,15 @@ export function verdict(remote: { number: number; call: Hex }[] | null, st: Owne
   }
   if (st.counter < mine.number) return 'open'
   return shows(st, mine) ? 'mine' : 'other'
+}
+
+/** A key as the screens name it: its first 8 hex digits and its last 4. */
+export const shortKey = (k: KeyRef) => `${k.key.slice(0, 10)}…${k.key.slice(-4)}`
+
+/** The admin device signed its half of a move of the admin key to `key` under `number`, and the
+ * move was never finished: the device signs nothing else under that number. */
+export function unfinishedMove(number: number, device: 'board' | 'phone', key: KeyRef): string {
+  return `Under number ${number} your ${device} signed its half of a move of your admin key to key ${shortKey(key)}, and that move was never finished. Finish it first: open “Move your admin key” (in the browser that started the move it goes on by itself; elsewhere choose the same device and let it sign again). Don’t erase the device that holds key ${shortKey(key)} before that.`
 }
 
 export const sameKey = (a: KeyRef | undefined, b: KeyRef | undefined) => !!a && !!b && a.verifier.toLowerCase() === b.verifier.toLowerCase() && a.key.toLowerCase() === b.key.toLowerCase()

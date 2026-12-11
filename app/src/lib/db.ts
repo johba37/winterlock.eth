@@ -114,6 +114,10 @@ export interface OpRecord {
   at: number
   /** an update the move kept (admin-move.tsx): the kind of device that holds the new key */
   device?: 'board' | 'phone'
+  /** an update to a key held elsewhere, unanswered: the new key's half (its answer's CBOR, hex), kept
+   * before the current admin device signs, so that a reload goes on with the move from there.
+   * Dropped once the number is answered. */
+  half?: Hex
   /** unanswered, other operations this one replaced under its number, oldest first (putOp): a board
    * that signed one of them signs no other under this number, so the app asks it for that one again.
    * Dropped once the number is answered. */

@@ -439,6 +439,9 @@ class MainActivity : ComponentActivity() {
         p.text("For this owner, this phone signed another operation under number ${rec.number}:")
         p.mono(loggedWhat(rec), 15f)
         p.text("It signs no other under that number. Show that answer to the computer: it hands it in, and what you asked for now gets the next number.")
+        if (loggedRequest(rec).use { it.view() }.kind == RequestKind.UPDATE_TO_NEW_WORDS) {
+            p.warn("The 12 words this phone showed when it signed that move are your admin key's words once the answer is handed in. Show it only if you have them written down.")
+        }
         p.heading("OWNER")
         p.mono(addressText(rec.owner), 15f)
         p.button("Show that answer") { again(rec) }
