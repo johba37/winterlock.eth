@@ -685,7 +685,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               ) : (
                 <div class="actions">
                   {!mineValid && hashOk && !refused && listed.hits !== null && (
-                    <LastKeyGate chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} hash={props.hash} refresh={k} noted={!!col && Number(t.nonce) >= col.nonce && leftAt(keys) !== null} label="Hold to confirm" onDone={doConfirm}>
+                    <LastKeyGate chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} hash={props.hash} refresh={k} noted={leftAt(keys) !== null} label="Hold to confirm" onDone={doConfirm}>
                     <HoldGate need={listed.hits.length > 0} label="Hold to confirm anyway" onDone={doConfirm} testid="hold-confirm">
                       <button type="button" data-testid="confirm" onClick={doConfirm}>
                         Confirm with this browser
