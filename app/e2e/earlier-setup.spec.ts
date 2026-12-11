@@ -116,6 +116,10 @@ test('an owner of the first version (set up with 0.2): the home says this versio
   await expect(t(page, 'first-version-owner')).toContainText('An owner from an earlier version', { timeout: 30_000 })
   await expect(t(page, 'first-version-owner')).toContainText('set Winterlock up again with new words in a new browser profile')
   await snap(page, 'first-version-owner')
+  // the owner's home offers nothing that ends at the relayer's refusal: no Winterlock Wallet, no join
+  await expect(page.getByText('None yet.')).toBeVisible()
+  await expect(t(page, 'make-own')).toHaveCount(0)
+  await expect(t(page, 'go-join')).toHaveCount(0)
   for (const route of ['slot/2', 'admin-key/move', 'join']) {
     await page.goto(`${baseURL}/#/${route}`)
     await expect(t(page, 'first-version-owner-screen')).toBeVisible()

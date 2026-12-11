@@ -13,7 +13,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, bytesToHex, getAddress, hexToBytes } from 'viem'
 import { useApp } from '../app'
-import { NEW_KEY_LEVEL } from '../board/client'
+import { SLOT_EXPECT_LEVEL } from '../board/client'
 import { link } from '../board/link'
 import { memberSession } from '../core/client'
 import { AnswerReader, type AnswerCall, answers, asNewKeyRequest, joinHalves, newKeyHalf, readAdminKey, requestCbor, requestText } from '../lib/admin'
@@ -453,7 +453,9 @@ function BoardForMove(props: { onRead(r: BoardRead): void }) {
   const [old, setOld] = useState<string | null>(null)
   async function read(r: BoardRead) {
     const st = await link.need().status()
-    if (st.protocol < NEW_KEY_LEVEL) return setOld(`This board runs firmware ${st.version}, which can’t become your owner’s admin key. Update its firmware, then connect it again.`)
+    // below level 5 it could take the admin key over and then not sign this version's slot operations
+    if (st.protocol < SLOT_EXPECT_LEVEL)
+      return setOld(`This board runs firmware ${st.version}, which can’t become your owner’s admin key. Update it to firmware 0.4.0 or later at winterlock.eth.limo/board/, then connect it again.`)
     props.onRead(r)
   }
   return (

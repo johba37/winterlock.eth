@@ -17,7 +17,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { type Address, bytesToHex, getAddress, hexToBytes } from 'viem'
 import { useApp } from '../app'
-import { ADMIN_LEVEL } from '../board/client'
+import { SLOT_EXPECT_LEVEL } from '../board/client'
 import { type MemberSession, memberSession } from '../core/client'
 import { choosePort, serialSupported } from '../board/serial'
 import { link, useLink } from '../board/link'
@@ -451,7 +451,7 @@ export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean })
 
   // an unlocked admin device: its key, once
   useEffect(() => {
-    if (st?.state === 'unlocked' && st.admin && st.protocol >= ADMIN_LEVEL && !act.busy && !act.error) void readKey()
+    if (st?.state === 'unlocked' && st.admin && st.protocol >= SLOT_EXPECT_LEVEL && !act.busy && !act.error) void readKey()
   }, [st?.state, st?.admin])
 
   if (s.phase !== 'connected')
@@ -477,10 +477,15 @@ export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean })
       </>
     )
   if (!st) return <p class="muted">Reading the board…</p>
-  const old = st.protocol < ADMIN_LEVEL
+  // below level 5 a board computes another owner's address and refuses this version's slot requests
+  const old = st.protocol < SLOT_EXPECT_LEVEL
   return (
     <Panel title="Your board" testid="board-admin-state" tone={old || (st.state === 'unlocked' && !st.admin) || st.state === 'damaged' ? 'warn' : 'plain'}>
-      {old && <p data-testid="board-old">This board runs firmware {st.version}, which can’t be an admin device. Update it to 0.2.0 or newer.</p>}
+      {old && (
+        <p data-testid="board-old">
+          This board runs firmware {st.version}, which can’t be an admin device for this version of Winterlock. Update it to firmware 0.4.0 or later at winterlock.eth.limo/board/, then connect it again.
+        </p>
+      )}
       {!old && st.state === 'blank' &&
         (props.fresh ? (
           <p>A new or erased board. Set it up: it makes 12 new words, and the key they give becomes your admin key.</p>

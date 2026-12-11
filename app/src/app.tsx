@@ -34,6 +34,8 @@ export interface AppState {
   env: Env
   /** this browser's device key under an AdminOwner, once set up */
   adminDevice: AdminDeviceRecord | null
+  /** the owner is of AdminOwner's first version (set up with 0.2): this version can't manage it */
+  earlierOwner?: boolean
   reload(): Promise<void>
 }
 
@@ -138,6 +140,7 @@ export function App() {
   const state: AppState = {
     env,
     adminDevice,
+    earlierOwner,
     reload: async () => {
       setEarlier((await getEarlier(env.db)) ?? null)
       setAdminDevice((await getAdminDevice(env.db)) ?? null)
