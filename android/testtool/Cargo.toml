@@ -17,3 +17,7 @@ qrcode          = { version = "0.15.0", default-features = false, features = ["s
 rqrr            = { version = "0.11.0", default-features = false }
 # the same version as the wasm-bindgen CLI (app/scripts/build-wasm.sh pins it too)
 wasm-bindgen    = "=0.2.130"
+
+[dev-dependencies]
+# the phone's own log rules, for the `phone` example that plays it in tests
+winterlock-admin = { path = "../rust" }

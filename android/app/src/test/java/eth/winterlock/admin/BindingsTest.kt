@@ -10,9 +10,12 @@ import eth.winterlock.admin.core.seedOfWords
 import eth.winterlock.admin.core.wordMatches
 import eth.winterlock.admin.core.wordsOfSeed
 import eth.winterlock.admin.core.wordsStarting
+import eth.winterlock.admin.core.loggedAnswer
 import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,6 +34,82 @@ class BindingsTest {
         assertArrayEquals(ByteArray(16), seedOfSeedQr("0000".repeat(11) + "0003"))
         val e = runCatching { seedOfWords("abandon abandon") }.exceptionOrNull()
         assertTrue(e is AdminException.Words && e.message!!.contains("12 words"))
+    }
+
+    @Test
+    fun theLogKeepsOneOperationPerNumberInItsFile() {
+        val admin = AdminKey.fromSeed(ByteArray(16) { 1 })
+        val file = File(Files.createTempDirectory("signed-log").toFile(), "signed.log")
+        var synced = 0
+        val log = SignedLog(file) { synced++ }
+        val req = readRequest(fixture("request-set-slot.txt"))
+        assertNull(admin.logClash(log.read(), req))
+        val signed = admin.sign(req, null)
+        log.write(admin.logRecords(req, signed))
+        // the folder synced after the empty log, the marker, and the log with the record
+        assertEquals(3, synced)
+        assertTrue(File(file.path + ".started").exists())
+        val logged = log.read()
+        assertEquals(1, logged.size)
+        assertTrue(admin.signed(logged[0]))
+        assertEquals(4uL, logged[0].number)
+        assertEquals("slot 2 gets device key 0x42424242…42424242", loggedWhat(logged[0]))
+        assertArrayEquals(signed.bytes(), loggedAnswer(logged[0]).bytes())
+        // the same request again: no clash, nothing new written
+        assertNull(admin.logClash(log.read(), req))
+        log.write(admin.logRecords(req, admin.sign(req, null)))
+        assertEquals(1, log.read().size)
+        assertEquals(3, synced)
+        // another operation under that number: refused, naming the logged one
+        val other = logged[0].copy(digest = "0x" + "00".repeat(32))
+        // (the generated record's byte arrays compare by reference: its fields, then)
+        assertEquals(other.digest, admin.logClash(listOf(other), req)?.digest)
+        // another key's log doesn't refuse it
+        val k2 = AdminKey.fromSeed(ByteArray(16) { 2 })
+        assertNull(k2.logClash(listOf(other), req))
+        // a write cut short leaves only the new log's own file: the log reads as before, and the
+        // next write keeps it
+        val text = file.readText()
+        File(file.path + ".new").writeText(text.take(90))
+        assertEquals(1, log.read().size)
+        log.write(k2.logRecords(req, k2.sign(req, null)))
+        assertEquals(listOf(true, false), log.read().map { admin.signed(it) })
+        assertEquals(4, synced)
+        // one byte changed in the log: it doesn't read, and the phone signs nothing
+        val b = file.readBytes()
+        b[200] = (b[200].toInt() xor 2).toByte()
+        file.writeBytes(b)
+        val e = runCatching { log.read() }.exceptionOrNull()
+        assertTrue(e is AdminException.Log && e.message!!.contains("line 1 doesn't read"))
+        signed.close()
+    }
+
+    @Test
+    fun aMissingLogIsDamagedOnceTheMarkerIsThere() {
+        val dir = Files.createTempDirectory("signed-log").toFile()
+        val file = File(dir, "signed.log")
+        val marker = File(dir, "signed.log.started")
+        val log = SignedLog(file)
+        // neither: a fresh app, an empty log; prepared: the empty log, then the marker
+        assertEquals(0, log.read().size)
+        log.prepare()
+        assertTrue(file.exists() && marker.exists())
+        assertEquals(0, log.read().size)
+        // the log only (a stop between the two steps): it reads, and the marker follows
+        marker.delete()
+        assertEquals(0, log.read().size)
+        log.prepare()
+        assertTrue(marker.exists())
+        // the marker only: the log went missing, damaged
+        file.delete()
+        val gone = runCatching { log.read() }.exceptionOrNull()
+        assertTrue(gone is AdminException.Log && gone.message!!.contains("its file is missing"))
+        // and neither the start nor a write puts an empty log in its place
+        log.prepare()
+        assertTrue(runCatching { log.write(emptyList()) }.exceptionOrNull() is AdminException.Log && !file.exists())
+        // both gone (cleared data): a fresh log
+        marker.delete()
+        assertEquals(0, log.read().size)
     }
 
     @Test

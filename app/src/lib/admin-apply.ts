@@ -5,10 +5,10 @@
 
 import { type Address, getAddress } from 'viem'
 import { ownerOf } from './admin'
-import { type OwnerState, readOwner, verdict, walkFrom, withRelayerOps } from './admin-chain'
+import { type OwnerState, basisBelow, readOwner, verdict, walkFrom, withRelayerOps } from './admin-chain'
 import { ctxFor, short } from './chain'
 import { type ChainConfig, enabledChains } from './chains'
-import { type Hex, type KeyRef, type OpRecord, dropAnswer, markCarried, ops, putOp } from './db'
+import { type Basis, type Hex, type KeyRef, type OpRecord, dropAnswer, markCarried, ops, putOp } from './db'
 import type { Core } from './keylog'
 import { RelayerError, type SetupView, askApply, handInOps, relayerOps, relayerUrl, setupStatus } from './relayer'
 
@@ -153,25 +153,43 @@ export async function whoseNumber(env: Env, chain: ChainConfig, owner: Address, 
   return verdict(remote, await readOwner(await ctxFor(env.db, chain.id), env.core, owner), rec)
 }
 
-/** An operation the board signed again under its number, one this browser asked for before and
- * replaced (admin-sign.tsx): kept answered, then handed to the relayer; one that empties a slot is
+/** How an answer under a number this browser's own operation wanted came: the board or the phone
+ * signed again one this browser asked for before and replaced (`earlierOps`), or the phone's answer
+ * to a request this browser never made was read here and confirmed by the member (`effectOn`). */
+export type Other = 'board' | 'phone' | 'scanned'
+
+/** An answer under its number other than the one this browser's operation wanted (admin-sign.tsx):
+ * kept answered, then handed to the relayer as any record (`carryFor`); one that empties a slot is
  * also sent on every chain where the owner is, as the member meant when they signed it. Another
- * operation the relayer holds under that number: this one is never used. It keeps the owner it was
- * planned on (`earlierOps`), so asking the board again doesn't pass the hand-in's check: if that
- * owner is gone, it isn't handed in, and the board signs no other operation under that number. */
-export async function keepEarlier(env: Env, firstAdmin: KeyRef, rec: OpRecord): Promise<void> {
+ * operation the relayer holds under that number: this one is never used.
+ *
+ * One asked for before keeps the owner it was planned on (`earlierOps`), so asking the admin device
+ * again doesn't pass the hand-in's check: if that owner is gone, it isn't handed in, and the device
+ * signs no other operation under that number. A scanned one is kept with the owner the member
+ * confirmed it on (`ownerBelow`), so a change below it since stops it the same way. */
+export async function keepEarlier(env: Env, firstAdmin: KeyRef, rec: OpRecord, how: Other = 'board'): Promise<void> {
   await putOp(env.db, rec)
+  const device = how === 'board' ? 'board' : 'phone'
   try {
     await handInUnsent(env, getAddress(rec.owner), firstAdmin, enabledChains()[0], { mine: rec })
   } catch (e) {
-    if (e instanceof RelayerError && e.status === 409) throw new Error(`Another browser of yours handed in operation ${rec.number} first: the one the board signed again is never used. Start again.`)
+    if (e instanceof RelayerError && e.status === 409) throw new Error(`Another browser of yours handed in another operation ${rec.number} first: the one the ${device} signed is never used. Start again.`)
     if (e instanceof Stopped)
       throw new Error(
-        `The board signed operation ${rec.number} when it was planned on your owner as it was then, and your owner below number ${rec.number} has changed since: it can’t apply, so it isn’t handed in. The board signs no other operation under number ${rec.number}.`,
+        how === 'scanned'
+          ? `Your owner below number ${rec.number} changed after you confirmed what the phone’s answer does: it isn’t handed in. Read the answer again to see what it does to your owner now.`
+          : `The ${device} signed operation ${rec.number} when it was planned on your owner as it was then, and your owner below number ${rec.number} has changed since: it can’t apply, so it isn’t handed in. The ${device} signs no other operation under number ${rec.number}.`,
       )
     throw e
   }
   if (rec.op.kind === 'empty') await applyEverywhere(env, getAddress(rec.owner), rec.number).catch(() => {})
+}
+
+/** The owner below number `n` as it is now (`basisBelow`): what an answer this browser never asked
+ * for is confirmed against, and kept with. Null: the walk doesn't reach n, or a chain has passed it. */
+export async function ownerBelow(env: Env, owner: Address, firstAdmin: KeyRef, n: number): Promise<Basis | null> {
+  const { states, list } = await ownerNow(env, owner)
+  return basisBelow(states, firstAdmin, list, n)
 }
 
 /** Asks on every chain where the owner is, without following the transactions: a key replaced

@@ -229,7 +229,11 @@ admin key that signs it is the one the operations below that number leave: numbe
 there. A hand-in sends an answer only once `markCarried` (`app/src/lib/db.ts`) has marked its record carried, and
 a carried record never changes; an answered record no hand-in carried loses its answer (`dropAnswer`) when the
 owner state it was planned on is gone. A board signs one operation per number from its own log: when it refuses
-the replacement, the extension asks it again for the requests its list replaced under that number.
+the replacement, the extension asks it again for the requests its list replaced under that number. The phone
+keeps a log of what it signed by the same rule (`log_clash` in `android/rust/src/lib.rs`): it refuses another
+request under a number its key signed for, for that owner, and shows that answer again. An answer the extension
+never asked for is shown on the owner as it is now below its number (`effectOn`, `basisBelow`), and kept, with
+that owner state as what it was planned on, only once the member confirms it.
 
 - **Proved (model):**
   - `admin_any_chain`, `replay` and `replay_new_chain` (`formal/owner`): one history of operations replays on any
@@ -238,8 +242,8 @@ the replacement, the extension asks it again for the requests its list replaced 
     number carried, and its hand-ins carry only those, across tabs, failed writes and restarts), `kept_one` (so the
     browser's admin key, whose signatures leave only in hand-ins of records the list marked carried, gives out at
     most one per number) and `board_admin` (the board, as an admin device, signs at most one operation per
-    number, whatever it is asked, as the new key too). The phone may sign two requests under one number;
-    `carried_one` covers only what the browser hands on;
+    number, whatever it is asked, as the new key too). The phone's log is not in the model: `carried_one` covers
+    only what the browser hands on;
   - `board_admin` is `board_safe` (`Keylog/Run.lean`: requests that overlap, writes that fail, and restarts) for
     admin numbers. The run model takes the board's restart as reading back what was written; `Flash.restart_finds`
     proves that of the board's flash log, in a model of its scan, for a board that writes nothing after a failed
@@ -247,6 +251,10 @@ the replacement, the extension asks it again for the requests its list replaced 
 - **Tested:**
   - `app/test/admin-ops.test.ts`, and `app/test/board-gap.test.ts` and `app/e2e/admin-board.spec.ts` (the board
     refuses a replaced request's number and signs the earlier request again);
+  - the phone's log: `android/rust/src/lib.rs` (`the_log_takes_one_operation_per_key_owner_and_number`,
+    `new_words_log_both_keys_and_the_file_reads_back`), `android/app/src/test` (`BindingsTest`, its file), and
+    `app/e2e/admin-ops.spec.ts` with the phone's stand-in keeping its log (refused under a number it signed, that
+    answer shown again, confirmed and handed in by a browser that never asked for it);
   - `hardware/board-signer/logic/tests/admin.rs` (`it_signs_the_phones_answer_and_one_operation_per_number`,
     `a_board_becomes_another_owners_admin_key`, `what_a_board_refuses_as_the_new_key`) and `device_serves`'s rules
     in `core/src/admin.rs` (`whom_a_device_serves`): a board serves one owner for the life of its setup, and takes
@@ -260,18 +268,27 @@ the replacement, the extension asks it again for the requests its list replaced 
     fails with the power on: the fix in GHSA-hjvr-3764-ppgv);
   - QEMU (`hardware/board-signer/README.md`, "What was verified, and how").
 - **Not covered:**
-  - a request replaced before it was answered: the phone keeps nothing, so it may have signed a request that the
-    list then replaced under its number. The browser never took that answer in, so it never keeps or hands it on;
-    it exists only where the phone's screen was copied while it showed the answer;
+  - a phone whose app data was cleared, or that was installed again, or a second phone with the same words: it
+    starts with an empty log, as a recovered board does. Clearing the data is also the way out the phone names for a
+    damaged log, so it carries that gap (two operations under one number if one of the phone's answers had not
+    reached the relayer). The recommended first signature after clearing, as for a board recovered from its words,
+    is the move of the admin key to new words, which limits that to the move's own number without closing it; the
+    extension has no screen yet that asks a phone or a board holding the admin key for it;
+  - the phone's storage: the log's write (the whole new log synced, renamed over it, the folder synced) is taken as
+    atomic and durable; an older whole log put back reads as written; a log file that went missing reads as damaged
+    once the marker is there (written after the empty log, before the first signature), but someone who removes both
+    gets an empty log; not tested on a
+    phone. The log's file format and write are modelled in `formal/keylog` (branch
+    phone-log-proof, not merged);
   - `two_unsafe`: two browsers that pair with one admin key (the phone, or the same 12 words in each browser)
     before any chain has applied the first pairing both ask for operation 1, and the admin key signs both. Seen in
     a local run. Since [#28](https://github.com/winterlock-eth/winterlock/issues/28) a browser reads the relayer's
     list of the owner's operations first, so it takes two pairings at nearly the same moment
     (`app/e2e/admin-ops.spec.ts`);
   - the phone's half as the new key when the admin key moves to the phone (`app/src/screens/admin-move.tsx`,
-    [#14](https://github.com/winterlock-eth/winterlock/issues/14)): the phone keeps nothing, so `kept_one` does not
-    cover it. The browser's admin key signs the update only after `putOp`, and until the phone's key is the admin
-    key, its half counts only together with the current admin key's half on the same update;
+    [#14](https://github.com/winterlock-eth/winterlock/issues/14)): the phone logs its half under its own key, but
+    `kept_one` does not cover it. The browser's admin key signs the update only after `putOp`, and until the phone's
+    key is the admin key, its half counts only together with the current admin key's half on the same update;
   - a recovered board, or another device with the same words, starts without the board's record;
   - a board whose flash is copied or rolled back;
   - the real chip's flash (the board's flash was tested in QEMU and as a simulated NOR flash);
