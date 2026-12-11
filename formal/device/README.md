@@ -31,8 +31,8 @@ written until a restart; a restart that reads every stored record from the start
 `read` refuses one; a signature by the device's key when `decide` says sign; and for a move, the device's key's half
 and the new key's half, each on its own, in any order, any number of times.
 - `safe`: from a device just set up, in every run of that model, every key signs at most one digest per number, and
-  every signature is for one owner. No step assumes the new words are fresh: every key that signed is the device's key
-  or one of the keys it moved to or away from, and the rules refuse new words, and a move, to those.
+  every signature is for one owner. No step assumes the new words' key is new to the device: every key that signed is
+  the device's key or one of the keys it moved to or away from, and the rules refuse new words, and a move, to those.
 - `pending_fresh`: while a move is pending, its key is the key of the new words recorded last.
 - `write_reads`: a record `decide` names always reads in (so a board that stored the record as named finds no damage
   when it reads it in).
@@ -65,7 +65,7 @@ no proof links the two models.
   new words. When it comes, the shell keeps the new words' seed with their record, signs a move's second half with the
   seed of the new words recorded last (`pending_fresh` says that is the move's key), checks each half against its key
   before it leaves, and signs with that seed after the switch. Finish and Abandon take the extension's word: a lie
-  costs the board its copy of one key, never a second digest under a number.
+  costs the board the use of one key, never a second digest under a number.
 - **One setup.** The theorem is about one device from its setup, whose storage keeps what was written: a record that
   later stops reading, an older copy of the flash put back, or the flash copied to another device is outside the
   model. Words recovered on another device, or after an erase, start with an empty log, which knows nothing of what

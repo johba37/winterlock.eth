@@ -255,11 +255,11 @@ that owner state as what it was planned on, only once the member confirms it.
     the rules gives; `read_spec` for a state whose two lists are shorter than `usize::MAX`), and `safe` (in a run
     model of the board's loop over that specification, from a device just set up, with writes that fail and leave
     any records, restarts, new words, moves to them, their halves signed one at a time, finished or abandoned: every
-    key signs at most one digest per number, and every signature is for one owner; no step assumes the new words are
-    fresh). `write_reads` and `writes_end`: a record the rules name reads in, and one request names at most two.
-    This is about digests and the number a request states; that the board computes the digest from the request's
-    owner, number and operation (`device_ask` in `core/src/admin.rs`) is tested, not proved. `board_admin` states
-    the same of formal/keylog's model of the board; no proof links the two models;
+    key signs at most one digest per number, and every signature is for one owner; no step assumes the new words'
+    key is new to the device). `write_reads` and `writes_end`: a record the rules name reads in, and one request
+    names at most two. This is about digests and the number a request states; that the board computes the digest
+    from the request's owner, number and operation (`device_ask` in `core/src/admin.rs`) is tested, not proved.
+    `board_admin` states the same of formal/keylog's model of the board; no proof links the two models;
   - in `formal/keylog/Keylog/Phone.lean`: `phone_safe` (while it keeps its log, the phone signs at most one
     operation per key, owner and number); `File.reads` (with the rename taken as atomic and a returned sync as
     durable, the phone's start finds every record whose answer it showed, and only records written whole);
