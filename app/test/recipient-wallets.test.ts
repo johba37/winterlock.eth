@@ -1,7 +1,8 @@
 // A recipient with code, judged by whether it can handle what is sent (lib/recipient-wallets.ts,
-// through lib/recipients.ts's checkRecipient): ETH it doesn't take is refused; tokens to a contract
-// the app doesn't recognise as a wallet get a warning. Recognised: a Safe, an ERC-4337 account, an
-// account with an EIP-7702 delegation, the member's own Safes. The chain is stand-in answers.
+// through lib/recipients.ts's checkRecipient): ETH it doesn't take is refused; tokens or ETH to a
+// contract the app doesn't recognise as a wallet get a warning. Recognised: a Safe, an ERC-4337
+// account, an account with an EIP-7702 delegation, the member's own Safes. The chain is stand-in
+// answers.
 
 import type { Address } from 'viem'
 import { describe, expect, it } from 'vitest'
@@ -153,11 +154,46 @@ describe('the recipient checks with a recipient that has code', () => {
     expect(reads.filter((r) => r.endsWith(`@${lower(team)}`))).toEqual([])
   })
 
-  it('ETH to a contract: no warning and nothing asked of it (whether the transfer goes through decides)', async () => {
+  it('ETH to Safe’s singleton, a contract that takes ETH but answers neither as a Safe nor as an ERC-4337 account: the warning', async () => {
+    const singleton = randAddress()
+    // threshold 1, and getOwners() reverts (no owners), as Safe's singleton answers
+    const { ctx, reads } = chain({ [lower(singleton)]: { code: CONTRACT, answers: { getThreshold: 1n } } })
+    const c = await check(ctx, singleton, 'eth')
+    expect(c).toMatchObject({ code: true, contract: true, unrecognised: true })
+    expect(c.wallet).toBeUndefined()
+    // asked, as for tokens
+    expect(reads).toEqual(expect.arrayContaining([`getThreshold@${lower(singleton)}`, `getOwners@${lower(singleton)}`, `entryPoint@${lower(singleton)}`]))
+  })
+
+  it('ETH to a Safe, an ERC-4337 account, an EIP-7702 account, one of the member’s Safes: no warning', async () => {
+    const { db } = await freshDb()
+    const [safe, account, ep, delegated, team, eoa] = [randAddress(), randAddress(), randAddress(), randAddress(), randAddress(), randAddress()]
+    await addSafe(db, SEPOLIA, team)
+    const { ctx, reads } = chain({
+      [lower(safe)]: { code: CONTRACT, answers: { getThreshold: 1n, getOwners: [randAddress()] } },
+      [lower(account)]: { code: CONTRACT, answers: { entryPoint: ep } },
+      [lower(ep)]: { code: CONTRACT, answers: { getNonce: 0n } },
+      [lower(delegated)]: { code: `0xef0100${randAddress().slice(2)}` },
+      [lower(team)]: { code: CONTRACT },
+    })
+    expect(await check(ctx, safe, 'eth', db)).toMatchObject({ code: true, contract: true, wallet: 'safe', unrecognised: false })
+    expect(await check(ctx, account, 'eth', db)).toMatchObject({ code: true, contract: true, wallet: 'erc4337', unrecognised: false })
+    expect(await check(ctx, delegated, 'eth', db)).toMatchObject({ code: true, contract: false, wallet: 'eip7702', unrecognised: false })
+    expect(await check(ctx, team, 'eth', db)).toMatchObject({ wallet: 'own', unrecognised: false })
+    expect(reads.filter((r) => r.endsWith(`@${lower(team)}`) || r.endsWith(`@${lower(delegated)}`))).toEqual([])
+    // an account without code: nothing to recognise, no warning
+    expect(await check(ctx, eoa, 'eth', db)).toMatchObject({ code: false, contract: false, unrecognised: false })
+  })
+
+  it('ETH to a contract that refuses it: still refused before the review, whatever it is recognised as', async () => {
     const plain = randAddress()
-    const { ctx, reads } = chain({ [lower(plain)]: { code: CONTRACT } })
-    expect(await check(ctx, plain, 'eth')).toMatchObject({ code: true, contract: true, unrecognised: false })
-    expect(reads.filter((r) => r.endsWith(`@${lower(plain)}`))).toEqual([])
+    const amount = 10n ** 15n
+    const { ctx } = chain({ [lower(plain)]: { code: CONTRACT } }, { [lower(from)]: amount })
+    const checking = check(ctx, plain, 'eth')
+    await expect(refuseEthNotTaken(ctx, from, amount, 'Execution reverted for an unknown reason.', checking)).rejects.toThrow(
+      /^The recipient is a contract that doesn’t take this ETH: sent now, the transfer would fail/,
+    )
+    expect(await checking).toMatchObject({ code: true, contract: true, unrecognised: true })
   })
 })
 

@@ -953,7 +953,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
             </strong>{' '}
             from {wallet ? 'your Winterlock Wallet' : 'the Safe'} to <code>{review.to}</code>
           </p>
-          <RecipientNotes check={checks} away={checksAway} what={review.token ? 'tokens' : 'ETH'} />
+          <RecipientNotes check={checks} away={checksAway} what={review.token ? 'tokens' : 'ETH'} ethTaken={!fails} />
           <ListWarning hits={listed} onAllowed={(h) => setListed((l) => l.filter((x) => x !== h))} />
           {quoted && (
             <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>

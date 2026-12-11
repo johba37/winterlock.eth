@@ -6,7 +6,9 @@
 //   - ETH: whether the transfer goes through. The Send screen runs the Safe's call before the
 //     review (chain.ts, safeCallFails). If it fails while the recipient has code and the Safe holds
 //     the amount, the recipient refused the ETH: refused here, with a sentence that says so
-//     (refuseEthNotTaken). The relayer wouldn't quote it either.
+//     (refuseEthNotTaken). The relayer wouldn't quote it either. A contract that takes the ETH may
+//     still have no code to send it on (Safe's singleton takes ETH, and nobody can move it from
+//     there): it is asked whether it is a wallet, as for tokens, and gets the same warning if not.
 //   - tokens: an ERC-20 transfer to a contract can't be refused, and the tokens stay there unless
 //     its code can send them on. Recognised as accounts that can (recogniseWallet):
 //       - a Safe, of any version: getThreshold() and getOwners() answer, with at least one owner
@@ -30,10 +32,8 @@
 //     key is lost; an account with a delegation whose key nobody holds any more.
 //   - The answers come from the recipient's own code: a contract can answer like a Safe or an
 //     ERC-4337 account without being one.
-//   - An unrecognised contract may handle tokens fine: a wallet of another kind, or a contract
-//     made to take tokens and pass them on.
-//   - A contract that takes ETH may still have no code to send it on: Safe's singleton takes ETH,
-//     and nobody can move it from there.
+//   - An unrecognised contract may handle tokens or ETH fine: a wallet of another kind, or a
+//     contract made to take them and pass them on.
 //
 // These are warnings only. A recipient the app recognises is not thereby checked in any other way.
 

@@ -4,9 +4,10 @@
 //   - a first transfer to an account: a notice, which adds it to the address book; sent as usual
 //   - a look-alike of it: a warning naming the address book's entry, and "hold to send anyway" in
 //     place of the button; a short press sends nothing, a hold sends
-//   - a contract, judged by whether it handles what is sent: ETH it takes, no warning; ETH it
-//     doesn't take, refused before the review; tokens to another Safe, no warning; tokens to a
-//     contract that isn't recognised as a wallet (Safe's singleton), a warning
+//   - a contract, judged by whether it handles what is sent: ETH to a contract that takes it but
+//     isn't recognised as a wallet (Safe's singleton), a warning; ETH it doesn't take, refused
+//     before the review; tokens or ETH to another Safe, no warning; tokens to a contract that isn't
+//     recognised as a wallet (Safe's singleton), a warning
 //   - a token to its own contract: refused before the review
 //   - the address book in Settings and as the recipient field's suggestions
 // and the warning lists (lib/warning-lists.ts, screens/warning-lists.tsx), with a test list where an
@@ -202,11 +203,17 @@ test.describe('recipient checks before a transfer', () => {
     await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
     expect(await chain.client().getBalance({ address: fake })).toBe(parseEther('0.001'))
 
-    // ETH to a contract that takes it (Safe's singleton): no warning
+    // ETH to a contract that takes it but answers neither as a Safe nor as an ERC-4337 account
+    // (Safe's singleton): the warning, in the tokens' place, nothing to hold
     await review(page, safe, SAFE_141.singletonL2, '0.001')
     await expect(tid(page, 'relayer-cost')).toBeVisible({ timeout: 60_000 })
     await expect(tid(page, 'recipient-checks')).toBeVisible()
-    await expect(tid(page, 'recipient-contract')).toHaveCount(0)
+    await expect(tid(page, 'call-fails')).toHaveCount(0)
+    await expect(tid(page, 'recipient-contract')).toHaveAttribute('data-what', 'ETH')
+    await expect(tid(page, 'recipient-contract')).toHaveText(
+      'The recipient is a contract that Winterlock couldn’t recognise as a wallet (a Safe, an ERC-4337 account or an account with an EIP-7702 delegation). It took the ETH in a test run of the transfer, but if it has no code to send it on, the ETH stays there for good.',
+    )
+    await expect(tid(page, 'hold-send')).toHaveCount(0)
     await expect(tid(page, 'sign-send')).toBeVisible()
 
     // ETH to a contract that doesn't take it (a test token without a payable function): refused
@@ -226,7 +233,14 @@ test.describe('recipient checks before a transfer', () => {
     await expect(tid(page, 'recipient-checks')).toBeVisible()
     await expect(tid(page, 'recipient-contract')).toHaveCount(0)
     await expect(tid(page, 'sign-send')).toBeVisible()
+    // ETH to it: no warning either
+    await review(page, safe, other, '0.001')
+    await expect(tid(page, 'relayer-cost')).toBeVisible({ timeout: 60_000 })
+    await expect(tid(page, 'recipient-checks')).toBeVisible()
+    await expect(tid(page, 'recipient-contract')).toHaveCount(0)
+    await expect(tid(page, 'sign-send')).toBeVisible()
     await review(page, safe, SAFE_141.singletonL2, '1', token)
+    await expect(tid(page, 'recipient-contract')).toHaveAttribute('data-what', 'tokens', { timeout: 60_000 })
     await expect(tid(page, 'recipient-contract')).toHaveText(
       'The recipient is a contract that Winterlock couldn’t recognise as a wallet (a Safe, an ERC-4337 account or an account with an EIP-7702 delegation). A contract can’t refuse tokens: if it has no code to send them on, they stay there for good.',
       { timeout: 60_000 },

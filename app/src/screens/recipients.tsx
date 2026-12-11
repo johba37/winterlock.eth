@@ -42,8 +42,9 @@ function howAlike(k: { lead: number; trail: number; differ: number }): string {
 }
 
 /** What the checks found about a transfer's recipient, on the review before signing; `away`: why
- * they couldn't run. */
-export function RecipientNotes(props: { check: RecipientCheck | null; away?: string | null; what: 'ETH' | 'tokens' }) {
+ * they couldn't run; `ethTaken`: an ETH transfer whose Safe's call went through when it was run
+ * before the review. */
+export function RecipientNotes(props: { check: RecipientCheck | null; away?: string | null; what: 'ETH' | 'tokens'; ethTaken?: boolean }) {
   const app = useApp()
   const c = props.check
   const [name, setName] = useState('')
@@ -80,10 +81,14 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
           This address is {c.known.label}.
         </p>
       )}
-      {c.unrecognised && props.what === 'tokens' && (
-        <p class="error small" data-testid="recipient-contract">
-          The recipient is a contract that Winterlock couldn’t recognise as a wallet (a Safe, an ERC-4337 account or an account with an EIP-7702 delegation). A contract can’t refuse tokens: if it has no code
-          to send them on, they stay there for good.
+      {c.unrecognised && (
+        <p class="error small" data-testid="recipient-contract" data-what={props.what}>
+          The recipient is a contract that Winterlock couldn’t recognise as a wallet (a Safe, an ERC-4337 account or an account with an EIP-7702 delegation).{' '}
+          {props.what === 'tokens'
+            ? 'A contract can’t refuse tokens: if it has no code to send them on, they stay there for good.'
+            : props.ethTaken
+              ? 'It took the ETH in a test run of the transfer, but if it has no code to send it on, the ETH stays there for good.'
+              : 'If it takes the ETH but has no code to send it on, the ETH stays there for good.'}
         </p>
       )}
       {c.codeAway && (
