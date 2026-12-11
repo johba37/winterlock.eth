@@ -1475,6 +1475,48 @@ select.input:focus {
   height: 100%;
 }
 
+/* An image slot: a product shot that hasn't been captured yet. A dashed, ruled box on the stratum
+   with a label, and its caption below:
+   <figure class="shot"><div class="visual shot__slot" data-capture="…" data-alt="…">Screenshot to
+   come</div><figcaption class="t-small t-muted">…</figcaption></figure>. data-capture names the
+   screen to capture and data-alt holds the alt text the image will carry; the <img> then takes the
+   slot's place. A shot is as wide as Chrome's side panel (--panel-narrow); .shot--wide is for a whole
+   browser window. Never draw a screen into a slot. */
+.shot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: var(--panel-narrow);
+  margin-inline: auto;
+}
+
+.shot--wide {
+  max-width: var(--panel-wide);
+}
+
+.shot__slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--breaker-h);
+  padding: var(--space-5);
+  border: var(--rule-w) dashed var(--field-edge);
+  border-radius: var(--radius);
+  background: var(--tint-surface);
+  color: var(--text-muted);
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  text-align: center;
+}
+
+.shot > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+}
+
 /* Scene fills: visuals/birches.js and visuals/snowfield.js name these classes, never a colour. */
 .s-bg { fill: var(--scene-bg); }
 .s-bg-far { fill: var(--scene-bg-far); }
