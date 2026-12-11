@@ -308,6 +308,20 @@ button.secondary,
   background: transparent;
   color: var(--ink);
 }
+button.hold {
+  position: relative;
+  overflow: hidden;
+}
+button.hold .hold-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  background: currentColor;
+  opacity: 0.25;
+  pointer-events: none;
+}
+button.hold .hold-label {
+  position: relative;
+}
 button.danger {
   background: var(--breach);
   border-color: var(--breach);
