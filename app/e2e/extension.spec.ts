@@ -30,6 +30,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { type Page, chromium, expect, test } from '@playwright/test'
+import { PASSWORD } from './admin'
 import { Raw, idOf } from './ext'
 import { VBoard } from './vboard'
 
@@ -126,6 +127,12 @@ test('the app in the extension’s side panel', async () => {
 
     await test.step('“Connect the board” in the panel: the extension’s window asks for the port', async () => {
       await p.click('go-setup')
+      // the first password (screens/lock.tsx), before the choice of admin device
+      await p.until(`!!document.querySelector('[data-testid="password-new"]')`, 'the password’s screen')
+      await p.eval(
+        `for (const id of ['password-new', 'password-again']) { const e = document.querySelector('[data-testid="' + id + '"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, ${JSON.stringify(PASSWORD)}); e.dispatchEvent(new Event('input', { bubbles: true })) }`,
+      )
+      await p.click('password-set')
       await p.until(`!!document.querySelector('[data-testid="admin-board"]')`, 'the choice of admin device')
       await p.click('admin-board')
       await p.until(`!!document.querySelector('[data-testid="connect-usb"]:not([disabled])')`, 'the board screen')

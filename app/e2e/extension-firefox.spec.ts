@@ -21,6 +21,7 @@ import { type Browser, expect, test } from '@playwright/test'
 import { getAddress, parseEther } from 'viem'
 import { FIREFOX_BASE, FIREFOX_ID, FIREFOX_UUID, firefoxWithExtension } from './firefox'
 import { Marionette } from './marionette'
+import { PASSWORD } from './admin'
 import { BOB, LocalChain } from './local'
 import { TestRelayer, haveRelayerBuild } from './relayer'
 
@@ -110,7 +111,9 @@ test.describe('the extension in Firefox', () => {
       // setup: 12 new words, the owner, this browser's key paired into slot 1
       await ff.go('#/')
       const owner = await ff.run<string>(
-        `await wl.click('go-setup'); await wl.click('admin-browser'); await wl.click('browser-new')
+        `await wl.click('go-setup')
+         await wl.fill('password-new', args[0]); await wl.fill('password-again', args[0]); await wl.click('password-set')
+         await wl.click('admin-browser'); await wl.click('browser-new')
          const words = (await wl.attr('admin-words', 'data-value')).split(' ')
          if (words.length !== 12) throw new Error('not 12 words')
          await wl.click('admin-words-written')
@@ -125,6 +128,7 @@ test.describe('the extension in Firefox', () => {
          await wl.click('browser-sign')
          await wl.el('admin-in-browser', 120000)
          return owner`,
+        PASSWORD,
       )
       expect(getAddress(owner)).toBe(owner)
       // the keys' storage is kept (unlimitedStorage)
