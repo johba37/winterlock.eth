@@ -8,7 +8,7 @@ import { type Ctx, ctxFor, isOwnerContract, isValidSignature, safeState } from '
 import { type CheckedConfirmation, checkConfirmations } from './confirmations'
 import { type HeldRecord, type Hex, get, writeStrict } from './db'
 import { type Core, Refused } from './keylog'
-import { type Away, holds, pending, queuesFor, transaction } from './queues'
+import { type Away, type FieldsHash, holds, pending, queuesFor, transaction } from './queues'
 import { type Decoded, ERC20_ABI, MULTISEND, type SafeTx, cancelTx, decode, encodeForCore, fromService, parseSignature, stripMetadata } from './safe'
 import { SAFE_SERVICE, Service, type ServiceTx, type Source } from './service'
 import type { Profile } from './profiles'
@@ -66,10 +66,22 @@ export async function safeTxHash(core: Core, chainId: number, safe: Address, tx:
   return hex(await core.call<Uint8Array>('safeTxHash', { chain: chainId, safe: hexToBytes(safe), tx: encodeForCore(tx) }))
 }
 
+/** The core's SafeTx hash of a queue's listing, or null where its fields don't make a SafeTx: for
+ * queues.ts to keep, of the queues' listings under one hash, fields that hash to it. */
+export function listingHash(core: Core, chainId: number, safe: Address): FieldsHash {
+  return async (t) => {
+    try {
+      return await safeTxHash(core, chainId, safe, fromService(t))
+    } catch {
+      return null
+    }
+  }
+}
+
 /** The Safe's pending transactions from both queues, each decoded and its hash checked here, and
  * each one's confirmations checked against the chain (confirmations.ts). */
 export async function queue(env: Env, dev: { owner: Hex }, chainId: number, safe: Address, fromNonce: number): Promise<Queued> {
-  const { value: items, away } = await pending(await queuesFor(env.db, chainId), safe, fromNonce)
+  const { value: items, away } = await pending(await queuesFor(env.db, chainId), safe, fromNonce, listingHash(env.core, chainId, safe))
   const ctx = await ctxFor(env.db, chainId)
   const block = await ctx.client.getBlockNumber({ cacheTime: 0 })
   const st = await safeState(ctx, safe, block)
@@ -248,7 +260,7 @@ export async function collect(env: Env, chainId: number, safe: Address, hash: He
   const ctx = await ctxFor(env.db, chainId)
   const block = await ctx.client.getBlockNumber({ cacheTime: 0 })
   const st = await safeState(ctx, safe, block)
-  rec ??= (await transaction(await queuesFor(env.db, chainId), hash)).value
+  rec ??= (await transaction(await queuesFor(env.db, chainId), hash, listingHash(env.core, chainId, safe))).value
   const held = await get<HeldRecord>(env.db, 'held', hash.toLowerCase())
   const listed = [...(held ? [{ signature: held.signature, here: true }] : []), ...(rec.confirmations ?? [])]
   const tx = fromService(rec)

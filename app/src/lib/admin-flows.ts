@@ -28,6 +28,7 @@ import {
   collect,
   isOwnerOf,
   keptCheck,
+  listingHash,
   nextNonce,
   queuedCancel,
   refusePaymentToOwner,
@@ -280,7 +281,7 @@ export async function adminProposeTx(env: Env, dev: AdminDeviceRecord, chainId: 
 export async function adminConfirm(env: Env, dev: AdminDeviceRecord, chainId: number, safe: Address, hash: Hex, step: Step): Promise<{ note?: string; slot?: number }> {
   const ctx = await ctxFor(env.db, chainId)
   step('Fetching the proposal')
-  const rec = withData((await transaction(await queuesFor(env.db, chainId), hash)).value)
+  const rec = withData((await transaction(await queuesFor(env.db, chainId), hash, listingHash(env.core, chainId, safe))).value)
   if (getAddress(rec.safe) !== getAddress(safe)) throw new Refused('That proposal is for another Safe.')
   const tx = fromService(rec)
   const owner = getAddress(dev.owner)
@@ -344,7 +345,7 @@ export async function relayed(env: Env, hash: Hex): Promise<RelayedView | null> 
  */
 export async function adminRelay(env: Env, chainId: number, safe: Address, hash: Hex, step: Step, signal?: AbortSignal): Promise<RelayedView> {
   step('Fetching the proposal and its confirmations')
-  const rec = withData((await transaction(await queuesFor(env.db, chainId), hash)).value)
+  const rec = withData((await transaction(await queuesFor(env.db, chainId), hash, listingHash(env.core, chainId, safe))).value)
   const tx = fromService(rec)
   if ((await safeTxHash(env.core, chainId, safe, tx)).toLowerCase() !== hash.toLowerCase()) throw new Refused('The proposal’s fields don’t hash to its SafeTx hash: refusing.')
   const { url, terms } = await relayerOf(env)

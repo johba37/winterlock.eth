@@ -13,7 +13,7 @@ import { ctxFor, fmtEth, safeCallFails } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { isSoloSafe } from '../lib/solo'
 import type { Hex } from '../lib/db'
-import { type Collected, type QueueItem, collect, parseAddress, type Rejected, queue, refusePaymentToOwner, safeTxHash, tokenInfo } from '../lib/flows'
+import { type Collected, type QueueItem, collect, listingHash, parseAddress, type Rejected, queue, refusePaymentToOwner, safeTxHash, tokenInfo } from '../lib/flows'
 import { type Away, queuesFor, transaction } from '../lib/queues'
 import type { Refusal } from '../lib/confirmations'
 import { type Decoded, ERC20_ABI, decode, formatUnits, fromService, parseSignature, parseUnits, safeTx, signatureDevice, tokensOf } from '../lib/safe'
@@ -494,7 +494,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
           .then((t) => setFeeAccount(getAddress(t.feeAccount)))
           .catch(() => setFeeAccount(null))
         relayed(app.env, props.hash).then(setRelay)
-        const got = await transaction(await queuesFor(app.env.db, props.chain), props.hash)
+        const got = await transaction(await queuesFor(app.env.db, props.chain), props.hash, listingHash(app.env.core, props.chain, props.safe))
         const r = got.value
         setRec(r)
         setAway(got.away)
