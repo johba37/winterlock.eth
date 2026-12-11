@@ -17,7 +17,7 @@
 //   eth_signTypedData_v4          this browser's key in its slot, for a 1-of-1 Safe on the chain:
 //                                 the Safe must accept it (EIP-1271) before it is given out. Some are
 //                                 refused, and 32 bytes are held to sign (lib/message-guards.ts)
-//   reads                        passed to the member's RPC as they are, for any site
+//   reads                         passed to the member's RPC as they are, for any site
 //   anything else                 lib/dapp.ts's plan, or 4200
 //
 // A request counts only from a tab's top frame, and its site is the browser's own word for that
