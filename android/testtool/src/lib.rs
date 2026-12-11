@@ -30,15 +30,23 @@ fn h(b: &[u8]) -> String {
 
 /// A request's QR text. `kind` is set, empty, update, new-words or as-new-key (an update of the
 /// owner's admin key to the device's own key, which the device signs as the new key: a board's
-/// ADMIN_NEW_KEY); the fields a kind doesn't use are ignored.
-pub fn make_request(owner: &str, number: &str, kind: &str, slot: u8, verifier: &str, key: &str, reset: bool) -> R<String> {
+/// ADMIN_NEW_KEY); the fields a kind doesn't use are ignored. A slot's operation (set, empty) names
+/// the key it expects in the slot (`was_verifier`, `was_key`), both empty for an empty slot.
+#[allow(clippy::too_many_arguments)]
+pub fn make_request(owner: &str, number: &str, kind: &str, slot: u8, verifier: &str, key: &str, reset: bool, was_verifier: &str, was_key: &str) -> R<String> {
     let owner = bytes::<20>(owner, "the owner")?;
     let number: u64 = number.trim().parse().map_err(|_| "the number: a whole number from 1".to_string())?;
     admin::check_number(number).map_err(|e| e.to_string())?;
     let key_ref = || -> R<KeyRef> { Ok(KeyRef { verifier: bytes::<20>(verifier, "the verifier")?, key: bytes::<32>(key, "the key")? }) };
+    let was = || -> R<KeyRef> {
+        if was_verifier.trim().is_empty() && was_key.trim().is_empty() {
+            return Ok(KeyRef::NONE);
+        }
+        Ok(KeyRef { verifier: bytes::<20>(was_verifier, "the expected key's verifier")?, key: bytes::<32>(was_key, "the expected key")? })
+    };
     let ask = match kind {
-        "set" => Ask::Op(Op::Set { slot, key: key_ref()? }),
-        "empty" => Ask::Op(Op::Set { slot, key: KeyRef::NONE }),
+        "set" => Ask::Op(Op::Set { slot, was: was()?, key: key_ref()? }),
+        "empty" => Ask::Op(Op::Set { slot, was: was()?, key: KeyRef::NONE }),
         "update" => Ask::Op(Op::Update { key: key_ref()?, reset }),
         "new-words" => Ask::UpdateToNewWords { reset },
         "as-new-key" => Ask::AsNewKey { reset },
@@ -171,7 +179,7 @@ pub fn answer_call(cbor: &[u8]) -> R<String> {
         return Err("the admin key's signature doesn't hold".into());
     }
     let call = match resp.op {
-        Op::Set { slot, key } => admin_owner::set_slot_call(slot, &key, &resp.signature),
+        Op::Set { slot, was, key } => admin_owner::set_slot_call(slot, &was, &key, &resp.signature),
         Op::Update { key, reset } => {
             let new = match (checked.new_key, &resp.new_key_signature) {
                 (None, _) => &[][..],
@@ -230,7 +238,15 @@ pub fn describe(cbor: &[u8]) -> R<String> {
     let mut j = String::new();
     write!(j, r#"{{"owner":"{}","number":"{}","#, h(&resp.owner), resp.number).unwrap();
     match resp.op {
-        Op::Set { slot, key } => write!(j, r#""op":{{"kind":"{}","slot":{slot},"verifier":"{}","key":"{}"}},"#, if key.is_none() { "empty" } else { "set" }, h(&key.verifier), h(&key.key)),
+        Op::Set { slot, was, key } => write!(
+            j,
+            r#""op":{{"kind":"{}","slot":{slot},"verifier":"{}","key":"{}","was":{{"verifier":"{}","key":"{}"}}}},"#,
+            if key.is_none() { "empty" } else { "set" },
+            h(&key.verifier),
+            h(&key.key),
+            h(&was.verifier),
+            h(&was.key)
+        ),
         Op::Update { key, reset } => write!(j, r#""op":{{"kind":"update","verifier":"{}","key":"{}","reset":{reset}}},"#, h(&key.verifier), h(&key.key)),
     }
     .unwrap();
@@ -283,8 +299,9 @@ fn js<T>(r: R<T>) -> Result<T, JsError> {
 }
 
 #[wasm_bindgen(js_name = makeRequest)]
-pub fn make_request_js(owner: &str, number: &str, kind: &str, slot: u8, verifier: &str, key: &str, reset: bool) -> Result<String, JsError> {
-    js(make_request(owner, number, kind, slot, verifier, key, reset))
+#[allow(clippy::too_many_arguments)]
+pub fn make_request_js(owner: &str, number: &str, kind: &str, slot: u8, verifier: &str, key: &str, reset: bool, was_verifier: &str, was_key: &str) -> Result<String, JsError> {
+    js(make_request(owner, number, kind, slot, verifier, key, reset, was_verifier, was_key))
 }
 
 #[wasm_bindgen(js_name = requestCbor)]
@@ -384,19 +401,27 @@ mod tests {
     fn requests_read_back() {
         let owner = "0x".to_string() + &"11".repeat(20);
         let key = "0x".to_string() + &"42".repeat(32);
-        let text = make_request(&owner, "9", "set", 3, V, &key, false).unwrap();
+        let text = make_request(&owner, "9", "set", 3, V, &key, false, "", "").unwrap();
         let req = admin::Request::from_cbor(&single_part(&text, REQUEST_TYPE).unwrap()).unwrap();
-        assert_eq!(req, admin::Request { owner: [0x11; 20], number: 9, ask: Ask::Op(Op::Set { slot: 3, key: KeyRef::f([0x42; 32]) }) });
-        assert!(make_request(&owner, "9", "set", 4, V, &key, false).is_err());
-        assert!(make_request(&owner, "-1", "empty", 1, "", "", false).is_err());
-        let words = make_request(&owner, "1", "new-words", 0, "", "", true).unwrap();
+        assert_eq!(req, admin::Request { owner: [0x11; 20], number: 9, ask: Ask::Op(Op::Set { slot: 3, was: KeyRef::NONE, key: KeyRef::f([0x42; 32]) }) });
+        assert!(make_request(&owner, "9", "set", 4, V, &key, false, "", "").is_err());
+        assert!(make_request(&owner, "-1", "empty", 1, "", "", false, V, &key).is_err());
+        // emptying the slot that holds 0x42…42, and replacing it: the expected key in the request
+        let was = |t: &str| match admin::Request::from_cbor(&single_part(t, REQUEST_TYPE).unwrap()).unwrap().ask {
+            Ask::Op(Op::Set { was, .. }) => was,
+            a => panic!("{a:?}"),
+        };
+        assert_eq!(was(&make_request(&owner, "9", "empty", 3, "", "", false, V, &key).unwrap()), KeyRef::f([0x42; 32]));
+        assert_eq!(was(&make_request(&owner, "9", "set", 3, V, &("0x".to_string() + &"43".repeat(32)), false, V, &key).unwrap()), KeyRef::f([0x42; 32]));
+        assert!(make_request(&owner, "9", "empty", 3, "", "", false, V, "").is_err());
+        let words = make_request(&owner, "1", "new-words", 0, "", "", true, "", "").unwrap();
         // the first operation is number 1, and the counter stops at 2^24 - 1
-        assert!(make_request(&owner, "0", "new-words", 0, "", "", true).is_err());
-        assert!(make_request(&owner, "16777216", "new-words", 0, "", "", true).is_err());
+        assert!(make_request(&owner, "0", "new-words", 0, "", "", true, "", "").is_err());
+        assert!(make_request(&owner, "16777216", "new-words", 0, "", "", true, "", "").is_err());
         assert_eq!(admin::Request::from_cbor(&single_part(&words, REQUEST_TYPE).unwrap()).unwrap().ask, Ask::UpdateToNewWords { reset: true });
         assert_eq!(check_code(&owner, 3, &key).unwrap(), phrase::check_code_text(&[0x11; 20], 3, &[0x42; 32]));
         // a board takes the request's bytes: the CBOR inside the code, upper or lower case
-        let want = admin::Request { owner: [0x11; 20], number: 9, ask: Ask::Op(Op::Set { slot: 3, key: KeyRef::f([0x42; 32]) }) }.to_cbor();
+        let want = admin::Request { owner: [0x11; 20], number: 9, ask: Ask::Op(Op::Set { slot: 3, was: KeyRef::NONE, key: KeyRef::f([0x42; 32]) }) }.to_cbor();
         assert_eq!(request_cbor(&text).unwrap(), want);
         assert_eq!(request_cbor(&text.to_lowercase()).unwrap(), want);
         assert!(request_cbor("UR:WINTERLOCK-ADMIN-KEY/AEAE").is_err());
@@ -412,7 +437,7 @@ mod tests {
         let admin_key = admin::admin_key(&[1; 16]).unwrap();
         let info = admin::admin_key_info(&admin_key).unwrap();
         std::fs::write(dir.join("admin-key.txt"), ur::ur::encode(&info.to_cbor(), &ur::Type::Custom(KEY_TYPE)).to_uppercase() + "\n").unwrap();
-        let req = admin::Request { owner: info.owner, number: 4, ask: Ask::Op(Op::Set { slot: 2, key: KeyRef::f([0x42; 32]) }) };
+        let req = admin::Request { owner: info.owner, number: 4, ask: Ask::Op(Op::Set { slot: 2, was: KeyRef::NONE, key: KeyRef::f([0x42; 32]) }) };
         std::fs::write(dir.join("request.txt"), ur::ur::encode(&req.to_cbor(), &ur::Type::Custom(REQUEST_TYPE)).to_uppercase() + "\n").unwrap();
         let resp = admin::sign(&admin_key, &req, None).unwrap();
         let mut enc = ur::Encoder::new(&resp.to_cbor(), 200, SIGNATURE_TYPE).unwrap();
@@ -463,7 +488,7 @@ mod tests {
     /// A code drawn at 4 pixels a module, with a quiet zone, is read back.
     #[test]
     fn qr_codes_draw_and_scan() {
-        let text = make_request(&("0x".to_string() + &"11".repeat(20)), "1", "empty", 2, "", "", false).unwrap();
+        let text = make_request(&("0x".to_string() + &"11".repeat(20)), "1", "empty", 2, "", "", false, V, &("0x".to_string() + &"42".repeat(32))).unwrap();
         let m = qr_modules(&text).unwrap();
         let w = m[0] as usize;
         let (scale, quiet) = (4, 4);
@@ -493,7 +518,7 @@ mod tests {
         assert!(read.contains(r#""ownerMatches":true"#), "{read}");
         assert_eq!(read_admin_key_cbor(&info.to_cbor()).unwrap(), read);
 
-        let req = admin::Request { owner: info.owner, number: 4, ask: Ask::Op(Op::Set { slot: 2, key: KeyRef::f([0x42; 32]) }) };
+        let req = admin::Request { owner: info.owner, number: 4, ask: Ask::Op(Op::Set { slot: 2, was: KeyRef::NONE, key: KeyRef::f([0x42; 32]) }) };
         let resp = admin::sign(&admin_key, &req, None).unwrap();
         let mut enc = ur::Encoder::new(&resp.to_cbor(), 200, SIGNATURE_TYPE).unwrap();
         let mut c = Collector::default();
@@ -514,9 +539,9 @@ mod tests {
         for want in [r#""kind":"set","slot":2"#, r#""isFirstAdminKey":true"#, r#""signature":{"bytes":4660,"valid":true}"#, r#""newKeySignature":null"#] {
             assert!(out.contains(want), "{want} in {out}");
         }
-        // the call that applies it: setSlot(2, the key verifier, 0x42…42, the signature)
+        // the call that applies it: setSlot(2, nothing expected, the key verifier, 0x42…42, the signature)
         let call = c.call().unwrap();
-        let want = admin_owner::set_slot_call(2, &KeyRef::f([0x42; 32]), &resp.signature).unwrap();
+        let want = admin_owner::set_slot_call(2, &KeyRef::NONE, &KeyRef::f([0x42; 32]), &resp.signature).unwrap();
         assert!(call.contains(&format!(r#""call":"{}""#, hex::encode0x(&want))), "{call}");
         assert!(call.contains(r#""number":"4""#) && call.contains(&hex::encode0x(&info.key.key)), "{call}");
         // an answer altered on the way fails its check, and gives no call
@@ -546,7 +571,7 @@ mod tests {
         let next = admin::admin_key(&[2; 16]).unwrap();
         let owner = admin::admin_key_info(&current).unwrap().owner;
         let nk = KeyRef::f(next.public_key());
-        let text = make_request(&h(&owner), "5", "as-new-key", 0, "", "", true).unwrap();
+        let text = make_request(&h(&owner), "5", "as-new-key", 0, "", "", true, "", "").unwrap();
         let req = admin::Request::from_cbor(&request_cbor(&text).unwrap()).unwrap();
         assert_eq!(req.ask, Ask::AsNewKey { reset: true });
         let half_new = admin::sign(&next, &req, None).unwrap().to_cbor();

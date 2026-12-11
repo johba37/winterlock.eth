@@ -96,7 +96,7 @@ theorem enroll_refines {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Ow
             (cdw sevm 4 % 1461501637330902918203684832716283019655932542976 * 256 + cdw sevm 36 +
               57896044618658097711785492504343953926634992332820282019728792003956564819968) /
             256 % 4294967296 < cdw sevm 132) ∧
-      ∃ G', SFunc.RunCut prog sevm [] (St _ _ _ G') t_046e_c3 (Seg.done (Outcome.halted post)) := by
+      ∃ G', SFunc.RunCut prog sevm [] (St _ _ _ G') t_04f9_c3 (Seg.done (Outcome.halted post)) := by
     obrto runC with hset
     · ow at runC
       rcases ric_branchTo (by decide) rfl runC with ⟨hgt, _, runC⟩ | ⟨hgt, _, runC⟩

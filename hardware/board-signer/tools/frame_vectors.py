@@ -43,12 +43,14 @@ def cbor_head(major: int, n: int) -> bytes:
     raise ValueError(n)
 
 
-def admin_request_cbor(owner: bytes, number: int, slot: int, verifier: bytes, key: bytes) -> bytes:
+def admin_request_cbor(owner: bytes, number: int, slot: int, verifier: bytes, key: bytes,
+                       was_verifier: bytes = bytes(20), was_key: bytes = bytes(32)) -> bytes:
     """core admin::Request for a slot's key, in admin.rs's CBOR: {1: 1, 2: owner, 3: number, 4: {1: 0, 2: slot, 3:
-    verifier, 4: key}}"""
+    verifier, 4: key, 6: was verifier, 7: was key}}. `was` is the key the slot must hold now (AdminOwner's second
+    version): zeros for an empty slot."""
     u = lambda k, v: cbor_head(0, k) + cbor_head(0, v)  # noqa: E731
     bs = lambda k, v: cbor_head(0, k) + cbor_head(2, len(v)) + v  # noqa: E731
-    op = cbor_head(5, 4) + u(1, 0) + u(2, slot) + bs(3, verifier) + bs(4, key)
+    op = cbor_head(5, 6) + u(1, 0) + u(2, slot) + bs(3, verifier) + bs(4, key) + bs(6, was_verifier) + bs(7, was_key)
     return cbor_head(5, 4) + u(1, 1) + bs(2, owner) + u(3, number) + cbor_head(0, 4) + op
 
 
@@ -114,10 +116,12 @@ def main():
     b.send(bc.ADMIN_INFO)  # admin_info() also waits for the answer
     requests.append(dict(name="adminInfo", args={}))
     owner_a, verifier, dkey = det("admin owner", 20), det("verifier", 20), det("device key", 32)
-    cbor = admin_request_cbor(owner_a, 300, 1, verifier, dkey)
+    was_verifier, was_key = det("was verifier", 20), det("was key", 32)
+    cbor = admin_request_cbor(owner_a, 300, 1, verifier, dkey, was_verifier, was_key)
     b.admin_sign(cbor)
     requests.append(dict(name="adminSign", args={"owner": h(owner_a), "number": 300, "slot": 1, "verifier": h(verifier),
-                                                 "key": h(dkey), "cbor": h(cbor)}))
+                                                 "key": h(dkey), "wasVerifier": h(was_verifier), "wasKey": h(was_key),
+                                                 "cbor": h(cbor)}))
     cbor = admin_new_key_cbor(owner_a, 301, True)
     b.admin_new_key(cbor)
     requests.append(dict(name="adminNewKey", args={"owner": h(owner_a), "number": 301, "reset": True, "cbor": h(cbor)}))

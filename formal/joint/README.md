@@ -1,6 +1,6 @@
 # The owner's proof joined to its verifiers' proofs
 
-Three bytecode proofs stand apart: the owner's (`../owner-evm`, AdminOwner's 2,767 bytes against the model in
+Three bytecode proofs stand apart: the owner's (`../owner-evm`, AdminOwner's 2,877 bytes against the model in
 `../owner`), the one-time verifier's (`../wots-evm`, WotsVerifierD6 against the specification in `../wots`) and the
 key verifier's (`../lsf-evm`, LeanSphincsFVerifier against the specification in `../lsf`). The owner's proof takes
 what the verifiers answer as an assumption, `Sound`. This project derives that assumption from the verifiers' proofs
@@ -19,9 +19,9 @@ and states the result as one theorem (issue #22).
 The world (`Joint.world lsf`) is the one the two verifiers' bytes define:
 
 - for a key whose verifier is the address `lsf`, a signature verifies (`World.verify`) exactly when the leanSphincs-f
-  specification (`LeanSphincsF.verifyCall`) accepts it, in the call the owner makes: key | digest | signature;
-  except a Safe message's signature of 2⁶⁴ − 64 bytes or more, which the world counts without the specification
-  (see "What it leaves out");
+  specification (`LeanSphincsF.verifyCall`) accepts it, in the call the owner makes: key | digest | signature. Every
+  signature the owner passes to a key verifier is shorter than 2³² bytes (`OwnerEvm.ShortSig`), and the key
+  verifier's theorem covers calls shorter than 2⁶⁴ bytes;
 - a one-time signature verifies (`World.wots`) exactly when the WOTS specification (`Wots.sharedComputeRoot`) gives
   the tree's root for it and that root is not 0. The specification gives 0 for a signature that misses its target
   sum, and the owner refuses that answer: without the condition, a junk signature would verify for a tree enrolled
@@ -44,7 +44,13 @@ transaction of some Safe with some nonce, and then
 - the tree covers the nonce, and the one-time signature gives the tree's root, which is not 0, for the hash asked,
   by the WOTS specification, with the key that belongs to the nonce and the tree's seed (`Joint.OneTimeSigned`);
 
-or the hash asked is some Safe's hash of a message, on this chain.
+or the hash asked is some Safe's hash of a message, on this chain, and then either
+
+- slot `i` holds a key, and if the key's verifier is `lsf`, a signature of the message's digest (the hash asked,
+  for this chain, owner, Safe, slot and the setting the slot holds) exists that the leanSphincs-f specification
+  accepts for the key (`Joint.KeySigned`); or
+- the address named as the Safe answers `signedMessages(hash)` for the hash asked with a word that is not zero, in a
+  state with the contract code and storage the call starts with.
 
 "Signed", in `KeySigned` and `OneTimeSigned`, means a signature that the specification accepts. That only a key's
 holder can make one is the schemes' security, which nothing here proves; it also needs each one-time key to sign
@@ -57,21 +63,13 @@ once.
   proves it). `check-proofs.py` compares the code at the Sepolia addresses with the bytes (claim 8 of
   `docs/claims.md`).
 - **A fork all three proofs cover:** Prague, Osaka, BPO1 or BPO2.
-- **The owner's history** (`tx_valid` only): the owner's state, as read from its storage, is one the model reaches
+- **The owner's history** (`tx_valid`, for a transaction): the owner's state, as read from its storage, is one the model reaches
   from a first admin key, in the same world, on this chain and for this owner (`Owner.Steps`). Each successful call
   is one step (`Joint.refines`); that the calls of a chain compose into such a run is not proved.
 - **The specifications are the schemes intended**, and keccak256 has no collisions, as for the proofs joined here.
 
 ## What it leaves out
 
-- **Safe messages.** For a Safe message, `tx_valid` says only that the hash asked is Safe's hash of a message. The
-  owner passes a message signature's length as a whole word, while the key verifier's theorem covers calls shorter
-  than 2⁶⁴ bytes; so the world says nothing of a message signature of 2⁶⁴ − 64 bytes or more. That length is the
-  only obstacle: the model counts a message only when the world verifies the slot key's signature of it
-  (`Owner.messageCounts`), as for an enrolment. Every
-  other signature the owner passes to a key verifier is shorter than 2³² bytes (`OwnerEvm.ShortSig`), and the
-  one-time signature too. Issue #45 has the contract change that would let the proof cover messages: cutting the
-  length to 32 bits, as the other paths do.
 - **The admin key.** `tx_valid` follows a transaction down to the slot's key. That only the admin key puts a key in
   a slot is the model's (`Owner.keys_change_only_by_admin`), under the history premise; no theorem here joins the
   admin key's signatures to the key verifier's specification.

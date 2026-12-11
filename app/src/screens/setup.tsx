@@ -17,13 +17,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { type Address, bytesToHex, getAddress, hexToBytes } from 'viem'
 import { useApp } from '../app'
-import { ADMIN_LEVEL } from '../board/client'
+import { SLOT_EXPECT_LEVEL } from '../board/client'
 import { type MemberSession, memberSession } from '../core/client'
 import { choosePort, serialSupported } from '../board/serial'
 import { link, useLink } from '../board/link'
 import { type AnswerCall, addressParts, readAdminKey, requestText } from '../lib/admin'
-import { type PairingPlan, type SlotView, SlotsFull, ownerSlots, planPairing, readOwner, withRelayerOps } from '../lib/admin-chain'
-import { Stopped, applyEverywhere, firstAdminOf, handInUnsent, keepEarlier, whoseNumber } from '../lib/admin-apply'
+import { type Outcome, type PairingPlan, type SlotView, SlotsFull, outcomeOn, ownerSlots, planPairing, readOwner, unchangedText, walkTo, withRelayerOps } from '../lib/admin-chain'
+import { Stopped, UsedUp, applyEverywhere, firstAdminOf, handInUnsent, keepEarlier, ownerNow, whoseNumber } from '../lib/admin-apply'
 import { ctxFor, short } from '../lib/chain'
 import { persist } from '../lib/platform'
 import { enabledChains } from '../lib/chains'
@@ -451,7 +451,7 @@ export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean })
 
   // an unlocked admin device: its key, once
   useEffect(() => {
-    if (st?.state === 'unlocked' && st.admin && st.protocol >= ADMIN_LEVEL && !act.busy && !act.error) void readKey()
+    if (st?.state === 'unlocked' && st.admin && st.protocol >= SLOT_EXPECT_LEVEL && !act.busy && !act.error) void readKey()
   }, [st?.state, st?.admin])
 
   if (s.phase !== 'connected')
@@ -477,10 +477,15 @@ export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean })
       </>
     )
   if (!st) return <p class="muted">Reading the board…</p>
-  const old = st.protocol < ADMIN_LEVEL
+  // below level 5 a board computes another owner's address and refuses this version's slot requests
+  const old = st.protocol < SLOT_EXPECT_LEVEL
   return (
     <Panel title="Your board" testid="board-admin-state" tone={old || (st.state === 'unlocked' && !st.admin) || st.state === 'damaged' ? 'warn' : 'plain'}>
-      {old && <p data-testid="board-old">This board runs firmware {st.version}, which can’t be an admin device. Update it to 0.2.0 or newer.</p>}
+      {old && (
+        <p data-testid="board-old">
+          This board runs firmware {st.version}, which can’t be an admin device for this version of Winterlock. Update it to firmware 0.4.0 or later at winterlock.eth.limo/board/, then connect it again.
+        </p>
+      )}
       {!old && st.state === 'blank' &&
         (props.fresh ? (
           <p>A new or erased board. Set it up: it makes 12 new words, and the key they give becomes your admin key.</p>
@@ -612,7 +617,7 @@ export function PairDevice() {
         return
       }
       const verifierF = bytesToHex((await env.core.call<{ verifierF: Uint8Array }>('adminContracts')).verifierF) as Hex
-      const o: OpRecord['op'] = { kind: 'set', slot: pl.slot, key: { verifier: verifierF, key: cur.device!.publicKey } }
+      const o: OpRecord['op'] = { kind: 'set', slot: pl.slot, was: pl.was, key: { verifier: verifierF, key: cur.device!.publicKey } }
       // an earlier try at this same operation keeps its record, with the owner it is planned on now;
       // an unanswered one of another operation is replaced (putOp); one another tab got answered
       // since this one planned refuses it
@@ -658,16 +663,20 @@ export function PairDevice() {
     if (rec?.call) {
       const owner = getAddress(p.owner!)
       const chain = enabledChains()[0]
-      let whose: 'mine' | 'other' | 'open'
+      let whose: Outcome
       try {
         step('Handing the operation to the relayer')
         // with what the relayer lacks below it, which it needs first
         await handInUnsent(env, owner, p.firstAdmin!, chain, { mine: rec })
         step('Reading the relayer’s list')
-        whose = await whoseNumber(env, chain, owner, rec)
+        whose = await whoseNumber(env, chain, owner, rec, p.firstAdmin!)
       } catch (e) {
         if (e instanceof Stopped) {
           setClash(e.carried ? e.message : `${e.message} Pair again: it is planned on your owner as it is now.`)
+          return
+        }
+        if (e instanceof UsedUp) {
+          setClash(`${e.message} This browser is not paired. Pair it again: it gets the next number.`)
           return
         }
         if (e instanceof RelayerError && e.status === 409) {
@@ -677,12 +686,36 @@ export function PairDevice() {
         setWaiting({ number, rec, why: short(e) })
         return
       }
-      if (whose === 'other') {
-        setClash(`Operation ${number} of your owner is another operation. This browser’s operation ${number} is never used. Pair it again: it gets the next number.`)
+      if (whose.kind === 'other') {
+        setClash(
+          whose.unsure
+            ? `Number ${number} of your owner is used up, and operation ${number} didn’t do this. This browser is not paired. Pair it again: it gets the next number.`
+            : `Operation ${number} of your owner is another operation. This browser’s operation ${number} is never used. Pair it again: it gets the next number.`,
+        )
         return
       }
-      if (whose === 'open') {
+      if (whose.kind === 'open') {
         setWaiting({ number, rec, why: 'The relayer doesn’t list it yet.' })
+        return
+      }
+      // the operation under its number is this one; it puts this browser's key in only if the slot
+      // holds what it expects when it applies (`outcome`), and the record stands only once the walk
+      // shows the key there
+      step('Reading your owner on each chain, and its operations at the relayer')
+      const now = await ownerNow(env, owner)
+      const out = outcomeOn(now.remote, now.states, rec, p.firstAdmin!)
+      const again = 'This browser is not paired. Pair again: it takes the next number and a slot that is empty now.'
+      if (out.kind === 'unchanged') {
+        setClash(`${unchangedText(number, rec.op, out.held)} ${again}`)
+        return
+      }
+      const mineIn = ownerSlots(now.list, now.states).some((s) => s.key?.key.toLowerCase() === p.device!.publicKey.toLowerCase())
+      if (!mineIn) {
+        if (!walkTo(now.states, p.firstAdmin!, now.list, number).reaches) {
+          setWaiting({ number, rec, why: `Your owner’s operations below number ${number} can’t all be read yet.` })
+          return
+        }
+        setClash(`Slot ${p.slot} doesn’t hold this browser’s key. ${again}`)
         return
       }
     }

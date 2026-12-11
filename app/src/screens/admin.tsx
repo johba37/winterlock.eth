@@ -49,7 +49,7 @@ interface ChainRow {
 /** The owner's screen: its address, slots and chains, the Safes it joined. The home while it has no
  * Safe; after that one step away (#/owner, the switcher's "Your owner and keys"). */
 export function AdminHome(props: { back?: string }) {
-  const { env } = useApp()
+  const { env, earlierOwner } = useApp()
   const dev = useAdminDevice()
   const [rows, setRows] = useState<ChainRow[]>(enabledChains().map((chain) => ({ chain })))
   const [list, setList] = useState<OpRecord[]>([])
@@ -87,6 +87,14 @@ export function AdminHome(props: { back?: string }) {
         <p class="muted small">
           This browser’s key is in slot {dev.slot}, put there by operation {dev.setting}. Your admin key is {dev.adminDevice === 'browser' ? 'in this browser too' : `on your ${dev.adminDevice === 'phone' ? 'phone' : 'board'}`}. The app keeps {answered} signed admin operation{answered === 1 ? '' : 's'}.
         </p>
+        {dev.adminDevice !== 'browser' && (
+          <p class="small">
+            <a href="#/admin-key/move" data-testid="go-move-admin">
+              Move your admin key to new words
+            </a>{' '}
+            <span class="muted">(recommended after the phone’s app data was cleared, or a board was set up again from its words)</span>
+          </p>
+        )}
       </Panel>
       {dev.adminDevice === 'browser' && (
         <Panel tone="warn" testid="admin-in-browser">
@@ -120,7 +128,7 @@ export function AdminHome(props: { back?: string }) {
             </a>
           </p>
         ))}
-        {!haveOwn && (
+        {!haveOwn && !earlierOwner && (
           <>
             <p class="small">
               No team Safe? Make a Winterlock Wallet: a Safe with your owner as its only owner (a solo Safe), which you use from here. Its address is known at once, so it receives funds before it exists. Your first transfer creates it.
@@ -130,11 +138,13 @@ export function AdminHome(props: { back?: string }) {
             </button>
           </>
         )}
-        <p>
-          <a href="#/join" data-testid="go-join">
-            Join a team’s Safe
-          </a>
-        </p>
+        {!earlierOwner && (
+          <p>
+            <a href="#/join" data-testid="go-join">
+              Join a team’s Safe
+            </a>
+          </p>
+        )}
       </Panel>
       <ConnectedSites />
       <WalletConnectPanel />
@@ -146,7 +156,7 @@ export function AdminHome(props: { back?: string }) {
 }
 
 function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRecord[]; reread: () => Promise<void> }) {
-  const { env } = useApp()
+  const { env, earlierOwner } = useApp()
   const { chain, state, error } = props.row
   const apply = useAction()
   const [sent, setSent] = useState<ApplyState | null>(null)
@@ -191,7 +201,7 @@ function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRec
           <ErrorLine error={apply.error} />
           {apply.busy ? (
             <Progress step={apply.step} started={apply.started} onCancel={apply.cancel} />
-          ) : (
+          ) : earlierOwner ? null : (
             <button type="button" class="secondary" data-testid={`apply-now-${chain.id}`} onClick={sendNow}>
               Send them now
             </button>

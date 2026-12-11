@@ -1,4 +1,5 @@
 import OwnerEvm.Spec
+import OwnerEvm.Encoding
 
 /-!
 # Storage changes as steps of the model
@@ -29,41 +30,50 @@ theorem treeKey_inj {safe safe' : Nat} {i j : Slot} (h : treeKey safe i = treeKe
   · apply Fin.ext
     omega
 
-/-- `setSlot`: word 0 counts one more, the slot's two words are replaced. -/
-theorem stateOf_set {σ σ' : Nat → Nat} {s ver key V : Nat} (hs : 1 ≤ s ∧ s ≤ 3) (hver : ver < 2 ^ 160)
+/-- The slot `s` (1 to 3) as the model reads it from storage `σ`. -/
+theorem stateOf_slot (σ : Nat → Nat) {s : Nat} (hs : 1 ≤ s ∧ s ≤ 3) :
+    (stateOf σ).slots ⟨s - 1, by omega⟩ = heldOf (σ (2 * s)) (σ (2 * s + 1)) := by
+  simp only [stateOf]
+  rw [show s - 1 + 1 = s by omega]
+
+/-- `setSlot` when the slot holds the key it expects: word 0 counts one more, the slot's two words are replaced. -/
+theorem stateOf_set {σ σ' : Nat → Nat} {s wver wkey ver key V : Nat} (hs : 1 ≤ s ∧ s ≤ 3) (hver : ver < 2 ^ 160)
     (hkey : key < 2 ^ 256) (hσ0 : σ 0 < 2 ^ 256) (hcnt : σ 0 % 2 ^ 24 + 1 < 2 ^ 24)
     (hV : V = ver * 2 ^ 96 + (σ 0 % 2 ^ 24 + 1) * (if key = 0 then 0 else 1)) (hempty : key = 0 → ver = 0)
+    (hm : (heldOf (σ (2 * s)) (σ (2 * s + 1))).map Held.key = optKey wver wkey)
     (hσ' : ∀ k, σ' k =
       if k % 2 ^ 256 = (s * 2 + 1) % 2 ^ 256 then key % 2 ^ 256
       else if k % 2 ^ 256 = s * 2 % 2 ^ 256 then V % 2 ^ 256
       else if k % 2 ^ 256 = 0 % 2 ^ 256 then (σ 0 + 1) % 2 ^ 256 else σ k) :
-    stateOf σ' =
-      applyOp (stateOf σ) (.set ⟨s - 1, by omega⟩ (if key = 0 then none else some ⟨ver, key⟩)) := by
+    stateOf σ' = applyOp (stateOf σ) (.set ⟨s - 1, by omega⟩ (optKey wver wkey) (optKey ver key)) := by
   have e0 : σ' 0 = σ 0 + 1 := by
-    rw [hσ', if_neg (by omega), if_neg (by omega), if_pos rfl]
+    rw [hσ', ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left rfl]
     omega
   have e1 : σ' 1 = σ 1 := by
-    rw [hσ', if_neg (by omega), if_neg (by omega), if_neg (by omega)]
+    rw [hσ', ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]
   have eslot : ∀ j, 1 ≤ j → j ≤ 3 → σ' (2 * j) = if j = s then V else σ (2 * j) := by
     intro j h1 h3
-    rw [hσ', if_neg (by omega)]
+    rw [hσ', ite_eq_right (by omega)]
     by_cases hj : j = s
-    · rw [if_pos (by omega), if_pos hj]
+    · rw [ite_eq_left (by omega), ite_eq_left hj]
       split at hV <;> omega
-    · rw [if_neg (by omega), if_neg (by omega), if_neg hj]
+    · rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right hj]
   have ekey : ∀ j, 1 ≤ j → j ≤ 3 → σ' (2 * j + 1) = if j = s then key else σ (2 * j + 1) := by
     intro j h1 h3
     rw [hσ']
     by_cases hj : j = s
-    · rw [if_pos (by omega), if_pos hj]
+    · rw [ite_eq_left (by omega), ite_eq_left hj]
       omega
-    · rw [if_neg (by omega), if_neg (by omega), if_neg (by omega), if_neg hj]
+    · rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right hj]
   have etree : ∀ safe (i : Slot), safe < 2 ^ 160 → σ' (treeKey safe i) = σ (treeKey safe i) := by
     intro safe i hsafe
     have h1 := treeKey_ge safe i
     have h2 := treeKey_lt i hsafe
-    rw [hσ', if_neg (by omega), if_neg (by omega), if_neg (by omega)]
-  simp only [stateOf, applyOp, State.mk.injEq, Key.mk.injEq]
+    rw [hσ', ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega)]
+  rw [← stateOf_slot σ hs] at hm
+  simp only [applyOp]
+  rw [ite_eq_left hm]
+  simp only [stateOf, State.mk.injEq, Key.mk.injEq]
   refine ⟨⟨by rw [e0]; omega, e1⟩, by rw [e0]; omega, ?_, ?_⟩
   · funext j
     have hj := j.isLt
@@ -71,24 +81,50 @@ theorem stateOf_set {σ σ' : Nat → Nat} {s ver key V : Nat} (hs : 1 ≤ s ∧
     unfold Owner.setSlot
     by_cases hjs : j.val + 1 = s
     · have hji : j = ⟨s - 1, by omega⟩ := Fin.ext (by simp only []; omega)
-      rw [if_pos hjs, if_pos hjs, if_pos hji]
+      rw [ite_eq_left hjs, ite_eq_left hjs, ite_eq_left hji]
+      unfold optKey
       by_cases hk : key = 0
       · have := hempty hk
         subst hk
         subst this
         simp only [↓reduceIte, Option.map_none, heldOf] at hV ⊢
-        rw [if_pos (by omega)]
-      · rw [if_neg hk] at hV ⊢
+        rw [ite_eq_left (by omega)]
+      · rw [ite_eq_right hk] at hV ⊢
         simp only [Option.map_some, heldOf]
-        rw [if_neg (by omega)]
+        rw [ite_eq_right (by omega)]
         simp only [Option.some.injEq, Held.mk.injEq, Key.mk.injEq, and_true]
         constructor <;> omega
     · have hji : ¬ j = ⟨s - 1, by omega⟩ := fun e => hjs (by rw [e]; simp only []; omega)
-      rw [if_neg hjs, if_neg hjs, if_neg hji]
+      rw [ite_eq_right hjs, ite_eq_right hjs, ite_eq_right hji]
   · funext safe i
     by_cases hsafe : safe < 2 ^ 160
-    · rw [if_pos hsafe, if_pos hsafe, etree safe i hsafe]
-    · rw [if_neg hsafe, if_neg hsafe]
+    · rw [ite_eq_left hsafe, ite_eq_left hsafe, etree safe i hsafe]
+    · rw [ite_eq_right hsafe, ite_eq_right hsafe]
+
+/-- `setSlot` when the slot does not hold the key it expects: word 0 counts one more, nothing else changes. -/
+theorem stateOf_set_kept {σ σ' : Nat → Nat} {s wver wkey : Nat} (k : Option Key) (hs : 1 ≤ s ∧ s ≤ 3)
+    (hσ0 : σ 0 < 2 ^ 256) (hcnt : σ 0 % 2 ^ 24 + 1 < 2 ^ 24)
+    (hm : ¬ (heldOf (σ (2 * s)) (σ (2 * s + 1))).map Held.key = optKey wver wkey)
+    (hσ' : ∀ k, σ' k = if k % 2 ^ 256 = 0 % 2 ^ 256 then (σ 0 + 1) % 2 ^ 256 else σ k) :
+    stateOf σ' = applyOp (stateOf σ) (.set ⟨s - 1, by omega⟩ (optKey wver wkey) k) := by
+  have e0 : σ' 0 = σ 0 + 1 := by
+    rw [hσ', ite_eq_left rfl]
+    omega
+  have eo : ∀ j, j % 2 ^ 256 ≠ 0 → σ' j = σ j := fun j hj => by rw [hσ', ite_eq_right (by omega)]
+  rw [← stateOf_slot σ hs] at hm
+  simp only [applyOp]
+  rw [ite_eq_right hm]
+  simp only [stateOf, State.mk.injEq, Key.mk.injEq]
+  refine ⟨⟨by rw [e0]; omega, eo 1 (by omega)⟩, by rw [e0]; omega, ?_, ?_⟩
+  · funext j
+    have hj := j.isLt
+    rw [eo _ (by omega), eo _ (by omega)]
+  · funext safe i
+    by_cases hsafe : safe < 2 ^ 160
+    · have h1 := treeKey_ge safe i
+      have h2 := treeKey_lt i hsafe
+      rw [ite_eq_left hsafe, ite_eq_left hsafe, eo _ (by omega)]
+    · rw [ite_eq_right hsafe, ite_eq_right hsafe]
 
 /-- `update`: words 0 and 1 are replaced, and a reset clears the first word of each slot. -/
 theorem stateOf_update {σ σ' : Nat → Nat} {ver key W : Nat} {R : Prop} [Decidable R] (hver : ver < 2 ^ 160)

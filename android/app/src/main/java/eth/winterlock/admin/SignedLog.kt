@@ -75,8 +75,8 @@ internal fun loggedWhat(rec: Logged): String {
     val v = loggedRequest(rec).use { it.view() }
     val reset = if (v.reset) ", and every slot emptied" else ""
     return when (v.kind) {
-        RequestKind.SET_SLOT -> "slot ${v.slot} gets device key ${shortKey(v.key)}"
-        RequestKind.EMPTY_SLOT -> "slot ${v.slot} emptied"
+        RequestKind.SET_SLOT -> "slot ${v.slot} gets device key ${shortKey(v.key)} " + if (v.wasEmpty) "(was empty)" else "(replaces ${shortKey(v.wasKey)})"
+        RequestKind.EMPTY_SLOT -> if (v.wasEmpty) "slot ${v.slot} emptied (was empty)" else "slot ${v.slot} emptied (held ${shortKey(v.wasKey)})"
         RequestKind.UPDATE -> "the admin key becomes ${shortKey(v.key)}$reset"
         RequestKind.UPDATE_TO_NEW_WORDS -> "the admin key becomes new words' key$reset"
         RequestKind.AS_NEW_KEY -> "these words' key becomes the admin key$reset"

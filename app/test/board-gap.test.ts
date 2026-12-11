@@ -36,7 +36,7 @@ describe('a board and a replaced operation under one number', () => {
 
     // operation 1 kept, then signed on the board; its answer never reaches the list
     const db = await openDb(new IDBFactory())
-    const first = await record({ kind: 'set', slot: 1, key: { verifier, key: `0x${'44'.repeat(32)}` } })
+    const first = await record({ kind: 'set', slot: 1, was: null, key: { verifier, key: `0x${'44'.repeat(32)}` } })
     await putOp(db, first)
     const asked = c.adminSign(await requestCbor(first.request))
     await confirmOnBoard(t)
@@ -45,7 +45,7 @@ describe('a board and a replaced operation under one number', () => {
     await t.press('R')
 
     // another operation planned under 1 replaces it in the list; the board refuses it
-    await putOp(db, await record({ kind: 'set', slot: 1, key: { verifier, key: `0x${'55'.repeat(32)}` } }))
+    await putOp(db, await record({ kind: 'set', slot: 1, was: null, key: { verifier, key: `0x${'55'.repeat(32)}` } }))
     const [now] = await ops(db, owner)
     const refused = await c.adminSign(await requestCbor(now.request)).catch((e) => e)
     expect(numberUsed(refused)).toBe(true)

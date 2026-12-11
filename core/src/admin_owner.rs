@@ -52,8 +52,8 @@ pub const MESSAGE_DOMAIN: [u8; 32] = h32("8160f159f7e9b3a2b056683d91123182ba9a8a
 /// keccak256("Winterlock.owner.tree-seed.v1")
 pub const SEED_DOMAIN: [u8; 32] = h32("ba0d94f19c4cc5429620f39e1db22c4fb0319ee24dace11b05e78316fb092eeb");
 
-/// setSlot(uint256,address,bytes32,bytes)
-pub const SET_SLOT: [u8; 4] = [0xc9, 0xe1, 0x64, 0xa0];
+/// setSlot(uint256,address,bytes32,address,bytes32,bytes)
+pub const SET_SLOT: [u8; 4] = [0x8a, 0xcd, 0xb3, 0xb6];
 /// update(address,bytes32,bool,bytes,bytes)
 pub const UPDATE: [u8; 4] = [0xa2, 0x72, 0xd2, 0xcb];
 /// enroll(address,uint256,bytes32,uint256,uint256,bytes)
@@ -337,17 +337,22 @@ fn padded(len: usize) -> usize {
     32 + len.div_ceil(32) * 32
 }
 
-/// setSlot(slot, verifier, key, signature): an admin operation, the admin key's signature of
-/// [`crate::admin::digest`] for `Op::Set`. The empty key empties the slot.
-pub fn set_slot_call(slot: u8, key: &KeyRef, signature: &[u8]) -> Result<Vec<u8>, Error> {
+/// setSlot(slot, wasVerifier, wasKey, verifier, key, signature): an admin operation, the admin key's
+/// signature of [`crate::admin::digest`] for `Op::Set`. `was` is the key the slot is expected to
+/// hold, the empty key for an empty slot; if it holds anything else, the call uses up the number and
+/// changes nothing. The empty key empties the slot.
+pub fn set_slot_call(slot: u8, was: &KeyRef, key: &KeyRef, signature: &[u8]) -> Result<Vec<u8>, Error> {
     check_slot(slot)?;
+    was.check()?;
     key.check()?;
-    let mut d = Vec::with_capacity(4 + 4 * 32 + padded(signature.len()));
+    let mut d = Vec::with_capacity(4 + 6 * 32 + padded(signature.len()));
     d.extend_from_slice(&SET_SLOT);
     d.extend_from_slice(&word_u8(slot));
+    d.extend_from_slice(&word_address(&was.verifier));
+    d.extend_from_slice(&was.key);
     d.extend_from_slice(&word_address(&key.verifier));
     d.extend_from_slice(&key.key);
-    d.extend_from_slice(&word_u64(4 * 32));
+    d.extend_from_slice(&word_u64(6 * 32));
     bytes_tail(&mut d, signature);
     Ok(d)
 }
@@ -492,7 +497,7 @@ mod tests {
         assert_eq!(TREE_DOMAIN, keccak256(b"Winterlock.owner.tree.v1"));
         assert_eq!(MESSAGE_DOMAIN, keccak256(b"Winterlock.owner.message.v1"));
         assert_eq!(SEED_DOMAIN, keccak256(b"Winterlock.owner.tree-seed.v1"));
-        assert_eq!(SET_SLOT, keccak256(b"setSlot(uint256,address,bytes32,bytes)")[..4]);
+        assert_eq!(SET_SLOT, keccak256(b"setSlot(uint256,address,bytes32,address,bytes32,bytes)")[..4]);
         assert_eq!(UPDATE, keccak256(b"update(address,bytes32,bool,bytes,bytes)")[..4]);
         assert_eq!(ENROLL, keccak256(b"enroll(address,uint256,bytes32,uint256,uint256,bytes)")[..4]);
     }
@@ -545,17 +550,22 @@ mod tests {
     fn calls() {
         let k = KeyRef::f([0x42; 32]);
         let sig = [0xee; 4660];
-        let c = set_slot_call(2, &k, &sig).unwrap();
+        let was = KeyRef::f([0x17; 32]);
+        let c = set_slot_call(2, &was, &k, &sig).unwrap();
         assert_eq!(&c[..4], &SET_SLOT);
         assert_eq!(c[4 + 31], 2);
         assert_eq!(&c[4 + 32 + 12..4 + 64], &crate::admin::VERIFIER_F);
-        assert_eq!(&c[4 + 96..4 + 128], &word_u64(128));
-        assert_eq!(&c[4 + 128..4 + 160], &word_u64(4660));
+        assert_eq!(&c[4 + 64..4 + 96], &[0x17; 32]);
+        assert_eq!(&c[4 + 96 + 12..4 + 128], &crate::admin::VERIFIER_F);
+        assert_eq!(&c[4 + 128..4 + 160], &[0x42; 32]);
+        assert_eq!(&c[4 + 160..4 + 192], &word_u64(192));
+        assert_eq!(&c[4 + 192..4 + 224], &word_u64(4660));
         assert_eq!((c.len() - 4) % 32, 0);
-        assert_eq!(c.len(), 4 + 5 * 32 + 4672);
-        assert!(set_slot_call(0, &k, &sig).is_err());
-        assert!(set_slot_call(1, &KeyRef { verifier: [0; 20], key: [1; 32] }, &sig).is_err());
-        assert!(set_slot_call(1, &KeyRef::NONE, &sig).is_ok());
+        assert_eq!(c.len(), 4 + 7 * 32 + 4672);
+        assert!(set_slot_call(0, &was, &k, &sig).is_err());
+        assert!(set_slot_call(1, &KeyRef::NONE, &KeyRef { verifier: [0; 20], key: [1; 32] }, &sig).is_err());
+        assert!(set_slot_call(1, &KeyRef { verifier: crate::admin::VERIFIER_F, key: [0; 32] }, &k, &sig).is_err());
+        assert!(set_slot_call(1, &KeyRef::NONE, &KeyRef::NONE, &sig).is_ok());
 
         let u = update_call(&k, true, &sig, &sig).unwrap();
         assert_eq!(&u[..4], &UPDATE);

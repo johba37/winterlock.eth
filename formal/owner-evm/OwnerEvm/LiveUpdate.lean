@@ -41,11 +41,11 @@ theorem update_tail_halts {sevm : Sevm} {b : Devm} {x0 x1 x2 num ak w96 ver : B2
     (hstatic : sevm.isStatic = false) (hM : M.size = n) (h32 : n % 32 = 0) (h96 : 96 ≤ n)
     (hS : S.length ≤ 16) (hG : 130000 ≤ G) :
     Halts prog sevm (St b (x0 :: x1 :: x2 :: num :: Nat.toB256 cnt :: ak :: w96 :: Nat.toB256 reset ::
-      Nat.toB256 key :: ver :: Nat.toB256 c4 :: S) M G) t_02cb_c1 := by
+      Nat.toB256 key :: ver :: Nat.toB256 c4 :: S) M G) t_0356_c1 := by
   have h_push0 := hfork.rules_push0
   have h_shifts := hfork.rules_shifts
   hpay 1000
-  unfold t_02cb_c1
+  unfold t_0356_c1
   hwalk
   refine Halts.sstore hfork hstatic (by omega) fun _ _ _ => ?_
   hpay 1000
@@ -60,7 +60,7 @@ theorem update_tail_halts {sevm : Sevm} {b : Devm} {x0 x1 x2 num ak w96 ver : B2
       onorm
       simp only [hr]
     dsimp only
-    unfold t_0312_c2
+    unfold t_039d_c2
     hwalk
     refine Halts.mstoreIn (i' := 0) rfl hM h32 (by omega) fun M1 hM1 => ?_
     hwalk
@@ -75,7 +75,7 @@ theorem update_tail_halts {sevm : Sevm} {b : Devm} {x0 x1 x2 num ak w96 ver : B2
     case zeroCond =>
       onorm
       exact hr
-    unfold t_0306_c1
+    unfold t_0391_c1
     hwalk
     refine Halts.sstore hfork hstatic (by omega) fun _ _ _ => ?_
     hpay 1000
@@ -125,10 +125,10 @@ theorem update_halts {sevm : Sevm} {b : Devm} {G V V2 : Nat} (hfork : CoveredFor
   unfold t_000f_c0
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_0194_c0
+  unfold t_021f_c0
   hwalk
   hby rx_bz (by onorm; omega)
-  unfold t_01a0_c0
+  unfold t_022b_c0
   hwalk
   refine Halts.sload hfork (by omega) (by wroom) fun _ _ _ => ?_
   hpay 1000
@@ -137,7 +137,7 @@ theorem update_halts {sevm : Sevm} {b : Devm} {G V V2 : Nat} (hfork : CoveredFor
   hpay 1000
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_01df_c0
+  unfold t_026a_c0
   hwalk
   hby rx_mstoreN (n := 96) (c := 3) rfl (by msz) (by decide) rfl
   hwalk
@@ -218,10 +218,10 @@ theorem update_halts {sevm : Sevm} {b : Devm} {G V V2 : Nat} (hfork : CoveredFor
     hpay 1000
     hwalk
     hby rx_bs (by decide)
-    unfold t_0256_c0
+    unfold t_02e1_c0
     hwalk
     hby rx_bs (by rw [hrd]; decide)
-    unfold t_0262_c0
+    unfold t_02ed_c0
     hwalk
     have hLe := memExtSize_le (n := 256) (by decide) 256 L
     have hL32 := memExtSize_32 (n := 256) (by decide) 256 L
@@ -259,7 +259,7 @@ theorem update_halts {sevm : Sevm} {b : Devm} {G V V2 : Nat} (hfork : CoveredFor
     hby rx_mloadN (n := memExtSize 256 256 L) (i' := 0) rfl hMs hL32 (by omega) hM1 (by wroom)
     hwalk
     hby rx_bs (by decide)
-    unfold t_026f_c0
+    unfold t_02fa_c0
     hwalk
     simp only [List.set]
     by_cases hsame : SameKey sevm b
@@ -288,7 +288,7 @@ theorem update_halts {sevm : Sevm} {b : Devm} {G V V2 : Nat} (hfork : CoveredFor
             omega
           rw [Nat.mod_eq_of_lt hlt]
           simp only [h1, ↓reduceIte, Nat.zero_and, Nat.zero_mod]
-      unfold t_027b_c0
+      unfold t_0306_c0
       hwalk
       have hLe := memExtSize_le (n := 256) (by decide) 256 L
       have h192 : (M'.write 192 (Nat.toB256 (cdw sevm 36)).toBytes).size = memExtSize 256 256 L := by
@@ -361,10 +361,10 @@ theorem update_halts {sevm : Sevm} {b : Devm} {G V V2 : Nat} (hfork : CoveredFor
         hpay 1000
         hwalk
         hby rx_bs (by decide)
-        unfold t_02b2_c0
+        unfold t_033d_c0
         hwalk
         hby rx_bs (by rw [hrd2]; decide)
-        unfold t_02be_c0
+        unfold t_0349_c0
         hwalk
         refine Halts.withMem (P := fun M' => M'.size = memExtSize (memExtSize 256 256 L) 256 L2 ∧
           Bytes.toB256 (M'.read 0 32).1 = 1) ⟨?msz2, ?mone2⟩ fun M3 ⟨hM3s, hM31⟩ => ?_

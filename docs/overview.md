@@ -40,14 +40,14 @@ Safe v1.4.1, Foundry under Prague pricing, each call its own transaction (`contr
 
 | | Gas | Calldata |
 |---|---|---|
-| ETH transfer from a 1-of-1 Safe, tree height 4 | 149,436 | 2,180 B |
+| ETH transfer from a 1-of-1 Safe, tree height 4 | 149,394 | 2,180 B |
 | One owner's transaction signature, at the extension's height 10 | about 71,000; an ECDSA owner's: about 6,000 | 1,832 B; ECDSA: 65 B |
 | Each tree level more | about 340 | 24 B |
 | A person's owner (the proxy), once per chain | 108,747 | 160 B |
-| A device key into a slot (`setSlot`) | 254,426; a slot set again: 217,402 | 4,836 B |
-| A device's first tree for a Safe (`enroll`) | 230,454; a later tree: 213,306 | 4,900 B |
-| Another admin key (`update`, two signatures) | 397,040 | 9,572 B |
-| AdminOwner's code, once per chain for everyone | 651,433 | 2,827 B |
+| A device key into a slot (`setSlot`) | 254,862; a slot set again: 218,558 | 4,900 B |
+| A device's first tree for a Safe (`enroll`) | 230,430; a later tree: 213,402 | 4,900 B |
+| Another admin key (`update`, two signatures) | 396,860 | 9,572 B |
+| AdminOwner's code, once per chain for everyone | 675,219 | 2,937 B |
 
 - **A signature's cost in a transaction** comes from the refund's gas table (`app/src/lib/refund-gas.ts`), measured in `contracts/test/integration/SafeRefundGas.t.sol`.
 - **Messages** (`contracts/test/integration/SafeAdminOwnerMessages.t.sol`): a device key's signature makes a 4,885-byte entry in Safe's Transaction Service, under its 5,000-byte cap. A dapp's check of it, an `eth_call`, costs 154k gas on Safe v1.5.0 and 174k on v1.4.1. Sign-in with Ethereum and Permit2 accept it; tokens whose permit accepts only ECDSA can't. Details in [notes/safe-messages.md](notes/safe-messages.md).

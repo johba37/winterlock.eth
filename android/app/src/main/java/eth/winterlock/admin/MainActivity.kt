@@ -20,6 +20,7 @@ import eth.winterlock.admin.core.Plan
 import eth.winterlock.admin.core.PlanKind
 import eth.winterlock.admin.core.Request
 import eth.winterlock.admin.core.RequestKind
+import eth.winterlock.admin.core.RequestView
 import eth.winterlock.admin.core.Signed
 import eth.winterlock.admin.core.loggedAnswer
 import eth.winterlock.admin.core.readRequest
@@ -320,8 +321,14 @@ class MainActivity : ComponentActivity() {
         val stays = if (v.reset) "All three slots become empty too: no device can sign until you add one again." else "The devices stay."
         when (v.kind) {
             RequestKind.SET_SLOT -> {
-                p.title("Add a device: slot ${v.slot}")
-                p.text("Slot ${v.slot} gets this device key, so that the device can sign for the owner. A key already in slot ${v.slot} is replaced.")
+                if (v.wasEmpty) {
+                    p.title("Add a device: slot ${v.slot}")
+                    p.text("Slot ${v.slot} is empty and gets this device key, so that the device can sign for the owner.")
+                } else {
+                    p.title("Replace a device: slot ${v.slot}")
+                    p.text("Slot ${v.slot} holds key ${shortKey(v.wasKey)}. This device key REPLACES it: the device with key ${shortKey(v.wasKey)} can no longer sign for the owner.")
+                }
+                p.text(otherwise(v))
                 keyLines(p, "DEVICE KEY", v.verifier, v.key, fVerifier)
                 p.heading("CHECK CODE")
                 p.mono(v.checkCode, 20f)
@@ -329,7 +336,13 @@ class MainActivity : ComponentActivity() {
             }
             RequestKind.EMPTY_SLOT -> {
                 p.title("Remove a device: slot ${v.slot}")
-                p.text("Slot ${v.slot} becomes empty: the device key in it can no longer sign for the owner.")
+                if (v.wasEmpty) {
+                    // nothing changes either way: the browser that asks wants the number used up
+                    p.text("This operation changes nothing: it expects slot ${v.slot} empty and leaves it empty. It only uses up number ${v.number}.")
+                } else {
+                    p.text("Slot ${v.slot} holds key ${shortKey(v.wasKey)} and becomes empty: the device with key ${shortKey(v.wasKey)} can no longer sign for the owner.")
+                    p.text(otherwise(v))
+                }
             }
             RequestKind.UPDATE -> if (plan.kind == PlanKind.ONE_SIGNATURE) {
                 if (v.reset) {
@@ -344,7 +357,8 @@ class MainActivity : ComponentActivity() {
                 p.text("The admin key becomes another key, which this phone doesn't hold.")
                 keyLines(p, "NEW ADMIN KEY", v.verifier, v.key, fVerifier)
                 p.text(stays)
-                p.warn("This phone gives only its half. The new key must sign the same request where it lives, and the computer must bring both signatures together: the web app can't do that yet.")
+                p.warn("This phone gives only its half. The new key signs the same move where it lives, and the extension brings both signatures together.")
+                p.warn("Sign only if the device with key ${shortKey(v.key)} still holds it, or its 12 words are written down: after the move only they sign for the admin key.")
             }
             RequestKind.UPDATE_TO_NEW_WORDS -> {
                 p.title("New words for the admin key")
@@ -431,6 +445,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** A slot's operation names what it expects in the slot when it applies. */
+    private fun otherwise(v: RequestView): String =
+        "If slot ${v.slot} holds anything else when this applies, nothing changes, and operation ${v.number} is used up."
+
     /** Under its number this key signed another operation for that owner: it signs no other there,
      * and shows that answer again. */
     private fun refused(rec: Logged) {
@@ -439,6 +457,10 @@ class MainActivity : ComponentActivity() {
         p.text("For this owner, this phone signed another operation under number ${rec.number}:")
         p.mono(loggedWhat(rec), 15f)
         p.text("It signs no other under that number. Show that answer to the computer: it hands it in, and what you asked for now gets the next number.")
+        if (loggedRequest(rec).use { it.view() }.kind == RequestKind.UPDATE_TO_NEW_WORDS) {
+            p.warn("The 12 words this phone showed when it signed that move are your admin key's words once the answer is handed in. Show it only if you have them written down.")
+        }
+        handOver(rec)?.let { p.warn(it) }
         p.heading("OWNER")
         p.mono(addressText(rec.owner), 15f)
         p.button("Show that answer") { again(rec) }
@@ -476,11 +498,25 @@ class MainActivity : ComponentActivity() {
     /** A logged answer, shown again as it was shown. */
     private fun again(rec: Logged) {
         val s = runCatching { loggedAnswer(rec) }.getOrElse { return failed(it) }
-        answer(s, 0, newWords = false, asNewKey = false, again = true)
+        answer(s, 0, newWords = false, asNewKey = false, again = true, warning = handOver(rec))
+    }
+
+    /** This phone's half of a move of the admin key to a key another device holds: shown again, it can
+     * finish that move, so only while that device or its words are there. Null for anything else. */
+    private fun handOver(rec: Logged): String? {
+        val k = admin ?: return null
+        return runCatching {
+            loggedRequest(rec).use { req ->
+                val v = req.view()
+                if (v.kind == RequestKind.UPDATE && k.plan(req).kind == PlanKind.NEW_KEY_ELSEWHERE)
+                    "This is this phone's half of a move of the admin key to key ${shortKey(v.key)}, which another device holds. Show it only if that device still holds key ${shortKey(v.key)}, or you have its 12 words written down: once the move is handed in, only they sign for the admin key."
+                else null
+            }
+        }.getOrNull()
     }
 
     /** The answer as an animated QR code: ur:winterlock-admin-signature, fountain-coded. */
-    private fun answer(signed: Signed, ms: Long, newWords: Boolean, asNewKey: Boolean, again: Boolean = false) {
+    private fun answer(signed: Signed, ms: Long, newWords: Boolean, asNewKey: Boolean, again: Boolean = false, warning: String? = null) {
         val p = Page(this)
         p.title("Show this to the computer")
         p.text("Hold the phone in front of the computer's camera until the computer says it has everything. The code changes several times a second.")
@@ -494,6 +530,7 @@ class MainActivity : ComponentActivity() {
         if (asNewKey) {
             p.warn("These words become the owner's admin key once the computer has sent this update with the current key's signature. Until then the current key stays the admin key.")
         }
+        warning?.let { p.warn(it) }
         val done = { if (newWords) forget() else session() }
         p.button(if (newWords) "Done: forget the words and close" else "Done") { done() }
         show(p) { done() }

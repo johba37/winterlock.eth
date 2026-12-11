@@ -26,7 +26,7 @@ slots, and one-time keys for transactions (`formal/owner/README.md`, "The design
 |---|---|---|
 | One-time verifier, `WotsVerifierD6` | `contracts/src/WotsVerifierD6.sol` | `0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2`, 1,013 bytes |
 | Key verifier, `LeanSphincsFVerifier` | `contracts/src/LeanSphincsFVerifier.sol` | `0x065259C4799A415065184B1e4d622517859A2adf`, 1,284 bytes |
-| The owner, `AdminOwner` | `contracts/src/safe/AdminOwner.sol` | `0xa07154557F38ccbd43aB113aEb7A84E355328B11`, 2,767 bytes |
+| The owner, `AdminOwner`, second version | `contracts/src/safe/AdminOwner.sol` | `0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8`, 2,877 bytes |
 | Each person's owner: an ERC-1167 proxy and its creation code | `contracts/script/DeployAdminOwner.s.sol` | one per admin key, at the same address on every chain |
 | The browser extension: device keys in slots, and the admin key in the browser | `app/` | |
 | The board: an admin device since firmware 0.2.0 | `hardware/board-signer/` | |
@@ -64,7 +64,7 @@ that Safe and chain. The key comes from a tree enrolled for that Safe under the 
 belongs to the transaction's nonce. The same holds for a device's message signature. (`SECURITY.md`: "a signature
 that verifies for the wrong Safe, chain, nonce or message".)
 
-- **Proved (bytecode):** `OwnerEvm.refines` (`formal/owner-evm`), for AdminOwner's 2,767 bytes, under Prague,
+- **Proved (bytecode):** `OwnerEvm.refines` (`formal/owner-evm`), for AdminOwner's 2,877 bytes, under Prague,
   Osaka, BPO1 and BPO2. Every call of `isValidSignature` that succeeds, in either of Safe's two forms, changes no
   account's storage. It returns the answer that means valid only for a hash the model counts: some Safe's hash,
   for this chain, of a transaction the model counts as signed for that Safe, or of a message it counts as signed for
@@ -88,15 +88,19 @@ that verifies for the wrong Safe, chain, nonce or message".)
   - the tree covers the transaction's nonce, and the one-time signature gives the tree's root, which is not 0, for
     that hash by the WOTS specification, with the key that belongs to the nonce;
 
-  or the hash asked is some Safe's hash of a message, for this chain, and nothing more is joined for messages.
+  or the hash asked is some Safe's hash of a message, for this chain, and either a slot's key, when it names the
+  proved key verifier, signed the message's digest (the hash asked, for this chain, owner, Safe, slot and the
+  slot's setting) by the leanSphincs-f specification, or the address named as the Safe answered `signedMessages`
+  for the hash with a word that is not zero.
   `Joint.sound` derives `Sound`'s two verifier clauses from `WotsEvm.returns` and `LsfEvm.returns` (with
   `Joint.StaticAnswered.run`: a call's answer is a run of the callee's code); an approval is what the address named
-  as the Safe answers to `signedMessages` (`Joint.env`). `tx_valid` takes as a premise that the owner's state is one
-  the model reaches from a first admin key (`Owner.enrolledBySlot_reachable` and `Owner.tx_counts_enrolled` in
+  as the Safe answers to `signedMessages` (`Joint.env`). For a transaction, `tx_valid` takes as a premise that the
+  owner's state is one the model reaches from a first admin key (`Owner.enrolledBySlot_reachable` and `Owner.tx_counts_enrolled` in
   `formal/owner` do the rest). The join ends at the slot's key: that only the admin key puts a key in a slot is the
   model's (claim 5), not joined to the key verifier's specification.
 - **Proved, about the encoding:** `encode_inj` (`formal/owner-evm/OwnerEvm/Encoding.lean`): two different messages
-  have different encodings when every field is a word and a slot's new key is not the zero key, and every message
+  have different encodings when every field is a word and the keys a slot operation names (expected and new) are
+  not the zero key, and every message
   the code hashes meets both (`fits_set_code` and the other three). So one digest for two different messages would
   be a keccak256 collision (`digest_collision`).
 - **Tested:**
@@ -206,13 +210,16 @@ signer signing something it didn't show or didn't compute itself".)
   - `keys_change_only_by_admin`: only an admin operation, signed by the current admin key for the next number,
     changes the admin key, the counter or a slot;
   - `new_admin_key_signed`: an update to a new admin key carries that key's signature too;
+  - `slot_changes_as_expected`: a slot changes only through a set of that slot whose signed operation names the key
+    the slot held (none, when it was empty), or through a reset update. A set that finds something else in the
+    slot uses its number and changes nothing else;
   - `counter_admin` and `Steps.counter_le`: each operation raises the counter by exactly one, and it never falls;
   - `enrol_keeps_keys`: an enrolment, the only call a device's key signs, changes no key.
 - **Proved (bytecode):** `OwnerEvm.refines`: every call of `setSlot`, `update` or `enroll` that succeeds is one step
   of the model, under claim 1's assumptions and forks; `setSlot_refines`, `update_refines` and `enroll_refines`: it
   is the step for the operation or tree its arguments name (`setOp`, `updateOp`, `enrolOf`).
-- **Tested:** `AdminOwner.t.sol`: `test_setSlot_refused`, `test_setSlot_number`, `test_update_newKeySigns`,
-  `test_update_number`, `test_counterStops` and `test_adminSignatureOnEveryChain`.
+- **Tested:** `AdminOwner.t.sol`: `test_setSlot_refused`, `test_setSlot_number`, `test_setSlot_expected`,
+  `test_update_newKeySigns`, `test_update_number`, `test_counterStops` and `test_adminSignatureOnEveryChain`.
 
 ### 6. The admin key signs one operation per number, so every chain applies the same operations
 
@@ -279,8 +286,9 @@ that owner state as what it was planned on, only once the member confirms it.
     starts with an empty log, as a recovered board does. Clearing the data is also the way out the phone names for a
     damaged log, so it carries that gap (two operations under one number if one of the phone's answers had not
     reached the relayer). The recommended first signature after clearing, as for a board recovered from its words,
-    is the move of the admin key to new words, which limits that to the move's own number without closing it; the
-    extension has no screen yet that asks a phone or a board holding the admin key for it;
+    is the move of the admin key to new words, which limits that to the move's own number without closing it
+    (`app/src/screens/admin-move.tsx`; a board makes no new words for its own move, so the phone or a second board
+    holds them);
   - the phone's storage: the log's write (the whole new log synced, renamed over it, the folder synced) is taken as
     atomic and durable; an older whole log put back reads as written; a log file that went missing reads as damaged
     once the marker is there (written after the empty log, before the first signature), but someone who removes both
@@ -379,7 +387,6 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 |---|---|
 | The verifiers' liveness theorems are not joined to the owner's: `Runs` is an assumption | claim 7; [#48](https://github.com/winterlock-eth/winterlock/issues/48) |
 | The admin key in the joined proof: `Joint.tx_valid` stops at the slot's key, and the admin key's part is the model's | claims 1 and 5 |
-| Safe messages in the joined proof: `Joint.tx_valid` says only that the hash is a Safe message's hash, because the owner does not bound a message signature's length and the key verifier's proof covers calls shorter than 2⁶⁴ bytes (#45 has the contract change that would close it) | claim 1, `formal/joint/README.md` |
 | Amsterdam: the owner's proof covers Prague to BPO2, and Sepolia runs Amsterdam | waits for Blanc to cover Amsterdam |
 | The ERC-1167 proxy and its creation code: tested, not proved | `AdminOwner.t.sol` |
 | Calls over time: the owner's theorem is about one call | `formal/owner-evm/README.md`, "What is not proved" |

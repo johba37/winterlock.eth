@@ -35,7 +35,7 @@ fn ready_board(l: Rc<RefCell<Ledger>>) -> (TestBoard, Vec<String>, Identity) {
 }
 
 fn op(owner: [u8; 20], number: u64, key: u8) -> admin::Request {
-    admin::Request { owner, number, ask: Ask::Op(Op::Set { slot: 1, key: KeyRef::f([key; 32]) }) }
+    admin::Request { owner, number, ask: Ask::Op(Op::Set { slot: 1, was: KeyRef::NONE, key: KeyRef::f([key; 32]) }) }
 }
 
 /// Asks for `req` and confirms it on the board: the response, or the error's (code, text).

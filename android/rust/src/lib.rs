@@ -230,6 +230,12 @@ pub struct RequestView {
     pub reset: bool,
     /// For a slot that gets a key: the pairing check code, five words the online device shows too.
     pub check_code: String,
+    /// For a slot's operation: the key it expects in the slot when it applies; `was_empty` if it
+    /// expects the slot empty. If the slot holds anything else then, nothing changes and the number
+    /// is used up.
+    pub was_empty: bool,
+    pub was_verifier: String,
+    pub was_key: String,
 }
 
 /// A request from its QR code's text: ur:winterlock-admin-request, one part.
@@ -244,13 +250,13 @@ pub fn read_request(text: String) -> Result<Arc<Request>, AdminError> {
 impl Request {
     pub fn view(&self) -> RequestView {
         let r = &self.inner;
-        let (kind, slot, key, reset) = match r.ask {
-            Ask::Op(Op::Set { slot, key }) if key.is_none() => (RequestKind::EmptySlot, slot, key, false),
-            Ask::Op(Op::Set { slot, key }) => (RequestKind::SetSlot, slot, key, false),
-            Ask::Op(Op::Update { key, reset }) => (RequestKind::Update, 0, key, reset),
-            Ask::UpdateToNewWords { reset } => (RequestKind::UpdateToNewWords, 0, KeyRef::NONE, reset),
+        let (kind, slot, key, reset, was) = match r.ask {
+            Ask::Op(Op::Set { slot, was, key }) if key.is_none() => (RequestKind::EmptySlot, slot, key, false, was),
+            Ask::Op(Op::Set { slot, was, key }) => (RequestKind::SetSlot, slot, key, false, was),
+            Ask::Op(Op::Update { key, reset }) => (RequestKind::Update, 0, key, reset, KeyRef::NONE),
+            Ask::UpdateToNewWords { reset } => (RequestKind::UpdateToNewWords, 0, KeyRef::NONE, reset, KeyRef::NONE),
             // the new key is the signing device's own, which the request doesn't name
-            Ask::AsNewKey { reset } => (RequestKind::AsNewKey, 0, KeyRef::NONE, reset),
+            Ask::AsNewKey { reset } => (RequestKind::AsNewKey, 0, KeyRef::NONE, reset, KeyRef::NONE),
         };
         let check_code = if kind == RequestKind::SetSlot { phrase::check_code_text(&r.owner, slot, &key.key) } else { String::new() };
         RequestView {
@@ -262,6 +268,9 @@ impl Request {
             key: hex::encode0x(&key.key),
             reset,
             check_code,
+            was_empty: was.is_none(),
+            was_verifier: hex::encode0x(&was.verifier),
+            was_key: hex::encode0x(&was.key),
         }
     }
 }
@@ -541,7 +550,7 @@ mod tests {
     fn the_log_takes_one_operation_per_key_owner_and_number() {
         let k = AdminKey::from_seed(vec![3; 16]).unwrap();
         let owner = [0x11; 20];
-        let set = |slot: u8| Ask::Op(Op::Set { slot, key: KeyRef::f([0x44; 32]) });
+        let set = |slot: u8| Ask::Op(Op::Set { slot, was: KeyRef::NONE, key: KeyRef::f([0x44; 32]) });
         let mut log = vec![];
         let first = sign_logged(&mut log, &k, request(owner, 5, set(1)), None).unwrap();
         assert_eq!(log.len(), 1);
@@ -582,7 +591,7 @@ mod tests {
         let o2 = [0x22; 20];
         sign_logged(&mut log, &n, request(o2, 3, Ask::AsNewKey { reset: false }), None).unwrap();
         assert!(n.signed(log[2].clone()));
-        assert!(sign_logged(&mut log, &n, request(o2, 3, Ask::Op(Op::Set { slot: 1, key: KeyRef::NONE })), None).is_err());
+        assert!(sign_logged(&mut log, &n, request(o2, 3, Ask::Op(Op::Set { slot: 1, was: KeyRef::f([0x44; 32]), key: KeyRef::NONE })), None).is_err());
         // the file: one line each, read as written
         let lines: Vec<String> = log.iter().map(|r| log_line(r.clone())).collect();
         let whole = log_text(log.clone());
@@ -661,7 +670,7 @@ mod tests {
         let me = admin.view();
         let owner = admin.owner;
         let device = KeyRef::f([0x42; 32]);
-        let r = admin::Request { owner, number: 4, ask: Ask::Op(Op::Set { slot: 2, key: device }) };
+        let r = admin::Request { owner, number: 4, ask: Ask::Op(Op::Set { slot: 2, was: KeyRef::NONE, key: device }) };
         let req = read_request(request_ur(&r)).unwrap();
         let v = req.view();
         assert_eq!((v.kind.clone(), v.slot, v.number), (RequestKind::SetSlot, 2, 4));
@@ -719,7 +728,7 @@ mod tests {
     #[test]
     fn the_kotlin_tests_request() {
         let admin = AdminKey::from_seed(vec![1; 16]).unwrap();
-        let r = admin::Request { owner: admin.owner, number: 4, ask: Ask::Op(Op::Set { slot: 2, key: KeyRef::f([0x42; 32]) }) };
+        let r = admin::Request { owner: admin.owner, number: 4, ask: Ask::Op(Op::Set { slot: 2, was: KeyRef::NONE, key: KeyRef::f([0x42; 32]) }) };
         let text = format!("{}\n", request_ur(&r));
         let path = concat!(env!("CARGO_MANIFEST_DIR"), "/fixtures/request-set-slot.txt");
         if std::env::var_os("WRITE_FIXTURES").is_some() {
@@ -790,7 +799,7 @@ mod tests {
         let refused = phone.sign(own, None).err().expect("refused");
         assert!(refused.to_string().contains("already is this owner's admin key"), "{refused}");
         // the owner's next request, a slot's key: signed by these words' key, shown as another owner
-        let next = read_request(request_ur(&admin::Request { owner, number: 4, ask: Ask::Op(Op::Set { slot: 1, key: KeyRef::f([0x44; 32]) }) })).unwrap();
+        let next = read_request(request_ur(&admin::Request { owner, number: 4, ask: Ask::Op(Op::Set { slot: 1, was: KeyRef::NONE, key: KeyRef::f([0x44; 32]) }) })).unwrap();
         let plan = phone.plan(next.clone());
         assert_eq!((plan.kind, plan.owner_is_these_words), (PlanKind::OneSignature, false));
         let resp = admin::Response::from_cbor(&phone.sign(next, None).unwrap().bytes()).unwrap();

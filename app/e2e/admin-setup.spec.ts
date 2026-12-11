@@ -100,7 +100,7 @@ test.describe('AdminOwner setup', () => {
     )
     expect(kept.ops).toHaveLength(1)
     expect(kept.ops[0]).toMatchObject({ number: 1, op: { kind: 'set', slot: 1 } })
-    expect(kept.ops[0].call.slice(0, 10)).toBe('0xc9e164a0')
+    expect(kept.ops[0].call.slice(0, 10)).toBe('0x8acdb3b6')
     expect(kept.device).toMatchObject({ kind: 'admin', slot: 1, setting: 1, owner })
   })
 })

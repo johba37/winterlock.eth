@@ -59,7 +59,7 @@ theorem enroll_tail_halts {sevm : Sevm} {b : Devm} {G V : Nat} (hfork : CoveredF
           Nat.toB256 (cdw sevm 132), Nat.toB256 (cdw sevm 100), Nat.toB256 (cdw sevm 68), Nat.toB256 (cdw sevm 36),
           Nat.toB256 (cdw sevm 4 % 2 ^ 160), Nat.toB256 (enrollKey sevm),
           Nat.toB256 (cdw sevm 0 / 2 ^ 224), Nat.toB256 (cdw sevm 0)]
-        (Mem.empty.write 64 (Nat.toB256 128).toBytes) G) t_046e_c3 := by
+        (Mem.empty.write 64 (Nat.toB256 128).toBytes) G) t_04f9_c3 := by
   have h_push0 := hfork.rules_push0
   have h_shifts := hfork.rules_shifts
   have h_chain := rules_chainid hfork
@@ -68,7 +68,7 @@ theorem enroll_tail_halts {sevm : Sevm} {b : Devm} {G V : Nat} (hfork : CoveredF
   unfold enrollKey
   simp only [Nat.reducePow]
   hpay 1000
-  unfold t_046e_c3
+  unfold t_04f9_c3
   hwalk
   hmst 96 3
   hwalk
@@ -159,10 +159,10 @@ theorem enroll_tail_halts {sevm : Sevm} {b : Devm} {G V : Nat} (hfork : CoveredF
     hpay 1000
     hwalk
     hby rx_bs (by decide)
-    unfold t_04f6_c3
+    unfold t_0581_c3
     hwalk
     hby rx_bs (by rw [hrd]; decide)
-    unfold t_0503_c3
+    unfold t_058e_c3
     hwalk
     have hLe := memExtSize_le (n := 352) (by decide) 352 L
     have hL32 := memExtSize_32 (n := 352) (by decide) 352 L
@@ -191,7 +191,7 @@ theorem enroll_tail_halts {sevm : Sevm} {b : Devm} {G V : Nat} (hfork : CoveredF
     hby rx_mloadN (n := memExtSize 352 352 L) (i' := 0) rfl hMs hL32 (by omega) hM1 (by wroom)
     hwalk
     hby rx_bs (by decide)
-    unfold t_0510_c3
+    unfold t_059b_c3
     hwalk
     refine Halts.sstore hfork hstatic (by omega) fun _ _ _ => ?_
     hpay 1000
@@ -245,31 +245,31 @@ theorem enroll_halts {sevm : Sevm} {b : Devm} {G V : Nat} (hfork : CoveredFork s
   unfold t_000f_c0
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_0194_c0
+  unfold t_021f_c0
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_0345_c0
+  unfold t_03d0_c0
   hwalk
   hby rx_bz (by onorm; omega)
-  unfold t_0351_c0
+  unfold t_03dc_c0
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_039b_c0
+  unfold t_0426_c0
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_03b2_c0
+  unfold t_043d_c0
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_03e3_c0
+  unfold t_046e_c0
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_03f3_c0
+  unfold t_047e_c0
   hwalk
   refine Halts.sload hfork (by omega) (by wroom) fun _ _ _ => ?_
   hpay 1000
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_0408_c0
+  unfold t_0493_c0
   hwalk
   refine Halts.sload hfork (by omega) (by wroom) fun _ _ _ => ?_
   hpay 1000
@@ -284,7 +284,7 @@ theorem enroll_halts {sevm : Sevm} {b : Devm} {G V : Nat} (hfork : CoveredFork s
     case sameSet =>
       rw [toB256_eq_zero_iff]
       omega
-    unfold t_045b_c0
+    unfold t_04e6_c0
     hwalk
     hby rx_branchTo_succ ?startCond rfl
     case startCond =>

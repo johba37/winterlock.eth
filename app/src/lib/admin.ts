@@ -36,6 +36,7 @@ export function earlierOps(rec: OpRecord): OpRecord[] {
 export function opWords(op: OpRecord['op']): string {
   if (op.kind === 'set') return `a key into slot ${op.slot}`
   if (op.kind === 'empty') return `slot ${op.slot} emptied`
+  if (op.kind === 'new-words') return op.reset ? 'your admin key moved to new words, and every slot emptied' : 'your admin key moved to new words'
   return op.reset ? 'your admin key moved, and every slot emptied' : 'your admin key moved'
 }
 
@@ -52,7 +53,8 @@ export interface AdminKeyRead {
 export interface AnswerRead {
   owner: Hex
   number: string
-  op: { kind: 'set' | 'empty' | 'update'; slot?: number; verifier?: Hex; key?: Hex; reset?: boolean }
+  /** `was`, for a slot's operation: the key it expects in the slot, zero for an empty one */
+  op: { kind: 'set' | 'empty' | 'update'; slot?: number; verifier?: Hex; key?: Hex; reset?: boolean; was?: { verifier: Hex; key: Hex } }
   signer: { verifier: Hex; key: Hex; isFirstAdminKey: boolean }
   signature: { bytes: number; valid: boolean }
   newKeySignature: null | 'missing' | { bytes: number; valid: boolean }
@@ -79,18 +81,20 @@ export async function requestText(owner: Hex, number: number, op: OpRecord['op']
   const a = await adminWasm()
   switch (op.kind) {
     case 'set':
-      return a.makeRequest(owner, String(number), 'set', op.slot, op.key.verifier, op.key.key, false)
+      return a.makeRequest(owner, String(number), 'set', op.slot, op.key.verifier, op.key.key, false, op.was?.verifier ?? '', op.was?.key ?? '')
     case 'empty':
-      return a.makeRequest(owner, String(number), 'empty', op.slot, '', '', false)
+      return a.makeRequest(owner, String(number), 'empty', op.slot, '', '', false, op.was?.verifier ?? '', op.was?.key ?? '')
     case 'update':
-      return a.makeRequest(owner, String(number), 'update', 0, op.key.verifier, op.key.key, op.reset)
+      return a.makeRequest(owner, String(number), 'update', 0, op.key.verifier, op.key.key, op.reset, '', '')
+    case 'new-words':
+      return a.makeRequest(owner, String(number), 'new-words', 0, '', '', op.reset, '', '')
   }
 }
 
 /** The request's text for the device that becomes the owner's admin key (#14): an update to its
  * own key at `number`, which it signs as the new key (core admin::Ask::AsNewKey). */
 export async function asNewKeyRequest(owner: Hex, number: number, reset: boolean): Promise<string> {
-  return (await adminWasm()).makeRequest(owner, String(number), 'as-new-key', 0, '', '', reset)
+  return (await adminWasm()).makeRequest(owner, String(number), 'as-new-key', 0, '', '', reset, '', '')
 }
 
 /** The new key's half of an update, read and checked: for this owner, number and reset, an update
@@ -121,15 +125,30 @@ export async function ownerOf(first: KeyRef): Promise<Hex> {
   return getAddress((await adminWasm()).ownerOf(first.verifier, first.key)) as Hex
 }
 
-/** Whether an answer is for this operation: the same owner, number and operation. */
+/** Whether an answer is for this operation: the same owner, number and operation. An update to new
+ * words is answered by an update to any key but the signer's, with the same reset, signed by the
+ * current admin key and by the new key, both over this owner's and number's update. */
 export function answers(read: AnswerRead, owner: Hex, number: number, op: OpRecord['op']): string | null {
   if (read.owner.toLowerCase() !== owner.toLowerCase()) return 'This answer is for another owner.'
   if (read.number !== String(number)) return `This answer is for operation ${read.number}, not ${number}.`
   if (!read.signature.valid) return 'The admin key’s signature in this answer doesn’t hold.'
+  if (op.kind === 'new-words') {
+    if (read.op.kind !== 'update' || read.op.reset !== op.reset || read.signerIsNewKey) return 'This answer is for another operation.'
+    const nk = read.newKeySignature
+    if (!nk || nk === 'missing' || !nk.valid) return 'The new words’ signature in this answer is missing or doesn’t hold.'
+    if (read.op.key?.toLowerCase() === read.signer.key.toLowerCase()) return 'This answer keeps the admin key it has: it makes no new words.'
+    return null
+  }
   const sameKey = (k: KeyRef) => read.op.key?.toLowerCase() === k.key.toLowerCase() && read.op.verifier?.toLowerCase() === k.verifier.toLowerCase()
+  // the key a slot's operation expects: zero in the answer for an empty slot
+  const sameWas = (was: KeyRef | null) => {
+    const w = read.op.was
+    if (!w) return false
+    return was ? w.key.toLowerCase() === was.key.toLowerCase() && w.verifier.toLowerCase() === was.verifier.toLowerCase() : BigInt(w.key) === 0n && BigInt(w.verifier) === 0n
+  }
   const same =
     read.op.kind === op.kind &&
-    (op.kind === 'update' ? sameKey(op.key) && read.op.reset === op.reset : read.op.slot === op.slot && (op.kind === 'empty' || sameKey(op.key)))
+    (op.kind === 'update' ? sameKey(op.key) && read.op.reset === op.reset : read.op.slot === op.slot && sameWas(op.was) && (op.kind === 'empty' || sameKey(op.key)))
   return same ? null : 'This answer is for another operation.'
 }
 
@@ -169,6 +188,13 @@ export class AnswerReader {
   call(): AnswerCall {
     return JSON.parse(this.inner.call())
   }
+}
+
+/** An answer's bytes, read; the call that applies it only when asked for: the current admin key's
+ * half of an update whose new key signs elsewhere has none until the halves are joined. */
+export async function readAnswer(cbor: Uint8Array): Promise<{ read: AnswerRead; bytes: Uint8Array; call(): AnswerCall }> {
+  const a = await adminWasm()
+  return { read: JSON.parse(a.describeAnswer(cbor)), bytes: cbor, call: () => JSON.parse(a.answerCall(cbor)) }
 }
 
 /** A board's answer (ADMIN_SIGNED), read and checked, and the call that applies it. */

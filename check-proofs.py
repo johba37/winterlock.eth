@@ -80,7 +80,7 @@ CONTRACTS = [
         "hex": "formal/owner-evm/AdminOwner.runtime.hex",
         "proof": "formal/owner-evm",
         "cert": "OwnerV/Cert.lean",
-        "sepolia": "0xa07154557F38ccbd43aB113aEb7A84E355328B11",
+        "sepolia": "0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8",
     },
 ]
 

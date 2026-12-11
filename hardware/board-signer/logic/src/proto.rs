@@ -29,9 +29,10 @@ pub const VERSION: u8 = 1;
 /// admin device (SETUP's and RECOVER's role byte, ADMIN_INFO, ADMIN_SIGN); 3 after 0.2.0, which
 /// has only the admin device: the member's requests (GAS_KEY, TREES, ENROL, SIGN) are gone, and
 /// SETUP and RECOVER need the role byte 1; 4 adds ADMIN_NEW_KEY (the board signs an update of
-/// another owner's admin key to its own, as the new key) and the adopted owner at STATUS's end.
-/// Frames stay at [`VERSION`] 1.
-pub const LEVEL: u8 = 4;
+/// another owner's admin key to its own, as the new key) and the adopted owner at STATUS's end; 5
+/// (0.4.0) signs a slot's operation of AdminOwner's second version, which names the key it expects
+/// in the slot (a set without it is refused), and shows that key. Frames stay at [`VERSION`] 1.
+pub const LEVEL: u8 = 5;
 pub const HEADER: usize = 12;
 pub const MAX_PAYLOAD: usize = 16 * 1024;
 /// A frame's bytes around its payload.
@@ -475,7 +476,7 @@ mod tests {
         assert_eq!(parse_request(ty::RECOVER, &[0]), Err(MEMBER_ROLE));
         assert!(parse_request(ty::RECOVER, &[1, 0]).is_err());
         // an admin request: its CBOR behind a length
-        let req = admin::Request { owner: [3; 20], number: 4, ask: admin::Ask::Op(admin::Op::Set { slot: 1, key: admin::KeyRef::f([5; 32]) }) };
+        let req = admin::Request { owner: [3; 20], number: 4, ask: admin::Ask::Op(admin::Op::Set { slot: 1, was: admin::KeyRef::NONE, key: admin::KeyRef::f([5; 32]) }) };
         let c = req.to_cbor();
         let mut w = Writer::new();
         w.u16(c.len() as u16).bytes(&c);

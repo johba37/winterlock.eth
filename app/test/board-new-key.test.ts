@@ -48,7 +48,7 @@ async function browserKey(seedByte: number) {
 }
 
 const cbor = async (owner: Hex, number: number, op: OpRecord['op']) => requestCbor(await requestText(owner, number, op))
-const setOp = (slot: number, key: Hex): OpRecord['op'] => ({ kind: 'set', slot, key: { verifier: VERIFIER_F(), key } })
+const setOp = (slot: number, key: Hex): OpRecord['op'] => ({ kind: 'set', slot, was: null, key: { verifier: VERIFIER_F(), key } })
 const updateTo = (key: Hex, reset: boolean): OpRecord['op'] => ({ kind: 'update', key: { verifier: VERIFIER_F(), key }, reset })
 const NEXT_KEY = `0x${'44'.repeat(32)}` as Hex
 
@@ -127,7 +127,7 @@ describe('an admin key moved to another key: two halves joined', () => {
 
     // STATUS: the adoption, with its number; the owner field stays the key's
     const st = await c.status()
-    expect([st.protocol, st.adopted, st.owner]).toEqual([4, { owner: browser.owner, number: 1 }, id.owner])
+    expect([st.protocol, st.adopted, st.owner]).toEqual([5, { owner: browser.owner, number: 1 }, id.owner])
 
     // the owner's next number, signed by the board's key as that owner's admin key
     const pn = c.adminSign(await cbor(browser.owner, 2, setOp(1, NEXT_KEY)))
@@ -175,7 +175,7 @@ describe('an admin key moved to another key: two halves joined', () => {
     const key = me.key.toLowerCase() as Hex
 
     // the phone's half: the update to its own key, signed by it alone
-    const request = adminWasm.makeRequest(browser.owner, '1', 'as-new-key', 0, '', '', true)
+    const request = adminWasm.makeRequest(browser.owner, '1', 'as-new-key', 0, '', '', true, '', '')
     const parts = phone(seed, 'sign', request)
     expect(parts.length).toBeGreaterThan(1)
     const answer = phoneAnswer(parts)
@@ -185,7 +185,7 @@ describe('an admin key moved to another key: two halves joined', () => {
     const half = answer.bytes()
 
     // for the owner its words make, it refuses: they already are its admin key
-    const own = adminWasm.makeRequest(me.owner, '1', 'as-new-key', 0, '', '', false)
+    const own = adminWasm.makeRequest(me.owner, '1', 'as-new-key', 0, '', '', false, '', '')
     expect(() => phone(seed, 'sign', own)).toThrow(/already is this owner's admin key/)
 
     // the owner's next number: a slot's key, signed by the phone's words, read back as before

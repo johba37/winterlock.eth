@@ -7,12 +7,12 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { getAddress, hexToBytes } from 'viem'
 import { useApp } from '../app'
-import { numberUsed } from '../board/client'
+import { SLOT_EXPECT_LEVEL, numberUsed } from '../board/client'
 import { link } from '../board/link'
 import { memberSession } from '../core/client'
-import { type AnswerCall, type AnswerRead, AnswerReader, answers, boardAnswer, earlierOps, opWords, requestCbor, requestText } from '../lib/admin'
+import { type AnswerCall, type AnswerRead, AnswerReader, answers, boardAnswer, earlierOps, opWords, readAnswer, requestCbor, requestText } from '../lib/admin'
 import { type Other, ownerBelow } from '../lib/admin-apply'
-import { effectOn, opOfCall, sameKey } from '../lib/admin-chain'
+import { effectOn, opOfCall, sameKey, unfinishedMove } from '../lib/admin-chain'
 import { short } from '../lib/chain'
 import type { AdminDevice, Hex, KeyRef, OpRecord } from '../lib/db'
 import { ErrorLine, Panel, Progress, Qr, useAction } from '../ui'
@@ -39,7 +39,11 @@ export interface SignOperationProps {
   /** what to check on the board before holding both buttons */
   boardCheck: string
   /** the checked answer's call; `step` shows what comes next */
-  onSigned: (call: AnswerCall, step: (what: string) => void) => Promise<void>
+  onSigned?: (call: AnswerCall, step: (what: string) => void) => Promise<void>
+  /** in place of `onSigned`, for an update whose new key signed elsewhere (admin-move.tsx): the
+   * current admin key's half, checked as this operation's and signed by `signer`, as the answer's
+   * bytes, which the caller joins with the new key's (`joinHalves`) */
+  onHalf?: (half: Uint8Array, step: (what: string) => void) => Promise<void>
   /** under this one's number the admin device signed another operation, which is kept and handed
    * on (`keepEarlier`), and the screen plans this one again, under the next number: the board or
    * the phone signed again one this one replaced (`earlierOps`), or the member confirmed the phone's
@@ -74,7 +78,7 @@ export function SignOperation(props: SignOperationProps) {
   const [refused, setRefused] = useState(false)
   /** the phone's answer under this number to a request this browser never made, with what it does
    * to the owner as it is now, for the member to confirm */
-  const [scanned, setScanned] = useState<{ rec: OpRecord; effect: string } | null>(null)
+  const [scanned, setScanned] = useState<{ rec: OpRecord; effect: string; newWords: boolean } | null>(null)
 
   function readAgain() {
     setProgress(undefined)
@@ -88,15 +92,37 @@ export function SignOperation(props: SignOperationProps) {
     if (adminDevice === 'phone') readAgain()
   }, [])
 
-  async function finish(got: { read: AnswerRead; call: AnswerCall }, step: (what: string) => void = () => {}) {
+  async function finish(got: { read: AnswerRead; bytes: Uint8Array; call(): AnswerCall }, step: (what: string) => void = () => {}) {
     setAnswerError(null)
+    const r = got.read
     const wrong = answers(got.read, props.owner, op.number, op.op)
+    // wrong for this operation, and the admin device's half of a move of the admin key to a key held
+    // elsewhere, under this number: that move was never finished, and the device signs nothing else
+    // under it
+    const half = r.op.kind === 'update' && r.op.verifier && r.op.key ? { verifier: r.op.verifier, key: r.op.key } : null
+    if (
+      wrong &&
+      half &&
+      adminDevice !== 'browser' &&
+      r.owner.toLowerCase() === props.owner.toLowerCase() &&
+      r.number === String(op.number) &&
+      r.signature.valid &&
+      !r.signerIsNewKey &&
+      !sameKey(r.signer, half) &&
+      !(r.newKeySignature && r.newKeySignature !== 'missing' && r.newKeySignature.valid)
+    )
+      throw new Error(unfinishedMove(op.number, adminDevice, half))
     // the phone's answer for another operation under this number (it refused this one)
     const otherOp = adminDevice === 'phone' && got.read.owner.toLowerCase() === props.owner.toLowerCase() && got.read.number === String(op.number) && got.read.signature.valid
     if (wrong && !otherOp) throw new Error(wrong)
-    if (!sameKey(got.call.signer, props.signer)) throw new Error('This answer is signed by another admin key than your owner’s: other words?')
-    if (wrong) return otherAnswer(got, step)
-    await props.onSigned(got.call, step)
+    if (!wrong && props.onHalf) {
+      if (!sameKey(got.read.signer, props.signer)) throw new Error('This answer is signed by another admin key than your owner’s: other words?')
+      return props.onHalf(got.bytes, step)
+    }
+    const call = got.call()
+    if (!sameKey(call.signer, props.signer)) throw new Error('This answer is signed by another admin key than your owner’s: other words?')
+    if (wrong) return otherAnswer({ read: got.read, call }, step)
+    await props.onSigned!(call, step)
   }
 
   /** The phone's answer under this number for another operation: one this browser asked for before
@@ -116,6 +142,8 @@ export function SignOperation(props: SignOperationProps) {
     setScanned({
       rec: { owner: props.owner, number: op.number, op: other, request: await requestText(props.owner as Hex, op.number, other), basis, signer: got.call.signer, call: got.call.call, at: Date.now() },
       effect: effectOn(basis, other),
+      // an update the phone signed with the new key too: new words it made
+      newWords: other.kind === 'update' && !got.read.signerIsNewKey && !!got.read.newKeySignature && got.read.newKeySignature !== 'missing' && got.read.newKeySignature.valid,
     })
   }
 
@@ -124,7 +152,8 @@ export function SignOperation(props: SignOperationProps) {
     const r = reader!.take(text)
     setProgress(r.done ? 'All parts are in.' : `${r.have} of ${r.of || '?'} parts`)
     if (!r.done) return false
-    finish({ read: reader!.read(), call: reader!.call() }, setProgress).catch((e) => {
+    const r2 = reader!
+    finish({ read: r2.read(), bytes: r2.bytes(), call: () => r2.call() }, setProgress).catch((e) => {
       setAnswerError(short(e))
       readAgain()
     })
@@ -155,7 +184,7 @@ export function SignOperation(props: SignOperationProps) {
       } finally {
         s.end()
       }
-      await finish(await boardAnswer(cbor), step)
+      await finish(await readAnswer(cbor), step)
     })
   }
 
@@ -163,6 +192,12 @@ export function SignOperation(props: SignOperationProps) {
   async function signOnBoard() {
     await board.run(async (step, signal) => {
       step(props.boardCheck)
+      // a slot's operation of this version: a board below level 5 can't read its request
+      if (op.op.kind === 'set' || op.op.kind === 'empty') {
+        const st = await link.need().status()
+        if (st.protocol < SLOT_EXPECT_LEVEL)
+          throw new Error(`This board runs firmware ${st.version}, which can’t sign the slot operations this version asks for. Update it to firmware 0.4.0 or later at winterlock.eth.limo/board/, then connect it again.`)
+      }
       // the board's refusals come as it says them (BoardError)
       let cbor: Uint8Array
       try {
@@ -171,7 +206,7 @@ export function SignOperation(props: SignOperationProps) {
         if (numberUsed(e)) return toEarlier(earlierOps(op))
         throw e
       }
-      await finish(await boardAnswer(cbor), step)
+      await finish(await readAnswer(cbor), step)
     })
   }
 
@@ -180,7 +215,9 @@ export function SignOperation(props: SignOperationProps) {
   function toEarlier(left: OpRecord[]) {
     setEarlier(null)
     if (!left.length)
-      throw new Error(`The board signed another operation under number ${op.number}, one this browser doesn’t hold: another browser of yours may have asked for it. Come back once it has handed it to the relayer.`)
+      throw new Error(
+        `The board signed another operation under number ${op.number}, one this browser doesn’t hold: another browser of yours may have asked for it. Come back once it has handed it to the relayer. If it is the board’s half of a move of your admin key that was never finished, finish the move first: open “Move your admin key” and choose the same device.`,
+      )
     setEarlier({ rec: left[0], left: left.slice(1) })
   }
 
@@ -274,6 +311,9 @@ export function SignOperation(props: SignOperationProps) {
           Under number {op.number} your admin key signed an operation that this browser didn’t ask for: another browser of yours may have. On your owner as it is now, it <strong>{scanned.effect}</strong>.
         </p>
         <p>Hand it in only if you meant it. Then this browser’s own operation gets the next number.</p>
+        {scanned.newWords && (
+          <p data-testid="phone-other-words">After this step only the 12 words your phone showed when it signed this move sign for your admin key. Hand it in only if you have them written down.</p>
+        )}
         <ErrorLine error={keep.error} />
         {keep.busy ? (
           <Progress step={keep.step} started={keep.started} />

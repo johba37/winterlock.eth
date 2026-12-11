@@ -5,8 +5,8 @@
 
 import { type Address, getAddress } from 'viem'
 import { ownerOf } from './admin'
-import { type OwnerState, basisBelow, readOwner, verdict, walkFrom, withRelayerOps } from './admin-chain'
-import { ctxFor, short } from './chain'
+import { type Outcome, type OwnerState, basisBelow, outcome, readOwner, unchangedText, walkFrom, withRelayerOps } from './admin-chain'
+import { ctxFor, ownerCodeOf, short } from './chain'
 import { type ChainConfig, enabledChains } from './chains'
 import { type Basis, type Hex, type KeyRef, type OpRecord, dropAnswer, markCarried, ops, putOp } from './db'
 import type { Core } from './keylog'
@@ -23,14 +23,18 @@ export type ApplyState =
   | { kind: 'not-created' }
   /** the chain has applied them */
   | { kind: 'applied'; state: OwnerState }
+  /** the chain has applied them, and the caller's operation, a slot's, changed nothing there: its
+   * slot held something else than it expects (`outcome`) */
+  | { kind: 'unchanged'; state: OwnerState; reason: string }
   /** the relayer is sending them */
   | { kind: 'sending'; setup: SetupView }
   /** another setup of the owner is on its way there, or the relayer has had too many requests:
    * asked again after `pauseMs` */
   | { kind: 'busy'; reason: string; pauseMs: number }
   | { kind: 'refused'; reason: string }
-  /** another operation took the number on this chain, or at the relayer: this one is never used */
-  | { kind: 'other'; reason: string }
+  /** another operation took the number on this chain, or at the relayer: this one is never used.
+   * `unsure`: the chain alone shows only that the number is used up and this one didn't do this */
+  | { kind: 'other'; reason: string; unsure?: true }
   /** this browser's operation `number` can't apply as it was planned (`Stopped`): nothing past it
    * is sent */
   | { kind: 'stopped'; number: number; carried: boolean; reason: string }
@@ -74,6 +78,15 @@ export class Stopped extends Error {
   }
 }
 
+/** The caller's slot operation, by `chain` alone (the relayer's list unread): its number is used up
+ * there, and it didn't do this, whether another operation took the number or this one changed
+ * nothing (`outcome`, 'other' and `unsure`). Said as the relayer says another operation: a 409. */
+export class UsedUp extends RelayerError {
+  constructor(number: number, chain: string) {
+    super(`Number ${number} of your owner is used up on ${chain}, and operation ${number} didn’t do this there.`, 409)
+  }
+}
+
 /** A record changed in another tab between reading the list and marking it carried. */
 class Changed extends Error {}
 
@@ -101,17 +114,18 @@ export async function carryFor(env: Env, owner: Address, firstAdmin: KeyRef, cha
     const held = new Set((remote ?? []).map((r) => r.number))
     const mine = opts.mine
     const upTo = opts.upTo ?? mine?.number
-    const v = mine ? verdict(remote, st, mine) : undefined
-    if (mine && v === 'other') throw new RelayerError(`Operation ${mine.number} of your owner is another operation ${held.has(mine.number) ? 'at the relayer' : `on ${chain.name}`}.`, 409)
+    const v = mine ? outcome(remote, st, mine, firstAdmin) : undefined
+    if (mine && v?.kind === 'other' && v.unsure) throw new UsedUp(mine.number, chain.name)
+    if (mine && v?.kind === 'other') throw new RelayerError(`Operation ${mine.number} of your owner is another operation ${held.has(mine.number) ? 'at the relayer' : `on ${chain.name}`}.`, 409)
     const w = walkFrom(st, firstAdmin, list, held, upTo)
     let stopped: Stopped | undefined
     if (w.stopped) {
       const what = await dropAnswer(env.db, w.stopped)
       if (what === 'changed') throw new Changed()
       stopped = new Stopped(w.stopped.number, what === 'carried')
-      if (mine && v === 'open' && w.stopped.number <= mine.number) throw stopped
+      if (mine && v?.kind === 'open' && w.stopped.number <= mine.number) throw stopped
     }
-    if (mine && v === 'open' && !w.ops.some((o) => o.number === mine.number))
+    if (mine && v?.kind === 'open' && !w.ops.some((o) => o.number === mine.number))
       throw new Error(`Operation ${mine.number} can’t be sent: an operation below it is in neither this browser’s list nor the relayer’s.`)
     const todo = w.ops.filter((o) => !held.has(o.number))
     if (!(await markCarried(env.db, todo))) throw new Changed()
@@ -133,7 +147,7 @@ export async function handInUnsent(env: Env, owner: Address, firstAdmin: KeyRef,
   const once = async () => {
     const c = await carryFor(env, owner, firstAdmin, chain, opts)
     for (let i = 0; i < c.todo.length; i += OPS_PER_HAND_IN)
-      await handInOps(c.url, { chainId: chain.id, firstAdmin, operations: c.todo.slice(i, i + OPS_PER_HAND_IN).map((o) => ({ number: o.number, call: o.call! })) })
+      await handInOps(c.url, { chainId: chain.id, firstAdmin, ownerCode: await ownerCodeOf(env.core), operations: c.todo.slice(i, i + OPS_PER_HAND_IN).map((o) => ({ number: o.number, call: o.call! })) })
     return c.stopped ? { stopped: c.stopped } : {}
   }
   try {
@@ -145,12 +159,12 @@ export async function handInUnsent(env: Env, owner: Address, firstAdmin: KeyRef,
 }
 
 /** `verdict` read afresh: the relayer's list, if it can be read, and `chain`'s state. */
-export async function whoseNumber(env: Env, chain: ChainConfig, owner: Address, rec: OpRecord): Promise<'mine' | 'other' | 'open'> {
+export async function whoseNumber(env: Env, chain: ChainConfig, owner: Address, rec: OpRecord, firstAdmin: KeyRef): Promise<Outcome> {
   const remote = await relayerOps(await relayerUrl(env.db), owner).then(
     (r) => r.operations,
     () => null,
   )
-  return verdict(remote, await readOwner(await ctxFor(env.db, chain.id), env.core, owner), rec)
+  return outcome(remote, await readOwner(await ctxFor(env.db, chain.id), env.core, owner), rec, firstAdmin)
 }
 
 /** How an answer under a number this browser's own operation wanted came: the board or the phone
@@ -173,6 +187,7 @@ export async function keepEarlier(env: Env, firstAdmin: KeyRef, rec: OpRecord, h
   try {
     await handInUnsent(env, getAddress(rec.owner), firstAdmin, enabledChains()[0], { mine: rec })
   } catch (e) {
+    if (e instanceof UsedUp) throw new Error(`${e.message} Start again.`)
     if (e instanceof RelayerError && e.status === 409) throw new Error(`Another browser of yours handed in another operation ${rec.number} first: the one the ${device} signed is never used. Start again.`)
     if (e instanceof Stopped)
       throw new Error(
@@ -222,7 +237,9 @@ export async function applyOn(env: Env, chain: ChainConfig, owner: Address, firs
     const s: ApplyState =
       e instanceof Stopped
         ? { kind: 'stopped', number: e.number, carried: e.carried, reason: e.message }
-        : e instanceof RelayerError && e.status === 409
+        : e instanceof UsedUp
+          ? { kind: 'other', unsure: true, reason: e.message }
+          : e instanceof RelayerError && e.status === 409
           ? { kind: 'other', reason: short(e) }
           : { kind: e instanceof RelayerError ? 'refused' : 'error', reason: short(e) }
     onState(s)
@@ -259,7 +276,12 @@ export async function applyOn(env: Env, chain: ChainConfig, owner: Address, firs
       (r) => r.operations,
       () => null,
     )
-    if (verdict(remote, s.state, mine) === 'other') s = { kind: 'other', reason: `Operation ${mine.number} of your owner is another operation on ${chain.name}.` }
+    const o = outcome(remote, s.state, mine, firstAdmin)
+    if (o.kind === 'other')
+      s = o.unsure
+        ? { kind: 'other', unsure: true, reason: `Number ${mine.number} of your owner is used up on ${chain.name}, and operation ${mine.number} didn’t do this there.` }
+        : { kind: 'other', reason: `Operation ${mine.number} of your owner is another operation on ${chain.name}.` }
+    else if (o.kind === 'unchanged') s = { kind: 'unchanged', state: s.state, reason: unchangedText(mine.number, mine.op, o.held) }
   }
   s = stop(s)
   onState(s)
@@ -268,14 +290,18 @@ export async function applyOn(env: Env, chain: ChainConfig, owner: Address, firs
 
 /** The owner's list: this browser's, with the operations its other browsers handed to the relayer
  * (#28). A relayer that doesn't answer leaves this browser's list, and `unread` says why. */
-export async function ownerList(env: Env, owner: Address): Promise<{ list: OpRecord[]; unread?: string }> {
+export async function ownerList(env: Env, owner: Address): Promise<{ list: OpRecord[]; remote: RemoteOps | null; unread?: string }> {
   const local = await ops(env.db, owner)
   try {
-    return { list: withRelayerOps(local, owner, (await relayerOps(await relayerUrl(env.db), owner)).operations) }
+    const remote = (await relayerOps(await relayerUrl(env.db), owner)).operations
+    return { list: withRelayerOps(local, owner, remote), remote }
   } catch (e) {
-    return { list: local, unread: short(e) }
+    return { list: local, remote: null, unread: short(e) }
   }
 }
+
+/** The relayer's list of an owner's operations, as it gives it. */
+type RemoteOps = Awaited<ReturnType<typeof relayerOps>>['operations']
 
 /** The first admin key of `owner`, which its address follows from, as the relayer keeps it from
  * the owner's setups and hand-ins (#14): for a device that became the owner's admin key, in a
@@ -289,7 +315,7 @@ export async function firstAdminOf(db: IDBDatabase, owner: Address): Promise<Key
 }
 
 /** The owner on each enabled chain (in `enabledChains()` order), and its list. */
-export async function ownerNow(env: Env, owner: Address): Promise<{ states: OwnerState[]; list: OpRecord[]; unread?: string }> {
+export async function ownerNow(env: Env, owner: Address): Promise<{ states: OwnerState[]; list: OpRecord[]; remote: RemoteOps | null; unread?: string }> {
   const [states, l] = await Promise.all([Promise.all(enabledChains().map(async (c) => readOwner(await ctxFor(env.db, c.id), env.core, owner))), ownerList(env, owner)])
   return { states, ...l }
 }

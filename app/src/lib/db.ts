@@ -97,7 +97,18 @@ export interface OpRecord {
   /** the owner it is for, lowercase: each owner counts its own numbers */
   owner: string
   number: number
-  op: { kind: 'set'; slot: number; key: KeyRef } | { kind: 'empty'; slot: number } | { kind: 'update'; key: KeyRef; reset: boolean }
+  /** A slot's operation names the key it expects in the slot when it applies (`was`; null: the slot
+   * empty), as the owner's second version takes it: if the slot holds anything else then, the
+   * operation uses up its number and changes nothing.
+   * `new-words`: an update to new words the phone makes (Ask::UpdateToNewWords), so its key comes
+   * with the answer: only ever unanswered, as the record kept before the request is shown. Its
+   * answer is kept as the update it names, in place of this record (putOp), as any answered record
+   * takes an unanswered one's place. */
+  op:
+    | { kind: 'set'; slot: number; was: KeyRef | null; key: KeyRef }
+    | { kind: 'empty'; slot: number; was: KeyRef | null }
+    | { kind: 'update'; key: KeyRef; reset: boolean }
+    | { kind: 'new-words'; reset: boolean }
   /** the request as the admin device got it (the phone's QR text) */
   request: string
   /** once the admin device answered: the admin key that signed, and the call to the owner that applies it */
@@ -106,6 +117,13 @@ export interface OpRecord {
   at: number
   /** an update the move kept (admin-move.tsx): the kind of device that holds the new key */
   device?: 'board' | 'phone'
+  /** an update the move kept: where the admin key was when the move started (the device record
+   * names the new one once the move is answered) */
+  from?: 'browser' | 'board' | 'phone'
+  /** an update to a key held elsewhere, unanswered: the new key's half (its answer's CBOR, hex), kept
+   * before the current admin device signs, so that a reload goes on with the move from there.
+   * Dropped once the number is answered. */
+  half?: Hex
   /** unanswered, other operations this one replaced under its number, oldest first (putOp): a board
    * that signed one of them signs no other under this number, so the app asks it for that one again.
    * Dropped once the number is answered. */

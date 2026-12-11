@@ -18,6 +18,9 @@ Core Lean 4.35.0 only: no mathlib, no other package. A build takes seconds.
 - **One counter** numbers every admin operation, from 1: setting a slot, and updating the admin key (keeping the
   slots, or with a reset that empties all three). The counter holds how many operations have been applied; the next
   one is signed for the counter's value plus one and applies only while the counter has that value.
+- **A slot operation names what it replaces.** It names the key it expects in the slot, or none for an empty slot,
+  and changes the slot only when the slot holds exactly that. Otherwise it still uses its number, and the slot stays
+  as it was.
 - **Admin operations name the owner and no chain.** The owner has the same address on every chain, so one signature
   applies on all of them, in the same order.
 - **Trees** hold a device's one-time keys for one Safe. The device's key enrols them. A tree, a device's message
@@ -46,6 +49,7 @@ Every theorem holds for any answers of the verifiers (`World`) and on any chain 
 | | Theorem | States |
 |---|---|---|
 | 1 | `keys_change_only_by_admin` | a call that changes the admin key, the counter or a slot is an admin operation carrying the current admin key's signature of (owner, number, operation), the number being the counter's value plus one |
+| | `slot_changes_as_expected` | a call that changes what a slot holds is a set of that slot whose signed operation names the key the slot held (none, when it was empty), or a reset update |
 | | `new_admin_key_signed` | an update to another admin key also carried that key's signature of the same message |
 | 2 | `counter_admin`, `Steps.counter_le` | an admin operation raises the counter by exactly one; the counter never goes down. With 1, an operation applies at most once on a chain, at its own number |
 | 3 | `counts_of_slots_trees` | the owner's answer to a Safe depends on the slots and the trees only, not on the admin key or the counter |
@@ -89,22 +93,25 @@ number already given out (from 1 up to the counter), and a stored tree's setting
 of assembly without functions or loops, storage at numbered keys, and STATICCALL as its only call. Its header is the
 reference for the calls, the Safe signatures and the storage words. What follows is what a signer needs.
 
-**Status.** 42 Foundry tests (`contracts/test/AdminOwner.t.sol`, with `test_example` the run of `Owner/Example.lean`;
-`contracts/test/integration/SafeAdminOwner.t.sol` with Safe v1.4.1 and v1.5.0, `LeanSphincsFVerifier` and
-`WotsVerifierD6`). `formal/owner-evm` proves, about the runtime bytes (2,767), that every successful call is a step
-of this model or a query that counts in it (`OwnerEvm.refines`), on Prague to BPO2 and not on Amsterdam, assuming the
-model's world accepts what the verifier contracts accept. Not deployed, unaudited, and the bytes may still change.
+**Status.** The second version: since the first, a slot operation names the key it expects, a slot key's
+signature of a Safe message has its length read as a 32-bit number, and a Safe signature's Safe word must be an
+address. Foundry tests: `contracts/test/AdminOwner.t.sol` (36, with `test_example` the run of `Owner/Example.lean`),
+and `contracts/test/integration/SafeAdminOwner.t.sol` and `SafeAdminOwnerMessages.t.sol` with Safe v1.4.1 and
+v1.5.0, `LeanSphincsFVerifier` and `WotsVerifierD6`. `formal/owner-evm` proves, about the runtime bytes (2,877), that
+every successful call is a step of this model or a query that counts in it (`OwnerEvm.refines`), on Prague to BPO2
+and not on Amsterdam, assuming the model's world accepts what the verifier contracts accept. On Sepolia for tests
+(the code at `0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8`), not on mainnet. Unaudited.
 
 **What the keys sign.** A 32-byte digest, `keccak256` over ABI words (`abi.encode`). The admin's two name no chain:
 
 ```
-slot setting   keccak256(abi.encode(SLOT_DOMAIN,    owner, number, slot, verifier, key))
+slot setting   keccak256(abi.encode(SLOT_DOMAIN,    owner, number, slot, wasVerifier, wasKey, verifier, key))
 update         keccak256(abi.encode(UPDATE_DOMAIN,  owner, number, verifier, key, reset))
 tree           keccak256(abi.encode(TREE_DOMAIN,    chainid, owner, safe, slot, setting, root, height, start))
 message        keccak256(abi.encode(MESSAGE_DOMAIN, chainid, owner, safe, slot, setting, safeMessageHash))
 tree seed      first 16 bytes of keccak256(abi.encode(SEED_DOMAIN, chainid, owner, safe, slot, setting, start))
 
-SLOT_DOMAIN    = keccak256("Winterlock.owner.slot.v1")
+SLOT_DOMAIN    = keccak256("Winterlock.owner.slot.v2")
 UPDATE_DOMAIN  = keccak256("Winterlock.owner.update.v1")
 TREE_DOMAIN    = keccak256("Winterlock.owner.tree.v1")
 MESSAGE_DOMAIN = keccak256("Winterlock.owner.message.v1")
@@ -116,6 +123,7 @@ SEED_DOMAIN    = keccak256("Winterlock.owner.tree-seed.v1")
 | `owner` | the owner's address; the same on every chain |
 | `number` | the operation's number: the counter's value plus one, so the first operation is number 1. At most 2^24 - 1 |
 | `slot` | 1, 2 or 3 (`Fin 3` in the model counts from 0) |
+| `wasVerifier`, `wasKey` | in a slot setting, the key the operation expects in the slot, or both zero for "empty" |
 | `verifier`, `key` | a key and the contract that checks it. In a slot setting: the device's key, or both zero for "empty". In an update: the new admin key |
 | `reset` | 1 if the update also empties every slot, else 0 |
 | `setting` | the number of the operation that filled the slot |
@@ -149,7 +157,7 @@ or compiler settings changes the code's address and with it every owner's.
 
 **Stricter than the model.** The contract refuses what the model refuses, and also: an operation past number
 2^24 - 1, a tree with more than 40 levels, a first nonce of 2^32 or more, a root wider than 24 bytes, a slot setting
-with the zero key and a verifier. It reads the state it is given and no view functions exist: the app reads the
+that names the zero key with a verifier (expected or new), and a Safe signature whose Safe word is not an address. It reads the state it is given and no view functions exist: the app reads the
 storage words (`eth_getStorageAt`).
 
 Three details are there for the proof, so that what the code accepts follows from the calldata and the stored words
@@ -162,15 +170,15 @@ through `LeanSphincsFVerifier`):
 
 | Step | Gas | Calldata bytes |
 |---|---|---|
-| `AdminOwner`'s code, once per chain | 651,433 | 2,827 |
+| `AdminOwner`'s code, once per chain | 675,219 | 2,937 |
 | A member's owner | 108,747 | 160 |
-| `setSlot`, a key in an empty slot | 254,426 | 4,836 |
-| `enroll`, a device's first tree for a Safe | 230,502 | 4,900 |
-| A transfer signed by a device's one-time key | 148,203 | 2,180 |
-| `update` to another admin key, two signatures | 397,040 | 9,572 |
+| `setSlot`, a key in an empty slot | 254,862 | 4,900 |
+| `enroll`, a device's first tree for a Safe | 230,418 | 4,900 |
+| A transfer signed by a device's one-time key | 148,245 | 2,180 |
+| `update` to another admin key, two signatures | 396,860 | 9,572 |
 
 Under EIP-8037's prices for new state (Sepolia since Glamsterdam; the estimate of `docs/decisions.md`, 1,530 gas per
-byte of state): about 4.4M for the code, and about 0.38M for a member's owner.
+byte of state): about 4.6M for the code, and about 0.38M for a member's owner.
 
 ## Build
 
