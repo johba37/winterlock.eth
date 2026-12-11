@@ -81,7 +81,7 @@ theorem admin_valid {sevm : Sevm} {pre post : Devm} {lsf : Nat}
     rw [hsto]
     exact Owner.SameKeys.refl _
 
-/-- **Every key the owner holds goes back to the first admin key.** The owner's state, as read from storage, is
+/-- **The owner's keys, back to the first admin key.** The owner's state, as read from storage, is
 one the model reaches from a first admin key `k`, on a chain, for this owner (`tx_valid`'s premise). Then there are
 admin operations `ops` that give its admin key, counter and slots from a new owner with admin key `k`, and:
 

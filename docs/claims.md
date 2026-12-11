@@ -97,7 +97,8 @@ that verifies for the wrong Safe, chain, nonce or message".)
   as the Safe answers to `signedMessages` (`Joint.env`). For a transaction, `tx_valid` takes as a premise that the
   owner's state is one the model reaches from a first admin key (`Owner.enrolledBySlot_reachable` and `Owner.tx_counts_enrolled` in
   `formal/owner` do the rest). Under the same premise, `Joint.keys_valid` follows the slot's key back to the first
-  admin key by signatures the leanSphincs-f specification accepts (claim 5).
+  admin key by signatures the leanSphincs-f specification accepts, for keys that name the proved key verifier
+  (claim 5).
 - **Proved, about the encoding:** `encode_inj` (`formal/owner-evm/OwnerEvm/Encoding.lean`): two different messages
   have different encodings when every field is a word and the keys a slot operation names (expected and new) are
   not the zero key, and every message
@@ -453,6 +454,7 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 | Gap | Where |
 |---|---|
 | The verifiers' liveness theorems are not joined to the owner's: `Runs` is an assumption | claim 7; [#48](https://github.com/winterlock-eth/winterlock/issues/48) |
+| A key that names a verifier other than the proved one: nothing is proved of what it signs, and a chain of keys through it stops there | claims 1 and 5 |
 | Amsterdam: the owner's proof covers Prague to BPO2, and Sepolia runs Amsterdam | waits for Blanc to cover Amsterdam |
 | The ERC-1167 proxy and its creation code: tested, not proved | `AdminOwner.t.sol` |
 | Calls over time: the owner's theorem is about one call | `formal/owner-evm/README.md`, "What is not proved" |

@@ -16,7 +16,7 @@ and states the result as one theorem (issue #22).
 | `Joint.refines` | `OwnerEvm.refines` in that world: every successful call of the owner's bytes is a step of the model, or a question the model counts |
 | `Joint.tx_valid` | see below |
 | `Joint.admin_valid` | a successful call that changes the admin key, the counter or a slot, as read from storage, applied an admin operation that the stored admin key signed, by the leanSphincs-f specification when the key's verifier is `lsf` (see below) |
-| `Joint.keys_valid` | under `tx_valid`'s premise on the owner's history, every admin key and every slot's key goes back to the first admin key by such signatures (see below) |
+| `Joint.keys_valid` | under `tx_valid`'s premise on the owner's history, the admin key and each slot's key are reached from the first admin key by admin operations, each signed in that way by the admin key of its number (see below) |
 
 The world (`Joint.world lsf`) is the one the two verifiers' bytes define:
 
@@ -71,10 +71,11 @@ slots from a new owner with admin key `k` (`Owner.applyAll`), and
 - the operation numbered `j + 1` is `AdminSigned` by the admin key the first `j` operations leave, `k` for the first;
 - a key a slot holds was named by a set of that slot, the operation numbered by the slot's setting.
 
-With `tx_valid`, a transaction that counts goes back, by signatures the two specifications accept, to the first
-admin key: the one-time signature to the tree, the tree's enrolment to the slot's key, the set that named the slot's
-key to the admin key of its number, and each update of the admin key to the one before. Each link holds for keys
-whose verifier is `lsf`.
+With `tx_valid`, and under its premise on the owner's history, a transaction that counts is tied to the first admin
+key by signatures the two specifications accept: the one-time signature to the tree, the tree's enrolment to the
+slot's key, the set that named the slot's key to the admin key of its number, and each update of the admin key to
+the one before. Each link is proved only for a key whose verifier is `lsf`: a chain through another key stops there.
+That only a key's holder can make a signature the specification accepts is the scheme's security, not proved here.
 
 ## What it assumes
 
@@ -91,7 +92,8 @@ whose verifier is `lsf`.
 ## What it leaves out
 
 - **An admin key or slot key with another verifier.** The world says nothing of a key whose verifier is not `lsf`:
-  a chain through such a key stops at it. The owner contract takes any verifier address the admin key signs for.
+  a chain through such a key stops at it. The owner contract fixes no verifier: the first admin key names one when
+  the owner is made, and a set or an update can name a key with any verifier address, if the admin key signs it.
 - **Liveness.** That a correctly signed call succeeds (`OwnerEvm.setSlot_succeeds` and the others) still assumes the
   verifiers' answers and gas, for a call with no ETH (`OwnerEvm.Runs`); joining `WotsEvm.succeeds` and
   `LsfEvm.succeeds` to them is not done (issue #48).

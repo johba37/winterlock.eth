@@ -10,8 +10,8 @@ in order, each signed by the admin key of the state before it, at that state's n
 Where a slot's key came from (`applyAll_slot`): a key a slot holds after some operations, from a state where the slot
 held something else, was named by the set operation whose number the slot's setting records.
 
-`../device` (`AdminChains`) uses these to compare two chains, and `../joint` (`Joint.keys_valid`) to follow every key
-back to the first admin key under the key verifier's specification.
+`../device` (`AdminChains`) uses these to compare two chains, and `../joint` (`Joint.keys_valid`) to follow the owner's
+keys back to the first admin key under the key verifier's specification.
 -/
 
 namespace Owner
