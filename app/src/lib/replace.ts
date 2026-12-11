@@ -11,7 +11,9 @@
 //     makes this count stale; the stale-log check (stale.ts) finds its signatures before anything
 //     is signed, as it does before every one-time signature.
 //
-// The nonces offered: one where transactions are pending (an open nonce), or the next free one.
+// The nonces offered: one where transactions are pending (an open nonce), or the next free one,
+// from the queues' lists as queue-trust.ts counts them: fields that hash to their hash, and one
+// without a confirmation that counts holds only the next nonce.
 // Never one where this browser has used both keys, nor one where the relayer's queue has no room
 // for another proposal of this owner (roomAt, queues.ts): a proposal it refuses after signing
 // would use a key for nothing. A replacement is a new transfer at an open nonce, through the
@@ -24,9 +26,10 @@ import { type Address, getAddress, zeroAddress, zeroHash } from 'viem'
 import { ctxFor, safeState } from './chain'
 import { type AdminDeviceRecord, type TreeRecord, type UseRecord, usesOf } from './db'
 import { type Quoted, type Sent, adminProposeTx, adminQuote, adminReject, adminSendTx, adminTree, transferCall } from './admin-flows'
-import type { Env, Proposed, Rejected, Step, Transfer } from './flows'
+import { type Env, type Proposed, type Rejected, type Step, type Transfer, queue } from './flows'
 import { Refused } from './keylog'
-import { type Queues, pending, queuesFor, roomAt } from './queues'
+import { forNonces } from './queue-trust'
+import { type Queues, queuesFor, roomAt } from './queues'
 import { safeTx } from './safe'
 
 /** The one-time keys a tree has at each nonce. */
@@ -88,18 +91,19 @@ export async function roomFor(q: Queues, safe: Address, nonce: number, owner: Ad
 }
 
 /** The nonces a new transaction of this browser can take on a Safe, read now: the open ones, each
- * with this browser's keys left and the room in the relayer's queue, then the next free one. */
+ * with this browser's keys left and the room in the relayer's queue, then the next free one. The
+ * queues' transactions count as queue-trust.ts says. */
 export async function nonceChoices(env: Env, dev: AdminDeviceRecord, chainId: number, safe: Address): Promise<NonceChoices> {
   const ctx = await ctxFor(env.db, chainId)
   const block = await ctx.client.getBlockNumber({ cacheTime: 0 })
   const st = await safeState(ctx, safe, block)
   const tree = await adminTree(env, dev, ctx, safe, block)
   const q = await queuesFor(env.db, chainId)
-  const { value: txs } = await pending(q, safe, st.nonce)
+  const { items } = await queue(env, dev, chainId, safe, st.nonce)
   const uses = tree ? await usesOf(env.db, tree.chain, tree.safe, tree.root) : []
   const c = choicesFrom(
     st.nonce,
-    txs.map((t) => Number(t.nonce)),
+    forNonces(st.nonce, items).map((i) => Number(i.tx.nonce)),
     tree,
     uses,
   )

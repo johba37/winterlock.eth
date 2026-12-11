@@ -43,6 +43,10 @@ export function useNonceKeys(chain: number, safe: Address, nonce: number | null,
 /** The keys left at the nonce, once they are known; null otherwise. */
 export const leftAt = (k: NonceKeys): number | null => (k.state === 'ready' && k.option ? k.option.left : null)
 
+/** Whether a cancel can go at the nonce: transactions that count are pending there (queue-trust.ts),
+ * and this browser has a key left there. */
+export const canCancel = (k: NonceKeys): boolean => k.state === 'ready' && !!k.option && !k.option.next && !!k.option.left
+
 const keysWord = (n: number) => (n <= 0 ? 'no one-time keys' : `${n} one-time key${n === 1 ? '' : 's'}`)
 
 /** On a pending transaction's screen: this browser's keys left at its nonce. */

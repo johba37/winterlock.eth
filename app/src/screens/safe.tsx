@@ -23,7 +23,7 @@ import { ApprovalLine } from './approvals'
 import { BalanceChanges } from './balance-changes'
 import { SafeSettingsCheck, TakeoverCheck } from './guards'
 import { OwnerChangeChecks } from './owners'
-import { KeysLine, KeysNotice, NonceChoice, ReplaceAction, leftAt, useNonceKeys } from './replace-cancel'
+import { KeysLine, KeysNotice, NonceChoice, ReplaceAction, canCancel, leftAt, useNonceKeys } from './replace-cancel'
 import { type QuotedAt, cancelAt, proposeAt, quoteTransferAt, sendAt } from '../lib/replace'
 import { Readable } from './readable'
 import { OwnerAddress } from './setup'
@@ -707,7 +707,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                       Nonce {String(t.nonce)} is used up: another transaction at it was executed, so this one can’t execute any more.
                     </p>
                   )}
-                  {!rejecting && !rejected && decoding.decoded.kind !== 'cancel' && col && Number(t.nonce) >= col.nonce && !!leftAt(keys) && (
+                  {!rejecting && !rejected && decoding.decoded.kind !== 'cancel' && col && Number(t.nonce) >= col.nonce && canCancel(keys) && (
                     <button type="button" class="secondary" data-testid="reject" onClick={() => setRejecting(true)}>
                       Reject…
                     </button>

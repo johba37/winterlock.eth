@@ -244,7 +244,7 @@ export function transferCall(t: Transfer): { to: Address; value: bigint; data: H
 export async function quoteCall(env: Env, chainId: number, safe: Address, call: { to: Address; value: bigint; data: Hex }): Promise<Quoted> {
   const ctx = await ctxFor(env.db, chainId)
   const st = await safeState(ctx, safe)
-  return adminQuote(env, chainId, safe, { ...call, operation: 0 }, await nextNonce(env.db, chainId, safe, st.nonce))
+  return adminQuote(env, chainId, safe, { ...call, operation: 0 }, await nextNonce(env, chainId, safe, st.nonce))
 }
 
 /** A transfer at the Safe's next free nonce, with the relayer's refund. */
