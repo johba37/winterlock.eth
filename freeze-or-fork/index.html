@@ -420,7 +420,7 @@
         <header class="stack">
           <p class="t-label">Two scenarios</p>
           <h1 id="page-title" class="t-display">Freeze or fork</h1>
-          <p class="t-lead">Ethereum can leave elliptic-curve keys behind via a planned fork or an emergency freeze. For now, ethereum.org says there is nothing users need to do and wallets will likely handle the move; both end at hash-based keys.</p>
+          <p class="t-lead">Ethereum can leave <span class="term"><button type="button" class="term__label" aria-describedby="term-elliptic-curve">elliptic-curve keys</button><span class="term__tip" role="tooltip" id="term-elliptic-curve">How Ethereum accounts sign today (ECDSA, secp256k1). Each signature reveals its public key; if elliptic curves broke, the private key could be computed from it.</span></span> behind via a planned fork or an emergency freeze. For now, ethereum.org says there is nothing users need to do and wallets will likely handle the move; both end at <span class="term"><button type="button" class="term__label" aria-describedby="term-hash-based">hash-based keys</button><span class="term__tip" role="tooltip" id="term-hash-based">Built on a hash function alone, with no elliptic curve, so breaking elliptic curves gives nothing to sign with. Winterlock’s keys use keccak.</span></span>.</p>
         </header>
 
         <div id="chooser" class="chooser stack">
@@ -448,7 +448,7 @@
                   <h4 class="t-h3">The freeze</h4>
                 </div>
                 <ol class="chooser__stages">
-                  <li><span><b>Before freeze.</b> Exposed keys can be computed; <span class="nb">EIP-8425</span> has no rollback.</span></li>
+                  <li><span><b>Before freeze.</b> Exposed keys can be computed; <span class="nb"><span class="term"><button type="button" class="term__label" aria-describedby="term-eip-8425">EIP-8425</button><span class="term__tip" id="term-eip-8425">A draft hard fork for an emergency: elliptic-curve signatures would stop, and accounts would come back with a recovery-phrase proof. Whether to freeze at all is disputed. <span class="term__links"><a href="https://eips.ethereum.org/EIPS/eip-8425" rel="noopener noreferrer">Read the draft</a></span></span></span></span> has no rollback.</span></li>
                   <li><span><b>At freeze.</b> Elliptic-curve signatures stop.</span></li>
                   <li><span><b>After freeze.</b> Recover with a recovery-phrase proof in a queue (about 29,000/day in draft); an imported private key with no phrase has no way back.</span></li>
                 </ol>
@@ -462,8 +462,8 @@
                   <h4 class="t-h3">The fork</h4>
                 </div>
                 <ol class="chooser__stages">
-                  <li><span><b>Upgrade.</b> Hegotá (<span class="nb">EIP-8141</span>) lets accounts verify hash-based signatures.</span></li>
-                  <li><span><b>Migration.</b> Adopts wallet code at its own address (<span class="nb">EIP-8298</span> draft); old key retires.</span></li>
+                  <li><span><b>Upgrade.</b> <span class="term"><button type="button" class="term__label" aria-describedby="term-hegota">Hegotá</button><span class="term__tip" id="term-hegota">The Ethereum upgrade after Glamsterdam, in planning and set to include frame transactions. The Ethereum Foundation backs targeting Q1 2027; no date is confirmed. <span class="term__links"><a href="https://ethereum.org/roadmap/hegota/" rel="noopener noreferrer">Hegotá on ethereum.org</a></span></span></span> (<span class="nb"><span class="term"><button type="button" class="term__label" aria-describedby="term-frame-transactions">EIP-8141</button><span class="term__tip" id="term-frame-transactions">Frame transactions (EIP-8141, a draft) let an account decide for itself what counts as its signature, a hash-based one included. Scheduled for Hegotá. <span class="term__links"><a href="https://eips.ethereum.org/EIPS/eip-8141" rel="noopener noreferrer">Read the draft</a></span></span></span></span>) lets accounts verify hash-based signatures.</span></li>
+                  <li><span><b>Migration.</b> Adopts wallet code at its own address (<span class="nb"><span class="term"><button type="button" class="term__label" aria-describedby="term-eip-8298">EIP-8298</button><span class="term__tip" id="term-eip-8298">A draft that lets an ordinary account adopt wallet code and keep its address, balances and approvals. It can’t be undone, and the account’s key retires. <span class="term__links"><a href="https://eips.ethereum.org/EIPS/eip-8298" rel="noopener noreferrer">Read the draft</a></span></span></span></span> draft); old key retires.</span></li>
                   <li><span><b>If unmoved.</b> Keeps signing with its elliptic-curve key and stays open if elliptic curves broke.</span></li>
                 </ol>
               </div>
@@ -561,7 +561,7 @@
         </div>
 
         <div class="note note--protected">
-          <p><b>A Safe with hash-based owners keeps working.</b> Their checks don’t use <code>ecRecover</code>, which the freeze removes. Tested.</p>
+          <p><b>A Safe with hash-based owners keeps working.</b> Their checks don’t use <span class="term"><button type="button" class="term__label" aria-describedby="term-ecrecover"><code>ecRecover</code></button><span class="term__tip" role="tooltip" id="term-ecrecover">The EVM’s built-in function that finds the signer’s address from an elliptic-curve signature. Safe uses it to check owners that are keys.</span></span>, which the freeze removes. Tested.</p>
         </div>
 
         <div class="cluster">

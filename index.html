@@ -153,7 +153,7 @@
       <div class="wrap stack">
         <div class="stack stack--sm">
           <h2 id="check-title">Is your wallet or Safe exposed?</h2>
-          <p class="t-lead">See which of its keys would be open if elliptic curves broke. Read-only: nothing to connect, nothing to sign.</p>
+          <p class="t-lead">See which of its keys would be open if <span class="term"><button type="button" class="term__label" aria-describedby="term-elliptic-curve">elliptic curves</button><span class="term__tip" role="tooltip" id="term-elliptic-curve">How Ethereum accounts sign today (ECDSA, secp256k1). Each signature reveals its public key; if elliptic curves broke, the private key could be computed from it.</span></span> broke. Read-only: nothing to connect, nothing to sign.</p>
         </div>
         <form class="check-form" id="check-form" action="check/">
           <label class="field__label" for="safe">Wallet or Safe address, or a link from Safe’s app</label>
@@ -185,7 +185,7 @@
       <div class="wrap home-band">
         <h2 id="how-title">How it works</h2>
         <div class="stack stack--sm">
-          <p>Each signer’s key is swapped for an owner that checks hash-based signatures. The extension signs your Safe’s transactions with one-time keys, and a 12-word admin key decides which browsers can sign.</p>
+          <p>Each signer’s key is swapped for an owner that checks <span class="term"><button type="button" class="term__label" aria-describedby="term-hash-based">hash-based signatures</button><span class="term__tip" role="tooltip" id="term-hash-based">Built on a hash function alone, with no elliptic curve, so breaking elliptic curves gives nothing to sign with. Winterlock’s keys use keccak.</span></span>. The extension signs your Safe’s transactions with <span class="term"><button type="button" class="term__label" aria-describedby="term-one-time-key">one-time keys</button><span class="term__tip" role="tooltip" id="term-one-time-key">A hash-based key that signs only once (WOTS). Winterlock signs each Safe transaction with a fresh one from a key tree, and tracks those used.</span></span>, and a 12-word admin key decides which browsers can sign.</p>
           <div class="cluster">
             <a class="btn btn--secondary" href="how-it-works/">How it works, step by step</a>
           </div>
