@@ -1,6 +1,7 @@
 // V-32: birch shadows. A stand of birches on snow, gouache-flat, with bands of low amber light
 // crossing the trunks at the slant and drifting slowly down them (one tile every 24 s). Inline SVG,
-// seeded, so it is the same drawing on every load. Decoration only: aria-hidden.
+// seeded, so it is the same drawing on every load. While the page scrolls past it, the glimpse
+// (kit.js) shows the hashes behind it, drifting with the light. Decoration only: aria-hidden.
 // A plain script: load kit.js first. Mount: <div class="breaker" data-v="V-32"></div>.
 (function () {
   "use strict";
@@ -110,8 +111,14 @@
     el.innerHTML = drawBirches(uid);
     const light = el.querySelector(`#${uid}-light`);
     // The light drifts down the trunks, one tile every T seconds; the still frame is at 9 s.
+    let lit = 0;
     WLV.loop(el, (t) => {
+      lit = t;
       light.setAttribute("transform", `translate(0 ${n1(PERIOD * ((t / T) % 1))})`);
     }, { fps: 24, stillT: 9 });
+    // The glimpse behind the picture (kit.js) drifts down with the light, at the light's pace in
+    // pixels of the drawing as it is cut to the box (xMidYMax slice), and leaves the light out of
+    // the colours it takes from the picture.
+    WLV.glimpse(el, { moving: ".s-light-group", drift: (w, h) => PERIOD * (lit / T) * Math.max(w / W, h / H) });
   });
 })();

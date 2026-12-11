@@ -225,6 +225,185 @@
     return () => io.disconnect();
   };
 
+  // The glimpse behind a picture. While the page scrolls past a picture, a window at the slant shows
+  // the hashes underneath it: inside a band at 18.3 degrees the picture gives way to a grid of hex
+  // characters in DM Mono, on the grid of the # mark (V-15) and the crossroads (V-40). Each cell
+  // takes the picture's own colour there, laid flat over part of it, and its character that colour
+  // nudged toward the ink (toward snow on a dark colour), so the contrast stays low and the picture
+  // stays readable. The characters never change: they are what lies underneath. The window stays
+  // where it is on the screen while the picture scrolls under it, so it crosses the picture as the
+  // page scrolls; it drifts with the picture's own motion when the picture gives one; and it shows
+  // only while the page moves, coming in with the scroll and going about a second after it stops.
+  // It draws only while the picture is on screen, on a canvas over it with no pointer events; it is
+  // off with reduced motion, and decoration only (aria-hidden).
+  // A visual opts in from its mount, after drawing: WLV.glimpse(el, { drift, moving }). Any other
+  // picture opts in with data-glimpse on its box: an inline <svg>, or an <img> that covers the box
+  // (object-fit: cover), inside a positioned box such as .breaker or .visual.
+  //   drift(w, h): how far the picture's own motion has carried it down so far, in CSS pixels, for a
+  //   picture w × h; moving: a selector for the picture's moving parts, left out of the colours the
+  //   glimpse takes from it, which it reads once per size.
+  // The knobs. at: where the window stays, a share of the screen's height; speed: how fast it
+  // crosses the picture, as a share of the scroll (1: still on the screen, the picture sliding under
+  // it); depth: its half-depth, a share of the picture's height (3 rows at least); veil: how much of a
+  // cell the picture's flat colour takes at the window's middle; ink: how far a character's colour
+  // lies from the picture's; kick: pixels of scroll that bring the glimpse in whole; fade: seconds
+  // it takes to go once the scroll stops.
+  const GLIMPSE = { at: 0.5, speed: 1, depth: 0.16, veil: 0.5, ink: 0.3, kick: 80, fade: 0.9 };
+  const HEX_DIGITS = "0123456789abcdef";
+  const cellHash = (a, b) => {
+    let x = Math.imul(a, 374761393) ^ Math.imul(b, 668265263);
+    x = Math.imul(x ^ (x >>> 13), 1274126177);
+    return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
+  };
+  // The picture's colour under each cell of the grid G, as RGBA bytes a cell, or null when it can't
+  // be read (an image from another server). The picture is drawn once into a canvas of one pixel a
+  // cell; an inline SVG as an image, with its scene colours written in, as the page's CSS doesn't
+  // reach into an image.
+  const samplePicture = (el, G, moving) => new Promise((done) => {
+    const pic = el.querySelector("svg, img");
+    const read = (src, x, y, w, h) => {
+      try {
+        const c = document.createElement("canvas");
+        c.width = G.cols; c.height = G.rows;
+        const g = c.getContext("2d", { willReadFrequently: true });
+        g.imageSmoothingQuality = "high";
+        g.scale(1 / G.cw, 1 / G.ch);
+        g.drawImage(src, x, y, w, h);
+        done(g.getImageData(0, 0, G.cols, G.rows).data);
+      } catch (err) { done(null); }
+    };
+    if (!pic) { done(null); return; }
+    if (pic.tagName.toLowerCase() === "img") {
+      const go = () => {
+        const nw = pic.naturalWidth, nh = pic.naturalHeight, k = Math.max(G.w / nw, G.h / nh);
+        if (nw && nh) read(pic, (G.w - nw * k) / 2, (G.h - nh * k) / 2, nw * k, nh * k); else done(null);
+      };
+      if (pic.complete) go();
+      else { pic.addEventListener("load", go, { once: true }); pic.addEventListener("error", () => done(null), { once: true }); }
+      return;
+    }
+    const copy = pic.cloneNode(true), from = pic.querySelectorAll("[class]"), to = copy.querySelectorAll("[class]"), seen = new Map();
+    from.forEach((n, i) => {
+      const k = n.getAttribute("class");
+      if (!seen.has(k)) { const s = getComputedStyle(n); seen.set(k, [s.fill, s.opacity]); }
+      to[i].setAttribute("fill", seen.get(k)[0]);
+      to[i].setAttribute("opacity", seen.get(k)[1]);
+    });
+    if (moving) copy.querySelectorAll(moving).forEach((n) => n.remove());
+    copy.setAttribute("width", G.w);
+    copy.setAttribute("height", G.h);
+    const img = new Image();
+    img.onload = () => read(img, 0, 0, G.w, G.h);
+    img.onerror = () => done(null);
+    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(copy));
+  });
+  // Each cell's two colours: the picture's, flat (over the stratum where the picture is clear), and
+  // its character's, that colour nudged toward the ink, or toward snow where the colour is dark.
+  const glimpseColours = (G, px, pal) => {
+    const n = G.cols * G.rows, flat = new Array(n), ink = new Array(n), memo = new Map();
+    const under = channels(pal.surface) || [255, 255, 255];
+    for (let i = 0; i < n; i++) {
+      const a = px ? px[i * 4 + 3] / 255 : 0;
+      const rgb = under.map((v, j) => Math.round(px ? px[i * 4 + j] * a + v * (1 - a) : v));
+      const hex = "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("");
+      if (!memo.has(hex)) {
+        const lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
+        memo.set(hex, WLV.mix(hex, lum > 0.45 ? pal.ink : pal.snow, GLIMPSE.ink));
+      }
+      flat[i] = hex;
+      ink[i] = memo.get(hex);
+    }
+    return { flat, ink };
+  };
+  const glimpsed = new WeakSet();
+  WLV.glimpse = (el, opts) => {
+    if (glimpsed.has(el)) return;
+    glimpsed.add(el);
+    const o = opts || {}, fam = WLV.css("--font-mono", el) || "monospace";
+    const cv = WLV.canvas(el), g = cv.ctx;
+    // Inline, so it lies over the picture whatever the box's own rules.
+    Object.assign(cv.cv.style, { position: "absolute", inset: "0", display: "block", pointerEvents: "none" });
+    // G: the grid at the picture's size, with each cell's colours once they are read; top and vh:
+    // where the picture is on the screen, read when the page scrolls (layout is clean then, so the
+    // frames never ask for it); moved: pixels scrolled since the last frame; s: the glimpse's
+    // strength, 0 to 1.
+    let G = null, sized = false, near = false, top = 0, vh = 0, moved = 0, s = 0, drawn = false;
+    const layout = () => {
+      sized = true;
+      const { w, h } = cv.resize();
+      if (G && G.w === w && G.h === h) return;
+      const fs = w < 600 ? 10 : 11, ch = fs * 1.18, cw = fs * 0.6, cols = Math.ceil(w / cw), rows = Math.ceil(h / ch);
+      const glyph = new Uint8Array(cols * rows);
+      for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) glyph[r * cols + c] = Math.floor(cellHash(c, r) * 16);
+      const lay = (G = { w, h, fs, ch, cw, cols, rows, glyph, slope: WLV.slantSlope(), half: Math.max(3 * ch, GLIMPSE.depth * h), flat: null, ink: null });
+      samplePicture(el, lay, o.moving).then((px) => { if (G === lay) Object.assign(lay, glimpseColours(lay, px, WLV.palette(el))); });
+    };
+    new ResizeObserver(() => { sized = false; }).observe(el);
+    // Read the colours ahead, while the page is idle, rather than on the frame that first needs them.
+    if (window.requestIdleCallback) requestIdleCallback(() => { if (!sized && !WLV.reduced()) layout(); }, { timeout: 1000 });
+    const clear = () => { if (drawn) { g.clearRect(0, 0, cv.cv.width, cv.cv.height); drawn = false; } };
+    const draw = (t, dt) => {
+      if (WLV.reduced()) { s = moved = 0; clear(); return false; }
+      if (!sized) layout();
+      s = Math.max(0, Math.min(1, s + Math.min(0.25, moved / GLIMPSE.kick) - (dt || 0) / GLIMPSE.fade));
+      moved = 0;
+      if (!s) { clear(); return false; }
+      if (!G.ink) return true; // its colours are still being read
+      // The window's middle: the line y + slope · x = c across the picture, at `at` of the screen's
+      // height where it crosses the picture's centre, plus the picture's drift. Copies of it lie one
+      // picture's span apart, so one at a time crosses the picture and the next comes in as it leaves.
+      const { w, h, ch, cw, cols, slope, half } = G, span = h + slope * w + 2 * half;
+      const c0 = (GLIMPSE.at * vh - top) * GLIMPSE.speed + (slope * w) / 2 + (o.drift ? o.drift(w, h) : 0);
+      const c = (((c0 + half) % span) + span) % span - half;
+      const dpr = cv.cv.width / w, px = (v) => Math.round(v * dpr) / dpr;
+      g.clearRect(0, 0, w, h);
+      g.font = `${G.fs}px ${fam}`;
+      g.textAlign = "center";
+      g.textBaseline = "middle";
+      for (let r = 0; r < G.rows; r++) {
+        const y = (r + 0.5) * ch, y0 = px(r * ch), y1 = px((r + 1) * ch);
+        // The row's cells inside the window: |y + slope · x - c| < half.
+        let k0 = 0, k1 = cols - 1;
+        if (slope > 1e-3) {
+          k0 = Math.max(0, Math.floor((c - half - y) / slope / cw - 0.5));
+          k1 = Math.min(cols - 1, Math.ceil((c + half - y) / slope / cw - 0.5));
+        }
+        for (let k = k0; k <= k1; k++) {
+          const x = (k + 0.5) * cw, d = (y + slope * x - c) / half;
+          if (d <= -1 || d >= 1) continue;
+          // A soft window: full at its middle, nothing at its edges.
+          const q = Math.cos((d * Math.PI) / 2), a = s * q * q, i = r * cols + k;
+          if (a < 0.02) continue;
+          const x0 = px(k * cw);
+          g.globalAlpha = a * GLIMPSE.veil;
+          g.fillStyle = G.flat[i];
+          g.fillRect(x0, y0, px((k + 1) * cw) - x0, y1 - y0);
+          g.globalAlpha = a;
+          g.fillStyle = G.ink[i];
+          g.fillText(HEX_DIGITS[G.glyph[i]], x, y);
+        }
+      }
+      g.globalAlpha = 1;
+      drawn = true;
+      return true;
+    };
+    const loop = WLV.loop(el, draw);
+    new IntersectionObserver((entries) => {
+      const e = entries[entries.length - 1];
+      near = e.isIntersecting;
+      top = e.boundingClientRect.top;
+      vh = e.rootBounds ? e.rootBounds.height : innerHeight;
+    }).observe(el);
+    document.addEventListener("scroll", () => {
+      if (!near || WLV.reduced()) return;
+      const now = el.getBoundingClientRect().top;
+      moved += Math.abs(now - top);
+      top = now;
+      vh = innerHeight;
+      loop.wake();
+    }, { capture: true, passive: true });
+  };
+
   // Mobile site header menu (.site-header in components.css): adds .has-menu and a scrim backdrop,
   // toggles .is-open and ARIA state without setting inline styles, and closes on backdrop tap,
   // Escape, link click, or widening past 60em. Safe to call again: dataset.menuReady guards it.
@@ -298,8 +477,9 @@
 
   // Mounts each [data-v] visual under root once, when it comes within 300px of the screen (an
   // eager one at once), and marks it aria-hidden: these visuals are decoration. An ID with no
-  // registered visual gets data-missing, so a missing script never blanks the page. Also pauses
-  // loading bands off screen and wires mobile site header menus and docs drawers. Safe to call
+  // registered visual gets data-missing, so a missing script never blanks the page. A picture with
+  // data-glimpse gets the glimpse (WLV.glimpse) at the same distance, after its visual mounts. Also
+  // pauses loading bands off screen and wires mobile site header menus and docs drawers. Safe to call
   // again after new content arrives: nothing mounts twice.
   WLV.mountAll = (root) => {
     const scope = root || document;
@@ -309,14 +489,17 @@
       const id = el.dataset.v, mount = registry[id];
       if (!mount) { el.dataset.missing = "true"; return; }
       el.dataset.mounted = "true";
-      try { mount(el, { variant: el.dataset.variant || "", palette: WLV.palette(el) }); }
+      try {
+        mount(el, { variant: el.dataset.variant || "", palette: WLV.palette(el) });
+        if (el.hasAttribute("data-glimpse")) WLV.glimpse(el);
+      }
       catch (err) { el.dataset.failed = "true"; console.error(id, err); }
     };
     const io = new IntersectionObserver((entries) => {
       for (const e of entries) {
         if (!e.isIntersecting) continue;
         io.unobserve(e.target);
-        mountOne(e.target);
+        if (e.target.dataset.v) mountOne(e.target); else WLV.glimpse(e.target);
       }
     }, { rootMargin: "300px 0px" });
     scope.querySelectorAll("[data-v]").forEach((el) => {
@@ -325,6 +508,11 @@
       el.setAttribute("aria-hidden", "true");
       const mount = registry[el.dataset.v];
       if (mount && mount.eager) mountOne(el); else io.observe(el);
+    });
+    scope.querySelectorAll("[data-glimpse]:not([data-v])").forEach((el) => {
+      if (el.dataset.mounting) return;
+      el.dataset.mounting = "true";
+      io.observe(el);
     });
     scope.querySelectorAll(".bands--loading").forEach((el) => {
       if (el.dataset.paused) return;

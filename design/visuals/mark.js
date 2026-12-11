@@ -1,8 +1,8 @@
 // V-15: the # mark assembled from characters. The characters start in a large circle around the
 // mark's box, clipped to the section the mark stands in (the nearest [data-v-area]), and drift into
-// the mark from the first frame in 3.8 s, the amber cell landing last; characters near a moving
-// pointer are stirred: they turn to hex and light up in amber (--state-amber, as on the mountain),
-// then settle back. The finished mark fills its box. In flight they are drawn on a canvas laid over
+// the mark from the first frame in 3.8 s, the amber cell landing last and warming from the flying
+// blue to amber just before it lands; characters near a moving pointer are stirred: they turn to hex
+// and light up in amber (--state-amber, as on the mountain), then settle back. The finished mark fills its box. In flight they are drawn on a canvas laid over
 // the whole area, behind its text; once the mark is whole that canvas is removed and the mark stays
 // on its own canvas in the box. Then its cell of light stays alive: a few of its characters at a
 // time show hex, and 3 s later, then every 6 to 12 s, a drop lands on it and sends one to three
@@ -29,8 +29,10 @@
 
   WLV.register("V-15", (el) => {
     // Every character sets off on the first frame and drifts into place in FLY to FLY + SPREAD
-    // seconds; the amber cell takes longest and lands last, at ARRIVE.
-    const FLY = 2.2, SPREAD = 1.1, ARRIVE = 3.8;
+    // seconds; the amber cell takes longest and lands last, at ARRIVE. Over the last WARM share of
+    // its flight (the last 1.1 s, while it covers the last tenth of its way), each character of the
+    // amber cell turns from the flying ink to amber in WARM_STEPS steps, on a soft ease.
+    const FLY = 2.2, SPREAD = 1.1, ARRIVE = 3.8, WARM = 0.3, WARM_STEPS = 16;
     // Once whole, a drop lands on the amber cell FIRST seconds later, then APART[0] to APART[1]
     // seconds apart (the first drop is a chosen exception to the 6 s loop rule: see README). A drop
     // sends one to three waves, GAP[0] to GAP[1] seconds apart: at least GAP[0], so the next wave can stir a
@@ -132,8 +134,11 @@
       const steps = Array.from({ length: NC }, (_, k) => k <= LEVELS
         ? WLV.mix(pal.heading, pal.amber, k / LEVELS) : WLV.mix(pal.amber, pal.surface, (PALE * (k - LEVELS)) / LEVELS));
       for (const c of cells) c.fade = LEVELS + Math.round(LEVELS * (c.d / far) ** 2);
+      // flying: the ink of a character in flight; warm: the steps from it to amber for the cell of light.
+      const flying = WLV.mix(pal.heading, pal.surface, 0.55);
+      const warm = Array.from({ length: WARM_STEPS + 1 }, (_, k) => WLV.mix(flying, pal.amber, k / WARM_STEPS));
       return { key: [b.w, b.h, box.cv.width, a.w, a.h, a.x, a.y].join(), fs, cw, ch, cells, far, end, steps,
-        lights: cells.filter((c) => c.amber), full: true, stirred: false, flying: WLV.mix(pal.heading, pal.surface, 0.55) };
+        lights: cells.filter((c) => c.amber), full: true, stirred: false, flying, warm };
     };
 
     // Eager: the first frame is drawn now and the next one requested, before the area is known
@@ -211,7 +216,10 @@
           // A soft ease out: moving from the first frame, slowing as it lands.
           const p = clamp01(t / c.fly), e = Math.sin((Math.PI / 2) * p);
           c.x = c.sx + (c.tx - c.sx) * e; c.y = c.sy + (c.ty - c.sy) * e;
-          f.fillStyle = p < 1 ? L.flying : c.amber ? pal.amber : pal.heading;
+          if (c.amber) {
+            const u = clamp01((p - 1 + WARM) / WARM);
+            f.fillStyle = L.warm[Math.round(u * u * (3 - 2 * u) * WARM_STEPS)];
+          } else f.fillStyle = p < 1 ? L.flying : pal.heading;
           f.fillText(c.heat > 0.2 ? HEX[hexOf(c, t)] : c.glyph, c.x + dx, c.y + dy);
         }
         return true;

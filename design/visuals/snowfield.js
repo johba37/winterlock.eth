@@ -1,7 +1,8 @@
 // V-31: a snowfield in alpenglow duotone, the code-drawn stand-in for a full-bleed photograph.
 // Two inks, dusk pink for lit snow and sky blue for shadow, and their overprint: a range with its
 // sunward faces lit, and a snowfield with lee shadows behind each drift, wider toward the viewer.
-// A still drawing, seeded, the same on every load. Decoration only: aria-hidden.
+// A still drawing, seeded, the same on every load. While the page scrolls past it, the glimpse
+// (kit.js) shows the hashes behind it. Decoration only: aria-hidden.
 // A plain script: load kit.js first. Mount: <div class="breaker" data-v="V-31"></div>.
 (function () {
   "use strict";
@@ -89,8 +90,10 @@
     return svg(W, H, b);
   };
 
-  // Still: nothing moves, so there is nothing to pause off screen or to stop under reduced motion.
+  // The drawing is still. The glimpse behind it (kit.js) pauses off screen and is off with reduced
+  // motion by itself.
   WLV.register("V-31", (el) => {
     el.innerHTML = drawSnowfield();
+    WLV.glimpse(el);
   });
 })();
