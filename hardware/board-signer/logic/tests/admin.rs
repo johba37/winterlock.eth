@@ -114,11 +114,15 @@ fn it_signs_the_phones_answer_and_one_operation_per_number() {
     let device = [0x11; 32];
     let req = set(owner, 1, 1, device);
 
-    // the pages: owner and number, the slot's check code, then the confirmation
+    // the pages: owner and number, that the slot must be empty now, the slot's check code, then the
+    // confirmation
     request(&mut b, ty::ADMIN_SIGN, 2, &admin_payload(&req));
     assert_eq!(title(&b), "Admin operation");
     assert!(text(&b).contains(&eight_eight(&owner)), "{:?}", text(&b));
     assert!(text(&b).contains(&"Operation no. 1".to_string()));
+    b.button(Right);
+    assert_eq!(title(&b), "Slot 1: empty now");
+    assert_eq!(text(&b)[1..4], ["Slot 1 must be empty.", "If not, nothing", "changes."]);
     b.button(Right);
     assert_eq!(title(&b), "Slot 1: new key");
     let code = phrase::check_code_text(&owner, 1, &device);
@@ -217,18 +221,50 @@ fn the_pages_of_each_operation() {
         titles
     };
     let empty = admin::Request { owner, number: 1, ask: Ask::Op(Op::Set { slot: 2, was: KeyRef::NONE, key: KeyRef::NONE }) };
-    assert_eq!(pages(&mut b, 2, &empty), ["Admin operation", "Slot 2: empty", "Sign it?"]);
+    assert_eq!(pages(&mut b, 2, &empty), ["Admin operation", "Slot 2: empty now", "Slot 2: empty", "Sign it?"]);
     let other = admin::Request { owner, number: 1, ask: Ask::Op(Op::Update { key: KeyRef::f([4; 32]), reset: true }) };
     assert_eq!(pages(&mut b, 3, &other), ["Admin operation", "New admin key", "Slots emptied", "Sign it?"]);
     let same = admin::Request { owner, number: 1, ask: Ask::Op(Op::Update { key: KeyRef::f(key.public_key()), reset: true }) };
     assert_eq!(pages(&mut b, 4, &same), ["Admin operation", "Admin key stays", "Slots emptied", "Sign it?"]);
     let odd = admin::Request { owner, number: 1, ask: Ask::Op(Op::Set { slot: 3, was: KeyRef::NONE, key: KeyRef { verifier: [7; 20], key: [8; 32] } }) };
-    assert_eq!(pages(&mut b, 5, &odd), ["Admin operation", "Slot 3: new key", "Key's verifier", "Sign it?"]);
+    assert_eq!(pages(&mut b, 5, &odd), ["Admin operation", "Slot 3: empty now", "Slot 3: new key", "Key's verifier", "Sign it?"]);
+    // AdminOwner's second version: the key the slot holds now, which the operation replaces or removes
+    let (gone, new) = (KeyRef::f([9; 32]), KeyRef::f([8; 32]));
+    let replace = admin::Request { owner, number: 1, ask: Ask::Op(Op::Set { slot: 1, was: gone, key: new }) };
+    assert_eq!(pages(&mut b, 7, &replace), ["Admin operation", "Slot 1: REPLACES", "Slot 1: new key", "Sign it?"]);
+    let remove = admin::Request { owner, number: 1, ask: Ask::Op(Op::Set { slot: 1, was: gone, key: KeyRef::NONE }) };
+    assert_eq!(pages(&mut b, 8, &remove), ["Admin operation", "Slot 1: REMOVES", "Slot 1: empty", "Sign it?"]);
+    let odd_gone = KeyRef { verifier: [7; 20], key: [6; 32] };
+    let odd_replace = admin::Request { owner, number: 1, ask: Ask::Op(Op::Set { slot: 2, was: odd_gone, key: new }) };
+    assert_eq!(pages(&mut b, 9, &odd_replace), ["Admin operation", "Slot 2: REPLACES", "Old key verifier", "Slot 2: new key", "Sign it?"]);
     assert!(b.store.admin_ops().is_empty());
     // an update to another key: the admin key's signature only, as the phone's
     let r = admin_sign(&mut b, 6, &other).unwrap();
     assert_eq!(r.new_key_signature, None);
     assert_eq!(r.to_cbor(), admin::sign(&key, &other, None).unwrap().to_cbor());
+}
+
+#[test]
+fn a_slot_operation_shows_the_key_it_replaces_by_its_check_code() {
+    let (mut b, _, key) = admin_board(ledger());
+    let owner = b.store.identity().unwrap().owner;
+    let (gone, new) = ([9u8; 32], [8u8; 32]);
+    let req = admin::Request { owner, number: 1, ask: Ask::Op(Op::Set { slot: 2, was: KeyRef::f(gone), key: KeyRef::f(new) }) };
+    request(&mut b, ty::ADMIN_SIGN, 2, &admin_payload(&req));
+    b.button(Right);
+    assert_eq!(title(&b), "Slot 2: REPLACES");
+    let shown = text(&b)[1..].join(" ");
+    assert!(shown.starts_with("Replaces the key with check code: "), "{shown:?}");
+    assert!(shown.contains(&phrase::check_code_text(&owner, 2, &gone)), "{shown:?}");
+    b.button(Right);
+    assert_eq!(title(&b), "Slot 2: new key");
+    assert!(text(&b)[2..].join(" ").contains(&phrase::check_code_text(&owner, 2, &new)));
+    b.button(Right);
+    assert_eq!(title(&b), "Sign it?");
+    b.button(Both);
+    // the answer carries the operation as asked, the key it replaces included: the phone's bytes
+    let f = answer(&b, 2).expect("signed").clone();
+    assert_eq!(parse_admin_signed(&f.payload).to_cbor(), admin::sign(&key, &req, None).unwrap().to_cbor());
 }
 
 #[test]
@@ -434,7 +470,9 @@ fn the_admin_vectors_are_the_cores() {
     let key = admin::admin_key(&seed).unwrap();
     let info = admin::admin_key_info(&key).unwrap();
     let h = winterlock_core::hex::encode;
-    let reqs: Vec<admin::Request> = vec![set(info.owner, 1, 1, [0x11; 32]), set(info.owner, 1, 1, [0x22; 32]), set(info.owner, 2, 2, [0x33; 32])];
+    // the last: number 3 replaces slot 1's key 0x11.. (AdminOwner's second version names the key it expects)
+    let replace = admin::Request { owner: info.owner, number: 3, ask: Ask::Op(Op::Set { slot: 1, was: KeyRef::f([0x11; 32]), key: KeyRef::f([0x44; 32]) }) };
+    let reqs: Vec<admin::Request> = vec![set(info.owner, 1, 1, [0x11; 32]), set(info.owner, 1, 1, [0x22; 32]), set(info.owner, 2, 2, [0x33; 32]), replace];
     let v = json!({
         "note": "from hardware/board-signer/logic/tests/admin.rs (the core's admin module); UPDATE_VECTORS=1 rewrites it",
         "words": words,

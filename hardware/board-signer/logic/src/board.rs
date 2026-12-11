@@ -1218,20 +1218,23 @@ pub fn eight_eight(b: &[u8]) -> String {
     format!("{}..{}", &s[..10], &s[s.len() - 8..])
 }
 
-/// An admin operation's pages: the owner and the number, what the operation does, the key's
-/// verifier if it isn't LeanSphincsFVerifier, then the confirmation.
+/// An admin operation's pages: the owner and the number, what the operation does (for a slot: what
+/// the slot must hold now, then what it holds after), the key's verifier if it isn't
+/// LeanSphincsFVerifier, then the confirmation.
 fn admin_pages(owner_addr: &[u8; 20], number: u64, op: &admin::Op, own_key: &[u8; 32]) -> Vec<Screen> {
     let s = |t: &str, l: &[&str], a: &str, b: &str| Screen::lines(t, l, a, b);
     let mut out = Vec::new();
     let n = format!("Operation no. {number}");
     out.push(s("Admin operation", &[&n, "for the owner", &eight_eight(owner_addr), "Same as the app?"], "< reject", "next >"));
     let key = match op {
-        admin::Op::Set { slot, key, .. } if key.is_none() => {
+        admin::Op::Set { slot, was, key } if key.is_none() => {
+            out.extend(was_pages(owner_addr, *slot, was, "Removes"));
             let l1 = format!("Slot {slot} is emptied:");
             out.push(s(&format!("Slot {slot}: empty"), &[&l1, "its key no longer", "signs for the", "owner."], "< back", "next >"));
             None
         }
-        admin::Op::Set { slot, key, .. } => {
+        admin::Op::Set { slot, was, key } => {
+            out.extend(was_pages(owner_addr, *slot, was, "Replaces"));
             let mut l = alloc::vec!["Check code:".to_string()];
             l.extend(wrap(&phrase::check_code_text(owner_addr, *slot, &key.key), ui::COLS));
             out.push(Screen { body: Body::Lines(l), ..s(&format!("Slot {slot}: new key"), &[], "< back", "next >") });
@@ -1253,6 +1256,26 @@ fn admin_pages(owner_addr: &[u8; 20], number: u64, op: &admin::Op, own_key: &[u8
     }
     out.push(s("Sign it?", &["The admin key signs", &n, "for this owner, on", "every chain."], "< back", "hold both: sign"));
     numbered(out)
+}
+
+/// What a slot operation expects the slot to hold now (AdminOwner's second version): empty, or the key
+/// it replaces or removes, by its check code. When the slot holds anything else on the chain, the
+/// operation uses up its number and changes nothing. A key under another verifier than
+/// LeanSphincsFVerifier gets its verifier's page too.
+fn was_pages(owner_addr: &[u8; 20], slot: u8, was: &admin::KeyRef, verb: &str) -> Vec<Screen> {
+    let s = |t: &str, l: &[&str]| Screen::lines(t, l, "< back", "next >");
+    if was.is_none() {
+        let l = wrap(&format!("Slot {slot} must be empty. If not, nothing changes."), ui::COLS);
+        return alloc::vec![Screen { body: Body::Lines(l), ..s(&format!("Slot {slot}: empty now"), &[]) }];
+    }
+    let mut l = wrap(&format!("{verb} the key with check code:"), ui::COLS);
+    l.extend(wrap(&phrase::check_code_text(owner_addr, slot, &was.key), ui::COLS));
+    let mut out = alloc::vec![Screen { body: Body::Lines(l), ..s(&format!("Slot {slot}: {}", verb.to_uppercase()), &[]) }];
+    if was.verifier != admin::VERIFIER_F {
+        let a = address_lines(&was.verifier);
+        out.push(s("Old key verifier", &["Not the usual one:", &a[0], &a[1], &a[2]]));
+    }
+    out
 }
 
 /// What an update does to the owner's slots: with `reset`, every device key stops signing.
