@@ -22,3 +22,6 @@ import Owner
 #print axioms Owner.enrolledBySlot_reachable
 #print axioms Owner.tx_counts_enrolled
 #print axioms Owner.Steps.env
+#print axioms Owner.run_ops
+#print axioms Owner.steps_ops
+#print axioms Owner.applyAll_slot

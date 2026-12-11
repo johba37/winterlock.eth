@@ -15,9 +15,8 @@ leanSphincs-f specification (when the key names the key verifier at `lsf`), or t
 `signedMessages` for it with a word that is not zero. For a transaction it needs the model's history: the owner's
 state, as read from its storage, is one the model reaches from a first admin key.
 
-The join ends at the slot's key. That only the admin key puts a key in a slot is the model's
-(`Owner.keys_change_only_by_admin`); no theorem here joins the admin key's signatures to the key verifier's
-specification.
+`tx_valid` ends at the slot's key. `Joint/Admin.lean` (`admin_valid`, `keys_valid`) follows the slot's key, and the
+admin key, back to the first admin key under the key verifier's specification.
 
 What both still assume: the code at the two verifier addresses is the proved bytes, neither address is a precompile,
 and the fork is one all three proofs cover (Prague, Osaka, BPO1, BPO2).
