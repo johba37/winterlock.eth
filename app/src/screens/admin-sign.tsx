@@ -7,7 +7,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { getAddress, hexToBytes } from 'viem'
 import { useApp } from '../app'
-import { numberUsed } from '../board/client'
+import { SLOT_EXPECT_LEVEL, numberUsed } from '../board/client'
 import { link } from '../board/link'
 import { memberSession } from '../core/client'
 import { type AnswerCall, type AnswerRead, AnswerReader, answers, boardAnswer, earlierOps, opWords, readAnswer, requestCbor, requestText } from '../lib/admin'
@@ -192,6 +192,12 @@ export function SignOperation(props: SignOperationProps) {
   async function signOnBoard() {
     await board.run(async (step, signal) => {
       step(props.boardCheck)
+      // a slot's operation of this version: a board below level 5 can't read its request
+      if (op.op.kind === 'set' || op.op.kind === 'empty') {
+        const st = await link.need().status()
+        if (st.protocol < SLOT_EXPECT_LEVEL)
+          throw new Error(`This board runs firmware ${st.version}, which can’t sign the slot operations this version asks for. Update it to firmware 0.4.0 or later at winterlock.eth.limo/board/, then connect it again.`)
+      }
       // the board's refusals come as it says them (BoardError)
       let cbor: Uint8Array
       try {

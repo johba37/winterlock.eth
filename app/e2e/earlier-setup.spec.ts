@@ -5,6 +5,8 @@
 
 import { type Page, expect, test } from '@playwright/test'
 import { shot } from './local'
+// the admin device record's keys (lib/db.ts ADMIN_KEYS)
+const ADMIN_KEYS = 'erc-8499/winterlock.eth/admin-owner-1'
 
 const t = (page: Page, id: string) => page.getByTestId(id)
 const OWNER = '0x1111111111111111111111111111111111111111'
@@ -87,3 +89,37 @@ for (const [kind, rec] of Object.entries(EARLIER)) {
     await expect(t(page, 'welcome')).toBeVisible()
   })
 }
+
+// A browser set up with 0.2 for an owner of AdminOwner's first version: its address doesn't follow
+// from its first admin key under the second version's code. The home says so, and the admin screens
+// show that in place of their forms. Nothing is read from a chain for it.
+test('an owner of the first version (set up with 0.2): the home says this version doesn’t handle it, and the admin screens show that in place of their forms', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 430, height: 690 })
+  await page.goto(`${baseURL}/#/`)
+  await expect(t(page, 'welcome')).toBeVisible()
+  await putDevice(page, {
+    id: 'this',
+    kind: 'admin',
+    keys: ADMIN_KEYS,
+    owner: OWNER,
+    firstAdmin: { verifier: '0x065259C4799A415065184B1e4d622517859A2adf', key: `0x${'42'.repeat(32)}` },
+    adminDevice: 'board',
+    txDevice: 'browser',
+    seed: `0x${'22'.repeat(32)}`,
+    publicKey: `0x${'33'.repeat(32)}`,
+    keptLeaves: '0x',
+    slot: 1,
+    setting: 1,
+    createdAt: 0,
+  })
+  await page.reload()
+  await expect(t(page, 'first-version-owner')).toContainText('An owner from an earlier version', { timeout: 30_000 })
+  await expect(t(page, 'first-version-owner')).toContainText('set Winterlock up again with new words in a new browser profile')
+  await snap(page, 'first-version-owner')
+  for (const route of ['slot/2', 'admin-key/move', 'join']) {
+    await page.goto(`${baseURL}/#/${route}`)
+    await expect(t(page, 'first-version-owner-screen')).toBeVisible()
+    await expect(t(page, 'first-version-owner')).toBeVisible()
+  }
+})
+

@@ -92,6 +92,9 @@ const ADMIN_ROLE = 1
 export const ADMIN_LEVEL = 2
 /** The first STATUS level with ADMIN_NEW_KEY and the adopted owner in STATUS. */
 export const NEW_KEY_LEVEL = 4
+/** The first STATUS level whose slot operations name the key they expect (AdminOwner's second
+ * version, firmware 0.4.0): a board below it can't read the slot requests this version makes. */
+export const SLOT_EXPECT_LEVEL = 5
 
 export interface BoardStatus {
   /** the level: 1 up to firmware 0.1.8, 2 for 0.2.0 (the admin device's messages), 3 since (admin
