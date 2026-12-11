@@ -15,8 +15,9 @@
 //                                 service, and the answer is its SafeTx hash, as Safe's own app answers
 //   personal_sign,                a SafeMessage of the message's EIP-191 or EIP-712 hash, signed by
 //   eth_signTypedData_v4          this browser's key in its slot, for a 1-of-1 Safe on the chain:
-//                                 the Safe must accept it (EIP-1271) before it is given out
-//   reads                         passed to the member's RPC as they are, for any site
+//                                 the Safe must accept it (EIP-1271) before it is given out. Some are
+//                                 refused, and 32 bytes are held to sign (lib/message-guards.ts)
+//   reads                        passed to the member's RPC as they are, for any site
 //   anything else                 lib/dapp.ts's plan, or 4200
 //
 // A request counts only from a tab's top frame, and its site is the browser's own word for that
@@ -34,6 +35,7 @@ import { CODE, READ_METHODS, RpcFail, plan, printable } from './dapp'
 import { ext, inPanel } from './extension'
 import type { Env } from './flows'
 import { Refused } from './keylog'
+import { type MessageCheck, messageCheck } from './message-guards'
 import { rpcUrlFor } from './chain'
 import { safeUrl } from './chains'
 import type { Call } from './safe'
@@ -174,7 +176,7 @@ export function typedMessage(ps: unknown[], safe: Address, chain: number): { has
 
 // --- what the member approves ---
 
-export type Want = { kind: 'connect' } | { kind: 'tx'; call: Call } | { kind: 'message'; method: 'personal_sign' | 'eth_signTypedData_v4'; hash: Hex; view: MessageView }
+export type Want = { kind: 'connect' } | { kind: 'tx'; call: Call } | { kind: 'message'; method: 'personal_sign' | 'eth_signTypedData_v4'; hash: Hex; view: MessageView; check?: MessageCheck }
 
 /** A dapp that came through WalletConnect: its name and URL as it describes itself. */
 export interface Via {
@@ -381,8 +383,8 @@ export async function answerSite(env: Env, from: From, site: Site, method: strin
   if (method === 'eth_accounts' || method === 'eth_requestAccounts') return [site.safe]
   if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') return switchChain(ps, site.chain)
   if (READS.has(method)) return rpc(env.db, site.chain, method, ps)
-  if (method === 'personal_sign') return enqueue(from, site, { kind: 'message', method, ...personalMessage(ps, site.safe) })
-  if (method === 'eth_signTypedData_v4') return enqueue(from, site, { kind: 'message', method, ...typedMessage(ps, site.safe, site.chain) })
+  if (method === 'personal_sign') return enqueue(from, site, { kind: 'message', method, ...personalMessage(ps, site.safe), check: await messageCheck(env.db, site, method, ps) })
+  if (method === 'eth_signTypedData_v4') return enqueue(from, site, { kind: 'message', method, ...typedMessage(ps, site.safe, site.chain), check: await messageCheck(env.db, site, method, ps) })
   if (OLD_MESSAGES.has(method)) throw new RpcFail(CODE.unsupported, `${method} isn’t supported: use personal_sign or eth_signTypedData_v4`)
   if (method === 'wallet_sendCalls' || method === 'wallet_getCallsStatus' || method === 'wallet_getCapabilities') {
     throw new RpcFail(CODE.unsupported, `${method} isn’t supported yet: use eth_sendTransaction`)
