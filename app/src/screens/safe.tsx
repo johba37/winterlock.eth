@@ -31,6 +31,8 @@ import { AddressBookOptions, HoldGate, RecipientNotes } from './recipients'
 import { type RecipientCheck, checkRecipient, recordRecipient, refuseTokenToItself } from '../lib/recipients'
 import { ListWarning, useListHits } from './warning-lists'
 import { type Hit, listHits, targetsOf } from '../lib/warning-lists'
+import { SelfCall } from './safe-undo'
+import { removesGuard } from '../lib/safe-undo'
 
 export function useTokens(chain: number) {
   const app = useApp()
@@ -133,12 +135,7 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
       </div>
     )
   }
-  if (d.kind === 'self')
-    return (
-      <p data-testid="tx-summary">
-        <span class="tag red">Safe settings</span> The Safe calls itself: <code>{d.what}</code>
-      </p>
-    )
+  if (d.kind === 'self') return <SelfCall d={d} />
   return (
     <div data-testid="tx-summary">
       <p>
@@ -273,7 +270,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
             .
           </p>
         )}
-        {aview && !aview.toCreate && <SafeSettingsCheck key={k} chain={props.chain} safe={props.safe} />}
+        {aview && !aview.toCreate && <SafeSettingsCheck key={k} chain={props.chain} safe={props.safe} undo={!!aview.tree && !aview.problem} />}
         {loadError && <p class="error">{loadError}</p>}
       </Panel>
       {aview?.toCreate && (
@@ -683,7 +680,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               ) : (
                 <div class="actions">
                   {!mineValid && hashOk && !refused && listed.hits !== null && (
-                    <HoldGate need={listed.hits.length > 0} label="Hold to confirm anyway" onDone={doConfirm} testid="hold-confirm">
+                    <HoldGate need={listed.hits.length > 0 || removesGuard(t, props.safe)} label={listed.hits.length > 0 ? 'Hold to confirm anyway' : 'Hold to confirm'} onDone={doConfirm} testid="hold-confirm">
                       <button type="button" data-testid="confirm" onClick={doConfirm}>
                         Confirm with this browser
                       </button>

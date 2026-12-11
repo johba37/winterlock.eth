@@ -1,6 +1,7 @@
 // What can take a Safe over, on its screens: a queued transaction that Winterlock doesn't sign, with
 // the reason (lib/takeover.ts), and a Safe's modules, guard and fallback handler where they aren't
-// the default (lib/safe-settings.ts). Both read the chain from this browser.
+// the default (lib/safe-settings.ts), each with its way back to the default on the Safe's screen
+// (screens/safe-undo.tsx). Both read the chain from this browser.
 
 import { useEffect, useState } from 'preact/hooks'
 import type { Address } from 'viem'
@@ -10,8 +11,10 @@ import { Refused } from '../lib/keylog'
 import { relayerTerms, relayerUrl } from '../lib/relayer'
 import type { SafeTx } from '../lib/safe'
 import { type SafeSettings, MODULES_PAGE, allDefault, defaultHandler, readSafeSettings } from '../lib/safe-settings'
+import type { UndoAsk } from '../lib/safe-undo'
 import { refuseTakeover } from '../lib/takeover'
 import { Panel } from '../ui'
+import { UndoButton, UndoPanel } from './safe-undo'
 
 /**
  * A transaction from the queue that Winterlock doesn't sign: the reason, in place of confirming it.
@@ -50,31 +53,42 @@ export function TakeoverCheck(props: { chain: number; safe: Address; tx: SafeTx;
   )
 }
 
-function SettingsLines(props: { s: SafeSettings }) {
+/** The settings that aren't the default; `onUndo`: a button beside each, to put it back. */
+function SettingsLines(props: { s: SafeSettings; onUndo?: (a: UndoAsk) => void }) {
   const s = props.s
   const handler = defaultHandler(s.fallbackHandler)
+  const undo = (a: UndoAsk) => props.onUndo && <UndoButton ask={a} onAsk={props.onUndo} />
   return (
     <ul class="warnings small">
       {s.modules.map((m) => (
-        <li key={m} data-testid="safe-module">
+        <li key={m} data-testid="safe-module" data-address={m}>
           Module <code>{m}</code>: it can make the Safe’s transactions without the owners’ signatures.
+          {undo({ kind: 'module', module: m })}
         </li>
       ))}
       {s.moreModules && <li>More modules than the first {MODULES_PAGE} listed here.</li>}
       {s.guard && (
         <li data-testid="safe-guard">
           Guard <code>{s.guard}</code>: the Safe asks it about each transaction of the owners, and it can stop any of them.
+          {undo({ kind: 'guard' })}
         </li>
       )}
       {s.moduleGuard && (
         <li data-testid="safe-module-guard">
           Module guard <code>{s.moduleGuard}</code>: the Safe asks it about each transaction a module makes, and it can stop any of them.
+          {undo({ kind: 'module-guard' })}
         </li>
       )}
-      {!s.fallbackHandler && <li data-testid="safe-handler">No fallback handler: the Safe answers no message checks (EIP-1271), so sites can’t check its signatures.</li>}
+      {!s.fallbackHandler && (
+        <li data-testid="safe-handler">
+          No fallback handler: the Safe answers no message checks (EIP-1271), so sites can’t check its signatures.
+          {undo({ kind: 'handler' })}
+        </li>
+      )}
       {s.fallbackHandler && !handler && (
         <li data-testid="safe-handler">
           Fallback handler <code>{s.fallbackHandler}</code>, not Safe’s CompatibilityFallbackHandler: it answers the calls the Safe doesn’t answer itself, message checks (EIP-1271) among them, so it decides what counts as signed by the Safe.
+          {undo({ kind: 'handler' })}
         </li>
       )}
     </ul>
@@ -84,12 +98,16 @@ function SettingsLines(props: { s: SafeSettings }) {
 /**
  * A Safe's modules, guard and fallback handler, read from the chain: one line when each is the
  * default, each one that isn't said plainly. `framed`: in a panel of its own (the join screen);
- * otherwise inside the Safe's panel. Nothing for a Safe that isn't on the chain yet.
+ * otherwise inside the Safe's panel. `undo`: a way back to the default beside each that isn't, for
+ * a member who can sign here (the Safe's screen). Nothing for a Safe that isn't on the chain yet.
  */
-export function SafeSettingsCheck(props: { chain: number; safe: Address; framed?: boolean }) {
+export function SafeSettingsCheck(props: { chain: number; safe: Address; framed?: boolean; undo?: boolean }) {
   const app = useApp()
   const [s, setS] = useState<SafeSettings | null | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
+  // the setting the member asked to put back, and the reads after it
+  const [asked, setAsked] = useState<UndoAsk | null>(null)
+  const [reads, setReads] = useState(0)
   useEffect(() => {
     let live = true
     ;(async () => {
@@ -103,7 +121,7 @@ export function SafeSettingsCheck(props: { chain: number; safe: Address; framed?
     return () => {
       live = false
     }
-  }, [props.chain, props.safe])
+  }, [props.chain, props.safe, reads])
   if (s === null || (s === undefined && !error)) return null
   const body = error ? (
     <p class="small muted" data-testid="safe-settings" data-state="unread">
@@ -118,8 +136,22 @@ export function SafeSettingsCheck(props: { chain: number; safe: Address; framed?
       <p class="small">
         <strong>Not the default.</strong> The default is no module, no guard, and Safe’s CompatibilityFallbackHandler. This Safe has:
       </p>
-      <SettingsLines s={s!} />
-      <p class="muted small">Winterlock signs no change to these, whether a site or dapp asks for it or it waits in the queue; that includes removing one.</p>
+      <SettingsLines s={s!} onUndo={props.undo && !asked ? setAsked : undefined} />
+      {asked && (
+        <UndoPanel
+          chain={props.chain}
+          safe={props.safe}
+          ask={asked}
+          onClose={() => {
+            setAsked(null)
+            setReads((n) => n + 1)
+          }}
+        />
+      )}
+      <p class="muted small" data-testid="undo-rule">
+        Winterlock signs only these changes to them, from the Safe’s screen or the queue: removing a module or a guard, and putting back Safe’s default fallback handler. It refuses
+        every other change, adding one included, and any change a site or dapp asks for.
+      </p>
     </div>
   )
   if (!props.framed) return body
