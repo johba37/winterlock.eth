@@ -3,10 +3,10 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>How it works · Winterlock</title>
-  <meta name="description" content="How Winterlock gives a Safe hash-based owners: what a signature reveals, how owners are swapped in place, who signs what, and what it costs. A research prototype, unaudited, on Sepolia only.">
+  <title>How it works: a wallet that signs with hash functions · Winterlock</title>
+  <meta name="description" content="How the Winterlock wallet works: its account is a Safe with hash-based owners, a new one or a Safe you already have. What a signature reveals, who signs what, and what it costs. A research prototype: audit under way, on Sepolia only.">
   <meta property="og:title" content="How Winterlock works">
-  <meta property="og:description" content="Same Safe, same address, same threshold: only the owners change, to owners whose signatures rest on hash functions alone.">
+  <meta property="og:description" content="A wallet whose account is a Safe with hash-based owners, signing with hash functions alone. Start a new one, or secure a Safe you already have.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../design/tokens.css">
   <link rel="stylesheet" href="../design/base.css">
@@ -522,8 +522,8 @@
     <section class="stratum stratum--snow stratum--flush stratum--grain" aria-labelledby="h-title">
       <div class="wrap stack">
         <p class="t-label">How it works</p>
-        <h1 id="h-title" class="t-display">Same Safe, new owners</h1>
-        <p class="t-lead">Winterlock gives a Safe owners whose signatures rest on hash functions alone. Same address, balances, and threshold—only the owners change.</p>
+        <h1 id="h-title" class="t-display">A wallet that signs with hash functions</h1>
+        <p class="t-lead">Your account is a Safe: start one in the extension, or secure one you already have.</p>
         <p class="t-small t-muted">Research prototype: audit under way — not audited yet, on Sepolia only.</p>
       </div>
     </section>
@@ -546,7 +546,7 @@
             <p class="how-text">It reuses that key forever, so if elliptic curves broke, anyone could derive its private key.</p>
           </div>
           <div class="stack stack--sm">
-            <h3>A Winterlock owner</h3>
+            <h3>A Winterlock wallet</h3>
             <p><span class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>A fresh one-time key for each transaction</span></p>
             <p class="how-text">Each transaction uses one WOTS key over keccak and retires it, never revealing keys to come.</p>
           </div>
@@ -555,31 +555,31 @@
           <summary>How public-key exposure differs</summary>
           <div class="disclosure__body">
             <p><strong>An ordinary account.</strong> Before its first signature, the chain holds only the account’s address, a hash of its public key. From that first signature on, the public key itself is out: anyone can recover it from a signature, and each transaction the account sends puts one on the chain. The account signs every transaction with that same key. So anyone who could derive private keys from public keys, as they could if elliptic curves broke, could take the account.</p>
-            <p><strong>A Winterlock owner.</strong> Each transaction is signed with a one-time key (WOTS), used once and then retired. The next transaction uses a fresh key from a tree that was certified in advance. A signature reveals only the key it used, never the keys still to come, and it rests on a hash function, keccak, alone.</p>
+            <p><strong>A Winterlock wallet.</strong> Each transaction is signed with a one-time key (WOTS), used once and then retired. The next transaction uses a fresh key from a tree that was certified in advance. A signature reveals only the key it used, never the keys still to come, and it rests on a hash function, keccak, alone.</p>
           </div>
         </details>
       </div>
     </section>
 
-    <!-- 2. Owners change, the Safe stays -->
+    <!-- 2. Start new, or secure your Safe -->
     <section id="owners" class="stratum stratum--snow" aria-labelledby="h-owners">
       <div class="wrap stack stack--lg">
         <div class="stack stack--sm">
-          <h2 id="h-owners">Owners change, the Safe stays</h2>
-          <p class="t-lead">A Safe moves to Winterlock in place, keeping its address, balances, signers, and threshold.</p>
+          <h2 id="h-owners">Start new, or secure your Safe</h2>
+          <p class="t-lead">Each signer gets a Winterlock owner contract (ERC-1271) that checks hash-based signatures; Safe counts k of n.</p>
         </div>
         <ol class="how-rows">
           <li>
-            <span class="how-rows__title">ERC-1271 owners</span>
-            <p class="how-rows__body">Each signer gets a Winterlock owner contract that checks hash-based signatures while Safe counts k of n itself.</p>
+            <span class="how-rows__title">A new wallet</span>
+            <p class="how-rows__body">The extension sets up your Winterlock Wallet, a Safe of your own.</p>
           </li>
           <li>
-            <span class="how-rows__title">Swapped in place</span>
-            <p class="how-rows__body">Safe’s <code>swapOwner</code> replaces each old key one at a time, approved by your threshold as before.</p>
+            <span class="how-rows__title">A Safe you have</span>
+            <p class="how-rows__body">Safe’s <code>swapOwner</code> replaces each old key one at a time, approved by your threshold. Same address, balances, signers, and threshold.</p>
           </li>
           <li>
             <span class="how-rows__title">Safe unchanged</span>
-            <p class="how-rows__body">Safe’s contracts, Transaction Service, and app work as they are, with owners confirming as usual.</p>
+            <p class="how-rows__body">Safe’s contracts, Transaction Service, and app work as they are.</p>
           </li>
         </ol>
       </div>
@@ -589,8 +589,8 @@
     <section id="signers" class="stratum stratum--dusk stratum--grain" aria-labelledby="h-signers">
       <div class="wrap stack stack--lg">
         <div class="stack stack--sm">
-          <h2 id="h-signers">Who signs what</h2>
-          <p class="t-lead">Two jobs stay apart: the browser signs Safe transactions; the admin key only manages keys.</p>
+          <h2 id="h-signers">Inside your wallet</h2>
+          <p class="t-lead">Your admin key manages three device slots; only your browser signs transactions.</p>
         </div>
 
         <div id="signer-flow" class="flow" data-step="1">
@@ -706,7 +706,7 @@
             <p>If a browser is lost, the admin key can empty its slot, and every tree that browser’s key certified stops counting.</p>
             <div class="note">
               <p class="note__title">Who pays the gas</p>
-              <p>A Safe whose owners are all hash-based has no ordinary key to pay gas with, so a relayer sends its transactions. The Safe pays it back through Safe’s own gas refund, in USDC or ETH.</p>
+              <p>A Safe whose owners are all hash-based has no ordinary key to pay gas with, so a relayer sends its transactions. The Safe pays it back through Safe’s own gas refund, in USDC or ETH. The relayer also creates a new Winterlock Wallet. On a test network where it offers free setups, that costs the wallet nothing; elsewhere the wallet’s first transfer pays it back.</p>
             </div>
           </div>
         </details>
