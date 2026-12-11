@@ -5,10 +5,11 @@
 // then settle back. The finished mark fills its box. In flight they are drawn on a canvas laid over
 // the whole area, behind its text; once the mark is whole that canvas is removed and the mark stays
 // on its own canvas in the box. Then its cell of light stays alive: a few of its characters at a
-// time show hex, and 3 s later, then every 3 to 7 s, a drop lands on it and sends one to three
+// time show hex, and 3 s later, then every 6 to 12 s, a drop lands on it and sends one to three
 // waves, each a thin ring about 2 characters thick that runs out from the cell's centre past the
-// mark's outermost characters without fading. The characters inside the ring are stirred as the
-// pointer stirs them and settle back behind it. No character changes more than 3 times a second.
+// mark's outermost characters. The characters inside the ring are stirred as the pointer stirs
+// them and settle back behind it; the ring is amber near the cell and fades to a lighter yellow
+// toward the mark's edges. No character changes more than 3 times a second.
 // Only the characters that change are drawn again; between waves it wakes 10 times a second. With
 // reduced motion the finished mark is still. It mounts at once, not when it nears the screen. Its
 // grid uses DM Mono's advance, so it starts before the font has loaded and doesn't move when it
@@ -82,16 +83,19 @@
     // seconds; the amber cell takes longest and lands last, at ARRIVE.
     const FLY = 2.2, SPREAD = 1.1, ARRIVE = 3.8;
     // Once whole, a drop lands on the amber cell FIRST seconds later, then APART[0] to APART[1]
-    // seconds apart (a chosen exception to the 6 s loop rule: see README). A drop sends one to
-    // three waves, GAP[0] to GAP[1] seconds apart: at least GAP[0], so the next wave can stir a
+    // seconds apart (the first drop is a chosen exception to the 6 s loop rule: see README). A drop
+    // sends one to three waves, GAP[0] to GAP[1] seconds apart: at least GAP[0], so the next wave can stir a
     // character again within its 3 changes a second, and the rings never run together. A wave's
     // front reaches the mark's farthest character in CROSS seconds and runs on past it; the
     // characters within BAND cells behind the front are stirred the way the pointer stirs them:
-    // hex, lit toward amber in LEVELS steps as on the mountain (V-17), here all the way. Between
+    // hex, lit toward amber in LEVELS steps as on the mountain (V-17), here all the way; and the
+    // farther a character is from the cell, the more of the surface its amber takes, up to PALE at
+    // the farthest one (a lighter yellow on snow), in LEVELS steps that grow with the square of the
+    // distance, so the ring stays amber through the middle and fades at the edges. Between
     // waves, a SHARE of the amber cell's characters show hex, each keeping a glyph at least GLIMPSE
     // seconds, redrawn TICK seconds apart. No character changes more than 3 times a second.
-    const FIRST = 3, APART = [3, 7], GAP = [1.1, 1.5], CROSS = 1.6, BAND = 2;
-    const LEVELS = 8, SHARE = 0.15, GLIMPSE = 0.4, TICK = 0.1;
+    const FIRST = 3, APART = [6, 12], GAP = [1.1, 1.5], CROSS = 1.6, BAND = 2;
+    const LEVELS = 8, PALE = 0.6, NC = 2 * LEVELS + 1, SHARE = 0.15, GLIMPSE = 0.4, TICK = 0.1;
     const REACH = 1.6; // characters start within this many box sides of the box's centre
     const TRIES = 6; // candidate starts a character draws; it takes the first inside the circle
     const ADVANCE = 0.6; // DM Mono's advance in em (600 of 1000 units): the grid's cell width
@@ -170,8 +174,11 @@
       // far: the farthest character; end: where a front has left every character behind.
       const far = Math.max(...cells.map((c) => c.d)), end = Math.max(...cells.map((c) => c.d + BAND / c.k));
       // steps: the colours a stirred character passes through, from the heading ink to amber
-      // (--state-amber), as the mountain's stirred characters do.
-      const steps = Array.from({ length: LEVELS + 1 }, (_, k) => WLV.mix(pal.heading, pal.amber, k / LEVELS));
+      // (--state-amber), as the mountain's stirred characters do; then amber fading toward the
+      // surface, up to PALE. fade: the step a character takes in a wave's ring.
+      const steps = Array.from({ length: NC }, (_, k) => k <= LEVELS
+        ? WLV.mix(pal.heading, pal.amber, k / LEVELS) : WLV.mix(pal.amber, pal.surface, (PALE * (k - LEVELS)) / LEVELS));
+      for (const c of cells) c.fade = LEVELS + Math.round(LEVELS * (c.d / far) ** 2);
       return { key: [b.w, b.h, box.cv.width, a.w, a.h, a.x, a.y].join(), fs, cw, ch, cells, far, end, steps,
         lights: cells.filter((c) => c.amber), full: true, stirred: false, flying: WLV.mix(pal.heading, pal.surface, 0.55) };
     };
@@ -258,14 +265,15 @@
       }
 
       // The finished mark: only the characters whose glyph or colour changes are drawn again.
-      const live = running || hot || L.stirred, dirty = [], rest = 16 * (LEVELS + 1);
+      const live = running || hot || L.stirred, dirty = [], rest = 16 * NC;
       L.stirred = false;
       for (const c of L.full || live ? cells : L.lights) {
         // The stir, from the pointer or a wave's ring: hex while hot, lit toward amber as it is
-        // hot, as on the mountain. 16 is the character's own glyph; lv its step toward amber.
+        // hot, as on the mountain. 16 is the character's own glyph; lv its colour step: toward amber
+        // as it is hot, or, in a ring, its fade.
         const heat = c.ring ? 1 : c.heat;
         let gi = heat > 0.2 ? hexOf(c, t) : 16;
-        const lv = c.amber ? 0 : Math.round(Math.min(1, heat * 1.6) * LEVELS);
+        const lv = c.amber ? 0 : c.ring ? c.fade : Math.round(Math.min(1, heat * 1.6) * LEVELS);
         // Between stirs, the cell of light shows glimpses of hex.
         if (gi === 16 && c.amber && !calm) {
           const s = Math.floor((t + c.off) / GLIMPSE);
@@ -273,12 +281,12 @@
         }
         // No character changes its glyph more than 3 times in any second: a 4th change waits until
         // a little over a second has passed since the 1st.
-        const was = c.shown < 0 ? gi : Math.floor(c.shown / (LEVELS + 1));
+        const was = c.shown < 0 ? gi : Math.floor(c.shown / NC);
         if (gi !== was) {
           if (c.changed.length === 3 && t - c.changed[0] < 1.05) gi = was;
           else { c.changed.push(t); if (c.changed.length > 3) c.changed.shift(); }
         }
-        const k = gi * (LEVELS + 1) + lv;
+        const k = gi * NC + lv;
         if (L.full || k !== c.shown) { c.shown = k; dirty.push(c); }
         if (!c.amber && k !== rest) L.stirred = true;
       }
@@ -294,8 +302,8 @@
         }
         g.clearRect(0, 0, B.w, B.h);
         for (const c of dirty) {
-          const gi = Math.floor(c.shown / (LEVELS + 1));
-          g.fillStyle = c.amber ? pal.amber : L.steps[c.shown % (LEVELS + 1)];
+          const gi = Math.floor(c.shown / NC);
+          g.fillStyle = c.amber ? pal.amber : L.steps[c.shown % NC];
           g.fillText(gi < 16 ? HEX[gi] : c.glyph, c.tx, c.ty);
         }
         if (part) g.restore();
