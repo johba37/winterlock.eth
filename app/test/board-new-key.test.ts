@@ -127,7 +127,7 @@ describe('an admin key moved to another key: two halves joined', () => {
 
     // STATUS: the adoption, with its number; the owner field stays the key's
     const st = await c.status()
-    expect([st.protocol, st.adopted, st.owner]).toEqual([4, { owner: browser.owner, number: 1 }, id.owner])
+    expect([st.protocol, st.adopted, st.owner]).toEqual([5, { owner: browser.owner, number: 1 }, id.owner])
 
     // the owner's next number, signed by the board's key as that owner's admin key
     const pn = c.adminSign(await cbor(browser.owner, 2, setOp(1, NEXT_KEY)))

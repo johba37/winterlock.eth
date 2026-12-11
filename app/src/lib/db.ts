@@ -117,6 +117,9 @@ export interface OpRecord {
   at: number
   /** an update the move kept (admin-move.tsx): the kind of device that holds the new key */
   device?: 'board' | 'phone'
+  /** an update the move kept: where the admin key was when the move started (the device record
+   * names the new one once the move is answered) */
+  from?: 'browser' | 'board' | 'phone'
   /** an update to a key held elsewhere, unanswered: the new key's half (its answer's CBOR, hex), kept
    * before the current admin device signs, so that a reload goes on with the move from there.
    * Dropped once the number is answered. */
