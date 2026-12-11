@@ -74,8 +74,8 @@ no proof links the two models.
   switch (SWITCH). Finish and Abandon take the extension's word: a lie costs the board the use of one key, never a
   second digest under a number. `tests/admin.rs` (`a_board_moves_to_new_words_it_makes`,
   `a_move_declined_or_abandoned`) and `power_cut.rs` (`a_move_survives_a_cut_anywhere`) cover it.
-  The board keeps every seed until it is erased: its current one and, once it makes new words itself, the seed of a
-  key it moved away from and of new words it abandoned. Reading the flash needs no PIN (docs/notes/signer-app.md, "No
+  The board keeps every seed until it is erased: its current one and, once it makes new words itself, the seed of
+  every key it moved away from and of every set of new words it made and didn't move to. Reading the flash needs no PIN (docs/notes/signer-app.md, "No
   secure element"), so whoever reads it gets them all. An earlier admin key is still the owner's admin key on every
   chain that has not applied the move away from it, and that includes a chain where the owner is made later: there its
   holder can sign another operation under a number the chain has not used. So erase a board before it leaves your
