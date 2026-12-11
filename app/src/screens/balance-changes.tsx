@@ -156,9 +156,13 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
             data-fee-only={o.feeOnly ? 'yes' : undefined}
           >
             {o.feeOnly
-              ? o.share!.percent === 100
-                ? `Large fee: ${fee} can take all of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
-                : `Large fee: ${fee} is up to ${o.share!.percent}% of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
+              ? props.relayer
+                ? o.share!.percent === 100
+                  ? `Large fee: the relayer’s fee can take all of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
+                  : `Large fee: the relayer’s fee is up to ${o.share!.percent}% of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
+                : o.share!.percent === 100
+                  ? `Large gas refund: it can take all of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
+                  : `Large gas refund: it is up to ${o.share!.percent}% of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
               : o.refund
                 ? o.share!.percent === 100
                   ? `Large outflow: with ${fee}, it can send out all of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`

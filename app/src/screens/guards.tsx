@@ -165,7 +165,7 @@ export function SafeSettingsView(props: { chain: number; safe: Address; read: Se
   ) : (
     <div data-testid="safe-settings" data-state="other">
       <p class="small">
-        <strong>Not the default.</strong> The default is no module, no guard, and Safe’s CompatibilityFallbackHandler. {wallet ? 'Your wallet has:' : 'This Safe has:'}
+        <strong>Not the default.</strong> The default is no module, no guard, and Safe’s CompatibilityFallbackHandler. {wallet ? 'Your wallet, a Safe contract, has:' : 'This Safe has:'}
       </p>
       <SettingsLines s={s!} onUndo={props.undo && !asked ? setAsked : undefined} />
       {asked && (

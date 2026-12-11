@@ -199,7 +199,7 @@ export function ReadAdminKey() {
               // the trial path: no other owners yet, so the comparison waits behind a click
               <details data-testid="owner-compare">
                 <summary class="small">For joining a team’s Safe later</summary>
-                <p>When the owners of a team’s Safe add your owner, compare these 16 characters with the address their wallet shows.</p>
+                <p>When the owners of a team’s Safe add your owner, compare the first 8 and the last 8 characters, in bold above, with the address their wallet shows.</p>
               </details>
             ) : (
               <p>

@@ -98,7 +98,7 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
   const it = wallet ? 'your wallet' : 'the Safe'
 
   return (
-    <Screen title={wallet ? 'Your Winterlock Wallet' : 'Join a Safe'} back="/" testid="admin-join">
+    <Screen title={wallet ? 'Keys for your wallet' : 'Join a Safe'} back="/" testid="admin-join">
       <form class="actions" onSubmit={check}>
         <label class="small" for="join-safe">
           {wallet ? 'Your wallet’s' : 'The Safe’s'} address on {chain.name}
@@ -126,23 +126,25 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
           )}
           {state.kind === 'removed' && (
             <Panel title="This browser’s key isn’t in its slot" tone="warn">
-              <p>On {chain.name}, slot {dev.slot} no longer holds this browser’s key. It can’t join Safes there.</p>
+              <p>
+                On {chain.name}, slot {dev.slot} no longer holds this browser’s key. {wallet ? 'It can’t be set up for your wallet there.' : 'It can’t join Safes there.'}
+              </p>
             </Panel>
           )}
           {state.kind === 'ready' && (
-            <Panel title={wallet ? 'Your owner is your wallet’s only owner' : 'Your owner is an owner of this Safe'}>
+            <Panel title={wallet ? 'This browser has no key tree for your wallet yet' : 'Your owner is an owner of this Safe'}>
               <p>This browser makes a key tree for {it}: one-time keys for its next 512 transactions. The relayer then sets up your owner on {chain.name} and enrols the tree.</p>
               <p class="muted small" data-testid="join-cost">
                 {offer?.freeSetups
-                  ? `On ${chain.name} the relayer pays for setups for good: ${it} pays nothing back and needs no ETH for one.${
+                  ? `On ${chain.name} setups are free: the relayer pays for them, and ${it} pays nothing back and needs no ETH for one.${
                       offer.grantUsdc
                         ? wallet
-                          ? ` The relayer also gives your wallet ${formatUnits(offer.grantUsdc, 6)} test USDC to start, once for each owner, while its supply lasts: enough for a few transactions and their fees.`
+                          ? ` Your wallet’s first setup also gives it ${formatUnits(offer.grantUsdc, 6)} test USDC, once for each owner, while the relayer’s supply lasts.`
                           : ` A Safe’s first setup also gives it ${formatUnits(offer.grantUsdc, 6)} test USDC, once for each Safe and owner, while the relayer has some.`
                         : ''
                     }`
                   : wallet
-                    ? 'The relayer pays for this first setup. Your wallet pays it back with its next transaction through the relayer. It needs at least 0.001 ETH for that.'
+                    ? 'The relayer pays for this first setup. Your wallet pays it back with its next transaction through the relayer. Your wallet needs at least 0.001 ETH for that.'
                     : 'The relayer pays for this first setup. The Safe pays it back with its next transaction through the relayer. The Safe needs at least 0.001 ETH for that.'}{' '}
                 Relayer: <code>{relayer}</code>
               </p>
