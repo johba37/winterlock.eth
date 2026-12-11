@@ -345,6 +345,7 @@ class MainActivity : ComponentActivity() {
                 keyLines(p, "NEW ADMIN KEY", v.verifier, v.key, fVerifier)
                 p.text(stays)
                 p.warn("This phone gives only its half. The new key signs the same move where it lives, and the extension brings both signatures together.")
+                p.warn("Sign only if the device with key ${shortKey(v.key)} still holds it, or its 12 words are written down: after the move only they sign for the admin key.")
             }
             RequestKind.UPDATE_TO_NEW_WORDS -> {
                 p.title("New words for the admin key")
@@ -442,6 +443,7 @@ class MainActivity : ComponentActivity() {
         if (loggedRequest(rec).use { it.view() }.kind == RequestKind.UPDATE_TO_NEW_WORDS) {
             p.warn("The 12 words this phone showed when it signed that move are your admin key's words once the answer is handed in. Show it only if you have them written down.")
         }
+        handOver(rec)?.let { p.warn(it) }
         p.heading("OWNER")
         p.mono(addressText(rec.owner), 15f)
         p.button("Show that answer") { again(rec) }
@@ -479,11 +481,25 @@ class MainActivity : ComponentActivity() {
     /** A logged answer, shown again as it was shown. */
     private fun again(rec: Logged) {
         val s = runCatching { loggedAnswer(rec) }.getOrElse { return failed(it) }
-        answer(s, 0, newWords = false, asNewKey = false, again = true)
+        answer(s, 0, newWords = false, asNewKey = false, again = true, warning = handOver(rec))
+    }
+
+    /** This phone's half of a move of the admin key to a key another device holds: shown again, it can
+     * finish that move, so only while that device or its words are there. Null for anything else. */
+    private fun handOver(rec: Logged): String? {
+        val k = admin ?: return null
+        return runCatching {
+            loggedRequest(rec).use { req ->
+                val v = req.view()
+                if (v.kind == RequestKind.UPDATE && k.plan(req).kind == PlanKind.NEW_KEY_ELSEWHERE)
+                    "This is this phone's half of a move of the admin key to key ${shortKey(v.key)}, which another device holds. Show it only if that device still holds key ${shortKey(v.key)}, or you have its 12 words written down: once the move is handed in, only they sign for the admin key."
+                else null
+            }
+        }.getOrNull()
     }
 
     /** The answer as an animated QR code: ur:winterlock-admin-signature, fountain-coded. */
-    private fun answer(signed: Signed, ms: Long, newWords: Boolean, asNewKey: Boolean, again: Boolean = false) {
+    private fun answer(signed: Signed, ms: Long, newWords: Boolean, asNewKey: Boolean, again: Boolean = false, warning: String? = null) {
         val p = Page(this)
         p.title("Show this to the computer")
         p.text("Hold the phone in front of the computer's camera until the computer says it has everything. The code changes several times a second.")
@@ -497,6 +513,7 @@ class MainActivity : ComponentActivity() {
         if (asNewKey) {
             p.warn("These words become the owner's admin key once the computer has sent this update with the current key's signature. Until then the current key stays the admin key.")
         }
+        warning?.let { p.warn(it) }
         val done = { if (newWords) forget() else session() }
         p.button(if (newWords) "Done: forget the words and close" else "Done") { done() }
         show(p) { done() }
