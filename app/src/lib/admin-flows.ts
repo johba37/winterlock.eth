@@ -41,6 +41,7 @@ import { chainById } from './chains'
 import { askToJoin, setupUnderWay, untilJoined } from './admin-join'
 import { factoryProblem, isSoloSafe } from './solo'
 import { sources, staleLogCheck } from './stale'
+import { refuseTakeover } from './takeover'
 
 // --- this browser's key on a chain ---
 
@@ -292,6 +293,9 @@ export async function adminConfirm(env: Env, dev: AdminDeviceRecord, chainId: nu
       return { note: d === dev.slot ? 'You already confirmed it from this browser.' : `Your owner already confirmed it with the key in slot ${d}: the Safe counts each owner once.` }
     }
   }
+  // a transaction from the queue may be built elsewhere: what could take the Safe over is refused
+  step('Checking what the transaction can change in the Safe')
+  await refuseTakeover(ctx, safe, tx, 'queue', async () => (await relayerOf(env)).terms)
   const p = await adminPrepare(env, dev, chainId, safe, tx, step, hash)
   const s = await adminSign(env, dev, p, tx, step)
   const { mirror } = await postConfirmation(p.queues, safe, tx, hash, owner, s.signature, step)

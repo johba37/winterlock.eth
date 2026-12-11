@@ -15,9 +15,11 @@ import { isSoloSafe } from '../lib/solo'
 import type { Hex } from '../lib/db'
 import { type Collected, type QueueItem, collect, parseAddress, type Rejected, queue, refusePaymentToOwner, safeTxHash, tokenInfo } from '../lib/flows'
 import { type Away, queuesFor, transaction } from '../lib/queues'
-import { type Decoded, ERC20_ABI, MAX_UINT256, decode, formatUnits, fromService, parseSignature, parseUnits, safeTx, signatureDevice, tokensOf } from '../lib/safe'
+import { type Decoded, ERC20_ABI, decode, formatUnits, fromService, parseSignature, parseUnits, safeTx, signatureDevice, tokensOf } from '../lib/safe'
 import type { ServiceTx } from '../lib/service'
 import { Addr, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
+import { ApprovalLine } from './approvals'
+import { SafeSettingsCheck, TakeoverCheck } from './guards'
 import { OwnerChangeChecks } from './owners'
 import { KeysLine, KeysNotice, NonceChoice, ReplaceAction, leftAt, useNonceKeys } from './replace-cancel'
 import { type QuotedAt, cancelAt, proposeAt, quoteTransferAt, sendAt } from '../lib/replace'
@@ -69,21 +71,8 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
         transaction before it signs.
       </p>
     )
-  if (d.kind === 'allowance') {
-    const t = props.tokens[d.token.toLowerCase()]
-    const amount = d.amount === MAX_UINT256 ? 'any amount' : t ? `${formatUnits(d.amount, t.decimals)} ${t.symbol}` : `${d.amount} units`
-    return (
-      <p data-testid="tx-summary">
-        Allow <code>{d.spender}</code> to take <strong>{amount}</strong> of {t ? t.symbol : <>token <code>{d.token}</code></>} from the Safe
-        {t && (
-          <span class="muted small">
-            {' '}
-            (token <code>{d.token}</code>)
-          </span>
-        )}
-      </p>
-    )
-  }
+  if (d.kind === 'allowance') return <ApprovalLine approval={{ kind: 'erc20', how: 'approve', token: d.token, spender: d.spender, amount: d.amount }} tokens={props.tokens} />
+  if (d.kind === 'approval') return <ApprovalLine approval={d.approval} tokens={props.tokens} />
   if (d.kind === 'batch')
     return (
       <div data-testid="tx-summary">
@@ -286,6 +275,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
             .
           </p>
         )}
+        {aview && !aview.toCreate && <SafeSettingsCheck key={k} chain={props.chain} safe={props.safe} />}
         {loadError && <p class="error">{loadError}</p>}
       </Panel>
       {aview?.toCreate && (
@@ -462,6 +452,8 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   const [done, setDone] = useState<{ text: string; tx?: string } | null>(null)
   const [rejecting, setRejecting] = useState(false)
   const [rejected, setRejected] = useState<Rejected | null>(null)
+  // why Winterlock doesn't sign it, if it doesn't (lib/takeover.ts)
+  const [refused, setRefused] = useState<string | null>(null)
   // the relayer's fee account, and its view of this transaction if handed in
   const [feeAccount, setFeeAccount] = useState<Address | null>(null)
   const [relay, setRelay] = useState<RelayedView | null>(null)
@@ -553,6 +545,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 ))}
               </ul>
             )}
+            {!rec.isExecuted && <TakeoverCheck chain={props.chain} safe={props.safe} tx={t} onRefused={setRefused} />}
             {t.gasPrice > 0n && (
               <p class="small" data-testid="tx-refund">
                 {relayable ? 'The Safe pays the relayer' : <>The Safe repays <code>{t.refundReceiver}</code></>} at most{' '}
@@ -650,7 +643,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 <Progress step={act.step} started={act.started} />
               ) : (
                 <div class="actions">
-                  {!mineValid && hashOk && (
+                  {!mineValid && hashOk && !refused && (
                     <button type="button" data-testid="confirm" onClick={doConfirm}>
                       Confirm with this browser
                     </button>

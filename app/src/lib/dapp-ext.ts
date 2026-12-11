@@ -42,6 +42,7 @@
 // URL are its own word: nothing checks them.
 
 import { type Address, getAddress, hashMessage, hashTypedData, hexToBytes, isAddress, isAddressEqual, isHex, toHex } from 'viem'
+import { type Permit, permitOf } from './approvals'
 import { type AdminDeviceRecord, type Hex, putSetting, setting } from './db'
 import { CODE, READ_METHODS, RpcFail, plan, printable } from './dapp'
 import { ext, inPanel } from './extension'
@@ -108,7 +109,7 @@ export async function disconnect(db: IDBDatabase, origin: string): Promise<void>
 export interface MessageView {
   text?: string
   hex?: Hex
-  typed?: { domain: [string, string][]; primaryType: string; message: string }
+  typed?: { domain: [string, string][]; primaryType: string; message: string; permit?: Permit }
 }
 
 /** A dapp's text as the panel shows it: its lines kept, each line printable (lib/dapp.ts). */
@@ -185,7 +186,8 @@ export function typedMessage(ps: unknown[], safe: Address, chain: number): { has
     if (domain[k] !== undefined) fields.push([k, printable(String(domain[k]), 100)])
   }
   const message = lines(JSON.stringify(td.message, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2))
-  return { hash, view: { typed: { domain: fields, primaryType: printable(td.primaryType, 80), message } } }
+  const permit = permitOf({ domain, types: td.types, primaryType: td.primaryType, message: td.message })
+  return { hash, view: { typed: { domain: fields, primaryType: printable(td.primaryType, 80), message, ...(permit ? { permit } : {}) } } }
 }
 
 // --- what the member approves ---

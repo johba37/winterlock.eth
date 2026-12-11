@@ -11,6 +11,7 @@ import { chainById, enabledChains } from '../lib/chains'
 import { type ChainOffer, chainOffer, relayerUrl } from '../lib/relayer'
 import { ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { useAdminDevice } from './admin'
+import { SafeSettingsCheck } from './guards'
 import { OwnerAddress } from './setup'
 
 const POLL_MS = { listed: 15_000, setup: 5_000 }
@@ -136,6 +137,7 @@ export function AdminJoin(props: { safe?: string }) {
           )}
         </div>
       )}
+      {safe && state && state.kind !== 'removed' && <SafeSettingsCheck chain={chain.id} safe={safe} framed />}
       <Progress step={act.step} started={act.started} />
       <ErrorLine error={act.error} />
     </Screen>

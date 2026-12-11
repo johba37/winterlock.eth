@@ -20,7 +20,8 @@
 import { type Address, getAddress, isAddress, isHex, toHex } from 'viem'
 import type { DappTxRecord, Hex } from './db'
 import { approveCall, envelopes, splitApprove } from './nested'
-import { type Call, type SafeTx, batchTx, controlsSafe, safeTx, splitExec } from './safe'
+import { type Call, type SafeTx, batchTx, safeTx, splitExec } from './safe'
+import { selfCallRefusal } from './takeover'
 
 export const SIGN_METHODS = [
   'eth_sendTransaction',
@@ -233,8 +234,10 @@ export function parseCall(tx: unknown, where: string, ctx: Ctx, checkFrom = true
   const raw = t.data ?? t.input ?? '0x'
   if (typeof raw !== 'string' || !(raw === '' || isHex(raw)) || raw.length % 2 !== 0) throw new RpcFail(CODE.params, `${where}: the data is not hex`)
   const call: Call = { to: getAddress(t.to), value: quantity(t.value, 'value'), data: (raw === '' ? '0x' : raw.toLowerCase()) as Hex }
-  if (controlsSafe(call, ctx.safe)) {
-    throw new RpcFail(CODE.rejected, 'a dapp asks the Safe to change its owners, threshold, modules, guard or fallback handler: refused to a dapp')
+  // a call to the Safe itself, but a cancel, is refused to a dapp (takeover.ts)
+  const self = selfCallRefusal(call, ctx.safe, false)
+  if (self) {
+    throw new RpcFail(CODE.rejected, `${where} calls the Safe itself (${self}), which can change its owners, threshold, modules, guard or fallback handler: refused to a dapp`)
   }
   return call
 }
