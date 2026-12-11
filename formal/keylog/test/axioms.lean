@@ -41,3 +41,9 @@ open Keylog
 #print axioms kept_one
 #print axioms opsBefore_unsafe
 #print axioms two_unsafe
+
+-- the phone's admin log
+#print axioms phone_safe
+#print axioms Lines.found
+#print axioms Lines.only_written
+#print axioms Lines.without_newline_loses
