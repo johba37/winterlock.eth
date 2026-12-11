@@ -9,7 +9,6 @@ import { chooseSafe } from '../lib/current'
 import { short } from '../lib/chain'
 import { useApp } from '../app'
 import { type AdminSafeView, createSolo, adminSafeView } from '../lib/admin-flows'
-import { type ChainOffer, chainOffer } from '../lib/relayer'
 import { ctxFor, fmtEth } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { isSoloSafe } from '../lib/solo'
@@ -19,7 +18,7 @@ import { ERC20_ABI, formatUnits, tokensOf } from '../lib/safe'
 import { Addr, ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { SafeSettingsView, useSafeSettings } from './guards'
 import { plainWallet, showQueue } from '../lib/wallet-view'
-import { Describe, NotAtService, QueuesAway, useTokens } from './safe-shared'
+import { Describe, NotAtService, QueuesAway, useChainOffer, useTokens } from './safe-shared'
 
 /** A Safe's screen, at the top of the app: the home shows the chosen Safe here, and opening a Safe
  * chooses it (lib/current.ts). `children` come last: the sites connected to it (app.tsx). */
@@ -37,17 +36,11 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
   const { tokens, want } = useTokens(props.chain)
   const c = chainById(props.chain)
   // the relayer's offer on this chain (its USDC, free setups, a first balance), and the Safe's USDC
-  const [offer, setOffer] = useState<ChainOffer | null>(null)
+  const offer = useChainOffer(props.chain)
   const [usdc, setUsdc] = useState<bigint | null>(null)
   const create = useAction()
   // its modules, guard and fallback handler, read again with the rest
   const settings = useSafeSettings(props.chain, props.safe, k)
-
-  useEffect(() => {
-    chainOffer(app.env.db, props.chain)
-      .then(setOffer)
-      .catch(() => setOffer(null))
-  }, [])
 
   useEffect(() => {
     if (!offer?.usdc) return
