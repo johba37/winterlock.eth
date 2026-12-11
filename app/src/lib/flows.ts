@@ -237,6 +237,8 @@ export interface Collected {
   hashOk: boolean
   /** each confirmation as checked, the one held on this device first (confirmations.ts) */
   checked: CheckedConfirmation[]
+  /** the Safe's owners, as the checks read them */
+  owners: Address[]
 }
 
 /** The signatures that count for a proposal, from both queues: each owner once, each signature
@@ -258,7 +260,7 @@ export async function collect(env: Env, chainId: number, safe: Address, hash: He
     verdicts.set(toHex(x.data).toLowerCase(), x.counts || x.why === 'duplicate')
     if (!x.counts && x.why !== 'duplicate' && x.signer) refused.push(x.signer)
   }
-  return { sigs: c.sigs, refused, verdicts, held: held?.signature, threshold: st.threshold, nonce: st.nonce, hashOk: c.hashOk, checked: c.list }
+  return { sigs: c.sigs, refused, verdicts, held: held?.signature, threshold: st.threshold, nonce: st.nonce, hashOk: c.hashOk, checked: c.list, owners: st.owners }
 }
 
 /** Whether `owner` is among a Safe's `owners`. */

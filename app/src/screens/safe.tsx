@@ -460,7 +460,7 @@ function NotCounted(props: { n: number }) {
 const NOT_COUNTED: Record<Refusal, string> = {
   'wrong-hash': 'not checked: the fields don’t match the hash',
   unreadable: 'not a signature the Safe takes',
-  'not-owner': 'not an owner of this Safe',
+  'not-owner': 'doesn’t count',
   'no-code': 'no owner contract at this address',
   invalid: 'doesn’t count',
   'not-approved': 'not approved on chain',
@@ -634,6 +634,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 // the signer the checks found, else the queue's label for it
                 const named = !!cf.check && !cf.check.signer
                 const you = !named && cf.owner.toLowerCase() === admin.owner.toLowerCase()
+                const owner = !col || col.owners.some((o) => o.toLowerCase() === cf.owner.toLowerCase())
                 let dev_: number | undefined
                 try {
                   if (cf.check?.kind === 'contract' && cf.check.data) dev_ = signatureDevice(cf.check.data)
@@ -645,7 +646,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                   <li key={`${i}${cf.owner}${cf.held}`} class="item small" data-testid="signature" data-counts={cf.check ? String(cf.check.counts) : undefined} data-why={cf.check?.why}>
                     <code>{cf.owner}</code>
                     <span>
-                      {named ? 'as the queue names it' : you ? 'you' : 'another owner'}
+                      {named ? 'as the queue names it' : you ? 'you' : owner ? 'another owner' : 'not an owner of this Safe'}
                       {dev_ !== undefined && you ? `, slot ${dev_}` : ''}
                       {cf.held ? ', kept on this device (the service kept an earlier one)' : ''}{' '}
                       {cf.check ? cf.check.counts ? <span class="tag green">counts</span> : <span class="tag red">{NOT_COUNTED[cf.check.why!]}</span> : '…'}
