@@ -103,7 +103,7 @@ device key's rules beside the admin key's. They are two more machines in the cra
   the digest recorded last signs again; past the budget, refused; otherwise recorded first. `read`: a record past the
   budget is damage.
 
-Proved (`Device/CodeTx.lean`, `Device/OneTime.lean`, `Device/Stateless.lean`):
+Proved (`Device/CodeTx.lean`, `Device/OneTime.lean`, `Device/Stateless.lean`, `Device/KeylogRule.lean`):
 - `OneTime.decide_spec`, `OneTime.read_spec`, `OneTime.new_spec`, and `Stateless.decide_spec`, `Stateless.read_spec`,
   `Stateless.new_spec`: the Rust functions return, without a panic, what the specifications give.
   `OneTime.decide_spec` assumes a tree of at most 2^39 nonces (40 levels, AdminOwner's limit), which `Tree::new`
@@ -118,6 +118,12 @@ Proved (`Device/CodeTx.lean`, `Device/OneTime.lean`, `Device/Stateless.lean`):
   keys.
 - `Stateless.safe`: from a key with no signature given, in every run of such a model, every digest the key signed is
   one of at most `limit` digests. `Stateless.write_then_sign`: one record a request.
+- `KeylogRule.pickSlot_eq`, `KeylogRule.write_free`, `KeylogRule.sign_holds` and `KeylogRule.extension`: over a key
+  log of formal/keylog's model and a tree of it, the machine that has read the tree's records from a tree just made
+  (`KeylogRule.readAll_new`) answers what formal/keylog's rule (`pickSlot`) answers: the same slot, whether the key
+  already signed the hash, and the same refusals. A record it names is for a name the log holds nothing for, and a key
+  it signs with holds the hash in the log: the conditions of the steps `app_safe` is about (`Run.lean`'s check, its
+  append only if absent, and its release only after reading back).
 
 Not proved:
 - **Between trees.** One machine is one tree. That two trees share no one-time key is the caller's: each tree's
@@ -141,15 +147,16 @@ Not proved:
   its count. That use is tested (`app/test/keylog.test.ts`, `app/test/stateless-budget.test.ts`), not proved. The
   machine's guarantee rests on what the extension provides around it, which is outside this proof: a Web Lock for the
   device key over the whole step, a record that completes durably before the records are read back, the records read
-  back in the order they were written, and one log per tree. The order of record and signature is also `app_safe`'s
-  (formal/keylog), a model with its own statement of the one-time rule; that the two rules are the same is by reading,
-  not proved. No board firmware runs these two machines yet.
+  back in the order they were written, and one log per tree. The order of record and signature is `app_safe`'s
+  (formal/keylog), and its rule is this machine's (`KeylogRule`, above); that the extension's code makes `app_safe`'s
+  steps is by reading and tests. No board firmware runs these two machines yet.
 
 ## Building
 
 ```
 cd formal/device
-lake build                      # Lean 4.35.0 and the mathlib of formal/wots-evm; Aeneas's Lean library builds once
+lake build                      # Lean 4.35.0 and the mathlib of formal/wots-evm; Aeneas's Lean library builds once;
+                                # ../keylog builds too (KeylogRule.lean imports it)
 lake env lean test/axioms.lean  # each main theorem: propext, Classical.choice, Quot.sound at most
 ```
 

@@ -1,6 +1,7 @@
 import Device.Code
 import Device.Run
 import Device.CodeTx
+import Device.KeylogRule
 
 /-! The main theorems and what they rest on: Lean's standard axioms only. -/
 
@@ -24,3 +25,9 @@ import Device.CodeTx
 #print axioms Device.Stateless.new_spec
 #print axioms Device.Stateless.safe
 #print axioms Device.Stateless.write_then_sign
+#print axioms Device.KeylogRule.readAll_new
+#print axioms Device.KeylogRule.used_pairsOf
+#print axioms Device.KeylogRule.pickSlot_eq
+#print axioms Device.KeylogRule.write_free
+#print axioms Device.KeylogRule.sign_holds
+#print axioms Device.KeylogRule.extension
