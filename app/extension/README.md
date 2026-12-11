@@ -127,9 +127,9 @@ A Safe's batch (`src/lib/batch.ts`, `src/screens/batch.tsx`) holds the calls the
 for one Safe on one chain, kept in the app's storage until the member signs or discards it; the
 sites waiting for their answers live only as long as the panel. A bar on every screen says how
 many calls it holds. Its screen shows each call with the site that asked for it; a site's request
-is removed whole, and its site is told no. A batch holds one site's calls: another site's call
-joins only when the member holds a button past a warning, since the sites' transactions then share
-one hash. Signed, it is one SafeTx: one call as it is, more as a delegatecall to Safe's
+is removed whole, and its site gets a rejection (4001). A batch holds one site's calls: another
+site's call joins only after a warning, when the member holds a button, since the calls then stand
+or fall together and the sites' transactions share one hash. Signed, it is one SafeTx: one call as it is, more as a delegatecall to Safe's
 MultiSendCallOnly v1.4.1, checked by its code hash, through the relayer's quote like any
 transaction. At most 10 calls and 32,768 bytes of data, half of what the relayer's queue takes.
 

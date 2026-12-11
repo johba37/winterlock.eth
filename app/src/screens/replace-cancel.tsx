@@ -43,7 +43,7 @@ export function useNonceKeys(chain: number, safe: Address, nonce: number | null,
 /** The keys left at the nonce, once they are known; null otherwise. */
 export const leftAt = (k: NonceKeys): number | null => (k.state === 'ready' && k.option ? k.option.left : null)
 
-const keysWord = (n: number) => `${n} one-time key${n === 1 ? '' : 's'}`
+const keysWord = (n: number) => (n <= 0 ? 'no one-time keys' : `${n} one-time key${n === 1 ? '' : 's'}`)
 
 /** On a pending transaction's screen: this browser's keys left at its nonce. */
 export function KeysLine(props: { keys: NonceKeys; nonce: number }) {
@@ -65,9 +65,9 @@ export function KeysLine(props: { keys: NonceKeys; nonce: number }) {
   return (
     <p class="small" data-testid="nonce-keys" data-left={left}>
       This browser has {keysWord(left)} left for nonce {n}
-      {left >= 2 && '. Each transaction it signs at this nonce (a confirmation, a replacement or a cancel) uses one.'}
-      {left === 1 && `: one more transaction at this nonce, then number ${n} can’t be changed from this browser.`}
-      {left <= 0 && `: number ${n} can’t be changed from this browser.`}
+      {left >= 2 && '. Each new transaction it signs at this nonce (a confirmation, a replacement or a cancel) uses one.'}
+      {left === 1 && ': it can sign one more transaction there, and no other after that.'}
+      {left <= 0 && ': it can sign no other transaction there.'}
     </p>
   )
 }
@@ -84,9 +84,9 @@ export function KeysNotice(props: { nonce: number; left: number }) {
         </>
       )}
       This browser has {keysWord(props.left)} left for nonce {n}
-      {props.left >= 2 && '. Signing this uses one, and leaves 1 for one more change.'}
-      {props.left === 1 && `, and signing this uses it. After this, number ${n} can’t be changed from this browser.`}
-      {props.left <= 0 && ': it can’t sign here.'}
+      {props.left >= 2 && '. Signing this uses one and leaves one.'}
+      {props.left === 1 && `, and signing this uses it. After this, this browser can sign no other transaction at nonce ${n}.`}
+      {props.left <= 0 && ': it can’t sign this.'}
     </p>
   )
 }

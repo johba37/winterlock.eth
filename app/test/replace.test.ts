@@ -121,8 +121,8 @@ describe('the keys left at a nonce', () => {
     expect(await left(db, a.tree, 7)).toBe(0)
     // the choice refuses the cancel and a third transfer before any signing
     const c = choicesFrom(5, [7, 7], a.tree, await usesOf(db, CHAIN, safe, a.tree.root))
-    expect(refusal(c, 7, 'cancel')).toBe('This browser has used both its one-time keys for nonce 7: number 7 can’t be changed from this browser.')
-    expect(refusal(c, 7, 'replace')).toMatch(/number 7 can’t be changed from this browser/)
+    expect(refusal(c, 7, 'cancel')).toBe('This browser has used both its one-time keys for nonce 7: it can sign no other transaction there.')
+    expect(refusal(c, 7, 'replace')).toMatch(/nonce 7: it can sign no other transaction there/)
     expect(() => recheck(c, 7, 1, 'cancel')).toThrow(Refused)
     // and the core refuses it if asked anyway: the log keeps two uses at nonce 7
     await expect(sign(db, core, a, cancelTx(safe, 7n))).rejects.toThrow(/both keys for nonce 7/)

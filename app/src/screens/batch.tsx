@@ -148,8 +148,8 @@ export function AddToBatch(props: { a: Ask; primary?: boolean }) {
       ) : others.length ? (
         <>
           <p class="error small" data-testid="batch-other-sites">
-            The batch holds calls from {others.join(', ')}. Added to it, {many ? 'these calls go' : 'this call goes'} in one transaction with theirs: the sites’ transactions then share one hash,
-            and each site can see the others’ calls.
+            The batch holds calls from {others.join(', ')}. Added to it, {many ? 'these calls go' : 'this call goes'} in one transaction with theirs: all of the calls are made or none,
+            and each site gets the same transaction’s hash, so it can see the others’ calls.
           </p>
           <HoldButton label="Hold to add to their batch" testid="batch-add-shared" disabled={act.busy} onDone={add} />
         </>
@@ -227,7 +227,7 @@ export function BatchBar() {
       })}
       {quiet.map((s) => (
         <p key={s.origin} class="batchbar quiet" data-testid="quiet-bar" data-origin={s.origin}>
-          You rejected {QUIET.rejects} requests of {s.origin} within two minutes: its requests are refused without being shown until{' '}
+          You rejected {QUIET.rejects} requests from {s.origin} within two minutes: its requests are refused without being shown until{' '}
           {new Date(s.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.{' '}
           <button type="button" class="secondary" data-testid="quiet-allow" onClick={() => allowAgain(s.origin)}>
             Allow them again
@@ -452,7 +452,7 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
         </p>
         {sites.size > 1 && (
           <p class="error small" data-testid="batch-sites-warning">
-            Calls from {sites.size} sites: they go out as one transaction, so their transactions share one hash, and each site can see the others’ calls.
+            Calls from {sites.size} sites go out as one transaction: all are made or none, and each site gets the same hash and can see the others’ calls.
           </p>
         )}
       </Panel>
@@ -502,8 +502,8 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
         {quoted && (
           <p class="muted small">
             {solo
-              ? 'This browser signs it with one one-time key and hands it to the relayer, which sends it at once; then each waiting site gets its answer.'
-              : 'This browser signs it with one one-time key and proposes it at Safe’s Transaction Service; then each waiting site gets its answer. Nothing moves until enough owners confirm it.'}
+              ? 'This browser signs it with a single one-time key and hands it to the relayer, which sends it at once; then each waiting site gets its answer.'
+              : 'This browser signs it with a single one-time key and proposes it at Safe’s Transaction Service; then each waiting site gets its answer. Nothing moves until enough owners confirm it.'}
           </p>
         )}
         <ErrorLine error={act.error} />

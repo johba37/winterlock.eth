@@ -303,7 +303,7 @@ async function idTaken(db: IDBDatabase, origin: string, site: Pick<Site, 'chain'
 /** wallet_sendCalls's calls, checked as every call is (dapp.ts, plan), or RpcFail. */
 export async function sendCallsWant(db: IDBDatabase, origin: string, site: Pick<Site, 'chain' | 'safe'>, ps: unknown[]): Promise<{ kind: 'calls'; calls: Call[]; id?: string }> {
   const b = ps[0] as Record<string, any> | undefined
-  if (!b || typeof b !== 'object' || Array.isArray(b)) throw new RpcFail(CODE.params, 'wallet_sendCalls needs a bundle with calls')
+  if (!b || typeof b !== 'object' || Array.isArray(b)) throw new RpcFail(CODE.params, 'wallet_sendCalls needs a batch with calls')
   if (b.chainId !== undefined && b.chainId !== null) {
     let c: bigint
     try {
@@ -365,7 +365,7 @@ export async function callsStatusOf(env: Env, origin: string, site: Pick<Site, '
   const rec = (await sentBatches(env.db)).find(
     (r) => r.chain === site.chain && isAddressEqual(r.safe, site.safe) && r.sites.some((s) => s.origin === origin && (s.appId !== undefined ? s.appId === id : r.safeTxHash === id.toLowerCase())),
   )
-  if (!rec) throw new RpcFail(CODE.unknownBundle, 'unknown bundle id')
+  if (!rec) throw new RpcFail(CODE.unknownBundle, 'no batch with this id')
   const ctx = await ctxFor(env.db, rec.chain)
   const q = await queuesFor(env.db, rec.chain)
   return statusOf(rec, id, {

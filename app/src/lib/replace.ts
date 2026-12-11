@@ -116,7 +116,7 @@ export function refusal(c: NonceChoices, nonce: number, what: 'replace' | 'cance
   if (!o) return `Nothing is pending at nonce ${nonce}, and it isn’t the next free one (${c.next}). A new transaction goes at a nonce where one is pending, to replace it, or at the next free one.`
   if (what === 'cancel' && o.next) return `Nothing is pending at nonce ${nonce}: there is nothing to cancel.`
   if (o.left === null) return `Nonce ${nonce} is outside this browser’s key tree for the Safe: it can’t sign there.`
-  if (o.left === 0) return `This browser has used both its one-time keys for nonce ${nonce}: number ${nonce} can’t be changed from this browser.`
+  if (o.left === 0) return `This browser has used both its one-time keys for nonce ${nonce}: it can sign no other transaction there.`
   if (what === 'replace' && o.room) return o.room
   return null
 }
@@ -127,7 +127,7 @@ export function recheck(c: NonceChoices, nonce: number, shown: number, what: 're
   if (why) throw new Refused(why)
   const left = c.options.find((o) => o.nonce === nonce)!.left
   if (left !== shown)
-    throw new Refused(`This browser’s one-time keys for nonce ${nonce} changed since the screen showed them: ${left} left now. Look at it again before you sign.`)
+    throw new Refused(`This browser’s one-time keys for nonce ${nonce} changed since the screen showed them: ${left} left now. Look at the screen again before you sign.`)
 }
 
 /** A quote at a chosen nonce, with this browser's keys left there. */

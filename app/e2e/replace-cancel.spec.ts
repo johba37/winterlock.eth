@@ -109,7 +109,7 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     // its screen: one key left at nonce 0; Replace opens a transfer at nonce 0
     await txPage(a, baseURL!, safe, h1)
     await expect(tid(a, 'nonce-keys')).toHaveAttribute('data-left', '1', { timeout: 60_000 })
-    await expect(tid(a, 'nonce-keys')).toContainText('then number 0 can’t be changed from this browser')
+    await expect(tid(a, 'nonce-keys')).toContainText('it can sign one more transaction there, and no other after that.')
     await expect(tid(a, 'reject')).toBeVisible()
     await tid(a, 'replace').click()
     await expect(tid(a, 'nonce-choice')).toHaveValue('0', { timeout: 60_000 })
@@ -118,7 +118,7 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await expect(tid(a, 'relayer-cost')).toHaveAttribute('data-nonce', '0')
     // before signing: the last change
     await expect(tid(a, 'keys-notice')).toHaveAttribute('data-left', '1')
-    await expect(tid(a, 'keys-notice')).toContainText('After this, number 0 can’t be changed from this browser.')
+    await expect(tid(a, 'keys-notice')).toContainText('After this, this browser can sign no other transaction at nonce 0.')
     await tid(a, 'sign-propose').click()
     await expect(tid(a, 'done')).toContainText('Proposed at nonce 0 and signed with your second one-time key', { timeout: 120_000 })
     const h2 = (await tid(a, 'done').getAttribute('data-hash')) as Hex
@@ -128,7 +128,7 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     for (const h of [h1, h2]) {
       await txPage(a, baseURL!, safe, h)
       await expect(tid(a, 'nonce-keys')).toHaveAttribute('data-left', '0', { timeout: 60_000 })
-      await expect(tid(a, 'nonce-keys')).toContainText('number 0 can’t be changed from this browser')
+      await expect(tid(a, 'nonce-keys')).toContainText('it can sign no other transaction there')
       await expect(tid(a, 'replace')).toHaveCount(0)
       await expect(tid(a, 'reject')).toHaveCount(0)
     }
@@ -139,7 +139,7 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await expect(tid(a, 'nonce-choice').locator('option[value="0"]')).toBeDisabled()
     // asked for nonce 0 anyway, the quote is refused before anything is signed
     await a.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/send/0`)
-    await expect(tid(a, 'nonce-choice-error')).toContainText('number 0 can’t be changed from this browser', { timeout: 60_000 })
+    await expect(tid(a, 'nonce-choice-error')).toContainText('it can sign no other transaction there', { timeout: 60_000 })
     await tid(a, 'to-input').fill(BOB)
     await tid(a, 'amount-input').fill('0.03')
     await tid(a, 'review').click()
@@ -155,7 +155,7 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await expect(tid(pa, 'nonce-keys')).toHaveAttribute('data-left', '1', { timeout: 60_000 })
     await tid(pa, 'reject').click()
     await expect(tid(pa, 'keys-notice')).toHaveAttribute('data-left', '1')
-    await expect(tid(pa, 'keys-notice')).toContainText('After this, number 0 can’t be changed from this browser.')
+    await expect(tid(pa, 'keys-notice')).toContainText('After this, this browser can sign no other transaction at nonce 0.')
     await tid(pa, 'reject-sign').click()
     await expect(tid(pa, 'error')).toContainText('key log is out of date', { timeout: 120_000 })
     await expect(tid(pa, 'error')).toContainText('nonce 0')
@@ -174,7 +174,7 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await expect(tid(b, 'replace')).toHaveCount(0)
     await tid(b, 'reject').click()
     await expect(tid(b, 'keys-notice')).toHaveAttribute('data-left', '2')
-    await expect(tid(b, 'keys-notice')).toContainText('Signing this uses one, and leaves 1 for one more change.')
+    await expect(tid(b, 'keys-notice')).toContainText('Signing this uses one and leaves one.')
     await tid(b, 'reject-sign').click()
     await expect(tid(b, 'rejected')).toContainText('Proposed a cancel at nonce 0, signed with your first one-time key', { timeout: 120_000 })
     const hc = (await tid(b, 'rejected').getAttribute('data-hash')) as Hex

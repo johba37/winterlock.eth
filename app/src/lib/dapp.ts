@@ -264,7 +264,7 @@ export function plan(method: string, params: unknown, chainId: string | undefine
   if (method === 'wallet_sendCalls') return { kind: 'tx', method, calls: sendCalls(ps[0], ctx) }
   if (method === 'wallet_getCallsStatus') {
     const id = asHash(ps[0])
-    if (!id) throw new RpcFail(CODE.unknownBundle, 'unknown bundle id')
+    if (!id) throw new RpcFail(CODE.unknownBundle, 'no batch with this id')
     return { kind: 'status', id }
   }
   if (MESSAGES.has(method)) throw new RpcFail(CODE.rejected, MESSAGES_LATER)
@@ -282,7 +282,7 @@ export function plan(method: string, params: unknown, chainId: string | undefine
 /** wallet_sendCalls's bundle (EIP-5792), checked as the bridge's send_calls does. */
 function sendCalls(bundle: unknown, ctx: Ctx): Call[] {
   if (!bundle || typeof bundle !== 'object' || !Array.isArray((bundle as any).calls) || (bundle as any).calls.length === 0) {
-    throw new RpcFail(CODE.params, 'wallet_sendCalls needs a bundle with calls')
+    throw new RpcFail(CODE.params, 'wallet_sendCalls needs a batch with calls')
   }
   const b = bundle as Record<string, any>
   if (b.chainId !== undefined && b.chainId !== null && quantity(b.chainId, 'chainId') !== BigInt(ctx.chain)) {
