@@ -246,10 +246,11 @@ that owner state as what it was planned on, only once the member confirms it.
   - in `formal/keylog/Keylog/Phone.lean`: `phone_safe` (while it keeps its log, the phone signs at most one
     operation per key, owner and number); `File.reads` (with the rename taken as atomic and a returned sync as
     durable, the phone's start finds every record whose answer it showed, and only records written whole);
-    `File.exact`, `File.truncated`, `File.removed` and `File.flip` (a log file reads only if it is exactly a text
-    the phone wrote: cut short, a line taken out or one changed byte reads as damaged, unless two line bodies share
-    a keccak-256); `File.marked_has_log` and `File.deleted` (with the marker, a missing log reads as damaged) and
-    `File.damaged_stays` (a damaged log stays as it is). The format's properties are assumptions read from the code;
+    `File.exact`, `File.truncated`, `File.removed` and `File.flip` (a log file reads only if it is exactly the text
+    of a list of records in the phone's format: cut short, a line taken out or one changed byte reads as damaged,
+    unless two line bodies share a keccak-256); `File.marked_has_log` and `File.deleted` (with the marker, a missing
+    log reads as damaged) and `File.damaged_stays` (a damaged log stays damaged: the phone writes nothing over it).
+    The format's properties are assumptions read from the code;
   - `board_admin` is `board_safe` (`Keylog/Run.lean`: requests that overlap, writes that fail, and restarts) for
     admin numbers. The run model takes the board's restart as reading back what was written; `Flash.restart_finds`
     proves that of the board's flash log, in a model of its scan, for a board that writes nothing after a failed
