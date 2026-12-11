@@ -1227,6 +1227,15 @@ fn admin_pages(owner_addr: &[u8; 20], number: u64, op: &admin::Op, own_key: &[u8
     let n = format!("Operation no. {number}");
     out.push(s("Admin operation", &[&n, "for the owner", &eight_eight(owner_addr), "Same as the app?"], "< reject", "next >"));
     let key = match op {
+        // expects the slot empty and leaves it empty: it changes nothing either way and only uses up its
+        // number (the extension never asks for it)
+        admin::Op::Set { slot, was, key } if key.is_none() && was.is_none() => {
+            let long = format!("operation no. {number}.");
+            let last = if long.len() <= ui::COLS { long } else { format!("no. {number}.") };
+            let l1 = format!("Expects slot {slot} empty");
+            out.push(s(&format!("Slot {slot}: no change"), &[&l1, "and leaves it empty.", "It only uses up", &last], "< back", "next >"));
+            None
+        }
         admin::Op::Set { slot, was, key } if key.is_none() => {
             out.extend(was_pages(owner_addr, *slot, was, "Removes"));
             let l1 = format!("Slot {slot} is emptied:");
@@ -1244,7 +1253,8 @@ fn admin_pages(owner_addr: &[u8; 20], number: u64, op: &admin::Op, own_key: &[u8
             if key.key == *own_key && key.verifier == admin::VERIFIER_F {
                 out.push(s("Admin key stays", &["This key stays the", "admin key."], "< back", "next >"));
             } else {
-                out.push(s("New admin key", &[&eight_eight(&key.key), "replaces this", "board's key."], "< back", "next >"));
+                // once signed, the number belongs to this move: the new key's 12 words must be kept
+                out.push(s("New admin key", &[&eight_eight(&key.key), "replaces this", "board's key.", "Its 12 words kept?"], "< back", "next >"));
             }
             out.push(slots_page(*reset));
             Some(key)
