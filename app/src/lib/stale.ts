@@ -118,7 +118,7 @@ export function sources(ctx: Ctx, db: IDBDatabase, q: Queues, tree: TreeRecord, 
         )
       if (s.status === 'rejected' && !tree.relayerFirst && q.service)
         throw new Refused(
-          `${(s.reason as Error).message}. This browser’s key tree for the Safe was made before the relayer kept a queue, so signatures from then may be only at Safe’s service: the stale-log check needs it too, until it answers again.`,
+          `${(s.reason as Error).message}. This browser’s key tree for the Safe is from before the relayer kept a queue, so some of its signatures may be only at Safe’s service, and this browser has to read them there before it signs again. Try again once Safe’s service answers.`,
         )
       return [{ source: 'relayer', txs: r.value }, ...(s.status === 'fulfilled' ? [{ source: 'service' as const, txs: s.value }] : [])]
     },
