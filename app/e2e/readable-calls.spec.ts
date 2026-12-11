@@ -121,7 +121,7 @@ test.describe('readable calls', () => {
     await expect(parts.nth(1)).toHaveAttribute('data-read', 'no')
     await expect(parts.nth(1).getByTestId('readable-why')).toHaveText('The bundled ERC-7730 registry doesn’t describe this contract.')
     await expect(parts.nth(1).getByTestId('readable-guess')).toContainText('deposit()')
-    await expect(parts.nth(1).getByTestId('readable-guess')).toContainText('this names the function, not what it does')
+    await expect(parts.nth(1).getByTestId('readable-guess')).toContainText('this is a guess at the function’s name, not what the contract does')
     // nothing names the third: its selector, and the raw call stays in the decoded batch
     const sel = poke.slice(0, 10)
     await expect(parts.nth(2).getByTestId('readable-unnamed')).toContainText(sel)
