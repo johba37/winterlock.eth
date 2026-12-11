@@ -156,26 +156,38 @@ Not proved:
 The owner counts a Safe transaction when the one-time verifier accepts a signature by the key of the slot's tree that
 belongs to the transaction's nonce, index `(nonce - start) · 2 + which` (`Owner.txCounts`), the index `decide` signs
 with. A one-time scheme is secure only for a key that signs at most once. `Device/TxCounts.lean` (which requires
-`../owner`) states that security for one tree's keys as a hypothesis in that form, and joins it to `OneTime.safe`.
+`../owner`) states that security for one tree's keys as a hypothesis, in idealised form, and joins it to
+`OneTime.safe`. The digest is the transaction's `rest` (in the owner's model, everything it says besides its nonce;
+for the contract, the Safe hash asked).
 
 Proved:
 - `TxCounts.counted_signed`: take a device's run from a tree just made with the owner's tree's first nonce, and
-  `Secure` for the tree's keys and the device's signatures (a key that gave at most one digest has every signature
-  the verifier accepts be of a digest it gave; a key that gave none has none accepted). A transaction that counts
-  through the tree was signed by the device, at a request for the transaction's nonce, with the key that belongs to
-  the nonce, over the transaction's hash.
-- `TxCounts.one_per_key`: two transactions that count through one key of the tree have the same hash.
-  `TxCounts.two_per_nonce`: of three that count through the tree at one nonce, two have the same hash. They may count
-  in different states of the owner, as long as the slot's tree for the Safe is the same tree in each.
+  `Secure` for the tree's keys and the device's signatures (for a key that gave at most one digest, every signature
+  the verifier accepts is of a digest the key gave; a key that gave none has none accepted). A transaction that
+  counts through the tree was signed by the device, at a request for the transaction's nonce, with the key that
+  belongs to the nonce, over the transaction's `rest`.
+- `TxCounts.one_per_key`: two transactions that count through one key of the tree are the same transaction.
+  `TxCounts.two_per_nonce`: of three that count through the tree at one nonce, two are the same transaction. They
+  may count in different states of the owner, as long as the slot's tree for the Safe is the same tree in each.
 
 Not proved:
-- **Secure** is a hypothesis: the one-time scheme's security, and also that this device alone holds the tree's
-  secrets and its signatures are all of those given with them: one log per tree (claim 2 of `docs/claims.md`), and no
-  other tree with the same keys ("Between trees", above). For the owner on a chain, `World.wots` is the WOTS
-  specification (`formal/joint`, `Joint.world`), so `Secure` is that specification's one-time security.
-- **The tree.** That the device made the tree the owner holds, with its first nonce and its keys under the tree's
-  root and seed, is by reading: the extension enrols the tree it made.
+- **Secure** is a hypothesis: the one-time scheme's security in idealised form. It says no signature the verifier
+  accepts exists for another digest, where the scheme gives only that none can be found without the tree's secrets.
+  It is a statement about the model's verifier (`World.wots`, any function). The WOTS specification (`formal/joint`'s
+  `Joint.world`) does not satisfy it as stated, so these theorems are about the owner's model and are not joined to
+  `Joint.tx_valid` or to the contract's bytes. `Secure` also takes as given that this device alone holds the tree's
+  secrets and its signatures are all of those given with them: one log per tree (claim 2 of `docs/claims.md`), and
+  no other tree with the same keys ("Between trees", above). That the tree's keys are the owner's tree's keys, under
+  its root and seed, is part of `Secure`.
+- **A repeat.** `Secure` counts digests, and the rules sign a digest a key already signed again. That this gives the
+  identical signature is by reading: `core/src/wots.rs` derives the randomizer from the seed, the key's index, the
+  message and a counter. A fault while signing is not covered.
+- **The tree.** That the device made the tree the owner holds, with its first nonce (`hstart`), is by reading: the
+  extension enrols the tree it made.
 - **The run.** That the extension makes `OneTime.Step`'s steps is by reading and tests ("Who runs them", above).
+- **The chain.** This is about the owner's model. That each successful call of the contract is a step of the model
+  is `OwnerEvm.refines`; that a chain's calls compose into a run of the model is not proved (claim 1 of
+  `docs/claims.md`, calls over time).
 
 ## The admin rules and the owner's model
 
@@ -199,7 +211,9 @@ Proved:
 
 Not proved:
 - **Unforgeable** is a hypothesis: every admin signature a verifier accepts for a key in `H` was given by the key's
-  holder, and in `devices_agree` by one of these devices. That is the signature scheme's security, and also that the
+  holder, and in `devices_agree` by one of these devices. That is the signature scheme's security in idealised form
+  (it says no other accepted signature exists, where the scheme gives only that none can be found without the key's
+  secrets; the leanSphincs-f specification does not satisfy it as stated), and also that the
   key's seed signs nowhere else: not from the paper typed into another tool, not from a seed read out of a board's
   flash (which needs no PIN), not in a browser. It is stated for the keys in `H` only, since anyone can sign with a
   key of their own.

@@ -29,9 +29,10 @@ What the device's digest is: the owner model takes a signed message as its field
 file: a device's digest here is the operation, and its owner and number are the message's. That the board and the
 phone compute the digest from the operation, owner and number they show is by reading; that the contract's encoding
 of the fields is injective is proved for the bytecode (`formal/owner-evm`, `encode_inj`), and that keccak256 has no
-collisions is assumed. `Unforgeable` and `Closed` are hypotheses: the first is the signature scheme's security, and
-in `devices_agree` also that the key's seed signs nowhere but on these devices; the second is the members' choice,
-which no device can check.
+collisions is assumed. `Unforgeable` and `Closed` are hypotheses: the first is the signature scheme's security in
+idealised form (no other accepted signature exists, where the scheme gives only that none can be found without the
+key's secrets), and in `devices_agree` also that the key's seed signs nowhere but on these devices; the second is the
+members' choice, which no device can check.
 -/
 
 namespace Device.AdminChains

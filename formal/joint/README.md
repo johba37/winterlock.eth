@@ -56,8 +56,10 @@ or the hash asked is some Safe's hash of a message, on this chain, and then eith
 
 "Signed", in `KeySigned` and `OneTimeSigned`, means a signature that the specification accepts. That only a key's
 holder can make one is the schemes' security, which nothing here proves; it also needs each one-time key to sign
-once. That a device running `device/src/onetime.rs` signs once with each key is `OneTime.safe` (`../device`), and
-`../device`'s `TxCounts` joins it to the owner's model, with the scheme's security as a hypothesis.
+at most one digest. That a device keeping `device/src/onetime.rs`'s rules signs at most one digest with each key, in
+`../device`'s run model, is `OneTime.safe`. `../device`'s `TxCounts` carries that to what the owner's model counts,
+with the scheme's security as a hypothesis in idealised form (`Secure`); the specification here does not satisfy
+`Secure` as stated, so `TxCounts` is not joined to `tx_valid`.
 
 **`Joint.admin_valid`.** A successful call of the owner's bytes that changes the admin key, the counter or a slot,
 as read from storage, applied an admin operation (`Owner.applyOp`) to the state it started in. If the stored admin
