@@ -175,7 +175,7 @@ export async function checkConfirmations(
   const hashOk = computed.toLowerCase() === hash.toLowerCase()
   if (!hashOk) return { ...base, hashOk, sigs: [], list: listed.map((c) => ({ ...c, counts: false, why: 'wrong-hash' as const })) }
   const data = safeTxData(ctx.chain.id, safe, tx)
-  if (keccak256(data).toLowerCase() !== computed.toLowerCase()) throw new Error('The SafeTx hash computed here and its 66 bytes disagree: not checking signatures against them.')
+  if (keccak256(data).toLowerCase() !== computed.toLowerCase()) throw new Error('The SafeTx hash computed here and the bytes it is the hash of disagree: no signature is checked.')
   const isOwner = (a: string) => state.owners.some((o) => isAddressEqual(o, a as Address))
   const byHash = asksByHash(state.version)
   const code = new Map<string, Promise<boolean>>()

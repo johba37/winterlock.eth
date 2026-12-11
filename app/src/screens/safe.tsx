@@ -368,7 +368,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
                   <Describe d={it.decoding.decoded} tokens={tokens} safe={props.safe} />
                 ) : (
                   <span class="error" data-testid="queue-hash-differs">
-                    The queue’s hash differs from the one computed here, so what it does isn’t shown: don’t sign.
+                    The queue’s hash differs from the one computed here, so what it does isn’t shown, and this browser won’t sign it.
                   </span>
                 )}
                 <span class="small" data-testid="queue-count" data-valid={it.confirmations}>
@@ -455,7 +455,7 @@ const NOT_COUNTED: Record<Refusal, string> = {
   unreadable: 'not a signature the Safe takes',
   'not-owner': 'doesn’t count',
   'no-code': 'no owner contract at this address',
-  invalid: 'doesn’t count',
+  invalid: 'not a valid signature of this transaction',
   'not-approved': 'not approved on chain',
   duplicate: 'this owner’s signature counts once',
 }
@@ -646,7 +646,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                   <li key={`${i}${cf.owner}${cf.held}`} class="item small" data-testid="signature" data-counts={cf.check ? String(cf.check.counts) : undefined} data-why={cf.check?.why}>
                     <code>{cf.owner}</code>
                     <span>
-                      {named ? 'as the queue names it' : you ? 'you' : owner ? 'another owner' : 'not an owner of this Safe'}
+                      {named ? 'named by the queue only' : you ? 'you' : owner ? 'another owner' : 'not an owner of this Safe'}
                       {dev_ !== undefined && you ? `, slot ${dev_}` : ''}
                       {cf.held ? ', kept on this device (the service kept an earlier one)' : ''}{' '}
                       {cf.check ? cf.check.counts ? <span class="tag green">counts</span> : <span class="tag red">{NOT_COUNTED[cf.check.why!]}</span> : '…'}

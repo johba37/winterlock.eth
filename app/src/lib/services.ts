@@ -48,7 +48,7 @@ export const SERVICES: OutsideService[] = [
     id: SAFE_SERVICE_ID,
     name: 'Safe’s Transaction Service',
     learns:
-      'your Safes’ addresses, and the transactions you propose and confirm with their signatures (a copy of what the relayer’s queue gets), with your IP address. What it keeps is public. Only when you click “Ask Safe’s service” under Find your Safes, it also gets your owner’s address, to list the Safes that have it as an owner.',
+      'your Safes’ addresses, and the transactions you propose and confirm with their signatures (a copy of what the relayer’s queue gets), with your IP address. What it keeps is public. When you click “Ask Safe’s service” under Find your Safes, it is asked which Safes have your owner as an owner, so it gets your owner’s address even if you sent it no proposal or confirmation.',
     when: 'Asked when the app reads a Safe’s queue, after you propose or confirm a transaction in a Safe that needs more than one owner’s signature, and when you click “Ask Safe’s service” under Find your Safes.',
     switchable: true,
     defaultOn: true,

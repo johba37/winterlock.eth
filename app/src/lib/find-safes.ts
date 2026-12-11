@@ -71,6 +71,8 @@ export interface Searched {
   stopped?: string
   /** the endpoint took no range at all */
   refused?: boolean
+  /** the search stopped at its own limit of requests, not at the endpoint's refusal */
+  capped?: boolean
 }
 
 export interface ChainResult {
@@ -121,8 +123,9 @@ export async function searchBack(ctx: Ctx, filter: { address?: Address; topics: 
       span = span / 2n < MIN_SPAN ? MIN_SPAN : span / 2n
     }
   }
-  stopped ??= `it took ${MAX_REQUESTS} requests, the most one search asks`
-  return { logs, searched: { from: lowest, to: head, complete: false, stopped, ...(lowest > head ? { refused: true } : {}) } }
+  const capped = stopped === undefined
+  stopped ??= `${MAX_REQUESTS} requests`
+  return { logs, searched: { from: lowest, to: head, complete: false, stopped, ...(capped ? { capped: true } : {}), ...(lowest > head ? { refused: true } : {}) } }
 }
 
 /** The Safes Safe's service lists for `owner` on a chain, page after page along its `next` links

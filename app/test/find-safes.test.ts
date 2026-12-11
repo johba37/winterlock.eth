@@ -167,5 +167,12 @@ describe('the chain: Enrolled and AddedOwner events, searched back from the late
     expect(r.added!.from >= 110_001n && r.added!.from < 110_001n + 500n).toBe(true)
     // bounded: no search asks more than 40 times
     expect(chain.asked.filter((a) => a.method === 'eth_getLogs').length).toBeLessThanOrEqual(80)
+    expect(r.added!.capped).toBeUndefined()
+  })
+
+  it('a search that reaches its own limit of requests says so, rather than blaming the endpoint', async () => {
+    const { env } = await setup({ maxRange: 500n, logs: [] })
+    const [r] = await findOnChain(env, OWNER, step)
+    expect(r.added).toMatchObject({ to: HEAD, complete: false, capped: true, stopped: '40 requests' })
   })
 })

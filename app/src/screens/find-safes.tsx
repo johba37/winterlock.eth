@@ -58,7 +58,8 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
       ) : (
         <div class="actions">
           <p class="small" data-testid="find-service-says">
-            Safe’s Transaction Service gets your owner address <code>{short}</code> for {names}, with your IP address, and lists the Safes it knows with that owner.
+            Safe’s Transaction Service gets your owner address <code>{short}</code> for {names}, with your IP address, and lists the Safes it knows with that owner. Each Safe it lists is then checked on the
+            chain through your RPC endpoint.
           </p>
           <button type="button" class="secondary" data-testid="find-service" disabled={act.busy || service === null} onClick={() => run('service')}>
             Ask Safe’s service
@@ -68,7 +69,8 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
       <div class="actions">
         <p class="small" data-testid="find-chain-says">
           Your RPC endpoint ({rpcHosts.join('; ')}) gets your owner address <code>{short}</code> in searches of past blocks, with your IP address. It finds the Safes your owner has keys enrolled for and,
-          where the endpoint searches all contracts, the Safes that added your owner.
+          where the endpoint searches all contracts, the Safes that added your owner. It doesn’t find a Safe created with your owner among its first owners, or a Safe of version 1.3.0, unless your
+          owner enrolled keys there.
         </p>
         <button type="button" class="secondary" data-testid="find-chain" disabled={act.busy} onClick={() => run('chain')}>
           Search the chain
@@ -78,13 +80,18 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
       <ErrorLine error={act.error} />
       {results && (
         <div data-testid="find-results" data-way={results.way}>
+          {results.chains.some((r) => r.found.some((f) => !f.have && !added.includes(`${r.chain.id}:${f.safe.toLowerCase()}`))) && (
+            <p class="small" data-testid="find-anyone-adds">
+              Anyone can add your owner to a Safe of theirs without asking you. Add only a Safe you know.
+            </p>
+          )}
           {results.chains.map((r) => (
             <div key={r.chain.id} data-testid={`find-chain-${r.chain.id}`}>
               <p class="small">
                 <strong>{r.chain.name}</strong>
               </p>
               {r.error && <p class="small error">{r.error}</p>}
-              {!r.error && r.found.length === 0 && <p class="small muted">No Safe found.</p>}
+              {!r.error && r.found.length === 0 && <p class="small muted">{results.way === 'chain' ? 'No Safe found in the blocks searched.' : 'No Safe found.'}</p>}
               {r.found.map((f) => {
                 const have = f.have || added.includes(`${r.chain.id}:${f.safe.toLowerCase()}`)
                 return (
@@ -128,7 +135,10 @@ function SearchLine(props: { what: string; s: Searched; testid: string }) {
   return (
     <p class="small muted" data-testid={props.testid} data-from={s.from.toString()} data-complete={String(s.complete)}>
       {props.what}: searched blocks {s.from.toString()} to {s.to.toString()}.
-      {!s.complete && ` Your endpoint stopped there (${s.stopped}): an endpoint that keeps older logs (Settings, Networks) searches further back.`}
+      {!s.complete &&
+        (s.capped
+          ? ` The search stopped there after ${s.stopped}, the most it makes: an endpoint that takes larger ranges (Settings, Networks) searches further back.`
+          : ` Your endpoint stopped there (${s.stopped}): an endpoint that keeps older logs (Settings, Networks) searches further back.`)}
     </p>
   )
 }
