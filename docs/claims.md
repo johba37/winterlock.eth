@@ -286,16 +286,20 @@ that owner state as what it was planned on, only once the member confirms it.
     once the marker is there (written after the empty log, before the first signature), but someone who removes both
     gets an empty log; not tested on a
     phone. The log's file format and write are modelled in `formal/keylog/Keylog/Phone.lean`;
-  - `two_unsafe`: two browsers that pair with one admin key (the phone, or the same 12 words in each browser)
-    before any chain has applied the first pairing both ask for operation 1, and the admin key signs both. Seen in
-    a local run. Since [#28](https://github.com/winterlock-eth/winterlock/issues/28) a browser reads the relayer's
-    list of the owner's operations first, so it takes two pairings at nearly the same moment
+  - the admin words are to be kept in one place: one browser profile, one phone or one board. Two places holding
+    them (the same words typed into a second browser, a browser set up from the phone's or board's words, or a
+    copied or restored browser profile) can sign two operations under one number; nothing on chain stops that
+    (`two_unsafe`: two stores that don't share their list each hand on their own operation under one number). Since
+    [#28](https://github.com/winterlock-eth/winterlock/issues/28) a browser reads the relayer's list of the owner's
+    operations first, which narrows this for two browsers to pairings at nearly the same moment
     (`app/e2e/admin-ops.spec.ts`);
   - the phone's half as the new key when the admin key moves to the phone (`app/src/screens/admin-move.tsx`,
     [#14](https://github.com/winterlock-eth/winterlock/issues/14)): the phone logs its half under its own key, but
     `kept_one` does not cover it. The browser's admin key signs the update only after `putOp`, and until the phone's
     key is the admin key, its half counts only together with the current admin key's half on the same update;
-  - a recovered board, or another device with the same words, starts without the board's record;
+  - a recovered board, or another device with the same words, starts without the board's record: a second place
+    for the words, as above, with the same advice as for a phone whose data was cleared (the move to new words
+    first);
   - a board whose flash is copied or rolled back;
   - the real chip's flash (the board's flash was tested in QEMU and as a simulated NOR flash);
   - erasing the board is not in the model. Its power-cut sweeps check that an erase cut at any flash operation leaves
