@@ -1,7 +1,12 @@
 // Find your Safes (the owner's screen): the Safes that list this member's owner, for a browser set
 // up from the same words, or after a move. Nothing runs until the member clicks, and each way says
-// beforehand who gets the owner's address. Two ways, each per enabled chain:
+// beforehand who gets the owner's address. Three ways, each per enabled chain:
 //
+//   (r) The relayer named in Settings: the same list under its queue's base on the chain
+//       ({relayer}/queue/{chainId}/api, as queues.ts builds it), in Safe's service's format. It
+//       knows only the Winterlock owners of the Safes it has served (setups, queue writes,
+//       hand-ins). It can't be switched off (services.ts), and it learns the owner's address only
+//       on that click. A relayer without the list answers 404, which the result says.
 //   (a) Safe's Transaction Service: GET /v2/owners/{owner}/safes/ (its paginated list; v1's is
 //       deprecated). It learns the owner's address, so it is asked only on that click, and never
 //       while it is switched off (services.ts).
@@ -22,7 +27,7 @@
 //       doesn't index them) or a v1.3.0 Safe (its AddedOwner doesn't index the owner), unless the
 //       owner enrolled keys there.
 //
-// Either way, an address is offered only if it has code and its getOwners lists the owner at the
+// Whichever way, an address is offered only if it has code and its getOwners lists the owner at the
 // latest block. "Add" (addChoice) then either puts it in this browser's list of Safes
 // (admin-join.ts's addSafe), where this browser's keys are enrolled for it already, or opens the
 // join flow for it (screens/admin-join.tsx), which enrols them.
@@ -34,6 +39,9 @@ import { type Ctx, ctxFor, safeState, short, stripUrls } from './chain'
 import { type ChainConfig, enabledChains } from './chains'
 import { type AdminDeviceRecord, type Hex, treesFor } from './db'
 import type { Env } from './flows'
+import { queuesAt } from './queues'
+import { relayerUrl } from './relayer'
+import { SAFE_SERVICE, ServiceError } from './service'
 import { SAFE_SERVICE_ID, needService } from './services'
 import { isSoloSafe, soloSafe } from './solo'
 
@@ -45,11 +53,20 @@ const SPAN = 50_000n
 const MIN_SPAN = 500n
 /** At most this many requests for one search on one chain. */
 const MAX_REQUESTS = 40
-/** At most this many pages of Safe's service's list. */
+/** At most this many pages of an owner's list of Safes. */
 const MAX_PAGES = 20
 
 /** How an address was found. */
-export type How = 'service' | 'enrolled' | 'added' | 'own'
+export type How = 'relayer' | 'service' | 'enrolled' | 'added' | 'own'
+
+/** How an address was found, as the result says it. */
+export const HOW: Record<How, string> = {
+  relayer: 'listed by the relayer',
+  service: 'listed by Safe’s service',
+  enrolled: 'your owner has keys enrolled there',
+  added: 'it added your owner',
+  own: 'your Winterlock Wallet',
+}
 
 export interface Found {
   safe: Address
@@ -131,25 +148,40 @@ export async function searchBack(ctx: Ctx, filter: { address?: Address; topics: 
   return { logs, searched: { from: lowest, to: head, complete: false, stopped, ...(capped ? { capped: true } : {}), ...(lowest > head ? { refused: true } : {}) } }
 }
 
-/** The Safes Safe's service lists for `owner` on a chain, page after page along its `next` links
- * (only those on the service's own URL). */
-export async function serviceSafes(db: IDBDatabase, chain: ChainConfig, owner: Address): Promise<Address[]> {
+/** A list of Safes by owner in Safe's service's format (GET /v2/owners/{owner}/safes/, answering
+ * `{ count, next, previous, results: [{ address }] }`): Safe's service on a chain, or the relayer's
+ * queue there. */
+export interface OwnersList {
+  /** its API's base URL, without a trailing slash */
+  base: string
+  /** who answers, in messages */
+  name: string
+  /** its entry in services.ts, asked before every request */
+  service: string
+}
+
+/** Safe's service's list on a chain. */
+export const serviceList = (chain: ChainConfig): OwnersList => ({ base: chain.service, name: SAFE_SERVICE, service: SAFE_SERVICE_ID })
+
+/** The Safes `list` names for `owner`, page after page along its `next` links (only those on the
+ * list's own base). */
+export async function serviceSafes(db: IDBDatabase, list: OwnersList, owner: Address): Promise<Address[]> {
   const out: Address[] = []
-  let url: string | null = `${chain.service}/v2/owners/${getAddress(owner)}/safes/?limit=100`
+  let url: string | null = `${list.base}/v2/owners/${getAddress(owner)}/safes/?limit=100`
   for (let page = 0; url && page < MAX_PAGES; page++) {
     // asked before every request: the member may switch it off meanwhile
-    await needService(db, SAFE_SERVICE_ID)
+    await needService(db, list.service)
     let res: Response
     try {
       res = await fetch(url, { headers: { Accept: 'application/json' } })
     } catch (e) {
-      throw new Error(`Safe’s Transaction Service didn’t answer (${(e as Error).message}).`)
+      throw new Error(`${list.name} didn’t answer (${(e as Error).message}).`)
     }
-    if (res.status !== 200) throw new Error(`Safe’s Transaction Service answered HTTP ${res.status}.`)
+    if (res.status !== 200) throw new ServiceError(`${list.name} answered HTTP ${res.status}.`, res.status)
     const j = (await res.json().catch(() => null)) as { next?: string | null; results?: { address?: unknown }[] } | null
-    if (!j || !Array.isArray(j.results)) throw new Error('Safe’s Transaction Service answered something other than a list of Safes.')
+    if (!j || !Array.isArray(j.results)) throw new Error(`${list.name} answered something other than a list of Safes.`)
     for (const r of j.results) if (typeof r?.address === 'string' && isAddress(r.address, { strict: false })) out.push(getAddress(r.address))
-    url = typeof j.next === 'string' && j.next.startsWith(`${chain.service}/`) ? j.next : null
+    url = typeof j.next === 'string' && j.next.startsWith(`${list.base}/`) ? j.next : null
   }
   return out
 }
@@ -180,6 +212,47 @@ const add = (m: Map<string, How[]>, safe: Address, how: How) => {
   m.set(k, l)
 }
 
+/** The relayer's entry in services.ts: it can't be switched off. */
+const RELAYER_SERVICE_ID = 'relayer'
+
+/** The relayer's list on a chain: under its queue's base there, as queues.ts finds it (its terms
+ * name it). Null where its terms name no queue on the chain: it doesn't serve that chain. */
+export async function relayerList(db: IDBDatabase, chain: ChainConfig): Promise<OwnersList | null> {
+  const q = await queuesAt(await relayerUrl(db), chain.id, false)
+  return q.relayer ? { base: q.relayer.read.base, name: 'The relayer', service: RELAYER_SERVICE_ID } : null
+}
+
+/** Why the relayer gave no list, as the result says it. This module's request is well formed (a
+ * checksummed owner, a limit of 100), so a 400 is the relayer's refusal of the chain. */
+function relayerTrouble(e: unknown, chain: ChainConfig): string {
+  if (e instanceof ServiceError) {
+    if (e.status === 404) return 'This relayer doesn’t list Safes by owner.'
+    if (e.status === 429) return 'The relayer is busy: try again later.'
+    if (e.status === 400) return `The relayer doesn’t serve ${chain.name}.`
+  }
+  return short(e)
+}
+
+/** Way (r): the relayer named in Settings, per enabled chain. */
+export async function findByRelayer(env: { db: IDBDatabase }, owner: Address, step: Step): Promise<ChainResult[]> {
+  const out: ChainResult[] = []
+  for (const chain of enabledChains()) {
+    try {
+      step(`Asking the relayer for ${chain.name}`)
+      const list = await relayerList(env.db, chain)
+      if (!list) throw new Error(`The relayer doesn’t serve ${chain.name}.`)
+      const safes = await serviceSafes(env.db, list, owner)
+      step(`Checking each one on ${chain.name}`)
+      const m = new Map<string, How[]>()
+      for (const s of safes) add(m, s, 'relayer')
+      out.push({ chain, found: await checked(await ctxFor(env.db, chain.id), env.db, owner, m) })
+    } catch (e) {
+      out.push({ chain, found: [], error: relayerTrouble(e, chain) })
+    }
+  }
+  return out
+}
+
 /** Way (a): Safe's service, per enabled chain. Refused (ServiceOff) while it is switched off. */
 export async function findByService(env: { db: IDBDatabase }, owner: Address, step: Step): Promise<ChainResult[]> {
   await needService(env.db, SAFE_SERVICE_ID)
@@ -187,7 +260,7 @@ export async function findByService(env: { db: IDBDatabase }, owner: Address, st
   for (const chain of enabledChains()) {
     try {
       step(`Asking Safe’s Transaction Service for ${chain.name}`)
-      const safes = await serviceSafes(env.db, chain, owner)
+      const safes = await serviceSafes(env.db, serviceList(chain), owner)
       step(`Checking each one on ${chain.name}`)
       const m = new Map<string, How[]>()
       for (const s of safes) add(m, s, 'service')

@@ -1,8 +1,9 @@
-// Find your Safes (src/lib/find-safes.ts): Safe's service asked only while it is switched on, its
-// pages followed only on its own URL; the chain searched back in ranges the endpoint takes, with
+// Find your Safes (src/lib/find-safes.ts): the relayer's list asked under its queue's base, its
+// failures said for the chain; Safe's service asked only while it is switched on; each list's pages
+// followed only on its own base; the chain searched back in ranges the endpoint takes, with
 // what it searched reported; each address offered only once getOwners lists the owner. "Add"
-// adds a Safe this browser's keys are enrolled for, and opens the join flow for any other. The RPC
-// and Safe's service are stand-ins behind fetch. No network.
+// adds a Safe this browser's keys are enrolled for, and opens the join flow for any other. The RPC,
+// the relayer and Safe's service are stand-ins behind fetch. No network.
 
 import { type Address, bytesToHex, concat, decodeFunctionData, encodeFunctionResult, getAddress, numberToHex, pad, parseAbi, toHex } from 'viem'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,7 +11,7 @@ import { addSafe, askToJoin, joinedSafes } from '../src/lib/admin-join'
 import { ctxFor, forgetContexts } from '../src/lib/chain'
 import { CHAINS } from '../src/lib/chains'
 import { type Hex, type TreeRecord, putSetting, putTree, treeId } from '../src/lib/db'
-import { ADDED_OWNER, ENROLLED, addChoice, findByService, findOnChain, joinPath, serviceSafes } from '../src/lib/find-safes'
+import { ADDED_OWNER, ENROLLED, HOW, addChoice, findByRelayer, findByService, findOnChain, joinPath, relayerList, serviceList, serviceSafes } from '../src/lib/find-safes'
 import { SAFE_SERVICE_ID, ServiceOff, setServiceOn } from '../src/lib/services'
 import { soloSafe } from '../src/lib/solo'
 import { deviceWithTree, directCore, freshDb, hexBytes, randAddress } from './helpers'
@@ -118,7 +119,7 @@ describe('Safe’s service: owners → Safes', () => {
     const { chain, env } = await setup({}, () => list([TEAM]))
     await setServiceOn(env.db, SAFE_SERVICE_ID, false)
     await expect(findByService(env, OWNER, step)).rejects.toBeInstanceOf(ServiceOff)
-    await expect(serviceSafes(env.db, CHAIN, OWNER)).rejects.toBeInstanceOf(ServiceOff)
+    await expect(serviceSafes(env.db, serviceList(CHAIN), OWNER)).rejects.toBeInstanceOf(ServiceOff)
     expect(chain.fetched).toEqual([])
   })
 
@@ -127,6 +128,115 @@ describe('Safe’s service: owners → Safes', () => {
     const [r] = await findByService(env, OWNER, step)
     expect(r.error).toMatch(/HTTP 500/)
     expect(r.found).toEqual([])
+  })
+})
+
+describe('the relayer: owners → Safes, under its queue’s base', () => {
+  // a relayer URL of its own for each test: the app keeps a relayer's terms for ten minutes
+  let n = 0
+  let RELAYER = ''
+  let QUEUE = ''
+  beforeEach(() => {
+    RELAYER = `http://relayer-${++n}.test`
+    QUEUE = `${RELAYER}/queue/${CHAIN.id}/api`
+  })
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+  const list = (addresses: string[], next: string | null = null) => json({ count: addresses.length, next, previous: null, results: addresses.map((address) => ({ address })) })
+  /** the relayer's terms (GET /): its queue on CHAIN, or none */
+  const terms = (queue = true) => json({ chains: [{ chainId: CHAIN.id, name: CHAIN.name, currencies: {}, ...(queue ? { queue: `/queue/${CHAIN.id}/api` } : {}) }], feeAccount: randAddress(), feeUsd: '0', usdDecimals: 6 })
+  /** the relayer at RELAYER: its terms, and `owners` for anything else */
+  const relayer = (owners: (url: string) => Response, served = true) => (url: string) => (url === `${RELAYER}/` ? terms(served) : url.startsWith(`${RELAYER}/`) ? owners(url) : new Response('{}', { status: 404 }))
+
+  async function withRelayer(owners: (url: string) => Response, served = true) {
+    const s = await setup({}, relayer(owners, served))
+    await putSetting(s.env.db, 'relayer', RELAYER)
+    return s
+  }
+
+  it('asks its list for the owner under its queue’s base, follows its pages there only, and offers what getOwners confirms; Safe’s service switched off doesn’t stop it', async () => {
+    const base = `${QUEUE}/v2/owners/${OWNER}/safes/`
+    const { chain, env } = await withRelayer((url) =>
+      url === `${base}?limit=100`
+        ? list([TEAM, LEFT], `${base}?limit=100&offset=2`)
+        : url === `${base}?limit=100&offset=2`
+          ? list([NOT_SAFE], `${CHAIN.service}/v2/owners/${OWNER}/safes/?limit=100&offset=3`)
+          : new Response('{}', { status: 404 }),
+    )
+    await setServiceOn(env.db, SAFE_SERVICE_ID, false)
+    const [r] = await findByRelayer(env, OWNER, step)
+    expect(r.error).toBeUndefined()
+    expect(chain.fetched.filter((u) => u !== `${RPC}/`)).toEqual([`${RELAYER}/`, `${base}?limit=100`, `${base}?limit=100&offset=2`])
+    const by = Object.fromEntries(r.found.map((f) => [f.safe, f]))
+    expect(by[TEAM]).toMatchObject({ listed: true, how: ['relayer'], have: false })
+    expect(by[LEFT]).toMatchObject({ listed: false, problem: 'It doesn’t list your owner now.' })
+    expect(by[NOT_SAFE].listed).toBe(false)
+    expect(chain.fetched.some((u) => u.startsWith(CHAIN.service))).toBe(false)
+  })
+
+  it('the same parser for both lists: each base’s own pages, a next link on the other base not followed', async () => {
+    const svc = `${CHAIN.service}/v2/owners/${OWNER}/safes/`
+    const rel = `${QUEUE}/v2/owners/${OWNER}/safes/`
+    const { chain, env } = await setup({}, (url) =>
+      url === `${RELAYER}/`
+        ? terms()
+        : url === `${svc}?limit=100`
+          ? list([TEAM], `${rel}?limit=100&offset=1`)
+          : url === `${rel}?limit=100`
+            ? list([JOINED], `${rel}?limit=100&offset=1`)
+            : url === `${rel}?limit=100&offset=1`
+              ? list([LEFT], `${svc}?limit=100&offset=1`)
+              : new Response('{}', { status: 404 }),
+    )
+    await putSetting(env.db, 'relayer', RELAYER)
+    expect(await serviceSafes(env.db, serviceList(CHAIN), OWNER)).toEqual([TEAM])
+    const at = await relayerList(env.db, CHAIN)
+    expect(at).toEqual({ base: QUEUE, name: 'The relayer', service: 'relayer' })
+    expect(await serviceSafes(env.db, at!, OWNER)).toEqual([JOINED, LEFT])
+    expect(chain.fetched).toEqual([`${svc}?limit=100`, `${RELAYER}/`, `${rel}?limit=100`, `${rel}?limit=100&offset=1`])
+  })
+
+  it('an unknown owner: an empty list, no error', async () => {
+    const { env } = await withRelayer(() => list([]))
+    const [r] = await findByRelayer(env, OWNER, step)
+    expect(r.found).toEqual([])
+    expect(r.error).toBeUndefined()
+  })
+
+  it.each([
+    [404, 'This relayer doesn’t list Safes by owner.'],
+    [429, 'The relayer is busy: try again later.'],
+    [400, 'The relayer doesn’t serve Sepolia.'],
+    [500, 'The relayer answered HTTP 500.'],
+  ])('it answers %i: said for the chain', async (status, line) => {
+    const { env } = await withRelayer(() => json({ error: 'no' }, status))
+    const [r] = await findByRelayer(env, OWNER, step)
+    expect(r).toMatchObject({ chain: CHAIN, found: [], error: line })
+  })
+
+  it('it doesn’t answer: said for the chain', async () => {
+    const { env } = await withRelayer(() => {
+      throw new TypeError('Failed to fetch')
+    })
+    const [r] = await findByRelayer(env, OWNER, step)
+    expect(r).toMatchObject({ found: [], error: 'The relayer didn’t answer (Failed to fetch).' })
+  })
+
+  it('it answers something other than a list: said for the chain', async () => {
+    const { env } = await withRelayer(() => json({ nope: true }))
+    const [r] = await findByRelayer(env, OWNER, step)
+    expect(r.error).toBe('The relayer answered something other than a list of Safes.')
+  })
+
+  it('its terms name no queue on the chain: said, and its list isn’t asked', async () => {
+    const { chain, env } = await withRelayer(() => list([TEAM]), false)
+    const [r] = await findByRelayer(env, OWNER, step)
+    expect(r).toMatchObject({ found: [], error: 'The relayer doesn’t serve Sepolia.' })
+    expect(chain.fetched).toEqual([`${RELAYER}/`])
+  })
+
+  it('a Safe it lists is said to be listed by the relayer', () => {
+    expect(HOW.relayer).toBe('listed by the relayer')
+    expect(HOW.service).toBe('listed by Safe’s service')
   })
 })
 

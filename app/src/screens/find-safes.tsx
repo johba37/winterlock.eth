@@ -1,6 +1,6 @@
-// Find your Safes, on the owner's screen (lib/find-safes.ts): two ways, side by side, each run only
-// on its click and each saying first who gets the owner's address. A found Safe is offered only
-// once the chain shows it lists the owner, under the warning that anyone can add the owner to a
+// Find your Safes, on the owner's screen (lib/find-safes.ts): three ways, the relayer's first, each
+// run only on its click and each saying first who gets the owner's address. A found Safe is offered
+// only once the chain shows it lists the owner, under the warning that anyone can add the owner to a
 // Safe. "Add" puts it in this browser's list (addSafe) where this browser's keys are enrolled for it
 // already; otherwise it opens the join flow for it, on its chain (screens/admin-join.tsx), which
 // asks for a signature only on the member's click there.
@@ -11,16 +11,12 @@ import { useApp } from '../app'
 import { addSafe } from '../lib/admin-join'
 import { rpcUrlFor } from '../lib/chain'
 import { enabledChains, safeUrl } from '../lib/chains'
-import { type ChainResult, type Found, type How, type Searched, addChoice, findByService, findOnChain, joinPath } from '../lib/find-safes'
+import { type ChainResult, type Found, HOW, type Searched, addChoice, findByRelayer, findByService, findOnChain, joinPath } from '../lib/find-safes'
+import { relayerUrl } from '../lib/relayer'
 import { SAFE_SERVICE_ID, serviceOn } from '../lib/services'
 import { ErrorLine, Panel, Progress, go, useAction } from '../ui'
 
-const HOW: Record<How, string> = {
-  service: 'listed by Safe’s service',
-  enrolled: 'your owner has keys enrolled there',
-  added: 'it added your owner',
-  own: 'your Winterlock Wallet',
-}
+type Way = 'relayer' | 'service' | 'chain'
 
 export function FindSafes(props: { owner: Address; onAdded: () => void }) {
   const { env, adminDevice } = useApp()
@@ -28,18 +24,21 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
   const names = chains.map((c) => c.name).join(', ')
   const [service, setService] = useState<boolean | null>(null)
   const [rpcHosts, setRpcHosts] = useState<string[]>([])
-  const [results, setResults] = useState<{ way: 'service' | 'chain'; chains: ChainResult[] } | null>(null)
+  const [relayerHost, setRelayerHost] = useState('')
+  const [results, setResults] = useState<{ way: Way; chains: ChainResult[] } | null>(null)
   const [added, setAdded] = useState<string[]>([])
   const act = useAction()
 
   useEffect(() => {
     serviceOn(env.db, SAFE_SERVICE_ID).then(setService)
     Promise.all(chains.map(async (c) => `${c.name}: ${safeUrl(await rpcUrlFor(env.db, c.id))}`)).then(setRpcHosts)
+    relayerUrl(env.db).then((u) => setRelayerHost(safeUrl(u)))
   }, [])
 
-  async function run(way: 'service' | 'chain') {
+  async function run(way: Way) {
     setResults(null)
-    const r = await act.run((step) => (way === 'service' ? findByService(env, props.owner, step) : findOnChain(env, props.owner, step)))
+    const find = { relayer: findByRelayer, service: findByService, chain: findOnChain }[way]
+    const r = await act.run((step) => find(env, props.owner, step))
     if (r) setResults({ way, chains: r })
   }
 
@@ -57,6 +56,15 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
   return (
     <Panel title="Find your Safes" testid="find-safes">
       <p class="small">Look for the Safes that list your owner as an owner, to add them here. Nothing is asked until you click one of these.</p>
+      <div class="actions">
+        <p class="small" data-testid="find-relayer-says">
+          The relayer ({relayerHost}) gets your owner address <code>{short}</code> for {names}, with your IP address, and lists the Safes it knows with that owner: Safes it set up an owner in, or
+          queued or sent a transaction for. Each Safe it lists is then checked on the chain through your RPC endpoint.
+        </p>
+        <button type="button" class="secondary" data-testid="find-relayer" disabled={act.busy || !relayerHost} onClick={() => run('relayer')}>
+          Ask the relayer
+        </button>
+      </div>
       {service === false ? (
         <p class="small muted" data-testid="find-service-off">
           Safe’s Transaction Service is switched off in Settings, so it isn’t asked.
