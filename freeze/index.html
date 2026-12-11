@@ -244,55 +244,6 @@
       flex: 1 1 28rem;
     }
 
-    /* Sources disclosure cleanly ruled on snow */
-    .disclosure {
-      border-top: var(--rule-w) solid var(--rule);
-      border-bottom: var(--rule-w) solid var(--rule);
-    }
-
-    .disclosure summary {
-      list-style: none;
-      min-height: var(--target);
-      padding: var(--space-3) var(--space-2);
-      margin-inline: calc(-1 * var(--space-2));
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--space-4);
-      cursor: pointer;
-      transition: background-color var(--duration) var(--ease);
-    }
-
-    .disclosure summary:hover {
-      background: var(--tint-hover);
-    }
-
-    .disclosure summary::-webkit-details-marker {
-      display: none;
-    }
-
-    .disclosure summary::after {
-      content: "+";
-      font-size: var(--text-h3);
-      font-weight: var(--weight-medium);
-      color: var(--text-muted);
-      flex: none;
-    }
-
-    .disclosure[open] summary::after {
-      content: "\2212";
-    }
-
-    .sources-list {
-      margin: 0;
-      padding: 0 0 var(--space-5) var(--space-5);
-      max-width: var(--measure);
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-3);
-      color: var(--text-muted);
-    }
-
     /* Narrow screens: steps first, then each kind of account stacked through them */
     @media (max-width: 74rem) {
       .board {
@@ -779,17 +730,19 @@
     <section class="stratum stratum--snow stratum--compact" aria-labelledby="sources-title">
       <div class="wrap">
         <details class="sources disclosure" open>
-          <summary><h2 id="sources-title" class="t-h3">What this rests on</h2></summary>
-          <ol class="sources-list t-small">
-            <li>Vitalik Buterin, <a href="https://ethresear.ch/t/how-to-hard-fork-to-save-most-users-funds-in-a-quantum-emergency/18901" rel="noopener noreferrer">“How to hard-fork to save most users’ funds in a quantum emergency”</a>, ethresear.ch, 9 March 2024. Its first step was a rollback: “Revert all blocks after the first block where it’s clear that large-scale theft is happening.”</li>
-            <li><a href="https://eips.ethereum.org/EIPS/eip-8425" rel="noopener noreferrer">EIP-8425, “Quantum Freeze and Account Recovery”</a>, a draft created 27 September 2026, as it stood on 6 December: secp256k1 signatures refused, ecRecover removed, recovery by a proof of the wallet seed. A proof is 222,668 bytes; verifying it costs 2,000,000 gas, and its bytes bring the transaction to about 14.3 million. Proving took 17 min 38 s and 7 GB on an Apple M2 Max; a hardware wallet may have no prover. It keeps P-256 checks: “P-256 alone remains vulnerable to quantum forgery.” Existing EIP-7702 delegations “remain callable”. “Users may be unable to withdraw assets if the only withdrawal path relies on ecRecover.” Activating it is “a separate decision”, <a href="https://ethereum-magicians.org/t/eip-8425-quantum-freeze-and-account-recovery/29770" rel="noopener noreferrer">disputed in its discussion</a>.</li>
-            <li>The DAO, 2016: drained from 17 June, forked on 20 July at block 1,920,000 by moving the funds, with no rollback. Part of the network stayed on the old chain.</li>
-            <li>Safe v1.4.1 and v1.5.0, and Kernel v3.3 with its ECDSA validator, tested by us with ecRecover removed: key owners locked; back by approvals from recovered owner addresses (Safe) or by calls from them (Kernel); hash-based owners and validators unaffected (<a href="https://github.com/winterlock-eth/winterlock/blob/pre-cleanup-2026-12/contracts/test/integration/SafeWinterlockOwner.t.sol" rel="noopener noreferrer">the Safe tests</a>, <a href="https://github.com/winterlock-eth/winterlock/blob/main/contracts/test/integration/SafeAdminOwner.t.sol" rel="noopener noreferrer">AdminOwner’s</a> and <a href="https://github.com/winterlock-eth/winterlock/blob/pre-cleanup-2026-12/contracts/test/integration/KernelWinterlock.t.sol" rel="noopener noreferrer">the Kernel tests</a>, “the freeze”).</li>
-            <li>Passkey accounts, from their code: Coinbase Smart Wallet stores a passkey owner’s public key (<a href="https://github.com/coinbase/smart-wallet/blob/main/src/MultiOwnable.sol" rel="noopener noreferrer">MultiOwnable.sol</a>), and its <a href="https://github.com/base/webauthn-sol/blob/main/src/WebAuthn.sol" rel="noopener noreferrer">WebAuthn library</a> tries the P-256 precompile and falls back to checking in contract code. Safe’s passkey signer is created with the public key (<a href="https://github.com/safe-global/safe-modules/blob/main/modules/passkey/contracts/SafeWebAuthnSignerFactory.sol" rel="noopener noreferrer">SafeWebAuthnSignerFactory.sol</a>).</li>
-            <li>The queue: 60 million gas a block on Ethereum today ÷ 14,269,590 gas for the smallest recovery transaction (the draft’s own figure, set by its 222,760 bytes) = 4 a block, × 7,200 blocks a day ≈ 28,800. The draft defines no batched proofs; the 2024 post proposes them.</li>
-            <li>The rows about Safes and smart accounts leave out modules, which can move an account’s funds without its owners.</li>
-            <li>Our estimates: which keys go first, and how long a fork takes.</li>
-          </ol>
+          <summary class="disclosure__summary"><h2 id="sources-title">What this rests on</h2></summary>
+          <div class="disclosure__body">
+            <ol class="sources-list">
+              <li>Vitalik Buterin, <a href="https://ethresear.ch/t/how-to-hard-fork-to-save-most-users-funds-in-a-quantum-emergency/18901" rel="noopener noreferrer">“How to hard-fork to save most users’ funds in a quantum emergency”</a>, ethresear.ch, 9 March 2024. Its first step was a rollback: “Revert all blocks after the first block where it’s clear that large-scale theft is happening.”</li>
+              <li><a href="https://eips.ethereum.org/EIPS/eip-8425" rel="noopener noreferrer">EIP-8425, “Quantum Freeze and Account Recovery”</a>, a draft created 27 September 2026, as it stood on 6 December: secp256k1 signatures refused, ecRecover removed, recovery by a proof of the wallet seed. A proof is 222,668 bytes; verifying it costs 2,000,000 gas, and its bytes bring the transaction to about 14.3 million. Proving took 17 min 38 s and 7 GB on an Apple M2 Max; a hardware wallet may have no prover. It keeps P-256 checks: “P-256 alone remains vulnerable to quantum forgery.” Existing EIP-7702 delegations “remain callable”. “Users may be unable to withdraw assets if the only withdrawal path relies on ecRecover.” Activating it is “a separate decision”, <a href="https://ethereum-magicians.org/t/eip-8425-quantum-freeze-and-account-recovery/29770" rel="noopener noreferrer">disputed in its discussion</a>.</li>
+              <li>The DAO, 2016: drained from 17 June, forked on 20 July at block 1,920,000 by moving the funds, with no rollback. Part of the network stayed on the old chain.</li>
+              <li>Safe v1.4.1 and v1.5.0, and Kernel v3.3 with its ECDSA validator, tested by us with ecRecover removed: key owners locked; back by approvals from recovered owner addresses (Safe) or by calls from them (Kernel); hash-based owners and validators unaffected (<a href="https://github.com/winterlock-eth/winterlock/blob/pre-cleanup-2026-12/contracts/test/integration/SafeWinterlockOwner.t.sol" rel="noopener noreferrer">the Safe tests</a>, <a href="https://github.com/winterlock-eth/winterlock/blob/main/contracts/test/integration/SafeAdminOwner.t.sol" rel="noopener noreferrer">AdminOwner’s</a> and <a href="https://github.com/winterlock-eth/winterlock/blob/pre-cleanup-2026-12/contracts/test/integration/KernelWinterlock.t.sol" rel="noopener noreferrer">the Kernel tests</a>, “the freeze”).</li>
+              <li>Passkey accounts, from their code: Coinbase Smart Wallet stores a passkey owner’s public key (<a href="https://github.com/coinbase/smart-wallet/blob/main/src/MultiOwnable.sol" rel="noopener noreferrer">MultiOwnable.sol</a>), and its <a href="https://github.com/base/webauthn-sol/blob/main/src/WebAuthn.sol" rel="noopener noreferrer">WebAuthn library</a> tries the P-256 precompile and falls back to checking in contract code. Safe’s passkey signer is created with the public key (<a href="https://github.com/safe-global/safe-modules/blob/main/modules/passkey/contracts/SafeWebAuthnSignerFactory.sol" rel="noopener noreferrer">SafeWebAuthnSignerFactory.sol</a>).</li>
+              <li>The queue: 60 million gas a block on Ethereum today ÷ 14,269,590 gas for the smallest recovery transaction (the draft’s own figure, set by its 222,760 bytes) = 4 a block, × 7,200 blocks a day ≈ 28,800. The draft defines no batched proofs; the 2024 post proposes them.</li>
+              <li>The rows about Safes and smart accounts leave out modules, which can move an account’s funds without its owners.</li>
+              <li>Our estimates: which keys go first, and how long a fork takes.</li>
+            </ol>
+          </div>
         </details>
       </div>
     </section>

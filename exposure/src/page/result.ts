@@ -507,7 +507,7 @@ export function renderResult(top: AddressReport, path: Address[], chain: Chain):
       { class: 'evidence disclosure', id: 'evidence' },
       h(
         'summary',
-        null,
+        { class: 'disclosure__summary' },
         h(
           'span',
           { class: 'evidence__summary' },
@@ -515,7 +515,7 @@ export function renderResult(top: AddressReport, path: Address[], chain: Chain):
           h('span', { class: 'evidence__hint' }, v.kind === 'safe' ? 'Owners table, modules, limits' : 'Account details, limits'),
         ),
       ),
-      h('div', { class: 'disclosure__body disclosure__body--wide evidence__body' }, ...(v.kind === 'safe' ? safeEvidence(v.report, chain) : accountEvidence(v.report))),
+      h('div', { class: 'disclosure__body evidence__body' }, ...(v.kind === 'safe' ? safeEvidence(v.report, chain) : accountEvidence(v.report))),
     ),
   )
   out.push(

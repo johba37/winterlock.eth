@@ -185,10 +185,10 @@
 
         <p class="how-scope">The check reads one network at one block through the RPC endpoint, plus <span class="term"><button type="button" class="term__label" aria-describedby="term-transaction-service">Safe’s Transaction Service</button><span class="term__tip" role="tooltip" id="term-transaction-service">Safe’s off-chain service that gathers owners’ signatures before a transaction runs. It stores signatures up to 5,000 bytes, a limit Safe can change.</span></span>; it doesn’t see off-chain signatures given to websites or what a module’s code can do. <a href="findings/cant-see.html">What the check can’t see</a>, in full.</p>
 
-        <div class="disclosure-group">
+        <div>
           <details class="disclosure">
-            <summary>Five things drawn on every result</summary>
-            <div class="disclosure__body disclosure__body--wide">
+            <summary class="disclosure__summary">Five things drawn on every result</summary>
+            <div class="disclosure__body">
               <dl class="things">
                 <div><span class="t-icon"><span data-blockie="0xA8B1581F7DDF0DE335828Ba68aEBb4C0D53A1Cc5" data-size="36"></span></span><dt>Account</dt><dd>An address that holds funds, and the thing you look up. A key account has no code: one key signs for it, and its address is a fingerprint of that key’s public key. A contract account is code on the chain that decides who may sign, such as a Safe. It is drawn as a box, wherever it appears.</dd></div>
                 <div><span class="t-icon"><span data-signal="known" data-size="36"></span></span><dt>Signer</dt><dd>What an account accepts signatures from: a key, or a contract such as a Winterlock owner or a nested Safe. A Safe calls its signers owners. A key account is its own single signer. A key is drawn plain, a contract in a box, and each opens as a result of its own.</dd></div>
@@ -200,8 +200,8 @@
           </details>
 
           <details class="disclosure">
-            <summary>All five signer states and key rotation</summary>
-            <div class="disclosure__body disclosure__body--wide">
+            <summary class="disclosure__summary">All five signer states and key rotation</summary>
+            <div class="disclosure__body">
               <div class="disclosure-cols">
                 <div class="stack stack--sm">
                   <h3>One signal, four states</h3>
@@ -218,8 +218,8 @@
           </details>
 
           <details class="disclosure">
-            <summary>What it reads, what it can’t see, and where this comes from</summary>
-            <div class="disclosure__body disclosure__body--wide">
+            <summary class="disclosure__summary">What it reads, what it can’t see, and where this comes from</summary>
+            <div class="disclosure__body">
               <div class="disclosure-cols">
                 <div class="stack stack--sm">
                   <h3>What it reads, and what it can’t see</h3>

@@ -17,18 +17,6 @@
       display: none;
     }
 
-    .columns > * {
-      min-width: 0;
-    }
-
-    code {
-      overflow-wrap: anywhere;
-    }
-
-    .how-text {
-      max-width: var(--measure);
-    }
-
     /* B-V-20 and B-V-23 set their own height once mounted; this holds the space until then. */
     .how-reveal {
       min-height: var(--space-10);
@@ -38,111 +26,6 @@
     .how-sizes {
       min-height: var(--space-10);
       height: calc(var(--space-10) * 4);
-    }
-
-    /* Ruled numbered rows for #owners */
-    .how-rows {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-      counter-reset: owner-step;
-      border-top: var(--rule-w) solid var(--rule);
-    }
-
-    .how-rows li {
-      counter-increment: owner-step;
-      display: grid;
-      grid-template-columns: 2.5rem minmax(10rem, 13rem) minmax(0, 1fr);
-      gap: var(--space-2) var(--space-5);
-      align-items: baseline;
-      padding-block: var(--space-4);
-      border-bottom: var(--rule-w) solid var(--rule);
-    }
-
-    .how-rows li::before {
-      content: "0" counter(owner-step);
-      font-size: var(--text-label);
-      font-weight: var(--weight-semibold);
-      line-height: var(--leading-label);
-      font-variant-numeric: tabular-nums;
-      color: var(--text-amber);
-    }
-
-    .how-rows__title {
-      font-weight: var(--weight-semibold);
-      color: var(--text-main);
-    }
-
-    .how-rows__body {
-      max-width: var(--measure);
-      color: var(--text-main);
-    }
-
-    /* Disclosures: flat on snow, dusk, and sky with a 44 px summary target */
-    .disclosure {
-      border-top: var(--rule-w) solid var(--rule);
-      border-bottom: var(--rule-w) solid var(--rule);
-    }
-
-    .disclosure > summary {
-      list-style: none;
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: var(--space-4);
-      min-height: var(--target);
-      padding: var(--space-3) var(--space-2);
-      margin-inline: calc(-1 * var(--space-2));
-      border-radius: var(--radius);
-      font-size: var(--text-ui);
-      font-weight: var(--weight-semibold);
-      line-height: var(--leading-label);
-      color: var(--text-main);
-      cursor: pointer;
-      transition: background-color var(--duration) var(--ease), color var(--duration) var(--ease);
-    }
-
-    .disclosure > summary::-webkit-details-marker {
-      display: none;
-    }
-
-    .disclosure > summary::after {
-      content: "+";
-      flex: none;
-      font-family: var(--font-display);
-      font-size: var(--text-h3);
-      font-weight: var(--weight-medium);
-      line-height: 1;
-      color: var(--text-muted);
-    }
-
-    .disclosure[open] > summary::after {
-      content: "\2212";
-    }
-
-    .disclosure > summary:hover {
-      background: var(--tint-hover);
-      color: var(--heading-color);
-    }
-
-    .disclosure > summary:hover::after {
-      color: var(--heading-color);
-    }
-
-    .disclosure__body {
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-4);
-      padding-block: var(--space-3) var(--space-5);
-      max-width: var(--measure);
-    }
-
-    .disclosure__body h3 {
-      margin-top: var(--space-2);
-    }
-
-    .disclosure__body h3:first-child {
-      margin-top: 0;
     }
 
     /* Interactive "Who signs what" walkthrough on dusk */
@@ -456,15 +339,6 @@
     }
 
     @media (max-width: 40rem) {
-      .how-rows li {
-        grid-template-columns: 2.25rem minmax(0, 1fr);
-        gap: var(--space-1) var(--space-3);
-      }
-
-      .how-rows__body {
-        grid-column: 2;
-      }
-
       .flow__tabs {
         display: grid;
         grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -593,17 +467,17 @@
           <div class="stack stack--sm">
             <h3>An ordinary account</h3>
             <p><span class="state-mark state-mark--danger"><span class="state-mark__bar" aria-hidden="true"></span>Public key known from its first signature on</span></p>
-            <p class="how-text">It reuses that key forever, so if <span class="term"><button type="button" class="term__label" aria-describedby="term-elliptic-curve">elliptic curves</button><span class="term__tip" role="tooltip" id="term-elliptic-curve">How Ethereum accounts sign today (ECDSA). Each signature reveals its public key; if elliptic curves broke, the private key could be computed from it.</span></span> broke, anyone could derive its private key.</p>
+            <p class="prose">It reuses that key forever, so if <span class="term"><button type="button" class="term__label" aria-describedby="term-elliptic-curve">elliptic curves</button><span class="term__tip" role="tooltip" id="term-elliptic-curve">How Ethereum accounts sign today (ECDSA). Each signature reveals its public key; if elliptic curves broke, the private key could be computed from it.</span></span> broke, anyone could derive its private key.</p>
           </div>
           <div class="stack stack--sm">
             <h3>A Winterlock wallet</h3>
             <p><span class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>A fresh one-time key for each transaction</span></p>
-            <p class="how-text">Each transaction uses one <span class="term"><button type="button" class="term__label" aria-describedby="term-one-time-key">WOTS</button><span class="term__tip" role="tooltip" id="term-one-time-key">A hash-based key that signs only once (WOTS). Winterlock signs each Safe transaction with a fresh one from a key tree, and tracks those used.</span></span> key over keccak and retires it, never revealing keys to come.</p>
+            <p class="prose">Each transaction uses one <span class="term"><button type="button" class="term__label" aria-describedby="term-one-time-key">WOTS</button><span class="term__tip" role="tooltip" id="term-one-time-key">A hash-based key that signs only once (WOTS). Winterlock signs each Safe transaction with a fresh one from a key tree, and tracks those used.</span></span> key over keccak and retires it, never revealing keys to come.</p>
           </div>
         </div>
         <details class="disclosure">
-          <summary>How public-key exposure differs</summary>
-          <div class="disclosure__body">
+          <summary class="disclosure__summary">How public-key exposure differs</summary>
+          <div class="disclosure__body prose">
             <p><strong>An ordinary account.</strong> Before its first signature, the chain holds only the account’s address, a hash of its public key. From that first signature on, the public key itself is out: anyone can recover it from a signature, and each transaction the account sends puts one on the chain. The account signs every transaction with that same key. So anyone who could derive private keys from public keys, as they could if elliptic curves broke, could take the account.</p>
             <p><strong>A Winterlock wallet.</strong> Each transaction is signed with a one-time key (WOTS), used once and then retired. The next transaction uses a fresh key from a tree that was certified in advance. A signature reveals only the key it used, never the keys still to come, and it rests on a hash function, keccak, alone.</p>
           </div>
@@ -618,18 +492,18 @@
           <h2 id="h-owners">Start new, or secure your Safe</h2>
           <p class="t-lead">Each signer gets a Winterlock owner contract (<span class="term"><button type="button" class="term__label" aria-describedby="term-erc-1271">ERC-1271</button><span class="term__tip" role="tooltip" id="term-erc-1271">ERC-1271 lets a contract say whether a signature is valid for it, through isValidSignature. Safe asks contract owners, like Winterlock’s, this way.</span></span>) that checks hash-based signatures; Safe counts k of n.</p>
         </div>
-        <ol class="how-rows">
+        <ol class="step-list">
           <li>
-            <span class="how-rows__title">A new wallet</span>
-            <p class="how-rows__body">The extension sets up your Winterlock Wallet, a Safe of your own.</p>
+            <h3>A new wallet</h3>
+            <p>The extension sets up your Winterlock Wallet, a Safe of your own.</p>
           </li>
           <li>
-            <span class="how-rows__title">A Safe you have</span>
-            <p class="how-rows__body">Safe’s <code>swapOwner</code> replaces each old key one at a time, approved by your threshold. Same address, balances, signers, and threshold.</p>
+            <h3>A Safe you have</h3>
+            <p>Safe’s <code>swapOwner</code> replaces each old key one at a time, approved by your threshold. Same address, balances, signers, and threshold.</p>
           </li>
           <li>
-            <span class="how-rows__title">Safe unchanged</span>
-            <p class="how-rows__body">Safe’s contracts, <span class="term"><button type="button" class="term__label" aria-describedby="term-transaction-service">Transaction Service</button><span class="term__tip" role="tooltip" id="term-transaction-service">Safe’s off-chain service that gathers owners’ signatures before a transaction runs. It stores signatures up to 5,000 bytes, a limit Safe can change.</span></span>, and app work as they are.</p>
+            <h3>Safe unchanged</h3>
+            <p>Safe’s contracts, <span class="term"><button type="button" class="term__label" aria-describedby="term-transaction-service">Transaction Service</button><span class="term__tip" role="tooltip" id="term-transaction-service">Safe’s off-chain service that gathers owners’ signatures before a transaction runs. It stores signatures up to 5,000 bytes, a limit Safe can change.</span></span>, and app work as they are.</p>
           </li>
         </ol>
       </div>
@@ -747,8 +621,8 @@
         </div>
 
         <details class="disclosure">
-          <summary>Key details, device options, and who pays the gas</summary>
-          <div class="disclosure__body">
+          <summary class="disclosure__summary">Key details, device options, and who pays the gas</summary>
+          <div class="disclosure__body prose">
             <h3>The browser extension signs transactions</h3>
             <p>The extension signs the Safe’s transactions with one-time keys from a tree of 1,024 keys: two for each of the Safe’s next 512 nonces, so a transaction can be replaced or cancelled. The browser’s device key, made from the browser’s own random seed, certifies the tree. The extension records each key in a log before the signature leaves the browser.</p>
             <h3>The admin key only manages keys</h3>
@@ -772,7 +646,7 @@
         </div>
         <div class="stack stack--sm">
           <div class="visual how-sizes" data-v="B-V-23"></div>
-          <p class="how-text">At height 10, a Winterlock transaction signature is 1,832 B—under the 5,000 B limit of Safe’s Transaction Service (the service’s limit, which Safe can change, not a limit of Safe’s contracts), versus 65 B for ECDSA, 4,660 B for admin and device keys (<span class="term"><button type="button" class="term__label" aria-describedby="term-leansphincs-f">leanSphincs-f</button><span class="term__tip" role="tooltip" id="term-leansphincs-f">A stateless hash-based scheme of the SPHINCS family, used by Winterlock’s admin and device keys: 4,660-byte signatures. Not EIP-8141’s leanSPHINCS.</span></span>), and 5,646 B for Ethereum Foundation’s <span class="term"><button type="button" class="term__label" aria-describedby="term-leansphincs">leanSPHINCS</button><span class="term__tip" role="tooltip" id="term-leansphincs">The Ethereum Foundation’s hash-based scheme, of the SPHINCS family. Stateless: one key signs many times. Draft EIP-8141 proposes a verifier for it.</span></span>.</p>
+          <p class="prose">At height 10, a Winterlock transaction signature is 1,832 B—under the 5,000 B limit of Safe’s Transaction Service (the service’s limit, which Safe can change, not a limit of Safe’s contracts), versus 65 B for ECDSA, 4,660 B for admin and device keys (<span class="term"><button type="button" class="term__label" aria-describedby="term-leansphincs-f">leanSphincs-f</button><span class="term__tip" role="tooltip" id="term-leansphincs-f">A stateless hash-based scheme of the SPHINCS family, used by Winterlock’s admin and device keys: 4,660-byte signatures. Not EIP-8141’s leanSPHINCS.</span></span>), and 5,646 B for Ethereum Foundation’s <span class="term"><button type="button" class="term__label" aria-describedby="term-leansphincs">leanSPHINCS</button><span class="term__tip" role="tooltip" id="term-leansphincs">The Ethereum Foundation’s hash-based scheme, of the SPHINCS family. Stateless: one key signs many times. Draft EIP-8141 proposes a verifier for it.</span></span>.</p>
         </div>
         <div class="columns">
           <div class="note note--protected">
@@ -786,8 +660,8 @@
         </div>
         <p class="t-small t-muted">At the extension’s tree height of 10, measured in <a href="https://github.com/winterlock-eth/winterlock/blob/main/contracts/test/integration/SafeRefundGas.t.sol">the contracts’ tests</a>.</p>
         <details class="disclosure">
-          <summary>Sources and Transaction Service limit details</summary>
-          <div class="disclosure__body">
+          <summary class="disclosure__summary">Sources and Transaction Service limit details</summary>
+          <div class="disclosure__body prose">
             <p>To scale: an ECDSA signature is 65 bytes. A Winterlock transaction signature is 1,832 bytes, at the extension’s tree height of 10. The admin key’s and device keys’ signatures (leanSphincs-f) are 4,660 bytes. The Ethereum Foundation’s leanSPHINCS signature is 5,646 bytes, by <a href="https://github.com/ethereum/lean-sphincs">the Foundation’s own figure</a>, read on 10 December 2026.</p>
             <p>Safe’s Transaction Service, where owners collect each other’s signatures, stores a signature of at most 5,000 bytes (<a href="https://github.com/safe-global/safe-transaction-service/blob/main/safe_transaction_service/utils/constants.py"><code>SIGNATURE_LENGTH</code></a>, checked on 10 December 2026). That is the service’s limit, which Safe runs and can change, not a limit of Safe’s contracts. A Winterlock transaction signature is under it; a 5,646-byte leanSPHINCS signature is over it.</p>
           </div>
@@ -805,7 +679,7 @@
           <p class="note__title">Research prototype</p>
           <p>Audit under way — Winterlock is not audited yet and runs on Sepolia only. Don’t move real funds into it yet.</p>
         </div>
-        <p class="how-text">7 of 8 pieces of AdminOwner’s core have a machine-checked proof in <span class="term"><button type="button" class="term__label" aria-describedby="term-lean">Lean</button><span class="term__tip" role="tooltip" id="term-lean">A proof assistant: software that checks every step of a proof, so a proof needs no trust in its writer. Its statements still need reading.</span></span>, with every claim and test listed in the repository.</p>
+        <p class="prose">7 of 8 pieces of AdminOwner’s core have a machine-checked proof in <span class="term"><button type="button" class="term__label" aria-describedby="term-lean">Lean</button><span class="term__tip" role="tooltip" id="term-lean">A proof assistant: software that checks every step of a proof, so a proof needs no trust in its writer. Its statements still need reading.</span></span>, with every claim and test listed in the repository.</p>
         <div class="cluster">
           <a class="btn btn--secondary" href="../proof/">See the proofs</a>
           <a class="btn btn--quiet" href="https://github.com/winterlock-eth/winterlock/blob/main/docs/claims.md">Read the claims on GitHub</a>
