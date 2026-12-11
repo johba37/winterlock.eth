@@ -54,17 +54,17 @@ abstract contract SafeAdminOwnerTest is AdminOwnerBase {
         return SafeHarness.pack(sigs);
     }
 
-    /// The admin key `sk` sets `slot` to the leanSphincs-f key `device`, as operation `number`
+    /// The admin key `sk` sets `slot` to the leanSphincs-f key `device`, as operation `number`, expecting what the
+    /// slot holds now
     function _setCall(StatelessKey memory sk, uint256 number, uint256 slot, StatelessKey memory device)
         internal
         view
         returns (bytes memory)
     {
         bytes32 key = StatelessSigner.publicKey(device);
-        return abi.encodeCall(
-            IAdminOwner.setSlot,
-            (slot, verifier, key, StatelessSigner.sign(sk, _slotDigest(owner, number, slot, verifier, key)))
-        );
+        (address wasV, bytes32 wasK) = _was(owner, slot);
+        bytes memory sig = StatelessSigner.sign(sk, _slotDigest(owner, number, slot, wasV, wasK, verifier, key));
+        return abi.encodeCall(IAdminOwner.setSlot, (slot, wasV, wasK, verifier, key, sig));
     }
 
     /// The extension's tree for the Safe from `start`, under slot 1's `setting`, and the call that enrols it
@@ -214,17 +214,7 @@ abstract contract SafeAdminOwnerTest is AdminOwnerBase {
         assertEq(recipient.balance, 1 wei + 3 gwei);
 
         // operation 2: the admin key sets slot 2 (setting 2); its device enrols a tree from the Safe's nonce and signs
-        bytes32 key = StatelessSigner.publicKey(extSk);
-        assertTrue(
-            _send(
-                address(owner),
-                abi.encodeCall(
-                    IAdminOwner.setSlot,
-                    (2, verifier, key, StatelessSigner.sign(adminSk, _slotDigest(owner, 2, 2, verifier, key)))
-                )
-            ),
-            "setSlot after the freeze"
-        );
+        assertTrue(_send(address(owner), _setCall(adminSk, 2, 2, extSk)), "setSlot after the freeze");
         uint256 start = safe.nonce();
         WotsKey memory tree2 = _tree(owner, "second device", address(safe), 2, 2, start, H);
         bytes32 digest = _treeDigest(owner, address(safe), 2, 2, tree2.root, H, start);

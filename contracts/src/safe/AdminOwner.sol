@@ -15,6 +15,9 @@ pragma solidity ^0.8.24;
 ///         A device slot holds a device's key, or nothing. Its *setting* is the number of the admin operation that
 ///         filled it. A tree, a device's message and a transaction count only while the slot holds the setting they
 ///         were made under, so emptying or refilling a slot ends everything signed under its earlier setting.
+///         An operation on a slot names the key it expects there, or none for an empty slot. When the slot holds
+///         anything else, the operation uses up its number and changes nothing, so a device's screen can say "into
+///         an empty slot" or "replaces key K" from the signed bytes alone and be right on every chain.
 ///
 /// Storage. Every key is a number, not a hash, and a word holds at most one address or root and a few small numbers:
 ///     0  the admin key's verifier (high 20 bytes) and the counter: how many admin operations have been applied
@@ -25,13 +28,13 @@ pragma solidity ^0.8.24;
 ///   The counter stops at 2^24 - 1, so a setting fits in three bytes.
 ///
 /// What the keys sign, each keccak256 over ABI words (`abi.encode`):
-///     slot setting   SLOT_DOMAIN,    owner, number, slot, verifier, key          the admin key
+///     slot setting   SLOT_DOMAIN,    owner, number, slot, wasVerifier, wasKey, verifier, key     the admin key
 ///     update         UPDATE_DOMAIN,  owner, number, verifier, key, reset         the admin key, and a new key with it
 ///     tree           TREE_DOMAIN,    chainid, owner, safe, slot, setting, root, height, start     the slot's key
 ///     message        MESSAGE_DOMAIN, chainid, owner, safe, slot, setting, SafeMessage hash        the slot's key
 ///   A tree's public seed is the first 16 bytes of keccak256 over SEED_DOMAIN, chainid, owner, safe, slot, setting,
-///   start. The domains are keccak256 of "Winterlock.owner.slot.v1", ".update.v1", ".tree.v1", ".message.v1" and
-///   ".tree-seed.v1".
+///   start. The domains are keccak256 of "Winterlock.owner.slot.v2", ".update.v1", ".tree.v1", ".message.v1" and
+///   ".tree-seed.v1" (the slot's is v2 since it names the key expected in the slot).
 ///
 /// A key's verifier is called with key | digest | signature, raw, and must return the word 1 (as
 ///   LeanSphincsFVerifier does, and as EIP-8141 calls a contract verifier). One-time signatures go to WotsVerifierD6
@@ -39,10 +42,13 @@ pragma solidity ^0.8.24;
 ///
 /// Functions. The calldata is standard ABI; a `bytes` argument is read through its offset word. Every failure is a
 ///   revert without data. A key signature's length and the offset of a Safe signature are read as 32-bit numbers
-///   (their higher bits are ignored), so no sum of positions wraps around.
-///     setSlot(uint256 slot, address verifier, bytes32 key, bytes signature)
-///                                                               an admin operation: the slot holds the key, or with
-///                                                               the zero key and verifier is empty
+///   (their higher bits are ignored), so no sum of positions wraps around; a transaction's signature has one exact
+///   length. The Safe's word in a Safe signature must be an address: its high 12 bytes zero.
+///     setSlot(uint256 slot, address wasVerifier, bytes32 wasKey, address verifier, bytes32 key, bytes signature)
+///                                                               an admin operation: if the slot holds (wasVerifier,
+///                                                               wasKey), or is empty and both are zero, it then holds
+///                                                               the key, or with the zero key and verifier is empty;
+///                                                               otherwise nothing changes
 ///     update(address verifier, bytes32 key, bool reset, bytes signature, bytes newSignature)
 ///                                                               an admin operation: another admin key (which signs the
 ///                                                               same digest as `newSignature`), and with `reset` every
@@ -69,46 +75,70 @@ pragma solidity ^0.8.24;
 ///
 /// Reading the state: there are no view functions; read the storage words above (eth_getStorageAt).
 ///
-/// @dev Status: first version. formal/owner-evm proves in Lean that every successful call of these bytes is a step
-///      of the model in formal/owner, or a query that counts in it, on Prague to BPO2 (not Amsterdam), assuming the
-///      model accepts what the verifier contracts accept; see its README for the exact statement and what it leaves
-///      out. On Sepolia for tests, not on mainnet. Unaudited.
+/// @dev Status: second version. Since the first: an operation on a slot names the key it expects; the length of
+///      a slot key's signature of a Safe message is read as a 32-bit number (issue #45); the Safe's word in a Safe
+///      signature must be an address. The proof in formal/owner-evm is about the first version's bytes; for these it
+///      is being redone. On Sepolia for tests, not on mainnet. Unaudited.
 contract AdminOwner {
     fallback() external {
         assembly {
-            // ---------------- setSlot(uint256 slot, address verifier, bytes32 key, bytes signature) ----------------
-            if eq(shr(224, calldataload(0)), 0xc9e164a0) {
+            // ---- setSlot(uint256 slot, address wasVerifier, bytes32 wasKey, address verifier, bytes32 key, bytes sig) ----
+            if eq(shr(224, calldataload(0)), 0x8acdb3b6) {
                 let slot := calldataload(4)
                 if iszero(lt(sub(slot, 1), 3)) { revert(0, 0) }
-                let verifier := and(calldataload(36), 0xffffffffffffffffffffffffffffffffffffffff)
-                let key := calldataload(68)
-                // "empty" is the zero key with the zero verifier
+                // the key the operation expects in the slot, and the key it puts there. "Empty" is the zero key with
+                // the zero verifier
+                let wasVerifier := and(calldataload(36), 0xffffffffffffffffffffffffffffffffffffffff)
+                let wasKey := calldataload(68)
+                if lt(wasKey, iszero(iszero(wasVerifier))) { revert(0, 0) }
+                let verifier := and(calldataload(100), 0xffffffffffffffffffffffffffffffffffffffff)
+                let key := calldataload(132)
                 if lt(key, iszero(iszero(verifier))) { revert(0, 0) }
                 // word 0: the admin key's verifier and the counter
                 let w := sload(0)
                 let num := add(and(w, 0xffffff), 1)
                 if gt(num, 0xffffff) { revert(0, 0) }
 
-                // the digest: SLOT_DOMAIN, owner, number, slot, verifier, key
-                mstore(0x00, 0x915586842cb1fde5f13adc96c9fddbefd48b4d4b80211d855975867e21d23dec)
+                // the digest: SLOT_DOMAIN, owner, number, slot, wasVerifier, wasKey, verifier, key
+                mstore(0x00, 0xe08121938a3990a04d2dcd90d2c7926d8a0c03277465ab70f93c6d2b17d682e4)
                 mstore(0x20, address())
                 mstore(0x40, num)
                 mstore(0x60, slot)
-                mstore(0x80, verifier)
-                mstore(0xa0, key)
+                mstore(0x80, wasVerifier)
+                mstore(0xa0, wasKey)
+                mstore(0xc0, verifier)
+                mstore(0xe0, key)
                 // to the admin key's verifier: key | digest | signature
-                mstore(0xe0, keccak256(0x00, 0xc0))
-                mstore(0xc0, sload(1))
-                let p := add(calldataload(100), 4)
+                mstore(0x120, keccak256(0x00, 0x100))
+                mstore(0x100, sload(1))
+                let p := add(calldataload(164), 4)
                 let n := and(calldataload(p), 0xffffffff)
-                calldatacopy(0x100, add(p, 0x20), n)
-                let ok := staticcall(gas(), shr(96, w), 0xc0, add(n, 0x40), 0x00, 0x20)
+                calldatacopy(0x140, add(p, 0x20), n)
+                let ok := staticcall(gas(), shr(96, w), 0x100, add(n, 0x40), 0x00, 0x20)
                 if iszero(ok) { revert(0, 0) }
                 if iszero(eq(returndatasize(), 0x20)) { revert(0, 0) }
                 if iszero(eq(mload(0x00), 1)) { revert(0, 0) }
 
                 // the counter is the low three bytes of word 0, and below 2^24 - 1 here
                 sstore(0, add(w, 1))
+                // the slot's word: its key's verifier and its setting. The slot is empty when the setting is 0, and
+                // its key word counts only when it is not (a reset clears the setting alone)
+                let a := sload(shl(1, slot))
+                let held := iszero(iszero(and(a, 0xffffff)))
+                // as expected: empty for the zero key; otherwise not empty, with that verifier and key
+                if iszero(
+                    and(
+                        eq(held, iszero(iszero(wasKey))),
+                        or(iszero(held), and(eq(shr(96, a), wasVerifier), eq(sload(add(shl(1, slot), 1)), wasKey)))
+                    )
+                ) {
+                    // the number is used, nothing else changes.
+                    // SlotUnchanged(uint256 indexed number, uint256 indexed slot, address wasVerifier, bytes32 wasKey)
+                    mstore(0x00, wasVerifier)
+                    mstore(0x20, wasKey)
+                    log3(0x00, 0x40, 0x5cbf6422d0c78faaafac8da94003dcb54f8309868b583dd17b60dfb0f338b9af, num, slot)
+                    stop()
+                }
                 // the slot: its verifier and its setting (this operation's number, or 0 for empty), and its key
                 sstore(shl(1, slot), add(shl(96, verifier), mul(num, iszero(iszero(key)))))
                 sstore(add(shl(1, slot), 1), key)
@@ -245,7 +275,9 @@ contract AdminOwner {
             // b: where the signature's bytes start; their length is the word before. Its words: kind, slot, safe, ...
             // The offset is cut to 32 bits, so no position below wraps around
             let b := add(and(calldataload(36), 0xffffffff), 0x24)
-            let safe := and(calldataload(add(b, 0x40)), 0xffffffffffffffffffffffffffffffffffffffff)
+            // the Safe: an address, its word's high 12 bytes zero
+            let safe := calldataload(add(b, 0x40))
+            if shr(160, safe) { revert(0, 0) }
 
             // ---- a SafeMessage: [2 or 3][slot][safe][keccak256(message)], then for 2 the slot key's signature ----
             if gt(calldataload(b), 1) {
@@ -279,7 +311,9 @@ contract AdminOwner {
                 // the slot's word: its key's verifier and its setting
                 let a := sload(shl(1, slot))
                 if iszero(and(a, 0xffffff)) { revert(0, 0) }
-                if lt(calldataload(sub(b, 0x20)), 0x80) { revert(0, 0) }
+                // the signature's length, as a 32-bit number: four words, then the slot key's signature
+                let n := and(calldataload(sub(b, 0x20)), 0xffffffff)
+                if lt(n, 0x80) { revert(0, 0) }
                 // the digest: MESSAGE_DOMAIN, chainid, owner, safe, slot, setting, hash
                 mstore(0x00, 0x8160f159f7e9b3a2b056683d91123182ba9a8aaad7545487da29f367ce66e11a)
                 mstore(0x20, chainid())
@@ -291,8 +325,8 @@ contract AdminOwner {
                 // to the slot key's verifier: key | digest | signature
                 mstore(0x100, keccak256(0x00, 0xe0))
                 mstore(0xe0, sload(add(shl(1, slot), 1)))
-                calldatacopy(0x120, add(b, 0x80), sub(calldataload(sub(b, 0x20)), 0x80))
-                let ok := staticcall(gas(), shr(96, a), 0xe0, sub(calldataload(sub(b, 0x20)), 0x40), 0x00, 0x20)
+                calldatacopy(0x120, add(b, 0x80), sub(n, 0x80))
+                let ok := staticcall(gas(), shr(96, a), 0xe0, sub(n, 0x40), 0x00, 0x20)
                 if iszero(ok) { revert(0, 0) }
                 if iszero(eq(returndatasize(), 0x20)) { revert(0, 0) }
                 if iszero(eq(mload(0x00), 1)) { revert(0, 0) }

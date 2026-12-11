@@ -41,7 +41,7 @@ contract MockSafe {
 /// What AdminOwner's keys sign and what a Safe hands it, written in Solidity from the description in AdminOwner.sol
 /// (not from its assembly), and the owner's state read from its storage words.
 abstract contract AdminOwnerBase is Test {
-    bytes32 internal constant SLOT_DOMAIN = keccak256("Winterlock.owner.slot.v1");
+    bytes32 internal constant SLOT_DOMAIN = keccak256("Winterlock.owner.slot.v2");
     bytes32 internal constant UPDATE_DOMAIN = keccak256("Winterlock.owner.update.v1");
     bytes32 internal constant TREE_DOMAIN = keccak256("Winterlock.owner.tree.v1");
     bytes32 internal constant MESSAGE_DOMAIN = keccak256("Winterlock.owner.message.v1");
@@ -80,12 +80,17 @@ abstract contract AdminOwnerBase is Test {
 
     // --- what the keys sign ---
 
-    function _slotDigest(IAdminOwner o, uint256 number, uint256 slot, address verifier, bytes32 key)
-        internal
-        pure
-        returns (bytes32)
-    {
-        return keccak256(abi.encode(SLOT_DOMAIN, o, number, slot, verifier, key));
+    /// (wasVerifier, wasKey): the key the operation expects in the slot, both zero for an empty slot
+    function _slotDigest(
+        IAdminOwner o,
+        uint256 number,
+        uint256 slot,
+        address wasVerifier,
+        bytes32 wasKey,
+        address verifier,
+        bytes32 key
+    ) internal pure returns (bytes32) {
+        return keccak256(abi.encode(SLOT_DOMAIN, o, number, slot, wasVerifier, wasKey, verifier, key));
     }
 
     function _updateDigest(IAdminOwner o, uint256 number, address verifier, bytes32 key, bool reset)
@@ -273,6 +278,12 @@ abstract contract AdminOwnerBase is Test {
 
     function _admin(IAdminOwner o) internal view returns (address verifier, bytes32 key) {
         return (address(uint160(_word(o, 0) >> 96)), bytes32(_word(o, 1)));
+    }
+
+    /// What a set of `slot` expects there now: its verifier and key, or both zero when it is empty (setting 0)
+    function _was(IAdminOwner o, uint256 slot) internal view returns (address verifier, bytes32 key) {
+        (uint256 setting, address v, bytes32 k) = _slot(o, slot);
+        return setting == 0 ? (address(0), bytes32(0)) : (v, k);
     }
 
     function _slot(IAdminOwner o, uint256 slot) internal view returns (uint256 setting, address verifier, bytes32 key) {

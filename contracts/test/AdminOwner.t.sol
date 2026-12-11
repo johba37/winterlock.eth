@@ -43,14 +43,28 @@ contract AdminOwnerTest is AdminOwnerBase {
         assertEq(ret.length, 0, "revert data");
     }
 
+    /// `slot` at operation `number`, expecting what the slot holds now
     function _setCall(bytes32 admin, uint256 number, uint256 slot, address verifier, bytes32 key)
         internal
         view
         returns (bytes memory)
     {
-        return abi.encodeCall(
-            IAdminOwner.setSlot, (slot, verifier, key, _sig(admin, _slotDigest(owner, number, slot, verifier, key)))
-        );
+        (address wasV, bytes32 wasK) = slot < 4 ? _was(owner, slot) : (address(0), bytes32(0));
+        return _setCallAt(admin, number, slot, wasV, wasK, verifier, key);
+    }
+
+    /// `slot` at operation `number`, expecting (wasV, wasK) there
+    function _setCallAt(
+        bytes32 admin,
+        uint256 number,
+        uint256 slot,
+        address wasV,
+        bytes32 wasK,
+        address verifier,
+        bytes32 key
+    ) internal view returns (bytes memory) {
+        bytes memory sig = _sig(admin, _slotDigest(owner, number, slot, wasV, wasK, verifier, key));
+        return abi.encodeCall(IAdminOwner.setSlot, (slot, wasV, wasK, verifier, key, sig));
     }
 
     /// The next admin operation, by the admin key `admin`: `slot` holds `key` (checked by `mock`), or is empty
@@ -147,7 +161,15 @@ contract AdminOwnerTest is AdminOwnerBase {
         (bool ok,) = address(code)
             .call(
                 abi.encodeCall(
-                    IAdminOwner.setSlot, (1, address(mock), EXT, _sig(0, _slotDigest(code, 1, 1, address(mock), EXT)))
+                    IAdminOwner.setSlot,
+                    (
+                        1,
+                        address(0),
+                        0,
+                        address(mock),
+                        EXT,
+                        _sig(0, _slotDigest(code, 1, 1, address(0), 0, address(mock), EXT))
+                    )
                 )
             );
         assertFalse(ok);
@@ -286,7 +308,18 @@ contract AdminOwnerTest is AdminOwnerBase {
         bytes32 k = _word(json, at, "key");
         bytes32 d = _word(json, at, "digest");
         if (keccak256(bytes(vm.parseJsonString(json, string.concat(at, "op")))) == keccak256("set")) {
-            assertEq(_slotDigest(o, number, _uint(json, at, "slot"), v, k), d);
+            assertEq(
+                _slotDigest(
+                    o,
+                    number,
+                    _uint(json, at, "slot"),
+                    _address(json, at, "was_verifier"),
+                    _word(json, at, "was_key"),
+                    v,
+                    k
+                ),
+                d
+            );
         } else {
             assertEq(_updateDigest(o, number, v, k, vm.parseJsonBool(json, string.concat(at, "reset"))), d);
         }
@@ -438,7 +471,7 @@ contract AdminOwnerTest is AdminOwnerBase {
     /// An operation is signed for one number and applies only at that number: not again, not early
     function test_setSlot_number() public {
         bytes memory first = _setCall(ADMIN, 1, 1, address(mock), EXT);
-        bytes memory third = _setCall(ADMIN, 3, 1, address(mock), PHONE);
+        bytes memory third = _setCallAt(ADMIN, 3, 1, address(mock), EXT, address(mock), PHONE);
         _fails(third);
         (bool ok,) = address(owner).call(first);
         assertTrue(ok);
@@ -452,6 +485,83 @@ contract AdminOwnerTest is AdminOwnerBase {
         assertEq(k, PHONE);
     }
 
+    /// An operation on a slot names the key it expects there, or none for an empty slot. When the slot holds
+    /// anything else, the operation uses up its number and changes nothing
+    function test_setSlot_expected() public {
+        address m = address(mock);
+        // into an empty slot: expects none
+        (bool ok,) = address(owner).call(_setCallAt(ADMIN, 1, 1, address(0), 0, m, EXT));
+        assertTrue(ok);
+        WotsKey memory tree = _enrol(EXT, 1, 1, 0);
+        // expecting an empty slot 1, which holds EXT: number 2 is used, slot 1 keeps its key
+        vm.expectEmit(address(owner));
+        emit IAdminOwner.SlotUnchanged(2, 1, address(0), 0);
+        (ok,) = address(owner).call(_setCallAt(ADMIN, 2, 1, address(0), 0, m, PHONE));
+        assertTrue(ok, "a mismatch is taken");
+        assertEq(_counter(owner), 2);
+        (uint256 setting, address v, bytes32 k) = _slot(owner, 1);
+        assertEq(setting, 1);
+        assertEq(v, m);
+        assertEq(k, EXT);
+        assertTrue(_txCounts(tree, 1, 0, 0, 0), "the tree under setting 1 still counts");
+        // the same operation again is refused; so is one whose expected key is not the one signed
+        _fails(_setCallAt(ADMIN, 2, 1, address(0), 0, m, PHONE));
+        bytes memory cd = _setCallAt(ADMIN, 3, 1, m, EXT, m, PHONE);
+        assembly {
+            // the third argument word: wasKey
+            mstore(add(cd, 0x64), 0x1234)
+        }
+        _fails(cd);
+        // replacing another key, or the right key under another verifier: unchanged
+        vm.expectEmit(address(owner));
+        emit IAdminOwner.SlotUnchanged(3, 1, m, PHONE);
+        (ok,) = address(owner).call(_setCallAt(ADMIN, 3, 1, m, PHONE, address(0), 0));
+        assertTrue(ok);
+        (ok,) = address(owner).call(_setCallAt(ADMIN, 4, 1, address(other), EXT, m, PHONE));
+        assertTrue(ok);
+        (setting,, k) = _slot(owner, 1);
+        assertEq(setting, 1);
+        assertEq(k, EXT);
+        // a key of 0 under a verifier is no key: refused as an expectation, as for the new key
+        _fails(_setCallAt(ADMIN, 5, 1, m, 0, m, PHONE));
+        // replacing EXT
+        vm.expectEmit(address(owner));
+        emit IAdminOwner.SlotSet(5, 1, m, PHONE);
+        (ok,) = address(owner).call(_setCallAt(ADMIN, 5, 1, m, EXT, m, PHONE));
+        assertTrue(ok);
+        (setting,, k) = _slot(owner, 1);
+        assertEq(setting, 5);
+        assertEq(k, PHONE);
+        assertFalse(_txCounts(tree, 1, 0, 0, 0), "the tree under setting 1");
+        // emptying PHONE, then filling the empty slot
+        (ok,) = address(owner).call(_setCallAt(ADMIN, 6, 1, m, PHONE, address(0), 0));
+        assertTrue(ok);
+        (setting, v, k) = _slot(owner, 1);
+        assertEq(setting, 0);
+        assertEq(v, address(0));
+        assertEq(k, 0);
+        (ok,) = address(owner).call(_setCallAt(ADMIN, 7, 1, address(0), 0, m, EXT));
+        assertTrue(ok);
+        (setting,,) = _slot(owner, 1);
+        assertEq(setting, 7);
+        // a reset empties the slot by its setting; the key word left behind counts for nothing
+        (ok,) = address(owner).call(_updateCall(ADMIN, 8, m, ADMIN, true, false));
+        assertTrue(ok);
+        (setting,, k) = _slot(owner, 1);
+        assertEq(setting, 0);
+        assertEq(k, EXT, "the key word after the reset");
+        (ok,) = address(owner).call(_setCallAt(ADMIN, 9, 1, m, EXT, m, PHONE));
+        assertTrue(ok);
+        (setting,,) = _slot(owner, 1);
+        assertEq(setting, 0, "expecting the key the reset removed");
+        (ok,) = address(owner).call(_setCallAt(ADMIN, 10, 1, address(0), 0, m, PHONE));
+        assertTrue(ok);
+        (setting,, k) = _slot(owner, 1);
+        assertEq(setting, 10);
+        assertEq(k, PHONE);
+        assertEq(_counter(owner), 10);
+    }
+
     function test_setSlot_refused() public {
         // slots are 1 to 3
         _fails(_setCall(ADMIN, 1, 0, address(mock), EXT));
@@ -461,15 +571,17 @@ contract AdminOwnerTest is AdminOwnerBase {
         _fails(_setCall(ADMIN, 1, 1, address(mock), 0));
         // signed by another key than the admin key
         _fails(_setCall(EXT, 1, 1, address(mock), EXT));
-        // signed for another slot, key, verifier or owner
-        bytes memory sig = _sig(ADMIN, _slotDigest(owner, 1, 1, address(mock), EXT));
-        _fails(abi.encodeCall(IAdminOwner.setSlot, (2, address(mock), EXT, sig)));
-        _fails(abi.encodeCall(IAdminOwner.setSlot, (1, address(mock), PHONE, sig)));
-        _fails(abi.encodeCall(IAdminOwner.setSlot, (1, address(other), EXT, sig)));
-        sig = _sig(ADMIN, _slotDigest(IAdminOwner(address(0x1234)), 1, 1, address(mock), EXT));
-        _fails(abi.encodeCall(IAdminOwner.setSlot, (1, address(mock), EXT, sig)));
+        // signed for another slot, key, verifier, expected key or owner
+        address z = address(0);
+        bytes memory sig = _sig(ADMIN, _slotDigest(owner, 1, 1, z, 0, address(mock), EXT));
+        _fails(abi.encodeCall(IAdminOwner.setSlot, (2, z, 0, address(mock), EXT, sig)));
+        _fails(abi.encodeCall(IAdminOwner.setSlot, (1, z, 0, address(mock), PHONE, sig)));
+        _fails(abi.encodeCall(IAdminOwner.setSlot, (1, z, 0, address(other), EXT, sig)));
+        _fails(abi.encodeCall(IAdminOwner.setSlot, (1, address(mock), EXT, address(mock), EXT, sig)));
+        sig = _sig(ADMIN, _slotDigest(IAdminOwner(address(0x1234)), 1, 1, z, 0, address(mock), EXT));
+        _fails(abi.encodeCall(IAdminOwner.setSlot, (1, z, 0, address(mock), EXT, sig)));
         // no signature, and a call with value
-        _fails(abi.encodeCall(IAdminOwner.setSlot, (1, address(mock), EXT, "")));
+        _fails(abi.encodeCall(IAdminOwner.setSlot, (1, z, 0, address(mock), EXT, "")));
         vm.deal(address(this), 1 ether);
         (bool ok,) = address(owner).call{value: 1}(_setCall(ADMIN, 1, 1, address(mock), EXT));
         assertFalse(ok, "value taken");
@@ -483,7 +595,15 @@ contract AdminOwnerTest is AdminOwnerBase {
         (bool ok,) = address(o)
             .call(
                 abi.encodeCall(
-                    IAdminOwner.setSlot, (1, address(mock), EXT, _sig(ADMIN, _slotDigest(o, 1, 1, address(mock), EXT)))
+                    IAdminOwner.setSlot,
+                    (
+                        1,
+                        address(0),
+                        0,
+                        address(mock),
+                        EXT,
+                        _sig(ADMIN, _slotDigest(o, 1, 1, address(0), 0, address(mock), EXT))
+                    )
                 )
             );
         assertFalse(ok, "a verifier without code");
@@ -492,7 +612,15 @@ contract AdminOwnerTest is AdminOwnerBase {
         (ok,) = address(o)
             .call(
                 abi.encodeCall(
-                    IAdminOwner.setSlot, (1, address(mock), EXT, _sig(ADMIN, _slotDigest(o, 1, 1, address(mock), EXT)))
+                    IAdminOwner.setSlot,
+                    (
+                        1,
+                        address(0),
+                        0,
+                        address(mock),
+                        EXT,
+                        _sig(ADMIN, _slotDigest(o, 1, 1, address(0), 0, address(mock), EXT))
+                    )
                 )
             );
         assertFalse(ok, "a precompile as verifier");
@@ -754,8 +882,8 @@ contract AdminOwnerTest is AdminOwnerBase {
         bytes memory cd = _setCall(ADMIN, 1, 1, address(mock), EXT);
         uint256 len;
         assembly {
-            len := mload(add(cd, 0xa4))
-            mstore(add(cd, 0xa4), add(len, shl(32, 1)))
+            len := mload(add(cd, 0xe4))
+            mstore(add(cd, 0xe4), add(len, shl(32, 1)))
         }
         assertEq(len, 32);
         (bool ok,) = address(owner).call(cd);
@@ -778,6 +906,51 @@ contract AdminOwnerTest is AdminOwnerBase {
         (ok, ret) = address(owner).staticcall(cd);
         assertTrue(ok, "offset not cut");
         assertEq(ret, abi.encode(MAGIC));
+
+        // isValidSignature with 2^32 added to the length word of a slot key's signature of a message (issue #45)
+        cd = abi.encodeWithSelector(MAGIC, h, sig);
+        assembly {
+            len := mload(add(cd, 0x64))
+            mstore(add(cd, 0x64), add(len, shl(32, 1)))
+        }
+        assertEq(len, sig.length);
+        (ok, ret) = address(owner).staticcall(cd);
+        assertTrue(ok, "message length not cut");
+        assertEq(ret, abi.encode(MAGIC));
+    }
+
+    /// The Safe's word in a Safe signature is an address: a word with any of its high 12 bytes set counts for nothing
+    function test_safeWordIsAnAddress() public {
+        _set(ADMIN, 1, EXT);
+        WotsKey memory tree = _enrol(EXT, 1, 1, 0);
+        uint256 dirty = 1 << 160;
+        // a transaction
+        SafeTx memory t = SafeHarness.transfer(address(0xbeef), 1 gwei, 0);
+        bytes32 h = _safeTxHash(safe, t);
+        bytes memory sig = _txSig(tree, 0, 0, 1, safe, t, h);
+        assertTrue(_counts(h, sig));
+        sig[64 + 11] = 0x01;
+        assertFalse(_counts(h, sig), "a transaction");
+        // a message signed by the slot's key
+        bytes32 m = keccak256("message");
+        h = _safeMessageHash(safe, m);
+        bytes memory keySig = _keyMsg(EXT, 1, 1, h);
+        assertTrue(_counts(h, _messageSig(1, safe, m, keySig)));
+        assertFalse(
+            _counts(h, abi.encodePacked(uint256(2), uint256(1), uint256(uint160(safe)) | dirty, m, keySig)), "a message"
+        );
+        assertFalse(
+            _counts(h, abi.encodePacked(uint256(2), uint256(1), uint256(uint160(safe)) | (1 << 255), m, keySig)),
+            "the highest bit"
+        );
+        // a message the Safe approved
+        MockSafe s = new MockSafe();
+        h = _safeMessageHash(address(s), m);
+        s.approve(h);
+        assertTrue(_counts(h, _approvedSig(address(s), m)));
+        assertFalse(
+            _counts(h, abi.encodePacked(uint256(3), uint256(0), uint256(uint160(address(s))) | dirty, m)), "approved"
+        );
     }
 
     function test_tx_slotSetAgain() public {

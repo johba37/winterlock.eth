@@ -85,8 +85,9 @@ abstract contract SafeRefundGasTest is AdminOwnerBase {
             adminSks[i] = StatelessSignerF.testKey(string(abi.encode("refund gas: admin", i)));
             owners[i] = _deployOwner(verifier, StatelessSigner.publicKey(adminSks[i]));
             // operation 1: the device's key in slot 1
-            bytes memory sig = StatelessSigner.sign(adminSks[i], _slotDigest(owners[i], 1, 1, verifier, device));
-            owners[i].setSlot(1, verifier, device, sig);
+            bytes memory sig =
+                StatelessSigner.sign(adminSks[i], _slotDigest(owners[i], 1, 1, address(0), 0, verifier, device));
+            owners[i].setSlot(1, address(0), 0, verifier, device, sig);
         }
         vm.deal(relayer, 100 ether);
         vm.deal(recipient, 1 wei);
