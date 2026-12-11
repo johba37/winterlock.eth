@@ -637,7 +637,7 @@ fn a_board_moves_to_new_words_it_makes() {
     assert_eq!(resp.to_cbor(), admin::sign(&key, &req, Some(&new_key)).unwrap().to_cbor());
     assert_eq!(admin::check(&resp), Ok(admin::Checked { signature: true, new_key: Some(true) }));
     b.button(Right);
-    assert_eq!(text(&b)[3..5], ["Moving to new words,", "no. 2: finish it"]);
+    assert_eq!(text(&b)[3..5], ["Moving to new words,", "no. 2: see app"]);
 
     // pending: STATUS says so; other requests are refused
     assert_eq!(moving(&mut b, 8), Some((2, new, false)));

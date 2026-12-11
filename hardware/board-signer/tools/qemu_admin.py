@@ -255,7 +255,7 @@ def main():
     pages, new_words, rid = move_words(q.board, move, os.urandom(32))
     moved = q.board.parse_admin_signed(q.board.wait(rid, 600))
     s = q.board.press("R")
-    assert s[0] == "Winterlock" and any("finish it" in x for x in s), s
+    assert s[0] == "Winterlock" and any("see app" in x for x in s), s
     key_line(f"ADMIN_NEW_WORDS, the adopted owner's number 3: {len(pages)} pages, 12 new words checked, both halves signed"
              f" in {time.time() - t1:.0f} s")
     for p in pages:

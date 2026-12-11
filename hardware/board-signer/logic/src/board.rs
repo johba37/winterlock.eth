@@ -467,7 +467,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 };
                 match self.store.admin().and_then(|a| a.moving) {
                     Some(m) => {
-                        let l = format!("no. {}: finish it", m.number);
+                        let l = format!("no. {}: see app", m.number);
                         s("Winterlock", &["Admin device.", &o, "Moving to new words,", &l], "", "menu >")
                     }
                     None => s("Winterlock", &["Admin device.", &o, &t], "", "menu >"),
@@ -1218,7 +1218,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
         w.u16(c.len() as u16).bytes(&c);
         self.send(ty::A_ADMIN_SIGNED, job.id, &w.0);
         let text = if fresh.is_some() {
-            format!("No. {} signed. The app sends it, then finishes the move.", job.number)
+            format!("No. {} signed. The app sends it. Then you finish the move here.", job.number)
         } else {
             format!("Operation {} signed. The app sends it.", job.number)
         };
@@ -1410,7 +1410,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 self.fresh_key = None;
                 let p = self.status_payload();
                 self.send(ty::A_STATUS, id, &p);
-                self.result("Abandoned", "The board keeps its key. The new words sign nothing.");
+                self.result("Abandoned", "The board keeps its old key. The new words sign nothing here.");
             }
             (Decision::Refuse(r), _) => self.refuse(id, admin::refusal_text(r)),
             (Decision::Done, _) => {
@@ -1583,7 +1583,7 @@ fn move_pages(owner_addr: &[u8; 20], number: u64, reset: bool) -> Vec<Screen> {
 /// The move's confirmation: both keys sign the update.
 fn move_sign_page(number: u64, again: bool) -> Screen {
     let n = format!("Operation no. {number}");
-    let last = if again { "again." } else { "to them." };
+    let last = if again { "again." } else { "to move to them." };
     Screen::lines("Sign it?", &["The admin key and", "the new words sign", &n, last], "< reject", "hold both: sign")
 }
 
@@ -1596,8 +1596,8 @@ fn finish_pages(number: u64) -> Vec<Screen> {
 }
 
 fn abandon_pages(number: u64) -> Vec<Screen> {
-    let l = format!("No. {number} went to");
-    alloc::vec![Screen::lines("Abandon the move", &["The app says", &l, "another operation.", "The key stays."], "< no", "hold both: yes")]
+    let l = format!("no. {number} went to");
+    alloc::vec![Screen::lines("Abandon the move", &["The app says", &l, "another operation.", "The old key stays."], "< no", "hold both: yes")]
 }
 
 fn slots_page(reset: bool) -> Screen {

@@ -415,7 +415,7 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 | One admin operation per number when the admin words are in two places (not supported: the extension asks, it can't check) | claim 6 |
 | The key log's mapping from code to model is by reading; one log per tree | `formal/keylog/README.md`, "What is not proved" |
 | Erasing the board: tested, not in the model | claim 6 |
-| A board keeps every seed until it is erased, readable without a PIN; an earlier admin key still signs where the move away from it hasn't applied | claim 6 |
+| A board keeps every seed until it is erased, readable without a PIN; an earlier admin key still counts on every chain that hasn't applied the move away from it | claim 6 |
 | The board's admin rules are proved from their Rust source as translated; the board's use of them, the translation and the compiler are not | claim 6; `formal/device/README.md`, "What is not proved" |
 | The phone's half as the new key, shown before the list holds the update | claim 6 |
 | What the screens show is tested, not proved | claim 3 |
