@@ -1,6 +1,7 @@
 // Warning lists (lib/warning-lists.ts): the list format and what is dropped from it, the lookups of
 // sites and addresses, the addresses a decoded transaction names, the lists in use and the
-// allowlist. Tested with a test list: no list is bundled.
+// allowlist. Tested with a test list where an update would keep it; the bundled list has its own
+// tests (warnlist-bundled.test.ts).
 
 import { type Address, encodeFunctionData } from 'viem'
 import { describe, expect, it } from 'vitest'
@@ -21,8 +22,8 @@ const TEST_LIST = {
 }
 
 describe('the list format', () => {
-  it('no list is bundled yet; the security contact is SECURITY.md’s', () => {
-    expect(BUNDLED).toEqual([])
+  it('PhishDestroy’s list is bundled; the security contact is SECURITY.md’s', () => {
+    expect(BUNDLED.map((l) => l.name)).toEqual(['PhishDestroy'])
     expect(SECURITY_CONTACT).toBe('https://github.com/winterlock-eth/winterlock/security/advisories/new')
   })
 
@@ -103,16 +104,16 @@ describe('the addresses a decoded transaction names', () => {
 })
 
 describe('the lists in use and the allowlist', () => {
-  it('with no list, nothing is listed', async () => {
+  it('with no updated list, only the bundled list is in use, and it names neither', async () => {
     const { db } = await freshDb()
-    expect(await activeLists(db)).toEqual([])
+    expect((await activeLists(db)).map((l) => l.name)).toEqual(['PhishDestroy'])
     expect(await listHits(db, { site: 'https://listed.example', addresses: [BAD] })).toEqual([])
   })
 
   it('an updated copy is used; a site or address allowed here isn’t warned about until warned again; per database', async () => {
     const { db } = await freshDb()
     await putSetting(db, 'warnlist:updated', [TEST_LIST, { name: 'broken' }])
-    expect((await activeLists(db)).length).toBe(2)
+    expect((await activeLists(db)).map((l) => l.name)).toEqual(['PhishDestroy', 'Test list'])
     const hits = await listHits(db, { site: 'https://app.listed.example', addresses: [BAD, randAddress()] })
     expect(hits.map((h) => [h.kind, h.value])).toEqual([
       ['site', 'app.listed.example'],
