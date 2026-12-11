@@ -3,36 +3,35 @@ import Keylog.Run
 /-!
 # The phone's admin log
 
-The phone, as an admin device, keeps an append-only file of records (signer key, owner, number, digest, request,
-answer), one per line. A place is (signer, owner, number).
-1. On a request it reads the file and refuses when a record at the place has another digest.
-2. On its one worker thread it reads the file again, checks again, and signs.
-3. It appends the answer's records. A file that isn't empty and doesn't end with a newline gets a newline first.
-4. It shows the answer only after the write returned (fsync).
-5. It can show a stored answer again; the same request again signs the same bytes and appends nothing.
-6. At a start it parses every line and drops one that doesn't parse.
+The phone, as an admin device, keeps a file of records (signer key, owner, number, digest, request, answer, check),
+one per line. A place is (signer, owner, number). On its one worker thread, for each request:
+1. It reads the log. If it is damaged, the phone signs nothing.
+2. It refuses when a record at the place has another digest.
+3. It signs.
+4. It writes the whole new log: every record it read, then the answer's records, to a temporary file, which it
+   syncs, renames over the log, and then syncs the folder.
+5. It shows the answer only after all of that returned.
+A stored answer can be shown again, and the same request again signs the same bytes and writes nothing.
 
 Two questions, two parts:
 - `phone`: steps 1 to 5 are a signer of `Run.lean` that takes one request at a time and checks storage, so at most
   one digest per place leaves it (`phone_safe`, by `safe_of_exclusive`). Its check refuses when any record at the
   place has another digest, which only refuses more than the model's lookup. An update to new words also writes a
-  record under the new key in the same append; that place is checked in the same step (read, not modelled).
-- The file: `Run.lean` takes a completed append as durable, and a failed one as adding records. Here the file is
-  bytes and a power cut can stop an append anywhere: it leaves any prefix of the bytes being written, any of them
-  possibly zero (a filesystem may leave a zero-filled tail after a crash). A start reads lines, the last one too.
-  - `found`: every record whose append completed is found at every later start.
-  - `only_written`: every record found was in the file at the first start, or was written whole by an append,
-    completed or cut.
-  Both rest on the line format (`Format`): a line parses only if it is exactly a record's encoding, no record's
-  encoding is a strict prefix of another's (the answer's CBOR is the last field, and the decoder refuses trailing
-  bytes), and no encoding holds a newline or a zero byte (hex fields).
-  Without the newline in step 3 the first fails: after a cut, the next record would continue the cut line, and
-  the start would drop it (`without_newline_loses`).
+  record under the new key in the same write; that place is checked in the same step (read, not modelled).
+- The file (`File`): `Run.lean` takes a completed write as durable, and a failed one as adding records. Here the log
+  is bytes: the record lines, then an end line with their count and a hash of them. A write builds the whole new text
+  from what it read, a cut may leave anything in the temporary file, and the rename is atomic. A start reads the log
+  only, and anything but a text the phone writes reads as damaged.
+  - `File.reads`: the log always reads; what it reads holds every record whose answer was shown, and only records
+    of the first log or ones a write wrote whole.
+  - `File.exact`: a file reads only if it is exactly the text of what it reads.
+  - `File.truncated`, `File.removed`: a log cut short anywhere, or with one record's line taken out, reads as damaged.
+  - `File.flip`: one changed byte in a log reads as damaged, or two different line bodies have the same check.
 -/
 
 namespace Keylog
 
-/-- The phone: one worker thread; it reads the file every time; a record only where the place is free (it checked on
+/-- The phone: one worker thread; it reads the log every time; a record only where the place is free (it checked on
 the same thread just before); the answer shown once the write returned; it reads every record at a start. -/
 def phone : Signer := ⟨.ifAbsent, .afterAppend, true, .storage, .firstWins, false⟩
 
@@ -40,505 +39,625 @@ theorem phone_safe {K V : Type} [DecidableEq K] [DecidableEq V] {s0 s : St K V} 
     (hr : Reach phone s0 s) : Safe s :=
   safe_of_exclusive rfl (Or.inl rfl) h0 hr
 
-namespace Lines
+namespace File
 
-/-- The line format. Bytes are `Nat`s. -/
+/-- The line format. Bytes are `Nat`s. A record's line is its body, then its check: in the app the body is
+"signer owner number digest request answer" and the check is " 0x" and the keccak-256 of the body in hex. The end line
+is "end", the count and the keccak-256 of the record lines (`endl`). -/
 structure Format (R : Type) where
-  enc : R → List Nat
+  body : R → List Nat
+  check : List Nat → List Nat
   parse : List Nat → Option R
   nl : Nat
-  zero : Nat
-  parse_iff : ∀ l r, parse l = some r ↔ l = enc r
-  enc_ne : ∀ r, enc r ≠ []
-  nl_enc : ∀ r, nl ∉ enc r
-  zero_enc : ∀ r, zero ∉ enc r
-  /-- No encoding is a strict prefix of another. -/
-  prefix_free : ∀ a b t, enc a ++ t = enc b → t = []
-  nl_ne_zero : nl ≠ zero
+  endl : List Nat → Nat → List Nat
+  /-- A line reads only as the record whose line it is exactly. -/
+  parse_iff : ∀ l r, parse l = some r ↔ l = body r ++ check (body r)
+  nl_body : ∀ r, nl ∉ body r
+  nl_check : ∀ b, nl ∉ check b
+  nl_endl : ∀ b n, nl ∉ endl b n
+  /-- Every check has the same length. -/
+  check_len : ∀ b b', (check b).length = (check b').length
+  /-- No line is a strict prefix of another: lines have a fixed number of fields, and the check is the last one. -/
+  prefix_free : ∀ a b t, body a ++ check (body a) ++ t = body b ++ check (body b) → t = []
+  /-- A record's line starts "0x", the end line "end". -/
+  endl_not_line : ∀ r t b n, body r ++ check (body r) ++ t ≠ endl b n
+  /-- The end line holds the count. -/
+  endl_count : ∀ b n b' n', endl b n = endl b' n' → n = n'
 
 variable {R : Type} (F : Format R)
 
-/-- Reading bytes into lines: the closed lines, and the line still open. -/
-def step (s : List (List Nat) × List Nat) (b : Nat) : List (List Nat) × List Nat :=
-  if b = F.nl then (s.1 ++ [s.2], []) else (s.1, s.2 ++ [b])
+/-- A record's line, without its newline. -/
+def enc (r : R) : List Nat := F.body r ++ F.check (F.body r)
 
-def scan (bs : List Nat) : List (List Nat) × List Nat := bs.foldl (step F) ([], [])
+/-- The record lines of a log. -/
+def lines (rs : List R) : List Nat := rs.flatMap fun r => enc F r ++ [F.nl]
 
-/-- Every line of the file, the last one too. -/
-def lines (bs : List Nat) : List (List Nat) := (scan F bs).1 ++ [(scan F bs).2]
+/-- The text the phone writes. -/
+def text (rs : List R) : List Nat := lines F rs ++ (F.endl (lines F rs) rs.length ++ [F.nl])
 
-/-- What a start finds. -/
-def records (bs : List Nat) : List R := (lines F bs).filterMap F.parse
+/-- Reading record lines, with the line read so far: every line must read. -/
+def go (cur : List Nat) : List Nat → Option (List R)
+  | [] => if cur = [] then some [] else none
+  | b :: bs => if b = F.nl then (F.parse cur).bind fun r => (go [] bs).map (r :: ·) else go (cur ++ [b]) bs
 
-/-- The newline written first when the file isn't empty and doesn't end with one. -/
-def fix (f : List Nat) : List Nat := if f.getLast? = none ∨ f.getLast? = some F.nl then [] else [F.nl]
+/-- A text that ends with a newline, split before its last line: what comes before, and the last line. -/
+def split (t : List Nat) : Option (List Nat × List Nat) :=
+  match t.reverse with
+  | [] => none
+  | b :: s =>
+    if b = F.nl then some ((s.dropWhile (· != F.nl)).reverse, (s.takeWhile (· != F.nl)).reverse) else none
 
-/-- The lines of an append. -/
-def body (rs : List R) : List Nat := rs.flatMap fun r => F.enc r ++ [F.nl]
+/-- What a read finds: the records, or `none`, damaged. -/
+def read (t : List Nat) : Option (List R) :=
+  (split F t).bind fun be => (go F [] be.1).bind fun L => if be.2 = F.endl be.1 L.length then some L else none
 
-/-- What a cut leaves of the bytes `w` being written: a prefix, any byte of it possibly `z`. -/
-inductive Damaged (z : Nat) : List Nat → List Nat → Prop
-  | nil (w : List Nat) : Damaged z [] w
-  | cons (x y : Nat) (j w : List Nat) (h : x = y ∨ x = z) (hj : Damaged z j w) : Damaged z (x :: j) (y :: w)
+/-- A missing file is the empty log (never written, or the app's data cleared). -/
+def readLog : Option (List Nat) → Option (List R)
+  | none => some []
+  | some t => read F t
 
+/-- The files: the log (`none`: missing), and the temporary file the next log is written to. -/
 structure St (R : Type) where
-  file : List Nat
-  /-- records whose append completed: their answers may have been shown -/
-  done : List R
-  /-- records of an append a cut stopped -/
-  cut : List R
+  log : Option (List Nat)
+  temp : List Nat
+  /-- records whose answers were shown -/
+  shown : List R
+  /-- records written whole whose answers weren't shown -/
+  unshown : List R
 
+/-- A write reads the log; if it reads, it writes the records it read and the new ones. -/
 inductive Step : St R → St R → Prop
-  | append (s : St R) (rs : List R) :
-      Step s ⟨s.file ++ fix F s.file ++ body F rs, s.done ++ rs, s.cut⟩
-  | cut (s : St R) (rs : List R) (j : List Nat) (hj : Damaged F.zero j (fix F s.file ++ body F rs)) :
-      Step s ⟨s.file ++ j, s.done, s.cut ++ rs⟩
+  /-- cut before the rename: the temporary file holds anything -/
+  | cut (s : St R) (t : List Nat) : Step s ⟨s.log, t, s.shown, s.unshown⟩
+  /-- renamed, but cut, or failed, before the answer was shown -/
+  | renamed (s : St R) (rs new : List R) (h : readLog F s.log = some rs) :
+      Step s ⟨some (text F (rs ++ new)), [], s.shown, s.unshown ++ new⟩
+  /-- the write returned and the answer was shown -/
+  | done (s : St R) (rs new : List R) (h : readLog F s.log = some rs) :
+      Step s ⟨some (text F (rs ++ new)), [], s.shown ++ new, s.unshown⟩
 
 inductive Reach (s0 : St R) : St R → Prop
   | refl : Reach s0 s0
   | step {s s' : St R} : Reach s0 s → Step F s s' → Reach s0 s'
 
-/-! ## Reading lines -/
+/-! ## Reading -/
 
 variable {F}
 
-theorem fold_no_nl (cl : List (List Nat)) (c x : List Nat) (hx : F.nl ∉ x) :
-    x.foldl (step F) (cl, c) = (cl, c ++ x) := by
+theorem nl_enc (r : R) : F.nl ∉ enc F r := by
+  intro h
+  rcases List.mem_append.1 h with h | h
+  · exact F.nl_body r h
+  · exact F.nl_check _ h
+
+theorem parse_enc (r : R) : F.parse (enc F r) = some r := (F.parse_iff _ _).2 rfl
+
+theorem enc_inj {a b : R} (h : enc F a = enc F b) : a = b := by
+  have h1 := parse_enc (F := F) a
+  rw [h, parse_enc] at h1
+  cases h1; rfl
+
+theorem enc_prefix {a b : R} {t : List Nat} (h : enc F a ++ t = enc F b) : t = [] := F.prefix_free a b t h
+
+theorem endl_ne (r : R) (b : List Nat) (n : Nat) : F.endl b n ≠ enc F r := fun h =>
+  F.endl_not_line r [] b n (by rw [List.append_nil]; exact h.symm)
+
+theorem lines_nil : lines F [] = [] := rfl
+
+theorem lines_cons (r : R) (L : List R) : lines F (r :: L) = enc F r ++ F.nl :: lines F L := by simp [lines]
+
+theorem lines_append (A B : List R) : lines F (A ++ B) = lines F A ++ lines F B := by simp [lines]
+
+theorem go_app (c x rest : List Nat) (hx : F.nl ∉ x) : go F c (x ++ rest) = go F (c ++ x) rest := by
   induction x generalizing c with
   | nil => simp
   | cons b x ih =>
     have hb : b ≠ F.nl := fun h => hx (h ▸ List.mem_cons_self ..)
-    have hx' : F.nl ∉ x := fun h => hx (List.mem_cons_of_mem _ h)
-    simp only [List.foldl_cons, step, hb, ite_false]
-    rw [ih _ hx']; simp
+    rw [List.cons_append, go, ite_eq_right hb, ih _ (fun h => hx (List.mem_cons_of_mem _ h))]
+    simp
 
-theorem fold_line (cl : List (List Nat)) (c x : List Nat) (hx : F.nl ∉ x) :
-    (x ++ [F.nl]).foldl (step F) (cl, c) = (cl ++ [c ++ x], []) := by
-  rw [List.foldl_append, fold_no_nl cl c x hx]; simp [step]
+theorem go_line (l rest : List Nat) (hl : F.nl ∉ l) :
+    go F [] (l ++ F.nl :: rest) = (F.parse l).bind fun r => (go F [] rest).map (r :: ·) := by
+  rw [go_app [] l _ hl, List.nil_append, go, ite_eq_left rfl]
 
-theorem fold_body (cl : List (List Nat)) (rs : List R) :
-    (body F rs).foldl (step F) (cl, []) = (cl ++ rs.map F.enc, []) := by
-  induction rs generalizing cl with
-  | nil => simp [body]
-  | cons r rs ih =>
-    have : body F (r :: rs) = (F.enc r ++ [F.nl]) ++ body F rs := by simp [body]
-    rw [this, List.foldl_append, fold_line cl [] _ (F.nl_enc r), ih]; simp
+theorem go_lines (L : List R) : go F [] (lines F L) = some L := by
+  induction L with
+  | nil => rfl
+  | cons r L ih => rw [lines_cons, go_line _ _ (nl_enc r), parse_enc]; simp [ih]
 
-/-- Closed lines are never changed, only added to. -/
-theorem fold_grows (s : List (List Nat) × List Nat) (x : List Nat) :
-    ∃ new, (x.foldl (step F) s).1 = s.1 ++ new := by
-  induction x generalizing s with
-  | nil => exact ⟨[], by simp⟩
-  | cons b x ih =>
-    obtain ⟨new, h⟩ := ih (step F s b)
-    simp only [List.foldl_cons]
+theorem go_some (c B : List Nat) (L : List R) (h : go F c B = some L) : c ++ B = lines F L := by
+  induction B generalizing c L with
+  | nil =>
+    unfold go at h
+    by_cases hc : c = []
+    · rw [ite_eq_left hc] at h; cases h; simp [hc, lines_nil]
+    · rw [ite_eq_right hc] at h; cases h
+  | cons b B ih =>
+    unfold go at h
     by_cases hb : b = F.nl
-    · refine ⟨[s.2] ++ new, ?_⟩; rw [h]; simp [step, hb]
-    · refine ⟨new, ?_⟩; rw [h]; simp [step, hb]
+    · rw [ite_eq_left hb] at h
+      cases hp : F.parse c with
+      | none => rw [hp] at h; cases h
+      | some r =>
+        rw [hp] at h
+        cases hg : go F [] B with
+        | none => rw [hg] at h; cases h
+        | some L0 =>
+          rw [hg] at h; cases h
+          have h1 := ih [] L0 hg
+          rw [List.nil_append] at h1
+          rw [lines_cons, ← h1, hb, (F.parse_iff c r).1 hp]
+          rfl
+    · rw [ite_eq_right hb] at h
+      have := ih _ _ h
+      simpa using this
 
-/-- The open line is empty exactly when nothing has been read since the last newline. -/
-theorem open_nil (s : List (List Nat) × List Nat) (x : List Nat) :
-    (x.foldl (step F) s).2 = [] ↔ (x = [] ∧ s.2 = []) ∨ x.getLast? = some F.nl := by
-  induction x generalizing s with
-  | nil => simp
-  | cons b x ih =>
-    rw [List.foldl_cons, ih]
-    cases x with
-    | nil =>
-      by_cases hb : b = F.nl
-      · simp [step, hb]
-      · simp [step, hb]
-    | cons c x =>
-      have : (b :: c :: x).getLast? = (c :: x).getLast? := by simp [List.getLast?_cons_cons]
-      rw [this]; simp
+theorem lines_rev (L : List R) : (lines F L).reverse = [] ∨ ∃ s, (lines F L).reverse = F.nl :: s := by
+  induction L with
+  | nil => exact Or.inl rfl
+  | cons r L ih =>
+    right
+    rw [lines_cons]
+    rcases ih with h | ⟨s, h⟩
+    · exact ⟨(enc F r).reverse, by simp [List.reverse_append, h]⟩
+    · exact ⟨s ++ F.nl :: (enc F r).reverse, by simp [List.reverse_append, h]⟩
 
-theorem fix_eq (f : List Nat) : fix F f = if (scan F f).2 = [] then [] else [F.nl] := by
-  have h := open_nil (F := F) ([], []) f
-  unfold fix scan
-  by_cases he : f = []
-  · subst he; simp
-  · have hl : f.getLast? ≠ none := by simpa using he
-    by_cases hn : f.getLast? = some F.nl
-    · have : (f.foldl (step F) ([], [])).2 = [] := h.2 (Or.inr hn)
-      simp [hn, this]
-    · have : (f.foldl (step F) ([], [])).2 ≠ [] := fun h' => by
-        rcases h.1 h' with ⟨h1, _⟩ | h1
-        · exact he h1
-        · exact hn h1
-      simp [hl, hn, this]
+theorem split_eq (B e : List Nat) (hB : B.reverse = [] ∨ ∃ s, B.reverse = F.nl :: s) (he : F.nl ∉ e) :
+    split F (B ++ (e ++ [F.nl])) = some (B, e) := by
+  have hr : (B ++ (e ++ [F.nl])).reverse = F.nl :: (e.reverse ++ B.reverse) := by simp [List.reverse_append]
+  have hp : ∀ a ∈ e.reverse, (a != F.nl) = true := by
+    intro a ha
+    have : a ≠ F.nl := fun h' => he (h' ▸ List.mem_reverse.1 ha)
+    simpa using this
+  have ht : (B.reverse).takeWhile (· != F.nl) = [] := by
+    rcases hB with h | ⟨s, h⟩ <;> rw [h] <;> simp
+  have hd : (B.reverse).dropWhile (· != F.nl) = B.reverse := by
+    rcases hB with h | ⟨s, h⟩ <;> rw [h] <;> simp
+  unfold split
+  rw [hr]
+  simp only [List.takeWhile_append_of_pos hp, List.dropWhile_append_of_pos hp, ht, hd,
+    List.append_nil, List.reverse_reverse, ↓reduceIte]
 
-/-! ## What a cut leaves -/
+theorem split_some {t B e : List Nat} (h : split F t = some (B, e)) : t = B ++ (e ++ [F.nl]) ∧ F.nl ∉ e := by
+  unfold split at h
+  cases ht : t.reverse with
+  | nil => rw [ht] at h; cases h
+  | cons b s =>
+    rw [ht] at h
+    dsimp only at h
+    by_cases hb : b = F.nl
+    · rw [ite_eq_left hb] at h
+      cases h
+      constructor
+      · have h1 : t = (b :: s).reverse := by rw [← ht, List.reverse_reverse]
+        rw [h1, hb, List.reverse_cons, ← List.append_assoc, ← List.reverse_append, List.takeWhile_append_dropWhile]
+      · intro hm
+        have := List.all_eq_true.1 (List.all_takeWhile (p := (· != F.nl)) (l := s)) _ (List.mem_reverse.1 hm)
+        simp at this
+    · rw [ite_eq_right hb] at h; cases h
 
-theorem Damaged.length_le {z : Nat} {j w : List Nat} (h : Damaged z j w) : j.length ≤ w.length := by
-  induction h with
-  | nil => simp
-  | cons _ _ _ _ _ _ ih => simp; omega
+theorem read_text (L : List R) : read F (text F L) = some L := by
+  unfold read text
+  rw [split_eq _ _ (lines_rev L) (F.nl_endl _ _)]
+  simp [go_lines]
 
-/-- Without a `z` byte, a cut's bytes are a prefix of what was written. -/
-theorem Damaged.prefix {z : Nat} {j w : List Nat} (h : Damaged z j w) (hz : z ∉ j) : ∃ t, j ++ t = w := by
-  induction h with
-  | nil w => exact ⟨w, rfl⟩
-  | cons x y j w hx _ ih =>
-    have hxz : x ≠ z := fun e => hz (e ▸ List.mem_cons_self ..)
-    have hy : x = y := hx.resolve_right hxz
-    obtain ⟨t, ht⟩ := ih (fun m => hz (List.mem_cons_of_mem _ m))
-    exact ⟨t, by simp [hy, ht]⟩
+/-- A file reads only if it is exactly the text of what it reads. -/
+theorem exact {t : List Nat} {L : List R} (h : read F t = some L) : t = text F L := by
+  unfold read at h
+  cases hs : split F t with
+  | none => rw [hs] at h; cases h
+  | some be =>
+    obtain ⟨B, e⟩ := be
+    rw [hs] at h
+    obtain ⟨rfl, _⟩ := split_some hs
+    simp only [Option.bind_some] at h
+    cases hg : go F [] B with
+    | none => rw [hg] at h; cases h
+    | some L0 =>
+      rw [hg] at h
+      simp only [Option.bind_some] at h
+      by_cases he : e = F.endl B L0.length
+      · rw [ite_eq_left he] at h; cases h
+        have hB := go_some [] B _ hg
+        rw [List.nil_append] at hB
+        rw [he, hB]; rfl
+      · rw [ite_eq_right he] at h; cases h
 
-/-- Its bytes are bytes of what was written, or `z`. -/
-theorem Damaged.mem {z : Nat} {j w : List Nat} (h : Damaged z j w) {b : Nat} (hb : b ∈ j) : b ∈ w ∨ b = z := by
-  induction h with
-  | nil => simp at hb
-  | cons x y j w hx _ ih =>
-    rcases List.mem_cons.1 hb with rfl | hb
-    · rcases hx with rfl | rfl
-      · exact Or.inl (List.mem_cons_self ..)
-      · exact Or.inr rfl
-    · rcases ih hb with h | h
-      · exact Or.inl (List.mem_cons_of_mem _ h)
-      · exact Or.inr h
-
-/-- A cut of `u ++ v` stops within `u`, or covers `u` whole and goes on into `v`. -/
-theorem Damaged.split {z : Nat} {u v j : List Nat} (h : Damaged z j (u ++ v)) :
-    Damaged z j u ∨ ∃ j1 j2, j = j1 ++ j2 ∧ Damaged z j1 u ∧ j1.length = u.length ∧ Damaged z j2 v := by
-  induction u generalizing j with
-  | nil => exact Or.inr ⟨[], j, rfl, .nil [], rfl, h⟩
-  | cons y u ih =>
-    cases h with
-    | nil => exact Or.inl (.nil _)
-    | cons x _ j _ hx hj =>
-      rcases ih hj with h1 | ⟨j1, j2, rfl, h1, hl, h2⟩
-      · exact Or.inl (.cons x y j u hx h1)
-      · exact Or.inr ⟨x :: j1, j2, rfl, .cons x y j1 u hx h1, by simp [hl], h2⟩
-
-/-- A cut of `u ++ v` no longer than `u` is a cut of `u`. -/
-theorem Damaged.short {z : Nat} {u v j : List Nat} (h : Damaged z j (u ++ v)) (hl : j.length ≤ u.length) :
-    Damaged z j u := by
-  induction u generalizing j with
-  | nil => cases j with
-    | nil => exact .nil []
-    | cons => simp at hl
-  | cons y u ih =>
-    cases h with
-    | nil => exact .nil _
-    | cons x _ j _ hx hj => exact .cons x y j u hx (ih hj (by simpa using hl))
-
-/-- A cut that covers `u ++ [b]` whole ends with `b` or `z`. -/
-theorem Damaged.last {z : Nat} {u j : List Nat} {b : Nat} (h : Damaged z j (u ++ [b]))
-    (hl : j.length = u.length + 1) : ∃ j0 c, j = j0 ++ [c] ∧ Damaged z j0 u ∧ j0.length = u.length ∧ (c = b ∨ c = z) := by
-  induction u generalizing j with
+/-- Two texts that split the same way at their newlines are the same lines. -/
+theorem cut_nl {x y x' y' : List Nat} (hx : F.nl ∉ x) (hx' : F.nl ∉ x') (h : x ++ F.nl :: y = x' ++ F.nl :: y') :
+    x = x' ∧ y = y' := by
+  induction x generalizing x' with
   | nil =>
-    cases h with
-    | nil => simp at hl
-    | cons x _ j _ hx hj =>
-      cases hj with
-      | nil => exact ⟨[], x, rfl, .nil [], rfl, hx⟩
-  | cons y u ih =>
-    cases h with
-    | nil => simp at hl
-    | cons x _ j _ hx hj =>
-      obtain ⟨j0, c, rfl, h0, hl0, hc⟩ := ih hj (by simpa using hl)
-      exact ⟨x :: j0, c, rfl, .cons x y j0 u hx h0, by simp [hl0], hc⟩
-
-/-! ## Which lines can parse -/
-
-/-- A line a cut of `body rs` can leave: empty, holding a zero byte, or a prefix of one of the records. -/
-def Fine (rs : List R) (l : List Nat) : Prop := l = [] ∨ F.zero ∈ l ∨ ∃ r ∈ rs, ∃ t, l ++ t = F.enc r
-
-theorem Fine.mono {rs rs' : List R} (h : ∀ r ∈ rs, r ∈ rs') {l : List Nat} (hl : Fine (F := F) rs l) :
-    Fine (F := F) rs' l := by
-  rcases hl with h0 | h0 | ⟨r, hr, t, ht⟩
-  · exact Or.inl h0
-  · exact Or.inr (Or.inl h0)
-  · exact Or.inr (Or.inr ⟨r, h r hr, t, ht⟩)
-
-/-- A fine line that parses is one of the records. -/
-theorem Fine.parse {rs : List R} {l : List Nat} (hl : Fine (F := F) rs l) {y : R} (hy : F.parse l = some y) :
-    y ∈ rs := by
-  have he := (F.parse_iff l y).1 hy
-  rcases hl with h0 | h0 | ⟨r, hr, t, ht⟩
-  · exact absurd (he ▸ h0) (F.enc_ne y)
-  · exact absurd (he ▸ h0) (F.zero_enc y)
-  · rw [he] at ht
-    have t0 := F.prefix_free y r t ht
-    rw [t0, List.append_nil] at ht
-    have h1 : F.parse (F.enc r) = some r := (F.parse_iff _ _).2 rfl
-    have h2 : F.parse (F.enc r) = some y := by rw [← ht]; exact (F.parse_iff _ _).2 rfl
-    rw [h1] at h2; cases h2; exact hr
-
-/-- Reading a cut of `body rs` from an open line that is empty or holds a zero byte: every line it closes, and the
-line it leaves open, is fine. -/
-theorem fold_cut (rs : List R) : ∀ (j : List Nat) (cl : List (List Nat)) (c : List Nat),
-    (c = [] ∨ F.zero ∈ c) → Damaged F.zero j (body F rs) →
-    ∃ new, (j.foldl (step F) (cl, c)).1 = cl ++ new ∧
-      ∀ l ∈ new ++ [(j.foldl (step F) (cl, c)).2], Fine (F := F) rs l := by
-  induction rs with
-  | nil =>
-    intro j cl c hc hj
-    cases hj with
+    cases x' with
+    | nil => simp at h; exact ⟨rfl, h⟩
+    | cons a x' =>
+      simp only [List.nil_append, List.cons_append, List.cons.injEq] at h
+      exact absurd (h.1 ▸ List.mem_cons_self ..) hx'
+  | cons a x ih =>
+    cases x' with
     | nil =>
-      refine ⟨[], by simp, ?_⟩
-      intro l hl; simp at hl; subst hl
-      rcases hc with h | h
-      · exact Or.inl h
-      · exact Or.inr (Or.inl h)
-  | cons r rs ih =>
-    intro j cl c hc hj
-    have hb : body F (r :: rs) = (F.enc r ++ [F.nl]) ++ body F rs := by simp [body]
-    rw [hb] at hj
-    -- a line `c ++ d` with `d` a cut of `enc r`
-    have hline : ∀ d, Damaged F.zero d (F.enc r) → Fine (F := F) (r :: rs) (c ++ d) := by
-      intro d hd
-      rcases hc with rfl | hz
-      · by_cases hzd : F.zero ∈ d
-        · exact Or.inr (Or.inl (by simpa using hzd))
-        · obtain ⟨t, ht⟩ := hd.prefix hzd
-          exact Or.inr (Or.inr ⟨r, List.mem_cons_self .., t, by simpa using ht⟩)
-      · exact Or.inr (Or.inl (List.mem_append_left _ hz))
-    have hnl : ∀ d, Damaged F.zero d (F.enc r) → F.nl ∉ d := by
-      intro d hd hm
-      rcases hd.mem hm with h | h
-      · exact F.nl_enc r h
-      · exact F.nl_ne_zero h
-    rcases hj.split with h1 | ⟨j1, j2, rfl, h1, hl1, h2⟩
-    · -- the cut stops within the record's line
-      by_cases hlen : j.length = (F.enc r).length + 1
-      · obtain ⟨j0, c', rfl, h0, _, hc'⟩ := h1.last hlen
-        rw [List.foldl_append, fold_no_nl cl c j0 (hnl j0 h0)]
-        rcases hc' with rfl | rfl
-        · refine ⟨[c ++ j0], by simp [step], ?_⟩
-          intro l hl; simp [step] at hl
-          rcases hl with rfl | rfl
-          · exact hline j0 h0
-          · exact Or.inl rfl
-        · refine ⟨[], by simp [step, F.nl_ne_zero.symm], ?_⟩
-          intro l hl; simp [step, F.nl_ne_zero.symm] at hl; subst hl
-          exact Or.inr (Or.inl (by simp))
-      · have hj0 : Damaged F.zero j (F.enc r) :=
-          h1.short (by have := h1.length_le; simp at this; omega)
-        rw [fold_no_nl cl c j (hnl j hj0)]
-        exact ⟨[], by simp, fun l hl => by simp at hl; subst hl; exact hline j hj0⟩
-    · -- the cut covers the record's line whole and goes on
-      obtain ⟨j0, c', rfl, h0, _, hc'⟩ := h1.last (by simpa using hl1)
-      rw [List.foldl_append, List.foldl_append, fold_no_nl cl c j0 (hnl j0 h0)]
-      rcases hc' with rfl | rfl
-      · have hs : List.foldl (step F) (cl, c ++ j0) [F.nl] = (cl ++ [c ++ j0], []) := by simp [step]
-        rw [hs]
-        obtain ⟨new, hn, hf⟩ := ih j2 (cl ++ [c ++ j0]) [] (Or.inl rfl) h2
-        refine ⟨[c ++ j0] ++ new, by rw [hn]; simp, ?_⟩
-        intro l hl
-        simp only [List.mem_append, List.mem_singleton] at hl
-        rcases hl with (rfl | hl) | hl
-        · exact hline j0 h0
-        · exact (hf l (List.mem_append_left _ hl)).mono (fun x hx => List.mem_cons_of_mem _ hx)
-        · exact (hf l (by simp [hl])).mono (fun x hx => List.mem_cons_of_mem _ hx)
-      · have hs : List.foldl (step F) (cl, c ++ j0) [F.zero] = (cl, c ++ j0 ++ [F.zero]) := by
-          simp [step, F.nl_ne_zero.symm]
-        rw [hs]
-        obtain ⟨new, hn, hf⟩ := ih j2 cl (c ++ j0 ++ [F.zero]) (Or.inr (by simp)) h2
-        exact ⟨new, hn, fun l hl => (hf l hl).mono (fun x hx => List.mem_cons_of_mem _ hx)⟩
+      simp only [List.nil_append, List.cons_append, List.cons.injEq] at h
+      exact absurd (h.1 ▸ List.mem_cons_self ..) hx
+    | cons a' x' =>
+      simp only [List.cons_append, List.cons.injEq] at h
+      obtain ⟨h1, h2⟩ := ih (fun m => hx (List.mem_cons_of_mem _ m)) (fun m => hx' (List.mem_cons_of_mem _ m)) h.2
+      exact ⟨by rw [h.1, h1], h2⟩
 
-/-! ## The file across appends and cuts -/
+/-- Record lines, then a line `e` that isn't a record's: that is how a text ends, and where. -/
+theorem uniq (A A' : List R) (e e' s : List Nat) (he : F.nl ∉ e) (he' : F.nl ∉ e') (hr : ∀ r, e ≠ enc F r)
+    (h : lines F A ++ (e ++ F.nl :: s) = lines F A' ++ (e' ++ [F.nl])) : A = A' ∧ e = e' ∧ s = [] := by
+  induction A generalizing A' with
+  | nil =>
+    cases A' with
+    | nil =>
+      simp only [lines_nil, List.nil_append] at h
+      obtain ⟨h1, h2⟩ := cut_nl he he' h
+      exact ⟨rfl, h1, h2⟩
+    | cons a' A' =>
+      simp only [lines_nil, List.nil_append, lines_cons, List.append_assoc, List.cons_append] at h
+      exact absurd (cut_nl he (nl_enc a') h).1 (hr a')
+  | cons a A ih =>
+    cases A' with
+    | nil =>
+      simp only [lines_nil, List.nil_append, lines_cons, List.append_assoc, List.cons_append] at h
+      have h2 := (cut_nl (nl_enc a) he' h).2
+      simp at h2
+    | cons a' A' =>
+      simp only [lines_cons, List.append_assoc, List.cons_append] at h
+      obtain ⟨h1, h2⟩ := cut_nl (nl_enc a) (nl_enc a') h
+      obtain ⟨hA, he1, hs⟩ := ih A' h2
+      exact ⟨by rw [enc_inj h1, hA], he1, hs⟩
 
-theorem parse_nil : F.parse [] = none := by
-  cases h : F.parse [] with
+/-! ## The log across writes and cuts -/
+
+/-- The log always reads. What it reads holds every record whose answer was shown, and only records of the first
+log or ones a write wrote whole. -/
+theorem reads {s0 s : St R} {L0 : List R} (h0 : readLog F s0.log = some L0) (hs : s0.shown = [])
+    (hr : Reach F s0 s) :
+    ∃ L, readLog F s.log = some L ∧ (∀ r ∈ s.shown, r ∈ L) ∧ ∀ r ∈ L, r ∈ L0 ∨ r ∈ s.shown ∨ r ∈ s.unshown := by
+  induction hr with
+  | refl => exact ⟨L0, h0, by simp [hs], fun r hr => Or.inl hr⟩
+  | step _ st ih =>
+    obtain ⟨L, hL, hsh, hin⟩ := ih
+    cases st with
+    | cut t => exact ⟨L, hL, hsh, hin⟩
+    | renamed rs new h =>
+      rw [hL] at h; cases h
+      refine ⟨L ++ new, read_text _, fun r hr => List.mem_append_left _ (hsh r hr), fun r hr => ?_⟩
+      rcases List.mem_append.1 hr with hr | hr
+      · rcases hin r hr with h | h | h
+        · exact Or.inl h
+        · exact Or.inr (Or.inl h)
+        · exact Or.inr (Or.inr (List.mem_append_left _ h))
+      · exact Or.inr (Or.inr (List.mem_append_right _ hr))
+    | done rs new h =>
+      rw [hL] at h; cases h
+      refine ⟨L ++ new, read_text _, fun r hr => ?_, fun r hr => ?_⟩
+      · rcases List.mem_append.1 hr with hr | hr
+        · exact List.mem_append_left _ (hsh r hr)
+        · exact List.mem_append_right _ hr
+      · rcases List.mem_append.1 hr with hr | hr
+        · rcases hin r hr with h | h | h
+          · exact Or.inl h
+          · exact Or.inr (Or.inl (List.mem_append_left _ h))
+          · exact Or.inr (Or.inr h)
+        · exact Or.inr (Or.inl (List.mem_append_right _ hr))
+
+/-! ## Damage -/
+
+/-- A log cut short anywhere, to nothing too, reads as damaged. -/
+theorem truncated (L : List R) (t s : List Nat) (hs : s ≠ []) (h : t ++ s = text F L) : read F t = none := by
+  cases hrd : read F t with
   | none => rfl
-  | some y => exact absurd ((F.parse_iff _ _).1 h).symm (F.enc_ne y)
+  | some L' =>
+    exfalso
+    rw [exact hrd] at h
+    unfold text at h
+    cases s with
+    | nil => exact hs rfl
+    | cons b s =>
+      have h2 : lines F L' ++ (F.endl (lines F L') L'.length ++ F.nl :: (b :: s)) =
+          lines F L ++ (F.endl (lines F L) L.length ++ [F.nl]) := by rw [← h]; simp
+      have := (uniq _ _ _ _ _ (F.nl_endl _ _) (F.nl_endl _ _) (fun r => endl_ne r _ _) h2).2.2
+      cases this
 
-theorem parse_enc (r : R) : F.parse (F.enc r) = some r := (F.parse_iff _ _).2 rfl
+/-- A log with one record's line taken out reads as damaged. -/
+theorem removed (L1 L2 : List R) (r : R) :
+    read F (lines F L1 ++ lines F L2 ++
+      (F.endl (lines F (L1 ++ r :: L2)) (L1 ++ r :: L2).length ++ [F.nl])) = none := by
+  cases hrd : read F (lines F L1 ++ lines F L2 ++
+      (F.endl (lines F (L1 ++ r :: L2)) (L1 ++ r :: L2).length ++ [F.nl])) with
+  | none => rfl
+  | some L' =>
+    exfalso
+    have h := exact hrd
+    unfold text at h
+    rw [← lines_append] at h
+    obtain ⟨hL, he, _⟩ := uniq _ _ _ _ _ (F.nl_endl _ _) (F.nl_endl _ _) (fun r => endl_ne r _ _) h.symm
+    have := F.endl_count _ _ _ _ he
+    rw [hL, List.length_append, List.length_append, List.length_cons] at this
+    exact Nat.succ_ne_self _ (Nat.add_left_cancel this).symm
 
-theorem enc_parse {r y : R} (h : F.parse (F.enc r) = some y) : y = r := by
-  rw [parse_enc] at h; cases h; rfl
+/-- A byte of a log's record lines is a byte of a record's line, or the newline after one. -/
+theorem locate (L : List R) (u v : List Nat) (x : Nat) (h : lines F L = u ++ x :: v) :
+    ∃ L1 r L2, L = L1 ++ r :: L2 ∧
+      ((∃ p q, enc F r = p ++ x :: q ∧ u = lines F L1 ++ p ∧ v = q ++ F.nl :: lines F L2) ∨
+        (x = F.nl ∧ u = lines F L1 ++ enc F r ∧ v = lines F L2)) := by
+  induction L generalizing u with
+  | nil => cases u <;> simp [lines] at h
+  | cons r L ih =>
+    rw [lines_cons] at h
+    rcases List.append_eq_append_iff.1 h with ⟨a, hu, ha⟩ | ⟨c, he, hc⟩
+    · cases a with
+      | nil =>
+        simp only [List.nil_append, List.cons.injEq] at ha
+        obtain ⟨rfl, rfl⟩ := ha
+        exact ⟨[], r, L, rfl, Or.inr ⟨rfl, by simp [hu, lines], rfl⟩⟩
+      | cons y a =>
+        simp only [List.cons_append, List.cons.injEq] at ha
+        obtain ⟨rfl, ha⟩ := ha
+        obtain ⟨L1, r', L2, hL, hx⟩ := ih a ha
+        refine ⟨r :: L1, r', L2, by rw [hL]; rfl, ?_⟩
+        rcases hx with ⟨p, q, he, hu', hv⟩ | ⟨hxn, hu', hv⟩
+        · exact Or.inl ⟨p, q, he, by rw [hu, hu', lines_cons]; simp, hv⟩
+        · exact Or.inr ⟨hxn, by rw [hu, hu', lines_cons]; simp, hv⟩
+    · cases c with
+      | nil =>
+        simp only [List.append_nil] at he
+        simp only [List.nil_append, List.cons.injEq] at hc
+        obtain ⟨rfl, rfl⟩ := hc
+        exact ⟨[], r, L, rfl, Or.inr ⟨rfl, by simp [he, lines], rfl⟩⟩
+      | cons y c =>
+        simp only [List.cons_append, List.cons.injEq] at hc
+        obtain ⟨rfl, rfl⟩ := hc
+        exact ⟨[], r, L, rfl, Or.inl ⟨u, c, he, by simp [lines], rfl⟩⟩
 
-theorem scan_append (a b : List Nat) : scan F (a ++ b) = b.foldl (step F) (scan F a) := by
-  simp [scan, List.foldl_append]
+/-- A byte of a log's text is a byte of a record's line, the newline after one, a byte of the end line, or the last
+newline. -/
+theorem locateText (L : List R) (u v : List Nat) (x : Nat) (h : text F L = u ++ x :: v) :
+    (∃ L1 r L2 p q, L = L1 ++ r :: L2 ∧ enc F r = p ++ x :: q ∧ u = lines F L1 ++ p ∧
+        v = q ++ F.nl :: (lines F L2 ++ (F.endl (lines F L) L.length ++ [F.nl]))) ∨
+    (∃ L1 r L2, L = L1 ++ r :: L2 ∧ x = F.nl ∧ u = lines F L1 ++ enc F r ∧
+        v = lines F L2 ++ (F.endl (lines F L) L.length ++ [F.nl])) ∨
+    (∃ e1 e2, F.endl (lines F L) L.length = e1 ++ x :: e2 ∧ u = lines F L ++ e1 ∧ v = e2 ++ [F.nl]) ∨
+    (x = F.nl ∧ u = lines F L ++ F.endl (lines F L) L.length ∧ v = []) := by
+  unfold text at h
+  rcases List.append_eq_append_iff.1 h with ⟨a, hu, ha⟩ | ⟨c, hl, hc⟩
+  · rcases List.append_eq_append_iff.1 ha with ⟨a2, ha2, h2⟩ | ⟨c2, he2, hc2⟩
+    · cases a2 with
+      | nil =>
+        simp only [List.nil_append, List.cons.injEq] at h2
+        obtain ⟨rfl, rfl⟩ := h2
+        exact Or.inr (Or.inr (Or.inr ⟨rfl, by rw [hu, ha2, List.append_nil], rfl⟩))
+      | cons y a2 => simp at h2
+    · cases c2 with
+      | nil =>
+        simp only [List.nil_append, List.cons.injEq] at hc2
+        obtain ⟨rfl, rfl⟩ := hc2
+        exact Or.inr (Or.inr (Or.inr ⟨rfl, by rw [hu, he2, List.append_nil], rfl⟩))
+      | cons y c2 =>
+        simp only [List.cons_append, List.cons.injEq] at hc2
+        obtain ⟨rfl, rfl⟩ := hc2
+        exact Or.inr (Or.inr (Or.inl ⟨a, c2, he2, hu, rfl⟩))
+  · cases c with
+    | nil =>
+      simp only [List.append_nil] at hl
+      simp only [List.nil_append] at hc
+      cases hE : F.endl (lines F L) L.length with
+      | nil =>
+        rw [hE] at hc
+        simp only [List.nil_append, List.cons.injEq] at hc
+        obtain ⟨rfl, rfl⟩ := hc
+        exact Or.inr (Or.inr (Or.inr ⟨rfl, by rw [hl, List.append_nil], rfl⟩))
+      | cons y E1 =>
+        rw [hE] at hc
+        simp only [List.cons_append, List.cons.injEq] at hc
+        obtain ⟨rfl, rfl⟩ := hc
+        exact Or.inr (Or.inr (Or.inl ⟨[], E1, rfl, by rw [hl, List.append_nil], rfl⟩))
+    | cons y c =>
+      simp only [List.cons_append, List.cons.injEq] at hc
+      obtain ⟨rfl, rfl⟩ := hc
+      obtain ⟨L1, r, L2, hL, hx⟩ := locate L u c x hl
+      rcases hx with ⟨p, q, he, hu, hv⟩ | ⟨hxn, hu, hv⟩
+      · exact Or.inl ⟨L1, r, L2, p, q, hL, he, hu, by rw [hv]; simp⟩
+      · exact Or.inr (Or.inl ⟨L1, r, L2, hL, hxn, hu, by rw [hv]⟩)
 
-/-- After the newline an append writes first, the open line is empty and the closed lines are the old ones, with the
-old open line if it wasn't empty. -/
-theorem fold_fix (f : List Nat) :
-    (fix F f).foldl (step F) (scan F f) =
-      (if (scan F f).2 = [] then (scan F f).1 else (scan F f).1 ++ [(scan F f).2], []) := by
-  rw [fix_eq]
-  by_cases h : (scan F f).2 = []
-  · simp only [h, ite_true, List.foldl_nil]; exact Prod.ext rfl h
-  · simp [h, step]
+/-- One changed byte in a log reads as damaged, or two different line bodies have the same check. -/
+theorem flip (L : List R) (u v : List Nat) (x c : Nat) (h : text F L = u ++ x :: v) (hc : c ≠ x) :
+    read F (u ++ c :: v) = none ∨ ∃ b b', b ≠ b' ∧ F.check b = F.check b' := by
+  cases hrd : read F (u ++ c :: v) with
+  | none => exact Or.inl rfl
+  | some L' =>
+    have ht := exact hrd
+    unfold text at ht
+    have hE' : F.nl ∉ F.endl (lines F L') L'.length := F.nl_endl _ _
+    have hE'r : ∀ r, F.endl (lines F L') L'.length ≠ enc F r := fun r => endl_ne r _ _
+    have hE : F.nl ∉ F.endl (lines F L) L.length := F.nl_endl _ _
+    rcases locateText L u v x h with ⟨L1, r, L2, p, q, hL, he, rfl, rfl⟩ | ⟨L1, r, L2, hL, rfl, rfl, rfl⟩ |
+      ⟨e1, e2, hEx, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
+    · -- a byte of `r`'s line
+      have hp : F.nl ∉ p := fun m => nl_enc r (he ▸ List.mem_append_left _ m)
+      have hq : F.nl ∉ q := fun m => nl_enc r (he ▸ List.mem_append_right _ (List.mem_cons_of_mem _ m))
+      by_cases hcn : c = F.nl
+      · -- the line ends early: what is left of it isn't a record's line
+        subst hcn
+        exfalso
+        have hpr : ∀ r', p ≠ enc F r' := fun r' hp' => by
+          have := enc_prefix (F := F) (a := r') (b := r) (t := x :: q) (by rw [← hp', he])
+          cases this
+        have h2 : lines F L1 ++ (p ++ F.nl :: (q ++ F.nl :: (lines F L2 ++
+            (F.endl (lines F L) L.length ++ [F.nl])))) = lines F L' ++ (F.endl (lines F L') L'.length ++ [F.nl]) := by
+          rw [← ht]; simp
+        have := (uniq _ _ _ _ _ hp hE' hpr h2).2.2
+        simp at this
+      · have hl : F.nl ∉ p ++ c :: q := by
+          intro m; rcases List.mem_append.1 m with m | m
+          · exact hp m
+          · rcases List.mem_cons.1 m with m | m
+            · exact hcn m.symm
+            · exact hq m
+        cases hpp : F.parse (p ++ c :: q) with
+        | none =>
+          -- the changed line isn't a record's line
+          exfalso
+          have hmr : ∀ r', p ++ c :: q ≠ enc F r' := fun r' h' => by rw [h', parse_enc] at hpp; cases hpp
+          have h2 : lines F L1 ++ ((p ++ c :: q) ++ F.nl :: (lines F L2 ++
+              (F.endl (lines F L) L.length ++ [F.nl]))) =
+              lines F L' ++ (F.endl (lines F L') L'.length ++ [F.nl]) := by
+            rw [← ht]; simp
+          have := (uniq _ _ _ _ _ hl hE' hmr h2).2.2
+          simp at this
+        | some r' =>
+          -- it is another record's line: its check is the same, over another body
+          right
+          have he' := (F.parse_iff _ r').1 hpp
+          have hr : F.body r ++ F.check (F.body r) = p ++ x :: q := he
+          have hr' : F.body r' ++ F.check (F.body r') = p ++ c :: q := he'.symm
+          have hlen : (F.body r).length = (F.body r').length := by
+            have h1 := congrArg List.length hr
+            have h2 := congrArg List.length hr'
+            simp only [List.length_append, List.length_cons] at h1 h2
+            have := F.check_len (F.body r) (F.body r')
+            omega
+          by_cases hn : p.length < (F.body r).length
+          · refine ⟨F.body r, F.body r', fun hb => ?_, ?_⟩
+            · have : p ++ x :: q = p ++ c :: q := by rw [← hr, ← hr', hb]
+              simp at this; exact hc this.symm
+            · have d1 := congrArg (List.drop (F.body r).length) hr
+              have d2 := congrArg (List.drop (F.body r').length) hr'
+              rw [List.drop_left] at d1 d2
+              rw [d1, d2, ← hlen, List.drop_append, List.drop_append,
+                List.drop_eq_nil_of_le (Nat.le_of_lt hn)]
+              obtain ⟨k, hk⟩ : ∃ k, (F.body r).length - p.length = k + 1 :=
+                ⟨_, (Nat.succ_pred_eq_of_pos (Nat.sub_pos_of_lt hn)).symm⟩
+              rw [hk]; rfl
+          · exfalso
+            have hle : (F.body r).length ≤ p.length := Nat.le_of_not_lt hn
+            have t1 := congrArg (List.take (F.body r).length) hr
+            have t2 := congrArg (List.take (F.body r').length) hr'
+            rw [List.take_left] at t1 t2
+            rw [← hlen] at t2
+            rw [List.take_append_of_le_length hle] at t1 t2
+            have hb : F.body r = F.body r' := by rw [t1, t2]
+            have : p ++ x :: q = p ++ c :: q := by rw [← hr, ← hr', hb]
+            simp at this; exact hc this.symm
+    · -- the newline after `r`'s line: it joins the next line
+      exfalso
+      cases L2 with
+      | nil =>
+        have hm : F.nl ∉ enc F r ++ c :: F.endl (lines F L) L.length := by
+          intro m; rcases List.mem_append.1 m with m | m
+          · exact nl_enc r m
+          · rcases List.mem_cons.1 m with m | m
+            · exact hc m.symm
+            · exact hE m
+        have hmr : ∀ r', enc F r ++ c :: F.endl (lines F L) L.length ≠ enc F r' := fun r' h' => by
+          cases enc_prefix h'
+        have h2 : lines F L1 ++ ((enc F r ++ c :: F.endl (lines F L) L.length) ++ F.nl :: []) =
+            lines F L' ++ (F.endl (lines F L') L'.length ++ [F.nl]) := by
+          rw [← ht]; simp [lines_nil]
+        have := (uniq _ _ _ _ _ hm hE' hmr h2).2.1
+        exact F.endl_not_line r (c :: F.endl (lines F L) L.length) _ _ this
+      | cons r2 L3 =>
+        have hm : F.nl ∉ enc F r ++ c :: enc F r2 := by
+          intro m; rcases List.mem_append.1 m with m | m
+          · exact nl_enc r m
+          · rcases List.mem_cons.1 m with m | m
+            · exact hc m.symm
+            · exact nl_enc r2 m
+        have hmr : ∀ r', enc F r ++ c :: enc F r2 ≠ enc F r' := fun r' h' => by cases enc_prefix h'
+        have h2 : lines F L1 ++ ((enc F r ++ c :: enc F r2) ++ F.nl :: (lines F L3 ++
+            (F.endl (lines F L) L.length ++ [F.nl]))) = lines F L' ++ (F.endl (lines F L') L'.length ++ [F.nl]) := by
+          rw [← ht, lines_cons]; simp
+        have := (uniq _ _ _ _ _ hm hE' hmr h2).2.2
+        simp at this
+    · -- a byte of the end line
+      exfalso
+      have he1 : F.nl ∉ e1 := fun m => hE (hEx ▸ List.mem_append_left _ m)
+      have he2 : F.nl ∉ e2 := fun m => hE (hEx ▸ List.mem_append_right _ (List.mem_cons_of_mem _ m))
+      by_cases hcn : c = F.nl
+      · subst hcn
+        cases hpp : F.parse e1 with
+        | some r'' =>
+          have := (F.parse_iff _ _).1 hpp
+          exact F.endl_not_line r'' (x :: e2) (lines F L) L.length (by rw [hEx, this])
+        | none =>
+          have hmr : ∀ r', e1 ≠ enc F r' := fun r' h' => by rw [h', parse_enc] at hpp; cases hpp
+          have h2 : lines F L ++ (e1 ++ F.nl :: (e2 ++ [F.nl])) =
+              lines F L' ++ (F.endl (lines F L') L'.length ++ [F.nl]) := by rw [← ht]; simp
+          have := (uniq _ _ _ _ _ he1 hE' hmr h2).2.2
+          simp at this
+      · have hm : F.nl ∉ e1 ++ c :: e2 := by
+          intro m; rcases List.mem_append.1 m with m | m
+          · exact he1 m
+          · rcases List.mem_cons.1 m with m | m
+            · exact hcn m.symm
+            · exact he2 m
+        have h2 : lines F L' ++ (F.endl (lines F L') L'.length ++ F.nl :: []) =
+            lines F L ++ ((e1 ++ c :: e2) ++ [F.nl]) := by rw [← ht]; simp
+        obtain ⟨hLL, hEm, _⟩ := uniq _ _ _ _ _ hE' hm hE'r h2
+        rw [hLL, hEx] at hEm
+        simp at hEm
+        exact hc hEm.symm
+    · -- the last newline
+      exfalso
+      have := congrArg List.getLast? ht
+      simp at this
+      exact hc this
 
-/-- Every record whose append completed is found at every later start. -/
-theorem found {s0 s : St R} (h0 : s0.done = []) (hr : Reach F s0 s) : ∀ r ∈ s.done, r ∈ records F s.file := by
-  have inv : ∀ r ∈ s.done, F.enc r ∈ (scan F s.file).1 := by
-    induction hr with
-    | refl => intro r hr; rw [h0] at hr; simp at hr
-    | @step s _ _ st ih =>
-      cases st with
-      | append rs =>
-        intro r hr
-        simp only [List.append_assoc, scan_append, List.foldl_append] at ⊢
-        rw [fold_fix]
-        rw [show (if (scan F s.file).2 = [] then (scan F s.file).1 else (scan F s.file).1 ++ [(scan F s.file).2],
-            ([] : List Nat)) = ((if (scan F s.file).2 = [] then (scan F s.file).1
-              else (scan F s.file).1 ++ [(scan F s.file).2]), []) from rfl, fold_body]
-        simp only [List.mem_append] at hr
-        rcases hr with hr | hr
-        · have := ih r hr
-          apply List.mem_append_left
-          split <;> simp [this]
-        · exact List.mem_append_right _ (List.mem_map_of_mem hr)
-      | cut rs j _ =>
-        intro r hr
-        obtain ⟨new, hn⟩ := fold_grows (F := F) (scan F s.file) j
-        rw [scan_append, hn]
-        exact List.mem_append_left _ (ih r hr)
-  intro r hr
-  unfold records lines
-  exact List.mem_filterMap.2 ⟨F.enc r, List.mem_append_left _ (inv r hr), parse_enc r⟩
+/-! ## The assumptions hold together
 
-/-- What a start may find in state `s`: a record of the first file, or one written whole. -/
-def Ok (s0 s : St R) (y : R) : Prop := y ∈ records F s0.file ∨ y ∈ s.done ∨ y ∈ s.cut
+A small format, so that the theorems above are about something: record `r` is the line `2, r + 3, 5` (body `2, r + 3`,
+check `5`), the end line `1, n + 3`, the newline 0. -/
 
-/-- Every record found was in the file at the first start, or was written whole by an append, completed or cut. -/
-theorem only_written {s0 s : St R} (hr : Reach F s0 s) :
-    ∀ y ∈ records F s.file, Ok (F := F) s0 s y := by
-  have inv : ∀ l ∈ lines F s.file, ∀ y, F.parse l = some y → Ok (F := F) s0 s y := by
-    induction hr with
-    | refl =>
-      intro l hl y hy
-      exact Or.inl (List.mem_filterMap.2 ⟨l, hl, hy⟩)
-    | @step s _ _ st ih =>
-      cases st with
-      | append rs =>
-        have grow : ∀ y, Ok (F := F) s0 s y → Ok (F := F) s0 ⟨s.file ++ fix F s.file ++ body F rs, s.done ++ rs, s.cut⟩ y :=
-          fun y h => by rcases h with h | h | h
-                        · exact Or.inl h
-                        · exact Or.inr (Or.inl (List.mem_append_left _ h))
-                        · exact Or.inr (Or.inr h)
-        intro l hl y hy
-        simp only [lines, List.append_assoc, scan_append, List.foldl_append] at hl
-        rw [fold_fix] at hl
-        rw [show (if (scan F s.file).2 = [] then (scan F s.file).1 else (scan F s.file).1 ++ [(scan F s.file).2],
-            ([] : List Nat)) = ((if (scan F s.file).2 = [] then (scan F s.file).1
-              else (scan F s.file).1 ++ [(scan F s.file).2]), []) from rfl, fold_body] at hl
-        simp only [List.mem_append, List.mem_singleton, List.mem_map] at hl
-        rcases hl with (hl | ⟨r, hr, rfl⟩) | rfl
-        · apply grow
-          refine ih l ?_ y hy
-          unfold lines
-          split at hl
-          · exact List.mem_append_left _ hl
-          · simp only [List.mem_append, List.mem_singleton] at hl
-            rcases hl with hl | rfl
-            · exact List.mem_append_left _ hl
-            · exact List.mem_append_right _ (List.mem_singleton_self _)
-        · have := enc_parse hy; subst this
-          exact Or.inr (Or.inl (List.mem_append_right _ hr))
-        · rw [parse_nil] at hy; cases hy
-      | cut rs j hj =>
-        have grow : ∀ y, Ok (F := F) s0 s y → Ok (F := F) s0 ⟨s.file ++ j, s.done, s.cut ++ rs⟩ y :=
-          fun y h => by rcases h with h | h | h
-                        · exact Or.inl h
-                        · exact Or.inr (Or.inl h)
-                        · exact Or.inr (Or.inr (List.mem_append_left _ h))
-        have fromCut : ∀ l, Fine (F := F) rs l → ∀ y, F.parse l = some y →
-            Ok (F := F) s0 ⟨s.file ++ j, s.done, s.cut ++ rs⟩ y :=
-          fun l hl y hy => Or.inr (Or.inr (List.mem_append_right _ (hl.parse hy)))
-        have old : ∀ l ∈ (scan F s.file).1, ∀ y, F.parse l = some y →
-            Ok (F := F) s0 ⟨s.file ++ j, s.done, s.cut ++ rs⟩ y :=
-          fun l hl y hy => grow y (ih l (List.mem_append_left _ hl) y hy)
-        have oldOpen : ∀ y, F.parse (scan F s.file).2 = some y →
-            Ok (F := F) s0 ⟨s.file ++ j, s.done, s.cut ++ rs⟩ y :=
-          fun y hy => grow y (ih _ (List.mem_append_right _ (List.mem_singleton_self _)) y hy)
-        intro l hl y hy
-        unfold lines at hl
-        rw [scan_append] at hl
-        rw [fix_eq] at hj
-        by_cases hc : (scan F s.file).2 = []
-        · simp only [hc, ite_true, List.nil_append] at hj
-          have hs : scan F s.file = ((scan F s.file).1, []) := Prod.ext rfl hc
-          rw [hs] at hl
-          obtain ⟨new, hn, hf⟩ := fold_cut rs j (scan F s.file).1 [] (Or.inl rfl) hj
-          rw [hn] at hl
-          simp only [List.mem_append] at hl
-          rcases hl with (hl | hl) | hl
-          · exact old l hl y hy
-          · exact fromCut l (hf l (List.mem_append_left _ hl)) y hy
-          · exact fromCut l (hf l (List.mem_append_right _ hl)) y hy
-        · simp only [hc, ite_false] at hj
-          cases hj with
-          | nil =>
-            simp only [List.foldl_nil, List.mem_append, List.mem_singleton] at hl
-            rcases hl with hl | rfl
-            · exact old l hl y hy
-            · exact oldOpen y hy
-          | cons x _ j' _ hx hj' =>
-            have hs : scan F s.file = ((scan F s.file).1, (scan F s.file).2) := rfl
-            rw [List.foldl_cons, hs] at hl
-            rcases hx with rfl | rfl
-            · have h1 : step F ((scan F s.file).1, (scan F s.file).2) F.nl =
-                  ((scan F s.file).1 ++ [(scan F s.file).2], []) := by simp [step]
-              rw [h1] at hl
-              obtain ⟨new, hn, hf⟩ := fold_cut rs j' _ [] (Or.inl rfl) hj'
-              rw [hn] at hl
-              simp only [List.mem_append, List.mem_singleton] at hl
-              rcases hl with ((hl | rfl) | hl) | hl
-              · exact old l hl y hy
-              · exact oldOpen y hy
-              · exact fromCut l (hf l (List.mem_append_left _ hl)) y hy
-              · exact fromCut l (hf l (by simp [hl])) y hy
-            · have h1 : step F ((scan F s.file).1, (scan F s.file).2) F.zero =
-                  ((scan F s.file).1, (scan F s.file).2 ++ [F.zero]) := by simp [step, F.nl_ne_zero.symm]
-              rw [h1] at hl
-              obtain ⟨new, hn, hf⟩ := fold_cut rs j' (scan F s.file).1 ((scan F s.file).2 ++ [F.zero])
-                (Or.inr (by simp)) hj'
-              rw [hn] at hl
-              simp only [List.mem_append] at hl
-              rcases hl with (hl | hl) | hl
-              · exact old l hl y hy
-              · exact fromCut l (hf l (List.mem_append_left _ hl)) y hy
-              · exact fromCut l (hf l (List.mem_append_right _ hl)) y hy
-  intro y hy
-  obtain ⟨l, hl, hp⟩ := List.mem_filterMap.1 hy
-  exact inv l hl y hp
-
-/-! ## Without the newline first -/
-
-/-- A small format: record `r` is the line `1, r + 11`; the newline is 10, the zero byte 0. -/
 def exParse (l : List Nat) : Option Nat :=
   match l with
-  | [a, x] => if a = 1 ∧ 11 ≤ x then some (x - 11) else none
+  | [a, y, c] => if a = 2 ∧ c = 5 ∧ 3 ≤ y then some (y - 3) else none
   | _ => none
 
 def ex : Format Nat where
-  enc r := [1, r + 11]
+  body r := [2, r + 3]
+  check _ := [5]
   parse := exParse
-  nl := 10
-  zero := 0
+  nl := 0
+  endl _ n := [1, n + 3]
   parse_iff l r := by
     match l with
     | [] => simp [exParse]
     | [_] => simp [exParse]
-    | [a, x] =>
-      show (if a = 1 ∧ 11 ≤ x then some (x - 11) else none) = some r ↔ [a, x] = [1, r + 11]
-      simp only [List.cons.injEq, and_true]
+    | [_, _] => simp [exParse]
+    | [a, y, c] =>
+      show (if a = 2 ∧ c = 5 ∧ 3 ≤ y then some (y - 3) else none) = some r ↔ [a, y, c] = [2, r + 3] ++ [5]
+      simp only [List.cons_append, List.nil_append, List.cons.injEq, and_true]
       split
-      · rename_i h
-        obtain ⟨rfl, hx⟩ := h
-        simp only [Option.some.injEq, true_and]; omega
-      · rename_i h
+      · rename_i hc
+        obtain ⟨rfl, rfl, hy⟩ := hc
+        simp only [Option.some.injEq]
         constructor
-        · intro h'; cases h'
-        · intro ⟨h1, h2⟩; exact absurd ⟨h1, by omega⟩ h
-    | _ :: _ :: _ :: _ => simp [exParse]
-  enc_ne r := by simp
-  nl_enc r := by simp
-  zero_enc r := by simp
+        · intro h; exact ⟨trivial, by omega, trivial⟩
+        · rintro ⟨-, h, -⟩; omega
+      · rename_i hc
+        constructor
+        · intro h; cases h
+        · rintro ⟨rfl, rfl, rfl⟩; exact absurd ⟨rfl, rfl, by omega⟩ hc
+    | _ :: _ :: _ :: _ :: _ => simp [exParse]
+  nl_body r := by simp
+  nl_check _ := by simp
+  nl_endl _ n := by simp
+  check_len _ _ := rfl
   prefix_free a b t h := by simp at h; exact h.2
-  nl_ne_zero := by decide
+  endl_not_line r t b n := by simp
+  endl_count b n b' n' h := by simp at h; exact h
 
-/-- Without the newline first: a cut leaves the first byte of record 0's line; record 1's append then completes,
-and a start doesn't find it. With the newline first it does. -/
-theorem without_newline_loses :
-    Damaged ex.zero [1] (fix ex [] ++ body ex [0]) ∧
-      1 ∉ records ex ([1] ++ body ex [1]) ∧ 1 ∈ records ex ([1] ++ fix ex [1] ++ body ex [1]) := by
-  refine ⟨.cons 1 1 [] _ (Or.inl rfl) (.nil _), by decide, by decide⟩
+example : read ex (text ex [4, 7]) = some [4, 7] := by decide
+/-- one changed byte in the second record's check -/
+example : read ex ((text ex [4, 7]).set 6 6) = none := by decide
+/-- one changed byte in the second record's body: here every check is the same, so it reads as another record; the
+app's check, a hash of the body, is what stops this (`flip`) -/
+example : read ex ((text ex [4, 7]).set 5 11) = some [4, 8] := by decide
+/-- the second record's line taken out -/
+example : read ex ((text ex [4, 7]).take 4 ++ (text ex [4, 7]).drop 8) = none := by decide
 
-end Lines
+end File
 
 end Keylog
