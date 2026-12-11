@@ -414,7 +414,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           </button>
         </div>
       )}
-      {!act.busy && !sent && <AddToBatch a={a} />}
+      {!act.busy && !sent && <AddToBatch a={a} calls={[call]} />}
     </Panel>
   )
 }

@@ -91,11 +91,12 @@ const callsOfAsk = (a: Ask): Call[] => (a.want.kind === 'tx' ? [a.want.call] : a
  * "Add to batch" on a site's request: its calls go in the Safe's batch, and the site waits for the
  * batch. Another site's calls in the batch make it an explicit step, with a warning, held to go on.
  */
-export function AddToBatch(props: { a: Ask; primary?: boolean }) {
+export function AddToBatch(props: { a: Ask; primary?: boolean; calls?: Call[] }) {
   const app = useApp()
   const { a } = props
   const site = a.site as Site
-  const calls = callsOfAsk(a)
+  // the calls as the screen shows them: a changed approval amount (screens/approvals.tsx) goes in
+  const calls = props.calls ?? callsOfAsk(a)
   const tick = useBatchTick()
   const [b, setB] = useState<OpenBatch | null>(null)
   const act = useAction()
