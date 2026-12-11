@@ -226,7 +226,7 @@ function safePage(p: string[]) {
   const safe = p[2] as `0x${string}`
   // keyed, so going from one transaction or Safe to another starts the screen afresh
   if (p[3] === 'tx' && p[4]) return <TxScreen key={`${chain}/${safe}/${p[4]}`} chain={chain} safe={safe} hash={p[4] as `0x${string}`} />
-  if (p[3] === 'send') return <Send key={`${chain}/${safe}/send`} chain={chain} safe={safe} />
+  if (p[3] === 'send') return <Send key={`${chain}/${safe}/send/${p[4] ?? ''}`} chain={chain} safe={safe} nonce={/^\d+$/.test(p[4] ?? '') ? Number(p[4]) : undefined} />
   if (p[3] === 'owners') return <OwnersScreen key={`${chain}/${safe}/owners`} chain={chain} safe={safe} />
   return <SafeHome key={`${chain}/${safe}`} chain={chain} safe={safe} />
 }
