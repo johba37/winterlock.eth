@@ -35,8 +35,8 @@ import {
   safeTxHash,
 } from './flows'
 import { Refused, recordStatelessThen, recordThenSign } from './keylog'
-import { type Quote, type RelayedView, type RelayerTerms, type SafeTxJson, askQuote, handIn, relayedStatus, relayerTerms, relayerUrl } from './relayer'
-import { ERC20_ABI, SAFE_ABI, type SafeTx, batchCalls, contractSignature, encodeForCore, fromService, pack, parseSignature, signatureDevice } from './safe'
+import { type Quote, type RelayedView, type RelayerTerms, type SafeTxJson, askQuote, chainOffer, handIn, relayedStatus, relayerTerms, relayerUrl } from './relayer'
+import { ERC20_ABI, SAFE_ABI, type SafeTx, batchCalls, contractSignature, encodeForCore, fromService, mostPaid, pack, parseSignature, signatureDevice } from './safe'
 import { postConfirmation, postProposal, type Queues, queuesFor, roomAt, transaction, withData } from './queues'
 import { chainById } from './chains'
 import { askToJoin, setupUnderWay, untilJoined } from './admin-join'
@@ -193,9 +193,8 @@ export const toJson = (t: SafeTx): SafeTxJson => ({
   nonce: t.nonce.toString(),
 })
 
-/** The most a SafeTx's refund pays, in its gas token's smallest unit (ETH: wei), without the
- * few thousand gas around the call that Safe counts too. */
-export const mostPaid = (t: SafeTx): bigint => (t.safeTxGas + t.baseGas) * t.gasPrice
+/** The most a SafeTx's refund pays (lib/safe.ts). */
+export { mostPaid }
 
 /** Whether a SafeTx pays the relayer at `feeAccount`. */
 export const paysRelayer = (t: SafeTx, feeAccount: Address): boolean => t.gasPrice > 0n && isAddressEqual(t.refundReceiver, feeAccount)
@@ -471,10 +470,14 @@ export async function adminSignMessage(env: Env, dev: AdminDeviceRecord, chainId
   const block = await ctx.client.getBlockNumber({ cacheTime: 0 })
   const code = await ctx.client.getCode({ address: safe, blockNumber: block })
   if (!code || code === '0x') {
+    if (!isSoloSafe(safe, getAddress(dev.owner))) throw new Refused(`There is no Safe at ${safe} on ${name}.`)
+    // where the relayer's setups are free, the wallet's screen creates it now; elsewhere a first transaction does
+    const free = await chainOffer(env.db, chainId).then(
+      (o) => o.freeSetups,
+      () => false,
+    )
     throw new Refused(
-      isSoloSafe(safe, getAddress(dev.owner))
-        ? `Your Winterlock Wallet isn’t on ${name} yet, and a message signature needs its code there (EIP-1271). Send a first transaction: it creates it.`
-        : `There is no Safe at ${safe} on ${name}.`,
+      `Your Winterlock Wallet isn’t on ${name} yet, and a message signature needs its code there (EIP-1271). ${free ? 'Create it first on its screen, for free.' : 'Send a first transaction: it creates it.'}`,
     )
   }
   const state = await safeState(ctx, safe, block)

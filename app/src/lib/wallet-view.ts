@@ -1,0 +1,23 @@
+// What the screens of a member's own Winterlock Wallet (lib/solo.ts) show first: the choices that
+// follow from the wallet's balances and its owners, kept apart from the screens so they are tested.
+
+/** The asset a new transfer's form starts on: ETH if the Safe holds some, else the relayer's USDC if
+ * it holds some, else ETH. A balance not read yet counts as none. */
+export function defaultAsset(eth: bigint | null, usdc: bigint | null): 'eth' | 'usdc' {
+  if (eth !== null && eth > 0n) return 'eth'
+  if (usdc !== null && usdc > 0n) return 'usdc'
+  return 'eth'
+}
+
+/** Whether a Safe's screens use the Winterlock Wallet's short layout: the member's own Safe while it
+ * has one owner and a threshold of 1. A team Safe, or the own Safe once it has more owners, keeps
+ * the full one. */
+export function plainWallet(own: boolean, threshold: number | undefined): boolean {
+  return own && threshold === 1
+}
+
+/** Whether the "Waiting for signatures" panel shows: always in the full layout; in the short one
+ * only while something is pending, or a queue didn't answer. */
+export function showQueue(plain: boolean, pending: number, queueAway: boolean): boolean {
+  return !plain || pending > 0 || queueAway
+}

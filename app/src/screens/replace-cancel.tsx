@@ -49,8 +49,9 @@ export const canCancel = (k: NonceKeys): boolean => k.state === 'ready' && !!k.o
 
 const keysWord = (n: number) => (n <= 0 ? 'no one-time keys' : `${n} one-time key${n === 1 ? '' : 's'}`)
 
-/** On a pending transaction's screen: this browser's keys left at its nonce. */
-export function KeysLine(props: { keys: NonceKeys; nonce: number }) {
+/** On a pending transaction's screen: this browser's keys left at its nonce. `wallet`: the
+ * member's own Safe, "your wallet" in the line. */
+export function KeysLine(props: { keys: NonceKeys; nonce: number; wallet?: boolean }) {
   const n = props.nonce
   if (props.keys.state === 'error')
     return (
@@ -63,7 +64,7 @@ export function KeysLine(props: { keys: NonceKeys; nonce: number }) {
   if (left === null)
     return (
       <p class="small muted" data-testid="nonce-keys" data-left="">
-        Nonce {n} is outside this browser’s key tree for the Safe: it can’t sign there.
+        Nonce {n} is outside this browser’s key tree for {props.wallet ? 'your wallet' : 'the Safe'}: it can’t sign there.
       </p>
     )
   return (

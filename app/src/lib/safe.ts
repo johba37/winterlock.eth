@@ -35,6 +35,10 @@ export function safeTx(fields: Partial<SafeTx> & { to: Address; nonce: bigint })
   }
 }
 
+/** The most a SafeTx's refund pays, in its gas token's smallest unit (ETH: wei), without the
+ * few thousand gas around the call that Safe counts too. */
+export const mostPaid = (t: SafeTx): bigint => (t.safeTxGas + t.baseGas) * t.gasPrice
+
 /** As Safe's Transaction Service returns it. */
 export function fromService(x: any): SafeTx {
   const op = Number(x.operation ?? 0)
