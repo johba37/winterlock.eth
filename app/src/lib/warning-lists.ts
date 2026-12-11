@@ -34,7 +34,7 @@ import { all, putSetting, remove, setting } from './db'
 import type { Decoded } from './safe'
 import { type HostSet, PHISHDESTROY } from './warnlist-bundled'
 
-/** A warning list, as bundled or kept by an update. */
+/** A warning list, as an update keeps it (a bundled list is a BundledList). */
 export interface WarningList {
   /** its name, as the warnings name it: "… is on the <name> warning list" */
   name: string
