@@ -432,7 +432,7 @@ export function MovedHere(props: { device: Device; deviceKey: KeyRef; ownOwner: 
   return (
     <>
       <form class="panel" onSubmit={find} data-testid="moved-form">
-        <p>
+        <p data-testid="moved-form-says">
           Give your owner’s address: the one your Safes list as an owner. Winterlock reads on its chains when your admin key moved to these words, and the {props.device === 'board' ? 'board' : 'admin app'} learns that owner again. Nothing is signed
           for the owner these words make.
         </p>

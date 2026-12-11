@@ -197,7 +197,7 @@ export function ReadAdminKey() {
       read!.recovered &&
       !ownOwner && (
         <Panel title="Did your admin key move to these words?" tone="warn" testid="moved-offer">
-          <p>
+          <p data-testid="moved-offer-says">
             This board was recovered from its 12 words. Did your owner’s admin key move to these words before, to this board or to another device? Then the board learns that owner again first. If not, these words make an owner of their own,
             this one:
           </p>
