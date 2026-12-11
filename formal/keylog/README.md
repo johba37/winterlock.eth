@@ -13,7 +13,8 @@ Core Lean only, no Mathlib.
 **The rules** (`Keylog/Rules.lean`). They are written from `core/src/keylog.rs` (`pick_slot`, `record_sign`,
 `record`), and `signer/winterlock_signer/keylog.py` has the same rules under the same names. The app runs the one-time
 machine of `device/src/onetime.rs` (through core-wasm), and formal/device proves that `pickSlot` answers what that
-machine answers over the same log (`KeylogRule.pickSlot_eq`, `KeylogRule.extension`).
+machine answers over the same log (`KeylogRule.pickSlot_eq`, `KeylogRule.extension`). That the record the app writes is
+`recordSign`'s is by reading.
 - `Built.oneHash`: a log built by the rules never holds two hashes for one key.
 - `Built.twoVersions`: at one nonce of one tree, it holds at most two hashes (slot 0, then slot 1, never a third).
 - `recordSign_ok`: what `recordSign` returns is in the log it returns, and was either there already with the same

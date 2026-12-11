@@ -120,7 +120,7 @@ Proved (`Device/CodeTx.lean`, `Device/OneTime.lean`, `Device/Stateless.lean`, `D
   one of at most `limit` digests. `Stateless.write_then_sign`: one record a request.
 - `KeylogRule.pickSlot_eq`, `KeylogRule.write_free`, `KeylogRule.sign_holds` and `KeylogRule.extension`: over a key
   log of formal/keylog's model and a tree of it, the machine that has read the tree's records from a tree just made
-  (`KeylogRule.readAll_new`) answers what formal/keylog's rule (`pickSlot`) answers: the same slot, whether the key
+  (`KeylogRule.readAll_new`), refusing none of them, answers what formal/keylog's rule (`pickSlot`) answers: the same slot, whether the key
   already signed the hash, and the same refusals. A record it names is for a name the log holds nothing for, and a key
   it signs with holds the hash in the log: the conditions of the steps `app_safe` is about (`Run.lean`'s check, its
   append only if absent, and its release only after reading back).
@@ -148,8 +148,8 @@ Not proved:
   machine's guarantee rests on what the extension provides around it, which is outside this proof: a Web Lock for the
   device key over the whole step, a record that completes durably before the records are read back, the records read
   back in the order they were written, and one log per tree. The order of record and signature is `app_safe`'s
-  (formal/keylog), and its rule is this machine's (`KeylogRule`, above); that the extension's code makes `app_safe`'s
-  steps is by reading and tests. No board firmware runs these two machines yet.
+  (formal/keylog), and formal/keylog's rule for picking a key is this machine's (`KeylogRule`, above); that the
+  extension's code makes `app_safe`'s steps, and writes the record the machine names, is by reading and tests. No board firmware runs these two machines yet.
 
 ## Building
 

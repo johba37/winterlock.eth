@@ -156,10 +156,12 @@ signers' key logs prevent it. (`SECURITY.md`: "a one-time key signing twice for 
   and `OneTime.two_per_nonce` (in a run model of one tree with writes that fail and leave any records, and restarts:
   every key signs at most one digest, and of any three signatures at one nonce two are of one digest). This is about
   one tree, and the nonce and digest a request states. The store, the lock and the order of record and signature
-  around the machine stay with `app_safe`. `KeylogRule.pickSlot_eq` and `KeylogRule.extension` (formal/device) prove
-  that the rule `app_safe` and `Built.oneHash` are about (`pickSlot`) answers what this machine answers over the same
-  log, and that the machine's answers meet the conditions of `app_safe`'s steps; that the extension's code makes
-  those steps is by reading and tests.
+  around the machine stay with `app_safe`, which holds for any key and hash a request names, however the key was
+  picked. `KeylogRule.pickSlot_eq` (formal/device) proves that formal/keylog's rule for picking a key (`pickSlot`, the
+  rule `Built.oneHash` is about) answers what this machine answers over the same log. `KeylogRule.extension` adds
+  that the machine's answers are ones `app_safe`'s steps allow: a record it names is for a key the log holds nothing
+  for, and a key it signs with holds that hash in the log. That the extension's code makes those steps, and that the
+  record it writes is the one the rule names, is by reading and tests.
 - **Tested:**
   - `app/test/keylog.test.ts`;
   - `signer/tests/test_keylog.py`.

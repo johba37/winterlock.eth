@@ -6,7 +6,7 @@ import Keylog.Log
 What the signers do before a one-time key signs, as `core/src/keylog.rs` writes it (`pick_slot`, `record_sign`,
 `record`). `signer/winterlock_signer/keylog.py` has the same rules under the same names. The app runs the one-time
 machine of `device/src/onetime.rs` through core-wasm; formal/device's `Device/KeylogRule.lean` proves that `pickSlot`
-answers what it answers over the same log. (The board holds no one-time keys: it signs admin operations only.) Byte strings (Safe, root, hash) are numbers here, and the rules only
+answers what it answers over the same log. That the record the app writes is `recordSign`'s is by reading. (The board holds no one-time keys: it signs admin operations only.) Byte strings (Safe, root, hash) are numbers here, and the rules only
 compare them.
 
 The rules:

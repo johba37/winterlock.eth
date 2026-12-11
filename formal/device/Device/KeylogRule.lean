@@ -22,10 +22,10 @@ Over a key log `log` (every use of every tree, in order) and a tree `t` of it:
   needs for a request with nothing to append, and what `readBack` needs before a signature leaves);
 - `extension`: the three together, for the machine as the extension holds it after reading its log.
 
-So `Rules.lean`'s facts about the logs `pickSlot` builds are facts about the logs the machine builds, and a request
-the extension makes with the machine's answer meets the conditions of `Run.lean`'s steps for `app`. That the
-extension's code makes those steps (the store, the lock, the order of record and signature) is by reading and
-tests, as before.
+Two links, apart: the rule `Rules.lean`'s `Built.oneHash` is about picks what the machine picks (`pickSlot_eq`); and
+`app_safe`, which holds for any key and hash a request names however the key was picked, allows the machine's answers
+(`write_free`, `sign_holds`). That the extension's code makes `Run.lean`'s steps (the store, the lock, the order of
+record and signature), and that the record it writes is the one `recordSign` names, is by reading and tests.
 -/
 
 namespace Device.KeylogRule
