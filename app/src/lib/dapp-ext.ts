@@ -36,6 +36,7 @@ import type { Env } from './flows'
 import { Refused } from './keylog'
 import { rpcUrlFor } from './chain'
 import { safeUrl } from './chains'
+import type { TypedData } from './erc7730'
 import type { Call } from './safe'
 
 /** A page's request, from the content script. */
@@ -92,7 +93,7 @@ export async function disconnect(db: IDBDatabase, origin: string): Promise<void>
 export interface MessageView {
   text?: string
   hex?: Hex
-  typed?: { domain: [string, string][]; primaryType: string; message: string }
+  typed?: { domain: [string, string][]; primaryType: string; message: string; data?: TypedData }
 }
 
 /** A dapp's text as the panel shows it: its lines kept, each line printable (lib/dapp.ts). */
@@ -169,7 +170,9 @@ export function typedMessage(ps: unknown[], safe: Address, chain: number): { has
     if (domain[k] !== undefined) fields.push([k, printable(String(domain[k]), 100)])
   }
   const message = lines(JSON.stringify(td.message, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2))
-  return { hash, view: { typed: { domain: fields, primaryType: printable(td.primaryType, 80), message } } }
+  // `data`: as the site sent it, for its ERC-7730 reading (screens/readable.tsx)
+  const data: TypedData = { domain, types: td.types, primaryType: td.primaryType, message: td.message }
+  return { hash, view: { typed: { domain: fields, primaryType: printable(td.primaryType, 80), message, data } } }
 }
 
 // --- what the member approves ---

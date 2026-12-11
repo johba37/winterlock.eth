@@ -24,13 +24,15 @@ export interface OutsideService {
 }
 
 export const SAFE_SERVICE_ID = 'safe-service'
+/** 4byte.directory, for names of functions no bundled list names (lib/selectors.ts) */
+export const SELECTOR_SERVICE_ID = 'selector-names'
 
 export const SERVICES: OutsideService[] = [
   {
     id: 'rpc',
     name: 'The RPC endpoint of each chain',
-    learns: 'the addresses this browser reads (your owner, your Safes, tokens), the transactions it checks and what a connected site asks to read, with your IP address.',
-    when: 'Asked whenever the app reads a chain.',
+    learns: 'the addresses this browser reads (your owner, your Safes, tokens), the transactions it checks, the addresses whose ENS names it looks up and what a connected site asks to read, with your IP address.',
+    when: 'Asked whenever the app reads a chain. On a chain with ENS, also for the names of the addresses a transaction or message shows.',
     switchable: false,
     defaultOn: true,
     instead: 'It can’t be switched off. Choose your own endpoint under Networks.',
@@ -62,6 +64,16 @@ export const SERVICES: OutsideService[] = [
     switchable: false,
     defaultOn: true,
     instead: 'It has no switch: it is used only when you connect a site with a WalletConnect code. Disconnect the site to stop it.',
+  },
+  {
+    id: SELECTOR_SERVICE_ID,
+    name: '4byte.directory',
+    learns:
+      'the first two bytes of a function’s selector, when nothing that comes with the app names the function, with your IP address. Not the whole selector: it answers with every name that has those bytes, and the app picks the call’s own.',
+    when: 'Off until you switch it on. Then asked when a transaction or a site’s request calls such a function; this browser keeps an answer for 30 days.',
+    switchable: true,
+    defaultOn: false,
+    whenOff: 'a function that nothing coming with the app names shows only its selector.',
   },
 ]
 

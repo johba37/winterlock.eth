@@ -1,0 +1,119 @@
+// What the readable block adds to a Safe transaction (lib/readable.ts): the calls the app's decoder
+// leaves raw, at the top, in a batch and in another Safe's executed transaction, each read with the
+// registry or named by its selector; a delegatecall never read with a descriptor; and ENS names over
+// the chain's RPC only, on a chain with ENS (lib/ens.ts), never following an offchain lookup.
+
+import { type Address, type Hex, decodeFunctionData, encodeAbiParameters, encodeFunctionData, erc20Abi, getAddress, parseAbi, parseEther, zeroAddress } from 'viem'
+import { describe, expect, it, vi } from 'vitest'
+import { chainById } from '../src/lib/chains'
+import { ENS_RESOLVER, ensName, forgetNames } from '../src/lib/ens'
+import { registry } from '../src/lib/erc7730'
+import { addressesOfTx, parts } from '../src/lib/readable'
+import { bundledSelectors } from '../src/lib/selectors'
+import { batchTx, execCalldata, safeTx } from '../src/lib/safe'
+import { randAddress } from './helpers'
+
+const SEPOLIA = 11155111
+const SAFE = getAddress('0x5afe00000000000000000000000000000000cafe')
+const OTHER_SAFE = getAddress('0x5afe00000000000000000000000000000000beef')
+const WETH = getAddress('0xfff9976782d46cc05630d1f6ebab18b2324d6b14')
+const BOB = getAddress('0x000000000000000000000000000000000000b0b0')
+const deposit = encodeFunctionData({ abi: parseAbi(['function deposit() payable']), functionName: 'deposit' })
+const transfer = encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [BOB, 5n] })
+
+describe('the parts of a transaction', () => {
+  it('a batch: the calls the decoder reads aren’t parts; the others are read or named', async () => {
+    const [reg, list] = await Promise.all([registry(), bundledSelectors()])
+    const somewhere = randAddress()
+    const t = batchTx(
+      [
+        { to: WETH, value: parseEther('0.1'), data: deposit },
+        { to: WETH, value: 0n, data: transfer },
+        { to: somewhere, value: 0n, data: '0xdeadbeef' },
+        { to: somewhere, value: 0n, data: encodeFunctionData({ abi: parseAbi(['function deposit() payable']), functionName: 'deposit' }) },
+      ],
+      3n,
+    )
+    const ps = parts(reg, list, SEPOLIA, SAFE, t)
+    expect(ps.map((p) => p.where)).toEqual(['Call 1 of the batch', 'Call 3 of the batch', 'Call 4 of the batch'])
+    expect(ps[0].result).toMatchObject({ reading: { intent: 'Wrap', who: 'WETH' } })
+    expect(ps[0].guesses).toEqual([])
+    expect(ps[1]).toMatchObject({ result: { why: 'none' }, guesses: [] })
+    // a contract the registry doesn't bind, with a selector the bundled list names: a guess
+    expect(ps[2]).toMatchObject({ result: { why: 'none' }, guesses: [{ signature: 'deposit()' }] })
+    // the same on another chain: nothing bundled for it
+    expect(parts(reg, list, 1, SAFE, t)[0].result).toEqual({ why: 'none' })
+  })
+
+  it('a delegatecall is never read with a descriptor; another Safe’s executed transaction is', async () => {
+    const [reg, list] = await Promise.all([registry(), bundledSelectors()])
+    const dc = parts(reg, list, SEPOLIA, SAFE, safeTx({ to: WETH, value: 0n, data: deposit, operation: 1, nonce: 0n }))
+    expect(dc).toHaveLength(1)
+    expect(dc[0]).toMatchObject({ operation: 1, result: { why: 'no-fit' } })
+    const inner = safeTx({ to: WETH, value: 1n, data: deposit, nonce: 0n })
+    const exec = safeTx({ to: OTHER_SAFE, data: execCalldata(inner, '0x'), nonce: 4n })
+    const ps = parts(reg, list, SEPOLIA, SAFE, exec)
+    expect(ps.map((p) => p.where)).toEqual(['The executed transaction'])
+    // the executed call is made by the other Safe
+    expect(ps[0].result).toMatchObject({ reading: { intent: 'Wrap' } })
+    // a transfer the decoder reads has no parts, but its addresses are named
+    expect(parts(reg, list, SEPOLIA, SAFE, safeTx({ to: WETH, data: transfer, nonce: 0n }))).toEqual([])
+    expect(addressesOfTx(safeTx({ to: WETH, data: transfer, nonce: 0n }), SAFE).sort()).toEqual([BOB, WETH].sort())
+    expect(addressesOfTx(exec, SAFE).sort()).toEqual([OTHER_SAFE, WETH].sort())
+  })
+})
+
+// --- ENS ---
+
+const REVERSE = parseAbi(['function reverse(bytes lookupAddress, uint256 coinType) view returns (string primary, address resolver, address reverseResolver)'])
+
+function client(answer: (to: Address, data: Hex) => Hex | Error) {
+  const request = vi.fn(async ({ method, params }: { method: string; params: any[] }) => {
+    if (method !== 'eth_call') throw new Error(`unexpected ${method}`)
+    const r = answer(params[0].to, params[0].data)
+    if (r instanceof Error) throw r
+    return r
+  })
+  return { request }
+}
+
+const named = (name: string) => encodeAbiParameters([{ type: 'string' }, { type: 'address' }, { type: 'address' }], [name, zeroAddress, zeroAddress])
+
+describe('ENS names', () => {
+  it('only on a chain with ENS, through its RPC, one eth_call to the Universal Resolver', async () => {
+    forgetNames()
+    const c = client(() => named('alice.eth'))
+    const arb = { chain: chainById(42161), rpcUrl: 'http://rpc', client: c as any }
+    expect(ENS_RESOLVER[42161]).toBeUndefined()
+    expect(await ensName(arb, BOB)).toBeNull()
+    expect(c.request).not.toHaveBeenCalled()
+    const sep = { chain: chainById(SEPOLIA), rpcUrl: 'http://rpc', client: c as any }
+    expect(await ensName(sep, BOB)).toBe('alice.eth')
+    expect(c.request).toHaveBeenCalledTimes(1)
+    const [{ params }] = c.request.mock.calls[0]
+    expect(params[0].to).toBe(ENS_RESOLVER[SEPOLIA])
+    expect(decodeFunctionData({ abi: REVERSE, data: params[0].data }).args).toEqual([BOB.toLowerCase(), 60n])
+    // asked once while the app runs
+    expect(await ensName(sep, BOB)).toBe('alice.eth')
+    expect(c.request).toHaveBeenCalledTimes(1)
+  })
+
+  it('no name, a revert (an offchain lookup included, not followed) and no answer', async () => {
+    forgetNames()
+    const sep = (c: ReturnType<typeof client>) => ({ chain: chainById(SEPOLIA), rpcUrl: 'http://rpc', client: c as any })
+    expect(await ensName(sep(client(() => named(''))), BOB)).toBeNull()
+    const lookup = client(() => new Error('execution reverted: OffchainLookup'))
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+    expect(await ensName(sep(lookup), randAddress())).toBeNull()
+    expect(fetchSpy).not.toHaveBeenCalled()
+    fetchSpy.mockRestore()
+    // the RPC away: no name now, asked again next time
+    const away = client(() => new Error('fetch failed'))
+    const a = randAddress()
+    expect(await ensName(sep(away), a)).toBeNull()
+    expect(await ensName(sep(away), a)).toBeNull()
+    expect(away.request).toHaveBeenCalledTimes(2)
+    // a name with hidden characters shows them as marks
+    expect(await ensName(sep(client(() => named('a‮b.eth'))), randAddress())).toBe('a·b.eth')
+  })
+})

@@ -1,0 +1,118 @@
+// The calls of a Safe transaction that the app's own decoder leaves raw (safe.ts, decode), read
+// with the bundled ERC-7730 registry (erc7730.ts), or else named by their selector (selectors.ts):
+// at the top, in a MultiSend batch, and in another Safe's transaction this one executes, as deep as
+// decode itself goes. Plus every address the transaction names, for their names (ens.ts and the
+// registry). Pure: the screen loads the data and reads tokens and names (screens/readable.tsx).
+
+import { type Address, type Hex, getAddress, size } from 'viem'
+import { type Line, type Reading, type Registry, type Result, type Shown, readCall } from './erc7730'
+import { type Guess, bundledGuesses } from './selectors'
+import { type SafeTx, batchCalls, decode, safeTx, splitExec } from './safe'
+
+/** A call the app's decoder doesn't read, and what the bundled data says of it. */
+export interface Part {
+  /** where it is, in the member's words ("Call 2 of the batch"); empty for the transaction itself */
+  where: string
+  to: Address
+  value: bigint
+  data: Hex
+  operation: 0 | 1
+  /** the registry's reading, or why there is none */
+  result: Result
+  /** names for its selector from the bundled list, when the registry doesn't read it */
+  guesses: Guess[]
+}
+
+/** The parts of `t`, from `safe`; `chain` picks the registry's deployments. */
+export function parts(reg: Registry, list: Record<string, string[]>, chain: number, safe: Address, t: SafeTx): Part[] {
+  const out: Part[] = []
+  const guess = (data: Hex) => bundledGuesses(list, data)[0]?.signature
+  const walk = (tx: SafeTx, from: Address, where: string, executed: boolean) => {
+    const d = decode(tx, from, executed).decoded
+    if (d.kind === 'batch') {
+      // as decode reads a batch: each call as the Safe making it
+      batchCalls(tx)!.forEach((c, i) => walk(safeTx({ ...c, nonce: tx.nonce }), from, `${where ? `${where}, c` : 'C'}all ${i + 1} of the batch`, false))
+      return
+    }
+    if (d.kind === 'exec') {
+      walk(splitExec(tx.data)!.tx, tx.to, where ? `${where}, the executed transaction` : 'The executed transaction', true)
+      return
+    }
+    if (d.kind !== 'raw') return
+    // a delegatecall runs the contract's code as the Safe: a descriptor describes calls to it
+    const result: Result = tx.operation === 1 ? { why: 'no-fit', detail: 'a delegatecall runs its code as the Safe itself' } : readCall(reg, chain, { from, to: tx.to, value: tx.value, data: tx.data }, 0, guess)
+    out.push({ where, to: tx.to, value: tx.value, data: tx.data, operation: tx.operation, result, guesses: 'reading' in result ? [] : bundledGuesses(list, tx.data) })
+  }
+  walk(t, getAddress(safe), '', false)
+  return out
+}
+
+/** The lines of a reading and of the readings embedded in it. */
+function allLines(r: Reading): Line[] {
+  return r.lines.flatMap((l) => (l.shown.kind === 'call' ? [l, ...allLines(l.shown.reading)] : [l]))
+}
+
+/** The tokens whose symbol and decimals a reading waits for. */
+export function tokensIn(r: Reading): Address[] {
+  const out = new Set<Address>()
+  for (const l of allLines(r)) {
+    const s = l.shown
+    if ((s.kind === 'amount' && s.token && !s.meta) || (s.kind === 'ticker' && !s.meta)) out.add(getAddress(s.token as Address))
+  }
+  return [...out]
+}
+
+/** The addresses a reading shows. */
+export function addressesIn(r: Reading): Address[] {
+  const out = new Set<Address>([r.to])
+  for (const l of allLines(r)) {
+    const s: Shown = l.shown
+    if (s.kind === 'address') out.add(s.address)
+    if (s.kind === 'amount' && s.token) out.add(s.token)
+    if (s.kind === 'ticker') out.add(s.token)
+    if (s.kind === 'raw-call' && s.to) out.add(s.to)
+  }
+  return [...out]
+}
+
+/** The addresses a transaction names, by the app's decoder: targets, recipients, spenders, tokens,
+ * owners, at every depth it reads. */
+export function addressesOfTx(t: SafeTx, safe: Address): Address[] {
+  const out = new Set<string>()
+  const add = (a: Address) => out.add(getAddress(a))
+  const walk = (tx: SafeTx, from: Address, executed: boolean) => {
+    const d = decode(tx, from, executed).decoded
+    switch (d.kind) {
+      case 'eth':
+        return add(d.to)
+      case 'erc20':
+        add(d.token)
+        return add(d.to)
+      case 'allowance':
+        add(d.token)
+        return add(d.spender)
+      case 'raw':
+      case 'approve':
+        return add(d.to)
+      case 'batch':
+        return batchCalls(tx)!.forEach((c) => walk(safeTx({ ...c, nonce: tx.nonce }), from, false))
+      case 'exec':
+        add(d.to)
+        return walk(splitExec(tx.data)!.tx, tx.to, true)
+      case 'owners': {
+        const c = d.change
+        if (c.kind === 'add' || c.kind === 'remove') add(c.owner)
+        if (c.kind === 'swap') {
+          add(c.oldOwner)
+          add(c.newOwner)
+        }
+      }
+    }
+  }
+  walk(t, getAddress(safe), false)
+  out.delete(getAddress(safe))
+  return [...out] as Address[]
+}
+
+/** The selector of a part, for the screen. */
+export const selectorOf = (data: Hex): Hex | null => (size(data) >= 4 ? (data.slice(0, 10).toLowerCase() as Hex) : null)
