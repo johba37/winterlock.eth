@@ -28,6 +28,8 @@ import { joinedSafes } from './lib/admin-join'
 import { type Chosen, currentSafe } from './lib/current'
 import { SafeSwitch } from './screens/switcher'
 import { EarlierOwnerNotice, EarlierOwnerScreen } from './screens/earlier-owner'
+import { resumeVault } from './lib/vault'
+import { VaultGate } from './screens/lock'
 import { bytesToHex, hexToBytes } from 'viem'
 
 export interface AppState {
@@ -115,6 +117,8 @@ export function App() {
         // the active profile's database (lib/profiles.ts): the first profile's is the one the app always used
         const profile = await activeProfile(indexedDB)
         const db = await openDb(indexedDB, profile.db, () => setFatal('A newer version of the app opened in another tab: reload this page to use it.'))
+        // the keys' lock (lib/vault.ts): unlocked still if this browser session kept the key
+        await resumeVault(db)
         setEnv({ db, core: core(), profile })
         setEarlier((await getEarlier(db)) ?? null)
         setAdminDevice((await getAdminDevice(db)) ?? null)
@@ -159,9 +163,11 @@ export function App() {
     <AppContext.Provider value={state}>
       <HeaderExtra.Provider value={adminDevice ? <SafeSwitch /> : null}>
         <div class={dock ? 'with-dock' : ''}>
-          {adminDevice && <AskBar />}
-          {earlierOwner && (path === '/' || path === '/owner') && <EarlierOwnerNotice />}
-          {page(path, adminDevice, earlierOwner)}
+          <VaultGate path={path}>
+            {adminDevice && <AskBar />}
+            {earlierOwner && (path === '/' || path === '/owner') && <EarlierOwnerNotice />}
+            {page(path, adminDevice, earlierOwner)}
+          </VaultGate>
           {dock && <BoardDock />}
         </div>
       </HeaderExtra.Provider>
