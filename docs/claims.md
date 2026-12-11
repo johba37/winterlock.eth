@@ -289,7 +289,9 @@ that owner state as what it was planned on, only once the member confirms it.
   - the admin words are to be kept in one place: one browser profile, one phone or one board. Two places holding
     them (the same words typed into a second browser, a browser set up from the phone's or board's words, or a
     copied or restored browser profile) can sign two operations under one number; nothing on chain stops that
-    (`two_unsafe`: two stores that don't share their list each hand on their own operation under one number). Since
+    (`two_unsafe`: two stores that don't share their list each hand on their own operation under one number). The
+    same words in two browsers is not supported: moving words into a browser asks the member to confirm they are
+    nowhere else (`app/src/screens/setup.tsx`), and the extension can't check it. Since
     [#28](https://github.com/winterlock-eth/winterlock/issues/28) a browser reads the relayer's list of the owner's
     operations first, which narrows this for two browsers to pairings at nearly the same moment
     (`app/e2e/admin-ops.spec.ts`);
@@ -297,6 +299,8 @@ that owner state as what it was planned on, only once the member confirms it.
     [#14](https://github.com/winterlock-eth/winterlock/issues/14)): the phone logs its half under its own key, but
     `kept_one` does not cover it. The browser's admin key signs the update only after `putOp`, and until the phone's
     key is the admin key, its half counts only together with the current admin key's half on the same update;
+  - a browser the words were moved into starts with an empty list for them, as a phone whose data was cleared; its
+    admin screen recommends the move of the admin key to a phone or board as the next step;
   - a recovered board, or another device with the same words, starts without the board's record: a second place
     for the words, as above, with the same advice as for a phone whose data was cleared (the move to new words
     first);
