@@ -33,6 +33,13 @@ beforeAll(async () => {
         if (at > head) return reply({ error: { code: -32000, message: 'header not found' } })
         return reply({ result: params[0] === SAFE && at >= CREATED ? '0x6080' : '0x' })
       }
+      // a transaction's run before signing (lib/balance-changes.ts): the block is its second parameter
+      if (method === 'eth_simulateV1' || method === 'debug_traceCall') {
+        asked.push({ method, block: params[1] })
+        const at = params[1] === 'latest' ? head : Number(BigInt(params[1]))
+        if (at > head) return reply({ error: { code: -32000, message: 'header not found' } })
+        return reply({ result: [] })
+      }
       reply({ error: { code: -32601, message: 'method not found' } })
     })
   })
@@ -52,6 +59,16 @@ describe('the app’s chain client', () => {
     expect(await c.getBlockNumber({ cacheTime: 0 })).toBe(12n)
     for (let i = 0; i < 6; i++) expect(await c.getCode({ address: SAFE })).toBe('0x6080')
     // every read was at block 12, never at "latest"
+    expect(asked.every((a) => a.block === '0xc')).toBe(true)
+  })
+
+  it('runs a transaction before signing at that block too, asking again where a node lags', async () => {
+    const c = monotonicClient(url, 10)
+    turn = 0
+    expect(await c.getBlockNumber({ cacheTime: 0 })).toBe(12n)
+    asked.length = 0
+    for (const method of ['eth_simulateV1', 'debug_traceCall']) for (let i = 0; i < 3; i++) await c.request({ method, params: [{}, 'latest', {}] } as never)
+    expect(asked.length).toBeGreaterThanOrEqual(6)
     expect(asked.every((a) => a.block === '0xc')).toBe(true)
   })
 

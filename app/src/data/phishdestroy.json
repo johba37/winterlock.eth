@@ -1,0 +1,16 @@
+{
+  "name": "PhishDestroy",
+  "feed": "Primary (list.json)",
+  "source": "https://github.com/phishdestroy/destroylist",
+  "commit": "4b67bcc72aa24b24eca23bd96fd42f64f479c56b",
+  "date": "2026-12-11",
+  "license": "MIT",
+  "dispute": "https://phishdestroy.io/appeals/",
+  "sha256": "4f4c9b45c0a2f27875b29bab2597946d7822db749c4ada945a5e89bb574616ad",
+  "hosts": 238252,
+  "dropped": {
+    "notHost": 0,
+    "ip": 0,
+    "duplicate": 0
+  }
+}

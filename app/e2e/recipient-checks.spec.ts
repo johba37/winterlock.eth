@@ -1,0 +1,352 @@
+// The checks on a transfer's recipient (lib/recipients.ts, screens/recipients.tsx), on a local fork
+// of Sepolia with the relayer's build running against it (free setups) and Safe's service played
+// by fake-service.ts:
+//   - a first transfer to an account: a notice, which adds it to the address book; sent as usual
+//   - a look-alike of it: a warning naming the address book's entry, and "hold to send anyway" in
+//     place of the button; a short press sends nothing, a hold sends
+//   - a contract, judged by whether it handles what is sent: ETH to a contract that takes it but
+//     isn't recognised as a wallet (Safe's singleton), a warning; ETH it doesn't take, refused
+//     before the review; tokens or ETH to another Safe, no warning; tokens to a contract that isn't
+//     recognised as a wallet (Safe's singleton), a warning
+//   - a token to its own contract: refused before the review
+//   - the address book in Settings and as the recipient field's suggestions
+// and the warning lists (lib/warning-lists.ts, screens/warning-lists.tsx), with a test list where an
+// update would keep it, beside the bundled list (PhishDestroy's, src/data/phishdestroy.txt):
+//   - a listed recipient: the warning names the list and its date, and links to report a false
+//     listing to the list and in an issue to Winterlock; hold to send; allowed here, then warned
+//     about again from Settings
+//   - Settings names both lists, the bundled one first
+//   - a listed site asking to connect: the warning first, held through to the request, or rejected;
+//     a site under a gateway the list names whole isn't warned about
+//   - a site on the bundled list: the same warning, naming PhishDestroy and its appeals page
+// Spends nothing: nothing is sent to Sepolia itself.
+//
+// Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
+// relayer's build.
+
+import { type Page, expect, test } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { type Address, type Hex, encodeFunctionData, getAddress, keccak256, parseAbi, parseEther, toHex } from 'viem'
+import { SAFE_141 } from '../src/lib/solo'
+import { newWords, pairHere, tid, useRelayer } from './admin'
+import { FakeService } from './fake-service'
+import { BOB, LocalChain, useLocalRpc } from './local'
+import { TestRelayer, haveRelayerBuild } from './relayer'
+import { TEST_TOKEN_CODE } from './test-token'
+
+const FORK = process.env.E2E_FORK_URL
+const USDC = getAddress('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238')
+// anvil's first account, unlocked on the fork
+const FUNDER = getAddress('0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266')
+const ERC20 = parseAbi(['function transfer(address to, uint256 amount) returns (bool)'])
+// HOLD_MS (src/ui.tsx), 1.5 seconds, and a margin
+const HOLD = 2_000
+/** The bundled list's copy (scripts/update-warnlist.mjs), and a site of two labels it names. */
+const PHISHDESTROY = JSON.parse(readFileSync(new URL('../src/data/phishdestroy.json', import.meta.url), 'utf8'))
+const BUNDLED_SITE = readFileSync(new URL('../src/data/phishdestroy.txt', import.meta.url), 'utf8')
+  .split('\n', 10_000)
+  .find((h) => h.split('.').length === 2)!
+
+/** `a` with its hex digits from 4 to 35 changed: the same first 4 and last 4. */
+function alike(a: Address): Address {
+  const d = a.slice(2).toLowerCase().split('')
+  for (let i = 4; i < 36; i++) d[i] = d[i] === '0' ? '1' : '0'
+  return getAddress(`0x${d.join('')}`)
+}
+
+/** Presses the hold button `id` for `ms` milliseconds. */
+async function press(p: Page, id: string, ms: number) {
+  const b = tid(p, id)
+  await b.scrollIntoViewIfNeeded()
+  const box = (await b.boundingBox())!
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await p.mouse.down()
+  await p.waitForTimeout(ms)
+  await p.mouse.up()
+}
+
+/** Keeps a setting in the app's database (IndexedDB, store 'settings'). */
+function putSettingIn(p: Page, key: string, value: unknown) {
+  return p.evaluate(
+    ([k, v]) =>
+      new Promise<void>((res, rej) => {
+        const r = indexedDB.open('winterlock')
+        r.onsuccess = () => {
+          const t = r.result.transaction('settings', 'readwrite')
+          t.objectStore('settings').put({ key: k, value: v })
+          t.oncomplete = () => res()
+          t.onerror = () => rej(t.error)
+        }
+      }),
+    [key, value] as const,
+  )
+}
+
+/** A site at `origin` asks to connect (lib/dapp-ext.ts), as a tab's page would through the
+ * extension: the app's own module, loaded from the dev server. Asked while the panel shows the home,
+ * as a side panel opened for a site does: the queue takes it to the request (an ask that lands while
+ * the requests' screen is mounting may not show until something else changes the queue). */
+async function ask(p: Page, origin: string) {
+  await p.goto('/#/')
+  await p.evaluate(async (o) => {
+    const path = '/src/lib/dapp-ext.ts'
+    const m = await import(/* @vite-ignore */ path)
+    m.enqueue({ origin: o, tabId: null }, null, { kind: 'connect' }).catch(() => {})
+  }, origin)
+  await expect(tid(p, 'dapp-origin')).toHaveText(origin)
+}
+
+test.describe('recipient checks before a transfer', () => {
+  const chain = new LocalChain()
+  const relayer = new TestRelayer()
+
+  test.beforeAll(async () => {
+    test.skip(!FORK || !haveRelayerBuild(), 'needs E2E_FORK_URL and the relayer’s build')
+    await chain.fork(FORK!)
+    await relayer.start(chain, { RELAYER_FREE_SETUPS_11155111: '1' })
+  })
+
+  test.afterAll(async ({}, info) => {
+    if (info.status !== 'passed' && relayer.log) console.log(`the relayer said:\n${relayer.log}`)
+    relayer.stop()
+    chain.stop()
+  })
+
+  /** A transaction from anvil's unlocked account, waited for. */
+  async function fund(tx: { to?: Address; data: Hex }) {
+    const c = chain.client()
+    const hash = (await c.request({ method: 'eth_sendTransaction', params: [{ from: FUNDER, ...tx }] } as never)) as Hex
+    return c.waitForTransactionReceipt({ hash })
+  }
+
+  /** Setup with new words, this browser paired; the member's own Safe, created at once and funded. */
+  async function ownSafe(p: Page, baseURL: string): Promise<Address> {
+    await useLocalRpc(p, baseURL, chain.url)
+    await useRelayer(p, baseURL, relayer.url)
+    await newWords(p, baseURL)
+    await pairHere(p, 1)
+    await p.goto(`${baseURL}/#/`)
+    await tid(p, 'make-own').click()
+    await expect(tid(p, 'to-create')).toBeVisible({ timeout: 30_000 })
+    const safe = getAddress((await tid(p, 'safe-address').getAttribute('data-value'))!)
+    await tid(p, 'create-now').click()
+    await expect(tid(p, 'to-create')).toHaveCount(0, { timeout: 300_000 })
+    await chain.setBalance(safe, parseEther('0.05'))
+    return safe
+  }
+
+  /** A new transfer's review: by way of the Safe's screen, so that the Send screen starts afresh. */
+  async function review(p: Page, safe: Address, to: string, amount: string, token?: Address) {
+    await p.goto(`/#/safe/11155111/${safe}`)
+    await expect(tid(p, 'safe')).toBeVisible()
+    await p.goto(`/#/safe/11155111/${safe}/send`)
+    if (token) {
+      await tid(p, 'asset').selectOption('token')
+      await tid(p, 'token-input').fill(token)
+    }
+    await tid(p, 'to-input').fill(to)
+    await tid(p, 'amount-input').fill(amount)
+    await tid(p, 'review').click()
+  }
+
+  test('a first recipient, its look-alike, a contract, a token to itself; the address book', async ({ page, baseURL }) => {
+    test.setTimeout(600_000)
+    await page.setViewportSize({ width: 430, height: 690 })
+    const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
+    await svc.install(page)
+    await useLocalRpc(page, baseURL!, chain.url)
+    await useRelayer(page, baseURL!, relayer.url)
+    await newWords(page, baseURL!)
+    await pairHere(page, 1)
+
+    // the member's own Safe, created at once, then funded
+    await page.goto(`${baseURL}/#/`)
+    await tid(page, 'make-own').click()
+    await expect(tid(page, 'to-create')).toBeVisible({ timeout: 30_000 })
+    const safe = getAddress((await tid(page, 'safe-address').getAttribute('data-value'))!)
+    await tid(page, 'create-now').click()
+    await expect(tid(page, 'to-create')).toHaveCount(0, { timeout: 300_000 })
+    await chain.setBalance(safe, parseEther('0.05'))
+
+    // a first transfer to an account: a notice, nothing to hold; added to the address book
+    await review(page, safe, BOB, '0.001')
+    await expect(tid(page, 'relayer-cost')).toBeVisible({ timeout: 60_000 })
+    await expect(tid(page, 'first-time')).toContainText('A first transfer to this address')
+    await expect(tid(page, 'look-alike')).toHaveCount(0)
+    await expect(tid(page, 'recipient-contract')).toHaveCount(0)
+    await expect(tid(page, 'hold-send')).toHaveCount(0)
+    await tid(page, 'book-name').fill('Bob')
+    await tid(page, 'book-add').click()
+    await expect(tid(page, 'book-added')).toHaveText('Added to your address book as “Bob”.')
+    await tid(page, 'sign-send').click()
+    await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
+
+    // Bob again: known, no notice
+    await review(page, safe, BOB, '0.001')
+    await expect(tid(page, 'recipient-known')).toHaveText('This address is “Bob” in your address book.', { timeout: 60_000 })
+    await expect(tid(page, 'first-time')).toHaveCount(0)
+    await expect(tid(page, 'sign-send')).toBeVisible()
+    // the recipient field suggests the address book's entries
+    await page.goto(`/#/safe/11155111/${safe}`)
+    await page.goto(`/#/safe/11155111/${safe}/send`)
+    await expect(page.locator(`datalist#address-book option[value="${BOB}"]`)).toHaveAttribute('label', 'Bob')
+
+    // a look-alike: a warning, and a hold in place of the button
+    const fake = alike(BOB)
+    await review(page, safe, fake, '0.001')
+    await expect(tid(page, 'look-alike')).toHaveAttribute('data-address', BOB, { timeout: 60_000 })
+    await expect(tid(page, 'look-alike')).toContainText('only looks like “Bob” in your address book')
+    await expect(tid(page, 'look-alike')).toContainText('the first 4 characters after 0x and the last 4 are the same')
+    await expect(tid(page, 'first-time')).toBeVisible()
+    await expect(tid(page, 'sign-send')).toHaveCount(0)
+    await expect(tid(page, 'hold-send')).toHaveText('Hold to sign and send anyway')
+    // let go early: nothing happens
+    await press(page, 'hold-send', 300)
+    await page.waitForTimeout(500)
+    await expect(tid(page, 'progress')).toHaveCount(0)
+    await expect(tid(page, 'done')).toHaveCount(0)
+    expect(await chain.client().getBalance({ address: fake })).toBe(0n)
+    // held: sent
+    await press(page, 'hold-send', HOLD)
+    await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
+    expect(await chain.client().getBalance({ address: fake })).toBe(parseEther('0.001'))
+
+    // ETH to a contract that takes it but answers neither as a Safe nor as an ERC-4337 account
+    // (Safe's singleton): the warning, in the tokens' place, nothing to hold
+    await review(page, safe, SAFE_141.singletonL2, '0.001')
+    await expect(tid(page, 'relayer-cost')).toBeVisible({ timeout: 60_000 })
+    await expect(tid(page, 'recipient-checks')).toBeVisible()
+    await expect(tid(page, 'call-fails')).toHaveCount(0)
+    await expect(tid(page, 'recipient-contract')).toHaveAttribute('data-what', 'ETH')
+    await expect(tid(page, 'recipient-contract')).toHaveText(
+      'The recipient is a contract that Winterlock couldn’t recognise as a wallet (a Safe, an ERC-4337 account or an account with an EIP-7702 delegation). It took the ETH in a test run of the transfer, but if it has no code to send it on, the ETH stays there for good.',
+    )
+    await expect(tid(page, 'hold-send')).toHaveCount(0)
+    await expect(tid(page, 'sign-send')).toBeVisible()
+
+    // ETH to a contract that doesn't take it (a test token without a payable function): refused
+    // before the review, with the Safe's call's answer
+    const token = getAddress((await fund({ data: TEST_TOKEN_CODE })).contractAddress!)
+    await review(page, safe, token, '0.001')
+    await expect(tid(page, 'error')).toContainText('The recipient is a contract that doesn’t take this ETH: sent now, the transfer would fail (', { timeout: 60_000 })
+    await expect(tid(page, 'error')).toContainText('Check the address you meant to send to.')
+    await expect(tid(page, 'review-summary')).toHaveCount(0)
+
+    // tokens to another Safe: no warning; to Safe's singleton, a contract that answers neither as a
+    // Safe nor as an ERC-4337 account: the warning, nothing to hold
+    await fund({ to: token, data: encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: [safe, 10_000_000n] }) })
+    const other = await chain.createSafe([BOB], 1n)
+    await review(page, safe, other, '1', token)
+    await expect(tid(page, 'relayer-cost')).toBeVisible({ timeout: 60_000 })
+    await expect(tid(page, 'recipient-checks')).toBeVisible()
+    await expect(tid(page, 'recipient-contract')).toHaveCount(0)
+    await expect(tid(page, 'sign-send')).toBeVisible()
+    // ETH to it: no warning either
+    await review(page, safe, other, '0.001')
+    await expect(tid(page, 'relayer-cost')).toBeVisible({ timeout: 60_000 })
+    await expect(tid(page, 'recipient-checks')).toBeVisible()
+    await expect(tid(page, 'recipient-contract')).toHaveCount(0)
+    await expect(tid(page, 'sign-send')).toBeVisible()
+    await review(page, safe, SAFE_141.singletonL2, '1', token)
+    await expect(tid(page, 'recipient-contract')).toHaveAttribute('data-what', 'tokens', { timeout: 60_000 })
+    await expect(tid(page, 'recipient-contract')).toHaveText(
+      'The recipient is a contract that Winterlock couldn’t recognise as a wallet (a Safe, an ERC-4337 account or an account with an EIP-7702 delegation). A contract can’t refuse tokens: if it has no code to send them on, they stay there for good.',
+      { timeout: 60_000 },
+    )
+    await expect(tid(page, 'sign-send')).toBeVisible()
+
+    // a token to its own contract: refused before the review
+    await review(page, safe, USDC, '1', USDC)
+    await expect(tid(page, 'error')).toContainText('That is the token’s own contract', { timeout: 60_000 })
+    await expect(tid(page, 'review-summary')).toHaveCount(0)
+
+    // the address book in Settings: Bob, removed
+    await page.goto(`/#/settings`)
+    await expect(tid(page, 'book-entry')).toHaveAttribute('data-address', BOB)
+    await tid(page, 'book-address-input').fill(fake)
+    await tid(page, 'book-name-input').fill('Not Bob')
+    await tid(page, 'book-save').click()
+    // a look-alike of an entry: a warning with both addresses, and a hold in place of the button
+    await expect(tid(page, 'book-look-alike')).toHaveAttribute('data-address', BOB)
+    await expect(tid(page, 'book-look-alike')).toContainText('only looks like “Bob” in your address book')
+    await expect(tid(page, 'book-look-alike').getByTestId('look-alike-compare').locator('mark').first()).toBeVisible()
+    await expect(tid(page, 'book-entry')).toHaveCount(1)
+    await press(page, 'book-save-anyway', HOLD)
+    await expect(tid(page, 'book-entry')).toHaveCount(2)
+    await tid(page, 'book-entry').filter({ hasText: 'Not Bob' }).getByTestId('book-remove').click()
+    await expect(tid(page, 'book-entry')).toHaveCount(1)
+    expect(svc.txs.size).toBe(0)
+  })
+
+  test('warning lists: a listed recipient, a listed site’s request, the allowlist; Settings', async ({ page, baseURL }) => {
+    test.setTimeout(600_000)
+    await page.setViewportSize({ width: 430, height: 690 })
+    const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
+    await svc.install(page)
+    const safe = await ownSafe(page, baseURL!)
+    // a test list, where an update would keep it (nothing downloads one yet)
+    const listed = getAddress(keccak256(toHex('recipient checks: listed')).slice(0, 42))
+    await putSettingIn(page, 'warnlist:updated', [
+      { name: 'Test list', date: '2026-12-01', dispute: 'https://lists.example/dispute', domains: ['listed.example', 'eth.limo'], addresses: [listed] },
+    ])
+
+    // a listed recipient: the warning names the list and its date; hold to send
+    await review(page, safe, listed, '0.001')
+    await expect(tid(page, 'listed')).toHaveAttribute('data-value', listed, { timeout: 60_000 })
+    await expect(tid(page, 'listed')).toContainText(`The address ${listed} is on the Test list warning list (this copy of the list is from 2026-12-01). Winterlock hasn’t checked this listing itself.`)
+    await expect(tid(page, 'listed-report').getByRole('link', { name: 'Test list' })).toHaveAttribute('href', 'https://lists.example/dispute')
+    await expect(tid(page, 'listed-report').getByRole('link', { name: 'open an issue for Winterlock' })).toHaveAttribute('href', 'https://github.com/winterlock-eth/winterlock/issues/new?template=false-listing.yml')
+    await expect(tid(page, 'listed-report')).toHaveText('Listed by mistake? Only the list’s publisher can take it off: report it to Test list. Winterlock can leave the entry out of the copy it carries: open an issue for Winterlock.')
+    await expect(tid(page, 'sign-send')).toHaveCount(0)
+    await expect(tid(page, 'hold-send')).toHaveText('Hold to sign and send anyway')
+    // allowed here: no warning, the usual button
+    await press(page, 'listed-allow', HOLD)
+    await expect(tid(page, 'listed')).toHaveCount(0)
+    await expect(tid(page, 'sign-send')).toBeVisible()
+    await review(page, safe, listed, '0.001')
+    await expect(tid(page, 'first-time')).toBeVisible({ timeout: 60_000 })
+    await expect(tid(page, 'listed')).toHaveCount(0)
+
+    // Settings: the list, and the address not warned about; warned about again
+    await page.goto('/#/settings')
+    await expect(tid(page, 'warning-list').first()).toHaveText(
+      `PhishDestroy, this copy from ${PHISHDESTROY.date}: ${PHISHDESTROY.hosts.toLocaleString('en-US')} sites and 0 addresses, MIT (source). It comes with this version of Winterlock: nothing is downloaded for it.`,
+    )
+    await expect(tid(page, 'warning-list').first().getByRole('link', { name: 'source' })).toHaveAttribute('href', 'https://github.com/phishdestroy/destroylist')
+    await expect(tid(page, 'warning-list').nth(1)).toHaveText('Test list, this copy from 2026-12-01: 1 site and 1 address.')
+    await expect(tid(page, 'allowed')).toHaveAttribute('data-value', listed)
+    await tid(page, 'unallow').click()
+    await expect(tid(page, 'allowed')).toHaveCount(0)
+
+    // a listed site asks to connect: the warning, then hold to see the request; a site under a
+    // gateway that the list names whole isn't warned about
+    await ask(page, 'https://app.listed.example')
+    await expect(tid(page, 'listed')).toContainText('The site app.listed.example is on the Test list warning list, under listed.example (this copy of the list is from 2026-12-01).')
+    await expect(tid(page, 'dapp-connect')).toHaveCount(0)
+    await press(page, 'listed-continue', 300)
+    await expect(tid(page, 'dapp-connect')).toHaveCount(0)
+    await press(page, 'listed-continue', HOLD)
+    await expect(tid(page, 'dapp-connect')).toBeVisible()
+    await tid(page, 'dapp-reject').click()
+    await ask(page, 'https://winterlock.eth.limo')
+    await expect(tid(page, 'dapp-connect')).toBeVisible()
+    await expect(tid(page, 'listed')).toHaveCount(0)
+    await tid(page, 'dapp-reject').click()
+    // rejected from the warning itself
+    await ask(page, 'https://listed.example')
+    await expect(tid(page, 'listed-panel')).toBeVisible()
+    await tid(page, 'dapp-reject').click()
+    await expect(tid(page, 'listed-panel')).toHaveCount(0)
+
+    // a site on the bundled list: the warning names PhishDestroy, and their appeals page
+    await ask(page, `https://${BUNDLED_SITE}`)
+    await expect(tid(page, 'listed')).toContainText(
+      `The site ${BUNDLED_SITE} is on the PhishDestroy warning list (this copy of the list is from ${PHISHDESTROY.date}). Winterlock hasn’t checked this listing itself.`,
+    )
+    await expect(tid(page, 'listed-report').getByRole('link', { name: 'PhishDestroy' })).toHaveAttribute('href', 'https://phishdestroy.io/appeals/')
+    await expect(tid(page, 'dapp-connect')).toHaveCount(0)
+    await tid(page, 'dapp-reject').click()
+    await expect(tid(page, 'listed-panel')).toHaveCount(0)
+    expect(svc.txs.size).toBe(0)
+  })
+})

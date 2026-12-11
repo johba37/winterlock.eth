@@ -1,0 +1,219 @@
+// "Estimated balance changes (current state)" (screens/balance-changes.tsx, lib/balance-changes.ts)
+// on each screen that shows a SafeTx, on a local fork of Sepolia with the relayer's build running
+// against it and Safe's service played by fake-service.ts:
+//   - a new transfer of a 1-of-1 Safe: ETH out, with the red warning at 60% of its ETH and none at
+//     1%; a test token's transfer, 40% of it, without the warning;
+//   - a site's request (the panel's queue, as the extension fills it): all of the token out, red;
+//   - a 2-of-2 Safe's proposal, waiting for the second signature: the transaction's screen runs it
+//     with eth_simulateV1; with the RPC refusing that, with debug_traceCall; refusing both, it says
+//     it couldn't simulate and only checks whether the call fails.
+// Spends nothing: nothing is sent to Sepolia itself.
+//
+// Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
+// relayer's build.
+
+import { type Page, expect, test } from '@playwright/test'
+import { type Address, type Hex, encodeFunctionData, getAddress, parseAbi } from 'viem'
+import { newWords, pairHere, settingOf, tid, useRelayer } from './admin'
+import { FakeService } from './fake-service'
+import { BOB, LocalChain, shot, useLocalRpc } from './local'
+import { TestRelayer, haveRelayerBuild } from './relayer'
+import { TEST_TOKEN_CODE } from './test-token'
+
+const FORK = process.env.E2E_FORK_URL
+// the panel's title, as the guardrails word it (screens/balance-changes.tsx)
+const TITLE = 'Estimated balance changes (current state)'
+const SEPOLIA = 11155111
+// anvil's first default account, unlocked on the fork
+const FUNDER = getAddress('0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266')
+const ERC20 = parseAbi(['function transfer(address to, uint256 amount) returns (bool)'])
+const snap = async (p: Page, name: string) => {
+  if (process.env.E2E_DIR) await shot(p, `${process.env.E2E_DIR}/shots`, `balance-changes-${name}`)
+}
+
+test.describe('Estimated balance changes before signing', () => {
+  const chain = new LocalChain()
+  const relayer = new TestRelayer()
+
+  test.beforeAll(async () => {
+    test.skip(!FORK || !haveRelayerBuild(), 'needs E2E_FORK_URL and the relayer’s build')
+    await chain.fork(FORK!)
+    await relayer.start(chain)
+  })
+
+  test.afterAll(async ({}, info) => {
+    if (info.status !== 'passed' && relayer.log) console.log(`the relayer said:\n${relayer.log}`)
+    relayer.stop()
+    chain.stop()
+  })
+
+  /** A transaction from anvil's unlocked account, waited for. */
+  async function fund(tx: { to?: Address; data: Hex }) {
+    const c = chain.client()
+    const hash = (await c.request({ method: 'eth_sendTransaction', params: [{ from: FUNDER, ...tx }] } as never)) as Hex
+    return c.waitForTransactionReceipt({ hash })
+  }
+
+  async function join(p: Page, baseURL: string, safe: Address) {
+    await p.goto(`${baseURL}/#/join/${safe}`)
+    await expect(tid(p, 'join-state')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 })
+    await tid(p, 'join-ask').click()
+    await expect(tid(p, 'join-state')).toHaveAttribute('data-state', 'joined', { timeout: 300_000 })
+    const id = (await settingOf(p, `adminSetup:${SEPOLIA}:${safe.toLowerCase()}`)).id
+    await expect.poll(async () => (await relayer.get(`/setup/${id}`)).status, { timeout: 60_000 }).toBe('included')
+  }
+
+  /** A transfer to BOB on the Safe's screen, up to the relayer's quote. */
+  async function quote(p: Page, baseURL: string, safe: Address, amount: string, token?: Address) {
+    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await tid(p, 'new-transfer').click()
+    if (token) {
+      await tid(p, 'asset').selectOption('token')
+      await tid(p, 'token-input').fill(token)
+    }
+    await tid(p, 'to-input').fill(BOB)
+    await tid(p, 'amount-input').fill(amount)
+    await tid(p, 'review').click()
+    await expect(tid(p, 'relayer-cost')).toBeVisible({ timeout: 60_000 })
+  }
+
+  /** The panel, once its run is done. */
+  async function ran(p: Page, state = 'ran') {
+    const panel = tid(p, 'balance-changes')
+    await expect(panel).toHaveAttribute('data-state', state, { timeout: 60_000 })
+    await expect(panel).toContainText(TITLE)
+    return panel
+  }
+
+  /** The RPC answers `methods` as a node without them does (JSON-RPC's -32601); none: as it is. */
+  let atRpc: ((u: URL) => boolean) | null = null
+  async function refuse(p: Page, methods: string[]) {
+    if (atRpc) await p.unroute(atRpc)
+    atRpc = null
+    if (!methods.length) return
+    const origin = new URL(chain.url).origin
+    atRpc = (u) => u.origin === origin
+    await p.route(
+      atRpc,
+      async (r) => {
+        const body = r.request().method() === 'POST' ? r.request().postDataJSON() : null
+        if (!body || Array.isArray(body) || !methods.includes(body.method)) return r.fallback()
+        await r.fulfill({
+          status: 200,
+          contentType: 'application/json',
+          headers: { 'access-control-allow-origin': '*' },
+          body: JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: -32601, message: `the method ${body.method} does not exist/is not available` } }),
+        })
+      },
+    )
+  }
+
+  test('a transfer, a site’s request and a waiting transaction show what they move; a refused method falls back', async ({ browser, baseURL }) => {
+    test.setTimeout(900_000)
+    const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
+    const ctx = await browser.newContext()
+    const p = await ctx.newPage()
+    await p.setViewportSize({ width: 430, height: 900 })
+    await svc.install(p)
+    await useLocalRpc(p, baseURL!, chain.url)
+    await useRelayer(p, baseURL!, relayer.url)
+    const { owner } = await newWords(p, baseURL!)
+    await pairHere(p, 1)
+
+    // a 1-of-1 Safe with 1 ETH and 1 TST (6 decimals)
+    const safe = await chain.createSafe([owner], 41n)
+    const token = getAddress((await fund({ data: TEST_TOKEN_CODE })).contractAddress!)
+    await fund({ to: token, data: encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: [safe, 1_000_000n] }) })
+    await join(p, baseURL!, safe)
+
+    await test.step('a new transfer of 60% of its ETH: listed, and red', async () => {
+      await quote(p, baseURL!, safe, '0.6')
+      const panel = await ran(p)
+      await expect(panel).toHaveAttribute('data-method', 'eth_simulateV1')
+      const rows = panel.getByTestId('balance-change')
+      await expect(rows).toHaveCount(1)
+      await expect(rows.first()).toHaveAttribute('data-dir', 'out')
+      await expect(rows.first()).toHaveAttribute('data-asset', 'eth')
+      await expect(rows.first()).toHaveAttribute('data-amount', '600000000000000000')
+      await expect(rows.first()).toContainText('−0.6 ETH leaves the Safe')
+      await expect(panel.getByTestId('large-outflow')).toHaveText('Large outflow: it sends out 60% of the ETH the Safe holds now.')
+      await expect(panel).toContainText('The gas refund isn’t included.')
+      await expect(panel).not.toContainText(/\bsafe to\b|is safe/i)
+      await snap(p, 'send-eth')
+      // signing stays open: the warning doesn't stop it
+      await expect(tid(p, 'sign-send')).toBeEnabled()
+    })
+
+    await test.step('1% of its ETH, then 40% of its token: listed, no warning', async () => {
+      await quote(p, baseURL!, safe, '0.01')
+      let panel = await ran(p)
+      await expect(panel.getByTestId('balance-change')).toHaveAttribute('data-amount', '10000000000000000')
+      await expect(panel.getByTestId('large-outflow')).toHaveCount(0)
+      await quote(p, baseURL!, safe, '0.4', token)
+      panel = await ran(p)
+      const row = panel.getByTestId('balance-change')
+      await expect(row).toHaveAttribute('data-asset', `erc20:${token.toLowerCase()}`)
+      await expect(row).toHaveAttribute('data-amount', '400000')
+      await expect(row).toContainText('−0.4 TST leaves the Safe')
+      await expect(panel.getByTestId('large-outflow')).toHaveCount(0)
+      await snap(p, 'send-token')
+    })
+
+    await test.step('a site’s request for all of the token: red; rejected', async () => {
+      await p.goto(`${baseURL}/#/`)
+      const call = { to: token, value: '0', data: encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: [BOB, 1_000_000n] }) }
+      // the request as the extension's panel queues it (lib/dapp-ext.ts), in the app's own module
+      await p.evaluate(
+        async ({ safe, call }) => {
+          const { enqueue } = await import('/src/lib/dapp-ext.ts' as string)
+          const site = { origin: 'https://dapp.example', chain: 11155111, safe, at: Date.now() }
+          ;(window as any).asked = enqueue({ origin: site.origin, tabId: null }, site, { kind: 'tx', call: { ...call, value: BigInt(call.value) } }).catch((e: Error) => e.message)
+        },
+        { safe, call },
+      )
+      await expect(tid(p, 'dapp-ask')).toBeVisible()
+      await expect(tid(p, 'relayer-cost')).toBeVisible({ timeout: 60_000 })
+      const panel = await ran(p)
+      await expect(panel.getByTestId('balance-change')).toHaveAttribute('data-amount', '1000000')
+      await expect(panel.getByTestId('large-outflow')).toHaveText('Large outflow: it sends out all of the TST the Safe holds now.')
+      await snap(p, 'dapp')
+      await tid(p, 'dapp-reject').click()
+      expect(await p.evaluate(() => (window as any).asked)).toContain('rejected')
+    })
+
+    await test.step('a 2-of-2 Safe’s proposal, on its transaction’s screen: eth_simulateV1, debug_traceCall, then only the check', async () => {
+      const other = getAddress('0x00000000000000000000000000000000000c0ffe')
+      const shared = await chain.createSafe([owner, other], 42n, 2n)
+      await join(p, baseURL!, shared)
+      await quote(p, baseURL!, shared, '0.1')
+      await tid(p, 'sign-propose').click()
+      await expect(tid(p, 'done')).toContainText('Proposed at nonce 0', { timeout: 120_000 })
+      const hash = (await tid(p, 'done').getAttribute('data-hash')) as Hex
+      const txUrl = `${baseURL}/#/safe/${SEPOLIA}/${shared}/tx/${hash}`
+      await p.goto(txUrl)
+      let panel = await ran(p)
+      await expect(panel).toHaveAttribute('data-method', 'eth_simulateV1')
+      await expect(panel.getByTestId('balance-change')).toHaveAttribute('data-amount', '100000000000000000')
+      await expect(panel.getByTestId('large-outflow')).toHaveCount(0)
+      await snap(p, 'tx')
+
+      await refuse(p, ['eth_simulateV1'])
+      await p.goto(`${baseURL}/#/`)
+      await p.goto(txUrl)
+      panel = await ran(p)
+      await expect(panel).toHaveAttribute('data-method', 'debug_traceCall')
+      await expect(panel.getByTestId('balance-change')).toHaveAttribute('data-amount', '100000000000000000')
+
+      await refuse(p, ['eth_simulateV1', 'debug_traceCall'])
+      await p.goto(`${baseURL}/#/`)
+      await p.goto(txUrl)
+      panel = await ran(p, 'checked')
+      await expect(panel.getByTestId('balance-changes-not-run')).toContainText('couldn’t simulate')
+      await expect(panel.getByTestId('balance-changes-not-run')).toContainText('Only whether the Safe’s call fails now was checked: it doesn’t.')
+      await expect(panel.getByTestId('balance-change')).toHaveCount(0)
+      await snap(p, 'tx-checked')
+      await refuse(p, [])
+    })
+    await ctx.close()
+  })
+})

@@ -13,6 +13,7 @@ import { BoardDock } from './screens/board'
 import { EarlierSetup, Install, Welcome } from './screens/onboarding'
 import { Settings } from './screens/settings'
 import { AskBar, ConnectedSites, DappAskScreen } from './screens/dapp-ask'
+import { BatchBar, BatchScreen } from './screens/batch'
 import { WalletConnectPanel } from './screens/walletconnect'
 import { startDapps } from './lib/dapp-ext'
 import { resumeWc } from './lib/wc-state'
@@ -28,6 +29,8 @@ import { joinedSafes } from './lib/admin-join'
 import { type Chosen, currentSafe } from './lib/current'
 import { SafeSwitch } from './screens/switcher'
 import { EarlierOwnerNotice, EarlierOwnerScreen } from './screens/earlier-owner'
+import { resumeVault } from './lib/vault'
+import { VaultGate } from './screens/lock'
 import { bytesToHex, hexToBytes } from 'viem'
 
 export interface AppState {
@@ -115,6 +118,8 @@ export function App() {
         // the active profile's database (lib/profiles.ts): the first profile's is the one the app always used
         const profile = await activeProfile(indexedDB)
         const db = await openDb(indexedDB, profile.db, () => setFatal('A newer version of the app opened in another tab: reload this page to use it.'))
+        // the keys' lock (lib/vault.ts): unlocked still if this browser session kept the key
+        await resumeVault(db)
         setEnv({ db, core: core(), profile })
         setEarlier((await getEarlier(db)) ?? null)
         setAdminDevice((await getAdminDevice(db)) ?? null)
@@ -159,9 +164,12 @@ export function App() {
     <AppContext.Provider value={state}>
       <HeaderExtra.Provider value={adminDevice ? <SafeSwitch /> : null}>
         <div class={dock ? 'with-dock' : ''}>
-          {adminDevice && <AskBar />}
-          {earlierOwner && (path === '/' || path === '/owner') && <EarlierOwnerNotice />}
-          {page(path, adminDevice, earlierOwner)}
+          <VaultGate path={path}>
+            {adminDevice && <AskBar />}
+            {adminDevice && <BatchBar />}
+            {earlierOwner && (path === '/' || path === '/owner') && <EarlierOwnerNotice />}
+            {page(path, adminDevice, earlierOwner)}
+          </VaultGate>
           {dock && <BoardDock />}
         </div>
       </HeaderExtra.Provider>
@@ -178,7 +186,7 @@ function page(path: string, adminDevice: AdminDeviceRecord | null, earlierOwner 
     if (earlierOwner && p[0] === 'join') return <EarlierOwnerScreen title="Join a Safe" />
     if (earlierOwner && p[0] === 'slot') return <EarlierOwnerScreen title={`Take the key out of slot ${p[1] ?? ''}`} />
     if (earlierOwner && p[0] === 'admin-key') return <EarlierOwnerScreen title="Move your admin key" />
-    if (p[0] === 'join') return <AdminJoin key={p[1] ?? ''} safe={p[1]} />
+    if (p[0] === 'join') return <AdminJoin key={p.slice(1).join('/')} safe={p[1]} chain={p[2]} />
     // dapps reach a browser under an AdminOwner through the extension (lib/dapp-ext.ts)
     if (p[0] === 'dapp') return <DappAskScreen />
     if (p[0] === 'safe' && p[1] && p[2]) return safePage(p)
@@ -226,7 +234,8 @@ function safePage(p: string[]) {
   const safe = p[2] as `0x${string}`
   // keyed, so going from one transaction or Safe to another starts the screen afresh
   if (p[3] === 'tx' && p[4]) return <TxScreen key={`${chain}/${safe}/${p[4]}`} chain={chain} safe={safe} hash={p[4] as `0x${string}`} />
-  if (p[3] === 'send') return <Send key={`${chain}/${safe}/send`} chain={chain} safe={safe} />
+  if (p[3] === 'send') return <Send key={`${chain}/${safe}/send/${p[4] ?? ''}`} chain={chain} safe={safe} nonce={/^\d+$/.test(p[4] ?? '') ? Number(p[4]) : undefined} />
   if (p[3] === 'owners') return <OwnersScreen key={`${chain}/${safe}/owners`} chain={chain} safe={safe} />
+  if (p[3] === 'batch') return <BatchScreen key={`${chain}/${safe}/batch`} chain={chain} safe={safe} />
   return <SafeHome key={`${chain}/${safe}`} chain={chain} safe={safe} />
 }

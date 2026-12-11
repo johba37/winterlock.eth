@@ -11,7 +11,7 @@
   },
   "side_panel": { "default_path": "index.html" },
   "background": { "service_worker": "background.js" },
-  "permissions": ["sidePanel", "unlimitedStorage"],
+  "permissions": ["sidePanel", "storage", "alarms", "unlimitedStorage"],
   "content_scripts": [
     { "matches": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"], "js": ["inpage.js"], "run_at": "document_start", "world": "MAIN" },
     { "matches": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"], "js": ["content.js"], "run_at": "document_start" }

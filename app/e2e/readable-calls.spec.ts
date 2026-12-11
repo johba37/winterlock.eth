@@ -1,0 +1,200 @@
+// What a transaction's calls and a site's typed message are meant to do (screens/readable.tsx), on a
+// local fork of Sepolia with the relayer's build running against it and Safe's service played by
+// fake-service.ts:
+//   - the transaction screen: a batch from the other owner of a 2-of-2 Safe, with a WETH deposit
+//     the bundled ERC-7730 registry reads, a call the bundled selector list names as a guess, a
+//     call nothing names (shown raw), and a transfer to an address with an ENS name, read over the
+//     member's RPC only; then 4byte.directory switched on in Settings: asked with two bytes of the
+//     selector, its name shown as a guess;
+//   - the requests of a site: a call the registry reads, and Permit2's typed message, the token's
+//     symbol read from the chain.
+// Spends nothing: nothing is sent to Sepolia itself.
+//
+// Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
+// relayer's build.
+
+import { type Page, expect, test } from '@playwright/test'
+import { type Address, encodeAbiParameters, encodeFunctionData, erc20Abi, getAddress, parseAbi, parseEther, toFunctionSelector, zeroAddress } from 'viem'
+import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
+import { batchTx } from '../src/lib/safe'
+import { newWords, pairHere, tid, useRelayer } from './admin'
+import { FakeService } from './fake-service'
+import { LocalChain, useLocalRpc } from './local'
+import { TestRelayer, haveRelayerBuild } from './relayer'
+
+const FORK = process.env.E2E_FORK_URL
+const SEPOLIA = 11155111
+const WETH = getAddress('0xfff9976782d46cc05630d1f6ebab18b2324d6b14')
+const PERMIT2 = getAddress('0x000000000022d473030f116ddee9f6b43ac78ba3')
+const UNIVERSAL_RESOLVER = '0xeeeeeeee14d718c2b47d9923deab1335e144eeee'
+const BOB = getAddress('0x000000000000000000000000000000000000b0b0')
+const NOBODY = getAddress('0x0000000000000000000000000000000000c0ffee')
+/** a function no bundled list names, which the stand-in for 4byte.directory knows */
+const POKE = 'pokeTheBear(uint256)'
+
+/** The member's RPC answers BOB's ENS name; everything else goes to the fork. Returns what was asked
+ * of the Universal Resolver. */
+async function ensOnRpc(p: Page, rpc: string): Promise<string[]> {
+  const asked: string[] = []
+  const name = encodeAbiParameters([{ type: 'string' }, { type: 'address' }, { type: 'address' }], ['alice.eth', zeroAddress, zeroAddress])
+  await p.route(
+    (u) => u.origin === new URL(rpc).origin,
+    async (r) => {
+      const body = r.request().method() === 'POST' ? JSON.parse(r.request().postData() ?? 'null') : null
+      if (body && !Array.isArray(body) && body.method === 'eth_call' && String(body.params?.[0]?.to).toLowerCase() === UNIVERSAL_RESOLVER) {
+        const data = String(body.params[0].data)
+        asked.push(data)
+        if (data.toLowerCase().includes(BOB.slice(2).toLowerCase()))
+          return r.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: body.id, result: name }) })
+      }
+      return r.continue()
+    },
+  )
+  return asked
+}
+
+test.describe('readable calls', () => {
+  const chain = new LocalChain()
+  const relayer = new TestRelayer()
+
+  test.beforeAll(async () => {
+    test.skip(!FORK || !haveRelayerBuild(), 'needs E2E_FORK_URL and the relayer’s build')
+    await chain.fork(FORK!)
+    await relayer.start(chain)
+  })
+
+  test.afterAll(async ({}, info) => {
+    if (info.status !== 'passed' && relayer.log) console.log(`the relayer said:\n${relayer.log}`)
+    relayer.stop()
+    chain.stop()
+  })
+
+  test('the transaction screen and a site’s requests', async ({ page: p, baseURL }) => {
+    test.setTimeout(600_000)
+    const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
+    await svc.install(p)
+    await useLocalRpc(p, baseURL!, chain.url)
+    await useRelayer(p, baseURL!, relayer.url)
+    const ensAsked = await ensOnRpc(p, chain.url)
+    const fourByte: string[] = []
+    await p.route('https://www.4byte.directory/**', (r) => {
+      fourByte.push(r.request().url())
+      const hex = toFunctionSelector(`function ${POKE}`)
+      return r.fulfill({
+        status: 200,
+        headers: { 'access-control-allow-origin': '*', 'content-type': 'application/json' },
+        body: JSON.stringify({ count: 1, next: null, results: [{ id: 7, text_signature: POKE, hex_signature: hex }] }),
+      })
+    })
+    const { owner } = await newWords(p, baseURL!)
+    await pairHere(p, 1)
+
+    // the other owner proposes a batch at Safe's service
+    const other = privateKeyToAccount(generatePrivateKey())
+    const safe: Address = await chain.createSafe([owner, other.address], 51n, 2n)
+    const poke = encodeFunctionData({ abi: parseAbi([`function ${POKE}`]), functionName: 'pokeTheBear', args: [3n] })
+    const t = batchTx(
+      [
+        { to: WETH, value: parseEther('0.1'), data: '0xd0e30db0' },
+        { to: NOBODY, value: 0n, data: '0xd0e30db0' },
+        { to: NOBODY, value: 0n, data: poke },
+        { to: WETH, value: 0n, data: encodeFunctionData({ abi: erc20Abi, functionName: 'transfer', args: [BOB, parseEther('0.05')] }) },
+      ],
+      0n,
+    )
+    const hash = await chain.hashOf(safe, t.to, t.value, t.data, t.operation, 0)
+    svc.add(safe, { to: t.to, value: '0', data: t.data, operation: 1, safeTxGas: '0', baseGas: '0', gasPrice: '0', gasToken: zeroAddress, refundReceiver: zeroAddress, nonce: 0 }, hash)
+
+    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${hash}`)
+    await expect(tid(p, 'tx-summary').first()).toBeVisible({ timeout: 60_000 })
+    const block = tid(p, 'readable')
+    await expect(block).toBeVisible({ timeout: 30_000 })
+    const parts = block.getByTestId('readable-part')
+    await expect(parts).toHaveCount(3)
+    // the deposit, read with the registry's WETH descriptor
+    await expect(parts.nth(0)).toHaveAttribute('data-read', 'yes')
+    await expect(parts.nth(0)).toContainText('Call 1 of the batch')
+    await expect(parts.nth(0).getByTestId('readable-intent')).toHaveText('Wrap')
+    await expect(parts.nth(0)).toContainText('0.1 ETH')
+    await expect(block.getByTestId('readable-source')).toContainText('It doesn’t show that the contract does that.')
+    // the same function at an address the registry doesn't bind: a guess from the bundled list
+    await expect(parts.nth(1)).toHaveAttribute('data-read', 'no')
+    await expect(parts.nth(1).getByTestId('readable-why')).toHaveText('The bundled ERC-7730 registry doesn’t describe this contract.')
+    await expect(parts.nth(1).getByTestId('readable-guess')).toContainText('deposit()')
+    await expect(parts.nth(1).getByTestId('readable-guess')).toContainText('this is a guess at the function’s name, not what the contract does')
+    // nothing names the third: its selector, and the raw call stays in the decoded batch
+    const sel = poke.slice(0, 10)
+    await expect(parts.nth(2).getByTestId('readable-unnamed')).toContainText(sel)
+    await expect(p.getByTestId('batch-call').nth(2)).toContainText('raw call')
+    // the recipient's ENS name, over the member's RPC; and the registry's name for WETH
+    await expect(block.locator(`[data-testid="readable-name"][data-address="${BOB}"]`)).toContainText('alice.eth')
+    await expect(block.locator(`[data-testid="readable-name"][data-address="${WETH}"]`)).toContainText('WETH')
+    expect(ensAsked.length).toBeGreaterThan(0)
+    expect(fourByte).toEqual([])
+
+    // 4byte.directory, switched on: asked with the selector's first two bytes only
+    await p.goto(`${baseURL}/#/settings`)
+    await expect(tid(p, 'service-switch-selector-names')).not.toBeChecked()
+    await expect(tid(p, 'service-selector-names')).toContainText('Off until you switch it on.')
+    await tid(p, 'service-switch-selector-names').check()
+    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${hash}`)
+    await expect(tid(p, 'readable-part').nth(2).getByTestId('readable-guess')).toContainText(POKE, { timeout: 30_000 })
+    await expect(tid(p, 'readable-part').nth(2).getByTestId('readable-guess')).toContainText('4byte.directory, where anyone can add a name')
+    expect(fourByte).toEqual([`https://www.4byte.directory/api/v1/signatures/?hex_signature=${sel.slice(0, 6)}`])
+
+    // a site's transaction: the panel's request screen reads it too
+    await p.goto(`${baseURL}/#/`)
+    await p.evaluate(
+      async ({ safe, weth }) => {
+        const { enqueue } = await import('/src/lib/dapp-ext.ts' as string)
+        const site = { origin: 'https://dapp.example', chain: 11155111, safe, at: Date.now() }
+        enqueue({ origin: site.origin, tabId: null }, site, { kind: 'tx', call: { to: weth, value: 10n ** 17n, data: '0xd0e30db0' } }).catch(() => {})
+        location.hash = '#/dapp'
+      },
+      { safe, weth: WETH },
+    )
+    await expect(tid(p, 'dapp-ask')).toBeVisible()
+    await expect(tid(p, 'readable').getByTestId('readable-intent')).toHaveText('Wrap', { timeout: 30_000 })
+    await tid(p, 'dapp-reject').click()
+
+    // and Permit2's typed message: the allowance in WETH, its symbol from the chain
+    const typed = {
+      domain: { name: 'Permit2', chainId: SEPOLIA, verifyingContract: PERMIT2 },
+      types: {
+        EIP712Domain: [
+          { name: 'name', type: 'string' },
+          { name: 'chainId', type: 'uint256' },
+          { name: 'verifyingContract', type: 'address' },
+        ],
+        PermitSingle: [
+          { name: 'details', type: 'PermitDetails' },
+          { name: 'spender', type: 'address' },
+          { name: 'sigDeadline', type: 'uint256' },
+        ],
+        PermitDetails: [
+          { name: 'token', type: 'address' },
+          { name: 'amount', type: 'uint160' },
+          { name: 'expiration', type: 'uint48' },
+          { name: 'nonce', type: 'uint48' },
+        ],
+      },
+      primaryType: 'PermitSingle',
+      message: { details: { token: WETH, amount: '250000000000000000', expiration: '1900000000', nonce: '0' }, spender: BOB, sigDeadline: '1900000000' },
+    }
+    await p.evaluate(
+      async ({ safe, json }) => {
+        const { enqueue, typedMessage } = await import('/src/lib/dapp-ext.ts' as string)
+        const site = { origin: 'https://dapp.example', chain: 11155111, safe, at: Date.now() }
+        enqueue({ origin: site.origin, tabId: null }, site, { kind: 'message', method: 'eth_signTypedData_v4', ...typedMessage([safe, json], safe, 11155111) }).catch(() => {})
+        location.hash = '#/dapp'
+      },
+      { safe, json: JSON.stringify(typed) },
+    )
+    const message = tid(p, 'readable').getByTestId('readable-message')
+    await expect(message.getByTestId('readable-intent')).toHaveText('Authorize spending of token', { timeout: 30_000 })
+    await expect(message).toContainText('0.25 WETH', { timeout: 30_000 })
+    await expect(message).toContainText('2030-03-17T17:46:40Z')
+    await expect(message).toContainText('alice.eth')
+    await tid(p, 'dapp-reject').click()
+  })
+})

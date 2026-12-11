@@ -1,0 +1,313 @@
+// Find your Safes (the owner's screen): the Safes that list this member's owner, for a browser set
+// up from the same words, or after a move. Nothing runs until the member clicks, and each way says
+// beforehand who gets the owner's address. Three ways, each per enabled chain:
+//
+//   (r) The relayer named in Settings: the same list under its queue's base on the chain
+//       ({relayer}/queue/{chainId}/api, as queues.ts builds it), in Safe's service's format. It
+//       knows only the Winterlock owners of the Safes it has served (setups, queue writes,
+//       hand-ins). It can't be switched off (services.ts), and it learns the owner's address only
+//       on that click. A relayer without the list answers 404, which the result says.
+//   (a) Safe's Transaction Service: GET /v2/owners/{owner}/safes/ (its paginated list; v1's is
+//       deprecated). It learns the owner's address, so it is asked only on that click, and never
+//       while it is switched off (services.ts).
+//   (b) The chain, over the member's RPC endpoint:
+//       - the owner contract's Enrolled(safe, slot, ...) events: the Safes it has enrolled a key
+//         tree for, from any browser or device. A search by the owner's address, which public
+//         endpoints take;
+//       - Safe v1.4.1's AddedOwner(address indexed owner), from any contract: the Safes that added
+//         the owner, joined or not. A search across all contracts, which some public endpoints
+//         refuse (Sepolia's publicnode.com did on 2026-12-11: "Please specify an address"); the
+//         result then says so;
+//       - the member's own Safe (solo.ts), whose address follows from the owner, if it has code.
+//       Each search goes back from the latest block in ranges the endpoint takes, 50,000 blocks
+//       at first, halved down to 500 while it refuses one, with at most MAX_REQUESTS requests. The
+//       result says which blocks it searched and why it stopped. (Sepolia's publicnode.com keeps
+//       about 10,000 blocks of history: there the search reaches about a day and a half back.)
+//       What it can't find: a Safe created with the owner among its first owners (SafeSetup
+//       doesn't index them) or a v1.3.0 Safe (its AddedOwner doesn't index the owner), unless the
+//       owner enrolled keys there.
+//
+// Whichever way, an address is offered only if it has code and its getOwners lists the owner at the
+// latest block. "Add" (addChoice) then either puts it in this browser's list of Safes
+// (admin-join.ts's addSafe), where this browser's keys are enrolled for it already, or opens the
+// join flow for it (screens/admin-join.tsx), which enrols them.
+
+import { type Address, getAddress, isAddress, isAddressEqual, keccak256, pad, toBytes, toHex } from 'viem'
+import { adminTree } from './admin-flows'
+import { joinedSafes } from './admin-join'
+import { type Ctx, ctxFor, safeState, short, stripUrls } from './chain'
+import { type ChainConfig, enabledChains } from './chains'
+import { type AdminDeviceRecord, type Hex, treesFor } from './db'
+import type { Env } from './flows'
+import { queuesAt } from './queues'
+import { relayerUrl } from './relayer'
+import { SAFE_SERVICE, ServiceError } from './service'
+import { SAFE_SERVICE_ID, needService } from './services'
+import { isSoloSafe, soloSafe } from './solo'
+
+export const ENROLLED = keccak256(toBytes('Enrolled(address,uint256,uint256,bytes32,uint256,uint256)'))
+export const ADDED_OWNER = keccak256(toBytes('AddedOwner(address)'))
+
+/** Blocks per eth_getLogs at first, halved down to MIN_SPAN while the endpoint refuses a range. */
+const SPAN = 50_000n
+const MIN_SPAN = 500n
+/** At most this many requests for one search on one chain. */
+const MAX_REQUESTS = 40
+/** At most this many pages of an owner's list of Safes. */
+const MAX_PAGES = 20
+
+/** How an address was found. */
+export type How = 'relayer' | 'service' | 'enrolled' | 'added' | 'own'
+
+/** How an address was found, as the result says it. */
+export const HOW: Record<How, string> = {
+  relayer: 'listed by the relayer',
+  service: 'listed by Safe’s service',
+  enrolled: 'your owner has keys enrolled there',
+  added: 'it added your owner',
+  own: 'your Winterlock Wallet',
+}
+
+export interface Found {
+  safe: Address
+  how: How[]
+  /** whether getOwners lists the owner at the latest block */
+  listed: boolean
+  /** why it isn't offered, when it isn't */
+  problem?: string
+  /** already in this browser's list of Safes */
+  have: boolean
+  /** the member's own Safe (solo.ts) */
+  solo: boolean
+}
+
+/** The blocks a log search covered, from the latest block back. */
+export interface Searched {
+  from: bigint
+  to: bigint
+  /** it reached block 0 */
+  complete: boolean
+  /** the endpoint's answer where it stopped, if it stopped before block 0 */
+  stopped?: string
+  /** the endpoint took no range at all */
+  refused?: boolean
+  /** the search stopped at its own limit of requests, not at the endpoint's refusal */
+  capped?: boolean
+}
+
+export interface ChainResult {
+  chain: ChainConfig
+  found: Found[]
+  /** why this chain gave no answer */
+  error?: string
+  /** way (b): the two searches */
+  enrolled?: Searched
+  added?: Searched
+}
+
+export type Step = (label: string) => void
+
+interface RawLog {
+  address: Address
+  topics: Hex[]
+}
+
+/** The endpoint's own words for a refusal (viem keeps them in `details`), without URL paths. */
+function refusal(e: unknown): string {
+  const d = (e as { details?: unknown } | null)?.details
+  return typeof d === 'string' && d ? stripUrls(d.split('\n')[0]).slice(0, 300) : short(e)
+}
+
+/** The logs matching `filter`, from the latest block back, in ranges the endpoint takes. */
+export async function searchBack(ctx: Ctx, filter: { address?: Address; topics: (Hex | null)[] }, head: bigint): Promise<{ logs: RawLog[]; searched: Searched }> {
+  const logs: RawLog[] = []
+  let span = SPAN
+  let end = head
+  let lowest = head + 1n
+  let stopped: string | undefined
+  for (let n = 0; n < MAX_REQUESTS; n++) {
+    const start = end - span + 1n > 0n ? end - span + 1n : 0n
+    try {
+      const got = (await ctx.client.request({
+        method: 'eth_getLogs',
+        params: [{ ...(filter.address ? { address: filter.address } : {}), topics: filter.topics, fromBlock: toHex(start), toBlock: toHex(end) }],
+      } as never)) as RawLog[]
+      logs.push(...got)
+      lowest = start
+      stopped = undefined
+      if (start === 0n) return { logs, searched: { from: 0n, to: head, complete: true } }
+      end = start - 1n
+    } catch (e) {
+      stopped = refusal(e)
+      if (span <= MIN_SPAN) break
+      span = span / 2n < MIN_SPAN ? MIN_SPAN : span / 2n
+    }
+  }
+  const capped = stopped === undefined
+  stopped ??= `${MAX_REQUESTS} requests`
+  return { logs, searched: { from: lowest, to: head, complete: false, stopped, ...(capped ? { capped: true } : {}), ...(lowest > head ? { refused: true } : {}) } }
+}
+
+/** A list of Safes by owner in Safe's service's format (GET /v2/owners/{owner}/safes/, answering
+ * `{ count, next, previous, results: [{ address }] }`): Safe's service on a chain, or the relayer's
+ * queue there. */
+export interface OwnersList {
+  /** its API's base URL, without a trailing slash */
+  base: string
+  /** who answers, in messages */
+  name: string
+  /** its entry in services.ts, asked before every request */
+  service: string
+}
+
+/** Safe's service's list on a chain. */
+export const serviceList = (chain: ChainConfig): OwnersList => ({ base: chain.service, name: SAFE_SERVICE, service: SAFE_SERVICE_ID })
+
+/** The Safes `list` names for `owner`, page after page along its `next` links (only those on the
+ * list's own base). */
+export async function serviceSafes(db: IDBDatabase, list: OwnersList, owner: Address): Promise<Address[]> {
+  const out: Address[] = []
+  let url: string | null = `${list.base}/v2/owners/${getAddress(owner)}/safes/?limit=100`
+  for (let page = 0; url && page < MAX_PAGES; page++) {
+    // asked before every request: the member may switch it off meanwhile
+    await needService(db, list.service)
+    let res: Response
+    try {
+      res = await fetch(url, { headers: { Accept: 'application/json' } })
+    } catch (e) {
+      throw new Error(`${list.name} didn’t answer (${(e as Error).message}).`)
+    }
+    if (res.status !== 200) throw new ServiceError(`${list.name} answered HTTP ${res.status}.`, res.status)
+    const j = (await res.json().catch(() => null)) as { next?: string | null; results?: { address?: unknown }[] } | null
+    if (!j || !Array.isArray(j.results)) throw new Error(`${list.name} answered something other than a list of Safes.`)
+    for (const r of j.results) if (typeof r?.address === 'string' && isAddress(r.address, { strict: false })) out.push(getAddress(r.address))
+    url = typeof j.next === 'string' && j.next.startsWith(`${list.base}/`) ? j.next : null
+  }
+  return out
+}
+
+/** Each address checked at the latest block: a Safe whose getOwners lists the owner. */
+async function checked(ctx: Ctx, db: IDBDatabase, owner: Address, found: Map<string, How[]>): Promise<Found[]> {
+  const have = await joinedSafes(db)
+  const out: Found[] = []
+  for (const [k, how] of found) {
+    const safe = getAddress(k)
+    const solo = isSoloSafe(safe, owner)
+    const base = { safe, how, solo, have: have.some((s) => s.chain === ctx.chain.id && isAddressEqual(s.safe, safe)) }
+    try {
+      const st = await safeState(ctx, safe)
+      const listed = st.owners.some((o) => isAddressEqual(o, owner))
+      out.push({ ...base, listed, ...(listed ? {} : { problem: 'It doesn’t list your owner now.' }) })
+    } catch (e) {
+      out.push({ ...base, listed: false, problem: short(e) })
+    }
+  }
+  return out
+}
+
+const add = (m: Map<string, How[]>, safe: Address, how: How) => {
+  const k = safe.toLowerCase()
+  const l = m.get(k) ?? []
+  if (!l.includes(how)) l.push(how)
+  m.set(k, l)
+}
+
+/** The relayer's entry in services.ts: it can't be switched off. */
+const RELAYER_SERVICE_ID = 'relayer'
+
+/** The relayer's list on a chain: under its queue's base there, as queues.ts finds it (its terms
+ * name it). Null where its terms name no queue on the chain: it doesn't serve that chain. */
+export async function relayerList(db: IDBDatabase, chain: ChainConfig): Promise<OwnersList | null> {
+  const q = await queuesAt(await relayerUrl(db), chain.id, false)
+  return q.relayer ? { base: q.relayer.read.base, name: 'The relayer', service: RELAYER_SERVICE_ID } : null
+}
+
+/** Why the relayer gave no list, as the result says it. This module's request is well formed (a
+ * checksummed owner, a limit of 100), so a 400 is the relayer's refusal of the chain. */
+function relayerTrouble(e: unknown, chain: ChainConfig): string {
+  if (e instanceof ServiceError) {
+    if (e.status === 404) return 'This relayer doesn’t list Safes by owner.'
+    if (e.status === 429) return 'The relayer is busy: try again later.'
+    if (e.status === 400) return `The relayer doesn’t serve ${chain.name}.`
+  }
+  return short(e)
+}
+
+/** Way (r): the relayer named in Settings, per enabled chain. */
+export async function findByRelayer(env: { db: IDBDatabase }, owner: Address, step: Step): Promise<ChainResult[]> {
+  const out: ChainResult[] = []
+  for (const chain of enabledChains()) {
+    try {
+      step(`Asking the relayer for ${chain.name}`)
+      const list = await relayerList(env.db, chain)
+      if (!list) throw new Error(`The relayer doesn’t serve ${chain.name}.`)
+      const safes = await serviceSafes(env.db, list, owner)
+      step(`Checking each one on ${chain.name}`)
+      const m = new Map<string, How[]>()
+      for (const s of safes) add(m, s, 'relayer')
+      out.push({ chain, found: await checked(await ctxFor(env.db, chain.id), env.db, owner, m) })
+    } catch (e) {
+      out.push({ chain, found: [], error: relayerTrouble(e, chain) })
+    }
+  }
+  return out
+}
+
+/** Way (a): Safe's service, per enabled chain. Refused (ServiceOff) while it is switched off. */
+export async function findByService(env: { db: IDBDatabase }, owner: Address, step: Step): Promise<ChainResult[]> {
+  await needService(env.db, SAFE_SERVICE_ID)
+  const out: ChainResult[] = []
+  for (const chain of enabledChains()) {
+    try {
+      step(`Asking Safe’s Transaction Service for ${chain.name}`)
+      const safes = await serviceSafes(env.db, serviceList(chain), owner)
+      step(`Checking each one on ${chain.name}`)
+      const m = new Map<string, How[]>()
+      for (const s of safes) add(m, s, 'service')
+      out.push({ chain, found: await checked(await ctxFor(env.db, chain.id), env.db, owner, m) })
+    } catch (e) {
+      out.push({ chain, found: [], error: short(e) })
+    }
+  }
+  return out
+}
+
+/** Way (b): the chain, over the member's RPC endpoint, per enabled chain. */
+export async function findOnChain(env: { db: IDBDatabase }, owner: Address, step: Step): Promise<ChainResult[]> {
+  const out: ChainResult[] = []
+  for (const chain of enabledChains()) {
+    try {
+      const ctx = await ctxFor(env.db, chain.id)
+      const head = await ctx.client.getBlockNumber({ cacheTime: 0 })
+      const m = new Map<string, How[]>()
+      step(`Searching ${chain.name} for the Safes your owner enrolled keys for`)
+      const enrolled = await searchBack(ctx, { address: owner, topics: [ENROLLED] }, head)
+      for (const l of enrolled.logs) if (l.topics[1] && isAddressEqual(l.address, owner)) add(m, getAddress(`0x${l.topics[1].slice(26)}`), 'enrolled')
+      step(`Searching ${chain.name} for the Safes that added your owner`)
+      const added = await searchBack(ctx, { topics: [ADDED_OWNER, pad(owner, { size: 32 }).toLowerCase() as Hex] }, head)
+      for (const l of added.logs) if (l.topics[0]?.toLowerCase() === ADDED_OWNER && l.topics[1]?.toLowerCase() === pad(owner, { size: 32 }).toLowerCase()) add(m, getAddress(l.address), 'added')
+      const own = soloSafe(owner)
+      const code = await ctx.client.getCode({ address: own })
+      if (code && code !== '0x') add(m, own, 'own')
+      step(`Checking each one on ${chain.name}`)
+      out.push({ chain, found: await checked(ctx, env.db, owner, m), enrolled: enrolled.searched, added: added.searched })
+    } catch (e) {
+      out.push({ chain, found: [], error: short(e) })
+    }
+  }
+  return out
+}
+
+/** What "Add" does with a found Safe: 'add' where this browser's keys are enrolled for it already
+ * (the owner holds this browser's key tree for the Safe, under its slot and setting: admin-flows.ts's
+ * adminTree), which puts it in the list as before; 'join' otherwise, which opens the join flow for
+ * it. Without a key tree of its own for the Safe this browser has nothing enrolled there, and the
+ * chain isn't read. */
+export async function addChoice(env: Env, dev: AdminDeviceRecord, chain: number, safe: Address): Promise<'add' | 'join'> {
+  const mine = (await treesFor(env.db, chain, safe)).some((t) => t.device === dev.slot && t.generation === dev.setting && isAddressEqual(t.owner, dev.owner))
+  if (!mine) return 'join'
+  return (await adminTree(env, dev, await ctxFor(env.db, chain), getAddress(safe))) ? 'add' : 'join'
+}
+
+/** The join flow for a Safe on a chain (app.tsx: #/join/{safe}/{chain}). */
+export const joinPath = (chain: number, safe: Address) => `/join/${getAddress(safe)}/${chain}`

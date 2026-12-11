@@ -1,7 +1,7 @@
 // Small shared pieces of the screens.
 
 import { type ComponentChildren, createContext } from 'preact'
-import { useContext, useEffect, useState } from 'preact/hooks'
+import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import qrcode from 'qrcode-generator'
 import { short } from './lib/chain'
 
@@ -174,5 +174,65 @@ export function Explorer(props: { base: string; tx?: string; address?: string })
     <a href={href} target="_blank" rel="noreferrer noopener">
       <code>{`${v.slice(0, 10)}…${v.slice(-6)}`}</code>
     </a>
+  )
+}
+
+/** How long "hold to continue" is held, in milliseconds. */
+export const HOLD_MS = 1500
+
+/**
+ * A button that acts only after it is held down for HOLD_MS: for going on past a warning, where a
+ * single click is too easy. Pointer or keyboard (Space or Enter held); letting go early cancels.
+ * Its label says what it does ("Hold to send anyway"); `data-testid` is on the button.
+ */
+export function HoldButton(props: { label: string; onDone: () => void; disabled?: boolean; testid?: string; tone?: 'danger' | 'secondary' }) {
+  const [p, setP] = useState(0)
+  const t = useRef<{ start: number; raf: number } | null>(null)
+  const stop = () => {
+    if (t.current) cancelAnimationFrame(t.current.raf)
+    t.current = null
+    setP(0)
+  }
+  const start = () => {
+    if (props.disabled || t.current) return
+    const begin = performance.now()
+    const tick = () => {
+      if (!t.current) return
+      const f = Math.min(1, (performance.now() - begin) / HOLD_MS)
+      setP(f)
+      if (f >= 1) {
+        t.current = null
+        setP(0)
+        props.onDone()
+        return
+      }
+      t.current.raf = requestAnimationFrame(tick)
+    }
+    t.current = { start: begin, raf: requestAnimationFrame(tick) }
+  }
+  useEffect(() => stop, [])
+  return (
+    <button
+      type="button"
+      class={`hold ${props.tone ?? ''}`}
+      data-testid={props.testid}
+      disabled={props.disabled}
+      aria-label={`${props.label} (press and hold)`}
+      onPointerDown={start}
+      onPointerUp={stop}
+      onPointerLeave={stop}
+      onPointerCancel={stop}
+      onKeyDown={(e) => {
+        if ((e.key === ' ' || e.key === 'Enter') && !e.repeat) {
+          e.preventDefault()
+          start()
+        }
+      }}
+      onKeyUp={(e) => (e.key === ' ' || e.key === 'Enter') && stop()}
+      onClick={(e) => e.preventDefault()}
+    >
+      <span class="hold-fill" style={{ width: `${p * 100}%` }} />
+      <span class="hold-label">{props.label}</span>
+    </button>
   )
 }

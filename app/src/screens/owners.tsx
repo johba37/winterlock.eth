@@ -13,6 +13,7 @@ import { parseAddress } from '../lib/flows'
 import { type OwnerChange, decodeOwnerChange, ownerChangeData } from '../lib/owner-calls'
 import { type OwnerChangeView, type OwnerKind, explainOwnerChange, kindText, ownerKinds } from '../lib/owners'
 import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
+import { LastKeyGate } from './last-key'
 import { Describe, SentResult } from './safe'
 import { OwnerAddress } from './setup'
 
@@ -335,8 +336,9 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
                   Ask for the quote again
                 </button>
               )}
-              {quoted &&
-                (solo ? (
+              {quoted && (
+                <LastKeyGate chain={props.chain} safe={props.safe} nonce={Number(quoted.tx.nonce)} hash={quoted.quote.safeTxHash} label={solo ? 'Hold to sign and send' : 'Hold to sign and propose'} onDone={solo ? signAndSend : propose}>
+                {solo ? (
                   <button type="button" data-testid="sign-send" onClick={signAndSend}>
                     Sign and send
                   </button>
@@ -344,7 +346,9 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
                   <button type="button" data-testid="sign-propose" onClick={propose}>
                     Sign and propose
                   </button>
-                ))}
+                )}
+                </LastKeyGate>
+              )}
               <button type="button" class="secondary" onClick={() => setReview(null)}>
                 Change
               </button>

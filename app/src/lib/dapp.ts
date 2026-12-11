@@ -20,7 +20,8 @@
 import { type Address, getAddress, isAddress, isHex, toHex } from 'viem'
 import type { DappTxRecord, Hex } from './db'
 import { approveCall, envelopes, splitApprove } from './nested'
-import { type Call, type SafeTx, batchTx, controlsSafe, safeTx, splitExec } from './safe'
+import { type Call, type SafeTx, batchTx, safeTx, splitExec } from './safe'
+import { selfCallRefusal } from './takeover'
 
 export const SIGN_METHODS = [
   'eth_sendTransaction',
@@ -233,8 +234,10 @@ export function parseCall(tx: unknown, where: string, ctx: Ctx, checkFrom = true
   const raw = t.data ?? t.input ?? '0x'
   if (typeof raw !== 'string' || !(raw === '' || isHex(raw)) || raw.length % 2 !== 0) throw new RpcFail(CODE.params, `${where}: the data is not hex`)
   const call: Call = { to: getAddress(t.to), value: quantity(t.value, 'value'), data: (raw === '' ? '0x' : raw.toLowerCase()) as Hex }
-  if (controlsSafe(call, ctx.safe)) {
-    throw new RpcFail(CODE.rejected, 'a dapp asks the Safe to change its owners, threshold, modules, guard or fallback handler: refused to a dapp')
+  // a call to the Safe itself, but a cancel, is refused to a dapp (takeover.ts)
+  const self = selfCallRefusal(call, ctx.safe, false)
+  if (self) {
+    throw new RpcFail(CODE.rejected, `${where} calls the Safe itself (${self}). A call to the Safe itself can change its owners, threshold, modules, guard or fallback handler: refused to a dapp`)
   }
   return call
 }
@@ -264,7 +267,7 @@ export function plan(method: string, params: unknown, chainId: string | undefine
   if (method === 'wallet_sendCalls') return { kind: 'tx', method, calls: sendCalls(ps[0], ctx) }
   if (method === 'wallet_getCallsStatus') {
     const id = asHash(ps[0])
-    if (!id) throw new RpcFail(CODE.unknownBundle, 'unknown bundle id')
+    if (!id) throw new RpcFail(CODE.unknownBundle, 'no batch with this id')
     return { kind: 'status', id }
   }
   if (MESSAGES.has(method)) throw new RpcFail(CODE.rejected, MESSAGES_LATER)
@@ -282,7 +285,7 @@ export function plan(method: string, params: unknown, chainId: string | undefine
 /** wallet_sendCalls's bundle (EIP-5792), checked as the bridge's send_calls does. */
 function sendCalls(bundle: unknown, ctx: Ctx): Call[] {
   if (!bundle || typeof bundle !== 'object' || !Array.isArray((bundle as any).calls) || (bundle as any).calls.length === 0) {
-    throw new RpcFail(CODE.params, 'wallet_sendCalls needs a bundle with calls')
+    throw new RpcFail(CODE.params, 'wallet_sendCalls needs a batch with calls')
   }
   const b = bundle as Record<string, any>
   if (b.chainId !== undefined && b.chainId !== null && quantity(b.chainId, 'chainId') !== BigInt(ctx.chain)) {

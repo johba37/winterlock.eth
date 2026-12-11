@@ -1,24 +1,40 @@
 // Joining a Safe with this browser's key under an AdminOwner (lib/admin-join.ts): the Safe's owners
 // add the member's owner; then this browser makes a key tree for the Safe, and the relayer sets the
 // owner up on the chain and enrols the tree, paid back by the Safe's next transaction through it.
+// #/join/{safe}/{chain} names the chain (Find your Safes does); #/join/{safe} is on the first
+// enabled chain.
 
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, formatUnits, getAddress, isAddress } from 'viem'
 import { useApp } from '../app'
 import { type JoinState, askToJoin, joinState } from '../lib/admin-join'
 import { ctxFor, short } from '../lib/chain'
-import { chainById, enabledChains } from '../lib/chains'
+import { type ChainConfig, chainById, enabledChains } from '../lib/chains'
 import { type ChainOffer, chainOffer, relayerUrl } from '../lib/relayer'
 import { ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { useAdminDevice } from './admin'
+import { SafeSettingsCheck } from './guards'
 import { OwnerAddress } from './setup'
 
 const POLL_MS = { listed: 15_000, setup: 5_000 }
 
-export function AdminJoin(props: { safe?: string }) {
+export function AdminJoin(props: { safe?: string; chain?: string }) {
+  const chain = props.chain === undefined ? enabledChains()[0] : enabledChains().find((c) => String(c.id) === props.chain)
+  if (!chain)
+    return (
+      <Screen title="Join a Safe" back="/" testid="admin-join">
+        <p class="error" data-testid="join-chain-unknown">
+          This wallet doesn’t use chain {props.chain}.
+        </p>
+      </Screen>
+    )
+  return <JoinOn safe={props.safe} chain={chain} />
+}
+
+function JoinOn(props: { safe?: string; chain: ChainConfig }) {
   const { env } = useApp()
   const dev = useAdminDevice()
-  const chain = enabledChains()[0]
+  const { chain } = props
   const [draft, setDraft] = useState(props.safe ?? '')
   const [safe, setSafe] = useState<Address | null>(props.safe && isAddress(props.safe) ? getAddress(props.safe) : null)
   const [state, setState] = useState<JoinState | null>(null)
@@ -67,7 +83,7 @@ export function AdminJoin(props: { safe?: string }) {
     }
     setState(null)
     setSafe(getAddress(v))
-    go(`/join/${getAddress(v)}`)
+    go(`/join/${getAddress(v)}/${chain.id}`)
   }
 
   async function ask() {
@@ -136,6 +152,7 @@ export function AdminJoin(props: { safe?: string }) {
           )}
         </div>
       )}
+      {safe && state && state.kind !== 'removed' && <SafeSettingsCheck chain={chain.id} safe={safe} framed />}
       <Progress step={act.step} started={act.started} />
       <ErrorLine error={act.error} />
     </Screen>

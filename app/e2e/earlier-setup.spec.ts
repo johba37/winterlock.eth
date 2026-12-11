@@ -4,6 +4,7 @@
 // starts again once asked twice. No chain: spends nothing.
 
 import { type Page, expect, test } from '@playwright/test'
+import { unlockWhenAsked } from './admin'
 import { shot } from './local'
 // the admin device record's keys (lib/db.ts ADMIN_KEYS)
 const ADMIN_KEYS = 'erc-8499/winterlock.eth/admin-owner-1'
@@ -92,8 +93,10 @@ for (const [kind, rec] of Object.entries(EARLIER)) {
 
 // A browser set up with 0.2 for an owner of AdminOwner's first version: its address doesn't follow
 // from its first admin key under the second version's code. The home says so, and the admin screens
-// show that in place of their forms. Nothing is read from a chain for it.
+// show that in place of their forms. Nothing is read from a chain for it. Its record holds its seed in
+// the clear, so the app asks for a password first (screens/lock.tsx), which the helper sets.
 test('an owner of the first version (set up with 0.2): the home says this version doesn’t handle it, and the admin screens show that in place of their forms', async ({ page, baseURL }) => {
+  await unlockWhenAsked(page)
   await page.setViewportSize({ width: 430, height: 690 })
   await page.goto(`${baseURL}/#/`)
   await expect(t(page, 'welcome')).toBeVisible()

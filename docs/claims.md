@@ -208,8 +208,11 @@ signer signing something it didn't show or didn't compute itself".)
     digests match the contract's and the proof's (`core/tests/vectors/admin_owner.json`, claim 1).
 - **Not covered:**
   - nothing here is proved;
-  - whether a screen shows enough to judge a call: there is no clear-signing standard in use, and an undecoded call
-    shows only its target, value and selector;
+  - whether a screen shows enough to judge a call: where the bundled ERC-7730 registry describes a contract on the
+    chain, the extension's screens show its description (`app/src/lib/erc7730.ts`; the board and the phone show
+    none), but nothing checks that the contract does what the description says; a call the app's own decoder leaves
+    raw and the registry doesn't describe shows its target, value and selector, with the selector's name where a
+    bundled list or, once switched on, 4byte.directory has one (a guess, `app/src/lib/selectors.ts`);
   - what a dapp asks for, beyond the fields signed.
 
 ### 4. A lost, copied or rolled-back device doesn't reuse a key or undo a removal

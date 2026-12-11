@@ -213,7 +213,7 @@ describe('batches', () => {
     if (d.decoded.kind !== 'batch') return
     expect(d.decoded.calls.map((c) => c.decoding.decoded.kind)).toEqual(['eth', 'erc20', 'allowance'])
     expect(d.decoded.calls[2].decoding.decoded).toEqual({ kind: 'allowance', token: TOKEN, spender: SPENDER, amount: MAX_UINT256 })
-    expect(d.warnings).toEqual(['Call 3: Unlimited allowance: the spender may take all of this token the Safe holds, now and later'])
+    expect(d.warnings).toEqual(['Call 3: Unlimited allowance: the spender may take all of this token the Safe holds now or receives later, until the allowance is changed'])
     expect(batchCalls(txFor(calls, 0n))).toEqual(calls)
   })
 
@@ -297,7 +297,7 @@ describe('the decoder', () => {
   it('shows an allowance, and flags an unlimited one', () => {
     const d = decode(safeTx({ to: TOKEN, data: approveAll, nonce: 0n }), SAFE)
     expect(d.decoded).toEqual({ kind: 'allowance', token: TOKEN, spender: SPENDER, amount: MAX_UINT256 })
-    expect(d.warnings).toEqual(['Unlimited allowance: the spender may take all of this token the Safe holds, now and later'])
+    expect(d.warnings).toEqual(['Unlimited allowance: the spender may take all of this token the Safe holds now or receives later, until the allowance is changed'])
     const some = encodeFunctionData({ abi: ERC20_ABI, functionName: 'approve', args: [SPENDER, 5n] })
     expect(decode(safeTx({ to: TOKEN, data: some, nonce: 0n }), SAFE).warnings).toEqual([])
   })

@@ -3,6 +3,7 @@
 // transaction does. The SafeTx hash itself is always the core's.
 
 import { type Address, decodeFunctionData, encodeFunctionData, getAddress, hexToBytes, isAddress, numberToHex, padHex, parseAbi, size, toFunctionSelector, toHex, zeroAddress } from 'viem'
+import { type Approval, approvalOf, approvalWarnings, isUnlimited } from './approvals'
 import type { Hex } from './db'
 import { type OwnerChange, decodeOwnerChange } from './owner-calls'
 
@@ -333,6 +334,8 @@ export type Decoded =
   | { kind: 'eth'; to: Address; value: bigint }
   | { kind: 'erc20'; token: Address; to: Address; amount: bigint }
   | { kind: 'allowance'; token: Address; spender: Address; amount: bigint }
+  /** another approval: increase or decrease an allowance, a collection's operator, Permit2's (approvals.ts) */
+  | { kind: 'approval'; approval: Approval }
   | { kind: 'batch'; calls: { call: Call; decoding: Decoding }[] }
   | { kind: 'self'; what: string; to: Address; value: bigint; data: Hex }
   /** a change of the Safe's owners or threshold (lib/owner-calls.ts) */
@@ -346,6 +349,7 @@ export const MAX_UINT256 = 2n ** 256n - 1n
 /** The tokens a decoded transaction names, for their symbols and decimals. */
 export function tokensOf(d: Decoded): Address[] {
   if (d.kind === 'erc20' || d.kind === 'allowance') return [d.token]
+  if (d.kind === 'approval') return d.approval.kind === 'all' ? [] : [d.approval.token]
   if (d.kind === 'batch') return d.calls.flatMap((c) => tokensOf(c.decoding.decoded))
   if (d.kind === 'exec') return tokensOf(d.inner.decoded)
   return []
@@ -360,10 +364,11 @@ const SAFE_SELF = parseAbi([
   'function disableModule(address prevModule, address module)',
   'function setGuard(address guard)',
   'function setFallbackHandler(address handler)',
+  'function setModuleGuard(address moduleGuard)',
 ])
 
 /** Whether a call from the Safe changes who or what controls it: a call to itself with one of
- * these selectors (safe.py's DANGEROUS, and disableModule). */
+ * these selectors (safe.py's DANGEROUS, and disableModule and Safe v1.5.0's setModuleGuard). */
 export function controlsSafe(c: { to: Address; data: Hex }, safe: Address): boolean {
   if (c.to.toLowerCase() !== safe.toLowerCase() || size(c.data) < 4) return false
   const sel = c.data.slice(0, 10).toLowerCase()
@@ -404,12 +409,14 @@ export function decode(t: SafeTx, safe: Address, executed = false): Decoding {
       }
       if (exact('approve')) {
         const amount = d.args[1] as bigint
-        if (amount === MAX_UINT256) warnings.push('Unlimited allowance: the spender may take all of this token the Safe holds, now and later')
+        if (isUnlimited(amount)) warnings.push('Unlimited allowance: the spender may take all of this token the Safe holds now or receives later, until the allowance is changed')
         return { decoded: { kind: 'allowance', token: t.to, spender: getAddress(d.args[0] as Address), amount }, warnings }
       }
     } catch {
       /* not a transfer or an allowance */
     }
+    const approval = approvalOf(t)
+    if (approval) return { decoded: { kind: 'approval', approval }, warnings: [...warnings, ...approvalWarnings(approval)] }
   }
   // execTransaction on another Safe, in Solidity's own encoding and nothing after it: this Safe
   // executes one of that Safe's transactions, which is in the call
