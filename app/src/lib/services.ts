@@ -68,9 +68,9 @@ export const SERVICES: OutsideService[] = [
   },
   {
     id: SELECTOR_SERVICE_ID,
-    name: '4byte.directory',
+    name: '4byte.directory, a public list of function names where anyone can add one',
     learns:
-      'the first two bytes of a function’s selector, when nothing that comes with the app names the function, with your IP address. Not the whole selector: it answers with every name that has those bytes, and the app picks the call’s own.',
+      'the first two bytes of a function’s selector, when nothing that comes with the app names the function, with your IP address. Not the whole selector: it answers with the names whose selectors start with those bytes, and the app picks the call’s own.',
     when: 'Off until you switch it on. Then asked when a transaction or a site’s request calls such a function; this browser keeps an answer for 30 days.',
     switchable: true,
     defaultOn: false,

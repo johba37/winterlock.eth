@@ -179,11 +179,15 @@ export function typedNode(type: string, v: unknown, types: Record<string, { name
     return out
   }
   if (type === 'address') {
-    if (typeof v !== 'string' || !isAddress(v, { strict: false })) throw new Error('an address isn’t an address')
+    if (typeof v !== 'string' || !isAddress(v, { strict: false })) throw new Error('an address field holds no address')
     return new Leaf('address', getAddress(v))
   }
   if (/^u?int\d*$/.test(type)) return new Leaf(type, BigInt(v as string | number))
-  if (type === 'bool') return new Leaf('bool', v === true || v === 'true')
+  if (type === 'bool') {
+    // only true or false: the message's hash (viem's hashTypedData) refuses any other value, and so does its reading
+    if (typeof v !== 'boolean') throw new Error('a bool field holds neither true nor false')
+    return new Leaf('bool', v)
+  }
   if (type === 'string') return new Leaf('string', String(v))
   if (/^bytes\d*$/.test(type)) {
     if (typeof v !== 'string' || !/^0x([0-9a-fA-F]{2})*$/.test(v)) throw new Error(`${type} isn’t hex`)
@@ -220,7 +224,7 @@ function bytesOf(l: Leaf): Hex {
   if (typeof l.value === 'bigint') return `0x${(l.value < 0n ? l.value + 2n ** 256n : l.value).toString(16).padStart(64, '0')}` as Hex
   if (typeof l.value === 'string' && /^0x/.test(l.value)) return l.value.toLowerCase() as Hex
   if (typeof l.value === 'string') return `0x${Array.from(new TextEncoder().encode(l.value), (b) => b.toString(16).padStart(2, '0')).join('')}` as Hex
-  throw new NoFit(`a slice of ${l.type}`)
+  throw new NoFit(`a slice of a ${l.type} value`)
 }
 
 function step(nodes: Node[], seg: string): Node[] {
@@ -269,7 +273,7 @@ interface Scope {
 function constant(d: Descriptor, path: string): unknown {
   let x: unknown = d
   for (const s of path.slice(2).split('.')) {
-    if (!x || typeof x !== 'object' || !Object.hasOwn(x, s)) throw new NoFit(`the descriptor has no ${path}`)
+    if (!x || typeof x !== 'object' || !Object.hasOwn(x, s)) throw new NoFit(`the description has no ${path}`)
     x = (x as Record<string, unknown>)[s]
   }
   return x
@@ -426,7 +430,7 @@ function show(s: Scope, f: Field, l: Leaf, prefix: string, i: number, n: number)
     case 'enum': {
       const e = params.$ref ? (constant(s.d, params.$ref) as Record<string, string>) : undefined
       const k = String(l.value)
-      return { kind: 'text', text: e && Object.hasOwn(e, k) ? `${printable(e[k], 60)} (${k})` : `${k} (not in the descriptor’s list)` }
+      return { kind: 'text', text: e && Object.hasOwn(e, k) ? `${printable(e[k], 60)} (${k})` : `${k} (not in the description’s list)` }
     }
     case 'chainId': {
       const id = Number(l.value)
@@ -458,7 +462,7 @@ function embedded(s: Scope, params: Record<string, any>, l: Leaf, prefix: string
   const sel = param(s, params, 'selector', prefix, i, n)
   const data = (sel ? `${bytesOf(sel)}${bytesOf(l).slice(2)}` : bytesOf(l)) as Hex
   const chain = param(s, params, 'chainId', prefix, i, n)
-  if (!to) return { kind: 'raw-call', to, data, why: 'The descriptor doesn’t say which contract it calls.' }
+  if (!to) return { kind: 'raw-call', to, data, why: 'The description doesn’t say which contract it calls.' }
   if (chain && Number(chain.value) !== s.c.chainId) return { kind: 'raw-call', to, data, why: `It is for chain ${chain.value}.` }
   if (s.depth + 1 >= MAX_DEPTH) return { kind: 'raw-call', to, data, why: `Calls nested deeper than ${MAX_DEPTH} levels aren’t read.` }
   const amount = param(s, params, 'amount', prefix, i, n)
@@ -466,7 +470,7 @@ function embedded(s: Scope, params: Record<string, any>, l: Leaf, prefix: string
   const r = readCall(s.reg, s.c.chainId, { from: spender ? asAddress(spender) : s.c.to, to, value: amount ? BigInt(amount.value as bigint) : 0n, data }, s.depth + 1, s.guess)
   if ('reading' in r) return { kind: 'call', reading: r.reading }
   const name = size(data) >= 4 ? s.guess?.(data) : undefined
-  return { kind: 'raw-call', to, data, why: notReadWhy(r) + (name ? ` Its selector is named ${name} in the bundled list.` : '') }
+  return { kind: 'raw-call', to, data, why: notReadWhy(r) + (name ? ` Its selector fits ${name} in the bundled list (a guess).` : '') }
 }
 
 /** In the member's words, why a call has no reading. */
@@ -483,7 +487,7 @@ function visible(f: Field, l: Leaf): boolean {
   if (v === 'never') return false
   if (typeof v === 'object') {
     if (v.mustMatch) {
-      if (!v.mustMatch.some((x) => same(l, x))) throw new NoFit(`${f.path ?? 'a value'} isn’t one the descriptor allows`)
+      if (!v.mustMatch.some((x) => same(l, x))) throw new NoFit(`${f.path ?? 'a value'} isn’t one the description allows`)
       return false
     }
     if (v.ifNotIn) return !v.ifNotIn.some((x) => same(l, x))
@@ -613,7 +617,7 @@ export function readCall(reg: Registry, chain: number, call: { from: Address; to
   if (size(data) < 4) return { why: 'no-format' }
   const found = formatsBySelector(d).get(slice(data, 0, 4))
   if (!found) return { why: 'no-format' }
-  if (found.length > 1) return { why: 'no-fit', detail: 'the descriptor has two formats for this selector' }
+  if (found.length > 1) return { why: 'no-fit', detail: 'the description has two formats for this selector' }
   const { key, fn } = found[0]
   const warnings: string[] = []
   let args: readonly unknown[]
@@ -633,7 +637,7 @@ export function readCall(reg: Registry, chain: number, call: { from: Address; to
     return { reading: reading({ reg, d, data: node, c: { ...call, to: getAddress(call.to), chainId: chain }, depth, guess }, key, d.display.formats[key], warnings) }
   } catch (e) {
     // NoFit, or a descriptor this code can't follow: either way nothing of it is shown
-    return { why: 'no-fit', detail: e instanceof NoFit ? e.message : `the descriptor can’t be followed: ${printable(e instanceof Error ? e.message : e, 120)}` }
+    return { why: 'no-fit', detail: e instanceof NoFit ? e.message : `the description can’t be followed: ${printable(e instanceof Error ? e.message : e, 120)}` }
   }
 }
 

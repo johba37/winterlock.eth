@@ -4,6 +4,10 @@
 // resolves back to the address (it reverts with ReverseAddressMismatch otherwise). An answer that
 // needs an offchain lookup (EIP-3668) is not followed: the request is a plain eth_call, never
 // viem's call action, so no gateway is asked, and the address shows without a name.
+// A name shows only when it is in its normalized form (ENSIP-15, viem/ens's normalize): the resolver
+// checks that the name resolves back, not its form, and a label with capitals, spaces or characters
+// normalization refuses can be the primary name of any address. Normalization doesn't rule out every
+// look-alike: the screens name the source, and a name is chosen by whoever controls the address.
 
 import { type Address, type Hex, decodeFunctionResult, encodeFunctionData, getAddress, parseAbi } from 'viem'
 import type { Ctx } from './chain'
@@ -49,7 +53,10 @@ async function lookUp(ctx: Pick<Ctx, 'client'>, resolver: Address, address: Addr
   }
   try {
     const [name] = decodeFunctionResult({ abi: REVERSE, functionName: 'reverse', data: out })
-    return name ? printable(name, 100) : null
+    if (!name) return null
+    // loaded on first use: its tables stay out of the main bundle
+    const { normalize } = await import('viem/ens')
+    return normalize(name) === name ? printable(name, 100) : null
   } catch {
     return null
   }

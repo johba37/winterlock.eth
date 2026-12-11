@@ -4,10 +4,10 @@
 // a map without the key, a delegatecall, calls nested too deep.
 
 import { readFileSync } from 'node:fs'
-import { type AbiFunction, type AbiParameter, type Hex, encodeFunctionData, getAddress, parseAbi, parseAbiItem, parseEther, toFunctionSelector } from 'viem'
+import { type AbiFunction, type AbiParameter, type Hex, encodeFunctionData, getAddress, hashTypedData, parseAbi, parseAbiItem, parseEther, toFunctionSelector } from 'viem'
 import { describe, expect, it } from 'vitest'
 import { enabledChains } from '../src/lib/chains'
-import { type Descriptor, type Reading, type Registry, type TypedData, MAX_DEPTH, encodeType, readCall, readTyped, registry, registryName, tidy } from '../src/lib/erc7730'
+import { type Descriptor, type Reading, type Registry, type TypedData, MAX_DEPTH, encodeType, readCall, readTyped, registry, registryName, tidy, typedNode } from '../src/lib/erc7730'
 import { randAddress } from './helpers'
 
 const SEPOLIA = 11155111
@@ -185,13 +185,13 @@ describe('the format', () => {
     expect(r0.lines.map((l) => l.label)).not.toContain('Kind')
     expect(line(r0, 'Amount')).toMatchObject({ over: 'All of it' })
     // an enum value the descriptor doesn't list says so
-    expect(line(read(readCall(reg, SEPOLIA, { from: SAFE, to: C, value: 0n, data: place(9) })), 'Kind')).toEqual({ kind: 'text', text: '9 (not in the descriptor’s list)' })
+    expect(line(read(readCall(reg, SEPOLIA, { from: SAFE, to: C, value: 0n, data: place(9) })), 'Kind')).toEqual({ kind: 'text', text: '9 (not in the description’s list)' })
   })
 
   it('refused: a value that must match and doesn’t, a path that isn’t there, a map without the key', () => {
     const must = synthetic({ [SIG.place]: { intent: 'Place', fields: [{ path: 'order.kind', visible: { mustMatch: [1] } }, { path: 'order.amount', label: 'Amount' }] } })
     expect(read(readCall(must, SEPOLIA, { from: SAFE, to: C, value: 0n, data: place(1) })).lines.map((l) => l.label)).toEqual(['Amount'])
-    expect(readCall(must, SEPOLIA, { from: SAFE, to: C, value: 0n, data: place(2) })).toEqual({ why: 'no-fit', detail: 'order.kind isn’t one the descriptor allows' })
+    expect(readCall(must, SEPOLIA, { from: SAFE, to: C, value: 0n, data: place(2) })).toEqual({ why: 'no-fit', detail: 'order.kind isn’t one the description allows' })
     const missing = synthetic({ [SIG.place]: { intent: 'Place', fields: [{ path: 'order.price', label: 'Price' }] } })
     expect(readCall(missing, SEPOLIA, { from: SAFE, to: C, value: 0n, data: place(1) })).toEqual({ why: 'no-fit', detail: 'no field price' })
     const maps = synthetic(
@@ -269,7 +269,7 @@ describe('the format', () => {
     expect(line(read(readCall(reg, SEPOLIA, { from: SAFE, to: C, value: 0n, data: elsewhere }, 0, () => 'deposit()')), 'Then')).toMatchObject({
       kind: 'raw-call',
       to: T1,
-      why: 'The bundled ERC-7730 registry doesn’t describe this contract. Its selector is named deposit() in the bundled list.',
+      why: 'The bundled ERC-7730 registry doesn’t describe this contract. Its selector fits deposit() in the bundled list (a guess).',
     })
     // C calling itself, over and over: read to MAX_DEPTH levels, then raw
     let data: Hex = inner
@@ -356,6 +356,15 @@ describe('a typed message', () => {
     const bad = permit()
     ;(bad.message as any).spender = 'not an address'
     expect(readTyped(reg, SEPOLIA, SAFE, bad)).toMatchObject({ why: 'no-fit' })
+  })
+
+  it('a bool that is neither true nor false: the reading refuses it, as the message’s hash does', () => {
+    const types = { Thing: [{ name: 'on', type: 'bool' }] }
+    expect(typedNode('Thing', { on: true }, types)).toBeDefined()
+    for (const v of ['true', 1, 'yes', null]) {
+      expect(() => typedNode('Thing', { on: v }, types)).toThrow()
+      expect(() => hashTypedData({ domain: { chainId: SEPOLIA }, types, primaryType: 'Thing', message: { on: v } } as never)).toThrow()
+    }
   })
 
   it('a domain separator the descriptor names must match', () => {

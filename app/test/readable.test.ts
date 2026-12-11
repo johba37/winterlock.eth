@@ -113,7 +113,8 @@ describe('ENS names', () => {
     expect(await ensName(sep(away), a)).toBeNull()
     expect(await ensName(sep(away), a)).toBeNull()
     expect(away.request).toHaveBeenCalledTimes(2)
-    // a name with hidden characters shows them as marks
-    expect(await ensName(sep(client(() => named('a‮b.eth'))), randAddress())).toBe('a·b.eth')
+    // a name not in its normalized form (ENSIP-15) shows no name: hidden characters, capitals, spaces
+    for (const n of ['a‮b.eth', 'Uniswap.eth', 'uniswap router.eth']) expect(await ensName(sep(client(() => named(n))), randAddress())).toBeNull()
+    expect(await ensName(sep(client(() => named('uniswap-router.eth'))), randAddress())).toBe('uniswap-router.eth')
   })
 })

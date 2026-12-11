@@ -194,8 +194,9 @@ signer signing something it didn't show or didn't compute itself".)
 - **Not covered:**
   - nothing here is proved;
   - whether a screen shows enough to judge a call: where the bundled ERC-7730 registry describes a contract on the
-    chain, the screens show its description (`app/src/lib/erc7730.ts`), but nothing checks that the contract does what
-    the description says; any other call shows its target, value and selector, with the selector's name where a
+    chain, the extension's screens show its description (`app/src/lib/erc7730.ts`; the board and the phone show
+    none), but nothing checks that the contract does what the description says; a call the app's own decoder leaves
+    raw and the registry doesn't describe shows its target, value and selector, with the selector's name where a
     bundled list or, once switched on, 4byte.directory has one (a guess, `app/src/lib/selectors.ts`);
   - what a dapp asks for, beyond the fields signed.
 

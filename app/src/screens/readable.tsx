@@ -12,6 +12,7 @@ import { useApp } from '../app'
 import { ctxFor, short } from '../lib/chain'
 import { ENS_RESOLVER, ensName } from '../lib/ens'
 import { type Line, type Reading, type Registry, type Result, type Shown, type TokenMeta, type TypedData, notReadWhy, readTyped, registry, registryName } from '../lib/erc7730'
+import { printable } from '../lib/dapp'
 import { tokenInfo } from '../lib/flows'
 import { type Part, addressesIn, addressesOfTx, parts, selectorOf, tokensIn } from '../lib/readable'
 import { type Guess, bundledSelectors, guesses, lookUpNames } from '../lib/selectors'
@@ -107,7 +108,7 @@ export function Readable(props: { chain: number; safe: Address; tx?: SafeTx; typ
       )}
       {readings && (
         <p class="muted small" data-testid="readable-source">
-          From the ERC-7730 registry that comes with this version of Winterlock: what the call is meant to do, in the words of its description. It doesn’t show that the contract does that.
+          From the ERC-7730 registry that comes with this version of Winterlock: what the call or message is meant to do, in the words of its description. It doesn’t show that the contract does that.
         </p>
       )}
       {named.length > 0 && (
@@ -120,7 +121,7 @@ export function Readable(props: { chain: number; safe: Address; tx?: SafeTx; typ
                 {ens && (
                   <>
                     {' '}
-                    <strong>{ens}</strong> (its ENS name)
+                    <strong>{ens}</strong> (its ENS name, chosen by whoever controls the address)
                   </>
                 )}
                 {r && (
@@ -193,7 +194,7 @@ function GuessView(props: { guesses: Guess[]; from: string }) {
             <code>{g.signature}</code>
           </Fragment>
         ))}
-        , from {props.from}. Another contract can give a different function the same selector: this names the function, not what it does.
+        , from {props.from}. A different function can have the same selector, and a function of this name can do anything: this is a guess at the function’s name, not what the contract does.
       </p>
       {props.guesses.length === 1 && props.guesses[0].args.length > 0 && (
         <dl class="kv">
@@ -266,19 +267,36 @@ function ShownView(props: { s: Shown; ctx: Ctx }) {
       return <>{s.text}</>
     case 'address': {
       const self = s.address.toLowerCase() === ctx.safe.toLowerCase()
-      const name = ctx.names[s.address.toLowerCase()] ?? registryName(ctx.reg, ctx.chain, s.address)
+      const ens = ctx.names[s.address.toLowerCase()]
+      const r = registryName(ctx.reg, ctx.chain, s.address)
       return (
         <>
           <code>{s.address}</code>
-          {self ? ' (this Safe)' : name ? <> ({name})</> : null}
+          {self ? (
+            ' (this Safe)'
+          ) : (
+            <>
+              {ens && <> (ENS: {ens})</>}
+              {r && <> (registry: {r})</>}
+            </>
+          )}
         </>
       )
     }
     case 'amount': {
+      // the chain's own currency: ETH on every chain the app has today; a chain with another currency needs its name here
       if (s.token === null) return <strong>{s.over ?? `${formatUnits(s.amount, 18)} ETH`}</strong>
       const known = s.token ? ctx.tokens[s.token.toLowerCase()] : null
-      const meta = s.meta ?? known
-      if (meta) return <strong>{s.over ? `${s.over} ${meta.symbol}` : `${formatUnits(s.amount, meta.decimals)} ${meta.symbol}`}</strong>
+      // a symbol from the description stays bare; one read from the token is the token's own claim, so the token is named beside it
+      if (s.meta) return <strong>{s.over ? `${s.over} ${s.meta.symbol}` : `${formatUnits(s.amount, s.meta.decimals)} ${s.meta.symbol}`}</strong>
+      if (known && s.token) {
+        const symbol = printable(known.symbol, 20)
+        return (
+          <span data-testid="readable-token-own">
+            <strong>{s.over ? `${s.over} ${symbol}` : `${formatUnits(s.amount, known.decimals)} ${symbol}`}</strong> (token <code>{short(s.token)}</code>, the token’s own symbol)
+          </span>
+        )
+      }
       if (s.token && known === undefined)
         return (
           <span class="muted">
@@ -298,7 +316,7 @@ function ShownView(props: { s: Shown; ctx: Ctx }) {
       if (!meta && known === undefined) return <code>{s.token}</code>
       return meta ? (
         <>
-          {meta.symbol} <code>{short(s.token)}</code>
+          {s.meta ? meta.symbol : printable(meta.symbol, 20)} <code>{short(s.token)}</code>
         </>
       ) : (
         <>
