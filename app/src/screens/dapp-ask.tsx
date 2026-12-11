@@ -19,6 +19,7 @@ import { refusePaymentToOwner } from '../lib/flows'
 import { type Call, decode, safeTx } from '../lib/safe'
 import { isSoloSafe, soloSafe } from '../lib/solo'
 import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
+import { MessageButtons, MessageNotes } from './message-guards'
 import { Describe, useTokens } from './safe'
 
 /** The requests waiting for the member, kept current. */
@@ -159,6 +160,7 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const act = useAction()
 
   async function sign() {
+    if (w.check?.refused) return
     const sig = await act.run(async (step) => {
       await begin(a)
       return adminSignMessage(app.env, dev, site.chain, site.safe, w.hash, `${a.origin} ${w.method}`, step)
@@ -196,23 +198,15 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           <pre class="message">{w.view.typed.message}</pre>
         </div>
       )}
-      <p class="muted small">
-        The {a.via ? 'dapp' : 'site'} gets your Safe’s signature (EIP-1271): anyone it shows it to takes this message as signed by the Safe. This browser’s key signs it; your Safe checks the
-        signature before the {a.via ? 'dapp' : 'site'} gets it.
-      </p>
-      <ErrorLine error={act.error} />
-      {act.busy ? (
-        <Progress step={act.step} started={act.started} />
-      ) : (
-        <div class="actions row">
-          <button type="button" data-testid="dapp-sign" onClick={sign}>
-            Sign
-          </button>
-          <button type="button" class="secondary" data-testid="dapp-reject" onClick={() => reject(a)}>
-            Reject
-          </button>
-        </div>
+      <MessageNotes a={a} />
+      {!w.check?.refused && (
+        <p class="muted small">
+          The {a.via ? 'dapp' : 'site'} gets your Safe’s signature (EIP-1271): anyone it shows it to takes this message as signed by the Safe. This browser’s key signs it; your Safe checks the
+          signature before the {a.via ? 'dapp' : 'site'} gets it.
+        </p>
       )}
+      <ErrorLine error={act.error} />
+      {act.busy ? <Progress step={act.step} started={act.started} /> : <MessageButtons a={a} onSign={sign} />}
     </Panel>
   )
 }
