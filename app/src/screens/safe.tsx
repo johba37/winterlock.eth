@@ -15,9 +15,10 @@ import { isSoloSafe } from '../lib/solo'
 import type { Hex } from '../lib/db'
 import { type Collected, type QueueItem, collect, parseAddress, type Rejected, queue, refusePaymentToOwner, safeTxHash, tokenInfo } from '../lib/flows'
 import { type Away, queuesFor, transaction } from '../lib/queues'
-import { type Decoded, ERC20_ABI, MAX_UINT256, decode, formatUnits, fromService, parseSignature, parseUnits, safeTx, signatureDevice, tokensOf } from '../lib/safe'
+import { type Decoded, ERC20_ABI, decode, formatUnits, fromService, parseSignature, parseUnits, safeTx, signatureDevice, tokensOf } from '../lib/safe'
 import type { ServiceTx } from '../lib/service'
 import { Addr, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
+import { ApprovalLine } from './approvals'
 import { OwnerChangeChecks } from './owners'
 import { OwnerAddress } from './setup'
 
@@ -67,21 +68,8 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
         transaction before it signs.
       </p>
     )
-  if (d.kind === 'allowance') {
-    const t = props.tokens[d.token.toLowerCase()]
-    const amount = d.amount === MAX_UINT256 ? 'any amount' : t ? `${formatUnits(d.amount, t.decimals)} ${t.symbol}` : `${d.amount} units`
-    return (
-      <p data-testid="tx-summary">
-        Allow <code>{d.spender}</code> to take <strong>{amount}</strong> of {t ? t.symbol : <>token <code>{d.token}</code></>} from the Safe
-        {t && (
-          <span class="muted small">
-            {' '}
-            (token <code>{d.token}</code>)
-          </span>
-        )}
-      </p>
-    )
-  }
+  if (d.kind === 'allowance') return <ApprovalLine approval={{ kind: 'erc20', how: 'approve', token: d.token, spender: d.spender, amount: d.amount }} tokens={props.tokens} />
+  if (d.kind === 'approval') return <ApprovalLine approval={d.approval} tokens={props.tokens} />
   if (d.kind === 'batch')
     return (
       <div data-testid="tx-summary">

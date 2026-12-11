@@ -16,9 +16,10 @@ import { type Ask, DAPP_CHAIN, type Site, asks, begin, connectSite, disconnect, 
 import type { AdminDeviceRecord } from '../lib/db'
 import { ext } from '../lib/extension'
 import { refusePaymentToOwner } from '../lib/flows'
-import { type Call, decode, safeTx } from '../lib/safe'
+import { type Call, decode, safeTx, tokensOf } from '../lib/safe'
 import { isSoloSafe, soloSafe } from '../lib/solo'
 import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
+import { ApprovalEdit, PermitView } from './approvals'
 import { Describe, useTokens } from './safe'
 
 /** The requests waiting for the member, kept current. */
@@ -183,6 +184,7 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       )}
       {w.view.typed && (
         <div data-testid="dapp-message">
+          {w.view.typed.permit && <PermitView permit={w.view.typed.permit} chain={site.chain} safe={site.safe} />}
           <p class="small">
             Typed data (EIP-712), <strong>{w.view.typed.primaryType}</strong>
           </p>
@@ -221,7 +223,9 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const app = useApp()
   const { a, dev } = props
   const site = a.site as Site
-  const call = (a.want as { kind: 'tx'; call: Call }).call
+  const asked = (a.want as { kind: 'tx'; call: Call }).call
+  // the dapp's call, or the same with the amount the member chose (screens/approvals.tsx)
+  const [call, setCall] = useState<Call>(asked)
   const owner = getAddress(dev.owner)
   const wallet = isSoloSafe(site.safe, owner)
   const [av, setAv] = useState<AdminSafeView | null>(null)
@@ -234,9 +238,16 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const decoding = decode(safeTx({ ...call, nonce: 0n }), site.safe)
 
   useEffect(() => {
-    if (decoding.decoded.kind === 'erc20' || decoding.decoded.kind === 'allowance') want(decoding.decoded.token)
+    for (const t of tokensOf(decoding.decoded)) want(t)
     prepare()
-  }, [])
+  }, [call])
+
+  /** A new amount: the quote for the earlier call goes, and the relayer quotes this one. */
+  function edit(c: Call) {
+    setQuoted(null)
+    setFails(null)
+    setCall(c)
+  }
 
   async function prepare() {
     await act.run(async (step) => {
@@ -312,6 +323,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         <code>{site.safe}</code> on {chainById(site.chain).name}
       </p>
       <Describe d={decoding.decoded} tokens={tokens} safe={site.safe} />
+      {!sent && <ApprovalEdit call={call} original={asked} tokens={tokens} disabled={act.busy} onEdit={edit} />}
       {decoding.warnings.map((w) => (
         <p key={w} class="error small">
           {w}
