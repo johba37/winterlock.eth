@@ -4,7 +4,7 @@
 import { readFileSync } from 'node:fs'
 import { getAddress, toHex } from 'viem'
 import { describe, expect, it } from 'vitest'
-import { adminSignPayload, parseError, parseIdentity, parseSized, parseStatus, setupPayload } from '../src/board/client'
+import { abandonPayload, adminSignPayload, finishPayload, newWordsPayload, parseError, parseIdentity, parseSized, parseStatus, setupPayload } from '../src/board/client'
 import { Deframer, crc16, crc32, encode } from '../src/board/frame'
 import { hexBytes } from './helpers'
 
@@ -68,6 +68,7 @@ describe('board frames (the Python client’s vectors)', () => {
       storageSize: ps.storage_size,
       statelessSignatures: ps.stateless_signatures,
       adopted: ps.adopted ? { owner: getAddress(`0x${ps.adopted_owner}`), number: ps.adopted_number } : null,
+      moving: ps.moving ? { number: ps.moving_number, key: `0x${ps.moving_key}`, reset: ps.moving_reset } : null,
     })
     expect(s.adopted).not.toBeNull()
     const id = parseIdentity(b(a.identity.payload))
@@ -75,6 +76,27 @@ describe('board frames (the Python client’s vectors)', () => {
     expect(parseError(b(a.error.payload))).toEqual({ code: a.error.code, text: a.error.text })
     for (const k of ['adminInfo', 'adminSigned']) expect(h(parseSized(b(a[k].payload))), k).toBe(a[k].cbor)
     expect(() => parseSized(Uint8Array.of(0, 3, 1, 2))).toThrow()
+  })
+
+  it('the move to new words (level 6): its requests and STATUS as the Python client has them', () => {
+    const m = v.move
+    const made: Record<string, (a: any) => Uint8Array> = {
+      adminNewWords: (a) => newWordsPayload(b(a.cbor), b(a.appRandom)),
+      adminFinish: (a) => finishPayload(a.number, `0x${a.key}`),
+      adminAbandon: (a) => abandonPayload(a.number),
+    }
+    expect(m.requests.map((r: any) => r.name).sort()).toEqual(Object.keys(made).sort())
+    for (const r of m.requests) {
+      const payload = made[r.name](r.args)
+      expect(h(payload), r.name).toBe(r.payload)
+      expect(h(encode(r.type, r.id, payload)), r.name).toBe(r.frame)
+    }
+    const s = parseStatus(b(m.status.payload))
+    const ps = m.status.parsed
+    expect([s.protocol, s.moving]).toEqual([6, { number: ps.moving_number, key: `0x${ps.moving_key}`, reset: ps.moving_reset }])
+    expect(s.adopted).toEqual({ owner: getAddress(`0x${ps.adopted_owner}`), number: ps.adopted_number })
+    // zeros and the flag clear: nothing pending
+    expect(parseStatus(b(m.statusNone.payload)).moving).toBeNull()
   })
 
   it('finds the frames in a noisy stream, in pieces, as the Python reader does', () => {

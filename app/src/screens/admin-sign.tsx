@@ -7,7 +7,7 @@ import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { getAddress, hexToBytes } from 'viem'
 import { useApp } from '../app'
-import { SLOT_EXPECT_LEVEL, numberUsed } from '../board/client'
+import { MOVE_LEVEL, SLOT_EXPECT_LEVEL, numberUsed } from '../board/client'
 import { link } from '../board/link'
 import { memberSession } from '../core/client'
 import { type AnswerCall, type AnswerRead, AnswerReader, answers, boardAnswer, earlierOps, opWords, readAnswer, requestCbor, requestText } from '../lib/admin'
@@ -198,10 +198,23 @@ export function SignOperation(props: SignOperationProps) {
         if (st.protocol < SLOT_EXPECT_LEVEL)
           throw new Error(`This board runs firmware ${st.version}, which can’t sign the slot operations this version asks for. Update it to firmware 0.4.0 or later at winterlock.eth.limo/board/, then connect it again.`)
       }
+      // a move to new words the board makes itself (level 6): the request and the app's randomness;
+      // the member writes the new words down and checks them on the board before it signs. A board
+      // already moving under this number signs the same move again, with no new words
+      if (op.op.kind === 'new-words') {
+        const st = await link.need().status()
+        if (st.protocol < MOVE_LEVEL)
+          throw new Error(`This board runs firmware ${st.version}, which can’t make new words for your admin key. Update it to firmware 0.5.0 or later at winterlock.eth.limo/board/, then connect it again.`)
+        if (st.moving && st.moving.number !== op.number)
+          throw new Error(`This board is moving your admin key to new words under number ${st.moving.number}: finish or abandon that move first. Start “Move your admin key” again.`)
+      }
       // the board's refusals come as it says them (BoardError)
       let cbor: Uint8Array
       try {
-        cbor = await link.need().adminSign(await requestCbor(op.request), { signal })
+        cbor =
+          op.op.kind === 'new-words'
+            ? await link.need().adminNewWords(await requestCbor(op.request), crypto.getRandomValues(new Uint8Array(32)), { signal })
+            : await link.need().adminSign(await requestCbor(op.request), { signal })
       } catch (e) {
         if (numberUsed(e)) return toEarlier(earlierOps(op))
         throw e

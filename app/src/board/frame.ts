@@ -30,6 +30,10 @@ export const T = {
   ADMIN_SIGN: 0x0a,
   // since level 4: an update of another owner's admin key to the board's own, signed as the new key
   ADMIN_NEW_KEY: 0x0b,
+  // since level 6: the move to new words the board makes itself, then its finish or abandonment
+  ADMIN_NEW_WORDS: 0x0c,
+  ADMIN_FINISH: 0x0d,
+  ADMIN_ABANDON: 0x0e,
   // test builds only (the firmware's test-hooks feature)
   TEST_BUTTONS: 0x70,
   TEST_SCREEN: 0x71,
@@ -220,6 +224,11 @@ export class Writer {
   }
   u16(v: number) {
     this.parts.push((v >> 8) & 0xff, v & 0xff)
+    return this
+  }
+  u32(v: number) {
+    if (!Number.isInteger(v) || v < 0 || v > 0xffffffff) throw new Error('a u32 is 0 to 2^32 - 1')
+    this.parts.push((v >>> 24) & 0xff, (v >>> 16) & 0xff, (v >>> 8) & 0xff, v & 0xff)
     return this
   }
   u64(v: bigint | number) {

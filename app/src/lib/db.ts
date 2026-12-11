@@ -120,6 +120,10 @@ export interface OpRecord {
   /** an update the move kept: where the admin key was when the move started (the device record
    * names the new one once the move is answered) */
   from?: 'browser' | 'board' | 'phone'
+  /** an update the move kept whose new key the admin device that held the admin key made itself:
+   * new words on the phone, or on the board (which then waits for the app to finish or abandon the
+   * move, ADMIN_FINISH or ADMIN_ABANDON) */
+  ownWords?: true
   /** an update to a key held elsewhere, unanswered: the new key's half (its answer's CBOR, hex), kept
    * before the current admin device signs, so that a reload goes on with the move from there.
    * Dropped once the number is answered. */
