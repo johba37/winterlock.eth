@@ -45,6 +45,8 @@ open Keylog
 -- the phone's admin log
 #print axioms phone_safe
 #print axioms File.reads
+#print axioms File.marked_has_log
+#print axioms File.deleted
 #print axioms File.exact
 #print axioms File.truncated
 #print axioms File.removed

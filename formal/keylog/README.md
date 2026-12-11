@@ -90,8 +90,9 @@ the whole new text, every record it read and then the new ones, in `signed.log.n
 `signed.log` and syncs the folder; only then is the answer shown. The text is a line per record, then an end line
 with the number of records and a hash of the record lines. A record's line ends with a check, a hash of the rest of
 the line, and reads only if it is exactly the line of the record it gives. Any line that doesn't read, an end line
-that doesn't match, or a text that doesn't end with a newline means damaged: the phone signs nothing. A missing file
-is the empty log. The model takes the rename as atomic and a sync that returned as durable, and lets a cut leave
+that doesn't match, or a text that doesn't end with a newline means damaged: the phone signs nothing. Before its
+first signature the phone writes the empty log and then a marker; a missing file is the empty log only without the
+marker. The model takes the rename as atomic and a sync that returned as durable, and lets a cut leave
 anything in the temporary file. It has the format's properties as assumptions (`Format`): a line reads only as its
 record; no line holds a newline; every check has one length and is the last field, so no line is a strict prefix of
 another; a record's line can't start an end line, which holds the count. A small format (`ex`) shows they hold
@@ -103,6 +104,8 @@ together.
 - `File.removed`: a log with one record's line taken out reads as damaged.
 - `File.flip`: a log with one changed byte reads as damaged, or two different line bodies have the same check
   (in the app, a keccak-256 collision).
+- `File.marked_has_log`, `File.deleted`: without a fault the marker is there only with a log, so a missing log never
+  reads as damaged; a log deleted once the marker is there reads as damaged. Deleting both reads as the empty log.
 
 **Admin operation numbers** (`Keylog/Admin.lean`). `formal/owner` assumes the admin key signs at most one operation
 per number. Here a name is an owner and an operation's number (each owner counts its own), and a value the operation.
@@ -184,8 +187,8 @@ is gone, so the run became the carried records (`carried_one`, which was `answer
   damaged log) forgets what it signed, and could sign another operation under a number it signed before.
 - **Rollback.** Storage only grows: nothing removes a record except erasing the board or deleting the app's data,
   which also removes the salts the keys come from. The phone's log is the exception: it holds no secrets, so
-  clearing its data, or an older whole `signed.log` put back, leaves the words able to sign; the older file reads
-  as written.
+  clearing its data (log and marker), or an older whole `signed.log` put back, leaves the words able to sign; the
+  older file reads as written.
 - **The phone's storage.** That a rename is atomic and that a sync that returned is durable, on a phone's file system
   and flash, is assumed, not tested.
 

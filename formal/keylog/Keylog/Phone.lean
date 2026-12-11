@@ -27,6 +27,8 @@ Two questions, two parts:
   - `File.exact`: a file reads only if it is exactly the text of what it reads.
   - `File.truncated`, `File.removed`: a log cut short anywhere, or with one record's line taken out, reads as damaged.
   - `File.flip`: one changed byte in a log reads as damaged, or two different line bodies have the same check.
+  - `File.marked_has_log`, `File.deleted`: the phone writes a marker once the log exists (the empty log first). So
+    without a fault a missing log never reads as damaged, and a log deleted once the marker is there does.
 -/
 
 namespace Keylog
@@ -91,15 +93,17 @@ def split (t : List Nat) : Option (List Nat × List Nat) :=
 def read (t : List Nat) : Option (List R) :=
   (split F t).bind fun be => (go F [] be.1).bind fun L => if be.2 = F.endl be.1 L.length then some L else none
 
-/-- A missing file is the empty log (never written, or the app's data cleared). -/
-def readLog : Option (List Nat) → Option (List R)
-  | none => some []
-  | some t => read F t
+/-- Reading the log, with the marker: a missing file is the empty log (never written, or the app's data cleared)
+unless the marker is there, which the phone writes once a log exists. -/
+def readLog : Option (List Nat) → Bool → Option (List R)
+  | some t, _ => read F t
+  | none, m => if m then none else some []
 
-/-- The files: the log (`none`: missing), and the temporary file the next log is written to. -/
+/-- The files: the log (`none`: missing), the temporary file the next log is written to, and the marker. -/
 structure St (R : Type) where
   log : Option (List Nat)
   temp : List Nat
+  mark : Bool
   /-- records whose answers were shown -/
   shown : List R
   /-- records written whole whose answers weren't shown -/
@@ -108,13 +112,15 @@ structure St (R : Type) where
 /-- A write reads the log; if it reads, it writes the records it read and the new ones. -/
 inductive Step : St R → St R → Prop
   /-- cut before the rename: the temporary file holds anything -/
-  | cut (s : St R) (t : List Nat) : Step s ⟨s.log, t, s.shown, s.unshown⟩
+  | cut (s : St R) (t : List Nat) : Step s ⟨s.log, t, s.mark, s.shown, s.unshown⟩
   /-- renamed, but cut, or failed, before the answer was shown -/
-  | renamed (s : St R) (rs new : List R) (h : readLog F s.log = some rs) :
-      Step s ⟨some (text F (rs ++ new)), [], s.shown, s.unshown ++ new⟩
+  | renamed (s : St R) (rs new : List R) (h : readLog F s.log s.mark = some rs) :
+      Step s ⟨some (text F (rs ++ new)), [], s.mark, s.shown, s.unshown ++ new⟩
   /-- the write returned and the answer was shown -/
-  | done (s : St R) (rs new : List R) (h : readLog F s.log = some rs) :
-      Step s ⟨some (text F (rs ++ new)), [], s.shown ++ new, s.unshown⟩
+  | done (s : St R) (rs new : List R) (h : readLog F s.log s.mark = some rs) :
+      Step s ⟨some (text F (rs ++ new)), [], s.mark, s.shown ++ new, s.unshown⟩
+  /-- the marker is written, once the log exists (the empty log is written first) -/
+  | marked (s : St R) (h : s.log ≠ none) : Step s ⟨s.log, s.temp, true, s.shown, s.unshown⟩
 
 inductive Reach (s0 : St R) : St R → Prop
   | refl : Reach s0 s0
@@ -312,15 +318,21 @@ theorem uniq (A A' : List R) (e e' s : List Nat) (he : F.nl ∉ e) (he' : F.nl �
 
 /-- The log always reads. What it reads holds every record whose answer was shown, and only records of the first
 log or ones a write wrote whole. -/
-theorem reads {s0 s : St R} {L0 : List R} (h0 : readLog F s0.log = some L0) (hs : s0.shown = [])
-    (hr : Reach F s0 s) :
-    ∃ L, readLog F s.log = some L ∧ (∀ r ∈ s.shown, r ∈ L) ∧ ∀ r ∈ L, r ∈ L0 ∨ r ∈ s.shown ∨ r ∈ s.unshown := by
+theorem reads {s0 s : St R} {L0 : List R} (h0 : readLog F s0.log s0.mark = some L0)
+    (hs : s0.shown = []) (hr : Reach F s0 s) :
+    ∃ L, readLog F s.log s.mark = some L ∧ (∀ r ∈ s.shown, r ∈ L) ∧
+      ∀ r ∈ L, r ∈ L0 ∨ r ∈ s.shown ∨ r ∈ s.unshown := by
   induction hr with
   | refl => exact ⟨L0, h0, by simp [hs], fun r hr => Or.inl hr⟩
-  | step _ st ih =>
+  | @step s1 _ _ st ih =>
     obtain ⟨L, hL, hsh, hin⟩ := ih
     cases st with
     | cut t => exact ⟨L, hL, hsh, hin⟩
+    | marked h =>
+      refine ⟨L, ?_, hsh, hin⟩
+      cases hl : s1.log with
+      | none => exact absurd hl h
+      | some t => rw [hl] at hL; exact hL
     | renamed rs new h =>
       rw [hL] at h; cases h
       refine ⟨L ++ new, read_text _, fun r hr => List.mem_append_left _ (hsh r hr), fun r hr => ?_⟩
@@ -343,7 +355,22 @@ theorem reads {s0 s : St R} {L0 : List R} (h0 : readLog F s0.log = some L0) (hs 
           · exact Or.inr (Or.inr h)
         · exact Or.inr (Or.inl (List.mem_append_right _ hr))
 
+/-- The marker is there only once the log is: without a fault, a missing log never reads as damaged. -/
+theorem marked_has_log {s0 s : St R} (h0 : s0.mark = true → s0.log ≠ none) (hr : Reach F s0 s) :
+    s.mark = true → s.log ≠ none := by
+  induction hr with
+  | refl => exact h0
+  | step _ st ih =>
+    cases st with
+    | cut t => exact ih
+    | marked h => exact fun _ => h
+    | renamed rs new h => intro _ h'; cases h'
+    | done rs new h => intro _ h'; cases h'
+
 /-! ## Damage -/
+
+/-- A log deleted once the marker is there reads as damaged. -/
+theorem deleted : readLog F none true = none := rfl
 
 /-- A log cut short anywhere, to nothing too, reads as damaged. -/
 theorem truncated (L : List R) (t s : List Nat) (hs : s ≠ []) (h : t ++ s = text F L) : read F t = none := by
