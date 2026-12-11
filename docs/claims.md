@@ -156,8 +156,12 @@ signers' key logs prevent it. (`SECURITY.md`: "a one-time key signing twice for 
   and `OneTime.two_per_nonce` (in a run model of one tree with writes that fail and leave any records, and restarts:
   every key signs at most one digest, and of any three signatures at one nonce two are of one digest). This is about
   one tree, and the nonce and digest a request states. The store, the lock and the order of record and signature
-  around the machine stay with `app_safe`, a model with its own statement of this rule; that the two rules are the
-  same is by reading, not proved.
+  around the machine stay with `app_safe`, which holds for any key and hash a request names, however the key was
+  picked. `KeylogRule.pickSlot_eq` (formal/device) proves that formal/keylog's rule for picking a key (`pickSlot`, the
+  rule `Built.oneHash` is about) answers what this machine answers over the same log. `KeylogRule.extension` adds
+  that the machine's answers are ones `app_safe`'s steps allow: a record it names is for a key the log holds nothing
+  for, and a key it signs with holds that hash in the log. That the extension's code makes those steps, and that the
+  record it writes is the one the rule names, is by reading and tests.
 - **Tested:**
   - `app/test/keylog.test.ts`;
   - `signer/tests/test_keylog.py`.
@@ -276,6 +280,16 @@ that owner state as what it was planned on, only once the member confirms it.
     that the board and the phone compute the digest from the request's owner, number and operation (`device_ask` in
     `core/src/admin.rs`), and that each runs its loop as the model does, is tested, not proved. `board_admin` states
     the same of formal/keylog's model of the board; no proof links the two models;
+  - joined to the owner's model, in `formal/device` (`Device/AdminChains.lean`). `AdminChains.agree` has three
+    hypotheses about a set of keys: every admin signature a verifier accepts for one of them was given by the key's
+    holder, the holders move the admin key only to keys of the set, and they give at most one operation per key and
+    number. Under them, two runs of one owner on two chains, from one first admin key of the set (or from any two
+    states with the same keys and an admin key of the set), hold the same admin key and slots at the same counter.
+    `AdminChains.devices_agree`: for devices running these rules, each from a device just set up, the third
+    hypothesis follows from `Device.safe` when each key's signatures leave one device. The other two, and one device
+    a key, are hypotheses, not proved. Both theorems are about the owner's model. A browser's admin key is not one
+    of the devices: for an owner whose first admin key a browser holds or held, `devices_agree` covers only what
+    follows a number at which two chains hold the same keys with a device's key as the admin key;
   - in `formal/keylog/Keylog/Phone.lean`, of the phone's log file: `File.reads` (with the rename taken as atomic and
     a returned sync as durable, the phone's start finds every line whose answer it showed, and only lines written
     whole); `File.exact`, `File.truncated`, `File.removed` and `File.flip` (a log file reads only if it is exactly

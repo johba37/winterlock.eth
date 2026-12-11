@@ -8,9 +8,16 @@ Lean library pins the same mathlib as `../wots-evm`. -/
 
 package «device»
 
+/-- The key log's model, to prove its rule is the one-time machine's (`Device/KeylogRule.lean`). Core Lean only. -/
+require keylog from "../keylog"
+
+/-- The owner contract's model, to prove that devices keeping the admin rules keep every chain on the same keys
+(`Device/AdminChains.lean`). Core Lean only. -/
+require owner from "../owner"
+
 require aeneas from git
   "https://github.com/AeneasVerif/aeneas" @ "5a392f4b80a4d0d05abc240eb2a7fa70622a9a35" / "backends/lean"
 
 @[default_target]
 lean_lib «Device» where
-  roots := #[`Device.Types, `Device.Funs, `Device.Spec, `Device.Code, `Device.Run, `Device.OneTime, `Device.Stateless, `Device.CodeTx]
+  roots := #[`Device.Types, `Device.Funs, `Device.Spec, `Device.Code, `Device.Run, `Device.OneTime, `Device.Stateless, `Device.CodeTx, `Device.KeylogRule, `Device.AdminChains]
