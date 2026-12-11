@@ -26,6 +26,17 @@ to its bytes.
   (`ur:winterlock-admin-signature`, fountain-coded parts of 200 bytes). It holds the operation with
   any key filled in, the admin key and its 4,660-byte leanSphincs-f signature. It also holds the
   new key's signature when this phone made the new words.
+- **One operation per number.** The phone keeps a list of what it signed, as the board keeps its
+  log: under each key, owner and number one operation (`SignedLog`, and `log_clash` in
+  `rust/src/lib.rs`). A request under a number its key signed another operation for, for that
+  owner, is refused before it is shown to sign: the phone says what it signed there and shows that
+  answer again, and the computer hands it in. The same request again is signed again. Each answer
+  goes in the list, and the storage has it (the file synced, and its folder when the file is new),
+  before the answer is shown. "What this phone signed" lists the session key's operations, newest
+  first, and shows any answer again: an update to new words too, which can't be signed again once
+  the new words are forgotten. The list holds requests and answers: public keys, owners,
+  operations and signatures, nothing secret. Clearing the app's data, installing it again, or a
+  second phone with the same words starts with an empty list, as a second board does.
   - Updating to new words made here: both keys sign.
   - Updating to a key held elsewhere: this phone gives its half only, and says so.
   - Becoming the admin key (an update as the new key, issue #13): another owner's admin key
@@ -36,11 +47,12 @@ to its bytes.
     already are the admin key of.
 
 An owner whose admin key became these words' key isn't the one the words made at first. The phone
-keeps nothing, so it can't remember that owner: it signs its later requests as any other, shows
+doesn't keep which owners that happened for: it signs their later requests as any other, shows
 the owner in full with "not the owner these words made at first", and asks to compare the first and
 last 8 characters with what was written next to the words when it became the admin key.
 
-The app keeps nothing. It writes no files and has no backup. Screenshots are blocked, and the
+The app never keeps the words. The one file it writes is its list of what it signed, in its own
+storage, and it has no backup (`allowBackup` is off). Screenshots are blocked, and the
 recent-apps screen shows no picture. Leaving the app, "Forget the words", or the end of an update
 to new words ends the process, and with it everything it held. A key's seed is zeroed when the key
 is dropped.
@@ -111,5 +123,6 @@ $ANDROID_HOME/build-tools/35.0.0/apksigner verify --print-certs winterlock-admin
 `./sign-release.sh` builds the release APK and signs it (v1, v2 and v3 schemes, for Android 6
 and later). The key and its password are files outside the repository
 (`WINTERLOCK_ANDROID_KEYSTORE`, `WINTERLOCK_ANDROID_PASS_FILE`); `apksigner` reads the password
-from its file. The app keeps nothing, so if the key were ever replaced, installing a build signed
-with the new one would mean uninstalling the old app first, and nothing would be lost.
+from its file. If the key were ever replaced, installing a build signed with the new one would
+mean uninstalling the old app first, which empties its list of what it signed: the phone then
+signs as a new one would.

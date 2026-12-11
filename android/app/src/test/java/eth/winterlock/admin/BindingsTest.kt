@@ -10,9 +10,13 @@ import eth.winterlock.admin.core.seedOfWords
 import eth.winterlock.admin.core.wordMatches
 import eth.winterlock.admin.core.wordsOfSeed
 import eth.winterlock.admin.core.wordsStarting
+import eth.winterlock.admin.core.logLine
+import eth.winterlock.admin.core.loggedAnswer
 import java.io.File
+import java.nio.file.Files
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -31,6 +35,44 @@ class BindingsTest {
         assertArrayEquals(ByteArray(16), seedOfSeedQr("0000".repeat(11) + "0003"))
         val e = runCatching { seedOfWords("abandon abandon") }.exceptionOrNull()
         assertTrue(e is AdminException.Words && e.message!!.contains("12 words"))
+    }
+
+    @Test
+    fun theLogKeepsOneOperationPerNumberInItsFile() {
+        val admin = AdminKey.fromSeed(ByteArray(16) { 1 })
+        val file = File(Files.createTempDirectory("signed-log").toFile(), "signed.log")
+        var synced = 0
+        val log = SignedLog(file) { synced++ }
+        val req = readRequest(fixture("request-set-slot.txt"))
+        assertNull(admin.logClash(log.read(), req))
+        val signed = admin.sign(req, null)
+        log.write(admin.logRecords(req, signed))
+        // the new file's folder synced once
+        assertEquals(1, synced)
+        val logged = log.read()
+        assertEquals(1, logged.size)
+        assertTrue(admin.signed(logged[0]))
+        assertEquals(4uL, logged[0].number)
+        assertEquals("slot 2 gets device key 0x42424242…42424242", loggedWhat(logged[0]))
+        assertArrayEquals(signed.bytes(), loggedAnswer(logged[0]).bytes())
+        // the same request again: no clash, nothing new written
+        assertNull(admin.logClash(log.read(), req))
+        log.write(admin.logRecords(req, admin.sign(req, null)))
+        assertEquals(1, log.read().size)
+        assertEquals(1, synced)
+        // another operation under that number: refused, naming the logged one
+        val other = logged[0].copy(digest = "0x" + "00".repeat(32))
+        // (the generated record's byte arrays compare by reference: its fields, then)
+        assertEquals(other.digest, admin.logClash(listOf(other), req)?.digest)
+        // another key's log doesn't refuse it
+        val k2 = AdminKey.fromSeed(ByteArray(16) { 2 })
+        assertNull(k2.logClash(listOf(other), req))
+        // a cut append leaves part of a line: the next record starts a line of its own, and reads
+        file.appendText(logLine(logged[0]).take(90))
+        assertEquals(1, log.read().size)
+        log.write(k2.logRecords(req, k2.sign(req, null)))
+        assertEquals(listOf(true, false), log.read().map { admin.signed(it) })
+        signed.close()
     }
 
     @Test

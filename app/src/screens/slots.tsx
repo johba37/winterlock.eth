@@ -8,7 +8,7 @@ import { getAddress } from 'viem'
 import { useApp } from '../app'
 import type { AnswerCall } from '../lib/admin'
 import { requestText } from '../lib/admin'
-import { type ApplyState, Stopped, applyOn, handInUnsent, keepEarlier, ownerNow } from '../lib/admin-apply'
+import { type ApplyState, type Other, Stopped, applyOn, handInUnsent, keepEarlier, ownerNow } from '../lib/admin-apply'
 import { type SlotView, ownerSlots, planEmpty } from '../lib/admin-chain'
 import { type ChainConfig, enabledChains } from '../lib/chains'
 import { type AdminDeviceRecord, type KeyRef, type OpRecord, ops, putOp } from '../lib/db'
@@ -122,9 +122,9 @@ export function EmptySlot(props: { slot: number }) {
 
   /** The board signed again an operation this browser asked for before under this number: kept,
    * handed in, then this one is planned again. */
-  async function earlier(rec: OpRecord, step: (what: string) => void) {
+  async function earlier(rec: OpRecord, step: (what: string) => void, how: Other) {
     step('Handing the earlier operation to the relayer')
-    await keepEarlier(env, dev.firstAdmin, rec)
+    await keepEarlier(env, dev.firstAdmin, rec, how)
     start()
   }
 
@@ -185,6 +185,7 @@ export function EmptySlot(props: { slot: number }) {
             owner={dev.owner}
             op={op}
             signer={signer!}
+            firstAdmin={dev.firstAdmin}
             adminDevice={dev.adminDevice}
             adminSeed={dev.adminSeed}
             title={`Operation ${op.number}: slot ${props.slot} is emptied`}

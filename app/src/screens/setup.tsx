@@ -733,6 +733,7 @@ export function PairDevice() {
           owner={p.owner!}
           op={op}
           signer={p.signer!}
+          firstAdmin={p.firstAdmin!}
           adminDevice={p.adminDevice}
           adminSeed={p.adminSeed}
           title={`Operation ${op.number}: slot ${p.slot} holds this browser’s key`}
@@ -747,9 +748,9 @@ export function PairDevice() {
           codeFor="this browser’s key"
           boardCheck={`Check on the board: operation ${op.number}, slot ${p.slot}, and the check code below. Then hold both buttons`}
           onSigned={finish}
-          onEarlier={async (rec, step) => {
+          onEarlier={async (rec, step, how) => {
             step('Handing the earlier operation to the relayer')
-            await keepEarlier(env, p!.firstAdmin!, rec)
+            await keepEarlier(env, p!.firstAdmin!, rec, how)
             start()
           }}
         />

@@ -20,6 +20,19 @@ export function phone(seed: string, what: 'setup' | 'sign', input = ''): string[
   return execFileSync(PHONE, [what], { env: { PATH: process.env.PATH, ADMIN_SEED: seed }, input }).toString().trim().split('\n')
 }
 
+/** The phone with `seed`, keeping its log in the file `log` (PHONE_LOG): `sign` reads a request and
+ * gives the answer's parts, or `refused` with what it signed under that number before; `again n`
+ * shows the answer it gave under number n again. */
+export function phoneWithLog(seed: string, log: string, args: string[], input = ''): { parts: string[] } | { refused: string } {
+  try {
+    return { parts: execFileSync(PHONE, args, { env: { PATH: process.env.PATH, ADMIN_SEED: seed, PHONE_LOG: log }, input, stdio: ['pipe', 'pipe', 'pipe'] }).toString().trim().split('\n') }
+  } catch (e) {
+    const x = e as { status?: number; stderr?: Buffer }
+    if (x.status === 3) return { refused: String(x.stderr) }
+    throw e
+  }
+}
+
 export const tid = (p: Page, id: string) => p.getByTestId(id)
 
 /** Pastes `text` into a code reader's paste box. */

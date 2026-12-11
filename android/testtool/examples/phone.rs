@@ -9,10 +9,42 @@
 //! A request to make this key another owner's admin key (as-new-key) is signed as the phone signs
 //! it: by this key alone, as the new key, and refused for the owner this key already is the admin
 //! key of. The computer joins that half with the current admin key's (`join_update`).
-use std::io::Read;
+//!
+//! With PHONE_LOG=<file> it keeps the phone's log as the app does (the phone's crate,
+//! `winterlock_admin`): a request under a number this key signed another operation for, for that
+//! owner, is refused (exit 3, what was signed on stderr); an answer is written to the log and synced
+//! before it is printed; the same request again is signed again.
+//!
+//!   ADMIN_SEED=… PHONE_LOG=… phone signed             the log: "owner number what" a line
+//!   ADMIN_SEED=… PHONE_LOG=… phone again <n> [owner]  the answer this key gave under number n, again
+use std::io::{Read, Write};
 
+use winterlock_admin::{Logged, log_line, log_needs_newline, log_new, logged_answer, logged_request, read_log, read_request};
 use winterlock_admin_tool::{KEY_TYPE, REQUEST_TYPE, SIGNATURE_TYPE};
 use winterlock_core::{admin, hex};
+
+fn log() -> Option<(std::path::PathBuf, Vec<Logged>)> {
+    let path = std::path::PathBuf::from(std::env::var_os("PHONE_LOG")?);
+    let text = std::fs::read_to_string(&path).unwrap_or_default();
+    Some((path, read_log(text)))
+}
+
+fn print_answer(cbor: &[u8]) {
+    let mut enc = ur::Encoder::new(cbor, 200, SIGNATURE_TYPE).unwrap();
+    for _ in 0..enc.fragment_count() {
+        println!("{}", enc.next_part().unwrap().to_uppercase());
+    }
+}
+
+/// What a logged request asks, in a few words.
+fn what(rec: &Logged) -> String {
+    let v = logged_request(rec.clone()).unwrap().view();
+    match v.kind {
+        winterlock_admin::RequestKind::SetSlot => format!("slot {} holds key {}", v.slot, v.key),
+        winterlock_admin::RequestKind::EmptySlot => format!("slot {} is emptied", v.slot),
+        _ => format!("the admin key becomes {}", v.key),
+    }
+}
 
 fn main() {
     let seed: [u8; 16] = std::env::var("ADMIN_SEED")
@@ -32,14 +64,47 @@ fn main() {
             assert!(t.starts_with(&format!("ur:{REQUEST_TYPE}/")), "not a request");
             let (_, cbor) = ur::ur::decode(&t).expect("a single-part request");
             let req = admin::Request::from_cbor(&cbor).expect("a request the phone reads");
-            let resp = admin::sign(&key, &req, None).expect("signed");
-            let mut enc = ur::Encoder::new(&resp.to_cbor(), 200, SIGNATURE_TYPE).unwrap();
-            for _ in 0..enc.fragment_count() {
-                println!("{}", enc.next_part().unwrap().to_uppercase());
+            let Some((path, logged)) = log() else {
+                return print_answer(&admin::sign(&key, &req, None).expect("signed").to_cbor());
+            };
+            let k = winterlock_admin::AdminKey::from_seed(seed.to_vec()).unwrap();
+            let r = read_request(text.trim().to_string()).unwrap();
+            if let Some(c) = k.log_clash(logged.clone(), r.clone()) {
+                eprintln!("refused: under number {} this phone signed another operation for {}: {}", c.number, c.owner, what(&c));
+                std::process::exit(3);
+            }
+            let signed = k.sign(r.clone(), None).expect("signed");
+            let last = std::fs::read(&path).ok().and_then(|b| b.last().copied());
+            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path).unwrap();
+            if log_needs_newline(last) {
+                f.write_all(b"\n").unwrap();
+            }
+            for rec in log_new(logged, k.log_records(r, signed.clone()).unwrap()) {
+                f.write_all(log_line(rec).as_bytes()).unwrap();
+            }
+            f.sync_all().unwrap();
+            print_answer(&signed.bytes());
+        }
+        Some("signed") => {
+            for r in log().expect("PHONE_LOG").1 {
+                println!("{} {} {}", r.owner, r.number, what(&r));
             }
         }
+        Some("again") => {
+            let n: u64 = std::env::args().nth(2).and_then(|a| a.parse().ok()).expect("a number");
+            let owner = std::env::args().nth(3);
+            let k = winterlock_admin::AdminKey::from_seed(seed.to_vec()).unwrap();
+            let rec = log()
+                .expect("PHONE_LOG")
+                .1
+                .into_iter()
+                .rev()
+                .find(|r| r.number == n && k.signed(r.clone()) && owner.as_ref().is_none_or(|o| o.eq_ignore_ascii_case(&r.owner)))
+                .expect("this key signed nothing under that number");
+            print_answer(&logged_answer(rec).unwrap().bytes());
+        }
         _ => {
-            eprintln!("phone setup | phone sign");
+            eprintln!("phone setup | phone sign | phone signed | phone again <number> [owner]");
             std::process::exit(2);
         }
     }

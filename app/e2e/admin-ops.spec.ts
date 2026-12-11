@@ -13,14 +13,20 @@
 // - A pairing the relayer hasn't taken writes no device record and waits; another browser's
 //   operation under its number, and it pairs under the next.
 // - All three slots full: a fourth browser replaces the key in slot 2, sent at once the same way.
+// - The phone keeps a log: a second browser's request under a number it signed another operation
+//   for is refused; the phone shows that answer again, the second browser shows what it does to the
+//   owner as it is now, hands it in once confirmed, and pairs under the next number.
 // Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com) and the relayer's
 // build.
 
 import { type Browser, type Page, expect, test } from '@playwright/test'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join as joinPath } from 'node:path'
 import { type Address, getAddress } from 'viem'
-import { deviceRecord, haveWords, newWords, tid, useRelayer } from './admin'
+import { deviceRecord, havePhone, haveWords, newAdminSeed, newWords, paste, phone, phoneWithLog, tid, useRelayer } from './admin'
 import { LocalChain, useLocalRpc } from './local'
 import { TestRelayer, haveRelayerBuild } from './relayer'
 
@@ -400,6 +406,64 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     await p1.unroute('**/admin-operations/0x*')
     await p1.goto(`${baseURL}/#/owner`)
     await expect(tid(p1, 'slot-2')).toHaveAttribute('data-holds', 'other', { timeout: 60_000 })
+  })
+
+  test('the phone keeps a log: refused under a number it signed, it shows that answer again, and a browser that never asked for it hands it in once confirmed', async ({ browser, baseURL }) => {
+    test.skip(!havePhone(), 'needs the phone stand-in (cargo build --release -p winterlock-admin-tool --example phone)')
+    const seed = newAdminSeed()
+    const log = joinPath(mkdtempSync(joinPath(tmpdir(), 'phone-log-')), 'log')
+    /** The phone's admin key read, on to the pairing's request: its text. */
+    async function toPhonePairing(p: Page, number: number, slot: number): Promise<string> {
+      await p.goto(`${baseURL}/#/`)
+      await tid(p, 'go-setup').click()
+      await tid(p, 'admin-phone').click()
+      await paste(p, 'key-reader', phone(seed, 'setup')[0])
+      await expect(tid(p, 'owner-read')).toBeVisible()
+      await tid(p, 'key-next').click()
+      await expect(tid(p, 'request-qr')).toBeVisible({ timeout: 120_000 })
+      await expect(p.locator('h2', { hasText: `Operation ${number}: slot ${slot} holds this browser’s key` })).toBeVisible()
+      return (await tid(p, 'request-qr').getAttribute('data-value'))!
+    }
+    const signed = (r: ReturnType<typeof phoneWithLog>) => {
+      if (!('parts' in r)) throw new Error(`the phone refused: ${r.refused}`)
+      return r.parts.join('\n')
+    }
+
+    // both browsers read an empty list: both ask for operation 1, slot 1
+    const p1 = await fresh(browser, baseURL!)
+    const p2 = await fresh(browser, baseURL!)
+    const r1 = await toPhonePairing(p1, 1, 1)
+    const r2 = await toPhonePairing(p2, 1, 1)
+    const a1 = signed(phoneWithLog(seed, log, ['sign'], r1))
+    // the phone signed operation 1 for the first: it refuses the second's, and says what it signed
+    const no = phoneWithLog(seed, log, ['sign'], r2)
+    expect('refused' in no && no.refused).toContain('under number 1 this phone signed another operation')
+    // the same request again: the same operation again
+    expect(signed(phoneWithLog(seed, log, ['sign'], r1)).length).toBeGreaterThan(0)
+
+    await tid(p2, 'phone-refused').click()
+    await expect(tid(p2, 'phone-earlier-why')).toContainText('This browser didn’t ask for it')
+    // the phone shows that answer again; the second browser shows what it does, and keeps nothing yet
+    await paste(p2, 'answer-reader', signed(phoneWithLog(seed, log, ['again', '1'])))
+    await expect(tid(p2, 'phone-other-what')).toContainText('into slot 1, which is empty', { timeout: 60_000 })
+    await tid(p2, 'phone-other-keep').click()
+    // handed in; its own pairing goes on under 2, slot 2
+    await expect(p2.locator('h2', { hasText: 'Operation 2: slot 2 holds this browser’s key' })).toBeVisible({ timeout: 120_000 })
+    const r2b = (await tid(p2, 'request-qr').getAttribute('data-value'))!
+    await paste(p2, 'answer-reader', signed(phoneWithLog(seed, log, ['sign'], r2b)))
+    await expect(tid(p2, 'admin-home')).toBeVisible({ timeout: 120_000 })
+    const d2 = await deviceRecord(p2)
+    expect([d2.slot, d2.setting]).toEqual([2, 2])
+    expect(await listed(getAddress(d2.owner))).toEqual([1, 2])
+
+    // the first browser reads its own answer: operation 1 is its own at the relayer
+    await paste(p1, 'answer-reader', a1)
+    await expect(tid(p1, 'admin-home')).toBeVisible({ timeout: 120_000 })
+    const d1 = await deviceRecord(p1)
+    expect([d1.slot, d1.setting]).toEqual([1, 1])
+    // the phone's log: what it signed
+    const lines = signed(phoneWithLog(seed, log, ['signed'])).split('\n')
+    expect(lines.map((l) => l.split(' ').slice(1, 2)[0])).toEqual(['1', '2'])
   })
 
   test('all three slots full: a fourth browser replaces the key in slot 2 (#39)', async ({ browser, baseURL }) => {

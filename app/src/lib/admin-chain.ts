@@ -176,6 +176,37 @@ export function sameBasis(a: Basis | undefined, b: Basis | undefined): boolean {
   })
 }
 
+/** The owner the walk gives below number `n`: the furthest chain's, then the list's answered
+ * operations up to n − 1, in order and without a gap. Null when the walk doesn't reach n, or a chain
+ * has passed it. */
+export function basisBelow(chains: OwnerState[], firstAdmin: KeyRef, list: OpRecord[], n: number): Basis | null {
+  let top: OwnerState | null = null
+  for (const st of chains) if (st.exists && (!top || st.counter > top.counter)) top = st
+  const counter = top?.counter ?? 0
+  if (counter >= n) return null
+  let b = basisOf(top, firstAdmin)
+  const by = new Map(list.map((o) => [o.number, o]))
+  for (let m = counter + 1; m < n; m++) {
+    const r = by.get(m)
+    if (!r?.call) return null
+    b = applied(b, r.op, m)
+  }
+  return b
+}
+
+const shortKey = (k: KeyRef) => `${k.key.slice(0, 10)}…${k.key.slice(-4)}`
+
+/** What `op` does to the owner `b`, in the words the member confirms an answer they didn't ask for
+ * in: the slot's key it puts in, replaces or takes out, or the admin key it moves to. */
+export function effectOn(b: Basis, op: OpRecord['op']): string {
+  if (op.kind === 'update') return `moves your admin key to ${shortKey(op.key)}${op.reset ? ', and empties every slot' : ''}`
+  const s = b.slots[op.slot - 1]
+  if (op.kind === 'empty') return s ? `empties slot ${op.slot}, which holds key ${shortKey(s.key)} (put there by operation ${s.setting})` : `empties slot ${op.slot}, which is empty already`
+  if (!s) return `puts key ${shortKey(op.key)} into slot ${op.slot}, which is empty`
+  if (sameKey(s.key, op.key)) return `puts key ${shortKey(op.key)} into slot ${op.slot}, which holds it already`
+  return `REPLACES the key in slot ${op.slot} (${shortKey(s.key)}, put there by operation ${s.setting}) with key ${shortKey(op.key)}`
+}
+
 /** A request to the relayer for a chain at `st` (a hand-in, or a setup's operations): the walk from
  * its counter over the merged list's answered operations, in order and without a gap, up to `upTo`.
  * One the relayer holds (`held`) is its. One of this browser's goes only while the walk below its

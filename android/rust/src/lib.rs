@@ -300,6 +300,143 @@ impl Signed {
     }
 }
 
+// --- the phone's log ---
+//
+// The phone keeps what it signed, as the board keeps its per-number log: under each signing key,
+// owner and number, one operation. A request under a number this key signed another operation
+// for, for that owner, is refused before it is shown to sign, and the phone says what it signed
+// there and shows that answer again. Each answer goes in the log, and the write is finished, before
+// the answer is shown: no answer leaves the phone unlogged. The same request again is signed again
+// (the same operation). The log holds requests and answers: public keys, owners, operations and
+// signatures, nothing secret. A reinstall, cleared app data or a second phone with the same words
+// starts with an empty log, as a second board does.
+
+/// One operation this phone signed, with the answer it showed.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Logged {
+    /// The public key that signed it, 0x hex: the session's words', or new words' as the new key.
+    pub signer: String,
+    /// The owner, checksummed.
+    pub owner: String,
+    pub number: u64,
+    /// What the key signed: the operation under that owner and number (`admin::digest`), 0x hex.
+    pub digest: String,
+    /// The request as it came (its CBOR), to say what was signed.
+    pub request: Vec<u8>,
+    /// The answer as it was shown (its CBOR), to show it again: an update to new words can't be
+    /// signed again once the new words are forgotten.
+    pub answer: Vec<u8>,
+}
+
+#[uniffi::export]
+impl AdminKey {
+    /// The record in `log` that refuses `req` for this key: one under the same owner and number for
+    /// another operation. An update to new words names a key not made yet, so any record under its
+    /// number refuses it. None: sign it.
+    pub fn log_clash(&self, log: Vec<Logged>, req: Arc<Request>) -> Option<Logged> {
+        let me = KeyRef::f(self.key.public_key());
+        let r = &req.inner;
+        let d = r.ask.op_for(&me).map(|op| hex::encode0x(&admin::digest(&r.owner, r.number, &op)));
+        let place = Logged { signer: hex::encode0x(&me.key), owner: checksummed(&r.owner), number: r.number, digest: String::new(), request: vec![], answer: vec![] };
+        log.into_iter().find(|l| same_place(l, &place) && d.as_ref().is_none_or(|d| !d.eq_ignore_ascii_case(&l.digest)))
+    }
+
+    /// The records `signed`, this key's answer to `req`, goes in the log as: under the key that
+    /// signed, and under the new key too when the answer carries its signature of the same operation
+    /// (new words).
+    pub fn log_records(&self, req: Arc<Request>, signed: Arc<Signed>) -> Result<Vec<Logged>, AdminError> {
+        let resp = admin::Response::from_cbor(&signed.cbor).map_err(|e| AdminError::Payload(e.to_string()))?;
+        if resp.owner != req.inner.owner || resp.number != req.inner.number || resp.signer.key != self.key.public_key() {
+            return Err(AdminError::Payload("this answer isn't this key's answer to this request".into()));
+        }
+        let d = hex::encode0x(&admin::digest(&resp.owner, resp.number, &resp.op));
+        let rec = |k: &[u8; 32]| Logged { signer: hex::encode0x(k), owner: checksummed(&resp.owner), number: resp.number, digest: d.clone(), request: req.inner.to_cbor(), answer: signed.cbor.clone() };
+        let mut out = vec![rec(&resp.signer.key)];
+        if let (Op::Update { key, .. }, Some(_)) = (resp.op, &resp.new_key_signature) {
+            if key != resp.signer {
+                out.push(rec(&key.key));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Whether this session's words signed `rec`.
+    pub fn signed(&self, rec: Logged) -> bool {
+        rec.signer.eq_ignore_ascii_case(&hex::encode0x(&self.key.public_key()))
+    }
+}
+
+/// The records of `records` the log doesn't hold yet: the ones the phone writes before it shows the
+/// answer. Records under a place the log holds for another operation aren't left out: they are a
+/// clash, and `log_clash` refused the request before it was signed.
+#[uniffi::export]
+pub fn log_new(log: Vec<Logged>, records: Vec<Logged>) -> Vec<Logged> {
+    records.into_iter().filter(|r| !log.iter().any(|l| same_place(l, r) && l.digest.eq_ignore_ascii_case(&r.digest))).collect()
+}
+
+fn same_place(a: &Logged, b: &Logged) -> bool {
+    a.signer.eq_ignore_ascii_case(&b.signer) && a.owner.eq_ignore_ascii_case(&b.owner) && a.number == b.number
+}
+
+/// A record as one line of the log's file: signer, owner, number, digest, request and answer, by
+/// spaces.
+#[uniffi::export]
+pub fn log_line(rec: Logged) -> String {
+    format!("{} {} {} {} {} {}\n", rec.signer, rec.owner, rec.number, rec.digest, hex::encode0x(&rec.request), hex::encode0x(&rec.answer))
+}
+
+/// The log's file, one record a line. A line that isn't exactly a record's line is left out: only
+/// the last append can be cut (a crash while it was written), its answer was never shown, since the
+/// phone shows an answer only once its record is written, and the next append starts on a line of
+/// its own (`log_needs_newline`).
+#[uniffi::export]
+pub fn read_log(text: String) -> Vec<Logged> {
+    text.lines().filter_map(read_line).collect()
+}
+
+/// A line read back: only if it is exactly `log_line` of the record it gives (without the line's
+/// end), and that record holds together: its request and answer decode whole (the decoders refuse
+/// bytes after the payload), are for one owner and number, and its signer and digest are the
+/// answer's. So no cut prefix of a line reads, and no line reads as another record.
+fn read_line(l: &str) -> Option<Logged> {
+    let f: Vec<&str> = l.split(' ').collect();
+    let [signer, _, _, _, request, answer] = f[..] else { return None };
+    let signer: [u8; 32] = hex::decode(signer)?.try_into().ok()?;
+    let (request, answer) = (hex::decode(request)?, hex::decode(answer)?);
+    let req = admin::Request::from_cbor(&request).ok()?;
+    let resp = admin::Response::from_cbor(&answer).ok()?;
+    let new_key = match (resp.op, &resp.new_key_signature) {
+        (Op::Update { key, .. }, Some(_)) => Some(key.key),
+        _ => None,
+    };
+    if req.owner != resp.owner || req.number != resp.number || (signer != resp.signer.key && Some(signer) != new_key) {
+        return None;
+    }
+    let digest = hex::encode0x(&admin::digest(&resp.owner, resp.number, &resp.op));
+    let rec = Logged { signer: hex::encode0x(&signer), owner: checksummed(&resp.owner), number: resp.number, digest, request, answer };
+    (log_line(rec.clone()).strip_suffix('\n') == Some(l)).then_some(rec)
+}
+
+/// Whether an append to a log file that ends in `last` (its last byte; None: empty) starts with a
+/// line end: after a cut, the file ends inside a line, and the next record must not join it.
+#[uniffi::export]
+pub fn log_needs_newline(last: Option<u8>) -> bool {
+    last.is_some_and(|b| b != b'\n')
+}
+
+/// A logged record's request: what it asked, to show what was signed.
+#[uniffi::export]
+pub fn logged_request(rec: Logged) -> Result<Arc<Request>, AdminError> {
+    let inner = admin::Request::from_cbor(&rec.request).map_err(|e| AdminError::Payload(e.to_string()))?;
+    Ok(Arc::new(Request { inner }))
+}
+
+/// A logged record's answer, to show again as it was shown.
+#[uniffi::export]
+pub fn logged_answer(rec: Logged) -> Result<Arc<Signed>, AdminError> {
+    Signed::new(rec.answer)
+}
+
 // --- helpers ---
 
 /// The payload of a one-part UR of `ur_type`.
@@ -334,6 +471,95 @@ mod tests {
 
     fn request_ur(r: &admin::Request) -> String {
         ur::ur::encode(&r.to_cbor(), &ur::Type::Custom(REQUEST_TYPE)).to_uppercase()
+    }
+
+    fn request(owner: [u8; 20], number: u64, ask: Ask) -> Arc<Request> {
+        Arc::new(Request { inner: admin::Request { owner, number, ask } })
+    }
+
+    /// Signs `req` as the phone does: refused on a clash, else signed and logged.
+    fn sign_logged(log: &mut Vec<Logged>, k: &AdminKey, req: Arc<Request>, new_key: Option<Arc<AdminKey>>) -> Result<Arc<Signed>, Logged> {
+        if let Some(c) = k.log_clash(log.clone(), req.clone()) {
+            return Err(c);
+        }
+        let signed = k.sign(req.clone(), new_key).unwrap();
+        let recs = k.log_records(req, signed.clone()).unwrap();
+        log.extend(log_new(log.clone(), recs));
+        Ok(signed)
+    }
+
+    #[test]
+    fn the_log_takes_one_operation_per_key_owner_and_number() {
+        let k = AdminKey::from_seed(vec![3; 16]).unwrap();
+        let owner = [0x11; 20];
+        let set = |slot: u8| Ask::Op(Op::Set { slot, key: KeyRef::f([0x44; 32]) });
+        let mut log = vec![];
+        let first = sign_logged(&mut log, &k, request(owner, 5, set(1)), None).unwrap();
+        assert_eq!(log.len(), 1);
+        assert!(k.signed(log[0].clone()));
+        // the same request again: signed again, the same answer, nothing new in the log
+        let again = sign_logged(&mut log, &k, request(owner, 5, set(1)), None).unwrap();
+        assert_eq!(again.bytes(), first.bytes());
+        assert_eq!(log.len(), 1);
+        // another operation under that number: refused, naming what was signed there, whose answer shows again
+        let Err(c) = sign_logged(&mut log, &k, request(owner, 5, set(2)), None) else { panic!("signed under a number it signed for") };
+        assert_eq!(c, log[0]);
+        assert_eq!(logged_answer(c.clone()).unwrap().bytes(), first.bytes());
+        assert_eq!(logged_request(c).unwrap().view().slot, 1);
+        // another number, another owner, another key: signed
+        sign_logged(&mut log, &k, request(owner, 6, set(2)), None).unwrap();
+        sign_logged(&mut log, &k, request([0x12; 20], 5, set(2)), None).unwrap();
+        let k2 = AdminKey::from_seed(vec![4; 16]).unwrap();
+        sign_logged(&mut log, &k2, request(owner, 5, set(2)), None).unwrap();
+        assert_eq!(log.len(), 4);
+        // an answer that isn't this key's to this request doesn't go in
+        assert!(k2.log_records(request(owner, 5, set(1)), first).is_err());
+    }
+
+    #[test]
+    fn new_words_log_both_keys_and_the_file_reads_back() {
+        let k = AdminKey::from_seed(vec![3; 16]).unwrap();
+        let n = AdminKey::from_seed(vec![5; 16]).unwrap();
+        let owner = admin::owner_address(&KeyRef::f(k.key.public_key())).unwrap();
+        let mut log = vec![];
+        let up = request(owner, 2, Ask::UpdateToNewWords { reset: false });
+        sign_logged(&mut log, &k, up.clone(), Some(n.clone())).unwrap();
+        assert_eq!(log.len(), 2);
+        assert!(k.signed(log[0].clone()) && n.signed(log[1].clone()));
+        assert_eq!(log[0].digest, log[1].digest);
+        // new words again under that number: refused, whatever the words
+        assert!(sign_logged(&mut log, &k, up, Some(AdminKey::from_seed(vec![6; 16]).unwrap())).is_err());
+        // the half as the new key goes under the phone's own key
+        let o2 = [0x22; 20];
+        sign_logged(&mut log, &n, request(o2, 3, Ask::AsNewKey { reset: false }), None).unwrap();
+        assert!(n.signed(log[2].clone()));
+        assert!(sign_logged(&mut log, &n, request(o2, 3, Ask::Op(Op::Set { slot: 1, key: KeyRef::NONE })), None).is_err());
+        // the file: one line each; a cut last line is left out
+        let lines: Vec<String> = log.iter().map(|r| log_line(r.clone())).collect();
+        let whole: String = lines.concat();
+        assert_eq!(read_log(whole.clone()), log);
+        for cut in 0..lines[2].len() - 1 {
+            let mut text = lines[..2].concat();
+            text.push_str(&lines[2][..cut]);
+            assert_eq!(read_log(text.clone()), log[..2], "cut at {cut}");
+            // the next append starts a line of its own, so it reads
+            assert_eq!(log_needs_newline(text.as_bytes().last().copied()), cut > 0);
+            if cut > 0 {
+                text.push('\n');
+            }
+            text.push_str(&lines[1]);
+            assert_eq!(read_log(text), [&log[..2], &log[1..2]].concat(), "cut at {cut}, then an append");
+        }
+        // a line cut just before its end reads: written whole
+        assert_eq!(read_log(whole.trim_end().to_string()), log);
+        // a zero-filled tail, a line in capitals, a field changed: none reads
+        assert_eq!(read_log(format!("{}{}", lines[..2].concat(), "\0".repeat(40))), log[..2]);
+        assert!(read_log(lines[0].to_uppercase().replace("0X", "0x")).is_empty());
+        assert!(read_log(lines[0].replacen(" 2 ", " 3 ", 1)).is_empty());
+        // the new key's signature is in this answer: under it, the line is record 1's
+        assert_eq!(read_log(lines[0].replacen(&log[0].signer, &log[1].signer, 1)), log[1..2]);
+        assert!(read_log(lines[0].replacen(&log[0].signer, &format!("0x{}", "77".repeat(32)), 1)).is_empty());
+        assert_eq!(log_needs_newline(None), false);
     }
 
     #[test]
@@ -468,8 +694,8 @@ mod tests {
     /// An update of another owner's admin key to these words' key (#13): read, planned, signed by
     /// these words' key alone, and joined with the current admin key's half into one update. For
     /// the owner these words already are the admin key of, it is refused. Later requests for that
-    /// owner are signed as any other: the phone keeps nothing, so it can't refuse them, and shows
-    /// that the owner isn't the one its words made at first.
+    /// owner are signed as any other (the phone doesn't keep which owners it became the admin key
+    /// of), and show that the owner isn't the one its words made at first.
     #[test]
     fn an_update_as_the_new_key() {
         let current = AdminKey::from_seed(vec![4; 16]).unwrap();

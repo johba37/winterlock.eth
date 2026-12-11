@@ -24,6 +24,8 @@ import {
   verdict,
   walkFrom,
   withRelayerOps,
+  basisBelow,
+  effectOn,
 } from '../src/lib/admin-chain'
 import { earlierOps } from '../src/lib/admin'
 import { Stopped, handInUnsent, keepEarlier } from '../src/lib/admin-apply'
@@ -490,6 +492,23 @@ describe('an operation goes only on the owner it was planned on; a carried one n
     return sent
   }
   const chain = { id: 11155111, name: 'Sepolia' } as never
+
+  it('an answer this browser never asked for is shown, and kept, on the owner as it is now below its number', () => {
+    const a1 = rec(1, setOp(1, 0xa), setCall(1, 0xa))
+    const b = basisBelow([none], first, [a1], 2)!
+    expect(b).toEqual(owner([[0xa, 1], null, null]))
+    expect(effectOn(b, setOp(2, 0xb))).toMatch(/^puts key 0x\w+…\w{4} into slot 2, which is empty$/)
+    expect(effectOn(b, setOp(1, 0xb))).toMatch(/^REPLACES the key in slot 1 \(0x\w+…\w{4}, put there by operation 1\) with key 0x/)
+    expect(effectOn(b, setOp(1, 0xa))).toMatch(/which holds it already$/)
+    expect(effectOn(b, { kind: 'empty', slot: 1 })).toMatch(/^empties slot 1, which holds key 0x\w+…\w{4} \(put there by operation 1\)$/)
+    expect(effectOn(b, { kind: 'empty', slot: 3 })).toBe('empties slot 3, which is empty already')
+    expect(effectOn(b, { kind: 'update', key: key(0xc), reset: true })).toMatch(/^moves your admin key to 0x\w+…\w{4}, and empties every slot$/)
+    // the walk doesn't reach 3 (nothing answered at 2); a chain past the number
+    expect(basisBelow([none], first, [a1], 3)).toBeNull()
+    const on1: OwnerState = { exists: true, admin: first, counter: 1, slots: [null, { key: key(0xa), setting: 1 }, null, null] }
+    expect(basisBelow([none, on1], first, [], 1)).toBeNull()
+    expect(basisBelow([none, on1], first, [], 2)).toEqual(basisOf(on1, first))
+  })
 
   it('the walk passes the relayer’s operations, and this browser’s only on the owner each was planned on', () => {
     // A's pairing at 1 (slot 1), at the relayer; B planned its pairing into slot 1 at 2 on its own 1

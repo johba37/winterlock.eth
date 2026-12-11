@@ -5,6 +5,8 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
+import android.system.Os
+import android.system.OsConstants
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
@@ -13,30 +15,35 @@ import androidx.core.content.ContextCompat
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import eth.winterlock.admin.core.AdminException
 import eth.winterlock.admin.core.AdminKey
+import eth.winterlock.admin.core.Logged
 import eth.winterlock.admin.core.Plan
 import eth.winterlock.admin.core.PlanKind
 import eth.winterlock.admin.core.Request
 import eth.winterlock.admin.core.RequestKind
 import eth.winterlock.admin.core.Signed
+import eth.winterlock.admin.core.loggedAnswer
 import eth.winterlock.admin.core.readRequest
 import eth.winterlock.admin.core.seedOfCompactSeedQr
 import eth.winterlock.admin.core.seedOfSeedQr
 import eth.winterlock.admin.core.seedOfWords
 import eth.winterlock.admin.core.wordMatches
 import eth.winterlock.admin.core.wordsOfSeed
+import java.io.File
 import java.security.SecureRandom
 import java.util.concurrent.Executors
 
 /**
- * The offline admin device. It keeps nothing: a session starts with 12 words (new, typed or
+ * The offline admin device. It never keeps the words: a session starts with 12 words (new, typed or
  * scanned from a SeedQR), makes the admin key, signs requests scanned from the computer, and ends
  * when the member is done or leaves the app. Ending it ends the process, and with it everything
- * it held. The messages themselves are the core's (core/src/admin.rs), reached through
- * android/rust.
+ * it held. What it keeps is the log of what it signed ([SignedLog]): under each key, owner and
+ * number one operation, as the board keeps it. The messages themselves are the core's
+ * (core/src/admin.rs), reached through android/rust.
  */
 class MainActivity : ComponentActivity() {
     private val work = Executors.newSingleThreadExecutor()
     private val random = SecureRandom()
+    private val log by lazy { SignedLog(File(filesDir, "signed.log")) { dir -> syncDir(dir) } }
 
     /** The session's admin key, made from the words given. */
     private var admin: AdminKey? = null
@@ -106,7 +113,7 @@ class MainActivity : ComponentActivity() {
         val p = Page(this)
         p.title("Winterlock admin")
         p.text("This phone signs a Winterlock owner's admin operations: which device keys may sign for it, and which key is its admin key.")
-        p.text("It keeps nothing. You give it your 12 words each time, and it forgets them when you are done or leave the app.")
+        p.text("It never keeps your 12 words: you give them each time, and it forgets them when you are done or leave the app. It keeps a list of what it signed, so that it signs one operation per number: requests and answers, nothing secret.")
         p.button("Make new words") {
             newWords("Your new words", back = { home() }) { seed ->
                 makeKey(seed) { key, ms -> start(key, ms); keyCode(setup = true) }
@@ -114,7 +121,7 @@ class MainActivity : ComponentActivity() {
         }
         p.button("Type my words") { typeWords() }
         p.button("Scan my SeedQR", primary = false) { withCamera { scanSeed() } }
-        p.note("No network: this app has no permission to use one, and it writes no files.")
+        p.note("No network: this app has no permission to use one. The one file it writes is that list, in its own storage.")
         p.warn("Provisional: the owner contract isn't deployed or final, and its address can still change. Use these signatures on test networks only.")
         p.note("Version ${packageManager.getPackageInfo(packageName, 0).versionName}, admin messages v1.")
         show(p) { finish() }
@@ -137,6 +144,7 @@ class MainActivity : ComponentActivity() {
         p.mono(addressText(v.owner), 17f)
         p.button("Scan a request") { withCamera { scanRequest() } }
         p.button("Show the admin key's QR code", primary = false) { keyCode(setup = false) }
+        p.button("What this phone signed", primary = false) { signedList() }
         p.button("Forget the words and close", primary = false) { forget() }
         p.note("You can sign several requests. Leaving the app forgets the words too.")
         p.note("The admin key took ${seconds(adminMs)} to make.")
@@ -297,9 +305,11 @@ class MainActivity : ComponentActivity() {
         s.start()
     }
 
-    /** The request in plain words, then Sign or Cancel. */
+    /** The request in plain words, then Sign or Cancel; refused under a number this key signed
+     * another operation for, for that owner. */
     private fun review(req: Request) {
         val k = admin ?: return home()
+        k.logClash(log.read(), req)?.let { return refused(it) }
         val v = req.view()
         val plan = k.plan(req)
         val fVerifier = k.view().verifier
@@ -401,7 +411,16 @@ class MainActivity : ComponentActivity() {
         show(p) {}
         work.execute {
             val t0 = SystemClock.elapsedRealtime()
-            val signed = runCatching { k.sign(req, newKey) }
+            val signed = runCatching {
+                k.logClash(log.read(), req)?.let { throw IllegalStateException("Under number ${it.number} this phone signed another operation for this owner: ${loggedWhat(it)}.") }
+                val s = k.sign(req, newKey)
+                // in the log, and on the storage, before it is shown
+                runCatching { log.write(k.logRecords(req, s)) }.getOrElse {
+                    s.close()
+                    throw IllegalStateException("This phone couldn't write the answer to its list of what it signed, so it doesn't show it: ${it.message}")
+                }
+                s
+            }
             val ms = SystemClock.elapsedRealtime() - t0
             newKey?.close()
             val asNewKey = plan.kind == PlanKind.AS_NEW_KEY
@@ -409,15 +428,51 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    /** Under its number this key signed another operation for that owner: it signs no other there,
+     * and shows that answer again. */
+    private fun refused(rec: Logged) {
+        val p = Page(this)
+        p.title("Number ${rec.number} is signed already")
+        p.text("For this owner, this phone signed another operation under number ${rec.number}:")
+        p.mono(loggedWhat(rec), 15f)
+        p.text("It signs no other under that number. Show that answer to the computer: it hands it in, and what you asked for now gets the next number.")
+        p.heading("OWNER")
+        p.mono(addressText(rec.owner), 15f)
+        p.button("Show that answer") { again(rec) }
+        p.button("Cancel", primary = false) { session() }
+        show(p) { session() }
+    }
+
+    /** What this phone signed with the session's words, newest first; each answer can be shown again. */
+    private fun signedList() {
+        val k = admin ?: return home()
+        val mine = log.read().filter { k.signed(it) }.asReversed()
+        val p = Page(this)
+        p.title("What this phone signed")
+        p.text(if (mine.isEmpty()) "Nothing yet, with these words." else "With these words, newest first. Pick one to show its answer to the computer again.")
+        for (r in mine) {
+            p.button("${r.owner.take(10)}…${r.owner.takeLast(8)}, number ${r.number}: ${loggedWhat(r)}", primary = false) { again(r) }
+        }
+        p.note("The list stays on this phone: requests and answers, nothing secret. Clearing the app's data or installing it again empties it, and then this phone signs as a new one would.")
+        p.button("Back") { session() }
+        show(p) { session() }
+    }
+
+    /** A logged answer, shown again as it was shown. */
+    private fun again(rec: Logged) {
+        val s = runCatching { loggedAnswer(rec) }.getOrElse { return failed(it) }
+        answer(s, 0, newWords = false, asNewKey = false, again = true)
+    }
+
     /** The answer as an animated QR code: ur:winterlock-admin-signature, fountain-coded. */
-    private fun answer(signed: Signed, ms: Long, newWords: Boolean, asNewKey: Boolean) {
+    private fun answer(signed: Signed, ms: Long, newWords: Boolean, asNewKey: Boolean, again: Boolean = false) {
         val p = Page(this)
         p.title("Show this to the computer")
         p.text("Hold the phone in front of the computer's camera until the computer says it has everything. The code changes several times a second.")
         val qr = p.add(QrView(this), bottom = 8)
         val shown = p.label("", 14f, Ink.DIM)
         p.add(shown, bottom = 8)
-        p.note("The answer is ${signed.fragments()} parts; the computer needs about that many codes, more if it misses some. Signed in ${seconds(ms)}.")
+        p.note("The answer is ${signed.fragments()} parts; the computer needs about that many codes, more if it misses some. " + if (again) "Shown again from this phone's list of what it signed." else "Signed in ${seconds(ms)}.")
         if (newWords) {
             p.warn("The new words become the admin key once the computer has sent this update. Keep the old words until then; after it, they no longer count.")
         }
@@ -429,6 +484,16 @@ class MainActivity : ComponentActivity() {
         show(p) { done() }
         brightness(true)
         animation = Animation(qr, 250, { signed.nextPart() }) { n -> shown.text = "Code $n" }.also { it.start() }
+    }
+
+    /** Waits until the storage has `dir`'s entries: a file made in it is found after a power cut. */
+    private fun syncDir(dir: File) {
+        val fd = Os.open(dir.path, OsConstants.O_RDONLY, 0)
+        try {
+            Os.fsync(fd)
+        } finally {
+            Os.close(fd)
+        }
     }
 
     private fun failed(e: Throwable) {
