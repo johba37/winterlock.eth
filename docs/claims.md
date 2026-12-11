@@ -22,7 +22,7 @@ where this page and a README differ, the README is right and this page is wrong.
 The current system is AdminOwner's: an owner contract for Safes with one admin key from 12 words, three device
 slots, and one-time keys for transactions (`formal/owner/README.md`, "The design").
 
-| Part | Code | On Sepolia (not on mainnet) |
+| Part | Code | On Sepolia, Arbitrum Sepolia and OP Sepolia (not on mainnet) |
 |---|---|---|
 | One-time verifier, `WotsVerifierD6` | `contracts/src/WotsVerifierD6.sol` | `0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2`, 1,013 bytes |
 | Key verifier, `LeanSphincsFVerifier` | `contracts/src/LeanSphincsFVerifier.sol` | `0x065259C4799A415065184B1e4d622517859A2adf`, 1,284 bytes |
