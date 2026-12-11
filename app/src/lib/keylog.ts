@@ -8,10 +8,15 @@
 //   3. the uses are read back, and the core signs only if its rules find this use among them:
 //      its store can't append, so a use missing from the durable log means no signature
 // All three steps run under a Web Lock for the device key (its owner and slot), so two tabs can't
-// pick the same key.
+// pick the same key. The core reads the uses into the one-time machine (device/src/onetime.rs,
+// which formal/device proves things about) and acts on its decision.
+//
+// The device key's stateless signatures (enrolments, Safe messages) go the same way, against its
+// budget (`recordStatelessThen`, device/src/stateless.rs): the digest is recorded first, and the
+// core signs only if the budget machine, over the records read back, says sign it.
 
 import { bytesToHex, hexToBytes } from 'viem'
-import { type AdminDeviceRecord, type Hex, type TreeRecord, type UseRecord, usesOf, writeStrict } from './db'
+import { type AdminDeviceRecord, type Hex, type StatelessRecord, type TreeRecord, type UseRecord, signaturesOf, usesOf, writeStrict } from './db'
 
 export interface Core {
   call<T>(op: string, args?: unknown, progress?: (done: number, total: number) => void): Promise<T>
@@ -92,6 +97,48 @@ export async function recordThenSign(
     const common = { seed: hexToBytes(device.seed), chain: tree.chain, owner: hexToBytes(tree.owner), safe: at.safe, start: tree.start, salt: hexToBytes(tree.salt), cache: hexToBytes(tree.cache), uses: encodeUses(after), tx }
     const data = await core.call<Uint8Array>('adminSignTransaction', { ...common, slot: tree.device, setting: tree.generation })
     return { data, slot: pick.slot, keyIndex: pick.keyIndex, already: pick.already }
+  })
+}
+
+/** A device key's stateless signatures as the core reads them: their digests (32 bytes each), in order. */
+export function encodeDigests(records: StatelessRecord[]): Uint8Array {
+  const out = new Uint8Array(32 * records.length)
+  records.forEach((r, i) => out.set(hexToBytes(r.digest!), 32 * i))
+  return out
+}
+
+/**
+ * A stateless signature of `digest` by this browser's device key, within its budget: under the
+ * device's Web Lock, the core's budget machine says whether to record the digest first (refused
+ * when the budget is spent); the record is written durably; `sign` gets the records read back and
+ * signs only if the machine says sign over them.
+ */
+export async function recordStatelessThen<T>(
+  db: IDBDatabase,
+  core: Core,
+  device: AdminDeviceRecord,
+  digest: Uint8Array,
+  rec: Pick<StatelessRecord, 'kind' | 'chain' | 'detail'>,
+  sign: (records: Uint8Array) => Promise<T>,
+  locks: LockManager = navigator.locks,
+): Promise<T> {
+  return locks.request(lockName(device), { mode: 'exclusive' }, async () => {
+    const before = encodeDigests(await signaturesOf(db, device.publicKey))
+    let step: number
+    try {
+      step = await core.call<number>('statelessStep', { records: before, digest })
+    } catch (e) {
+      throw new Refused((e as Error).message)
+    }
+    if (step === 1) {
+      const record: StatelessRecord = { ...rec, signer: 'device', key: device.publicKey.toLowerCase() as Hex, digest: bytesToHex(digest), at: Date.now() }
+      try {
+        await writeStrict(db, 'stateless', [record], 'add')
+      } catch (e) {
+        throw new Refused(`the record of this key's signatures refused the signature: ${(e as Error)?.message ?? e}. Nothing was signed.`)
+      }
+    }
+    return sign(encodeDigests(await signaturesOf(db, device.publicKey)))
   })
 }
 

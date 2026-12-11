@@ -16,7 +16,8 @@
 use alloc::vec::Vec;
 use core::fmt;
 
-use winterlock_device::onetime;
+/// One tree's one-time keys as a state machine (formal/device proves things about it).
+pub use winterlock_device::onetime;
 
 use crate::wots::Value;
 use crate::{Error, U256, hex};
