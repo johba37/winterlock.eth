@@ -11,6 +11,7 @@ name: check-proofs
 on:
   push:
     branches: [main, ci-filters] # test only: reverted before the branch is done
+    # test only: a second run, with the Lake caches the first one saved
     # what check-proofs.py reads (issue #61); a change elsewhere cannot change its result
     paths: &paths
       - "formal/**"
