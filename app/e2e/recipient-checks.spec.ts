@@ -6,13 +6,19 @@
 //     place of the button; a short press sends nothing, a hold sends
 //   - a contract: a warning; a token to its own contract: refused before the review
 //   - the address book in Settings and as the recipient field's suggestions
+// and the warning lists (lib/warning-lists.ts, screens/warning-lists.tsx), with a test list where an
+// update would keep it (no list is bundled):
+//   - a listed recipient: the warning names the list and its date, and links to report a false
+//     listing; hold to send; allowed here, then warned about again from Settings
+//   - a listed site asking to connect: the warning first, held through to the request, or rejected;
+//     a site under a gateway the list names whole isn't warned about
 // Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
 // relayer's build.
 
 import { type Page, expect, test } from '@playwright/test'
-import { type Address, getAddress, parseEther } from 'viem'
+import { type Address, getAddress, keccak256, parseEther, toHex } from 'viem'
 import { SAFE_141 } from '../src/lib/solo'
 import { newWords, pairHere, tid, useRelayer } from './admin'
 import { FakeService } from './fake-service'
@@ -42,6 +48,37 @@ async function press(p: Page, id: string, ms: number) {
   await p.mouse.up()
 }
 
+/** Keeps a setting in the app's database (IndexedDB, store 'settings'). */
+function putSettingIn(p: Page, key: string, value: unknown) {
+  return p.evaluate(
+    ([k, v]) =>
+      new Promise<void>((res, rej) => {
+        const r = indexedDB.open('winterlock')
+        r.onsuccess = () => {
+          const t = r.result.transaction('settings', 'readwrite')
+          t.objectStore('settings').put({ key: k, value: v })
+          t.oncomplete = () => res()
+          t.onerror = () => rej(t.error)
+        }
+      }),
+    [key, value] as const,
+  )
+}
+
+/** A site at `origin` asks to connect (lib/dapp-ext.ts), as a tab's page would through the
+ * extension: the app's own module, loaded from the dev server. Asked while the panel shows the home,
+ * as a side panel opened for a site does: the queue takes it to the request (an ask that lands while
+ * the requests' screen is mounting may not show until something else changes the queue). */
+async function ask(p: Page, origin: string) {
+  await p.goto('/#/')
+  await p.evaluate(async (o) => {
+    const path = '/src/lib/dapp-ext.ts'
+    const m = await import(/* @vite-ignore */ path)
+    m.enqueue({ origin: o, tabId: null }, null, { kind: 'connect' }).catch(() => {})
+  }, origin)
+  await expect(tid(p, 'dapp-origin')).toHaveText(origin)
+}
+
 test.describe('recipient checks before a transfer', () => {
   const chain = new LocalChain()
   const relayer = new TestRelayer()
@@ -57,6 +94,22 @@ test.describe('recipient checks before a transfer', () => {
     relayer.stop()
     chain.stop()
   })
+
+  /** Setup with new words, this browser paired; the member's own Safe, created at once and funded. */
+  async function ownSafe(p: Page, baseURL: string): Promise<Address> {
+    await useLocalRpc(p, baseURL, chain.url)
+    await useRelayer(p, baseURL, relayer.url)
+    await newWords(p, baseURL)
+    await pairHere(p, 1)
+    await p.goto(`${baseURL}/#/`)
+    await tid(p, 'make-own').click()
+    await expect(tid(p, 'to-create')).toBeVisible({ timeout: 30_000 })
+    const safe = getAddress((await tid(p, 'safe-address').getAttribute('data-value'))!)
+    await tid(p, 'create-now').click()
+    await expect(tid(p, 'to-create')).toHaveCount(0, { timeout: 300_000 })
+    await chain.setBalance(safe, parseEther('0.05'))
+    return safe
+  }
 
   /** A new transfer's review: by way of the Safe's screen, so that the Send screen starts afresh. */
   async function review(p: Page, safe: Address, to: string, amount: string, token?: Address) {
@@ -153,6 +206,63 @@ test.describe('recipient checks before a transfer', () => {
     await expect(tid(page, 'book-entry')).toHaveCount(2)
     await tid(page, 'book-entry').filter({ hasText: 'Not Bob' }).getByTestId('book-remove').click()
     await expect(tid(page, 'book-entry')).toHaveCount(1)
+    expect(svc.txs.size).toBe(0)
+  })
+
+  test('warning lists: a listed recipient, a listed site’s request, the allowlist; Settings', async ({ page, baseURL }) => {
+    test.setTimeout(600_000)
+    await page.setViewportSize({ width: 430, height: 690 })
+    const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
+    await svc.install(page)
+    const safe = await ownSafe(page, baseURL!)
+    // a test list, where an update would keep it: no list is bundled, and nothing is downloaded
+    const listed = getAddress(keccak256(toHex('recipient checks: listed')).slice(0, 42))
+    await putSettingIn(page, 'warnlist:updated', [
+      { name: 'Test list', date: '2026-12-01', dispute: 'https://lists.example/dispute', domains: ['listed.example', 'eth.limo'], addresses: [listed] },
+    ])
+
+    // a listed recipient: the warning names the list and its date; hold to send
+    await review(page, safe, listed, '0.001')
+    await expect(tid(page, 'listed')).toHaveAttribute('data-value', listed, { timeout: 60_000 })
+    await expect(tid(page, 'listed')).toContainText(`${listed} is on the Test list warning list (updated 2026-12-01). Winterlock hasn’t checked this listing itself.`)
+    await expect(tid(page, 'listed-report').getByRole('link', { name: 'to Test list' })).toHaveAttribute('href', 'https://lists.example/dispute')
+    await expect(tid(page, 'listed-report').getByRole('link', { name: 'to Winterlock’s security contact' })).toHaveAttribute('href', 'https://github.com/winterlock-eth/winterlock/security/advisories/new')
+    await expect(tid(page, 'sign-send')).toHaveCount(0)
+    await expect(tid(page, 'hold-send')).toHaveText('Hold to send anyway')
+    // allowed here: no warning, the usual button
+    await press(page, 'listed-allow', HOLD)
+    await expect(tid(page, 'listed')).toHaveCount(0)
+    await expect(tid(page, 'sign-send')).toBeVisible()
+    await review(page, safe, listed, '0.001')
+    await expect(tid(page, 'first-time')).toBeVisible({ timeout: 60_000 })
+    await expect(tid(page, 'listed')).toHaveCount(0)
+
+    // Settings: the list, and the address not warned about; warned about again
+    await page.goto('/#/settings')
+    await expect(tid(page, 'warning-list')).toContainText('Test list, updated 2026-12-01: 1 site and 1 address')
+    await expect(tid(page, 'allowed')).toHaveAttribute('data-value', listed)
+    await tid(page, 'unallow').click()
+    await expect(tid(page, 'allowed')).toHaveCount(0)
+
+    // a listed site asks to connect: the warning, then hold to see the request; a site under a
+    // gateway that the list names whole isn't warned about
+    await ask(page, 'https://app.listed.example')
+    await expect(tid(page, 'listed')).toContainText('app.listed.example is on the Test list warning list, under listed.example (updated 2026-12-01).')
+    await expect(tid(page, 'dapp-connect')).toHaveCount(0)
+    await press(page, 'listed-continue', 300)
+    await expect(tid(page, 'dapp-connect')).toHaveCount(0)
+    await press(page, 'listed-continue', HOLD)
+    await expect(tid(page, 'dapp-connect')).toBeVisible()
+    await tid(page, 'dapp-reject').click()
+    await ask(page, 'https://winterlock.eth.limo')
+    await expect(tid(page, 'dapp-connect')).toBeVisible()
+    await expect(tid(page, 'listed')).toHaveCount(0)
+    await tid(page, 'dapp-reject').click()
+    // rejected from the warning itself
+    await ask(page, 'https://listed.example')
+    await expect(tid(page, 'listed-panel')).toBeVisible()
+    await tid(page, 'dapp-reject').click()
+    await expect(tid(page, 'listed-panel')).toHaveCount(0)
     expect(svc.txs.size).toBe(0)
   })
 })

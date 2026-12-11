@@ -22,6 +22,8 @@ import { OwnerChangeChecks } from './owners'
 import { OwnerAddress } from './setup'
 import { AddressBookOptions, HoldGate, RecipientNotes } from './recipients'
 import { type RecipientCheck, checkRecipient, recordRecipient, refuseTokenToItself } from '../lib/recipients'
+import { ListWarning, useListHits } from './warning-lists'
+import { type Hit, listHits, targetsOf } from '../lib/warning-lists'
 
 export function useTokens(chain: number) {
   const app = useApp()
@@ -517,6 +519,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   }
   const t = rec && !rec.dataDropped ? fromService(rec) : null
   const decoding = t ? decode(t, props.safe) : null
+  const listed = useListHits(null, decoding ? targetsOf(decoding.decoded) : [])
   const mineValid = col?.sigs.some((s) => s.owner.toLowerCase() === admin.owner.toLowerCase())
   const ready = col && t && col.sigs.length >= col.threshold && Number(t.nonce) === col.nonce
   // through the relayer: a transaction that pays it, not handed in yet (or refused before)
@@ -550,6 +553,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 ))}
               </ul>
             )}
+            <ListWarning hits={listed.hits ?? []} onAllowed={listed.refresh} />
             {t.gasPrice > 0n && (
               <p class="small" data-testid="tx-refund">
                 {relayable ? 'The Safe pays the relayer' : <>The Safe repays <code>{t.refundReceiver}</code></>} at most{' '}
@@ -646,10 +650,12 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 <Progress step={act.step} started={act.started} />
               ) : (
                 <div class="actions">
-                  {!mineValid && hashOk && (
-                    <button type="button" data-testid="confirm" onClick={doConfirm}>
-                      Confirm with this browser
-                    </button>
+                  {!mineValid && hashOk && listed.hits !== null && (
+                    <HoldGate need={listed.hits.length > 0} label="Hold to confirm anyway" onDone={doConfirm} testid="hold-confirm">
+                      <button type="button" data-testid="confirm" onClick={doConfirm}>
+                        Confirm with this browser
+                      </button>
+                    </HoldGate>
                   )}
                   {ready && relayable && !handedIn && (
                     <button type="button" data-testid="execute" onClick={doRelay}>
@@ -730,6 +736,8 @@ export function Send(props: { chain: number; safe: Address }) {
   const [review, setReview] = useState<{ to: Address; amount: bigint; token?: Address } | null>(null)
   // what the recipient checks found (lib/recipients.ts)
   const [checks, setChecks] = useState<RecipientCheck | null>(null)
+  // the recipient's and the token's listings on warning lists (lib/warning-lists.ts)
+  const [listed, setListed] = useState<Hit[]>([])
   const [fails, setFails] = useState<string | null>(null)
   const [balance, setBalance] = useState<bigint | null>(null)
   const [done, setDone] = useState<{ text: string; hash: string } | null>(null)
@@ -805,6 +813,7 @@ export function Send(props: { chain: number; safe: Address }) {
       setAv(v)
       setQuoted(!v.toCreate ? await quoteTransfer(app.env, props.chain, props.safe, r) : null)
       setChecks(await checking.catch(() => null))
+      setListed(await listHits(app.env.db, { addresses: [r.to, ...(r.token ? [r.token] : [])] }))
       setReview(r)
     } catch (err) {
       act.setError(short(err))
@@ -894,6 +903,7 @@ export function Send(props: { chain: number; safe: Address }) {
             from {wallet ? 'your Winterlock Wallet' : 'the Safe'} to <code>{review.to}</code>
           </p>
           <RecipientNotes check={checks} what={review.token ? 'tokens' : 'ETH'} />
+          <ListWarning hits={listed} onAllowed={(h) => setListed((l) => l.filter((x) => x !== h))} />
           {quoted && (
             <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
               {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.most}</strong> for sending it
@@ -948,7 +958,7 @@ export function Send(props: { chain: number; safe: Address }) {
             </div>
           ) : (
             <div class="actions row">
-              <HoldGate need={!!checks?.lookAlikes.length} label={solo ? 'Hold to send anyway' : 'Hold to propose anyway'} onDone={solo ? signAndSend : sign} testid="hold-send">
+              <HoldGate need={!!checks?.lookAlikes.length || listed.length > 0} label={solo ? 'Hold to send anyway' : 'Hold to propose anyway'} onDone={solo ? signAndSend : sign} testid="hold-send">
                 {solo ? (
                   <button type="button" data-testid="sign-send" onClick={signAndSend}>
                     Sign and send

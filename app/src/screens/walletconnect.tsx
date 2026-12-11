@@ -10,6 +10,7 @@ import { isSoloSafe } from '../lib/solo'
 import { NOT_A_LINK, PROJECT_ID, isWcLink, useWc, wcModule } from '../lib/wc-state'
 import { ErrorLine, Panel } from '../ui'
 import { CodeReader } from './reader'
+import { ListedNote } from './warning-lists'
 
 const short = (a: string) => `${a.slice(0, 10)}…${a.slice(-8)}`
 
@@ -57,7 +58,7 @@ export function WalletConnectPanel() {
         wc.sessions.map((s) => (
           <p key={s.topic} class="small row" data-testid="wc-session" data-topic={s.topic}>
             <span>
-              <strong>{s.dapp.name}</strong> {s.dapp.url && <code>{s.dapp.url}</code>} sees {owner && isSoloSafe(s.safe, owner) ? 'your Winterlock Wallet' : 'the Safe'} <code>{short(s.safe)}</code>
+              <strong>{s.dapp.name}</strong> {s.dapp.url && <code>{s.dapp.url}</code>}<ListedNote site={s.dapp.url || s.dapp.name} /> sees {owner && isSoloSafe(s.safe, owner) ? 'your Winterlock Wallet' : 'the Safe'} <code>{short(s.safe)}</code>
             </span>{' '}
             <button type="button" class="secondary" data-testid="wc-disconnect" onClick={() => disconnect(s.topic)}>
               Disconnect
