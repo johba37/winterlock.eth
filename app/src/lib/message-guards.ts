@@ -35,6 +35,10 @@ export interface MessageCheck {
   refused?: string
   /** a personal_sign of 32 bytes, the length of a hash: a warning, and hold to sign */
   hashLike?: boolean
+  /** the reason rests on what this browser knows (the member's accounts, hashes it signed or
+   * holds), not on the request alone: the site hears only an ordinary rejection, so that asking
+   * can't tell it which addresses and hashes are the member's */
+  privately?: true
 }
 
 /** The first word of each of the owner contract's own messages (AdminOwner.sol; the core's
@@ -49,15 +53,15 @@ export const OWNER_DOMAINS: Hex[] = [
 
 /** Typed data with these primary types is refused, whatever contract it names. */
 const SAFE_TYPES: { [primaryType: string]: string } = {
-  SafeTx: 'It is a Safe transaction (SafeTx) in the form of a message. Signed, it could count as your Safe’s approval of that transaction, where your Safe is an owner. Winterlock signs transactions only as transactions.',
-  SafeMessage: 'It is a Safe’s message (SafeMessage) in the form of typed data. Signed, it could count as your Safe’s signature of another Safe’s message, where your Safe is an owner.',
-  SafeOp: 'It is an operation of Safe’s 4337 module (SafeOp) in the form of a message. Signed, it could count as your Safe’s approval of that operation, where your Safe is an owner.',
+  SafeTx: 'It is a Safe transaction (SafeTx) in the form of a message. Signed, it could count as your Safe’s approval of that transaction in a Safe that has your Safe as an owner. Winterlock signs transactions only as transactions.',
+  SafeMessage: 'It is a Safe’s own message type (SafeMessage). Signed, it could count as your Safe’s signature of a message of another Safe that has your Safe as an owner.',
+  SafeOp: 'It is an operation of Safe’s 4337 module (SafeOp) in the form of a message. Signed, it could count as your Safe’s approval of that operation in a Safe that has your Safe as an owner.',
 }
 
 const OWN_ACCOUNT = 'Winterlock signs for your own accounts only on its own screens.'
-const HASH_SIGNED = 'These 32 bytes are the hash of a transaction this browser signed for one of your Safes.'
-const DIGEST_SIGNED = 'These 32 bytes are a digest this browser’s key signed for your owner contract.'
-const OWNER_FORM = 'These bytes have the form of your owner contract’s own messages (a key change, a key tree or a signature). Winterlock signs those only on its own screens.'
+const HASH_SIGNED = 'These 32 bytes are the hash of a transaction this browser signed or holds for one of your Safes. Winterlock doesn’t sign such a hash as a message.'
+const DIGEST_SIGNED = 'These 32 bytes are a hash this browser’s key signed for your owner contract. Winterlock doesn’t sign such a hash as a message.'
+const OWNER_FORM = 'These bytes have the form of your owner contract’s own messages (a change of keys, a key tree or a Safe message). Winterlock signs those only on its own screens.'
 
 /** The member's own accounts, each with the words that name it: the site's Safe, the owner
  * contract, the member's own Safe and the Safes they joined (on any chain: the addresses are the
@@ -113,14 +117,20 @@ export async function messageCheck(db: IDBDatabase, site: Site, method: 'persona
   if (method === 'eth_signTypedData_v4') {
     const td = typeof ps[1] === 'string' ? JSON.parse(ps[1]) : ps[1]
     const refused = await typedRefusal(db, site.safe, td)
-    return refused ? { refused } : {}
+    return refused ? { refused, ...(knownHere(refused) ? { privately: true } : {}) } : {}
   }
   const bytes = personalBytes(ps, site.safe)
   const refused = await bytesRefusal(db, bytes)
-  return { ...(refused ? { refused } : {}), ...(bytes.length === 32 ? { hashLike: true } : {}) }
+  return { ...(refused ? { refused, ...(knownHere(refused) ? { privately: true as const } : {}) } : {}), ...(bytes.length === 32 ? { hashLike: true } : {}) }
 }
 
-/** The member closes a refused request: the site hears why. */
+/** Whether a refusal's reason rests on what this browser knows about the member's accounts, rather
+ * than on the request alone. */
+export const knownHere = (why: string) => why.endsWith(OWN_ACCOUNT) || why === HASH_SIGNED || why === DIGEST_SIGNED
+
+/** The member closes a refused request whose reason rests on the request alone: the site hears
+ * why. One refused for what this browser knows (`privately`) is answered as a rejection instead
+ * (screens/message-guards.tsx). */
 export function closeRefused(a: Ask, why: string) {
   a.fail(new RpcFail(CODE.params, `Winterlock doesn’t sign this: ${why}`))
 }

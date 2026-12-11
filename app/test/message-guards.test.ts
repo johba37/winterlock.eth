@@ -110,6 +110,15 @@ describe('typed data', () => {
     expect(await typedRefusal(bare, SAFE, mail(OWNER))).toBeNull()
     expect(await typedRefusal(bare, SAFE, mail(SAFE))).toMatch(/the Safe you sign for/)
   })
+
+  it('a refusal that rests on what this browser knows is private: the site would hear only a rejection', async () => {
+    const db = await member()
+    // which addresses are the member's: private
+    expect(await messageCheck(db, site, 'eth_signTypedData_v4', [SAFE, JSON.stringify(mail(OTHER))])).toMatchObject({ privately: true })
+    expect(await messageCheck(db, site, 'eth_signTypedData_v4', [SAFE, JSON.stringify(mail(OWNER))])).toMatchObject({ privately: true })
+    // a Safe's own type: the request alone says it, so the site may hear why
+    expect((await messageCheck(db, site, 'eth_signTypedData_v4', [SAFE, JSON.stringify(safeTx(randAddress()))])).privately).toBeUndefined()
+  })
 })
 
 describe('personal_sign', () => {
@@ -146,9 +155,9 @@ describe('personal_sign', () => {
     expect(await bytesRefusal(db, toBytes(held))).toMatch(tx)
     expect(await bytesRefusal(db, toBytes(dapp))).toMatch(tx)
     expect(await bytesRefusal(db, toBytes(direct))).toMatch(tx)
-    expect(await bytesRefusal(db, toBytes(digest))).toMatch(/digest this browser’s key signed/)
+    expect(await bytesRefusal(db, toBytes(digest))).toMatch(/a hash this browser’s key signed for your owner contract/)
     // upper-case hex from a site is the same bytes
-    expect(await messageCheck(db, site, 'personal_sign', [`0x${used.slice(2).toUpperCase()}`, SAFE])).toEqual({ refused: expect.stringMatching(tx), hashLike: true })
+    expect(await messageCheck(db, site, 'personal_sign', [`0x${used.slice(2).toUpperCase()}`, SAFE])).toEqual({ refused: expect.stringMatching(tx), privately: true, hashLike: true })
     expect(await bytesRefusal(db, rand(32))).toBeNull()
   })
 

@@ -48,7 +48,7 @@ export function MessageButtons(props: { a: Ask; onSign: () => void }) {
   if (refused)
     return (
       <div class="actions row">
-        <button type="button" class="secondary" data-testid="dapp-close" onClick={() => closeRefused(props.a, refused)}>
+        <button type="button" class="secondary" data-testid="dapp-close" onClick={() => (w.check?.privately ? reject(props.a) : closeRefused(props.a, refused))}>
           Close
         </button>
       </div>
