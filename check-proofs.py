@@ -149,15 +149,24 @@ def git_pins(manifest):
 
 
 def share_packages():
+    """One packages folder serves every project in SHARED when each package two of them pin is pinned at the same
+    revision by both: a project may pin fewer (formal/device needs no Blanc or Jaune) or more (Aeneas's library),
+    and Lake adds what is missing to the folder."""
     first = os.path.join(FORMAL, SHARED[0], ".lake", "packages")
-    with open(os.path.join(FORMAL, SHARED[0], "lake-manifest.json")) as f:
-        want = git_pins(json.load(f))
     os.makedirs(first, exist_ok=True)
-    for p in SHARED[1:]:
+    seen = {}
+    for p in SHARED:
         with open(os.path.join(FORMAL, p, "lake-manifest.json")) as f:
-            if not set(want) <= set(git_pins(json.load(f))):
-                report(False, f"proof {p}: shared packages", f"its manifest differs from {SHARED[0]}'s")
-                continue
+            pins = dict(git_pins(json.load(f)))
+        clash = sorted(n for n in pins.keys() & seen.keys() if pins[n] != seen[n][0])
+        if clash:
+            report(False, f"proof {p}: shared packages",
+                   "; ".join(f"{n} at {pins[n][:7]}, {seen[n][1]} at {seen[n][0][:7]}" for n in clash))
+            continue
+        for n, rev in pins.items():
+            seen.setdefault(n, (rev, p))
+        if p == SHARED[0]:
+            continue
         here = os.path.join(FORMAL, p, ".lake", "packages")
         os.makedirs(os.path.dirname(here), exist_ok=True)
         if not os.path.lexists(here):
