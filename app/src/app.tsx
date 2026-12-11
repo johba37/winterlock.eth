@@ -186,7 +186,7 @@ function page(path: string, adminDevice: AdminDeviceRecord | null, earlierOwner 
     if (earlierOwner && p[0] === 'join') return <EarlierOwnerScreen title="Join a Safe" />
     if (earlierOwner && p[0] === 'slot') return <EarlierOwnerScreen title={`Take the key out of slot ${p[1] ?? ''}`} />
     if (earlierOwner && p[0] === 'admin-key') return <EarlierOwnerScreen title="Move your admin key" />
-    if (p[0] === 'join') return <AdminJoin key={p[1] ?? ''} safe={p[1]} />
+    if (p[0] === 'join') return <AdminJoin key={p.slice(1).join('/')} safe={p[1]} chain={p[2]} />
     // dapps reach a browser under an AdminOwner through the extension (lib/dapp-ext.ts)
     if (p[0] === 'dapp') return <DappAskScreen />
     if (p[0] === 'safe' && p[1] && p[2]) return safePage(p)
