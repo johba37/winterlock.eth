@@ -107,14 +107,36 @@ What a site gets:
 - `eth_sendTransaction`: reviewed in the panel as the transfer screen shows a transaction, and
   quoted by the relayer. A 1-of-1 Safe's is signed and handed to the relayer, and the site gets the
   transaction's hash once it is sent; a Winterlock Wallet not on the chain yet is created first.
-  With more owners it is proposed at Safe's service, and the site gets the SafeTx hash.
+  With more owners it is proposed at Safe's service, and the site gets the SafeTx hash. The member
+  may put it in the Safe's batch instead, and the site gets the same answer once the batch is out.
+- `wallet_sendCalls` (EIP-5792): the calls, shown together, go in the Safe's batch whole. The site
+  gets `{id}` once the batch is out: its own id if it gave one, else the SafeTx hash.
+  `wallet_getCallsStatus` follows it through the relayer, the queues and the chain (100, 200, 400,
+  500); `wallet_getCapabilities` says atomic batches are supported on Sepolia for the site's Safe.
+  Refusals: 5700 for a capability not marked optional, 5710 for another chain, 5720 for an id the
+  site used before, 5740 for more than 10 calls or 32,768 bytes of data.
 - `personal_sign`, `eth_signTypedData_v4`: shown as text or as typed data's fields, then a
   SafeMessage signed by this browser's key (AdminOwner's message type) for a 1-of-1 Safe on the
   chain. The Safe must accept the signature (`isValidSignature`, EIP-1271) before the site gets it.
   A Safe that isn't on the chain yet can't sign messages (ERC-6492 may come later).
 - `wallet_switchEthereumChain` to Sepolia; any other chain is refused (4902) while the owner
   contract is unaudited. Reads go to the member's RPC as they are. `eth_sign`, the older typed-data
-  methods, `wallet_sendCalls` and raw transactions are refused (4200).
+  methods and raw transactions are refused (4200).
+
+A Safe's batch (`src/lib/batch.ts`, `src/screens/batch.tsx`) holds the calls the member put in it,
+for one Safe on one chain, kept in the app's storage until the member signs or discards it; the
+sites waiting for their answers live only as long as the panel. A bar on every screen says how
+many calls it holds. Its screen shows each call with the site that asked for it; a site's request
+is removed whole, and its site is told no. A batch holds one site's calls: another site's call
+joins only when the member holds a button past a warning, since the sites' transactions then share
+one hash. Signed, it is one SafeTx: one call as it is, more as a delegatecall to Safe's
+MultiSendCallOnly v1.4.1, checked by its code hash, through the relayer's quote like any
+transaction. At most 10 calls and 32,768 bytes of data, half of what the relayer's queue takes.
+
+A site that floods the member is held back (`src/lib/quiet.ts`): at most 4 of its requests wait at
+once, and another is refused at once (-32005). Once the member has rejected 3 of its requests
+within two minutes, its requests are refused (4001) without showing for five minutes; a bar says
+so, and the member can allow them again sooner.
 
 A request arriving while the panel shows the home goes straight to its screen; on any other screen
 a bar says a site is waiting, so nothing the member is doing is cut off. A page that closes or
@@ -133,8 +155,8 @@ on the home, each with Disconnect.
 - **The dapp's name and URL are its own word.** The screens say so. Verify, WalletConnect's check
   of a dapp's domain, is switched off with the rest of what the SDK would reach besides the relay.
 - **Offered:** `eth_sendTransaction`, `personal_sign`, `eth_signTypedData_v4`,
-  `wallet_switchEthereumChain`, and the reads the dapp lists. Methods the panel refuses
-  (`wallet_sendCalls` and the other batch methods) aren't offered. A dapp that requires them still
+  `wallet_switchEthereumChain`, and the reads the dapp lists. Methods the panel refuses to these
+  dapps (`wallet_sendCalls` and the other batch methods) aren't offered. A dapp that requires them still
   gets the session, and those requests get 4200. A dapp that doesn't offer Sepolia is refused at
   once, and the home's log says why.
 - **One page at a time.** WalletKit keeps its keys and sessions in the extension's IndexedDB, and
