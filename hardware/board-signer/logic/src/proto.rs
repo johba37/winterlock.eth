@@ -31,8 +31,8 @@ pub const VERSION: u8 = 1;
 /// SETUP and RECOVER need the role byte 1; 4 adds ADMIN_NEW_KEY (the board signs an update of
 /// another owner's admin key to its own, as the new key) and the adopted owner at STATUS's end; 5
 /// (0.4.0) signs a slot's operation of AdminOwner's second version, which names the key it expects
-/// in the slot (a set without it is refused), and shows that key; 6 moves the admin key to new
-/// words the board makes (ADMIN_NEW_WORDS, ADMIN_FINISH, ADMIN_ABANDON) and adds the pending move
+/// in the slot (a set without it is refused), and shows that key; 6 (0.5.0) moves the admin key to
+/// new words the board makes (ADMIN_NEW_WORDS, ADMIN_FINISH, ADMIN_ABANDON) and adds the pending move
 /// at STATUS's end. Frames stay at [`VERSION`] 1.
 pub const LEVEL: u8 = 6;
 pub const HEADER: usize = 12;
