@@ -28,7 +28,7 @@ set_option maxHeartbeats 1000000 in
 /-- The lifted program, from the start of a `setSlot` call that passes the checks, halts. -/
 theorem setSlot_halts {sevm : Sevm} {b : Devm} {G V : Nat} (hfork : CoveredFork sevm.benvStat.fork)
     (hv : sevm.value = 0) (hstatic : sevm.isStatic = false) (hdepth : sevm.depth ≠ 0)
-    (hsel : selector sevm = 0xc9e164a0) (hs : 1 ≤ cdw sevm 4 ∧ cdw sevm 4 ≤ 3)
+    (hsel : selector sevm = 0x8acdb3b6) (hs : 1 ≤ cdw sevm 4 ∧ cdw sevm 4 ≤ 3)
     (hempty : cdw sevm 68 = 0 → cdw sevm 36 % 2 ^ 160 = 0)
     (hnum : sto b sevm.currentTarget 0 % 2 ^ 24 + 1 < 2 ^ 24)
     (hplain : getDelegatedCodeAddress (b.state.getCode (Nat.toB256 (sto b sevm.currentTarget 0 / 2 ^ 96)).toAdr) = none)
@@ -206,7 +206,7 @@ theorem setSlot_halts {sevm : Sevm} {b : Devm} {G V : Nat} (hfork : CoveredFork 
 theorem setSlot_succeeds {sevm : Sevm} {pre : Devm} {V : Nat} (image : sevm.code = code)
     (fresh : Exec.FreshEntry sevm pre) (fork : CoveredFork sevm.benvStat.fork)
     (hv : sevm.value = 0) (hstatic : sevm.isStatic = false) (hdepth : sevm.depth ≠ 0)
-    (hsel : selector sevm = 0xc9e164a0) (hs : 1 ≤ cdw sevm 4 ∧ cdw sevm 4 ≤ 3)
+    (hsel : selector sevm = 0x8acdb3b6) (hs : 1 ≤ cdw sevm 4 ∧ cdw sevm 4 ≤ 3)
     (hempty : cdw sevm 68 = 0 → cdw sevm 36 % 2 ^ 160 = 0)
     (hnum : sto pre sevm.currentTarget 0 % 2 ^ 24 + 1 < 2 ^ 24)
     (hplain : getDelegatedCodeAddress
