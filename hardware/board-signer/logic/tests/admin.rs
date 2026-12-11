@@ -177,9 +177,9 @@ fn what_an_admin_device_refuses() {
     let mut other_owner = owner;
     other_owner[0] ^= 1;
     assert_eq!(admin_sign(&mut b, 2, &set(other_owner, 1, 1, [1; 32])), Err((Code::Refused as u8, OTHER_OWNER.to_string())));
-    // new words for an update: not on this board
+    // new words for an update: as ADMIN_NEW_WORDS only
     let nw = admin::Request { owner, number: 1, ask: Ask::UpdateToNewWords { reset: false } };
-    assert_eq!(admin_sign(&mut b, 3, &nw).unwrap_err().0, Code::Refused as u8);
+    assert_eq!(admin_sign(&mut b, 3, &nw), Err((Code::BadPayload as u8, "an update to new words comes as ADMIN_NEW_WORDS".to_string())));
     // a member's board's requests (GAS_KEY, TREES, ENROL, SIGN, up to 0.2.0): unknown
     for (i, t) in (0x04..=0x07).enumerate() {
         let id = 10 + i as u16;
@@ -346,12 +346,30 @@ fn an_admin_key_of_an_earlier_admin_owner_is_refused() {
     assert!(text.contains("12 words"), "{text}");
 }
 
-/// STATUS's last fields (level 4): the adopted owner and its update's number, if the flag says so.
+/// STATUS's level-4 fields: the adopted owner and its update's number, if the flag says so (before
+/// the level-6 pending move's 37 bytes).
+const MOVING_LEN: usize = 4 + 32 + 1;
+
+/// STATUS's level-6 fields: the pending move's number, new key and reset, if the flag says so.
+fn moving(b: &mut TestBoard, id: u16) -> Option<(u32, [u8; 32], bool)> {
+    request(b, ty::STATUS, id, b"");
+    let p = answer(b, id).unwrap().payload.clone();
+    let flags = p[2 + p[1] as usize + 2];
+    let tail = &p[p.len() - MOVING_LEN..];
+    let (n, k, r) = (u32::from_be_bytes(tail[..4].try_into().unwrap()), tail[4..36].try_into().unwrap(), tail[36]);
+    if flags & 16 == 0 {
+        assert_eq!((n, k, r), (0, [0; 32], 0), "zeros when none");
+        return None;
+    }
+    assert!(r <= 1);
+    Some((n, k, r == 1))
+}
+
 fn adopted(b: &mut TestBoard, id: u16) -> Option<([u8; 20], u32)> {
     request(b, ty::STATUS, id, b"");
     let p = answer(b, id).unwrap().payload.clone();
     let flags = p[2 + p[1] as usize + 2];
-    let tail = &p[p.len() - 24..];
+    let tail = &p[p.len() - 24 - MOVING_LEN..p.len() - MOVING_LEN];
     let (o, n): ([u8; 20], u32) = (tail[..20].try_into().unwrap(), u32::from_be_bytes(tail[20..].try_into().unwrap()));
     if flags & 8 == 0 {
         assert_eq!((o, n), ([0; 20], 0), "zeros when none");
@@ -529,4 +547,195 @@ fn the_admin_vectors_are_the_cores() {
     request(&mut b, ty::ADMIN_INFO, 2, b"");
     assert_eq!(parse_admin_info(&answer(&b, 2).unwrap().payload).to_cbor(), info.to_cbor());
     assert_eq!(admin_sign(&mut b, 3, &reqs[0]).unwrap().to_cbor(), admin::sign(&key, &reqs[0], None).unwrap().to_cbor());
+}
+
+// --- the move to new words (level 6) ---
+
+fn new_words_payload(req: &admin::Request, app_random: [u8; 32]) -> Vec<u8> {
+    let mut p = admin_payload(req);
+    p.extend_from_slice(&app_random);
+    p
+}
+
+fn finish_payload(number: u32, key: [u8; 32]) -> Vec<u8> {
+    [&number.to_be_bytes()[..], &key].concat()
+}
+
+fn move_req(owner: [u8; 20], number: u64, reset: bool) -> admin::Request {
+    admin::Request { owner, number, ask: Ask::UpdateToNewWords { reset } }
+}
+
+/// From a move's first page through its words and their check, to its "Sign it?": the new words.
+fn move_words(b: &mut TestBoard) -> Vec<String> {
+    assert_eq!(title(b), "New admin words");
+    b.button(Right);
+    assert!(["Slots stay", "Slots emptied"].contains(&title(b).as_str()), "{}", title(b));
+    b.button(Right);
+    assert_eq!(title(b), "New words");
+    b.button(Right);
+    let mut words = Vec::new();
+    for _ in 0..3 {
+        assert_eq!(title(b), "New words");
+        let winterlock_board::ui::Body::Lines(ls) = &b.screen().body else { panic!() };
+        for l in ls {
+            words.push(l.split_whitespace().nth(1).unwrap().to_string());
+        }
+        b.button(Right);
+    }
+    assert_eq!(title(b), "All written?");
+    b.button(Both);
+    for _ in 0..3 {
+        pick_check_word(b, &words);
+    }
+    assert_eq!(title(b), "Sign it?");
+    words
+}
+
+fn fresh_board(l: Rc<RefCell<Ledger>>) -> (TestBoard, Shared, leansphincs_f::Key) {
+    let flash = Shared::new();
+    let mut b = boot(flash.clone(), l);
+    let words = setup(&mut b, 1, [9; 32], PIN);
+    to_home(&mut b);
+    let key = admin::admin_key(&seed_of(&words)).unwrap();
+    (b, flash, key)
+}
+
+#[test]
+fn a_board_moves_to_new_words_it_makes() {
+    let l = ledger();
+    let (mut b, flash, key) = fresh_board(l.clone());
+    let owner = b.store.identity().unwrap().owner;
+    admin_sign(&mut b, 2, &set(owner, 1, 1, [0x11; 32])).unwrap();
+
+    // checked before any words: another owner, a number signed for
+    let mut other = owner;
+    other[0] ^= 1;
+    for (id, req, why) in [(3, move_req(other, 2, false), OTHER_OWNER), (4, move_req(owner, 1, false), NUMBER_USED)] {
+        request(&mut b, ty::ADMIN_NEW_WORDS, id, &new_words_payload(&req, [3; 32]));
+        assert_eq!(parse_error(&answer(&b, id).unwrap().payload), (Code::Refused as u8, why.to_string()));
+        b.button(Right);
+    }
+    // ADMIN_NEW_WORDS carries that ask only, and that ask comes only as it
+    request(&mut b, ty::ADMIN_NEW_WORDS, 5, &new_words_payload(&set(owner, 2, 1, [1; 32]), [3; 32]));
+    assert_eq!(parse_error(&answer(&b, 5).unwrap().payload).0, Code::BadPayload as u8);
+
+    // the pages, the new words and their check; their key is recorded (PENDING) before "Sign it?",
+    // and nothing is pending yet: the number is free
+    let req = move_req(owner, 2, false);
+    request(&mut b, ty::ADMIN_NEW_WORDS, 6, &new_words_payload(&req, [3; 32]));
+    let words = move_words(&mut b);
+    let new_key = admin::admin_key(&seed_of(&words)).unwrap();
+    let new = new_key.public_key();
+    assert_ne!(new, key.public_key());
+    assert_eq!(b.store.admin().unwrap().fresh, Some(new));
+    assert_eq!(moving(&mut b, 7), None);
+    // signed: exactly what the phone answers for the same request and words, both halves
+    b.button(Both);
+    let f = answer(&b, 6).expect("signed").clone();
+    assert_eq!(f.ty, ty::A_ADMIN_SIGNED);
+    let resp = parse_admin_signed(&f.payload);
+    assert_eq!(resp.to_cbor(), admin::sign(&key, &req, Some(&new_key)).unwrap().to_cbor());
+    assert_eq!(admin::check(&resp), Ok(admin::Checked { signature: true, new_key: Some(true) }));
+    b.button(Right);
+    assert_eq!(text(&b)[3..5], ["Moving to new words,", "no. 2: see app"]);
+
+    // pending: STATUS says so; other requests are refused
+    assert_eq!(moving(&mut b, 8), Some((2, new, false)));
+    assert_eq!(admin_sign(&mut b, 9, &set(owner, 3, 1, [0x22; 32])), Err((Code::Refused as u8, admin::MOVING.to_string())));
+    request(&mut b, ty::ADMIN_NEW_WORDS, 10, &new_words_payload(&move_req(owner, 2, true), [4; 32]));
+    assert_eq!(parse_error(&answer(&b, 10).unwrap().payload), (Code::Refused as u8, admin::MOVING.to_string()));
+    b.button(Right);
+
+    // a restart keeps the move, and the same request signs both halves again, with no new words
+    let mut b = boot(flash.clone(), l.clone());
+    unlock(&mut b, PIN);
+    assert_eq!(moving(&mut b, 11), Some((2, new, false)));
+    request(&mut b, ty::ADMIN_NEW_WORDS, 12, &new_words_payload(&req, [5; 32]));
+    assert_eq!(title(&b), "New admin words");
+    confirm(&mut b);
+    assert_eq!(answer(&b, 12).unwrap().payload, f.payload, "the same answer");
+    b.button(Right);
+
+    // finish: only the pending move's key and number; confirmed on the board; the answer is STATUS
+    request(&mut b, ty::ADMIN_FINISH, 13, &finish_payload(2, key.public_key()));
+    assert_eq!(parse_error(&answer(&b, 13).unwrap().payload), (Code::Refused as u8, admin::NOT_MOVING.to_string()));
+    b.button(Right);
+    request(&mut b, ty::ADMIN_FINISH, 14, &finish_payload(2, new));
+    assert_eq!(title(&b), "Finish the move");
+    b.button(Right);
+    assert_eq!((title(&b), b.screen().right.as_str()), ("Old words stop".to_string(), "hold both: yes"));
+    b.button(Both);
+    let f = answer(&b, 14).unwrap().clone();
+    assert_eq!(f.ty, ty::A_STATUS);
+    b.button(Right);
+    let own = admin::owner_address(&KeyRef::f(new)).unwrap();
+    assert_eq!(status(&mut b, 15).2, new);
+    assert_eq!(status(&mut b, 17).3, own, "its own owner field: the new key's");
+    assert_eq!(adopted(&mut b, 18), Some((owner, 2)));
+    assert_eq!(moving(&mut b, 19), None);
+    assert_eq!(text(&b)[2], format!("Owner {}", short_address(&owner)));
+
+    // it signs with the new words now, for the owner, under the next number
+    let next = set(owner, 3, 1, [0x22; 32]);
+    let r = admin_sign(&mut b, 20, &next).unwrap();
+    assert_eq!(r.to_cbor(), admin::sign(&new_key, &next, None).unwrap().to_cbor());
+    // finish again: nothing to do, STATUS
+    request(&mut b, ty::ADMIN_FINISH, 21, &finish_payload(2, new));
+    assert_eq!(answer(&b, 21).unwrap().ty, ty::A_STATUS);
+
+    // after a restart it unlocks with the same PIN into the new words' key
+    let mut b = boot(flash, l.clone());
+    unlock(&mut b, PIN);
+    assert_eq!(b.store.identity().map(|i| (i.key, i.owner, i.how)), Some((new, own, How::Moved)));
+    let r = admin_sign(&mut b, 22, &set(owner, 4, 2, [0x33; 32])).unwrap();
+    assert_eq!(r.signer, KeyRef::f(new));
+    l.borrow().assert_no_reuse();
+}
+
+#[test]
+fn a_move_declined_or_abandoned() {
+    let l = ledger();
+    let (mut b, _flash, key) = fresh_board(l.clone());
+    let owner = b.store.identity().unwrap().owner;
+
+    // declined at "Sign it?": new words recorded, nothing pending, the number free
+    request(&mut b, ty::ADMIN_NEW_WORDS, 2, &new_words_payload(&move_req(owner, 1, false), [3; 32]));
+    let words = move_words(&mut b);
+    b.button(Left);
+    assert_eq!(parse_error(&answer(&b, 2).unwrap().payload).0, Code::Rejected as u8);
+    b.button(Right);
+    assert_eq!(moving(&mut b, 3), None);
+    assert!(b.store.admin().unwrap().fresh.is_some());
+    // declined at the first page: nothing at all
+    request(&mut b, ty::ADMIN_NEW_WORDS, 4, &new_words_payload(&move_req(owner, 1, false), [3; 32]));
+    b.button(Left);
+    assert_eq!(parse_error(&answer(&b, 4).unwrap().payload).0, Code::Rejected as u8);
+    b.button(Right);
+
+    // another move: fresh words again, signed, then abandoned
+    request(&mut b, ty::ADMIN_NEW_WORDS, 5, &new_words_payload(&move_req(owner, 1, true), [6; 32]));
+    let words2 = move_words(&mut b);
+    assert_ne!(words2, words, "new words each time");
+    b.button(Both);
+    assert_eq!(answer(&b, 5).unwrap().ty, ty::A_ADMIN_SIGNED);
+    b.button(Right);
+    let new = admin::admin_key(&seed_of(&words2)).unwrap().public_key();
+    assert_eq!(moving(&mut b, 6), Some((1, new, true)));
+    request(&mut b, ty::ADMIN_ABANDON, 7, &2u32.to_be_bytes());
+    assert_eq!(parse_error(&answer(&b, 7).unwrap().payload), (Code::Refused as u8, admin::NOT_MOVING.to_string()));
+    b.button(Right);
+    request(&mut b, ty::ADMIN_ABANDON, 8, &1u32.to_be_bytes());
+    assert_eq!(title(&b), "Abandon the move");
+    b.button(Both);
+    assert_eq!(answer(&b, 8).unwrap().ty, ty::A_STATUS);
+    b.button(Right);
+    assert_eq!(moving(&mut b, 9), None);
+    // the board keeps its key; the number stays used; the next one signs with the old key
+    assert_eq!(status(&mut b, 10).2, key.public_key());
+    assert_eq!(admin_sign(&mut b, 11, &set(owner, 1, 1, [0x11; 32])), Err((Code::Refused as u8, NUMBER_USED.to_string())));
+    assert_eq!(admin_sign(&mut b, 12, &set(owner, 2, 1, [0x11; 32])).unwrap().signer, KeyRef::f(key.public_key()));
+    // abandon again: nothing pending, STATUS
+    request(&mut b, ty::ADMIN_ABANDON, 13, &1u32.to_be_bytes());
+    assert_eq!(answer(&b, 13).unwrap().ty, ty::A_STATUS);
+    l.borrow().assert_no_reuse();
 }

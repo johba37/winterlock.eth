@@ -472,3 +472,120 @@ fn an_admin_number_never_signs_two_operations() {
     println!("admin sign: {ops} flash operations, a cut at each (8 ways): {kept} kept number 1, {free} left it free");
     assert!(kept > 0 && free > 0);
 }
+
+/// From a move's first page through its words and their check, to its "Sign it?": the new words.
+fn move_words(b: &mut TestBoard) -> Option<Vec<String>> {
+    for _ in 0..3 {
+        b.button(Right);
+    }
+    let mut words = Vec::new();
+    for _ in 0..3 {
+        let winterlock_board::ui::Body::Lines(ls) = &b.screen().body else { panic!() };
+        for l in ls {
+            words.push(l.split_whitespace().nth(1).unwrap().to_string());
+        }
+        b.button(Right);
+    }
+    b.button(Both);
+    for _ in 0..3 {
+        pick_check_word(b, &words);
+        if !alive(b) {
+            return None;
+        }
+    }
+    Some(words)
+}
+
+/// A move to new words the board makes: the new words' record (PENDING), the move (MOVE) and both
+/// halves, the switch (SWITCH), then the owner's next number under the new key. A cut at every flash
+/// operation of these: the board starts undamaged and unlocks with its PIN; if the move's answer left,
+/// the move is recorded; while it is pending, the same request gives the same answer again and the
+/// finish completes it; with only the new words recorded, or nothing, the number is free and the old
+/// key signs it; once switched, the new key signs and the move's number stays used.
+#[test]
+fn a_move_survives_a_cut_anywhere() {
+    let (base, words, owner) = ready_flash(1);
+    let key = admin::admin_key(&seed_of(&words)).unwrap();
+    let mv = admin::Request { owner, number: 2, ask: Ask::UpdateToNewWords { reset: false } };
+    let payload = [admin_payload(&mv), vec![0x5A; 32]].concat();
+    // the run with no cut: the new words, the answer
+    let l = Rc::new(RefCell::new(Ledger::default()));
+    let mut b = boot_cut(&base, None, l).unwrap();
+    enter_pin(&mut b, PIN);
+    request(&mut b, ty::ADMIN_NEW_WORDS, 7, &payload);
+    let new_words = move_words(&mut b).unwrap();
+    b.button(Both);
+    let answer_bytes = answer(&b, 7).unwrap().payload.clone();
+    let new_key = admin::admin_key(&seed_of(&new_words)).unwrap();
+    let new = new_key.public_key();
+    let d = admin::digest(&owner, 2, &Op::Update { key: KeyRef::f(new), reset: false });
+    let finish = [&2u32.to_be_bytes()[..], &new].concat();
+    let next = op(owner, 3, 0xC3);
+
+    let flow = |b: &mut TestBoard| {
+        enter_pin(b, PIN);
+        if !alive(b) {
+            return;
+        }
+        request(b, ty::ADMIN_NEW_WORDS, 7, &payload);
+        if move_words(b).is_none() {
+            return;
+        }
+        b.button(Both);
+        if !alive(b) {
+            return;
+        }
+        b.button(Right);
+        request(b, ty::ADMIN_FINISH, 8, &finish);
+        b.button(Right);
+        b.button(Both);
+        if !alive(b) {
+            return;
+        }
+        b.button(Right);
+        request(b, ty::ADMIN_SIGN, 9, &admin_payload(&next));
+        confirm(b);
+    };
+    let (mut nothing, mut words_only, mut pending, mut switched) = (0, 0, 0, 0);
+    let ops = sweep("move", &base, flow, |b, n, before| {
+        unlock(b, PIN);
+        assert_eq!(b.store.phase(), Phase::Ready, "cut at {n}");
+        let st = b.store.admin().unwrap().clone();
+        assert!(before.signatures == 0 || st.ops.contains(&(2, d)), "cut at {n}: the answer left, so the move is recorded");
+        if st.key == new {
+            // switched: the new key signs, the move's number stays used
+            switched += 1;
+            assert_eq!(b.store.identity().unwrap().key, new, "cut at {n}");
+            assert_eq!((st.adopted, st.moving), (Some(2), None), "cut at {n}");
+            assert!(sign_op(b, 20, &next).is_ok(), "cut at {n}");
+            assert_eq!(sign_op(b, 21, &op(owner, 2, 0xD4)), Err((Code::Refused as u8, NUMBER_USED.to_string())), "cut at {n}");
+        } else if let Some(m) = st.moving {
+            // pending: the same request, the same answer; then the finish
+            pending += 1;
+            assert_eq!((m.number, m.key, m.digest), (2, new, d), "cut at {n}");
+            request(b, ty::ADMIN_NEW_WORDS, 22, &payload);
+            confirm(b);
+            assert_eq!(answer(b, 22).unwrap().payload, answer_bytes, "cut at {n}: the same answer again");
+            b.button(Right);
+            request(b, ty::ADMIN_FINISH, 23, &finish);
+            b.button(Right);
+            b.button(Both);
+            assert_eq!(answer(b, 23).unwrap().ty, ty::A_STATUS, "cut at {n}");
+            b.button(Right);
+            assert_eq!(b.store.identity().unwrap().key, new, "cut at {n}");
+            assert!(sign_op(b, 24, &next).is_ok(), "cut at {n}");
+        } else {
+            // nothing pending: the number is free, the old key signs it
+            if st.fresh.is_some() { words_only += 1 } else { nothing += 1 }
+            assert_eq!(b.store.identity().unwrap().key, key.public_key(), "cut at {n}");
+            assert!(sign_op(b, 25, &op(owner, 2, 0xD4)).is_ok(), "cut at {n}");
+        }
+        // and after a restart, the same
+        let l = b.platform.ledger.clone();
+        let mut b = boot(Shared::from(b.platform.flash.snapshot()), l);
+        unlock(&mut b, PIN);
+        assert_eq!(b.store.phase(), Phase::Ready, "cut at {n}, restarted");
+    });
+    println!("move: {ops} flash operations, a cut at each: {nothing} with nothing recorded, {words_only} with the new words only, {pending} pending, {switched} switched");
+    assert!(nothing > 0 && words_only > 0 && pending > 0 && switched > 0);
+}

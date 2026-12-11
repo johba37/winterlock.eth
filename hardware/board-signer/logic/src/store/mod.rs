@@ -11,8 +11,11 @@
 //!   PIN_OK   the PIN was right: the tries start again
 //!   ADMIN    the admin key signs an operation: its number and digest
 //!   ADOPT    the board becomes another owner's admin key: that owner, the update's number
+//!   PENDING  new words the board made: their seed, the key and its 1,024 kept nodes
 //!   MOVE     a move to new words: the update's number, its digest, the new words' key
 //!   ABANDON  the move is abandoned
+//!   SWITCH   the move is done: the board signs with the last PENDING's seed and key from here
+//!            on; the owner that key makes (for the unlock's check, as READY's owner before)
 //!   WIPE     the board is being erased
 //! ```
 //!
@@ -22,16 +25,17 @@
 //! last write before a cut can be torn, and nothing that depends on a record is done until the
 //! record has been written and read back.
 //!
-//! **The admin records** (ADMIN, ADOPT, MOVE, ABANDON) are the admin device's log, and the device's
+//! **The admin records** (ADMIN, ADOPT, PENDING, MOVE, ABANDON, SWITCH) are the admin device's log, and the device's
 //! rules are a state machine over them (`winterlock_device::admin`; formal/device proves things
 //! about them): its state starts at READY (the key, READY's owner), and every admin record is read
 //! into it in order (`read`). A record the rules refuse isn't one the board wrote: the board is
 //! damaged and signs nothing. The board writes a record only when the rules name it (`decide`), and
-//! only reads it in once it is written and read back ([`Store::record_admin`]). What the rules
+//! only reads it in once it is written and read back ([`Store::record_admin`];
+//! [`Store::record_pending`] and [`Store::record_switch`] for the two that carry more). What the rules
 //! keep: one digest per number and key, and one owner per log, the owner of the ADOPT record if
 //! there is one, else READY's. The adoption leaves READY's owner as it is, which the unlock checks
-//! against the key. A move needs the new words' record before it, which this firmware doesn't
-//! write: it makes no new words.
+//! against the key. A move needs the new words' record before it (PENDING: their seed, key and kept
+//! nodes); the switch (SWITCH: the new key's own owner) makes them the board's seed and key.
 //!
 //! **A member's board** (firmware up to 0.2.0) has the same first records, with a 32-byte seed and
 //! the member key in KEY's place, then key trees (TREE 0x20), certificate records (CERT 0x21) and key
@@ -65,6 +69,8 @@ pub mod rec {
     pub const ADOPT: u8 = 0x24;
     pub const MOVE: u8 = 0x25;
     pub const ABANDON: u8 = 0x26;
+    pub const PENDING: u8 = 0x27;
+    pub const SWITCH: u8 = 0x28;
     pub const WIPE: u8 = 0x30;
 }
 
@@ -75,6 +81,10 @@ pub const UNLOCK_RESERVE: u32 = 8 * 1024;
 const ADMIN_LEN: usize = 8 + 32;
 const ADOPT_LEN: usize = 20 + 8;
 const MOVE_LEN: usize = 8 + 32 + 32;
+/// PENDING: the new words' seed, their key, its kept nodes.
+const PENDING_LEN: usize = SEED_LEN + 32 + KEY_NODES_LEN;
+/// SWITCH: the owner the new key makes.
+const SWITCH_LEN: usize = 20;
 /// The kept nodes' bytes in a KEY record, after the key's 32.
 const KEY_NODES_LEN: usize = 16 * crate::keys::KEY_NODES;
 /// An admin device's seed: 16 bytes.
@@ -98,6 +108,8 @@ pub enum Role {
 pub enum How {
     Setup = 0,
     Recovered = 1,
+    /// New words the board made for a move of the admin key to them (PENDING, then SWITCH).
+    Moved = 2,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -174,6 +186,24 @@ struct Reading {
     tries: u8,
     /// The admin device's state, from READY on.
     admin: Option<State>,
+    /// The last PENDING the rules read: where its seed and key are, and the key.
+    pending: Option<Fresh>,
+}
+
+/// The new words' seed, their key and its kept nodes, as [`Store::fresh_seed`] reads them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FreshWords {
+    pub seed: [u8; SEED_LEN],
+    pub key: [u8; 32],
+    pub nodes: Vec<leansphincs::Node>,
+}
+
+/// New words in the log (PENDING): where their seed and key (with its kept nodes) are, and the key.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Fresh {
+    seed_at: u32,
+    key_at: u32,
+    key: [u8; 32],
 }
 
 fn be64(b: &[u8]) -> u64 {
@@ -239,30 +269,51 @@ impl Reading {
             // once damaged, the rest of the log isn't read
             _ if self.damaged.is_some() => {}
             ty => {
-                let Some(r) = decode(ty, &h[..len]) else { return bad(self, "a record the board doesn't know") };
+                let Some(r) = decode(ty, len, h) else { return bad(self, "a record the board doesn't know") };
                 let Some(state) = self.admin.as_mut() else { unreachable!("READY starts the state") };
                 if let Err(d) = machine::read(state, &r) {
-                    bad(self, damage_text(d));
+                    return bad(self, damage_text(d));
+                }
+                match r {
+                    Record::Pending { key } => {
+                        let seed_at = f.payload();
+                        self.pending = Some(Fresh { seed_at, key_at: seed_at + SEED_LEN as u32, key });
+                    }
+                    // the rules switched to the pending move's key, which is the last PENDING's
+                    // (formal/device: pending_fresh): its seed and key are the board's from here on
+                    Record::Switch => match self.pending.take() {
+                        Some(p) if p.key == state.key => {
+                            self.seed_at = Some(p.seed_at);
+                            self.key = Some((p.key_at, p.key));
+                            self.owner = Some(h[..20].try_into().unwrap());
+                            self.how = How::Moved;
+                        }
+                        _ => bad(self, "a switch to a key whose new words aren't in the log"),
+                    },
+                    _ => {}
                 }
             }
         }
     }
 }
 
-/// An admin record from its type and payload; None for any other.
-fn decode(ty: u8, h: &[u8]) -> Option<Record> {
+/// An admin record from its type, its payload's length and the payload's first bytes (up to
+/// [`log::HEAD`], which every admin record's fields fit); None for any other.
+fn decode(ty: u8, len: usize, h: &[u8]) -> Option<Record> {
     let b32 = |b: &[u8]| -> [u8; 32] { b.try_into().unwrap() };
-    Some(match (ty, h.len()) {
+    Some(match (ty, len) {
         (rec::ADMIN, ADMIN_LEN) => Record::Op { number: be64(h), digest: b32(&h[8..40]) },
         (rec::ADOPT, ADOPT_LEN) => Record::Adopt { owner: h[..20].try_into().unwrap(), number: be64(&h[20..28]) },
         (rec::MOVE, MOVE_LEN) => Record::Move { number: be64(h), digest: b32(&h[8..40]), key: b32(&h[40..72]) },
         (rec::ABANDON, 0) => Record::Abandon,
+        (rec::PENDING, PENDING_LEN) => Record::Pending { key: b32(&h[SEED_LEN..SEED_LEN + 32]) },
+        (rec::SWITCH, SWITCH_LEN) => Record::Switch,
         _ => return None,
     })
 }
 
 /// An admin record's type and payload; None for new words and a switch, whose records carry
-/// more than the rules read (a seed, an owner), and which this firmware doesn't write.
+/// more than the rules read (a seed, an owner): [`Store::record_pending`], [`Store::record_switch`].
 fn encode(r: &Record) -> Option<(u8, Vec<u8>)> {
     Some(match r {
         Record::Op { number, digest } => (rec::ADMIN, [&number.to_be_bytes()[..], digest].concat()),
@@ -299,6 +350,8 @@ pub struct Store<F> {
     tries: u8,
     /// The admin device's state: its log read in (once set up).
     admin: Option<State>,
+    /// The last new words recorded (PENDING), until a switch makes them the board's.
+    pending: Option<Fresh>,
 }
 
 impl<F: NorFlash> Store<F> {
@@ -321,6 +374,7 @@ impl<F: NorFlash> Store<F> {
             damaged: None,
             tries: 0,
             admin: None,
+            pending: None,
         };
         let scanned = log.scan(|f, h| r.visit(f, h))?;
         let mut store = Store {
@@ -332,6 +386,7 @@ impl<F: NorFlash> Store<F> {
             pin: None,
             tries: 0,
             admin: None,
+            pending: None,
         };
         let empty = scanned.records == 0 && scanned.skipped == 0 && store.log.borrow().end() == 0;
         if empty {
@@ -362,6 +417,7 @@ impl<F: NorFlash> Store<F> {
         store.pin = r.pin;
         store.tries = r.tries;
         store.admin = r.admin;
+        store.pending = r.pending;
         store.phase = match (r.role, r.damaged) {
             (Role::Member, _) => Phase::Damaged(EARLIER_MEMBER),
             (Role::Admin, Some(why)) => Phase::Damaged(why),
@@ -388,6 +444,7 @@ impl<F: NorFlash> Store<F> {
         self.pin = None;
         self.tries = 0;
         self.admin = None;
+        self.pending = None;
     }
 
     fn wipe_now(&mut self) -> Result<(), StoreError> {
@@ -479,6 +536,57 @@ impl<F: NorFlash> Store<F> {
         self.append(ty, &[&p])?;
         self.admin = Some(next);
         Ok(())
+    }
+
+    /// Records new words the board made (PENDING: their seed, key and kept nodes), once the rules
+    /// name it (`decide(NewWords)`'s `Write`), and reads it in once written and read back. From then
+    /// on a move to that key can be recorded and signed with [`Store::fresh_seed`].
+    pub fn record_pending(&mut self, seed: &[u8; SEED_LEN], key: &[u8; 32], nodes: &[leansphincs::Node]) -> Result<(), StoreError> {
+        self.ready()?;
+        if nodes.len() * 16 != KEY_NODES_LEN {
+            return Err(StoreError::State);
+        }
+        let Some(state) = self.admin.as_ref() else { return Err(StoreError::State) };
+        let mut next = state.clone();
+        machine::read(&mut next, &Record::Pending { key: *key }).map_err(|_| StoreError::State)?;
+        let at = self.append(rec::PENDING, &[seed, key, nodes.as_flattened()])? + log::HEADER;
+        self.pending = Some(Fresh { seed_at: at, key_at: at + SEED_LEN as u32, key: *key });
+        self.admin = Some(next);
+        Ok(())
+    }
+
+    /// Records the switch to the pending move's key (`decide(Finish)`'s `Write`), whose own owner
+    /// is `own_owner`: from here on the board's seed, key and identity are the last PENDING's.
+    pub fn record_switch(&mut self, own_owner: &[u8; 20]) -> Result<(), StoreError> {
+        self.ready()?;
+        let (Some(state), Some(p)) = (self.admin.as_ref(), self.pending) else { return Err(StoreError::State) };
+        let mut next = state.clone();
+        machine::read(&mut next, &Record::Switch).map_err(|_| StoreError::State)?;
+        if next.key != p.key {
+            return Err(StoreError::State);
+        }
+        self.append(rec::SWITCH, &[own_owner])?;
+        self.seed_at = Some(p.seed_at);
+        self.key_at = Some(p.key_at);
+        self.identity = Some(Identity { key: p.key, owner: *own_owner, how: How::Moved, role: Role::Admin });
+        self.pending = None;
+        self.admin = Some(next);
+        Ok(())
+    }
+
+    /// The new words' seed and the key's kept nodes, while the rules hold them as fresh (a PENDING
+    /// read in, no switch or abandon since): to sign a move's second half.
+    pub fn fresh_seed(&self) -> Result<FreshWords, StoreError> {
+        let (Some(state), Some(p)) = (self.admin.as_ref(), self.pending) else { return Err(StoreError::State) };
+        if state.fresh != Some(p.key) {
+            return Err(StoreError::State);
+        }
+        let mut s = [0u8; SEED_LEN];
+        let mut v = vec![[0u8; 16]; KEY_NODES_LEN / 16];
+        let mut log = self.log.borrow_mut();
+        log.read(p.seed_at, &mut s)?;
+        log.read(p.key_at + 32, v.as_flattened_mut())?;
+        Ok(FreshWords { seed: s, key: p.key, nodes: v })
     }
 
     pub fn with_flash<R>(&self, f: impl FnOnce(&F) -> R) -> R {
@@ -681,8 +789,70 @@ mod tests {
     }
 
     /// The admin records are read through the rules: a move with no new words before it isn't one
-    /// the board wrote, and damages it; the board reads no further admin records then. (New words
-    /// and the switch carry a seed and an owner, and this firmware writes neither.)
+    /// the board wrote, and damages it; the board reads no further admin records then. New words,
+    /// a move to them and the switch: the board's seed, key and owner are the new words' after it.
+    #[test]
+    fn new_words_a_move_and_the_switch() {
+        let nodes = vec![[7u8; 16]; 1024];
+        let new_nodes = vec![[9u8; 16]; 1024];
+        let (old, new, owner, own) = ([2; 32], [8; 32], [5; 20], [6; 20]);
+        let reopen = |st: Store<SimFlash>| Store::open(st.log.into_inner().flash.reboot()).unwrap().0;
+        let fresh = || {
+            let (mut st, _) = Store::open(SimFlash::new(16)).unwrap();
+            st.setup(&[1; SEED_LEN], How::Setup, &old, &nodes, &[3; 32], &[4; 32], &owner).unwrap();
+            st.record_admin(&op(1, [1; 32])).unwrap();
+            st
+        };
+        let mv = Record::Move { number: 2, digest: [6; 32], key: new };
+
+        // new words, then the move to them: the new seed is there to sign the second half, also after a restart
+        let mut st = fresh();
+        assert_eq!(st.fresh_seed(), Err(StoreError::State), "no new words yet");
+        assert_eq!(st.record_pending(&[0x11; SEED_LEN], &old, &new_nodes), Err(StoreError::State), "the board's own key");
+        st.record_pending(&[0x11; SEED_LEN], &new, &new_nodes).unwrap();
+        assert_eq!(st.record_switch(&own), Err(StoreError::State), "no move yet");
+        st.record_admin(&mv).unwrap();
+        let mut st = reopen(st);
+        assert_eq!(st.phase(), Phase::Ready);
+        assert_eq!(st.fresh_seed(), Ok(FreshWords { seed: [0x11; SEED_LEN], key: new, nodes: new_nodes.clone() }));
+        assert_eq!(st.identity().unwrap().key, old);
+
+        // the switch: the board's seed, key and identity are the new words' from here on, also after a restart
+        st.record_switch(&own).unwrap();
+        let check = |st: &Store<SimFlash>| {
+            let id = st.identity().unwrap();
+            assert_eq!((id.key, id.owner, id.how), (new, own, How::Moved));
+            assert_eq!(st.seed(), Ok([0x11; SEED_LEN]));
+            assert_eq!(st.key_nodes(), Ok(new_nodes.clone()));
+            let a = st.admin().unwrap();
+            assert_eq!((a.key, a.owner, a.adopted, a.ops.clone()), (new, owner, Some(2), vec![(2, [6; 32])]));
+            assert_eq!(a.moved, vec![new, old]);
+            assert_eq!(st.fresh_seed(), Err(StoreError::State), "nothing fresh after the switch");
+        };
+        check(&st);
+        let mut st = reopen(st);
+        assert_eq!(st.phase(), Phase::Ready);
+        check(&st);
+        st.record_admin(&op(3, [3; 32])).unwrap();
+        assert_eq!(reopen(st).admin_ops(), &[(2, [6; 32]), (3, [3; 32])]);
+
+        // abandoned: the board keeps its key, the number stays used, the new seed is never used
+        let mut st = fresh();
+        st.record_pending(&[0x11; SEED_LEN], &new, &new_nodes).unwrap();
+        st.record_admin(&mv).unwrap();
+        st.record_admin(&Record::Abandon).unwrap();
+        assert_eq!(st.fresh_seed(), Err(StoreError::State));
+        assert_eq!(st.record_switch(&own), Err(StoreError::State), "nothing to switch to");
+        let st = reopen(st);
+        assert_eq!((st.phase(), st.identity().unwrap().key, st.admin_op(2)), (Phase::Ready, old, Some([6; 32])));
+        assert_eq!(st.seed(), Ok([1; SEED_LEN]));
+
+        // written by something else: a switch with no move pending
+        let mut st = fresh();
+        st.append(rec::SWITCH, &[&own]).unwrap();
+        assert_eq!(reopen(st).phase(), Phase::Damaged("a switch with no move pending"));
+    }
+
     #[test]
     fn admin_records_go_through_the_rules() {
         let nodes = vec![[7u8; 16]; 1024];
