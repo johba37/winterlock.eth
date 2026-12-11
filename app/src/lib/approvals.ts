@@ -61,9 +61,9 @@ export function approvalOf(c: { to: Address; value: bigint; data: Hex }): Approv
 
 /** The warnings an approval gets: an unlimited amount, or a whole collection. */
 export function approvalWarnings(a: Approval): string[] {
-  if (a.kind === 'erc20') return a.how !== 'decrease' && isUnlimited(a.amount) ? ['Unlimited allowance: the spender may take all of this token the Safe holds, now and later'] : []
+  if (a.kind === 'erc20') return a.how !== 'decrease' && isUnlimited(a.amount) ? ['Unlimited allowance: the spender may take all of this token the Safe holds now or receives later, until the allowance is changed'] : []
   if (a.kind === 'permit2') return isUnlimited(a.amount) ? ['Unlimited allowance through Permit2: the spender may take all of this token the Safe lets Permit2 move, until the approval expires'] : []
-  return a.approved ? ['The operator may transfer every item of this collection the Safe holds, now and later'] : []
+  return a.approved ? ['The operator may transfer every item of this collection the Safe holds now or receives later, until the approval is withdrawn'] : []
 }
 
 /** Whether the member may change the amount: approve, increaseAllowance and Permit2's approve. */
@@ -213,9 +213,9 @@ export function permitWarnings(p: Permit, safe: Address): string[] {
   const out: string[] = []
   const holder = p.kind === 'eip2612' ? p.owner : p.kind === 'dai' ? p.holder : undefined
   if (holder && !isAddressEqual(holder, safe)) out.push(`It names ${holder} as the holder of the tokens, not this Safe`)
-  if ((p.kind === 'eip2612' && isUnlimited(p.value)) || (p.kind === 'dai' && p.allowed)) out.push('Unlimited allowance: the spender may take all of this token the Safe holds, now and later')
+  if ((p.kind === 'eip2612' && isUnlimited(p.value)) || (p.kind === 'dai' && p.allowed)) out.push('Unlimited allowance: the spender may take all of this token the Safe holds now or receives later, until the allowance is changed')
   if (p.kind === 'permit2' && p.details.some((d) => isUnlimited(d.amount)))
     out.push('Unlimited allowance through Permit2: the spender may take all of this token the Safe lets Permit2 move, until the approval expires')
-  if (p.kind === 'permit2-transfer' && p.permitted.some((x) => isUnlimited(x.amount))) out.push('Unlimited amount: the spender may take all of this token the Safe lets Permit2 move, once')
+  if (p.kind === 'permit2-transfer' && p.permitted.some((x) => isUnlimited(x.amount))) out.push('Unlimited amount: the spender may take, in one transfer, all of this token the Safe lets Permit2 move')
   return out
 }

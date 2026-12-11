@@ -74,7 +74,7 @@ function SettingsLines(props: { s: SafeSettings }) {
       {!s.fallbackHandler && <li data-testid="safe-handler">No fallback handler: the Safe answers no message checks (EIP-1271), so sites can’t check its signatures.</li>}
       {s.fallbackHandler && !handler && (
         <li data-testid="safe-handler">
-          Fallback handler <code>{s.fallbackHandler}</code>, not Safe’s CompatibilityFallbackHandler: it answers the calls the Safe doesn’t answer itself, message checks (EIP-1271) among them.
+          Fallback handler <code>{s.fallbackHandler}</code>, not Safe’s CompatibilityFallbackHandler: it answers the calls the Safe doesn’t answer itself, message checks (EIP-1271) among them, so it decides what counts as signed by the Safe.
         </li>
       )}
     </ul>
@@ -119,7 +119,7 @@ export function SafeSettingsCheck(props: { chain: number; safe: Address; framed?
         <strong>Not the default.</strong> The default is no module, no guard, and Safe’s CompatibilityFallbackHandler. This Safe has:
       </p>
       <SettingsLines s={s!} />
-      <p class="muted small">Winterlock signs no change to these, whether a site or dapp asks for it or it waits in the queue.</p>
+      <p class="muted small">Winterlock signs no change to these, whether a site or dapp asks for it or it waits in the queue; that includes removing one.</p>
     </div>
   )
   if (!props.framed) return body

@@ -60,7 +60,7 @@ export function ApprovalLine(props: { approval: Approval; tokens: Tokens }) {
   if (a.kind === 'permit2')
     return (
       <p data-testid="tx-summary" data-approval="permit2" data-unlimited={unlimited}>
-        Allow <Who a={a.spender} /> to take {amount} from the Safe through Permit2, {a.expiration === 0n ? 'with expiration 0' : `until ${when(a.expiration)}`} (Permit2’s approve)
+        Allow <Who a={a.spender} /> to take {amount} from the Safe through Permit2, {a.expiration === 0n ? 'only within the block that sets it (expiration 0)' : `until ${when(a.expiration)}`} (Permit2’s approve)
         <TokenNote token={a.token} />
       </p>
     )
@@ -134,7 +134,7 @@ export function ApprovalEdit(props: { call: Call; original: Call; tokens: Tokens
               Use this amount
             </button>
             <button type="button" class="secondary" onClick={() => setOpen(false)}>
-              Keep it
+              Cancel
             </button>
           </div>
         </form>
@@ -150,7 +150,7 @@ export function ApprovalEdit(props: { call: Call; original: Call; tokens: Tokens
           )}
         </div>
       )}
-      <p class="muted small">A new amount changes only the call’s amount, here in this browser. The relayer then quotes the transaction again before you sign.</p>
+      <p class="muted small">A new amount changes only the call’s amount, here in this browser. With a lower amount the site’s next step may fail, or it asks again. The relayer then quotes the transaction again before you sign.</p>
     </div>
   )
 }
@@ -189,7 +189,7 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
     <div data-testid="permit" data-kind={p.kind} data-unlimited={unlimited}>
       {p.kind === 'eip2612' && (
         <p>
-          <strong>A permit (EIP-2612).</strong> It allows <Who a={p.spender} /> to take <strong>{amountText(p.value, p.token, tokens)}</strong> from the Safe, until {when(p.deadline)}.
+          <strong>A permit (EIP-2612).</strong> It allows <Who a={p.spender} /> to take <strong>{amountText(p.value, p.token, tokens)}</strong> from the Safe. The signature can be used until {when(p.deadline)}; the allowance it sets stays until it is changed.
           <TokenNote token={p.token} />
         </p>
       )}
@@ -205,7 +205,8 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
               It withdraws the allowance of <Who a={p.spender} />
             </>
           )}
-          , {p.expiry === 0n ? 'with no end date (expiry 0)' : `until ${when(p.expiry)}`}.
+          . The signature can be used {p.expiry === 0n ? 'at any time (expiry 0)' : `until ${when(p.expiry)}`}
+          {p.allowed ? '; the allowance it sets stays until it is changed.' : '.'}
           <TokenNote token={p.token} />
         </p>
       )}
@@ -217,7 +218,7 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
           <ul class="small">
             {p.details.map((d, i) => (
               <li key={i}>
-                <strong>{amountText(d.amount, d.token, tokens)}</strong>, {d.expiration === 0n ? 'with expiration 0' : `until ${when(d.expiration)}`}
+                <strong>{amountText(d.amount, d.token, tokens)}</strong>, {d.expiration === 0n ? 'only within the block that sets it (expiration 0)' : `until ${when(d.expiration)}`}
                 <TokenNote token={d.token} />
               </li>
             ))}
@@ -247,7 +248,7 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
         </p>
       ))}
       <p class="muted small">
-        A permit is a signature, not a transaction: whoever holds it can use it until it ends, and no queue shows it.
+        A permit is a signature, not a transaction: once signed, it can be used until its deadline without asking you again, and no queue shows it.
         {(p.kind === 'eip2612' || p.kind === 'dai') && ' Many tokens take a permit only from an ordinary account’s key and refuse a Safe’s signature.'}
       </p>
     </div>

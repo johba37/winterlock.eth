@@ -101,7 +101,7 @@ test.describe('Approvals and what can take a Safe over', () => {
     await expect(summary).toHaveAttribute('data-unlimited', 'yes')
     await expect(summary).toContainText('an unlimited amount of USDC', { timeout: 30_000 })
     await expect(summary).toContainText(SPENDER)
-    await expect(tid(page, 'dapp-ask')).toContainText('Unlimited allowance: the spender may take all of this token the Safe holds, now and later')
+    await expect(tid(page, 'dapp-ask')).toContainText('Unlimited allowance: the spender may take all of this token the Safe holds now or receives later, until the allowance is changed')
     await expect(tid(page, 'create-first')).toBeVisible({ timeout: 60_000 })
     await tid(page, 'create-safe').click()
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '0', { timeout: 300_000 })

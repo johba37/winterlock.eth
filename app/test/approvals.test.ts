@@ -53,18 +53,18 @@ describe('approval calls', () => {
     expect(isUnlimited(MAX_UINT160)).toBe(true)
     expect(isUnlimited(MAX_UINT160 - 1n)).toBe(false)
     expect(isUnlimited(10n ** 30n)).toBe(false)
-    expect(approvalWarnings(approvalOf(call(TOKEN, increase(MAX_UINT256)))!)).toEqual(['Unlimited allowance: the spender may take all of this token the Safe holds, now and later'])
+    expect(approvalWarnings(approvalOf(call(TOKEN, increase(MAX_UINT256)))!)).toEqual(['Unlimited allowance: the spender may take all of this token the Safe holds now or receives later, until the allowance is changed'])
     expect(approvalWarnings(approvalOf(call(TOKEN, decrease(MAX_UINT256)))!)).toEqual([])
     expect(approvalWarnings(approvalOf(call(TOKEN, increase(5n)))!)).toEqual([])
     expect(approvalWarnings(approvalOf(call(PERMIT2, p2approve(MAX_UINT160)))!)[0]).toMatch(/^Unlimited allowance through Permit2/)
-    expect(approvalWarnings(approvalOf(call(NFT, forAll(true)))!)).toEqual(['The operator may transfer every item of this collection the Safe holds, now and later'])
+    expect(approvalWarnings(approvalOf(call(NFT, forAll(true)))!)).toEqual(['The operator may transfer every item of this collection the Safe holds now or receives later, until the approval is withdrawn'])
     expect(approvalWarnings(approvalOf(call(NFT, forAll(false)))!)).toEqual([])
   })
 
   it('the decoder shows them: approve as an allowance (unlimited at 2^160 - 1 too), the others as approvals', () => {
     const a = decode(safeTx({ to: TOKEN, data: approve(MAX_UINT160), nonce: 0n }), SAFE)
     expect(a.decoded).toEqual({ kind: 'allowance', token: TOKEN, spender: SPENDER, amount: MAX_UINT160 })
-    expect(a.warnings).toEqual(['Unlimited allowance: the spender may take all of this token the Safe holds, now and later'])
+    expect(a.warnings).toEqual(['Unlimited allowance: the spender may take all of this token the Safe holds now or receives later, until the allowance is changed'])
     const b = decode(safeTx({ to: PERMIT2, data: p2approve(MAX_UINT160), nonce: 0n }), SAFE)
     expect(b.decoded).toEqual({ kind: 'approval', approval: { kind: 'permit2', token: TOKEN, spender: SPENDER, amount: MAX_UINT160, expiration: 1_900_000_000n } })
     expect(b.warnings).toHaveLength(1)
@@ -227,8 +227,8 @@ describe('permits', () => {
   it('EIP-2612 and DAI’s: the token is the verifying contract', () => {
     expect(permitOf(EIP2612)).toEqual({ kind: 'eip2612', token: TOKEN, owner: SAFE, spender: SPENDER, value: MAX_UINT256, nonce: 0n, deadline: 1_893_456_000n })
     expect(permitOf(DAI)).toEqual({ kind: 'dai', token: TOKEN, holder: SAFE, spender: SPENDER, allowed: true, nonce: 3n, expiry: 0n })
-    expect(permitWarnings(permitOf(EIP2612)!, SAFE)).toEqual(['Unlimited allowance: the spender may take all of this token the Safe holds, now and later'])
-    expect(permitWarnings(permitOf(DAI)!, SAFE)).toEqual(['Unlimited allowance: the spender may take all of this token the Safe holds, now and later'])
+    expect(permitWarnings(permitOf(EIP2612)!, SAFE)).toEqual(['Unlimited allowance: the spender may take all of this token the Safe holds now or receives later, until the allowance is changed'])
+    expect(permitWarnings(permitOf(DAI)!, SAFE)).toEqual(['Unlimited allowance: the spender may take all of this token the Safe holds now or receives later, until the allowance is changed'])
     expect(permitWarnings(permitOf({ ...DAI, message: { ...DAI.message, allowed: false } })!, SAFE)).toEqual([])
     expect(permitWarnings(permitOf({ ...EIP2612, message: { ...EIP2612.message, value: '5' } })!, SAFE)).toEqual([])
     // a holder that isn't this Safe is said
@@ -250,7 +250,7 @@ describe('permits', () => {
     expect(permitOf(TRANSFER)).toEqual({ kind: 'permit2-transfer', spender: SPENDER, permitted: [{ token: TOKEN, amount: 1000n }], nonce: 77n, deadline: 1_893_456_000n })
     const w = permitOf(WITNESS)
     expect(w).toEqual({ kind: 'permit2-transfer', spender: SPENDER, permitted: [{ token: TOKEN, amount: MAX_UINT256 }], nonce: 1n, deadline: 1_893_456_000n, witness: 'Order' })
-    expect(permitWarnings(w!, SAFE)).toEqual(['Unlimited amount: the spender may take all of this token the Safe lets Permit2 move, once'])
+    expect(permitWarnings(w!, SAFE)).toEqual(['Unlimited amount: the spender may take, in one transfer, all of this token the Safe lets Permit2 move'])
   })
 
   it('anything else isn’t read as a permit', () => {

@@ -54,6 +54,7 @@ describe('a call to the Safe itself', () => {
     expect(selfCallRefusal({ to: SAFE, value: 0n, data: addOwner }, SAFE, false)).toBe('addOwnerWithThreshold')
     expect(selfCallRefusal({ to: SAFE, value: 1n, data: addOwner }, SAFE, true)).toBe('addOwnerWithThreshold')
     expect(selfCallRefusal({ to: SAFE, value: 1n, data: '0x' }, SAFE, true)).toBe('with ETH and no data')
+    expect(selfCallRefusal({ to: SAFE, value: 0n, data: '0x010203' }, SAFE, true)).toBe('with data too short to name a function')
     expect(selfCallRefusal({ to: SAFE, value: 0n, data: '0x12345678' }, SAFE, true)).toBe('function 0x12345678')
   })
 

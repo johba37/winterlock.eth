@@ -408,7 +408,7 @@ export function decode(t: SafeTx, safe: Address, executed = false): Decoding {
       }
       if (exact('approve')) {
         const amount = d.args[1] as bigint
-        if (isUnlimited(amount)) warnings.push('Unlimited allowance: the spender may take all of this token the Safe holds, now and later')
+        if (isUnlimited(amount)) warnings.push('Unlimited allowance: the spender may take all of this token the Safe holds now or receives later, until the allowance is changed')
         return { decoded: { kind: 'allowance', token: t.to, spender: getAddress(d.args[0] as Address), amount }, warnings }
       }
     } catch {

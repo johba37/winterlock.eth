@@ -47,7 +47,7 @@ const SAFE_FUNCTIONS = parseAbi([
 
 /** What a call to the Safe names: its function, or its selector. */
 function named(data: Hex): string {
-  if (size(data) < 4) return 'with ETH and no data'
+  if (size(data) < 4) return size(data) === 0 ? 'with ETH and no data' : 'with data too short to name a function'
   try {
     return decodeFunctionData({ abi: SAFE_FUNCTIONS, data }).functionName
   } catch {
