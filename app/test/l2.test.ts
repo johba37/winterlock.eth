@@ -9,10 +9,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ctxFor, forgetContexts } from '../src/lib/chain'
 import { CHAINS, chainById, chainOn, enabledChains } from '../src/lib/chains'
 import { putSetting } from '../src/lib/db'
+import { SAFE_SERVICE_ID, setServiceOn } from '../src/lib/services'
 import { SEARCH, findByService, ownerSafes, searchBack, searchLimits, serviceChains, serviceList } from '../src/lib/find-safes'
 import { service } from '../src/lib/flows'
 import { l2Long, l2Short, networksLine, noSafeAppLine } from '../src/lib/l2'
-import { type Queues, postConfirmation, postProposal, queuesAt } from '../src/lib/queues'
+import { type Queues, atNonce, pending, postConfirmation, postProposal, queuesAt, queuesFor } from '../src/lib/queues'
 import { safeTx } from '../src/lib/safe'
 import { freshDb, randAddress } from './helpers'
 
@@ -119,6 +120,33 @@ describe('chains without Safe’s service: the relayer’s queue alone', () => {
     expect(sep.relayer?.read.base).toBe(`${r.url}/queue/${SEP}/api`)
     expect(sep.service?.read.base).toBe(chainById(SEP).service)
     expect((await queuesAt(r.url, SEP, false)).service).toBeNull()
+  })
+
+  it('the flows’ queues per chain (queuesFor, as adminPrepare and the Safe screen take them): reads go to the chain’s relayer queue, and to Safe’s service only where it runs and is on', async () => {
+    const r = relayerOn([SEP, ARB, OP])
+    const { db } = await freshDb()
+    await putSetting(db, 'relayer', r.url)
+    const safe = randAddress()
+    const empty = () => new Response(JSON.stringify({ count: 0, next: null, previous: null, results: [] }), { status: 200 })
+    const terms = globalThis.fetch as unknown as (u: string) => Promise<Response>
+    vi.stubGlobal('fetch', async (input: string) => (String(input) === `${r.url}/` ? terms(input) : (r.fetched.push(String(input)), empty())))
+    /** the bases the reads went to: the relayer's queue on any chain, Safe's service on Sepolia */
+    const asked = async (chain: number) => {
+      r.fetched.length = 0
+      const q = await queuesFor(db, chain)
+      expect(q.chainId).toBe(chain)
+      expect((await atNonce(q, safe, 3)).away).toEqual([])
+      expect((await pending(q, safe, 0)).value).toEqual([])
+      const bases = [SEP, ARB, OP].map((c) => `${r.url}/queue/${c}/api`).concat(chainById(SEP).service!)
+      const reads = r.fetched.filter((u) => u !== `${r.url}/`)
+      expect(reads.every((u) => bases.some((b) => u.startsWith(`${b}/`)))).toBe(true)
+      return bases.filter((b) => reads.some((u) => u.startsWith(`${b}/`)))
+    }
+    expect(await asked(ARB)).toEqual([`${r.url}/queue/${ARB}/api`])
+    expect(await asked(OP)).toEqual([`${r.url}/queue/${OP}/api`])
+    expect(await asked(SEP)).toEqual([`${r.url}/queue/${SEP}/api`, chainById(SEP).service])
+    await setServiceOn(db, SAFE_SERVICE_ID, false)
+    expect(await asked(SEP)).toEqual([`${r.url}/queue/${SEP}/api`])
   })
 
   it('a proposal and a confirmation go to the relayer’s queue alone, and the note says Safe’s app doesn’t serve the chain', async () => {
