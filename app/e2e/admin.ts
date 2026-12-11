@@ -160,8 +160,11 @@ export function deviceRecord(p: Page) {
     const enc = new TextEncoder()
     const bytes = (h: string) => new Uint8Array((h.slice(2).match(/../g) ?? []).map((x) => parseInt(x, 16)))
     const base = await crypto.subtle.importKey('raw', enc.encode(password.normalize('NFC')), 'PBKDF2', false, ['deriveBits'])
-    const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes(vault.salt), iterations: vault.iterations }, base, 512))
-    const kek = await crypto.subtle.importKey('raw', bits.slice(0, 32), 'AES-GCM', false, ['decrypt'])
+    // as lib/vault.ts derives it: PBKDF2 to 32 bytes, then HKDF-SHA-256 for the wrapping key
+    const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt: bytes(vault.salt), iterations: vault.iterations }, base, 256))
+    const prk = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveBits'])
+    const wrapping = await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: enc.encode('winterlock/vault/wrap/v1') }, prk, 256)
+    const kek = await crypto.subtle.importKey('raw', wrapping, 'AES-GCM', false, ['decrypt'])
     const main = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(vault.iv), additionalData: enc.encode('winterlock/vault/main-key/v1') }, kek, bytes(vault.wrapped))
     const key = await crypto.subtle.importKey('raw', main, 'AES-GCM', false, ['decrypt'])
     const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: bytes(rec.sealed.iv), additionalData: enc.encode('winterlock/sealed/v1/device/this') }, key, bytes(rec.sealed.ct))

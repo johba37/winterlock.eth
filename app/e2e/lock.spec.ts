@@ -77,7 +77,7 @@ test('a password before the setup; a reload locks; a wrong password; lock now; s
 
   await t(page, 'go-setup').click()
   await expect(t(page, 'vault-create')).toBeVisible()
-  await expect(t(page, 'vault-create')).toContainText('It doesn’t stop malware on this computer')
+  await expect(t(page, 'vault-create')).toContainText('The password doesn’t stop malware on this computer')
   await t(page, 'password-forget-note').locator('summary').click()
   await expect(t(page, 'password-forget-note')).toContainText('They don’t give back this browser’s own key or its one-time keys')
   await setPassword(page, 'short')
