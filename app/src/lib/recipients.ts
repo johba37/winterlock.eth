@@ -182,6 +182,8 @@ export interface RecipientCheck {
   contract: boolean
   /** why the Safe's earlier transfers in the relayer's queue weren't read, if they weren't */
   historyAway?: string
+  /** why the recipient's code wasn't read (so `contract` says nothing), if it wasn't */
+  codeAway?: string
 }
 
 /** Refuses a transfer of a token to the token's own contract: most tokens keep it there for good. */
@@ -228,7 +230,14 @@ export async function knownAddresses(env: Env, ctx: Ctx, p: { chain: number; saf
 export async function checkRecipient(env: Env, ctx: Ctx, p: { chain: number; safe: Address; owner: Address; to: Address; token?: Address }): Promise<RecipientCheck> {
   refuseTokenToItself(p.to, p.token)
   const to = getAddress(p.to)
-  const [{ known, historyAway }, code] = await Promise.all([knownAddresses(env, ctx, p), ctx.client.getCode({ address: to }).catch(() => undefined)])
+  let codeAway: string | undefined
+  const [{ known, historyAway }, code] = await Promise.all([
+    knownAddresses(env, ctx, p),
+    ctx.client.getCode({ address: to }).catch((e: unknown) => {
+      codeAway = e instanceof Error ? e.message.split('\n')[0] : String(e)
+      return undefined
+    }),
+  ])
   const exact = known.find((k) => k.address.toLowerCase() === to.toLowerCase())
   // the member's own choices settle it; an address known only from history may itself be a look-alike
   const lookAlikes =
@@ -242,5 +251,22 @@ export async function checkRecipient(env: Env, ctx: Ctx, p: { chain: number; saf
           })
           .sort((a, b) => RANK[a.kind] - RANK[b.kind])
   const contract = !!code && code !== '0x' && !isDelegation(code) && exact?.kind !== 'own'
-  return { to, known: exact, lookAlikes, firstTime: !exact, contract, ...(historyAway ? { historyAway } : {}) }
+  return { to, known: exact, lookAlikes, firstTime: !exact, contract, ...(historyAway ? { historyAway } : {}), ...(codeAway ? { codeAway } : {}) }
+}
+
+/** An address about to go into the address book, compared with what the book and this browser
+ * already know (the book, the member's Safes, earlier recipients): an entry is never compared again,
+ * so a look-alike is caught here or not at all. */
+export async function bookLookAlikes(db: IDBDatabase, address: string): Promise<(Known & LookAlike)[]> {
+  const to = getAddress(address)
+  const known: Known[] = [
+    ...(await addressBook(db)).map((e): Known => ({ address: e.address, kind: 'book', label: e.name ? `“${e.name}” in your address book` : 'an address in your address book' })),
+    ...(await joinedSafes(db)).map((s): Known => ({ address: getAddress(s.safe), kind: 'own', label: 'one of your Safes' })),
+    ...(await sentTo(db)).map((r): Known => ({ address: r.address, kind: 'sent', label: 'an earlier recipient' })),
+  ]
+  if (known.some((k) => k.address.toLowerCase() === to.toLowerCase())) return []
+  return known.flatMap((k) => {
+    const m = lookAlike(to, k.address)
+    return m ? [{ ...k, ...m }] : []
+  })
 }

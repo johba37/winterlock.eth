@@ -6,7 +6,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { useApp } from '../app'
 import { short } from '../lib/chain'
 import { parseAddress } from '../lib/flows'
-import { type BookEntry, LOOK_ALIKE_ENDS, NAME_MAX, type RecipientCheck, addressBook, putBookEntry, removeBookEntry } from '../lib/recipients'
+import { type BookEntry, LOOK_ALIKE_ENDS, NAME_MAX, type RecipientCheck, addressBook, bookLookAlikes, putBookEntry, removeBookEntry } from '../lib/recipients'
 import { ErrorLine, HoldButton, Panel } from '../ui'
 
 /** `children` (an action's button), or while `need`, a hold button that does the same. */
@@ -15,14 +15,46 @@ export function HoldGate(props: { need: boolean; label: string; onDone: () => vo
   return <HoldButton label={props.label} onDone={props.onDone} testid={props.testid} tone="danger" />
 }
 
-/** What the checks found about a transfer's recipient, on the review before signing. */
-export function RecipientNotes(props: { check: RecipientCheck | null; what: 'ETH' | 'tokens' }) {
+/** `x` with the characters where it differs from `y` (case aside) marked. */
+function marked(x: string, y: string) {
+  return [...x].map((ch, i) => (i >= 2 && ch.toLowerCase() !== y[i]?.toLowerCase() ? <mark key={i}>{ch}</mark> : ch))
+}
+
+/** Two addresses one under the other, their differences marked. */
+function Compare(props: { a: string; aLabel: string; b: string; bLabel: string }) {
+  return (
+    <div class="small" data-testid="look-alike-compare">
+      <div>
+        {props.aLabel}: <code>{marked(props.a, props.b)}</code>
+      </div>
+      <div>
+        {props.bLabel}: <code>{marked(props.b, props.a)}</code>
+      </div>
+    </div>
+  )
+}
+
+/** How a look-alike matches: its ends, or a few characters. */
+function howAlike(k: { lead: number; trail: number; differ: number }): string {
+  return k.lead >= LOOK_ALIKE_ENDS && k.trail >= LOOK_ALIKE_ENDS
+    ? `the first ${k.lead} characters after 0x and the last ${k.trail} are the same, but it is another address.`
+    : `only ${k.differ} of their 40 characters after 0x ${k.differ === 1 ? 'differs' : 'differ'}.`
+}
+
+/** What the checks found about a transfer's recipient, on the review before signing; `away`: why
+ * they couldn't run. */
+export function RecipientNotes(props: { check: RecipientCheck | null; away?: string | null; what: 'ETH' | 'tokens' }) {
   const app = useApp()
   const c = props.check
   const [name, setName] = useState('')
   const [added, setAdded] = useState<BookEntry | null>(null)
   const [error, setError] = useState<string | null>(null)
-  if (!c) return null
+  if (!c)
+    return props.away ? (
+      <p class="error small" data-testid="recipient-checks-away">
+        The recipient checks couldn’t run: {props.away}. Compare the address yourself.
+      </p>
+    ) : null
 
   async function add() {
     try {
@@ -36,20 +68,31 @@ export function RecipientNotes(props: { check: RecipientCheck | null; what: 'ETH
   return (
     <div data-testid="recipient-checks">
       {c.lookAlikes.map((k) => (
-        <p key={k.address} class="error small" data-testid="look-alike" data-address={k.address}>
-          This address only looks like {k.label}, <code>{k.address}</code>:{' '}
-          {k.lead >= LOOK_ALIKE_ENDS && k.trail >= LOOK_ALIKE_ENDS ? `the first ${k.lead} characters after 0x and the last ${k.trail} are the same, but it is another address.` : `only ${k.differ} of their 40 characters after 0x differ.`} Look-alike
-          addresses are made to be copied by mistake: compare every character before you send.
-        </p>
+        <div key={k.address} class="error small" data-testid="look-alike" data-address={k.address}>
+          <p>
+            This address only looks like {k.label}: {howAlike(k)} It may be a typing error, or an address someone made so that you copy it by mistake. Compare every character before you send.
+          </p>
+          <Compare a={c.to} aLabel="Recipient" b={k.address} bLabel="Known" />
+        </div>
       ))}
       {c.known && c.known.kind !== 'sent' && (
         <p class="small" data-testid="recipient-known">
-          It is {c.known.label}.
+          This address is {c.known.label}.
         </p>
       )}
       {c.contract && (
         <p class="error small" data-testid="recipient-contract">
-          The recipient is a contract, not an ordinary account. If it isn’t made to take {props.what}, what you send may stay there for good.
+          The recipient is a contract, not an ordinary account. If it isn’t made to take {props.what}, what you send may stay there for good. A Safe or another wallet contract takes both.
+        </p>
+      )}
+      {c.codeAway && (
+        <p class="error small" data-testid="recipient-code-away">
+          Whether the recipient is a contract couldn’t be read: {c.codeAway}.
+        </p>
+      )}
+      {c.historyAway && (
+        <p class="error small" data-testid="recipient-history-away">
+          This Safe’s executed transfers in the relayer’s queue weren’t read ({c.historyAway}), so the look-alike check compared fewer addresses.
         </p>
       )}
       {c.firstTime &&
@@ -60,15 +103,17 @@ export function RecipientNotes(props: { check: RecipientCheck | null; what: 'ETH
         ) : (
           <div data-testid="first-time">
             <p class="small">
-              A first transfer to this address: it isn’t in your address book, and this browser knows of no earlier transfer from your Safes to it.
-              {c.historyAway ? ` The Safe’s earlier transfers in the relayer’s queue weren’t checked: ${c.historyAway}` : ''}
+              A first transfer to this address, as far as this browser knows: it isn’t in your address book, this browser signed no transfer to it
+              {c.historyAway ? '.' : ', and this Safe’s executed transfers at the relayer show none.'}
             </p>
+            {c.lookAlikes.length === 0 && (
             <div class="actions row">
               <input data-testid="book-name" autocomplete="off" maxLength={NAME_MAX} value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder="Name (optional)" />
               <button type="button" class="secondary" data-testid="book-add" onClick={add}>
                 Add to address book
               </button>
             </div>
+            )}
             <ErrorLine error={error} />
           </div>
         ))}
@@ -102,21 +147,33 @@ export function AddressBookSetting() {
   const [address, setAddress] = useState('')
   const [name, setName] = useState('')
   const [error, setError] = useState<string | null>(null)
+  // look-alikes of the address being added, shown until the member holds to add it anyway
+  const [alike, setAlike] = useState<{ to: string; found: Awaited<ReturnType<typeof bookLookAlikes>> } | null>(null)
   useEffect(() => {
     addressBook(app.env.db).then(setBook)
   }, [k])
 
-  async function add(e: Event) {
-    e.preventDefault()
+  async function put(anyway: boolean) {
     try {
-      await putBookEntry(app.env.db, parseAddress(address), name)
+      const a = parseAddress(address)
+      if (!anyway) {
+        const found = await bookLookAlikes(app.env.db, a)
+        if (found.length) return setAlike({ to: a, found })
+      }
+      await putBookEntry(app.env.db, a, name)
       setAddress('')
       setName('')
+      setAlike(null)
       setError(null)
       setK(k + 1)
     } catch (err) {
       setError(short(err))
     }
+  }
+
+  async function add(e: Event) {
+    e.preventDefault()
+    await put(false)
   }
 
   return (
@@ -142,12 +199,35 @@ export function AddressBookSetting() {
         </p>
       ))}
       <form class="actions" onSubmit={add}>
-        <input data-testid="book-address-input" autocomplete="off" spellcheck={false} value={address} onInput={(e) => setAddress((e.target as HTMLInputElement).value)} placeholder="0x…" />
+        <input
+          data-testid="book-address-input"
+          autocomplete="off"
+          spellcheck={false}
+          value={address}
+          onInput={(e) => {
+            setAddress((e.target as HTMLInputElement).value)
+            setAlike(null)
+          }}
+          placeholder="0x…"
+        />
         <input data-testid="book-name-input" autocomplete="off" maxLength={NAME_MAX} value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder="Name (optional)" />
-        <button type="submit" class="secondary" data-testid="book-save">
-          Add to address book
-        </button>
+        {alike ? (
+          <HoldButton label="Hold to add it anyway" tone="danger" testid="book-save-anyway" onDone={() => put(true)} />
+        ) : (
+          <button type="submit" class="secondary" data-testid="book-save">
+            Add to address book
+          </button>
+        )}
       </form>
+      {alike?.found.map((k) => (
+        <div key={k.address} class="error small" data-testid="book-look-alike" data-address={k.address}>
+          <p>
+            This address only looks like {k.label}: {howAlike(k)} It may be a typing error, or an address someone made so that you copy it by mistake. Compare every character before you add
+            it: an address in the book is never compared again.
+          </p>
+          <Compare a={alike.to} aLabel="New" b={k.address} bLabel="Known" />
+        </div>
+      ))}
       <ErrorLine error={error} />
     </Panel>
   )

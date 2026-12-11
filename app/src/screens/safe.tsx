@@ -689,10 +689,12 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                       </button>
                     </HoldGate>
                   )}
-                  {ready && relayable && !handedIn && (
-                    <button type="button" data-testid="execute" onClick={doRelay}>
-                      Send through the relayer
-                    </button>
+                  {ready && relayable && !handedIn && listed.hits !== null && (
+                    <HoldGate need={listed.hits.length > 0} label="Hold to send anyway" onDone={doRelay} testid="hold-execute">
+                      <button type="button" data-testid="execute" onClick={doRelay}>
+                        Send through the relayer
+                      </button>
+                    </HoldGate>
                   )}
                   {ready && feeAccount && !relayable && (
                     <p class="muted small" data-testid="not-relayable">
@@ -772,6 +774,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
   const [review, setReview] = useState<{ to: Address; amount: bigint; token?: Address } | null>(null)
   // what the recipient checks found (lib/recipients.ts)
   const [checks, setChecks] = useState<RecipientCheck | null>(null)
+  const [checksAway, setChecksAway] = useState<string | null>(null)
   // the recipient's and the token's listings on warning lists (lib/warning-lists.ts)
   const [listed, setListed] = useState<Hit[]>([])
   const [fails, setFails] = useState<string | null>(null)
@@ -848,7 +851,12 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
       const v = await adminSafeView(app.env, admin, props.chain, props.safe)
       setAv(v)
       setQuoted(!v.toCreate ? await (chosen === null ? quoteTransfer(app.env, props.chain, props.safe, r) : quoteTransferAt(app.env, admin, props.chain, props.safe, r, chosen)) : null)
-      setChecks(await checking.catch(() => null))
+      const got = await checking.then(
+        (c) => ({ c, away: null }),
+        (e: unknown) => ({ c: null, away: short(e) }),
+      )
+      setChecks(got.c)
+      setChecksAway(got.away)
       setListed(await listHits(app.env.db, { addresses: [r.to, ...(r.token ? [r.token] : [])] }))
       setReview(r)
     } catch (err) {
@@ -941,7 +949,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
             </strong>{' '}
             from {wallet ? 'your Winterlock Wallet' : 'the Safe'} to <code>{review.to}</code>
           </p>
-          <RecipientNotes check={checks} what={review.token ? 'tokens' : 'ETH'} />
+          <RecipientNotes check={checks} away={checksAway} what={review.token ? 'tokens' : 'ETH'} />
           <ListWarning hits={listed} onAllowed={(h) => setListed((l) => l.filter((x) => x !== h))} />
           {quoted && (
             <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
@@ -999,7 +1007,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
             </div>
           ) : (
             <div class="actions row">
-              <HoldGate need={!!checks?.lookAlikes.length || listed.length > 0} label={solo ? 'Hold to send anyway' : 'Hold to propose anyway'} onDone={solo ? signAndSend : sign} testid="hold-send">
+              <HoldGate need={!!checks?.lookAlikes.length || listed.length > 0} label={solo ? 'Hold to sign and send anyway' : 'Hold to sign and propose anyway'} onDone={solo ? signAndSend : sign} testid="hold-send">
                 {solo ? (
                   <button type="button" data-testid="sign-send" onClick={signAndSend}>
                     Sign and send

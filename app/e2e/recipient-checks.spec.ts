@@ -159,7 +159,7 @@ test.describe('recipient checks before a transfer', () => {
 
     // Bob again: known, no notice
     await review(page, safe, BOB, '0.001')
-    await expect(tid(page, 'recipient-known')).toHaveText('It is “Bob” in your address book.', { timeout: 60_000 })
+    await expect(tid(page, 'recipient-known')).toHaveText('This address is “Bob” in your address book.', { timeout: 60_000 })
     await expect(tid(page, 'first-time')).toHaveCount(0)
     await expect(tid(page, 'sign-send')).toBeVisible()
     // the recipient field suggests the address book's entries
@@ -175,7 +175,7 @@ test.describe('recipient checks before a transfer', () => {
     await expect(tid(page, 'look-alike')).toContainText('the first 4 characters after 0x and the last 4 are the same')
     await expect(tid(page, 'first-time')).toBeVisible()
     await expect(tid(page, 'sign-send')).toHaveCount(0)
-    await expect(tid(page, 'hold-send')).toHaveText('Hold to send anyway')
+    await expect(tid(page, 'hold-send')).toHaveText('Hold to sign and send anyway')
     // let go early: nothing happens
     await press(page, 'hold-send', 300)
     await page.waitForTimeout(500)
@@ -203,6 +203,12 @@ test.describe('recipient checks before a transfer', () => {
     await tid(page, 'book-address-input').fill(fake)
     await tid(page, 'book-name-input').fill('Not Bob')
     await tid(page, 'book-save').click()
+    // a look-alike of an entry: a warning with both addresses, and a hold in place of the button
+    await expect(tid(page, 'book-look-alike')).toHaveAttribute('data-address', BOB)
+    await expect(tid(page, 'book-look-alike')).toContainText('only looks like “Bob” in your address book')
+    await expect(tid(page, 'book-look-alike').getByTestId('look-alike-compare').locator('mark').first()).toBeVisible()
+    await expect(tid(page, 'book-entry')).toHaveCount(1)
+    await press(page, 'book-save-anyway', HOLD)
     await expect(tid(page, 'book-entry')).toHaveCount(2)
     await tid(page, 'book-entry').filter({ hasText: 'Not Bob' }).getByTestId('book-remove').click()
     await expect(tid(page, 'book-entry')).toHaveCount(1)
@@ -224,11 +230,11 @@ test.describe('recipient checks before a transfer', () => {
     // a listed recipient: the warning names the list and its date; hold to send
     await review(page, safe, listed, '0.001')
     await expect(tid(page, 'listed')).toHaveAttribute('data-value', listed, { timeout: 60_000 })
-    await expect(tid(page, 'listed')).toContainText(`${listed} is on the Test list warning list (updated 2026-12-01). Winterlock hasn’t checked this listing itself.`)
+    await expect(tid(page, 'listed')).toContainText(`The address ${listed} is on the Test list warning list (this copy of the list is from 2026-12-01). Winterlock hasn’t checked this listing itself.`)
     await expect(tid(page, 'listed-report').getByRole('link', { name: 'to Test list' })).toHaveAttribute('href', 'https://lists.example/dispute')
     await expect(tid(page, 'listed-report').getByRole('link', { name: 'to Winterlock’s security contact' })).toHaveAttribute('href', 'https://github.com/winterlock-eth/winterlock/security/advisories/new')
     await expect(tid(page, 'sign-send')).toHaveCount(0)
-    await expect(tid(page, 'hold-send')).toHaveText('Hold to send anyway')
+    await expect(tid(page, 'hold-send')).toHaveText('Hold to sign and send anyway')
     // allowed here: no warning, the usual button
     await press(page, 'listed-allow', HOLD)
     await expect(tid(page, 'listed')).toHaveCount(0)
@@ -239,7 +245,7 @@ test.describe('recipient checks before a transfer', () => {
 
     // Settings: the list, and the address not warned about; warned about again
     await page.goto('/#/settings')
-    await expect(tid(page, 'warning-list')).toContainText('Test list, updated 2026-12-01: 1 site and 1 address')
+    await expect(tid(page, 'warning-list')).toContainText('Test list, this copy from 2026-12-01: 1 site and 1 address')
     await expect(tid(page, 'allowed')).toHaveAttribute('data-value', listed)
     await tid(page, 'unallow').click()
     await expect(tid(page, 'allowed')).toHaveCount(0)
@@ -247,7 +253,7 @@ test.describe('recipient checks before a transfer', () => {
     // a listed site asks to connect: the warning, then hold to see the request; a site under a
     // gateway that the list names whole isn't warned about
     await ask(page, 'https://app.listed.example')
-    await expect(tid(page, 'listed')).toContainText('app.listed.example is on the Test list warning list, under listed.example (updated 2026-12-01).')
+    await expect(tid(page, 'listed')).toContainText('The site app.listed.example is on the Test list warning list, under listed.example (this copy of the list is from 2026-12-01).')
     await expect(tid(page, 'dapp-connect')).toHaveCount(0)
     await press(page, 'listed-continue', 300)
     await expect(tid(page, 'dapp-connect')).toHaveCount(0)
