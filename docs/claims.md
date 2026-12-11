@@ -529,5 +529,5 @@ Already found:
   - `python -m unittest` in `signer/` (`signer/README.md`).
 
   CI runs them on every push and pull request, each when a file it reads changes (`.github/workflows/tests.yml`),
-  together with `docs/check-claims.py`, which checks that every file, theorem and test this page cites exists. Not in
-  CI: the Android app (`android/`) and the core's build for the ESP32 (`core/check.sh`).
+  and `docs/check-claims.py` every time, which checks that every file, theorem and test this page cites exists. Not
+  in CI: the Android app (`android/`) and the core's build for the ESP32 (`core/check.sh`).

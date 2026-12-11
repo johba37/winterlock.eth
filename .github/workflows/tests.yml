@@ -6,8 +6,9 @@
 # (Espressif's toolchain; core/check.sh). The proofs have their own workflow, check-proofs.yml.
 #
 # A job runs only when a file it reads changed (the `changes` job's filters; issue #61), and every job runs when a
-# workflow changed or when started by hand. What changed: on main, the pushed commits; on another branch, everything
-# since it left main, so a branch's latest run covers all it would merge; on a pull request, the pull request.
+# workflow changed or when started by hand; `claims`, which reads the whole tree and takes seconds, runs always. What
+# changed: on main, the pushed commits; on another branch, everything since it left main, so a branch's latest run
+# covers all it would merge; on a pull request, the pull request.
 name: tests
 
 on:
@@ -20,8 +21,9 @@ permissions:
   contents: read
 
 concurrency:
-  group: tests-${{ github.ref }}
-  # main: a newer push waits for the running one; elsewhere it cancels the older run of the same branch or pull request
+  # main: a group per commit, so every push gets its own run (a run checks only its push's changes, so none may be
+  # dropped); elsewhere a newer push cancels the older run of the same branch or pull request
+  group: tests-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 env:
@@ -36,7 +38,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      claims: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.claims == 'true' }}
       contracts: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.contracts == 'true' }}
       rust: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.rust == 'true' }}
       app: ${{ github.event_name == 'workflow_dispatch' || steps.filter.outputs.app == 'true' }}
@@ -56,9 +57,6 @@ jobs:
           filters: |
             ci: &ci
               - '.github/workflows/**'
-            claims:
-              - *ci
-              - 'docs/**'
             # forge test, with the key verifier's cases from formal/lsf/gen (on the core) and the core's vectors
             contracts:
               - *ci
@@ -109,8 +107,6 @@ jobs:
               - 'contracts/test/fixtures/**'
 
   claims:
-    needs: changes
-    if: needs.changes.outputs.claims == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
