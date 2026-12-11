@@ -151,10 +151,12 @@ export async function staleLogCheck(
   const sigs: { data: Uint8Array; where: string }[] = []
   for (const tx of txs) {
     for (const c of tx.confirmations ?? []) {
-      if (c.owner?.toLowerCase() !== owner.toLowerCase() || !c.signature) continue
+      if (!c.signature) continue
       try {
+        // the owner a contract signature names in r, not the queue's label for it: a label could
+        // hide this tree's signature from the check
         const p = parseSignature(c.signature)
-        if (p.contract) sigs.push({ data: p.data, where: `a confirmation in ${held(c.held)} (nonce ${tx.nonce})` })
+        if (p.contract && p.owner?.toLowerCase() === owner.toLowerCase()) sigs.push({ data: p.data, where: `a confirmation in ${held(c.held)} (nonce ${tx.nonce})` })
       } catch {
         /* not ours to judge */
       }

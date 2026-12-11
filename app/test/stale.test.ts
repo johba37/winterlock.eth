@@ -98,6 +98,16 @@ describe('stale-log check', () => {
     await expect(staleLogCheck(db, a.core, a.tree, src(service))).resolves.toEqual({ signatures: 0, executions: 0 })
   })
 
+  it('reads the owner from the signature, not the queue’s label: a label can’t hide this tree’s signature', async () => {
+    const { db } = await freshDb()
+    const { core, device, tree } = await deviceWithTree(db)
+    const copy = await copyDb(db)
+    const s = await sign(db, core, device, tree, 5, 1n)
+    const service = [serviceTx(tree, 5, s.hash, [{ owner: randAddress(), signature: contractSignature(device.owner, s.data) }])]
+    await expect(staleLogCheck(copy, core, tree, src(service))).rejects.toBeInstanceOf(StaleLog)
+    await expect(staleLogCheck(db, core, tree, src(service))).resolves.toEqual({ signatures: 1, executions: 0 })
+  })
+
   it('a signature the log records with another hash is stale too', async () => {
     const { db } = await freshDb()
     const { core, device, tree } = await deviceWithTree(db)

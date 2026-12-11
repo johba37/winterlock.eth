@@ -3,7 +3,7 @@
 
 import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
-import { type Address, encodeFunctionData, getAddress, toHex } from 'viem'
+import { type Address, encodeFunctionData, getAddress } from 'viem'
 import { chooseSafe } from '../lib/current'
 import { short } from '../lib/chain'
 import { useApp } from '../app'
@@ -15,6 +15,7 @@ import { isSoloSafe } from '../lib/solo'
 import type { Hex } from '../lib/db'
 import { type Collected, type QueueItem, collect, parseAddress, type Rejected, queue, refusePaymentToOwner, safeTxHash, tokenInfo } from '../lib/flows'
 import { type Away, queuesFor, transaction } from '../lib/queues'
+import type { Refusal } from '../lib/confirmations'
 import { type Decoded, ERC20_ABI, MAX_UINT256, decode, formatUnits, fromService, parseSignature, parseUnits, safeTx, signatureDevice, tokensOf } from '../lib/safe'
 import type { ServiceTx } from '../lib/service'
 import { Addr, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
@@ -153,15 +154,6 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
       </details>
     </div>
   )
-}
-
-/** The owner of a signature this device holds (a contract signature names it), else `fallback`. */
-function heldOwner(sig: Hex, fallback: Hex): Hex {
-  try {
-    return parseSignature(sig).owner ?? fallback
-  } catch {
-    return fallback
-  }
 }
 
 /** A Safe's screen, at the top of the app: the home shows the chosen Safe here, and opening a Safe
@@ -379,11 +371,17 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
             <li key={it.hash}>
               <a class="item" href={`#/safe/${props.chain}/${props.safe}/tx/${it.hash}`} data-testid="queue-item" data-hash={it.hash}>
                 <span class="small mono">NONCE {String(it.tx.nonce).padStart(3, '0')}</span>
-                <Describe d={it.decoding.decoded} tokens={tokens} safe={props.safe} />
-                {!it.hashOk && <span class="error">The queue’s hash differs from the one computed here: don’t sign.</span>}
-                <span class="small">
+                {it.hashOk ? (
+                  <Describe d={it.decoding.decoded} tokens={tokens} safe={props.safe} />
+                ) : (
+                  <span class="error" data-testid="queue-hash-differs">
+                    The queue’s hash differs from the one computed here, so what it does isn’t shown: don’t sign.
+                  </span>
+                )}
+                <span class="small" data-testid="queue-count" data-valid={it.confirmations}>
                   {it.confirmations} of {state?.threshold ?? '?'} signatures{it.mine ? ', including yours' : ''}
                 </span>
+                <NotCounted n={it.notCounted} />
                 {(state?.threshold ?? 1) > 1 && <NotAtService held={it.held} onlyRelayer={it.onlyRelayer} />}
               </a>
             </li>
@@ -446,6 +444,27 @@ function NotAtService(props: { held: string[]; onlyRelayer: number }) {
       </span>
     )
   return null
+}
+
+/** The confirmations a queue lists that the checks here don't count (lib/confirmations.ts). */
+function NotCounted(props: { n: number }) {
+  if (!props.n) return null
+  return (
+    <span class="small muted" data-testid="not-counted" data-n={props.n}>
+      {props.n === 1 ? 'The queue lists one more signature, which doesn’t count.' : `The queue lists ${props.n} more signatures, which don’t count.`}
+    </span>
+  )
+}
+
+/** Why a listed signature doesn't count, in a few words. */
+const NOT_COUNTED: Record<Refusal, string> = {
+  'wrong-hash': 'not checked: the fields don’t match the hash',
+  unreadable: 'not a signature the Safe takes',
+  'not-owner': 'not an owner of this Safe',
+  'no-code': 'no owner contract at this address',
+  invalid: 'doesn’t count',
+  'not-approved': 'not approved on chain',
+  duplicate: 'this owner’s signature counts once',
 }
 
 export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
@@ -539,16 +558,21 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
         <>
           <Panel>
             <p class="small mono">NONCE {String(t.nonce).padStart(3, '0')}</p>
-            <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} />
-            {decoding.decoded.kind === 'owners' && !rec.isExecuted && <OwnerChangeChecks chain={props.chain} safe={props.safe} change={decoding.decoded.change} />}
-            {decoding.warnings.length > 0 && (
+            {hashOk === false && (
+              <p class="error" data-testid="hash-differs">
+                These fields don’t hash to this SafeTx hash, so what they do isn’t shown, and this browser won’t sign them.
+              </p>
+            )}
+            {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} />}
+            {hashOk === true && decoding.decoded.kind === 'owners' && !rec.isExecuted && <OwnerChangeChecks chain={props.chain} safe={props.safe} change={decoding.decoded.change} />}
+            {hashOk === true && decoding.warnings.length > 0 && (
               <ul class="warnings small">
                 {decoding.warnings.map((w) => (
                   <li key={w}>{w}</li>
                 ))}
               </ul>
             )}
-            {t.gasPrice > 0n && (
+            {hashOk === true && t.gasPrice > 0n && (
               <p class="small" data-testid="tx-refund">
                 {relayable ? 'The Safe pays the relayer' : <>The Safe repays <code>{t.refundReceiver}</code></>} at most{' '}
                 {!BigInt(t.gasToken)
@@ -603,24 +627,28 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
           <Panel title="Signatures" testid="signatures">
             {(rec.confirmations ?? []).length === 0 && <p class="muted">None yet.</p>}
             <ul class="list">
-              {[...(rec.confirmations ?? []).map((cf) => ({ owner: cf.owner, signature: cf.signature, held: false })), ...(col?.held ? [{ owner: heldOwner(col.held, admin.owner), signature: col.held, held: true }] : [])].map((cf) => {
+              {(col
+                ? col.checked.map((c) => ({ owner: c.signer ?? c.owner ?? '', signature: c.signature, held: !!c.here, check: c }))
+                : (rec.confirmations ?? []).map((cf) => ({ owner: cf.owner, signature: cf.signature, held: false, check: null }))
+              ).map((cf, i) => {
+                // the signer the checks found, else the queue's label for it
+                const named = !!cf.check && !cf.check.signer
+                const you = !named && cf.owner.toLowerCase() === admin.owner.toLowerCase()
                 let dev_: number | undefined
-                let verdict: boolean | undefined
                 try {
-                  const p = parseSignature(cf.signature!)
-                  dev_ = signatureDevice(p.data)
-                  verdict = col?.verdicts.get(toHex(p.data).toLowerCase())
+                  if (cf.check?.kind === 'contract' && cf.check.data) dev_ = signatureDevice(cf.check.data)
+                  else if (!cf.check) dev_ = signatureDevice(parseSignature(cf.signature!).data)
                 } catch {
                   /* unknown form */
                 }
                 return (
-                  <li key={`${cf.owner}${cf.held}`} class="item small">
+                  <li key={`${i}${cf.owner}${cf.held}`} class="item small" data-testid="signature" data-counts={cf.check ? String(cf.check.counts) : undefined} data-why={cf.check?.why}>
                     <code>{cf.owner}</code>
                     <span>
-                      {cf.owner.toLowerCase() === admin.owner.toLowerCase() ? 'you' : 'another owner'}
-                      {dev_ !== undefined && cf.owner.toLowerCase() === admin.owner.toLowerCase() ? `, slot ${dev_}` : ''}
+                      {named ? 'as the queue names it' : you ? 'you' : 'another owner'}
+                      {dev_ !== undefined && you ? `, slot ${dev_}` : ''}
                       {cf.held ? ', kept on this device (the service kept an earlier one)' : ''}{' '}
-                      {verdict === true ? <span class="tag green">counts</span> : verdict === false ? <span class="tag red">no longer counts</span> : col ? null : '…'}
+                      {cf.check ? cf.check.counts ? <span class="tag green">counts</span> : <span class="tag red">{NOT_COUNTED[cf.check.why!]}</span> : '…'}
                     </span>
                   </li>
                 )

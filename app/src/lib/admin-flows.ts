@@ -283,11 +283,18 @@ export async function adminConfirm(env: Env, dev: AdminDeviceRecord, chainId: nu
   if (getAddress(rec.safe) !== getAddress(safe)) throw new Refused('That proposal is for another Safe.')
   const tx = fromService(rec)
   const owner = getAddress(dev.owner)
-  // the Safe counts an owner once: a confirmation of this owner that counts is enough
+  // the Safe counts an owner once: a confirmation of this owner that counts is enough. The owner
+  // is the one the signature names, not the queue's label: a label could make this browser skip
+  // a confirmation the Safe wouldn't count as this owner's
   for (const c of rec.confirmations ?? []) {
-    if (c.owner?.toLowerCase() !== owner.toLowerCase() || !c.signature) continue
-    const p = parseSignature(c.signature)
-    if (p.contract && (await isValidSignature(ctx, owner, hash, p.data))) {
+    if (!c.signature) continue
+    let p
+    try {
+      p = parseSignature(c.signature)
+    } catch {
+      continue
+    }
+    if (p.contract && p.owner && isAddressEqual(p.owner, owner) && (await isValidSignature(ctx, owner, hash, p.data))) {
       const d = signatureDevice(p.data)
       return { note: d === dev.slot ? 'You already confirmed it from this browser.' : `Your owner already confirmed it with the key in slot ${d}: the Safe counts each owner once.` }
     }

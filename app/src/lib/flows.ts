@@ -5,6 +5,7 @@
 import { type Address, getAddress, hexToBytes, isAddress, keccak256, size, toHex } from 'viem'
 import { chainById } from './chains'
 import { type Ctx, ctxFor, isOwnerContract, isValidSignature, safeState } from './chain'
+import { type CheckedConfirmation, checkConfirmations } from './confirmations'
 import { type HeldRecord, type Hex, get, writeStrict } from './db'
 import { type Core, Refused } from './keylog'
 import { type Away, holds, pending, queuesFor, transaction } from './queues'
@@ -42,8 +43,12 @@ export interface QueueItem {
   hash: Hex
   hashOk: boolean
   service: ServiceTx
+  /** what its fields do: shown only when `hashOk` */
   decoding: ReturnType<typeof decode>
+  /** the owners whose signature counts, checked here against the chain (confirmations.ts) */
   confirmations: number
+  /** the listed confirmations that don't count: not an owner's, invalid, or a duplicate */
+  notCounted: number
   mine: boolean
   /** the queues that hold it */
   held: Source[]
@@ -61,32 +66,41 @@ export async function safeTxHash(core: Core, chainId: number, safe: Address, tx:
   return hex(await core.call<Uint8Array>('safeTxHash', { chain: chainId, safe: hexToBytes(safe), tx: encodeForCore(tx) }))
 }
 
-/** The Safe's pending transactions from both queues, each decoded and its hash checked here. */
+/** The Safe's pending transactions from both queues, each decoded and its hash checked here, and
+ * each one's confirmations checked against the chain (confirmations.ts). */
 export async function queue(env: Env, dev: { owner: Hex }, chainId: number, safe: Address, fromNonce: number): Promise<Queued> {
   const { value: items, away } = await pending(await queuesFor(env.db, chainId), safe, fromNonce)
-  const out: QueueItem[] = []
-  for (const s of items) {
-    let tx: SafeTx
-    try {
-      tx = fromService(s)
-    } catch {
-      continue
-    }
-    const hash = await safeTxHash(env.core, chainId, safe, tx)
-    out.push({
-      tx,
-      hash,
-      hashOk: hash.toLowerCase() === s.safeTxHash.toLowerCase(),
-      service: s,
-      decoding: decode(tx, safe),
-      // the Safe counts an owner once
-      confirmations: new Set((s.confirmations ?? []).map((c) => c.owner?.toLowerCase())).size,
-      mine: (s.confirmations ?? []).some((c) => c.owner?.toLowerCase() === dev.owner.toLowerCase()),
-      held: s.held ?? [],
-      onlyRelayer: (s.confirmations ?? []).filter((c) => !c.held?.includes('service')).length,
-    })
-  }
-  return { items: out, away }
+  const ctx = await ctxFor(env.db, chainId)
+  const block = await ctx.client.getBlockNumber({ cacheTime: 0 })
+  const st = await safeState(ctx, safe, block)
+  const out = await Promise.all(
+    items.map(async (s): Promise<QueueItem | null> => {
+      let tx: SafeTx
+      let hash: Hex
+      try {
+        tx = fromService(s)
+        hash = await safeTxHash(env.core, chainId, safe, tx)
+      } catch {
+        // fields that don't make a SafeTx
+        return null
+      }
+      const c = await checkConfirmations(ctx, safe, tx, s.safeTxHash, hash, st, s.confirmations ?? [], block)
+      return {
+        tx,
+        hash,
+        hashOk: c.hashOk,
+        service: s,
+        decoding: decode(tx, safe),
+        // the Safe counts an owner once
+        confirmations: c.sigs.length,
+        notCounted: c.list.filter((x) => !x.counts).length,
+        mine: c.sigs.some((x) => x.owner.toLowerCase() === dev.owner.toLowerCase()),
+        held: s.held ?? [],
+        onlyRelayer: (s.confirmations ?? []).filter((x) => !x.held?.includes('service')).length,
+      }
+    }),
+  )
+  return { items: out.filter((x): x is QueueItem => !!x), away }
 }
 
 /** A batch delegatecalls MultiSendCallOnly: its code on this chain must be Safe v1.4.1's
@@ -212,48 +226,39 @@ export interface Collected {
   sigs: { owner: Address; data: Uint8Array; contract: boolean }[]
   refused: Address[]
   /** Each signature's data (hex, lower case) and whether it counts now: per signature, since an
-   * owner may have one that counts and an older one that doesn't. */
+   * owner may have one that counts and an older one that doesn't. A duplicate of an owner's that
+   * counts is valid, so true here too. */
   verdicts: Map<string, boolean>
   /** This owner's signature that the service didn't keep, held on this device. */
   held?: Hex
   threshold: number
   nonce: number
+  /** whether the fields hash to the SafeTx hash they were fetched under */
+  hashOk: boolean
+  /** each confirmation as checked, the one held on this device first (confirmations.ts) */
+  checked: CheckedConfirmation[]
 }
 
-/** The signatures that count for a proposal, from both queues: each owner once, checked by its
- * owner contract. */
+/** The signatures that count for a proposal, from both queues: each owner once, each signature
+ * checked by its type against the chain (confirmations.ts), none if the fields don't hash to
+ * `hash`. */
 export async function collect(env: Env, chainId: number, safe: Address, hash: Hex, rec?: ServiceTx): Promise<Collected> {
   const ctx = await ctxFor(env.db, chainId)
-  const st = await safeState(ctx, safe)
+  const block = await ctx.client.getBlockNumber({ cacheTime: 0 })
+  const st = await safeState(ctx, safe, block)
   rec ??= (await transaction(await queuesFor(env.db, chainId), hash)).value
-  const owners = new Set(st.owners.map((o) => o.toLowerCase()))
   const held = await get<HeldRecord>(env.db, 'held', hash.toLowerCase())
-  const found = [...(held ? [{ owner: undefined as Address | undefined, signature: held.signature }] : []), ...(rec.confirmations ?? [])]
-  const sigs: Collected['sigs'] = []
-  const refused: Address[] = []
+  const listed = [...(held ? [{ signature: held.signature, here: true }] : []), ...(rec.confirmations ?? [])]
+  const tx = fromService(rec)
+  const c = await checkConfirmations(ctx, safe, tx, hash, await safeTxHash(env.core, chainId, safe, tx), st, listed, block)
   const verdicts = new Map<string, boolean>()
-  const counted = new Set<string>()
-  for (const c of found) {
-    if (!c.signature) continue
-    let p
-    try {
-      p = parseSignature(c.signature)
-    } catch {
-      continue
-    }
-    const o = getAddress(p.owner ?? c.owner!)
-    if (!owners.has(o.toLowerCase())) continue
-    const ok = !p.contract || (await isValidSignature(ctx, o, hash, p.data))
-    verdicts.set(toHex(p.data).toLowerCase(), ok)
-    if (!ok) {
-      refused.push(o)
-      continue
-    }
-    if (counted.has(o.toLowerCase())) continue
-    counted.add(o.toLowerCase())
-    sigs.push({ owner: o, data: p.data, contract: p.contract })
+  const refused: Address[] = []
+  for (const x of c.list) {
+    if (!x.data || x.why === 'wrong-hash' || x.why === 'unreadable') continue
+    verdicts.set(toHex(x.data).toLowerCase(), x.counts || x.why === 'duplicate')
+    if (!x.counts && x.why !== 'duplicate' && x.signer) refused.push(x.signer)
   }
-  return { sigs, refused, verdicts, held: held?.signature, threshold: st.threshold, nonce: st.nonce }
+  return { sigs: c.sigs, refused, verdicts, held: held?.signature, threshold: st.threshold, nonce: st.nonce, hashOk: c.hashOk, checked: c.list }
 }
 
 /** Whether `owner` is among a Safe's `owners`. */
