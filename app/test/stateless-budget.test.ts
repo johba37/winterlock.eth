@@ -87,6 +87,15 @@ describe('a device key’s budget', () => {
     expect(await signaturesOf(db, device.publicKey)).toHaveLength(2)
   })
 
+  it('a record of the key without a digest is damage too: nothing signs', async () => {
+    const { db, device, signMessage } = await setup()
+    await signMessage(rand(32))
+    const { digest: _, ...noDigest } = filler(device.publicKey, 1)[0]
+    await writeStrict(db, 'stateless', [noDigest])
+    await expect(signMessage(rand(32))).rejects.toThrow(/damaged: a record’s digest isn’t 32 bytes/)
+    expect(await signaturesOf(db, device.publicKey)).toHaveLength(2)
+  })
+
   it('runs under the key’s own lock', async () => {
     const { db, core, device, digestOf, sign } = await setup()
     const names: string[] = []
