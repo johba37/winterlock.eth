@@ -19,6 +19,7 @@ import { refusePaymentToOwner } from '../lib/flows'
 import { type Call, decode, safeTx } from '../lib/safe'
 import { isSoloSafe, soloSafe } from '../lib/solo'
 import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
+import { Readable } from './readable'
 import { Describe, useTokens } from './safe'
 
 /** The requests waiting for the member, kept current. */
@@ -196,6 +197,7 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           <pre class="message">{w.view.typed.message}</pre>
         </div>
       )}
+      {w.view.typed?.data && <Readable chain={site.chain} safe={site.safe} typed={w.view.typed.data} />}
       <p class="muted small">
         The {a.via ? 'dapp' : 'site'} gets your Safe’s signature (EIP-1271): anyone it shows it to takes this message as signed by the Safe. This browser’s key signs it; your Safe checks the
         signature before the {a.via ? 'dapp' : 'site'} gets it.
@@ -312,6 +314,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         <code>{site.safe}</code> on {chainById(site.chain).name}
       </p>
       <Describe d={decoding.decoded} tokens={tokens} safe={site.safe} />
+      <Readable chain={site.chain} safe={site.safe} tx={safeTx({ ...call, nonce: 0n })} />
       {decoding.warnings.map((w) => (
         <p key={w} class="error small">
           {w}

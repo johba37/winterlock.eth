@@ -19,6 +19,7 @@ import { type Decoded, ERC20_ABI, MAX_UINT256, decode, formatUnits, fromService,
 import type { ServiceTx } from '../lib/service'
 import { Addr, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { OwnerChangeChecks } from './owners'
+import { Readable } from './readable'
 import { OwnerAddress } from './setup'
 
 export function useTokens(chain: number) {
@@ -540,6 +541,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
           <Panel>
             <p class="small mono">NONCE {String(t.nonce).padStart(3, '0')}</p>
             <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} />
+            <Readable chain={props.chain} safe={props.safe} tx={t} />
             {decoding.decoded.kind === 'owners' && !rec.isExecuted && <OwnerChangeChecks chain={props.chain} safe={props.safe} change={decoding.decoded.change} />}
             {decoding.warnings.length > 0 && (
               <ul class="warnings small">
