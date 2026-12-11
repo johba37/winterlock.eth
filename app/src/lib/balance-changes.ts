@@ -12,8 +12,8 @@
 //   from that owner as the sender without a hash. Both slots are checked first against getThreshold()
 //   and nonce(); a Safe that keeps them elsewhere isn't run. The refund fields (baseGas, gasPrice,
 //   gasToken, refundReceiver) are zero in the run: the gas refund isn't in the list. The warning
-//   counts it, at its most, where it is paid in an asset that leaves the Safe anyway (refundOf), and
-//   gives it an entry of its own in an asset that doesn't (the fee alone, at its most).
+//   counts it, at its most, in the net of the asset it is paid in (refundOf): with what leaves
+//   anyway, alone where nothing does, less what comes in, and no entry where that covers it.
 // - Safe's own simulateAndRevert (SimulateTxAccessor) runs the call without any override, but it
 //   always reverts, and a reverted run's events are gone: eth_simulateV1 returns none for it, and
 //   geth's callTracer drops the logs of failed frames. It says whether the call fails, not what moves.
@@ -220,7 +220,8 @@ export function refundOf(tx: SafeTx): { asset: Asset; amount: bigint } | null {
 }
 
 /** One holding's net outflow (netOutflows): `refund`, the most of the gas refund counted in it;
- * `feeOnly`, an entry for the refund alone, in an asset with no other net outflow. */
+ * `feeOnly`, the run moves none of that asset out on balance: the outflow is the refund's, less
+ * what comes in. */
 export interface Outflow {
   asset: Asset
   amount: bigint
@@ -229,24 +230,27 @@ export interface Outflow {
 }
 
 /** What leaves the Safe on balance, per holding: out less in, where that is more than zero. With
- * `refund` (refundOf), the holding the refund is paid in counts it too, at its most (`refund` on
- * the entry); where the run moves none of that asset out on balance, the refund is its entry alone
- * (`feeOnly`), so its share is checked as well. */
+ * `refund` (refundOf), the net of the asset it is paid in counts it too, at its most (`refund` on
+ * the entry), before what isn't an outflow is dropped: with what leaves anyway, or alone
+ * (`feeOnly`), less what comes in; no entry where what comes in covers it. */
 export function netOutflows(moves: Move[], refund: { asset: Asset; amount: bigint } | null = null): Map<string, Outflow> {
-  const out = new Map<string, Outflow>()
+  const net = new Map<string, { asset: Asset; amount: bigint }>()
   for (const m of moves) {
     const k = holdingKey(m.asset)
-    const have = out.get(k) ?? { asset: m.asset, amount: 0n }
-    out.set(k, { asset: have.asset, amount: have.amount + m.out - m.in })
+    const have = net.get(k) ?? { asset: m.asset, amount: 0n }
+    net.set(k, { asset: have.asset, amount: have.amount + m.out - m.in })
   }
-  for (const [k, v] of out) if (v.amount <= 0n) out.delete(k)
-  if (refund && refund.amount > 0n) {
-    const k = holdingKey(refund.asset)
-    const r = out.get(k)
-    if (r) {
-      r.amount += refund.amount
-      r.refund = refund.amount
-    } else out.set(k, { asset: refund.asset, amount: refund.amount, refund: refund.amount, feeOnly: true })
+  const fee = refund && refund.amount > 0n ? refund : null
+  const feeKey = fee ? holdingKey(fee.asset) : null
+  if (fee && !net.has(feeKey!)) net.set(feeKey!, { asset: fee.asset, amount: 0n })
+  const out = new Map<string, Outflow>()
+  for (const [k, v] of net) {
+    if (k !== feeKey) {
+      if (v.amount > 0n) out.set(k, v)
+      continue
+    }
+    const amount = v.amount + fee!.amount
+    if (amount > 0n) out.set(k, { asset: v.asset, amount, refund: fee!.amount, ...(v.amount <= 0n ? { feeOnly: true as const } : {}) })
   }
   return out
 }

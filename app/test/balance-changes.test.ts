@@ -225,10 +225,30 @@ describe('the large outflow, with the gas refund', () => {
       ['eth', 5n, undefined, undefined],
       [`erc20:${TOKEN.toLowerCase()}`, 572_470n, 572_470n, true],
     ])
-    // a token that only comes in: no outflow of it, so the refund in it stands alone too
-    expect([...netOutflows([{ asset: { kind: 'erc20', token: TOKEN }, out: 0n, in: 10n }], refundOf(USDC_TX))]).toEqual([
-      [`erc20:${TOKEN.toLowerCase()}`, { asset: { kind: 'erc20', token: TOKEN }, amount: 572_470n, refund: 572_470n, feeOnly: true }],
+  })
+
+  it('takes what comes in of the refund’s token off the refund: the difference under it, no entry from it up', () => {
+    // 0.1 USDC comes in, the refund is up to 0.57247 USDC: up to 0.47247 USDC leaves, the fee's
+    expect([...netOutflows([{ asset: { kind: 'erc20', token: TOKEN }, out: 0n, in: 100_000n }], refundOf(USDC_TX))]).toEqual([
+      [`erc20:${TOKEN.toLowerCase()}`, { asset: { kind: 'erc20', token: TOKEN }, amount: 472_470n, refund: 572_470n, feeOnly: true }],
     ])
+    // 100 USDC comes in: the wallet ends with more, no entry
+    expect(netOutflows([{ asset: { kind: 'erc20', token: TOKEN }, out: 0n, in: 100_000_000n }], refundOf(USDC_TX)).size).toBe(0)
+    // exactly the refund comes in: nothing leaves on balance
+    expect(netOutflows([{ asset: { kind: 'erc20', token: TOKEN }, out: 0n, in: 572_470n }], refundOf(USDC_TX)).size).toBe(0)
+    // some goes out, more comes in, less than the refund: still the fee's, as nothing else leaves
+    expect(netOutflows([{ asset: { kind: 'erc20', token: TOKEN }, out: 100_000n, in: 300_000n }], refundOf(USDC_TX)).get(`erc20:${TOKEN.toLowerCase()}`)).toEqual({
+      asset: { kind: 'erc20', token: TOKEN },
+      amount: 372_470n,
+      refund: 572_470n,
+      feeOnly: true,
+    })
+    // what leaves anyway, less some that comes in, plus the refund: not the fee's alone
+    expect(netOutflows([{ asset: { kind: 'erc20', token: TOKEN }, out: 300_000n, in: 100_000n }], refundOf(USDC_TX)).get(`erc20:${TOKEN.toLowerCase()}`)).toEqual({
+      asset: { kind: 'erc20', token: TOKEN },
+      amount: 772_470n,
+      refund: 572_470n,
+    })
   })
 
   it('checks a fee alone: ETH goes out, a fee of up to 1.9 USDC of 2 USDC is up to 95%', () => {
@@ -543,11 +563,11 @@ describe('simulate, against a stand-in RPC', () => {
     expect(e.tokens[NFT.toLowerCase()]).toEqual({ symbol: 'NFT', decimals: undefined })
     expect(e.tokens[MULTI.toLowerCase()]).toEqual({ symbol: undefined, decimals: undefined })
     expect(e.outflows.map((o) => [o.key, o.amount, o.share])).toEqual([
+      // 5 wei of ETH come in; the refund in ETH, 150,000 wei at its most, less those, of none held
+      ['eth', 149_995n, { percent: 100, large: true }],
       [`erc20:${TOKEN.toLowerCase()}`, 1n, null],
       [`erc721:${NFT.toLowerCase()}`, 2n, { percent: 50, large: true }],
       [`erc1155:${MULTI.toLowerCase()}:9`, 4n, { percent: 40, large: false }],
-      // ETH only comes in; the refund in ETH, 150,000 wei at its most, stands alone, of none held
-      ['eth', 150_000n, { percent: 100, large: true }],
     ])
   })
 
