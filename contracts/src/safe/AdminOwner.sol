@@ -77,8 +77,10 @@ pragma solidity ^0.8.24;
 ///
 /// @dev Status: second version. Since the first: an operation on a slot names the key it expects; the length of
 ///      a slot key's signature of a Safe message is read as a 32-bit number (issue #45); the Safe's word in a Safe
-///      signature must be an address. The proof in formal/owner-evm is about the first version's bytes; for these it
-///      is being redone. On Sepolia for tests, not on mainnet. Unaudited.
+///      signature must be an address. formal/owner-evm proves in Lean that every successful call of these bytes is a
+///      step of the model in formal/owner, or a query that counts in it, on Prague to BPO2 (not Amsterdam), assuming
+///      the model accepts what the verifier contracts accept; see its README for the exact statement and what it
+///      leaves out. On Sepolia for tests, not on mainnet. Unaudited.
 contract AdminOwner {
     fallback() external {
         assembly {

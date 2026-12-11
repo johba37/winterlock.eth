@@ -95,9 +95,9 @@ theorem applyOp_set_slots (s : State) (j : Slot) (was k : Option Key) :
   rfl
 
 /-- **A set changes only the slot it expects.** An admin call that changes what slot `i` holds is either a set of
-slot `i` whose signed operation names the key slot `i` held (`none` for an empty slot), or a reset update. So a key
-the operation did not name is never replaced or removed by a set, on any chain, whatever the client believed when
-it planned the operation. -/
+slot `i` whose signed operation names the key slot `i` held (`none` for an empty slot), or a reset update. So a set
+never replaces or removes a key that its signed operation did not name, whatever state the owner is in and whatever
+the client believed when it planned the operation. (A reset update empties every slot.) -/
 theorem slot_changes_as_expected {s s' : State} {c : Call} {i : Slot} (h : step w e s c = some s')
     (hne : s'.slots i ≠ s.slots i) :
     (∃ k sig newSig, c = .admin (.set i ((s.slots i).map Held.key) k) sig newSig ∧

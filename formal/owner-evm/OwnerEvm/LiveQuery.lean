@@ -10,7 +10,7 @@ sevm` succeeds, given enough gas, in each of the three ways a query counts in th
 
 - `query_message_succeeds`: a message signed by a slot's key. The slot's verifier, given the slot's key, the message
   digest and the signature, answers the word 1 within `V` gas (`VerifierRuns`). Gas:
-  `95,000 + copyCost 288 288 (L - 128) + V + V / 63`, `L` the signature's length.
+  `95,000 + copyCost 288 288 (L - 128) + V + V / 63`, `L` the signature's length word modulo 2³².
 - `query_approved_succeeds`: a message the Safe approved on-chain. The Safe, asked `signedMessages(hash)`, answers a
   word that is not 0 within `V` gas. Gas: `35,000 + V + V / 63`.
 - `query_tx_succeeds`: a transaction signed by a one-time key of the slot's tree. The one-time verifier at
@@ -18,7 +18,7 @@ sevm` succeeds, given enough gas, in each of the three ways a query counts in th
   signature, answers the tree's root within `V` gas. Gas: `205,000 + copyCost 352 224 (24 h + 1176) + V + V / 63`,
   `h` the tree's height.
 
-The callee's answer is an assumption (`Runs`, for a message with no value); deriving it from the callee's own
+In each, the signature's Safe word is an address, as the code requires. The callee's answer is an assumption (`Runs`, for a message with no value); deriving it from the callee's own
 liveness theorem is not done (issue #48). The callee's code
 must not be a delegation designator and its address not a precompile; the call must carry no value and leave the
 call depth room for one more call. The call may be static. Every execution of such a call ends in the same
@@ -31,9 +31,9 @@ namespace OwnerEvm
 open Jaune Blanc Blanc.Lift Blanc.Lift.AdminOwner
 
 /-- The end of every query that counts: the call's selector is written and returned. -/
-theorem query_tail_halts {sevm : Sevm} {b : Devm} {s0 s1 s2 s3 s4 : B256} {S : List B256} {M : Mem} {n G : Nat}
+theorem query_tail_halts {sevm : Sevm} {b : Devm} {s0 s1 s2 s3 : B256} {S : List B256} {M : Mem} {n G : Nat}
     (hfork : CoveredFork sevm.benvStat.fork) (hM : M.size = n) (h32 : n % 32 = 0) (hn : 32 ≤ n) (hS : S.length ≤ 16) (hG : 100 ≤ G) :
-    Halts prog sevm (St b (s0 :: s1 :: s2 :: s3 :: s4 :: Nat.toB256 (cdw sevm 0) :: S) M G) t_0719_c5 := by
+    Halts prog sevm (St b (s0 :: s1 :: s2 :: s3 :: Nat.toB256 (cdw sevm 0) :: S) M G) t_0719_c5 := by
   have h_push0 := hfork.rules_push0
   hpay 100
   unfold t_0719_c5
@@ -50,22 +50,23 @@ theorem query_message_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x 
     (hfork : CoveredFork sevm.benvStat.fork) (hdepth : sevm.depth ≠ 0)
     (hM : M.size = 96) (hMwf : Mem.Wf M) (hHlt : H < 2 ^ 256)
     (hkind : cdw sevm (cdw sevm 36 % 2 ^ 32 + 36) = 2)
-    (hH : H = safeMessageHash (chainOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) % 2 ^ 160)
+    (haddr : cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) < 2 ^ 160)
+    (hH : H = safeMessageHash (chainOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100))
       (cdw sevm (cdw sevm 36 % 2 ^ 32 + 132)))
     (hs : 1 ≤ cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) ∧ cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) ≤ 3)
     (hset : sto b sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) * 2) % 2 ^ 24 ≠ 0)
-    (hlen : 128 ≤ cdw sevm (cdw sevm 36 % 2 ^ 32 + 4) ∧ cdw sevm (cdw sevm 36 % 2 ^ 32 + 4) ≤ 2 ^ 32)
+    (hlen : 128 ≤ cdw sevm (cdw sevm 36 % 2 ^ 32 + 4) % 2 ^ 32)
     (hplain : getDelegatedCodeAddress (b.state.getCode
       (Nat.toB256 (sto b sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) * 2) / 2 ^ 96)).toAdr) = none)
     (hpre : sevm.benvStat.rules.isPrecomp
       (Nat.toB256 (sto b sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) * 2) / 2 ^ 96)).toAdr = false)
     (hrun : VerifierRuns sevm b (sto b sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) * 2) / 2 ^ 96)
       (sto b sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) * 2 + 1))
-      (digest (.message (chainOf sevm) (ownerOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) % 2 ^ 160)
+      (digest (.message (chainOf sevm) (ownerOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100))
         ⟨cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) - 1, by omega⟩
         (sto b sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) * 2) % 2 ^ 24) H))
-      (List.sliceD sevm.data (cdw sevm 36 % 2 ^ 32 + 164) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 4) - 128) 0) V)
-    (hG : 90000 + copyCost 288 288 (cdw sevm (cdw sevm 36 % 2 ^ 32 + 4) - 128) + V + V / 63 ≤ G)
+      (List.sliceD sevm.data (cdw sevm 36 % 2 ^ 32 + 164) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 4) % 2 ^ 32 - 128) 0) V)
+    (hG : 90000 + copyCost 288 288 (cdw sevm (cdw sevm 36 % 2 ^ 32 + 4) % 2 ^ 32 - 128) + V + V / 63 ≤ G)
     (hGmax : G < 2 ^ 256) :
     Halts prog sevm (St b [Nat.toB256 H, x, Nat.toB256 (cdw sevm 0)] M G) t_062d_c4 := by
   have h_push0 := hfork.rules_push0
@@ -74,9 +75,13 @@ theorem query_message_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x 
   have h4 := cdw_lt sevm 4
   have h36 := cdw_lt sevm 36
   unfold VerifierRuns at hrun
-  simp only [Nat.reducePow] at hkind hH hs hset hlen hplain hpre hrun hG hHlt
+  simp only [Nat.reducePow] at hkind haddr hH hs hset hlen hplain hpre hrun hG hHlt
   hpay 1000
   unfold t_062d_c4
+  hwalk
+  -- the Safe's word is an address
+  hby rx_bs (by onorm; omega)
+  unfold t_064a_c4
   hwalk
   hby rx_bz (by onorm; omega)
   unfold t_0659_c4
@@ -153,11 +158,11 @@ theorem query_message_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x 
   hmstAt 288 3 hM
   hwalk
   onorm
-  have eL : Nat.toB256 (cdw sevm (cdw sevm 36 % 4294967296 + 4) +
+  have eL : Nat.toB256 (cdw sevm (cdw sevm 36 % 4294967296 + 4) % 4294967296 +
       115792089237316195423570985008687907853269984665640564039457584007913129639808) =
-      Nat.toB256 (cdw sevm (cdw sevm 36 % 4294967296 + 4) - 128) := toB256_congr (by omega)
+      Nat.toB256 (cdw sevm (cdw sevm 36 % 4294967296 + 4) % 4294967296 - 128) := toB256_congr (by omega)
   rw [eL]
-  generalize hLd : cdw sevm (cdw sevm 36 % 4294967296 + 4) - 128 = L at hrun hG ⊢
+  generalize hLd : cdw sevm (cdw sevm 36 % 4294967296 + 4) % 4294967296 - 128 = L at hrun hG ⊢
   have hL : L ≤ 2 ^ 32 := by omega
   hpay copyCost 288 288 L
   hby rx_calldatacopy (c := copyCost 288 288 L) ?cc rfl
@@ -168,7 +173,7 @@ theorem query_message_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x 
   hpay 1000
   hwalk
   onorm
-  have eS : Nat.toB256 (cdw sevm (cdw sevm 36 % 4294967296 + 4) +
+  have eS : Nat.toB256 (cdw sevm (cdw sevm 36 % 4294967296 + 4) % 4294967296 +
       115792089237316195423570985008687907853269984665640564039457584007913129639872) =
       Nat.toB256 (L + 64) := toB256_congr (by omega)
   rw [eS]
@@ -262,14 +267,15 @@ theorem query_approved_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x
     (hfork : CoveredFork sevm.benvStat.fork) (hdepth : sevm.depth ≠ 0)
     (hM : M.size = 96) (hMwf : Mem.Wf M) (hHlt : H < 2 ^ 256)
     (hkind : cdw sevm (cdw sevm 36 % 2 ^ 32 + 36) = 3)
-    (hH : H = safeMessageHash (chainOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) % 2 ^ 160)
+    (haddr : cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) < 2 ^ 160)
+    (hH : H = safeMessageHash (chainOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100))
       (cdw sevm (cdw sevm 36 % 2 ^ 32 + 132)))
     (hsplain : getDelegatedCodeAddress (b.state.getCode
-      (Nat.toB256 (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) % 2 ^ 160)).toAdr) = none)
+      (Nat.toB256 (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100))).toAdr) = none)
     (hspre : sevm.benvStat.rules.isPrecomp
-      (Nat.toB256 (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) % 2 ^ 160)).toAdr = false)
+      (Nat.toB256 (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100))).toAdr = false)
     {w : Nat} (hw : w ≠ 0) (hwlt : w < 2 ^ 256)
-    (hsafe : Runs sevm (b.state.getCode (Nat.toB256 (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) % 2 ^ 160)).toAdr)
+    (hsafe : Runs sevm (b.state.getCode (Nat.toB256 (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100))).toAdr)
       (toU8 (be 4 0x5ae6bd37) ++ toU8 (be 32 H)) (toU8 (be 32 w)) V)
     (hG : 30000 + V + V / 63 ≤ G)
     (hGmax : G < 2 ^ 256) :
@@ -279,9 +285,13 @@ theorem query_approved_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x
   have h_chain := rules_chainid hfork
   have h4 := cdw_lt sevm 4
   have h36 := cdw_lt sevm 36
-  simp only [Nat.reducePow] at hkind hH hsplain hspre hsafe hG hHlt hwlt
+  simp only [Nat.reducePow] at hkind haddr hH hsplain hspre hsafe hG hHlt hwlt
   hpay 1000
   unfold t_062d_c4
+  hwalk
+  -- the Safe's word is an address
+  hby rx_bs (by onorm; omega)
+  unfold t_064a_c4
   hwalk
   hby rx_bz (by onorm; omega)
   unfold t_0659_c4
@@ -334,7 +344,7 @@ theorem query_approved_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x
   hwalk
   onorm
   have hacc := accessCost_le
-    (x := (Nat.toB256 (cdw sevm (cdw sevm 36 % 4294967296 + 100) % 1461501637330902918203684832716283019655932542976)).toAdr)
+    (x := (Nat.toB256 (cdw sevm (cdw sevm 36 % 4294967296 + 100))).toAdr)
     (a := b.accessedAddresses)
   simp only [gasColdAccountAccess] at hacc
   refine Halts.staticcall_code (V := V) (n := 160) (out := toU8 (be 32 w)) hfork hdepth (by wroom)
@@ -400,13 +410,14 @@ theorem query_tx_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x : B25
     (hfork : CoveredFork sevm.benvStat.fork) (hdepth : sevm.depth ≠ 0)
     (hM : M.size = 96) (hMwf : Mem.Wf M) (hHlt : H < 2 ^ 256)
     (hkind : cdw sevm (cdw sevm 36 % 2 ^ 32 + 36) < 2)
+    (haddr : cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) < 2 ^ 160)
     (hs : 1 ≤ cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) ∧ cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) ≤ 3)
     (hset : sto b sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) * 2) % 2 ^ 24 ≠ 0)
-    {t : Nat} (ht : sto b sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) % 2 ^ 160 * 256 +
+    {t : Nat} (ht : sto b sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) * 256 +
       cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) + 2 ^ 255) = t)
     (hsame : t / 2 ^ 40 % 2 ^ 24 = sto b sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) * 2) % 2 ^ 24)
     (hh : t % 256 ≠ 0) (hL : cdw sevm (cdw sevm 36 % 2 ^ 32 + 4) = t % 256 * 24 + 1592)
-    (hH : H = safeTxHash (chainOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) % 2 ^ 160)
+    (hH : H = safeTxHash (chainOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100))
       ((sevm.data.sliceD (cdw sevm 36 % 2 ^ 32 + 132) 288 0).map UInt8.toNat) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 420)))
     (hge : t / 256 % 2 ^ 32 ≤ cdw sevm (cdw sevm 36 % 2 ^ 32 + 420))
     (hrel : cdw sevm (cdw sevm 36 % 2 ^ 32 + 420) - t / 256 % 2 ^ 32 < 2 ^ (t % 256 - 1))
@@ -416,7 +427,7 @@ theorem query_tx_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x : B25
     (hroot : t / 2 ^ 64 ≠ 0)
     (hwots : Runs sevm (b.state.getCode (Nat.toB256 0xE26788f72565bff28a5cc7a34a82585203e8e6d2).toAdr)
       (toU8 (be 4 0x1a926dff) ++ (toU8 (be 32 0x01af00000418) ++
-        (toU8 (be 32 (seed (chainOf sevm) (ownerOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) % 2 ^ 160)
+        (toU8 (be 32 (seed (chainOf sevm) (ownerOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100))
           ⟨cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) - 1, by omega⟩ (t / 2 ^ 40 % 2 ^ 24) (t / 256 % 2 ^ 32))) ++
         (toU8 (be 32 ((cdw sevm (cdw sevm 36 % 2 ^ 32 + 420) - t / 256 % 2 ^ 32) * 2 +
           cdw sevm (cdw sevm 36 % 2 ^ 32 + 36))) ++
@@ -431,10 +442,14 @@ theorem query_tx_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x : B25
   have h_chain := rules_chainid hfork
   have h4 := cdw_lt sevm 4
   have h36 := cdw_lt sevm 36
-  simp only [Nat.reducePow] at hkind hs hset hG hHlt ht hsame hL hH hge hrel hroot hwots hwplain hwpre
+  simp only [Nat.reducePow] at hkind haddr hs hset hG hHlt ht hsame hL hH hge hrel hroot hwots hwplain hwpre
   have htlt : t < 2 ^ 256 := by rw [← ht]; exact sto_lt _ _ _
   hpay 1000
   unfold t_062d_c4
+  hwalk
+  -- the Safe's word is an address
+  hby rx_bs (by onorm; omega)
+  unfold t_064a_c4
   hwalk
   hby rx_bs ?k01
   case k01 =>
@@ -601,7 +616,7 @@ theorem query_tx_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x : B25
   rw [eS]
   have hacc := accessCost_le (x := (Nat.toB256 1292540822331977486508637737771098368793375205074).toAdr)
     (a := (afterSload sevm (afterSload sevm b (Nat.toB256 (cdw sevm (cdw sevm 36 % 4294967296 + 68) * 2)))
-      (Nat.toB256 (cdw sevm (cdw sevm 36 % 4294967296 + 100) % 1461501637330902918203684832716283019655932542976 * 256 +
+      (Nat.toB256 (cdw sevm (cdw sevm 36 % 4294967296 + 100) * 256 +
         cdw sevm (cdw sevm 36 % 4294967296 + 68) +
         57896044618658097711785492504343953926634992332820282019728792003956564819968))).accessedAddresses)
   simp only [gasColdAccountAccess] at hacc
@@ -844,26 +859,27 @@ theorem query_message_succeeds {sevm : Sevm} {pre : Devm} {V : Nat} (image : sev
     (fresh : Exec.FreshEntry sevm pre) (fork : CoveredFork sevm.benvStat.fork)
     (hv : sevm.value = 0) (hdepth : sevm.depth ≠ 0) (hform : QueryForm sevm)
     (hkind : cdw sevm (cdw sevm 36 % 2 ^ 32 + 36) = 2)
-    (hH : asked sevm = safeMessageHash (chainOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) % 2 ^ 160)
+    (haddr : cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) < 2 ^ 160)
+    (hH : asked sevm = safeMessageHash (chainOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100))
       (cdw sevm (cdw sevm 36 % 2 ^ 32 + 132)))
     (hs : 1 ≤ cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) ∧ cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) ≤ 3)
     (hset : sto pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) * 2) % 2 ^ 24 ≠ 0)
-    (hlen : 128 ≤ cdw sevm (cdw sevm 36 % 2 ^ 32 + 4) ∧ cdw sevm (cdw sevm 36 % 2 ^ 32 + 4) ≤ 2 ^ 32)
+    (hlen : 128 ≤ cdw sevm (cdw sevm 36 % 2 ^ 32 + 4) % 2 ^ 32)
     (hplain : getDelegatedCodeAddress (pre.state.getCode
       (Nat.toB256 (sto pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) * 2) / 2 ^ 96)).toAdr) = none)
     (hpre : sevm.benvStat.rules.isPrecomp
       (Nat.toB256 (sto pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) * 2) / 2 ^ 96)).toAdr = false)
     (hrun : VerifierRuns sevm pre (sto pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) * 2) / 2 ^ 96)
       (sto pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) * 2 + 1))
-      (digest (.message (chainOf sevm) (ownerOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) % 2 ^ 160)
+      (digest (.message (chainOf sevm) (ownerOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100))
         ⟨cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) - 1, by omega⟩
         (sto pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) * 2) % 2 ^ 24) (asked sevm)))
-      (List.sliceD sevm.data (cdw sevm 36 % 2 ^ 32 + 164) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 4) - 128) 0) V)
-    (hG : 95000 + copyCost 288 288 (cdw sevm (cdw sevm 36 % 2 ^ 32 + 4) - 128) + V + V / 63 ≤ pre.gasLeft)
+      (List.sliceD sevm.data (cdw sevm 36 % 2 ^ 32 + 164) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 4) % 2 ^ 32 - 128) 0) V)
+    (hG : 95000 + copyCost 288 288 (cdw sevm (cdw sevm 36 % 2 ^ 32 + 4) % 2 ^ 32 - 128) + V + V / 63 ≤ pre.gasLeft)
     (hGmax : pre.gasLeft < 2 ^ 256) :
     ∃ post, Nonempty (Exec 0 sevm pre (.ok post)) ∧ ∀ out, Exec 0 sevm pre out → out = .ok post := by
   obtain ⟨p, hp⟩ := query_entry_halts fork hv hform (b := pre) (G := pre.gasLeft) (by omega)
-    fun _ _ _ hM hMwf hle hge => query_message_halts fork hdepth hM hMwf (asked_lt sevm) hkind hH hs hset hlen
+    fun _ _ _ hM hMwf hle hge => query_message_halts fork hdepth hM hMwf (asked_lt sevm) hkind haddr hH hs hset hlen
       hplain hpre hrun (by omega) (by omega)
   rw [← St.self fresh.1 fresh.2] at hp
   obtain ⟨ex⟩ := lift_exact cert_check jumps_ok image fork.shanghaiOnwards ⟨t_0000_c0, rfl, hp⟩
@@ -874,18 +890,19 @@ theorem query_approved_succeeds {sevm : Sevm} {pre : Devm} {V : Nat} (image : se
     (fresh : Exec.FreshEntry sevm pre) (fork : CoveredFork sevm.benvStat.fork)
     (hv : sevm.value = 0) (hdepth : sevm.depth ≠ 0) (hform : QueryForm sevm)
     (hkind : cdw sevm (cdw sevm 36 % 2 ^ 32 + 36) = 3)
-    (hH : asked sevm = safeMessageHash (chainOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) % 2 ^ 160)
+    (haddr : cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) < 2 ^ 160)
+    (hH : asked sevm = safeMessageHash (chainOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100))
       (cdw sevm (cdw sevm 36 % 2 ^ 32 + 132)))
     (hsplain : getDelegatedCodeAddress (pre.state.getCode
-      (Nat.toB256 (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) % 2 ^ 160)).toAdr) = none)
-    (hspre : sevm.benvStat.rules.isPrecomp (Nat.toB256 (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) % 2 ^ 160)).toAdr = false)
+      (Nat.toB256 (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100))).toAdr) = none)
+    (hspre : sevm.benvStat.rules.isPrecomp (Nat.toB256 (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100))).toAdr = false)
     {w : Nat} (hw : w ≠ 0) (hwlt : w < 2 ^ 256)
-    (hsafe : Runs sevm (pre.state.getCode (Nat.toB256 (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) % 2 ^ 160)).toAdr)
+    (hsafe : Runs sevm (pre.state.getCode (Nat.toB256 (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100))).toAdr)
       (toU8 (be 4 0x5ae6bd37) ++ toU8 (be 32 (asked sevm))) (toU8 (be 32 w)) V)
     (hG : 35000 + V + V / 63 ≤ pre.gasLeft) (hGmax : pre.gasLeft < 2 ^ 256) :
     ∃ post, Nonempty (Exec 0 sevm pre (.ok post)) ∧ ∀ out, Exec 0 sevm pre out → out = .ok post := by
   obtain ⟨p, hp⟩ := query_entry_halts fork hv hform (b := pre) (G := pre.gasLeft) (by omega)
-    fun _ _ _ hM hMwf hle hge => query_approved_halts fork hdepth hM hMwf (asked_lt sevm) hkind hH hsplain hspre
+    fun _ _ _ hM hMwf hle hge => query_approved_halts fork hdepth hM hMwf (asked_lt sevm) hkind haddr hH hsplain hspre
       hw hwlt hsafe (by omega) (by omega)
   rw [← St.self fresh.1 fresh.2] at hp
   obtain ⟨ex⟩ := lift_exact cert_check jumps_ok image fork.shanghaiOnwards ⟨t_0000_c0, rfl, hp⟩
@@ -897,13 +914,14 @@ theorem query_tx_succeeds {sevm : Sevm} {pre : Devm} {V : Nat} (image : sevm.cod
     (fresh : Exec.FreshEntry sevm pre) (fork : CoveredFork sevm.benvStat.fork)
     (hv : sevm.value = 0) (hdepth : sevm.depth ≠ 0) (hform : QueryForm sevm)
     (hkind : cdw sevm (cdw sevm 36 % 2 ^ 32 + 36) < 2)
+    (haddr : cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) < 2 ^ 160)
     (hs : 1 ≤ cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) ∧ cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) ≤ 3)
     (hset : sto pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) * 2) % 2 ^ 24 ≠ 0)
-    {t : Nat} (ht : sto pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) % 2 ^ 160 * 256 +
+    {t : Nat} (ht : sto pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) * 256 +
       cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) + 2 ^ 255) = t)
     (hsame : t / 2 ^ 40 % 2 ^ 24 = sto pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) * 2) % 2 ^ 24)
     (hh : t % 256 ≠ 0) (hL : cdw sevm (cdw sevm 36 % 2 ^ 32 + 4) = t % 256 * 24 + 1592)
-    (hH : asked sevm = safeTxHash (chainOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) % 2 ^ 160)
+    (hH : asked sevm = safeTxHash (chainOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100))
       ((sevm.data.sliceD (cdw sevm 36 % 2 ^ 32 + 132) 288 0).map UInt8.toNat) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 420)))
     (hge : t / 256 % 2 ^ 32 ≤ cdw sevm (cdw sevm 36 % 2 ^ 32 + 420))
     (hrel : cdw sevm (cdw sevm 36 % 2 ^ 32 + 420) - t / 256 % 2 ^ 32 < 2 ^ (t % 256 - 1))
@@ -913,7 +931,7 @@ theorem query_tx_succeeds {sevm : Sevm} {pre : Devm} {V : Nat} (image : sevm.cod
     (hroot : t / 2 ^ 64 ≠ 0)
     (hwots : Runs sevm (pre.state.getCode (Nat.toB256 0xE26788f72565bff28a5cc7a34a82585203e8e6d2).toAdr)
       (toU8 (be 4 0x1a926dff) ++ (toU8 (be 32 0x01af00000418) ++
-        (toU8 (be 32 (seed (chainOf sevm) (ownerOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100) % 2 ^ 160)
+        (toU8 (be 32 (seed (chainOf sevm) (ownerOf sevm) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 100))
           ⟨cdw sevm (cdw sevm 36 % 2 ^ 32 + 68) - 1, by omega⟩ (t / 2 ^ 40 % 2 ^ 24) (t / 256 % 2 ^ 32))) ++
         (toU8 (be 32 ((cdw sevm (cdw sevm 36 % 2 ^ 32 + 420) - t / 256 % 2 ^ 32) * 2 + cdw sevm (cdw sevm 36 % 2 ^ 32 + 36))) ++
         (toU8 (be 32 (asked sevm)) ++ (toU8 (be 32 160) ++ (toU8 (be 32 (t % 256 * 24 + 1176)) ++
@@ -923,7 +941,7 @@ theorem query_tx_succeeds {sevm : Sevm} {pre : Devm} {V : Nat} (image : sevm.cod
     (hGmax : pre.gasLeft < 2 ^ 256) :
     ∃ post, Nonempty (Exec 0 sevm pre (.ok post)) ∧ ∀ out, Exec 0 sevm pre out → out = .ok post := by
   obtain ⟨p, hp⟩ := query_entry_halts fork hv hform (b := pre) (G := pre.gasLeft) (by omega)
-    fun _ _ _ hM hMwf hle hge' => query_tx_halts fork hdepth hM hMwf (asked_lt sevm) hkind hs hset ht hsame hh hL hH
+    fun _ _ _ hM hMwf hle hge' => query_tx_halts fork hdepth hM hMwf (asked_lt sevm) hkind haddr hs hset ht hsame hh hL hH
       hge hrel hwplain hwpre hroot hwots (by omega) (by omega)
   rw [← St.self fresh.1 fresh.2] at hp
   obtain ⟨ex⟩ := lift_exact cert_check jumps_ok image fork.shanghaiOnwards ⟨t_0000_c0, rfl, hp⟩
