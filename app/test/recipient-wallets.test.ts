@@ -1,0 +1,194 @@
+// A recipient with code, judged by whether it can handle what is sent (lib/recipient-wallets.ts,
+// through lib/recipients.ts's checkRecipient): ETH it doesn't take is refused; tokens to a contract
+// the app doesn't recognise as a wallet get a warning. Recognised: a Safe, an ERC-4337 account, an
+// account with an EIP-7702 delegation, the member's own Safes. The chain is stand-in answers.
+
+import type { Address } from 'viem'
+import { describe, expect, it } from 'vitest'
+import { addSafe } from '../src/lib/admin-join'
+import type { Ctx } from '../src/lib/chain'
+import { chainById } from '../src/lib/chains'
+import { Refused } from '../src/lib/keylog'
+import { answersAsErc4337, answersAsSafe, recogniseWallet, refuseEthNotTaken } from '../src/lib/recipient-wallets'
+import { checkRecipient } from '../src/lib/recipients'
+import { directCore, freshDb, randAddress } from './helpers'
+
+const SEPOLIA = 11155111
+const CONTRACT = '0x6080604052'
+
+/** An account on the stand-in chain: its code, and its answers by function name (a function of the
+ * call's args, or a value); a function it doesn't answer reverts. */
+interface Account {
+  code?: string
+  answers?: Record<string, unknown>
+}
+
+/** A chain of `accounts` and `balances`, which counts the calls read from it. */
+function chain(accounts: Record<string, Account>, balances: Record<string, bigint> = {}) {
+  const reads: string[] = []
+  const at = (a: Address) => accounts[a.toLowerCase()]
+  const ctx: Ctx = {
+    chain: chainById(SEPOLIA),
+    rpcUrl: 'http://127.0.0.1:9',
+    client: {
+      getCode: async ({ address }: { address: Address }) => at(address)?.code,
+      readContract: async ({ address, functionName, args }: { address: Address; functionName: string; args?: unknown[] }) => {
+        reads.push(`${functionName}@${address.toLowerCase()}`)
+        // the Safe's own nonce, for the recipient checks' history: none here
+        if (functionName === 'nonce') return 0n
+        const a = at(address)?.answers?.[functionName]
+        if (a === undefined) throw new Error('execution reverted')
+        return typeof a === 'function' ? a(args) : a
+      },
+      getBalance: async ({ address }: { address: Address }) => {
+        reads.push(`balance@${address.toLowerCase()}`)
+        return balances[address.toLowerCase()] ?? 0n
+      },
+      call: async () => {
+        throw new Error('no second call of the transfer')
+      },
+    } as any,
+  }
+  return { ctx, reads }
+}
+
+const lower = (a: Address) => a.toLowerCase()
+
+describe('recognising an account that can send tokens on', () => {
+  it('a Safe, by getThreshold() and getOwners(): at least one owner, a threshold from 1 to their number', async () => {
+    const [safe, two, singleton, empty, over] = [randAddress(), randAddress(), randAddress(), randAddress(), randAddress()]
+    const owners = [randAddress(), randAddress()]
+    const { ctx } = chain({
+      [lower(safe)]: { code: CONTRACT, answers: { getThreshold: 1n, getOwners: [owners[0]] } },
+      [lower(two)]: { code: CONTRACT, answers: { getThreshold: 2n, getOwners: owners } },
+      // Safe's singleton: threshold 1, and getOwners() reverts (no owners)
+      [lower(singleton)]: { code: CONTRACT, answers: { getThreshold: 1n } },
+      // a proxy nobody has set up: no owners, threshold 0
+      [lower(empty)]: { code: CONTRACT, answers: { getThreshold: 0n, getOwners: [] } },
+      [lower(over)]: { code: CONTRACT, answers: { getThreshold: 3n, getOwners: owners } },
+    })
+    expect(await answersAsSafe(ctx, safe)).toBe(true)
+    expect(await answersAsSafe(ctx, two)).toBe(true)
+    expect(await answersAsSafe(ctx, singleton)).toBe(false)
+    expect(await answersAsSafe(ctx, empty)).toBe(false)
+    expect(await answersAsSafe(ctx, over)).toBe(false)
+    expect(await recogniseWallet(ctx, two, CONTRACT)).toBe('safe')
+  })
+
+  it('an ERC-4337 account, by entryPoint() and the EntryPoint’s getNonce(account, 0)', async () => {
+    const [account, ep, noEp, zero, self, plain] = [randAddress(), randAddress(), randAddress(), randAddress(), randAddress(), randAddress()]
+    const asked: unknown[] = []
+    const { ctx } = chain({
+      [lower(account)]: { code: CONTRACT, answers: { entryPoint: ep } },
+      [lower(ep)]: {
+        code: CONTRACT,
+        answers: {
+          getNonce: (args: unknown[]) => {
+            asked.push(args)
+            return 7n
+          },
+        },
+      },
+      // names an address with nothing there: getNonce reverts
+      [lower(noEp)]: { code: CONTRACT, answers: { entryPoint: randAddress() } },
+      [lower(zero)]: { code: CONTRACT, answers: { entryPoint: '0x0000000000000000000000000000000000000000' } },
+      [lower(self)]: { code: CONTRACT, answers: { entryPoint: self, getNonce: 0n } },
+      [lower(plain)]: { code: CONTRACT, answers: { entryPoint: 'not an address' } },
+    })
+    expect(await answersAsErc4337(ctx, account)).toBe(true)
+    expect(asked).toEqual([[account, 0n]])
+    for (const a of [noEp, zero, self, plain]) expect(await answersAsErc4337(ctx, a)).toBe(false)
+    expect(await recogniseWallet(ctx, account, CONTRACT)).toBe('erc4337')
+  })
+
+  it('an account with an EIP-7702 delegation, by its code alone', async () => {
+    const delegated = randAddress()
+    const { ctx, reads } = chain({})
+    expect(await recogniseWallet(ctx, delegated, `0xef0100${randAddress().slice(2)}`)).toBe('eip7702')
+    expect(reads).toEqual([])
+  })
+
+  it('a contract that answers neither way: not recognised', async () => {
+    const plain = randAddress()
+    const { ctx } = chain({ [lower(plain)]: { code: CONTRACT } })
+    expect(await recogniseWallet(ctx, plain, CONTRACT)).toBeNull()
+  })
+})
+
+describe('the recipient checks with a recipient that has code', () => {
+  const owner = randAddress()
+  const from = randAddress()
+  const token = randAddress()
+
+  async function check(ctx: Ctx, to: Address, sent: 'eth' | 'token', db?: IDBDatabase) {
+    const env = { db: db ?? (await freshDb()).db, core: directCore() }
+    return checkRecipient(env, ctx, { chain: SEPOLIA, safe: from, owner, to, ...(sent === 'token' ? { token } : {}) })
+  }
+
+  it('tokens to a Safe, an ERC-4337 account, an EIP-7702 account: no warning; to a plain contract: the warning', async () => {
+    const [safe, account, ep, delegated, plain, eoa] = [randAddress(), randAddress(), randAddress(), randAddress(), randAddress(), randAddress()]
+    const { ctx } = chain({
+      [lower(safe)]: { code: CONTRACT, answers: { getThreshold: 1n, getOwners: [randAddress()] } },
+      [lower(account)]: { code: CONTRACT, answers: { entryPoint: ep } },
+      [lower(ep)]: { code: CONTRACT, answers: { getNonce: 0n } },
+      [lower(delegated)]: { code: `0xef0100${randAddress().slice(2)}` },
+      [lower(plain)]: { code: CONTRACT },
+    })
+    expect(await check(ctx, safe, 'token')).toMatchObject({ code: true, contract: true, wallet: 'safe', unrecognised: false })
+    expect(await check(ctx, account, 'token')).toMatchObject({ code: true, contract: true, wallet: 'erc4337', unrecognised: false })
+    expect(await check(ctx, delegated, 'token')).toMatchObject({ code: true, contract: false, wallet: 'eip7702', unrecognised: false })
+    const c = await check(ctx, plain, 'token')
+    expect(c).toMatchObject({ code: true, contract: true, unrecognised: true })
+    expect(c.wallet).toBeUndefined()
+    // an account without code: nothing to recognise, no warning
+    expect(await check(ctx, eoa, 'token')).toMatchObject({ code: false, contract: false, unrecognised: false })
+  })
+
+  it('tokens to one of the member’s Safes: known, nothing asked of it', async () => {
+    const { db } = await freshDb()
+    const team = randAddress()
+    await addSafe(db, SEPOLIA, team)
+    const { ctx, reads } = chain({ [lower(team)]: { code: CONTRACT } })
+    expect(await check(ctx, team, 'token', db)).toMatchObject({ wallet: 'own', unrecognised: false, known: { kind: 'own' } })
+    expect(reads.filter((r) => r.endsWith(`@${lower(team)}`))).toEqual([])
+  })
+
+  it('ETH to a contract: no warning and nothing asked of it (whether the transfer goes through decides)', async () => {
+    const plain = randAddress()
+    const { ctx, reads } = chain({ [lower(plain)]: { code: CONTRACT } })
+    expect(await check(ctx, plain, 'eth')).toMatchObject({ code: true, contract: true, unrecognised: false })
+    expect(reads.filter((r) => r.endsWith(`@${lower(plain)}`))).toEqual([])
+  })
+})
+
+describe('ETH that the recipient doesn’t take', () => {
+  const safe = randAddress()
+  const amount = 10n ** 15n
+  const contract = { code: true, contract: true }
+  const reverted = 'Execution reverted for an unknown reason.'
+
+  it('a recipient with code whose call failed while the Safe holds the amount: refused, with the call’s answer', async () => {
+    const { ctx, reads } = chain({}, { [lower(safe)]: amount })
+    const e = await refuseEthNotTaken(ctx, safe, amount, reverted, Promise.resolve(contract)).catch((x) => x)
+    expect(e).toBeInstanceOf(Refused)
+    expect(e.message).toBe(`The recipient is a contract that doesn’t take this ETH: sent now, the transfer would fail (${reverted}). Check the address you meant to send to.`)
+    // the Safe's balance read, and no second call of the transfer
+    expect(reads).toEqual([`balance@${lower(safe)}`])
+    await expect(refuseEthNotTaken(ctx, safe, amount, reverted, Promise.resolve({ code: true, contract: false }))).rejects.toThrow(/^The recipient’s delegated code doesn’t take this ETH/)
+  })
+
+  it('goes on when the failure may be the Safe’s balance, the recipient has no code, the call didn’t fail, or the recipient check failed', async () => {
+    const { ctx } = chain({}, { [lower(safe)]: amount - 1n })
+    await refuseEthNotTaken(ctx, safe, amount, reverted, Promise.resolve(contract))
+    const held = chain({}, { [lower(safe)]: amount }).ctx
+    await refuseEthNotTaken(held, safe, amount, reverted, Promise.resolve({ code: false, contract: false }))
+    await refuseEthNotTaken(held, safe, amount, null, Promise.resolve(contract))
+    await refuseEthNotTaken(held, safe, amount, reverted, Promise.reject(new Error('the endpoint is away')))
+    // the balance can't be read: nothing refused
+    const away = chain({}).ctx
+    away.client.getBalance = (async () => {
+      throw new Error('away')
+    }) as any
+    await refuseEthNotTaken(away, safe, amount, reverted, Promise.resolve(contract))
+  })
+})

@@ -7,7 +7,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { useApp } from '../app'
 import { type Ask, reject } from '../lib/dapp-ext'
 import { decode, safeTx } from '../lib/safe'
-import { type Allowed, type Hit, type ListMeta, SECURITY_CONTACT, activeLists, allow, allowlist, indexLists, listHits, targetsOf, unallow } from '../lib/warning-lists'
+import { type Allowed, type Hit, type ListMeta, FALSE_LISTING_ISSUE, activeLists, allow, allowlist, indexLists, listHits, targetsOf, unallow } from '../lib/warning-lists'
 import { HoldButton, Panel } from '../ui'
 
 /** The listings of a site and of addresses, read again when they change; null until read. */
@@ -54,9 +54,9 @@ export function ListWarning(props: { hits: Hit[]; onAllowed: (h: Hit) => void })
             ) : (
               h.list.name
             )}
-            . Winterlock can leave the entry out of the copy it carries: tell{' '}
-            <a href={SECURITY_CONTACT} target="_blank" rel="noreferrer noopener">
-              Winterlock’s security contact
+            . Winterlock can leave the entry out of the copy it carries:{' '}
+            <a href={FALSE_LISTING_ISSUE} target="_blank" rel="noreferrer noopener">
+              open an issue for Winterlock
             </a>
             .
           </p>

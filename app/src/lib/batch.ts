@@ -23,6 +23,20 @@
 // Limits, chosen low: MAX_BATCH_CALLS calls and MAX_BATCH_BYTES bytes of the SafeTx's data. The
 // relayer's queue takes a transaction's data up to 64 KiB, and the batch's data stays at half of
 // that; ten calls are as many as a member reads through before signing.
+//
+// Safe's service, which gets a copy of each proposal while it is switched on (queues.ts, mirror),
+// takes more, so a batch within these limits fits there too:
+//   - Safe's Transaction Service, where the copy goes, sets no length on a proposal's `data`: not
+//     in its published API schema (api.safe.global/tx-service/sep/schema/, version 6.16.0, read
+//     2026-12-11), nor in its code (safe-global/safe-transaction-service at 10ca60f, whose
+//     proposal serializer takes `data` from safe-eth-py 8.0.0's SafeMultisigTxSerializer, a
+//     HexadecimalField without max_length).
+//   - Safe's Queue Service, which replaces the Transaction Service's proposal endpoints and gets a
+//     copy of what is written there while both run, takes `data` of up to 128 KiB and answers 422
+//     to more (Safe's docs, safe-global/safe-docs at 775b445,
+//     pages/core-api/safe-queue-service-migration.mdx).
+// How large a request Safe's hosted API takes as a whole isn't published; a batch at the limit
+// is about 64 KiB of hex in its request.
 
 import { type Address, getAddress, isAddress, isAddressEqual, size, toHex } from 'viem'
 import { type Quoted, adminQuote, quoteCall, relayed } from './admin-flows'

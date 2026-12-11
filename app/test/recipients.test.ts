@@ -1,6 +1,6 @@
 // The recipient checks before a transfer (lib/recipients.ts): look-alike addresses, the address
 // book, the recipients of transfers signed here and in the relayer's queue, a token sent to its
-// own contract (refused), and contracts.
+// own contract (refused), and contracts (more in recipient-wallets.test.ts).
 
 import { type Address, encodeFunctionData, getAddress, keccak256, toHex } from 'viem'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -127,7 +127,7 @@ describe('the checks on a recipient', () => {
     const { db } = await freshDb()
     const to = randAddress()
     const c = await checkRecipient({ db, core: directCore() }, fakeCtx({}), { chain: SEPOLIA, safe, owner, to })
-    expect(c).toMatchObject({ to, firstTime: true, contract: false, lookAlikes: [] })
+    expect(c).toMatchObject({ to, firstTime: true, code: false, contract: false, unrecognised: false, lookAlikes: [] })
     expect(c.known).toBeUndefined()
   })
 
@@ -175,18 +175,20 @@ describe('the checks on a recipient', () => {
     expect(c2.lookAlikes.map((k) => k.address)).toEqual([bob])
   })
 
-  it('a contract gets a warning; one of the member’s Safes and an EIP-7702 account don’t', async () => {
+  it('tokens to a contract that isn’t recognised as a wallet get a warning; to one of the member’s Safes and an EIP-7702 account they don’t; ETH doesn’t', async () => {
     const { db } = await freshDb()
     const env = { db, core: directCore() }
     const contract = randAddress()
     const delegated = randAddress()
     const team = randAddress()
+    const token = randAddress()
     await addSafe(db, SEPOLIA, team)
     const ctx = fakeCtx({ [contract.toLowerCase()]: '0x6080604052', [delegated.toLowerCase()]: `0xef0100${randAddress().slice(2)}`, [team.toLowerCase()]: '0x6080' })
-    expect((await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to: contract })).contract).toBe(true)
-    expect((await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to: delegated })).contract).toBe(false)
-    const own = await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to: team })
-    expect(own).toMatchObject({ contract: false, firstTime: false, known: { kind: 'own', label: 'one of your Safes' } })
+    expect(await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to: contract, token })).toMatchObject({ contract: true, unrecognised: true })
+    expect(await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to: contract })).toMatchObject({ contract: true, unrecognised: false })
+    expect(await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to: delegated, token })).toMatchObject({ contract: false, wallet: 'eip7702', unrecognised: false })
+    const own = await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to: team, token })
+    expect(own).toMatchObject({ wallet: 'own', unrecognised: false, firstTime: false, known: { kind: 'own', label: 'one of your Safes' } })
   })
 
   it('a recipient whose code can’t be read says so, rather than saying nothing about a contract', async () => {
@@ -196,7 +198,7 @@ describe('the checks on a recipient', () => {
       throw new Error('the endpoint is away\nmore detail')
     }) as any
     const c = await checkRecipient({ db, core: directCore() }, ctx, { chain: SEPOLIA, safe, owner, to: randAddress() })
-    expect(c).toMatchObject({ contract: false, codeAway: 'the endpoint is away' })
+    expect(c).toMatchObject({ code: false, contract: false, unrecognised: false, codeAway: 'the endpoint is away' })
   })
 
   it('a new address-book entry is compared with the book, the Safes and earlier recipients; an entry already there isn’t', async () => {
@@ -207,8 +209,10 @@ describe('the checks on a recipient', () => {
     expect((await bookLookAlikes(db, fake)).map((k) => [k.address, k.kind])).toEqual([[bob, 'book']])
     expect(await bookLookAlikes(db, bob)).toEqual([])
     expect(await bookLookAlikes(db, randAddress())).toEqual([])
-    // sent to before: still compared, as the transfer's check does; Bob, also sent to, named once, from the book
+    // sent to before: still compared, as the transfer's check does
     await recordRecipient(db, SEPOLIA, safe, fake)
+    expect((await bookLookAlikes(db, fake)).map((k) => [k.address, k.kind])).toEqual([[bob, 'book']])
+    // an entry that is also an earlier recipient: one warning, naming the book's entry
     await recordRecipient(db, SEPOLIA, safe, bob)
     expect((await bookLookAlikes(db, fake)).map((k) => [k.address, k.kind])).toEqual([[bob, 'book']])
   })
