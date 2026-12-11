@@ -242,26 +242,29 @@
 
     <section class="stratum stratum--sky stratum--grain stratum--compact" aria-labelledby="reasons-title">
       <div class="wrap">
-        <div class="reasons">
+        <div class="questions">
           <h2 id="reasons-title" class="t-h3">Why Winterlock</h2>
-          <ul class="reasons__tiles" aria-labelledby="reasons-title">
-            <li>
-              <button type="button" class="btn btn--secondary reasons__tile" aria-labelledby="reason-key" aria-describedby="reason-key-say" aria-controls="reason-key-say">
-                <span class="reasons__head" id="reason-key">No key to expose</span>
-                <span class="reasons__say" id="reason-key-say">Your wallet signs with hash-based keys, so breaking elliptic curves gives nothing to sign with.</span>
-              </button>
+          <ul class="questions__list" aria-labelledby="reasons-title">
+            <li class="questions__item">
+              <h3 class="questions__q">What if quantum computers crack today’s wallets?</h3>
+              <div class="questions__a">
+                <p><strong>No key to expose:</strong> your wallet signs with <span class="term"><button type="button" class="term__label" aria-describedby="term-hash-based">hash-based keys</button><span class="term__tip" role="tooltip" id="term-hash-based">Built on a hash function alone, with no elliptic curve, so breaking elliptic curves gives nothing to sign with. Winterlock’s keys use keccak.</span></span>.</p>
+                <a class="more-link" href="wallet/#h-inside">How it signs<span aria-hidden="true"> →</span></a>
+              </div>
             </li>
-            <li>
-              <button type="button" class="btn btn--secondary reasons__tile" aria-labelledby="reason-safe" aria-describedby="reason-safe-say" aria-controls="reason-safe-say">
-                <span class="reasons__head" id="reason-safe">Keeps your Safe</span>
-                <span class="reasons__say" id="reason-safe-say">Your Safe keeps its address and balances; only its owners change.</span>
-              </button>
+            <li class="questions__item">
+              <h3 class="questions__q">Does my Safe have to move?</h3>
+              <div class="questions__a">
+                <p><strong>No.</strong> It keeps its address and balances; only its owners change.</p>
+                <a class="more-link" href="wallet/#h-ways">Two ways in<span aria-hidden="true"> →</span></a>
+              </div>
             </li>
-            <li>
-              <button type="button" class="btn btn--secondary reasons__tile" aria-labelledby="reason-proved" aria-describedby="reason-proved-say" aria-controls="reason-proved-say">
-                <span class="reasons__head" id="reason-proved">Proved, audit under way</span>
-                <span class="reasons__say" id="reason-proved-say">Machine-checked proofs cover 7 of 8 parts of the code that checks your signatures.</span>
-              </button>
+            <li class="questions__item">
+              <h3 class="questions__q">Why trust new contracts?</h3>
+              <div class="questions__a">
+                <p><strong>Don’t.</strong> 7 of 8 parts are machine-checked; audit under way.</p>
+                <a class="more-link" href="security/#check">Verify it yourself<span aria-hidden="true"> →</span></a>
+              </div>
             </li>
           </ul>
         </div>
@@ -318,7 +321,6 @@
   <script src="design/visuals/birches.js"></script>
   <script src="design/visuals/mountain.js"></script>
   <script src="design/visuals/crossroads.js"></script>
-  <script src="design/visuals/reasons.js"></script>
   <script>
     /* The check form: build the check page's route, check/#/eth:0x..., from what was typed. */
     (function () {

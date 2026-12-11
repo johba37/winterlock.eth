@@ -5,8 +5,8 @@
 // tip inside takes the first Escape (kit.js hides it); the next one closes the panel.
 // It adds .is-live to the group, shows its [data-reveal-hint], and says what changed with a
 // "reveal:change" event on the group (detail: the open button, or null). A panel outside its button
-// is hidden while closed; several buttons may share one panel. A panel inside its button (the reason
-// tiles, R-5) is left to CSS, which shows it from aria-expanded, so a row of tiles keeps its height.
+// is hidden while closed; several buttons may share one panel. A panel inside its button is left to
+// CSS, which shows it from aria-expanded, so a row of buttons keeps its height.
 // Without this script every panel shows. Groups rendered later: WLV.reveal(root).
 (function () {
   "use strict";

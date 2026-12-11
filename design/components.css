@@ -19,13 +19,14 @@
     14. Message to sign (extension)
     15. Board's connection bar (extension)
     16. The crossroads (V-40): freeze or fork
-    17. Reason tiles (R-5)
+    17. Reason questions (R-6)
     18. Disclosure: a section that opens and closes
     19. Code: a command, a file or a run's output
     20. Prose width and ruled lists
     21. Numbered steps
     22. Dated ledger and sources list
     23. Reveal: tap a thing to read a short explanation
+    24. A link on its own line
 
    One format per use case: design/README.md says which component serves which use, and what never
    to use for it. State marks (5) take their glyphs from icons.svg. */
@@ -2770,90 +2771,63 @@ select.input:focus {
 }
 
 /* =============================================================================================
-   17. Reason tiles (R-5): a few short reasons, each a tile that shows only its headline; a tap, a
-   click or keyboard focus shows its one sentence inside it. Each tile is a button (.btn
-   .btn--secondary), so the light pass (B-1) is its only motion. Load visuals/reasons.js: it adds
-   .is-live and aria-expanded. Then a sentence shows only while its tile is open or has keyboard
-   focus; an open tile stays lit, as a done button does; opening one closes the others. From 46rem
-   the tiles sit side by side and each keeps room for its sentence, so nothing below moves;
-   narrower, a tile grows when it opens. Without JavaScript every sentence shows. No term (.term)
-   inside a tile: a tile is a button.
-   <div class="reasons">
+   17. Reason questions (R-6): a few short reasons as the questions a wary reader asks, each
+   answered in a line with its point in bold, and a link to where the answer is shown (.more-link,
+   section 24). Ruled rows: the question, then its answer and the link; from 48em the question and
+   its answer sit side by side. No script, nothing moves. A term (.term) may stand in an answer.
+   <div class="questions">
      <h2 id="ID">…</h2>
-     <ul class="reasons__tiles" aria-labelledby="ID">
-       <li><button type="button" class="btn btn--secondary reasons__tile" aria-labelledby="HEAD"
-         aria-describedby="SAY" aria-controls="SAY"><span class="reasons__head" id="HEAD">…</span>
-         <span class="reasons__say" id="SAY">…</span></button></li>
+     <ul class="questions__list" aria-labelledby="ID">
+       <li class="questions__item">
+         <h3 class="questions__q">…</h3>
+         <div class="questions__a">
+           <p><strong>…</strong> …</p>
+           <a class="more-link" href="…">…<span aria-hidden="true"> →</span></a>
+         </div>
+       </li>
        …
      </ul>
    </div>
    ============================================================================================= */
 
-.reasons {
-  container-type: inline-size;
+.questions {
   display: flex;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--space-5);
 }
 
-.reasons__tiles {
-  display: grid;
-  gap: var(--space-4);
+.questions__list {
   margin: 0;
   padding: 0;
   list-style: none;
+  border-top: var(--rule-w) solid var(--rule);
 }
 
-.reasons__tiles > li {
-  display: flex;
-  min-width: 0;
-}
-
-.reasons__tile {
+.questions__item {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-content: start;
-  justify-items: start;
-  gap: var(--space-3);
-  width: 100%;
-  padding: var(--space-5);
-  font-size: var(--text-body);
-  font-weight: var(--weight-regular);
-  line-height: var(--leading-body);
-  text-align: start;
+  gap: var(--space-2) var(--space-8);
+  padding-block: var(--space-5);
+  border-bottom: var(--rule-w) solid var(--rule);
 }
 
-.reasons__head {
-  font-family: var(--font-display);
+.questions__q {
   font-size: var(--text-h2);
-  font-weight: var(--weight-semibold);
   line-height: var(--leading-h2);
   letter-spacing: var(--tracking-h2);
-  color: var(--heading-color);
-  text-wrap: balance;
 }
 
-.reasons__tile[aria-expanded="true"] {
-  background-color: var(--light-pass);
+.questions__a {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  max-width: var(--measure);
 }
 
-.reasons.is-live .reasons__say {
-  visibility: hidden;
-}
-
-.reasons.is-live .reasons__tile:is([aria-expanded="true"], :focus-visible) .reasons__say {
-  visibility: visible;
-}
-
-@container (width < 46rem) {
-  .reasons.is-live .reasons__tile:not([aria-expanded="true"], :focus-visible) .reasons__say {
-    display: none;
-  }
-}
-
-@container (min-width: 46rem) {
-  .reasons__tiles {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
+@media (min-width: 48em) {
+  .questions__item {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    align-items: baseline;
   }
 }
 
@@ -3199,8 +3173,8 @@ select.input:focus {
 
 /* =============================================================================================
    23. Reveal: tap a thing to read a short explanation. One format for every "tap a part, read its
-   sentence": the crossroads' signs (V-40), the Security page's eight parts (S-1), the reason tiles
-   (R-5) and the Wallet page's parts (W-2). Load visuals/reveal.js; it needs nothing else.
+   sentence": the crossroads' signs (V-40), the Security page's eight parts (S-1) and the Wallet
+   page's parts (W-2). Load visuals/reveal.js; it needs nothing else.
    A group carries data-reveal. Each button in it with aria-controls opens the panel it names and
    closes the group's open one; the button again, a Close button in the panel (data-reveal-close,
    hidden until the script shows it) or Escape closes it, and Close and Escape return focus to the
@@ -3217,8 +3191,8 @@ select.input:focus {
    </div>
    The states: at rest, the trigger's own face; hover and keyboard focus, the light pass (B-1) and
    the focus ring; open, lit as a done button is, with a strong rule in the text's colour along its
-   foot. A panel sits below its triggers, or inside its trigger (R-5: the script leaves it to CSS,
-   so a row of tiles keeps its height). Never a modal, a popover of its own or a custom accordion.
+   foot. A panel sits below its triggers, or inside its trigger (the script leaves it to CSS, so a
+   row of buttons keeps its height). Never a modal, a popover of its own or a custom accordion.
    ============================================================================================= */
 
 .reveal {
@@ -3235,4 +3209,21 @@ select.input:focus {
 .reveal.is-live .reveal__trigger[aria-expanded="true"] {
   background-color: var(--light-pass);
   box-shadow: inset 0 calc(-1 * var(--rule-w-strong)) 0 currentColor;
+}
+
+/* =============================================================================================
+   24. A link on its own line: a link that stands alone, as under a reason's answer (17). A whole
+   44 px target, in the label size, semibold. An arrow after its words is aria-hidden; the gap
+   stands for the space a flex item drops.
+   <a class="more-link" href="…">…<span aria-hidden="true"> →</span></a>
+   ============================================================================================= */
+
+.more-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--target);
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
 }
