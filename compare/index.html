@@ -20,7 +20,7 @@
     /* Eight columns: wide enough to read on a desktop; narrower screens scroll inside .table-wrap,
        with the first column kept in view. */
     .cmp-table {
-      min-width: calc(var(--table-min) * 1.75);
+      min-width: calc(var(--table-min) * 1.95);
     }
 
     /* State chips: a glyph and a word, so a state never rests on colour alone. Amber with a
@@ -262,6 +262,7 @@
                   <th scope="col">Safe’s app</th>
                   <th scope="col">Status</th>
                   <th scope="col">Audit</th>
+                  <th scope="col">Machine-checked proofs<span class="cmp-what">Don’t trust, verify</span></th>
                   <th scope="col">Sources</th>
                 </tr>
               </thead>
@@ -287,6 +288,9 @@
                     <span class="cmp-detail">Not audited yet</span>
                   </td>
                   <td>
+                    <span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>7 of 8 parts proved</span>
+                  </td>
+                  <td>
                     <ul class="cmp-sources">
                       <li><a href="https://github.com/winterlock-eth/winterlock/blob/main/README.md">Our README</a></li>
                       <li><a href="https://github.com/winterlock-eth/winterlock/blob/main/docs/findings.md">Our findings</a></li>
@@ -310,6 +314,10 @@
                     <span class="cmp-detail">Not released</span>
                   </td>
                   <td><span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span></td>
+                  <td>
+                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span>
+                    <span class="cmp-detail">Read 10 December 2026</span>
+                  </td>
                   <td>
                     <ul class="cmp-sources">
                       <li><a href="https://x.com/safe/status/2129947381273612686">Safe on X, 7 Dec</a></li>
@@ -337,6 +345,10 @@
                     <span class="cmp-detail">No devices shipped</span>
                   </td>
                   <td><span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Under way</span></td>
+                  <td>
+                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span>
+                    <span class="cmp-detail">Read 10 December 2026</span>
+                  </td>
                   <td>
                     <ul class="cmp-sources">
                       <li><a href="https://github.com/EthereumPhone/PQ1">PQ1 repository</a></li>
@@ -369,6 +381,10 @@
                     <span class="cmp-detail">Its request for audit quotes is public</span>
                   </td>
                   <td>
+                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span>
+                    <span class="cmp-detail">Read 10 December 2026</span>
+                  </td>
+                  <td>
                     <ul class="cmp-sources">
                       <li><a href="https://github.com/BermudaBay/safu">safu repository</a></li>
                       <li><a href="https://github.com/BermudaBay/safu/blob/main/AUDIT_RFQ.md">safu’s audit request</a></li>
@@ -391,6 +407,10 @@
                   <td><span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Sepolia</span></td>
                   <td><span class="cmp-chip cmp-chip--no"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-no"/></svg>Not audited</span></td>
                   <td>
+                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span>
+                    <span class="cmp-detail">Read 10 December 2026</span>
+                  </td>
+                  <td>
                     <ul class="cmp-sources">
                       <li><a href="https://github.com/ZKNoxHQ/pq-wallet/blob/main/safe/README.md">pq-wallet’s Safe notes</a></li>
                       <li><a href="https://github.com/ethereum/kohaku/tree/master/packages/pq-account">Kohaku’s account</a></li>
@@ -411,6 +431,10 @@
                   <td><span class="cmp-detail">Not a Safe</span></td>
                   <td><span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Prototype code</span></td>
                   <td><span class="cmp-chip cmp-chip--no"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-no"/></svg>Not audited</span></td>
+                  <td>
+                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span>
+                    <span class="cmp-detail">Read 10 December 2026</span>
+                  </td>
                   <td>
                     <ul class="cmp-sources">
                       <li><a href="https://github.com/ethlabs-org/PQAI-Accounts">PQAI-Accounts repository</a></li>
@@ -435,6 +459,10 @@
                   </td>
                   <td><span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span></td>
                   <td>
+                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span>
+                    <span class="cmp-detail">Read 10 December 2026</span>
+                  </td>
+                  <td>
                     <ul class="cmp-sources">
                       <li><a href="https://www.ambire.com/ice">Ambire Ice</a></li>
                     </ul>
@@ -454,6 +482,10 @@
                     <span class="cmp-detail">Ledger plans post-quantum hardware in 2027</span>
                   </td>
                   <td><span aria-hidden="true">—</span><span class="sr-only">Not applicable</span></td>
+                  <td>
+                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span>
+                    <span class="cmp-detail">Read 10 December 2026</span>
+                  </td>
                   <td>
                     <ul class="cmp-sources">
                       <li><a href="https://www.ledger.com/blog-preparing-post-quantum-cryptography">Ledger, 3 Dec</a></li>
