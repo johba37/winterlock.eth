@@ -20,4 +20,4 @@ require aeneas from git
 
 @[default_target]
 lean_lib «Device» where
-  roots := #[`Device.Types, `Device.Funs, `Device.Spec, `Device.Code, `Device.Run, `Device.OneTime, `Device.Stateless, `Device.CodeTx, `Device.KeylogRule, `Device.AdminChains]
+  roots := #[`Device.Types, `Device.Funs, `Device.Spec, `Device.Code, `Device.Run, `Device.OneTime, `Device.Stateless, `Device.CodeTx, `Device.KeylogRule, `Device.AdminChains, `Device.TxCounts]

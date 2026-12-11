@@ -162,15 +162,30 @@ signers' key logs prevent it. (`SECURITY.md`: "a one-time key signing twice for 
   that the machine's answers are ones `app_safe`'s steps allow: a record it names is for a key the log holds nothing
   for, and a key it signs with holds that hash in the log. That the extension's code makes those steps, and that the
   record it writes is the one the rule names, is by reading and tests.
+- **Proved, joined to the owner's model:** `TxCounts.counted_signed`, `TxCounts.one_per_key` and
+  `TxCounts.two_per_nonce` (formal/device). The owner counts a transaction through the key of the slot's tree that
+  belongs to its nonce, the index `decide` uses. The one-time scheme's security for the tree's keys, in idealised
+  form, is a hypothesis (`Secure`): for a key that gave at most one digest, every signature the verifier accepts is
+  of a digest the key gave. `OneTime.safe` gives its premise for a device that runs this machine from the tree just
+  made. Then a transaction that counts through the tree was signed by the device at its nonce, with that nonce's
+  key, over the transaction's `rest` (in the owner's model, everything it says besides its nonce; for the contract,
+  the Safe hash asked); two that count through one key are the same transaction; and of three that count at one
+  nonce, two are the same transaction. `Secure` also takes as given that the device alone holds the tree's secrets
+  (one log per tree, below); that the device made the tree the owner holds is by reading. This is about the owner's
+  model, not the contract's bytes: the WOTS specification does not satisfy `Secure` as stated, so it is not joined
+  to `Joint.tx_valid`.
 - **Tested:**
   - `app/test/keylog.test.ts`;
   - `signer/tests/test_keylog.py`.
 - **Assumed:**
   - one log per tree: no copy, no restored backup, and not the same tree on two devices (claim 4 covers detection);
-  - WOTS's one-time property, which is why reuse matters at all.
+  - WOTS's one-time property, which is why reuse matters at all (`Secure` is its idealised form);
+  - that a repeat of a digest gives the identical signature (`core/src/wots.rs` derives the randomizer from the seed,
+    the key's index, the message and a counter: by reading).
 - **Not covered:**
   - the mapping from each signer's code to the model, which is by reading;
-  - faults that change records already written.
+  - faults that change records already written;
+  - a fault while signing.
 - **Under AdminOwner:** the one-time keys are the extension's browser devices. The board holds none: it is an admin
   device (claim 6). The extension runs `onetime.rs` (above) and `stateless.rs`, for its device key's budget of
   stateless signatures (`formal/device/README.md`, "A device key's rules"). A board that also held a device key would
