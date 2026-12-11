@@ -13,6 +13,7 @@ import { BoardDock } from './screens/board'
 import { EarlierSetup, Install, Welcome } from './screens/onboarding'
 import { Settings } from './screens/settings'
 import { AskBar, ConnectedSites, DappAskScreen } from './screens/dapp-ask'
+import { BatchBar, BatchScreen } from './screens/batch'
 import { WalletConnectPanel } from './screens/walletconnect'
 import { startDapps } from './lib/dapp-ext'
 import { resumeWc } from './lib/wc-state'
@@ -160,6 +161,7 @@ export function App() {
       <HeaderExtra.Provider value={adminDevice ? <SafeSwitch /> : null}>
         <div class={dock ? 'with-dock' : ''}>
           {adminDevice && <AskBar />}
+          {adminDevice && <BatchBar />}
           {earlierOwner && (path === '/' || path === '/owner') && <EarlierOwnerNotice />}
           {page(path, adminDevice, earlierOwner)}
           {dock && <BoardDock />}
@@ -228,5 +230,6 @@ function safePage(p: string[]) {
   if (p[3] === 'tx' && p[4]) return <TxScreen key={`${chain}/${safe}/${p[4]}`} chain={chain} safe={safe} hash={p[4] as `0x${string}`} />
   if (p[3] === 'send') return <Send key={`${chain}/${safe}/send`} chain={chain} safe={safe} />
   if (p[3] === 'owners') return <OwnersScreen key={`${chain}/${safe}/owners`} chain={chain} safe={safe} />
+  if (p[3] === 'batch') return <BatchScreen key={`${chain}/${safe}/batch`} chain={chain} safe={safe} />
   return <SafeHome key={`${chain}/${safe}`} chain={chain} safe={safe} />
 }

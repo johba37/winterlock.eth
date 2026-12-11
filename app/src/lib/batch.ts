@@ -84,6 +84,9 @@ const SENT = 'batch:sent:'
 /** sent batches are followed this long */
 const KEEP_SENT_MS = 30 * 86_400_000
 
+/** after every key with a prefix, in a key range */
+const LAST = String.fromCharCode(0xffff)
+
 const keyOf = (chain: number, safe: Address) => `${PREFIX}${chain}:${safe.toLowerCase()}`
 
 // --- who waits for an answer: this panel's requests ---
@@ -161,7 +164,7 @@ export async function openBatch(db: IDBDatabase, chain: number, safe: Address): 
 
 /** The batches with calls in them, on every Safe and chain. */
 export async function openBatches(db: IDBDatabase): Promise<OpenBatch[]> {
-  const recs = await all<{ key: string; value: OpenBatch }>(db, 'settings', IDBKeyRange.bound(PREFIX, `${PREFIX}￿`))
+  const recs = await all<{ key: string; value: OpenBatch }>(db, 'settings', IDBKeyRange.bound(PREFIX, `${PREFIX}${LAST}`))
   return recs.filter((r) => /^batch:\d+:0x[0-9a-f]{40}$/.test(r.key) && r.value?.items?.length).map((r) => r.value)
 }
 
@@ -256,7 +259,7 @@ export function closeSigned(db: IDBDatabase, chain: number, safe: Address, items
 }
 
 async function sentBatches(db: IDBDatabase): Promise<SentBatch[]> {
-  return (await all<{ key: string; value: SentBatch }>(db, 'settings', IDBKeyRange.bound(SENT, `${SENT}￿`))).map((r) => r.value)
+  return (await all<{ key: string; value: SentBatch }>(db, 'settings', IDBKeyRange.bound(SENT, `${SENT}${LAST}`))).map((r) => r.value)
 }
 
 // --- the relayer's quote ---
