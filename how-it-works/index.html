@@ -543,12 +543,12 @@
           <div class="stack stack--sm">
             <h3>An ordinary account</h3>
             <p><span class="state-mark state-mark--danger"><span class="state-mark__bar" aria-hidden="true"></span>Public key known from its first signature on</span></p>
-            <p class="how-text">It reuses that key forever, so if elliptic curves broke, anyone could derive its private key.</p>
+            <p class="how-text">It reuses that key forever, so if <span class="term"><button type="button" class="term__label" aria-describedby="term-elliptic-curve">elliptic curves</button><span class="term__tip" role="tooltip" id="term-elliptic-curve">How Ethereum accounts sign today (ECDSA). Each signature reveals its public key; if elliptic curves broke, the private key could be computed from it.</span></span> broke, anyone could derive its private key.</p>
           </div>
           <div class="stack stack--sm">
             <h3>A Winterlock wallet</h3>
             <p><span class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>A fresh one-time key for each transaction</span></p>
-            <p class="how-text">Each transaction uses one WOTS key over keccak and retires it, never revealing keys to come.</p>
+            <p class="how-text">Each transaction uses one <span class="term"><button type="button" class="term__label" aria-describedby="term-one-time-key">WOTS</button><span class="term__tip" role="tooltip" id="term-one-time-key">A hash-based key that signs only once (WOTS). Winterlock signs each Safe transaction with a fresh one from a key tree, and tracks those used.</span></span> key over keccak and retires it, never revealing keys to come.</p>
           </div>
         </div>
         <details class="disclosure">
@@ -566,7 +566,7 @@
       <div class="wrap stack stack--lg">
         <div class="stack stack--sm">
           <h2 id="h-owners">Start new, or secure your Safe</h2>
-          <p class="t-lead">Each signer gets a Winterlock owner contract (ERC-1271) that checks hash-based signatures; Safe counts k of n.</p>
+          <p class="t-lead">Each signer gets a Winterlock owner contract (<span class="term"><button type="button" class="term__label" aria-describedby="term-erc-1271">ERC-1271</button><span class="term__tip" role="tooltip" id="term-erc-1271">ERC-1271 lets a contract say whether a signature is valid for it, through isValidSignature. Safe asks contract owners, like Winterlock’s, this way.</span></span>) that checks hash-based signatures; Safe counts k of n.</p>
         </div>
         <ol class="how-rows">
           <li>
@@ -579,7 +579,7 @@
           </li>
           <li>
             <span class="how-rows__title">Safe unchanged</span>
-            <p class="how-rows__body">Safe’s contracts, Transaction Service, and app work as they are.</p>
+            <p class="how-rows__body">Safe’s contracts, <span class="term"><button type="button" class="term__label" aria-describedby="term-transaction-service">Transaction Service</button><span class="term__tip" role="tooltip" id="term-transaction-service">Safe’s off-chain service that gathers owners’ signatures before a transaction runs. It stores signatures up to 5,000 bytes, a limit Safe can change.</span></span>, and app work as they are.</p>
           </li>
         </ol>
       </div>
@@ -665,7 +665,7 @@
           <div class="flow__panels">
             <div class="flow__panel" role="tabpanel" id="step-panel-1" aria-labelledby="step-tab-1" tabindex="0">
               <h3 class="flow__panel-title">01. Fill a slot</h3>
-              <p class="flow__panel-body">The browser creates a device key from a random seed. Your admin key signs <code>setSlot</code> to place it into Slot 1 on <code>AdminOwner</code>.</p>
+              <p class="flow__panel-body">The browser creates a device key from a random seed. Your admin key signs <code>setSlot</code> to place it into Slot 1 on <span class="term"><button type="button" class="term__label" aria-describedby="term-adminowner"><code>AdminOwner</code></button><span class="term__tip" role="tooltip" id="term-adminowner">Winterlock’s current Safe owner: a contract whose 12-word admin key only manages three device slots. Browsers in the slots sign with one-time keys.</span></span>.</p>
               <p class="flow__panel-meta">Signed by: Admin key (leanSphincs-f, 4,660 B)</p>
             </div>
 
@@ -722,7 +722,7 @@
         </div>
         <div class="stack stack--sm">
           <div class="visual how-sizes" data-v="B-V-23"></div>
-          <p class="how-text">At height 10, a Winterlock transaction signature is 1,832 B—under the 5,000 B limit of Safe’s Transaction Service (the service’s limit, which Safe can change, not a limit of Safe’s contracts), versus 65 B for ECDSA, 4,660 B for admin and device keys (leanSphincs-f), and 5,646 B for Ethereum Foundation’s leanSPHINCS.</p>
+          <p class="how-text">At height 10, a Winterlock transaction signature is 1,832 B—under the 5,000 B limit of Safe’s Transaction Service (the service’s limit, which Safe can change, not a limit of Safe’s contracts), versus 65 B for ECDSA, 4,660 B for admin and device keys (<span class="term"><button type="button" class="term__label" aria-describedby="term-leansphincs-f">leanSphincs-f</button><span class="term__tip" role="tooltip" id="term-leansphincs-f">A stateless hash-based scheme of the SPHINCS family, used by Winterlock’s admin and device keys: 4,660-byte signatures. Not EIP-8141’s leanSPHINCS.</span></span>), and 5,646 B for Ethereum Foundation’s <span class="term"><button type="button" class="term__label" aria-describedby="term-leansphincs">leanSPHINCS</button><span class="term__tip" role="tooltip" id="term-leansphincs">The Ethereum Foundation’s hash-based scheme, of the SPHINCS family. Stateless: one key signs many times. Draft EIP-8141 proposes a verifier for it.</span></span>.</p>
         </div>
         <div class="columns">
           <div class="note note--protected">
@@ -755,7 +755,7 @@
           <p class="note__title">Research prototype</p>
           <p>Audit under way — Winterlock is not audited yet and runs on Sepolia only. Don’t move real funds into it yet.</p>
         </div>
-        <p class="how-text">7 of 8 pieces of AdminOwner’s core have a machine-checked proof in Lean, with every claim and test listed in the repository.</p>
+        <p class="how-text">7 of 8 pieces of AdminOwner’s core have a machine-checked proof in <span class="term"><button type="button" class="term__label" aria-describedby="term-lean">Lean</button><span class="term__tip" role="tooltip" id="term-lean">A proof assistant: software that checks every step of a proof, so a proof needs no trust in its writer. Its statements still need reading.</span></span>, with every claim and test listed in the repository.</p>
         <div class="cluster">
           <a class="btn btn--secondary" href="../proof/">See the proofs</a>
           <a class="btn btn--quiet" href="https://github.com/winterlock-eth/winterlock/blob/main/docs/claims.md">Read the claims on GitHub</a>

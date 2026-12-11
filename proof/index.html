@@ -1012,13 +1012,13 @@
           <div class="proof-head__intro">
             <p class="t-label">Machine-checked proofs</p>
             <h1 id="h-title" class="t-display">Proving the core, piece by piece</h1>
-            <p class="t-lead">Winterlock's core is the set of contracts that decide whether a signature counts as an owner's confirmation in a Safe. This page tracks the next version of that core, on Sepolia only so far: a piece is marked proved once <span class="term"><button type="button" class="term__label" aria-describedby="term-lean">Lean</button><span class="term__tip" role="tooltip" id="term-lean">A proof assistant: software that checks every step of a mathematical proof, so a proof needs no trust in its writer. Its statements still need reading.</span></span>'s kernel checks a proof of it.</p>
+            <p class="t-lead">Winterlock's core is the set of contracts that decide whether a signature counts as an owner's confirmation in a Safe. This page tracks the next version of that core, on Sepolia only so far: a piece is marked proved once <span class="term"><button type="button" class="term__label" aria-describedby="term-lean">Lean</button><span class="term__tip" role="tooltip" id="term-lean">A proof assistant: software that checks every step of a proof, so a proof needs no trust in its writer. Its statements still need reading.</span></span>'s kernel checks a proof of it.</p>
           </div>
           <p class="tally"><b>7 of 8</b><span>pieces proved, as of 9 December 2026</span></p>
         </header>
 
         <div class="note note--protected">
-          <p><b>The browser extension sets up <span class="term"><button type="button" class="term__label" aria-describedby="term-adminowner">AdminOwner</button><span class="term__tip" role="tooltip" id="term-adminowner">Winterlock’s current Safe owner: a contract whose 12-word admin key only manages three device slots. A browser in a slot signs transactions with one-time keys.</span></span>, the owner contract these proofs are about:</b> each person's owner is the unproved proxy in front of its code. AdminOwner is on Sepolia only, not on mainnet, and Sepolia runs Amsterdam, which the owner's proof does not cover yet. The earlier testnet app set up the unproved combined owner.</p>
+          <p><b>The browser extension sets up <span class="term"><button type="button" class="term__label" aria-describedby="term-adminowner">AdminOwner</button><span class="term__tip" role="tooltip" id="term-adminowner">Winterlock’s current Safe owner: a contract whose 12-word admin key only manages three device slots. Browsers in the slots sign with one-time keys.</span></span>, the owner contract these proofs are about:</b> each person's owner is the unproved proxy in front of its code. AdminOwner is on Sepolia only, not on mainnet, and Sepolia runs Amsterdam, which the owner's proof does not cover yet. The earlier testnet app set up the unproved combined owner.</p>
         </div>
 
         <div class="stack stack--sm">
@@ -1354,7 +1354,7 @@
             <div class="stack stack--sm">
               <h3>The key verifier</h3>
               <p class="proof-meta">1,284 bytes · LeanSphincsFVerifier · Sepolia <code>0x0652…2adf</code> (not on mainnet)</p>
-              <p>In Jaune's EVM model, no call succeeds unless our Lean specification of <span class="term"><button type="button" class="term__label" aria-describedby="term-leansphincs-f"><code>leanSphincs-f</code></button><span class="term__tip" role="tooltip" id="term-leansphincs-f">A stateless hash-based scheme of the SPHINCS family that Winterlock’s admin and device keys use: 4,660-byte signatures. It isn’t EIP-8141’s leanSPHINCS.</span></span> accepts it, and every succeeding call returns 1. Under Shanghai-on rules, every accepted call with no ETH sent and enough gas succeeds at a constant gas cost.</p>
+              <p>In Jaune's EVM model, no call succeeds unless our Lean specification of <span class="term"><button type="button" class="term__label" aria-describedby="term-leansphincs-f"><code>leanSphincs-f</code></button><span class="term__tip" role="tooltip" id="term-leansphincs-f">A stateless hash-based scheme of the SPHINCS family, used by Winterlock’s admin and device keys: 4,660-byte signatures. Not EIP-8141’s leanSPHINCS.</span></span> accepts it, and every succeeding call returns 1. Under Shanghai-on rules, every accepted call with no ETH sent and enough gas succeeds at a constant gas cost.</p>
             </div>
             <div class="gas-block">
               <p class="t-label">Gas inside the verifier, for every valid signature</p>
@@ -1381,7 +1381,7 @@
             <div class="stack stack--sm">
               <h3>The owner</h3>
               <p class="proof-meta">2,767 bytes · AdminOwner · Sepolia <code>0xa071…8B11</code> (not on mainnet)</p>
-              <p>Under Prague to BPO2 in Jaune's EVM model, every succeeding <code>setSlot</code>, <code>update</code>, or <code>enroll</code> call matches one step of our Lean model, every succeeding <span class="term"><button type="button" class="term__label" aria-describedby="term-erc-1271"><code>isValidSignature</code></button><span class="term__tip" role="tooltip" id="term-erc-1271">ERC-1271 lets a contract say whether a signature is valid for it, through isValidSignature. Safe asks contract owners, such as Winterlock’s, this way.</span></span> changes no storage and validates only hashes the model counts, and any other call fails. Every model-accepted call with no ETH and enough gas (a fixed 35,000 to 205,000 plus signature-copying and callee gas) succeeds, taking called contracts' answers as given, and no owner-hashed message reads as another.</p>
+              <p>Under Prague to BPO2 in Jaune's EVM model, every succeeding <code>setSlot</code>, <code>update</code>, or <code>enroll</code> call matches one step of our Lean model, every succeeding <span class="term"><button type="button" class="term__label" aria-describedby="term-erc-1271"><code>isValidSignature</code></button><span class="term__tip" role="tooltip" id="term-erc-1271">ERC-1271 lets a contract say whether a signature is valid for it, through isValidSignature. Safe asks contract owners, like Winterlock’s, this way.</span></span> changes no storage and validates only hashes the model counts, and any other call fails. Every model-accepted call with no ETH and enough gas (a fixed 35,000 to 205,000 plus signature-copying and callee gas) succeeds, taking called contracts' answers as given, and no owner-hashed message reads as another.</p>
             </div>
             <div class="gas-block">
               <p class="t-label">EVM fork coverage &amp; bytecode size</p>
