@@ -271,8 +271,10 @@ describe('what the rule reads from the chain', () => {
   it('a guard’s removal: a Safe version that has one', async () => {
     for (const version of ['1.3.0', '1.4.1', '1.5.0']) await expect(at('queue', guardOff, { version })).resolves.toBeUndefined()
     await expect(at('queue', guardOff, { version: '1.2.0' })).rejects.toThrow(/this Safe says it is v1\.2\.0/)
-    // a Safe whose version can't be read
-    await expect(at('screen', guardOff, { version: null })).rejects.toThrow(/this Safe says it is v\?/)
+    // a Safe whose version can't be read: an error, not a refusal (the queue's screen shows none)
+    const failed = at('screen', guardOff, { version: null })
+    await expect(failed).rejects.toThrow('The app couldn’t read the Safe’s version from the chain. Try again.')
+    await expect(failed).rejects.not.toBeInstanceOf(Refused)
   })
 
   it('a module guard’s removal: only on Safe v1.5.0', async () => {

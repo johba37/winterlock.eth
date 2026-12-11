@@ -115,9 +115,14 @@ export function undoCalls(tx: SafeTx, safe: Address): Undo[] {
 /** Whether a transaction removes a guard or a module guard: signing it needs a hold. */
 export const removesGuard = (tx: SafeTx, safe: Address): boolean => undoCalls(tx, safe).some((u) => u.kind === 'guard' || u.kind === 'module-guard')
 
-/** The Safe's version as its VERSION() says it, or '?'. */
+/** The Safe's version as its VERSION() says it. A read that fails throws a plain Error, not
+ * Refused: it refuses nothing on the queue's screen, and signing stops with it. */
 export async function safeVersion(ctx: Ctx, safe: Address): Promise<string> {
-  return ctx.client.readContract({ address: safe, abi: SAFE_ABI, functionName: 'VERSION' }).catch(() => '?')
+  try {
+    return await ctx.client.readContract({ address: safe, abi: SAFE_ABI, functionName: 'VERSION' })
+  } catch {
+    throw new Error('The app couldn’t read the Safe’s version from the chain. Try again.')
+  }
 }
 
 /**
