@@ -24,13 +24,13 @@ def Phone : Key := ⟨1, 12⟩
 /-- Safe 7. The extension is in slot 0, the phone in slot 1 (slots 1 and 2 in the contract). The same run on the
 contract: `test_example` in `contracts/test/AdminOwner.t.sol`. -/
 def calls : List Call :=
-  [ .admin (.set 0 (some Ext)) [] [],      -- operation 1: slot 0 holds the extension's key
-    .enrol 7 0 100 3 0 [],                 -- the extension enrols a tree for Safe 7
-    .admin (.set 1 (some Phone)) [] [],    -- operation 2: slot 1 holds the phone's key
-    .enrol 7 1 200 3 0 [],                 -- the phone enrols a tree for Safe 7
-    .admin (.set 1 none) [] [],            -- operation 3: the phone is lost, slot 1 is empty
-    .admin (.update K2 false) [] [],       -- operation 4: a keep update to another admin key
-    .admin (.update Q true) [] [] ]        -- operation 5: a reset update
+  [ .admin (.set 0 none (some Ext)) [] [],         -- operation 1: empty slot 0 holds the extension's key
+    .enrol 7 0 100 3 0 [],                        -- the extension enrols a tree for Safe 7
+    .admin (.set 1 none (some Phone)) [] [],      -- operation 2: empty slot 1 holds the phone's key
+    .enrol 7 1 200 3 0 [],                        -- the phone enrols a tree for Safe 7
+    .admin (.set 1 (some Phone) none) [] [],      -- operation 3: the phone is lost, its slot is emptied
+    .admin (.update K2 false) [] [],              -- operation 4: a keep update to another admin key
+    .admin (.update Q true) [] [] ]               -- operation 5: a reset update
 
 /-- The admin key, the counter and the two slots after the first `n` calls. -/
 def keysAfter (n : Nat) : Option (Key × Nat × Option Held × Option Held) :=
@@ -62,7 +62,12 @@ example : keysAfter 7 = some (Q, 5, none, none) := by decide
 example : txAfter 7 0 = some false := by decide
 
 -- pairing the extension again is a new setting, number 6; its old tree, made under setting 1, does not count
-example : (run W E (init K) (calls ++ [.admin (.set 0 (some Ext)) [] []])).map
+example : (run W E (init K) (calls ++ [.admin (.set 0 none (some Ext)) [] []])).map
     (fun s => (s.slots 0, counts W E s (.tx 7 0 0 ⟨1, 0⟩ []))) = some (some ⟨Ext, 6⟩, false) := by decide
+
+-- an operation that expects the extension's key in slot 0, after the reset emptied it, uses up number 6 and
+-- changes nothing
+example : (run W E (init K) (calls ++ [.admin (.set 0 (some Ext) (some Phone)) [] []])).map
+    (fun s => (s.counter, s.slots 0)) = some (6, none) := by decide
 
 end Owner.Example

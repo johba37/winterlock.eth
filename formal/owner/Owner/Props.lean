@@ -48,6 +48,19 @@ theorem applyOp_trees (s : State) (op : Op) : (applyOp s op).trees = s.trees := 
 theorem applyOp_counter (s : State) (op : Op) : (applyOp s op).counter = s.counter + 1 := by
   cases op <;> rfl
 
+/-- What a set leaves in a slot: what the slot held before, or a key marked with the operation's number. -/
+theorem applyOp_set_slot {s : State} {j : Slot} {was k : Option Key} {i : Slot} {hd : Held}
+    (hi : (applyOp s (.set j was k)).slots i = some hd) : s.slots i = some hd ∨ hd.setting = s.counter + 1 := by
+  simp only [applyOp] at hi
+  split at hi
+  · simp only [setSlot] at hi
+    split at hi
+    · cases k with
+      | none => simp at hi
+      | some key => simp at hi; subst hi; exact Or.inr rfl
+    · exact Or.inl hi
+  · exact Or.inl hi
+
 /-! ## Keys -/
 
 /-- Two states with the same admin key, counter and slots. Trees are left out: they belong to one chain. -/
@@ -73,6 +86,43 @@ theorem keys_change_only_by_admin {s s' : State} {c : Call} (h : step w e s c = 
   cases c with
   | admin op sig newSig => exact ⟨op, sig, newSig, rfl, (step_admin h).1⟩
   | enrol safe i root height start sig => exact absurd (enrol_keeps_keys h) hne
+
+/-- What a set does to the slots: if slot `j` holds the key `was` (`none`: is empty), slot `j` takes the set's key
+and every other slot stays; otherwise every slot stays. -/
+theorem applyOp_set_slots (s : State) (j : Slot) (was k : Option Key) :
+    (applyOp s (.set j was k)).slots =
+      if (s.slots j).map Held.key = was then setSlot s.slots j (k.map fun key => ⟨key, s.counter + 1⟩) else s.slots :=
+  rfl
+
+/-- **A set changes only the slot it expects.** An admin call that changes what slot `i` holds is either a set of
+slot `i` whose signed operation names the key slot `i` held (`none` for an empty slot), or a reset update. So a key
+the operation did not name is never replaced or removed by a set, on any chain, whatever the client believed when
+it planned the operation. -/
+theorem slot_changes_as_expected {s s' : State} {c : Call} {i : Slot} (h : step w e s c = some s')
+    (hne : s'.slots i ≠ s.slots i) :
+    (∃ k sig newSig, c = .admin (.set i ((s.slots i).map Held.key) k) sig newSig ∧
+        w.verify s.admin (.admin e.owner (s.counter + 1) (.set i ((s.slots i).map Held.key) k)) sig = true) ∨
+      ∃ key sig newSig, c = .admin (.update key true) sig newSig ∧
+        w.verify s.admin (.admin e.owner (s.counter + 1) (.update key true)) sig = true := by
+  cases c with
+  | enrol safe j root height start sig => exact absurd (by rw [(enrol_keeps_keys h).2.2]) hne
+  | admin op sig newSig =>
+    obtain ⟨hv, -, rfl⟩ := step_admin h
+    cases op with
+    | set j was k =>
+      rw [applyOp_set_slots] at hne
+      by_cases hm : (s.slots j).map Held.key = was
+      · rw [ite_eq_left hm] at hne
+        by_cases hij : i = j
+        · subst hij; subst hm
+          exact Or.inl ⟨k, sig, newSig, rfl, hv⟩
+        · exact absurd (by simp only [setSlot, ite_eq_right hij]) hne
+      · rw [ite_eq_right hm] at hne
+        exact absurd rfl hne
+    | update key reset =>
+      cases reset with
+      | true => exact Or.inr ⟨key, sig, newSig, rfl, hv⟩
+      | false => exact absurd rfl hne
 
 /-- An update to another admin key carried that key's signature of the same message. -/
 theorem new_admin_key_signed {s s' : State} {key : Key} {reset : Bool} {sig newSig : Sig}
@@ -126,31 +176,24 @@ theorem inv_step {s s' : State} {c : Call} (hinv : Inv s) (h : step w e s c = so
   | admin op sig newSig =>
     obtain ⟨-, -, rfl⟩ := step_admin h
     cases op with
-    | set j k =>
+    | set j was k =>
       refine ⟨?_, ?_, hinv.tree_pos, ?_, ?_⟩
       · intro i hd hi
-        simp only [applyOp, setSlot] at hi
-        split at hi
-        · cases k with
-          | none => simp at hi
-          | some key => simp at hi; subst hi; exact Nat.succ_pos _
-        · exact hinv.slot_pos i hd hi
+        rcases applyOp_set_slot hi with h | h
+        · exact hinv.slot_pos i hd h
+        · rw [h]; exact Nat.succ_pos _
       · intro i hd hi
-        simp only [applyOp, setSlot] at hi ⊢
-        split at hi
-        · cases k with
-          | none => simp at hi
-          | some key => simp at hi; subst hi; exact Nat.le_refl _
-        · exact Nat.le_succ_of_le (hinv.slot_le i hd hi)
+        rw [applyOp_counter]
+        rcases applyOp_set_slot hi with h | h
+        · exact Nat.le_succ_of_le (hinv.slot_le i hd h)
+        · rw [h]; exact Nat.le_refl _
       · intro a i t ht
         exact Nat.le_succ_of_le (hinv.tree_le_counter a i t ht)
       · intro a i t hd ht hi
-        simp only [applyOp, setSlot] at ht hi
-        split at hi
-        · cases k with
-          | none => simp at hi
-          | some key => simp at hi; subst hi; exact Nat.le_succ_of_le (hinv.tree_le_counter a i t ht)
-        · exact hinv.tree_le a i t hd ht hi
+        rw [applyOp_trees] at ht
+        rcases applyOp_set_slot hi with h | h
+        · exact hinv.tree_le a i t hd ht h
+        · rw [h]; exact Nat.le_succ_of_le (hinv.tree_le_counter a i t ht)
     | update key reset =>
       refine ⟨?_, ?_, hinv.tree_pos, ?_, ?_⟩
       · intro i hd hi
@@ -250,13 +293,10 @@ theorem not_holds_step {s s' : State} {c : Call} {i : Slot} {n : Nat} (h : step 
     obtain ⟨-, -, rfl⟩ := step_admin h
     rintro ⟨hd, hi, rfl⟩
     cases op with
-    | set j k =>
-      simp only [applyOp, setSlot] at hi
-      split at hi
-      · cases k with
-        | none => simp at hi
-        | some key => simp at hi; subst hi; exact Nat.not_succ_le_self _ hn
-      · exact hnot ⟨hd, hi, rfl⟩
+    | set j was k =>
+      rcases applyOp_set_slot hi with h | h
+      · exact hnot ⟨hd, h, rfl⟩
+      · rw [h] at hn; exact Nat.not_succ_le_self _ hn
     | update key reset =>
       simp only [applyOp] at hi
       cases reset with
@@ -308,13 +348,7 @@ theorem slots_step {s s' : State} {c : Call} {i : Slot} {hd : Held} (h : step w 
   | admin op sig newSig =>
     obtain ⟨-, -, rfl⟩ := step_admin h
     cases op with
-    | set j k =>
-      simp only [applyOp, setSlot] at hi
-      split at hi
-      · cases k with
-        | none => simp at hi
-        | some key => simp at hi; subst hi; exact Or.inr rfl
-      · exact Or.inl hi
+    | set j was k => exact applyOp_set_slot hi
     | update key reset =>
       simp only [applyOp] at hi
       cases reset with

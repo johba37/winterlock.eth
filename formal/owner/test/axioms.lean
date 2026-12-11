@@ -1,6 +1,7 @@
 import Owner
 
 #print axioms Owner.keys_change_only_by_admin
+#print axioms Owner.slot_changes_as_expected
 #print axioms Owner.new_admin_key_signed
 #print axioms Owner.counter_admin
 #print axioms Owner.Steps.counter_le

@@ -65,7 +65,10 @@ def admin (i : Nat) (j : Json) : Except String (List Check) := do
   let number ← num j "number"
   let key : Owner.Key := ⟨← num j "verifier", ← num j "key"⟩
   let op ← match ← str j "op" with
-    | "set" => do let s ← slot j; pure (Owner.Op.set s (if key.key = 0 then none else some key))
+    | "set" => do
+      let s ← slot j
+      let was : Owner.Key := ⟨← num j "was_verifier", ← num j "was_key"⟩
+      pure (Owner.Op.set s (if was.key = 0 then none else some was) (if key.key = 0 then none else some key))
     | "update" => do pure (Owner.Op.update key ((← num j "reset") = 1))
     | o => throw s!"op {o}"
   return [⟨s!"admin[{i}].digest", ← num j "digest", digest (.admin owner number op)⟩]

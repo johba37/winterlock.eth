@@ -213,7 +213,7 @@ contract AdminOwnerTest is AdminOwnerBase {
     function test_runtimeIsTheLiftedBytes() public view {
         assertEq(
             sha256(AdminOwnerDeployment.predictCode().code),
-            0xf903fc9f4843c0b74cdc935bbb7ccfea2af9f35db1a1005afb50a1890ec295cc
+            0x229d08f69520868a14bb190640bdf8ea4f1bbebfba7eb760f3b77035878a1851
         );
     }
 
@@ -221,13 +221,13 @@ contract AdminOwnerTest is AdminOwnerBase {
     /// first admin key is 0xabab...ab under LeanSphincsFVerifier's address on Sepolia. Both change with the contract's
     /// bytes, as the runtime's hash above does.
     function test_addressVector() public pure {
-        assertEq(AdminOwnerDeployment.predictCode(), 0xa07154557F38ccbd43aB113aEb7A84E355328B11);
+        assertEq(AdminOwnerDeployment.predictCode(), 0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8);
         assertEq(
             AdminOwnerDeployment.predict(
                 0x065259C4799A415065184B1e4d622517859A2adf,
                 0xabababababababababababababababababababababababababababababababab
             ),
-            0x9d43dD3A6D95051Ef60A487238E16609de191866
+            0x646B420E78826F0226df31a999Fa50285bEE0784
         );
     }
 

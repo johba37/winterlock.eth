@@ -1,32 +1,38 @@
 {
-  "note": "AdminOwner's encodings: what its keys sign (digest), a tree's public seed, and Safe's hashes as the owner computes them. The values are the definitions in formal/owner-evm/OwnerEvm/Spec.lean (digest, seed, safeTxHash, safeMessageHash), which the bytecode proof states; formal/owner-evm/test/vectors.lean checks every one against them. The Rust core (core/src/admin.rs, core/src/admin_owner.rs) and the contract's tests (contracts/test/AdminOwner.t.sol) read this file. Numbers are JSON numbers, and a Safe transaction's amounts decimal strings as in safe.json; addresses (EIP-55) and words are hex. An emptied slot is verifier 0 and key 0.",
+  "note": "AdminOwner's encodings: what its keys sign (digest), a tree's public seed, and Safe's hashes as the owner computes them. The values are the definitions in formal/owner-evm/OwnerEvm/Spec.lean (digest, seed, safeTxHash, safeMessageHash), which the bytecode proof states; formal/owner-evm/test/vectors.lean checks every one against them. The Rust core (core/src/admin.rs, core/src/admin_owner.rs) and the contract's tests (contracts/test/AdminOwner.t.sol) read this file. Numbers are JSON numbers, and a Safe transaction's amounts decimal strings as in safe.json; addresses (EIP-55) and words are hex. A slot operation names the key it expects in the slot (was_verifier, was_key) and the key it sets (verifier, key); an empty slot, expected or set, is verifier 0 and key 0.",
   "admin": [
     {
       "op": "set",
       "owner": "0x1111111111111111111111111111111111111111",
       "number": 7,
       "slot": 2,
+      "was_verifier": "0x065259C4799A415065184B1e4d622517859A2adf",
+      "was_key": "0xcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd",
       "verifier": "0x065259C4799A415065184B1e4d622517859A2adf",
       "key": "0xabababababababababababababababababababababababababababababababab",
-      "digest": "0xa1cc14c070d0a95cd83f3ed8abcabb60415c406bba3e63808e3cd0fe94827c37"
+      "digest": "0xbd217b212184749a9bb55221e9cb917131a1933238988bac30c3434bf81757d5"
     },
     {
       "op": "set",
       "owner": "0x1111111111111111111111111111111111111111",
       "number": 8,
       "slot": 3,
+      "was_verifier": "0x065259C4799A415065184B1e4d622517859A2adf",
+      "was_key": "0xabababababababababababababababababababababababababababababababab",
       "verifier": "0x0000000000000000000000000000000000000000",
       "key": "0x0000000000000000000000000000000000000000000000000000000000000000",
-      "digest": "0x3bdbb1031f94352c20433efa45c48299bf0804c2665a82512191526bcd8afb75"
+      "digest": "0xe0e4194347400611148df669bf48756db6795784f6998d26b143a9f785bef9a8"
     },
     {
       "op": "set",
       "owner": "0xFFfFfFffFFfffFFfFFfFFFFFffFFFffffFfFFFfF",
       "number": 16777215,
       "slot": 1,
+      "was_verifier": "0x0000000000000000000000000000000000000000",
+      "was_key": "0x0000000000000000000000000000000000000000000000000000000000000000",
       "verifier": "0x0000000000000000000000000000000000000000",
       "key": "0x0000000000000000000000000000000000000000000000000000000000000001",
-      "digest": "0xfd553ee04a60a922895e38a561cb9aeed283def55503434cf9c45902a5388351"
+      "digest": "0xd4bcc719d8103b80d7cfaa43993994707a8973ef83e112a394da19482bba6c5e"
     },
     {
       "op": "update",
