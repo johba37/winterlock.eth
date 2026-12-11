@@ -824,10 +824,27 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await tid(b, 'moved-owner-submit').click()
     await expect(tid(b, 'error')).toBeVisible({ timeout: 60_000 })
     await expect(tid(b, 'relearn-board')).toHaveCount(0)
-    // the owner the admin key moved from: the chain says operation 2, and the board relearns it
+    // the owner the admin key moved from, read through an endpoint that keeps no logs as old as the
+    // move (as Sepolia's publicnode.com): operation 2 comes from the relayer's signed update, both its
+    // signatures checked by their verifiers on the chain, and the board relearns it
+    const origin = new URL(chain.url).origin
+    const atRpc = (u: URL) => u.origin === origin
+    await b.route(atRpc, async (r) => {
+      const body = r.request().method() === 'POST' ? r.request().postDataJSON() : null
+      // AdminOwner's Updated topic (lib/relearn.ts, UPDATED)
+      if (!body || Array.isArray(body) || body.method !== 'eth_getLogs' || body.params?.[0]?.topics?.[0] !== '0x1a8a478ecd77da4ea05157bbce807308bdcef52507bae5d7af9403d7a876619a') return r.fallback()
+      await r.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify({ jsonrpc: '2.0', id: body.id, error: { code: -32000, message: 'pruned history unavailable' } }),
+      })
+    })
     await tid(b, 'moved-owner-input').fill(owner)
     await tid(b, 'moved-owner-submit').click()
     await expect(tid(b, 'relearn-board-why')).toHaveAttribute('data-number', '2', { timeout: 120_000 })
+    await expect(tid(b, 'relearn-chain')).toHaveAttribute('data-kind', 'signed')
+    await expect(tid(b, 'relearn-chain')).toHaveAttribute('data-number', '2')
     await snap(b, 'setup-moved-2-relearn')
     await tid(b, 'relearn-board-go').click()
     expect(await vb2.confirm('New admin key')).toEqual(['New admin key [1/4]', 'This board [2/4]', 'Slots stay [3/4]', 'Sign it? [4/4]'])
@@ -835,6 +852,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
 
     // then the setup goes on for that owner, as for a board that adopted it: the pairing, signed on it
     await expect(tid(b, 'owner-moved')).toBeVisible({ timeout: 60_000 })
+    await b.unroute(atRpc)
     expect(getAddress((await tid(b, 'owner-address').getAttribute('data-value'))!)).toBe(owner)
     await expect(tid(b, 'moved-yes')).toHaveCount(0)
     await snap(b, 'setup-moved-3-owner')

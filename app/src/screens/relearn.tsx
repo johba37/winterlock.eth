@@ -17,7 +17,7 @@ import { shortKey } from '../lib/admin-chain'
 import { short } from '../lib/chain'
 import type { KeyRef } from '../lib/db'
 import { type OwnerSafes, ownerSafes } from '../lib/find-safes'
-import { type Finding, findAdoption } from '../lib/relearn'
+import { type Finding, type Keeper, findAdoption } from '../lib/relearn'
 import { ErrorLine, Panel, Progress, Qr, useAction } from '../ui'
 import { CodeReader } from './reader'
 import { OwnerAddress } from './setup'
@@ -25,22 +25,36 @@ import { OwnerAddress } from './setup'
 type Device = 'board' | 'phone'
 
 /** The chains that applied the update, as the texts name them. */
-const appliedOn = (f: Extract<Finding, { kind: 'found' }>) => f.chains.filter((c) => c.kind === 'found').map((c) => c.chain).join(' and ')
+const appliedOn = (f: Extract<Finding, { kind: 'found' }>) =>
+  f.chains
+    .filter((c) => c.kind === 'found' || c.kind === 'signed')
+    .map((c) => c.chain)
+    .join(' and ')
+
+/** Who keeps a signed update, as the texts name them. */
+const keepers = (from: Keeper[]) => from.map((k) => (k === 'browser' ? 'this browser' : 'the relayer')).join(' and ')
+
+/** A finding with a chain whose number comes from a signed update rather than its logs. */
+const fromSigned = (f: Finding) => f.chains.some((c) => c.kind === 'signed')
 
 /** The chains, one line each, for a finding that isn't one number. */
 function ChainLines(props: { finding: Finding }) {
   return (
     <ul class="small" data-testid="relearn-chains">
       {props.finding.chains.map((c) => (
-        <li key={c.chain} data-testid="relearn-chain" data-chain={c.chain} data-kind={c.kind} data-number={c.kind === 'found' ? c.number : undefined}>
+        <li key={c.chain} data-testid="relearn-chain" data-chain={c.chain} data-kind={c.kind} data-number={c.kind === 'found' || c.kind === 'signed' ? c.number : undefined}>
           {c.chain}:{' '}
           {c.kind === 'found'
             ? `your admin key became this key with operation ${c.number}.`
-            : c.kind === 'other'
-              ? 'your owner isn’t there, or its admin key there is another one.'
-              : c.kind === 'more'
-                ? `no update of your owner’s admin key in blocks ${c.from} to ${c.block}.`
-                : c.why}
+            : c.kind === 'signed'
+              ? `its records of your owner’s admin key don’t reach back that far; the signed update ${c.number} to this key comes from ${keepers(c.from)}, and both its signatures hold.`
+              : c.kind === 'disagree'
+                ? `its records of your owner’s admin key don’t reach back that far, and signed updates to this key whose signatures hold name different operations: ${c.updates.map((u) => `${u.number}${u.reset ? ' (emptying every slot)' : ''} from ${keepers(u.from)}`).join('; ')}.`
+                : c.kind === 'other'
+                  ? 'your owner isn’t there, or its admin key there is another one.'
+                  : c.kind === 'more'
+                    ? `no update of your owner’s admin key in blocks ${c.from} to ${c.block}.`
+                    : c.why}
         </li>
       ))}
     </ul>
@@ -67,7 +81,8 @@ function NotFound(props: { finding: Finding; device: Device; deviceKey: KeyRef; 
     return (
       <Panel tone="warn" testid="relearn-disagree">
         <p>
-          Your chains don’t agree on the operation that made the {props.device === 'board' ? 'board’s' : 'phone’s'} key your admin key. A {props.device} relearns your owner under one number only, and Winterlock doesn’t pick one for it.
+          Your chains, or the signed updates this browser and the relayer keep, don’t agree on the operation that made the {props.device === 'board' ? 'board’s' : 'phone’s'} key your admin key. A {props.device} relearns your owner under one
+          number only, and Winterlock doesn’t pick one for it.
         </p>
         <ChainLines finding={f} />
         <p>Winterlock can’t bring the chains back in step yet.</p>
@@ -287,6 +302,7 @@ export function BoardRelearn(props: { owner: Address; boardKey: KeyRef; finding?
             The board’s key is your owner’s admin key, but the board serves the owner its 12 words make: a board set up again from its words starts so. It serves your owner again once it has signed again operation {finding.number}, the move of
             your admin key to its key, which {appliedOn(finding)} applied. That signs nothing new.
           </p>
+          {fromSigned(finding) && <ChainLines finding={finding} />}
           <p>Check that the board shows operation {finding.number} and this owner:</p>
           <OwnerAddress address={props.owner} testid="relearn-owner" />
           <ErrorLine error={sign.error} />
@@ -372,6 +388,7 @@ export function PhoneRelearn(props: { owner: Address; signer: KeyRef; back: stri
               The admin app serves the owner its 12 words make: its data was cleared, or it was set up again from your words. It serves your owner again once it has signed again operation {finding.number}, the move of your admin key to its
               key, which {appliedOn(finding)} applied. That signs nothing new.
             </p>
+            {fromSigned(finding) && <ChainLines finding={finding} />}
             <p>Open “Sign a request” in the admin app and scan this code. Check that it shows operation {finding.number} and your owner.</p>
             <div class="qr-box" data-testid="relearn-request-qr" data-value={request}>
               <Qr text={request} size={260} />

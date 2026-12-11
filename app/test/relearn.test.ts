@@ -4,12 +4,12 @@
 // within a budget; never a guess. The chains are stand-in clients; the core parses the owner's
 // words. No network.
 
-import { type Address, concat, pad, toHex } from 'viem'
+import { type Address, concat, encodeFunctionData, keccak256, pad, size, slice, toHex } from 'viem'
 import { describe, expect, it } from 'vitest'
 import { BoardError, CODE, adoptRefused } from '../src/board/client'
 import type { Ctx } from '../src/lib/chain'
-import type { Hex, KeyRef } from '../src/lib/db'
-import { type Finding, type Source, UPDATED, latestUpdated, lookChains, lookOn, sum } from '../src/lib/relearn'
+import type { Hex, KeyRef, OpRecord } from '../src/lib/db'
+import { BUDGET, type Finding, type Records, type Source, UPDATED, UPDATE_ABI, UPDATE_DOMAIN, latestUpdated, lookChains, lookOn, sum, updateDigest } from '../src/lib/relearn'
 import { directCore, randAddress } from './helpers'
 
 const core = directCore()
@@ -39,6 +39,8 @@ interface Chain {
   /** refuses every range below this block */
   oldest?: bigint
   asked: { from: bigint; to: bigint }[]
+  /** the verifier calls asked */
+  calls?: number
 }
 
 const chain = (c: Partial<Chain>): Chain => ({ head: 120_000n, admin: K, counter: 2, logs: [], asked: [], ...c })
@@ -58,6 +60,14 @@ function standIn(c: Chain): Ctx {
       return BigInt(slot) === 0n ? word0 : BigInt(slot) === 1n ? word1 : pad('0x00')
     },
     request: async ({ method, params }: { method: string; params: any[] }) => {
+      if (method === 'eth_call') {
+        // a stand-in verifier: key | digest | signature, the signature being sign(key, digest)
+        expect(params[1]).toBe(toHex(c.head))
+        c.calls = (c.calls ?? 0) + 1
+        const d = params[0].data as Hex
+        const ok = size(d) === 96 && slice(d, 64, 96) === keccak256(slice(d, 0, 64))
+        return pad(ok ? '0x01' : '0x00')
+      }
       if (method !== 'eth_getLogs') throw new Error(`unexpected ${method}`)
       const f = params[0]
       const from = BigInt(f.fromBlock)
@@ -215,6 +225,127 @@ describe('the relearn step reads the chains', () => {
     expect(kinds([found('A', 2), { chain: 'B', kind: 'other' }])).toBe('found')
     expect(kinds([{ chain: 'B', kind: 'other' }])).toBe('not-admin')
     expect(kinds([])).toBe('not-admin')
+  })
+})
+
+describe('where the logs can’t settle it: a signed update whose two signatures hold', () => {
+  /** the stand-in verifier's signature: keccak256(key | digest) */
+  const sign = (k: KeyRef, digest: Hex) => keccak256(concat([k.key, digest]))
+  const FIRST = key(0x90)
+  const SLOT_KEY = key(0x55)
+  /** operation 1, a slot's key put in by the first admin key, answered in this browser */
+  const op1: OpRecord = { owner: OWNER.toLowerCase(), number: 1, op: { kind: 'set', slot: 1, was: null, key: SLOT_KEY }, request: '', call: '0x01', at: 0 }
+  /** update `n` to `to`, signed by `admin` as the current key and by `by` as the new one */
+  const update = (n: number, to: KeyRef, reset: boolean, admin: KeyRef, by: KeyRef = to) => {
+    const d = updateDigest(OWNER, n, to, reset)
+    return encodeFunctionData({ abi: UPDATE_ABI, functionName: 'update', args: [to.verifier, to.key, reset, sign(admin, d), sign(by, d)] })
+  }
+  const mineUpdate = (n: number, call: Hex): OpRecord => ({ owner: OWNER.toLowerCase(), number: n, op: { kind: 'update', key: K, reset: false }, request: '', call, at: 0 })
+  const records = (r: Partial<Records>) => {
+    const recs: Records = { firstAdmin: FIRST, mine: [op1], relayer: [], ...r }
+    let read = 0
+    const fn = async () => {
+      read++
+      return recs
+    }
+    return { fn, reads: () => read }
+  }
+  /** a chain that keeps no logs as old as the update (as Sepolia's publicnode.com) */
+  const pruned = () => chain({ oldest: 110_000n, logs: [{ number: 2, key: K, reset: false, block: 5_000n }] })
+
+  it('the digest is AdminOwner’s: UPDATE_DOMAIN, owner, number, verifier, key, reset, each a word', () => {
+    expect(UPDATE_DOMAIN).toBe('0x063e6325ca3bcc3aa2243aab7d437c235d02f6987f2aaa720d0c12cc17633a00')
+    const words = concat([UPDATE_DOMAIN, pad(OWNER), pad(toHex(7)), pad(K.verifier), K.key, pad(toHex(1))])
+    expect(updateDigest(OWNER, 7, K, true)).toBe(keccak256(words))
+  })
+
+  it('found: the endpoint refuses old blocks, and the relayer’s update to the key holds; its number and reset, with where it came from', async () => {
+    const c = pruned()
+    const r = records({ relayer: [{ number: 2, call: update(2, K, false, FIRST) }] })
+    const f = await lookChains([src('Sepolia', c)], core, OWNER, K, undefined, BUDGET, r.fn)
+    expect(f).toMatchObject({ kind: 'found', number: 2, reset: false })
+    expect(f.chains[0]).toMatchObject({ kind: 'signed', block: 120_000n, number: 2, reset: false, from: ['relayer'] })
+    // both signatures asked of the verifier
+    expect(c.calls).toBe(2)
+  })
+
+  it('found: kept by both this browser and the relayer; and where the scan reaches block 0, or runs out of requests', async () => {
+    const call = update(2, K, false, FIRST)
+    const both = records({ mine: [op1, mineUpdate(2, call)], relayer: [{ number: 2, call }] })
+    const f = await lookChains([src('Sepolia', pruned())], core, OWNER, K, undefined, BUDGET, both.fn)
+    expect(f.chains[0]).toMatchObject({ kind: 'signed', number: 2, from: ['browser', 'relayer'] })
+    const zero = await lookChains([src('Sepolia', chain({ head: 60_000n }))], core, OWNER, K, undefined, BUDGET, both.fn)
+    expect(zero.chains[0]).toMatchObject({ kind: 'signed', number: 2 })
+    const budget = await lookChains([src('Sepolia', chain({ head: 5_000_000n }))], core, OWNER, K, undefined, 2, both.fn)
+    expect(budget.chains[0]).toMatchObject({ kind: 'signed', number: 2 })
+  })
+
+  it('the logs settle it: the records aren’t read', async () => {
+    const r = records({ relayer: [{ number: 2, call: update(2, K, false, FIRST) }] })
+    const f = await lookChains([src('Sepolia', chain({ logs: [{ number: 2, key: K, reset: false, block: 110_000n }] }))], core, OWNER, K, undefined, BUDGET, r.fn)
+    expect(f.chains[0].kind).toBe('found')
+    expect(r.reads()).toBe(0)
+  })
+
+  it('the key’s own signature doesn’t hold: unsure, and why', async () => {
+    const r = records({ relayer: [{ number: 2, call: update(2, K, false, FIRST, OLD) }] })
+    const f = await lookChains([src('Sepolia', pruned())], core, OWNER, K, undefined, BUDGET, r.fn)
+    expect(f.kind).toBe('unsure')
+    expect(f.chains[0]).toMatchObject({ kind: 'unsure', why: expect.stringContaining('its signature by this key doesn’t hold') })
+  })
+
+  it('the admin key’s signature doesn’t hold, or the admin key below it isn’t known: unsure, and why', async () => {
+    // signed by another key than the admin key the walk gives below 2 (the first one)
+    const other = records({ relayer: [{ number: 2, call: update(2, K, false, OLD) }] })
+    const f = await lookChains([src('Sepolia', pruned())], core, OWNER, K, undefined, BUDGET, other.fn)
+    expect(f.chains[0]).toMatchObject({ kind: 'unsure', why: expect.stringContaining('its signature by the admin key below it doesn’t hold') })
+    // operation 1 in neither list: the walk doesn't reach 2
+    const gap = records({ mine: [], relayer: [{ number: 2, call: update(2, K, false, FIRST) }] })
+    const g = await lookChains([src('Sepolia', pruned())], core, OWNER, K, undefined, BUDGET, gap.fn)
+    expect(g.chains[0]).toMatchObject({ kind: 'unsure', why: expect.stringContaining('don’t hold every operation below it') })
+    // no first admin key
+    const none = records({ firstAdmin: null, relayer: [{ number: 2, call: update(2, K, false, FIRST) }] })
+    expect((await lookChains([src('Sepolia', pruned())], core, OWNER, K, undefined, BUDGET, none.fn)).kind).toBe('unsure')
+  })
+
+  it('a number past the chain’s counter: unsure', async () => {
+    const r = records({ mine: [op1, { ...op1, number: 2, op: { kind: 'set', slot: 2, was: null, key: SLOT_KEY } }], relayer: [{ number: 3, call: update(3, K, false, FIRST) }] })
+    const f = await lookChains([src('Sepolia', pruned())], core, OWNER, K, undefined, BUDGET, r.fn)
+    expect(f.chains[0]).toMatchObject({ kind: 'unsure', why: expect.stringContaining('past the 2 operations') })
+  })
+
+  it('candidates that hold under different numbers or resets: disagree', async () => {
+    const r = records({ mine: [op1, mineUpdate(2, update(2, K, false, FIRST))], relayer: [{ number: 2, call: update(2, K, true, FIRST) }] })
+    const f = await lookChains([src('Sepolia', pruned())], core, OWNER, K, undefined, BUDGET, r.fn)
+    expect(f.kind).toBe('disagree')
+    expect(f.chains[0]).toMatchObject({
+      kind: 'disagree',
+      updates: [
+        { number: 2, reset: false, from: ['browser'] },
+        { number: 2, reset: true, from: ['relayer'] },
+      ],
+    })
+  })
+
+  it('no candidate: the chain stays as its logs left it (unsure, or more)', async () => {
+    const r = records({ relayer: [{ number: 2, call: update(2, OLD, false, FIRST) }] })
+    const f = await lookChains([src('Sepolia', pruned())], core, OWNER, K, undefined, BUDGET, r.fn)
+    expect(f.kind).toBe('unsure')
+    expect(f.chains[0]).toMatchObject({ kind: 'unsure', why: expect.stringMatching(/pruned history unavailable.*Neither this browser nor the relayer holds a signed update to this key/) })
+    const unread = records({ relayer: [], unread: 'The relayer didn’t answer.' })
+    expect((await lookChains([src('Sepolia', pruned())], core, OWNER, K, undefined, BUDGET, unread.fn)).chains[0]).toMatchObject({ why: expect.stringContaining('The relayer’s list couldn’t be read') })
+    const more = await lookChains([src('Sepolia', chain({ head: 5_000_000n }))], core, OWNER, K, undefined, 2, r.fn)
+    expect(more.chains[0].kind).toBe('more')
+    // without records (as before): the same
+    expect((await lookChains([src('Sepolia', pruned())], core, OWNER, K)).kind).toBe('unsure')
+  })
+
+  it('the sum: a signed chain counts as found; a chain whose signed updates disagree stops the step', () => {
+    const signed = { chain: 'A', kind: 'signed' as const, block: 1n, number: 2, reset: false, from: ['relayer' as const] }
+    const found = { chain: 'B', kind: 'found' as const, block: 1n, number: 2, reset: false, at: 1n }
+    expect(sum([signed, found])).toMatchObject({ kind: 'found', number: 2 })
+    expect(sum([signed, { ...found, number: 3 }]).kind).toBe('disagree')
+    expect(sum([found, { chain: 'C', kind: 'disagree', updates: [] }]).kind).toBe('disagree')
   })
 })
 

@@ -23,13 +23,32 @@
 // A scan that runs out of requests says how far it got and can go on further back; it never
 // guesses. Chains that hold the owner with admin key K under different numbers (or resets) stop the
 // step: the device can adopt the owner under one number only, and this browser doesn't pick one.
+//
+// When a chain's logs can't settle the number (the endpoint keeps no logs that old: Sepolia's
+// publicnode.com answers only some 10,000 to 20,000 blocks back; the scan reaches block 0 with no
+// log; or it runs out of requests), the number and the reset come from a signed update instead,
+// as safe as one a chain applied:
+//   - the candidates: answered updates to K (its verifier and key) in this browser's list
+//     (`ops`) and the relayer's (`relayerOps`);
+//   - both signatures hold, as AdminOwner checks them (its `update` case): K's, as the new key, over
+//     the update's digest (so the device's answer is the same bytes again: its signatures are
+//     deterministic, and it signs nothing new), and the current key's, which the walk gives below
+//     the number from the owner's first admin key over the two lists (`basisBelow`). Each is asked
+//     of the key's verifier on that chain with an eth_call of AdminOwner's own calldata;
+//   - the chain's state at one block has K as the admin key, with a counter no lower than the
+//     number;
+//   - candidates that hold under different numbers or resets stop the step, as chains that
+//     disagree do.
+// No candidate that holds: the chain stays as its logs left it.
 
-import { type Address, getAddress, isAddressEqual, keccak256, size, slice, toBytes, toHex } from 'viem'
-import { readOwner, sameKey } from './admin-chain'
+import { type Address, concat, decodeFunctionData, encodeAbiParameters, getAddress, isAddressEqual, keccak256, parseAbi, size, slice, toBytes, toHex } from 'viem'
+import { ownerOf } from './admin'
+import { basisBelow, opOfCall, readOwner, sameKey, withRelayerOps } from './admin-chain'
 import { type Ctx, ctxFor, short, stripUrls } from './chain'
 import { type ChainConfig, enabledChains } from './chains'
-import type { Hex, KeyRef } from './db'
+import { type Hex, type KeyRef, type OpRecord, getAdminDevice, ops } from './db'
 import type { Core } from './keylog'
+import { relayerOps, relayerUrl } from './relayer'
 
 /** AdminOwner's Updated(uint256 indexed number, address verifier, bytes32 key, bool reset): the
  * topic its update emits (contracts/src/safe/AdminOwner.sol), which the tests compare. */
@@ -49,6 +68,17 @@ export interface UpdatedLog {
   block: bigint
 }
 
+/** Where a signed update was kept. */
+export type Keeper = 'browser' | 'relayer'
+
+/** A signed update to the device's key whose two signatures hold: its number and reset, and who
+ * keeps it. */
+export interface SignedUpdate {
+  number: number
+  reset: boolean
+  from: Keeper[]
+}
+
 /** Where one chain stands. */
 export type ChainLook =
   /** the owner isn't there, or its admin key there isn't the device's key */
@@ -56,6 +86,13 @@ export type ChainLook =
   /** the chain applied the update to the device's key under `number`, with `reset` (its log at
    * block `at`), and its state at `block` holds that key */
   | { chain: string; kind: 'found'; block: bigint; number: number; reset: boolean; at: bigint }
+  /** the chain's logs don't reach back to the update, its state at `block` holds the device's key
+   * with a counter no lower than `number`, and a signed update to that key under `number`, with
+   * `reset`, kept by `from`, has both its signatures holding */
+  | { chain: string; kind: 'signed'; block: bigint; number: number; reset: boolean; from: Keeper[] }
+  /** the chain's logs don't reach back to the update, and signed updates to the device's key whose
+   * signatures hold name different numbers or resets */
+  | { chain: string; kind: 'disagree'; updates: SignedUpdate[] }
   /** the scan ran out of requests: blocks `from` to `block` hold no Updated log of the owner; it
    * goes on from `from - 1` */
   | { chain: string; kind: 'more'; block: bigint; counter: number; from: bigint }
@@ -77,6 +114,95 @@ export type Finding =
 export interface Source {
   name: string
   ctx: Ctx
+}
+
+/** What the fallback reads the signed updates from: this browser's records of the owner, the
+ * relayer's operations, and the owner's first admin key, checked (its address follows from it),
+ * where the walk below a number starts. `unread`: why the relayer's list couldn't be read. */
+export interface Records {
+  firstAdmin: KeyRef | null
+  mine: OpRecord[]
+  relayer: { number: number; call: Hex }[]
+  unread?: string
+}
+
+/** AdminOwner's UPDATE_DOMAIN, the first word of what an update's keys sign. */
+export const UPDATE_DOMAIN = keccak256(toBytes('Winterlock.owner.update.v1'))
+
+/** What both keys of an update sign (AdminOwner.sol, its `update` case): keccak256 over the ABI
+ * words UPDATE_DOMAIN, owner, number, verifier, key, reset. */
+export function updateDigest(owner: Address, number: number, key: KeyRef, reset: boolean): Hex {
+  return keccak256(
+    encodeAbiParameters(
+      [{ type: 'bytes32' }, { type: 'address' }, { type: 'uint256' }, { type: 'address' }, { type: 'bytes32' }, { type: 'bool' }],
+      [UPDATE_DOMAIN, owner, BigInt(number), key.verifier, key.key, reset],
+    ),
+  ) as Hex
+}
+
+export const UPDATE_ABI = parseAbi(['function update(address verifier, bytes32 key, bool reset, bytes signature, bytes newSignature)'])
+
+/** Whether `key`'s verifier on the chain accepts `signature` of `digest`, asked as AdminOwner asks
+ * it: key | digest | signature, raw, answered by the word 1, at block `block`. A revert is a no. */
+export async function holds(ctx: Ctx, key: KeyRef, digest: Hex, signature: Hex, block: bigint): Promise<boolean> {
+  let r: unknown
+  try {
+    r = await ctx.client.request({ method: 'eth_call', params: [{ to: key.verifier, data: concat([key.key, digest, signature]) }, toHex(block)] } as never)
+  } catch (e) {
+    if (/revert/i.test(`${(e as { details?: unknown })?.details ?? ''} ${(e as Error)?.message ?? ''}`)) return false
+    throw e
+  }
+  return typeof r === 'string' && /^0x[0-9a-f]{64}$/i.test(r) && BigInt(r) === 1n
+}
+
+const keeperText = (from: Keeper[]) => from.map((k) => (k === 'browser' ? 'this browser' : 'the relayer')).join(' and ')
+
+/** The signed updates to `key` in `recs` whose two signatures hold on the chain, by number and
+ * reset; `why`: what was wrong with those that don't. `counter`: the chain's at `block`. */
+export async function signedUpdates(ctx: Ctx, owner: Address, key: KeyRef, counter: number, block: bigint, recs: Records): Promise<{ held: SignedUpdate[]; why: string[] }> {
+  const merged = withRelayerOps(recs.mine, owner, recs.relayer)
+  const held: SignedUpdate[] = []
+  const why: string[] = []
+  const all = [...recs.mine.map((r) => ({ number: r.number, call: r.call, from: 'browser' as Keeper })), ...recs.relayer.map((r) => ({ ...r, from: 'relayer' as Keeper }))]
+  for (const c of all) {
+    if (!c.call) continue
+    const op = opOfCall(c.call)
+    if (op?.kind !== 'update' || !sameKey(op.key, key)) continue
+    const known = held.find((h) => h.number === c.number && h.reset === op.reset)
+    if (known) {
+      if (!known.from.includes(c.from)) known.from.push(c.from)
+      continue
+    }
+    const name = `The signed update ${c.number} to this key from ${keeperText([c.from])}`
+    let sigs: readonly [Hex, Hex]
+    try {
+      const { args } = decodeFunctionData({ abi: UPDATE_ABI, data: c.call })
+      sigs = [args[3], args[4]]
+    } catch {
+      why.push(`${name} can’t be read.`)
+      continue
+    }
+    if (c.number > counter) {
+      why.push(`${name} has a number past the ${counter} operations the chain counts.`)
+      continue
+    }
+    const below = recs.firstAdmin && basisBelow([], recs.firstAdmin, merged, c.number)
+    if (!below) {
+      why.push(`${name}: the records don’t hold every operation below it, so the admin key that had to sign it isn’t known.`)
+      continue
+    }
+    const digest = updateDigest(owner, c.number, key, op.reset)
+    if (!(await holds(ctx, key, digest, sigs[1], block))) {
+      why.push(`${name}: its signature by this key doesn’t hold.`)
+      continue
+    }
+    if (!(await holds(ctx, below.admin, digest, sigs[0], block))) {
+      why.push(`${name}: its signature by the admin key below it doesn’t hold.`)
+      continue
+    }
+    held.push({ number: c.number, reset: op.reset, from: [c.from] })
+  }
+  return { held, why }
 }
 
 interface RawLog {
@@ -140,8 +266,9 @@ export async function latestUpdated(ctx: Ctx, owner: Address, to: bigint, budget
 }
 
 /** One chain: its state at one block, then its latest Updated log up to that block; or, from an
- * earlier look that ran out of requests, the scan on from where it stopped. */
-export async function lookOn(src: Source, core: Core, owner: Address, key: KeyRef, earlier?: ChainLook, budget = BUDGET): Promise<ChainLook> {
+ * earlier look that ran out of requests, the scan on from where it stopped. Where the logs can't
+ * settle the number, the signed updates in `records` (read once, when first needed). */
+export async function lookOn(src: Source, core: Core, owner: Address, key: KeyRef, earlier?: ChainLook, budget = BUDGET, records?: () => Promise<Records>): Promise<ChainLook> {
   const chain = src.name
   try {
     let block: bigint
@@ -158,13 +285,24 @@ export async function lookOn(src: Source, core: Core, owner: Address, key: KeyRe
       to = block
     }
     const scan = await latestUpdated(src.ctx, owner, to, budget)
-    if (scan.refused) return { chain, kind: 'unsure', why: `The endpoint refused to search blocks before ${scan.lowest}: ${scan.refused}` }
-    const l = scan.log
-    if (!l) {
-      if (scan.lowest === 0n)
-        return { chain, kind: 'unsure', why: `The endpoint shows no update of your owner’s admin key up to block ${block}: it may not keep logs that old.` }
-      return { chain, kind: 'more', block, counter, from: scan.lowest }
+    // the logs can't settle it: the endpoint refused older blocks, the scan reached block 0
+    // without a log, or it ran out of requests
+    if (scan.refused || !scan.log) {
+      const unsettled: ChainLook = scan.refused
+        ? { chain, kind: 'unsure', why: `The endpoint refused to search blocks before ${scan.lowest}: ${scan.refused}` }
+        : scan.lowest === 0n
+          ? { chain, kind: 'unsure', why: `The endpoint shows no update of your owner’s admin key up to block ${block}: it may not keep logs that old.` }
+          : { chain, kind: 'more', block, counter, from: scan.lowest }
+      if (!records) return unsettled
+      const recs = await records()
+      const { held, why } = await signedUpdates(src.ctx, owner, key, counter, block, recs)
+      if (held.length > 1) return { chain, kind: 'disagree', updates: held }
+      if (held.length === 1) return { chain, kind: 'signed', block, number: held[0].number, reset: held[0].reset, from: held[0].from }
+      if (unsettled.kind !== 'unsure') return unsettled
+      const none = recs.unread ? `The relayer’s list couldn’t be read (${recs.unread}), and this browser holds no signed update to this key.` : 'Neither this browser nor the relayer holds a signed update to this key.'
+      return { chain, kind: 'unsure', why: [unsettled.why, ...(why.length ? why : [none])].join(' ') }
     }
+    const l = scan.log
     if (!sameKey(l.key, key)) return { chain, kind: 'unsure', why: `The latest update of your owner’s admin key up to block ${block} (operation ${l.number}) names another key than its admin key there.` }
     if (l.number > counter) return { chain, kind: 'unsure', why: `The update of your owner’s admin key at block ${l.block} has number ${l.number}, past the ${counter} operations the chain counts at block ${block}.` }
     return { chain, kind: 'found', block, number: l.number, reset: l.reset, at: l.block }
@@ -175,8 +313,8 @@ export async function lookOn(src: Source, core: Core, owner: Address, key: KeyRe
 
 /** What the chains say together. */
 export function sum(chains: ChainLook[]): Finding {
-  const found = chains.filter((c) => c.kind === 'found') as Extract<ChainLook, { kind: 'found' }>[]
-  if (found.some((f) => f.number !== found[0].number || f.reset !== found[0].reset)) return { kind: 'disagree', chains }
+  const found = chains.filter((c) => c.kind === 'found' || c.kind === 'signed') as Extract<ChainLook, { kind: 'found' | 'signed' }>[]
+  if (chains.some((c) => c.kind === 'disagree') || found.some((f) => f.number !== found[0].number || f.reset !== found[0].reset)) return { kind: 'disagree', chains }
   if (chains.some((c) => c.kind === 'unsure')) return { kind: 'unsure', chains }
   if (chains.some((c) => c.kind === 'more')) return { kind: 'more', chains }
   if (found.length) return { kind: 'found', number: found[0].number, reset: found[0].reset, chains }
@@ -184,21 +322,43 @@ export function sum(chains: ChainLook[]): Finding {
 }
 
 /** The chains read for `owner` and the device's key `key`; with `earlier`, the chains whose scan
- * ran out of requests go on further back, and the others stay as they were. */
-export async function lookChains(sources: Source[], core: Core, owner: Address, key: KeyRef, earlier?: Finding, budget = BUDGET): Promise<Finding> {
+ * ran out of requests go on further back, and the others stay as they were. `records`: for the
+ * signed updates, where the logs can't settle the number. */
+export async function lookChains(sources: Source[], core: Core, owner: Address, key: KeyRef, earlier?: Finding, budget = BUDGET, records?: () => Promise<Records>): Promise<Finding> {
   const chains = await Promise.all(
     sources.map((s) => {
       const was = earlier?.chains.find((c) => c.chain === s.name)
       if (was && was.kind !== 'more') return was
-      return lookOn(s, core, owner, key, was, budget)
+      return lookOn(s, core, owner, key, was, budget, records)
     }),
   )
   return sum(chains)
 }
 
+/** This browser's records of `owner`, and the relayer's operations and the owner's first admin key
+ * (checked, as `firstAdminOf` checks it; or this browser's, if it is set up for the owner). */
+export async function readRecords(db: IDBDatabase, owner: Address): Promise<Records> {
+  const mine = await ops(db, owner)
+  const checked = async (k: { verifier: string; key: string } | undefined): Promise<KeyRef | null> => {
+    if (!k) return null
+    const first = { verifier: getAddress(k.verifier) as Hex, key: k.key.toLowerCase() as Hex }
+    return isAddressEqual(await ownerOf(first), owner) ? first : null
+  }
+  const dev = await getAdminDevice(db)
+  const here = dev && isAddressEqual(dev.owner, owner) ? await checked(dev.firstAdmin) : null
+  try {
+    const r = await relayerOps(await relayerUrl(db), owner)
+    return { firstAdmin: here ?? (await checked(r.firstAdmin)), mine, relayer: r.operations.map((o) => ({ number: o.number, call: o.call })) }
+  } catch (e) {
+    return { firstAdmin: here, mine, relayer: [], unread: short(e) }
+  }
+}
+
 /** The enabled chains, as `lookChains` reads them; a chain whose endpoint can't be reached is
  * unsure. */
 export async function findAdoption(env: { db: IDBDatabase; core: Core }, owner: Address, key: KeyRef, earlier?: Finding): Promise<Finding> {
+  let recs: Promise<Records> | undefined
+  const records = () => (recs ??= readRecords(env.db, owner))
   const chains = await Promise.all(
     enabledChains().map(async (c: ChainConfig): Promise<ChainLook> => {
       const was = earlier?.chains.find((x) => x.chain === c.name)
@@ -209,7 +369,7 @@ export async function findAdoption(env: { db: IDBDatabase; core: Core }, owner: 
       } catch (e) {
         return { chain: c.name, kind: 'unsure', why: short(e) }
       }
-      return lookOn({ name: c.name, ctx }, env.core, owner, key, was)
+      return lookOn({ name: c.name, ctx }, env.core, owner, key, was, BUDGET, records)
     }),
   )
   return sum(chains)
