@@ -45,7 +45,7 @@
 //! new key serves that owner from then on: one owner per device's record of operations, for the
 //! life of its setup.
 //!
-//! **The device's rules** are the `winterlock-device` crate's ([`device`], proved in formal/device):
+//! **The device's rules** are the `winterlock-device` crate's ([`device`]; formal/device is about it):
 //! [`device_ask`] turns a request into what the device's rules decide on, [`refusal_text`] says
 //! why the device refuses one.
 
@@ -333,12 +333,14 @@ pub const NUMBER_USED: &str = "this number is already used for a different opera
 pub const MOVING: &str = "this device is moving to new words: finish or abandon that first";
 /// A move's finish or abandon that doesn't match the move the device waits on.
 pub const NOT_MOVING: &str = "this device has no such move to new words";
-/// A move to a key this device has held or moved to before.
+/// New words, or a move, whose key this device has held or moved to before.
 pub const KEY_USED: &str = "this device has used that key before";
+/// A move to a key that isn't the new words this device made last.
+pub const NOT_FRESH: &str = "this device didn't make those new words last";
 
 /// What the device's rules ([`device::decide`]) decide on for `req`, on a device whose admin key is
 /// `own`: the owner, the number and the digest the device would sign. None for an update to new
-/// words, whose key the device makes first (a move, [`device::Ask::Move`]).
+/// words, whose key the device makes first ([`device::Ask::NewWords`], then [`device::Ask::Move`]).
 pub fn device_ask(own: &KeyRef, req: &Request) -> Option<device::Ask> {
     let (owner, number) = (req.owner, req.number);
     match req.ask {
@@ -362,6 +364,7 @@ pub fn refusal_text(r: device::Refusal) -> &'static str {
         R::Moving => MOVING,
         R::NotMoving => NOT_MOVING,
         R::KeyUsed => KEY_USED,
+        R::NotFresh => NOT_FRESH,
     }
 }
 

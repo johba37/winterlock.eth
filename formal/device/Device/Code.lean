@@ -16,17 +16,20 @@ def ops' (l : List (U64 × Dig)) : List (Nat × Dig) := l.map fun p => (p.1.val,
 def mv' (m : admin.Move) : Move Dig Dig := ⟨m.number.val, m.digest, m.key⟩
 
 def st' (s : admin.State) : St Owner Dig Dig :=
-  ⟨s.key, s.owner, s.adopted.map (·.val), ops' s.ops.val, s.moving.map mv', s.moved.val⟩
+  ⟨s.key, s.owner, s.adopted.map (·.val), ops' s.ops.val, s.moving.map mv', s.moved.val, s.fresh⟩
 
 def rec' : admin.Record → Rec Owner Dig Dig
   | .Op n d => .op n.val d
   | .Adopt o n => .adopt o n.val
+  | .Pending k => .pending k
   | .Move n d k => .move n.val d k
   | .Abandon => .abandon
+  | .Switch => .switch
 
 def ask' : admin.Ask → Ask Owner Dig Dig
   | .Op o n d => .op o n.val d
   | .AsNewKey o n d => .asNewKey o n.val d
+  | .NewWords k => .newWords k
   | .Move o n d k => .move o n.val d k
   | .Finish n k => .finish n.val k
   | .Abandon n => .abandon n.val
@@ -40,12 +43,12 @@ def refusal' : admin.Refusal → Refusal
   | .Moving => .moving
   | .NotMoving => .notMoving
   | .KeyUsed => .keyUsed
+  | .NotFresh => .notFresh
 
 def decision' : admin.Decision → Decision Owner Dig Dig
   | .Refuse w => .refuse (refusal' w)
   | .Write r => .write (rec' r)
   | .Sign => .sign
-  | .Switch m => .switch (mv' m)
   | .Done => .done
 
 def damage' : admin.Damage → Damage
@@ -56,6 +59,8 @@ def damage' : admin.Damage → Damage
   | .MoveTwice => .moveTwice
   | .NothingToAbandon => .nothingToAbandon
   | .KeyTwice => .keyTwice
+  | .NotFresh => .notFresh
+  | .NothingToSwitch => .nothingToSwitch
 
 /-- What `read` returns, with the state it leaves, as the specification's result. -/
 def out' : core.result.Result Unit admin.Damage → admin.State → Except Damage (St Owner Dig Dig)
@@ -172,6 +177,12 @@ theorem named_spec (keys : Slice Dig) (key : Dig) :
   simpa using h
 
 @[step]
+theorem is_fresh_spec (f : Option Dig) (key : Dig) :
+    admin.is_fresh f key ⦃ r => r = Decidable.decide (f = some key) ⦄ := by
+  unfold admin.is_fresh
+  cases f <;> simp [arr_eq]
+
+@[step]
 theorem by_number_spec (ops : Slice (U64 × Dig)) (n : U64) (d : Dig) :
     admin.by_number ops n d ⦃ r => decision' r = byNumber (ops' ops.val) n.val d ⦄ := by
   unfold admin.by_number
@@ -201,10 +212,5 @@ theorem new_spec (key : Dig) (owner : Owner) :
     admin.State.new key owner ⦃ s => st' s = St.new key owner ∧ s.ops.length = 0 ∧ s.moved.length = 0 ⦄ := by
   unfold admin.State.new
   simp [st', St.new, ops']
-
-theorem switched_spec (owner : Owner) (m : admin.Move) :
-    admin.switched owner m ⦃ a => a.val.map rec' = switched owner (mv' m) ⦄ := by
-  unfold admin.switched
-  simp [rec', switched, mv']
 
 end Device

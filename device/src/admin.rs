@@ -14,15 +14,14 @@
 //!     match decide(state, ask):
 //!       Refuse(why)  -> answer why; stop
 //!       Write(r)     -> append r to storage, durably (written and read back); read(state, r)
-//!       Sign         -> sign ask's digest with state.key (and, for a move, with the new key); stop
-//!       Switch(m)    -> start the new key's generation: switched(state.owner, m), under m.key; stop
+//!       Sign         -> sign ask's digest with state.key (a move: and with the new key); stop
 //!       Done         -> nothing to do; stop
 //! ```
 //!
 //! So the device signs only once `decide` finds the digest already recorded under its number: what
-//! it signs is in its log first. At start it reads its records again, in order, through [`read`];
-//! a record that [`read`] refuses means storage the device didn't write: it signs nothing until it
-//! is erased.
+//! it signs is in its log first. At start it reads all its records again, in order, through
+//! [`read`]; a record that [`read`] refuses means storage the device didn't write: it signs
+//! nothing until it is erased. The log is one, append-only, for the life of a setup.
 //!
 //! **The rules** ([`decide`]):
 //! - every request is for the log's owner. The owner is the one the key makes (its own owner)
@@ -30,17 +29,19 @@
 //!   key as the new key ([`Ask::AsNewKey`]): only while its log is empty, once.
 //! - one digest per number: a number recorded with another digest is refused; recorded with this
 //!   digest, it is signed again; not recorded, it is recorded first.
-//! - **moving to new words** ([`Ask::Move`]): the device made new words (their key), and signs the
-//!   update to that key with its current key and with the new one; the update is recorded first,
-//!   with the move pending ([`Record::Move`]). While a move is pending, the device takes only that
-//!   move again, [`Ask::Finish`] (the chain holds the new key under the update's number) or
-//!   [`Ask::Abandon`] (the number went to another operation). Finish switches the device to the new
-//!   key, whose log starts as [`switched`] gives it: as if it had adopted the owner by that
-//!   update. Abandon keeps the current key, with the number used. A key is moved to once: a move
-//!   names neither the device's key nor a key an earlier move named ([`State::moved`]), so each
-//!   new key signs one digest before it becomes the device's key. The device can't read a chain:
-//!   both believe the caller, and either lie costs the device its copy of one key (the words of
-//!   both are on paper).
+//! - **moving to new words.** The device makes new words and records their key ([`Ask::NewWords`],
+//!   [`Record::Pending`]: [`State::fresh`]); the caller keeps their seed with that record. Then
+//!   [`Ask::Move`] signs the update to that key with the current key and with the new one, recorded
+//!   first with the move pending ([`Record::Move`]). While a move is pending, the device takes only
+//!   that move again, [`Ask::Finish`] (the chain holds the new key under the update's number) or
+//!   [`Ask::Abandon`] (the number went to another operation). Finish records the switch
+//!   ([`Record::Switch`]): from there the device's key is the new one, whose log holds the update
+//!   only, as if it had adopted the owner by it. Abandon keeps the current key, with the number
+//!   used. A key is moved to once: a move names neither the device's key nor a key it held or
+//!   moved to before ([`State::moved`]), so each new key signs one digest before it becomes the
+//!   device's key, and no key comes back. The device can't read a chain: Finish and Abandon believe
+//!   the caller, and either lie costs the device its copy of one key (the words of both are on
+//!   paper).
 
 use alloc::vec::Vec;
 
@@ -73,8 +74,12 @@ pub struct State {
     pub ops: Vec<(u64, Digest)>,
     /// A move to new words, signed and not yet finished or abandoned.
     pub moving: Option<Move>,
-    /// Every key a move of this key named, the pending one too: a key is moved to once.
+    /// Every key a move named and every key the device switched away from, the pending move's key
+    /// too: a key is moved to once, and never back.
     pub moved: Vec<Key>,
+    /// The key of the new words the device made and recorded last, until a move to it is finished
+    /// or abandoned.
+    pub fresh: Option<Key>,
 }
 
 /// A record in the device's storage.
@@ -84,10 +89,14 @@ pub enum Record {
     Op { number: u64, digest: Digest },
     /// The device serves `owner`, whose admin key becomes this key by the update numbered `number`.
     Adopt { owner: Owner, number: u64 },
+    /// New words, whose key is `key` (the caller keeps their seed with the record).
+    Pending { key: Key },
     /// The key signs `digest`, the update to `key` under `number`, and the move to `key` is pending.
     Move { number: u64, digest: Digest, key: Key },
     /// The pending move is off.
     Abandon,
+    /// The pending move is done: the device's key is the move's key from here on.
+    Switch,
 }
 
 /// A request, as the machine sees it.
@@ -98,8 +107,10 @@ pub enum Ask {
     /// Sign `digest`, the update of `owner`'s admin key to this device's key under `number`, as the
     /// new key.
     AsNewKey { owner: Owner, number: u64, digest: Digest },
-    /// Sign `digest`, the update of `owner`'s admin key to `key` (new words this device made) under
-    /// `number`, with the current key and with `key`.
+    /// The device made new words, whose key is `key`: record it.
+    NewWords { key: Key },
+    /// Sign `digest`, the update of `owner`'s admin key to `key` (the new words this device made
+    /// and recorded last) under `number`, with the current key and with `key`.
     Move { owner: Owner, number: u64, digest: Digest, key: Key },
     /// The chain holds `key` under `number`: the move to it is done.
     Finish { number: u64, key: Key },
@@ -124,8 +135,10 @@ pub enum Refusal {
     Moving,
     /// Finish or Abandon of a move that isn't the pending one, or with none pending.
     NotMoving,
-    /// A move to this key, or to a key a move named before.
+    /// New words or a move whose key the device held, or moved to, before.
     KeyUsed,
+    /// A move to a key that isn't the new words' the device recorded last.
+    NotFresh,
 }
 
 /// What to do with a request.
@@ -136,8 +149,6 @@ pub enum Decision {
     Write(Record),
     /// Sign the request's digest: with the current key, and for a move with the new key too.
     Sign,
-    /// Switch to the move's new key: its log starts with [`switched`].
-    Switch(Move),
     /// Nothing to do.
     Done,
 }
@@ -157,14 +168,18 @@ pub enum Damage {
     MoveTwice,
     /// Abandon with no move pending.
     NothingToAbandon,
-    /// A move to the device's key, or to a key a move named before.
+    /// New words or a move whose key the device held, or moved to, before.
     KeyTwice,
+    /// A move to a key that isn't the new words' recorded last.
+    NotFresh,
+    /// A switch with no move pending.
+    NothingToSwitch,
 }
 
 impl State {
     /// A device just set up (or recovered) with `key`, whose own owner is `owner`: nothing signed.
     pub fn new(key: Key, owner: Owner) -> State {
-        State { key, owner, adopted: None, ops: Vec::new(), moving: None, moved: Vec::new() }
+        State { key, owner, adopted: None, ops: Vec::new(), moving: None, moved: Vec::new(), fresh: None }
     }
 }
 
@@ -190,6 +205,14 @@ pub fn named(keys: &[Key], key: &Key) -> bool {
         i += 1;
     }
     false
+}
+
+/// Whether `key` is the key of the new words recorded last.
+fn is_fresh(fresh: Option<Key>, key: &Key) -> bool {
+    match fresh {
+        Some(k) => k == *key,
+        None => false,
+    }
 }
 
 /// One digest per number: sign it again, record it first, or refuse it.
@@ -240,6 +263,24 @@ pub fn decide(s: &State, ask: &Ask) -> Decision {
                 }
             }
         }
+        Ask::NewWords { key } => {
+            if s.moving.is_some() {
+                return Decision::Refuse(Refusal::Moving);
+            }
+            if key == s.key || named(&s.moved, &key) {
+                return Decision::Refuse(Refusal::KeyUsed);
+            }
+            match s.fresh {
+                Some(k) => {
+                    if k == key {
+                        Decision::Done
+                    } else {
+                        Decision::Write(Record::Pending { key })
+                    }
+                }
+                None => Decision::Write(Record::Pending { key }),
+            }
+        }
         Ask::Move { owner, number, digest, key } => match s.moving {
             Some(m) => {
                 if owner == s.owner && number == m.number && digest == m.digest && key == m.key {
@@ -251,6 +292,9 @@ pub fn decide(s: &State, ask: &Ask) -> Decision {
             None => {
                 if owner != s.owner {
                     return Decision::Refuse(Refusal::OtherOwner);
+                }
+                if !is_fresh(s.fresh, &key) {
+                    return Decision::Refuse(Refusal::NotFresh);
                 }
                 if key == s.key || named(&s.moved, &key) {
                     return Decision::Refuse(Refusal::KeyUsed);
@@ -264,7 +308,7 @@ pub fn decide(s: &State, ask: &Ask) -> Decision {
         Ask::Finish { number, key } => match s.moving {
             Some(m) => {
                 if number == m.number && key == m.key {
-                    Decision::Switch(m)
+                    Decision::Write(Record::Switch)
                 } else {
                     Decision::Refuse(Refusal::NotMoving)
                 }
@@ -318,9 +362,22 @@ pub fn read(s: &mut State, r: &Record) -> Result<(), Damage> {
             s.adopted = Some(number);
             Ok(())
         }
+        Record::Pending { key } => {
+            if s.moving.is_some() {
+                return Err(Damage::WhileMoving);
+            }
+            if key == s.key || named(&s.moved, &key) {
+                return Err(Damage::KeyTwice);
+            }
+            s.fresh = Some(key);
+            Ok(())
+        }
         Record::Move { number, digest, key } => {
             if s.moving.is_some() {
                 return Err(Damage::MoveTwice);
+            }
+            if !is_fresh(s.fresh, &key) {
+                return Err(Damage::NotFresh);
             }
             if key == s.key || named(&s.moved, &key) {
                 return Err(Damage::KeyTwice);
@@ -338,17 +395,24 @@ pub fn read(s: &mut State, r: &Record) -> Result<(), Damage> {
                 return Err(Damage::NothingToAbandon);
             }
             s.moving = None;
+            s.fresh = None;
             Ok(())
         }
+        Record::Switch => match s.moving {
+            Some(m) => {
+                // the new key's log: the update by which it became the owner's admin key
+                s.moved.push(s.key);
+                s.key = m.key;
+                s.adopted = Some(m.number);
+                s.ops = Vec::new();
+                s.ops.push((m.number, m.digest));
+                s.moving = None;
+                s.fresh = None;
+                Ok(())
+            }
+            None => Err(Damage::NothingToSwitch),
+        },
     }
-}
-
-/// The first records of the new key's log after a move of `owner`'s admin key to it: the
-/// adoption of `owner` by the move's update, and the update's number and digest. Read into a
-/// device just set up with the new key ([`State::new`]), they give `owner`, the update's number,
-/// one operation, and no move.
-pub fn switched(owner: Owner, m: &Move) -> [Record; 2] {
-    [Record::Adopt { owner, number: m.number }, Record::Op { number: m.number, digest: m.digest }]
 }
 
 #[cfg(test)]
@@ -422,40 +486,51 @@ mod tests {
         let mut s = State::new(KEY, MINE);
         run(&mut s, op(MINE, 1, 1));
         let mv = Ask::Move { owner: MINE, number: 2, digest: [6; 32], key: NEW };
-        let m = Move { number: 2, digest: [6; 32], key: NEW };
+        // no move before the new words are recorded
+        assert_eq!(run(&mut s, mv).0, Decision::Refuse(Refusal::NotFresh));
+        assert_eq!(run(&mut s, Ask::NewWords { key: KEY }).0, Decision::Refuse(Refusal::KeyUsed));
+        assert_eq!(run(&mut s, Ask::NewWords { key: NEW }), (Decision::Done, vec![Record::Pending { key: NEW }]));
+        assert_eq!(run(&mut s, Ask::NewWords { key: NEW }), (Decision::Done, vec![]), "the same words again");
         assert_eq!(run(&mut s, mv), (Decision::Sign, vec![Record::Move { number: 2, digest: [6; 32], key: NEW }]));
         assert_eq!(run(&mut s, mv), (Decision::Sign, vec![]), "the same move again");
         assert_eq!(run(&mut s, op(MINE, 3, 1)).0, Decision::Refuse(Refusal::Moving));
+        assert_eq!(run(&mut s, Ask::NewWords { key: [3; 32] }).0, Decision::Refuse(Refusal::Moving));
         assert_eq!(run(&mut s, Ask::Finish { number: 2, key: KEY }).0, Decision::Refuse(Refusal::NotMoving));
-        assert_eq!(run(&mut s, Ask::Finish { number: 2, key: NEW }).0, Decision::Switch(m));
-        // the new key's generation
-        let mut t = State::new(NEW, [9; 20]);
-        for r in switched(s.owner, &m) {
-            read(&mut t, &r).unwrap();
-        }
-        assert_eq!(t, State { key: NEW, owner: MINE, adopted: Some(2), ops: vec![(2, [6; 32])], moving: None, moved: vec![] });
-        assert_eq!(run(&mut t, Ask::Finish { number: 2, key: NEW }).0, Decision::Done);
-        assert_eq!(run(&mut t, op(MINE, 3, 1)).0, Decision::Sign);
-        assert_eq!(run(&mut t, mv).0, Decision::Refuse(Refusal::KeyUsed), "a move to its own key");
+        assert_eq!(run(&mut s, Ask::Finish { number: 2, key: NEW }), (Decision::Done, vec![Record::Switch]));
+        // the new key's log: the update only, as if it had adopted the owner by it
+        let t = State { key: NEW, owner: MINE, adopted: Some(2), ops: vec![(2, [6; 32])], moving: None, moved: vec![NEW, KEY], fresh: None };
+        assert_eq!(s, t);
+        assert_eq!(run(&mut s, Ask::Finish { number: 2, key: NEW }), (Decision::Done, vec![]), "finished already");
+        assert_eq!(run(&mut s, op(MINE, 3, 1)).0, Decision::Sign);
+        // no key comes back
+        assert_eq!(run(&mut s, Ask::NewWords { key: KEY }).0, Decision::Refuse(Refusal::KeyUsed));
+        assert_eq!(run(&mut s, Ask::NewWords { key: NEW }).0, Decision::Refuse(Refusal::KeyUsed));
+        run(&mut s, Ask::NewWords { key: [3; 32] });
         let mv3 = Ask::Move { owner: MINE, number: 2, digest: [6; 32], key: [3; 32] };
-        assert_eq!(run(&mut t, mv3).0, Decision::Refuse(Refusal::NumberUsed));
+        assert_eq!(run(&mut s, mv3).0, Decision::Refuse(Refusal::NumberUsed));
     }
 
     #[test]
     fn a_move_abandoned() {
         let mut s = State::new(KEY, MINE);
         let mv = Ask::Move { owner: MINE, number: 2, digest: [6; 32], key: NEW };
+        run(&mut s, Ask::NewWords { key: NEW });
         run(&mut s, mv);
         assert_eq!(run(&mut s, Ask::Abandon { number: 3 }).0, Decision::Refuse(Refusal::NotMoving));
         assert_eq!(run(&mut s, Ask::Abandon { number: 2 }), (Decision::Done, vec![Record::Abandon]));
-        assert_eq!(s.moving, None);
+        assert_eq!((s.moving, s.fresh), (None, None));
         assert_eq!(run(&mut s, op(MINE, 2, 1)).0, Decision::Refuse(Refusal::NumberUsed), "the number stays used");
         assert_eq!(run(&mut s, op(MINE, 3, 1)).0, Decision::Sign);
         // a key is moved to once
         let again = Ask::Move { owner: MINE, number: 4, digest: [7; 32], key: NEW };
-        assert_eq!(run(&mut s, again).0, Decision::Refuse(Refusal::KeyUsed));
-        let to_itself = Ask::Move { owner: MINE, number: 4, digest: [7; 32], key: KEY };
-        assert_eq!(run(&mut s, to_itself).0, Decision::Refuse(Refusal::KeyUsed));
+        assert_eq!(run(&mut s, again).0, Decision::Refuse(Refusal::NotFresh));
+        assert_eq!(run(&mut s, Ask::NewWords { key: NEW }).0, Decision::Refuse(Refusal::KeyUsed));
+        // newer words replace words not moved to
+        run(&mut s, Ask::NewWords { key: [4; 32] });
+        run(&mut s, Ask::NewWords { key: [5; 32] });
+        assert_eq!(s.fresh, Some([5; 32]));
+        let to_four = Ask::Move { owner: MINE, number: 4, digest: [7; 32], key: [4; 32] };
+        assert_eq!(run(&mut s, to_four).0, Decision::Refuse(Refusal::NotFresh));
     }
 
     #[test]
@@ -469,17 +544,22 @@ mod tests {
         };
         let a = |n| Record::Op { number: n, digest: [n as u8; 32] };
         let adopt = Record::Adopt { owner: OTHER, number: 4 };
+        let new = Record::Pending { key: NEW };
         let mv = Record::Move { number: 2, digest: [6; 32], key: NEW };
         assert_eq!(rd(&[a(1), a(1)]), Err(Damage::NumberTwice));
         assert_eq!(rd(&[a(1), adopt]), Err(Damage::AdoptedLate));
         assert_eq!(rd(&[adopt, adopt]), Err(Damage::AdoptedTwice));
-        assert_eq!(rd(&[mv, a(3)]), Err(Damage::WhileMoving));
-        assert_eq!(rd(&[mv, mv]), Err(Damage::MoveTwice));
-        assert_eq!(rd(&[a(2), mv]), Err(Damage::NumberTwice));
+        assert_eq!(rd(&[mv]), Err(Damage::NotFresh));
+        assert_eq!(rd(&[new, mv, a(3)]), Err(Damage::WhileMoving));
+        assert_eq!(rd(&[new, mv, new]), Err(Damage::WhileMoving));
+        assert_eq!(rd(&[new, mv, mv]), Err(Damage::MoveTwice));
+        assert_eq!(rd(&[a(2), new, mv]), Err(Damage::NumberTwice));
         assert_eq!(rd(&[Record::Abandon]), Err(Damage::NothingToAbandon));
-        let mv2 = Record::Move { number: 5, digest: [6; 32], key: NEW };
-        assert_eq!(rd(&[mv, Record::Abandon, mv2]), Err(Damage::KeyTwice));
-        assert_eq!(rd(&[Record::Move { number: 5, digest: [6; 32], key: KEY }]), Err(Damage::KeyTwice));
-        assert!(rd(&[adopt, a(4), mv, Record::Abandon, a(3)]).is_ok());
+        assert_eq!(rd(&[Record::Switch]), Err(Damage::NothingToSwitch));
+        assert_eq!(rd(&[new, mv, Record::Abandon, new]), Err(Damage::KeyTwice));
+        assert_eq!(rd(&[Record::Pending { key: KEY }]), Err(Damage::KeyTwice));
+        assert_eq!(rd(&[new, mv, Record::Switch, Record::Pending { key: KEY }]), Err(Damage::KeyTwice));
+        assert!(rd(&[adopt, a(4), new, mv, Record::Abandon, a(3)]).is_ok());
+        assert!(rd(&[new, mv, Record::Switch, a(3), Record::Pending { key: [3; 32] }]).is_ok());
     }
 }

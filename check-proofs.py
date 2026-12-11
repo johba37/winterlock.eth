@@ -3,7 +3,9 @@
 
   proofs    Each Lean project under formal/ builds, and each main theorem in its test/axioms.lean depends on Lean's
             standard axioms only (propext, Classical.choice, Quot.sound): no sorryAx, nothing else. The owner's
-            shared vectors are evaluated against the proof's definitions (formal/owner-evm/test/vectors.lean).
+            shared vectors are evaluated against the proof's definitions (formal/owner-evm/test/vectors.lean). A
+            translation of Rust code (formal/device) was made from the sources as they are: their SHA-256 is the one
+            its extract.sh recorded.
   bytes     For each bytecode proof: its hex file has the SHA-256 that its scripts/lift.sh pins, its certificate
             (the bytes Lean checks) holds exactly those bytes, and the contract's source compiles to them with the
             repository's settings (contracts/foundry.toml).
@@ -56,6 +58,8 @@ PROJECTS = [
     ("joint", []),
     ("device", []),
 ]
+# Projects whose Lean code is translated from Rust: the file where their extract.sh records the sources' SHA-256.
+TRANSLATED = {"device": "Device/SOURCES.sha256"}
 # Projects that share the first one's packages folder: each pins the same revisions of the first one's packages, and
 # may pin more (formal/device: Aeneas's library), which then go in the same folder.
 SHARED = ["wots-evm", "lsf-evm", "owner-evm", "joint", "device"]
@@ -160,6 +164,19 @@ def share_packages():
             os.symlink(os.path.join("..", "..", SHARED[0], ".lake", "packages"), here)
 
 
+def translated(project, recorded):
+    """The sources a translation was made from are the sources as they are."""
+    changed = []
+    with open(recorded) as f:
+        for line in f:
+            want, path = line.split()
+            with open(os.path.join(ROOT, path), "rb") as src:
+                if hashlib.sha256(src.read()).hexdigest() != want:
+                    changed.append(path)
+    report(not changed, f"proof {project}: translated sources",
+           f"changed since the translation: {', '.join(changed)} (run its extract.sh)" if changed else "unchanged")
+
+
 def check_proofs():
     env = dict(os.environ)
     env.setdefault("LEAN_NUM_THREADS", "1")
@@ -186,6 +203,8 @@ def check_proofs():
                 report(False, f"proof {project}: axioms", "test/axioms.lean failed")
             else:
                 axioms(project, out, "test/axioms.lean")
+        if project in TRANSLATED:
+            translated(project, os.path.join(cwd, TRANSLATED[project]))
         for file in extra:
             code, out = run(["lake", "env", "lean", file], cwd, f"{project}-{os.path.basename(file)}.log", env)
             report(code == 0, f"proof {project}: {file}", out.strip().splitlines()[-1] if code == 0 and out.strip() else "")
