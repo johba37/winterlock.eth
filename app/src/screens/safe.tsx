@@ -7,7 +7,7 @@ import { type Address, encodeFunctionData, getAddress, toHex } from 'viem'
 import { chooseSafe } from '../lib/current'
 import { short } from '../lib/chain'
 import { useApp } from '../app'
-import { type AdminSafeView, type Quoted, type Sent, adminConfirm, createSolo, adminProposeTx, adminReject, adminRelay, adminSafeView, adminSendTx, handInDirect, mostPaid, paysRelayer, quoteTransfer, relayed } from '../lib/admin-flows'
+import { type AdminSafeView, type Quoted, type Sent, adminConfirm, createSolo, adminProposeTx, adminRelay, adminSafeView, adminSendTx, handInDirect, mostPaid, paysRelayer, quoteTransfer, relayed } from '../lib/admin-flows'
 import { type ChainOffer, type RelayedView, chainOffer, relayerTerms, relayerUrl } from '../lib/relayer'
 import { ctxFor, fmtEth, safeCallFails } from '../lib/chain'
 import { chainById } from '../lib/chains'
@@ -19,6 +19,8 @@ import { type Decoded, ERC20_ABI, MAX_UINT256, decode, formatUnits, fromService,
 import type { ServiceTx } from '../lib/service'
 import { Addr, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { OwnerChangeChecks } from './owners'
+import { KeysLine, KeysNotice, NonceChoice, ReplaceAction, leftAt, useNonceKeys } from './replace-cancel'
+import { type QuotedAt, cancelAt, proposeAt, quoteTransferAt, sendAt } from '../lib/replace'
 import { OwnerAddress } from './setup'
 
 export function useTokens(chain: number) {
@@ -498,9 +500,10 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   }
   async function doReject() {
     const n = Number(t!.nonce)
-    const r = await act.run((step) => adminReject(app.env, admin, props.chain, props.safe, n, step))
+    const r = await act.run((step) => cancelAt(app.env, admin, props.chain, props.safe, n, leftAt(keys)!, step))
     setRejecting(false)
     if (r) setRejected(r)
+    setK(k + 1)
   }
   async function doRelay() {
     const v = await act.run((step, signal) => adminRelay(app.env, props.chain, props.safe, props.hash, step, signal))
@@ -515,6 +518,8 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   }
   const t = rec && !rec.dataDropped ? fromService(rec) : null
   const decoding = t ? decode(t, props.safe) : null
+  // this browser's one-time keys left at the nonce (lib/replace.ts)
+  const keys = useNonceKeys(props.chain, props.safe, t && !rec?.isExecuted ? Number(t.nonce) : null, k)
   const mineValid = col?.sigs.some((s) => s.owner.toLowerCase() === admin.owner.toLowerCase())
   const ready = col && t && col.sigs.length >= col.threshold && Number(t.nonce) === col.nonce
   // through the relayer: a transaction that pays it, not handed in yet (or refused before)
@@ -640,6 +645,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                   {done.text} {done.tx && <Explorer base={c.explorer} tx={done.tx} />}
                 </p>
               )}
+              {col && Number(t.nonce) >= col.nonce && <KeysLine keys={keys} nonce={Number(t.nonce)} />}
               {act.busy ? (
                 <Progress step={act.step} started={act.started} />
               ) : (
@@ -665,11 +671,12 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                       Nonce {String(t.nonce)} is used up: another transaction at it was executed, so this one can’t execute any more.
                     </p>
                   )}
-                  {!rejecting && !rejected && decoding.decoded.kind !== 'cancel' && col && Number(t.nonce) >= col.nonce && (
+                  {!rejecting && !rejected && decoding.decoded.kind !== 'cancel' && col && Number(t.nonce) >= col.nonce && !!leftAt(keys) && (
                     <button type="button" class="secondary" data-testid="reject" onClick={() => setRejecting(true)}>
                       Reject…
                     </button>
                   )}
+                  {!rejecting && !rejected && col && Number(t.nonce) >= col.nonce && <ReplaceAction chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} keys={keys} />}
                 </div>
               )}
               {rejecting && !act.busy && (
@@ -679,6 +686,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                     already, this confirms it. Whichever transaction at this nonce is executed first uses the nonce up, and the other can’t execute any more. Signing the cancel uses one of the
                     nonce’s two one-time keys.
                   </p>
+                  {leftAt(keys) !== null && <KeysNotice nonce={Number(t.nonce)} left={leftAt(keys)!} />}
                   <div class="actions row">
                     <button type="button" data-testid="reject-sign" onClick={doReject}>
                       Sign the cancel
@@ -712,10 +720,12 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   )
 }
 
-export function Send(props: { chain: number; safe: Address }) {
+export function Send(props: { chain: number; safe: Address; nonce?: number }) {
   const app = useApp()
   const admin = app.adminDevice!
-  const [quoted, setQuoted] = useState<Quoted | null>(null)
+  // a quote at a nonce the member chose (lib/replace.ts) carries this browser's keys left there
+  const [quoted, setQuoted] = useState<(Quoted & Partial<QuotedAt>) | null>(null)
+  const [chosen, setChosen] = useState<number | null>(props.nonce ?? null)
   const [asset, setAsset] = useState<'eth' | 'usdc' | 'token'>('eth')
   const [token, setToken] = useState('')
   const [offer, setOffer] = useState<ChainOffer | null>(null)
@@ -796,7 +806,7 @@ export function Send(props: { chain: number; safe: Address }) {
       // the relayer has created it
       const v = await adminSafeView(app.env, admin, props.chain, props.safe)
       setAv(v)
-      setQuoted(!v.toCreate ? await quoteTransfer(app.env, props.chain, props.safe, r) : null)
+      setQuoted(!v.toCreate ? await (chosen === null ? quoteTransfer(app.env, props.chain, props.safe, r) : quoteTransferAt(app.env, admin, props.chain, props.safe, r, chosen)) : null)
       setReview(r)
     } catch (err) {
       act.setError(short(err))
@@ -818,7 +828,8 @@ export function Send(props: { chain: number; safe: Address }) {
   }
 
   async function signAndSend() {
-    const r = await act.run((step, signal) => adminSendTx(app.env, admin, props.chain, props.safe, quoted!.tx, step, signal))
+    const q = quoted!
+    const r = await act.run((step, signal) => (q.left !== undefined ? sendAt(app.env, admin, props.chain, props.safe, q as QuotedAt, step, signal) : adminSendTx(app.env, admin, props.chain, props.safe, q.tx, step, signal)))
     if (r) setSent(r)
   }
 
@@ -828,7 +839,8 @@ export function Send(props: { chain: number; safe: Address }) {
   }
 
   async function sign() {
-    const r = await act.run((step) => adminProposeTx(app.env, admin, props.chain, props.safe, quoted!.tx, step))
+    const q = quoted!
+    const r = await act.run((step) => (q.left !== undefined ? proposeAt(app.env, admin, props.chain, props.safe, q as QuotedAt, step) : adminProposeTx(app.env, admin, props.chain, props.safe, q.tx, step)))
     if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.note ?? 'The other owners confirm it in Safe’s app or this app.'}${r.refund ? ` ${r.refund}` : ''}`, hash: r.hash })
   }
 
@@ -868,6 +880,7 @@ export function Send(props: { chain: number; safe: Address }) {
             Amount{asset === 'eth' ? ' in ETH' : info ? ` in ${info.symbol}` : ''}
             <input data-testid="amount-input" inputMode="decimal" autocomplete="off" value={amount} onInput={(e) => setAmount((e.target as HTMLInputElement).value)} placeholder="0.01" />
           </label>
+          <NonceChoice chain={props.chain} safe={props.safe} value={chosen} onChange={setChosen} />
           <ErrorLine error={act.error} />
           <button type="submit" data-testid="review">
             Review
@@ -889,6 +902,7 @@ export function Send(props: { chain: number; safe: Address }) {
               <code>{String(quoted.tx.nonce)}</code>.
             </p>
           )}
+          {quoted?.left !== undefined && <KeysNotice nonce={Number(quoted.tx.nonce)} left={quoted.left} />}
           {av?.toCreate && !quoted && (
             <p data-testid="create-first">
               Your Winterlock Wallet isn’t on {chainById(props.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transfer
