@@ -19,6 +19,7 @@ import { type Decoded, ERC20_ABI, decode, formatUnits, fromService, parseSignatu
 import type { ServiceTx } from '../lib/service'
 import { Addr, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { ApprovalLine } from './approvals'
+import { BalanceChanges } from './balance-changes'
 import { SafeSettingsCheck, TakeoverCheck } from './guards'
 import { OwnerChangeChecks } from './owners'
 import { KeysLine, KeysNotice, NonceChoice, ReplaceAction, leftAt, useNonceKeys } from './replace-cancel'
@@ -546,6 +547,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               </ul>
             )}
             {!rec.isExecuted && <TakeoverCheck chain={props.chain} safe={props.safe} tx={t} onRefused={setRefused} />}
+            {!rec.isExecuted && <BalanceChanges chain={props.chain} safe={props.safe} tx={t} />}
             {t.gasPrice > 0n && (
               <p class="small" data-testid="tx-refund">
                 {relayable ? 'The Safe pays the relayer' : <>The Safe repays <code>{t.refundReceiver}</code></>} at most{' '}
@@ -896,6 +898,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
             </p>
           )}
           {quoted?.left !== undefined && <KeysNotice nonce={Number(quoted.tx.nonce)} left={quoted.left} />}
+          {quoted && <BalanceChanges chain={props.chain} safe={props.safe} tx={quoted.tx} />}
           {av?.toCreate && !quoted && (
             <p data-testid="create-first">
               Your Winterlock Wallet isn’t on {chainById(props.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transfer

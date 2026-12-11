@@ -21,6 +21,7 @@ import { refuseTakeover } from '../lib/takeover'
 import { isSoloSafe, soloSafe } from '../lib/solo'
 import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
 import { ApprovalEdit, PermitView } from './approvals'
+import { BalanceChanges } from './balance-changes'
 import { MessageButtons, MessageNotes } from './message-guards'
 import { Describe, useTokens } from './safe'
 import { AddToBatch, CallsAsk } from './batch'
@@ -353,6 +354,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           <code>{String(quoted.tx.nonce)}</code>.
         </p>
       )}
+      {quoted && <BalanceChanges chain={site.chain} safe={site.safe} tx={quoted.tx} />}
       {av?.toCreate && !quoted && (
         <p data-testid="create-first">
           Your Winterlock Wallet isn’t on {chainById(site.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transaction, which pays that

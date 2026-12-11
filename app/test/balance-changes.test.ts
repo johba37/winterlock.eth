@@ -1,0 +1,481 @@
+// Estimated balance changes (lib/balance-changes.ts): the moves read from a run's events and call
+// frames, the large-outflow share, the run's call and storage override, and the order of methods
+// against a stand-in RPC: eth_simulateV1, then debug_traceCall, then eth_call's check only, and the
+// runs that don't happen (a used nonce, a Safe that keeps its slots elsewhere, the Safe refusing
+// the stand-in signature).
+
+import {
+  type Address,
+  type Hex,
+  type PublicClient,
+  createPublicClient,
+  custom,
+  decodeFunctionData,
+  encodeAbiParameters,
+  encodeErrorResult,
+  encodeFunctionResult,
+  getAddress,
+  pad,
+  parseAbi,
+  toEventSelector,
+  toHex,
+  zeroAddress,
+} from 'viem'
+import { describe, expect, it } from 'vitest'
+import {
+  ETH_LOG_EIP7708,
+  ETH_LOG_SIMULATE,
+  type Frame,
+  LARGE_OUTFLOW_PERCENT,
+  type Log,
+  NONCE_SLOT,
+  THRESHOLD_SLOT,
+  estimate,
+  ethLogAddress,
+  ethOfFrames,
+  logsOfFrames,
+  movesOf,
+  netOutflows,
+  outflowShare,
+  revertText,
+  runCall,
+  runOverride,
+  simulate,
+  transfersOf,
+  txKey,
+} from '../src/lib/balance-changes'
+import type { Ctx } from '../src/lib/chain'
+import { chainById } from '../src/lib/chains'
+import { ERC20_ABI, SAFE_ABI, batchTx, safeTx } from '../src/lib/safe'
+
+const SAFE = getAddress('0x68521c87Cb9B4F5F59316568a0A8b6B14fF46c0B')
+const OWNER = getAddress('0x84B09d93781EB6400d705278be0eaD9b0B937BB3')
+const OTHER_OWNER = getAddress('0x71Cbe81f65D5A2c5439aD55e6c053182cc3fdFCa')
+const BOB = getAddress('0x00000000000000000000000000000000000000b0')
+const TOKEN = getAddress('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238')
+const NFT = getAddress('0x00000000000000000000000000000000000007a1')
+const MULTI = getAddress('0x0000000000000000000000000000000000001155')
+
+const TRANSFER = toEventSelector('Transfer(address,address,uint256)')
+const SINGLE = toEventSelector('TransferSingle(address,address,address,uint256,uint256)')
+const BATCH = toEventSelector('TransferBatch(address,address,address,uint256[],uint256[])')
+const FAILURE = toEventSelector('ExecutionFailure(bytes32,uint256)')
+const topic = (a: string) => pad(a as Hex, { size: 32 })
+const word = (v: bigint) => pad(toHex(v), { size: 32 })
+
+const erc20 = (token: Address, from: Address, to: Address, amount: bigint): Log => ({ address: token, topics: [TRANSFER, topic(from), topic(to)], data: word(amount) })
+const eth = (at: string, from: Address, to: Address, amount: bigint): Log => ({ address: at, topics: [TRANSFER, topic(from), topic(to)], data: word(amount) })
+const erc721 = (token: Address, from: Address, to: Address, id: bigint): Log => ({ address: token, topics: [TRANSFER, topic(from), topic(to), word(id)], data: '0x' })
+const single = (token: Address, from: Address, to: Address, id: bigint, value: bigint): Log => ({
+  address: token,
+  topics: [SINGLE, topic(OWNER), topic(from), topic(to)],
+  data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [id, value]),
+})
+const batch = (token: Address, from: Address, to: Address, ids: bigint[], values: bigint[]): Log => ({
+  address: token,
+  topics: [BATCH, topic(OWNER), topic(from), topic(to)],
+  data: encodeAbiParameters([{ type: 'uint256[]' }, { type: 'uint256[]' }], [ids, values]),
+})
+
+describe('reading what moved', () => {
+  it('reads ERC-20, ERC-721 and ERC-1155 transfers, and ETH only at the address given', () => {
+    const logs = [
+      erc20(TOKEN, SAFE, BOB, 5n),
+      erc721(NFT, BOB, SAFE, 42n),
+      single(MULTI, SAFE, BOB, 7n, 3n),
+      batch(MULTI, BOB, SAFE, [1n, 2n], [10n, 20n]),
+      eth(ETH_LOG_SIMULATE, SAFE, BOB, 100n),
+      eth(ETH_LOG_EIP7708, SAFE, BOB, 100n),
+    ]
+    const t = transfersOf(logs, ETH_LOG_EIP7708)
+    expect(t.map((x) => [x.asset.kind, x.amount])).toEqual([
+      ['erc20', 5n],
+      ['erc721', 1n],
+      ['erc1155', 3n],
+      ['erc1155', 10n],
+      ['erc1155', 20n],
+      ['eth', 100n],
+    ])
+    expect(t[1].asset).toEqual({ kind: 'erc721', token: NFT, id: 42n })
+    expect(t[4].asset).toEqual({ kind: 'erc1155', token: MULTI, id: 2n })
+    // no ETH logs counted without the address; the 0xEeee… ones when that is the one
+    expect(transfersOf(logs, null).filter((x) => x.asset.kind === 'eth')).toHaveLength(0)
+    expect(transfersOf([eth(ETH_LOG_SIMULATE, SAFE, BOB, 7n)], ETH_LOG_SIMULATE)).toEqual([{ asset: { kind: 'eth' }, from: SAFE.toLowerCase(), to: BOB.toLowerCase(), amount: 7n }])
+  })
+
+  it('skips events of those names in other layouts', () => {
+    const logs: Log[] = [
+      { address: TOKEN, topics: [TRANSFER, topic(SAFE), topic(BOB)], data: '0x01' },
+      { address: TOKEN, topics: [TRANSFER], data: encodeAbiParameters([{ type: 'address' }, { type: 'address' }, { type: 'uint256' }], [SAFE, BOB, 1n]) },
+      { address: MULTI, topics: [SINGLE, topic(OWNER), topic(SAFE), topic(BOB)], data: word(1n) },
+      { address: MULTI, topics: [BATCH, topic(OWNER), topic(SAFE), topic(BOB)], data: encodeAbiParameters([{ type: 'uint256[]' }, { type: 'uint256[]' }], [[1n, 2n], [1n]]) },
+      { address: MULTI, topics: [BATCH, topic(OWNER), topic(SAFE), topic(BOB)], data: '0x1234' },
+      { address: 'not an address', topics: [TRANSFER, topic(SAFE), topic(BOB)], data: word(1n) },
+    ]
+    expect(transfersOf(logs, null)).toEqual([])
+  })
+
+  it('takes the chain’s own EIP-7708 logs for ETH when it has them, else eth_simulateV1’s', () => {
+    expect(ethLogAddress([eth(ETH_LOG_SIMULATE, SAFE, BOB, 1n), eth(ETH_LOG_EIP7708, SAFE, BOB, 1n)])).toBe(ETH_LOG_EIP7708)
+    expect(ethLogAddress([eth(ETH_LOG_SIMULATE, SAFE, BOB, 1n)])).toBe(ETH_LOG_SIMULATE)
+    expect(ethLogAddress([erc20(TOKEN, SAFE, BOB, 1n)])).toBeNull()
+  })
+
+  it('sums out and in per asset, ETH first, and leaves out other accounts, the Safe to itself and nothing', () => {
+    const t = transfersOf(
+      [
+        erc20(TOKEN, SAFE, BOB, 5n),
+        erc20(TOKEN, BOB, SAFE, 2n),
+        erc20(TOKEN, SAFE, BOB, 1n),
+        erc20(TOKEN, BOB, OWNER, 99n),
+        erc20(TOKEN, SAFE, SAFE, 50n),
+        erc20(NFT, SAFE, BOB, 0n),
+        eth(ETH_LOG_SIMULATE, SAFE, BOB, 9n),
+      ],
+      ETH_LOG_SIMULATE,
+    )
+    expect(movesOf(SAFE, t)).toEqual([
+      { asset: { kind: 'eth' }, out: 9n, in: 0n },
+      { asset: { kind: 'erc20', token: TOKEN }, out: 6n, in: 2n },
+    ])
+  })
+
+  it('reads callTracer’s frames: logs and ETH of the frames that didn’t fail, no ETH for delegatecalls', () => {
+    const top: Frame = {
+      type: 'CALL',
+      from: OWNER,
+      to: SAFE,
+      value: '0x0',
+      logs: [erc20(TOKEN, SAFE, BOB, 1n)],
+      calls: [
+        { type: 'DELEGATECALL', from: SAFE, to: MULTI, value: '0x5' },
+        { type: 'CALL', from: SAFE, to: BOB, value: '0x7', logs: [erc20(TOKEN, SAFE, BOB, 2n)] },
+        { type: 'CALL', from: SAFE, to: BOB, value: '0x9', error: 'execution reverted', logs: [erc20(TOKEN, SAFE, BOB, 3n)], calls: [{ type: 'CALL', from: BOB, to: SAFE, value: '0x1' }] },
+        { type: 'STATICCALL', from: SAFE, to: TOKEN },
+        { type: 'CALLCODE', from: SAFE, to: BOB, value: '0x3' },
+        { type: 'SELFDESTRUCT', from: BOB, to: SAFE, value: '0x4' },
+        { type: 'CREATE2', from: SAFE, to: NFT, value: '0x6' },
+      ],
+    }
+    expect(logsOfFrames(top).map((l) => BigInt(l.data))).toEqual([1n, 2n])
+    expect(ethOfFrames(top).map((x) => [x.from, x.to, x.amount])).toEqual([
+      [SAFE.toLowerCase(), BOB.toLowerCase(), 7n],
+      [BOB.toLowerCase(), SAFE.toLowerCase(), 4n],
+      [SAFE.toLowerCase(), NFT.toLowerCase(), 6n],
+    ])
+    expect(ethOfFrames({ ...top, error: 'execution reverted' })).toEqual([])
+  })
+})
+
+describe('the large outflow', () => {
+  it('is out less in per holding; an ERC-721 collection is one holding', () => {
+    const net = netOutflows([
+      { asset: { kind: 'eth' }, out: 10n, in: 4n },
+      { asset: { kind: 'erc20', token: TOKEN }, out: 1n, in: 5n },
+      { asset: { kind: 'erc721', token: NFT, id: 1n }, out: 1n, in: 0n },
+      { asset: { kind: 'erc721', token: NFT, id: 2n }, out: 1n, in: 0n },
+      { asset: { kind: 'erc1155', token: MULTI, id: 3n }, out: 2n, in: 0n },
+    ])
+    expect([...net].map(([k, v]) => [k, v.amount])).toEqual([
+      ['eth', 6n],
+      [`erc721:${NFT.toLowerCase()}`, 2n],
+      [`erc1155:${MULTI.toLowerCase()}:3`, 2n],
+    ])
+  })
+
+  it(`is large from ${LARGE_OUTFLOW_PERCENT}% of what the Safe held, all of it at most, and unknown without the balance`, () => {
+    expect(LARGE_OUTFLOW_PERCENT).toBe(50n)
+    expect(outflowShare(50n, 100n)).toEqual({ percent: 50, large: true })
+    expect(outflowShare(49n, 100n)).toEqual({ percent: 49, large: false })
+    expect(outflowShare(1n, 3n)).toEqual({ percent: 33, large: false })
+    expect(outflowShare(2n, 3n)).toEqual({ percent: 66, large: true })
+    expect(outflowShare(150n, 100n)).toEqual({ percent: 100, large: true })
+    expect(outflowShare(1n, 0n)).toEqual({ percent: 100, large: true })
+    expect(outflowShare(1n, null)).toBeNull()
+  })
+})
+
+describe('the run’s call', () => {
+  it('is execTransaction without the refund, from the owner, with its approved-hash signature', () => {
+    const tx = safeTx({ to: BOB, value: 5n, data: '0xabcd', nonce: 9n, safeTxGas: 70_000n, baseGas: 1n, gasPrice: 2n, gasToken: TOKEN, refundReceiver: OTHER_OWNER })
+    const c = runCall(SAFE, tx, OWNER)
+    expect(c.from).toBe(OWNER)
+    expect(c.to).toBe(SAFE)
+    const d = decodeFunctionData({ abi: SAFE_ABI, data: c.data })
+    expect(d.functionName).toBe('execTransaction')
+    expect(d.args).toEqual([BOB, 5n, '0xabcd', 0, 70_000n, 0n, 0n, zeroAddress, zeroAddress, `${topic(OWNER)}${'0'.repeat(64)}01`.toLowerCase()])
+  })
+
+  it('overrides the threshold to 1 and the nonce to the SafeTx’s', () => {
+    expect(runOverride(12n)).toEqual({ [word(THRESHOLD_SLOT)]: word(1n), [word(NONCE_SLOT)]: word(12n) })
+    expect(THRESHOLD_SLOT).toBe(4n)
+    expect(NONCE_SLOT).toBe(5n)
+  })
+
+  it('reads Error(string) from revert data only', () => {
+    expect(revertText(encodeErrorResult({ abi: parseAbi(['error Error(string)']), errorName: 'Error', args: ['GS013'] }))).toBe('GS013')
+    expect(revertText('0x12345678')).toBeUndefined()
+    expect(revertText(undefined)).toBeUndefined()
+  })
+
+  it('has one key per quote', () => {
+    const t = safeTx({ to: BOB, value: 1n, nonce: 3n })
+    expect(txKey(1, SAFE, t)).toBe(txKey(1, SAFE, { ...t }))
+    expect(txKey(1, SAFE, t)).not.toBe(txKey(1, SAFE, { ...t, gasPrice: 1n }))
+    expect(txKey(1, SAFE, t)).not.toBe(txKey(1, SAFE, { ...t, nonce: 4n }))
+  })
+})
+
+// --- a stand-in RPC ---
+
+const SAFE_READS = parseAbi([
+  'function nonce() view returns (uint256)',
+  'function getThreshold() view returns (uint256)',
+  'function getOwners() view returns (address[])',
+  'function VERSION() view returns (string)',
+])
+const BALANCE_1155 = parseAbi(['function balanceOf(address owner, uint256 id) view returns (uint256)'])
+
+const rpcError = (code: number, message: string, data?: Hex) => Object.assign(new Error(message), { code, data })
+const methodMissing = (m: string) => rpcError(-32601, `the method ${m} does not exist/is not available`)
+const reverts = (reason: string) => encodeErrorResult({ abi: parseAbi(['error Error(string)']), errorName: 'Error', args: [reason] })
+
+interface Chain {
+  nonce: bigint
+  threshold: bigint
+  owners: Address[]
+  slots?: { threshold?: bigint; nonce?: bigint }
+  eth: bigint
+  tokens: Record<string, { symbol?: string; decimals?: number; balance?: bigint }>
+  simulate?: (params: any) => any
+  trace?: (params: any) => any
+  call?: (params: any) => any
+}
+
+/** A stand-in RPC for one Safe: its reads, its tokens, and the three methods as `c` answers them. */
+function stand(c: Chain): { ctx: Ctx; asked: { method: string; params: any }[] } {
+  const asked: { method: string; params: any }[] = []
+  const request = async ({ method, params }: { method: string; params?: any }) => {
+    asked.push({ method, params })
+    switch (method) {
+      case 'eth_chainId':
+        return toHex(11155111)
+      case 'eth_getCode':
+        return '0x6080'
+      case 'eth_getBalance':
+        return toHex(c.eth)
+      case 'eth_getStorageAt': {
+        const slot = BigInt(params[1])
+        if (slot === THRESHOLD_SLOT) return word(c.slots?.threshold ?? c.threshold)
+        if (slot === NONCE_SLOT) return word(c.slots?.nonce ?? c.nonce)
+        return word(0n)
+      }
+      case 'eth_simulateV1':
+        if (!c.simulate) throw methodMissing(method)
+        return c.simulate(params)
+      case 'debug_traceCall':
+        if (!c.trace) throw methodMissing(method)
+        return c.trace(params)
+      case 'eth_call': {
+        const { to, data } = params[0] as { to: Address; data: Hex }
+        if (to.toLowerCase() === SAFE.toLowerCase()) {
+          if (data.startsWith('0x6a761202')) {
+            if (!c.call) throw rpcError(-32602, 'invalid argument 2: state override not supported')
+            return c.call(params)
+          }
+          const d = decodeFunctionData({ abi: SAFE_READS, data })
+          const v = { nonce: c.nonce, getThreshold: c.threshold, getOwners: c.owners, VERSION: '1.4.1' }[d.functionName]
+          return encodeFunctionResult({ abi: SAFE_READS, functionName: d.functionName, result: v as never })
+        }
+        const t = c.tokens[to.toLowerCase()]
+        if (!t) throw rpcError(3, 'execution reverted', '0x')
+        if (data.startsWith('0x00fdd58e')) {
+          if (t.balance === undefined) throw rpcError(3, 'execution reverted', '0x')
+          return encodeFunctionResult({ abi: BALANCE_1155, functionName: 'balanceOf', result: t.balance })
+        }
+        const d = decodeFunctionData({ abi: ERC20_ABI, data })
+        const v = { symbol: t.symbol, decimals: t.decimals, balanceOf: t.balance }[d.functionName as 'symbol']
+        if (v === undefined) throw rpcError(3, 'execution reverted', '0x')
+        return encodeFunctionResult({ abi: ERC20_ABI, functionName: d.functionName as 'symbol', result: v as never })
+      }
+    }
+    throw methodMissing(method)
+  }
+  const client = createPublicClient({ transport: custom({ request }, { retryCount: 0 }) }) as PublicClient
+  return { ctx: { chain: chainById(11155111), rpcUrl: 'https://rpc.example/key-in-path', client }, asked }
+}
+
+const base = (over: Partial<Chain> = {}): Chain => ({
+  nonce: 4n,
+  threshold: 2n,
+  owners: [OWNER, OTHER_OWNER],
+  eth: 1_000n,
+  tokens: { [TOKEN.toLowerCase()]: { symbol: 'USDC', decimals: 6, balance: 10_000n } },
+  ...over,
+})
+const TX = safeTx({ to: TOKEN, data: '0xa9059cbb', nonce: 6n, safeTxGas: 50_000n, gasPrice: 3n, refundReceiver: OTHER_OWNER })
+const ok = (logs: Log[], returnData: Hex = word(1n)) => [{ calls: [{ status: '0x1', returnData, logs }] }]
+
+describe('simulate, against a stand-in RPC', () => {
+  it('runs eth_simulateV1 first, with the override, from the first owner, and reads the moves', async () => {
+    const s = stand(
+      base({
+        simulate: () => ok([erc20(TOKEN, SAFE, BOB, 6_000n), eth(ETH_LOG_EIP7708, SAFE, BOB, 300n), eth(ETH_LOG_SIMULATE, SAFE, BOB, 300n), erc20(TOKEN, BOB, OWNER, 1n)]),
+      }),
+    )
+    const e = await estimate(s.ctx, SAFE, TX)
+    expect(e.simulation).toEqual({
+      kind: 'ran',
+      method: 'eth_simulateV1',
+      success: true,
+      moves: [
+        { asset: { kind: 'eth' }, out: 300n, in: 0n },
+        { asset: { kind: 'erc20', token: TOKEN }, out: 6_000n, in: 0n },
+      ],
+    })
+    expect(e.host).toBe('rpc.example')
+    expect(e.tokens).toEqual({ [TOKEN.toLowerCase()]: { symbol: 'USDC', decimals: 6 } })
+    expect(e.outflows.map((o) => [o.key, o.amount, o.share])).toEqual([
+      ['eth', 300n, { percent: 30, large: false }],
+      [`erc20:${TOKEN.toLowerCase()}`, 6_000n, { percent: 60, large: true }],
+    ])
+    const sim = s.asked.find((a) => a.method === 'eth_simulateV1')!.params
+    expect(sim[1]).toBe('latest')
+    expect(sim[0].traceTransfers).toBe(true)
+    expect(sim[0].validation).toBe(false)
+    const block = sim[0].blockStateCalls[0]
+    expect(block.stateOverrides).toEqual({ [SAFE]: { stateDiff: runOverride(6n) } })
+    expect(block.calls).toEqual([runCall(SAFE, TX, OWNER)])
+    expect(s.asked.some((a) => a.method === 'debug_traceCall')).toBe(false)
+  })
+
+  it('says the Safe’s call fails: a revert (GS013 is that), a false return, or ExecutionFailure', async () => {
+    const gs013 = stand(base({ simulate: () => [{ calls: [{ status: '0x0', returnData: reverts('GS013'), logs: [], error: { message: 'execution reverted', data: reverts('GS013') } }] }] }))
+    expect((await simulate(gs013.ctx, SAFE, TX))).toEqual({ kind: 'ran', method: 'eth_simulateV1', success: false, moves: [] })
+    const guard = stand(base({ simulate: () => [{ calls: [{ status: '0x0', returnData: reverts('not on the list'), logs: [] }] }] }))
+    expect(await simulate(guard.ctx, SAFE, TX)).toEqual({ kind: 'ran', method: 'eth_simulateV1', success: false, reason: 'not on the list', moves: [] })
+    const falsy = stand(base({ simulate: () => ok([erc20(TOKEN, SAFE, BOB, 1n)], word(0n)) }))
+    expect(await simulate(falsy.ctx, SAFE, TX)).toEqual({ kind: 'ran', method: 'eth_simulateV1', success: false, moves: [] })
+    const failure = stand(base({ simulate: () => ok([{ address: SAFE, topics: [FAILURE], data: '0x' }]) }))
+    expect((await simulate(failure.ctx, SAFE, TX)) as any).toMatchObject({ kind: 'ran', success: false })
+    // nothing is listed and no share is read for a call that fails
+    const e = await estimate(falsy.ctx, SAFE, TX)
+    expect(e.outflows).toEqual([])
+    expect(falsy.asked.some((a) => a.method === 'eth_getBalance')).toBe(false)
+  })
+
+  it('doesn’t count a run the Safe refused for its stand-in signature as the call failing', async () => {
+    const s = stand(base({ simulate: () => [{ calls: [{ status: '0x0', returnData: reverts('GS026'), logs: [] }] }] }))
+    expect(await simulate(s.ctx, SAFE, TX)).toEqual({ kind: 'not-run', reason: 'the Safe refused the run’s stand-in signature (GS026)' })
+  })
+
+  it('goes on to debug_traceCall without eth_simulateV1, and reads ETH from the frames', async () => {
+    const top: Frame = {
+      type: 'CALL',
+      from: OWNER,
+      to: SAFE,
+      output: word(1n),
+      calls: [{ type: 'CALL', from: SAFE, to: TOKEN, value: '0x0', logs: [erc20(TOKEN, SAFE, BOB, 7n)] }, { type: 'CALL', from: SAFE, to: BOB, value: toHex(500n) }],
+    }
+    const s = stand(base({ trace: () => top }))
+    const r = await simulate(s.ctx, SAFE, TX)
+    expect(r).toEqual({
+      kind: 'ran',
+      method: 'debug_traceCall',
+      success: true,
+      moves: [
+        { asset: { kind: 'eth' }, out: 500n, in: 0n },
+        { asset: { kind: 'erc20', token: TOKEN }, out: 7n, in: 0n },
+      ],
+    })
+    const p = s.asked.find((a) => a.method === 'debug_traceCall')!.params
+    expect(p[0]).toEqual(runCall(SAFE, TX, OWNER))
+    expect(p[2]).toEqual({ tracer: 'callTracer', tracerConfig: { withLog: true }, stateOverrides: { [SAFE]: { stateDiff: runOverride(6n) } } })
+    // a chain with EIP-7708 logs ETH itself: the frames' values aren't counted again
+    const seven = stand(base({ trace: () => ({ ...top, logs: [eth(ETH_LOG_EIP7708, SAFE, BOB, 500n)] }) }))
+    expect(((await simulate(seven.ctx, SAFE, TX)) as any).moves[0]).toEqual({ asset: { kind: 'eth' }, out: 500n, in: 0n })
+    // the top frame failing is the call failing
+    const failed = stand(base({ trace: () => ({ ...top, error: 'execution reverted', revertReason: 'GS013' }) }))
+    expect(await simulate(failed.ctx, SAFE, TX)).toEqual({ kind: 'ran', method: 'debug_traceCall', success: false, moves: [] })
+  })
+
+  it('without either, only checks with eth_call whether the call fails, and says what each answered', async () => {
+    const fine = stand(base({ call: () => word(1n) }))
+    const r = await simulate(fine.ctx, SAFE, TX)
+    expect(r).toMatchObject({ kind: 'checked', success: true })
+    expect((r as any).tried).toHaveLength(2)
+    expect((r as any).tried[0]).toMatch(/^eth_simulateV1: /)
+    const call = fine.asked.find((a) => a.method === 'eth_call' && a.params[0].data.startsWith('0x6a761202'))!.params
+    expect(call[0].from.toLowerCase()).toBe(OWNER.toLowerCase())
+    expect(call[2]).toEqual({ [SAFE]: { stateDiff: runOverride(6n) } })
+    const falsy = stand(base({ call: () => word(0n) }))
+    expect(await simulate(falsy.ctx, SAFE, TX)).toMatchObject({ kind: 'checked', success: false })
+    const reverted = stand(
+      base({
+        call: () => {
+          throw rpcError(3, 'execution reverted: GS013', reverts('GS013'))
+        },
+      }),
+    )
+    expect(await simulate(reverted.ctx, SAFE, TX)).toMatchObject({ kind: 'checked', success: false, reason: undefined })
+    const refused = stand(
+      base({
+        call: () => {
+          throw rpcError(3, 'execution reverted: GS025', reverts('GS025'))
+        },
+      }),
+    )
+    expect(await simulate(refused.ctx, SAFE, TX)).toMatchObject({ kind: 'not-run', reason: 'the Safe refused the run’s stand-in signature (GS025)' })
+    // no state override either: nothing ran
+    const none = stand(base())
+    const n = await simulate(none.ctx, SAFE, TX)
+    expect(n).toMatchObject({ kind: 'not-run', reason: 'the RPC answers none of eth_simulateV1, debug_traceCall and eth_call with a state override' })
+    expect((n as any).tried).toHaveLength(3)
+    // the RPC's URL path, which may hold a key, isn't in what it says
+    expect(JSON.stringify(n)).not.toContain('key-in-path')
+  })
+
+  it('doesn’t run a used nonce, a Safe with its slots elsewhere, or a Safe without owners', async () => {
+    const used = stand(base({ simulate: () => ok([]) }))
+    expect(await simulate(used.ctx, SAFE, { ...TX, nonce: 3n })).toEqual({ kind: 'used', nonce: 3n })
+    expect(used.asked.some((a) => a.method === 'eth_simulateV1')).toBe(false)
+    const moved = stand(base({ simulate: () => ok([]), slots: { threshold: 0n } }))
+    expect(await simulate(moved.ctx, SAFE, TX)).toEqual({ kind: 'not-run', reason: 'this Safe doesn’t keep its threshold and nonce where Safe’s contracts do' })
+    expect(moved.asked.some((a) => a.method === 'eth_simulateV1')).toBe(false)
+    const nonceElsewhere = stand(base({ simulate: () => ok([]), slots: { nonce: 0n } }))
+    expect((await simulate(nonceElsewhere.ctx, SAFE, TX)).kind).toBe('not-run')
+    const empty = stand(base({ simulate: () => ok([]), owners: [] }))
+    expect((await simulate(empty.ctx, SAFE, TX)).kind).toBe('not-run')
+  })
+
+  it('runs a batch as it is: the delegatecall to MultiSendCallOnly in the call', async () => {
+    const s = stand(base({ simulate: () => ok([]) }))
+    const b = batchTx([{ to: BOB, value: 1n, data: '0x' }], 6n)
+    expect(await simulate(s.ctx, SAFE, b)).toEqual({ kind: 'ran', method: 'eth_simulateV1', success: true, moves: [] })
+    const d = decodeFunctionData({ abi: SAFE_ABI, data: s.asked.find((a) => a.method === 'eth_simulateV1')!.params[0].blockStateCalls[0].calls[0].data })
+    expect(d.args.slice(0, 4)).toEqual([b.to, 0n, b.data, 1])
+  })
+
+  it('reads each net outflow’s share where the token answers: ERC-721 by the collection, ERC-1155 by its id', async () => {
+    const s = stand(
+      base({
+        eth: 0n,
+        tokens: {
+          [TOKEN.toLowerCase()]: { symbol: 'USDC', decimals: 6 },
+          [NFT.toLowerCase()]: { symbol: 'NFT', balance: 4n },
+          [MULTI.toLowerCase()]: { balance: 10n },
+        },
+        simulate: () =>
+          ok([erc20(TOKEN, SAFE, BOB, 1n), erc721(NFT, SAFE, BOB, 1n), erc721(NFT, SAFE, BOB, 2n), single(MULTI, SAFE, BOB, 9n, 4n), eth(ETH_LOG_SIMULATE, BOB, SAFE, 5n)]),
+      }),
+    )
+    const e = await estimate(s.ctx, SAFE, TX)
+    expect(e.tokens[NFT.toLowerCase()]).toEqual({ symbol: 'NFT', decimals: undefined })
+    expect(e.tokens[MULTI.toLowerCase()]).toEqual({ symbol: undefined, decimals: undefined })
+    expect(e.outflows.map((o) => [o.key, o.amount, o.share])).toEqual([
+      [`erc20:${TOKEN.toLowerCase()}`, 1n, null],
+      [`erc721:${NFT.toLowerCase()}`, 2n, { percent: 50, large: true }],
+      [`erc1155:${MULTI.toLowerCase()}:9`, 4n, { percent: 40, large: false }],
+    ])
+  })
+})

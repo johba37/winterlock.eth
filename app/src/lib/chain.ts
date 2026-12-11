@@ -25,8 +25,9 @@ export async function rpcUrlFor(db: IDBDatabase, chainId: number): Promise<strin
 
 const contexts = new Map<string, Ctx>()
 
-/** The reads whose block a client pins, and where their block parameter sits. */
-const BLOCK_PARAM: { [method: string]: number } = { eth_call: 1, eth_getCode: 1, eth_getStorageAt: 2, eth_getBalance: 1, eth_getTransactionCount: 1 }
+/** The reads whose block a client pins, and where their block parameter sits (the two runs of a
+ * transaction before signing too: lib/balance-changes.ts). */
+const BLOCK_PARAM: { [method: string]: number } = { eth_call: 1, eth_getCode: 1, eth_getStorageAt: 2, eth_getBalance: 1, eth_getTransactionCount: 1, eth_simulateV1: 1, debug_traceCall: 1 }
 
 /** A node's answer when it hasn't a block yet (geth, Erigon, Nethermind, Reth). */
 const UNKNOWN_BLOCK = /header not found|block not found|unknown block|could not be found|no such block/i

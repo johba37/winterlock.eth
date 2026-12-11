@@ -1,0 +1,418 @@
+// Estimated balance changes of a SafeTx before anyone signs it: the transaction run on the chain's
+// current state at the chain's configured RPC (ctxFor: the member's own, or the default), and the
+// ETH and tokens that move in and out of the Safe, read from that run. Nothing goes to any other
+// service. An estimate only: the chain can change before the transaction executes.
+//
+// How the run works:
+// - It runs the Safe's own execTransaction with the SafeTx's call (to, value, data, operation and
+//   safeTxGas as signed), so a batch's delegatecall to MultiSendCallOnly runs as the Safe, as it will
+//   when executed. No signature exists yet, so the run overrides two of the Safe's storage values
+//   for itself only: its threshold (slot 4) to 1 and its nonce (slot 5) to the SafeTx's. It sends
+//   the call from the Safe's first owner with an approved-hash signature (v = 1), which the Safe takes
+//   from that owner as the sender without a hash. Both slots are checked first against getThreshold()
+//   and nonce(); a Safe that keeps them elsewhere isn't run. The refund fields (baseGas, gasPrice,
+//   gasToken, refundReceiver) are zero in the run: the gas refund isn't in the list.
+// - Safe's own simulateAndRevert (SimulateTxAccessor) runs the call without any override, but it
+//   always reverts, and a reverted run's events are gone: eth_simulateV1 returns none for it, and
+//   geth's callTracer drops the logs of failed frames. It says whether the call fails, not what moves.
+// - The moves come from the run's ERC-20 and ERC-721 Transfer events and ERC-1155 TransferSingle and
+//   TransferBatch events that name the Safe as sender or recipient, and from its ETH transfers:
+//   eth_simulateV1's transfer logs (traceTransfers, at 0xEeee…EEeE), or a chain's own EIP-7708 logs
+//   (at 0xff…fe) where it has them, or debug_traceCall's call frames. A token that changes balances
+//   without such an event (WETH's deposit, say) isn't listed.
+// - Methods, in this order: eth_simulateV1; debug_traceCall with geth's callTracer and its logs;
+//   then eth_call with the same override, which only says whether the Safe's call fails.
+//
+// The default RPCs in chains.ts, probed read-only on 2026-12-11:
+// - Sepolia, ethereum-sepolia-rpc.publicnode.com: eth_simulateV1 answers (ETH transfers logged at
+//   0xff…fe), eth_call takes the override; debug_traceCall doesn't exist there.
+// - Arbitrum One, arb1.arbitrum.io/rpc: eth_simulateV1 answers (ETH transfers at 0xEeee…EEeE);
+//   debug_traceCall doesn't exist there.
+
+import { type Address, decodeAbiParameters, getAddress, hexToBigInt, isAddress, pad, parseAbi, size, toEventSelector, toHex, zeroAddress } from 'viem'
+import { type Ctx, safeState, short } from './chain'
+import type { Hex } from './db'
+import { ERC20_ABI, type SafeTx, execCalldata } from './safe'
+
+/** Safe's storage slots (Safe v1.3.0 to v1.5.0): OwnerManager's threshold, and Safe's nonce. */
+export const THRESHOLD_SLOT = 4n
+export const NONCE_SLOT = 5n
+
+/** A net outflow of at least this share of what the Safe holds of that token before the run is
+ * shown in red. Without prices there is no total to weigh it against: each token on its own. */
+export const LARGE_OUTFLOW_PERCENT = 50n
+
+/** Where eth_simulateV1's traceTransfers logs ETH transfers, and where EIP-7708 has the chain do it. */
+export const ETH_LOG_SIMULATE = '0xeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
+export const ETH_LOG_EIP7708 = '0xfffffffffffffffffffffffffffffffffffffffe'
+
+const TRANSFER = toEventSelector('Transfer(address,address,uint256)')
+const TRANSFER_SINGLE = toEventSelector('TransferSingle(address,address,address,uint256,uint256)')
+const TRANSFER_BATCH = toEventSelector('TransferBatch(address,address,address,uint256[],uint256[])')
+const EXECUTION_FAILURE = toEventSelector('ExecutionFailure(bytes32,uint256)')
+
+const NFT_ABI = parseAbi(['function balanceOf(address owner, uint256 id) view returns (uint256)'])
+
+export type Asset = { kind: 'eth' } | { kind: 'erc20'; token: Address } | { kind: 'erc721'; token: Address; id: bigint } | { kind: 'erc1155'; token: Address; id: bigint }
+
+/** What of one asset leaves the Safe and enters it in the run, each summed. */
+export interface Move {
+  asset: Asset
+  out: bigint
+  in: bigint
+}
+
+export interface Log {
+  address: string
+  topics: string[]
+  data: string
+}
+
+/** A frame of geth's callTracer. */
+export interface Frame {
+  type?: string
+  from?: string
+  to?: string
+  value?: string
+  error?: string
+  revertReason?: string
+  output?: string
+  logs?: Log[]
+  calls?: Frame[]
+}
+
+export interface Transfer {
+  asset: Asset
+  from: string
+  to: string
+  amount: bigint
+}
+
+export type Method = 'eth_simulateV1' | 'debug_traceCall'
+
+export type Simulation =
+  /** the run: whether the Safe's call succeeds in it, and what moved */
+  | { kind: 'ran'; method: Method; success: boolean; reason?: string; moves: Move[] }
+  /** neither method answered: only whether the Safe's call fails, from eth_call */
+  | { kind: 'checked'; success: boolean; reason?: string; tried: string[] }
+  /** nothing ran: why, and what each method answered */
+  | { kind: 'not-run'; reason: string; tried?: string[] }
+  /** a nonce the Safe has used: nothing to run */
+  | { kind: 'used'; nonce: bigint }
+
+// --- reading what moved ---
+
+const lower = (a: string) => a.toLowerCase()
+const topicAddress = (t: string): string => `0x${t.slice(-40)}`.toLowerCase()
+
+/** The transfers in the logs: tokens by their events, and ETH by the logs of `ethAt` only. */
+export function transfersOf(logs: Log[], ethAt: string | null): Transfer[] {
+  const out: Transfer[] = []
+  for (const l of logs) {
+    const t = l.topics.map(lower)
+    const data = (l.data || '0x') as Hex
+    const n = size(data)
+    if (!isAddress(l.address, { strict: false })) continue
+    const at = lower(l.address)
+    try {
+      if (t[0] === TRANSFER && (at === ETH_LOG_SIMULATE || at === ETH_LOG_EIP7708)) {
+        if (at === ethAt && t.length === 3 && n === 32) out.push({ asset: { kind: 'eth' }, from: topicAddress(t[1]), to: topicAddress(t[2]), amount: hexToBigInt(data) })
+      } else if (t[0] === TRANSFER && t.length === 3 && n === 32) {
+        out.push({ asset: { kind: 'erc20', token: getAddress(at) }, from: topicAddress(t[1]), to: topicAddress(t[2]), amount: hexToBigInt(data) })
+      } else if (t[0] === TRANSFER && t.length === 4 && n === 0) {
+        out.push({ asset: { kind: 'erc721', token: getAddress(at), id: hexToBigInt(t[3] as Hex) }, from: topicAddress(t[1]), to: topicAddress(t[2]), amount: 1n })
+      } else if (t[0] === TRANSFER_SINGLE && t.length === 4 && n === 64) {
+        const [id, value] = decodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], data)
+        out.push({ asset: { kind: 'erc1155', token: getAddress(at), id }, from: topicAddress(t[2]), to: topicAddress(t[3]), amount: value })
+      } else if (t[0] === TRANSFER_BATCH && t.length === 4) {
+        const [ids, values] = decodeAbiParameters([{ type: 'uint256[]' }, { type: 'uint256[]' }], data)
+        if (ids.length !== values.length) continue
+        ids.forEach((id, i) => out.push({ asset: { kind: 'erc1155', token: getAddress(at), id }, from: topicAddress(t[2]), to: topicAddress(t[3]), amount: values[i] }))
+      }
+    } catch {
+      /* an event of that name in another layout: not read */
+    }
+  }
+  return out
+}
+
+/** Where the run's ETH transfers are logged: the chain's own EIP-7708 logs if it has any, else
+ * eth_simulateV1's. Null when neither appears: then no ETH moved, or (debug_traceCall) the frames
+ * say what did. */
+export function ethLogAddress(logs: Log[]): string | null {
+  const isEth = (at: string) => logs.some((l) => lower(l.address) === at && lower(l.topics[0] ?? '') === TRANSFER)
+  return isEth(ETH_LOG_EIP7708) ? ETH_LOG_EIP7708 : isEth(ETH_LOG_SIMULATE) ? ETH_LOG_SIMULATE : null
+}
+
+/** callTracer's frames that didn't fail, with every one above them: a failed frame's effects are undone. */
+function liveFrames(top: Frame): Frame[] {
+  const out: Frame[] = []
+  const walk = (f: Frame) => {
+    if (f.error) return
+    out.push(f)
+    for (const c of f.calls ?? []) walk(c)
+  }
+  walk(top)
+  return out
+}
+
+/** The logs of the frames that didn't fail, in the order the tracer lists them. */
+export function logsOfFrames(top: Frame): Log[] {
+  return liveFrames(top).flatMap((f) => f.logs ?? [])
+}
+
+/** ETH moved by the frames that didn't fail: a call's or a creation's value, or a self-destruct's
+ * balance. A delegatecall or a callcode moves none. */
+export function ethOfFrames(top: Frame): Transfer[] {
+  const out: Transfer[] = []
+  for (const f of liveFrames(top)) {
+    const type = (f.type ?? '').toUpperCase()
+    if (!['CALL', 'CREATE', 'CREATE2', 'SELFDESTRUCT'].includes(type) || !f.value || !f.from || !f.to) continue
+    const amount = BigInt(f.value)
+    if (amount > 0n) out.push({ asset: { kind: 'eth' }, from: lower(f.from), to: lower(f.to), amount })
+  }
+  return out
+}
+
+export function assetKey(a: Asset): string {
+  return a.kind === 'eth' ? 'eth' : a.kind === 'erc20' ? `erc20:${lower(a.token)}` : `${a.kind}:${lower(a.token)}:${a.id}`
+}
+
+/** What left the Safe and what entered it, per asset: ETH first, then in the order they first move.
+ * A transfer from the Safe to itself, and one of nothing, isn't a move. */
+export function movesOf(safe: Address, transfers: Transfer[]): Move[] {
+  const s = lower(safe)
+  const byKey = new Map<string, Move>()
+  for (const t of transfers) {
+    const from = t.from === s
+    const to = t.to === s
+    if (from === to || t.amount === 0n) continue
+    const k = assetKey(t.asset)
+    const m = byKey.get(k) ?? { asset: t.asset, out: 0n, in: 0n }
+    if (from) m.out += t.amount
+    else m.in += t.amount
+    byKey.set(k, m)
+  }
+  const all = [...byKey.values()]
+  return [...all.filter((m) => m.asset.kind === 'eth'), ...all.filter((m) => m.asset.kind !== 'eth')]
+}
+
+// --- the warning ---
+
+/** What a balance is held as: ETH, an ERC-20 token, an ERC-721 collection (balanceOf counts its
+ * tokens), or one ERC-1155 token. */
+export function holdingKey(a: Asset): string {
+  return a.kind === 'erc721' ? `erc721:${lower(a.token)}` : assetKey(a)
+}
+
+/** What leaves the Safe on balance, per holding: out less in, where that is more than zero. */
+export function netOutflows(moves: Move[]): Map<string, { asset: Asset; amount: bigint }> {
+  const out = new Map<string, { asset: Asset; amount: bigint }>()
+  for (const m of moves) {
+    const k = holdingKey(m.asset)
+    const have = out.get(k) ?? { asset: m.asset, amount: 0n }
+    out.set(k, { asset: have.asset, amount: have.amount + m.out - m.in })
+  }
+  for (const [k, v] of out) if (v.amount <= 0n) out.delete(k)
+  return out
+}
+
+/** The share, in percent and at most 100, that `amount` is of what the Safe held: large from
+ * LARGE_OUTFLOW_PERCENT. Unknown without the balance. */
+export function outflowShare(amount: bigint, balance: bigint | null): { percent: number; large: boolean } | null {
+  if (balance === null) return null
+  if (amount >= balance) return { percent: 100, large: true }
+  return { percent: Number((amount * 100n) / balance), large: amount * 100n >= balance * LARGE_OUTFLOW_PERCENT }
+}
+
+// --- running it ---
+
+const word = (v: bigint): Hex => pad(toHex(v), { size: 32 })
+
+/** The run's call: execTransaction of the SafeTx without its refund, from `owner`, with that
+ * owner's approved-hash signature (r = the owner, s = 0, v = 1). */
+export function runCall(safe: Address, tx: SafeTx, owner: Address): { from: Address; to: Address; data: Hex } {
+  const signature = `0x${pad(owner, { size: 32 }).slice(2)}${'0'.repeat(64)}01` as Hex
+  const run: SafeTx = { ...tx, baseGas: 0n, gasPrice: 0n, gasToken: zeroAddress, refundReceiver: zeroAddress }
+  return { from: getAddress(owner), to: getAddress(safe), data: execCalldata(run, signature) }
+}
+
+/** The run's storage override of the Safe: threshold 1, nonce the SafeTx's. */
+export function runOverride(nonce: bigint): Record<Hex, Hex> {
+  return { [word(THRESHOLD_SLOT)]: word(1n), [word(NONCE_SLOT)]: word(nonce) }
+}
+
+/** Error(string)'s text in revert data, if that is what it holds. */
+export function revertText(data: unknown): string | undefined {
+  if (typeof data !== 'string' || !data.toLowerCase().startsWith('0x08c379a0')) return undefined
+  try {
+    const [text] = decodeAbiParameters([{ type: 'string' }], `0x${data.slice(10)}` as Hex)
+    return text.slice(0, 200)
+  } catch {
+    return undefined
+  }
+}
+
+/** Safe's own refusals of the run's stand-in signature or its threshold: the run didn't get to the
+ * call. GS013 is the call failing; anything else (a guard's, say) refuses the transaction as such. */
+const SETUP_REFUSED = /^GS0(0[0-9]|2[0-9])$/
+
+/** execTransaction's bool: false when the Safe's call failed under a safeTxGas. */
+function returnedTrue(data: unknown): boolean {
+  return typeof data === 'string' && size(data as Hex) === 32 && hexToBigInt(data as Hex) === 1n
+}
+
+/** The run as a result: a revert of Safe's own setup is no run. */
+function ran(method: Method, safe: Address, ok: boolean, output: unknown, reason: string | undefined, logs: Log[], frameEth: Transfer[]): Simulation {
+  if (!ok) {
+    if (reason && SETUP_REFUSED.test(reason)) return { kind: 'not-run', reason: `the Safe refused the run’s stand-in signature (${reason})` }
+    // GS013 is the Safe saying that its call failed, which is all the run says then
+    return { kind: 'ran', method, success: false, reason: reason === 'GS013' ? undefined : reason, moves: [] }
+  }
+  const failed = !returnedTrue(output) || logs.some((l) => lower(l.address) === lower(safe) && lower(l.topics[0] ?? '') === EXECUTION_FAILURE)
+  if (failed) return { kind: 'ran', method, success: false, moves: [] }
+  const ethAt = ethLogAddress(logs)
+  const transfers = [...transfersOf(logs, ethAt), ...(ethAt ? [] : frameEth)]
+  return { kind: 'ran', method, success: true, moves: movesOf(safe, transfers) }
+}
+
+async function viaSimulate(ctx: Ctx, safe: Address, call: { from: Address; to: Address; data: Hex }, stateDiff: Record<Hex, Hex>): Promise<Simulation> {
+  const blocks = (await ctx.client.request({
+    method: 'eth_simulateV1',
+    params: [{ blockStateCalls: [{ stateOverrides: { [safe]: { stateDiff } }, calls: [call] }], traceTransfers: true, validation: false }, 'latest'],
+  } as never)) as { calls?: { status?: string; returnData?: string; logs?: Log[]; error?: { message?: string; data?: string } }[] }[]
+  const r = blocks?.[0]?.calls?.[0]
+  if (!r || typeof r.status !== 'string') throw new Error('its answer has no result for the call')
+  const ok = BigInt(r.status) === 1n
+  return ran('eth_simulateV1', safe, ok, r.returnData, ok ? undefined : (revertText(r.error?.data ?? r.returnData) ?? r.error?.message), r.logs ?? [], [])
+}
+
+async function viaTrace(ctx: Ctx, safe: Address, call: { from: Address; to: Address; data: Hex }, stateDiff: Record<Hex, Hex>): Promise<Simulation> {
+  const top = (await ctx.client.request({
+    method: 'debug_traceCall',
+    params: [call, 'latest', { tracer: 'callTracer', tracerConfig: { withLog: true }, stateOverrides: { [safe]: { stateDiff } } }],
+  } as never)) as Frame
+  if (!top || typeof top !== 'object' || (!top.type && !top.to)) throw new Error('its answer isn’t a call frame')
+  const ok = !top.error
+  return ran('debug_traceCall', safe, ok, top.output, ok ? undefined : (top.revertReason ?? revertText(top.output) ?? top.error), logsOfFrames(top), ethOfFrames(top))
+}
+
+/** Revert data anywhere in an error's chain of causes (viem's errors wrap the node's). */
+function revertDataOf(e: unknown): string | undefined {
+  for (let x: any = e, i = 0; x && i < 10; x = x.cause, i++) {
+    if (typeof x.data === 'string' && x.data.startsWith('0x')) return x.data
+    if (typeof x.data?.data === 'string') return x.data.data
+  }
+  return undefined
+}
+
+/** Only whether the Safe's call fails: execTransaction under the same override, through eth_call. */
+async function viaCall(ctx: Ctx, safe: Address, call: { from: Address; to: Address; data: Hex }, stateDiff: Record<Hex, Hex>, tried: string[]): Promise<Simulation> {
+  try {
+    const r = await ctx.client.call({
+      account: call.from,
+      to: call.to,
+      data: call.data,
+      stateOverride: [{ address: safe, stateDiff: Object.entries(stateDiff).map(([slot, value]) => ({ slot: slot as Hex, value })) }],
+    })
+    return { kind: 'checked', success: returnedTrue(r.data), tried }
+  } catch (e) {
+    const data = revertDataOf(e)
+    const reverted = data !== undefined || /revert/i.test(short(e))
+    if (!reverted) return { kind: 'not-run', reason: 'the RPC answers none of eth_simulateV1, debug_traceCall and eth_call with a state override', tried: [...tried, `eth_call: ${short(e)}`] }
+    const text = revertText(data)
+    if (text && SETUP_REFUSED.test(text)) return { kind: 'not-run', reason: `the Safe refused the run’s stand-in signature (${text})`, tried }
+    return { kind: 'checked', success: false, reason: text === 'GS013' ? undefined : (text ?? short(e)), tried }
+  }
+}
+
+/**
+ * The SafeTx run on the chain's current state, as the head of this file describes: what moves in and
+ * out of `safe`, or why it couldn't say. Never throws for the run itself; a Safe it can't read throws.
+ */
+export async function simulate(ctx: Ctx, safe: Address, tx: SafeTx): Promise<Simulation> {
+  const st = await safeState(ctx, safe)
+  if (tx.nonce < BigInt(st.nonce)) return { kind: 'used', nonce: tx.nonce }
+  if (!st.owners.length) return { kind: 'not-run', reason: 'the Safe has no owners to run it as' }
+  const [threshold, nonce] = await Promise.all([ctx.client.getStorageAt({ address: safe, slot: word(THRESHOLD_SLOT) }), ctx.client.getStorageAt({ address: safe, slot: word(NONCE_SLOT) })])
+  if (BigInt(threshold ?? '0x0') !== BigInt(st.threshold) || BigInt(nonce ?? '0x0') !== BigInt(st.nonce))
+    return { kind: 'not-run', reason: 'this Safe doesn’t keep its threshold and nonce where Safe’s contracts do' }
+  const call = runCall(safe, tx, st.owners[0])
+  const stateDiff = runOverride(tx.nonce)
+  const tried: string[] = []
+  for (const [method, run] of [
+    ['eth_simulateV1', viaSimulate],
+    ['debug_traceCall', viaTrace],
+  ] as const) {
+    try {
+      return await run(ctx, safe, call, stateDiff)
+    } catch (e) {
+      tried.push(`${method}: ${short(e)}`)
+    }
+  }
+  return viaCall(ctx, safe, call, stateDiff, tried)
+}
+
+// --- what the screens show ---
+
+export interface TokenInfo {
+  symbol?: string
+  decimals?: number
+}
+
+/** A token's symbol and decimals, each if it answers them (an NFT has no decimals). */
+export async function tokenLabel(ctx: Ctx, token: Address): Promise<TokenInfo> {
+  const [symbol, decimals] = await Promise.all([
+    ctx.client.readContract({ address: token, abi: ERC20_ABI, functionName: 'symbol' }).catch(() => undefined),
+    ctx.client.readContract({ address: token, abi: ERC20_ABI, functionName: 'decimals' }).catch(() => undefined),
+  ])
+  const printable = typeof symbol === 'string' && /^[\x20-\x7e]{1,16}$/.test(symbol) ? symbol : undefined
+  return { symbol: printable, decimals: decimals === undefined ? undefined : Number(decimals) }
+}
+
+/** What the Safe held of a holding before the run, at the latest block; null if it doesn't answer. */
+export async function balanceBefore(ctx: Ctx, safe: Address, a: Asset): Promise<bigint | null> {
+  try {
+    if (a.kind === 'eth') return await ctx.client.getBalance({ address: safe })
+    if (a.kind === 'erc1155') return await ctx.client.readContract({ address: a.token, abi: NFT_ABI, functionName: 'balanceOf', args: [safe, a.id] })
+    return await ctx.client.readContract({ address: a.token, abi: ERC20_ABI, functionName: 'balanceOf', args: [safe] })
+  } catch {
+    return null
+  }
+}
+
+export interface Estimate {
+  simulation: Simulation
+  /** the RPC's host, which ran it */
+  host: string
+  /** each token's symbol and decimals, by its address in lower case */
+  tokens: Record<string, TokenInfo>
+  /** per holding with a net outflow: its share of what the Safe held */
+  outflows: { key: string; asset: Asset; amount: bigint; share: { percent: number; large: boolean } | null }[]
+}
+
+/** The simulation with what the screen needs to show it: the tokens' labels, and each net
+ * outflow's share of the Safe's balance before. */
+export async function estimate(ctx: Ctx, safe: Address, tx: SafeTx): Promise<Estimate> {
+  const simulation = await simulate(ctx, safe, tx)
+  const host = (() => {
+    try {
+      return new URL(ctx.rpcUrl).host
+    } catch {
+      return 'the RPC'
+    }
+  })()
+  if (simulation.kind !== 'ran' || !simulation.success) return { simulation, host, tokens: {}, outflows: [] }
+  const tokens: Record<string, TokenInfo> = {}
+  const addrs = [...new Set(simulation.moves.flatMap((m) => (m.asset.kind === 'eth' ? [] : [m.asset.token])))]
+  await Promise.all(addrs.map(async (t) => (tokens[lower(t)] = await tokenLabel(ctx, t))))
+  const outflows = await Promise.all(
+    [...netOutflows(simulation.moves)].map(async ([key, { asset, amount }]) => ({ key, asset, amount, share: outflowShare(amount, await balanceBefore(ctx, safe, asset)) })),
+  )
+  return { simulation, host, tokens, outflows }
+}
+
+/** One stable key per transaction on a Safe: the screen runs it once per key (once per quote). */
+export function txKey(chain: number, safe: Address, tx: SafeTx): string {
+  return [chain, lower(safe), lower(tx.to), tx.value, lower(tx.data), tx.operation, tx.safeTxGas, tx.baseGas, tx.gasPrice, lower(tx.gasToken), lower(tx.refundReceiver), tx.nonce].join(' ')
+}
