@@ -40,8 +40,9 @@ export const SERVICES: OutsideService[] = [
   {
     id: 'relayer',
     name: 'The relayer',
-    learns: 'your owner’s admin operations, your Safes’ addresses and transactions and their signatures, with your IP address. It sends them and keeps them in its queue, most of which anyone can read.',
-    when: 'Asked when you set up your owner on a chain, when you propose, confirm or send a transaction, and when the app reads the queue.',
+    learns:
+      'your owner’s admin operations, your Safes’ addresses and transactions and their signatures, with your IP address. It sends them and keeps them in its queue, most of which anyone can read. When you click “Ask the relayer” under Find your Safes, it gets your owner’s address and answers with the Safes it knows for it.',
+    when: 'Asked when you set up your owner on a chain, when you propose, confirm or send a transaction, when the app reads the queue, and when you click “Ask the relayer” under Find your Safes.',
     switchable: false,
     defaultOn: true,
     instead: 'It can’t be switched off. Choose another relayer under Relayer.',
