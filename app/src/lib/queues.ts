@@ -8,7 +8,8 @@
 // when Safe's service doesn't answer.
 //
 // Safe's service can be switched off (Settings, services.ts): the queues are then the relayer's
-// alone, and nothing is read from or copied to Safe's service.
+// alone, and nothing is read from or copied to Safe's service. So on a chain it doesn't serve
+// (chains.ts: service null, the L2 test networks): there the relayer's queue is the only queue.
 //
 // Reads ask both and merge them by SafeTx hash, with the union of the confirmations; each
 // transaction and confirmation says where it is held. A queue that doesn't answer is reported
@@ -18,6 +19,7 @@
 
 import type { Address } from 'viem'
 import { chainById } from './chains'
+import { noSafeAppLine } from './l2'
 import type { Hex } from './db'
 import { Refused } from './keylog'
 import { type QueueLimits, cachedTerms, relayerUrl } from './relayer'
@@ -34,12 +36,14 @@ export interface Queues {
   relayer: { read: Service; write: ServiceWriter } | null
   /** its limits, as its terms name them (null if they don't) */
   limits?: QueueLimits | null
-  /** Safe's service on the chain, or null while the member has it switched off */
+  /** Safe's service on the chain, or null while the member has it switched off or where it runs
+   * none */
   service: { read: Service; write: ServiceWriter } | null
 }
 
 /** The queues on a chain, with the relayer at `relayerUrl`. Its terms name its queue's path; if
- * they can't be read, the usual path is taken, and its reads then say it doesn't answer. */
+ * they can't be read, the usual path is taken, and its reads then say it doesn't answer. Safe's
+ * service is one of them where `safeService` and the chain has one. */
 export async function queuesAt(relayerUrl: string, chainId: number, safeService = true): Promise<Queues> {
   let base: string | null = `${relayerUrl}/queue/${chainId}/api`
   let limits: QueueLimits | null = null
@@ -57,7 +61,7 @@ export async function queuesAt(relayerUrl: string, chainId: number, safeService 
     relayerUrl,
     relayer: base ? { read: new Service(base, RELAYER_QUEUE), write: new DirectWriter(base, RELAYER_QUEUE) } : null,
     limits,
-    service: safeService ? { read: new Service(svc), write: writerFor(svc) } : null,
+    service: safeService && svc ? { read: new Service(svc), write: writerFor(svc) } : null,
   }
 }
 
@@ -260,9 +264,10 @@ async function toRelayer(write: () => Promise<void>, step: (label: string) => vo
   }
 }
 
-/** A copy for Safe's service: its refusal or silence is a note, not an error. Switched off, it gets
- * none. */
+/** A copy for Safe's service: its refusal or silence is a note, not an error. Switched off, or on a
+ * chain it doesn't serve, it gets none. */
 async function mirror(q: Queues, write: (w: ServiceWriter) => Promise<void>): Promise<string | undefined> {
+  if (!chainById(q.chainId).service) return noSafeAppLine(chainById(q.chainId).name)
   if (!q.service) return `${SAFE_SERVICE} is switched off in Settings: it got no copy, and co-owners who use Safe’s app don’t see it there. The relayer’s queue holds it.`
   const w = q.service.write
   try {

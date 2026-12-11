@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { useApp } from '../app'
 import { ctxFor, forgetContexts, rpcUrlFor, short } from '../lib/chain'
-import { CHAINS, safeUrl } from '../lib/chains'
+import { CHAINS, chainOn, safeUrl } from '../lib/chains'
 import { putSetting } from '../lib/db'
 import { persisted } from '../lib/platform'
 import { putRelayerUrl, relayerUrl } from '../lib/relayer'
@@ -58,7 +58,7 @@ export function Settings() {
           <div key={c.id} class="kv" data-testid={`rpc-${c.id}`}>
             <dt>{c.name}</dt>
             <dd>
-              {c.enabled ? <span class="tag green">on</span> : <span class="tag">off for now</span>}{' '}
+              {chainOn(c) ? <span class="tag green">on</span> : <span class="tag">off for now</span>}{' '}
               <span class="small">
                 RPC <code data-testid={`rpc-host-${c.id}`}>{urls[c.id] ? safeUrl(urls[c.id]) : '…'}</code>
               </span>{' '}

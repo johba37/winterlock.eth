@@ -9,7 +9,8 @@
 //       on that click. A relayer without the list answers 404, which the result says.
 //   (a) Safe's Transaction Service: GET /v2/owners/{owner}/safes/ (its paginated list; v1's is
 //       deprecated). It learns the owner's address, so it is asked only on that click, and never
-//       while it is switched off (services.ts).
+//       while it is switched off (services.ts). Only on the chains it serves: not on the L2 test
+//       networks (chains.ts), where the relayer's list is the only list.
 //   (b) The chain, over the member's RPC endpoint:
 //       - the owner contract's Enrolled(safe, slot, ...) events: the Safes it has enrolled a key
 //         tree for, from any browser or device. A search by the owner's address, which public
@@ -19,10 +20,11 @@
 //         refuse (Sepolia's publicnode.com did on 2026-12-11: "Please specify an address"); the
 //         result then says so;
 //       - the member's own Safe (solo.ts), whose address follows from the owner, if it has code.
-//       Each search goes back from the latest block in ranges the endpoint takes, 50,000 blocks
-//       at first, halved down to 500 while it refuses one, with at most MAX_REQUESTS requests. The
-//       result says which blocks it searched and why it stopped. (Sepolia's publicnode.com keeps
-//       about 10,000 blocks of history: there the search reaches about a day and a half back.)
+//       Each search goes back from the latest block in ranges the endpoint takes, the chain's
+//       starting span at first (SEARCH: what its default endpoint takes), halved down to 500 while
+//       it refuses one, with at most the chain's number of requests. The result says which blocks
+//       it searched and why it stopped. (Sepolia's publicnode.com keeps about 10,000 blocks of
+//       history: there the search reaches about a day and a half back.)
 //       What it can't find: a Safe created with the owner among its first owners (SafeSetup
 //       doesn't index them) or a v1.3.0 Safe (its AddedOwner doesn't index the owner), unless the
 //       owner enrolled keys there.
@@ -48,11 +50,30 @@ import { isSoloSafe, soloSafe } from './solo'
 export const ENROLLED = keccak256(toBytes('Enrolled(address,uint256,uint256,bytes32,uint256,uint256)'))
 export const ADDED_OWNER = keccak256(toBytes('AddedOwner(address)'))
 
-/** Blocks per eth_getLogs at first, halved down to MIN_SPAN while the endpoint refuses a range. */
-const SPAN = 50_000n
+/** Blocks per eth_getLogs at first, halved down to MIN_SPAN while the endpoint refuses a range,
+ * and at most `requests` requests for one search: per chain, for its default endpoint (chains.ts),
+ * as measured on 2026-12-11. A member's own endpoint may take more or less; the halving finds out. */
+export interface SearchLimits {
+  span: bigint
+  requests: number
+}
 const MIN_SPAN = 500n
-/** At most this many requests for one search on one chain. */
-const MAX_REQUESTS = 40
+/** A chain not named below: Sepolia's. */
+const SEARCH_DEFAULT: SearchLimits = { span: 50_000n, requests: 40 }
+export const SEARCH: Record<number, SearchLimits> = {
+  // 12-second blocks: 40 × 50,000 blocks are about 280 days, where the endpoint keeps them
+  11155111: SEARCH_DEFAULT,
+  // about 0.31 seconds a block (measured over a million blocks): 50,000 blocks are about 4.3 hours.
+  // The official endpoint takes any range with an address and 30,000 blocks without one (AddedOwner's
+  // search), so it starts there: 80 × 30,000 blocks are about 8.6 days
+  421614: { span: 30_000n, requests: 80 },
+  // 2-second blocks; the official endpoint takes 10,000 blocks a request with or without an address:
+  // 40 × 10,000 blocks are about 9.3 days
+  11155420: { span: 10_000n, requests: 40 },
+  // about 0.25 seconds a block (4 a second): as Arbitrum Sepolia, 80 × 30,000 blocks are about 6.9 days
+  42161: { span: 30_000n, requests: 80 },
+}
+export const searchLimits = (chainId: number): SearchLimits => SEARCH[chainId] ?? SEARCH_DEFAULT
 /** At most this many pages of an owner's list of Safes. */
 const MAX_PAGES = 20
 
@@ -120,12 +141,13 @@ function refusal(e: unknown): string {
 
 /** The logs matching `filter`, from the latest block back, in ranges the endpoint takes. */
 export async function searchBack(ctx: Ctx, filter: { address?: Address; topics: (Hex | null)[] }, head: bigint): Promise<{ logs: RawLog[]; searched: Searched }> {
+  const limits = searchLimits(ctx.chain.id)
   const logs: RawLog[] = []
-  let span = SPAN
+  let span = limits.span
   let end = head
   let lowest = head + 1n
   let stopped: string | undefined
-  for (let n = 0; n < MAX_REQUESTS; n++) {
+  for (let n = 0; n < limits.requests; n++) {
     const start = end - span + 1n > 0n ? end - span + 1n : 0n
     try {
       const got = (await ctx.client.request({
@@ -144,7 +166,7 @@ export async function searchBack(ctx: Ctx, filter: { address?: Address; topics: 
     }
   }
   const capped = stopped === undefined
-  stopped ??= `${MAX_REQUESTS} requests`
+  stopped ??= `${limits.requests} requests`
   return { logs, searched: { from: lowest, to: head, complete: false, stopped, ...(capped ? { capped: true } : {}), ...(lowest > head ? { refused: true } : {}) } }
 }
 
@@ -160,8 +182,14 @@ export interface OwnersList {
   service: string
 }
 
-/** Safe's service's list on a chain. */
-export const serviceList = (chain: ChainConfig): OwnersList => ({ base: chain.service, name: SAFE_SERVICE, service: SAFE_SERVICE_ID })
+/** Safe's service's list on a chain it serves. */
+export function serviceList(chain: ChainConfig): OwnersList {
+  if (!chain.service) throw new Error(`Safe’s Transaction Service doesn’t serve ${chain.name}.`)
+  return { base: chain.service, name: SAFE_SERVICE, service: SAFE_SERVICE_ID }
+}
+
+/** The enabled chains Safe's service serves: way (a) asks it on these only. */
+export const serviceChains = (): ChainConfig[] => enabledChains().filter((c) => !!c.service)
 
 /** The Safes `list` names for `owner`, page after page along its `next` links (only those on the
  * list's own base). */
@@ -185,6 +213,9 @@ export async function serviceSafes(db: IDBDatabase, list: OwnersList, owner: Add
   }
   return out
 }
+
+/** Why ownerSafes can't say 'none' on a chain without Safe's service. */
+const NO_SAFE_SERVICE = 'Safe’s Transaction Service doesn’t serve it, so only the relayer’s list was asked there.'
 
 /** A found address's problem when it is a Safe whose getOwners doesn't list the owner now. */
 const NOT_LISTED = 'It doesn’t list your owner now.'
@@ -256,11 +287,12 @@ export async function findByRelayer(env: { db: IDBDatabase }, owner: Address, st
   return out
 }
 
-/** Way (a): Safe's service, per enabled chain. Refused (ServiceOff) while it is switched off. */
+/** Way (a): Safe's service, per enabled chain it serves. Refused (ServiceOff) while it is switched
+ * off. */
 export async function findByService(env: { db: IDBDatabase }, owner: Address, step: Step): Promise<ChainResult[]> {
   await needService(env.db, SAFE_SERVICE_ID)
   const out: ChainResult[] = []
-  for (const chain of enabledChains()) {
+  for (const chain of serviceChains()) {
     try {
       step(`Asking Safe’s Transaction Service for ${chain.name}`)
       const safes = await serviceSafes(env.db, serviceList(chain), owner)
@@ -322,8 +354,8 @@ export const joinPath = (chain: number, safe: Address) => `/join/${getAddress(sa
  *   - 'listed': a Safe lists it (Safe's service isn't asked once the relayer's list names one);
  *   - 'none': Safe's service answered on every enabled chain, and no Safe either list names lists it;
  *   - 'failed', with the reasons: Safe's service didn't answer on a chain, or is switched off, or a
- *     Safe a list names couldn't be read. The relayer's list alone doesn't make 'none': it knows only
- *     the Safes it served. */
+ *     Safe a list names couldn't be read, or an enabled chain has no Safe's service (the L2 test
+ *     networks). The relayer's list alone doesn't make 'none': it knows only the Safes it served. */
 export type OwnerSafes = { kind: 'listed'; safes: { chain: ChainConfig; safe: Address }[] } | { kind: 'none' } | { kind: 'failed'; why: string[] }
 
 export async function ownerSafes(env: { db: IDBDatabase }, owner: Address, step: Step = () => {}): Promise<OwnerSafes> {
@@ -341,6 +373,7 @@ export async function ownerSafes(env: { db: IDBDatabase }, owner: Address, step:
   }
   safes = listed(byService)
   if (safes.length) return { kind: 'listed', safes }
+  for (const c of enabledChains()) if (!c.service) why.push(`${c.name}: ${NO_SAFE_SERVICE}`)
   why.push(...byService.filter((r) => r.error).map((r) => `${r.chain.name}: ${r.error}`), ...unread(byRelayer), ...unread(byService))
   return why.length ? { kind: 'failed', why } : { kind: 'none' }
 }

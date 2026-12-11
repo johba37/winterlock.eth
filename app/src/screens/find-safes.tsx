@@ -11,7 +11,7 @@ import { useApp } from '../app'
 import { addSafe } from '../lib/admin-join'
 import { rpcUrlFor } from '../lib/chain'
 import { enabledChains, safeUrl } from '../lib/chains'
-import { type ChainResult, type Found, HOW, type Searched, addChoice, findByRelayer, findByService, findOnChain, joinPath } from '../lib/find-safes'
+import { type ChainResult, type Found, HOW, type Searched, addChoice, findByRelayer, findByService, findOnChain, joinPath, serviceChains } from '../lib/find-safes'
 import { relayerUrl } from '../lib/relayer'
 import { SAFE_SERVICE_ID, serviceOn } from '../lib/services'
 import { ErrorLine, Panel, Progress, go, useAction } from '../ui'
@@ -22,6 +22,9 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
   const { env, adminDevice } = useApp()
   const chains = enabledChains()
   const names = chains.map((c) => c.name).join(', ')
+  // Safe's service only where it runs (not on the L2 test networks)
+  const served = serviceChains()
+  const serviceNames = served.map((c) => c.name).join(', ')
   const [service, setService] = useState<boolean | null>(null)
   const [rpcHosts, setRpcHosts] = useState<string[]>([])
   const [relayerHost, setRelayerHost] = useState('')
@@ -65,14 +68,14 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
           Ask the relayer
         </button>
       </div>
-      {service === false ? (
+      {!served.length ? null : service === false ? (
         <p class="small muted" data-testid="find-service-off">
           Safe’s Transaction Service is switched off in Settings, so it isn’t asked.
         </p>
       ) : (
         <div class="actions">
           <p class="small" data-testid="find-service-says">
-            Safe’s Transaction Service gets your owner address <code>{short}</code> for {names}, with your IP address, and lists the Safes it knows with that owner. Each Safe it lists is then checked on the
+            Safe’s Transaction Service gets your owner address <code>{short}</code> for {serviceNames}, with your IP address, and lists the Safes it knows with that owner. Each Safe it lists is then checked on the
             chain through your RPC endpoint.
           </p>
           <button type="button" class="secondary" data-testid="find-service" disabled={act.busy || service === null} onClick={() => run('service')}>

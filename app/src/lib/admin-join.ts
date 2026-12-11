@@ -53,10 +53,11 @@ export async function addSafe(db: IDBDatabase, chain: number, safe: Address, sol
   if (!list.some((s) => s.chain === chain && isAddressEqual(s.safe, safe))) await putSetting(db, 'adminSafes', [...list, { chain, safe: getAddress(safe), at: Date.now(), ...(solo ? { solo: true } : {}) }])
 }
 
-/** The member's own Safe (lib/solo.ts) in their list, on the first chain this app serves: its
- * address is known before it exists, and its screen is where it is created. */
-export async function addOwnSafe(db: IDBDatabase, owner: Address): Promise<{ chain: number; safe: Address }> {
-  const chain = enabledChains()[0].id
+/** The member's own Safe (lib/solo.ts) in their list, on `chain` (the first chain this app serves
+ * unless the member picked another): its address is known before it exists, the same on every
+ * chain, and its screen is where it is created. */
+export async function addOwnSafe(db: IDBDatabase, owner: Address, chain: number = enabledChains()[0].id): Promise<{ chain: number; safe: Address }> {
+  if (!enabledChains().some((c) => c.id === chain)) throw new Error(`This app doesn’t use chain ${chain}.`)
   const safe = soloSafe(owner)
   await addSafe(db, chain, safe, true)
   return { chain, safe }

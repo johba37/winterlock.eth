@@ -36,6 +36,7 @@ import { type Hit, listHits, targetsOf } from '../lib/warning-lists'
 import { SelfCall } from './safe-undo'
 import { removesGuard } from '../lib/safe-undo'
 import { defaultAsset, plainWallet, showQueue } from '../lib/wallet-view'
+import { L2Long, L2Short, NoSafeApp } from './l2'
 
 export function useTokens(chain: number) {
   const app = useApp()
@@ -313,6 +314,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
           </p>
         )}
         {aview && !aview.toCreate && <SafeSettingsView chain={props.chain} safe={props.safe} read={settings} undo={!!aview.tree && !aview.problem} part={plain ? 'rest' : undefined} />}
+        {!plain && <L2Long chain={c} whose={wallet ? 'wallet' : 'safe'} />}
         {loadError && <p class="error">{loadError}</p>}
         {plain && actions}
         {plain && aview && !aview.toCreate && (
@@ -320,6 +322,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
             <summary class="small muted">Details</summary>
             {stateLine}
             <SafeSettingsView chain={props.chain} safe={props.safe} read={settings} part="default" />
+            <L2Long chain={c} whose="wallet" />
             {aview.isOwner && !aview.problem && aview.tree && (
               <p class="small" data-testid="tree-state" data-left={aview.left}>
                 Key tree: {aview.left} of {aview.capacity} nonces left for this browser on your wallet (nonces {aview.tree.start} to {aview.tree.start + aview.capacity - 1}).
@@ -359,22 +362,25 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
               )}
             </>
           )}
+          <L2Short chain={c} whose="wallet" />
         </Panel>
       )}
       {state && !isOwner && (
         <Panel title="Ask your team to add you" tone="warn" testid="not-owner">
-          <p>Your owner address isn’t an owner of this Safe yet. One of its current owners adds it: in their Winterlock extension, under the Safe’s Owners and threshold, or in Safe’s app:</p>
-          <ol class="steps">
-            <li>
-              Open the Safe in Safe’s app:{' '}
-              <a href={`${c.safeApp}/settings/setup?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener">
-                Settings, Setup
-              </a>
-              .
-            </li>
-            <li>Add a new owner (Safe’s app calls owners signers): paste your owner address, below, and choose the threshold the team agrees on.</li>
-            <li>The Safe’s owners sign and execute that change as usual.</li>
-          </ol>
+          <p>Your owner address isn’t an owner of this Safe yet. One of its current owners adds it: in their Winterlock extension, under the Safe’s Owners and threshold{c.safeApp ? ', or in Safe’s app:' : '.'}</p>
+          {c.safeApp && (
+            <ol class="steps">
+              <li>
+                Open the Safe in Safe’s app:{' '}
+                <a href={`${c.safeApp}/settings/setup?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener">
+                  Settings, Setup
+                </a>
+                .
+              </li>
+              <li>Add a new owner (Safe’s app calls owners signers): paste your owner address, below, and choose the threshold the team agrees on.</li>
+              <li>The Safe’s owners sign and execute that change as usual.</li>
+            </ol>
+          )}
           <Addr value={admin.owner} full />
           <button type="button" class="secondary" data-testid="check-again" onClick={() => setK(k + 1)}>
             Check again
@@ -433,7 +439,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
                     {it.confirmations} of {state?.threshold ?? '?'} signatures{it.mine ? ', including yours' : ''}
                   </span>
                   <NotCounted n={it.notCounted} />
-                  {(state?.threshold ?? 1) > 1 && <NotAtService held={it.held} onlyRelayer={it.onlyRelayer} />}
+                  {(state?.threshold ?? 1) > 1 && !!c.service && <NotAtService held={it.held} onlyRelayer={it.onlyRelayer} />}
                 </a>
               </li>
             ))}
@@ -441,7 +447,9 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
           {!plain && actions}
         </Panel>
       )}
+      {!aview?.toCreate && !c.safeApp && !wallet && <NoSafeApp chain={c} />}
       {!aview?.toCreate &&
+        !!c.safeApp &&
         (wallet ? (
           <p class="muted small" data-testid="wallet-is-safe">
             Your wallet is a Safe contract:{' '}
