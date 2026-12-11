@@ -10,6 +10,8 @@ test('Settings lists the outside services; Safe’s service switched off stays o
   for (const id of ['rpc', 'relayer', 'safe-service', 'walletconnect']) await expect(tid(page, `service-${id}`)).toBeVisible()
   // the services that can't be switched off have no switch
   for (const id of ['rpc', 'relayer', 'walletconnect']) await expect(tid(page, `service-switch-${id}`)).toHaveCount(0)
+  // what the relayer learns from Find your Safes
+  await expect(tid(page, 'service-relayer')).toContainText('When you click “Ask the relayer” under Find your Safes, it gets your owner’s address')
   // 4byte.directory is off until switched on
   await expect(tid(page, 'service-switch-selector-names')).not.toBeChecked()
   await expect(tid(page, 'service-selector-names')).toContainText('Off until you switch it on.')
