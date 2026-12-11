@@ -109,7 +109,7 @@ export function sources(ctx: Ctx, db: IDBDatabase, q: Queues, tree: TreeRecord, 
       // Safe's service switched off: a key tree made before the relayer kept a queue can't be checked
       if (!q.service && !tree.relayerFirst)
         throw new Refused(
-          'Safe’s Transaction Service is switched off in Settings. This browser’s key tree for the Safe was made before the relayer kept a queue, so signatures from then may be only at Safe’s service: the stale-log check needs it. Switch it on to sign with this key tree.',
+          'Safe’s Transaction Service is switched off in Settings. This browser’s key tree for the Safe is from before the relayer kept a queue, so some of its signatures may be only at Safe’s service, and this browser has to read them there before it signs again. Switch the service on to sign with this key tree.',
         )
       const [r, s] = await Promise.allSettled([q.relayer.read.inRange(safe, from, to), q.service ? q.service.read.inRange(safe, from, to) : Promise.reject(new Error('switched off'))])
       if (r.status === 'rejected')

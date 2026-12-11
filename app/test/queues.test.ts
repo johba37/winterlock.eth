@@ -260,7 +260,7 @@ describe('the stale-log check over the queues (the relayer first)', () => {
     const q = fakeQueues([], [], true, true)
     const under = { ...tree, relayerFirst: true }
     await expect(staleLogCheck(db, core, under, { ...sources(null as any, db, q, under, tree.safe, 1n, 5), scan: undefined })).resolves.toEqual({ signatures: 0, executions: 0 })
-    await expect(staleLogCheck(db, core, tree, { ...sources(null as any, db, q, tree, tree.safe, 1n, 5), scan: undefined })).rejects.toThrow(/switched off in Settings.*Switch it on to sign with this key tree/)
+    await expect(staleLogCheck(db, core, tree, { ...sources(null as any, db, q, tree, tree.safe, 1n, 5), scan: undefined })).rejects.toThrow(/switched off in Settings.*Switch the service on to sign with this key tree/)
   })
 
   it('finds a signature in an execution that only the chain scan sees, and keeps the scan’s cursor only when it passes', async () => {

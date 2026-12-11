@@ -9,17 +9,17 @@ import { putSetting, setting } from './db'
 export interface OutsideService {
   id: string
   name: string
-  /** what it learns from this browser, in the member's words */
+  /** what it learns from this browser, in the member's words: starts lower-case, after "It learns" */
   learns: string
-  /** when this browser asks it */
+  /** when this browser asks it: a sentence of its own */
   when: string
   /** whether the member can switch it off here; if not, `instead` says where it is chosen */
   switchable: boolean
   /** a switchable service is on until switched off (true), or off until switched on (false) */
   defaultOn: boolean
-  /** a service that can't be switched off: where it is chosen instead */
+  /** a service that can't be switched off: says so, and where it is chosen instead */
   instead?: string
-  /** what stops working while it is off */
+  /** what stops working while it is off: starts lower-case, after "While it is off:" */
   whenOff?: string
 }
 
@@ -29,39 +29,39 @@ export const SERVICES: OutsideService[] = [
   {
     id: 'rpc',
     name: 'The RPC endpoint of each chain',
-    learns: 'The addresses this browser reads (your owner, your Safes, tokens) and the transactions it checks, with your IP address.',
-    when: 'Whenever the app reads a chain.',
+    learns: 'the addresses this browser reads (your owner, your Safes, tokens), the transactions it checks and what a connected site asks to read, with your IP address.',
+    when: 'Asked whenever the app reads a chain.',
     switchable: false,
     defaultOn: true,
-    instead: 'Choose your own endpoint under Networks.',
+    instead: 'It can’t be switched off. Choose your own endpoint under Networks.',
   },
   {
     id: 'relayer',
     name: 'The relayer',
-    learns: 'Your owner’s admin operations, your Safes’ transactions and their signatures, which it sends and keeps in its queue, with your IP address.',
-    when: 'When you set up your owner on a chain, propose, confirm or send a transaction, and when the app reads the queue.',
+    learns: 'your owner’s admin operations, your Safes’ addresses and transactions and their signatures, with your IP address. It sends them and keeps them in its queue, most of which anyone can read.',
+    when: 'Asked when you set up your owner on a chain, when you propose, confirm or send a transaction, and when the app reads the queue.',
     switchable: false,
     defaultOn: true,
-    instead: 'Choose another relayer under Relayer.',
+    instead: 'It can’t be switched off. Choose another relayer under Relayer.',
   },
   {
     id: SAFE_SERVICE_ID,
     name: 'Safe’s Transaction Service',
-    learns: 'Your Safes’ addresses, the transactions you propose and confirm and their signatures (a copy of what the relayer’s queue gets), with your IP address.',
-    when: 'When the app reads a Safe’s queue, and after you propose or confirm a transaction.',
+    learns: 'your Safes’ addresses, and the transactions you propose and confirm with their signatures (a copy of what the relayer’s queue gets), with your IP address. What it keeps is public.',
+    when: 'Asked when the app reads a Safe’s queue, and after you propose or confirm a transaction in a Safe that needs more than one owner’s signature.',
     switchable: true,
     defaultOn: true,
     whenOff:
-      'Co-owners who use Safe’s app don’t see your proposals and confirmations, and you don’t see theirs unless they reach the relayer’s queue. A key tree made before the relayer kept a queue signs nothing while it is off: its earlier signatures may be only at Safe’s service.',
+      'co-owners who use Safe’s app don’t see your proposals and confirmations, and you don’t see theirs. A key tree from before the relayer kept a queue signs nothing while it is off, because some of its earlier signatures may be only at Safe’s service.',
   },
   {
     id: 'walletconnect',
     name: 'WalletConnect’s relay',
-    learns: 'That this browser is connected to a site, and the encrypted requests between them, with your IP address. Its telemetry and its Verify service are off.',
-    when: 'Only while a site is connected over WalletConnect.',
+    learns: 'that this browser is connected to a site, with your IP address. It carries the requests between the two, encrypted so that it can’t read them. Its telemetry and its Verify service are off.',
+    when: 'Used only while a site is connected over WalletConnect.',
     switchable: false,
     defaultOn: true,
-    instead: 'Used only when you connect a site with a WalletConnect code; disconnect the site to stop it.',
+    instead: 'It has no switch: it is used only when you connect a site with a WalletConnect code. Disconnect the site to stop it.',
   },
 ]
 

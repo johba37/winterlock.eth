@@ -12,7 +12,7 @@ test('Settings lists the outside services; Safe’s service switched off stays o
   await expect(page.locator('[data-testid^="service-switch-"]')).toHaveCount(1)
   await expect(tid(page, 'service-switch-safe-service')).toBeChecked()
   await tid(page, 'service-switch-safe-service').uncheck()
-  await expect(tid(page, 'service-off-safe-service')).toContainText('Co-owners who use Safe’s app don’t see your proposals')
+  await expect(tid(page, 'service-off-safe-service')).toContainText('co-owners who use Safe’s app don’t see your proposals')
   await page.reload()
   await expect(tid(page, 'service-switch-safe-service')).not.toBeChecked()
   await expect(tid(page, 'service-off-safe-service')).toBeVisible()

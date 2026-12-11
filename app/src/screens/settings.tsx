@@ -191,7 +191,9 @@ function OutsideServices() {
   }
   return (
     <Panel title="Outside services" testid="services-panel">
-      <p class="small">These are all the services outside this browser that Winterlock talks to. Nothing else leaves it: links to a block explorer or to Safe’s app open only when you click them.</p>
+      <p class="small">
+        These are all the services outside this browser that Winterlock sends anything to. Besides them, a site you connect gets what you approve for it, and your board or phone gets requests over USB or QR codes. Links to a block explorer or to Safe’s app open only when you click them.
+      </p>
       {SERVICES.map((s) => (
         <div key={s.id} class="service" data-testid={`service-${s.id}`}>
           <p>
@@ -204,7 +206,7 @@ function OutsideServices() {
             )}
           </p>
           <p class="small">
-            It learns: {s.learns} {s.when}
+            It learns {s.learns} {s.when}
           </p>
           {!s.switchable && s.instead && <p class="small muted">{s.instead}</p>}
           {s.switchable && on[s.id] === false && s.whenOff && (
