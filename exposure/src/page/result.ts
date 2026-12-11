@@ -12,8 +12,8 @@ import type { AccountReport, AddressReport, OwnerFacts, OwnerReport, SafeReport 
 import { h } from './dom'
 import { SIGNAL_OF_CLASS, SIGNAL_OF_VERDICT, type Signal, blockieEl, keyGlyph, signalEl } from './draw'
 
-/** The landing page's contact section: the page is built to sit in the landing site's check/ folder. */
-const CONTACT = '../#contact'
+/** Where to get in contact: the Telegram group the landing page links. */
+const CONTACT = 'https://t.me/+GKAAp6racJ85ZDIy'
 /** The finding pages, beside this page. */
 // a finding page gets the result's route, for its way back
 const findingHref = (id: string, back: string) => `findings/${id}.html${back}`
@@ -522,7 +522,7 @@ export function renderResult(top: AddressReport, path: Address[], chain: Chain):
     h(
       'div',
       { class: 'note note--protected talk' },
-      h('p', null, `Want to talk this result through, or plan ahead for your ${v.kind === 'safe' ? 'Safe' : 'wallet'}? `, h('a', { href: CONTACT }, 'Get in contact'), '.'),
+      h('p', null, `Want to talk this result through, or plan ahead for your ${v.kind === 'safe' ? 'Safe' : 'wallet'}? `, h('a', { href: CONTACT, rel: 'noopener noreferrer' }, 'Get in contact'), '.'),
     ),
   )
   return out
