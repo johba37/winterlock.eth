@@ -265,39 +265,39 @@
             <thead>
               <tr>
                 <th scope="col">Project</th>
-                <th scope="col"><span class="term"><button type="button" class="term__label" aria-describedby="tip-h-cost">Transaction cost</button><span class="term__tip" role="tooltip" id="tip-h-cost">Gas to send 0.01 ETH from a one-signer account, measured by us the same way for each. Not released: no public code to measure.</span></span></th>
+                <th scope="col"><span class="term"><button type="button" class="term__label" aria-describedby="tip-h-cost">Transaction cost</button><span class="term__tip" role="tooltip" id="tip-h-cost">Gas to send 0.01 ETH from a one-signer account (k: thousand, M: million), measured by us the same way for each. Not released: no code to measure.</span></span></th>
                 <th scope="col"><span class="term"><button type="button" class="term__label" aria-describedby="tip-h-status">Status</button><span class="term__tip" role="tooltip" id="tip-h-status">Where can you use it today? Mainnet or Testnet: it’s deployed there. Prototype code: code, no deployment. Announced: not usable yet.</span></span></th>
               </tr>
             </thead>
             <tbody>
               <tr class="table__ref">
                 <th scope="row">A normal Safe, one ordinary key</th>
-                <td><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="66312" height="1"/></svg><span class="table-figure">66,312</span></td>
+                <td><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="66312" height="1"/></svg><span class="table-figure"><span class="term"><button type="button" class="term__label" aria-describedby="tip-safe-send">66k</button><span class="term__tip" role="tooltip" id="tip-safe-send">66,312 gas; its owner sends it.</span></span></span></td>
                 <td>Not a post-quantum option</td>
               </tr>
               <tr>
                 <th scope="row">Winterlock</th>
-                <td><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="191278" height="1"/></svg><span class="table-figure"><span class="term"><button type="button" class="term__label" aria-describedby="tip-wl-send">191,278</button><span class="term__tip" role="tooltip" id="tip-wl-send">As the extension sends it, with the Safe repaying its relayer in ETH (10,539 gas). Without that refund: 180,739.</span></span></span></td>
+                <td class="table__best"><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="191278" height="1"/></svg><span class="table-figure"><span class="term"><button type="button" class="term__label" aria-describedby="tip-wl-send">191k</button><span class="term__tip" role="tooltip" id="tip-wl-send">191,278 gas, as the extension sends it: the Safe repays its relayer in ETH (10,539 gas). Without that refund: 180,739.</span></span></span><span class="sr-only"> Best in this column</span></td>
                 <td><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="design/icons.svg#state-part"/></svg>Testnet</span></td>
               </tr>
               <tr>
                 <th scope="row">PQ1</th>
-                <td><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="334816" height="1"/></svg><span class="table-figure">334,816</span></td>
+                <td><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="334816" height="1"/></svg><span class="table-figure"><span class="term"><button type="button" class="term__label" aria-describedby="tip-pq1-send">335k</button><span class="term__tip" role="tooltip" id="tip-pq1-send">334,816 gas: its own account (ERC-4337, not a Safe), sent by a bundler.</span></span></span></td>
                 <td><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="design/icons.svg#state-part"/></svg>Announced</span></td>
               </tr>
               <tr>
                 <th scope="row">safu</th>
-                <td><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="336080" height="1"/></svg><span class="table-figure">336,080</span></td>
-                <td><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="design/icons.svg#state-yes"/></svg>Mainnet</span></td>
+                <td><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="336080" height="1"/></svg><span class="table-figure"><span class="term"><button type="button" class="term__label" aria-describedby="tip-safu-send">336k</button><span class="term__tip" role="tooltip" id="tip-safu-send">336,080 gas: a 1-of-1 Safu on its mainnet deployment, sent by an account with no role.</span></span></span></td>
+                <td class="table__best"><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="design/icons.svg#state-yes"/></svg>Mainnet</span><span class="sr-only"> Best in this column</span></td>
               </tr>
               <tr>
                 <th scope="row">Ethlabs</th>
-                <td><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="339850" height="1"/></svg><span class="table-figure">339,850</span></td>
+                <td><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="339850" height="1"/></svg><span class="table-figure"><span class="term"><button type="button" class="term__label" aria-describedby="tip-ethlabs-send">340k</button><span class="term__tip" role="tooltip" id="tip-ethlabs-send">339,850 gas: SimpleSphincsAccount (ERC-4337, not a Safe), sent by a bundler.</span></span></span></td>
                 <td><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="design/icons.svg#state-part"/></svg>Prototype code</span></td>
               </tr>
               <tr>
                 <th scope="row">ZKNox</th>
-                <td><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="1432607" height="1"/></svg><span class="table-figure">1,432,607</span></td>
+                <td><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="1432607" height="1"/></svg><span class="table-figure"><span class="term"><button type="button" class="term__label" aria-describedby="tip-zknox-send">1.43M</button><span class="term__tip" role="tooltip" id="tip-zknox-send">1,432,607 gas: its single-user account (ERC-4337, ML-DSA-44), sent by a bundler.</span></span></span></td>
                 <td><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="design/icons.svg#state-part"/></svg>Testnet</span></td>
               </tr>
               <tr>
@@ -313,6 +313,7 @@
             </tbody>
           </table>
         </div>
+        <p class="table-best-legend"><span class="table-best-key" aria-hidden="true"></span>Best answer in its column, among the post-quantum options; none where the best is a no or not known.</p>
         <a class="more-link" href="compare/">See the full comparison<span aria-hidden="true"> →</span></a>
       </div>
     </section>

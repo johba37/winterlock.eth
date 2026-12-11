@@ -1,0 +1,19 @@
+{
+  "block": 26610166,
+  "time": "2026-12-11T23:09:11Z",
+  "rpc": "https://ethereum-rpc.publicnode.com",
+  "ethUsd": {
+    "feed": "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419",
+    "round": "129127208515966898775",
+    "price": 1445.59560448,
+    "updated": "2026-12-11T22:30:47Z"
+  },
+  "gasPrice": {
+    "wei": 82747423,
+    "blocks": [
+      26609143,
+      26610166
+    ],
+    "how": "the median over these blocks of each block's base fee plus its median priority fee"
+  }
+}

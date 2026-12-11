@@ -377,15 +377,16 @@
   color: var(--text-muted);
 }
 
-/* A figure compared down a column: its bar, then the figure. The bar is an <svg> as wide as the
-   cell, whose viewBox is as wide as the column's largest figure and whose one <rect> is as wide as
-   the row's, so the bars of a column share one scale and a shorter bar is a smaller figure. No
-   script and no style attribute; the figure after it says the same in words.
+/* A figure compared down a column: its bar, then the figure. The bar is an <svg> of one length
+   (--table-bar) in every cell, whose viewBox is as wide as the column's largest figure and whose one
+   <rect> is as wide as the row's, so the bars of a column share one scale and a shorter bar is a
+   smaller figure; its fixed length keeps a figure's column narrow. No script and no style
+   attribute; the figure after it says the same in words. A long figure may be shortened (191k,
+   1.43M) when its tip gives it whole.
    <svg class="table-bar" viewBox="0 0 LARGEST 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="FIGURE" height="1"/></svg><span class="table-figure">FIGURE</span> */
 .table-bar {
   display: block;
-  width: 100%;
-  min-width: var(--table-bar-min);
+  width: var(--table-bar);
   height: var(--space-2);
   margin-block: var(--space-1) var(--space-2);
   border-bottom: var(--rule-w) solid var(--rule);
@@ -402,6 +403,74 @@
 .table-figure {
   display: block;
   font-weight: var(--weight-semibold);
+}
+
+/* The best answer in its column: lit. Among the rows being compared (never a reference row), the
+   cell with the best answer takes a wash of the light (--tint-best) and a small tab of light at its
+   top corner, at the slant, and says so in words to a screen reader. Ties share it; no cell is lit
+   when the best answer is a no or not known. Write each column's order of answers down beside the
+   table. One line under the table says what it means, with the same mark (.table-best-key).
+   <td class="table__best">…the answer…<span class="sr-only"> Best in this column</span></td>
+   <p class="table-best-legend"><span class="table-best-key" aria-hidden="true"></span>Best answer in its column</p> */
+.table td.table__best {
+  position: relative;
+  background: var(--tint-best);
+}
+
+.table td.table__best::after,
+.table-best-key::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: var(--space-2);
+  width: var(--space-3);
+  height: var(--space-2);
+  background: var(--text-amber);
+  transform: skewX(var(--slant));
+}
+
+.table-best-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+.table-best-key {
+  position: relative;
+  flex: none;
+  width: var(--space-8);
+  height: var(--space-6);
+  background: var(--tint-best);
+}
+
+/* Figures in one of two units, as a transaction's cost in gas or in dollars: a switch in the
+   group's header, two buttons of which the one shown is pressed, lit as an open reveal is. The
+   page's script flips aria-pressed and the figures; write the switch hidden, and show it once the
+   script has what the second unit needs. The choice lasts for the page view.
+   <span class="table-switch" role="group" aria-label="Show the cost in" hidden><button type="button" class="btn btn--quiet" aria-pressed="true">Gas</button><button type="button" class="btn btn--quiet" aria-pressed="false">$<span class="sr-only"> (dollars)</span></button></span> */
+.table-switch {
+  display: flex;
+  margin-top: var(--space-1);
+}
+
+.table-switch[hidden] {
+  display: none;
+}
+
+.table-switch .btn {
+  min-width: var(--target);
+  padding-inline: var(--space-2);
+  font-size: var(--text-label);
+  color: var(--text-muted);
+}
+
+.table-switch .btn[aria-pressed="true"] {
+  background-color: var(--light-pass);
+  box-shadow: inset 0 calc(-1 * var(--rule-w-strong)) 0 currentColor;
+  color: var(--text-main);
 }
 
 /* A preview of a longer table: the window shows the header and three rows and cuts the fourth at

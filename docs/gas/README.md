@@ -283,6 +283,23 @@ Each project measured its own figure differently. Where theirs is for the same s
 | PQ1 | 229,399 | `validateUserOp` alone, not a transaction | 334,816 |
 | Winterlock | 257,760 | 2-of-3 Safe transfer with the earlier owner, Prague, forge | 180,739 (1-of-1, AdminOwner) |
 
+## Dollars on the Compare page
+
+The Compare page can show these figures in dollars. A dollar figure is the gas above times a gas price times ETH's
+price, and it is gas only: a relayer's fee comes on top when a relayer sends the transaction, and a bundler's margin
+for the ERC-4337 accounts.
+
+**The prices are a snapshot**, `compare/price.json`, made by `./price.sh` and committed with the page. Run it by hand
+before publishing. It reads Ethereum mainnet at one block through a public RPC (`PRICE_RPC`; default
+`https://ethereum-rpc.publicnode.com`, the node the check page uses), with Foundry's `cast`:
+
+- **ETH's price:** `latestRoundData()` of Chainlink's ETH / USD feed, 0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419
+  (8 decimals), at that block. The round ID is kept, so anyone can check it with `getRoundData`.
+- **The gas price:** `eth_feeHistory` over the 1,024 blocks up to it (about 3.4 hours): for each block, its base fee
+  plus its median priority fee; the snapshot keeps the median of those, with the first and last block.
+
+The page reads only that file: a reader's browser asks no other server for a price.
+
 ## Rerunning
 
 ```
@@ -336,6 +353,7 @@ compilers and anvil's cache of the fork's state already on disk; a machine witho
   - one `*Gas.s.sol` per account kind: setup, and building each signed transaction.
 - `providers/safu-sign.mjs`, `pq1-sign.py`, `zknox-sign.py`: thin wrappers around each project's own signer.
 - `summarize.py`: `results.md` from `raw/`.
+- `price.sh`: the dollar snapshot for the Compare page, `compare/price.json` (see "Dollars on the Compare page").
 - `raw/fork.txt`: the block, rules, addresses and the exact calldata of the calls.
 - `raw/measurements.tsv`, one line per measured transaction: account, transaction, run, gasUsed, status, check passed,
   calldata bytes, signature bytes, refund paid, transaction hash, zero bytes, floor.
