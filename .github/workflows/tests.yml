@@ -55,7 +55,7 @@ jobs:
           token: ""
           filters: |
             ci: &ci
-              - '.github/workflows/off-for-the-filter-test'
+              - '.github/workflows/**'
             claims:
               - *ci
               - 'docs/**'
