@@ -1042,18 +1042,19 @@
           <div class="proof-head__intro">
             <p class="t-label">Machine-checked proofs</p>
             <h1 id="h-title" class="t-display">Proving the core, piece by piece</h1>
-            <p class="t-lead">Winterlock's core is the set of contracts that decide whether a signature counts as an owner's confirmation in a Safe. This page tracks the next version of that core, on Sepolia only so far: a piece is marked proved once <span class="term"><button type="button" class="term__label" aria-describedby="term-lean">Lean</button><span class="term__tip" role="tooltip" id="term-lean">A proof assistant: software that checks every step of a proof, so a proof needs no trust in its writer. Its statements still need reading.</span></span>'s kernel checks a proof of it.</p>
+            <p class="t-lead">Winterlock's core is the set of contracts that decide whether a signature counts as an owner's confirmation in a Safe. We don't only test it. We state in <span class="term"><button type="button" class="term__label" aria-describedby="term-lean">Lean</button><span class="term__tip" role="tooltip" id="term-lean">A proof assistant: software that checks every step of a proof, so a proof needs no trust in its writer. Its statements still need reading.</span></span>, a language for machine-checked mathematics, what each contract must do, and prove that its exact code does it: seven of the eight pieces are done. Lean's kernel checks every step of every proof, so the proofs need no trust in whoever wrote them.</p>
           </div>
           <p class="tally"><b>7 of 8</b><span>pieces proved, as of 11 December 2026</span></p>
         </header>
 
         <div class="note note--protected">
-          <p><b>The browser extension sets up <span class="term"><button type="button" class="term__label" aria-describedby="term-adminowner">AdminOwner</button><span class="term__tip" role="tooltip" id="term-adminowner">Winterlock’s current Safe owner: a contract whose 12-word admin key only manages three device slots. Browsers in the slots sign with one-time keys.</span></span>, the owner contract these proofs are about:</b> each person's owner is the unproved proxy in front of its code. AdminOwner is on Sepolia only, not on mainnet, and Sepolia runs Amsterdam, which the owner's proof does not cover yet. The earlier testnet app set up the unproved combined owner.</p>
+          <p><b>Testnet only, not audited yet.</b> The proofs are about <span class="term"><button type="button" class="term__label" aria-describedby="term-adminowner">AdminOwner</button><span class="term__tip" role="tooltip" id="term-adminowner">Winterlock’s current Safe owner: a contract whose 12-word admin key only manages three device slots. Browsers in the slots sign with one-time keys.</span></span>, the next owner contract, which the browser extension sets up on Sepolia; it is not on mainnet. They cover the EVM's rules from Prague to BPO2, not yet Amsterdam, which Sepolia already runs.</p>
+          <p>A proved piece is about exact bytes: when the code changes, the piece goes back to unproved until the proof is redone.</p>
         </div>
 
         <div class="stack stack--sm">
           <div class="board" id="board">
-            <svg id="puzzle" role="group" aria-label="A puzzle of eight pieces. Proved: five properties of the one-time verifier's specification, that the one-time verifier returns what its specification gives, its exact gas, that the key verifier accepts a signature exactly when its specification does, at an exact gas cost, eight properties of the owner's rules, and that every successful call of the owner's bytecode follows those rules, for the admin key's operations and for trees and Safe's questions. Not proved yet: the proxy at each owner's address."></svg>
+            <svg id="puzzle" role="group" aria-label="A puzzle of eight pieces. Proved: the one-time verifier's specification and five properties of it, that the one-time verifier returns what its specification gives, its exact gas, the key verifier against its specification at an exact gas cost, eight properties of the owner's rules, and that every successful call of the owner's bytecode follows those rules, for the admin key's operations and for trees and Safe's questions. Not proved yet: the proxy at each owner's address."></svg>
             <noscript>
               <div class="fallback-grid" role="group" aria-label="The eight pieces of the core">
                 <a class="fallback-piece fallback-piece--ok" href="#p-spec">
@@ -1116,15 +1117,34 @@
           <p class="sr-only" id="piece-announce" aria-live="polite"></p>
           <p class="legend"><span class="legend__item"><span class="sw g" aria-hidden="true"></span>proved in Lean</span><span class="legend__item"><span class="sw n" aria-hidden="true"></span>not proved yet</span><span>Select a piece for what it covers.</span></p>
         </div>
+      </div>
+    </section>
 
-        <details class="disclosure">
-          <summary>Scope, contract sizes, and EVM fork coverage</summary>
-          <div class="disclosure__body">
-            <p>The pieces are not equal in size. Three are about the one-time verifier, 1,013 bytes, and one about the key verifier, 1,284 bytes. Three are about AdminOwner, the next owner contract, 2,877 bytes: one about its rules, written in Lean, and two about its bytecode. The unproved one is the small proxy that each person's owner is.</p>
-            <p>The owner's proof covers the EVM's rules from Prague to BPO2. It does not cover Amsterdam, which Sepolia already runs. It shows that every call that succeeds follows the model, and that a correctly signed call succeeds with enough gas, given the answers of the contracts it calls. For transactions and Safe messages, <a href="#h-joined">a further proof</a> joins the verifiers' proofs to it; for liveness, Lean does not join them yet.</p>
-            <p>A proved piece is about exact bytes. When the code changes, the piece goes back to unproved until the proof is redone.</p>
-          </div>
-        </details>
+    <section class="stratum stratum--snow" aria-labelledby="h-plain">
+      <div class="wrap stack stack--lg">
+        <h2 id="h-plain">What is proved, in plain words</h2>
+        <ul class="notlist proof-cols">
+          <li>
+            <h3>The signature checks do what their specification says</h3>
+            <p>Two small contracts check the post-quantum, hash-based signatures: the one-time verifier for transactions, and the key verifier for the admin key and the devices' keys. Given enough gas, each gives the answer that our Lean specification of its scheme gives, and checking a valid signature costs an exact, known amount of gas.</p>
+            <p class="proof-note">Claims 1 and 7. <code>formal/wots-evm</code>, <code>formal/lsf-evm</code></p>
+          </li>
+          <li>
+            <h3>The owner contract follows its rules</h3>
+            <p>AdminOwner's rules are a model in Lean with properties proved: only the admin key changes keys, each of its operations applies at most once on a chain, and a transaction counts only with a one-time key of its nonce, from a tree enrolled for a slot. Every call of the contract's bytes that succeeds is a step of that model or a question it counts, and a correctly signed call succeeds with enough gas, given the answers of the contracts it calls.</p>
+            <p class="proof-note">Claims 1, 5 and 7. <code>formal/owner</code>, <code>formal/owner-evm</code></p>
+          </li>
+          <li>
+            <h3>The pieces fit together</h3>
+            <p>A further proof joins the verifiers' proofs to the owner's. When the owner tells Safe a transaction is confirmed, a one-time signature of it exists that the verifier's specification accepts, for a key of a tree whose enrolment has an accepted signature for the slot's key. And each change of keys is an admin operation with an accepted signature, back to the first admin key. This holds for keys that name the proved key verifier, and for an owner whose state is one its rules reach, which is a premise: that a chain's calls add up to such a state is not proved yet. That only a key's holder can make such a signature is the scheme's security, which is assumed.</p>
+            <p class="proof-note">Claims 1 and 5. <code>formal/joint</code></p>
+          </li>
+          <li>
+            <h3>The devices sign by rules with proofs of their own</h3>
+            <p>The rules by which a device decides what to sign are state machines in one Rust crate: the board and the phone app run the admin device's, the extension the one for one-time keys. Their translation into Lean is proved to follow a specification, and in a model of a device's run, with failed writes and restarts, an admin key on a board or phone signs at most one operation per number and a one-time key at most one hash. This is about the rules: that the devices use them as the model does is tested, not proved. The main branch runs them; of the published versions, only the board's firmware 0.5.0, a prerelease, does so far.</p>
+            <p class="proof-note">Claims 2 and 6. <code>formal/device</code>, translated from <code>device/</code></p>
+          </li>
+        </ul>
       </div>
     </section>
 
@@ -1132,18 +1152,16 @@
       <div class="wrap stack stack--lg">
         <div class="stack stack--sm">
           <h2 id="h-pieces">The eight pieces</h2>
-          <p class="t-lead">Together they are the contracts of AdminOwner, the next Safe owner: an admin key from 12 recovery words that only manages keys, three device slots, and one-time keys for transactions. Safe's own contracts, any other verifier a key may name, the signing devices and the extension are not part of this puzzle. Neither is the combined owner, which the earlier testnet app set up and which has no proof.</p>
+          <p class="t-lead">Together they are AdminOwner's contracts: an admin key from 12 recovery words that only manages keys, three device slots, and one-time keys for transactions.</p>
         </div>
         <ul class="pieces" id="list">
           <li id="p-spec" class="ok" data-t="Specification" data-s="5 properties">
             <span class="mk" aria-hidden="true"></span>
             <div>
-              <h3>The specification of the one-time verifier, and five properties of it</h3>
+              <h3>The one-time verifier's specification, and five properties of it</h3>
               <p class="state">Proved</p>
-              <p>Our specification in Lean of what the one-time verifier computes: WOTS+ chains with a target sum, a leaf, and a Merkle path. A specification can't be proved; these five properties of it are.</p>
-              <p>When two digests both hit the target sum and their digits differ, each has a digit below the other's on some chain. So making one's signature from the other's needs a value earlier on a chain, which hashing further does not give. Equal digits mean equal digests, in the bytes the verifier keeps. With a target sum, as D6 has, every digest takes the same number of chain steps, whether it hits the sum or not. Different positions in the chains get different tweaks, and the values a verification uses fit the tweak's fields.</p>
-              <p>These are properties of the encoding. None is a security proof.</p>
-              <p class="thm">In Lean: <code>formal/wots: Wots/Spec.lean; Wots/Properties.lean: no_domination, trunc_eq_of_codeword_eq, steps_constant, tweak_injective, fields_fit</code></p>
+              <p>Our Lean specification of what the one-time verifier computes: WOTS+ chains with a target sum, a leaf, and a Merkle path. A specification can't be proved; five properties of its encoding are. None is a security proof.</p>
+              <p class="thm">In Lean: <code>formal/wots: Wots/Spec.lean; Wots/Properties.lean</code></p>
             </div>
           </li>
           <li id="p-answer" class="ok" data-t="One-time verifier" data-s="matches its specification">
@@ -1151,7 +1169,7 @@
             <div>
               <h3>One-time verifier: it returns what the specification gives</h3>
               <p class="state">Proved</p>
-              <p>For the 1,013 bytes on Sepolia: every call that returns passed all of the verifier's input checks, and returns the value the specification gives for that input.</p>
+              <p>For the 1,013 bytes on Sepolia, every call that returns passed all of the verifier's input checks and returns the value the specification gives.</p>
               <p class="thm">In Lean: <code>WotsEvm.checks, WotsEvm.returns</code></p>
             </div>
           </li>
@@ -1169,8 +1187,7 @@
             <div>
               <h3>The key verifier (leanSphincs-f)</h3>
               <p class="state">Proved</p>
-              <p>The admin key and the device keys are keys of leanSphincs-f, a hash-based scheme of the SPHINCS family. It is not EIP-8141's leanSPHINCS, which has other parameters. Their signatures are checked by LeanSphincsFVerifier, 1,284 bytes, written for the proof.</p>
-              <p>No call succeeds unless our Lean specification of leanSphincs-f accepts it, and every call that succeeds returns 1. Under the rules from Shanghai on, every call the specification accepts, with no ETH sent and enough gas, succeeds and uses exactly 96,703 gas inside the verifier.</p>
+              <p>The admin key and the device keys are keys of leanSphincs-f, a hash-based scheme of the SPHINCS family (not EIP-8141's leanSPHINCS). On its 1,284 bytes, no call succeeds unless our specification accepts the signature; with no ETH sent and enough gas, every call the specification accepts succeeds, using exactly 96,703 gas inside the verifier.</p>
               <p class="thm">In Lean: <code>formal/lsf: LeanSphincsF/Spec.lean; LsfEvm.returns, LsfEvm.succeeds</code></p>
             </div>
           </li>
@@ -1179,10 +1196,8 @@
             <div>
               <h3>The owner's rules, and eight properties of them</h3>
               <p class="state">Proved</p>
-              <p>Our model in Lean of the owner: an admin key from the 12 recovery words that only manages keys, three device slots, one counter that numbers the admin key's operations, and for each Safe, trees of one-time keys that a device's key enrols. A model can't be proved; these properties of it are.</p>
-              <p>Only the admin key changes keys. Each of its operations is signed for one number, and the counter rises by exactly one with each and never falls, so an operation applies at most once on a chain. What a slot holds changes only by a set of that slot whose signed operation names the key the slot held, or by a reset update. A transaction counts only with a one-time key of a tree enrolled under the setting its slot holds now, and that key belongs to the transaction's nonce; a message only with the slot's key for that setting, or when the Safe has approved it. A device that leaves a slot doesn't come back under the same setting, and a reset ends every device. An enrolment is the only call a device's key signs, and it leaves every key and the counter as they were. The admin key's operations replay, in the same order and with the same signatures, on another chain where the owner has the same address and started with the same keys.</p>
-              <p>These are properties of the rules. None is a security proof.</p>
-              <p class="thm">In Lean: <code>formal/owner: Owner/Model.lean; Owner/Props.lean (eight properties; keys_change_only_by_admin and slot_changes_as_expected are one, as are counter_admin and Steps.counter_le, and tx_counts and message_counts): keys_change_only_by_admin, slot_changes_as_expected, counter_admin, Steps.counter_le, tx_counts, message_counts, left_setting_never_returns, reset_ends_devices, enrol_keeps_keys, key_index_inj, replay</code></p>
+              <p>Our Lean model of the owner: an admin key that only manages keys, three device slots, one counter for the admin key's operations, and trees of one-time keys that a device's key enrols. Among the properties proved: only the admin key changes keys, each of its operations applies at most once on a chain, a transaction counts only with a one-time key of its nonce, and a device that leaves a slot doesn't come back under the same setting. None is a security proof.</p>
+              <p class="thm">In Lean: <code>formal/owner: Owner/Model.lean; Owner/Props.lean</code></p>
             </div>
           </li>
           <li id="p-admin" class="ok" data-t="Owner bytecode" data-s="admin key">
@@ -1190,9 +1205,8 @@
             <div>
               <h3>The owner's bytecode: the admin key's operations</h3>
               <p class="state">Proved</p>
-              <p>On AdminOwner's 2,877 bytes, every call that fills or empties a device slot (setSlot), or replaces the admin key or empties every slot (update), and succeeds is one step of the model: the owner's state, as read from its storage, goes from the state before to the state the step gives. A slot operation applies only when the slot holds the key it names; otherwise it only uses up its number. In the model, such a step needs the admin key's signature for the counter's next number, and an update to a new key needs that key's signature too.</p>
-              <p>With no ETH sent and enough gas, a correctly signed call of either succeeds. Both directions are under the rules from Prague to BPO2, and take the verifiers' answers as given.</p>
-              <p class="thm">In Lean: <code>formal/owner-evm: OwnerEvm.setSlot_refines, OwnerEvm.update_refines, OwnerEvm.setSlot_succeeds, OwnerEvm.update_succeeds, OwnerEvm.encode_inj, OwnerEvm.digest_collision</code></p>
+              <p>On AdminOwner's 2,877 bytes, every successful call of setSlot or update is one step of the model, and with no ETH sent and enough gas, a correctly signed one succeeds. Both under the rules from Prague to BPO2, with the verifiers' answers taken as given.</p>
+              <p class="thm">In Lean: <code>OwnerEvm.setSlot_refines, OwnerEvm.update_refines, OwnerEvm.setSlot_succeeds, OwnerEvm.update_succeeds, OwnerEvm.encode_inj</code></p>
             </div>
           </li>
           <li id="p-devices" class="ok" data-t="Owner bytecode" data-s="trees, signatures">
@@ -1200,9 +1214,8 @@
             <div>
               <h3>The owner's bytecode: trees and Safe's questions</h3>
               <p class="state">Proved</p>
-              <p>On the same bytes, every call that enrols a tree of one-time keys (enroll) and succeeds is one step of the model. Every call of isValidSignature that succeeds, in either of Safe's two forms, changes no account's storage and returns the answer that means valid, and the model counts the hash asked about in one of three ways: as a transaction signed with a one-time key for its nonce, as a message signed with a slot's key, or as a message that Safe has approved. The hash is Safe's own hash of that transaction or message, for this chain and the Safe the model counts it for. Who asks is not part of the statement. A call of any other function fails.</p>
-              <p>With no ETH sent and enough gas, a correctly signed call of either succeeds, in each of the three ways a question counts. Both directions are under the rules from Prague to BPO2, and take the answers of the contracts called as given. For transactions and Safe messages, the joined proof (How the pieces fit together, below) puts the verifiers' proofs in place of those answers in the first direction.</p>
-              <p class="thm">In Lean: <code>formal/owner-evm: OwnerEvm.enroll_refines, OwnerEvm.query_refines, OwnerEvm.refines, OwnerEvm.enroll_succeeds, OwnerEvm.query_message_succeeds, OwnerEvm.query_approved_succeeds, OwnerEvm.query_tx_succeeds</code></p>
+              <p>On the same bytes, every successful enroll is one step of the model; every successful isValidSignature changes no storage and answers valid only for a transaction or message the model counts; and with no ETH sent and enough gas, a correctly signed call of either succeeds, given the answers of the contracts it calls. The joined proof puts the verifiers' proofs in place of those answers for what counts as valid, not yet for what succeeds.</p>
+              <p class="thm">In Lean: <code>OwnerEvm.enroll_refines, OwnerEvm.query_refines, OwnerEvm.refines, and the _succeeds theorems</code></p>
             </div>
           </li>
           <li id="p-proxy" data-t="Proxy" data-s="addresses">
@@ -1210,7 +1223,7 @@
             <div>
               <h3>The proxy: each owner at its address</h3>
               <p class="state">Not proved yet</p>
-              <p>Each person's owner is a 45-byte proxy (ERC-1167) that passes every call to AdminOwner's code, which then runs in the proxy's own storage. Its 128-byte creation code first stores the first admin key and that key's verifier; created with CREATE2, the proxy's address follows from them and from AdminOwner's code. The owner's proof starts from a call already running AdminOwner's code, so neither the proxy nor its creation code is covered.</p>
+              <p>Each person's owner is a 45-byte proxy (ERC-1167) that passes every call to AdminOwner's code. The proofs start from a call already running that code, so neither the proxy nor its creation code is covered; both are tested.</p>
             </div>
           </li>
         </ul>
@@ -1453,38 +1466,39 @@
 
     <section class="stratum stratum--snow" aria-labelledby="h-not">
       <div class="wrap stack stack--lg">
-        <h2 id="h-not">What proved does not mean</h2>
+        <h2 id="h-not">What it does not cover</h2>
         <ul class="notlist proof-cols">
-          <li><b>The specifications are ours.</b> Whether they match the intended schemes and rules rests on reading them, alongside Rust and verifier comparison tests for <code>leanSphincs-f</code> and eight proved properties of the owner's model.</li>
-          <li><b>The unproved piece is tested, not proved.</b> The 45-byte proxy, the earlier combined owner and its factory, and the earlier one-time and key verifiers on Sepolia are tested only.</li>
-          <li><b>The owner's proof has limits of its own.</b> It covers Prague to BPO2, not Amsterdam; proves sufficient gas rather than minimal gas; ignores emitted events; and leaves liveness outside the joined proof.</li>
-          <li><b>Nothing about security.</b> The proofs are about what the code computes. They say nothing about the cryptographic security of the signature schemes or of <span class="term"><button type="button" class="term__label" aria-describedby="term-keccak">keccak256</button><span class="term__tip" role="tooltip" id="term-keccak">Ethereum’s hash function, keccak256. Both kinds of Winterlock key are built on it alone, with no elliptic curve.</span></span>.</li>
-          <li><b>A model of the EVM.</b> Proved against Jaune in Lean, which is not proved equivalent to Ethereum clients (Foundry's EVM matches both proved gas figures). Calls with less gas are excluded.</li>
-          <li><b>Not audited yet.</b> An audit is under way; the contracts are a research prototype for testnets.</li>
-          <li><b>All eight proved would still leave open:</b> the join for liveness, calls over time, Amsterdam, scheme security, Safe's contracts, the devices or the app, and an audit.</li>
+          <li><b>The security of the schemes.</b> The proofs say what the code computes. That the hash-based signatures and <span class="term"><button type="button" class="term__label" aria-describedby="term-keccak">keccak256</button><span class="term__tip" role="tooltip" id="term-keccak">Ethereum’s hash function, keccak256. Both kinds of Winterlock key are built on it alone, with no elliptic curve.</span></span> are secure, so that only a key's holder can sign, is assumed.</li>
+          <li><b>Whether our specifications are the right ones.</b> The specifications and models are ours; that they say what we intend rests on reading them. Tests also compare each specification with code written apart from it, on generated cases.</li>
+          <li><b>The real EVM.</b> The proofs use Jaune's model of the EVM in Lean, which is not proved to match Ethereum's clients, for the rules from Prague to BPO2.</li>
+          <li><b>Everything around the core.</b> Not the proxy at each owner's address (the unproved piece), Safe's contracts, the devices' hardware, storage and screens, or the app. Each contract proof is about one call; that the calls add up over time is not proved, and needs the proxy first.</li>
+          <li><b>Not audited yet.</b> An audit is under way. A research prototype on a testnet. The claims page says what each claim leaves out and lists the known issues.</li>
         </ul>
-        <details class="disclosure">
-          <summary>Read the full qualifications</summary>
-          <div class="disclosure__body disclosure__body--wide">
-            <ul class="notlist proof-cols">
-              <li><b>The specifications are ours.</b> They are our own statements in Lean of what the verifiers should compute. Properties of the one-time verifier's are proved; that each is the scheme we intend rests on reading it. For the key verifier there are also tests: its specification agrees with our Rust implementation of leanSphincs-f on every case tried, and the verifier agrees with Nicolas Consigny's verifier for the scheme on every test signature and every altered one tried. The owner's model is ours too: that its rules are the ones we want rests on reading them and the properties proved about them.</li>
-              <li><b>The unproved piece is tested, not proved.</b> So are the combined owner and its factory, which the earlier testnet app set up, the two earlier one-time verifiers on Sepolia, of 2,484 and 1,010 bytes, and the earlier key verifier: Nicolas Consigny's, 3,890 bytes, through a 371-byte adapter of ours.</li>
-              <li><b>The owner's proof has limits of its own.</b> It covers the rules from Prague to BPO2, not Amsterdam. A correctly signed call is shown to succeed with an amount of gas that suffices, not the least amount, and nothing is proved about the events it emits. It takes the answers of the contracts it calls as given; the joined proof removes that for transactions and Safe messages, not for liveness.</li>
-              <li><b>Nothing about security.</b> The proofs are about what the code computes. They say nothing about the security of the signature scheme or of keccak256.</li>
-              <li><b>A model of the EVM.</b> The proofs are about the EVM as Jaune defines it in Lean. That Jaune matches the Ethereum clients is not proved; the gas measured with Foundry's EVM agrees with both proved figures. Nothing is stated about calls with less gas.</li>
-              <li><b>Not audited.</b> The contracts are a research prototype for testnets.</li>
-              <li><b>All eight proved would still mean only this:</b> the verifiers compute what our specifications say, and every successful call of the owner is a step of our model or a question it counts, and a correctly signed call succeeds with enough gas, given the answers of the contracts it calls, in a model of the EVM up to BPO2; and when the owner accepts a transaction or a Safe message, the joined proof traces that to the verifiers' specifications or, for a message, to the answer of the address named as the Safe. Still open then: the join for liveness, calls over time, and Amsterdam. Not the security of the schemes, not Safe's contracts, not the devices or the app, and not an audit.</li>
-            </ul>
-          </div>
-        </details>
       </div>
     </section>
 
     <section class="stratum stratum--dusk stratum--grain" aria-labelledby="h-check">
       <div class="wrap stack stack--lg">
         <div class="stack stack--sm">
-          <h2 id="h-check">Check it yourself</h2>
-          <p class="t-lead">Three checks you can run locally against Sepolia and the repository.</p>
+          <h2 id="h-check">For auditors: where to start</h2>
+          <p class="t-lead">The <a href="https://github.com/winterlock-eth/winterlock/blob/main/docs/claims.md">claims page</a> states each claim exactly, with its premises, the theorem, test or check behind it, and what it leaves out. Each folder in <a href="https://github.com/winterlock-eth/winterlock/tree/main/formal">formal</a> has a README that says what is proved there, what is not, and how to build it.</p>
+        </div>
+
+        <div class="table-wrap" role="region" aria-label="The proofs: folders and main theorems" tabindex="0">
+          <table class="table">
+            <thead>
+              <tr><th scope="col">What</th><th scope="col">Folder</th><th scope="col">Main theorems</th></tr>
+            </thead>
+            <tbody>
+              <tr><th scope="row">One-time verifier, 1,013 bytes</th><td><code>wots</code>, <code>wots-evm</code></td><td><code>WotsEvm.returns</code>, <code>WotsEvm.succeeds</code></td></tr>
+              <tr><th scope="row">Key verifier, 1,284 bytes</th><td><code>lsf</code>, <code>lsf-evm</code></td><td><code>LsfEvm.returns</code>, <code>LsfEvm.succeeds</code></td></tr>
+              <tr><th scope="row">The owner's rules</th><td><code>owner</code></td><td><code>keys_change_only_by_admin</code>, <code>tx_counts</code>, <code>steps_ops</code></td></tr>
+              <tr><th scope="row">AdminOwner, 2,877 bytes</th><td><code>owner-evm</code></td><td><code>OwnerEvm.refines</code>, <code>OwnerEvm.encode_inj</code>, the <code>_succeeds</code> theorems</td></tr>
+              <tr><th scope="row">The join</th><td><code>joint</code></td><td><code>Joint.tx_valid</code>, <code>Joint.refines</code>, <code>Joint.admin_valid</code>, <code>Joint.keys_valid</code></td></tr>
+              <tr><th scope="row">The devices' rules</th><td><code>device</code></td><td><code>Device.safe</code>, <code>Device.OneTime.safe</code>, <code>Device.AdminChains.devices_agree</code>, <code>Device.TxCounts.counted_signed</code></td></tr>
+              <tr><th scope="row">Key logs</th><td><code>keylog</code></td><td><code>Built.oneHash</code>, <code>app_safe</code>, <code>carried_one</code></td></tr>
+            </tbody>
+          </table>
         </div>
 
         <ol class="check-steps">
@@ -1493,33 +1507,13 @@
             <div class="check-step__body">
               <div class="stack stack--sm">
                 <h3>Check the deployed bytecode on Sepolia</h3>
-                <p class="check-step__intro">Fetch the runtime bytecode at all three Sepolia addresses and print each contract's SHA-256 hash — a check outside Lean that the deployed code matches the proved bytes.</p>
+                <p class="check-step__intro">The one-time verifier is at <code>0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2</code>, the key verifier at <code>0x065259C4799A415065184B1e4d622517859A2adf</code> and AdminOwner at <code>0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8</code>. That they hold the proved bytes is a check outside Lean. This command prints three SHA-256s, which should be <code>98a8acfc1e71d80a20ffbbc9560c8f60ae357317f8cce05b7461f764e1d6ae14</code>, <code>aaca057ba0a17214f8faea340d36091346f2ab53c902ab5b66ddd767d47e3011</code> and <code>229d08f69520868a14bb190640bdf8ea4f1bbebfba7eb760f3b77035878a1851</code>:</p>
               </div>
               <pre class="proof-cmd wrapcode" id="c1"><code>for a in 0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2 0x065259C4799A415065184B1e4d622517859A2adf 0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8; do curl -s -X POST -H 'content-type: application/json' --data '{"jsonrpc":"2.0","id":1,"method":"eth_getCode","params":["'$a'","latest"]}' https://ethereum-sepolia-rpc.publicnode.com | python3 -c "import sys,json,hashlib; print(hashlib.sha256(bytes.fromhex(json.load(sys.stdin)['result'][2:])).hexdigest())"; done</code></pre>
               <div class="cluster">
                 <button class="btn btn--secondary copy" type="button" data-c="c1">Copy command</button>
                 <span class="t-small t-muted" id="m-c1" aria-live="polite"></span>
               </div>
-              <details class="disclosure">
-                <summary>Expected SHA-256 hashes (3 contracts)</summary>
-                <div class="disclosure__body disclosure__body--wide">
-                  <p class="proof-note">That the contracts at the three addresses have the proved bytes is a check outside Lean. The command prints three SHA-256s in order:</p>
-                  <dl class="kv">
-                    <div class="kv__row">
-                      <dt>One-time verifier</dt>
-                      <dd><code>98a8acfc1e71d80a20ffbbc9560c8f60ae357317f8cce05b7461f764e1d6ae14</code></dd>
-                    </div>
-                    <div class="kv__row">
-                      <dt>Key verifier</dt>
-                      <dd><code>aaca057ba0a17214f8faea340d36091346f2ab53c902ab5b66ddd767d47e3011</code></dd>
-                    </div>
-                    <div class="kv__row">
-                      <dt>AdminOwner</dt>
-                      <dd><code>229d08f69520868a14bb190640bdf8ea4f1bbebfba7eb760f3b77035878a1851</code></dd>
-                    </div>
-                  </dl>
-                </div>
-              </details>
             </div>
           </li>
 
@@ -1543,7 +1537,7 @@
             <div class="check-step__body">
               <div class="stack stack--sm">
                 <h3>Run the full proof and bytecode check</h3>
-                <p class="check-step__intro">Needs <code>elan</code>, Foundry's <code>forge</code>, and Python 3 (~20 minutes from scratch, up to about 7 GiB of memory) to build every Lean project in <a href="https://github.com/winterlock-eth/winterlock/tree/main/formal"><code>formal/</code></a>, verify axioms, and check the compiled and Sepolia bytecode — also run on every push in <a href="https://github.com/winterlock-eth/winterlock/actions/workflows/check-proofs.yml"><code>check-proofs.yml</code></a>, with every claim mapped on the <a href="https://github.com/winterlock-eth/winterlock/blob/main/docs/claims.md">claims page</a>. Reading the specifications and models remains a human check.</p>
+                <p class="check-step__intro">One script builds every Lean project in <code>formal</code>, prints the axioms of each main theorem (none beyond Lean's three standard ones), checks that the contracts compile to the proved bytes, that the Rust sources of the devices' rules have the SHA-256 recorded when they were translated, and that the Sepolia code is those bytes. It needs elan, Foundry and Python 3 (the script's header lists what single checks need besides: a Sepolia node, cargo), about 7 GiB of memory, and about 20 minutes from scratch, and it runs on every change to the main branch (<a href="https://github.com/winterlock-eth/winterlock/actions/workflows/check-proofs.yml">the runs</a>). What rests on reading, the statements, specifications and models, no script checks.</p>
               </div>
               <pre class="proof-cmd" id="c2"><code>git clone https://github.com/winterlock-eth/winterlock
 cd winterlock
@@ -1552,14 +1546,6 @@ SHARE_LAKE_PACKAGES=1 ./check-proofs.py</code></pre>
                 <button class="btn btn--secondary copy" type="button" data-c="c2">Copy commands</button>
                 <span class="t-small t-muted" id="m-c2" aria-live="polite"></span>
               </div>
-              <details class="disclosure">
-                <summary>What check-proofs.py runs and folder layout</summary>
-                <div class="disclosure__body">
-                  <p class="proof-note">One command runs all of these checks: every Lean project in the repository's <a href="https://github.com/winterlock-eth/winterlock/tree/main/formal">formal</a> folder builds, each main theorem uses no axiom beyond Lean's three standard ones, the contracts compile to the proved bytes, and the code at the three Sepolia addresses is those bytes. It needs elan (Lean's installer), Foundry's <code>forge</code>, Python 3 and, for the last check, a connection to a public Sepolia node; from scratch it takes about 20 minutes. What rests on reading, the statements, the specifications and the models, no command checks. GitHub runs it on every change to the main branch: <a href="https://github.com/winterlock-eth/winterlock/actions/workflows/check-proofs.yml">the runs</a>.</p>
-                  <p class="proof-note">This page's proofs are in the folders <code>wots</code> and <code>wots-evm</code> for the one-time verifier, <code>lsf</code> and <code>lsf-evm</code> for the key verifier, <code>owner</code> for the owner's model, <code>owner-evm</code> for its bytecode, and <code>joint</code> for their join. In each, the script runs <code>lake build</code>, then <code>lake env lean test/axioms.lean</code>, which prints the axioms of each main theorem. Lean builds one file at a time; the bytecode proofs need up to about 7 GiB of memory.</p>
-                  <p class="proof-note">Each security claim, with the theorem, test or check behind it and what it leaves out, is on the <a href="https://github.com/winterlock-eth/winterlock/blob/main/docs/claims.md">claims page</a>.</p>
-                </div>
-              </details>
             </div>
           </li>
         </ol>
@@ -1570,7 +1556,7 @@ SHARE_LAKE_PACKAGES=1 ./check-proofs.py</code></pre>
       <div class="wrap stack stack--lg">
         <div class="stack stack--sm">
           <h2 id="h-made">How it was made</h2>
-          <p class="t-lead">Built on <a href="https://github.com/skbaek/jaune">Jaune</a> (an EVM model in Lean) and <a href="https://github.com/skbaek/blanc">Blanc</a> (which lifts bytecode into Lean), both by skbaek.</p>
+          <p class="prose">The proofs were written between 7 and 11 December 2026 by Claude, an AI model by Anthropic. The verifiers, the owner contract and the devices' rules were each written anew for the proof, small enough to prove: the one-time verifier came out cheaper in gas than the earlier ones, the key verifier about twice as costly. Lean's kernel checked every step. What still needs a human reader is short: the statements, the specifications, the models and the EVM model's definition. The work builds on <a href="https://github.com/skbaek/jaune">Jaune</a> and <a href="https://github.com/skbaek/blanc">Blanc</a> by skbaek, and on Charon and Aeneas.</p>
         </div>
 
         <ol class="made-ledger">
@@ -1591,18 +1577,6 @@ SHARE_LAKE_PACKAGES=1 ./check-proofs.py</code></pre>
             <p class="made-ledger__text"><b>AdminOwner's second version — 3 pieces again.</b> The owner's three pieces proved again on the 2,877-byte <code>AdminOwner</code>, whose slot operations name the key they expect; with the length of a message signature bounded, <code>Joint.tx_valid</code> joins Safe messages too.</p>
           </li>
         </ol>
-
-        <details class="disclosure">
-          <summary>Read the build log and gas comparisons</summary>
-          <div class="disclosure__body">
-            <p>The three proved pieces of the one-time verifier took one day, 7 December 2026. A smaller verifier for parameter set D6 was written for the proof, and then changed so that every loop step costs the same gas, which is what makes the exact figure possible. In our measurements it is also cheaper than both earlier versions: at 3 levels about 1,450 gas less than the first D6 version and about 2,300 less than the 2,484-byte one.</p>
-            <p>The key verifier's piece took the next day, 8 December 2026. Here too a new verifier was written for the proof: 1,284 bytes, against 3,890 for the earlier one and its 371-byte adapter, and written to keep the proof simple. The price is gas: in our measurements it uses about 48,500 more per signature, about twice as much as the earlier one.</p>
-            <p>The owner's three pieces were done the same day, 8 December 2026. The rules came first, as a model in Lean with its properties proved: one admin key that only manages keys, three device slots, one counter for the admin key's operations, and no delay or recovery key. Then the contract, AdminOwner, written for the proof: one block of assembly without loops, storage at numbered keys, and STATICCALL as its only call. It is 2,767 bytes and a 45-byte proxy for each person, where the combined owner has 8,747 bytes and a factory.</p>
-            <p>On 9 December 2026 the owner's proof gained its second direction, that a correctly signed call succeeds with enough gas, given the answers of the contracts it calls, and the verifiers' proofs were joined to it for transactions. The join needed one general result about the EVM model: that a contract's answer to a call is a run of the called contract's code. Since that day, every change to the main branch reruns all of the checks above.</p>
-            <p>On 11 December 2026 came AdminOwner's second version, 2,877 bytes. An operation on a slot names the key it expects there, and when the slot holds anything else, it only uses up its number. The length of a slot key's signature of a Safe message is read as a 32-bit number, as for every other signature, and the Safe named in a signature must be an address. The owner's three pieces were proved again on the new bytes, and with the length bounded, the joined proof covers Safe messages too.</p>
-            <p>The proof was written by Claude, an AI model by Anthropic. Lean's kernel checked every step, so the proofs need no trust in the writer. What still needs a human reader is short: the statements, the specifications, the owner's model, and the EVM model's definition. It builds on <a href="https://github.com/skbaek/jaune">Jaune</a>, an EVM model in Lean, and <a href="https://github.com/skbaek/blanc">Blanc</a>, which lifts bytecode into Lean, both by skbaek.</p>
-          </div>
-        </details>
       </div>
     </section>
     </main>

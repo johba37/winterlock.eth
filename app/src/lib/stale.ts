@@ -106,14 +106,19 @@ export function sources(ctx: Ctx, db: IDBDatabase, q: Queues, tree: TreeRecord, 
         throw new Refused(
           `The relayer at ${q.relayerUrl} keeps no queue on ${chainById(q.chainId).name}, and this browser checks its signatures there before it signs (the stale-log check): use a relayer that keeps one (Settings).`,
         )
-      const [r, s] = await Promise.allSettled([q.relayer.read.inRange(safe, from, to), q.service.read.inRange(safe, from, to)])
+      // Safe's service switched off: a key tree made before the relayer kept a queue can't be checked
+      if (!q.service && !tree.relayerFirst)
+        throw new Refused(
+          'Safe’s Transaction Service is switched off in Settings. This browser’s key tree for the Safe is from before the relayer kept a queue, so some of its signatures may be only at Safe’s service, and this browser has to read them there before it signs again. Switch the service on to sign with this key tree.',
+        )
+      const [r, s] = await Promise.allSettled([q.relayer.read.inRange(safe, from, to), q.service ? q.service.read.inRange(safe, from, to) : Promise.reject(new Error('switched off'))])
       if (r.status === 'rejected')
         throw new Refused(
           `${(r.reason as Error).message}. This browser checks for signatures it doesn’t know of in the relayer’s queue before it signs (the stale-log check), so it signs nothing until the relayer answers.`,
         )
-      if (s.status === 'rejected' && !tree.relayerFirst)
+      if (s.status === 'rejected' && !tree.relayerFirst && q.service)
         throw new Refused(
-          `${(s.reason as Error).message}. This browser’s key tree for the Safe was made before the relayer kept a queue, so signatures from then may be only at Safe’s service: the stale-log check needs it too, until it answers again.`,
+          `${(s.reason as Error).message}. This browser’s key tree for the Safe is from before the relayer kept a queue, so some of its signatures may be only at Safe’s service, and this browser has to read them there before it signs again. Try again once Safe’s service answers.`,
         )
       return [{ source: 'relayer', txs: r.value }, ...(s.status === 'fulfilled' ? [{ source: 'service' as const, txs: s.value }] : [])]
     },
@@ -146,10 +151,12 @@ export async function staleLogCheck(
   const sigs: { data: Uint8Array; where: string }[] = []
   for (const tx of txs) {
     for (const c of tx.confirmations ?? []) {
-      if (c.owner?.toLowerCase() !== owner.toLowerCase() || !c.signature) continue
+      if (!c.signature) continue
       try {
+        // the owner a contract signature names in r, not the queue's label for it: a label could
+        // hide this tree's signature from the check
         const p = parseSignature(c.signature)
-        if (p.contract) sigs.push({ data: p.data, where: `a confirmation in ${held(c.held)} (nonce ${tx.nonce})` })
+        if (p.contract && p.owner?.toLowerCase() === owner.toLowerCase()) sigs.push({ data: p.data, where: `a confirmation in ${held(c.held)} (nonce ${tx.nonce})` })
       } catch {
         /* not ours to judge */
       }

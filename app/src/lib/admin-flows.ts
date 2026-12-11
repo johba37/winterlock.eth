@@ -28,6 +28,7 @@ import {
   collect,
   isOwnerOf,
   keptCheck,
+  listingHash,
   nextNonce,
   queuedCancel,
   refusePaymentToOwner,
@@ -41,6 +42,7 @@ import { chainById } from './chains'
 import { askToJoin, setupUnderWay, untilJoined } from './admin-join'
 import { factoryProblem, isSoloSafe } from './solo'
 import { sources, staleLogCheck } from './stale'
+import { refuseTakeover } from './takeover'
 
 // --- this browser's key on a chain ---
 
@@ -242,7 +244,7 @@ export function transferCall(t: Transfer): { to: Address; value: bigint; data: H
 export async function quoteCall(env: Env, chainId: number, safe: Address, call: { to: Address; value: bigint; data: Hex }): Promise<Quoted> {
   const ctx = await ctxFor(env.db, chainId)
   const st = await safeState(ctx, safe)
-  return adminQuote(env, chainId, safe, { ...call, operation: 0 }, await nextNonce(env.db, chainId, safe, st.nonce))
+  return adminQuote(env, chainId, safe, { ...call, operation: 0 }, await nextNonce(env, chainId, safe, st.nonce))
 }
 
 /** A transfer at the Safe's next free nonce, with the relayer's refund. */
@@ -279,33 +281,66 @@ export async function adminProposeTx(env: Env, dev: AdminDeviceRecord, chainId: 
 export async function adminConfirm(env: Env, dev: AdminDeviceRecord, chainId: number, safe: Address, hash: Hex, step: Step): Promise<{ note?: string; slot?: number }> {
   const ctx = await ctxFor(env.db, chainId)
   step('Fetching the proposal')
-  const rec = withData((await transaction(await queuesFor(env.db, chainId), hash)).value)
+  const rec = withData((await transaction(await queuesFor(env.db, chainId), hash, listingHash(env.core, chainId, safe))).value)
   if (getAddress(rec.safe) !== getAddress(safe)) throw new Refused('That proposal is for another Safe.')
   const tx = fromService(rec)
   const owner = getAddress(dev.owner)
-  // the Safe counts an owner once: a confirmation of this owner that counts is enough
+  // the Safe counts an owner once: a confirmation of this owner that counts is enough. The owner
+  // is the one the signature names, not the queue's label: a label could make this browser skip
+  // a confirmation the Safe wouldn't count as this owner's
   for (const c of rec.confirmations ?? []) {
-    if (c.owner?.toLowerCase() !== owner.toLowerCase() || !c.signature) continue
-    const p = parseSignature(c.signature)
-    if (p.contract && (await isValidSignature(ctx, owner, hash, p.data))) {
+    if (!c.signature) continue
+    let p
+    try {
+      p = parseSignature(c.signature)
+    } catch {
+      continue
+    }
+    if (p.contract && p.owner && isAddressEqual(p.owner, owner) && (await isValidSignature(ctx, owner, hash, p.data))) {
       const d = signatureDevice(p.data)
       return { note: d === dev.slot ? 'You already confirmed it from this browser.' : `Your owner already confirmed it with the key in slot ${d}: the Safe counts each owner once.` }
     }
   }
+  // a transaction from the queue may be built elsewhere: what could take the Safe over is refused
+  step('Checking what the transaction can change in the Safe')
+  await refuseTakeover(ctx, safe, tx, 'queue', async () => (await relayerOf(env)).terms)
   const p = await adminPrepare(env, dev, chainId, safe, tx, step, hash)
+  // a transaction the relayer's queue doesn't hold (proposed at Safe's service only) becomes a
+  // proposal there in this owner's name (postConfirmation): one the queue couldn't take would leave
+  // the key used for nothing. A transaction it holds passes: a confirmation always has room.
+  await roomAt(p.queues, safe, tx, hash, owner)
   const s = await adminSign(env, dev, p, tx, step)
   const { mirror } = await postConfirmation(p.queues, safe, tx, hash, owner, s.signature, step)
   const note = mirror ?? (await keptCheck(env, dev, chainId, safe, hash, s.signature))
   return { note, slot: s.slot }
 }
 
+/** Whether this browser would sign a queued cancel as it is listed, its refund included
+ * (takeover.ts's rule for the queue): the relayer's terms read once, and only for a cancel that pays
+ * a refund. A cancel it would refuse is left in the queue; adminReject then proposes the member's
+ * own, rather than stopping at that refusal. */
+export function cancelSignable(ctx: Ctx, safe: Address, terms: () => Promise<RelayerTerms>): (tx: SafeTx) => Promise<boolean> {
+  let got: Promise<RelayerTerms> | undefined
+  const once = () => (got ??= terms())
+  return async (tx) => {
+    try {
+      await refuseTakeover(ctx, safe, tx, 'queue', once)
+      return true
+    } catch (e) {
+      if (e instanceof Refused) return false
+      throw e
+    }
+  }
+}
+
 /**
  * Rejects the transactions at `nonce` with a cancel there (as flows.ts's reject does): another
- * owner's cancel that a queue holds is confirmed; otherwise a cancel that pays the relayer is
- * proposed.
+ * owner's cancel that a queue holds is confirmed, if this browser would sign its refund; otherwise
+ * a cancel that pays the relayer is proposed.
  */
 export async function adminReject(env: Env, dev: AdminDeviceRecord, chainId: number, safe: Address, nonce: number, step: Step): Promise<Rejected> {
-  const existing = await queuedCancel(env, chainId, safe, nonce)
+  const ctx = await ctxFor(env.db, chainId)
+  const existing = await queuedCancel(env, chainId, safe, nonce, cancelSignable(ctx, safe, async () => (await relayerOf(env)).terms))
   if (existing) {
     const r = await adminConfirm(env, dev, chainId, safe, existing, step)
     return { hash: existing, nonce, slot: r.slot ?? 0, note: r.note, confirmed: true }
@@ -333,7 +368,7 @@ export async function relayed(env: Env, hash: Hex): Promise<RelayedView | null> 
  */
 export async function adminRelay(env: Env, chainId: number, safe: Address, hash: Hex, step: Step, signal?: AbortSignal): Promise<RelayedView> {
   step('Fetching the proposal and its confirmations')
-  const rec = withData((await transaction(await queuesFor(env.db, chainId), hash)).value)
+  const rec = withData((await transaction(await queuesFor(env.db, chainId), hash, listingHash(env.core, chainId, safe))).value)
   const tx = fromService(rec)
   if ((await safeTxHash(env.core, chainId, safe, tx)).toLowerCase() !== hash.toLowerCase()) throw new Refused('The proposal’s fields don’t hash to its SafeTx hash: refusing.')
   const { url, terms } = await relayerOf(env)

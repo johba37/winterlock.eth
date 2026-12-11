@@ -50,6 +50,12 @@ export function deviceOps(w: typeof Wasm): Record<string, Op> {
   }
 
   return {
+    /** Locked (lib/vault.ts): the device keys kept between calls go. */
+    forgetKeys() {
+      for (const k of keys.values()) k.free()
+      keys.clear()
+      return true
+    },
     newDeviceKey({ seed }: { seed: Uint8Array }, progress) {
       const b = w.KeyBuilder.device(seed)
       build(b, progress)

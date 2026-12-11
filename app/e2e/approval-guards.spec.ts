@@ -1,0 +1,239 @@
+// Approvals and what can take a Safe over (lib/approvals.ts, lib/takeover.ts, lib/safe-settings.ts)
+// on a local fork of Sepolia, with the relayer's build running against it and Safe's service played
+// by fake-service.ts. The member's own Safe (lib/solo.ts):
+//   - a site asks for an unlimited USDC approval: the panel says so in words; the member changes the
+//     amount, the relayer quotes the changed call, and the Safe's allowance on the chain is the new
+//     amount
+//   - a site's EIP-2612 permit and Permit2 permit show as the approvals they are; rejected here
+//   - the Safe's screen and the join screen: its modules, guard and fallback handler, the defaults,
+//     then a guard written into its storage
+//   - from the queue: a call that enables a module and a refund to a stranger are refused with their
+//     reasons and no button to confirm; a cancel as Safe's app makes it is confirmed
+// The sites' requests are put in the panel's queue directly (lib/dapp-ext.ts, enqueue), as the
+// extension's content script would: the extension itself is e2e/extension-dapp.spec.ts's.
+// Spends nothing: nothing is sent to Sepolia itself.
+//
+// Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
+// relayer's build.
+
+import { type Page, expect, test } from '@playwright/test'
+import { type Address, type Hex, encodeFunctionData, getAddress, pad, parseAbi, parseEther, zeroAddress } from 'viem'
+import { newWords, pairHere, tid, useRelayer } from './admin'
+import { FakeService } from './fake-service'
+import { LocalChain, SAFE_ABI, shot, useLocalRpc } from './local'
+import { TestRelayer, haveRelayerBuild } from './relayer'
+
+const FORK = process.env.E2E_FORK_URL
+const SEPOLIA = 11155111
+const USDC = getAddress('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238')
+const PERMIT2 = getAddress('0x000000000022D473030F116dDEE9F6B43aC78BA3')
+const SPENDER = getAddress('0x1fd721fe2c564ffcf6ef60ac7514fca1fea056a2')
+const STRANGER = getAddress('0x5555555555555555555555555555555555555555')
+const GUARD_SLOT = '0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8'
+const MAX = 2n ** 256n - 1n
+const TOKEN = parseAbi(['function approve(address spender, uint256 amount) returns (bool)', 'function allowance(address owner, address spender) view returns (uint256)'])
+const MODULES = parseAbi(['function enableModule(address module)'])
+
+const snap = async (p: Page, name: string) => {
+  if (process.env.E2E_DIR) await shot(p, `${process.env.E2E_DIR}/shots`, `guards-${name}`)
+}
+
+/** A site's request in the panel's queue, as the extension's content script puts it there; its
+ * answer is kept in the page under `key`. `want` is built in the page from `spec`. */
+async function ask(p: Page, safe: Address, key: string, spec: { tx?: { to: Address; data: Hex }; typed?: unknown }) {
+  await p.evaluate(
+    async ({ safe, key, spec }) => {
+      const m = await import('/src/lib/dapp-ext.ts' as string)
+      const site = { origin: 'https://dapp.test', chain: 11155111, safe, at: Date.now() }
+      const want = spec.tx
+        ? { kind: 'tx', call: { to: spec.tx.to, value: 0n, data: spec.tx.data } }
+        : { kind: 'message', method: 'eth_signTypedData_v4', ...m.typedMessage([safe, JSON.stringify(spec.typed)], safe, 11155111) }
+      const w = window as any
+      w.answers ??= {}
+      m.enqueue({ origin: site.origin, tabId: null }, site, want).then(
+        (r: unknown) => (w.answers[key] = { result: r }),
+        (e: any) => (w.answers[key] = { error: { code: e.code, message: e.message } }),
+      )
+    },
+    { safe, key, spec },
+  )
+  // the queue lives in the page: a hash change, not a reload
+  await p.evaluate(() => (location.hash = '#/dapp'))
+  await expect(tid(p, 'dapp-ask')).toBeVisible()
+}
+
+const answerOf = (p: Page, key: string) => p.evaluate((k) => (window as any).answers?.[k] ?? null, key)
+
+test.describe('Approvals and what can take a Safe over', () => {
+  const chain = new LocalChain()
+  const relayer = new TestRelayer()
+
+  test.beforeAll(async () => {
+    test.skip(!FORK || !haveRelayerBuild(), 'needs E2E_FORK_URL and the relayer’s build')
+    await chain.fork(FORK!)
+    await relayer.start(chain)
+  })
+
+  test.afterAll(async ({}, info) => {
+    if (info.status !== 'passed' && relayer.log) console.log(`the relayer said:\n${relayer.log}`)
+    relayer.stop()
+    chain.stop()
+  })
+
+  test('an approval changed before signing, permits shown, the Safe’s settings, refusals from the queue', async ({ page, baseURL }) => {
+    test.setTimeout(900_000)
+    await page.setViewportSize({ width: 430, height: 820 })
+    const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
+    await svc.install(page)
+    await useLocalRpc(page, baseURL!, chain.url)
+    await useRelayer(page, baseURL!, relayer.url)
+    await newWords(page, baseURL!)
+    await pairHere(page, 1)
+    await page.goto(`${baseURL}/#/`)
+    await tid(page, 'make-own').click()
+    await expect(tid(page, 'to-create')).toBeVisible({ timeout: 30_000 })
+    const safe = getAddress((await tid(page, 'safe-address').getAttribute('data-value'))!)
+    await chain.setBalance(safe, parseEther('0.05'))
+
+    // a site asks for an unlimited approval: said in words, with its warning
+    await ask(page, safe, 'approve', { tx: { to: USDC, data: encodeFunctionData({ abi: TOKEN, functionName: 'approve', args: [SPENDER, MAX] }) } })
+    const summary = tid(page, 'dapp-ask').getByTestId('tx-summary')
+    await expect(summary).toHaveAttribute('data-unlimited', 'yes')
+    await expect(summary).toContainText('an unlimited amount of USDC', { timeout: 30_000 })
+    await expect(summary).toContainText(SPENDER)
+    await expect(tid(page, 'dapp-ask')).toContainText('Unlimited allowance: the spender may take all of this token the Safe holds now or receives later, until the allowance is changed')
+    await expect(tid(page, 'create-first')).toBeVisible({ timeout: 60_000 })
+    await tid(page, 'create-safe').click()
+    await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '0', { timeout: 300_000 })
+    await snap(page, '1-unlimited')
+
+    // the member changes the amount: the call is quoted again, with the new amount only
+    await tid(page, 'approval-change').click()
+    await tid(page, 'approval-amount-input').fill('1.5')
+    await tid(page, 'approval-apply').click()
+    await expect(summary).toHaveAttribute('data-unlimited', 'no')
+    await expect(summary).toContainText('1.5 USDC')
+    await expect(tid(page, 'approval-changed')).toContainText('The request asked for an unlimited amount.')
+    await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '0', { timeout: 120_000 })
+    await snap(page, '2-changed')
+    await tid(page, 'sign-send').click()
+    await expect.poll(() => answerOf(page, 'approve'), { timeout: 300_000 }).not.toBeNull()
+    expect((await answerOf(page, 'approve')).result).toMatch(/^0x[0-9a-f]{64}$/)
+    await expect.poll(() => chain.client().readContract({ address: USDC, abi: TOKEN, functionName: 'allowance', args: [safe, SPENDER] }), { timeout: 60_000 }).toBe(1_500_000n)
+
+    // a site's permits: shown as approvals, nothing refused; the member rejects them here
+    const permit = {
+      types: {
+        EIP712Domain: [
+          { name: 'name', type: 'string' },
+          { name: 'version', type: 'string' },
+          { name: 'chainId', type: 'uint256' },
+          { name: 'verifyingContract', type: 'address' },
+        ],
+        Permit: [
+          { name: 'owner', type: 'address' },
+          { name: 'spender', type: 'address' },
+          { name: 'value', type: 'uint256' },
+          { name: 'nonce', type: 'uint256' },
+          { name: 'deadline', type: 'uint256' },
+        ],
+      },
+      primaryType: 'Permit',
+      domain: { name: 'USDC', version: '2', chainId: SEPOLIA, verifyingContract: USDC },
+      message: { owner: safe, spender: SPENDER, value: MAX.toString(), nonce: '0', deadline: '1893456000' },
+    }
+    await ask(page, safe, 'permit', { typed: permit })
+    await expect(tid(page, 'permit')).toHaveAttribute('data-kind', 'eip2612')
+    await expect(tid(page, 'permit')).toHaveAttribute('data-unlimited', 'yes')
+    await expect(tid(page, 'permit')).toContainText('an unlimited amount of USDC', { timeout: 30_000 })
+    await expect(tid(page, 'permit')).toContainText('until 2030-01-01 00:00 UTC')
+    await expect(tid(page, 'dapp-sign')).toBeVisible()
+    await snap(page, '3-permit')
+    await tid(page, 'dapp-reject').click()
+    await expect.poll(() => answerOf(page, 'permit')).toEqual({ error: { code: 4001, message: 'the member rejected the request' } })
+
+    const single = {
+      types: {
+        EIP712Domain: [
+          { name: 'name', type: 'string' },
+          { name: 'chainId', type: 'uint256' },
+          { name: 'verifyingContract', type: 'address' },
+        ],
+        PermitSingle: [
+          { name: 'details', type: 'PermitDetails' },
+          { name: 'spender', type: 'address' },
+          { name: 'sigDeadline', type: 'uint256' },
+        ],
+        PermitDetails: [
+          { name: 'token', type: 'address' },
+          { name: 'amount', type: 'uint160' },
+          { name: 'expiration', type: 'uint48' },
+          { name: 'nonce', type: 'uint48' },
+        ],
+      },
+      primaryType: 'PermitSingle',
+      domain: { name: 'Permit2', chainId: SEPOLIA, verifyingContract: PERMIT2 },
+      message: { details: { token: USDC, amount: '2500000', expiration: '1900000000', nonce: '0' }, spender: SPENDER, sigDeadline: '1893456000' },
+    }
+    await ask(page, safe, 'permit2', { typed: single })
+    await expect(tid(page, 'permit')).toHaveAttribute('data-kind', 'permit2')
+    await expect(tid(page, 'permit')).toHaveAttribute('data-unlimited', 'no')
+    await expect(tid(page, 'permit')).toContainText('2.5 USDC', { timeout: 30_000 })
+    await snap(page, '4-permit2')
+    await tid(page, 'dapp-reject').click()
+    await expect.poll(() => answerOf(page, 'permit2')).not.toBeNull()
+
+    // the Safe's screen and the join screen: no module, no guard, Safe's fallback handler
+    await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await expect(tid(page, 'safe-settings')).toHaveAttribute('data-state', 'default', { timeout: 30_000 })
+    await expect(tid(page, 'safe-settings')).toContainText('Safe’s CompatibilityFallbackHandler 1.4.1')
+    await page.goto(`${baseURL}/#/join/${safe}`)
+    await expect(tid(page, 'join-state')).toHaveAttribute('data-state', 'joined', { timeout: 30_000 })
+    await expect(tid(page, 'safe-settings')).toHaveAttribute('data-state', 'default')
+    // a guard written into its storage is said plainly, on both
+    await chain.client().request({ method: 'anvil_setStorageAt' as any, params: [safe, GUARD_SLOT, pad(STRANGER, { size: 32 })] as any })
+    await page.reload()
+    await expect(tid(page, 'safe-settings')).toHaveAttribute('data-state', 'other', { timeout: 30_000 })
+    await expect(tid(page, 'safe-guard')).toContainText(STRANGER)
+    await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await expect(tid(page, 'safe-settings')).toHaveAttribute('data-state', 'other', { timeout: 30_000 })
+    await snap(page, '5-guard')
+    await chain.client().request({ method: 'anvil_setStorageAt' as any, params: [safe, GUARD_SLOT, pad('0x0', { size: 32 })] as any })
+
+    // from the queue: what Winterlock didn't build, as Safe's app or another wallet would propose it
+    const nonce = await chain.nonceOf(safe)
+    async function queued(f: { to: Address; value?: bigint; data?: Hex; gasPrice?: bigint; baseGas?: bigint; refundReceiver?: Address }) {
+      const t = { to: f.to, value: f.value ?? 0n, data: f.data ?? '0x', operation: 0, safeTxGas: 0n, baseGas: f.baseGas ?? 0n, gasPrice: f.gasPrice ?? 0n, gasToken: zeroAddress, refundReceiver: f.refundReceiver ?? zeroAddress }
+      const hash = await chain.client().readContract({
+        address: safe,
+        abi: SAFE_ABI,
+        functionName: 'getTransactionHash',
+        args: [t.to, t.value, t.data as Hex, t.operation, t.safeTxGas, t.baseGas, t.gasPrice, t.gasToken, t.refundReceiver, BigInt(nonce)],
+      })
+      svc.add(safe, { ...t, value: t.value.toString(), safeTxGas: '0', baseGas: t.baseGas.toString(), gasPrice: t.gasPrice.toString(), data: t.data === '0x' ? null : (t.data as Hex), nonce }, hash)
+      return hash
+    }
+    const module = await queued({ to: safe, data: encodeFunctionData({ abi: MODULES, functionName: 'enableModule', args: [STRANGER] }) })
+    const refund = await queued({ to: STRANGER, value: 1n, gasPrice: 10n ** 9n, baseGas: 60_000n, refundReceiver: STRANGER })
+    const cancel = await queued({ to: safe })
+
+    await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${module}`)
+    await expect(tid(page, 'takeover-refused')).toContainText('Winterlock doesn’t sign this. It calls the Safe itself (enableModule).', { timeout: 30_000 })
+    await expect(tid(page, 'sig-count')).toBeVisible()
+    await expect(tid(page, 'confirm')).toHaveCount(0)
+    await expect(tid(page, 'reject')).toBeVisible()
+    await snap(page, '6-module-refused')
+
+    await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${refund}`)
+    await expect(tid(page, 'takeover-refused')).toContainText(`Its gas refund pays ${STRANGER}, in ETH.`, { timeout: 30_000 })
+    await expect(tid(page, 'confirm')).toHaveCount(0)
+
+    // a cancel as Safe's app makes it: confirmed, and sent through nothing (it pays the relayer nothing)
+    await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${cancel}`)
+    await expect(tid(page, 'sig-count')).toBeVisible({ timeout: 30_000 })
+    await expect(tid(page, 'takeover-refused')).toHaveCount(0)
+    await tid(page, 'confirm').click()
+    await expect(tid(page, 'done')).toContainText('Confirmed with your first one-time key', { timeout: 120_000 })
+    await expect(tid(page, 'sig-count')).toHaveAttribute('data-valid', '1', { timeout: 60_000 })
+  })
+})

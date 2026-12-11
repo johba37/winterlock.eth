@@ -3,23 +3,38 @@
 
 import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
-import { type Address, encodeFunctionData, getAddress, toHex } from 'viem'
+import { type Address, encodeFunctionData, getAddress } from 'viem'
 import { chooseSafe } from '../lib/current'
 import { short } from '../lib/chain'
 import { useApp } from '../app'
-import { type AdminSafeView, type Quoted, type Sent, adminConfirm, createSolo, adminProposeTx, adminReject, adminRelay, adminSafeView, adminSendTx, handInDirect, mostPaid, paysRelayer, quoteTransfer, relayed } from '../lib/admin-flows'
+import { type AdminSafeView, type Quoted, type Sent, adminConfirm, createSolo, adminProposeTx, adminRelay, adminSafeView, adminSendTx, handInDirect, mostPaid, paysRelayer, quoteTransfer, relayed } from '../lib/admin-flows'
 import { type ChainOffer, type RelayedView, chainOffer, relayerTerms, relayerUrl } from '../lib/relayer'
 import { ctxFor, fmtEth, safeCallFails } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { isSoloSafe } from '../lib/solo'
 import type { Hex } from '../lib/db'
-import { type Collected, type QueueItem, collect, parseAddress, type Rejected, queue, refusePaymentToOwner, safeTxHash, tokenInfo } from '../lib/flows'
+import { type Collected, type QueueItem, collect, listingHash, parseAddress, type Rejected, queue, refusePaymentToOwner, safeTxHash, tokenInfo } from '../lib/flows'
 import { type Away, queuesFor, transaction } from '../lib/queues'
-import { type Decoded, ERC20_ABI, MAX_UINT256, decode, formatUnits, fromService, parseSignature, parseUnits, safeTx, signatureDevice, tokensOf } from '../lib/safe'
+import type { Refusal } from '../lib/confirmations'
+import { type Decoded, ERC20_ABI, decode, formatUnits, fromService, parseSignature, parseUnits, safeTx, signatureDevice, tokensOf } from '../lib/safe'
 import type { ServiceTx } from '../lib/service'
 import { Addr, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
+import { ApprovalLine } from './approvals'
+import { BalanceChanges } from './balance-changes'
+import { SafeSettingsCheck, TakeoverCheck } from './guards'
 import { OwnerChangeChecks } from './owners'
+import { KeysLine, KeysNotice, NonceChoice, ReplaceAction, canCancel, leftAt, useNonceKeys } from './replace-cancel'
+import { type QuotedAt, cancelAt, proposeAt, quoteTransferAt, sendAt } from '../lib/replace'
+import { Readable } from './readable'
 import { OwnerAddress } from './setup'
+import { AddressBookOptions, HoldGate, RecipientNotes } from './recipients'
+import { type RecipientCheck, checkRecipient, recordRecipient, refuseTokenToItself } from '../lib/recipients'
+import { refuseEthNotTaken } from '../lib/recipient-wallets'
+import { ListWarning, useListHits } from './warning-lists'
+import { LastKeyGate } from './last-key'
+import { type Hit, listHits, targetsOf } from '../lib/warning-lists'
+import { SelfCall } from './safe-undo'
+import { removesGuard } from '../lib/safe-undo'
 
 export function useTokens(chain: number) {
   const app = useApp()
@@ -67,21 +82,8 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
         transaction before it signs.
       </p>
     )
-  if (d.kind === 'allowance') {
-    const t = props.tokens[d.token.toLowerCase()]
-    const amount = d.amount === MAX_UINT256 ? 'any amount' : t ? `${formatUnits(d.amount, t.decimals)} ${t.symbol}` : `${d.amount} units`
-    return (
-      <p data-testid="tx-summary">
-        Allow <code>{d.spender}</code> to take <strong>{amount}</strong> of {t ? t.symbol : <>token <code>{d.token}</code></>} from the Safe
-        {t && (
-          <span class="muted small">
-            {' '}
-            (token <code>{d.token}</code>)
-          </span>
-        )}
-      </p>
-    )
-  }
+  if (d.kind === 'allowance') return <ApprovalLine approval={{ kind: 'erc20', how: 'approve', token: d.token, spender: d.spender, amount: d.amount }} tokens={props.tokens} />
+  if (d.kind === 'approval') return <ApprovalLine approval={d.approval} tokens={props.tokens} />
   if (d.kind === 'batch')
     return (
       <div data-testid="tx-summary">
@@ -135,12 +137,7 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
       </div>
     )
   }
-  if (d.kind === 'self')
-    return (
-      <p data-testid="tx-summary">
-        <span class="tag red">Safe settings</span> The Safe calls itself: <code>{d.what}</code>
-      </p>
-    )
+  if (d.kind === 'self') return <SelfCall d={d} />
   return (
     <div data-testid="tx-summary">
       <p>
@@ -153,15 +150,6 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
       </details>
     </div>
   )
-}
-
-/** The owner of a signature this device holds (a contract signature names it), else `fallback`. */
-function heldOwner(sig: Hex, fallback: Hex): Hex {
-  try {
-    return parseSignature(sig).owner ?? fallback
-  } catch {
-    return fallback
-  }
 }
 
 /** A Safe's screen, at the top of the app: the home shows the chosen Safe here, and opening a Safe
@@ -284,6 +272,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
             .
           </p>
         )}
+        {aview && !aview.toCreate && <SafeSettingsCheck key={k} chain={props.chain} safe={props.safe} undo={!!aview.tree && !aview.problem} />}
         {loadError && <p class="error">{loadError}</p>}
       </Panel>
       {aview?.toCreate && (
@@ -377,13 +366,19 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
         <ul class="list">
           {items?.map((it) => (
             <li key={it.hash}>
-              <a class="item" href={`#/safe/${props.chain}/${props.safe}/tx/${it.hash}`} data-testid="queue-item" data-hash={it.hash}>
+              <a class="item" href={`#/safe/${props.chain}/${props.safe}/tx/${it.hashOk ? it.hash : it.service.safeTxHash}`} data-testid="queue-item" data-hash={it.hash}>
                 <span class="small mono">NONCE {String(it.tx.nonce).padStart(3, '0')}</span>
-                <Describe d={it.decoding.decoded} tokens={tokens} safe={props.safe} />
-                {!it.hashOk && <span class="error">The queue’s hash differs from the one computed here: don’t sign.</span>}
-                <span class="small">
+                {it.hashOk ? (
+                  <Describe d={it.decoding.decoded} tokens={tokens} safe={props.safe} />
+                ) : (
+                  <span class="error" data-testid="queue-hash-differs">
+                    The queue’s hash differs from the one computed here, so what it does isn’t shown, and this browser won’t sign it.
+                  </span>
+                )}
+                <span class="small" data-testid="queue-count" data-valid={it.confirmations}>
                   {it.confirmations} of {state?.threshold ?? '?'} signatures{it.mine ? ', including yours' : ''}
                 </span>
+                <NotCounted n={it.notCounted} />
                 {(state?.threshold ?? 1) > 1 && <NotAtService held={it.held} onlyRelayer={it.onlyRelayer} />}
               </a>
             </li>
@@ -448,6 +443,27 @@ function NotAtService(props: { held: string[]; onlyRelayer: number }) {
   return null
 }
 
+/** The confirmations a queue lists that the checks here don't count (lib/confirmations.ts). */
+function NotCounted(props: { n: number }) {
+  if (!props.n) return null
+  return (
+    <span class="small muted" data-testid="not-counted" data-n={props.n}>
+      {props.n === 1 ? 'The queue lists one more signature, which doesn’t count.' : `The queue lists ${props.n} more signatures, which don’t count.`}
+    </span>
+  )
+}
+
+/** Why a listed signature doesn't count, in a few words. */
+const NOT_COUNTED: Record<Refusal, string> = {
+  'wrong-hash': 'not checked: the fields don’t match the hash',
+  unreadable: 'not a signature the Safe takes',
+  'not-owner': 'doesn’t count',
+  'no-code': 'no owner contract at this address',
+  invalid: 'not a valid signature of this transaction',
+  'not-approved': 'not approved on chain',
+  duplicate: 'this owner’s signature counts once',
+}
+
 export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   const app = useApp()
   const admin = app.adminDevice!
@@ -460,6 +476,8 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   const [done, setDone] = useState<{ text: string; tx?: string } | null>(null)
   const [rejecting, setRejecting] = useState(false)
   const [rejected, setRejected] = useState<Rejected | null>(null)
+  // why Winterlock doesn't sign it, if it doesn't (lib/takeover.ts)
+  const [refused, setRefused] = useState<string | null>(null)
   // the relayer's fee account, and its view of this transaction if handed in
   const [feeAccount, setFeeAccount] = useState<Address | null>(null)
   const [relay, setRelay] = useState<RelayedView | null>(null)
@@ -475,7 +493,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
           .then((t) => setFeeAccount(getAddress(t.feeAccount)))
           .catch(() => setFeeAccount(null))
         relayed(app.env, props.hash).then(setRelay)
-        const got = await transaction(await queuesFor(app.env.db, props.chain), props.hash)
+        const got = await transaction(await queuesFor(app.env.db, props.chain), props.hash, listingHash(app.env.core, props.chain, props.safe))
         const r = got.value
         setRec(r)
         setAway(got.away)
@@ -498,9 +516,10 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   }
   async function doReject() {
     const n = Number(t!.nonce)
-    const r = await act.run((step) => adminReject(app.env, admin, props.chain, props.safe, n, step))
+    const r = await act.run((step) => cancelAt(app.env, admin, props.chain, props.safe, n, leftAt(keys)!, step))
     setRejecting(false)
     if (r) setRejected(r)
+    setK(k + 1)
   }
   async function doRelay() {
     const v = await act.run((step, signal) => adminRelay(app.env, props.chain, props.safe, props.hash, step, signal))
@@ -515,6 +534,9 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   }
   const t = rec && !rec.dataDropped ? fromService(rec) : null
   const decoding = t ? decode(t, props.safe) : null
+  // this browser's one-time keys left at the nonce (lib/replace.ts)
+  const keys = useNonceKeys(props.chain, props.safe, t && !rec?.isExecuted ? Number(t.nonce) : null, k)
+  const listed = useListHits(null, decoding ? targetsOf(decoding.decoded) : [])
   const mineValid = col?.sigs.some((s) => s.owner.toLowerCase() === admin.owner.toLowerCase())
   const ready = col && t && col.sigs.length >= col.threshold && Number(t.nonce) === col.nonce
   // through the relayer: a transaction that pays it, not handed in yet (or refused before)
@@ -539,16 +561,25 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
         <>
           <Panel>
             <p class="small mono">NONCE {String(t.nonce).padStart(3, '0')}</p>
-            <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} />
-            {decoding.decoded.kind === 'owners' && !rec.isExecuted && <OwnerChangeChecks chain={props.chain} safe={props.safe} change={decoding.decoded.change} />}
-            {decoding.warnings.length > 0 && (
+            {hashOk === false && (
+              <p class="error" data-testid="hash-differs">
+                These fields don’t hash to this SafeTx hash, so what they do isn’t shown, and this browser won’t sign them.
+              </p>
+            )}
+            {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} />}
+            {hashOk === true && <Readable chain={props.chain} safe={props.safe} tx={t} />}
+            {hashOk === true && decoding.decoded.kind === 'owners' && !rec.isExecuted && <OwnerChangeChecks chain={props.chain} safe={props.safe} change={decoding.decoded.change} />}
+            {hashOk === true && decoding.warnings.length > 0 && (
               <ul class="warnings small">
                 {decoding.warnings.map((w) => (
                   <li key={w}>{w}</li>
                 ))}
               </ul>
             )}
-            {t.gasPrice > 0n && (
+            {hashOk === true && <ListWarning hits={listed.hits ?? []} onAllowed={listed.refresh} />}
+            {hashOk === true && !rec.isExecuted && <TakeoverCheck chain={props.chain} safe={props.safe} tx={t} onRefused={setRefused} />}
+            {hashOk === true && !rec.isExecuted && <BalanceChanges chain={props.chain} safe={props.safe} tx={t} />}
+            {hashOk === true && t.gasPrice > 0n && (
               <p class="small" data-testid="tx-refund">
                 {relayable ? 'The Safe pays the relayer' : <>The Safe repays <code>{t.refundReceiver}</code></>} at most{' '}
                 {!BigInt(t.gasToken)
@@ -603,24 +634,29 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
           <Panel title="Signatures" testid="signatures">
             {(rec.confirmations ?? []).length === 0 && <p class="muted">None yet.</p>}
             <ul class="list">
-              {[...(rec.confirmations ?? []).map((cf) => ({ owner: cf.owner, signature: cf.signature, held: false })), ...(col?.held ? [{ owner: heldOwner(col.held, admin.owner), signature: col.held, held: true }] : [])].map((cf) => {
+              {(col
+                ? col.checked.map((c) => ({ owner: c.signer ?? c.owner ?? '', signature: c.signature, held: !!c.here, check: c }))
+                : (rec.confirmations ?? []).map((cf) => ({ owner: cf.owner, signature: cf.signature, held: false, check: null }))
+              ).map((cf, i) => {
+                // the signer the checks found, else the queue's label for it
+                const named = !!cf.check && !cf.check.signer
+                const you = !named && cf.owner.toLowerCase() === admin.owner.toLowerCase()
+                const owner = !col || col.owners.some((o) => o.toLowerCase() === cf.owner.toLowerCase())
                 let dev_: number | undefined
-                let verdict: boolean | undefined
                 try {
-                  const p = parseSignature(cf.signature!)
-                  dev_ = signatureDevice(p.data)
-                  verdict = col?.verdicts.get(toHex(p.data).toLowerCase())
+                  if (cf.check?.kind === 'contract' && cf.check.data) dev_ = signatureDevice(cf.check.data)
+                  else if (!cf.check) dev_ = signatureDevice(parseSignature(cf.signature!).data)
                 } catch {
                   /* unknown form */
                 }
                 return (
-                  <li key={`${cf.owner}${cf.held}`} class="item small">
+                  <li key={`${i}${cf.owner}${cf.held}`} class="item small" data-testid="signature" data-counts={cf.check ? String(cf.check.counts) : undefined} data-why={cf.check?.why}>
                     <code>{cf.owner}</code>
                     <span>
-                      {cf.owner.toLowerCase() === admin.owner.toLowerCase() ? 'you' : 'another owner'}
-                      {dev_ !== undefined && cf.owner.toLowerCase() === admin.owner.toLowerCase() ? `, slot ${dev_}` : ''}
+                      {named ? 'named by the queue only' : you ? 'you' : owner ? 'another owner' : 'not an owner of this Safe'}
+                      {dev_ !== undefined && you ? `, slot ${dev_}` : ''}
                       {cf.held ? ', kept on this device (the service kept an earlier one)' : ''}{' '}
-                      {verdict === true ? <span class="tag green">counts</span> : verdict === false ? <span class="tag red">no longer counts</span> : col ? null : '…'}
+                      {cf.check ? cf.check.counts ? <span class="tag green">counts</span> : <span class="tag red">{NOT_COUNTED[cf.check.why!]}</span> : '…'}
                     </span>
                   </li>
                 )
@@ -640,19 +676,26 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                   {done.text} {done.tx && <Explorer base={c.explorer} tx={done.tx} />}
                 </p>
               )}
+              {col && Number(t.nonce) >= col.nonce && <KeysLine keys={keys} nonce={Number(t.nonce)} />}
               {act.busy ? (
                 <Progress step={act.step} started={act.started} />
               ) : (
                 <div class="actions">
-                  {!mineValid && hashOk && (
-                    <button type="button" data-testid="confirm" onClick={doConfirm}>
-                      Confirm with this browser
-                    </button>
+                  {!mineValid && hashOk && !refused && listed.hits !== null && (
+                    <LastKeyGate chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} hash={props.hash} refresh={k} noted={leftAt(keys) !== null} label={listed.hits.length > 0 ? 'Hold to confirm anyway' : 'Hold to confirm'} onDone={doConfirm}>
+                    <HoldGate need={listed.hits.length > 0 || removesGuard(t, props.safe)} label={listed.hits.length > 0 ? 'Hold to confirm anyway' : 'Hold to confirm'} onDone={doConfirm} testid="hold-confirm">
+                      <button type="button" data-testid="confirm" onClick={doConfirm}>
+                        Confirm with this browser
+                      </button>
+                    </HoldGate>
+                    </LastKeyGate>
                   )}
-                  {ready && relayable && !handedIn && (
-                    <button type="button" data-testid="execute" onClick={doRelay}>
-                      Send through the relayer
-                    </button>
+                  {ready && relayable && !handedIn && listed.hits !== null && (
+                    <HoldGate need={listed.hits.length > 0} label="Hold to send anyway" onDone={doRelay} testid="hold-execute">
+                      <button type="button" data-testid="execute" onClick={doRelay}>
+                        Send through the relayer
+                      </button>
+                    </HoldGate>
                   )}
                   {ready && feeAccount && !relayable && (
                     <p class="muted small" data-testid="not-relayable">
@@ -665,11 +708,12 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                       Nonce {String(t.nonce)} is used up: another transaction at it was executed, so this one can’t execute any more.
                     </p>
                   )}
-                  {!rejecting && !rejected && decoding.decoded.kind !== 'cancel' && col && Number(t.nonce) >= col.nonce && (
+                  {!rejecting && !rejected && decoding.decoded.kind !== 'cancel' && col && Number(t.nonce) >= col.nonce && canCancel(keys) && (
                     <button type="button" class="secondary" data-testid="reject" onClick={() => setRejecting(true)}>
                       Reject…
                     </button>
                   )}
+                  {!rejecting && !rejected && col && Number(t.nonce) >= col.nonce && <ReplaceAction chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} keys={keys} />}
                 </div>
               )}
               {rejecting && !act.busy && (
@@ -679,10 +723,13 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                     already, this confirms it. Whichever transaction at this nonce is executed first uses the nonce up, and the other can’t execute any more. Signing the cancel uses one of the
                     nonce’s two one-time keys.
                   </p>
+                  {leftAt(keys) !== null && <KeysNotice nonce={Number(t.nonce)} left={leftAt(keys)!} />}
                   <div class="actions row">
+                    <LastKeyGate chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} refresh={k} noted={leftAt(keys) !== null} label="Hold to sign the cancel" onDone={doReject}>
                     <button type="button" data-testid="reject-sign" onClick={doReject}>
                       Sign the cancel
                     </button>
+                    </LastKeyGate>
                     <button type="button" class="secondary" onClick={() => setRejecting(false)}>
                       Keep it
                     </button>
@@ -712,10 +759,12 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   )
 }
 
-export function Send(props: { chain: number; safe: Address }) {
+export function Send(props: { chain: number; safe: Address; nonce?: number }) {
   const app = useApp()
   const admin = app.adminDevice!
-  const [quoted, setQuoted] = useState<Quoted | null>(null)
+  // a quote at a nonce the member chose (lib/replace.ts) carries this browser's keys left there
+  const [quoted, setQuoted] = useState<(Quoted & Partial<QuotedAt>) | null>(null)
+  const [chosen, setChosen] = useState<number | null>(props.nonce ?? null)
   const [asset, setAsset] = useState<'eth' | 'usdc' | 'token'>('eth')
   const [token, setToken] = useState('')
   const [offer, setOffer] = useState<ChainOffer | null>(null)
@@ -726,6 +775,11 @@ export function Send(props: { chain: number; safe: Address }) {
   const [to, setTo] = useState('')
   const [amount, setAmount] = useState('')
   const [review, setReview] = useState<{ to: Address; amount: bigint; token?: Address } | null>(null)
+  // what the recipient checks found (lib/recipients.ts)
+  const [checks, setChecks] = useState<RecipientCheck | null>(null)
+  const [checksAway, setChecksAway] = useState<string | null>(null)
+  // the recipient's and the token's listings on warning lists (lib/warning-lists.ts)
+  const [listed, setListed] = useState<Hit[]>([])
   const [fails, setFails] = useState<string | null>(null)
   const [balance, setBalance] = useState<bigint | null>(null)
   const [done, setDone] = useState<{ text: string; hash: string } | null>(null)
@@ -785,18 +839,31 @@ export function Send(props: { chain: number; safe: Address }) {
       } else {
         r = { to: recipient, amount: parseUnits(amount, 18) }
       }
+      refuseTokenToItself(r.to, r.token)
+      const checking = ctxFor(app.env.db, props.chain).then((ctx) => checkRecipient(app.env, ctx, { chain: props.chain, safe: props.safe, owner: getAddress(admin.owner), to: r.to, token: r.token }))
+      checking.catch(() => {})
       // the Safe's call itself: refused if it pays an owner contract, a warning if it fails now
       const call = r.token
         ? { to: r.token, value: 0n, data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [r.to, r.amount] }) }
         : { to: r.to, value: r.amount, data: '0x' as Hex }
       const ctx = await ctxFor(app.env.db, props.chain)
       await refusePaymentToOwner(app.env, ctx, props.safe, safeTx({ ...call, nonce: 0n }), getAddress(admin.owner))
-      setFails(await safeCallFails(ctx, props.safe, call))
+      const failed = await safeCallFails(ctx, props.safe, call)
+      setFails(failed)
+      // ETH that a recipient with code doesn't take: refused, with that call's answer
+      if (!r.token) await refuseEthNotTaken(ctx, props.safe, r.amount, failed, checking)
       // the relayer's refund, fixed before anyone signs; a Safe still to be created is quoted once
       // the relayer has created it
       const v = await adminSafeView(app.env, admin, props.chain, props.safe)
       setAv(v)
-      setQuoted(!v.toCreate ? await quoteTransfer(app.env, props.chain, props.safe, r) : null)
+      setQuoted(!v.toCreate ? await (chosen === null ? quoteTransfer(app.env, props.chain, props.safe, r) : quoteTransferAt(app.env, admin, props.chain, props.safe, r, chosen)) : null)
+      const got = await checking.then(
+        (c) => ({ c, away: null }),
+        (e: unknown) => ({ c: null, away: short(e) }),
+      )
+      setChecks(got.c)
+      setChecksAway(got.away)
+      setListed(await listHits(app.env.db, { addresses: [r.to, ...(r.token ? [r.token] : [])] }))
       setReview(r)
     } catch (err) {
       act.setError(short(err))
@@ -818,8 +885,10 @@ export function Send(props: { chain: number; safe: Address }) {
   }
 
   async function signAndSend() {
-    const r = await act.run((step, signal) => adminSendTx(app.env, admin, props.chain, props.safe, quoted!.tx, step, signal))
+    const q = quoted!
+    const r = await act.run((step, signal) => (q.left !== undefined ? sendAt(app.env, admin, props.chain, props.safe, q as QuotedAt, step, signal) : adminSendTx(app.env, admin, props.chain, props.safe, q.tx, step, signal)))
     if (r) setSent(r)
+    if (r) recordRecipient(app.env.db, props.chain, props.safe, review!.to).catch(() => {})
   }
 
   async function handInAgain() {
@@ -828,7 +897,9 @@ export function Send(props: { chain: number; safe: Address }) {
   }
 
   async function sign() {
-    const r = await act.run((step) => adminProposeTx(app.env, admin, props.chain, props.safe, quoted!.tx, step))
+    const q = quoted!
+    const r = await act.run((step) => (q.left !== undefined ? proposeAt(app.env, admin, props.chain, props.safe, q as QuotedAt, step) : adminProposeTx(app.env, admin, props.chain, props.safe, q.tx, step)))
+    if (r) recordRecipient(app.env.db, props.chain, props.safe, review!.to).catch(() => {})
     if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.note ?? 'The other owners confirm it in Safe’s app or this app.'}${r.refund ? ` ${r.refund}` : ''}`, hash: r.hash })
   }
 
@@ -862,12 +933,14 @@ export function Send(props: { chain: number; safe: Address }) {
           )}
           <label>
             To
-            <input data-testid="to-input" autocomplete="off" spellcheck={false} value={to} onInput={(e) => setTo((e.target as HTMLInputElement).value)} placeholder="0x…" />
+            <input data-testid="to-input" list="address-book" autocomplete="off" spellcheck={false} value={to} onInput={(e) => setTo((e.target as HTMLInputElement).value)} placeholder="0x…" />
           </label>
+          <AddressBookOptions id="address-book" />
           <label>
             Amount{asset === 'eth' ? ' in ETH' : info ? ` in ${info.symbol}` : ''}
             <input data-testid="amount-input" inputMode="decimal" autocomplete="off" value={amount} onInput={(e) => setAmount((e.target as HTMLInputElement).value)} placeholder="0.01" />
           </label>
+          <NonceChoice chain={props.chain} safe={props.safe} value={chosen} onChange={setChosen} />
           <ErrorLine error={act.error} />
           <button type="submit" data-testid="review">
             Review
@@ -882,6 +955,8 @@ export function Send(props: { chain: number; safe: Address }) {
             </strong>{' '}
             from {wallet ? 'your Winterlock Wallet' : 'the Safe'} to <code>{review.to}</code>
           </p>
+          <RecipientNotes check={checks} away={checksAway} what={review.token ? 'tokens' : 'ETH'} ethTaken={!fails} />
+          <ListWarning hits={listed} onAllowed={(h) => setListed((l) => l.filter((x) => x !== h))} />
           {quoted && (
             <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
               {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.most}</strong> for sending it
@@ -889,6 +964,8 @@ export function Send(props: { chain: number; safe: Address }) {
               <code>{String(quoted.tx.nonce)}</code>.
             </p>
           )}
+          {quoted?.left !== undefined && <KeysNotice nonce={Number(quoted.tx.nonce)} left={quoted.left} />}
+          {quoted && <BalanceChanges chain={props.chain} safe={props.safe} tx={quoted.tx} />}
           {av?.toCreate && !quoted && (
             <p data-testid="create-first">
               Your Winterlock Wallet isn’t on {chainById(props.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transfer
@@ -936,15 +1013,19 @@ export function Send(props: { chain: number; safe: Address }) {
             </div>
           ) : (
             <div class="actions row">
-              {solo ? (
-                <button type="button" data-testid="sign-send" onClick={signAndSend}>
-                  Sign and send
-                </button>
-              ) : (
-                <button type="button" data-testid="sign-propose" onClick={sign}>
-                  Sign and propose
-                </button>
-              )}
+              <LastKeyGate chain={props.chain} safe={props.safe} nonce={quoted ? Number(quoted.tx.nonce) : null} hash={quoted?.quote.safeTxHash} noted={quoted?.left !== undefined} label={`${solo ? 'Hold to sign and send' : 'Hold to sign and propose'}${checks?.lookAlikes.length || listed.length > 0 ? ' anyway' : ''}`} onDone={solo ? signAndSend : sign}>
+              <HoldGate need={!!checks?.lookAlikes.length || listed.length > 0} label={solo ? 'Hold to sign and send anyway' : 'Hold to sign and propose anyway'} onDone={solo ? signAndSend : sign} testid="hold-send">
+                {solo ? (
+                  <button type="button" data-testid="sign-send" onClick={signAndSend}>
+                    Sign and send
+                  </button>
+                ) : (
+                  <button type="button" data-testid="sign-propose" onClick={sign}>
+                    Sign and propose
+                  </button>
+                )}
+              </HoldGate>
+              </LastKeyGate>
               <button type="button" class="secondary" onClick={() => setReview(null)}>
                 Change
               </button>

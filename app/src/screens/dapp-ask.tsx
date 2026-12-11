@@ -16,15 +16,28 @@ import { type Ask, DAPP_CHAIN, type Site, asks, begin, connectSite, disconnect, 
 import type { AdminDeviceRecord } from '../lib/db'
 import { ext } from '../lib/extension'
 import { refusePaymentToOwner } from '../lib/flows'
-import { type Call, decode, safeTx } from '../lib/safe'
+import { type Call, decode, safeTx, tokensOf } from '../lib/safe'
+import { refuseTakeover } from '../lib/takeover'
 import { isSoloSafe, soloSafe } from '../lib/solo'
 import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
+import { ApprovalEdit, PermitView } from './approvals'
+import { BalanceChanges } from './balance-changes'
+import { LastKeyGate } from './last-key'
+import { MessageButtons, MessageNotes } from './message-guards'
+import { Readable } from './readable'
 import { Describe, useTokens } from './safe'
+import { AddToBatch, CallsAsk } from './batch'
+import { AskListGate, ListedNote } from './warning-lists'
 
 /** The requests waiting for the member, kept current. */
 export function useAsks(): Ask[] {
   const [, setN] = useState(0)
-  useEffect(() => watchAsks(() => setN((n) => n + 1)), [])
+  useEffect(() => {
+    const stop = watchAsks(() => setN((n) => n + 1))
+    // a request queued between the render and this subscription told no one: render once more
+    setN((n) => n + 1)
+    return stop
+  }, [])
   return asks()
 }
 
@@ -57,7 +70,14 @@ export function DappAskScreen() {
       </Screen>
     )
   const who = a.via ? 'A dapp' : 'A site'
-  const title = a.want.kind === 'connect' ? `${who} asks to connect` : a.want.kind === 'tx' ? `${who} asks for a transaction` : `${who} asks for a signature`
+  const title =
+    a.want.kind === 'connect'
+      ? `${who} asks to connect`
+      : a.want.kind === 'tx' || (a.want.kind === 'calls' && a.want.calls.length === 1)
+        ? `${who} asks for a transaction`
+        : a.want.kind === 'calls'
+          ? `${who} asks for ${a.want.calls.length} calls in one transaction`
+          : `${who} asks for a signature`
   return (
     <Screen title={title} testid="dapp-ask">
       <Panel>
@@ -82,7 +102,17 @@ export function DappAskScreen() {
         )}
         {list.length > 1 && <p class="muted small">{list.length - 1} more waiting after this one.</p>}
       </Panel>
-      {a.want.kind === 'connect' ? <ConnectAsk key={a.id} a={a} dev={dev} /> : a.want.kind === 'tx' ? <TxAsk key={a.id} a={a} dev={dev} /> : <MessageAsk key={a.id} a={a} dev={dev} />}
+      <AskListGate key={a.id} a={a}>
+        {a.want.kind === 'connect' ? (
+          <ConnectAsk key={a.id} a={a} dev={dev} />
+        ) : a.want.kind === 'tx' ? (
+          <TxAsk key={a.id} a={a} dev={dev} />
+        ) : a.want.kind === 'calls' ? (
+          <CallsAsk key={a.id} a={a} dev={dev} />
+        ) : (
+          <MessageAsk key={a.id} a={a} dev={dev} />
+        )}
+      </AskListGate>
     </Screen>
   )
 }
@@ -159,6 +189,7 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const act = useAction()
 
   async function sign() {
+    if (w.check?.refused) return
     const sig = await act.run(async (step) => {
       await begin(a)
       return adminSignMessage(app.env, dev, site.chain, site.safe, w.hash, `${a.origin} ${w.method}`, step)
@@ -183,6 +214,7 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       )}
       {w.view.typed && (
         <div data-testid="dapp-message">
+          {w.view.typed.permit && <PermitView permit={w.view.typed.permit} chain={site.chain} safe={site.safe} />}
           <p class="small">
             Typed data (EIP-712), <strong>{w.view.typed.primaryType}</strong>
           </p>
@@ -196,23 +228,16 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           <pre class="message">{w.view.typed.message}</pre>
         </div>
       )}
-      <p class="muted small">
-        The {a.via ? 'dapp' : 'site'} gets your Safe’s signature (EIP-1271): anyone it shows it to takes this message as signed by the Safe. This browser’s key signs it; your Safe checks the
-        signature before the {a.via ? 'dapp' : 'site'} gets it.
-      </p>
-      <ErrorLine error={act.error} />
-      {act.busy ? (
-        <Progress step={act.step} started={act.started} />
-      ) : (
-        <div class="actions row">
-          <button type="button" data-testid="dapp-sign" onClick={sign}>
-            Sign
-          </button>
-          <button type="button" class="secondary" data-testid="dapp-reject" onClick={() => reject(a)}>
-            Reject
-          </button>
-        </div>
+      {w.view.typed?.data && <Readable chain={site.chain} safe={site.safe} typed={w.view.typed.data} />}
+      <MessageNotes a={a} />
+      {!w.check?.refused && (
+        <p class="muted small">
+          The {a.via ? 'dapp' : 'site'} gets your Safe’s signature (EIP-1271): anyone it shows it to takes this message as signed by the Safe. This browser’s key signs it; your Safe checks the
+          signature before the {a.via ? 'dapp' : 'site'} gets it.
+        </p>
       )}
+      <ErrorLine error={act.error} />
+      {act.busy ? <Progress step={act.step} started={act.started} /> : <MessageButtons a={a} onSign={sign} />}
     </Panel>
   )
 }
@@ -221,7 +246,9 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const app = useApp()
   const { a, dev } = props
   const site = a.site as Site
-  const call = (a.want as { kind: 'tx'; call: Call }).call
+  const asked = (a.want as { kind: 'tx'; call: Call }).call
+  // the dapp's call, or the same with the amount the member chose (screens/approvals.tsx)
+  const [call, setCall] = useState<Call>(asked)
   const owner = getAddress(dev.owner)
   const wallet = isSoloSafe(site.safe, owner)
   const [av, setAv] = useState<AdminSafeView | null>(null)
@@ -234,9 +261,16 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const decoding = decode(safeTx({ ...call, nonce: 0n }), site.safe)
 
   useEffect(() => {
-    if (decoding.decoded.kind === 'erc20' || decoding.decoded.kind === 'allowance') want(decoding.decoded.token)
+    for (const t of tokensOf(decoding.decoded)) want(t)
     prepare()
-  }, [])
+  }, [call])
+
+  /** A new amount: the quote for the earlier call goes, and the relayer quotes this one. */
+  function edit(c: Call) {
+    setQuoted(null)
+    setFails(null)
+    setCall(c)
+  }
 
   async function prepare() {
     await act.run(async (step) => {
@@ -246,6 +280,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       if (!v.isOwner) throw new Error(`Your owner isn’t an owner of ${site.safe}.`)
       if (v.problem) throw new Error(v.problem)
       const ctx = await ctxFor(app.env.db, site.chain)
+      await refuseTakeover(ctx, site.safe, safeTx({ ...call, nonce: 0n }), 'dapp')
       await refusePaymentToOwner(app.env, ctx, site.safe, safeTx({ ...call, nonce: 0n }), owner)
       if (v.toCreate) return
       setFails(await safeCallFails(ctx, site.safe, call))
@@ -312,6 +347,8 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         <code>{site.safe}</code> on {chainById(site.chain).name}
       </p>
       <Describe d={decoding.decoded} tokens={tokens} safe={site.safe} />
+      <Readable chain={site.chain} safe={site.safe} tx={safeTx({ ...call, nonce: 0n })} />
+      {!sent && <ApprovalEdit call={call} original={asked} tokens={tokens} disabled={act.busy} onEdit={edit} />}
       {decoding.warnings.map((w) => (
         <p key={w} class="error small">
           {w}
@@ -329,6 +366,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           <code>{String(quoted.tx.nonce)}</code>.
         </p>
       )}
+      {quoted && <BalanceChanges chain={site.chain} safe={site.safe} tx={quoted.tx} />}
       {av?.toCreate && !quoted && (
         <p data-testid="create-first">
           Your Winterlock Wallet isn’t on {chainById(site.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transaction, which pays that
@@ -371,7 +409,8 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
               Create it, then quote
             </button>
           ) : quoted ? (
-            solo ? (
+            <LastKeyGate chain={site.chain} safe={site.safe} nonce={Number(quoted.tx.nonce)} hash={quoted.quote.safeTxHash} label={solo ? 'Hold to sign and send' : 'Hold to sign and propose'} onDone={solo ? signSend : propose}>
+            {solo ? (
               <button type="button" data-testid="sign-send" onClick={signSend}>
                 Sign and send
               </button>
@@ -379,7 +418,8 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
               <button type="button" data-testid="sign-propose" onClick={propose}>
                 Sign and propose
               </button>
-            )
+            )}
+            </LastKeyGate>
           ) : (
             <button type="button" class="secondary" onClick={prepare}>
               Try again
@@ -390,6 +430,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           </button>
         </div>
       )}
+      {!act.busy && !sent && <AddToBatch a={a} calls={[call]} />}
     </Panel>
   )
 }
@@ -417,7 +458,8 @@ export function ConnectedSites(props: { here?: { chain: number; safe: Address } 
         list.map((s) => (
           <p key={s.origin} class="small row" data-testid="dapp-site" data-origin={s.origin}>
             <span>
-              <strong>{s.origin}</strong>{' '}
+              <strong>{s.origin}</strong>
+              <ListedNote site={s.origin} />{' '}
               {props.here && s.chain === props.here.chain && s.safe.toLowerCase() === props.here.safe.toLowerCase() ? (
                 'sees this Safe'
               ) : (

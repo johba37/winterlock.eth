@@ -137,7 +137,8 @@ describe('a site’s requests', () => {
     // a transaction from another account, or one that changes the Safe's owners: refused at once
     expect(await failure(answer(e, DEV, SITE, 1, 'eth_sendTransaction', [{ from: OTHER, to: OTHER }]))).toMatchObject({ code: CODE.params })
     expect(await failure(answer(e, DEV, SITE, 1, 'eth_sign', [SAFE, '0x00']))).toMatchObject({ code: CODE.unsupported })
-    expect(await failure(answer(e, DEV, SITE, 1, 'wallet_sendCalls', [{ calls: [] }]))).toMatchObject({ code: CODE.unsupported })
+    // EIP-5792's batch needs calls (lib/batch.ts)
+    expect(await failure(answer(e, DEV, SITE, 1, 'wallet_sendCalls', [{ calls: [] }]))).toMatchObject({ code: CODE.params })
     expect(await failure(answer(e, DEV, SITE, 1, 'eth_signTransaction', [{}]))).toMatchObject({ code: CODE.unsupported })
     expect(asks()).toHaveLength(0)
   })
