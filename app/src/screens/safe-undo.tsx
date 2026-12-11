@@ -2,8 +2,8 @@
 // beside each module, guard and fallback handler that isn't the default, then the check before
 // signing: what it does, the relayer's cost, and a hold for removing a guard. Nothing is signed
 // until the member clicks (or holds) to sign. Also a call to the Safe itself in words, wherever a
-// transaction is described (Describe in screens/safe.tsx), and the line that goes with removing a
-// guard.
+// transaction is described (Describe in screens/safe-shared.tsx), and the line that goes with
+// removing a guard.
 
 import { useEffect, useState } from 'preact/hooks'
 import type { Address, Hex } from 'viem'
