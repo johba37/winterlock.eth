@@ -1322,7 +1322,8 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
         drop(root);
         let pk = key.public_key();
         match self.decide(&rules::Ask::NewWords { key: pk }) {
-            Decision::Write(rules::Record::Pending { .. }) => {
+            // the record the rules name, for this key only
+            Decision::Write(rules::Record::Pending { key: named }) if named == pk => {
                 if let Err(e) = self.store.record_pending(&seed16, &pk, key.kept_nodes()) {
                     return self.storage_failed(Some(ctx.id), e);
                 }
