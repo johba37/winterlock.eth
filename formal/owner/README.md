@@ -170,15 +170,15 @@ through `LeanSphincsFVerifier`):
 
 | Step | Gas | Calldata bytes |
 |---|---|---|
-| `AdminOwner`'s code, once per chain | 651,433 | 2,827 |
+| `AdminOwner`'s code, once per chain | 675,219 | 2,937 |
 | A member's owner | 108,747 | 160 |
-| `setSlot`, a key in an empty slot | 254,426 | 4,836 |
-| `enroll`, a device's first tree for a Safe | 230,502 | 4,900 |
-| A transfer signed by a device's one-time key | 148,203 | 2,180 |
-| `update` to another admin key, two signatures | 397,040 | 9,572 |
+| `setSlot`, a key in an empty slot | 254,862 | 4,900 |
+| `enroll`, a device's first tree for a Safe | 230,418 | 4,900 |
+| A transfer signed by a device's one-time key | 148,245 | 2,180 |
+| `update` to another admin key, two signatures | 396,860 | 9,572 |
 
 Under EIP-8037's prices for new state (Sepolia since Glamsterdam; the estimate of `docs/decisions.md`, 1,530 gas per
-byte of state): about 4.4M for the code, and about 0.38M for a member's owner.
+byte of state): about 4.6M for the code, and about 0.38M for a member's owner.
 
 ## Build
 

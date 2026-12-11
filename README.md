@@ -19,7 +19,7 @@ An owner's transaction signature is about 1.8 KB, and checking it costs about 71
 
 | Contract | What it does | Sepolia |
 |---|---|---|
-| AdminOwner | the owner's code, behind each person's proxy | `0xa07154557F38ccbd43aB113aEb7A84E355328B11` |
+| AdminOwner | the owner's code, behind each person's proxy | `0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8` |
 | WotsVerifierD6 | checks one-time keys' signatures | `0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2` |
 | LeanSphincsFVerifier | checks admin keys' and device keys' signatures | `0x065259C4799A415065184B1e4d622517859A2adf` |
 
