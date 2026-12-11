@@ -2,9 +2,14 @@
 // the relayer's build running against it and Safe's service played by fake-service.ts:
 //   - before any click, the panel names who gets the owner's address, and nothing is asked;
 //   - "Ask Safe's service": its owners list names two Safes; the one whose owners on chain include
-//     the owner is offered and added, the other (the owner removed) isn't;
+//     the owner is offered, under the warning that anyone can add the owner, the other (the owner
+//     removed) isn't;
+//   - "Add" on it, with no keys of this browser enrolled there: the join flow for it, its address
+//     and chain filled in, and nothing asked of the relayer until the member's click there; joined,
+//     it is in the list;
 //   - "Search the chain": Safe v1.4.1's AddedOwner event finds the team Safe that added the owner,
-//     with the blocks searched said;
+//     and the owner's Enrolled event too, with the blocks searched said;
+//   - the list without it, this browser's keys still enrolled there: "Add" adds it, as before;
 //   - Safe's service switched off: it isn't offered, and the panel says why.
 // Spends nothing: nothing is sent to Sepolia itself.
 //
@@ -40,7 +45,7 @@ test.describe('AdminOwner: find your Safes', () => {
     chain.stop()
   })
 
-  test('only on a click: Safe’s service’s list and the chain’s AddedOwner events, each checked on chain', async ({ browser, baseURL }) => {
+  test('only on a click: Safe’s service’s list and the chain’s events, each checked on chain; Add opens the join flow', async ({ browser, baseURL }) => {
     test.setTimeout(600_000)
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
     const p = await (await browser.newContext()).newPage()
@@ -75,7 +80,13 @@ test.describe('AdminOwner: find your Safes', () => {
     await expect(tid(p, 'find-chain-says')).toContainText('127.0.0.1')
     expect(asked).toEqual([])
 
-    // Safe's service: the team Safe offered and added, the other one not offered
+    // what this browser asks of the relayer's setups
+    const setups: string[] = []
+    p.on('request', (r) => {
+      if (r.method() === 'POST' && r.url().startsWith(`${relayer.url}/setup`)) setups.push(r.url())
+    })
+
+    // Safe's service: the team Safe offered under the warning, the other one not offered
     await tid(p, 'find-service').click()
     await expect(tid(p, 'find-results')).toHaveAttribute('data-way', 'service', { timeout: 60_000 })
     expect(asked).toEqual([`${SERVICE}/v2/owners/${owner}/safes/?limit=100`])
@@ -83,20 +94,59 @@ test.describe('AdminOwner: find your Safes', () => {
     await expect(p.locator(`[data-testid="found-safe"][data-safe="${other}"]`).getByTestId('found-not-offered')).toContainText('doesn’t list your owner now')
     const found = p.locator(`[data-testid="found-safe"][data-safe="${team}"]`)
     await expect(found).toHaveAttribute('data-listed', 'true')
+    await expect(tid(p, 'find-anyone-adds')).toHaveText('Anyone can add your owner to a Safe of theirs without asking you. Add only a Safe you know.')
     const before = await tid(p, 'joined-safe').count()
+
+    // "Add", no keys of this browser there: the join flow for it, on its chain, nothing asked yet
     await found.getByTestId('found-add').click()
-    await expect(found.getByTestId('found-open')).toBeVisible()
+    await expect(tid(p, 'admin-join')).toBeVisible()
+    expect(new URL(p.url()).hash).toBe(`#/join/${team}/11155111`)
+    await expect(tid(p, 'join-safe-input')).toHaveValue(team)
+    await expect(tid(p, 'join-state')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 })
+    expect(setups).toEqual([])
+    // the member's click there: set up, and then in the list
+    await tid(p, 'join-ask').click()
+    await expect(tid(p, 'join-state')).toHaveAttribute('data-state', 'joined', { timeout: 300_000 })
+    expect(setups).toHaveLength(1)
+    await p.goto(`${baseURL}/#/owner`)
     await expect(tid(p, 'joined-safe')).toHaveCount(before + 1)
 
-    // the chain: the AddedOwner event finds it too, already in the list
+    // the chain: the AddedOwner event finds it too, and the owner's Enrolled event; in the list
     await tid(p, 'find-chain').click()
     await expect(tid(p, 'find-results')).toHaveAttribute('data-way', 'chain', { timeout: 300_000 })
     const onChain = p.locator(`[data-testid="found-safe"][data-safe="${team}"]`)
     await expect(onChain).toContainText('it added your owner')
+    await expect(onChain).toContainText('your owner has keys enrolled there')
     await expect(onChain).toHaveAttribute('data-have', 'true')
     await expect(tid(p, 'searched-added')).toBeVisible()
     await expect(tid(p, 'searched-enrolled')).toBeVisible()
     expect(asked).toHaveLength(1)
+
+    // this browser's list without it, its keys there still enrolled: "Add" adds it, as before
+    await p.evaluate(
+      () =>
+        new Promise<void>((ok, no) => {
+          const r = indexedDB.open('winterlock')
+          r.onsuccess = () => {
+            const t = r.result.transaction('settings', 'readwrite')
+            t.objectStore('settings').put({ key: 'adminSafes', value: [] })
+            t.oncomplete = () => (r.result.close(), ok())
+            t.onerror = () => no(t.error)
+          }
+        }),
+    )
+    await p.reload()
+    await expect(tid(p, 'joined-safe')).toHaveCount(0)
+    await tid(p, 'find-service').click()
+    await expect(tid(p, 'find-results')).toHaveAttribute('data-way', 'service', { timeout: 60_000 })
+    const again = p.locator(`[data-testid="found-safe"][data-safe="${team}"]`)
+    await expect(again).toHaveAttribute('data-have', 'false')
+    await again.getByTestId('found-add').click()
+    await expect(again.getByTestId('found-open')).toBeVisible({ timeout: 30_000 })
+    expect(new URL(p.url()).hash).toBe('#/owner')
+    await expect(tid(p, 'joined-safe')).toHaveCount(1)
+    expect(setups).toHaveLength(1)
+    expect(asked).toHaveLength(2)
 
     // Safe's service switched off: not offered, and said why
     await p.goto(`${baseURL}/#/settings`)
@@ -104,6 +154,6 @@ test.describe('AdminOwner: find your Safes', () => {
     await p.goto(`${baseURL}/#/owner`)
     await expect(tid(p, 'find-service-off')).toBeVisible()
     await expect(tid(p, 'find-service')).toHaveCount(0)
-    expect(asked).toHaveLength(1)
+    expect(asked).toHaveLength(2)
   })
 })
