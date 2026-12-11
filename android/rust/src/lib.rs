@@ -518,9 +518,16 @@ fn run(s: &rules::State, ask: &rules::Ask) -> Result<(rules::State, Vec<rules::R
 fn refusal(r: rules::Refusal, s: &rules::State) -> String {
     use rules::Refusal as R;
     match r {
-        R::OtherOwner => format!("These words sign for one owner, {}, and this request is for another.", checksummed(&s.owner)),
+        // nothing adopted and nothing signed: words the admin key moved to, on a phone whose list
+        // was emptied, take their owner again from the update that made them its admin key (the
+        // extension's relearn step), which the rules allow only here
+        R::OtherOwner if s.adopted.is_none() && s.ops.is_empty() => format!(
+            "These words sign for one owner, {}, and this request is for another owner. If your admin key moved to these words and this app's data was cleared, or the app was set up again from them, it relearns your owner first: on the computer, choose \"My admin app says this request is for another owner\" and scan the code it shows.",
+            checksummed(&s.owner)
+        ),
+        R::OtherOwner => format!("These words sign for one owner, {}, and this request is for another owner.", checksummed(&s.owner)),
         R::AlreadyAdmin => "These words are this owner's admin key already: there is nothing to hand over.".into(),
-        R::SignedForOwn => "These words have signed for the owner they make, so they can't become another owner's admin key. Make new words for that, on a phone whose list is empty.".into(),
+        R::SignedForOwn => "These words have signed for the owner they make, so they can't become another owner's admin key. Make new words for that, on a phone whose list is empty. If the computer asked this phone to relearn your owner, don't make new words: they would be another key. Do what the computer says next.".into(),
         R::AdoptedOnce => format!("These words became the admin key of {} already, and sign for that owner only.", checksummed(&s.owner)),
         R::NumberUsed => "Under this number these words signed another operation.".into(),
         R::Moving => match s.moving {
@@ -1032,6 +1039,46 @@ mod tests {
         // as the new key for the owner the words make: nothing to hand over
         let q = AdminKey::from_seed(vec![8; 16]).unwrap();
         refused(sign_logged(&mut vec![], &q, request(own(&q), 1, Ask::AsNewKey { reset: false }), None));
+    }
+
+    #[test]
+    fn an_emptied_list_relearns_its_owner() {
+        const STEP: &str = "\"My admin app says this request is for another owner\"";
+        let x = [0x22; 20];
+        // words the admin key moved to, on a phone whose data was cleared: the request is refused,
+        // naming the extension's step, which re-signs the update that made them x's admin key
+        let p = AdminKey::from_seed(vec![7; 16]).unwrap();
+        let mut log = vec![];
+        let (why, _) = refused(sign_logged(&mut log, &p, request(x, 5, set(1)), None));
+        assert!(why.contains("sign for one owner") && why.contains(STEP), "{why}");
+        sign_logged(&mut log, &p, request(x, 4, Ask::AsNewKey { reset: false }), None).unwrap();
+        sign_logged(&mut log, &p, request(x, 5, set(1)), None).unwrap();
+        // adopted: another owner is refused without the step, which can't help any more
+        let (why, _) = refused(sign_logged(&mut log, &p, request([0x33; 20], 1, set(1)), None));
+        assert!(why.contains("sign for one owner") && !why.contains(STEP), "{why}");
+        // words that signed for the owner they make: not the step either (the rules refuse it)
+        let q = AdminKey::from_seed(vec![8; 16]).unwrap();
+        let mut ql = vec![];
+        sign_logged(&mut ql, &q, request(own(&q), 1, set(1)), None).unwrap();
+        let (why, _) = refused(sign_logged(&mut ql, &q, request(x, 5, set(1)), None));
+        assert!(why.contains("sign for one owner") && !why.contains(STEP), "{why}");
+
+        // a move to new words finished on this phone, then its data cleared: the new words start at
+        // the owner they make, are pointed to the step, and relearn the owner from the move's number
+        let k = AdminKey::from_seed(vec![3; 16]).unwrap();
+        let n = AdminKey::from_seed(vec![5; 16]).unwrap();
+        let owner = own(&k);
+        let mut on = vec![];
+        sign_logged(&mut on, &k, request(owner, 1, set(1)), None).unwrap();
+        sign_logged(&mut on, &k, request(owner, 2, Ask::UpdateToNewWords { reset: false }), Some(n.clone())).unwrap();
+        on.extend(n.finish_records(on.clone()).unwrap());
+        sign_logged(&mut read_log(log_text(on)).unwrap(), &n, request(owner, 3, set(2)), None).unwrap();
+        let mut cleared = vec![];
+        let (why, _) = refused(sign_logged(&mut cleared, &n, request(owner, 3, set(2)), None));
+        assert!(why.contains(STEP), "{why}");
+        sign_logged(&mut cleared, &n, request(owner, 2, Ask::AsNewKey { reset: false }), None).unwrap();
+        sign_logged(&mut cleared, &n, request(owner, 3, set(2)), None).unwrap();
+        assert_eq!(list_view(cleared).unwrap().map(|v| v.owner), Some(checksummed(&owner)));
     }
 
     #[test]
