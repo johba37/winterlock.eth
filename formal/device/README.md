@@ -93,8 +93,8 @@ Proved (`Device/CodeTx.lean`, `Device/OneTime.lean`, `Device/Stateless.lean`):
 - `OneTime.safe`: from a tree just made, in every run of a model of the same kind as `Run.lean`'s (writes that complete
   and are read in, writes that fail and leave any records behind, restarts that read everything again and stop the
   device for good on damage, signatures when `decide` says sign), every key of the tree signs at most one digest, and
-  every signature at a nonce is by one of that nonce's two keys. `OneTime.two_per_nonce`: so of any three signatures
-  at one nonce, two are of one digest.
+  every signature given for a request at a nonce is by one of that nonce's two keys. `OneTime.two_per_nonce`: so of
+  any three signatures at one nonce, two are of one digest.
 - `OneTime.write_reads` and `OneTime.write_then_sign`: a record `decide` names reads in, and then `decide` signs with
   its key (one record a request). `OneTime.decide_two`: `decide` looks only at the tree's place and the nonce's two
   keys.
@@ -104,13 +104,21 @@ Proved (`Device/CodeTx.lean`, `Device/OneTime.lean`, `Device/Stateless.lean`):
 Not proved:
 - **Between trees.** One machine is one tree. That two trees share no one-time key is the caller's: each tree's
   secrets come from the device's own random seed, the tree's place and height, and a random salt of its own (ERC-8499's
-  tree secret), and the caller files each record under its tree.
-- **The digest.** That the digest is the hash of the transaction or message the device shows is the caller's.
+  stateful key seed: the place is its `context`, the salt its `instance`, the height in its key type), and the caller
+  files each record under its tree.
+- **The digest and the nonce.** That the digest is the hash of the transaction or message the device shows, and that
+  the nonce the request states is that transaction's, is the caller's. A wrong nonce spends a key of that nonce on a
+  signature no chain takes (AdminOwner picks the key from the transaction's own nonce), and still one digest a key.
+- **A repeat.** The digest recorded last is signed again without a count. That this uses nothing of the key rests on
+  the signer: the same digest gives the same signature (the randomizer comes from the seed and the digest;
+  `core/src/leansphincs_f.rs`).
 - **The budget's number.** What `limit` to set is outside this proof (docs/overview.md: about 31,500, estimated).
-- **Who runs them.** No board firmware runs these two machines yet. The extension's key log does run `onetime::decide`:
-  `core/src/keylog.rs`'s `pick_slot` asks it over the two records its store finds for the nonce (`decide_two` says
-  those are all it reads). The store, its lock and the order of record and signature there are formal/keylog's
-  (`app_safe`), not this proof's; nothing counts the extension's stateless signatures yet (issue #42).
+- **Who runs them.** No board firmware runs these two machines yet. The extension's key log takes its pick of a
+  one-time key from `onetime::decide`: `pick_slot` in `core/src/keylog.rs` calls it with the two records its store
+  finds for the nonce (`decide_two` says those are all it reads); that call is tested, not proved. The store, the lock
+  and the order of record and signature around `pick_slot` stay with `app_safe` (formal/keylog), a model with its own
+  statement of this rule; that the two rules are the same is by reading, not proved. Nothing counts the extension's
+  stateless signatures yet (issue #42).
 
 ## Building
 

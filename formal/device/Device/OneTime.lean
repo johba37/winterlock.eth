@@ -10,8 +10,9 @@ Its log holds what each key signed.
 
 The run model below (`Dev`, `Step`) runs them as the device runs them (the loop in `onetime.rs`'s header), with what
 can happen between: writes that fail and leave anything behind, power cuts, restarts that read the storage again.
-`safe`: from a tree just made, in every run, every key signs at most one digest, and every signature at a nonce is by
-one of that nonce's two keys, so at most two digests are signed at a nonce (`two_per_nonce`). It is about one tree:
+`safe`: from a tree just made, in every run, every key signs at most one digest, and every signature given for a request
+at a nonce (the nonce the request states) is by one of that nonce's two keys, so at most two digests are signed at a
+nonce (`two_per_nonce`). It is about one tree:
 that two trees share no key is the caller's (their secrets differ: each tree has its own random salt).
 -/
 
@@ -332,8 +333,8 @@ theorem reach_inv {d d' : Dev D} (hr : Reach d d') (hi : Inv d) : Inv d' := by
   | refl => exact hi
   | step _ hs ih => exact step_inv hs ih
 
-/-- From a tree just made, in every run: every key signs at most one digest, and every signature at a nonce is by one of
-that nonce's two keys. -/
+/-- From a tree just made, in every run: every key signs at most one digest, and every signature given for a request at a
+nonce is by one of that nonce's two keys. -/
 theorem safe (t : Tree D) {d : Dev D} (hr : Reach (Dev.new t) d) :
     OnePer d.out ∧ ∀ e ∈ d.out, t.start ≤ e.nonce ∧ e.index / 2 = e.nonce - t.start := by
   have hi := reach_inv hr (inv_new t)

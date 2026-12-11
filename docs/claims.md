@@ -146,14 +146,17 @@ signers' key logs prevent it. (`SECURITY.md`: "a one-time key signing twice for 
   - requests that overlap, writes that fail, and restarts: `app_safe` (the extension). `pythonCommand_safe` and
     `pythonSession_safe` are about the Python signer's command line and `connect` session, which left the
     repository in December 2026 (at the tag above).
-- **Proved (from the Rust source):** in `formal/device`, of the rules as one tree's state machine
-  (`device/src/onetime.rs`), which `core/src/keylog.rs`'s `pick_slot` asks over the nonce's two records:
+- **Proved (from the Rust source):** in `formal/device`, of the rule that picks a one-time key, as one tree's state
+  machine (`device/src/onetime.rs`). The extension's key log takes its pick from this function (`pick_slot` in
+  `core/src/keylog.rs` calls `decide` with the nonce's two records; that call is tested, not proved):
   `OneTime.decide_spec`, `OneTime.read_spec` and `OneTime.new_spec` (the Rust functions, as Aeneas translates them,
   return without a panic what a Lean specification gives; `decide_spec` for a tree of at most 2^39 nonces, as
-  `Tree::new` makes); `OneTime.decide_two` (`decide` reads only the nonce's two records); and `OneTime.safe` and
-  `OneTime.two_per_nonce` (in a run model of one tree with writes that fail and leave any records, and restarts:
+  `Tree::new` makes); `OneTime.decide_two` (of the records, `decide` reads only the nonce's two); and `OneTime.safe`
+  and `OneTime.two_per_nonce` (in a run model of one tree with writes that fail and leave any records, and restarts:
   every key signs at most one digest, and of any three signatures at one nonce two are of one digest). This is about
-  one tree and the digest a request states; the store, lock and order around `pick_slot` are `app_safe`'s.
+  one tree, and the nonce and digest a request states. The store, the lock and the order of record and signature
+  around `pick_slot` stay with `app_safe`, a model with its own statement of this rule; that the two rules are the
+  same is by reading, not proved.
 - **Tested:**
   - `app/test/keylog.test.ts`;
   - `signer/tests/test_keylog.py`.
@@ -164,8 +167,9 @@ signers' key logs prevent it. (`SECURITY.md`: "a one-time key signing twice for 
   - the mapping from each signer's code to the model, which is by reading;
   - faults that change records already written.
 - **Under AdminOwner:** the one-time keys are the extension's browser devices. The board holds none: it is an admin
-  device (claim 6). The rules a board would keep as a device too are `onetime.rs` above, and `stateless.rs` for its
-  stateless key's budget (`formal/device/README.md`, "A device key's rules"); no firmware runs them yet.
+  device (claim 6). The rules a board would follow if it also held a device key are `onetime.rs` (above) and
+  `stateless.rs`, for the stateless key's budget (`formal/device/README.md`, "A device key's rules"); no firmware runs
+  them yet.
 
 ### 3. A signer signs only what it showed and computed itself
 
@@ -420,7 +424,7 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 | The board's admin rules are proved from their Rust source as translated; the board's use of them, the translation and the compiler are not | claim 6; `formal/device/README.md`, "What is not proved" |
 | The phone's half as the new key, shown before the list holds the update | claim 6 |
 | What the screens show is tested, not proved | claim 3 |
-| A device key's signature budget: the rules are proved (`Stateless.safe`), and nothing runs them yet; the extension doesn't count its stateless signatures ([#42](https://github.com/winterlock-eth/winterlock/issues/42)) | `formal/device/README.md`, "A device key's rules" |
+| A device key's signature budget: a rule for it exists, with a proof that it keeps to the budget (`Stateless.safe`), but nothing runs it yet; the extension doesn't count its stateless signatures ([#42](https://github.com/winterlock-eth/winterlock/issues/42)) | `formal/device/README.md`, "A device key's rules" |
 | That Jaune's EVM matches the Ethereum clients: not proved; measured gas agrees with both proved figures | |
 | The security of WOTS, leanSphincs-f and keccak256: outside these proofs | |
 | The earlier verifiers: tested, no proofs | |
