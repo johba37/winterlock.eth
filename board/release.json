@@ -1,15 +1,15 @@
 {
-  "version": "0.3.0",
-  "date": "2026-12-09",
-  "commit": "b3c7f2850630aabb03ddc570be0abc05e2bdf506",
-  "tag": "board-v0.3.0",
-  "release": "https://github.com/winterlock-eth/winterlock/releases/tag/board-v0.3.0",
-  "download": "https://github.com/winterlock-eth/winterlock/releases/download/board-v0.3.0/",
+  "version": "0.4.0",
+  "date": "2026-12-11",
+  "commit": "6cfc7982b459338bfc5372e57cb5286e82a52359",
+  "tag": "board-v0.4.0",
+  "release": "https://github.com/winterlock-eth/winterlock/releases/tag/board-v0.4.0",
+  "download": "https://github.com/winterlock-eth/winterlock/releases/download/board-v0.4.0/",
   "images": [
-    { "buttons": "push", "file": "winterlock-board-0.3.0.bin", "size": 317920,
-      "sha256": "0768cbff2c7055c8f4021a7e930b59f569e144026e81bc65df77964f8f937c39" },
-    { "buttons": "touch", "file": "winterlock-board-0.3.0-touch.bin", "size": 318000,
-      "sha256": "651ade906c425cd129361c71bd4f79fc78551ac66208f305d899c63c7b8bc811" }
+    { "buttons": "push", "file": "winterlock-board-0.4.0.bin", "size": 323392,
+      "sha256": "9cb126dc81fd9bbecc1fda9b0dd462eb196ec46b1a1a36a7050b4db6d75f2c62" },
+    { "buttons": "touch", "file": "winterlock-board-0.4.0-touch.bin", "size": 323472,
+      "sha256": "16aad2da38cf6fd5a1087d46872d2d057fe61fa2af647f13106df02c540d2689" }
   ],
   "tools": {
     "espup": "espup install --targets esp32 --toolchain-version 1.97.0.0 --crosstool-toolchain-version 16.1.0_20260609",
