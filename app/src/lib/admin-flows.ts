@@ -305,6 +305,10 @@ export async function adminConfirm(env: Env, dev: AdminDeviceRecord, chainId: nu
   step('Checking what the transaction can change in the Safe')
   await refuseTakeover(ctx, safe, tx, 'queue', async () => (await relayerOf(env)).terms)
   const p = await adminPrepare(env, dev, chainId, safe, tx, step, hash)
+  // a transaction the relayer's queue doesn't hold (proposed at Safe's service only) becomes a
+  // proposal there in this owner's name (postConfirmation): one the queue couldn't take would leave
+  // the key used for nothing. A transaction it holds passes: a confirmation always has room.
+  await roomAt(p.queues, safe, tx, hash, owner)
   const s = await adminSign(env, dev, p, tx, step)
   const { mirror } = await postConfirmation(p.queues, safe, tx, hash, owner, s.signature, step)
   const note = mirror ?? (await keptCheck(env, dev, chainId, safe, hash, s.signature))
