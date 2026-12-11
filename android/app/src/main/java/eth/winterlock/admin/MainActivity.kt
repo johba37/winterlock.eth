@@ -56,7 +56,7 @@ class MainActivity : ComponentActivity() {
     private val random = SecureRandom()
     private val log by lazy { SignedLog(File(filesDir, "signed.log")) { dir -> syncDir(dir) } }
 
-    /** The session's admin key, made from the words given. */
+    /** The session's admin key, made from the words typed, scanned or made. */
     private var admin: AdminKey? = null
     private var adminMs = 0L
     /** Words were shown, typed or scanned in this run: leaving the app ends it. */
@@ -126,7 +126,7 @@ class MainActivity : ComponentActivity() {
         val p = Page(this)
         p.title("Winterlock admin")
         p.text("This phone signs a Winterlock owner's admin operations: which device keys may sign for it, and which key is its admin key.")
-        p.text("It never keeps your 12 words: you give them each time, and it forgets them when you are done or leave the app. It keeps a list of what it signed, for one admin key and the new words it moves to, so that it signs one operation per number: requests and answers, nothing secret.")
+        p.text("It never keeps your 12 words: you type or scan them each time, and it forgets them when you are done or leave the app. It keeps a list of what it signed, for one admin key and the new words it moves to, so that it signs one operation per number: requests and answers, nothing secret.")
         p.button("Make new words") {
             val served = runCatching { listView(log.read()) }.getOrElse { return@button trouble(it) }
             if (served != null) return@button servesAnother(served.key, served.owner, words = false)
@@ -160,7 +160,7 @@ class MainActivity : ComponentActivity() {
             is Standing.MoveKey -> return finishMove(standing.number)
             is Standing.MovedAway -> return signsNothing(
                 "These words sign nothing here",
-                "These words moved to new words on this phone, or were new words it made and didn't move to. On this phone only the admin key it moved to signs.",
+                "These words moved to new words on this phone, or were new words it made and didn't move to. Only this phone's admin key signs here.",
             )
             is Standing.Other -> return servesAnother(standing.key, standing.owner, words = true)
             is Standing.New, is Standing.Current -> {}
@@ -175,11 +175,11 @@ class MainActivity : ComponentActivity() {
         } else {
             p.heading("OWNER THESE WORDS SIGN FOR")
             p.mono(addressText(served), 17f)
-            p.note("These words became this owner's admin key, or moved to it from words that were.")
+            p.note("These words don't make this owner: they became its admin key by an update they signed as the new key, or by a move to them on this phone.")
         }
         val moving = (standing as? Standing.Current)?.moving
         if (moving != null) {
-            p.warn("These words signed the move of the admin key to new words under number $moving. Until that move is finished (open the new words on this phone) or abandoned, they sign nothing else.")
+            p.warn("These words signed the move of the admin key to new words under number $moving. Until that move is finished (type the new words on this phone) or abandoned, they sign nothing else.")
             p.button("Show the move's answer again") {
                 runCatching { k.signedList(log.read()).first { it.number == moving } }.fold({ again(it) }, { trouble(it) })
             }
@@ -502,8 +502,8 @@ class MainActivity : ComponentActivity() {
         val p = Page(this)
         p.title("Finish the move")
         p.text("These are the new words this phone made for the move of the admin key under number $number.")
-        p.text("Finish the move once the computer says it was handed in: the owner's admin key is these words' key. From then on this phone signs with these words, and the old words sign nothing here.")
-        p.warn("If number $number went to another operation, the move doesn't apply there: don't finish it. Give the old words instead, and abandon the move.")
+        p.text("Finish the move once the computer says the move was handed in and the owner's admin key is now these words' key. From then on this phone signs with these words, and the old words sign nothing here.")
+        p.warn("If the computer says number $number went to another operation, don't finish the move. Type the old words instead, and abandon it.")
         p.button("Finish the move") { endMove(finish = true) }
         p.button("Not now: forget the words and close", primary = false) { forget() }
         show(p) { forget() }
@@ -514,14 +514,14 @@ class MainActivity : ComponentActivity() {
         val p = Page(this)
         p.title("Abandon the move")
         p.text("Abandon the move under number $number only if the computer says that number went to another operation, so that the move can't be handed in.")
-        p.text("These words go on signing here. The new words this phone made for the move sign nothing on it.")
-        p.warn("Keep the new words' paper: wherever the move under number $number still applies, their key is the admin key.")
+        p.text("These words go on signing here. The new words this phone made for the move sign nothing on this phone.")
+        p.warn("Keep the paper with the new words. The signed move still exists: on a chain where it is handed in under number $number, the new words' key becomes the admin key.")
         p.button("Abandon the move") { endMove(finish = false) }
         p.button("Back", primary = false) { session() }
         show(p) { session() }
     }
 
-    /** The move's end in the list, on the storage and read back: its new words opened, or the move
+    /** The move's end in the list, on the storage and read back: its new words typed, or the move
      * abandoned. */
     private fun endMove(finish: Boolean) {
         val k = admin ?: return home()
@@ -583,7 +583,7 @@ class MainActivity : ComponentActivity() {
         p.title("This phone's list is damaged")
         p.error(e.message ?: e.toString())
         p.text("The list of what this phone signed doesn't read as it was written, so the phone can't tell which numbers it signed for. It signs nothing, for any words, until the list is emptied.")
-        p.text("To empty it, clear this app's data in the phone's settings (Apps, Winterlock admin, Storage). That sets this phone up again: like a new phone, it no longer knows what it signed, so under a number it signed for before it could sign another operation. Do it only once every answer this phone gave has reached the relayer.")
+        p.text("To empty it, clear this app's data in the phone's settings (Apps, Winterlock admin, Storage). That sets this phone up again: like a new phone, it no longer knows what it signed, so under a number it signed for before it could sign another operation. Do it only once the computer has handed in every answer this phone gave.")
         p.button("Back") { session() }
         show(p) { session() }
     }
@@ -628,8 +628,8 @@ class MainActivity : ComponentActivity() {
         p.text("This phone keeps what admin key ${shortKey(key)} signed, for the owner below. It serves that one admin key, and the new words it moves to.")
         p.heading("OWNER")
         p.mono(addressText(owner), 15f)
-        p.text("To move that admin key to new words, give its words here and scan the computer's request: this phone makes the new words.")
-        p.text("Other words sign here only once the list is emptied: clear this app's data in the phone's settings (Apps, Winterlock admin, Storage). Do it only once every answer this phone gave has reached the relayer.")
+        p.text("To move that admin key to new words, type its words here and scan the computer's request: this phone makes the new words.")
+        p.text("Other words sign here only once the list is emptied: clear this app's data in the phone's settings (Apps, Winterlock admin, Storage). An emptied phone no longer knows what it signed, so under a number it signed for before it could sign another operation. Do it only once the computer has handed in every answer this phone gave.")
         if (words) {
             p.button("Forget the words and close") { forget() }
             show(p) { forget() }
@@ -673,8 +673,8 @@ class MainActivity : ComponentActivity() {
         p.add(shown, bottom = 8)
         p.note("The answer is ${signed.fragments()} parts; the computer needs about that many codes, more if it misses some. " + if (again) "Shown again from this phone's list of what it signed." else "Signed in ${seconds(ms)}.")
         if (newWords) {
-            p.warn("The new words become the admin key once the computer has sent this update. Keep the old words until then; after it, they no longer count.")
-            p.note("Then give the new words here to finish the move: until it is finished or abandoned, the old words sign nothing else on this phone.")
+            p.warn("The new words become the owner's admin key on each chain where the computer hands this update in. On a chain that hasn't applied it, the old words still count. Keep the paper with the old words as safe as the new one.")
+            p.note("Then type the new words here to finish the move. Until it is finished or abandoned, the old words sign nothing else on this phone.")
         }
         if (asNewKey) {
             p.warn("These words become the owner's admin key once the computer has sent this update with the current key's signature. Until then the current key stays the admin key.")

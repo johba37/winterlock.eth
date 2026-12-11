@@ -342,7 +342,7 @@ pub enum LogKind {
     /// An answer the phone signed and showed: the rules' Op, an adoption and its Op (as the new key),
     /// or new words and the move to them (Pending, Move).
     Signed,
-    /// The member opened the new words of the pending move: their key is the log's from here on
+    /// The member typed the new words of the pending move: their key is the log's from here on
     /// (the rules' Switch, on the member's word).
     Switch,
     /// The member gave up the pending move, its number gone to another operation (the rules'
@@ -519,17 +519,17 @@ fn refusal(r: rules::Refusal, s: &rules::State) -> String {
     use rules::Refusal as R;
     match r {
         R::OtherOwner => format!("These words sign for one owner, {}, and this request is for another.", checksummed(&s.owner)),
-        R::AlreadyAdmin => "These words already are this owner's admin key: there is nothing to hand over.".into(),
+        R::AlreadyAdmin => "These words are this owner's admin key already: there is nothing to hand over.".into(),
         R::SignedForOwn => "These words have signed for the owner they make, so they can't become another owner's admin key. Make new words for that, on a phone whose list is empty.".into(),
         R::AdoptedOnce => format!("These words became the admin key of {} already, and sign for that owner only.", checksummed(&s.owner)),
         R::NumberUsed => "Under this number these words signed another operation.".into(),
         R::Moving => match s.moving {
-            Some(m) => format!("These words signed the move of the admin key to new words under number {}. Until that move is finished (open the new words on this phone) or abandoned, they sign nothing else.", m.number),
+            Some(m) => format!("These words signed the move of the admin key to new words under number {}. Until that move is finished (type the new words on this phone) or abandoned, they sign nothing else.", m.number),
             None => "A move to new words is pending.".into(),
         },
         R::NotMoving => "No such move to new words is pending.".into(),
-        R::KeyUsed => "These words were used on this phone before.".into(),
-        R::NotFresh => "These aren't the new words this phone made last.".into(),
+        R::KeyUsed => "This phone held these words' key before, so they can't be the new words of a move here.".into(),
+        R::NotFresh => "A move goes only to the new words this phone made last, and these aren't them.".into(),
     }
 }
 
@@ -569,6 +569,10 @@ impl AdminKey {
         let s = match replay(&log)? {
             None => rules::State::new(me.key, self.owner),
             Some(s) if s.key == me.key => s,
+            Some(s) if s.moving.is_some_and(|m| m.key == me.key) => {
+                let n = s.moving.expect("pending").number;
+                return Ok(Verdict::Refused { why: format!("These are the new words of the move under number {n}. Confirm on this phone first that the move was handed in (type them, then finish the move): then they are its admin key and sign here."), rec: None });
+            }
             Some(s) if rules::named(&s.moved, &me.key) => return Ok(Verdict::Refused { why: MOVED_AWAY.into(), rec: None }),
             Some(_) => return Ok(Verdict::Refused { why: OTHER_LIST.into(), rec: None }),
         };
@@ -971,6 +975,9 @@ mod tests {
             v => panic!("{v:?}"),
         }
         refused(sign_logged(&mut log, &k, request(owner, 2, Ask::UpdateToNewWords { reset: true }), Some(n.clone())));
+        // the new words sign only once the member confirms the move here
+        let (why, _) = refused(sign_logged(&mut log.clone(), &n, request(owner, 3, set(2)), None));
+        assert!(why.contains("Confirm on this phone first"), "{why}");
         // and only the pending move's words finish it, only the log's key abandons it
         assert!(AdminKey::from_seed(vec![6; 16]).unwrap().finish_records(log.clone()).is_err());
         assert!(n.abandon_records(log.clone()).is_err());

@@ -89,7 +89,7 @@ internal class SignedLog(private val file: File, private val syncDir: (File) -> 
 /** What a logged request asked, in a few words. */
 internal fun loggedWhat(rec: Logged): String {
     when (rec.kind) {
-        LogKind.SWITCH -> return "the new words of the move opened: the admin key here from then on"
+        LogKind.SWITCH -> return "the new words of the move typed: the admin key here from then on"
         LogKind.ABANDON -> return "the move to new words abandoned"
         LogKind.SIGNED -> {}
     }

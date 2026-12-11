@@ -22,7 +22,7 @@
 //!
 //!   ADMIN_SEED=… PHONE_LOG=… phone signed             the log: "owner number what" a line
 //!   ADMIN_SEED=… PHONE_LOG=… phone again <n> [owner]  the answer this key gave under number n, again
-//!   ADMIN_SEED=<new words' seed> PHONE_LOG=… phone finish   the new words of the pending move opened:
+//!   ADMIN_SEED=<new words' seed> PHONE_LOG=… phone finish   the new words of the pending move typed:
 //!                                                  the log's key from here on
 //!   ADMIN_SEED=… PHONE_LOG=… phone abandon            the pending move given up
 use std::io::{Read, Write};
@@ -90,7 +90,7 @@ fn print_answer(cbor: &[u8]) {
 /// What a logged request asks, in a few words.
 fn what(rec: &Logged) -> String {
     match rec.kind {
-        LogKind::Switch => return "the new words opened".into(),
+        LogKind::Switch => return "the new words typed".into(),
         LogKind::Abandon => return "the move abandoned".into(),
         LogKind::Signed => {}
     }

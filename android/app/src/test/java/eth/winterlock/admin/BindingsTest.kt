@@ -76,7 +76,7 @@ class BindingsTest {
         assertEquals(other.digest, (admin.verdict(listOf(other), req) as Verdict.Refused).rec?.digest)
         // as the new key for the owner these words make: nothing to hand over
         val asNew = readRequest(fixture("request-as-new-key.txt"))
-        assertTrue((admin.verdict(log.read(), asNew) as Verdict.Refused).why.contains("already are this owner's admin key"))
+        assertTrue((admin.verdict(log.read(), asNew) as Verdict.Refused).why.contains("are this owner's admin key already"))
         // other words: the list is another admin key's, and they sign nothing here
         val k2 = AdminKey.fromSeed(ByteArray(16) { 2 })
         assertTrue(k2.standing(log.read()) is Standing.Other)

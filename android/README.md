@@ -27,9 +27,11 @@ to its bytes.
   any key filled in, the admin key and its 4,660-byte leanSphincs-f signature. It also holds the
   new key's signature when this phone made the new words.
 - **One operation per number, by the board's rules.** The phone keeps a list of what it signed as
-  the board keeps its log: one run of the admin device's rules (`device/src/admin.rs`, which
-  `formal/device` proves), read again line by line at every reading (`SignedLog`, and `verdict`,
-  `log_records` and `recorded` in `rust/src/lib.rs`). It serves one admin key, the first words
+  the board keeps its log: one run of the admin device's rules (`device/src/admin.rs`;
+  `formal/device` proves of that code that a key signs one digest per number and that all its
+  signatures are for one owner. That the phone runs these rules, through `SignedLog`, and
+  `verdict`, `log_records` and `recorded` in `rust/src/lib.rs`, is tested, not proved), replayed
+  line by line each time the list is read. It serves one admin key, the first words
   that sign here, and the new words it moves to; other words sign nothing until the list is
   emptied. The key signs for one owner: the one its words make, or the one it became the admin key
   of. A request under a number the key signed another operation for is refused before it is shown
@@ -37,14 +39,18 @@ to its bytes.
   it in. The same request again is signed again. Each answer goes in the list, the storage has it,
   and the list read back holds it, before the answer is shown: the whole new list is written to a
   file of its own, synced, renamed over the list, and the folder synced, so a cut leaves the list
-  as it was. That file is deleted, unread, when the rename fails and at the next start: a
-  signature is outside the app's memory only in the list. "What this phone signed" lists the
+  as it was. A leftover file of that kind is deleted, unread, when the rename fails and at the
+  next start, so outside the app's memory a signature exists only in the list. "What this phone signed" lists the
   session key's operations, newest first, and shows any answer again.
 - **A move to new words.** The phone makes the new words, both keys sign the update, and the list
   takes one line for it. Until the move ends the old words sign nothing else, and the same request
-  shows that answer again. It ends when the new words are given on the phone and the member says
+  shows that answer again. It ends when the new words are typed on the phone and the member says
   the move was handed in (from then on they are the list's admin key, and the old words sign
   nothing here), or when the member abandons it because its number went to another operation.
+  The phone reads no chain: it takes the member's word that the move was handed in, or that its
+  number went to another operation. On a chain that hasn't applied the move the old words still
+  count, and new words of an abandoned move still become the admin key on a chain where that move
+  is handed in: both papers are kept.
 - **After the list is emptied** the words start again at the owner they make. Words that became
   another owner's admin key learn it again as they did first: the phone signs, as the new key, the
   update that made them the admin key (the same operation, the same answer).
@@ -54,10 +60,11 @@ to its bytes.
   the phone can't tell which numbers it signed for, so it signs nothing for any words and says how
   to empty the list: clearing the app's data, which sets the phone up again. Like a new phone, it
   then no longer knows what it signed: under a number it signed for before, it could sign another
-  operation. Clear it only once every answer the phone gave has reached the relayer.
+  operation. Clear it only once the computer has handed in every answer the phone gave.
 - **After clearing, the recommended next step** is that the first thing the phone signs is the
-  move of the admin key to new words: a signer that lost its list signs one thing, its own
-  replacement, and the new key's list is complete from its first number. That limits the exposure
+  move of the admin key to new words (for words that became another owner's admin key, after the
+  update that made them so, signed again: the same answer as before): a signer that lost its list
+  signs one thing, its own replacement, and the new key's list is complete from its first number. That limits the exposure
   to the move's own number; it doesn't close it, since an earlier operation under that number may
   have been recorded and never landed. The extension's move screen asks for it ("Move your admin
   key to new words"): the phone makes the new words and signs with both keys, or the new words go
