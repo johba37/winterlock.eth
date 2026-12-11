@@ -4,6 +4,9 @@
 #   design/                    the design system the pages load (Alpenglow, a copy of the private
 #                              repository's), without its README.md and its reference page index.html
 #   check/                     the exposure check (exposure/), built
+#   wallet/                    the wallet overview page
+#   security/                  the security overview page
+#   docs/                      docs overview and glossary (copied from docs-site/)
 #   how-it-works/              how Winterlock works, step by step
 #   compare/                   how Winterlock compares with other post-quantum options
 #   freeze/                    the freeze, a scenario page
@@ -33,6 +36,9 @@ cp -r "$here/fonts" "$out/fonts"
 cp -r "$here/design" "$out/design"
 rm -f "$out/design/README.md"
 cp -r "$here/img" "$out/img"
+if [ -d "$here/wallet" ]; then cp -r "$here/wallet" "$out/wallet"; fi
+if [ -d "$here/security" ]; then cp -r "$here/security" "$out/security"; fi
+cp -r "$here/docs-site" "$out/docs"
 cp -r "$here/how-it-works" "$out/how-it-works"
 cp -r "$here/compare" "$out/compare"
 cp -r "$here/freeze" "$out/freeze"
