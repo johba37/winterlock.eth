@@ -32,7 +32,7 @@ import Device.AdminChains
 #print axioms Device.KeylogRule.write_free
 #print axioms Device.KeylogRule.sign_holds
 #print axioms Device.KeylogRule.extension
-#print axioms Device.AdminChains.run_ops
+#print axioms Owner.run_ops
 #print axioms Device.AdminChains.agree_prefix
 #print axioms Device.AdminChains.agree
 #print axioms Device.AdminChains.devices_onePer

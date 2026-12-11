@@ -96,8 +96,9 @@ that verifies for the wrong Safe, chain, nonce or message".)
   `Joint.StaticAnswered.run`: a call's answer is a run of the callee's code); an approval is what the address named
   as the Safe answers to `signedMessages` (`Joint.env`). For a transaction, `tx_valid` takes as a premise that the
   owner's state is one the model reaches from a first admin key (`Owner.enrolledBySlot_reachable` and `Owner.tx_counts_enrolled` in
-  `formal/owner` do the rest). The join ends at the slot's key: that only the admin key puts a key in a slot is the
-  model's (claim 5), not joined to the key verifier's specification.
+  `formal/owner` do the rest). Under the same premise, `Joint.keys_valid` follows the slot's key back to the first
+  admin key by signatures the leanSphincs-f specification accepts, for keys that name the proved key verifier
+  (claim 5).
 - **Proved, about the encoding:** `encode_inj` (`formal/owner-evm/OwnerEvm/Encoding.lean`): two different messages
   have different encodings when every field is a word and the keys a slot operation names (expected and new) are
   not the zero key, and every message
@@ -130,7 +131,6 @@ that verifies for the wrong Safe, chain, nonce or message".)
   - the proxy and its creation code;
   - calls over time, since the owner's theorem is about one call (`Joint.tx_valid` takes the owner's history in the
     model as a premise);
-  - the admin key in the joined proof: `Joint.tx_valid` stops at the slot's key;
   - the security of the signature schemes.
 
 ### 2. A one-time key signs one hash, and a Safe nonce gets at most two
@@ -232,10 +232,24 @@ signer signing something it didn't show or didn't compute itself".)
     the slot held (none, when it was empty), or through a reset update. A set that finds something else in the
     slot uses its number and changes nothing else;
   - `counter_admin` and `Steps.counter_le`: each operation raises the counter by exactly one, and it never falls;
-  - `enrol_keeps_keys`: an enrolment, the only call a device's key signs, changes no key.
+  - `enrol_keeps_keys`: an enrolment, the only call a device's key signs, changes no key;
+  - `steps_ops` and `applyAll_slot` (`Owner/History.lean`): on the admin key, the counter and the slots, a state the
+    model reaches is some admin operations applied in order, each signed in turn; a key a slot holds was named by
+    the set of that slot whose number the slot's setting records.
 - **Proved (bytecode):** `OwnerEvm.refines`: every call of `setSlot`, `update` or `enroll` that succeeds is one step
   of the model, under claim 1's assumptions and forks; `setSlot_refines`, `update_refines` and `enroll_refines`: it
   is the step for the operation or tree its arguments name (`setOp`, `updateOp`, `enrolOf`).
+- **Proved (bytecode), joined:** in `formal/joint`, under claim 1's assumptions and forks:
+  - `Joint.admin_valid`: a successful call that changes the admin key, the counter or a slot, as read from storage,
+    applied an admin operation to the state it started in, and if the stored admin key names the proved key
+    verifier, a signature of that operation, for this owner and at the counter's next number, exists that the
+    leanSphincs-f specification accepts for the key; for an update to another key that names it, one exists for
+    that key too;
+  - `Joint.keys_valid`: with `tx_valid`'s premise on the owner's history (claim 1), the admin key, counter and slots
+    read from storage are what some admin operations give from a new owner with the first admin key. The operation
+    numbered `j + 1` was signed in this way by the admin key the first `j` leave, the first admin key for the first;
+    a key a slot holds was named by the set of that slot whose number the slot's setting records. A chain through a
+    key that names another verifier stops at that key.
 - **Tested:** `AdminOwner.t.sol`: `test_setSlot_refused`, `test_setSlot_number`, `test_setSlot_expected`,
   `test_update_newKeySigns`, `test_update_number`, `test_counterStops` and `test_adminSignatureOnEveryChain`.
 
@@ -440,7 +454,7 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 | Gap | Where |
 |---|---|
 | The verifiers' liveness theorems are not joined to the owner's: `Runs` is an assumption | claim 7; [#48](https://github.com/winterlock-eth/winterlock/issues/48) |
-| The admin key in the joined proof: `Joint.tx_valid` stops at the slot's key, and the admin key's part is the model's | claims 1 and 5 |
+| A key that names a verifier other than the proved one: nothing is proved of what it signs, and a chain of keys through it stops there | claims 1 and 5 |
 | Amsterdam: the owner's proof covers Prague to BPO2, and Sepolia runs Amsterdam | waits for Blanc to cover Amsterdam |
 | The ERC-1167 proxy and its creation code: tested, not proved | `AdminOwner.t.sol` |
 | Calls over time: the owner's theorem is about one call | `formal/owner-evm/README.md`, "What is not proved" |

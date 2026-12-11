@@ -15,6 +15,8 @@ and states the result as one theorem (issue #22).
 | `Joint.wots_not_precompile` | the one-time verifier's address is no precompile in Prague, Osaka, BPO1 or BPO2 |
 | `Joint.refines` | `OwnerEvm.refines` in that world: every successful call of the owner's bytes is a step of the model, or a question the model counts |
 | `Joint.tx_valid` | see below |
+| `Joint.admin_valid` | a successful call that changes the admin key, the counter or a slot, as read from storage, applied an admin operation that the stored admin key signed, by the leanSphincs-f specification when the key's verifier is `lsf` (see below) |
+| `Joint.keys_valid` | under `tx_valid`'s premise on the owner's history, the admin key and each slot's key are reached from the first admin key by admin operations, each signed in that way by the admin key of its number (see below) |
 
 The world (`Joint.world lsf`) is the one the two verifiers' bytes define:
 
@@ -56,6 +58,25 @@ or the hash asked is some Safe's hash of a message, on this chain, and then eith
 holder can make one is the schemes' security, which nothing here proves; it also needs each one-time key to sign
 once.
 
+**`Joint.admin_valid`.** A successful call of the owner's bytes that changes the admin key, the counter or a slot,
+as read from storage, applied an admin operation (`Owner.applyOp`) to the state it started in. If the stored admin
+key's verifier is `lsf`, a signature of that operation, for this owner and at the counter's next number, exists that
+the leanSphincs-f specification accepts for the key; for an update to another key whose verifier is `lsf`, one
+exists for that key too (`Joint.AdminSigned`). It needs no premise on the history.
+
+**`Joint.keys_valid`.** With `tx_valid`'s premise (the owner's state, as read from storage, is one the model reaches
+from a first admin key `k`, for this owner), there are admin operations that give the state's admin key, counter and
+slots from a new owner with admin key `k` (`Owner.applyAll`), and
+
+- the operation numbered `j + 1` is `AdminSigned` by the admin key the first `j` operations leave, `k` for the first;
+- a key a slot holds was named by a set of that slot, the operation numbered by the slot's setting.
+
+With `tx_valid`, and under its premise on the owner's history, a transaction that counts is tied to the first admin
+key by signatures the two specifications accept: the one-time signature to the tree, the tree's enrolment to the
+slot's key, the set that named the slot's key to the admin key of its number, and each update of the admin key to
+the one before. Each link is proved only for a key whose verifier is `lsf`: a chain through another key stops there.
+That only a key's holder can make a signature the specification accepts is the scheme's security, not proved here.
+
 ## What it assumes
 
 - **The code at the two addresses is the proved bytes**, in the state the call starts in, and the key verifier's
@@ -70,9 +91,9 @@ once.
 
 ## What it leaves out
 
-- **The admin key.** `tx_valid` follows a transaction down to the slot's key. That only the admin key puts a key in
-  a slot is the model's (`Owner.keys_change_only_by_admin`), under the history premise; no theorem here joins the
-  admin key's signatures to the key verifier's specification.
+- **An admin key or slot key with another verifier.** The world says nothing of a key whose verifier is not `lsf`:
+  a chain through such a key stops at it. The owner contract fixes no verifier: the first admin key names one when
+  the owner is made, and a set or an update can name a key with any verifier address, if the admin key signs it.
 - **Liveness.** That a correctly signed call succeeds (`OwnerEvm.setSlot_succeeds` and the others) still assumes the
   verifiers' answers and gas, for a call with no ETH (`OwnerEvm.Runs`); joining `WotsEvm.succeeds` and
   `LsfEvm.succeeds` to them is not done (issue #48).

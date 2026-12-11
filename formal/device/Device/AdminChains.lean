@@ -1,5 +1,5 @@
 import Device.Run
-import Owner.Props
+import Owner.History
 
 /-!
 # One operation per number, so every chain holds the same keys
@@ -10,6 +10,8 @@ admin operations name no chain, so two different operations signed under one num
 has not used that number yet, and the two chains can then hold different keys. This file proves the consequence of
 the assumption, and that devices running the admin rules (`Device.safe`, from `device/src/admin.rs`) give it, for
 keys that each sign in one device.
+
+The runs' admin operations (`Owner.adminOps`, `Owner.run_ops`) are in `../owner/Owner/History.lean`.
 
 - `agree_prefix` and `agree`: take two runs of one owner on two chains, from states with the same admin key, counter
   and slots (two new owners with one first admin key, say). Let `H` be keys for which every admin signature a verifier
@@ -54,73 +56,6 @@ def Closed (signed : Signs) (H : Key → Prop) : Prop :=
 def OnePer (signed : Signs) (H : Key → Prop) : Prop :=
   ∀ k, H k → ∀ o n op1 op2, signed k (.admin o n op1) → signed k (.admin o n op2) → op1 = op2
 
-/-- The admin operations among some calls, in order. -/
-def adminOps : List Call → List Op
-  | [] => []
-  | .admin op _ _ :: cs => op :: adminOps cs
-  | .enrol .. :: cs => adminOps cs
-
-/-- The admin operations `ops`, applied in order from `s`. -/
-def applyAll (s : State) (ops : List Op) : State := ops.foldl applyOp s
-
-/-- Each of `ops`, in turn, carries a signature of the admin key of the state before it, at that state's next number. -/
-def Signed' (w : World) (o : Nat) : State → List Op → Prop
-  | _, [] => True
-  | s, op :: ops => (∃ sig, w.verify s.admin (.admin o (s.counter + 1) op) sig = true) ∧ Signed' w o (applyOp s op) ops
-
-theorem sameKeys_symm {s t : State} (h : SameKeys s t) : SameKeys t s := ⟨h.1.symm, h.2.1.symm, h.2.2.symm⟩
-
-theorem applyAll_sameKeys {s t : State} (h : SameKeys s t) (ops : List Op) :
-    SameKeys (applyAll s ops) (applyAll t ops) := by
-  induction ops generalizing s t with
-  | nil => exact h
-  | cons op ops ih => exact ih (applyOp_sameKeys h op)
-
-theorem applyOp_counter (s : State) (op : Op) : (applyOp s op).counter = s.counter + 1 := by
-  cases op <;> rfl
-
-theorem applyAll_counter (s : State) (ops : List Op) : (applyAll s ops).counter = s.counter + ops.length := by
-  induction ops generalizing s with
-  | nil => rfl
-  | cons op ops ih =>
-    simp only [applyAll, List.foldl_cons] at ih ⊢
-    rw [ih, applyOp_counter, List.length_cons]; omega
-
-theorem signed'_congr {o : Nat} {s t : State} (h : SameKeys s t) (ops : List Op) :
-    Signed' w o s ops → Signed' w o t ops := by
-  induction ops generalizing s t with
-  | nil => intro _; trivial
-  | cons op ops ih =>
-    rintro ⟨⟨sig, hv⟩, hr⟩
-    obtain ⟨ha, hc, hsl⟩ := h
-    refine ⟨⟨sig, by rw [← ha, ← hc]; exact hv⟩, ih (applyOp_sameKeys ⟨ha, hc, hsl⟩ op) hr⟩
-
-/-- A run's admin operations: on the admin key, the counter and the slots, a run is the admin operations of its calls
-applied in order, each signed by the admin key of the state before it. -/
-theorem run_ops {e : Env} : ∀ (cs : List Call) (s s' : State), run w e s cs = some s' →
-    SameKeys s' (applyAll s (adminOps cs)) ∧ Signed' w e.owner s (adminOps cs) := by
-  intro cs
-  induction cs with
-  | nil =>
-    intro s s' h
-    simp only [run] at h
-    cases h
-    exact ⟨SameKeys.refl _, trivial⟩
-  | cons c cs ih =>
-    intro s s' h
-    simp only [run] at h
-    split at h
-    · simp at h
-    · rename_i u hu
-      obtain ⟨hk, hs⟩ := ih u s' h
-      cases c with
-      | admin op sig newSig =>
-        obtain ⟨hv, -, rfl⟩ := step_admin hu
-        exact ⟨hk, ⟨sig, hv⟩, hs⟩
-      | enrol safe i root height start sig =>
-        have he := enrol_keeps_keys hu
-        exact ⟨hk.trans (applyAll_sameKeys he _), signed'_congr he _ hs⟩
-
 /-- An operation the admin key's holder signed leaves the admin key in `H`. -/
 theorem applyOp_held {signed : Signs} {H : Key → Prop} (hcl : Closed signed H) {s : State} {o n : Nat} {op : Op}
     (hs : H s.admin) (hg : signed s.admin (.admin o n op)) : H (applyOp s op).admin := by
@@ -132,7 +67,7 @@ theorem applyOp_held {signed : Signs} {H : Key → Prop} (hcl : Closed signed H)
 one owner: one is the start of the other. -/
 theorem agree_ops {signed : Signs} {H : Key → Prop} (hu : Unforgeable w signed H) (hcl : Closed signed H)
     (h1 : OnePer signed H) {o : Nat} :
-    ∀ (l1 l2 : List Op) (s t : State), SameKeys s t → H s.admin → Signed' w o s l1 → Signed' w o t l2 →
+    ∀ (l1 l2 : List Op) (s t : State), SameKeys s t → H s.admin → OpsSigned w o s l1 → OpsSigned w o t l2 →
       l1 <+: l2 ∨ l2 <+: l1 := by
   intro l1
   induction l1 with
@@ -142,8 +77,8 @@ theorem agree_ops {signed : Signs} {H : Key → Prop} (hu : Unforgeable w signed
     cases l2 with
     | nil => exact Or.inr List.nil_prefix
     | cons op2 r2 =>
-      obtain ⟨⟨sig1, hv1⟩, hr1⟩ := hs
-      obtain ⟨⟨sig2, hv2⟩, hr2⟩ := ht
+      obtain ⟨⟨⟨sig1, hv1⟩, -⟩, hr1⟩ := opsSigned_cons.1 hs
+      obtain ⟨⟨⟨sig2, hv2⟩, -⟩, hr2⟩ := opsSigned_cons.1 ht
       obtain ⟨ha, hc, hsl⟩ := hk
       rw [← ha, ← hc] at hv2
       have g1 := hu _ hH _ _ _ _ hv1

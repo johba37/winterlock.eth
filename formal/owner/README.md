@@ -38,6 +38,7 @@ slot's setting; `certifyDevice` and `revokeDevice` become one operation, setting
 |---|---|
 | `Owner/Model.lean` | the state, the two calls that change it (`step`), and what counts for a Safe (`counts`) |
 | `Owner/Props.lean` | the theorems |
+| `Owner/History.lean` | a state as the admin operations that give it (`applyAll`, `run_ops`, `steps_ops`, `applyAll_slot`) |
 | `Owner/Example.lean` | a run of seven calls, the state checked after each stage by the kernel (`decide`) |
 | `test/axioms.lean` | prints the axioms each theorem depends on |
 
@@ -63,6 +64,8 @@ Every theorem holds for any answers of the verifiers (`World`) and on any chain 
 | | `seed_never_reused` | two enrolments for the same Safe and slot, at different moments, store trees that differ in setting or first nonce, the two fields of a tree's seed that can change on one chain |
 | 8 | `admin_any_chain` | an admin call that succeeds on one chain succeeds on any chain where the owner has the same address and the same keys, with the same result |
 | | `replay`, `replay_new_chain` | the admin operations of any run replay, in the same order and with the same signatures, on another chain that started with the same keys, and end with the same admin key, counter and slots |
+| 9 | `run_ops`, `steps_ops` | on the admin key, the counter and the slots, a run (or `Steps`) is some admin operations applied in order, each carrying the signature of the admin key of the state before it at that state's next number, and for an update to another key that key's signature too |
+| | `applyAll_slot` | a key a slot holds after some operations, where it held something else before, was named by the set of that slot whose number the slot's setting records |
 
 `inv_reachable` is the invariant the others use: in every state a new owner can reach, every setting in use is a
 number already given out (from 1 up to the counter), and a stored tree's setting is not above its slot's.
