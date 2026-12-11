@@ -91,6 +91,7 @@
   /* ---- Colour: tints, mixed from the tokens above ---- */
   --tint-hover: color-mix(in srgb, currentColor 8%, transparent);
   --tint-surface: color-mix(in srgb, currentColor 4%, transparent); /* payload bodies, masked cells and stage chrome */
+  --scrim: color-mix(in srgb, var(--ink) 42%, transparent); /* backdrop behind the mobile navigation popover */
   --light-pass: color-mix(in srgb, currentColor 10%, transparent);
   --light-pass-primary: var(--state-amber-text-dark);
   --band-light: var(--state-amber); /* the light crossing loading bands; paler inside an amber button */
@@ -135,7 +136,7 @@
   --weight-semibold: 600;
   --weight-bold: 700;
 
-  --text-display: clamp(2.5rem, 5vw, 4.125rem);
+  --text-display: clamp(2.125rem, 5vw, 4.125rem);
   --leading-display: 1.04;
   --tracking-display: -0.025em;
   --text-h1: clamp(2rem, 3.6vw, 3rem);
@@ -178,6 +179,7 @@
   --target: 44px; /* the smallest thing a finger or pointer has to hit */
   --wrap-max: 1200px;
   --header-min: 68px;
+  --nav-popover-max: 22rem; /* widest the mobile navigation popover grows */
   --mark-size: 28px;
   --mark-size-sm: 22px; /* compact # mark inside the extension screen bar */
   --bands-h: 52px;

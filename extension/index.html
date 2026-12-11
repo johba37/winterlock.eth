@@ -138,15 +138,23 @@
         </svg>
         <span>Winterlock</span>
       </a>
-      <nav class="site-nav" aria-label="Site">
-        <a href="../how-it-works/">How it works</a>
-        <a href="../compare/">Compare</a>
-        <a href="../check/">Check</a>
-        <a href="../freeze-or-fork/">Freeze or fork</a>
-        <a href="../proof/">Proof</a>
-      </nav>
-      <div class="site-header__actions">
-        <a class="btn btn--primary" href="../extension/" aria-current="page">Get the extension</a>
+      <button type="button" class="site-header__toggle" aria-expanded="false" aria-controls="site-menu" aria-label="Menu">
+        <span class="site-header__lines" aria-hidden="true">
+          <span></span>
+          <span></span>
+        </span>
+      </button>
+      <div class="site-header__menu" id="site-menu">
+        <nav class="site-nav" aria-label="Site">
+          <a href="../how-it-works/">How it works</a>
+          <a href="../compare/">Compare</a>
+          <a href="../check/">Check</a>
+          <a href="../freeze-or-fork/">Freeze or fork</a>
+          <a href="../proof/">Proof</a>
+        </nav>
+        <div class="site-header__actions">
+          <a class="btn btn--primary" href="../extension/" aria-current="page">Get the extension</a>
+        </div>
       </div>
     </div>
   </header>

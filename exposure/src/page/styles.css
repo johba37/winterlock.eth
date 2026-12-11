@@ -26,6 +26,12 @@
   margin-top: var(--space-1);
 }
 
+.hero-more a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}
+
 .lookup-band .lookup {
   max-width: calc(var(--wrap-max) * 2 / 3);
 }
@@ -67,11 +73,14 @@
 }
 
 .linklike {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
   font: inherit;
   color: var(--heading-color);
   background: transparent;
   border: 0;
-  padding: 0;
+  padding: var(--space-2) 0;
   text-decoration: underline;
   text-decoration-thickness: var(--rule-w);
   text-underline-offset: var(--underline-offset);
@@ -500,6 +509,7 @@ body.showing .lookup .settings {
 }
 
 .answer .title h2 {
+  min-width: 0;
   font-size: var(--text-h1);
   line-height: var(--leading-h1);
   letter-spacing: var(--tracking-h1);
@@ -508,7 +518,10 @@ body.showing .lookup .settings {
 
 .answer .addr {
   display: flex;
+  flex-direction: row;
   flex-wrap: wrap;
+  width: auto;
+  container-type: normal;
   gap: var(--space-2) var(--space-3);
   align-items: center;
   padding-top: var(--space-1);
@@ -611,6 +624,10 @@ body.showing .lookup .settings {
 
 /* Linkable owner addresses and signer kind inside the V-09 exposure slab. */
 .slab__who a.slab__name {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  margin-block: calc(-1 * var(--space-2));
   color: var(--text-main);
   text-decoration: underline;
 }
@@ -641,7 +658,7 @@ body.showing .lookup .settings {
 .stake dl {
   margin: 0;
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 7.5rem), 1fr));
   gap: var(--space-3) var(--space-5);
 }
 
@@ -732,6 +749,8 @@ body.showing .lookup .settings {
 
 .acct .who {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   line-height: var(--leading-label);
   font-size: var(--text-label);
 }
@@ -799,6 +818,7 @@ body.showing .lookup .settings {
 .c-signer {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--space-1);
   padding: var(--space-5) var(--space-4) var(--space-4) var(--space-9);
@@ -840,6 +860,7 @@ body.showing .lookup .settings {
 
 .c-signer .s-id {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-1);
   justify-items: start;
   min-width: 0;
@@ -861,6 +882,11 @@ body.showing .lookup .settings {
   gap: var(--space-2);
   font-size: var(--text-label);
   color: var(--heading-color);
+}
+
+.c-signer a.who {
+  min-height: var(--target);
+  margin-block: calc(-1 * var(--space-2));
 }
 
 .c-signer span.who {
@@ -886,6 +912,7 @@ body.showing .lookup .settings {
 .c-band {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: center;
   min-height: calc(var(--space-9) + var(--space-1));
   padding: var(--space-2) var(--space-4) var(--space-2) var(--space-9);
@@ -907,6 +934,7 @@ body.showing .lookup .settings {
 .c-key {
   position: relative;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   align-content: start;
   gap: var(--space-1);
   min-height: var(--space-10);
@@ -987,6 +1015,7 @@ body.showing .lookup .settings {
   margin: var(--space-3) 0 0;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2);
 }
 
@@ -1151,6 +1180,9 @@ body.showing .lookup .settings {
 }
 
 .owners td.addr {
+  display: table-cell;
+  width: auto;
+  container-type: normal;
   font-family: var(--font-mono);
   font-size: var(--text-small);
   white-space: nowrap;
@@ -1166,6 +1198,7 @@ body.showing .lookup .settings {
   margin: 0;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   max-width: var(--measure);
 }
@@ -1206,6 +1239,7 @@ body.showing .lookup .settings {
 }
 
 .how-two > div {
+  min-width: 0;
   border-top: var(--rule-w-strong) solid var(--rule);
   padding-top: var(--space-4);
   display: flex;
@@ -1215,6 +1249,7 @@ body.showing .lookup .settings {
 
 .how-levels {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   border: var(--rule-w) solid var(--rule);
   border-radius: var(--radius);
   overflow: hidden;
@@ -1269,9 +1304,11 @@ body.showing .lookup .settings {
 
 .things > div {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   grid-template-rows: var(--space-9) auto auto;
   gap: var(--space-2);
   align-content: start;
+  min-width: 0;
 }
 
 .things dt {
@@ -1313,7 +1350,12 @@ body.showing .lookup .settings {
 .defs {
   margin: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
+}
+
+.defs > div {
+  min-width: 0;
 }
 
 .defs dt {
@@ -1419,6 +1461,7 @@ body.showing .lookup .settings {
 .finding {
   padding-block: var(--space-8) var(--space-10);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-7);
   max-width: 52rem;
   margin-inline: auto;
@@ -1426,6 +1469,7 @@ body.showing .lookup .settings {
 
 .finding > * {
   margin: 0;
+  min-width: 0;
 }
 
 .finding .back a {
@@ -1461,6 +1505,7 @@ body.showing .lookup .settings {
 }
 
 .f-title h1 {
+  min-width: 0;
   color: var(--state, var(--heading-color));
 }
 
@@ -1484,6 +1529,7 @@ body.showing .lookup .settings {
 
 .finding section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4);
   border-top: var(--rule-w) solid var(--rule);
   padding-top: var(--space-6);
@@ -1491,6 +1537,7 @@ body.showing .lookup .settings {
 
 .finding section > * {
   margin: 0;
+  min-width: 0;
 }
 
 .finding h2 {
@@ -1510,6 +1557,7 @@ body.showing .lookup .settings {
 
 .cases {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-5);
 }
 
@@ -1519,11 +1567,13 @@ body.showing .lookup .settings {
   border-top: var(--rule-w-strong) solid var(--rule);
   border-radius: var(--radius);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 
 .case > * {
   margin: 0;
+  min-width: 0;
 }
 
 .case h3 {
@@ -1548,6 +1598,7 @@ body.showing .lookup .settings {
   list-style: none;
   padding: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 
@@ -1631,6 +1682,7 @@ body.showing .lookup .settings {
   border-top: var(--rule-w) solid var(--rule);
   padding-top: var(--space-6);
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
 }
 
@@ -1707,6 +1759,10 @@ footer:not(.site-footer) a {
   .things {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .owners tr > :first-child {
+    position: static;
+  }
 }
 
 @media (max-width: 52em) {
@@ -1744,6 +1800,7 @@ footer:not(.site-footer) a {
 
   .picture .p-head {
     grid-column: 1;
+    padding-bottom: var(--space-4);
   }
 
   .picture .cols {
@@ -1762,6 +1819,7 @@ footer:not(.site-footer) a {
     overflow: hidden;
   }
 
+  .picture .p-head::after,
   .c-signer::after,
   .c-signer::before {
     display: none;
@@ -1786,10 +1844,6 @@ footer:not(.site-footer) a {
     color: var(--text-muted);
   }
 
-  .owners tr > :first-child {
-    position: static;
-  }
-
   footer:not(.site-footer) .wrap {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1798,6 +1852,17 @@ footer:not(.site-footer) a {
 @media (max-width: 37.5em) {
   .examples {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .answer .title {
+    align-items: flex-start;
+    gap: var(--space-3);
+  }
+
+  .answer .title .sig {
+    width: var(--space-8);
+    height: var(--space-8);
+    margin-top: var(--space-1);
   }
 }
 

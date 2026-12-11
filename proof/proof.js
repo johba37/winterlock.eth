@@ -59,6 +59,24 @@
 
     const sign = (a, b) => ((a * 5 + b * 3) % 2 === 0 ? 1 : -1);
 
+    const splitTwoLines = text => {
+      const trimmed = text.trim();
+      let best = null;
+      let bestMax = Infinity;
+      for (let i = 0; i < trimmed.length; i++) {
+        if (trimmed[i] !== " ") continue;
+        const left = trimmed.slice(0, i).trim();
+        const right = trimmed.slice(i + 1).trim();
+        if (!left || !right) continue;
+        const maxLen = Math.max(left.length, right.length);
+        if (maxLen < bestMax) {
+          bestMax = maxLen;
+          best = [left, right];
+        }
+      }
+      return best;
+    };
+
     // One tab or slot in the middle of an edge, sized by k (the piece's shorter side), not by the edge's length,
     // so it never reaches the labels; symmetric, so both pieces trace the same curve.
     const edge = (ax, ay, bx, by, nx, ny, k) => {
@@ -249,17 +267,18 @@
       const cols = W < 560 ? 2 : 4;
       const rows = Math.ceil(pieces.length / cols);
       const cw = W / cols;
-      const ch = cols === 4 ? 150 : 104;
-      const k = Math.min(cw, ch) * (cols === 4 ? 1 : 0.72);
+      const ch = cols === 4 ? 150 : 118;
+      const k = Math.min(cw, ch) * (cols === 4 ? 1 : 0.62);
       const H = ch * rows;
 
       svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
       svg.style.height = `${H}px`;
 
-      const fs = cols === 4 ? (cw < 200 ? 14 : 16) : 13;
+      const fs = cols === 4 ? (cw < 200 ? 14 : 16) : 13.5;
       pathMap.clear();
 
       let gIndex = 0;
+      const layouts = [];
       const nodes = pieces.map((p, i) => {
         const r = Math.floor(i / cols);
         const c = i % cols;
@@ -304,6 +323,7 @@
             "font-size": fs
           }, p.t),
           svgEl("text", {
+            class: "s",
             x: cx,
             y: cy + fs * 0.35,
             "text-anchor": "middle",
@@ -318,16 +338,41 @@
           }, p.ok ? "proved" : "not yet")
         );
 
+        layouts.push({ a, cx, cy });
         return a;
       });
 
       svg.replaceChildren(...nodes, ringPath, focusPath);
 
-      const room = cols === 2 ? cw - 36 : cw - 28;
+      const room = cols === 2 ? cw - 20 : cw - 28;
+      const subRoom = cols === 2 ? cw - 30 : cw - 28;
+      for (const { a, cx, cy } of layouts) {
+        const subEl = a.querySelector("text.s");
+        if (subEl && subEl.getComputedTextLength() > subRoom) {
+          const pair = splitTwoLines(subEl.textContent || "");
+          if (pair) {
+            const titleEl = a.querySelector("text.t");
+            const statusEl = a.querySelector("text.st");
+            if (titleEl) titleEl.setAttribute("y", cy - fs * 1.35);
+            subEl.textContent = "";
+            subEl.removeAttribute("y");
+            subEl.append(
+              svgEl("tspan", { x: cx, y: cy - fs * 0.2 }, pair[0]),
+              svgEl("tspan", { x: cx, y: cy + fs * 0.9 }, pair[1])
+            );
+            if (statusEl) statusEl.setAttribute("y", cy + fs * 2.05);
+          }
+        }
+      }
+
       for (const t of svg.querySelectorAll("text")) {
-        const w = t.getComputedTextLength();
-        if (w > room) {
-          t.setAttribute("font-size", (parseFloat(t.getAttribute("font-size")) * room / w).toFixed(1));
+        const spans = t.querySelectorAll("tspan");
+        const w = spans.length
+          ? Math.max(...Array.from(spans, s => s.getComputedTextLength()))
+          : t.getComputedTextLength();
+        const limit = t.classList.contains("s") ? subRoom : room;
+        if (w > limit) {
+          t.setAttribute("font-size", (parseFloat(t.getAttribute("font-size")) * limit / w).toFixed(1));
         }
       }
 

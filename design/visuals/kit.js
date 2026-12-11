@@ -12,6 +12,7 @@
   WLV.register = (id, mount, opts) => { registry[id] = mount; mount.eager = !!(opts && opts.eager); };
 
   const motionQuery = matchMedia("(prefers-reduced-motion: reduce)");
+  const desktopQuery = matchMedia("(min-width: 60.01em)");
   WLV.reduced = () => motionQuery.matches;
 
   // A CSS custom property, resolved. Canvas needs real colours, not var().
@@ -123,7 +124,7 @@
     const resize = () => {
       const r = el.getBoundingClientRect();
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const w = Math.max(1, Math.round(r.width)), h = Math.max(1, Math.round(r.height));
+      const w = Math.max(1, Math.floor(r.width)), h = Math.max(1, Math.floor(r.height));
       if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
         cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
         cv.style.width = w + "px"; cv.style.height = h + "px";
@@ -174,12 +175,58 @@
     return () => io.disconnect();
   };
 
+  // Mobile site header menu (.site-header in components.css): adds .has-menu and a scrim backdrop,
+  // toggles .is-open and ARIA state without setting inline styles, and closes on backdrop tap,
+  // Escape, link click, or widening past 60em. Safe to call again: dataset.menuReady guards it.
+  const initMenus = (scope) => {
+    scope.querySelectorAll(".site-header").forEach((header) => {
+      if (header.dataset.menuReady) return;
+      const toggle = header.querySelector(".site-header__toggle");
+      const menu = header.querySelector(".site-header__menu");
+      if (!toggle || !menu) return;
+      header.dataset.menuReady = "true";
+      header.classList.add("has-menu");
+
+      const inner = header.querySelector(".site-header__inner");
+      let backdrop = header.querySelector(".site-header__backdrop");
+      if (!backdrop) {
+        backdrop = document.createElement("div");
+        backdrop.className = "site-header__backdrop";
+        backdrop.setAttribute("aria-hidden", "true");
+        header.insertBefore(backdrop, inner || header.firstChild);
+      }
+
+      const setOpen = (open, returnFocus) => {
+        header.classList.toggle("is-open", open);
+        toggle.setAttribute("aria-expanded", open ? "true" : "false");
+        toggle.setAttribute("aria-label", open ? "Close menu" : "Menu");
+        if (!open && returnFocus) toggle.focus();
+      };
+
+      toggle.addEventListener("click", () => {
+        setOpen(!header.classList.contains("is-open"), false);
+      });
+      backdrop.addEventListener("click", () => setOpen(false, false));
+      menu.addEventListener("click", (e) => {
+        if (e.target && e.target.closest && e.target.closest("a")) setOpen(false, false);
+      });
+      document.addEventListener("keydown", (e) => {
+        if (e.key === "Escape" && header.classList.contains("is-open")) setOpen(false, true);
+      });
+      desktopQuery.addEventListener("change", (e) => {
+        if (e.matches && header.classList.contains("is-open")) setOpen(false, false);
+      });
+    });
+  };
+
   // Mounts each [data-v] visual under root once, when it comes within 300px of the screen (an
   // eager one at once), and marks it aria-hidden: these visuals are decoration. An ID with no
   // registered visual gets data-missing, so a missing script never blanks the page. Also pauses
-  // loading bands off screen. Safe to call again after new content arrives: nothing mounts twice.
+  // loading bands off screen and wires mobile site header menus. Safe to call again after new
+  // content arrives: nothing mounts twice.
   WLV.mountAll = (root) => {
     const scope = root || document;
+    initMenus(scope);
     const mountOne = (el) => {
       const id = el.dataset.v, mount = registry[id];
       if (!mount) { el.dataset.missing = "true"; return; }
@@ -213,25 +260,46 @@
   // Escape until the pointer or focus comes back; and makes a tap focus the label (Safari doesn't)
   // and a tap elsewhere hide it. Listens on the document, so terms rendered later work too.
   const termOf = (n) => (n && n.closest ? n.closest(".term") : null);
+  const resetTip = (term) => {
+    const tip = term && term.querySelector(".term__tip");
+    if (tip) tip.style.left = "";
+    if (term) term.classList.remove("term--above");
+  };
   const placeTip = (term) => {
     const tip = term.querySelector(".term__tip");
     if (!tip) return;
     term.classList.remove("term--above");
     tip.style.left = "";
+    const r = tip.getBoundingClientRect();
+    if (!r.width) return;
     const edge = parseFloat(WLV.css("--space-4")) || 16;
     const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
-    const r = tip.getBoundingClientRect(), below = r.bottom - term.getBoundingClientRect().bottom;
-    if (r.bottom > vh - edge && term.getBoundingClientRect().top - below >= edge) term.classList.add("term--above");
+    const tr = term.getBoundingClientRect(), below = r.bottom - tr.bottom;
+    if (r.bottom > vh - edge && tr.top - below >= edge) term.classList.add("term--above");
     let shift = Math.min(0, vw - edge - r.right);
     if (r.left + shift < edge) shift = edge - r.left;
     if (shift) tip.style.left = shift + "px";
   };
-  const openTerm = (term) => { term.classList.remove("is-dismissed"); placeTip(term); };
+  const openTerm = (term) => {
+    term.classList.remove("is-dismissed");
+    const tip = term.querySelector(".term__tip");
+    if (!tip) return;
+    if (tip.getBoundingClientRect().width === 0) requestAnimationFrame(() => placeTip(term));
+    else placeTip(term);
+  };
   document.addEventListener("pointerover", (e) => {
     const term = termOf(e.target);
     if (term && !term.contains(e.relatedTarget)) openTerm(term);
   });
+  document.addEventListener("pointerout", (e) => {
+    const term = termOf(e.target);
+    if (term && !term.contains(e.relatedTarget) && !term.matches(":focus-within")) resetTip(term);
+  });
   document.addEventListener("focusin", (e) => { const term = termOf(e.target); if (term) openTerm(term); });
+  document.addEventListener("focusout", (e) => {
+    const term = termOf(e.target);
+    if (term && !term.contains(e.relatedTarget) && !term.matches(":hover")) resetTip(term);
+  });
   document.addEventListener("click", (e) => {
     const label = e.target.closest && e.target.closest(".term__label");
     if (label && document.activeElement !== label) label.focus({ focusVisible: false });
@@ -244,7 +312,10 @@
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape") return;
     document.querySelectorAll(".term").forEach((term) => {
-      if (term.matches(":hover, :focus-within")) term.classList.add("is-dismissed");
+      if (term.matches(":hover, :focus-within")) {
+        term.classList.add("is-dismissed");
+        resetTip(term);
+      }
     });
   });
 

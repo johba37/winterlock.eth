@@ -349,7 +349,7 @@
       .stations li,
       .after-grid,
       .steps-grid {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
       }
 
       .chooser__cols {
@@ -359,6 +359,29 @@
       .ledger-row--prose,
       .stations li {
         gap: var(--space-1);
+      }
+    }
+
+    @media (max-width: 40rem) {
+      .chooser__tabs {
+        flex-direction: column;
+        gap: 0;
+        border-top: var(--rule-w) solid var(--rule);
+        border-bottom: 0;
+      }
+
+      .chooser__tab {
+        width: 100%;
+        margin: 0;
+        padding: var(--space-2) var(--space-3);
+        border-bottom: var(--rule-w) solid var(--rule);
+        border-inline-start: var(--rule-w-strong) solid transparent;
+      }
+
+      .chooser__tab[aria-selected="true"] {
+        border-bottom-color: var(--rule);
+        border-inline-start-color: var(--state-amber);
+        background: var(--stratum-snow-alt);
       }
     }
   </style>
@@ -401,15 +424,23 @@
         </svg>
         <span>Winterlock</span>
       </a>
-      <nav class="site-nav" aria-label="Site">
-        <a href="../how-it-works/">How it works</a>
-        <a href="../compare/">Compare</a>
-        <a href="../check/">Check</a>
-        <a href="../freeze-or-fork/" aria-current="page">Freeze or fork</a>
-        <a href="../proof/">Proof</a>
-      </nav>
-      <div class="site-header__actions">
-        <a class="btn btn--primary" href="../extension/">Get the extension</a>
+      <button type="button" class="site-header__toggle" aria-expanded="false" aria-controls="site-menu" aria-label="Menu">
+        <span class="site-header__lines" aria-hidden="true">
+          <span></span>
+          <span></span>
+        </span>
+      </button>
+      <div class="site-header__menu" id="site-menu">
+        <nav class="site-nav" aria-label="Site">
+          <a href="../how-it-works/">How it works</a>
+          <a href="../compare/">Compare</a>
+          <a href="../check/">Check</a>
+          <a href="../freeze-or-fork/" aria-current="page">Freeze or fork</a>
+          <a href="../proof/">Proof</a>
+        </nav>
+        <div class="site-header__actions">
+          <a class="btn btn--primary" href="../extension/">Get the extension</a>
+        </div>
       </div>
     </div>
   </header>

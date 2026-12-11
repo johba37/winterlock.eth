@@ -155,9 +155,16 @@
     .cmp-sources {
       display: flex;
       flex-direction: column;
-      gap: var(--space-1);
+      gap: 0;
       padding: 0;
       list-style: none;
+    }
+
+    .cmp-sources a {
+      display: inline-flex;
+      align-items: center;
+      min-height: var(--target);
+      padding-block: var(--space-1);
     }
 
     .cmp-list {
@@ -168,6 +175,15 @@
     }
 
     @media (max-width: 37.5em) {
+      .table th,
+      .table td {
+        padding: var(--space-2) var(--space-3);
+      }
+
+      .table tr > :first-child {
+        position: static;
+      }
+
       .cmp-table tbody tr > :first-child {
         width: calc(var(--space-10) + var(--space-9));
       }
@@ -184,15 +200,23 @@
         </svg>
         <span>Winterlock</span>
       </a>
-      <nav class="site-nav" aria-label="Site">
-        <a href="../how-it-works/">How it works</a>
-        <a href="../compare/" aria-current="page">Compare</a>
-        <a href="../check/">Check</a>
-        <a href="../freeze-or-fork/">Freeze or fork</a>
-        <a href="../proof/">Proof</a>
-      </nav>
-      <div class="site-header__actions">
-        <a class="btn btn--primary" href="../extension/">Get the extension</a>
+      <button type="button" class="site-header__toggle" aria-expanded="false" aria-controls="site-menu" aria-label="Menu">
+        <span class="site-header__lines" aria-hidden="true">
+          <span></span>
+          <span></span>
+        </span>
+      </button>
+      <div class="site-header__menu" id="site-menu">
+        <nav class="site-nav" aria-label="Site">
+          <a href="../how-it-works/">How it works</a>
+          <a href="../compare/" aria-current="page">Compare</a>
+          <a href="../check/">Check</a>
+          <a href="../freeze-or-fork/">Freeze or fork</a>
+          <a href="../proof/">Proof</a>
+        </nav>
+        <div class="site-header__actions">
+          <a class="btn btn--primary" href="../extension/">Get the extension</a>
+        </div>
       </div>
     </div>
   </header>

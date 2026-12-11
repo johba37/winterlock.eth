@@ -106,7 +106,11 @@
     if (area && !WLV.reduced()) {
       over = WLV.canvas(area);
       // Inline, so no page rule can pull it into the flow or above the text.
-      over.cv.style.cssText += ";position:absolute;left:0;top:0;z-index:-1;pointer-events:none;display:block";
+      over.cv.style.position = "absolute";
+      over.cv.style.inset = "0";
+      over.cv.style.zIndex = "-1";
+      over.cv.style.pointerEvents = "none";
+      over.cv.style.display = "block";
     }
     let L = null, pointer = null, pal = null, whole = false;
     // The waves: each { t0, p: how far its front had come at the last frame, as a share of the

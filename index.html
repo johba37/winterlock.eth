@@ -86,6 +86,13 @@
       }
     }
 
+    @media (max-width: 37.5em) {
+      .hero-mark {
+        width: min(52vw, 13.5rem);
+        max-width: 100%;
+      }
+    }
+
     @media (min-width: 56.25em) {
       .hero {
         grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
@@ -116,15 +123,23 @@
         </svg>
         <span>Winterlock</span>
       </a>
-      <nav class="site-nav" aria-label="Main">
-        <a href="how-it-works/">How it works</a>
-        <a href="compare/">Compare</a>
-        <a href="check/">Check</a>
-        <a href="freeze-or-fork/">Freeze or fork</a>
-        <a href="proof/">Proof</a>
-      </nav>
-      <div class="site-header__actions">
-        <a class="btn btn--secondary" href="extension/">Get the extension</a>
+      <button type="button" class="site-header__toggle" aria-expanded="false" aria-controls="site-menu" aria-label="Menu">
+        <span class="site-header__lines" aria-hidden="true">
+          <span></span>
+          <span></span>
+        </span>
+      </button>
+      <div class="site-header__menu" id="site-menu">
+        <nav class="site-nav" aria-label="Main">
+          <a href="how-it-works/">How it works</a>
+          <a href="compare/">Compare</a>
+          <a href="check/">Check</a>
+          <a href="freeze-or-fork/">Freeze or fork</a>
+          <a href="proof/">Proof</a>
+        </nav>
+        <div class="site-header__actions">
+          <a class="btn btn--secondary" href="extension/">Get the extension</a>
+        </div>
       </div>
     </div>
   </header>

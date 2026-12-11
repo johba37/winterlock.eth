@@ -20,6 +20,7 @@ html {
 
 body {
   margin: 0;
+  overflow-x: clip;
   background: var(--surface);
   color: var(--text-main);
   font-family: var(--font-sans);
@@ -124,6 +125,10 @@ pre,
   font-variant-numeric: tabular-nums;
 }
 
+code {
+  overflow-wrap: anywhere;
+}
+
 .mono {
   font-weight: var(--weight-medium);
   overflow-wrap: anywhere;
@@ -132,6 +137,10 @@ pre,
 pre {
   margin: 0;
   overflow-x: auto;
+}
+
+pre code {
+  overflow-wrap: normal;
 }
 
 strong,

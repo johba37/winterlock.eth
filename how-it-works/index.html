@@ -464,6 +464,26 @@
       .how-rows__body {
         grid-column: 2;
       }
+
+      .flow__tabs {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--space-2);
+        border-bottom: 0;
+      }
+
+      .flow__tab {
+        width: 100%;
+        margin: 0;
+        border: var(--rule-w) solid var(--rule);
+        border-top-width: var(--rule-w-strong);
+        border-radius: var(--radius);
+      }
+
+      .flow__tab[aria-selected="true"] {
+        border-color: var(--field-edge);
+        border-top-color: var(--state-amber);
+      }
     }
   </style>
   <noscript>
@@ -505,15 +525,23 @@
         </svg>
         <span>Winterlock</span>
       </a>
-      <nav class="site-nav" aria-label="Site">
-        <a href="../how-it-works/" aria-current="page">How it works</a>
-        <a href="../compare/">Compare</a>
-        <a href="../check/">Check</a>
-        <a href="../freeze-or-fork/">Freeze or fork</a>
-        <a href="../proof/">Proof</a>
-      </nav>
-      <div class="site-header__actions">
-        <a class="btn btn--primary" href="../extension/">Get the extension</a>
+      <button type="button" class="site-header__toggle" aria-expanded="false" aria-controls="site-menu" aria-label="Menu">
+        <span class="site-header__lines" aria-hidden="true">
+          <span></span>
+          <span></span>
+        </span>
+      </button>
+      <div class="site-header__menu" id="site-menu">
+        <nav class="site-nav" aria-label="Site">
+          <a href="../how-it-works/" aria-current="page">How it works</a>
+          <a href="../compare/">Compare</a>
+          <a href="../check/">Check</a>
+          <a href="../freeze-or-fork/">Freeze or fork</a>
+          <a href="../proof/">Proof</a>
+        </nav>
+        <div class="site-header__actions">
+          <a class="btn btn--primary" href="../extension/">Get the extension</a>
+        </div>
       </div>
     </div>
   </header>

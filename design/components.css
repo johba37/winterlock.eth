@@ -35,6 +35,7 @@
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
+  min-width: 0;
 }
 
 .stack--sm {
@@ -57,6 +58,10 @@
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
   gap: var(--space-8);
   align-items: start;
+}
+
+.columns > * {
+  min-width: 0;
 }
 
 .section-head {
@@ -184,6 +189,7 @@
 }
 
 .term__tip {
+  display: none;
   position: absolute;
   top: 100%;
   left: 0;
@@ -203,8 +209,6 @@
   letter-spacing: normal;
   text-align: start;
   white-space: normal;
-  visibility: hidden;
-  opacity: 0;
 }
 
 .term__links {
@@ -213,7 +217,9 @@
 }
 
 .term__tip a {
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--space-8);
   padding-block: var(--space-1);
   color: var(--ink);
   text-decoration: underline;
@@ -248,23 +254,12 @@
 }
 
 .term:is(:hover, :focus-within):not(.is-dismissed) .term__tip {
-  visibility: visible;
-  opacity: 1;
+  display: block;
 }
 
 /* A tip that reaches past the end of its stratum stays above the next one. */
 .stratum:has(.term:is(:hover, :focus-within)) {
   z-index: 1;
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .term__tip {
-    transition: opacity var(--duration) var(--ease), visibility 0s linear var(--duration);
-  }
-
-  .term:is(:hover, :focus-within):not(.is-dismissed) .term__tip {
-    transition: opacity var(--duration) var(--ease);
-  }
 }
 
 /* Tables: ruled rows on the stratum. Wrap a table in .table-wrap (role="region", an aria-label
@@ -287,6 +282,12 @@
   text-align: start;
   font-size: var(--text-small);
   color: var(--text-muted);
+}
+
+.table-wrap .table caption {
+  position: sticky;
+  left: 0;
+  max-width: calc(100vw - 2 * var(--space-5));
 }
 
 .table th,
@@ -404,18 +405,163 @@
   border-bottom-color: var(--state-amber);
 }
 
+.site-header__toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: var(--target);
+  min-height: var(--target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--heading-color);
+  cursor: pointer;
+  transition: background-color var(--duration) var(--ease);
+}
+
+.site-header__toggle:is(:hover, :active) {
+  background: var(--tint-hover);
+}
+
+.site-header__lines {
+  position: relative;
+  display: block;
+  width: var(--space-5);
+  height: var(--space-4);
+}
+
+.site-header__lines > span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: var(--focus-w);
+  margin-top: calc(-1 * var(--focus-w) / 2);
+  background: currentColor;
+  border-radius: var(--radius);
+  transition: transform var(--duration) var(--ease);
+}
+
+.site-header__lines > span:first-child {
+  transform: translateY(calc(-1 * var(--space-1)));
+}
+
+.site-header__lines > span:last-child {
+  transform: translateY(var(--space-1));
+}
+
+.site-header__toggle[aria-expanded="true"] .site-header__lines > span:first-child,
+.site-header.is-open .site-header__lines > span:first-child {
+  transform: rotate(45deg);
+}
+
+.site-header__toggle[aria-expanded="true"] .site-header__lines > span:last-child,
+.site-header.is-open .site-header__lines > span:last-child {
+  transform: rotate(-45deg);
+}
+
+.site-header__menu {
+  display: contents;
+}
+
+.site-header__backdrop {
+  display: none;
+}
+
 .site-header__actions {
   display: flex;
   align-items: center;
   gap: var(--space-3);
 }
 
-/* Narrow: the brand and the actions share the first row, the navigation takes the second. */
 @media (max-width: 60em) {
-  .site-nav {
+  /* Narrow without JS: the brand and the actions share the first row, the navigation takes the second. */
+  .site-header:not(.has-menu) .site-nav {
     order: 1;
     flex-basis: 100%;
     margin-inline-start: calc(-1 * var(--space-3));
+  }
+
+  /* Narrow with JS (kit.js adds .has-menu): single bar with a two-line toggle and a 3/4-width popover. */
+  .site-header.has-menu {
+    position: relative;
+    z-index: 20;
+  }
+
+  .site-header.has-menu .site-header__inner {
+    position: relative;
+    z-index: 2;
+    flex-wrap: nowrap;
+    background: var(--surface);
+  }
+
+  .site-header.has-menu .site-header__toggle {
+    display: inline-flex;
+  }
+
+  .site-header.has-menu:not(.is-open) .site-header__menu {
+    display: none;
+  }
+
+  .site-header.has-menu.is-open .site-header__backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    background: var(--scrim);
+  }
+
+  .site-header.has-menu.is-open .site-header__menu {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+    width: min(75vw, var(--nav-popover-max));
+    max-height: calc(100vh - var(--header-min));
+    max-height: calc(100dvh - var(--header-min));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-4) var(--space-5) var(--space-6);
+    background: var(--surface);
+    border-top: var(--rule-w-strong) solid var(--state-amber);
+    border-inline-start: var(--rule-w) solid var(--rule);
+    border-bottom: var(--rule-w) solid var(--rule);
+  }
+
+  .site-header.has-menu .site-nav {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    margin-inline-start: 0;
+  }
+
+  .site-header.has-menu .site-nav a {
+    width: 100%;
+    min-height: var(--target);
+    padding-inline: 0;
+    border-bottom: var(--rule-w) solid var(--rule);
+  }
+
+  .site-header.has-menu .site-nav a[aria-current="page"] {
+    padding-inline-start: var(--space-3);
+    border-bottom-color: var(--rule);
+    border-inline-start: var(--rule-w-strong) solid var(--state-amber);
+  }
+
+  .site-header.has-menu .site-header__actions {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    padding-top: var(--space-2);
+  }
+
+  .site-header.has-menu .site-header__actions .btn {
+    width: 100%;
   }
 }
 
@@ -694,6 +840,12 @@
   font-size: var(--text-mono);
   font-weight: var(--weight-medium);
   font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 48em) {
+  .input--mono {
+    font-size: var(--text-body);
+  }
 }
 
 .input[aria-invalid="true"] {
@@ -1116,6 +1268,7 @@ select.input:focus {
   inset: 0;
   z-index: 1;
   display: block;
+  max-width: 100%;
 }
 
 /* The mark in a hero (V-15): <div class="hero-mark" data-v="V-15"></div> inside the section that
@@ -1127,11 +1280,13 @@ select.input:focus {
 .hero-mark {
   position: relative;
   aspect-ratio: 1;
+  overflow: hidden;
 }
 
 [data-v-area] {
   position: relative;
   isolation: isolate;
+  overflow-x: clip;
 }
 
 /* A box for a mounted visual (data-v="V-15" and so on). Give it a size: .visual--square, or a
@@ -1151,6 +1306,7 @@ select.input:focus {
   position: absolute;
   inset: 0;
   display: block;
+  max-width: 100%;
 }
 
 .visual__art {

@@ -304,7 +304,7 @@
       }
 
       .row {
-        grid-template-columns: 1fr;
+        grid-template-columns: minmax(0, 1fr);
         border-top: var(--rule-w-strong) solid var(--text-main);
         border-bottom: var(--rule-w) solid var(--rule);
       }
@@ -522,6 +522,44 @@
         border-top: var(--rule-w) solid var(--rule);
       }
     }
+
+    @media (max-width: 28rem) {
+      .js .colheads {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        padding-block: var(--space-2);
+      }
+
+      .js .colheads span {
+        flex-direction: row;
+        justify-content: center;
+        padding-block: var(--space-1);
+      }
+
+      .js .colheads span:nth-child(3) {
+        border-inline-start: 0;
+      }
+
+      .js .colheads span:nth-child(n + 3) {
+        border-top: var(--rule-w-strong) solid var(--text-main);
+        margin-top: var(--space-1);
+        padding-top: var(--space-2);
+      }
+
+      .js .row:not(.steps):not(.open) {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+
+      .js .row:not(.steps):not(.open) > .cell:nth-child(4) {
+        border-inline-start: 0;
+      }
+
+      .js .row:not(.steps):not(.open) > .cell:nth-child(4),
+      .js .row:not(.steps):not(.open) > .cell:nth-child(5) {
+        border-top: var(--rule-w-strong) solid var(--text-main);
+        margin-top: var(--space-1);
+        padding-top: var(--space-2);
+      }
+    }
   </style>
 </head>
 <body>
@@ -534,15 +572,23 @@
         </svg>
         <span>Winterlock</span>
       </a>
-      <nav class="site-nav" aria-label="Site">
-        <a href="../how-it-works/">How it works</a>
-        <a href="../compare/">Compare</a>
-        <a href="../check/">Check</a>
-        <a href="../freeze-or-fork/">Freeze or fork</a>
-        <a href="../proof/">Proof</a>
-      </nav>
-      <div class="site-header__actions">
-        <a class="btn btn--primary" href="../extension/">Get the extension</a>
+      <button type="button" class="site-header__toggle" aria-expanded="false" aria-controls="site-menu" aria-label="Menu">
+        <span class="site-header__lines" aria-hidden="true">
+          <span></span>
+          <span></span>
+        </span>
+      </button>
+      <div class="site-header__menu" id="site-menu">
+        <nav class="site-nav" aria-label="Site">
+          <a href="../how-it-works/">How it works</a>
+          <a href="../compare/">Compare</a>
+          <a href="../check/">Check</a>
+          <a href="../freeze-or-fork/">Freeze or fork</a>
+          <a href="../proof/">Proof</a>
+        </nav>
+        <div class="site-header__actions">
+          <a class="btn btn--primary" href="../extension/">Get the extension</a>
+        </div>
       </div>
     </div>
   </header>
