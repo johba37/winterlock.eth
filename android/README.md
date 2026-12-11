@@ -51,8 +51,9 @@ to its bytes.
   has no screen yet that asks a phone or a board holding the admin key for one. A board recovered
   from its words would take the same step first.
 - **What the list can't see.** An older whole list put back (a backup restored, which the app
-  doesn't make: `allowBackup` is off) reads as written. The phone's storage is trusted to keep
-  what was synced, and the rename to be atomic.
+  doesn't make: `allowBackup` is off) reads as written, and a list file removed by a fault reads as
+  an empty list. The phone's storage is trusted to keep what was synced, and the rename to be
+  atomic.
 - **What the list holds.** Requests and answers: public keys, owners, operations and signatures,
   nothing secret. But the answers are signed operations: someone with the unlocked phone can show
   them again, including one the member signed and then didn't use, and a computer can hand that in.

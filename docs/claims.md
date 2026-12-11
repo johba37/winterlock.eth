@@ -275,7 +275,9 @@ that owner state as what it was planned on, only once the member confirms it.
     is the move of the admin key to new words, which limits that to the move's own number without closing it; the
     extension has no screen yet that asks a phone or a board holding the admin key for it;
   - the phone's storage: the log's write (the whole new log synced, renamed over it, the folder synced) is taken as
-    atomic and durable; an older whole log put back reads as written; not tested on a phone;
+    atomic and durable; an older whole log put back reads as written, and a log file removed by a fault as an empty
+    log; not tested on a phone. The log's file format and write are modelled in `formal/keylog` (branch
+    phone-log-proof, not merged);
   - `two_unsafe`: two browsers that pair with one admin key (the phone, or the same 12 words in each browser)
     before any chain has applied the first pairing both ask for operation 1, and the admin key signs both. Seen in
     a local run. Since [#28](https://github.com/winterlock-eth/winterlock/issues/28) a browser reads the relayer's
