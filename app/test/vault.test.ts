@@ -279,14 +279,17 @@ describe('locked', () => {
     expect(dueToLock(db, t0 + 10_000 * 60_000)).toBe(false)
   })
 
-  it('a forgotten password: everything goes, the password’s record with it', async () => {
-    const { db } = await freshDb()
-    await writeStrict(db, 'device', [device()])
-    await lock(db)
-    await deleteEverything(db)
-    expect(vaultView(db)).toEqual({ status: 'none', plain: false })
-    expect(await rawDevice(db)).toBeUndefined()
-    expect(await vaultRecord(db)).toBeUndefined()
+  it('a forgotten password: the keys go, the password’s record with them; the record of what they signed stays', async () => {
+    const b = await before()
+    await createVault(b.db, PW, 1000)
+    await lock(b.db)
+    await deleteEverything(b.db)
+    expect(vaultView(b.db)).toEqual({ status: 'none', plain: false })
+    expect(await rawDevice(b.db)).toBeUndefined()
+    expect(await all(b.db, 'trees')).toEqual([])
+    expect(await vaultRecord(b.db)).toBeUndefined()
+    expect(await all(b.db, 'uses')).toEqual(b.uses)
+    expect(await all(b.db, 'ops')).toEqual([b.op])
   })
 })
 
@@ -398,10 +401,22 @@ function fakeExtension() {
       tell(changes)
     },
   }
+  const alarms = new Map<string, number>()
+  const alarmApi = {
+    async create(name: string, info: { when: number }) {
+      alarms.set(name, info.when)
+    },
+    async clear(name: string) {
+      return alarms.delete(name)
+    },
+  }
   vi.stubGlobal('location', { protocol: 'chrome-extension:' })
-  vi.stubGlobal('chrome', { runtime: {}, storage: { session, onChanged: { addListener: (f: any) => listeners.add(f) } } })
+  vi.stubGlobal('chrome', { runtime: {}, alarms: alarmApi, storage: { session, onChanged: { addListener: (f: any) => listeners.add(f) } } })
+  alarmsByData.set(data, alarms)
   return data
 }
+const alarmsByData = new WeakMap<object, Map<string, number>>()
+const alarmsOf = (session: object) => alarmsByData.get(session)!
 
 describe('in the extension: the unlocked key in storage.session', () => {
   afterEach(() => vi.unstubAllGlobals())
@@ -445,6 +460,50 @@ describe('in the extension: the unlocked key in storage.session', () => {
     const kept = session['winterlock-vault:winterlock'] as { salt: string }
     session['winterlock-vault:winterlock'] = { ...kept, salt: `0x${'00'.repeat(16)}` }
     expect((await resumeVault(await openDb(factory))).status).toBe('locked')
+  })
+
+  it('an alarm for when the lock is due, counted from the input time kept, moved by each input kept; none when it is off or locked', async () => {
+    const session = fakeExtension()
+    const panel = await openDb(new IDBFactory())
+    await createVault(panel, PW, 1000)
+    const kept = session['winterlock-vault-active:winterlock'] as number
+    // an hour by default, and 30 s for the input time kept at most every 30 s: never before the deadline
+    expect(alarmsOf(session).get('winterlock-lock:winterlock')).toBe(kept + 60 * 60_000 + 30_000)
+    // input within 30 s isn't kept, and doesn't move the alarm; later input is, and does
+    touch(panel, kept + 10_000)
+    expect(alarmsOf(session).get('winterlock-lock:winterlock')).toBe(kept + 60 * 60_000 + 30_000)
+    touch(panel, kept + 40_000)
+    expect(alarmsOf(session).get('winterlock-lock:winterlock')).toBe(kept + 40_000 + 60 * 60_000 + 30_000)
+    await setAutoLock(panel, 10)
+    expect(alarmsOf(session).get('winterlock-lock:winterlock')).toBe(kept + 40_000 + 10 * 60_000 + 30_000)
+    await setAutoLock(panel, 0)
+    expect(alarmsOf(session).has('winterlock-lock:winterlock')).toBe(false)
+    await setAutoLock(panel, 60)
+    expect(alarmsOf(session).has('winterlock-lock:winterlock')).toBe(true)
+    await lock(panel)
+    expect(alarmsOf(session).size).toBe(0)
+  })
+
+  it('background.js: the alarm drops the unlocked key from storage.session, and an open page locks', async () => {
+    const session = fakeExtension()
+    let onAlarm: ((a: { name: string }) => Promise<void> | void) | undefined
+    const c = (globalThis as any).chrome
+    c.alarms.onAlarm = { addListener: (f: any) => (onAlarm = f) }
+    c.sidePanel = { setPanelBehavior: async () => {} }
+    c.runtime.onMessage = { addListener: () => {} }
+    // @ts-expect-error: a plain script of the extension, without types
+    await import('../extension/background.js')
+    const panel = await openDb(new IDBFactory())
+    await createVault(panel, PW, 1000)
+    await resumeVault(panel)
+    session.other = 'kept'
+    await onAlarm!({ name: 'something else' })
+    expect(session['winterlock-vault:winterlock']).toBeDefined()
+    await onAlarm!({ name: 'winterlock-lock:winterlock' })
+    expect(session['winterlock-vault:winterlock']).toBeUndefined()
+    expect(session['winterlock-vault-active:winterlock']).toBeUndefined()
+    expect(session.other).toBe('kept')
+    await vi.waitFor(() => expect(vaultView(panel).status).toBe('locked'))
   })
 
   it('only when the browser closes: no auto-lock', async () => {

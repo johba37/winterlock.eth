@@ -2,9 +2,10 @@
 // ones (lib/sealed.ts says which fields are secret).
 //
 // The crypto. One random main key (AES-GCM-256) seals the secrets. The password wraps it:
-// PBKDF2-SHA-256 over the password (NFC) with a random 16-byte salt and ITERATIONS rounds gives 64
-// bytes. The first 32 are an AES-GCM key that wraps the main key. A hash of the last 32 is kept as
-// the check value, so a wrong password is told apart from a damaged record. The record (setting
+// PBKDF2-SHA-256 over the password (NFC) with a random 16-byte salt and ITERATIONS rounds gives 32
+// bytes (one block: an attacker and the browser each run the rounds once per guess). HKDF-SHA-256
+// expands them into an AES-GCM key that wraps the main key and a check value, kept so that a wrong
+// password is told apart from a damaged record. The record (setting
 // 'vault') holds the salt, the count, the check value and the wrapped key. A new password wraps the
 // same main key again: no other record changes. WebCrypto only (no new dependency); AES and the
 // hashes are symmetric, so no elliptic curve is involved.
@@ -19,8 +20,10 @@
 //
 // Auto-lock: after `autoLock` minutes without the member's input in the app (a click or a key), the
 // key is dropped everywhere. A site's request isn't the member's input and doesn't keep it unlocked.
-// While the side panel is closed the deadline is checked when it opens again: the key stays in
-// storage.session until then, or until the browser closes.
+// While no page of the extension is open, an alarm (the alarms permission) wakes background.js when
+// the lock is due, and it drops the key from storage.session: counted from the input time kept
+// there, which touch() keeps at most every 30 s, so up to 30 s after the deadline, never before it.
+// A page that opens checks the deadline too.
 //
 // Not protected: anything that runs in this browser while it is unlocked (malware, a page of this
 // extension that is compromised) can use the keys. The password protects a copy of the profile's
@@ -52,6 +55,7 @@ export const AUTO_LOCK_CHOICES = [10, 60, 480, 0] as const
 const RECORD = 'vault'
 const AUTO_LOCK = 'vault:autoLock'
 const CHECK_LABEL = 'winterlock/vault/check/v1'
+const KEK_LABEL = 'winterlock/vault/wrap/v1'
 const WRAP_AAD = 'winterlock/vault/main-key/v1'
 
 export interface VaultRecord {
@@ -80,15 +84,15 @@ async function derive(password: string, salt: Uint8Array<ArrayBuffer>, iteration
   const pw = enc.encode(password.normalize('NFC'))
   const base = await crypto.subtle.importKey('raw', pw, 'PBKDF2', false, ['deriveBits'])
   pw.fill(0)
-  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, base, 512))
-  const first = bits.slice(0, 32)
-  const kek = await crypto.subtle.importKey('raw', first, 'AES-GCM', false, ['encrypt', 'decrypt'])
-  const label = enc.encode(CHECK_LABEL)
-  const tagged = new Uint8Array(label.length + 32)
-  tagged.set(label)
-  tagged.set(bits.subarray(32), label.length)
-  const check = bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', tagged)))
-  for (const b of [bits, first, tagged]) b.fill(0)
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, base, 256))
+  const prk = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveBits'])
+  bits.fill(0)
+  const expand = async (label: string) =>
+    new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: enc.encode(label) }, prk, 256))
+  const wrapping = await expand(KEK_LABEL)
+  const kek = await crypto.subtle.importKey('raw', wrapping, 'AES-GCM', false, ['encrypt', 'decrypt'])
+  wrapping.fill(0)
+  const check = bytesToHex(await expand(CHECK_LABEL))
   return { kek, check }
 }
 
@@ -109,7 +113,7 @@ async function unwrap(rec: VaultRecord, password: string): Promise<Uint8Array<Ar
   try {
     return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromHex(rec.iv), additionalData: enc.encode(WRAP_AAD) }, kek, fromHex(rec.wrapped)))
   } catch {
-    throw new Error('The password is right, but the key it unlocks is damaged in this browser’s storage.')
+    throw new Error('The password is right, but the key it unlocks is damaged in this browser’s storage. Start again as for a forgotten password.')
   }
 }
 
@@ -141,13 +145,39 @@ const activeName = (db: IDBDatabase) => `winterlock-vault-active:${db.name}`
 async function keep(db: IDBDatabase, main: Uint8Array<ArrayBuffer>, rec: VaultRecord) {
   const s = sessionArea()
   if (!s) return
-  await s.set({ [keptName(db)]: { key: bytesToHex(main), salt: rec.salt } satisfies Kept, [activeName(db)]: Date.now() })
+  const now = Date.now()
+  await s.set({ [keptName(db)]: { key: bytesToHex(main), salt: rec.salt } satisfies Kept, [activeName(db)]: now })
+  scheduleLock(db, now)
 }
 
 async function unkeep(db: IDBDatabase) {
+  unscheduleLock(db)
   await sessionArea()
     ?.remove([keptName(db), activeName(db)])
     .catch(() => {})
+}
+
+// --- the lock on time while no page of the extension is open (background.js) ---
+
+/** The alarm's name; background.js takes the database's name from it. */
+export const LOCK_ALARM = 'winterlock-lock:'
+const alarmName = (db: IDBDatabase) => `${LOCK_ALARM}${db.name}`
+/** touch() keeps the input time at most this often: the alarm allows for it. */
+const KEEP_EVERY = 30_000
+
+/** Asks the browser to wake background.js when the auto-lock is due, counting from `active`, the
+ * input time kept in storage.session; none for "only when the browser closes". */
+function scheduleLock(db: IDBDatabase, active: number) {
+  const alarms = sessionArea() && ext()?.alarms
+  if (!alarms) return
+  const m = autoLockOf(db)
+  const asked = m > 0 ? alarms.create(alarmName(db), { when: active + m * 60_000 + KEEP_EVERY }) : alarms.clear(alarmName(db))
+  Promise.resolve(asked).catch(() => {})
+}
+
+function unscheduleLock(db: IDBDatabase) {
+  const alarms = sessionArea() && ext()?.alarms
+  if (alarms) Promise.resolve(alarms.clear(alarmName(db))).catch(() => {})
 }
 
 // --- the state the screens follow ---
@@ -208,6 +238,7 @@ export async function resumeVault(db: IDBDatabase): Promise<VaultView> {
       main.fill(0)
       lastActive.set(db, active)
       lastKept.set(db, active)
+      scheduleLock(db, active)
     } else {
       dropKey(db)
       if (kept) await unkeep(db)
@@ -320,7 +351,8 @@ function swapRecord(db: IDBDatabase, was: VaultRecord, now: VaultRecord): Promis
   })
 }
 
-/** Forgotten password: deletes everything this profile keeps, the password's record with it. */
+/** Forgotten password: deletes the keys and what goes with them, the password's record included; the
+ * key log and the admin operations stay (db.ts, KEPT_STORES). */
 export async function deleteEverything(db: IDBDatabase): Promise<void> {
   await wipe(db)
   clearKey(db)
@@ -344,6 +376,11 @@ export async function setAutoLock(db: IDBDatabase, m: number): Promise<void> {
   if (!(AUTO_LOCK_CHOICES as readonly number[]).includes(m)) throw new Error(`no auto-lock of ${m} minutes`)
   await putSetting(db, AUTO_LOCK, m)
   minutes.set(db, m)
+  if (!keyOf(db)) return
+  // from the latest input any page of the extension kept, not only this page's
+  const s = sessionArea()
+  const got = s ? await s.get([activeName(db)]).catch(() => ({})) : {}
+  scheduleLock(db, Math.max(lastKept.get(db) ?? 0, Number(got?.[activeName(db)] ?? 0)) || Date.now())
 }
 
 function overdue(db: IDBDatabase, active: number, now: number): boolean {
@@ -356,11 +393,12 @@ function overdue(db: IDBDatabase, active: number, now: number): boolean {
 export function touch(db: IDBDatabase, now = Date.now()) {
   if (!keyOf(db)) return
   lastActive.set(db, now)
-  if (now - (lastKept.get(db) ?? 0) < 30_000) return
+  if (now - (lastKept.get(db) ?? 0) < KEEP_EVERY) return
   lastKept.set(db, now)
   sessionArea()
     ?.set({ [activeName(db)]: now })
     .catch(() => {})
+  scheduleLock(db, now)
 }
 
 /** Whether the auto-lock is due now. */
@@ -482,6 +520,6 @@ export async function migrate(db: IDBDatabase, hooks: MoveHooks = {}): Promise<n
       (t) => hooks.during?.(3, t),
     )
   }
-  if (failed.length) throw new Error(`These records’ encrypted copies didn’t read back, so they keep their keys as before: ${failed.join(', ')}.`)
+  if (failed.length) throw new Error(`These records’ encrypted copies didn’t read back, so their keys stay unencrypted for now: ${failed.join(', ')}.`)
   return checked.length
 }
