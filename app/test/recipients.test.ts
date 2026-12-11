@@ -212,6 +212,9 @@ describe('the checks on a recipient', () => {
     // sent to before: still compared, as the transfer's check does
     await recordRecipient(db, SEPOLIA, safe, fake)
     expect((await bookLookAlikes(db, fake)).map((k) => [k.address, k.kind])).toEqual([[bob, 'book']])
+    // an entry that is also an earlier recipient: one warning, naming the book's entry
+    await recordRecipient(db, SEPOLIA, safe, bob)
+    expect((await bookLookAlikes(db, fake)).map((k) => [k.address, k.kind])).toEqual([[bob, 'book']])
   })
 
   it('refuses a token sent to its own contract before reading anything', async () => {

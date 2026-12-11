@@ -288,7 +288,9 @@ export async function bookLookAlikes(db: IDBDatabase, address: string): Promise<
   const same = (k: Known) => k.address.toLowerCase() === to.toLowerCase()
   // the member's own choices settle it; an address known only from history may itself be a look-alike
   if (known.some((k) => same(k) && k.kind !== 'sent')) return []
-  return known.filter((k) => !same(k)).flatMap((k) => {
+  // one entry per address, the member's own choices first (the book, then the Safes)
+  const once = known.filter((k, i) => known.findIndex((x) => x.address.toLowerCase() === k.address.toLowerCase()) === i)
+  return once.filter((k) => !same(k)).flatMap((k) => {
     const m = lookAlike(to, k.address)
     return m ? [{ ...k, ...m }] : []
   })
