@@ -17,7 +17,8 @@
     12. Recovery-word grid (extension)
     13. QR frame (extension)
     14. Message to sign (extension)
-    15. Board's connection bar (extension) */
+    15. Board's connection bar (extension)
+    16. The crossroads (V-40): freeze or fork */
 
 /* =============================================================================================
    1. Page structure
@@ -2475,5 +2476,218 @@ select.input:focus {
     border-inline: var(--rule-w) solid var(--rule);
     border-bottom: var(--rule-w) solid var(--rule);
     border-radius: var(--radius);
+  }
+}
+
+/* =============================================================================================
+   16. The crossroads (V-40): freeze or fork. A road drawn in characters leaves Today, splits into
+   the freeze and the fork, and both branches run into the # mark, your Winterlock wallet. Each
+   sign is a button that opens its panel below the map. Load visuals/kit.js and
+   visuals/crossroads.js. On snow.
+   <div class="crossroads">
+     <h2 class="crossroads__title">…</h2>
+     <div class="crossroads__map">
+       <div class="crossroads__art" data-v="V-40"></div>
+       <span class="crossroads__loop" aria-hidden="true"></span>
+       <button type="button" class="btn crossroads__sign crossroads__sign--today" data-road="today"
+         aria-expanded="true" aria-controls="ID">Today<span class="sr-only">,</span>
+         <span class="crossroads__sub">elliptic-curve keys</span></button>
+       … --freeze, --fork …
+       <div class="crossroads__mark"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+         the brand mark's two paths</svg></div>
+       <button … crossroads__sign--wallet" data-road="wallet" …>Your Winterlock wallet</button>
+     </div>
+     <div class="crossroads__panels">
+       <div class="note crossroads__panel" id="ID"><h3 class="note__title">…</h3><p>…</p>
+         <div class="cluster"><a class="crossroads__more" href="…">… <span aria-hidden="true">→</span></a>
+         <button type="button" class="btn btn--quiet crossroads__close" hidden>Close</button></div></div>
+       …
+     </div>
+   </div>
+   The grid places the signs and the mark; crossroads.js reads where they are and draws the road
+   between them on a canvas behind them. Narrow: top to bottom, freeze and fork side by side near
+   the middle. From 46rem: left to right, freeze above fork. Without JavaScript every panel shows,
+   and a ruled loop through the signs and the mark in SVG stand in for the road.
+   ============================================================================================= */
+
+.crossroads {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* Components set display on .note and .btn, which would beat the hidden attribute. */
+.crossroads [hidden] {
+  display: none;
+}
+
+.crossroads__title {
+  margin-bottom: var(--space-2);
+}
+
+.crossroads__map {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  grid-template-rows: auto var(--space-10) auto var(--space-10) auto auto;
+  grid-template-areas:
+    "today today"
+    ". ."
+    "freeze fork"
+    ". ."
+    "mark mark"
+    "wallet wallet";
+  justify-content: center;
+  justify-items: center;
+  align-items: center;
+  column-gap: var(--space-4);
+}
+
+.crossroads__art {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.crossroads__art > canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  max-width: 100%;
+}
+
+.crossroads__art.is-pick {
+  cursor: pointer;
+}
+
+/* The road without JavaScript, and until the canvas is drawn: one ruled loop through the signs. */
+.crossroads__loop {
+  grid-area: 2 / 1 / 5 / 3;
+  align-self: stretch;
+  justify-self: stretch;
+  margin-inline: 25%;
+  border: var(--rule-w-strong) solid var(--text-muted);
+}
+
+/* A sign: a white board with the B-1 light pass, readable over the road. */
+.crossroads__sign {
+  position: relative;
+  z-index: 1;
+  flex-direction: column;
+  gap: 0;
+  max-width: 100%;
+  padding: var(--space-1) var(--space-4);
+  border-color: var(--rule-field);
+  background: var(--field);
+  color: var(--ink);
+}
+
+.crossroads__sign:is(:hover, :active) {
+  background: var(--field);
+  color: var(--ink);
+}
+
+.crossroads__sub {
+  font-size: var(--text-small);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-small);
+  color: var(--ink-muted);
+}
+
+/* The focus ring sits on a white halo, so it shows over the road. */
+.crossroads__sign:focus-visible {
+  outline-color: var(--state-violet);
+  box-shadow: 0 0 0 calc(var(--focus-offset) + var(--focus-w) * 2) var(--field);
+}
+
+.crossroads.is-live .crossroads__sign[aria-expanded="true"] {
+  box-shadow: inset 0 0 0 var(--rule-w-strong) var(--ink);
+}
+
+.crossroads.is-live .crossroads__sign[aria-expanded="true"]:focus-visible {
+  box-shadow: inset 0 0 0 var(--rule-w-strong) var(--ink), 0 0 0 calc(var(--focus-offset) + var(--focus-w) * 2) var(--field);
+}
+
+.crossroads__sign--today { grid-area: today; }
+.crossroads__sign--freeze { grid-area: freeze; }
+.crossroads__sign--fork { grid-area: fork; }
+
+.crossroads__sign--wallet {
+  grid-area: wallet;
+  margin-top: var(--space-2);
+}
+
+/* The mark's box: 90 px on a narrow screen, 144 px from 46rem. The canvas draws the mark in it;
+   clicks pass through to the canvas, where the mark is the wallet's. */
+.crossroads__mark {
+  grid-area: mark;
+  position: relative;
+  z-index: 1;
+  width: calc(var(--space-10) * 1.25);
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+
+.crossroads__mark > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.crossroads[data-drawn] .crossroads__loop,
+.crossroads[data-drawn] .crossroads__mark > svg {
+  visibility: hidden;
+}
+
+/* Without JavaScript every panel shows, one under the other. */
+.crossroads__panels {
+  display: grid;
+  gap: var(--space-6);
+}
+
+/* A panel's title looks the same whatever its heading level. */
+.crossroads__panel > .note__title {
+  font-size: var(--text-body);
+  line-height: var(--leading-h3);
+  letter-spacing: normal;
+}
+
+.crossroads__panel .cluster {
+  gap: 0 var(--space-4);
+}
+
+.crossroads__more {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  font-weight: var(--weight-semibold);
+}
+
+@container (min-width: 46rem) {
+  .crossroads__map {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto;
+    grid-template-areas:
+      ". freeze ."
+      "today . mark"
+      ". fork wallet";
+    justify-content: normal;
+    column-gap: 0;
+  }
+
+  .crossroads__loop {
+    grid-area: 1 / 2 / 4 / 3;
+    margin-inline: 0;
+    margin-block: var(--space-6);
+  }
+
+  .crossroads__mark {
+    width: calc(var(--space-10) * 2);
+  }
+
+  /* The open panel takes the crossroads' full width, not the note's measure. */
+  .crossroads__panel {
+    max-width: none;
   }
 }

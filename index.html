@@ -222,13 +222,45 @@
       </div>
     </section>
 
-    <section class="stratum stratum--snow stratum--compact" aria-labelledby="fork-title">
-      <div class="wrap home-band">
-        <h2 id="fork-title">Freeze or fork</h2>
-        <div class="stack stack--sm">
-          <p>Ethereum could leave elliptic-curve keys behind in two ways: a planned fork, or a freeze in an emergency. What each would mean for your ETH, and where both lead.</p>
-          <div class="cluster">
-            <a class="btn btn--secondary" href="freeze-or-fork/">See both scenarios</a>
+    <section class="stratum stratum--snow stratum--grain stratum--compact" aria-labelledby="fork-title">
+      <div class="wrap">
+        <div class="crossroads">
+          <h2 id="fork-title" class="crossroads__title">Freeze or fork: both roads end at your Winterlock wallet</h2>
+          <div class="crossroads__map">
+            <div class="crossroads__art" data-v="V-40" aria-hidden="true"></div>
+            <span class="crossroads__loop" aria-hidden="true"></span>
+            <button type="button" class="btn crossroads__sign crossroads__sign--today" data-road="today" aria-expanded="true" aria-controls="crossroads-today">Today<span class="sr-only">,</span> <span class="crossroads__sub">elliptic-curve keys</span></button>
+            <button type="button" class="btn crossroads__sign crossroads__sign--freeze" data-road="freeze" aria-expanded="true" aria-controls="crossroads-freeze">The freeze<span class="sr-only">,</span> <span class="crossroads__sub">the bad case</span></button>
+            <button type="button" class="btn crossroads__sign crossroads__sign--fork" data-road="fork" aria-expanded="true" aria-controls="crossroads-fork">The fork<span class="sr-only">,</span> <span class="crossroads__sub">the best case</span></button>
+            <div class="crossroads__mark">
+              <svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+                <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/>
+                <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/>
+              </svg>
+            </div>
+            <button type="button" class="btn crossroads__sign crossroads__sign--wallet" data-road="wallet" aria-expanded="true" aria-controls="crossroads-wallet">Your Winterlock wallet</button>
+          </div>
+          <div class="crossroads__panels">
+            <div class="note crossroads__panel" id="crossroads-today">
+              <h3 class="note__title">Today</h3>
+              <p>Every signature shows your public key. If elliptic curves broke, your private key could be worked out from it.</p>
+              <div class="cluster"><a class="crossroads__more" href="freeze-or-fork/">Freeze or fork, in detail <span aria-hidden="true">→</span></a><button type="button" class="btn btn--quiet crossroads__close" hidden>Close</button></div>
+            </div>
+            <div class="note note--pending crossroads__panel" id="crossroads-freeze">
+              <h3 class="note__title">The freeze, the bad case</h3>
+              <p>An emergency fork would stop elliptic-curve signatures (EIP-8425, a disputed draft). Winterlock’s owners keep signing: tested with <code>ecRecover</code> removed.</p>
+              <div class="cluster"><a class="crossroads__more" href="freeze-or-fork/">Freeze or fork, in detail <span aria-hidden="true">→</span></a><button type="button" class="btn btn--quiet crossroads__close" hidden>Close</button></div>
+            </div>
+            <div class="note note--pending crossroads__panel" id="crossroads-fork">
+              <h3 class="note__title">The fork, the best case</h3>
+              <p>Hegotá, a planned upgrade with no confirmed date, would let accounts sign without elliptic curves (EIP-8141, a draft). Winterlock’s owners switch in place: tested on Sepolia with a stand-in.</p>
+              <div class="cluster"><a class="crossroads__more" href="freeze-or-fork/">Freeze or fork, in detail <span aria-hidden="true">→</span></a><button type="button" class="btn btn--quiet crossroads__close" hidden>Close</button></div>
+            </div>
+            <div class="note note--protected crossroads__panel" id="crossroads-wallet">
+              <h3 class="note__title">Your Winterlock wallet</h3>
+              <p>A Safe whose owners sign with hash-based keys, so there’s no elliptic-curve key of yours to expose. Sepolia only; audit under way, not audited yet.</p>
+              <div class="cluster"><a class="crossroads__more" href="freeze-or-fork/">Freeze or fork, in detail <span aria-hidden="true">→</span></a><button type="button" class="btn btn--quiet crossroads__close" hidden>Close</button></div>
+            </div>
           </div>
         </div>
       </div>
@@ -268,6 +300,7 @@
   <script src="design/visuals/mark.js"></script>
   <script src="design/visuals/birches.js"></script>
   <script src="design/visuals/mountain.js"></script>
+  <script src="design/visuals/crossroads.js"></script>
   <script>
     /* The check form: build the check page's route, check/#/eth:0x..., from what was typed. */
     (function () {

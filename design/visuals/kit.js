@@ -53,6 +53,56 @@
   Object.defineProperty(WLV, "SLANT_DEG", { get: WLV.slantDeg, configurable: true });
   Object.defineProperty(WLV, "SLANT_SLOPE", { get: WLV.slantSlope, configurable: true });
 
+  // The # mark (viewBox 0 0 32 32): two bars and the slanted strokes, and the cell of light at the
+  // centre crossing. The same paths as the brand mark. Absolute M, H, V, L and Z only.
+  const MARK_INK = "M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z";
+  const MARK_LIGHT = "M17.33 13.8H21.53L20.07 18.2H15.87Z";
+  const parsePath = (d) => {
+    const polys = [], tok = d.match(/[MHVLZ]|-?\d*\.?\d+/g);
+    let cur = null, x = 0, y = 0;
+    for (let i = 0; i < tok.length; i++) {
+      const c = tok[i];
+      if (c === "M") { x = +tok[++i]; y = +tok[++i]; cur = [[x, y]]; polys.push(cur); }
+      else if (c === "H") { x = +tok[++i]; cur.push([x, y]); }
+      else if (c === "V") { y = +tok[++i]; cur.push([x, y]); }
+      else if (c === "L") { x = +tok[++i]; y = +tok[++i]; cur.push([x, y]); }
+    }
+    return polys;
+  };
+  const inConvex = (poly, px, py) => {
+    let sign = 0;
+    for (let i = 0; i < poly.length; i++) {
+      const [ax, ay] = poly[i], [bx, by] = poly[(i + 1) % poly.length];
+      const c = Math.sign((bx - ax) * (py - ay) - (by - ay) * (px - ax));
+      if (c) { if (sign && c !== sign) return false; sign = c; }
+    }
+    return true;
+  };
+  const MARK_INK_POLYS = parsePath(MARK_INK), MARK_LIGHT_POLYS = parsePath(MARK_LIGHT);
+
+  // The cells of a character grid the mark covers, for the visuals drawn in characters (V-15,
+  // V-40): coverage from 3 × 3 samples a cell, and whether most of that coverage is the cell of
+  // light. g = { cw, ch, ox, oy, size } in pixels: the cell's size, and the mark's box on the grid.
+  WLV.markCells = (g) => {
+    const cells = [];
+    const r0 = Math.max(0, Math.floor(g.oy / g.ch)), r1 = Math.ceil((g.oy + g.size) / g.ch);
+    const c0 = Math.max(0, Math.floor(g.ox / g.cw)), c1 = Math.ceil((g.ox + g.size) / g.cw);
+    for (let r = r0; r < r1; r++) {
+      for (let c = c0; c < c1; c++) {
+        let hit = 0, lit = 0;
+        for (let sy = 0; sy < 3; sy++) {
+          for (let sx = 0; sx < 3; sx++) {
+            const u = (((c + (sx + 0.5) / 3) * g.cw - g.ox) / g.size) * 32, v = (((r + (sy + 0.5) / 3) * g.ch - g.oy) / g.size) * 32;
+            if (MARK_LIGHT_POLYS.some((p) => inConvex(p, u, v))) { hit++; lit++; }
+            else if (MARK_INK_POLYS.some((p) => inConvex(p, u, v))) hit++;
+          }
+        }
+        if (hit) cells.push({ c, r, cover: hit / 9, amber: lit * 2 > hit });
+      }
+    }
+    return cells;
+  };
+
   // Seeded random, so a drawing is the same on every load.
   WLV.rng = (seed) => {
     let s = (seed >>> 0) % 2147483647 || 1;
