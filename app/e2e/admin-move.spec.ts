@@ -45,7 +45,8 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
   test.beforeAll(async () => {
     test.skip(!FORK || !haveRelayerBuild() || !!process.env.E2E_PREVIEW, 'needs E2E_FORK_URL, the relayer’s build and the development build')
     await chain.fork(FORK!)
-    await relayer.start(chain)
+    // more setups than the relayer pays for in a day by default (20): one or two in each test
+    await relayer.start(chain, { RELAYER_SETUPS_PER_DAY: '100' })
     core.initSync({ module: readFileSync(new URL('../src/wasm/core_bg.wasm', import.meta.url)) })
     admin.initSync({ module: readFileSync(new URL('../src/wasm/admin_bg.wasm', import.meta.url)) })
   })
