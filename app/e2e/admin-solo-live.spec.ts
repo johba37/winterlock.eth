@@ -69,12 +69,12 @@ test('a Safe of one’s own, live on Sepolia', async ({ baseURL }) => {
   const page = d.page
   try {
     await step('setup', async () => {
+      await useRelayer(page, baseURL!, relayer)
       const r = await newWords(page, baseURL!)
       s.words = r.words
       s.owner = r.owner
       save(s)
       await pairHere(page, 1)
-      await useRelayer(page, baseURL!, relayer)
       log(`owner ${s.owner}`)
     })
 

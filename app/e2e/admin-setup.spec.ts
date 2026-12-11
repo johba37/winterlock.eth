@@ -10,7 +10,7 @@ import { expect, test } from '@playwright/test'
 import { type ChildProcess, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { getAddress } from 'viem'
-import { havePhone, newAdminSeed, phone as phoneWith, tid } from './admin'
+import { havePhone, newAdminSeed, phone as phoneWith, relayerList, tid } from './admin'
 import { ANVIL, freePort, useLocalRpc } from './local'
 
 // a throwaway admin seed, new each run: its owner exists on no chain
@@ -41,6 +41,8 @@ test.describe('AdminOwner setup', () => {
 
   test('choose, read the admin key, pair, status', async ({ page, baseURL }) => {
     await useLocalRpc(page, baseURL!, rpc)
+    // no relayer runs here: a stand-in for its list, which takes the pairing
+    await relayerList(page)
     await page.goto(`${baseURL}/#/`)
     await tid(page, 'go-setup').click()
     await tid(page, 'admin-phone').click()

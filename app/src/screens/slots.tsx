@@ -8,11 +8,11 @@ import { getAddress } from 'viem'
 import { useApp } from '../app'
 import type { AnswerCall } from '../lib/admin'
 import { requestText } from '../lib/admin'
-import { type ApplyState, applyOn, ownerNow } from '../lib/admin-apply'
+import { type ApplyState, Stopped, applyOn, handInUnsent, keepEarlier, ownerNow } from '../lib/admin-apply'
 import { type SlotView, ownerSlots, planEmpty } from '../lib/admin-chain'
 import { type ChainConfig, enabledChains } from '../lib/chains'
 import { type AdminDeviceRecord, type KeyRef, type OpRecord, ops, putOp } from '../lib/db'
-import { RelayerError, handInOps, relayerUrl } from '../lib/relayer'
+import { RelayerError } from '../lib/relayer'
 import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { SignOperation, StopsSigning } from './admin-sign'
 import { OwnerAddress } from './setup'
@@ -90,13 +90,16 @@ export function EmptySlot(props: { slot: number }) {
       if (isMine(dev, t)) throw new Error(`Slot ${props.slot} holds this browser’s own key. Take it out from another browser of yours.`)
       const pl = planEmpty(list, props.slot, dev.firstAdmin, states)
       const o: OpRecord['op'] = { kind: 'empty', slot: props.slot }
-      // an earlier try at this same operation keeps its record (its request may be on a phone)
+      // an earlier try at this same operation keeps its record (its request may be on a phone), with
+      // the owner it is planned on now; an unanswered one of another operation is replaced (putOp)
       const had = (await ops(env.db, owner)).find((x) => x.number === pl.number && !x.call)
       const rec: OpRecord =
-        had && JSON.stringify(had.op) === JSON.stringify(o) ? had : { owner: owner.toLowerCase(), number: pl.number, op: o, request: await requestText(dev.owner, pl.number, o), at: Date.now() }
-      // into the list before the admin device sees it: this number is this operation's from now on
+        had && JSON.stringify(had.op) === JSON.stringify(o)
+          ? { ...had, basis: pl.basis }
+          : { owner: owner.toLowerCase(), number: pl.number, op: o, request: await requestText(dev.owner, pl.number, o), basis: pl.basis, at: Date.now() }
+      // into the list before the admin device sees it
       await putOp(env.db, rec).catch((e) => {
-        throw /already another operation/.test(String(e)) ? new Error(`Another tab took operation ${pl.number}. Go on there, or come back once it is done.`) : e
+        throw /already another operation/.test(String(e)) ? new Error(`Another tab of yours got operation ${pl.number} signed just now. Come back: this one gets the next number.`) : e
       })
       setSigner(pl.signer)
       setOp(rec)
@@ -105,9 +108,24 @@ export function EmptySlot(props: { slot: number }) {
 
   async function signed(call: AnswerCall) {
     const rec = { ...op!, signer: call.signer, call: call.call, at: Date.now() }
-    await putOp(env.db, rec)
+    // kept before it is handed on: another tab's answer kept first under this number refuses it
+    try {
+      await putOp(env.db, rec)
+    } catch (e) {
+      if (!/already another operation/.test(String(e))) throw e
+      setClash(`Another tab of yours kept another operation under number ${rec.number} first: this answer is never used. Sign it again, and it gets the next number.`)
+      return
+    }
     setAnswered(rec)
     await handInAndApply(rec)
+  }
+
+  /** The board signed again an operation this browser asked for before under this number: kept,
+   * handed in, then this one is planned again. */
+  async function earlier(rec: OpRecord, step: (what: string) => void) {
+    step('Handing the earlier operation to the relayer')
+    await keepEarlier(env, dev.firstAdmin, rec)
+    start()
   }
 
   /** To the relayer's list, then sent on every chain where the owner is. */
@@ -116,8 +134,13 @@ export function EmptySlot(props: { slot: number }) {
     return send.run(async (step) => {
       step('Handing the operation to the relayer')
       try {
-        await handInOps(await relayerUrl(env.db), { chainId: enabledChains()[0].id, firstAdmin: dev.firstAdmin, operations: [{ number: rec.number, call: rec.call! }] })
+        // with what the relayer lacks below it, which it needs first
+        await handInUnsent(env, owner, dev.firstAdmin, enabledChains()[0], { mine: rec })
       } catch (e) {
+        if (e instanceof Stopped) {
+          setClash(e.carried ? e.message : `${e.message} Sign it again: it is planned on your owner as it is now.`)
+          return
+        }
         if (e instanceof RelayerError && e.status === 409) {
           setClash(`Another browser of yours handed in operation ${rec.number} just before this one: this one is never used. Sign it again, and it gets the next number.`)
           return
@@ -125,7 +148,12 @@ export function EmptySlot(props: { slot: number }) {
         throw e
       }
       step('The relayer sends it on each chain where your owner is')
-      await Promise.all(enabledChains().map((c) => applyOn(env, c, owner, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })))))
+      const got = await Promise.all(enabledChains().map((c) => applyOn(env, c, owner, dev.firstAdmin, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })), undefined, rec)))
+      // done only for this operation: another one under its number, and this one is never used
+      const other = got.find((s) => s.kind === 'other')
+      if (other) setClash(`${other.reason} This one is never used, and slot ${props.slot} keeps its key there. Sign it again, and it gets the next number.`)
+      const stopped = got.find((s) => s.kind === 'stopped')
+      if (stopped && !other) setClash(stopped.reason)
     })
   }
 
@@ -168,6 +196,7 @@ export function EmptySlot(props: { slot: number }) {
             }
             boardCheck={`Check on the board: operation ${op.number}, slot ${props.slot} emptied. Then hold both buttons`}
             onSigned={signed}
+            onEarlier={earlier}
           />
         </>
       )}
@@ -214,6 +243,8 @@ export function ApplyRow(props: { chain: ChainConfig; state?: ApplyState }) {
       {s?.kind === 'sending' && (s.setup.status === 'sent' ? 'the relayer sent it: waiting for a block.' : 'the relayer sends it shortly.')}
       {s?.kind === 'busy' && `the relayer is asked again shortly (${s.reason.replace(/^The relayer: /, '')}).`}
       {s?.kind === 'refused' && `the relayer didn’t send it: ${s.reason} It goes there with your next setup of a Safe there.`}
+      {s?.kind === 'other' && `${s.reason} This browser’s operation is never used.`}
+      {s?.kind === 'stopped' && s.reason}
       {s?.kind === 'error' && s.reason}
     </p>
   )

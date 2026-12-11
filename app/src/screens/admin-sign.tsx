@@ -6,9 +6,10 @@
 import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { hexToBytes } from 'viem'
+import { numberUsed } from '../board/client'
 import { link } from '../board/link'
 import { memberSession } from '../core/client'
-import { type AnswerCall, type AnswerRead, AnswerReader, answers, boardAnswer, requestCbor } from '../lib/admin'
+import { type AnswerCall, type AnswerRead, AnswerReader, answers, boardAnswer, earlierOps, opWords, requestCbor } from '../lib/admin'
 import { sameKey } from '../lib/admin-chain'
 import { short } from '../lib/chain'
 import type { AdminDevice, Hex, KeyRef, OpRecord } from '../lib/db'
@@ -35,6 +36,9 @@ export interface SignOperationProps {
   boardCheck: string
   /** the checked answer's call; `step` shows what comes next */
   onSigned: (call: AnswerCall, step: (what: string) => void) => Promise<void>
+  /** the board signed again an operation this one replaced under its number (`earlierOps`): it is
+   * kept and handed on, and the screen plans this one again, under the next number */
+  onEarlier: (rec: OpRecord, step: (what: string) => void) => Promise<void>
 }
 
 /** What a key taken out of its slot, or replaced, no longer does (#39). */
@@ -53,6 +57,9 @@ export function SignOperation(props: SignOperationProps) {
   const [reader, setReader] = useState<AnswerReader | null>(null)
   const [progress, setProgress] = useState<string | undefined>()
   const [answerError, setAnswerError] = useState<string | null>(null)
+  /** the board refused this operation: under its number it signed `rec`, which this browser asked
+   * for before; `left`, the older ones to try after it */
+  const [earlier, setEarlier] = useState<{ rec: OpRecord; left: OpRecord[] } | null>(null)
 
   useEffect(() => {
     if (adminDevice === 'phone') AnswerReader.start().then(setReader)
@@ -99,8 +106,44 @@ export function SignOperation(props: SignOperationProps) {
     await board.run(async (step, signal) => {
       step(props.boardCheck)
       // the board's refusals come as it says them (BoardError)
-      const cbor = await link.need().adminSign(await requestCbor(op.request), { signal })
+      let cbor: Uint8Array
+      try {
+        cbor = await link.need().adminSign(await requestCbor(op.request), { signal })
+      } catch (e) {
+        if (numberUsed(e)) return toEarlier(earlierOps(op))
+        throw e
+      }
       await finish(await boardAnswer(cbor), step)
+    })
+  }
+
+  /** The board holds another operation under this number: the latest of `left` this browser
+   * asked for before, or none this browser holds. */
+  function toEarlier(left: OpRecord[]) {
+    setEarlier(null)
+    if (!left.length)
+      throw new Error(`The board signed another operation under number ${op.number}, one this browser doesn’t hold: another browser of yours may have asked for it. Come back once it has handed it to the relayer.`)
+    setEarlier({ rec: left[0], left: left.slice(1) })
+  }
+
+  /** The earlier operation, signed again on the board (the same bytes), checked as any answer, and
+   * kept by the screen. */
+  async function signEarlierOnBoard() {
+    const e = earlier!
+    await board.run(async (step, signal) => {
+      step(`Check on the board: operation ${e.rec.number}, ${opWords(e.rec.op)}. Then hold both buttons`)
+      let cbor: Uint8Array
+      try {
+        cbor = await link.need().adminSign(await requestCbor(e.rec.request), { signal })
+      } catch (x) {
+        if (numberUsed(x)) return toEarlier(e.left)
+        throw x
+      }
+      const got = await boardAnswer(cbor)
+      const wrong = answers(got.read, props.owner, e.rec.number, e.rec.op)
+      if (wrong) throw new Error(wrong)
+      if (!sameKey(got.call.signer, props.signer)) throw new Error('This answer is signed by another admin key than your owner’s: other words?')
+      await props.onEarlier({ ...e.rec, signer: got.call.signer, call: got.call.call, at: Date.now() }, step)
     })
   }
 
@@ -109,6 +152,23 @@ export function SignOperation(props: SignOperationProps) {
       {props.code}
     </p>
   )
+
+  if (adminDevice === 'board' && earlier)
+    return (
+      <Panel title={`Operation ${op.number}: the board signed another one`} tone="warn" testid="board-earlier">
+        <p data-testid="board-earlier-why">
+          Under number {op.number} the board signed another operation that this browser asked for before ({opWords(earlier.rec.op)}), and it signs no other under that number. Sign that one again on the board; then this one gets the next number.
+        </p>
+        <ErrorLine error={board.error} />
+        {board.busy ? (
+          <Progress step={board.step} started={board.started} onCancel={board.cancel} />
+        ) : (
+          <button type="button" data-testid="board-sign-earlier" onClick={signEarlierOnBoard}>
+            Sign it on the board
+          </button>
+        )}
+      </Panel>
+    )
 
   if (adminDevice === 'board')
     return (

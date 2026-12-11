@@ -5,7 +5,11 @@
 //
 // The admin key signs at most one operation per number (the owner's proof takes that as given), and
 // a phone keeps nothing between sessions, so the app keeps the owner's list of operations (db.ts,
-// ops) and asks for each number once.
+// ops): it plans only under the first number without an answered operation, keeps at most one
+// operation per number answered, and hands on only that one. An unanswered request under that
+// number is replaced by the next operation planned; the phone may have signed it, and that
+// signature is never kept or handed on. A board keeps its own log: it signs one operation per
+// number, and the app asks it again for the one it signed (`earlierOps`).
 
 import { getAddress, hexToBytes } from 'viem'
 import type * as AdminWasm from '../wasm/admin.js'
@@ -20,6 +24,19 @@ export function adminWasm(): Promise<typeof AdminWasm> {
     return m
   })
   return loading
+}
+
+/** The requests under `rec`'s number that it replaced (db.ts, putOp), latest first: a board that
+ * refuses `rec` signed one of them, and signs that one again with the same bytes. */
+export function earlierOps(rec: OpRecord): OpRecord[] {
+  return [...(rec.replaced ?? [])].reverse().map((r) => ({ owner: rec.owner, number: rec.number, op: r.op, request: r.request, ...(r.basis ? { basis: r.basis } : {}), at: 0 }))
+}
+
+/** What an operation does, in a few words. */
+export function opWords(op: OpRecord['op']): string {
+  if (op.kind === 'set') return `a key into slot ${op.slot}`
+  if (op.kind === 'empty') return `slot ${op.slot} emptied`
+  return op.reset ? 'your admin key moved, and every slot emptied' : 'your admin key moved'
 }
 
 /** The admin device's setup code, read: the admin key, the owner it gives, and whether the owner

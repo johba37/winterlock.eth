@@ -35,6 +35,8 @@ export function slotStatus(dev: AdminDeviceRecord, st: OwnerState): SlotStatus {
   if (s && s.setting === dev.setting && sameKey(s.key, { verifier: s.key.verifier, key: dev.publicKey })) return 'active'
   // the operation that puts this browser in its slot hasn't reached this chain yet
   if (st.counter < dev.setting) return 'waiting'
+  // past it, and the slot doesn't hold this key under it: taken out since, or another operation
+  // took the number before this browser's reached the relayer
   return 'removed'
 }
 
@@ -158,7 +160,7 @@ function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRec
   const sendNow = () =>
     apply.run(async (step, signal) => {
       step(`The relayer sends them on ${chain.name}`)
-      await applyOn(env, chain, getAddress(props.dev.owner), state.counter + behind, setSent, signal)
+      await applyOn(env, chain, getAddress(props.dev.owner), props.dev.firstAdmin, state.counter + behind, setSent, signal)
       await props.reread()
     })
   return (
@@ -167,7 +169,7 @@ function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRec
         {status === 'not-created' && 'Your owner isn’t on this chain yet. It is created when you first join a Safe here, or send from your Winterlock Wallet.'}
         {status === 'waiting' && `Your owner is here, but hasn’t applied operation ${props.dev.setting} yet, which puts this browser in its slot. It is sent when you next use this chain.`}
         {status === 'active' && `This browser signs here: slot ${props.dev.slot} holds its key.`}
-        {status === 'removed' && `Your admin key took this browser out of slot ${props.dev.slot} here. It no longer signs for your Safes on ${chain.name}.`}
+        {status === 'removed' && `Slot ${props.dev.slot} doesn’t hold this browser’s key here: it doesn’t sign for your Safes on ${chain.name}.`}
       </p>
       {state.exists && (
         <p class="muted small" data-testid={`chain-${chain.id}-counter`}>

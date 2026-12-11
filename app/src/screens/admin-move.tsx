@@ -13,12 +13,12 @@ import { NEW_KEY_LEVEL } from '../board/client'
 import { link } from '../board/link'
 import { memberSession } from '../core/client'
 import { AnswerReader, answers, asNewKeyRequest, joinHalves, newKeyHalf, readAdminKey, requestCbor, requestText } from '../lib/admin'
-import { type ApplyState, applyOn, ownerNow } from '../lib/admin-apply'
-import { type OwnerState, planUpdate, sameKey } from '../lib/admin-chain'
+import { type ApplyState, Stopped, applyOn, handInUnsent, ownerNow, whoseNumber } from '../lib/admin-apply'
+import { type OwnerState, moveUnderWay, planUpdate, sameKey } from '../lib/admin-chain'
 import { short } from '../lib/chain'
 import { enabledChains } from '../lib/chains'
-import { type AdminDeviceRecord, type KeyRef, type OpRecord, getAdminDevice, putOp, putSetting, setting, writeStrict } from '../lib/db'
-import { RelayerError, handInOps, relayerUrl } from '../lib/relayer'
+import { type AdminDeviceRecord, type Basis, type KeyRef, type OpRecord, getAdminDevice, ops, putOp, writeStrict } from '../lib/db'
+import { RelayerError } from '../lib/relayer'
 import { ErrorLine, Panel, Progress, Qr, Screen, useAction } from '../ui'
 import { useAdminDevice } from './admin'
 import { CodeReader } from './reader'
@@ -26,14 +26,6 @@ import { BoardKey, type BoardRead, OwnerAddress } from './setup'
 import { ApplyRow } from './slots'
 
 type Device = 'board' | 'phone'
-
-/** A move signed and kept, before the device record says so (a reload in between finds it). */
-interface MoveSetting {
-  owner: string
-  number: number
-  device: Device
-}
-const MOVE = 'adminMove'
 
 const deviceName = (d: Device) => (d === 'board' ? 'board' : 'phone')
 const UPDATE = (key: KeyRef): OpRecord['op'] => ({ kind: 'update', key, reset: false })
@@ -44,7 +36,7 @@ type Stage =
   | { kind: 'choose' }
   | { kind: 'key'; device: Device }
   /** the device signs the update as the new key: its half */
-  | { kind: 'sign'; device: Device; key: KeyRef; number: number; signer: KeyRef; request: string }
+  | { kind: 'sign'; device: Device; key: KeyRef; number: number; signer: KeyRef; basis: Basis; request: string }
   /** signed and joined: handed to the relayer and sent */
   | { kind: 'send'; device: Device; rec: OpRecord }
 
@@ -61,10 +53,10 @@ export function MoveAdminKey() {
       step('Reading your owner on each chain, and its operations at the relayer')
       const n = await ownerNow(env, owner)
       setNow(n)
-      // a move signed here before, not yet handed in and recorded: go on with it
-      const m = await setting<MoveSetting>(env.db, MOVE)
-      const rec = m && m.owner === owner.toLowerCase() ? n.list.find((o) => o.number === m.number && o.call && o.op.kind === 'update') : undefined
-      if (rec && dev.adminDevice === 'browser') return setStage({ kind: 'send', device: m!.device, rec })
+      // a move signed and kept here that hasn't ended (its answered update, the words still here):
+      // go on with it from the hand-in
+      const rec = dev.adminDevice === 'browser' && dev.adminSeed ? moveUnderWay(n.list, await ops(env.db, owner), dev.firstAdmin, n.states) : null
+      if (rec) return setStage({ kind: 'send', device: rec.device, rec })
       setStage(dev.adminDevice === 'browser' && dev.adminSeed ? { kind: 'choose' } : { kind: 'elsewhere' })
     })
   }, [])
@@ -80,7 +72,7 @@ export function MoveAdminKey() {
           `This board already became the admin key of ${adopted.owner.toLowerCase() === owner.toLowerCase() ? 'your owner' : 'another owner'} with operation ${adopted.number}, and a board does that once. Erase it from its menu (hold both buttons), then set it up again here.`,
         )
       if (!sameKey(plan.signer, await browserKey())) throw new Error('Your owner’s admin key isn’t the one in this browser any more: another device holds it.')
-      setStage({ kind: 'sign', device, key, number: plan.number, signer: plan.signer, request: await asNewKeyRequest(owner, plan.number, false) })
+      setStage({ kind: 'sign', device, key, number: plan.number, signer: plan.signer, basis: plan.basis, request: await asNewKeyRequest(owner, plan.number, false) })
     })
   }
 
@@ -104,7 +96,7 @@ export function MoveAdminKey() {
       await newKeyHalf(half, owner, st.number, st.key, false)
       step('Signing the move with your admin key in this browser')
       const op = UPDATE(st.key)
-      const rec: OpRecord = { owner: owner.toLowerCase(), number: st.number, op, request: await requestText(owner, st.number, op), at: Date.now() }
+      const rec: OpRecord = { owner: owner.toLowerCase(), number: st.number, op, request: await requestText(owner, st.number, op), basis: st.basis, at: Date.now() }
       // into the list before the admin key signs: this number is this operation's from now on
       await putOp(env.db, rec).catch((e) => {
         throw /already another operation/.test(String(e)) ? new Error(`Another tab took operation ${st.number}. Start the move again.`) : e
@@ -121,9 +113,17 @@ export function MoveAdminKey() {
       const wrong = answers(got.read, owner, st.number, op)
       if (wrong) throw new Error(wrong)
       if (!sameKey(got.call.signer, st.signer)) throw new Error('The update is signed by another admin key than your owner’s.')
-      const done = { ...rec, signer: got.call.signer, call: got.call.call, at: Date.now() }
-      await putSetting(env.db, MOVE, { owner: owner.toLowerCase(), number: st.number, device: st.device } satisfies MoveSetting)
-      await putOp(env.db, done)
+      // one write: the answer and the device that holds the new key, which a reload resumes from
+      // (moveUnderWay); another tab's answer kept first under this number refuses it, and this one
+      // leaves the browser nowhere
+      const done: OpRecord = { ...rec, signer: got.call.signer, call: got.call.call, at: Date.now(), device: st.device }
+      await putOp(env.db, done).catch((e) => {
+        throw /already another operation/.test(String(e))
+          ? new Error(
+              `Another tab of yours kept another operation under number ${st.number} first: this move is never used, and your admin key stays in this browser. A board that signed it becomes no other owner’s admin key: erase it from its menu, set it up again, and start the move again.`,
+            )
+          : e
+      })
       setStage({ kind: 'send', device: st.device, rec: done })
     })
   }
@@ -311,11 +311,16 @@ function SendMove(props: { rec: OpRecord; device: Device; owner: Address; dev: A
     return send.run(async (step) => {
       step('Handing the move to the relayer')
       try {
-        await handInOps(await relayerUrl(env.db), { chainId: enabledChains()[0].id, firstAdmin: props.dev.firstAdmin, operations: [{ number: rec.number, call: rec.call! }] })
+        // with what the relayer lacks below it, which it needs first
+        await handInUnsent(env, getAddress(props.owner), props.dev.firstAdmin, enabledChains()[0], { mine: rec })
       } catch (e) {
+        if (e instanceof Stopped) {
+          setClash(e.carried ? `${e.message} Your admin key stays in this browser.` : `${e.message} Your admin key stays in this browser. Start the move again: it is planned on your owner as it is now.`)
+          return
+        }
         if (e instanceof RelayerError && e.status === 409) {
-          // never used: the next visit starts a new move
-          await putSetting(env.db, MOVE, null)
+          // never used: the relayer's operation under this number comes first in the list, so the
+          // walk's admin key isn't this move's, and the next visit starts a new move
           setClash(
             `Another browser of yours handed in operation ${rec.number} just before this one: this move is never used, and your admin key stays in this browser. A board that signed it becomes no other owner’s admin key: erase it from its menu, set it up again, and start the move again.`,
           )
@@ -323,6 +328,14 @@ function SendMove(props: { rec: OpRecord; device: Device; owner: Address; dev: A
         }
         throw e
       }
+      // this browser's words go only once the move is the operation under its number: the relayer
+      // ignores one under a number a chain has passed, which its list read before couldn't show
+      const whose = await whoseNumber(env, enabledChains()[0], getAddress(props.owner), rec)
+      if (whose === 'other') {
+        setClash(`Operation ${rec.number} of your owner is another operation: this move is never used, and your admin key stays in this browser. A board that signed it becomes no other owner’s admin key: erase it from its menu, set it up again, and start the move again.`)
+        return
+      }
+      if (whose === 'open') throw new Error('The relayer doesn’t list the move yet. Try again.')
       // the move is kept where every browser of the owner reads it: this browser's words go
       const d = await getAdminDevice(env.db)
       if (d && d.adminDevice === 'browser') {
@@ -332,7 +345,7 @@ function SendMove(props: { rec: OpRecord; device: Device; owner: Address; dev: A
       setMoved(true)
       await props.onMoved()
       step('The relayer sends it on each chain where your owner is')
-      await Promise.all(enabledChains().map((c) => applyOn(env, c, props.owner, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })))))
+      await Promise.all(enabledChains().map((c) => applyOn(env, c, props.owner, props.dev.firstAdmin, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })), undefined, rec)))
     })
   }
 

@@ -45,6 +45,8 @@ test.describe('AdminOwner: the admin key in this browser', () => {
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
     await svc.install(page)
     await useLocalRpc(page, baseURL!, chain.url)
+    // the relayer before the pairing: a browser is paired once the relayer holds its operation
+    await useRelayer(page, baseURL!, relayer.url)
 
     const { words, owner } = await newWords(page, baseURL!, snap)
     await pairHere(page, 1, snap)
@@ -53,8 +55,6 @@ test.describe('AdminOwner: the admin key in this browser', () => {
     expect(dev.adminSeed).toMatch(/^0x[0-9a-f]{32}$/)
     expect(dev.slot).toBe(1)
     expect(getAddress(dev.owner)).toBe(owner)
-
-    await useRelayer(page, baseURL!, relayer.url)
 
     // a 1-of-1 Safe of the owner (createSafe gives it 1 ETH), joined: the relayer deploys the
     // owner, applies the pairing and enrols the tree
@@ -85,6 +85,7 @@ test.describe('AdminOwner: the admin key in this browser', () => {
     const ctx2 = await browser.newContext()
     const p2 = await ctx2.newPage()
     await useLocalRpc(p2, baseURL!, chain.url)
+    await useRelayer(p2, baseURL!, relayer.url)
     await p2.goto(`${baseURL}/#/`)
     await tid(p2, 'go-setup').click()
     await tid(p2, 'admin-browser').click()
