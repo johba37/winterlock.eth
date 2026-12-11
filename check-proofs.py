@@ -3,7 +3,9 @@
 
   proofs    Each Lean project under formal/ builds, and each main theorem in its test/axioms.lean depends on Lean's
             standard axioms only (propext, Classical.choice, Quot.sound): no sorryAx, nothing else. The owner's
-            shared vectors are evaluated against the proof's definitions (formal/owner-evm/test/vectors.lean).
+            shared vectors are evaluated against the proof's definitions (formal/owner-evm/test/vectors.lean). A
+            translation of Rust code (formal/device) was made from the sources as they are: their SHA-256 is the one
+            its extract.sh recorded.
   bytes     For each bytecode proof: its hex file has the SHA-256 that its scripts/lift.sh pins, its certificate
             (the bytes Lean checks) holds exactly those bytes, and the contract's source compiles to them with the
             repository's settings (contracts/foundry.toml).
@@ -19,8 +21,9 @@ Needs elan (Lean), forge, and network access for `deployed`; for `spec` also car
 keccak256 (signer/requirements.txt; signer/.venv is used when it exists). Python's standard library only otherwise.
 SEPOLIA_RPC overrides the public RPC. Lean builds one file at a time (LEAN_NUM_THREADS=1 unless set): the bytecode proofs need up to about
 7 GiB of memory that way. With SHARE_LAKE_PACKAGES=1 the three bytecode proofs and their join, which pin the same
-Blanc, Jaune and mathlib, share formal/wots-evm's packages folder, so Blanc and Jaune build once (CI does this; it
-adds symlinks under formal/*/.lake): from scratch the checks then take about 20 minutes (17 on GitHub's runner on 9
+Blanc, Jaune and mathlib, share formal/wots-evm's packages folder, so Blanc and Jaune build once, and the device's
+rules (formal/device, the same mathlib and Aeneas's library besides) share it too (CI does this; it adds symlinks
+under formal/*/.lake): from scratch the checks then take about 20 minutes (17 on GitHub's runner on 9
 December 2026, 10 of them for the first bytecode proof with Blanc and Jaune).
 
 Exit status: 0 when every check passes, 1 otherwise. Logs of failed steps are printed in part and kept in full in
@@ -53,8 +56,13 @@ PROJECTS = [
     ("lsf-evm", []),
     ("owner-evm", ["test/vectors.lean"]),
     ("joint", []),
+    ("device", []),
 ]
-SHARED = ["wots-evm", "lsf-evm", "owner-evm", "joint"]
+# Projects whose Lean code is translated from Rust: the file where their extract.sh records the sources' SHA-256.
+TRANSLATED = {"device": "Device/SOURCES.sha256"}
+# Projects that share the first one's packages folder: each pins the same revisions of the first one's packages, and
+# may pin more (formal/device: Aeneas's library), which then go in the same folder.
+SHARED = ["wots-evm", "lsf-evm", "owner-evm", "joint", "device"]
 
 # What each bytecode proof is about.
 CONTRACTS = [
@@ -147,13 +155,26 @@ def share_packages():
     os.makedirs(first, exist_ok=True)
     for p in SHARED[1:]:
         with open(os.path.join(FORMAL, p, "lake-manifest.json")) as f:
-            if git_pins(json.load(f)) != want:
+            if not set(want) <= set(git_pins(json.load(f))):
                 report(False, f"proof {p}: shared packages", f"its manifest differs from {SHARED[0]}'s")
                 continue
         here = os.path.join(FORMAL, p, ".lake", "packages")
         os.makedirs(os.path.dirname(here), exist_ok=True)
         if not os.path.lexists(here):
             os.symlink(os.path.join("..", "..", SHARED[0], ".lake", "packages"), here)
+
+
+def translated(project, recorded):
+    """The sources a translation was made from are the sources as they are."""
+    changed = []
+    with open(recorded) as f:
+        for line in f:
+            want, path = line.split()
+            with open(os.path.join(ROOT, path), "rb") as src:
+                if hashlib.sha256(src.read()).hexdigest() != want:
+                    changed.append(path)
+    report(not changed, f"proof {project}: translated sources",
+           f"changed since the translation: {', '.join(changed)} (run its extract.sh)" if changed else "unchanged")
 
 
 def check_proofs():
@@ -182,6 +203,8 @@ def check_proofs():
                 report(False, f"proof {project}: axioms", "test/axioms.lean failed")
             else:
                 axioms(project, out, "test/axioms.lean")
+        if project in TRANSLATED:
+            translated(project, os.path.join(cwd, TRANSLATED[project]))
         for file in extra:
             code, out = run(["lake", "env", "lean", file], cwd, f"{project}-{os.path.basename(file)}.log", env)
             report(code == 0, f"proof {project}: {file}", out.strip().splitlines()[-1] if code == 0 and out.strip() else "")

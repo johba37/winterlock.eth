@@ -201,14 +201,10 @@ fn an_adoption_survives_a_cut_anywhere() {
                 }
             }
         }
-        // the same request again: the same half while nothing else is in the log; refused once the
-        // owner's next number is
+        // the same request again: the same half, also once the owner's next number is in the log
+        // (the digest under its number is the one recorded)
         let again = sign_new_key(b, 21, &adopt);
-        if log.len() <= 1 {
-            assert_eq!(again, Ok(half.clone()), "cut at {n}: the re-send completes");
-        } else {
-            assert_eq!(again.unwrap_err().1, admin::ADOPTED_ONCE, "cut at {n}");
-        }
+        assert_eq!(again, Ok(half.clone()), "cut at {n}: the re-send completes");
         assert_eq!((b.store.adopted(), b.store.admin_op(1)), (Some((owner, 1)), Some(d1)), "cut at {n}");
         // the owner's next number signs (again, if it was recorded); after a restart the board
         // still serves that owner only

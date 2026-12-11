@@ -1676,7 +1676,12 @@ dependencies = [
  "hmac",
  "sha2 0.10.9",
  "tiny-keccak",
+ "winterlock-device",
 ]
+
+[[package]]
+name = "winterlock-device"
+version = "0.1.0"
 
 [[package]]
 name = "xtensa-lx"

@@ -11,6 +11,8 @@
 //!   PIN_OK   the PIN was right: the tries start again
 //!   ADMIN    the admin key signs an operation: its number and digest
 //!   ADOPT    the board becomes another owner's admin key: that owner, the update's number
+//!   MOVE     a move to new words: the update's number, its digest, the new words' key
+//!   ABANDON  the move is abandoned
 //!   WIPE     the board is being erased
 //! ```
 //!
@@ -20,16 +22,16 @@
 //! last write before a cut can be torn, and nothing that depends on a record is done until the
 //! record has been written and read back.
 //!
-//! The ADMIN records are the log of what the admin key signed, one operation per number
-//! (formal/owner, the assumption `Sound`): the board signs an operation again, and refuses a
-//! different one under a number it has used.
-//!
-//! **One owner per log.** Every ADMIN record is for the log's owner: the owner of an ADOPT record if
-//! there is one, else the owner the board's key makes (READY's). A board adopts another owner (it
-//! signs the update of that owner's admin key to its own, as the new key) only while it has no
-//! ADMIN record, and once per setup; ADOPT is written before the update's ADMIN record. So a log
-//! with ADMIN records before its ADOPT, or two ADOPT records, isn't one the board wrote: damaged.
-//! The adoption leaves READY's owner as it is, which the unlock checks against the key.
+//! **The admin records** (ADMIN, ADOPT, MOVE, ABANDON) are the admin device's log, and the device's
+//! rules are a state machine over them (`winterlock_device::admin`; formal/device proves things
+//! about them): its state starts at READY (the key, READY's owner), and every admin record is read
+//! into it in order (`read`). A record the rules refuse isn't one the board wrote: the board is
+//! damaged and signs nothing. The board writes a record only when the rules name it (`decide`), and
+//! only reads it in once it is written and read back ([`Store::record_admin`]). What the rules
+//! keep: one digest per number and key, and one owner per log, the owner of the ADOPT record if
+//! there is one, else READY's. The adoption leaves READY's owner as it is, which the unlock checks
+//! against the key. A move needs the new words' record before it, which this firmware doesn't
+//! write: it makes no new words.
 //!
 //! **A member's board** (firmware up to 0.2.0) has the same first records, with a 32-byte seed and
 //! the member key in KEY's place, then key trees (TREE 0x20), certificate records (CERT 0x21) and key
@@ -43,6 +45,7 @@ use alloc::vec::Vec;
 use core::cell::RefCell;
 
 use embedded_storage::nor_flash::NorFlash;
+use winterlock_core::admin::device::{self as machine, Damage, Record, State};
 use winterlock_core::leansphincs;
 
 use self::log::{Found, Log, LogError, record_size};
@@ -60,6 +63,8 @@ pub mod rec {
     // 0x20, 0x21 and 0x22 were a member's board's key trees, certificates and key uses (up to 0.2.0)
     pub const ADMIN: u8 = 0x23;
     pub const ADOPT: u8 = 0x24;
+    pub const MOVE: u8 = 0x25;
+    pub const ABANDON: u8 = 0x26;
     pub const WIPE: u8 = 0x30;
 }
 
@@ -69,6 +74,7 @@ pub const FORMAT_VERSION: u16 = 1;
 pub const UNLOCK_RESERVE: u32 = 8 * 1024;
 const ADMIN_LEN: usize = 8 + 32;
 const ADOPT_LEN: usize = 20 + 8;
+const MOVE_LEN: usize = 8 + 32 + 32;
 /// The kept nodes' bytes in a KEY record, after the key's 32.
 const KEY_NODES_LEN: usize = 16 * crate::keys::KEY_NODES;
 /// An admin device's seed: 16 bytes.
@@ -166,8 +172,8 @@ struct Reading {
     wipe: bool,
     damaged: Option<&'static str>,
     tries: u8,
-    admin: Vec<(u64, [u8; 32])>,
-    adopted: Option<([u8; 20], u64)>,
+    /// The admin device's state, from READY on.
+    admin: Option<State>,
 }
 
 fn be64(b: &[u8]) -> u64 {
@@ -211,7 +217,9 @@ impl Reading {
                     self.next = rec::READY;
                 }
                 _ => {
-                    self.owner = Some(h[..20].try_into().unwrap());
+                    let owner: [u8; 20] = h[..20].try_into().unwrap();
+                    self.owner = Some(owner);
+                    self.admin = self.key.map(|(_, key)| State::new(key, owner));
                     self.ready = true;
                     self.next = 0;
                 }
@@ -228,24 +236,55 @@ impl Reading {
             // a member's board (up to 0.2.0): its trees, certificates and key uses aren't read; it
             // signs nothing
             _ if self.role == Role::Member => {}
-            rec::ADMIN if len == ADMIN_LEN => {
-                let number = be64(h);
-                if self.admin.iter().any(|&(n, _)| n == number) {
-                    return bad(self, "an admin operation's number recorded twice");
+            // once damaged, the rest of the log isn't read
+            _ if self.damaged.is_some() => {}
+            ty => {
+                let Some(r) = decode(ty, &h[..len]) else { return bad(self, "a record the board doesn't know") };
+                let Some(state) = self.admin.as_mut() else { unreachable!("READY starts the state") };
+                if let Err(d) = machine::read(state, &r) {
+                    bad(self, damage_text(d));
                 }
-                self.admin.push((number, h[8..40].try_into().unwrap()));
             }
-            rec::ADOPT if len == ADOPT_LEN => {
-                if self.adopted.is_some() {
-                    return bad(self, "another owner adopted twice");
-                }
-                if !self.admin.is_empty() {
-                    return bad(self, "another owner adopted after operations for the board's own");
-                }
-                self.adopted = Some((h[..20].try_into().unwrap(), be64(&h[20..28])));
-            }
-            _ => bad(self, "a record the board doesn't know"),
         }
+    }
+}
+
+/// An admin record from its type and payload; None for any other.
+fn decode(ty: u8, h: &[u8]) -> Option<Record> {
+    let b32 = |b: &[u8]| -> [u8; 32] { b.try_into().unwrap() };
+    Some(match (ty, h.len()) {
+        (rec::ADMIN, ADMIN_LEN) => Record::Op { number: be64(h), digest: b32(&h[8..40]) },
+        (rec::ADOPT, ADOPT_LEN) => Record::Adopt { owner: h[..20].try_into().unwrap(), number: be64(&h[20..28]) },
+        (rec::MOVE, MOVE_LEN) => Record::Move { number: be64(h), digest: b32(&h[8..40]), key: b32(&h[40..72]) },
+        (rec::ABANDON, 0) => Record::Abandon,
+        _ => return None,
+    })
+}
+
+/// An admin record's type and payload; None for new words and a switch, whose records carry
+/// more than the rules read (a seed, an owner), and which this firmware doesn't write.
+fn encode(r: &Record) -> Option<(u8, Vec<u8>)> {
+    Some(match r {
+        Record::Op { number, digest } => (rec::ADMIN, [&number.to_be_bytes()[..], digest].concat()),
+        Record::Adopt { owner, number } => (rec::ADOPT, [&owner[..], &number.to_be_bytes()].concat()),
+        Record::Move { number, digest, key } => (rec::MOVE, [&number.to_be_bytes()[..], digest, key].concat()),
+        Record::Abandon => (rec::ABANDON, Vec::new()),
+        Record::Pending { .. } | Record::Switch => return None,
+    })
+}
+
+/// Why a log's admin records aren't the board's.
+fn damage_text(d: Damage) -> &'static str {
+    match d {
+        Damage::NumberTwice => "an admin operation's number recorded twice",
+        Damage::AdoptedTwice => "another owner adopted twice",
+        Damage::AdoptedLate => "another owner adopted after operations for the board's own",
+        Damage::WhileMoving => "an operation recorded while a move was pending",
+        Damage::MoveTwice => "a move recorded while another was pending",
+        Damage::NothingToAbandon => "a move abandoned that wasn't pending",
+        Damage::KeyTwice => "a move to a key used before",
+        Damage::NotFresh => "a move to a key that isn't the new words'",
+        Damage::NothingToSwitch => "a switch with no move pending",
     }
 }
 
@@ -258,10 +297,8 @@ pub struct Store<F> {
     key_at: Option<u32>,
     pin: Option<([u8; 32], [u8; 32])>,
     tries: u8,
-    /// The admin operations signed: (number, digest), in the order recorded.
-    admin: Vec<(u64, [u8; 32])>,
-    /// The owner the board adopted, and the number of the update that made its key that owner's.
-    adopted: Option<([u8; 20], u64)>,
+    /// The admin device's state: its log read in (once set up).
+    admin: Option<State>,
 }
 
 impl<F: NorFlash> Store<F> {
@@ -283,8 +320,7 @@ impl<F: NorFlash> Store<F> {
             wipe: false,
             damaged: None,
             tries: 0,
-            admin: Vec::new(),
-            adopted: None,
+            admin: None,
         };
         let scanned = log.scan(|f, h| r.visit(f, h))?;
         let mut store = Store {
@@ -295,8 +331,7 @@ impl<F: NorFlash> Store<F> {
             key_at: None,
             pin: None,
             tries: 0,
-            admin: Vec::new(),
-            adopted: None,
+            admin: None,
         };
         let empty = scanned.records == 0 && scanned.skipped == 0 && store.log.borrow().end() == 0;
         if empty {
@@ -327,7 +362,6 @@ impl<F: NorFlash> Store<F> {
         store.pin = r.pin;
         store.tries = r.tries;
         store.admin = r.admin;
-        store.adopted = r.adopted;
         store.phase = match (r.role, r.damaged) {
             (Role::Member, _) => Phase::Damaged(EARLIER_MEMBER),
             (Role::Admin, Some(why)) => Phase::Damaged(why),
@@ -353,8 +387,7 @@ impl<F: NorFlash> Store<F> {
         self.key_at = None;
         self.pin = None;
         self.tries = 0;
-        self.admin.clear();
-        self.adopted = None;
+        self.admin = None;
     }
 
     fn wipe_now(&mut self) -> Result<(), StoreError> {
@@ -409,59 +442,45 @@ impl<F: NorFlash> Store<F> {
         self.tries
     }
 
+    /// The admin device's state (once set up): its log as the rules read it.
+    pub fn admin(&self) -> Option<&State> {
+        self.admin.as_ref()
+    }
+
     /// The admin operations signed: (number, digest), in the order recorded.
     pub fn admin_ops(&self) -> &[(u64, [u8; 32])] {
-        &self.admin
+        self.admin.as_ref().map_or(&[], |s| &s.ops)
     }
 
     /// The digest the admin key signed under `number`, if it signed one.
     pub fn admin_op(&self, number: u64) -> Option<[u8; 32]> {
-        self.admin.iter().find(|&&(n, _)| n == number).map(|&(_, d)| d)
-    }
-
-    /// Records that the admin key is about to sign `digest` under `number`: written and read back
-    /// before the signature is made. Only for a number it hasn't recorded.
-    pub fn record_admin_op(&mut self, number: u64, digest: &[u8; 32]) -> Result<(), StoreError> {
-        self.ready()?;
-        if self.admin_op(number).is_some() {
-            return Err(StoreError::State);
-        }
-        let mut p = [0u8; ADMIN_LEN];
-        p[..8].copy_from_slice(&number.to_be_bytes());
-        p[8..].copy_from_slice(digest);
-        self.append(rec::ADMIN, &[&p])?;
-        self.admin.push((number, *digest));
-        Ok(())
+        machine::signed(self.admin_ops(), number)
     }
 
     /// The owner the board adopted and the number of the update that makes its key that owner's
     /// admin key, once recorded.
     pub fn adopted(&self) -> Option<([u8; 20], u64)> {
-        self.adopted
+        self.admin.as_ref().and_then(|s| s.adopted.map(|n| (s.owner, n)))
     }
 
     /// The owner the log's records are for: the adopted one, else the one the board's key makes.
     pub fn log_owner(&self) -> Option<[u8; 20]> {
-        self.adopted.map(|(o, _)| o).or(self.identity.map(|i| i.owner))
+        self.admin.as_ref().map(|s| s.owner)
     }
 
-    /// Records that the board becomes `owner`'s admin key by the update numbered `number`: written
-    /// and read back before that update's ADMIN record and its signature. Only on a board with no
-    /// ADMIN record and no adoption.
-    pub fn record_adopted(&mut self, owner: &[u8; 20], number: u64) -> Result<(), StoreError> {
+    /// Writes an admin record the rules named (`decide`'s `Write`), and reads it into the state
+    /// once it is written and read back. A record the rules would refuse isn't written.
+    pub fn record_admin(&mut self, r: &Record) -> Result<(), StoreError> {
         self.ready()?;
-        if self.adopted.is_some() || !self.admin.is_empty() {
-            return Err(StoreError::State);
-        }
-        let mut p = [0u8; ADOPT_LEN];
-        p[..20].copy_from_slice(owner);
-        p[20..].copy_from_slice(&number.to_be_bytes());
-        self.append(rec::ADOPT, &[&p])?;
-        self.adopted = Some((*owner, number));
+        let Some(state) = self.admin.as_ref() else { return Err(StoreError::State) };
+        let Some((ty, p)) = encode(r) else { return Err(StoreError::State) };
+        let mut next = state.clone();
+        machine::read(&mut next, r).map_err(|_| StoreError::State)?;
+        self.append(ty, &[&p])?;
+        self.admin = Some(next);
         Ok(())
     }
 
-    /// Looks at the flash itself (a test, or a tool that copies a simulated one).
     pub fn with_flash<R>(&self, f: impl FnOnce(&F) -> R) -> R {
         f(&self.log.borrow().flash)
     }
@@ -499,6 +518,7 @@ impl<F: NorFlash> Store<F> {
                 self.identity = Some(Identity { key: *key, owner: *owner, how, role: Role::Admin });
                 self.pin = Some((*pin_salt, *pin_check));
                 self.tries = 0;
+                self.admin = Some(State::new(*key, *owner));
                 self.phase = Phase::Ready;
                 Ok(())
             }
@@ -565,6 +585,14 @@ mod tests {
     use super::*;
     use crate::sim::SimFlash;
 
+    fn op(number: u64, digest: [u8; 32]) -> Record {
+        Record::Op { number, digest }
+    }
+
+    fn adopt(owner: [u8; 20], number: u64) -> Record {
+        Record::Adopt { owner, number }
+    }
+
     /// A full log refuses admin operations, but still counts PIN tries and erases.
     #[test]
     fn a_full_board_still_unlocks_and_erases() {
@@ -576,7 +604,7 @@ mod tests {
         // admin operations until full
         let mut n = 0u64;
         loop {
-            match st.record_admin_op(n + 1, &[n as u8; 32]) {
+            match st.record_admin(&op(n + 1, [n as u8; 32])) {
                 Ok(()) => n += 1,
                 Err(e) => {
                     assert_eq!(e, StoreError::Full);
@@ -603,7 +631,7 @@ mod tests {
         let (mut st, _) = Store::open(SimFlash::new(8)).unwrap();
         let nodes = vec![[7u8; 16]; 1024];
         st.setup(&[1; SEED_LEN], How::Setup, &[2; 32], &nodes, &[3; 32], &[4; 32], &[5; 20]).unwrap();
-        st.record_admin_op(1, &[9; 32]).unwrap();
+        st.record_admin(&op(1, [9; 32])).unwrap();
         // the erase as `wipe` does it, cut after the first sector: the WIPE record, then sector 0
         st.log.get_mut().append(rec::WIPE, &[]).unwrap();
         let mut flash = st.log.into_inner().flash;
@@ -631,9 +659,9 @@ mod tests {
         // adopted, then that owner's numbers: read back as written
         let mut st = fresh();
         assert_eq!(st.log_owner(), Some([5; 20]));
-        st.record_adopted(&[9; 20], 4).unwrap();
-        st.record_admin_op(4, &[1; 32]).unwrap();
-        assert_eq!(st.record_adopted(&[8; 20], 5), Err(StoreError::State));
+        st.record_admin(&adopt([9; 20], 4)).unwrap();
+        st.record_admin(&op(4, [1; 32])).unwrap();
+        assert_eq!(st.record_admin(&adopt([8; 20], 5)), Err(StoreError::State));
         let mut st = reopen(st);
         assert_eq!((st.phase(), st.adopted(), st.log_owner(), st.admin_ops().len()), (Phase::Ready, Some(([9; 20], 4)), Some([9; 20]), 1));
         assert_eq!(st.identity().unwrap().owner, [5; 20], "the stored owner stays the key's");
@@ -641,14 +669,46 @@ mod tests {
         assert_eq!((st.adopted(), st.log_owner()), (None, None));
         // no adoption once a number is recorded
         let mut st = fresh();
-        st.record_admin_op(1, &[1; 32]).unwrap();
-        assert_eq!(st.record_adopted(&[9; 20], 2), Err(StoreError::State));
+        st.record_admin(&op(1, [1; 32])).unwrap();
+        assert_eq!(st.record_admin(&adopt([9; 20], 2)), Err(StoreError::State));
         // logs the board doesn't write: an adoption after a number, or two adoptions
         st.append(rec::ADOPT, &[&[9; 20], &2u64.to_be_bytes()]).unwrap();
         assert!(matches!(reopen(st).phase(), Phase::Damaged(_)));
         let mut st = fresh();
-        st.record_adopted(&[9; 20], 4).unwrap();
+        st.record_admin(&adopt([9; 20], 4)).unwrap();
         st.append(rec::ADOPT, &[&[8; 20], &5u64.to_be_bytes()]).unwrap();
         assert!(matches!(reopen(st).phase(), Phase::Damaged(_)));
+    }
+
+    /// The admin records are read through the rules: a move with no new words before it isn't one
+    /// the board wrote, and damages it; the board reads no further admin records then. (New words
+    /// and the switch carry a seed and an owner, and this firmware writes neither.)
+    #[test]
+    fn admin_records_go_through_the_rules() {
+        let nodes = vec![[7u8; 16]; 1024];
+        let fresh = || {
+            let (mut st, _) = Store::open(SimFlash::new(8)).unwrap();
+            st.setup(&[1; SEED_LEN], How::Setup, &[2; 32], &nodes, &[3; 32], &[4; 32], &[5; 20]).unwrap();
+            st
+        };
+        let reopen = |st: Store<SimFlash>| Store::open(st.log.into_inner().flash.reboot()).unwrap().0;
+        let mv = Record::Move { number: 2, digest: [6; 32], key: [8; 32] };
+        let mut st = fresh();
+        st.record_admin(&op(1, [1; 32])).unwrap();
+        assert_eq!(st.record_admin(&mv), Err(StoreError::State), "the rules refuse it");
+        assert_eq!(st.record_admin(&Record::Abandon), Err(StoreError::State));
+        assert_eq!(st.record_admin(&Record::Pending { key: [8; 32] }), Err(StoreError::State), "not written here");
+        let before = st.admin().cloned();
+        let st = reopen(st);
+        assert_eq!((st.phase(), st.admin().cloned()), (Phase::Ready, before));
+        // written by something else: a move with no new words, then a record that reads fine
+        let mut st = fresh();
+        st.record_admin(&op(1, [1; 32])).unwrap();
+        let (ty, p) = encode(&mv).unwrap();
+        st.append(ty, &[&p]).unwrap();
+        st.append(rec::ADMIN, &[&3u64.to_be_bytes(), &[1; 32]]).unwrap();
+        let st = reopen(st);
+        assert_eq!(st.phase(), Phase::Damaged("a move to a key that isn't the new words'"));
+        assert_eq!(st.admin_ops().len(), 1);
     }
 }

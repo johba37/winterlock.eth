@@ -28,6 +28,7 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use embedded_storage::nor_flash::NorFlash;
+use winterlock_core::admin::device::{self as rules, Decision};
 use winterlock_core::{admin, leansphincs_f, phrase};
 
 use crate::input::Button;
@@ -47,11 +48,12 @@ pub const EARLIER_MEMBER: &str = "Set up as a member, for an earlier owner.";
 /// AdminOwner's bytes moved (admin::OWNER_CODE), and every owner address with them. Erasing it and
 /// recovering from the 12 words gives the owner of this firmware.
 pub const EARLIER_ADMIN: &str = "Set up for an earlier AdminOwner: another owner.";
-/// The refusals of the admin device's number log: one operation per number, one owner per log
-/// (`admin::device_serves` gives the others).
-pub const NUMBER_USED: &str = "this number is already used for a different operation";
+/// Two of the admin device's refusals (all of them: `admin::refusal_text`).
+pub const NUMBER_USED: &str = admin::NUMBER_USED;
 pub const OTHER_OWNER: &str = admin::OTHER_OWNER;
 pub const NEW_WORDS: &str = "this board doesn't make new words for an update";
+/// A request this firmware doesn't take to the rules' signature (a move's).
+const UNCHECKED: &str = "this request can't be checked";
 pub const PIN_MIN: usize = 4;
 pub const PIN_MAX: usize = 8;
 /// The words of the admin device's phrase.
@@ -220,7 +222,9 @@ struct AdminJob {
     number: u64,
     ask: admin::Ask,
     op: admin::Op,
-    digest: [u8; 32],
+    /// What the device's rules decide on: the owner, the number, the digest; the digest they say
+    /// sign for is the one signed.
+    rules: rules::Ask,
 }
 
 enum Mode {
@@ -1089,62 +1093,64 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
 
     // --- the admin device ---
 
-    /// Whether the board takes `req`: one owner per log (`admin::device_serves`), with the board's
-    /// adoption and log as they are now.
-    fn serves(&self, own: &admin::KeyRef, req: &admin::Request) -> Result<(), &'static str> {
-        admin::device_serves(own, self.store.adopted(), self.store.admin_ops(), req).map_err(|e| match e {
-            winterlock_core::Error::Invalid(why) => why,
-            _ => "this request can't be checked",
-        })
+    /// What the device's rules ([`rules::decide`], over the board's admin state) say to `ask`.
+    fn decide(&self, ask: &rules::Ask) -> Decision {
+        rules::decide(self.store.admin().expect("set up"), ask)
     }
 
     fn request_admin_sign(&mut self, id: u16, req: admin::Request) {
         let own = admin::KeyRef::f(self.store.identity().expect("set up").key);
-        if let Err(why) = self.serves(&own, &req) {
+        let Some(ask) = admin::device_ask(&own, &req) else {
+            let why = if self.store.log_owner() == Some(req.owner) { NEW_WORDS } else { OTHER_OWNER };
             return self.refuse(id, why);
+        };
+        match self.decide(&ask) {
+            Decision::Refuse(r) => return self.refuse(id, admin::refusal_text(r)),
+            Decision::Write(_) | Decision::Sign => {}
+            Decision::Done => return self.refuse(id, UNCHECKED),
         }
-        let Some(op) = req.ask.op_for(&own) else { return self.refuse(id, NEW_WORDS) };
-        let digest = admin::digest(&req.owner, req.number, &op);
-        if self.store.admin_op(req.number).is_some_and(|d| d != digest) {
-            return self.refuse(id, NUMBER_USED);
-        }
+        let op = req.ask.op_for(&own).expect("not an update to new words");
         let pages = match req.ask {
             admin::Ask::AsNewKey { reset } => new_key_pages(&req.owner, req.number, reset),
             _ => admin_pages(&req.owner, req.number, &op, &own.key),
         };
-        let job = AdminJob { id, owner: req.owner, number: req.number, ask: req.ask, op, digest };
+        let job = AdminJob { id, owner: req.owner, number: req.number, ask: req.ask, op, rules: ask };
         self.go(Mode::Admin { job: Box::new(job), pages, page: 0 });
     }
 
-    /// Signs a confirmed admin operation. The board's rules are checked again; an update as the
-    /// new key records the adopted owner first (unless recorded), then every operation its number
-    /// and digest (written and read back), unless this operation is the one recorded under it; then
-    /// the admin key's signature, verified before it leaves. So each record in the log is the log's
-    /// owner's at every point, and no signature leaves without its number's record.
+    /// Signs a confirmed admin operation: the device's rules decide again, with the board's admin
+    /// state as it is now. Each record they name (an adoption first, then the number and digest) is
+    /// written, read back and read into the state, and they decide again (formal/device: a record
+    /// they name always reads in, `write_reads`, and two writes at most, `writes_end`); once they
+    /// say sign, the admin key's signature, verified before it leaves. So no signature leaves
+    /// without its number's record, and every record is the log's owner's.
     fn admin_sign(&mut self, job: AdminJob) {
         let Some(s) = &self.session else { return self.rest() };
         let signer = admin::KeyRef::f(s.key.public_key());
         let req = admin::Request { owner: job.owner, number: job.number, ask: job.ask };
-        if let Err(why) = self.serves(&signer, &req) {
-            return self.refuse(job.id, why);
+        if admin::device_ask(&signer, &req) != Some(job.rules) {
+            return self.refuse(job.id, UNCHECKED);
         }
         self.progress("Signing", "Recording the number", 0, 1, "");
-        if matches!(job.ask, admin::Ask::AsNewKey { .. })
-            && self.store.adopted().is_none()
-            && let Err(e) = self.store.record_adopted(&job.owner, job.number)
-        {
-            return self.storage_failed(Some(job.id), e);
-        }
-        match self.store.admin_op(job.number) {
-            Some(d) if d == job.digest => {}
-            Some(_) => return self.refuse(job.id, NUMBER_USED),
-            None => {
-                if let Err(e) = self.store.record_admin_op(job.number, &job.digest) {
-                    return self.storage_failed(Some(job.id), e);
+        let mut writes = 0;
+        loop {
+            match self.decide(&job.rules) {
+                Decision::Sign => break,
+                Decision::Write(r) if writes < 2 => {
+                    if let Err(e) = self.store.record_admin(&r) {
+                        return self.storage_failed(Some(job.id), e);
+                    }
+                    writes += 1;
                 }
+                Decision::Refuse(r) => return self.refuse(job.id, admin::refusal_text(r)),
+                _ => return self.refuse(job.id, UNCHECKED),
             }
         }
-        let signature = match self.stateless_sign(&job.digest) {
+        let digest = match job.rules {
+            rules::Ask::Op { digest, .. } | rules::Ask::AsNewKey { digest, .. } => digest,
+            _ => return self.refuse(job.id, UNCHECKED),
+        };
+        let signature = match self.stateless_sign(&digest) {
             Ok(sig) => sig,
             Err(why) => return self.fail_flow(job.id, why),
         };

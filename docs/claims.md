@@ -250,6 +250,16 @@ that owner state as what it was planned on, only once the member confirms it.
     browser's admin key, whose signatures leave only in hand-ins of records the list marked carried, gives out at
     most one per number) and `board_admin` (the board, as an admin device, signs at most one operation per
     number, whatever it is asked, as the new key too). `carried_one` covers only what the browser hands on;
+  - in `formal/device`, of the board's admin rules (`device/src/admin.rs`): `decide_spec`, `read_spec` and
+    `new_spec` (the Rust functions, as Aeneas translates them, return without a panic what a Lean specification of
+    the rules gives; `read_spec` for a state whose two lists are shorter than `usize::MAX`), and `safe` (in a run
+    model of the board's loop over that specification, from a device just set up, with writes that fail and leave
+    any records, restarts, new words, moves to them, their halves signed one at a time, finished or abandoned: every
+    key signs at most one digest per number, and every signature is for one owner; no step assumes the new words'
+    key is new to the device). `write_reads` and `writes_end`: a record the rules name reads in, and one request
+    names at most two. This is about digests and the number a request states; that the board computes the digest
+    from the request's owner, number and operation (`device_ask` in `core/src/admin.rs`) is tested, not proved.
+    `board_admin` states the same of formal/keylog's model of the board; no proof links the two models;
   - in `formal/keylog/Keylog/Phone.lean`: `phone_safe` (while it keeps its log, the phone signs at most one
     operation per key, owner and number); `File.reads` (with the rename taken as atomic and a returned sync as
     durable, the phone's start finds every record whose answer it showed, and only records written whole);
@@ -270,9 +280,9 @@ that owner state as what it was planned on, only once the member confirms it.
     `app/e2e/admin-ops.spec.ts` with the phone's stand-in keeping its log (refused under a number it signed, that
     answer shown again, confirmed and handed in by a browser that never asked for it);
   - `hardware/board-signer/logic/tests/admin.rs` (`it_signs_the_phones_answer_and_one_operation_per_number`,
-    `a_board_becomes_another_owners_admin_key`, `what_a_board_refuses_as_the_new_key`) and `device_serves`'s rules
-    in `core/src/admin.rs` (`whom_a_device_serves`): a board serves one owner for the life of its setup, and takes
-    another only with an empty log;
+    `a_board_becomes_another_owners_admin_key`, `what_a_board_refuses_as_the_new_key`), the device's rules
+    (`device/src/admin.rs`'s tests) and their use in `core/src/admin.rs` (`whom_a_device_serves`): a board serves
+    one owner for the life of its setup, and takes another only with an empty log;
   - an update as the new key, joined and applied on anvil, from the virtual board and a second browser key, and from
     the phone's stand-in and the firmware in QEMU when those are built: `app/test/board-new-key.test.ts`;
   - the board's power-cut sweeps in `hardware/board-signer/logic/tests/power_cut.rs`:
@@ -282,6 +292,11 @@ that owner state as what it was planned on, only once the member confirms it.
     fails with the power on: the fix in GHSA-hjvr-3764-ppgv);
   - QEMU (`hardware/board-signer/README.md`, "What was verified, and how").
 - **Not covered:**
+  - the board's use of its rules: that its store reads every admin record through them and writes only the records
+    they name, and that the board signs only when they say so, the digest they compared, is read and tested
+    (`tests/admin.rs`, `power_cut.rs`), not proved. Nor are the translation from Rust (Charon, Aeneas; the sources'
+    SHA-256 is checked against the one recorded at translation) and the compiler. The move to new words is in the
+    rules and their proof, not on the board;
   - a phone whose app data was cleared, or that was installed again, or a second phone with the same words: it
     starts with an empty log, as a recovered board does. Clearing the data is also the way out the phone names for a
     damaged log, so it carries that gap (two operations under one number if one of the phone's answers had not
@@ -393,6 +408,7 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 | One admin operation per number when the admin words are in two places (not supported: the extension asks, it can't check) | claim 6 |
 | The key log's mapping from code to model is by reading; one log per tree | `formal/keylog/README.md`, "What is not proved" |
 | Erasing the board: tested, not in the model | claim 6 |
+| The board's admin rules are proved from their Rust source as translated; the board's use of them, the translation and the compiler are not | claim 6; `formal/device/README.md`, "What is not proved" |
 | The phone's half as the new key, shown before the list holds the update | claim 6 |
 | What the screens show is tested, not proved | claim 3 |
 | That Jaune's EVM matches the Ethereum clients: not proved; measured gas agrees with both proved figures | |
@@ -434,7 +450,7 @@ Already found:
   push to main. Each folder's README under `formal/` says how to build that project alone.
 - **The tests:**
   - `forge test` in `contracts/`;
-  - `cargo test` for `core/` and `hardware/board-signer/logic/`;
+  - `cargo test` for `core/`, `device/` and `hardware/board-signer/logic/`;
   - `npm test` in `app/` and `exposure/` (the relayer's in its own repository);
   - `python -m unittest` in `signer/` (`signer/README.md`).
 

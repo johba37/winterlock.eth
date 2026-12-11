@@ -42,10 +42,17 @@
 //! ([`Ask::Op`]), and the device for the same update as the new key ([`Ask::AsNewKey`]); it learns
 //! the device's key from that answer. [`join_update`] checks the two halves and makes one answer
 //! of them, which [`crate::admin_owner::update_call`] turns into the call. A device that signs as the
-//! new key serves that owner from then on ([`device_serves`]): one owner per device's record of
-//! operations, for the life of its setup.
+//! new key serves that owner from then on: one owner per device's record of operations, for the
+//! life of its setup.
+//!
+//! **The device's rules** are the `winterlock-device` crate's ([`device`]; formal/device is about it):
+//! [`device_ask`] turns a request into what the device's rules decide on, [`refusal_text`] says
+//! why the device refuses one.
 
 use alloc::vec::Vec;
+
+/// The admin device's rules: a state machine over its log of signed operations (formal/device).
+pub use winterlock_device::admin as device;
 
 use crate::Error;
 use crate::abi::{create2, word_address, word_u64};
@@ -151,7 +158,7 @@ pub enum Ask {
     UpdateToNewWords { reset: bool },
     /// Sign the update of the request's owner's admin key to this device's own key (with
     /// `reset`), as the new key: the current admin key's half comes from where it lives. The
-    /// device then serves that owner ([`device_serves`]).
+    /// device then serves that owner (its rules: [`device`]).
     AsNewKey { reset: bool },
 }
 
@@ -320,44 +327,44 @@ pub const SIGNED_FOR_OWN: &str = "this device has signed for its own owner; eras
 /// A device becomes another owner's admin key once per setup.
 pub const ADOPTED_ONCE: &str = "this device already became another owner's admin key; erase it and set it up with new words for another";
 
-/// The rules by which an admin device takes a request, so that every record in its log of signed
-/// operations (number, digest) belongs to one owner, for the life of its setup:
-///
-/// - The log's owner is the one the device adopted (it signed [`Ask::AsNewKey`] for it) once that
-///   is recorded, else the owner its own key makes ([`owner_address`]). Every request but an
-///   adoption must be for the log's owner: [`OTHER_OWNER`].
-/// - [`Ask::AsNewKey`] on a device that hasn't adopted an owner: for another owner than its own
-///   ([`ALREADY_ADMIN`]), and only with an empty log ([`SIGNED_FOR_OWN`]).
-/// - [`Ask::AsNewKey`] on a device that has: only for that owner and number, while the log is empty
-///   or holds only this operation (the same request again, after a cut before its answer); any
-///   other is [`ADOPTED_ONCE`].
-///
-/// The device records the adoption first, then the number, then signs: at every point each record
-/// in its log is the log's owner's. `adopted` is (owner, number) as the device recorded it; `log`
-/// its signed operations.
-pub fn device_serves(own: &KeyRef, adopted: Option<([u8; 20], u64)>, log: &[(u64, [u8; 32])], req: &Request) -> Result<(), Error> {
-    let mine = owner_address(own)?;
-    match (req.ask, adopted) {
-        (Ask::AsNewKey { .. }, None) => {
-            if req.owner == mine {
-                return Err(Error::Invalid(ALREADY_ADMIN));
-            }
-            if !log.is_empty() {
-                return Err(Error::Invalid(SIGNED_FOR_OWN));
-            }
-            Ok(())
+/// A different operation under a number the device has signed under.
+pub const NUMBER_USED: &str = "this number is already used for a different operation";
+/// A request while a move to new words waits to be finished or abandoned.
+pub const MOVING: &str = "this device is moving to new words: finish or abandon that first";
+/// A move's finish or abandon that doesn't match the move the device waits on.
+pub const NOT_MOVING: &str = "this device has no such move to new words";
+/// New words, or a move, whose key this device has held or moved to before.
+pub const KEY_USED: &str = "this device has used that key before";
+/// A move to a key that isn't the new words this device made last.
+pub const NOT_FRESH: &str = "this device didn't make those new words last";
+
+/// What the device's rules ([`device::decide`]) decide on for `req`, on a device whose admin key is
+/// `own`: the owner, the number and the digest the device would sign. None for an update to new
+/// words, whose key the device makes first ([`device::Ask::NewWords`], then [`device::Ask::Move`]).
+pub fn device_ask(own: &KeyRef, req: &Request) -> Option<device::Ask> {
+    let (owner, number) = (req.owner, req.number);
+    match req.ask {
+        Ask::Op(op) => Some(device::Ask::Op { owner, number, digest: digest(&owner, number, &op) }),
+        Ask::AsNewKey { reset } => {
+            Some(device::Ask::AsNewKey { owner, number, digest: digest(&owner, number, &Op::Update { key: *own, reset }) })
         }
-        (Ask::AsNewKey { reset }, Some((owner, number))) => {
-            let d = digest(&req.owner, req.number, &Op::Update { key: *own, reset });
-            let again = req.owner == owner && req.number == number && (log.is_empty() || log == [(number, d)]);
-            if again { Ok(()) } else { Err(Error::Invalid(ADOPTED_ONCE)) }
-        }
-        (_, adopted) => {
-            if req.owner != adopted.map_or(mine, |(o, _)| o) {
-                return Err(Error::Invalid(OTHER_OWNER));
-            }
-            Ok(())
-        }
+        Ask::UpdateToNewWords { .. } => None,
+    }
+}
+
+/// Why the device refuses, in words for the app.
+pub fn refusal_text(r: device::Refusal) -> &'static str {
+    use device::Refusal as R;
+    match r {
+        R::OtherOwner => OTHER_OWNER,
+        R::AlreadyAdmin => ALREADY_ADMIN,
+        R::SignedForOwn => SIGNED_FOR_OWN,
+        R::AdoptedOnce => ADOPTED_ONCE,
+        R::NumberUsed => NUMBER_USED,
+        R::Moving => MOVING,
+        R::NotMoving => NOT_MOVING,
+        R::KeyUsed => KEY_USED,
+        R::NotFresh => NOT_FRESH,
     }
 }
 
@@ -1001,32 +1008,51 @@ mod tests {
         assert!(join_update(&keep, &keep).is_err());
     }
 
-    /// One owner per device's log, for the life of its setup
+    /// One owner per device's log, for the life of its setup: the device's rules on requests
     #[test]
     fn whom_a_device_serves() {
+        use device::{Decision, Record, State, decide, read};
         let own = KeyRef::f([0x42; 32]);
         let mine = owner_address(&own).unwrap();
         let other = [0x77; 20];
         let set = |owner: [u8; 20], number: u64| Request { owner, number, ask: Ask::Op(Op::Set { slot: 1, was: KeyRef::NONE, key: KeyRef::f([1; 32]) }) };
         let adopt = |owner: [u8; 20], number: u64| Request { owner, number, ask: Ask::AsNewKey { reset: false } };
         let d = |owner: [u8; 20], number: u64| digest(&owner, number, &Op::Update { key: own, reset: false });
-        let refused = |r: Result<(), Error>, why: &'static str| assert_eq!(r, Err(Error::Invalid(why)));
+        let state = |adopted: Option<([u8; 20], u64)>, log: &[(u64, [u8; 32])]| {
+            let mut s = State::new(own.key, mine);
+            if let Some((owner, number)) = adopted {
+                read(&mut s, &Record::Adopt { owner, number }).unwrap();
+            }
+            for &(number, digest) in log {
+                read(&mut s, &Record::Op { number, digest }).unwrap();
+            }
+            s
+        };
+        let takes = |s: &State, req: &Request| match decide(s, &device_ask(&own, req).unwrap()) {
+            Decision::Refuse(r) => Err(refusal_text(r)),
+            _ => Ok(()),
+        };
         // before an adoption: its own owner's requests; an adoption of another owner, with an empty log
-        assert_eq!(device_serves(&own, None, &[], &set(mine, 1)), Ok(()));
-        refused(device_serves(&own, None, &[], &set(other, 1)), OTHER_OWNER);
-        assert_eq!(device_serves(&own, None, &[], &adopt(other, 4)), Ok(()));
-        refused(device_serves(&own, None, &[], &adopt(mine, 4)), ALREADY_ADMIN);
-        refused(device_serves(&own, None, &[(1, [3; 32])], &adopt(other, 4)), SIGNED_FOR_OWN);
-        // adopted: the adopted owner's requests only, and the same adoption again while nothing else is recorded
+        let s = state(None, &[]);
+        assert_eq!(takes(&s, &set(mine, 1)), Ok(()));
+        assert_eq!(takes(&s, &set(other, 1)), Err(OTHER_OWNER));
+        assert_eq!(decide(&s, &device_ask(&own, &adopt(other, 4)).unwrap()), Decision::Write(Record::Adopt { owner: other, number: 4 }));
+        assert_eq!(takes(&s, &adopt(mine, 4)), Err(ALREADY_ADMIN));
+        assert_eq!(takes(&state(None, &[(1, [3; 32])]), &adopt(other, 4)), Err(SIGNED_FOR_OWN));
+        // adopted: the adopted owner's requests only, and the same adoption again under its number
         let a = Some((other, 4));
-        assert_eq!(device_serves(&own, a, &[], &set(other, 5)), Ok(()));
-        refused(device_serves(&own, a, &[], &set(mine, 1)), OTHER_OWNER);
-        assert_eq!(device_serves(&own, a, &[], &adopt(other, 4)), Ok(()));
-        assert_eq!(device_serves(&own, a, &[(4, d(other, 4))], &adopt(other, 4)), Ok(()));
-        refused(device_serves(&own, a, &[(4, d(other, 4)), (5, [1; 32])], &adopt(other, 4)), ADOPTED_ONCE);
-        refused(device_serves(&own, a, &[(4, [1; 32])], &adopt(other, 4)), ADOPTED_ONCE);
-        refused(device_serves(&own, a, &[], &adopt(other, 5)), ADOPTED_ONCE);
-        refused(device_serves(&own, a, &[], &adopt([0x55; 20], 4)), ADOPTED_ONCE);
-        refused(device_serves(&own, a, &[], &adopt(mine, 4)), ADOPTED_ONCE);
+        let s = state(a, &[]);
+        assert_eq!(takes(&s, &set(other, 5)), Ok(()));
+        assert_eq!(takes(&s, &set(mine, 1)), Err(OTHER_OWNER));
+        assert_eq!(decide(&s, &device_ask(&own, &adopt(other, 4)).unwrap()), Decision::Write(Record::Op { number: 4, digest: d(other, 4) }));
+        assert_eq!(decide(&state(a, &[(4, d(other, 4))]), &device_ask(&own, &adopt(other, 4)).unwrap()), Decision::Sign);
+        // the same digest under its number is signed again, also after later operations
+        assert_eq!(takes(&state(a, &[(4, d(other, 4)), (5, [1; 32])]), &adopt(other, 4)), Ok(()));
+        assert_eq!(takes(&state(a, &[(4, [1; 32])]), &adopt(other, 4)), Err(NUMBER_USED));
+        assert_eq!(takes(&s, &adopt(other, 5)), Err(ADOPTED_ONCE));
+        assert_eq!(takes(&s, &adopt([0x55; 20], 4)), Err(ADOPTED_ONCE));
+        assert_eq!(takes(&s, &adopt(mine, 4)), Err(ADOPTED_ONCE));
+        // an update to new words: the device makes the key first
+        assert_eq!(device_ask(&own, &Request { owner: mine, number: 1, ask: Ask::UpdateToNewWords { reset: false } }), None);
     }
 }

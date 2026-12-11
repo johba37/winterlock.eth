@@ -1,0 +1,10 @@
+[package]
+name         = "winterlock-device"
+version      = "0.1.0"
+edition      = "2024"
+rust-version = "1.88"
+description  = "The rules a Winterlock signing device keeps, as pure state machines with no I/O and no cryptography: what it signs, what it records first, how it reads its records back. no_std with alloc; formal/device proves them."
+license      = "MIT"
+publish      = false
+
+[dependencies]

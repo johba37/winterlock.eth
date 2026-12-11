@@ -1503,6 +1503,7 @@ dependencies = [
  "sha2",
  "tiny-keccak",
  "wasm-bindgen-test",
+ "winterlock-device",
 ]
 
 [[package]]
@@ -1512,6 +1513,10 @@ dependencies = [
  "wasm-bindgen",
  "winterlock-core",
 ]
+
+[[package]]
+name = "winterlock-device"
+version = "0.1.0"
 
 [[package]]
 name = "zlib-rs"
