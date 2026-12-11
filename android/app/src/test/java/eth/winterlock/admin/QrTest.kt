@@ -57,7 +57,9 @@ class QrTest {
         val rows = File(dir, "request-set-slot.modules.txt").readLines().filter { it.isNotEmpty() }
         val m = BitMatrix(rows.size + 8)
         for ((y, row) in rows.withIndex()) for ((x, c) in row.withIndex()) if (c == '1') m.set(x + 4, y + 4)
-        for (scale in listOf(3, 5, 7)) {
+        // small, middling, and as large as a 480-row frame holds (61 modules since a slot's operation
+        // names the key it expects: 7 pixels a module no longer fit)
+        for (scale in listOf(3, 5, 480 / m.height)) {
             assertEquals(text, LumaReader().read(frame(m, scale, 640, 480, 640), 640, 640, 480)?.text)
         }
     }
