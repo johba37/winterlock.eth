@@ -264,6 +264,13 @@ export async function bookLookAlikes(db: IDBDatabase, address: string): Promise<
     ...(await joinedSafes(db)).map((s): Known => ({ address: getAddress(s.safe), kind: 'own', label: 'one of your Safes' })),
     ...(await sentTo(db)).map((r): Known => ({ address: r.address, kind: 'sent', label: 'an earlier recipient' })),
   ]
+  // one entry per address, the member's own choices first (as knownAddresses keeps them)
+  const by = new Map<string, Known>()
+  for (const k of known) {
+    const had = by.get(k.address.toLowerCase())
+    if (!had || RANK[k.kind] < RANK[had.kind]) by.set(k.address.toLowerCase(), k)
+  }
+  known.splice(0, known.length, ...by.values())
   const same = (k: Known) => k.address.toLowerCase() === to.toLowerCase()
   // the member's own choices settle it; an address known only from history may itself be a look-alike
   if (known.some((k) => same(k) && k.kind !== 'sent')) return []

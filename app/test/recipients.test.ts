@@ -207,8 +207,9 @@ describe('the checks on a recipient', () => {
     expect((await bookLookAlikes(db, fake)).map((k) => [k.address, k.kind])).toEqual([[bob, 'book']])
     expect(await bookLookAlikes(db, bob)).toEqual([])
     expect(await bookLookAlikes(db, randAddress())).toEqual([])
-    // sent to before: still compared, as the transfer's check does
+    // sent to before: still compared, as the transfer's check does; Bob, also sent to, named once, from the book
     await recordRecipient(db, SEPOLIA, safe, fake)
+    await recordRecipient(db, SEPOLIA, safe, bob)
     expect((await bookLookAlikes(db, fake)).map((k) => [k.address, k.kind])).toEqual([[bob, 'book']])
   })
 
