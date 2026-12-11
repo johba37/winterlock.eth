@@ -1,0 +1,42 @@
+name: A warning list entry is wrong
+description: Winterlock warns about a site or an address because a warning list it carries names it, and the listing is wrong.
+title: "Warning list entry: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Winterlock warns about a site or an address when a published warning list names it. The warning is the list’s statement: Winterlock hasn’t checked the listing itself.
+
+        Only the list’s publisher can take an entry off their list. Report it to them too: the warning links to where they take reports, if they have such a place. Winterlock can leave the entry out of the copy of the list it carries.
+
+        This issue is public. Don’t write anything here that you want to keep to yourself, such as which accounts are yours.
+  - type: input
+    id: listed
+    attributes:
+      label: The listed site or address
+      description: As the warning shows it. If the warning says the site is listed “under” another name, give that name too.
+      placeholder: app.example.org, or 0x…
+    validations:
+      required: true
+  - type: input
+    id: list
+    attributes:
+      label: The list’s name
+      description: As the warning names it, in “… is on the <name> warning list”.
+    validations:
+      required: true
+  - type: input
+    id: date
+    attributes:
+      label: The date of the list’s copy
+      description: As the warning shows it, in “this copy of the list is from <date>”.
+      placeholder: YYYY-MM-DD
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why the listing is wrong
+      description: What the site or address is, who runs it, and what shows that it isn’t what the list says. Links help.
+    validations:
+      required: true

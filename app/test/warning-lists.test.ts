@@ -2,11 +2,12 @@
 // sites and addresses, the addresses a decoded transaction names, the lists in use and the
 // allowlist. Tested with a test list: no list is bundled.
 
+import { readFileSync } from 'node:fs'
 import { type Address, encodeFunctionData } from 'viem'
 import { describe, expect, it } from 'vitest'
 import { putSetting } from '../src/lib/db'
 import { ERC20_ABI, type Decoded, batchTx, decode, safeTx } from '../src/lib/safe'
-import { BUNDLED, SECURITY_CONTACT, SHARED_HOSTS, activeLists, addressHits, allow, allowlist, checkList, hostOf, indexLists, listHits, siteHits, targetsOf, unallow } from '../src/lib/warning-lists'
+import { BUNDLED, FALSE_LISTING_ISSUE, SHARED_HOSTS, activeLists, addressHits, allow, allowlist, checkList, hostOf, indexLists, listHits, siteHits, targetsOf, unallow } from '../src/lib/warning-lists'
 import { freshDb, randAddress } from './helpers'
 
 const BAD = randAddress()
@@ -21,9 +22,13 @@ const TEST_LIST = {
 }
 
 describe('the list format', () => {
-  it('no list is bundled yet; the security contact is SECURITY.md’s', () => {
+  it('no list is bundled yet; a false listing is reported to Winterlock in an issue from the repository’s template', () => {
     expect(BUNDLED).toEqual([])
-    expect(SECURITY_CONTACT).toBe('https://github.com/winterlock-eth/winterlock/security/advisories/new')
+    expect(FALSE_LISTING_ISSUE).toBe('https://github.com/winterlock-eth/winterlock/issues/new?template=false-listing.yml')
+    const form = readFileSync(new URL('../../.github/ISSUE_TEMPLATE/false-listing.yml', import.meta.url), 'utf8')
+    for (const id of ['listed', 'list', 'date', 'why']) expect(form).toContain(`id: ${id}\n`)
+    expect(form).toContain('Only the list’s publisher can take an entry off their list.')
+    expect(form).toContain('Winterlock can leave the entry out of the copy of the list it carries.')
   })
 
   it('keeps hosts of two labels or more, never a whole shared host; addresses as 40 hex digits', () => {

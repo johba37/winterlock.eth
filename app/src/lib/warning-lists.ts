@@ -3,7 +3,7 @@
 // a listed address among a transfer's recipient or a transaction's decoded calls, get a warning
 // that names the list and its date, and "hold to continue" before the member goes on. The member
 // can stop the warnings for one site or address (the allowlist), and the warning links to where a
-// false listing is reported.
+// false listing is reported: to the list's publisher, and in an issue to Winterlock.
 //
 // The warning is the list's statement, never Winterlock's own: Winterlock hasn't checked a listing.
 // A site or address that no list names is not thereby checked in any way.
@@ -48,8 +48,9 @@ export interface WarningList {
 /** The lists bundled with this version: none yet (see the top of this file). */
 export const BUNDLED: WarningList[] = []
 
-/** Winterlock's security contact (SECURITY.md), for a false listing too. */
-export const SECURITY_CONTACT = 'https://github.com/winterlock-eth/winterlock/security/advisories/new'
+/** Where a false listing is reported to Winterlock, so that the copy it carries can leave the entry
+ * out: a public issue from the repository's template (.github/ISSUE_TEMPLATE/false-listing.yml). */
+export const FALSE_LISTING_ISSUE = 'https://github.com/winterlock-eth/winterlock/issues/new?template=false-listing.yml'
 
 /** Hosts under which anyone can publish a site. A list entry naming one of them whole is dropped. */
 export const SHARED_HOSTS = new Set([
