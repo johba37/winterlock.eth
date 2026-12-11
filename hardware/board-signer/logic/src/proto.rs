@@ -31,8 +31,10 @@ pub const VERSION: u8 = 1;
 /// SETUP and RECOVER need the role byte 1; 4 adds ADMIN_NEW_KEY (the board signs an update of
 /// another owner's admin key to its own, as the new key) and the adopted owner at STATUS's end; 5
 /// (0.4.0) signs a slot's operation of AdminOwner's second version, which names the key it expects
-/// in the slot (a set without it is refused), and shows that key. Frames stay at [`VERSION`] 1.
-pub const LEVEL: u8 = 5;
+/// in the slot (a set without it is refused), and shows that key; 6 moves the admin key to new
+/// words the board makes (ADMIN_NEW_WORDS, ADMIN_FINISH, ADMIN_ABANDON) and adds the pending move
+/// at STATUS's end. Frames stay at [`VERSION`] 1.
+pub const LEVEL: u8 = 6;
 pub const HEADER: usize = 12;
 pub const MAX_PAYLOAD: usize = 16 * 1024;
 /// A frame's bytes around its payload.
@@ -50,6 +52,13 @@ pub mod ty {
     pub const ADMIN_SIGN: u8 = 0x0A;
     /// An admin request whose ask is `AsNewKey`; answered with A_ADMIN_SIGNED.
     pub const ADMIN_NEW_KEY: u8 = 0x0B;
+    /// An admin request whose ask is `UpdateToNewWords`, and app randomness: the board makes new
+    /// words and signs the update to their key with its key and theirs (level 6).
+    pub const ADMIN_NEW_WORDS: u8 = 0x0C;
+    /// The chain holds the pending move's new key: the board switches to it (level 6).
+    pub const ADMIN_FINISH: u8 = 0x0D;
+    /// The pending move's number went to another operation: the board keeps its key (level 6).
+    pub const ADMIN_ABANDON: u8 = 0x0E;
     /// Test builds only: button events, as if pressed (feature `test-hooks`).
     #[cfg(feature = "test-hooks")]
     pub const TEST_BUTTONS: u8 = 0x70;
@@ -261,6 +270,10 @@ impl<'a> Reader<'a> {
         Ok(u16::from_be_bytes(self.arr()?))
     }
 
+    pub fn u32(&mut self) -> Result<u32, Fail> {
+        Ok(u32::from_be_bytes(self.arr()?))
+    }
+
     pub fn u64(&mut self) -> Result<u64, Fail> {
         Ok(u64::from_be_bytes(self.arr()?))
     }
@@ -299,6 +312,10 @@ pub enum Request {
     Cancel,
     AdminInfo,
     AdminSign(admin::Request),
+    /// A move to new words: the request (its ask `UpdateToNewWords`) and the app's randomness.
+    AdminNewWords { req: admin::Request, app_random: [u8; 32] },
+    AdminFinish { number: u64, key: [u8; 32] },
+    AdminAbandon { number: u64 },
     #[cfg(feature = "test-hooks")]
     TestButtons(Vec<Button>),
     #[cfg(feature = "test-hooks")]
@@ -320,18 +337,24 @@ pub fn parse_request(ty: u8, payload: &[u8]) -> Result<Request, Fail> {
         }
         ty::CANCEL => Request::Cancel,
         ty::ADMIN_INFO => Request::AdminInfo,
-        ty::ADMIN_SIGN | ty::ADMIN_NEW_KEY => {
+        ty::ADMIN_SIGN | ty::ADMIN_NEW_KEY | ty::ADMIN_NEW_WORDS => {
             let n = r.u16()? as usize;
             let b = r.take(n)?;
             let req = admin::Request::from_cbor(b).map_err(|_| Fail::new(Code::BadPayload, "the admin request doesn't parse"))?;
-            // an update as the new key comes as ADMIN_NEW_KEY, and only it: a board of level 3
-            // refuses that type as unknown
-            match (ty == ty::ADMIN_NEW_KEY, matches!(req.ask, admin::Ask::AsNewKey { .. })) {
-                (false, true) => return Err(Fail::new(Code::BadPayload, "an update as the new key comes as ADMIN_NEW_KEY")),
-                (true, false) => return Err(Fail::new(Code::BadPayload, "ADMIN_NEW_KEY carries an update as the new key only")),
+            // an update as the new key comes as ADMIN_NEW_KEY, an update to new words as
+            // ADMIN_NEW_WORDS, each only it: an older board refuses the type as unknown
+            match (ty, req.ask) {
+                (ty::ADMIN_NEW_WORDS, admin::Ask::UpdateToNewWords { .. }) => Request::AdminNewWords { req, app_random: r.arr()? },
+                (ty::ADMIN_NEW_WORDS, _) => return Err(Fail::new(Code::BadPayload, "ADMIN_NEW_WORDS carries an update to new words only")),
+                (_, admin::Ask::UpdateToNewWords { .. }) => return Err(Fail::new(Code::BadPayload, "an update to new words comes as ADMIN_NEW_WORDS")),
+                (ty::ADMIN_NEW_KEY, admin::Ask::AsNewKey { .. }) => Request::AdminSign(req),
+                (ty::ADMIN_NEW_KEY, _) => return Err(Fail::new(Code::BadPayload, "ADMIN_NEW_KEY carries an update as the new key only")),
+                (_, admin::Ask::AsNewKey { .. }) => return Err(Fail::new(Code::BadPayload, "an update as the new key comes as ADMIN_NEW_KEY")),
                 _ => Request::AdminSign(req),
             }
         }
+        ty::ADMIN_FINISH => Request::AdminFinish { number: r.u32()? as u64, key: r.arr()? },
+        ty::ADMIN_ABANDON => Request::AdminAbandon { number: r.u32()? as u64 },
         #[cfg(feature = "test-hooks")]
         ty::TEST_BUTTONS => {
             let mut evs = Vec::new();

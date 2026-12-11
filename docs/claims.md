@@ -280,14 +280,15 @@ that owner state as what it was planned on, only once the member confirms it.
     `app/e2e/admin-ops.spec.ts` with the phone's stand-in keeping its log (refused under a number it signed, that
     answer shown again, confirmed and handed in by a browser that never asked for it);
   - `hardware/board-signer/logic/tests/admin.rs` (`it_signs_the_phones_answer_and_one_operation_per_number`,
-    `a_board_becomes_another_owners_admin_key`, `what_a_board_refuses_as_the_new_key`), the device's rules
+    `a_board_becomes_another_owners_admin_key`, `what_a_board_refuses_as_the_new_key`, and from level 6
+    `a_board_moves_to_new_words_it_makes` and `a_move_declined_or_abandoned`), the device's rules
     (`device/src/admin.rs`'s tests) and their use in `core/src/admin.rs` (`whom_a_device_serves`): a board serves
     one owner for the life of its setup, and takes another only with an empty log;
   - an update as the new key, joined and applied on anvil, from the virtual board and a second browser key, and from
     the phone's stand-in and the firmware in QEMU when those are built: `app/test/board-new-key.test.ts`;
   - the board's power-cut sweeps in `hardware/board-signer/logic/tests/power_cut.rs`:
-    `an_admin_number_never_signs_two_operations` and `an_adoption_survives_a_cut_anywhere` (a cut at every flash
-    operation),
+    `an_admin_number_never_signs_two_operations`, `an_adoption_survives_a_cut_anywhere` and
+    `a_move_survives_a_cut_anywhere` (a cut at every flash operation),
     `a_write_that_does_not_stick_signs_nothing` and `a_write_that_fails_stops_the_log_until_a_restart` (a write that
     fails with the power on: the fix in GHSA-hjvr-3764-ppgv);
   - QEMU (`hardware/board-signer/README.md`, "What was verified, and how").
@@ -295,15 +296,15 @@ that owner state as what it was planned on, only once the member confirms it.
   - the board's use of its rules: that its store reads every admin record through them and writes only the records
     they name, and that the board signs only when they say so, the digest they compared, is read and tested
     (`tests/admin.rs`, `power_cut.rs`), not proved. Nor are the translation from Rust (Charon, Aeneas; the sources'
-    SHA-256 is checked against the one recorded at translation) and the compiler. The move to new words is in the
-    rules and their proof, not on the board;
+    SHA-256 is checked against the one recorded at translation) and the compiler. The same holds for the board's
+    move to new words (its records PENDING, MOVE, SWITCH and ABANDON, and both halves): read and tested, not proved;
   - a phone whose app data was cleared, or that was installed again, or a second phone with the same words: it
     starts with an empty log, as a recovered board does. Clearing the data is also the way out the phone names for a
     damaged log, so it carries that gap (two operations under one number if one of the phone's answers had not
     reached the relayer). The recommended first signature after clearing, as for a board recovered from its words,
     is the move of the admin key to new words, which limits that to the move's own number without closing it
-    (`app/src/screens/admin-move.tsx`; a board makes no new words for its own move, so the phone or a second board
-    holds them);
+    (`app/src/screens/admin-move.tsx`: the phone or a second board holds the new words; from protocol level 6 a board
+    can also make new words for its own move);
   - the phone's storage: the log's write (the whole new log synced, renamed over it, the folder synced) is taken as
     atomic and durable; an older whole log put back reads as written; a log file that went missing reads as damaged
     once the marker is there (written after the empty log, before the first signature), but someone who removes both
@@ -328,6 +329,12 @@ that owner state as what it was planned on, only once the member confirms it.
     first);
   - a board whose flash is copied or rolled back;
   - the real chip's flash (the board's flash was tested in QEMU and as a simulated NOR flash);
+  - the seeds a board keeps. The board keeps every seed until it is erased: its current one and, once it makes new
+    words itself, the seed of a key it moved away from and of new words it abandoned. Reading the flash needs no PIN
+    (docs/notes/signer-app.md, "No secure element"), so whoever reads it gets them all. An earlier admin key is still
+    the owner's admin key on every chain that has not applied the move away from it, and that includes a chain where
+    the owner is made later: there its holder can sign another operation under a number the chain has not used. So
+    erase a board before it leaves your hands, and once the admin key has moved off it and the move has applied.
   - erasing the board is not in the model. Its power-cut sweeps check that an erase cut at any flash operation leaves
     nothing of the earlier log (`an_erase_finishes_or_never_started`, `the_third_wrong_pin_erases_even_if_cut`;
     the fix for [#19](https://github.com/winterlock-eth/winterlock/issues/19)).
@@ -408,6 +415,7 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 | One admin operation per number when the admin words are in two places (not supported: the extension asks, it can't check) | claim 6 |
 | The key log's mapping from code to model is by reading; one log per tree | `formal/keylog/README.md`, "What is not proved" |
 | Erasing the board: tested, not in the model | claim 6 |
+| A board keeps every seed until it is erased, readable without a PIN; an earlier admin key still counts on every chain that hasn't applied the move away from it | claim 6 |
 | The board's admin rules are proved from their Rust source as translated; the board's use of them, the translation and the compiler are not | claim 6; `formal/device/README.md`, "What is not proved" |
 | The phone's half as the new key, shown before the list holds the update | claim 6 |
 | What the screens show is tested, not proved | claim 3 |

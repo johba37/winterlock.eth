@@ -61,11 +61,19 @@ no proof links the two models.
   (`hardware/board-signer/logic/tests/admin.rs`, `power_cut.rs` with a cut at every flash operation) cover the shell.
   `formal/keylog/Keylog/Flash.lean` proves of the flash log's scan that a restart finds what was written and whatever
   failed writes left; it models the log's records, not their types.
-- **The move to new words** is in the rules and their proof, not on the board yet: this firmware refuses an update to
-  new words. When it comes, the shell keeps the new words' seed with their record, signs a move's second half with the
-  seed of the new words recorded last (`pending_fresh` says that is the move's key), checks each half against its key
-  before it leaves, and signs with that seed after the switch. Finish and Abandon take the extension's word: a lie
-  costs the board the use of one key, never a second digest under a number.
+- **The move to new words** is in the rules and their proof, and on the board from protocol level 6 (ADMIN_NEW_WORDS,
+  ADMIN_FINISH, ADMIN_ABANDON), where the shell is read and tested, not proved. It keeps the new words' seed with
+  their record (PENDING), signs a move's second half with the seed of the new words recorded last (`pending_fresh`
+  says that is the move's key), checks each half against its key before it leaves, and signs with that seed after the
+  switch (SWITCH). Finish and Abandon take the extension's word: a lie costs the board the use of one key, never a
+  second digest under a number. `tests/admin.rs` (`a_board_moves_to_new_words_it_makes`,
+  `a_move_declined_or_abandoned`) and `power_cut.rs` (`a_move_survives_a_cut_anywhere`) cover it.
+  The board keeps every seed until it is erased: its current one and, once it makes new words itself, the seed of a
+  key it moved away from and of new words it abandoned. Reading the flash needs no PIN (docs/notes/signer-app.md, "No
+  secure element"), so whoever reads it gets them all. An earlier admin key is still the owner's admin key on every
+  chain that has not applied the move away from it, and that includes a chain where the owner is made later: there its
+  holder can sign another operation under a number the chain has not used. So erase a board before it leaves your
+  hands, and once the admin key has moved off it and the move has applied.
 - **One setup.** The theorem is about one device from its setup, whose storage keeps what was written: a record that
   later stops reading, an older copy of the flash put back, or the flash copied to another device is outside the
   model. Words recovered on another device, or after an erase, start with an empty log, which knows nothing of what

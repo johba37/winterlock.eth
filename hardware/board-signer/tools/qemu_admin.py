@@ -9,7 +9,11 @@ one signed again with the same bytes, the next number signed. Then the board as 
 it signs the update of the vectors' owner's admin key to its own key, as the new key; QEMU killed and started again:
 it unlocks as before, reports the adoption, refuses its setup owner and signs the adopted owner's next number. Its two
 answers go to OUT_DIR/new-key.json, for app/test/board-new-key.test.ts (QEMU_NEW_KEY=), which joins the first with the
-current admin key's half and sends both to AdminOwner on a local chain.
+current admin key's half and sends both to AdminOwner on a local chain. Then the move to new words the board makes
+(ADMIN_NEW_WORDS): the adopted owner's number 3, its pages, 12 new words shown and checked, both halves signed;
+QEMU killed and started again: STATUS reports the pending move, other requests are refused, the same request gives
+the same bytes; ADMIN_FINISH confirmed on the board: the board signs the next number with the new words' key, also
+after another restart. Its answers go to OUT_DIR/move.json.
 
 Needs Espressif's QEMU (QEMU=...) and the test image (firmware built with --features test-hooks, merged and padded to
 4 MB with the partition table); runs with the Python signer's virtualenv, as qemu_flows.py does.
@@ -26,8 +30,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 from board_client import BoardError  # noqa: E402
-from frame_vectors import admin_new_key_cbor  # noqa: E402
+from frame_vectors import admin_new_key_cbor, admin_new_words_cbor  # noqa: E402
 from qemu_flows import PIN, Qemu, confirm, key_line, op, pin_keys, recover, setup  # noqa: E402
+
+LEVEL = 6
 
 VECTORS = os.path.join(os.path.dirname(HERE), "logic", "tests", "vectors", "admin.json")
 
@@ -57,6 +63,31 @@ def refused_new_key(b, cbor: bytes):
         return err
 
 
+def move_words(b, cbor: bytes, app_random: bytes):
+    """ADMIN_NEW_WORDS: the operation's pages, the new words, their check, "Sign it?" held. (pages, words, rid)"""
+    rid = b.admin_new_words(cbor, app_random)
+    s = b.screen()
+    pages = [s]
+    while not s[1].strip().startswith("1."):
+        s = b.press("R")
+        pages.append(s)
+    pages.pop()
+    words = []
+    while s[0].startswith("New words"):
+        words += [line.split()[1] for line in s[1:5]]
+        s = b.press("R")
+    assert s[0] == "All written?" and len(words) == 12, (s, words)
+    s = b.press("B")
+    for _ in range(3):
+        pos = int(s[0].split()[1].rstrip("?"))
+        choices = [line[2:] for line in s[1:5]]
+        s = b.press("R" * choices.index(words[pos - 1]) + "B")
+    assert s[0].startswith("Sign it?") and s[-1].endswith("hold both: sign"), s
+    pages.append(s)
+    b.press("B")
+    return pages, words, rid
+
+
 def main():
     test_image = sys.argv[1]
     out = sys.argv[2] if len(sys.argv) > 2 else os.path.join(os.path.dirname(test_image), "qemu-admin")
@@ -69,7 +100,7 @@ def main():
     # --- a setup as the admin device: 12 words ---
     q = Qemu(flash, out, "1-setup")
     st = q.board.wait_booted(120)
-    assert st["protocol"] == 5, st
+    assert st["protocol"] == LEVEL, st
     key_line("booted:", st["version"], "level", st["protocol"], "state", st["state"])
     words, ident, s = setup(q, os.urandom(32))
     assert len(words) == 12
@@ -176,7 +207,7 @@ def main():
     for p in pages:
         key_line("  page:", " | ".join(x.strip() for x in p))
     st = q.board.status()
-    assert st["protocol"] == 5 and st["adopted"] and st["adopted_owner"] == owner and st["adopted_number"] == 1, st
+    assert st["protocol"] == LEVEL and st["adopted"] and st["adopted_owner"] == owner and st["adopted_number"] == 1, st
     assert st["owner"] == ident["owner"] and st["stateless_signatures"] == 1, st
     key_line("STATUS: adopted owner", owner.hex(), "number 1; its own owner field stays", ident["owner"].hex())
     q.kill()
@@ -205,6 +236,96 @@ def main():
     key_line("the adopted owner's number 2 (slot 1 gets a key): signed; the same adoption again: the same half;"
              " as the new key under number 3:", err)
     q.kill()
+
+    # --- the move to new words the board makes: the adopted owner's number 3 ---
+    q = Qemu(flash, out, "6-move")
+    q.board.wait_booted(120)
+    s = q.board.press(pin_keys(PIN))
+    assert s[0] == "Winterlock", s
+    # checked before any words: a number the board signed for
+    try:
+        q.board.wait(q.board.admin_new_words(admin_new_words_cbor(owner, 2, False), os.urandom(32)), 60)
+        raise AssertionError("new words under a used number")
+    except BoardError as err:
+        assert "already used" in str(err), err
+        q.board.press("R")
+        key_line("new words under number 2:", err)
+    t1 = time.time()
+    move = admin_new_words_cbor(owner, 3, False)
+    pages, new_words, rid = move_words(q.board, move, os.urandom(32))
+    moved = q.board.parse_admin_signed(q.board.wait(rid, 600))
+    s = q.board.press("R")
+    assert s[0] == "Winterlock" and any("see app" in x for x in s), s
+    key_line(f"ADMIN_NEW_WORDS, the adopted owner's number 3: {len(pages)} pages, 12 new words checked, both halves signed"
+             f" in {time.time() - t1:.0f} s")
+    for p in pages:
+        key_line("  page:", " | ".join(x.strip() for x in p))
+    st = q.board.status()
+    assert st["moving"] and st["moving_number"] == 3 and not st["moving_reset"], st
+    new = st["moving_key"]
+    assert new != ident["key"] and st["key"] == ident["key"] and new in moved and ident["key"] in moved, st
+    key_line("STATUS: moving under number 3 to", new.hex()[:16] + "...; the board's key is still", ident["key"].hex()[:16] + "...")
+    q.kill()
+
+    # --- a restart while pending: the same answer again, then the finish ---
+    q = Qemu(flash, out, "7-finish")
+    st = q.board.wait_booted(120)
+    assert st["moving"] and st["moving_key"] == new, st
+    s = q.board.press(pin_keys(PIN))
+    assert s[0] == "Winterlock", s
+    try:
+        q.board.wait(q.board.admin_sign(op(owner, 4, 0x55)), 60)
+        raise AssertionError("signed while a move is pending")
+    except BoardError as err:
+        q.board.press("R")
+        key_line("after a restart, pending; another operation:", err)
+    rid = q.board.admin_new_words(move, os.urandom(32))
+    confirm(q.board, rid)
+    again = q.board.parse_admin_signed(q.board.wait(rid, 600))
+    assert again == moved, "the same move gave other bytes"
+    q.board.press("R")
+    try:
+        q.board.wait(q.board.admin_finish(3, ident["key"]), 60)
+        raise AssertionError("finished to another key")
+    except BoardError as err:
+        q.board.press("R")
+        key_line("the same request again: the same bytes; a finish to another key:", err)
+    rid = q.board.admin_finish(3, new)
+    s = q.board.screen()
+    fpages = [s]
+    while not s[-1].endswith("hold both: yes"):
+        s = q.board.press("R")
+        fpages.append(s)
+    q.board.press("B")
+    st = q.board.parse_status(q.board.wait(rid, 600).payload)
+    s = q.board.press("R")
+    assert s[0] == "Winterlock", s
+    assert not st["moving"] and st["key"] == new and st["owner"] != ident["owner"], st
+    assert st["adopted_owner"] == owner and st["adopted_number"] == 3, st
+    for p in fpages:
+        key_line("  page:", " | ".join(x.strip() for x in p))
+    _, nxt4 = sign(q.board, op(owner, 4, 0x55))
+    q.board.press("R")
+    assert new in nxt4 and ident["key"] not in nxt4, "signed by the new words' key"
+    key_line("ADMIN_FINISH confirmed: the answer is STATUS with the new key; number 4 signed by it")
+    q.kill()
+
+    # --- another restart: the same PIN unlocks the new words' key ---
+    q = Qemu(flash, out, "8-moved")
+    st = q.board.wait_booted(120)
+    assert st["key"] == new and not st["moving"], st
+    s = q.board.press(pin_keys(PIN))
+    assert s[0] == "Winterlock", s
+    _, again4 = sign(q.board, op(owner, 4, 0x55))
+    q.board.press("R")
+    assert again4 == nxt4
+    key_line("after a restart: the new words' key; number 4 again: the same bytes")
+    q.kill()
+    with open(os.path.join(out, "move.json"), "w") as f:
+        json.dump({"note": "qemu_admin.py: the board's move to new words, for the app's tests",
+                   "owner": owner.hex(), "oldKey": ident["key"].hex(), "newKey": new.hex(), "words": " ".join(new_words),
+                   "move": moved.hex(), "next": nxt4.hex(), "nextKey": "55" * 32}, f, indent=1)
+    key_line("wrote", os.path.join(out, "move.json"))
     with open(os.path.join(out, "new-key.json"), "w") as f:
         json.dump({"note": "qemu_admin.py: the board's answers as another owner's admin key, for app/test/board-new-key.test.ts",
                    "owner": owner.hex(), "boardKey": ident["key"].hex(), "half": half.hex(), "next": nxt.hex(),
