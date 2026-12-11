@@ -175,7 +175,7 @@ describe('the checks on a recipient', () => {
     expect(c2.lookAlikes.map((k) => k.address)).toEqual([bob])
   })
 
-  it('tokens to a contract that isn’t recognised as a wallet get a warning; to one of the member’s Safes and an EIP-7702 account they don’t; ETH doesn’t', async () => {
+  it('tokens or ETH to a contract that isn’t recognised as a wallet get a warning; to one of the member’s Safes and an EIP-7702 account they don’t', async () => {
     const { db } = await freshDb()
     const env = { db, core: directCore() }
     const contract = randAddress()
@@ -185,7 +185,8 @@ describe('the checks on a recipient', () => {
     await addSafe(db, SEPOLIA, team)
     const ctx = fakeCtx({ [contract.toLowerCase()]: '0x6080604052', [delegated.toLowerCase()]: `0xef0100${randAddress().slice(2)}`, [team.toLowerCase()]: '0x6080' })
     expect(await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to: contract, token })).toMatchObject({ contract: true, unrecognised: true })
-    expect(await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to: contract })).toMatchObject({ contract: true, unrecognised: false })
+    expect(await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to: contract })).toMatchObject({ contract: true, unrecognised: true })
+    expect(await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to: delegated })).toMatchObject({ contract: false, wallet: 'eip7702', unrecognised: false })
     expect(await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to: delegated, token })).toMatchObject({ contract: false, wallet: 'eip7702', unrecognised: false })
     const own = await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to: team, token })
     expect(own).toMatchObject({ wallet: 'own', unrecognised: false, firstTime: false, known: { kind: 'own', label: 'one of your Safes' } })

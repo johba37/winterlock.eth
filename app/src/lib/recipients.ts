@@ -8,8 +8,8 @@
 //     send anyway"
 //   - a first transfer to an address gets a notice, with a way to add it to the address book
 //   - a recipient with code is judged by whether it can handle what is sent (recipient-wallets.ts):
-//     ETH it doesn't take is refused, and tokens to a contract the app doesn't recognise as a
-//     wallet get a warning
+//     ETH it doesn't take is refused, and tokens or ETH to a contract the app doesn't recognise as
+//     a wallet get a warning
 //
 // Apart from the two refusals, these are warnings only. An address that passes them is not thereby
 // checked in any other way.
@@ -186,10 +186,10 @@ export interface RecipientCheck {
   code: boolean
   /** it has code that isn't an EIP-7702 delegation */
   contract: boolean
-  /** a token transfer's recipient with code: what it was recognised as, if anything */
+  /** a recipient with code: what it was recognised as, if anything */
   wallet?: WalletKind
-  /** a token transfer to a contract that isn't recognised as a wallet: tokens stay there unless it
-   * has code to send them on */
+  /** a recipient with code that isn't recognised as a wallet: what it takes stays there unless it
+   * has code to send it on */
   unrecognised: boolean
   /** why the Safe's earlier transfers in the relayer's queue weren't read, if they weren't */
   historyAway?: string
@@ -258,9 +258,10 @@ export async function checkRecipient(env: Env, ctx: Ctx, p: { chain: number; saf
             return m ? [{ ...k, ...m }] : []
           })
           .sort((a, b) => RANK[a.kind] - RANK[b.kind])
-  // tokens can't be refused: a recipient with code is asked whether it is a wallet; the member's own
-  // Safes and owner contract are known without asking
-  const wallet: WalletKind | null = !p.token || !hasCode(code) ? null : exact?.kind === 'own' ? 'own' : await recogniseWallet(ctx, to, code)
+  // a recipient with code is asked whether it is a wallet: tokens can't be refused, and a contract
+  // that takes ETH may have no code to send it on; the member's own Safes and owner contract are
+  // known without asking
+  const wallet: WalletKind | null = !hasCode(code) ? null : exact?.kind === 'own' ? 'own' : await recogniseWallet(ctx, to, code)
   return {
     to,
     known: exact,
@@ -269,7 +270,7 @@ export async function checkRecipient(env: Env, ctx: Ctx, p: { chain: number; saf
     code: hasCode(code),
     contract: hasCode(code) && !isDelegation(code),
     ...(wallet ? { wallet } : {}),
-    unrecognised: !!p.token && hasCode(code) && !wallet,
+    unrecognised: hasCode(code) && !wallet,
     ...(historyAway ? { historyAway } : {}),
     ...(codeAway ? { codeAway } : {}),
   }

@@ -22,6 +22,7 @@ import { isSoloSafe, soloSafe } from '../lib/solo'
 import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
 import { ApprovalEdit, PermitView } from './approvals'
 import { BalanceChanges } from './balance-changes'
+import { LastKeyGate } from './last-key'
 import { MessageButtons, MessageNotes } from './message-guards'
 import { Readable } from './readable'
 import { Describe, useTokens } from './safe'
@@ -408,7 +409,8 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
               Create it, then quote
             </button>
           ) : quoted ? (
-            solo ? (
+            <LastKeyGate chain={site.chain} safe={site.safe} nonce={Number(quoted.tx.nonce)} hash={quoted.quote.safeTxHash} label={solo ? 'Hold to sign and send' : 'Hold to sign and propose'} onDone={solo ? signSend : propose}>
+            {solo ? (
               <button type="button" data-testid="sign-send" onClick={signSend}>
                 Sign and send
               </button>
@@ -416,7 +418,8 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
               <button type="button" data-testid="sign-propose" onClick={propose}>
                 Sign and propose
               </button>
-            )
+            )}
+            </LastKeyGate>
           ) : (
             <button type="button" class="secondary" onClick={prepare}>
               Try again
