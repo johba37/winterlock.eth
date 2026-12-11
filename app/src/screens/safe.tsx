@@ -369,7 +369,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
         <ul class="list">
           {items?.map((it) => (
             <li key={it.hash}>
-              <a class="item" href={`#/safe/${props.chain}/${props.safe}/tx/${it.hash}`} data-testid="queue-item" data-hash={it.hash}>
+              <a class="item" href={`#/safe/${props.chain}/${props.safe}/tx/${it.hashOk ? it.hash : it.service.safeTxHash}`} data-testid="queue-item" data-hash={it.hash}>
                 <span class="small mono">NONCE {String(it.tx.nonce).padStart(3, '0')}</span>
                 {it.hashOk ? (
                   <Describe d={it.decoding.decoded} tokens={tokens} safe={props.safe} />
