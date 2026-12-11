@@ -323,9 +323,9 @@ pub const OTHER_OWNER: &str = "this request is for another owner";
 /// An update to this device's key as the new key, for the owner this key already is the admin key of.
 pub const ALREADY_ADMIN: &str = "this device's key already is this owner's admin key";
 /// A device that has signed for the owner it was set up for doesn't become another's admin key.
-pub const SIGNED_FOR_OWN: &str = "this device has signed for its own owner; erase it and set it up with new words to become another owner's admin key";
+pub const SIGNED_FOR_OWN: &str = "this device has signed for its own owner, so it doesn't become another owner's admin key; the app says what to do next";
 /// A device becomes another owner's admin key once per setup.
-pub const ADOPTED_ONCE: &str = "this device already became another owner's admin key; erase it and set it up with new words for another";
+pub const ADOPTED_ONCE: &str = "this device already became another owner's admin key; the app says what to do next";
 
 /// A different operation under a number the device has signed under.
 pub const NUMBER_USED: &str = "this number is already used for a different operation";
