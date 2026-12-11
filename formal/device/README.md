@@ -151,12 +151,55 @@ Not proved:
   (formal/keylog), and formal/keylog's rule for picking a key is this machine's (`KeylogRule`, above); that the
   extension's code makes `app_safe`'s steps, and writes the record the machine names, is by reading and tests. No board firmware runs these two machines yet.
 
+## The admin rules and the owner's model
+
+`formal/owner` assumes the admin key signs at most one operation per number: admin operations name no chain, so two
+different operations under one number could each apply on a chain that has not used the number, and the two chains
+can then hold different keys. `Device/AdminChains.lean` (which requires `../owner`) proves the consequence of that
+assumption, and that devices running the admin rules give it, for keys that each sign in one device.
+
+Proved:
+- `AdminChains.agree_prefix` and `AdminChains.agree`: two runs of one owner on two chains, in the owner's model
+  (`Owner.run`), from states with the same admin key, counter and slots (two new owners with one first admin key, for
+  one). Let `H` be keys for which every admin signature a verifier accepts was given by the key's holder
+  (`Unforgeable`), whose holders sign updates only to keys in `H` (`Closed`) and give at most one operation per key
+  and number (`OnePer`). If the admin key the two start from is in `H`, the admin operations of the two runs' calls
+  (`adminOps`) are the same as far as both go: one list is the start of the other (`agree_prefix`). At the same
+  counter the two runs hold the same admin key, counter and slots (`agree`).
+- `AdminChains.devices_onePer` and `AdminChains.devices_agree`: devices that run the admin rules, each from a device
+  just set up (`Device.Reach (Device.Dev.new key owner)`), give at most one operation per key and number when each
+  key's signatures leave one device (from `Device.safe`); so `agree` holds for them, with `Unforgeable` and `Closed`
+  as hypotheses.
+
+Not proved:
+- **Unforgeable** is a hypothesis: every admin signature a verifier accepts for a key in `H` was given by the key's
+  holder, and in `devices_agree` by one of these devices. That is the signature scheme's security, and also that the
+  key's seed signs nowhere else: not from the paper typed into another tool, not from a seed read out of a board's
+  flash (which needs no PIN), not in a browser. It is stated for the keys in `H` only, since anyone can sign with a
+  key of their own.
+- **Closed:** that the members move the admin key only to keys their devices hold is their choice, which no device
+  can check (the rules sign whatever digest the request names): a hypothesis.
+- **One device a key:** the admin words in one place, as claim 6 of `docs/claims.md` says the extension asks for and
+  can't check. A device set up again from the same words (a recovered board, a phone whose app data was cleared) is a
+  second device here, with an empty log: claim 6, not covered.
+- **The digest.** Here a device's digest is the operation, with the message's owner and number, as the owner model
+  takes a message as its fields. That the board and the phone compute the digest from the operation, owner and
+  number they show is by reading (`device_ask` in `core/src/admin.rs`); that the contract's encoding is injective is
+  proved for the bytecode (`formal/owner-evm`, `encode_inj`), and that keccak256 has no collisions is assumed.
+- **The chain.** This is about the owner's model. That each successful call of the contract is a step of the model
+  is `OwnerEvm.refines`; that a chain's calls compose into a run of the model is not proved (claim 1 of
+  `docs/claims.md`, calls over time).
+- **The browser's admin key** is not a device running these rules: formal/keylog's `kept_one` is about it, and no
+  theorem here takes it as a holder. For an owner whose first admin key a browser holds or held, `devices_agree`
+  covers only what follows a number at which two chains hold the same keys with a device's key as the admin key;
+  that they do at that number is not proved here.
+
 ## Building
 
 ```
 cd formal/device
 lake build                      # Lean 4.35.0 and the mathlib of formal/wots-evm; Aeneas's Lean library builds once;
-                                # ../keylog builds too (KeylogRule.lean imports it)
+                                # ../keylog and ../owner build too (KeylogRule.lean and AdminChains.lean import them)
 lake env lean test/axioms.lean  # each main theorem: propext, Classical.choice, Quot.sound at most
 ```
 

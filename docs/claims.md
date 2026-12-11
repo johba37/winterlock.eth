@@ -280,6 +280,16 @@ that owner state as what it was planned on, only once the member confirms it.
     that the board and the phone compute the digest from the request's owner, number and operation (`device_ask` in
     `core/src/admin.rs`), and that each runs its loop as the model does, is tested, not proved. `board_admin` states
     the same of formal/keylog's model of the board; no proof links the two models;
+  - joined to the owner's model, in `formal/device` (`Device/AdminChains.lean`). `AdminChains.agree` has three
+    hypotheses about a set of keys: every admin signature a verifier accepts for one of them was given by the key's
+    holder, the holders move the admin key only to keys of the set, and they give at most one operation per key and
+    number. Under them, two runs of one owner on two chains, from one first admin key of the set (or from any two
+    states with the same keys and an admin key of the set), hold the same admin key and slots at the same counter.
+    `AdminChains.devices_agree`: for devices running these rules, each from a device just set up, the third
+    hypothesis follows from `Device.safe` when each key's signatures leave one device. The other two, and one device
+    a key, are hypotheses, not proved. Both theorems are about the owner's model. A browser's admin key is not one
+    of the devices: for an owner whose first admin key a browser holds or held, `devices_agree` covers only what
+    follows a number at which two chains hold the same keys with a device's key as the admin key;
   - in `formal/keylog/Keylog/Phone.lean`, of the phone's log file: `File.reads` (with the rename taken as atomic and
     a returned sync as durable, the phone's start finds every line whose answer it showed, and only lines written
     whole); `File.exact`, `File.truncated`, `File.removed` and `File.flip` (a log file reads only if it is exactly
