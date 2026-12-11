@@ -1,0 +1,1406 @@
+== hothot 13 5000000
+== hothot: browser 0 alone, nothing goes wrong
+34 states to depth 7 (every reachable state), in 0 s
+holds: P2 no two chains apply different operations at one number
+holds: P3a no key the member didn't mean got in
+holds: P3b no member's device key taken out of a slot
+holds: no key in two slots
+holds: (invariant) every operation applied is relayer 0's at its number
+holds: answered_one: no browser handed on two operations under one number
+witness: P0 browser 0's key is in a slot on every chain (depth 4)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. browser 0 keeps its device record: its key went in with #1
+  4. chain 0 applies #1: set slot 1 to device 0
+NOT REACHED: P0 the admin key moved off browser 0
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 0 s)
+
+== rollback 13 5000000
+== rollback: browser 0 alone, with backups, rollbacks, copies and crashes
+145233 states to depth 13, in 13 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 4)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. browser 0 keeps its device record: its key went in with #1
+  4. chain 0 applies #1: set slot 1 to device 0
+NOT REACHED: P0 the admin key moved off browser 0
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 14 s)
+
+== move-phone 13 5000000
+== move-phone: browser 0 moves the admin key to the phone, nothing goes wrong
+1141 states to depth 13, in 0 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 4)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. browser 0 keeps its device record: its key went in with #1
+  4. chain 0 applies #1: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 8)
+  1. device 2 makes new words 1
+  2. browser 0 asks words 1's device for the new key's half of #1
+  3. device 2 (words 1) signs #1: update admin to words 1 as the new key
+  4. browser 0 checks the half and keeps the update #1, unanswered
+  5. browser 0 signs #1 with its admin key, joins the halves and keeps the move
+  6. browser 0 joins a Safe on chain 1: the owner is created there with its 1 operations
+  7. browser 0 deletes its admin words
+  8. chain 0 applies #1: update admin to words 1
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 0 s)
+
+== move-board 13 5000000
+== move-board: browser 0 moves the admin key to the board, nothing goes wrong
+1141 states to depth 13, in 0 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 4)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. browser 0 keeps its device record: its key went in with #1
+  4. chain 0 applies #1: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 8)
+  1. device 3 makes new words 1
+  2. browser 0 asks words 1's device for the new key's half of #1
+  3. device 3 (words 1) signs #1: update admin to words 1 as the new key
+  4. browser 0 checks the half and keeps the update #1, unanswered
+  5. browser 0 signs #1 with its admin key, joins the halves and keeps the move
+  6. browser 0 joins a Safe on chain 1: the owner is created there with its 1 operations
+  7. browser 0 deletes its admin words
+  8. chain 0 applies #1: update admin to words 1
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 0 s)
+
+== empty-then-move 13 5000000
+== empty-then-move: browser 0 alone with the board, one chain: it may empty a slot and move the admin key
+235 states to depth 13 (every reachable state), in 0 s
+holds: P2 no two chains apply different operations at one number
+holds: P3a no key the member didn't mean got in
+holds: P3b no member's device key taken out of a slot
+holds: no key in two slots
+holds: (invariant) every operation applied is relayer 0's at its number
+holds: answered_one: no browser handed on two operations under one number
+witness: P0 browser 0's key is in a slot on every chain (depth 4)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. browser 0 keeps its device record: its key went in with #1
+  4. chain 0 applies #1: set slot 1 to device 0
+NOT REACHED: P0 the admin key moved off browser 0
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 0 s)
+
+== two-hot-move 13 5000000
+== two-hot-move: browsers 0 and 1 both hold the first words, one chain: they empty slots, and move the admin key to the board
+15960 states to depth 13, in 0 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 4)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. browser 0 keeps its device record: its key went in with #1
+  4. chain 0 applies #1: set slot 1 to device 0
+NOT REACHED: P0 the admin key moved off browser 0
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 1 s)
+
+== two-hot-ahead 13 5000000
+== two-hot-ahead: browsers 0 and 1 hold the first words; 0 answered #1 and #2 unsent; 1 may move the admin key to the board
+37278 states to depth 13, in 2 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+NOT REACHED: P0 browser 0's key is in a slot on every chain
+witness: P0 the admin key moved off browser 0 (depth 10)
+  1. device 3 makes new words 1
+  2. browser 0 asks words 1's device for the new key's half of #3
+  3. device 3 (words 1) signs #3: update admin to words 1 as the new key
+  4. browser 0 checks the half and keeps the update #3, unanswered
+  5. browser 0 signs #3 with its admin key, joins the halves and keeps the move
+  6. browser 0 hands the relayer its 3 unsent operations for chain 0 (a screen's hand-in, "Send them now", or a join)
+  7. browser 0 deletes its admin words
+  8. chain 0 applies #1: empty slot 3
+  9. chain 0 applies #2: empty slot 3
+  10. chain 0 applies #3: update admin to words 1
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 3 s)
+
+== compromised-companion 13 5000000
+== compromised-companion: hot/cold with the phone; browser 1 is compromised
+605880 states to depth 13, in 75 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+COUNTEREXAMPLE: no key in two slots (depth 11)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. device 1 is compromised
+  4. device 2 makes new words 1
+  5. browser 0 asks words 1's device for the new key's half of #2
+  6. device 2 (words 1) signs #2: update admin to words 1 as the new key
+  7. browser 0 checks the half and keeps the update #2, unanswered
+  8. browser 0 signs #2 with its admin key, joins the halves and keeps the move
+  9. browser 0 joins a Safe on chain 1: the owner is created there with its 2 operations
+  10. device 2 (words 1) signs #3: set slot 2 to device 0 [request from a compromised browser]
+  11. chain 1 applies #3: set slot 2 to device 0
+COUNTEREXAMPLE: (invariant) every operation applied is relayer 0's at its number (depth 4)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. device 1 is compromised
+  4. chain 0 applies #1: set slot 1 to device 0
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 4)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. browser 0 keeps its device record: its key went in with #1
+  4. chain 0 applies #1: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 8)
+  1. device 1 is compromised
+  2. device 2 makes new words 1
+  3. browser 0 asks words 1's device for the new key's half of #1
+  4. device 2 (words 1) signs #1: update admin to words 1 as the new key
+  5. browser 0 checks the half and keeps the update #1, unanswered
+  6. browser 0 signs #1 with its admin key, joins the halves and keeps the move
+  7. chain 0 applies #1: update admin to words 1
+  8. browser 0 deletes its admin words
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 76 s)
+
+== after-move-phone 13 5000000
+== after-move-phone: after the move to the phone: browsers 0 and 1 each pair their key through the phone
+4561 states to depth 13, in 0 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 0 s)
+
+== after-move-board 13 5000000
+== after-move-board: after the move to the board: browsers 0 and 1 each pair their key through the board
+1851 states to depth 13, in 0 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 3 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 0 s)
+
+== phone-two-browsers 13 5000000
+== phone-two-browsers: hot/cold with the phone; browser 1 pairs too; browsers set up again from the words
+1409298 states to depth 13, in 109 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 4)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. browser 0 keeps its device record: its key went in with #1
+  4. chain 0 applies #1: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 8)
+  1. device 2 makes new words 1
+  2. browser 0 asks words 1's device for the new key's half of #1
+  3. device 2 (words 1) signs #1: update admin to words 1 as the new key
+  4. browser 0 checks the half and keeps the update #1, unanswered
+  5. browser 0 signs #1 with its admin key, joins the halves and keeps the move
+  6. browser 0 joins a Safe on chain 1: the owner is created there with its 1 operations
+  7. browser 0 deletes its admin words
+  8. chain 0 applies #1: update admin to words 1
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 110 s)
+
+== board-two-browsers 13 5000000
+== board-two-browsers: hot/cold with the board; browser 1 pairs too; devices set up again from the words
+1289768 states to depth 13, in 107 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 4)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. browser 0 keeps its device record: its key went in with #1
+  4. chain 0 applies #1: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 8)
+  1. device 3 makes new words 1
+  2. browser 0 asks words 1's device for the new key's half of #1
+  3. device 3 (words 1) signs #1: update admin to words 1 as the new key
+  4. browser 0 checks the half and keeps the update #1, unanswered
+  5. browser 0 signs #1 with its admin key, joins the halves and keeps the move
+  6. browser 0 joins a Safe on chain 1: the owner is created there with its 1 operations
+  7. browser 0 deletes its admin words
+  8. chain 0 applies #1: update admin to words 1
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 108 s)
+
+== after-move-phone-two-relayers 13 5000000
+== after-move-phone-two-relayers: after the move to the phone: browser 1 uses another relayer
+26488 states to depth 13, in 3 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+COUNTEREXAMPLE: (invariant) every operation applied is relayer 0's at its number (depth 5)
+  1. browser 1 plans and keeps #2: set slot 1 to device 1
+  2. device 2 (words 1) signs #2: set slot 1 to device 1
+  3. browser 1 receives the answer to #2 and keeps it
+  4. browser 1 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 1
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 4 s)
+
+== after-move-board-two-relayers 13 5000000
+== after-move-board-two-relayers: after the move to the board: browser 1 uses another relayer
+11043 states to depth 13, in 1 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+COUNTEREXAMPLE: (invariant) every operation applied is relayer 0's at its number (depth 5)
+  1. browser 1 plans and keeps #2: set slot 1 to device 1
+  2. device 3 (words 1) signs #2: set slot 1 to device 1
+  3. browser 1 receives the answer to #2 and keeps it
+  4. browser 1 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 1
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 3 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 2 s)
+
+== after-move-board-crash 13 5000000
+== after-move-board-crash: after the move to the board: browser 0 pairs, with crashes and the relayer's list unread
+51 states to depth 8 (every reachable state), in 0 s
+holds: P2 no two chains apply different operations at one number
+holds: P3a no key the member didn't mean got in
+holds: P3b no member's device key taken out of a slot
+holds: no key in two slots
+holds: (invariant) every operation applied is relayer 0's at its number
+holds: answered_one: no browser handed on two operations under one number
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 3 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 0 s)
+
+== after-move-phone-empty 13 5000000
+== after-move-phone-empty: after the move to the phone: browsers 0 and 1 pair, and may empty slot 3, through the phone
+9425 states to depth 13, in 1 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 1 s)
+
+== after-move-board-restore 13 5000000
+== after-move-board-restore: after the move to the board: two browsers pair; the board can be set up again from its words
+360341 states to depth 13, in 34 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 3 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 35 s)
+
+== after-move-phone-compromised 13 5000000
+== after-move-phone-compromised: after the move to the phone: browser 1 pairs, and may be compromised
+318038 states to depth 13, in 53 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+COUNTEREXAMPLE: no key in two slots (depth 6)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 1 is compromised
+  3. device 2 (words 1) signs #2: set slot 1 to device 0
+  4. device 2 (words 1) signs #3: set slot 2 to device 0 [request from a compromised browser]
+  5. chain 0 applies #2: set slot 1 to device 0
+  6. chain 0 applies #3: set slot 2 to device 0
+COUNTEREXAMPLE: (invariant) every operation applied is relayer 0's at its number (depth 3)
+  1. device 1 is compromised
+  2. device 2 (words 1) signs #2: update admin to words 1 [request from a compromised browser]
+  3. chain 0 applies #2: update admin to words 1
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 4)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 1 is compromised
+  3. device 2 (words 1) signs #2: set slot 1 to device 0
+  4. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 54 s)
+
+== after-move-phone-eavesdrop 13 5000000
+== after-move-phone-eavesdrop: after the move to the phone: two browsers pair; someone films the phone
+26817 states to depth 13, in 2 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+COUNTEREXAMPLE: (invariant) every operation applied is relayer 0's at its number (depth 3)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. chain 0 applies #2: set slot 1 to device 0
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 3)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 3 s)
+
+== after-move-phone-lag 13 5000000
+== after-move-phone-lag: after the move to the phone: two browsers pair; RPC nodes and the relayer may lag
+32881 states to depth 13, in 8 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 8 s)
+
+== after-move-board-lag 13 5000000
+== after-move-board-lag: after the move to the board: two browsers pair; RPC nodes and the relayer may lag
+11639 states to depth 13, in 3 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 3 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 4 s)
+
+== after-move-phone-lying 13 5000000
+== after-move-phone-lying: after the move to the phone: two browsers pair; an RPC node may show slots empty
+416381 states to depth 13, in 243 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+COUNTEREXAMPLE: no key in two slots (depth 11)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 joins a Safe on chain 1: the owner is created there with its 2 operations
+  5. browser 1 plans and keeps #3: set slot 2 to device 1
+  6. chain 0 applies #2: set slot 1 to device 0
+  7. browser 0 plans and keeps #3: set slot 2 to device 0
+  8. device 2 (words 1) signs #3: set slot 2 to device 0
+  9. browser 1 receives the answer to #3 and keeps it
+  10. browser 1 hands the relayer its 1 unsent operations for chain 0 (a screen's hand-in, "Send them now", or a join)
+  11. chain 0 applies #3: set slot 2 to device 0
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 244 s)
+
+== after-move-board-lying 13 5000000
+== after-move-board-lying: after the move to the board: two browsers pair; an RPC node may show slots empty
+114915 states to depth 13, in 85 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 3 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 85 s)
+
+== after-move-phone-empty-lying 13 5000000
+== after-move-phone-empty-lying: as after-move-phone-empty, and an RPC node may show slots empty
+611328 states to depth 13, in 368 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+COUNTEREXAMPLE: no key in two slots (depth 11)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 joins a Safe on chain 1: the owner is created there with its 2 operations
+  5. browser 1 plans and keeps #3: set slot 2 to device 1
+  6. chain 0 applies #2: set slot 1 to device 0
+  7. browser 0 plans and keeps #3: set slot 2 to device 0
+  8. device 2 (words 1) signs #3: set slot 2 to device 0
+  9. browser 1 receives the answer to #3 and keeps it
+  10. browser 1 hands the relayer its 1 unsent operations for chain 0 (a screen's hand-in, "Send them now", or a join)
+  11. chain 0 applies #3: set slot 2 to device 0
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 369 s)
+
+== --views=3 after-move-phone 13 5000000
+== after-move-phone: after the move to the phone: browsers 0 and 1 each pair their key through the phone [views 3]
+164904 states to depth 13, in 104 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+COUNTEREXAMPLE: no key in two slots (depth 9)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 hands the relayer its 1 unsent operations for chain 0 (a screen's hand-in, "Send them now", or a join)
+  5. chain 0 applies #2: set slot 1 to device 0
+  6. browser 0 plans and keeps #3: set slot 2 to device 0
+  7. device 2 (words 1) signs #3: set slot 2 to device 0
+  8. browser 0 receives the answer to #3 and keeps it
+  9. browser 0 joins a Safe on chain 1: the owner is created there with its 3 operations
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 105 s)
+
+== --views=3 after-move-board 13 5000000
+== after-move-board: after the move to the board: browsers 0 and 1 each pair their key through the board [views 3]
+38638 states to depth 13, in 28 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+COUNTEREXAMPLE: no key in two slots (depth 9)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 3 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 hands the relayer its 1 unsent operations for chain 0 (a screen's hand-in, "Send them now", or a join)
+  5. chain 0 applies #2: set slot 1 to device 0
+  6. browser 0 plans and keeps #3: set slot 2 to device 0
+  7. device 3 (words 1) signs #3: set slot 2 to device 0
+  8. browser 0 receives the answer to #3 and keeps it
+  9. browser 0 joins a Safe on chain 1: the owner is created there with its 3 operations
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 3 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 29 s)
+
+== --wire --chains=2 after-move-phone 13 5000000
+== after-move-phone: after the move to the phone: browsers 0 and 1 each pair their key through the phone [2 chains] [a lost hand-in is recorded]
+17123 states to depth 13, in 1 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+COUNTEREXAMPLE: (invariant) every operation applied is relayer 0's at its number (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0's hand-in for chain 0 is lost on its way (or refused after the list changed): someone recorded it
+  5. chain 0 applies #2: set slot 1 to device 0
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 1 s)
+
+== --wire --chains=2 after-move-board 13 5000000
+== after-move-board: after the move to the board: browsers 0 and 1 each pair their key through the board [2 chains] [a lost hand-in is recorded]
+7019 states to depth 13, in 0 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+COUNTEREXAMPLE: (invariant) every operation applied is relayer 0's at its number (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 3 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0's hand-in for chain 0 is lost on its way (or refused after the list changed): someone recorded it
+  5. chain 0 applies #2: set slot 1 to device 0
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 3 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 1 s)
+
+== --wire --chains=2 phone-two-browsers 13 5000000
+== phone-two-browsers: hot/cold with the phone; browser 1 pairs too; browsers set up again from the words [2 chains] [a lost hand-in is recorded]
+2984899 states to depth 13, in 220 s
+COUNTEREXAMPLE: P2 no two chains apply different operations at one number (depth 8)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. browser 0's hand-in for chain 0 is lost on its way (or refused after the list changed): someone recorded it
+  4. device 1 is set up again from words 0
+  5. browser 1 plans and keeps #1: set slot 1 to device 1
+  6. browser 1's own admin key signs #1, and the browser keeps the answer
+  7. browser 1 joins a Safe on chain 1: the owner is created there with its 1 operations
+  8. chain 0 applies #1: set slot 1 to device 0
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+COUNTEREXAMPLE: no key in two slots (depth 10)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. browser 0's hand-in for chain 0 is lost on its way (or refused after the list changed): someone recorded it
+  4. device 1 is set up again from words 0
+  5. browser 1 plans and keeps #1: set slot 1 to device 1
+  6. browser 1's own admin key signs #1, and the browser keeps the answer
+  7. chain 0 applies #1: set slot 1 to device 0
+  8. browser 1 plans and keeps #2: set slot 2 to device 1
+  9. browser 1's own admin key signs #2, and the browser keeps the answer
+  10. browser 1 joins a Safe on chain 1: the owner is created there with its 2 operations
+COUNTEREXAMPLE: (invariant) every operation applied is relayer 0's at its number (depth 4)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. browser 0's hand-in for chain 0 is lost on its way (or refused after the list changed): someone recorded it
+  4. chain 0 applies #1: set slot 1 to device 0
+COUNTEREXAMPLE: answered_one: no browser handed on two operations under one number (depth 10)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. browser 0's hand-in for chain 0 is lost on its way (or refused after the list changed): someone recorded it
+  4. device 0 is set up again from words 0
+  5. browser 0 plans and keeps #1: set slot 1 to device 0
+  6. browser 1 plans and keeps #1: set slot 1 to device 1
+  7. device 2 is set up again from words 0
+  8. device 2 (words 0) signs #1: set slot 1 to device 1
+  9. browser 0 receives the answer to #1 and keeps it
+  10. browser 0 hands the relayer its 1 unsent operations for chain 0 (a screen's hand-in, "Send them now", or a join)
+witness: P0 browser 0's key is in a slot on every chain (depth 4)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. browser 0 keeps its device record: its key went in with #1
+  4. chain 0 applies #1: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 8)
+  1. device 2 makes new words 1
+  2. browser 0 asks words 1's device for the new key's half of #1
+  3. device 2 (words 1) signs #1: update admin to words 1 as the new key
+  4. browser 0 checks the half and keeps the update #1, unanswered
+  5. browser 0 signs #1 with its admin key, joins the halves and keeps the move
+  6. browser 0 joins a Safe on chain 1: the owner is created there with its 1 operations
+  7. browser 0 deletes its admin words
+  8. chain 0 applies #1: update admin to words 1
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 220 s)
+
+== --wire --chains=2 board-two-browsers 13 5000000
+== board-two-browsers: hot/cold with the board; browser 1 pairs too; devices set up again from the words [2 chains] [a lost hand-in is recorded]
+2755355 states to depth 13, in 204 s
+COUNTEREXAMPLE: P2 no two chains apply different operations at one number (depth 8)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. browser 0's hand-in for chain 0 is lost on its way (or refused after the list changed): someone recorded it
+  4. device 1 is set up again from words 0
+  5. browser 1 plans and keeps #1: set slot 1 to device 1
+  6. browser 1's own admin key signs #1, and the browser keeps the answer
+  7. browser 1 joins a Safe on chain 1: the owner is created there with its 1 operations
+  8. chain 0 applies #1: set slot 1 to device 0
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+COUNTEREXAMPLE: no key in two slots (depth 10)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. browser 0's hand-in for chain 0 is lost on its way (or refused after the list changed): someone recorded it
+  4. device 1 is set up again from words 0
+  5. browser 1 plans and keeps #1: set slot 1 to device 1
+  6. browser 1's own admin key signs #1, and the browser keeps the answer
+  7. chain 0 applies #1: set slot 1 to device 0
+  8. browser 1 plans and keeps #2: set slot 2 to device 1
+  9. browser 1's own admin key signs #2, and the browser keeps the answer
+  10. browser 1 joins a Safe on chain 1: the owner is created there with its 2 operations
+COUNTEREXAMPLE: (invariant) every operation applied is relayer 0's at its number (depth 4)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. browser 0's hand-in for chain 0 is lost on its way (or refused after the list changed): someone recorded it
+  4. chain 0 applies #1: set slot 1 to device 0
+COUNTEREXAMPLE: answered_one: no browser handed on two operations under one number (depth 10)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. browser 0's hand-in for chain 0 is lost on its way (or refused after the list changed): someone recorded it
+  4. device 0 is set up again from words 0
+  5. device 3 makes new words 1
+  6. browser 0 asks words 1's device for the new key's half of #1
+  7. device 3 (words 1) signs #1: update admin to words 1 as the new key
+  8. browser 0 checks the half and keeps the update #1, unanswered
+  9. browser 0 signs #1 with its admin key, joins the halves and keeps the move
+  10. browser 0 hands the relayer its 1 unsent operations for chain 0 (a screen's hand-in, "Send them now", or a join)
+witness: P0 browser 0's key is in a slot on every chain (depth 4)
+  1. browser 0 plans and keeps #1: set slot 1 to device 0
+  2. browser 0's own admin key signs #1, and the browser keeps the answer
+  3. browser 0 keeps its device record: its key went in with #1
+  4. chain 0 applies #1: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 8)
+  1. device 3 makes new words 1
+  2. browser 0 asks words 1's device for the new key's half of #1
+  3. device 3 (words 1) signs #1: update admin to words 1 as the new key
+  4. browser 0 checks the half and keeps the update #1, unanswered
+  5. browser 0 signs #1 with its admin key, joins the halves and keeps the move
+  6. browser 0 joins a Safe on chain 1: the owner is created there with its 1 operations
+  7. browser 0 deletes its admin words
+  8. chain 0 applies #1: update admin to words 1
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 205 s)
+
+== --wire --chains=2 after-move-phone-two-relayers 13 5000000
+== after-move-phone-two-relayers: after the move to the phone: browser 1 uses another relayer [2 chains] [a lost hand-in is recorded]
+81130 states to depth 13, in 10 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+COUNTEREXAMPLE: (invariant) every operation applied is relayer 0's at its number (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0's hand-in for chain 0 is lost on its way (or refused after the list changed): someone recorded it
+  5. chain 0 applies #2: set slot 1 to device 0
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 10 s)
+
+== --wire --chains=2 after-move-phone-eavesdrop 13 5000000
+== after-move-phone-eavesdrop: after the move to the phone: two browsers pair; someone films the phone [2 chains] [a lost hand-in is recorded]
+52357 states to depth 13, in 4 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+COUNTEREXAMPLE: (invariant) every operation applied is relayer 0's at its number (depth 3)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. chain 0 applies #2: set slot 1 to device 0
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 3)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 4 s)
+
+== --wire --chains=2 --setup-again after-move-phone 13 5000000
+== after-move-phone: after the move to the phone: browsers 0 and 1 each pair their key through the phone [2 chains] [setting up again] [a lost hand-in is recorded]
+1751605 states to depth 13, in 136 s
+COUNTEREXAMPLE: P2 no two chains apply different operations at one number (depth 9)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 1 is set up again from words 1
+  3. browser 1 plans and keeps #2: set slot 1 to device 1
+  4. browser 1's own admin key signs #2, and the browser keeps the answer
+  5. browser 1's hand-in for chain 0 is lost on its way (or refused after the list changed): someone recorded it
+  6. device 2 (words 1) signs #2: set slot 1 to device 0
+  7. browser 0 receives the answer to #2 and keeps it
+  8. browser 0 joins a Safe on chain 1: the owner is created there with its 2 operations
+  9. chain 0 applies #2: set slot 1 to device 1
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+COUNTEREXAMPLE: no key in two slots (depth 11)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 1 is set up again from words 1
+  3. browser 1 plans and keeps #2: set slot 1 to device 1
+  4. browser 1's own admin key signs #2, and the browser keeps the answer
+  5. device 2 (words 1) signs #2: set slot 1 to device 0
+  6. browser 0 receives the answer to #2 and keeps it
+  7. browser 0's hand-in for chain 0 is lost on its way (or refused after the list changed): someone recorded it
+  8. chain 0 applies #2: set slot 1 to device 0
+  9. browser 1 plans and keeps #3: set slot 2 to device 1
+  10. browser 1's own admin key signs #3, and the browser keeps the answer
+  11. browser 1 joins a Safe on chain 1: the owner is created there with its 3 operations
+COUNTEREXAMPLE: (invariant) every operation applied is relayer 0's at its number (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0's hand-in for chain 0 is lost on its way (or refused after the list changed): someone recorded it
+  5. chain 0 applies #2: set slot 1 to device 0
+COUNTEREXAMPLE: answered_one: no browser handed on two operations under one number (depth 9)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. browser 1 plans and keeps #2: set slot 1 to device 1
+  3. device 2 (words 1) signs #2: set slot 1 to device 0
+  4. browser 1 receives the answer to #2 and keeps it
+  5. browser 1's hand-in for chain 0 is lost on its way (or refused after the list changed): someone recorded it
+  6. device 1 is set up again from words 1
+  7. browser 1 plans and keeps #2: set slot 1 to device 1
+  8. browser 1's own admin key signs #2, and the browser keeps the answer
+  9. browser 1 keeps its device record: its key went in with #2
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 2 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 137 s)
+
+== --wire --chains=2 --setup-again after-move-board 13 5000000
+== after-move-board: after the move to the board: browsers 0 and 1 each pair their key through the board [2 chains] [setting up again] [a lost hand-in is recorded]
+1161543 states to depth 13, in 97 s
+COUNTEREXAMPLE: P2 no two chains apply different operations at one number (depth 9)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 1 is set up again from words 1
+  3. browser 1 plans and keeps #2: set slot 1 to device 1
+  4. browser 1's own admin key signs #2, and the browser keeps the answer
+  5. browser 1's hand-in for chain 0 is lost on its way (or refused after the list changed): someone recorded it
+  6. device 3 (words 1) signs #2: set slot 1 to device 0
+  7. browser 0 receives the answer to #2 and keeps it
+  8. browser 0 joins a Safe on chain 1: the owner is created there with its 2 operations
+  9. chain 0 applies #2: set slot 1 to device 1
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+COUNTEREXAMPLE: no key in two slots (depth 11)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 1 is set up again from words 1
+  3. browser 1 plans and keeps #2: set slot 1 to device 1
+  4. browser 1's own admin key signs #2, and the browser keeps the answer
+  5. device 3 (words 1) signs #2: set slot 1 to device 0
+  6. browser 0 receives the answer to #2 and keeps it
+  7. browser 0's hand-in for chain 0 is lost on its way (or refused after the list changed): someone recorded it
+  8. chain 0 applies #2: set slot 1 to device 0
+  9. browser 1 plans and keeps #3: set slot 2 to device 1
+  10. browser 1's own admin key signs #3, and the browser keeps the answer
+  11. browser 1 joins a Safe on chain 1: the owner is created there with its 3 operations
+COUNTEREXAMPLE: (invariant) every operation applied is relayer 0's at its number (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 3 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0's hand-in for chain 0 is lost on its way (or refused after the list changed): someone recorded it
+  5. chain 0 applies #2: set slot 1 to device 0
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 3 (words 1) signs #2: set slot 1 to device 0
+  3. browser 0 receives the answer to #2 and keeps it
+  4. browser 0 keeps its device record: its key went in with #2
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 98 s)
+
+== reset-phone 13 5000000
+== reset-phone: after the move to the phone, the phone's data is cleared and it is set up again from words 1; browsers 0 and 1 pair through it
+27 states to depth 6 (every reachable state), in 0 s
+holds: P2 no two chains apply different operations at one number
+holds: P3a no key the member didn't mean got in
+holds: P3b no member's device key taken out of a slot
+holds: no key in two slots
+holds: (invariant) every operation applied is relayer 0's at its number
+holds: answered_one: no browser handed on two operations under one number
+NOT REACHED: P0 browser 0's key is in a slot on every chain
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 0 s)
+
+== reset-board 13 5000000
+== reset-board: after the move to the board, the board is set up again from its words (words 1); browsers 0 and 1 pair through it
+27 states to depth 6 (every reachable state), in 0 s
+holds: P2 no two chains apply different operations at one number
+holds: P3a no key the member didn't mean got in
+holds: P3b no member's device key taken out of a slot
+holds: no key in two slots
+holds: (invariant) every operation applied is relayer 0's at its number
+holds: answered_one: no browser handed on two operations under one number
+NOT REACHED: P0 browser 0's key is in a slot on every chain
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 0 s)
+
+== reset-phone-compromised 13 5000000
+== reset-phone-compromised: reset-phone, and browser 1 may be compromised
+836830 states to depth 13, in 131 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+COUNTEREXAMPLE: no key in two slots (depth 7)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 1 is compromised
+  3. device 2 (words 1) signs #1: update admin to words 1 as the new key [request from a compromised browser]
+  4. device 2 (words 1) signs #2: set slot 1 to device 0
+  5. device 2 (words 1) signs #3: set slot 2 to device 0 [request from a compromised browser]
+  6. chain 0 applies #2: set slot 1 to device 0
+  7. chain 0 applies #3: set slot 2 to device 0
+COUNTEREXAMPLE: (invariant) every operation applied is relayer 0's at its number (depth 3)
+  1. device 1 is compromised
+  2. device 2 (words 1) signs #2: update admin to words 1 as the new key [request from a compromised browser]
+  3. chain 0 applies #2: update admin to words 1
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 1 is compromised
+  3. device 2 (words 1) signs #1: update admin to words 1 as the new key [request from a compromised browser]
+  4. device 2 (words 1) signs #2: set slot 1 to device 0
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 131 s)
+
+== reset-board-compromised 13 5000000
+== reset-board-compromised: reset-board, and browser 1 may be compromised
+324497 states to depth 13, in 50 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+COUNTEREXAMPLE: no key in two slots (depth 7)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 1 is compromised
+  3. device 3 (words 1) signs #1: update admin to words 1 as the new key [request from a compromised browser]
+  4. device 3 (words 1) signs #2: set slot 1 to device 0
+  5. device 3 (words 1) signs #3: set slot 2 to device 0 [request from a compromised browser]
+  6. chain 0 applies #2: set slot 1 to device 0
+  7. chain 0 applies #3: set slot 2 to device 0
+COUNTEREXAMPLE: (invariant) every operation applied is relayer 0's at its number (depth 3)
+  1. device 1 is compromised
+  2. device 3 (words 1) signs #2: update admin to words 1 as the new key [request from a compromised browser]
+  3. chain 0 applies #2: update admin to words 1
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 1 is compromised
+  3. device 3 (words 1) signs #1: update admin to words 1 as the new key [request from a compromised browser]
+  4. device 3 (words 1) signs #2: set slot 1 to device 0
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 51 s)
+
+== --relearn reset-phone 13 5000000
+== reset-phone: after the move to the phone, the phone's data is cleared and it is set up again from words 1; browsers 0 and 1 pair through it [relearn]
+3593 states to depth 13, in 0 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 7)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. the member asks device 2 to relearn its owner: sign #1 again as the new key
+  3. device 2 (words 1) signs #1: update admin to words 1 as the new key
+  4. device 2 (words 1) signs #2: set slot 1 to device 0
+  5. browser 0 receives the answer to #2 and keeps it
+  6. browser 0 keeps its device record: its key went in with #2
+  7. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 0 s)
+
+== --relearn reset-board 13 5000000
+== reset-board: after the move to the board, the board is set up again from its words (words 1); browsers 0 and 1 pair through it [relearn]
+1631 states to depth 13, in 0 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+holds: (invariant) every operation applied is relayer 0's at its number up to the bound
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 7)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. the member asks device 3 to relearn its owner: sign #1 again as the new key
+  3. device 3 (words 1) signs #1: update admin to words 1 as the new key
+  4. device 3 (words 1) signs #2: set slot 1 to device 0
+  5. browser 0 receives the answer to #2 and keeps it
+  6. browser 0 keeps its device record: its key went in with #2
+  7. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 0 s)
+
+== --relearn reset-phone-compromised 13 5000000
+== reset-phone-compromised: reset-phone, and browser 1 may be compromised [relearn]
+1532783 states to depth 13, in 211 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+COUNTEREXAMPLE: no key in two slots (depth 7)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 1 is compromised
+  3. device 2 (words 1) signs #1: update admin to words 1 as the new key [request from a compromised browser]
+  4. device 2 (words 1) signs #2: set slot 1 to device 0
+  5. device 2 (words 1) signs #3: set slot 2 to device 0 [request from a compromised browser]
+  6. chain 0 applies #2: set slot 1 to device 0
+  7. chain 0 applies #3: set slot 2 to device 0
+COUNTEREXAMPLE: (invariant) every operation applied is relayer 0's at its number (depth 3)
+  1. device 1 is compromised
+  2. device 2 (words 1) signs #2: update admin to words 1 as the new key [request from a compromised browser]
+  3. chain 0 applies #2: update admin to words 1
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 1 is compromised
+  3. device 2 (words 1) signs #1: update admin to words 1 as the new key [request from a compromised browser]
+  4. device 2 (words 1) signs #2: set slot 1 to device 0
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 211 s)
+
+== --relearn reset-board-compromised 13 5000000
+== reset-board-compromised: reset-board, and browser 1 may be compromised [relearn]
+630483 states to depth 13, in 93 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+COUNTEREXAMPLE: no key in two slots (depth 7)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 1 is compromised
+  3. device 3 (words 1) signs #1: update admin to words 1 as the new key [request from a compromised browser]
+  4. device 3 (words 1) signs #2: set slot 1 to device 0
+  5. device 3 (words 1) signs #3: set slot 2 to device 0 [request from a compromised browser]
+  6. chain 0 applies #2: set slot 1 to device 0
+  7. chain 0 applies #3: set slot 2 to device 0
+COUNTEREXAMPLE: (invariant) every operation applied is relayer 0's at its number (depth 3)
+  1. device 1 is compromised
+  2. device 3 (words 1) signs #2: update admin to words 1 as the new key [request from a compromised browser]
+  3. chain 0 applies #2: update admin to words 1
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 5)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. device 1 is compromised
+  3. device 3 (words 1) signs #1: update admin to words 1 as the new key [request from a compromised browser]
+  4. device 3 (words 1) signs #2: set slot 1 to device 0
+  5. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 94 s)
+
+== --relearn --wire --chains=2 reset-board 13 5000000
+== reset-board: after the move to the board, the board is set up again from its words (words 1); browsers 0 and 1 pair through it [2 chains] [a lost hand-in is recorded] [relearn]
+4141 states to depth 13, in 0 s
+holds: P2 no two chains apply different operations at one number up to the bound
+holds: P3a no key the member didn't mean got in up to the bound
+holds: P3b no member's device key taken out of a slot up to the bound
+holds: no key in two slots up to the bound
+COUNTEREXAMPLE: (invariant) every operation applied is relayer 0's at its number (depth 7)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. the member asks device 3 to relearn its owner: sign #1 again as the new key
+  3. device 3 (words 1) signs #1: update admin to words 1 as the new key
+  4. device 3 (words 1) signs #2: set slot 1 to device 0
+  5. browser 0 receives the answer to #2 and keeps it
+  6. browser 0's hand-in for chain 0 is lost on its way (or refused after the list changed): someone recorded it
+  7. chain 0 applies #2: set slot 1 to device 0
+holds: answered_one: no browser handed on two operations under one number up to the bound
+witness: P0 browser 0's key is in a slot on every chain (depth 7)
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. the member asks device 3 to relearn its owner: sign #1 again as the new key
+  3. device 3 (words 1) signs #1: update admin to words 1 as the new key
+  4. device 3 (words 1) signs #2: set slot 1 to device 0
+  5. browser 0 receives the answer to #2 and keeps it
+  6. browser 0 keeps its device record: its key went in with #2
+  7. chain 0 applies #2: set slot 1 to device 0
+witness: P0 the admin key moved off browser 0 (depth 0)
+witness: P0 the member can go on: the admin key on a device, no signer stuck past the counter (depth 0)
+(exit 0, 0 s)
+
+== settle move-phone 5000000
+== settle move-phone: browser 0 moves the admin key to the phone, nothing goes wrong
+1194 states (every reachable state), in 0 s
+holds: P4/P6 from every reachable state, honest steps alone settle everything
+(exit 0, 0 s)
+
+== settle move-board 5000000
+== settle move-board: browser 0 moves the admin key to the board, nothing goes wrong
+19380 states (every reachable state), in 1 s
+holds: P4/P6 from every reachable state, honest steps alone settle everything
+(exit 0, 2 s)
+
+== settle --goal=paired after-move-phone 5000000
+== settle after-move-phone: after the move to the phone: browsers 0 and 1 each pair their key through the phone [goal: paired]
+4695 states (every reachable state), in 0 s
+holds: P4/P6 from every reachable state, honest steps alone settle everything
+(exit 0, 0 s)
+
+== settle --goal=paired after-move-board 5000000
+== settle after-move-board: after the move to the board: browsers 0 and 1 each pair their key through the board [goal: paired]
+3726 states (every reachable state), in 0 s
+COUNTEREXAMPLE: P4/P6 273 reachable states can't be settled by honest steps; one of them:
+  1. the member erases device 3
+  there: under way on devices []; answered operations past a chain's counter on devices []; chains differ: false; a relayer's list not applied everywhere: false
+(exit 0, 0 s)
+
+== settle after-move-board-crash 5000000
+== settle after-move-board-crash: after the move to the board: browser 0 pairs, with crashes and the relayer's list unread
+102 states (every reachable state), in 0 s
+holds: P4/P6 from every reachable state, honest steps alone settle everything
+(exit 0, 0 s)
+
+== settle --no-erase --without=1 --goal=paired after-move-phone 5000000
+== settle after-move-phone: after the move to the phone: browsers 0 and 1 each pair their key through the phone [without devices [1]] [goal: paired] [no erasing]
+4695 states (every reachable state), in 0 s
+holds: P4/P6 from every reachable state, honest steps alone settle everything
+(exit 0, 0 s)
+
+== settle --no-erase --without=1 --goal=paired after-move-board 5000000
+== settle after-move-board: after the move to the board: browsers 0 and 1 each pair their key through the board [without devices [1]] [goal: paired] [no erasing]
+1863 states (every reachable state), in 0 s
+COUNTEREXAMPLE: P4/P6 36 reachable states can't be settled by honest steps; one of them:
+  1. browser 1 plans and keeps #2: set slot 1 to device 1
+  2. device 3 (words 1) signs #2: set slot 1 to device 1
+  there: under way on devices [1]; answered operations past a chain's counter on devices []; chains differ: false; a relayer's list not applied everywhere: false
+(exit 0, 0 s)
+
+== settle --no-erase --goal=paired reset-phone 5000000
+== settle reset-phone: after the move to the phone, the phone's data is cleared and it is set up again from words 1; browsers 0 and 1 pair through it [goal: paired] [no erasing]
+27 states (every reachable state), in 0 s
+COUNTEREXAMPLE: P4/P6 27 reachable states can't be settled by honest steps; one of them:
+  there: under way on devices []; answered operations past a chain's counter on devices []; chains differ: false; a relayer's list not applied everywhere: false
+(exit 0, 0 s)
+
+== settle --no-erase --goal=paired reset-board 5000000
+== settle reset-board: after the move to the board, the board is set up again from its words (words 1); browsers 0 and 1 pair through it [goal: paired] [no erasing]
+27 states (every reachable state), in 0 s
+COUNTEREXAMPLE: P4/P6 27 reachable states can't be settled by honest steps; one of them:
+  there: under way on devices []; answered operations past a chain's counter on devices []; chains differ: false; a relayer's list not applied everywhere: false
+(exit 0, 0 s)
+
+== settle --relearn --no-erase --goal=paired reset-phone 5000000
+== settle reset-phone: after the move to the phone, the phone's data is cleared and it is set up again from words 1; browsers 0 and 1 pair through it [goal: paired] [no erasing] [relearn]
+4749 states (every reachable state), in 0 s
+holds: P4/P6 from every reachable state, honest steps alone settle everything
+(exit 0, 0 s)
+
+== settle --relearn --no-erase --goal=paired reset-board 5000000
+== settle reset-board: after the move to the board, the board is set up again from its words (words 1); browsers 0 and 1 pair through it [goal: paired] [no erasing] [relearn]
+1917 states (every reachable state), in 0 s
+holds: P4/P6 from every reachable state, honest steps alone settle everything
+(exit 0, 0 s)
+
+== settle --goal=paired --setup-again after-move-board 5000000
+== settle after-move-board: after the move to the board: browsers 0 and 1 each pair their key through the board [setting up again] [goal: paired]
+1020208 states (every reachable state), in 142 s
+COUNTEREXAMPLE: P4/P6 28200 reachable states can't be settled by honest steps (0 not even by setting up again); one of them:
+  1. the member erases device 3
+  there: under way on devices []; answered operations past a chain's counter on devices []; chains differ: false; a relayer's list not applied everywhere: false
+(exit 0, 142 s)
+
+== settle --relearn --goal=paired --setup-again after-move-board 5000000
+== settle after-move-board: after the move to the board: browsers 0 and 1 each pair their key through the board [setting up again] [goal: paired] [relearn]
+2203804 states (every reachable state), in 340 s
+COUNTEREXAMPLE: P4/P6 38080 reachable states can't be settled by honest steps (0 not even by setting up again); one of them:
+  1. the member erases device 3
+  there: under way on devices []; answered operations past a chain's counter on devices []; chains differ: false; a relayer's list not applied everywhere: false
+(exit 0, 340 s)
+
+== settle --relearn --goal=paired --setup-again=2 after-move-phone 5000000
+== settle after-move-phone: after the move to the phone: browsers 0 and 1 each pair their key through the phone [setting up again] [goal: paired] [only devices [2] set up again] [relearn]
+282582 states (every reachable state), in 35 s
+COUNTEREXAMPLE: P4/P6 31518 reachable states can't be settled by honest steps (26460 not even by setting up again); one of them:
+  1. browser 0 plans and keeps #2: set slot 1 to device 0
+  2. browser 1 plans and keeps #2: set slot 1 to device 1
+  3. device 2 (words 1) signs #2: set slot 1 to device 0
+  4. browser 1 receives the answer to #2 and keeps it
+  5. browser 1 plans and keeps #3: set slot 2 to device 1
+  6. device 2 is set up again from words 1
+  7. the member asks device 2 to relearn its owner: sign #1 again as the new key
+  8. device 2 (words 1) signs #1: update admin to words 1 as the new key
+  9. device 2 (words 1) signs #2: set slot 1 to device 1
+  10. browser 0 receives the answer to #2 and keeps it
+  11. browser 0 plans and keeps #3: set slot 2 to device 0
+  12. device 2 (words 1) signs #3: set slot 2 to device 1
+  13. browser 0 receives the answer to #3 and keeps it
+  14. browser 0 hands the relayer its 2 unsent operations for chain 0 (a screen's hand-in, "Send them now", or a join)
+  there: under way on devices [0, 1]; answered operations past a chain's counter on devices [0, 1]; chains differ: false; a relayer's list not applied everywhere: true
+(exit 0, 36 s)
+
+== settle --goal=admin-free new-words-phone-board 5000000
+== settle new-words-phone-board: the admin key on the phone moves to new words on the board; the member may erase the board and didn't keep its first new words [goal: admin-free]
+906 states (every reachable state), in 0 s
+COUNTEREXAMPLE: P4/P6 593 reachable states can't be settled by honest steps; one of them:
+  1. device 3 makes new words 2
+  2. browser 0 asks words 2's device for the new key's half of #2
+  3. device 3 (words 2) signs #2: update admin to words 2 as the new key
+  4. browser 0 checks the half and keeps the update #2, unanswered
+  5. device 2 (words 1) signs #2: update admin to words 2
+  6. the member erases device 3
+  there: under way on devices []; answered operations past a chain's counter on devices []; chains differ: false; a relayer's list not applied everywhere: false
+(exit 0, 0 s)
+
+== settle --goal=admin-free new-words-board-phone 5000000
+== settle new-words-board-phone: the admin key on the board moves to new words on the phone; the member may clear the phone and didn't keep its first new words [goal: admin-free]
+906 states (every reachable state), in 0 s
+COUNTEREXAMPLE: P4/P6 593 reachable states can't be settled by honest steps; one of them:
+  1. device 2 makes new words 2
+  2. browser 0 asks words 2's device for the new key's half of #2
+  3. device 2 (words 2) signs #2: update admin to words 2 as the new key
+  4. browser 0 checks the half and keeps the update #2, unanswered
+  5. device 3 (words 1) signs #2: update admin to words 2
+  6. the member erases device 2
+  there: under way on devices []; answered operations past a chain's counter on devices []; chains differ: false; a relayer's list not applied everywhere: false
+(exit 0, 0 s)
+
+== settle --goal=admin-free --setup-again=3 new-words-phone-board-kept 5000000
+== settle new-words-phone-board-kept: as new-words-phone-board, but the member kept the new words [setting up again] [goal: admin-free] [only devices [3] set up again]
+38609 states (every reachable state), in 3 s
+COUNTEREXAMPLE: P4/P6 16360 reachable states can't be settled by honest steps (0 not even by setting up again); one of them:
+  1. device 3 makes new words 2
+  2. browser 0 asks words 2's device for the new key's half of #2
+  3. device 3 (words 2) signs #2: update admin to words 2 as the new key
+  4. browser 0 checks the half and keeps the update #2, unanswered
+  5. device 2 (words 1) signs #2: update admin to words 2
+  6. device 3 is set up again from words 0
+  there: under way on devices []; answered operations past a chain's counter on devices []; chains differ: false; a relayer's list not applied everywhere: false
+(exit 0, 3 s)
+
+== settle --goal=admin-free halfway-phone-board 5000000
+== settle halfway-phone-board: new-words-phone-board as the extension goes: the phone signed its half, the join didn't happen, the board was erased [goal: admin-free]
+4790 states (every reachable state), in 0 s
+COUNTEREXAMPLE: P4/P6 4790 reachable states can't be settled by honest steps; one of them:
+  there: under way on devices []; answered operations past a chain's counter on devices []; chains differ: false; a relayer's list not applied everywhere: false
+(exit 0, 0 s)
+
+== settle --goal=admin-free halfway-board-phone 5000000
+== settle halfway-board-phone: new-words-board-phone as the extension goes: the board signed its half, the join didn't happen, the phone was cleared [goal: admin-free]
+4790 states (every reachable state), in 0 s
+COUNTEREXAMPLE: P4/P6 4790 reachable states can't be settled by honest steps; one of them:
+  there: under way on devices []; answered operations past a chain's counter on devices []; chains differ: false; a relayer's list not applied everywhere: false
+(exit 0, 1 s)
+
+== settle --goal=admin-free --setup-again=2 halfway-phone-board 5000000
+== settle halfway-phone-board: new-words-phone-board as the extension goes: the phone signed its half, the join didn't happen, the board was erased [setting up again] [goal: admin-free] [only devices [2] set up again]
+393484 states (every reachable state), in 47 s
+COUNTEREXAMPLE: P4/P6 392956 reachable states can't be settled by honest steps (390402 not even by setting up again); one of them:
+  1. browser 0 receives the answer to #2 and keeps it
+  there: under way on devices []; answered operations past a chain's counter on devices [0]; chains differ: false; a relayer's list not applied everywhere: false
+(exit 0, 47 s)
+
+== settle --goal=admin-free --setup-again=3 halfway-board-phone 5000000
+== settle halfway-board-phone: new-words-board-phone as the extension goes: the board signed its half, the join didn't happen, the phone was cleared [setting up again] [goal: admin-free] [only devices [3] set up again]
+393484 states (every reachable state), in 44 s
+COUNTEREXAMPLE: P4/P6 392956 reachable states can't be settled by honest steps (390402 not even by setting up again); one of them:
+  1. browser 0 receives the answer to #2 and keeps it
+  there: under way on devices []; answered operations past a chain's counter on devices [0]; chains differ: false; a relayer's list not applied everywhere: false
+(exit 0, 45 s)
+
+== settle --goal=admin-free gave-up-phone-board 5000000
+== settle gave-up-phone-board: halfway-phone-board, then the browser gives the move up [goal: admin-free]
+144 states (every reachable state), in 0 s
+COUNTEREXAMPLE: P4/P6 144 reachable states can't be settled by honest steps; one of them:
+  there: under way on devices []; answered operations past a chain's counter on devices []; chains differ: false; a relayer's list not applied everywhere: false
+(exit 0, 0 s)
+
+== settle --goal=admin-free gave-up-board-phone 5000000
+== settle gave-up-board-phone: halfway-board-phone, then the browser gives the move up [goal: admin-free]
+144 states (every reachable state), in 0 s
+COUNTEREXAMPLE: P4/P6 144 reachable states can't be settled by honest steps; one of them:
+  there: under way on devices []; answered operations past a chain's counter on devices []; chains differ: false; a relayer's list not applied everywhere: false
+(exit 0, 0 s)
+
+== settle --goal=admin-free --setup-again=2 gave-up-phone-board 5000000
+== settle gave-up-phone-board: halfway-phone-board, then the browser gives the move up [setting up again] [goal: admin-free] [only devices [2] set up again]
+1056 states (every reachable state), in 0 s
+COUNTEREXAMPLE: P4/P6 872 reachable states can't be settled by honest steps (0 not even by setting up again); one of them:
+  there: under way on devices []; answered operations past a chain's counter on devices []; chains differ: false; a relayer's list not applied everywhere: false
+(exit 0, 0 s)
+
+== settle --goal=admin-free --setup-again=3 gave-up-board-phone 5000000
+== settle gave-up-board-phone: halfway-board-phone, then the browser gives the move up [setting up again] [goal: admin-free] [only devices [3] set up again]
+1056 states (every reachable state), in 0 s
+COUNTEREXAMPLE: P4/P6 872 reachable states can't be settled by honest steps (0 not even by setting up again); one of them:
+  there: under way on devices []; answered operations past a chain's counter on devices []; chains differ: false; a relayer's list not applied everywhere: false
+(exit 0, 0 s)
+
+== ot-plain 12 10000000
+== ot-plain: one browser, nothing goes wrong
+5467039 states to depth 12, in 45 s
+holds: P1 one hash per one-time key, over every signature that left up to the bound
+(exit 0, 45 s)
+
+== ot-copy 12 10000000
+== ot-copy: the profile copied to a second browser; requests may be refused
+10954560 states to depth 9, in 68 s
+COUNTEREXAMPLE: P1 one hash per one-time key, over every signature that left (depth 5)
+  1. browser 0's profile is copied to a new browser
+  2. browser 0 signs transaction 1 (nonce 0) with one-time key 0
+  3. browser 0's request with key 0's signature of 1: the relayer refuses it, Safe's service is away
+  4. browser 1 signs transaction 2 (nonce 0) with one-time key 0
+  5. browser 1's request with key 0's signature of 2: the relayer keeps it
+(exit 0, 69 s)
+
+== ot-rollback 12 10000000
+== ot-rollback: the profile restored from a backup; requests kept by the relayer or Safe's service
+21425802 states to depth 12, in 171 s
+holds: P1 one hash per one-time key, over every signature that left up to the bound
+(exit 0, 172 s)
+
+== ot-rollback-lost 12 10000000
+== ot-rollback-lost: as ot-rollback, and a request may be lost on its way after it left
+10855798 states to depth 10, in 75 s
+COUNTEREXAMPLE: P1 one hash per one-time key, over every signature that left (depth 6)
+  1. browser 0's profile is backed up
+  2. browser 0 signs transaction 1 (nonce 0) with one-time key 0
+  3. browser 0's request with key 0's signature of 1: lost on its way
+  4. browser 0's profile is restored from the backup
+  5. browser 0 signs transaction 2 (nonce 0) with one-time key 0
+  6. browser 0's request with key 0's signature of 2: the relayer keeps it
+(exit 0, 76 s)
+
+== ot-rollback-refused 12 10000000
+== ot-rollback-refused: as ot-rollback, and a request may be refused by the relayer with Safe's service away
+10855798 states to depth 10, in 80 s
+COUNTEREXAMPLE: P1 one hash per one-time key, over every signature that left (depth 6)
+  1. browser 0's profile is backed up
+  2. browser 0 signs transaction 1 (nonce 0) with one-time key 0
+  3. browser 0's request with key 0's signature of 1: the relayer refuses it, Safe's service is away
+  4. browser 0's profile is restored from the backup
+  5. browser 0 signs transaction 2 (nonce 0) with one-time key 0
+  6. browser 0's request with key 0's signature of 2: the relayer keeps it
+(exit 0, 80 s)
+
+== ot-rollback-refused-nowire 12 10000000
+== ot-rollback-refused-nowire: as ot-rollback-refused, but nobody reads the requests on their way
+21546914 states to depth 12, in 192 s
+holds: P1 one hash per one-time key, over every signature that left up to the bound
+(exit 0, 193 s)
+
+== ot-rollback-relayer-only 12 10000000
+== ot-rollback-relayer-only: as ot-rollback-refused, with Safe's service away throughout
+16909944 states to depth 12, in 156 s
+COUNTEREXAMPLE: P1 one hash per one-time key, over every signature that left (depth 6)
+  1. browser 0's profile is backed up
+  2. browser 0 signs transaction 1 (nonce 0) with one-time key 0
+  3. browser 0's request with key 0's signature of 1: the relayer refuses it, Safe's service is away
+  4. browser 0's profile is restored from the backup
+  5. browser 0 signs transaction 2 (nonce 0) with one-time key 0
+  6. browser 0's request with key 0's signature of 2: the relayer keeps it
+(exit 0, 157 s)
+
+== ot-rollback-no-check 12 10000000
+== ot-rollback-no-check: as ot-rollback, without the stale-log check
+22952244 states to depth 12, in 161 s
+COUNTEREXAMPLE: P1 one hash per one-time key, over every signature that left (depth 6)
+  1. browser 0's profile is backed up
+  2. browser 0 signs transaction 1 (nonce 0) with one-time key 0
+  3. browser 0's request with key 0's signature of 1: the relayer keeps it
+  4. browser 0's profile is restored from the backup
+  5. browser 0 signs transaction 2 (nonce 0) with one-time key 0
+  6. browser 0's request with key 0's signature of 2: the relayer keeps it
+(exit 0, 161 s)
