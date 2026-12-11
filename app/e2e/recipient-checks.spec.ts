@@ -4,12 +4,16 @@
 //   - a first transfer to an account: a notice, which adds it to the address book; sent as usual
 //   - a look-alike of it: a warning naming the address book's entry, and "hold to send anyway" in
 //     place of the button; a short press sends nothing, a hold sends
-//   - a contract: a warning; a token to its own contract: refused before the review
+//   - a contract, judged by whether it handles what is sent: ETH it takes, no warning; ETH it
+//     doesn't take, refused before the review; tokens to another Safe, no warning; tokens to a
+//     contract that isn't recognised as a wallet (Safe's singleton), a warning
+//   - a token to its own contract: refused before the review
 //   - the address book in Settings and as the recipient field's suggestions
 // and the warning lists (lib/warning-lists.ts, screens/warning-lists.tsx), with a test list where an
 // update would keep it (no list is bundled):
 //   - a listed recipient: the warning names the list and its date, and links to report a false
-//     listing; hold to send; allowed here, then warned about again from Settings
+//     listing to the list and in an issue to Winterlock; hold to send; allowed here, then warned
+//     about again from Settings
 //   - a listed site asking to connect: the warning first, held through to the request, or rejected;
 //     a site under a gateway the list names whole isn't warned about
 // Spends nothing: nothing is sent to Sepolia itself.
@@ -18,15 +22,19 @@
 // relayer's build.
 
 import { type Page, expect, test } from '@playwright/test'
-import { type Address, getAddress, keccak256, parseEther, toHex } from 'viem'
+import { type Address, type Hex, encodeFunctionData, getAddress, keccak256, parseAbi, parseEther, toHex } from 'viem'
 import { SAFE_141 } from '../src/lib/solo'
 import { newWords, pairHere, tid, useRelayer } from './admin'
 import { FakeService } from './fake-service'
 import { BOB, LocalChain, useLocalRpc } from './local'
 import { TestRelayer, haveRelayerBuild } from './relayer'
+import { TEST_TOKEN_CODE } from './test-token'
 
 const FORK = process.env.E2E_FORK_URL
 const USDC = getAddress('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238')
+// anvil's first account, unlocked on the fork
+const FUNDER = getAddress('0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266')
+const ERC20 = parseAbi(['function transfer(address to, uint256 amount) returns (bool)'])
 // HOLD_MS (src/ui.tsx), 1.5 seconds, and a margin
 const HOLD = 2_000
 
@@ -94,6 +102,13 @@ test.describe('recipient checks before a transfer', () => {
     relayer.stop()
     chain.stop()
   })
+
+  /** A transaction from anvil's unlocked account, waited for. */
+  async function fund(tx: { to?: Address; data: Hex }) {
+    const c = chain.client()
+    const hash = (await c.request({ method: 'eth_sendTransaction', params: [{ from: FUNDER, ...tx }] } as never)) as Hex
+    return c.waitForTransactionReceipt({ hash })
+  }
 
   /** Setup with new words, this browser paired; the member's own Safe, created at once and funded. */
   async function ownSafe(p: Page, baseURL: string): Promise<Address> {
@@ -187,9 +202,35 @@ test.describe('recipient checks before a transfer', () => {
     await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
     expect(await chain.client().getBalance({ address: fake })).toBe(parseEther('0.001'))
 
-    // a contract (Safe's singleton takes ETH): a warning, nothing to hold
+    // ETH to a contract that takes it (Safe's singleton): no warning
     await review(page, safe, SAFE_141.singletonL2, '0.001')
-    await expect(tid(page, 'recipient-contract')).toContainText('The recipient is a contract', { timeout: 60_000 })
+    await expect(tid(page, 'relayer-cost')).toBeVisible({ timeout: 60_000 })
+    await expect(tid(page, 'recipient-checks')).toBeVisible()
+    await expect(tid(page, 'recipient-contract')).toHaveCount(0)
+    await expect(tid(page, 'sign-send')).toBeVisible()
+
+    // ETH to a contract that doesn't take it (a test token without a payable function): refused
+    // before the review, with the Safe's call's answer
+    const token = getAddress((await fund({ data: TEST_TOKEN_CODE })).contractAddress!)
+    await review(page, safe, token, '0.001')
+    await expect(tid(page, 'error')).toContainText('The recipient is a contract that doesn’t take this ETH: sent now, the transfer would fail (', { timeout: 60_000 })
+    await expect(tid(page, 'error')).toContainText('Check the address you meant to send to.')
+    await expect(tid(page, 'review-summary')).toHaveCount(0)
+
+    // tokens to another Safe: no warning; to Safe's singleton, a contract that answers neither as a
+    // Safe nor as an ERC-4337 account: the warning, nothing to hold
+    await fund({ to: token, data: encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: [safe, 10_000_000n] }) })
+    const other = await chain.createSafe([BOB], 1n)
+    await review(page, safe, other, '1', token)
+    await expect(tid(page, 'relayer-cost')).toBeVisible({ timeout: 60_000 })
+    await expect(tid(page, 'recipient-checks')).toBeVisible()
+    await expect(tid(page, 'recipient-contract')).toHaveCount(0)
+    await expect(tid(page, 'sign-send')).toBeVisible()
+    await review(page, safe, SAFE_141.singletonL2, '1', token)
+    await expect(tid(page, 'recipient-contract')).toHaveText(
+      'The recipient is a contract that Winterlock couldn’t recognise as a wallet (a Safe, an ERC-4337 account or an account with an EIP-7702 delegation). A contract can’t refuse tokens: if it has no code to send them on, they stay there for good.',
+      { timeout: 60_000 },
+    )
     await expect(tid(page, 'sign-send')).toBeVisible()
 
     // a token to its own contract: refused before the review
@@ -231,8 +272,9 @@ test.describe('recipient checks before a transfer', () => {
     await review(page, safe, listed, '0.001')
     await expect(tid(page, 'listed')).toHaveAttribute('data-value', listed, { timeout: 60_000 })
     await expect(tid(page, 'listed')).toContainText(`The address ${listed} is on the Test list warning list (this copy of the list is from 2026-12-01). Winterlock hasn’t checked this listing itself.`)
-    await expect(tid(page, 'listed-report').getByRole('link', { name: 'to Test list' })).toHaveAttribute('href', 'https://lists.example/dispute')
-    await expect(tid(page, 'listed-report').getByRole('link', { name: 'to Winterlock’s security contact' })).toHaveAttribute('href', 'https://github.com/winterlock-eth/winterlock/security/advisories/new')
+    await expect(tid(page, 'listed-report').getByRole('link', { name: 'Test list' })).toHaveAttribute('href', 'https://lists.example/dispute')
+    await expect(tid(page, 'listed-report').getByRole('link', { name: 'open an issue for Winterlock' })).toHaveAttribute('href', 'https://github.com/winterlock-eth/winterlock/issues/new?template=false-listing.yml')
+    await expect(tid(page, 'listed-report')).toHaveText('Listed by mistake? Only the list’s publisher can take it off: report it to Test list. Winterlock can leave the entry out of the copy it carries: open an issue for Winterlock.')
     await expect(tid(page, 'sign-send')).toHaveCount(0)
     await expect(tid(page, 'hold-send')).toHaveText('Hold to sign and send anyway')
     // allowed here: no warning, the usual button
