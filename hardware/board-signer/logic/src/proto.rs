@@ -475,7 +475,7 @@ mod tests {
         assert_eq!(parse_request(ty::RECOVER, &[0]), Err(MEMBER_ROLE));
         assert!(parse_request(ty::RECOVER, &[1, 0]).is_err());
         // an admin request: its CBOR behind a length
-        let req = admin::Request { owner: [3; 20], number: 4, ask: admin::Ask::Op(admin::Op::Set { slot: 1, key: admin::KeyRef::f([5; 32]) }) };
+        let req = admin::Request { owner: [3; 20], number: 4, ask: admin::Ask::Op(admin::Op::Set { slot: 1, was: admin::KeyRef::NONE, key: admin::KeyRef::f([5; 32]) }) };
         let c = req.to_cbor();
         let mut w = Writer::new();
         w.u16(c.len() as u16).bytes(&c);

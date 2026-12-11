@@ -43,7 +43,7 @@ fn frames_match_the_python_client() {
             ("adminSign", Request::AdminSign(q)) => {
                 let key = KeyRef { verifier: b(&args["verifier"]).try_into().unwrap(), key: b(&args["key"]).try_into().unwrap() };
                 let slot = args["slot"].as_u64().unwrap() as u8;
-                assert_eq!((q.owner.to_vec(), q.number, q.ask), (b(&args["owner"]), args["number"].as_u64().unwrap(), Ask::Op(Op::Set { slot, key })));
+                assert_eq!((q.owner.to_vec(), q.number, q.ask), (b(&args["owner"]), args["number"].as_u64().unwrap(), Ask::Op(Op::Set { slot, was: KeyRef::NONE, key })));
                 assert_eq!(q.to_cbor(), b(&args["cbor"]), "the core writes the same CBOR");
             }
             ("adminNewKey", Request::AdminSign(q)) => {

@@ -141,7 +141,10 @@ fn the_proofs_vectors() {
     for c in &admins {
         let key = KeyRef { verifier: address(&c["verifier"]), key: arr(&c["key"]) };
         let op = match str_(&c["op"]) {
-            "set" => Op::Set { slot: uint(&c["slot"]) as u8, key },
+            "set" => {
+                let was = KeyRef { verifier: address(&c["was_verifier"]), key: arr(&c["was_key"]) };
+                Op::Set { slot: uint(&c["slot"]) as u8, was, key }
+            }
             "update" => Op::Update { key, reset: c["reset"].as_bool().expect("a boolean") },
             o => panic!("op {o}"),
         };

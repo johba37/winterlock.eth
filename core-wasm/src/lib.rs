@@ -536,11 +536,12 @@ pub fn admin_create_owner_data(verifier: &[u8], key: &[u8]) -> Result<Vec<u8>, J
     Ok(admin_owner::create_owner_data(&key_ref(verifier, key)?))
 }
 
-/// setSlot calldata: the admin key's signature (from the phone) that `slot` holds (verifier, key),
-/// both zero to empty it.
+/// setSlot calldata: the admin key's signature (from the phone) that `slot`, if it holds
+/// (was_verifier, was_key) (both zero: if it is empty), then holds (verifier, key), both zero to
+/// empty it.
 #[wasm_bindgen]
-pub fn admin_set_slot_call(slot: u8, verifier: &[u8], key: &[u8], signature: &[u8]) -> Result<Vec<u8>, JsError> {
-    admin_owner::set_slot_call(slot, &key_ref(verifier, key)?, signature).map_err(js)
+pub fn admin_set_slot_call(slot: u8, was_verifier: &[u8], was_key: &[u8], verifier: &[u8], key: &[u8], signature: &[u8]) -> Result<Vec<u8>, JsError> {
+    admin_owner::set_slot_call(slot, &key_ref(was_verifier, was_key)?, &key_ref(verifier, key)?, signature).map_err(js)
 }
 
 /// update calldata: the admin key becomes (verifier, key); `new_signature` is empty when the key stays.

@@ -37,7 +37,7 @@ fn admin_board(l: Rc<RefCell<Ledger>>) -> (TestBoard, Vec<String>, leansphincs_f
 }
 
 fn set(owner: [u8; 20], number: u64, slot: u8, key: [u8; 32]) -> admin::Request {
-    admin::Request { owner, number, ask: Ask::Op(Op::Set { slot, key: KeyRef::f(key) }) }
+    admin::Request { owner, number, ask: Ask::Op(Op::Set { slot, was: KeyRef::NONE, key: KeyRef::f(key) }) }
 }
 
 /// Asks for `req` and confirms it on the board: the response, or the error's (code, text).
@@ -216,13 +216,13 @@ fn the_pages_of_each_operation() {
         b.button(Right);
         titles
     };
-    let empty = admin::Request { owner, number: 1, ask: Ask::Op(Op::Set { slot: 2, key: KeyRef::NONE }) };
+    let empty = admin::Request { owner, number: 1, ask: Ask::Op(Op::Set { slot: 2, was: KeyRef::NONE, key: KeyRef::NONE }) };
     assert_eq!(pages(&mut b, 2, &empty), ["Admin operation", "Slot 2: empty", "Sign it?"]);
     let other = admin::Request { owner, number: 1, ask: Ask::Op(Op::Update { key: KeyRef::f([4; 32]), reset: true }) };
     assert_eq!(pages(&mut b, 3, &other), ["Admin operation", "New admin key", "Slots emptied", "Sign it?"]);
     let same = admin::Request { owner, number: 1, ask: Ask::Op(Op::Update { key: KeyRef::f(key.public_key()), reset: true }) };
     assert_eq!(pages(&mut b, 4, &same), ["Admin operation", "Admin key stays", "Slots emptied", "Sign it?"]);
-    let odd = admin::Request { owner, number: 1, ask: Ask::Op(Op::Set { slot: 3, key: KeyRef { verifier: [7; 20], key: [8; 32] } }) };
+    let odd = admin::Request { owner, number: 1, ask: Ask::Op(Op::Set { slot: 3, was: KeyRef::NONE, key: KeyRef { verifier: [7; 20], key: [8; 32] } }) };
     assert_eq!(pages(&mut b, 5, &odd), ["Admin operation", "Slot 3: new key", "Key's verifier", "Sign it?"]);
     assert!(b.store.admin_ops().is_empty());
     // an update to another key: the admin key's signature only, as the phone's

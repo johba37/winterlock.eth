@@ -1226,12 +1226,12 @@ fn admin_pages(owner_addr: &[u8; 20], number: u64, op: &admin::Op, own_key: &[u8
     let n = format!("Operation no. {number}");
     out.push(s("Admin operation", &[&n, "for the owner", &eight_eight(owner_addr), "Same as the app?"], "< reject", "next >"));
     let key = match op {
-        admin::Op::Set { slot, key } if key.is_none() => {
+        admin::Op::Set { slot, key, .. } if key.is_none() => {
             let l1 = format!("Slot {slot} is emptied:");
             out.push(s(&format!("Slot {slot}: empty"), &[&l1, "its key no longer", "signs for the", "owner."], "< back", "next >"));
             None
         }
-        admin::Op::Set { slot, key } => {
+        admin::Op::Set { slot, key, .. } => {
             let mut l = alloc::vec!["Check code:".to_string()];
             l.extend(wrap(&phrase::check_code_text(owner_addr, *slot, &key.key), ui::COLS));
             out.push(Screen { body: Body::Lines(l), ..s(&format!("Slot {slot}: new key"), &[], "< back", "next >") });
