@@ -9,7 +9,7 @@ import { useApp } from '../app'
 import type { AnswerCall } from '../lib/admin'
 import { requestText } from '../lib/admin'
 import { type ApplyState, type Other, Stopped, applyOn, handInUnsent, keepEarlier, ownerNow } from '../lib/admin-apply'
-import { type SlotView, ownerSlots, planEmpty } from '../lib/admin-chain'
+import { type SlotView, changesNothing, ownerSlots, planEmpty, unchangedText, walkTo } from '../lib/admin-chain'
 import { type ChainConfig, enabledChains } from '../lib/chains'
 import { type AdminDeviceRecord, type KeyRef, type OpRecord, ops, putOp } from '../lib/db'
 import { RelayerError } from '../lib/relayer'
@@ -89,7 +89,9 @@ export function EmptySlot(props: { slot: number }) {
       }
       if (isMine(dev, t)) throw new Error(`Slot ${props.slot} holds this browser’s own key. Take it out from another browser of yours.`)
       const pl = planEmpty(list, props.slot, dev.firstAdmin, states)
-      const o: OpRecord['op'] = { kind: 'empty', slot: props.slot }
+      // the key the member takes out: the operation expects it in the slot, and changes nothing if
+      // the slot holds anything else when it applies
+      const o: OpRecord['op'] = { kind: 'empty', slot: props.slot, was: t.key }
       // an earlier try at this same operation keeps its record (its request may be on a phone), with
       // the owner it is planned on now; an unanswered one of another operation is replaced (putOp)
       const had = (await ops(env.db, owner)).find((x) => x.number === pl.number && !x.call)
@@ -147,6 +149,12 @@ export function EmptySlot(props: { slot: number }) {
         }
         throw e
       }
+      // it empties the slot only if the slot holds the key it expects when it applies; otherwise it
+      // uses up its number on every chain and changes nothing
+      const now = await ownerNow(env, owner)
+      const w = walkTo(now.states, dev.firstAdmin, now.list, rec.number)
+      const below = w.below ?? rec.basis
+      if (w.reaches && below && changesNothing(below, rec.op)) setClash(`${unchangedText(rec.number, rec.op, below)} Slot ${props.slot} keeps the key it holds. Sign it again to take that one out: it gets the next number.`)
       step('The relayer sends it on each chain where your owner is')
       const got = await Promise.all(enabledChains().map((c) => applyOn(env, c, owner, dev.firstAdmin, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })), undefined, rec)))
       // done only for this operation: another one under its number, and this one is never used

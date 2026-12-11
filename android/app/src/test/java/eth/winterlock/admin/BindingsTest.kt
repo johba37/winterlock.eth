@@ -53,7 +53,7 @@ class BindingsTest {
         assertEquals(1, logged.size)
         assertTrue(admin.signed(logged[0]))
         assertEquals(4uL, logged[0].number)
-        assertEquals("slot 2 gets device key 0x42424242…42424242", loggedWhat(logged[0]))
+        assertEquals("slot 2 gets device key 0x42424242…42424242 (was empty)", loggedWhat(logged[0]))
         assertArrayEquals(signed.bytes(), loggedAnswer(logged[0]).bytes())
         // the same request again: no clash, nothing new written
         assertNull(admin.logClash(log.read(), req))
@@ -126,6 +126,9 @@ class BindingsTest {
         assertEquals(me.owner, v.owner)
         assertEquals("0x" + "42".repeat(32), v.key)
         assertEquals(5, v.checkCode.split(" ").size)
+        // into an empty slot: the request names no key there
+        assertTrue(v.wasEmpty)
+        assertEquals("0x" + "00".repeat(32), v.wasKey)
         val plan = admin.plan(req)
         assertEquals(PlanKind.ONE_SIGNATURE, plan.kind)
         assertTrue(plan.ownerIsTheseWords)

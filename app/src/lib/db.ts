@@ -97,13 +97,16 @@ export interface OpRecord {
   /** the owner it is for, lowercase: each owner counts its own numbers */
   owner: string
   number: number
-  /** `new-words`: an update to new words the phone makes (Ask::UpdateToNewWords), so its key comes
+  /** A slot's operation names the key it expects in the slot when it applies (`was`; null: the slot
+   * empty), as the owner's second version takes it: if the slot holds anything else then, the
+   * operation uses up its number and changes nothing.
+   * `new-words`: an update to new words the phone makes (Ask::UpdateToNewWords), so its key comes
    * with the answer: only ever unanswered, as the record kept before the request is shown. Its
    * answer is kept as the update it names, in place of this record (putOp), as any answered record
    * takes an unanswered one's place. */
   op:
-    | { kind: 'set'; slot: number; key: KeyRef }
-    | { kind: 'empty'; slot: number }
+    | { kind: 'set'; slot: number; was: KeyRef | null; key: KeyRef }
+    | { kind: 'empty'; slot: number; was: KeyRef | null }
     | { kind: 'update'; key: KeyRef; reset: boolean }
     | { kind: 'new-words'; reset: boolean }
   /** the request as the admin device got it (the phone's QR text) */

@@ -22,8 +22,8 @@ import { type MemberSession, memberSession } from '../core/client'
 import { choosePort, serialSupported } from '../board/serial'
 import { link, useLink } from '../board/link'
 import { type AnswerCall, addressParts, readAdminKey, requestText } from '../lib/admin'
-import { type PairingPlan, type SlotView, SlotsFull, ownerSlots, planPairing, readOwner, withRelayerOps } from '../lib/admin-chain'
-import { Stopped, applyEverywhere, firstAdminOf, handInUnsent, keepEarlier, whoseNumber } from '../lib/admin-apply'
+import { type PairingPlan, type SlotView, SlotsFull, ownerSlots, planPairing, readOwner, unchangedText, walkTo, withRelayerOps } from '../lib/admin-chain'
+import { Stopped, applyEverywhere, firstAdminOf, handInUnsent, keepEarlier, ownerNow, whoseNumber } from '../lib/admin-apply'
 import { ctxFor, short } from '../lib/chain'
 import { persist } from '../lib/platform'
 import { enabledChains } from '../lib/chains'
@@ -612,7 +612,7 @@ export function PairDevice() {
         return
       }
       const verifierF = bytesToHex((await env.core.call<{ verifierF: Uint8Array }>('adminContracts')).verifierF) as Hex
-      const o: OpRecord['op'] = { kind: 'set', slot: pl.slot, key: { verifier: verifierF, key: cur.device!.publicKey } }
+      const o: OpRecord['op'] = { kind: 'set', slot: pl.slot, was: pl.was, key: { verifier: verifierF, key: cur.device!.publicKey } }
       // an earlier try at this same operation keeps its record, with the owner it is planned on now;
       // an unanswered one of another operation is replaced (putOp); one another tab got answered
       // since this one planned refuses it
@@ -683,6 +683,20 @@ export function PairDevice() {
       }
       if (whose === 'open') {
         setWaiting({ number, rec, why: 'The relayer doesn’t list it yet.' })
+        return
+      }
+      // the operation under its number is this one; it puts this browser's key in only if the slot
+      // holds what it expects when it applies: the record stands only once the walk shows the key there
+      step('Reading your owner on each chain, and its operations at the relayer')
+      const now = await ownerNow(env, owner)
+      const w = walkTo(now.states, p.firstAdmin!, now.list, number)
+      if (!w.reaches) {
+        setWaiting({ number, rec, why: `Your owner’s operations below number ${number} can’t all be read yet.` })
+        return
+      }
+      const mineIn = ownerSlots(now.list, now.states).some((s) => s.key?.key.toLowerCase() === p.device!.publicKey.toLowerCase())
+      if (!mineIn) {
+        setClash(`${unchangedText(number, rec.op, w.below ?? rec.basis!)} This browser is not paired. Pair again: it takes the next number and a slot that is empty now.`)
         return
       }
     }

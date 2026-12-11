@@ -20,6 +20,7 @@ import eth.winterlock.admin.core.Plan
 import eth.winterlock.admin.core.PlanKind
 import eth.winterlock.admin.core.Request
 import eth.winterlock.admin.core.RequestKind
+import eth.winterlock.admin.core.RequestView
 import eth.winterlock.admin.core.Signed
 import eth.winterlock.admin.core.loggedAnswer
 import eth.winterlock.admin.core.readRequest
@@ -320,8 +321,14 @@ class MainActivity : ComponentActivity() {
         val stays = if (v.reset) "All three slots become empty too: no device can sign until you add one again." else "The devices stay."
         when (v.kind) {
             RequestKind.SET_SLOT -> {
-                p.title("Add a device: slot ${v.slot}")
-                p.text("Slot ${v.slot} gets this device key, so that the device can sign for the owner. A key already in slot ${v.slot} is replaced.")
+                if (v.wasEmpty) {
+                    p.title("Add a device: slot ${v.slot}")
+                    p.text("Slot ${v.slot} is empty and gets this device key, so that the device can sign for the owner.")
+                } else {
+                    p.title("Replace a device: slot ${v.slot}")
+                    p.text("Slot ${v.slot} holds key ${shortKey(v.wasKey)}. This device key REPLACES it: the device with key ${shortKey(v.wasKey)} can no longer sign for the owner.")
+                }
+                p.text(otherwise(v))
                 keyLines(p, "DEVICE KEY", v.verifier, v.key, fVerifier)
                 p.heading("CHECK CODE")
                 p.mono(v.checkCode, 20f)
@@ -329,7 +336,9 @@ class MainActivity : ComponentActivity() {
             }
             RequestKind.EMPTY_SLOT -> {
                 p.title("Remove a device: slot ${v.slot}")
-                p.text("Slot ${v.slot} becomes empty: the device key in it can no longer sign for the owner.")
+                if (v.wasEmpty) p.text("Slot ${v.slot} is empty, and stays so.")
+                else p.text("Slot ${v.slot} holds key ${shortKey(v.wasKey)} and becomes empty: the device with key ${shortKey(v.wasKey)} can no longer sign for the owner.")
+                p.text(otherwise(v))
             }
             RequestKind.UPDATE -> if (plan.kind == PlanKind.ONE_SIGNATURE) {
                 if (v.reset) {
@@ -430,6 +439,10 @@ class MainActivity : ComponentActivity() {
             runOnUiThread { signed.fold({ answer(it, ms, newWords = newKey != null, asNewKey = asNewKey) }, { if (it is AdminException.Log) damaged(it) else failed(it) }) }
         }
     }
+
+    /** A slot's operation names what it expects in the slot when it applies. */
+    private fun otherwise(v: RequestView): String =
+        "If slot ${v.slot} holds anything else when this applies, nothing changes, and operation ${v.number} is used up."
 
     /** Under its number this key signed another operation for that owner: it signs no other there,
      * and shows that answer again. */

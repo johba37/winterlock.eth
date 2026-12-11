@@ -32,6 +32,7 @@ async function connected(store = new MemorySectors()) {
 const setOp = (slot: number, key: number): OpRecord['op'] => ({
   kind: 'set',
   slot,
+  was: null,
   key: { verifier: getAddress(adminWasm.verifierF()), key: `0x${key.toString(16).padStart(2, '0').repeat(32)}` as Hex },
 })
 

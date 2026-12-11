@@ -146,7 +146,7 @@ test.describe.serial('AdminOwner on Sepolia', () => {
       const read = JSON.parse(admin.readAdminKey(phone(s, 'setup')[0]))
       expect(read.ownerMatches).toBe(true)
       const [code, verifierF] = [core.admin_contracts().slice(0, 20), core.admin_contracts().slice(20)]
-      expect(getAddress(bytesToHex(code))).toBe('0xa07154557F38ccbd43aB113aEb7A84E355328B11')
+      expect(getAddress(bytesToHex(code))).toBe('0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8')
       expect(read.verifier.toLowerCase()).toBe(bytesToHex(verifierF))
       // the app computes the same owner from the key alone
       expect(getAddress(bytesToHex(core.admin_owner_address(b(read.verifier), b(read.key))))).toBe(getAddress(read.owner))
@@ -188,7 +188,7 @@ test.describe.serial('AdminOwner on Sepolia', () => {
       const verifierF = core.admin_contracts().slice(20)
       const before = core.admin_state(await word(s.owner!, 0n), await word(s.owner!, 1n))!
       const counter = new DataView(before.buffer, before.byteOffset + 52, 4).getUint32(0)
-      const request = admin.makeRequest(s.owner!, String(counter + 1), 'set', SLOT, bytesToHex(verifierF), s.deviceKey!, false)
+      const request = admin.makeRequest(s.owner!, String(counter + 1), 'set', SLOT, bytesToHex(verifierF), s.deviceKey!, false, '', '')
       const parts = phone(s, 'sign', request)
       const answer = new admin.Answer()
       let progress: { done: boolean } = { done: false }

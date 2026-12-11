@@ -210,7 +210,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     expect(await chain.client().getBalance({ address: BOB })).toBe(before + parseEther('0.01'))
 
     // the old words sign the next operation: AdminOwner refuses it
-    const request = admin.makeRequest(owner, '4', 'set', 3, admin.verifierF(), toHex(new Uint8Array(32).fill(0x44)), false)
+    const request = admin.makeRequest(owner, '4', 'set', 3, admin.verifierF(), toHex(new Uint8Array(32).fill(0x44)), false, '', '')
     const answer = core.AdminKey.from_seed(hexToBytes(oldSeed)).sign(admin.requestCbor(request))
     const { call } = JSON.parse(admin.answerCall(answer)) as { call: Hex }
     const refused = await chain
