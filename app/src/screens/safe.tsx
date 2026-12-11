@@ -29,6 +29,7 @@ import { Readable } from './readable'
 import { OwnerAddress } from './setup'
 import { AddressBookOptions, HoldGate, RecipientNotes } from './recipients'
 import { type RecipientCheck, checkRecipient, recordRecipient, refuseTokenToItself } from '../lib/recipients'
+import { refuseEthNotTaken } from '../lib/recipient-wallets'
 import { ListWarning, useListHits } from './warning-lists'
 import { type Hit, listHits, targetsOf } from '../lib/warning-lists'
 
@@ -845,7 +846,10 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
         : { to: r.to, value: r.amount, data: '0x' as Hex }
       const ctx = await ctxFor(app.env.db, props.chain)
       await refusePaymentToOwner(app.env, ctx, props.safe, safeTx({ ...call, nonce: 0n }), getAddress(admin.owner))
-      setFails(await safeCallFails(ctx, props.safe, call))
+      const failed = await safeCallFails(ctx, props.safe, call)
+      setFails(failed)
+      // ETH that a recipient with code doesn't take: refused, with that call's answer
+      if (!r.token) await refuseEthNotTaken(ctx, props.safe, r.amount, failed, checking)
       // the relayer's refund, fixed before anyone signs; a Safe still to be created is quoted once
       // the relayer has created it
       const v = await adminSafeView(app.env, admin, props.chain, props.safe)

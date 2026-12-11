@@ -80,9 +80,10 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
           This address is {c.known.label}.
         </p>
       )}
-      {c.contract && (
+      {c.unrecognised && props.what === 'tokens' && (
         <p class="error small" data-testid="recipient-contract">
-          The recipient is a contract, not an ordinary account. If it isn’t made to take {props.what}, what you send may stay there for good. A Safe or another wallet contract takes both.
+          The recipient is a contract that Winterlock couldn’t recognise as a wallet (a Safe, an ERC-4337 account or an account with an EIP-7702 delegation). A contract can’t refuse tokens: if it has no code
+          to send them on, they stay there for good.
         </p>
       )}
       {c.codeAway && (

@@ -1,15 +1,18 @@
 // The checks on a transfer's recipient in the Send screen, before anything is signed, and the
 // member's small address book. All of it is local: the member's own records in this profile's
 // database, the Safe's earlier transfers from the relayer's queue (which already holds them), and
-// one read of the chain for the recipient's code.
+// reads of the chain for the recipient's code (and, for tokens, whether it answers as a wallet).
 //
 //   - a token sent to its own contract is refused: most tokens keep it there for good
 //   - an address that only looks like one the member knows (a look-alike, below) needs "hold to
 //     send anyway"
 //   - a first transfer to an address gets a notice, with a way to add it to the address book
-//   - a contract gets a warning: one that isn't made to take what is sent may keep it for good
+//   - a recipient with code is judged by whether it can handle what is sent (recipient-wallets.ts):
+//     ETH it doesn't take is refused, and tokens to a contract the app doesn't recognise as a
+//     wallet get a warning
 //
-// These are warnings only. An address that passes them is not thereby checked in any other way.
+// Apart from the two refusals, these are warnings only. An address that passes them is not thereby
+// checked in any other way.
 //
 // Storage, in the settings store (each profile has its own database):
 //   addressbook:<address>   an entry of the address book: { address, name, at }
@@ -18,6 +21,7 @@
 import { type Address, getAddress } from 'viem'
 import { joinedSafes } from './admin-join'
 import { type Ctx, safeState } from './chain'
+import { type WalletKind, hasCode, isDelegation, recogniseWallet } from './recipient-wallets'
 import { all, putSetting, remove } from './db'
 import { type Env, payees } from './flows'
 import { Refused } from './keylog'
@@ -178,11 +182,18 @@ export interface RecipientCheck {
   lookAlikes: (Known & LookAlike)[]
   /** no transfer to it that this browser knows of, and not in the address book or among the member's Safes */
   firstTime: boolean
-  /** it has code, and isn't one of the member's Safes (an account with an EIP-7702 delegation isn't counted) */
+  /** it has code: a contract, or an account with an EIP-7702 delegation */
+  code: boolean
+  /** it has code that isn't an EIP-7702 delegation */
   contract: boolean
+  /** a token transfer's recipient with code: what it was recognised as, if anything */
+  wallet?: WalletKind
+  /** a token transfer to a contract that isn't recognised as a wallet: tokens stay there unless it
+   * has code to send them on */
+  unrecognised: boolean
   /** why the Safe's earlier transfers in the relayer's queue weren't read, if they weren't */
   historyAway?: string
-  /** why the recipient's code wasn't read (so `contract` says nothing), if it wasn't */
+  /** why the recipient's code wasn't read (so `code`, `contract` and `unrecognised` say nothing), if it wasn't */
   codeAway?: string
 }
 
@@ -191,9 +202,6 @@ export function refuseTokenToItself(to: Address, token?: Address): void {
   if (token && to.toLowerCase() === token.toLowerCase())
     throw new Refused('That is the token’s own contract: most tokens keep what is sent there for good, and nobody can get it back. Check the address you meant to send to.')
 }
-
-/** An account with an EIP-7702 delegation: its code is 0xef0100 and the delegate's address. */
-const isDelegation = (code: string) => /^0xef0100[0-9a-f]{40}$/i.test(code)
 
 const RANK: Record<Known['kind'], number> = { book: 0, own: 1, sent: 2 }
 
@@ -250,8 +258,21 @@ export async function checkRecipient(env: Env, ctx: Ctx, p: { chain: number; saf
             return m ? [{ ...k, ...m }] : []
           })
           .sort((a, b) => RANK[a.kind] - RANK[b.kind])
-  const contract = !!code && code !== '0x' && !isDelegation(code) && exact?.kind !== 'own'
-  return { to, known: exact, lookAlikes, firstTime: !exact, contract, ...(historyAway ? { historyAway } : {}), ...(codeAway ? { codeAway } : {}) }
+  // tokens can't be refused: a recipient with code is asked whether it is a wallet; the member's own
+  // Safes and owner contract are known without asking
+  const wallet: WalletKind | null = !p.token || !hasCode(code) ? null : exact?.kind === 'own' ? 'own' : await recogniseWallet(ctx, to, code)
+  return {
+    to,
+    known: exact,
+    lookAlikes,
+    firstTime: !exact,
+    code: hasCode(code),
+    contract: hasCode(code) && !isDelegation(code),
+    ...(wallet ? { wallet } : {}),
+    unrecognised: !!p.token && hasCode(code) && !wallet,
+    ...(historyAway ? { historyAway } : {}),
+    ...(codeAway ? { codeAway } : {}),
+  }
 }
 
 /** An address about to go into the address book, compared with what the book and this browser
