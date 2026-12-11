@@ -466,7 +466,7 @@ class MainActivity : ComponentActivity() {
         p.title("This phone's list is damaged")
         p.error(e.message ?: e.toString())
         p.text("The list of what this phone signed doesn't read as it was written, so the phone can't tell which numbers it signed for. It signs nothing, for any words, until the list is emptied.")
-        p.text("To empty it, clear this app's data in the phone's settings (Apps, Winterlock admin, Storage). That sets this phone up again: like a new phone, it no longer knows what it signed, so under a number it signed for before it could sign another operation. Do it only once every answer this phone gave has reached the relayer; or use another phone.")
+        p.text("To empty it, clear this app's data in the phone's settings (Apps, Winterlock admin, Storage). That sets this phone up again: like a new phone, it no longer knows what it signed, so under a number it signed for before it could sign another operation. Do it only once every answer this phone gave has reached the relayer.")
         p.button("Back") { session() }
         show(p) { session() }
     }
