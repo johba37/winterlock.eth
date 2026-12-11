@@ -1,4 +1,5 @@
-// Settings: the RPC per chain, the relayer, and this browser's storage.
+// Settings: the RPC per chain, the relayer, the outside services this browser talks to (#20), and
+// this browser's storage.
 
 import { useEffect, useState } from 'preact/hooks'
 import { useApp } from '../app'
@@ -7,6 +8,7 @@ import { CHAINS, safeUrl } from '../lib/chains'
 import { putSetting } from '../lib/db'
 import { persisted } from '../lib/platform'
 import { putRelayerUrl, relayerUrl } from '../lib/relayer'
+import { type OutsideService, SERVICES, serviceOn, setServiceOn } from '../lib/services'
 import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
 
 export function Settings() {
@@ -89,6 +91,7 @@ export function Settings() {
         <Progress step={act.step} />
       </Panel>
       <RelayerSetting />
+      <OutsideServices />
       <Panel title="This browser">
         <p class="small">
           Storage: {stored === true ? 'kept (persistent)' : stored === false ? 'not marked persistent: the browser may delete it under pressure' : 'unknown'}
@@ -159,6 +162,58 @@ function RelayerSetting() {
           </div>
         </form>
       )}
+      <ErrorLine error={error} />
+    </Panel>
+  )
+}
+
+/** Every service outside this browser that the app talks to (lib/services.ts): what it learns, when,
+ * and a switch where the member may turn it off. */
+function OutsideServices() {
+  const app = useApp()
+  const [on, setOn] = useState<Record<string, boolean>>({})
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    ;(async () => {
+      const o: Record<string, boolean> = {}
+      for (const s of SERVICES) o[s.id] = await serviceOn(app.env.db, s.id)
+      setOn(o)
+    })()
+  }, [])
+  async function flip(s: OutsideService, value: boolean) {
+    try {
+      await setServiceOn(app.env.db, s.id, value)
+      setOn((o) => ({ ...o, [s.id]: value }))
+      setError(null)
+    } catch (e) {
+      setError(short(e))
+    }
+  }
+  return (
+    <Panel title="Outside services" testid="services-panel">
+      <p class="small">These are all the services outside this browser that Winterlock talks to. Nothing else leaves it: links to a block explorer or to Safe’s app open only when you click them.</p>
+      {SERVICES.map((s) => (
+        <div key={s.id} class="service" data-testid={`service-${s.id}`}>
+          <p>
+            <strong>{s.name}</strong>
+            {s.switchable && on[s.id] !== undefined && (
+              <label class="small row-label">
+                {' '}
+                <input type="checkbox" data-testid={`service-switch-${s.id}`} checked={on[s.id]} onChange={(e) => flip(s, (e.target as HTMLInputElement).checked)} /> {on[s.id] ? 'on' : 'off'}
+              </label>
+            )}
+          </p>
+          <p class="small">
+            It learns: {s.learns} {s.when}
+          </p>
+          {!s.switchable && s.instead && <p class="small muted">{s.instead}</p>}
+          {s.switchable && on[s.id] === false && s.whenOff && (
+            <p class="small" data-testid={`service-off-${s.id}`}>
+              While it is off: {s.whenOff}
+            </p>
+          )}
+        </div>
+      ))}
       <ErrorLine error={error} />
     </Panel>
   )

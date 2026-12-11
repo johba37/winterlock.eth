@@ -35,7 +35,7 @@ const qtx = (safe: Address, nonce: number, hash: string, confirmations: { owner:
   ({ safe, nonce, safeTxHash: hash, isExecuted: false, confirmations, ...more }) as unknown as ServiceTx
 
 /** Queues whose reads give `relayer` and `service`, or throw where they are null. */
-function fakeQueues(relayer: ServiceTx[] | null, service: ServiceTx[] | null, keepsQueue = true): Queues {
+function fakeQueues(relayer: ServiceTx[] | null, service: ServiceTx[] | null, keepsQueue = true, serviceOff = false): Queues {
   const read = (txs: ServiceTx[] | null, name: string) =>
     ({
       inRange: async () => {
@@ -47,7 +47,7 @@ function fakeQueues(relayer: ServiceTx[] | null, service: ServiceTx[] | null, ke
     chainId: 11155111,
     relayerUrl: 'https://relayer.example',
     relayer: keepsQueue ? { read: read(relayer, 'The relayer’s queue'), write: null as any } : null,
-    service: { read: read(service, 'Safe’s Transaction Service'), write: null as any },
+    service: serviceOff ? null : { read: read(service, 'Safe’s Transaction Service'), write: null as any },
   }
 }
 
@@ -197,6 +197,15 @@ describe('writes: the relayer’s queue first', () => {
     expect(r.mirror).toMatch(/didn’t take it .*HTTP 422.*The relayer’s queue holds it/)
   })
 
+  it('Safe’s service switched off: the relayer’s queue alone, and the note says why there is no copy', async () => {
+    const { q, calls } = writers([async () => {}], async () => {})
+    const steps: string[] = []
+    const r = await postProposal({ ...q, service: null }, randAddress(), tx, hash, randAddress(), '0x01', (s) => steps.push(s))
+    expect(calls).toEqual(['relayer'])
+    expect(steps.some((s) => s.includes('Safe’s Transaction Service'))).toBe(false)
+    expect(r.mirror).toMatch(/switched off in Settings: it got no copy.*The relayer’s queue holds it/)
+  })
+
   it('a refusal by the relayer’s queue stops the flow: Safe’s service gets nothing', async () => {
     const { q, calls } = writers(
       [
@@ -243,6 +252,15 @@ describe('the stale-log check over the queues (the relayer first)', () => {
     const under = { ...tree, relayerFirst: true }
     await expect(staleLogCheck(db, core, under, { ...sources(null as any, db, q, under, tree.safe, 1n, 5), scan: undefined })).resolves.toEqual({ signatures: 0, executions: 0 })
     await expect(staleLogCheck(db, core, tree, { ...sources(null as any, db, q, tree, tree.safe, 1n, 5), scan: undefined })).rejects.toThrow(/made before the relayer kept a queue/)
+  })
+
+  it('Safe’s service switched off: a tree made under the rule goes on, one made before is refused with the switch named', async () => {
+    const { db } = await freshDb()
+    const { core, tree } = await deviceWithTree(db)
+    const q = fakeQueues([], [], true, true)
+    const under = { ...tree, relayerFirst: true }
+    await expect(staleLogCheck(db, core, under, { ...sources(null as any, db, q, under, tree.safe, 1n, 5), scan: undefined })).resolves.toEqual({ signatures: 0, executions: 0 })
+    await expect(staleLogCheck(db, core, tree, { ...sources(null as any, db, q, tree, tree.safe, 1n, 5), scan: undefined })).rejects.toThrow(/switched off in Settings.*Switch it on to sign with this key tree/)
   })
 
   it('finds a signature in an execution that only the chain scan sees, and keeps the scan’s cursor only when it passes', async () => {

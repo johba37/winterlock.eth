@@ -7,6 +7,9 @@
 // browser's key trees gave out, and the stale-log check (stale.ts) can rely on it and the chain
 // when Safe's service doesn't answer.
 //
+// Safe's service can be switched off (Settings, services.ts): the queues are then the relayer's
+// alone, and nothing is read from or copied to Safe's service.
+//
 // Reads ask both and merge them by SafeTx hash, with the union of the confirmations; each
 // transaction and confirmation says where it is held. A queue that doesn't answer is reported
 // next to what the other one gave. Everything is decoded and checked as before: neither queue is
@@ -17,6 +20,7 @@ import { chainById } from './chains'
 import type { Hex } from './db'
 import { Refused } from './keylog'
 import { type QueueLimits, cachedTerms, relayerUrl } from './relayer'
+import { SAFE_SERVICE_ID, serviceOn } from './services'
 import type { SafeTx } from './safe'
 import { DirectWriter, SAFE_SERVICE, Service, ServiceError, type ServiceTx, type ServiceWriter, type Source, writerFor } from './service'
 
@@ -29,12 +33,13 @@ export interface Queues {
   relayer: { read: Service; write: ServiceWriter } | null
   /** its limits, as its terms name them (null if they don't) */
   limits?: QueueLimits | null
-  service: { read: Service; write: ServiceWriter }
+  /** Safe's service on the chain, or null while the member has it switched off */
+  service: { read: Service; write: ServiceWriter } | null
 }
 
 /** The queues on a chain, with the relayer at `relayerUrl`. Its terms name its queue's path; if
  * they can't be read, the usual path is taken, and its reads then say it doesn't answer. */
-export async function queuesAt(relayerUrl: string, chainId: number): Promise<Queues> {
+export async function queuesAt(relayerUrl: string, chainId: number, safeService = true): Promise<Queues> {
   let base: string | null = `${relayerUrl}/queue/${chainId}/api`
   let limits: QueueLimits | null = null
   try {
@@ -51,13 +56,13 @@ export async function queuesAt(relayerUrl: string, chainId: number): Promise<Que
     relayerUrl,
     relayer: base ? { read: new Service(base, RELAYER_QUEUE), write: new DirectWriter(base, RELAYER_QUEUE) } : null,
     limits,
-    service: { read: new Service(svc), write: writerFor(svc) },
+    service: safeService ? { read: new Service(svc), write: writerFor(svc) } : null,
   }
 }
 
 /** The queues on a chain, with the relayer this browser uses. */
 export async function queuesFor(db: IDBDatabase, chainId: number): Promise<Queues> {
-  return queuesAt(await relayerUrl(db), chainId)
+  return queuesAt(await relayerUrl(db), chainId, await serviceOn(db, SAFE_SERVICE_ID))
 }
 
 /** Why a queue's answer is missing, as one line. */
@@ -78,7 +83,7 @@ export interface Answer<T> {
 async function ask<T>(q: Queues, f: (s: Service) => Promise<T>): Promise<{ got: { source: Source; value: T }[]; away: Away[] }> {
   const asked: { source: Source; p: Promise<T> }[] = [
     ...(q.relayer ? [{ source: 'relayer' as const, p: f(q.relayer.read) }] : []),
-    { source: 'service' as const, p: f(q.service.read) },
+    ...(q.service ? [{ source: 'service' as const, p: f(q.service.read) }] : []),
   ]
   const settled = await Promise.allSettled(asked.map((a) => a.p))
   const got: { source: Source; value: T }[] = []
@@ -207,10 +212,13 @@ async function toRelayer(write: () => Promise<void>, step: (label: string) => vo
   }
 }
 
-/** A copy for Safe's service: its refusal or silence is a note, not an error. */
-async function mirror(write: () => Promise<void>): Promise<string | undefined> {
+/** A copy for Safe's service: its refusal or silence is a note, not an error. Switched off, it gets
+ * none. */
+async function mirror(q: Queues, write: (w: ServiceWriter) => Promise<void>): Promise<string | undefined> {
+  if (!q.service) return `${SAFE_SERVICE} is switched off in Settings: it got no copy, and co-owners who use Safe’s app don’t see it there. The relayer’s queue holds it.`
+  const w = q.service.write
   try {
-    await write()
+    await write(w)
     return undefined
   } catch (e) {
     return `${SAFE_SERVICE} didn’t take it (${why(e)}). The relayer’s queue holds it; co-owners who use Safe’s app don’t see it there.`
@@ -227,8 +235,8 @@ export async function postProposal(q: Queues, safe: Address, tx: SafeTx, hash: H
   const r = relayerFirst(q)
   step('Recording it in the relayer’s queue')
   await toRelayer(() => r.write.propose(safe, tx, hash, sender, signature), step)
-  step(`Proposing it at ${SAFE_SERVICE} too`)
-  return { mirror: await mirror(() => q.service.write.propose(safe, tx, hash, sender, signature)) }
+  if (q.service) step(`Proposing it at ${SAFE_SERVICE} too`)
+  return { mirror: await mirror(q, (w) => w.propose(safe, tx, hash, sender, signature)) }
 }
 
 /** A confirmation by `owner`: the relayer's queue records it, then Safe's service gets it. A queue
@@ -236,7 +244,7 @@ export async function postProposal(q: Queues, safe: Address, tx: SafeTx, hash: H
  * this signature: the queue recomputes its hash from the fields. */
 export async function postConfirmation(q: Queues, safe: Address, tx: SafeTx, hash: Hex, owner: Address, signature: Hex, step: (label: string) => void): Promise<Posted> {
   const r = relayerFirst(q)
-  const confirmOrPropose = (w: ServiceWriter) => async () => {
+  const confirmOrPropose = async (w: ServiceWriter) => {
     try {
       await w.confirm(hash, signature)
     } catch (e) {
@@ -245,9 +253,9 @@ export async function postConfirmation(q: Queues, safe: Address, tx: SafeTx, has
     }
   }
   step('Recording the confirmation in the relayer’s queue')
-  await toRelayer(confirmOrPropose(r.write), step)
-  step(`Sending it to ${SAFE_SERVICE} too`)
-  return { mirror: await mirror(confirmOrPropose(q.service.write)) }
+  await toRelayer(() => confirmOrPropose(r.write), step)
+  if (q.service) step(`Sending it to ${SAFE_SERVICE} too`)
+  return { mirror: await mirror(q, confirmOrPropose) }
 }
 
 /** A cancel, as the relayer's queue counts one (relayer/src/queue.ts): to the Safe itself, nothing
