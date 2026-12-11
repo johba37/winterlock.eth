@@ -30,7 +30,7 @@ export const SERVICES: OutsideService[] = [
     id: 'rpc',
     name: 'The RPC endpoint of each chain',
     learns: 'the addresses this browser reads (your owner, your Safes, tokens), the transactions it checks and what a connected site asks to read, with your IP address.',
-    when: 'Asked whenever the app reads a chain.',
+    when: 'Asked whenever the app reads a chain. When you click “Search the chain” under Find your Safes, it also searches past blocks for your owner’s address.',
     switchable: false,
     defaultOn: true,
     instead: 'It can’t be switched off. Choose your own endpoint under Networks.',
@@ -47,8 +47,9 @@ export const SERVICES: OutsideService[] = [
   {
     id: SAFE_SERVICE_ID,
     name: 'Safe’s Transaction Service',
-    learns: 'your Safes’ addresses, and the transactions you propose and confirm with their signatures (a copy of what the relayer’s queue gets), with your IP address. What it keeps is public.',
-    when: 'Asked when the app reads a Safe’s queue, and after you propose or confirm a transaction in a Safe that needs more than one owner’s signature.',
+    learns:
+      'your Safes’ addresses, and the transactions you propose and confirm with their signatures (a copy of what the relayer’s queue gets), with your IP address. What it keeps is public. Only when you click “Ask Safe’s service” under Find your Safes, it also gets your owner’s address, to list the Safes that have it as an owner.',
+    when: 'Asked when the app reads a Safe’s queue, after you propose or confirm a transaction in a Safe that needs more than one owner’s signature, and when you click “Ask Safe’s service” under Find your Safes.',
     switchable: true,
     defaultOn: true,
     whenOff:

@@ -1,0 +1,134 @@
+// Find your Safes, on the owner's screen (lib/find-safes.ts): two ways, side by side, each run only
+// on its click and each saying first who gets the owner's address. A found Safe is offered only
+// once the chain shows it lists the owner; adding it puts it in this browser's list (addSafe), and
+// its screen then offers to join it.
+
+import { useEffect, useState } from 'preact/hooks'
+import type { Address } from 'viem'
+import { useApp } from '../app'
+import { addSafe } from '../lib/admin-join'
+import { rpcUrlFor } from '../lib/chain'
+import { enabledChains, safeUrl } from '../lib/chains'
+import { type ChainResult, type Found, type How, type Searched, findByService, findOnChain } from '../lib/find-safes'
+import { SAFE_SERVICE_ID, serviceOn } from '../lib/services'
+import { ErrorLine, Panel, Progress, useAction } from '../ui'
+
+const HOW: Record<How, string> = {
+  service: 'listed by Safe’s service',
+  enrolled: 'your owner has keys enrolled there',
+  added: 'it added your owner',
+  own: 'your Winterlock Wallet',
+}
+
+export function FindSafes(props: { owner: Address; onAdded: () => void }) {
+  const { env } = useApp()
+  const chains = enabledChains()
+  const names = chains.map((c) => c.name).join(', ')
+  const [service, setService] = useState<boolean | null>(null)
+  const [rpcHosts, setRpcHosts] = useState<string[]>([])
+  const [results, setResults] = useState<{ way: 'service' | 'chain'; chains: ChainResult[] } | null>(null)
+  const [added, setAdded] = useState<string[]>([])
+  const act = useAction()
+
+  useEffect(() => {
+    serviceOn(env.db, SAFE_SERVICE_ID).then(setService)
+    Promise.all(chains.map(async (c) => `${c.name}: ${safeUrl(await rpcUrlFor(env.db, c.id))}`)).then(setRpcHosts)
+  }, [])
+
+  async function run(way: 'service' | 'chain') {
+    setResults(null)
+    const r = await act.run((step) => (way === 'service' ? findByService(env, props.owner, step) : findOnChain(env, props.owner, step)))
+    if (r) setResults({ way, chains: r })
+  }
+
+  async function addOne(chain: number, f: Found) {
+    await addSafe(env.db, chain, f.safe, f.solo)
+    setAdded((l) => [...l, `${chain}:${f.safe.toLowerCase()}`])
+    props.onAdded()
+  }
+
+  const short = `${props.owner.slice(0, 10)}…${props.owner.slice(-8)}`
+  return (
+    <Panel title="Find your Safes" testid="find-safes">
+      <p class="small">Look for the Safes that list your owner as an owner, to add them here. Nothing is asked until you click one of these.</p>
+      {service === false ? (
+        <p class="small muted" data-testid="find-service-off">
+          Safe’s Transaction Service is switched off in Settings, so it isn’t asked.
+        </p>
+      ) : (
+        <div class="actions">
+          <p class="small" data-testid="find-service-says">
+            Safe’s Transaction Service gets your owner address <code>{short}</code> for {names}, with your IP address, and lists the Safes it knows with that owner.
+          </p>
+          <button type="button" class="secondary" data-testid="find-service" disabled={act.busy || service === null} onClick={() => run('service')}>
+            Ask Safe’s service
+          </button>
+        </div>
+      )}
+      <div class="actions">
+        <p class="small" data-testid="find-chain-says">
+          Your RPC endpoint ({rpcHosts.join('; ')}) gets your owner address <code>{short}</code> in searches of past blocks, with your IP address. It finds the Safes your owner has keys enrolled for and,
+          where the endpoint searches all contracts, the Safes that added your owner.
+        </p>
+        <button type="button" class="secondary" data-testid="find-chain" disabled={act.busy} onClick={() => run('chain')}>
+          Search the chain
+        </button>
+      </div>
+      {act.busy && <Progress step={act.step} started={act.started} />}
+      <ErrorLine error={act.error} />
+      {results && (
+        <div data-testid="find-results" data-way={results.way}>
+          {results.chains.map((r) => (
+            <div key={r.chain.id} data-testid={`find-chain-${r.chain.id}`}>
+              <p class="small">
+                <strong>{r.chain.name}</strong>
+              </p>
+              {r.error && <p class="small error">{r.error}</p>}
+              {!r.error && r.found.length === 0 && <p class="small muted">No Safe found.</p>}
+              {r.found.map((f) => {
+                const have = f.have || added.includes(`${r.chain.id}:${f.safe.toLowerCase()}`)
+                return (
+                  <p key={f.safe} class="small" data-testid="found-safe" data-safe={f.safe} data-listed={String(f.listed)} data-have={String(have)}>
+                    <code>{`${f.safe.slice(0, 10)}…${f.safe.slice(-8)}`}</code> <span class="muted">({f.how.map((h) => HOW[h]).join('; ')})</span>{' '}
+                    {have ? (
+                      <a href={`#/safe/${r.chain.id}/${f.safe}`} data-testid="found-open">
+                        In your Safes: open it
+                      </a>
+                    ) : f.listed ? (
+                      <button type="button" class="secondary" data-testid="found-add" onClick={() => addOne(r.chain.id, f)}>
+                        Add
+                      </button>
+                    ) : (
+                      <span class="muted" data-testid="found-not-offered">
+                        Not offered: {f.problem}
+                      </span>
+                    )}
+                  </p>
+                )
+              })}
+              {r.enrolled && <SearchLine what="Enrolled keys" s={r.enrolled} testid="searched-enrolled" />}
+              {r.added && <SearchLine what="Owners added" s={r.added} testid="searched-added" />}
+            </div>
+          ))}
+        </div>
+      )}
+    </Panel>
+  )
+}
+
+/** Which blocks a search of the chain covered, and why it stopped. */
+function SearchLine(props: { what: string; s: Searched; testid: string }) {
+  const { s } = props
+  if (s.refused)
+    return (
+      <p class="small muted" data-testid={props.testid} data-refused="true">
+        {props.what}: your endpoint refused the search ({s.stopped}). An endpoint of your own (Settings, Networks) may take it.
+      </p>
+    )
+  return (
+    <p class="small muted" data-testid={props.testid} data-from={s.from.toString()} data-complete={String(s.complete)}>
+      {props.what}: searched blocks {s.from.toString()} to {s.to.toString()}.
+      {!s.complete && ` Your endpoint stopped there (${s.stopped}): an endpoint that keeps older logs (Settings, Networks) searches further back.`}
+    </p>
+  )
+}
