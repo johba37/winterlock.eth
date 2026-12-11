@@ -81,7 +81,7 @@ number already given out (from 1 up to the counter), and a stored tree's setting
   matters: two different operations signed for the same number can each apply on a chain that has not used that
   number yet, and such chains then hold different keys. `replay` is about one history replayed, not about two.
   Who keeps it, and where it isn't kept: `../keylog/Keylog/Admin.lean` and its README section. Under the hypotheses
-  its README lists, `../device`'s `AdminChains.agree` proves the consequence (the same admin key and slots at the
+  `../device`'s README lists, its `AdminChains.agree` proves the consequence (the same admin key and slots at the
   same number on any two chains), and `AdminChains.devices_onePer` that devices running the admin rules give one
   operation per key and number, when each key signs in one device.
 - **A chain can be behind.** `replay` says the operations can be replayed; nothing forces anyone to do so. A device
