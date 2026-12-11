@@ -124,7 +124,8 @@ that verifies for the wrong Safe, chain, nonce or message".)
   - the specifications are the schemes intended: for the one-time verifier this rests on reading, and on its
     agreement with the Python signer and the earlier deployed verifier on generated cases (`formal/wots/README.md`,
     "Running it"); for the key verifier, also on its agreement with the Rust core on 2,304 cases
-    (`formal/lsf/README.md`, "Tests"). `./check-proofs.py` reruns both on every push to main (its "spec" check);
+    (`formal/lsf/README.md`, "Tests"). `./check-proofs.py` reruns both on every push to main that changes what it
+    checks (its "spec" check);
   - the code at the addresses is the proved bytes (claim 8).
 - **Not covered:**
   - Amsterdam, which Sepolia runs;
@@ -444,7 +445,7 @@ that owner state as what it was planned on, only once the member confirms it.
   - `formal/wots/test/WotsVerifierD6.runtime.hex`;
   - `formal/lsf/LeanSphincsFVerifier.runtime.hex`;
   - `formal/owner-evm/AdminOwner.runtime.hex`.
-- **Checked by `./check-proofs.py`,** which CI runs on every push to main
+- **Checked by `./check-proofs.py`,** which CI runs on every push to main that changes what it checks
   (`.github/workflows/check-proofs.yml`), for each of the three:
   - the hex file has the SHA-256 that `scripts/lift.sh` pins;
   - the proof's certificate, the bytes Lean checks, holds exactly the hex file's bytes;
@@ -527,6 +528,6 @@ Already found:
   - `npm test` in `app/` and `exposure/` (the relayer's in its own repository);
   - `python -m unittest` in `signer/` (`signer/README.md`).
 
-  CI runs them on every push to main (`.github/workflows/tests.yml`), together with `docs/check-claims.py`, which
-  checks that every file, theorem and test this page cites exists. Not in CI: the Android app (`android/`) and the
-  core's build for the ESP32 (`core/check.sh`).
+  CI runs them on every push and pull request, each when a file it reads changes (`.github/workflows/tests.yml`),
+  together with `docs/check-claims.py`, which checks that every file, theorem and test this page cites exists. Not in
+  CI: the Android app (`android/`) and the core's build for the ESP32 (`core/check.sh`).
