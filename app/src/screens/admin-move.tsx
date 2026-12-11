@@ -41,7 +41,8 @@ const NEW_WORDS: OpRecord['op'] = { kind: 'new-words', reset: false }
 
 type Stage =
   | { kind: 'reading' }
-  | { kind: 'choose' }
+  /** `note`: what the member reads after giving a move up */
+  | { kind: 'choose'; note?: string }
   | { kind: 'key'; device: Device }
   /** the device signs the update as the new key: its half */
   | { kind: 'sign'; device: Device; key: KeyRef; number: number; signer: KeyRef; basis: Basis; request: string }
@@ -207,6 +208,24 @@ export function MoveAdminKey() {
     setStage({ kind: 'written', rec: { ...st.rec, op, signer: call.signer, call: call.call, at: Date.now(), device: 'phone' } })
   }
 
+  /** The new device is gone: this browser gives the move up. The new key's half leaves the record,
+   * so this browser can never finish the move onto a key nobody holds; the record stays a request
+   * under its number, which the next plan may replace. */
+  async function giveUp() {
+    const st = stage as Extract<Stage, { kind: 'current' }>
+    await act.run(async () => {
+      const { half: _half, device: _device, ...request } = st.rec
+      await putOp(env.db, request)
+      const k = shortKey((st.rec.op as { key: KeyRef }).key)
+      const admin = deviceName(source as Device)
+      const out = source === 'phone' ? 'to clear the admin app’s data and enter your admin words again' : 'to erase it from its menu and set it up again from its words'
+      setStage({
+        kind: 'choose',
+        note: `This browser gave the move to key ${k} up and can no longer finish it. Start the move again with another device. If your ${admin} had already signed its half, it refuses anything else under number ${st.rec.number} and shows that half: don’t hand that half in anywhere. Its way out is then ${out}: it then no longer knows what it signed, with the risk named there, and the move takes number ${st.rec.number} again.`,
+      })
+    })
+  }
+
   /** Under the move's number the admin device had signed another operation: kept and handed on
    * (`keepEarlier`), and the move starts again, under the next number. */
   async function earlier(rec: OpRecord, _step: (what: string) => void, how: Other) {
@@ -222,6 +241,11 @@ export function MoveAdminKey() {
     <Screen title="Move your admin key" back="/" testid="move-admin">
       <Progress step={act.step} started={act.started} />
       <ErrorLine error={act.error} />
+      {stage.kind === 'choose' && stage.note && (
+        <Panel tone="warn" testid="move-given-up">
+          <p>{stage.note}</p>
+        </Panel>
+      )}
       {stage.kind === 'choose' && source === 'browser' && <Choose onChoose={(device) => setStage({ kind: 'key', device })} />}
       {stage.kind === 'choose' && source !== 'browser' && <ChooseFromDevice source={source} busy={act.busy} onChoose={(device) => setStage({ kind: 'key', device })} onNewWords={startNewWords} />}
       {stage.kind === 'key' && stage.device === 'board' && <BoardForMove onRead={(r) => withKey('board', r.firstAdmin, r.adopted)} />}
@@ -240,6 +264,9 @@ export function MoveAdminKey() {
             <p>
               The {deviceName(stage.device)} signed. Now your {deviceName(source)} signs operation {stage.rec.number} with your admin key: it moves your admin key to the {deviceName(stage.device)}’s key, {shortKey((stage.rec.op as { key: KeyRef }).key)}. The slots stay as they are.
             </p>
+            <p data-testid="move-current-only-if">
+              Go on only if the {deviceName(stage.device)} still holds key {shortKey((stage.rec.op as { key: KeyRef }).key)}, or you have its 12 words written down. Once your {deviceName(source)} has signed, number {stage.rec.number} belongs to this move, and after the move only those words sign for your admin key.
+            </p>
           </Panel>
           {!stage.ready && <CurrentBoard signer={stage.signer} onReady={() => setStage({ ...stage, ready: true })} />}
           {stage.ready && (
@@ -257,6 +284,11 @@ export function MoveAdminKey() {
             onEarlier={earlier}
           />
           )}
+          <p>
+            <button type="button" class="secondary" data-testid="move-give-up" disabled={act.busy} onClick={giveUp}>
+              The {deviceName(stage.device)} with key {shortKey((stage.rec.op as { key: KeyRef }).key)} is gone: give this move up
+            </button>
+          </p>
         </>
       )}
       {stage.kind === 'words' && (

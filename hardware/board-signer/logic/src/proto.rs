@@ -29,9 +29,10 @@ pub const VERSION: u8 = 1;
 /// admin device (SETUP's and RECOVER's role byte, ADMIN_INFO, ADMIN_SIGN); 3 after 0.2.0, which
 /// has only the admin device: the member's requests (GAS_KEY, TREES, ENROL, SIGN) are gone, and
 /// SETUP and RECOVER need the role byte 1; 4 adds ADMIN_NEW_KEY (the board signs an update of
-/// another owner's admin key to its own, as the new key) and the adopted owner at STATUS's end.
-/// Frames stay at [`VERSION`] 1.
-pub const LEVEL: u8 = 4;
+/// another owner's admin key to its own, as the new key) and the adopted owner at STATUS's end; 5
+/// (0.4.0) signs a slot's operation of AdminOwner's second version, which names the key it expects
+/// in the slot (a set without it is refused), and shows that key. Frames stay at [`VERSION`] 1.
+pub const LEVEL: u8 = 5;
 pub const HEADER: usize = 12;
 pub const MAX_PAYLOAD: usize = 16 * 1024;
 /// A frame's bytes around its payload.

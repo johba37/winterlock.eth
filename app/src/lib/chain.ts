@@ -130,6 +130,12 @@ export async function isOwnerContract(ctx: Ctx, core: Core, address: Address): P
   return code.toLowerCase() === adminOwnerProxy(bytesToHex(ownerCode))
 }
 
+/** The address of AdminOwner's code (the core's OWNER_CODE), which each owner is a proxy to. */
+export async function ownerCodeOf(core: Core): Promise<Address> {
+  const { code } = await core.call<{ code: Uint8Array }>('adminContracts')
+  return getAddress(bytesToHex(code))
+}
+
 /** An AdminOwner's code on chain: the 45-byte ERC-1167 proxy to AdminOwner's code at `ownerCode`
  * (core admin.rs, owner_init_code), the same for every owner on every chain. */
 export function adminOwnerProxy(ownerCode: Hex): Hex {

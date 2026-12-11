@@ -14,7 +14,7 @@
 import { type Address, bytesToHex, getAddress, hexToBytes, isAddressEqual } from 'viem'
 import { readAdminTree, readOwner, sameKey } from './admin-chain'
 import { carryFor } from './admin-apply'
-import { type Ctx, safeState } from './chain'
+import { type Ctx, ownerCodeOf, safeState } from './chain'
 import { type AdminDeviceRecord, type Hex, type TreeRecord, putSetting, putTree, setting, treeId, treesFor, writeStrict } from './db'
 import { TREE_HEIGHT, type Step } from './flows'
 import type { Core } from './keylog'
@@ -195,7 +195,7 @@ export async function askToJoin(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe
   if (c.st.counter + operations.length < dev.setting) throw new Error(`This browser lacks the signed admin operations ${c.st.counter + operations.length + 1} to ${dev.setting}, which this chain hasn’t applied yet.`)
 
   step(create ? 'Asking the relayer to create your Winterlock Wallet and set up your owner on it' : 'Asking the relayer to set up your owner on this Safe')
-  const setup = await askSetup(url, { chainId: chain, safe, firstAdmin: dev.firstAdmin, operations, enroll, ...(create ? { safeCreation: soloCreation(getAddress(dev.owner)) } : {}) })
+  const setup = await askSetup(url, { chainId: chain, safe, firstAdmin: dev.firstAdmin, ownerCode: await ownerCodeOf(env.core), operations, enroll, ...(create ? { safeCreation: soloCreation(getAddress(dev.owner)) } : {}) })
   await putSetting(env.db, pendingKey(chain, safe), { id: setup.id, relayer: url })
   return setup
 }
