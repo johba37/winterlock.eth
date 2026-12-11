@@ -272,12 +272,34 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     const r = phoneWithLog(seed, log, ['sign'], wordsRequest, newSeed)
     if (!('parts' in r)) throw new Error(`the phone refused: ${r.refused}`)
     await paste(a, 'answer-reader', r.parts.join('\n'))
-    // kept, not handed in until the member says the new words are written down; a reload keeps it so
+    // not kept until the member says the new words are written down: after a reload the list holds
+    // only the request, and the phone, asked again, refuses and shows the answer it gave
     await expect(tid(a, 'move-written-key')).toContainText(newKey.slice(0, 10), { timeout: 60_000 })
     await a.reload()
+    await expect(tid(a, 'move-phone-words')).toBeVisible({ timeout: 60_000 })
+    await tid(a, 'move-phone-words').click()
+    await expect(tid(a, 'move-words')).toBeVisible({ timeout: 60_000 })
+    expect((await tid(a, 'request-qr').getAttribute('data-value'))!).toBe(wordsRequest)
+    const twice = phoneWithLog(seed, log, ['sign'], wordsRequest, newAdminSeed())
+    expect('refused' in twice).toBe(true)
+    const shown = phoneWithLog(seed, log, ['again', '3', owner])
+    if (!('parts' in shown)) throw new Error(`the phone shows nothing under 3: ${shown.refused}`)
+    await paste(a, 'answer-reader', shown.parts.join('\n'))
     await expect(tid(a, 'move-written-key')).toContainText(newKey.slice(0, 10), { timeout: 60_000 })
     await expect(tid(a, 'move-hand-in')).toBeDisabled()
     expect(await adminOf(owner)).toEqual({ key: phoneKey, counter: 2 })
+    const listed = await a.evaluate(
+      () =>
+        new Promise<any[]>((res) => {
+          const r = indexedDB.open('winterlock')
+          r.onsuccess = () => {
+            const g = r.result.transaction('ops', 'readonly').objectStore('ops').getAll()
+            g.onsuccess = () => res(g.result)
+          }
+        }),
+    )
+    expect(listed.find((o) => o.number === 3)).toMatchObject({ op: { kind: 'new-words' } })
+    expect(listed.find((o) => o.number === 3)?.call).toBeUndefined()
     await tid(a, 'move-words-written').check()
     await tid(a, 'move-hand-in').click()
     await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })

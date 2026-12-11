@@ -78,7 +78,7 @@ export function SignOperation(props: SignOperationProps) {
   const [refused, setRefused] = useState(false)
   /** the phone's answer under this number to a request this browser never made, with what it does
    * to the owner as it is now, for the member to confirm */
-  const [scanned, setScanned] = useState<{ rec: OpRecord; effect: string } | null>(null)
+  const [scanned, setScanned] = useState<{ rec: OpRecord; effect: string; newWords: boolean } | null>(null)
 
   function readAgain() {
     setProgress(undefined)
@@ -95,11 +95,13 @@ export function SignOperation(props: SignOperationProps) {
   async function finish(got: { read: AnswerRead; bytes: Uint8Array; call(): AnswerCall }, step: (what: string) => void = () => {}) {
     setAnswerError(null)
     const r = got.read
-    // the admin device's half of a move of the admin key to a key held elsewhere, under this number:
-    // the move was never finished, and the device signs nothing else under it
+    const wrong = answers(got.read, props.owner, op.number, op.op)
+    // wrong for this operation, and the admin device's half of a move of the admin key to a key held
+    // elsewhere, under this number: that move was never finished, and the device signs nothing else
+    // under it
     const half = r.op.kind === 'update' && r.op.verifier && r.op.key ? { verifier: r.op.verifier, key: r.op.key } : null
     if (
-      !props.onHalf &&
+      wrong &&
       half &&
       adminDevice !== 'browser' &&
       r.owner.toLowerCase() === props.owner.toLowerCase() &&
@@ -110,7 +112,6 @@ export function SignOperation(props: SignOperationProps) {
       !(r.newKeySignature && r.newKeySignature !== 'missing' && r.newKeySignature.valid)
     )
       throw new Error(unfinishedMove(op.number, adminDevice, half))
-    const wrong = answers(got.read, props.owner, op.number, op.op)
     // the phone's answer for another operation under this number (it refused this one)
     const otherOp = adminDevice === 'phone' && got.read.owner.toLowerCase() === props.owner.toLowerCase() && got.read.number === String(op.number) && got.read.signature.valid
     if (wrong && !otherOp) throw new Error(wrong)
@@ -141,6 +142,8 @@ export function SignOperation(props: SignOperationProps) {
     setScanned({
       rec: { owner: props.owner, number: op.number, op: other, request: await requestText(props.owner as Hex, op.number, other), basis, signer: got.call.signer, call: got.call.call, at: Date.now() },
       effect: effectOn(basis, other),
+      // an update the phone signed with the new key too: new words it made
+      newWords: other.kind === 'update' && !got.read.signerIsNewKey && !!got.read.newKeySignature && got.read.newKeySignature !== 'missing' && got.read.newKeySignature.valid,
     })
   }
 
@@ -302,6 +305,9 @@ export function SignOperation(props: SignOperationProps) {
           Under number {op.number} your admin key signed an operation that this browser didn’t ask for: another browser of yours may have. On your owner as it is now, it <strong>{scanned.effect}</strong>.
         </p>
         <p>Hand it in only if you meant it. Then this browser’s own operation gets the next number.</p>
+        {scanned.newWords && (
+          <p data-testid="phone-other-words">After this step only the 12 words your phone showed when it signed this move sign for your admin key. Hand it in only if you have them written down.</p>
+        )}
         <ErrorLine error={keep.error} />
         {keep.busy ? (
           <Progress step={keep.step} started={keep.started} />
