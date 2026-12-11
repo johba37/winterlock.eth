@@ -344,7 +344,7 @@ class MainActivity : ComponentActivity() {
                 p.text("The admin key becomes another key, which this phone doesn't hold.")
                 keyLines(p, "NEW ADMIN KEY", v.verifier, v.key, fVerifier)
                 p.text(stays)
-                p.warn("This phone gives only its half. The new key must sign the same request where it lives, and the computer must bring both signatures together: the web app can't do that yet.")
+                p.warn("This phone gives only its half. The new key signs the same move where it lives, and the extension brings both signatures together.")
             }
             RequestKind.UPDATE_TO_NEW_WORDS -> {
                 p.title("New words for the admin key")

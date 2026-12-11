@@ -87,6 +87,14 @@ export function AdminHome(props: { back?: string }) {
         <p class="muted small">
           This browser’s key is in slot {dev.slot}, put there by operation {dev.setting}. Your admin key is {dev.adminDevice === 'browser' ? 'in this browser too' : `on your ${dev.adminDevice === 'phone' ? 'phone' : 'board'}`}. The app keeps {answered} signed admin operation{answered === 1 ? '' : 's'}.
         </p>
+        {dev.adminDevice !== 'browser' && (
+          <p class="small">
+            <a href="#/admin-key/move" data-testid="go-move-admin">
+              Move your admin key to new words
+            </a>{' '}
+            <span class="muted">(recommended after the phone’s app data was cleared, or a board was set up again from its words)</span>
+          </p>
+        )}
       </Panel>
       {dev.adminDevice === 'browser' && (
         <Panel tone="warn" testid="admin-in-browser">

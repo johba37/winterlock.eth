@@ -160,6 +160,8 @@ export function basisOf(st: OwnerState | null, firstAdmin: KeyRef): Basis {
 
 /** `b` once operation `n` (`op`) applies. */
 function applied(b: Basis, op: OpRecord['op'], n: number): Basis {
+  // kept only unanswered: its answer is kept as the update it names
+  if (op.kind === 'new-words') throw new Error(`operation ${n}, an update to new words, is in the walk unanswered`)
   if (op.kind === 'update') return { admin: op.key, slots: op.reset ? [null, null, null] : b.slots }
   const slots = [...b.slots]
   slots[op.slot - 1] = op.kind === 'set' ? { key: op.key, setting: n } : null
@@ -199,6 +201,7 @@ const shortKey = (k: KeyRef) => `${k.key.slice(0, 10)}…${k.key.slice(-4)}`
 /** What `op` does to the owner `b`, in the words the member confirms an answer they didn't ask for
  * in: the slot's key it puts in, replaces or takes out, or the admin key it moves to. */
 export function effectOn(b: Basis, op: OpRecord['op']): string {
+  if (op.kind === 'new-words') return `moves your admin key to new words the phone makes${op.reset ? ', and empties every slot' : ''}`
   if (op.kind === 'update') return `moves your admin key to ${shortKey(op.key)}${op.reset ? ', and empties every slot' : ''}`
   const s = b.slots[op.slot - 1]
   if (op.kind === 'empty') return s ? `empties slot ${op.slot}, which holds key ${shortKey(s.key)} (put there by operation ${s.setting})` : `empties slot ${op.slot}, which is empty already`
@@ -317,6 +320,13 @@ export function planUpdate(list: OpRecord[], key: KeyRef, firstAdmin: KeyRef, ch
   return { number, signer: signer!, basis: basis! }
 }
 
+/** The move of the admin key to new words the phone that holds it makes: the walk's number
+ * (`furthest`) and the admin key that must sign it. The phone's answer names the new key. */
+export function planNewWords(list: OpRecord[], firstAdmin: KeyRef, chains: OwnerState[]): { number: number; signer: KeyRef; basis: Basis } {
+  const { number, signer, basis } = furthest(chains, firstAdmin, list)
+  return { number, signer: signer!, basis: basis! }
+}
+
 /** A move this browser signed and kept (`device` on its answered update) that hasn't ended: after
  * the walk the owner's admin key is the move's key, and this browser still holds its words. The move
  * screen goes on with it from the hand-in. One record says it, written once (putOp), so a reload at
@@ -345,6 +355,7 @@ export function catchUp(list: OpRecord[], counter: number): Hex[] {
  * verifier) and reset. */
 export function sameOp(a: OpRecord['op'], b: OpRecord['op']): boolean {
   if (a.kind === 'update') return b.kind === 'update' && sameKey(a.key, b.key) && a.reset === b.reset
+  if (a.kind === 'new-words') return b.kind === 'new-words' && a.reset === b.reset
   if (a.kind === 'set') return b.kind === 'set' && a.slot === b.slot && sameKey(a.key, b.key)
   return b.kind === 'empty' && a.slot === b.slot
 }
@@ -353,6 +364,7 @@ export function sameOp(a: OpRecord['op'], b: OpRecord['op']): boolean {
  * empty; the admin key moved to its key. */
 export function shows(st: OwnerState, rec: OpRecord): boolean {
   const o = rec.op
+  if (o.kind === 'new-words') return false
   if (o.kind === 'update') return sameKey(st.admin, o.key)
   const s = st.slots[o.slot]
   if (o.kind === 'empty') return !s

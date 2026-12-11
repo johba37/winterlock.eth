@@ -23,9 +23,10 @@ export function phone(seed: string, what: 'setup' | 'sign', input = ''): string[
 /** The phone with `seed`, keeping its log in the file `log` (PHONE_LOG): `sign` reads a request and
  * gives the answer's parts, or `refused` with what it signed under that number before; `again n`
  * shows the answer it gave under number n again. */
-export function phoneWithLog(seed: string, log: string, args: string[], input = ''): { parts: string[] } | { refused: string } {
+export function phoneWithLog(seed: string, log: string, args: string[], input = '', newSeed?: string): { parts: string[] } | { refused: string } {
   try {
-    return { parts: execFileSync(PHONE, args, { env: { PATH: process.env.PATH, ADMIN_SEED: seed, PHONE_LOG: log }, input, stdio: ['pipe', 'pipe', 'pipe'] }).toString().trim().split('\n') }
+    const env = { PATH: process.env.PATH, ADMIN_SEED: seed, PHONE_LOG: log, ...(newSeed ? { NEW_SEED: newSeed } : {}) }
+    return { parts: execFileSync(PHONE, args, { env, input, stdio: ['pipe', 'pipe', 'pipe'] }).toString().trim().split('\n') }
   } catch (e) {
     const x = e as { status?: number; stderr?: Buffer }
     if (x.status === 3) return { refused: String(x.stderr) }

@@ -10,7 +10,7 @@ import { useApp } from '../app'
 import { numberUsed } from '../board/client'
 import { link } from '../board/link'
 import { memberSession } from '../core/client'
-import { type AnswerCall, type AnswerRead, AnswerReader, answers, boardAnswer, earlierOps, opWords, requestCbor, requestText } from '../lib/admin'
+import { type AnswerCall, type AnswerRead, AnswerReader, answers, boardAnswer, earlierOps, opWords, readAnswer, requestCbor, requestText } from '../lib/admin'
 import { type Other, ownerBelow } from '../lib/admin-apply'
 import { effectOn, opOfCall, sameKey } from '../lib/admin-chain'
 import { short } from '../lib/chain'
@@ -39,7 +39,11 @@ export interface SignOperationProps {
   /** what to check on the board before holding both buttons */
   boardCheck: string
   /** the checked answer's call; `step` shows what comes next */
-  onSigned: (call: AnswerCall, step: (what: string) => void) => Promise<void>
+  onSigned?: (call: AnswerCall, step: (what: string) => void) => Promise<void>
+  /** in place of `onSigned`, for an update whose new key signed elsewhere (admin-move.tsx): the
+   * current admin key's half, checked as this operation's and signed by `signer`, as the answer's
+   * bytes, which the caller joins with the new key's (`joinHalves`) */
+  onHalf?: (half: Uint8Array, step: (what: string) => void) => Promise<void>
   /** under this one's number the admin device signed another operation, which is kept and handed
    * on (`keepEarlier`), and the screen plans this one again, under the next number: the board or
    * the phone signed again one this one replaced (`earlierOps`), or the member confirmed the phone's
@@ -88,15 +92,20 @@ export function SignOperation(props: SignOperationProps) {
     if (adminDevice === 'phone') readAgain()
   }, [])
 
-  async function finish(got: { read: AnswerRead; call: AnswerCall }, step: (what: string) => void = () => {}) {
+  async function finish(got: { read: AnswerRead; bytes: Uint8Array; call(): AnswerCall }, step: (what: string) => void = () => {}) {
     setAnswerError(null)
     const wrong = answers(got.read, props.owner, op.number, op.op)
     // the phone's answer for another operation under this number (it refused this one)
     const otherOp = adminDevice === 'phone' && got.read.owner.toLowerCase() === props.owner.toLowerCase() && got.read.number === String(op.number) && got.read.signature.valid
     if (wrong && !otherOp) throw new Error(wrong)
-    if (!sameKey(got.call.signer, props.signer)) throw new Error('This answer is signed by another admin key than your owner’s: other words?')
-    if (wrong) return otherAnswer(got, step)
-    await props.onSigned(got.call, step)
+    if (!wrong && props.onHalf) {
+      if (!sameKey(got.read.signer, props.signer)) throw new Error('This answer is signed by another admin key than your owner’s: other words?')
+      return props.onHalf(got.bytes, step)
+    }
+    const call = got.call()
+    if (!sameKey(call.signer, props.signer)) throw new Error('This answer is signed by another admin key than your owner’s: other words?')
+    if (wrong) return otherAnswer({ read: got.read, call }, step)
+    await props.onSigned!(call, step)
   }
 
   /** The phone's answer under this number for another operation: one this browser asked for before
@@ -124,7 +133,8 @@ export function SignOperation(props: SignOperationProps) {
     const r = reader!.take(text)
     setProgress(r.done ? 'All parts are in.' : `${r.have} of ${r.of || '?'} parts`)
     if (!r.done) return false
-    finish({ read: reader!.read(), call: reader!.call() }, setProgress).catch((e) => {
+    const r2 = reader!
+    finish({ read: r2.read(), bytes: r2.bytes(), call: () => r2.call() }, setProgress).catch((e) => {
       setAnswerError(short(e))
       readAgain()
     })
@@ -155,7 +165,7 @@ export function SignOperation(props: SignOperationProps) {
       } finally {
         s.end()
       }
-      await finish(await boardAnswer(cbor), step)
+      await finish(await readAnswer(cbor), step)
     })
   }
 
@@ -171,7 +181,7 @@ export function SignOperation(props: SignOperationProps) {
         if (numberUsed(e)) return toEarlier(earlierOps(op))
         throw e
       }
-      await finish(await boardAnswer(cbor), step)
+      await finish(await readAnswer(cbor), step)
     })
   }
 

@@ -47,9 +47,11 @@ to its bytes.
   move of the admin key to new words: a signer that lost its list signs one thing, its own
   replacement, and the new key's list is complete from its first number. That limits the exposure
   to the move's own number; it doesn't close it, since an earlier operation under that number may
-  have been recorded and never landed. The phone signs an update to new words, but the extension
-  has no screen yet that asks a phone or a board holding the admin key for one. A board recovered
-  from its words would take the same step first.
+  have been recorded and never landed. The extension's move screen asks for it ("Move your admin
+  key to new words"): the phone makes the new words and signs with both keys, or the new words go
+  on a board, which signs as the new key before the phone signs as the current one. A board
+  recovered from its words takes the same step first; it doesn't make new words for its own move,
+  so the phone or a second board holds them.
 - **What the list can't see.** An older whole list put back (a backup restored, which the app
   doesn't make: `allowBackup` is off) reads as written. The phone's storage is trusted to keep what
   was synced, and the rename to be atomic.

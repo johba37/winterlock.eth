@@ -97,7 +97,15 @@ export interface OpRecord {
   /** the owner it is for, lowercase: each owner counts its own numbers */
   owner: string
   number: number
-  op: { kind: 'set'; slot: number; key: KeyRef } | { kind: 'empty'; slot: number } | { kind: 'update'; key: KeyRef; reset: boolean }
+  /** `new-words`: an update to new words the phone makes (Ask::UpdateToNewWords), so its key comes
+   * with the answer: only ever unanswered, as the record kept before the request is shown. Its
+   * answer is kept as the update it names, in place of this record (putOp), as any answered record
+   * takes an unanswered one's place. */
+  op:
+    | { kind: 'set'; slot: number; key: KeyRef }
+    | { kind: 'empty'; slot: number }
+    | { kind: 'update'; key: KeyRef; reset: boolean }
+    | { kind: 'new-words'; reset: boolean }
   /** the request as the admin device got it (the phone's QR text) */
   request: string
   /** once the admin device answered: the admin key that signed, and the call to the owner that applies it */

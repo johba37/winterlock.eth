@@ -10,6 +10,9 @@
 //! it: by this key alone, as the new key, and refused for the owner this key already is the admin
 //! key of. The computer joins that half with the current admin key's (`join_update`).
 //!
+//! A request to move the admin key to new words (new-words) takes the new words' seed from
+//! NEW_SEED (32 hex characters), where the app makes 12 new words: both keys sign the update.
+//!
 //! With PHONE_LOG=<file> it keeps the phone's log as the app does (the phone's crate,
 //! `winterlock_admin`): a request under a number this key signed another operation for, for that
 //! owner, is refused (exit 3, what was signed on stderr); an answer is written to the log (the
@@ -87,6 +90,14 @@ fn what(rec: &Logged) -> String {
     }
 }
 
+/// The new words' seed for a move to new words, as the app makes them.
+fn new_seed() -> [u8; 16] {
+    std::env::var("NEW_SEED")
+        .ok()
+        .and_then(|s| hex::decode_array(s.trim().trim_start_matches("0x")))
+        .expect("NEW_SEED: 32 hex characters, for a move to new words")
+}
+
 fn main() {
     let seed: [u8; 16] = std::env::var("ADMIN_SEED")
         .ok()
@@ -105,8 +116,10 @@ fn main() {
             assert!(t.starts_with(&format!("ur:{REQUEST_TYPE}/")), "not a request");
             let (_, cbor) = ur::ur::decode(&t).expect("a single-part request");
             let req = admin::Request::from_cbor(&cbor).expect("a request the phone reads");
+            let new_seed = matches!(req.ask, admin::Ask::UpdateToNewWords { .. }).then(new_seed);
             let Some((path, logged)) = log() else {
-                return print_answer(&admin::sign(&key, &req, None).expect("signed").to_cbor());
+                let new_key = new_seed.map(|s| admin::admin_key(&s).expect("the new words' key"));
+                return print_answer(&admin::sign(&key, &req, new_key.as_ref()).expect("signed").to_cbor());
             };
             let k = winterlock_admin::AdminKey::from_seed(seed.to_vec()).unwrap();
             let r = read_request(text.trim().to_string()).unwrap();
@@ -115,7 +128,8 @@ fn main() {
                 std::process::exit(3);
             }
             prepare(&path);
-            let signed = k.sign(r.clone(), None).expect("signed");
+            let new_key = new_seed.map(|s| winterlock_admin::AdminKey::from_seed(s.to_vec()).unwrap());
+            let signed = k.sign(r.clone(), new_key).expect("signed");
             let new = log_new(logged.clone(), k.log_records(r, signed.clone()).unwrap());
             if !new.is_empty() {
                 replace_log(&path, [logged, new].concat());

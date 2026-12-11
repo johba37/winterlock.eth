@@ -8,17 +8,23 @@
 //     owner: the owner's first admin key comes from the relayer; the board signs the pairing, and
 //     the second browser joins the Safe and sends from it
 //   - the old words' signature on the next operation is refused on chain
+//   - from the browser to the phone (its stand-in), then on from the phone to new words the phone
+//     makes: one request, the phone (keeping its log) signs with both keys
+//   - from the board to the phone: the phone signs as the new key, then the board, read and
+//     checked as the one that holds the admin key, signs as the current one
 // Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL, anvil, the relayer's build and the development build (the virtual
 // board).
 
-import { readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join as joinPath } from 'node:path'
 import { type Browser, type Page, expect, test } from '@playwright/test'
 import { type Address, type Hex, getAddress, hexToBytes, parseEther, toHex } from 'viem'
 import * as admin from '../src/wasm/admin.js'
 import * as core from '../src/wasm/core.js'
-import { deviceRecord, havePhone, newAdminSeed, newWords, pairHere, paste, phone, tid, useRelayer } from './admin'
+import { deviceRecord, havePhone, newAdminSeed, newWords, pairHere, paste, phone, phoneWithLog, tid, useRelayer } from './admin'
 import { FakeService } from './fake-service'
 import { BOB, LocalChain, shot, useLocalRpc } from './local'
 import { TestRelayer, haveRelayerBuild } from './relayer'
@@ -216,7 +222,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     expect((await adminOf(owner)).counter).toBe(3)
   })
 
-  test('browser to the phone’s admin app (its stand-in): QR codes both ways', async ({ browser, baseURL }) => {
+  test('browser to the phone’s admin app (its stand-in): QR codes both ways; then on to new words the phone makes', async ({ browser, baseURL }) => {
     test.skip(!havePhone(), 'needs the phone stand-in (cargo build --release -p winterlock-admin-tool --example phone)')
     test.setTimeout(600_000)
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
@@ -250,8 +256,82 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     expect(await deviceRecord(a)).toMatchObject({ adminDevice: 'phone' })
     expect((await deviceRecord(a)).adminSeed).toBeUndefined()
 
-    // a second move from here: the admin key isn't in this browser any more
-    await a.reload()
-    await expect(tid(a, 'move-elsewhere')).toContainText('on your phone', { timeout: 60_000 })
+    // a second move from here, the step recommended after the phone's data was cleared: new words
+    // the phone makes, one request, both keys sign; the phone keeps its log
+    await a.goto(`${baseURL}/#/owner`)
+    await tid(a, 'go-move-admin').click({ timeout: 60_000 })
+    await expect(tid(a, 'move-why')).toContainText('Your admin key is on your phone', { timeout: 60_000 })
+    await tid(a, 'move-phone-words').click()
+    await expect(tid(a, 'move-words')).toBeVisible({ timeout: 60_000 })
+    const wordsRequest = (await tid(a, 'request-qr').getAttribute('data-value'))!
+    const log = joinPath(mkdtempSync(joinPath(tmpdir(), 'phone-log-')), 'log')
+    const newSeed = newAdminSeed()
+    const newKey = (JSON.parse(admin.readAdminKey(phone(newSeed, 'setup')[0])).key as string).toLowerCase()
+    const r = phoneWithLog(seed, log, ['sign'], wordsRequest, newSeed)
+    if (!('parts' in r)) throw new Error(`the phone refused: ${r.refused}`)
+    await paste(a, 'answer-reader', r.parts.join('\n'))
+    await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })
+    await expect(tid(a, 'move-new-key')).toContainText(newKey.slice(0, 10))
+    expect(await adminOf(owner)).toEqual({ key: newKey, counter: 3 })
+    expect(await deviceRecord(a)).toMatchObject({ adminDevice: 'phone' })
+    // the phone's log holds the move under number 3 for both keys: it signs no other there
+    const logged = phoneWithLog(seed, log, ['signed'])
+    expect('parts' in logged && logged.parts.filter((l) => l.split(' ')[1] === '3').length).toBe(2)
+  })
+  test('the admin key on the board, to the phone (its stand-in): the phone as the new key, then the board as the admin key', async ({ browser, baseURL }) => {
+    test.skip(!havePhone(), 'needs the phone stand-in (cargo build --release -p winterlock-admin-tool --example phone)')
+    test.setTimeout(600_000)
+    const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
+    const a = await browserFor(browser, baseURL!, svc)
+    const vb = new VBoard(a)
+
+    // set up with the board as the admin device, paired as slot 1, in a 1-of-1 Safe
+    await a.goto(`${baseURL}/#/`)
+    await tid(a, 'go-setup').click()
+    await tid(a, 'admin-board').click()
+    await tid(a, 'connect-virtual').click()
+    await expect(tid(a, 'board-admin-state')).toContainText('A new or erased board')
+    await tid(a, 'board-setup').click()
+    await vb.setup()
+    await expect(tid(a, 'owner-read')).toBeVisible({ timeout: 60_000 })
+    const owner = getAddress((await tid(a, 'owner-address').getAttribute('data-value'))!)
+    await vb.until('Owner address')
+    await vb.press('R')
+    await vb.until('Ready')
+    await vb.press('R')
+    await vb.until('Winterlock')
+    await tid(a, 'key-next').click()
+    await expect(tid(a, 'board-sign')).toBeVisible({ timeout: 120_000 })
+    await tid(a, 'board-sign').click()
+    await vb.confirm()
+    await expect(tid(a, 'admin-home')).toBeVisible({ timeout: 60_000 })
+    await vb.dismiss('Signed')
+    const boardKey = ((await deviceRecord(a)).firstAdmin.key as string).toLowerCase()
+    const safe = await chain.createSafe([owner], 43n)
+    await join(a, baseURL!, safe)
+    expect(await adminOf(owner)).toEqual({ key: boardKey, counter: 1 })
+
+    // the move: the board can't make new words for itself, so the phone holds them
+    await a.goto(`${baseURL}/#/owner`)
+    await tid(a, 'go-move-admin').click({ timeout: 60_000 })
+    await expect(tid(a, 'move-why')).toContainText('Your admin key is on your board', { timeout: 60_000 })
+    await tid(a, 'move-phone').click()
+    const seed = newAdminSeed()
+    const setupCode = phone(seed, 'setup')[0]
+    const phoneKey = (JSON.parse(admin.readAdminKey(setupCode)).key as string).toLowerCase()
+    await paste(a, 'move-key-reader', setupCode)
+    await expect(tid(a, 'move-request-qr')).toBeVisible({ timeout: 60_000 })
+    const request = (await tid(a, 'move-request-qr').getAttribute('data-value'))!
+    await paste(a, 'move-answer-reader', phone(seed, 'sign', request).join('\n'))
+    // the board still connected is the one that holds the admin key: read, checked, then it signs
+    await expect(tid(a, 'move-current')).toContainText('Now your board signs operation 2', { timeout: 60_000 })
+    await expect(tid(a, 'board-sign')).toBeVisible({ timeout: 60_000 })
+    await tid(a, 'board-sign').click()
+    const pages = await vb.confirm()
+    expect(pages.some((t) => t.startsWith('New admin key'))).toBe(true)
+    await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })
+    await expect(tid(a, 'move-new-key')).toContainText(phoneKey.slice(0, 10))
+    expect(await adminOf(owner)).toEqual({ key: phoneKey, counter: 2 })
+    expect(await deviceRecord(a)).toMatchObject({ adminDevice: 'phone' })
   })
 })

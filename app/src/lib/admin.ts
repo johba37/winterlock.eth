@@ -36,6 +36,7 @@ export function earlierOps(rec: OpRecord): OpRecord[] {
 export function opWords(op: OpRecord['op']): string {
   if (op.kind === 'set') return `a key into slot ${op.slot}`
   if (op.kind === 'empty') return `slot ${op.slot} emptied`
+  if (op.kind === 'new-words') return op.reset ? 'your admin key moved to new words, and every slot emptied' : 'your admin key moved to new words'
   return op.reset ? 'your admin key moved, and every slot emptied' : 'your admin key moved'
 }
 
@@ -84,6 +85,8 @@ export async function requestText(owner: Hex, number: number, op: OpRecord['op']
       return a.makeRequest(owner, String(number), 'empty', op.slot, '', '', false)
     case 'update':
       return a.makeRequest(owner, String(number), 'update', 0, op.key.verifier, op.key.key, op.reset)
+    case 'new-words':
+      return a.makeRequest(owner, String(number), 'new-words', 0, '', '', op.reset)
   }
 }
 
@@ -121,11 +124,20 @@ export async function ownerOf(first: KeyRef): Promise<Hex> {
   return getAddress((await adminWasm()).ownerOf(first.verifier, first.key)) as Hex
 }
 
-/** Whether an answer is for this operation: the same owner, number and operation. */
+/** Whether an answer is for this operation: the same owner, number and operation. An update to new
+ * words is answered by an update to any key but the signer's, with the same reset, signed by the
+ * current admin key and by the new key, both over this owner's and number's update. */
 export function answers(read: AnswerRead, owner: Hex, number: number, op: OpRecord['op']): string | null {
   if (read.owner.toLowerCase() !== owner.toLowerCase()) return 'This answer is for another owner.'
   if (read.number !== String(number)) return `This answer is for operation ${read.number}, not ${number}.`
   if (!read.signature.valid) return 'The admin key’s signature in this answer doesn’t hold.'
+  if (op.kind === 'new-words') {
+    if (read.op.kind !== 'update' || read.op.reset !== op.reset || read.signerIsNewKey) return 'This answer is for another operation.'
+    const nk = read.newKeySignature
+    if (!nk || nk === 'missing' || !nk.valid) return 'The new words’ signature in this answer is missing or doesn’t hold.'
+    if (read.op.key?.toLowerCase() === read.signer.key.toLowerCase()) return 'This answer keeps the admin key it has: it makes no new words.'
+    return null
+  }
   const sameKey = (k: KeyRef) => read.op.key?.toLowerCase() === k.key.toLowerCase() && read.op.verifier?.toLowerCase() === k.verifier.toLowerCase()
   const same =
     read.op.kind === op.kind &&
@@ -169,6 +181,13 @@ export class AnswerReader {
   call(): AnswerCall {
     return JSON.parse(this.inner.call())
   }
+}
+
+/** An answer's bytes, read; the call that applies it only when asked for: the current admin key's
+ * half of an update whose new key signs elsewhere has none until the halves are joined. */
+export async function readAnswer(cbor: Uint8Array): Promise<{ read: AnswerRead; bytes: Uint8Array; call(): AnswerCall }> {
+  const a = await adminWasm()
+  return { read: JSON.parse(a.describeAnswer(cbor)), bytes: cbor, call: () => JSON.parse(a.answerCall(cbor)) }
 }
 
 /** A board's answer (ADMIN_SIGNED), read and checked, and the call that applies it. */
