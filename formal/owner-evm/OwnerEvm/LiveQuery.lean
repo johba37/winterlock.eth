@@ -33,10 +33,10 @@ open Jaune Blanc Blanc.Lift Blanc.Lift.AdminOwner
 /-- The end of every query that counts: the call's selector is written and returned. -/
 theorem query_tail_halts {sevm : Sevm} {b : Devm} {s0 s1 s2 s3 s4 : B256} {S : List B256} {M : Mem} {n G : Nat}
     (hfork : CoveredFork sevm.benvStat.fork) (hM : M.size = n) (h32 : n % 32 = 0) (hn : 32 ≤ n) (hS : S.length ≤ 16) (hG : 100 ≤ G) :
-    Halts prog sevm (St b (s0 :: s1 :: s2 :: s3 :: s4 :: Nat.toB256 (cdw sevm 0) :: S) M G) t_0698_c5 := by
+    Halts prog sevm (St b (s0 :: s1 :: s2 :: s3 :: s4 :: Nat.toB256 (cdw sevm 0) :: S) M G) t_0719_c5 := by
   have h_push0 := hfork.rules_push0
   hpay 100
-  unfold t_0698_c5
+  unfold t_0719_c5
   hwalk
   refine Halts.mstoreIn (i' := 0) ?hi hM h32 (by omega) fun M2 hM2 => ?_
   case hi => rfl
@@ -67,7 +67,7 @@ theorem query_message_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x 
       (List.sliceD sevm.data (cdw sevm 36 % 2 ^ 32 + 164) (cdw sevm (cdw sevm 36 % 2 ^ 32 + 4) - 128) 0) V)
     (hG : 90000 + copyCost 288 288 (cdw sevm (cdw sevm 36 % 2 ^ 32 + 4) - 128) + V + V / 63 ≤ G)
     (hGmax : G < 2 ^ 256) :
-    Halts prog sevm (St b [Nat.toB256 H, x, Nat.toB256 (cdw sevm 0)] M G) t_05a2_c4 := by
+    Halts prog sevm (St b [Nat.toB256 H, x, Nat.toB256 (cdw sevm 0)] M G) t_062d_c4 := by
   have h_push0 := hfork.rules_push0
   have h_shifts := hfork.rules_shifts
   have h_chain := rules_chainid hfork
@@ -76,13 +76,13 @@ theorem query_message_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x 
   unfold VerifierRuns at hrun
   simp only [Nat.reducePow] at hkind hH hs hset hlen hplain hpre hrun hG hHlt
   hpay 1000
-  unfold t_05a2_c4
+  unfold t_062d_c4
   hwalk
   hby rx_bz (by onorm; omega)
-  unfold t_05d8_c4
+  unfold t_0659_c4
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_05e4_c4
+  unfold t_0665_c4
   hwalk
   hmstAt 96 3 hM
   hwalk
@@ -112,22 +112,22 @@ theorem query_message_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x 
     mem_simp
     rw [eip712_code, safeMessage_code]
     exact hH.symm
-  unfold t_065d_c4
+  unfold t_06de_c4
   hwalk
   hby rx_bs (by onorm; first | omega | (rw [ne_eq, toB256_eq_zero_iff]; omega))
-  unfold t_06c2_c4
+  unfold t_0743_c4
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_06f5_c4
+  unfold t_0776_c4
   hwalk
   refine Halts.sload hfork (by omega) (by wroom) fun _ _ _ => ?_
   hpay 1000
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_070a_c4
+  unfold t_078b_c4
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_071c_c4
+  unfold t_07a3_c4
   hwalk
   hmstAt 160 3 hM
   hwalk
@@ -217,10 +217,10 @@ theorem query_message_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x 
     hpay 1000
     hwalk
     hby rx_bs (by decide)
-    unfold t_07c8_c4
+    unfold t_084f_c4
     hwalk
     hby rx_bs (by rw [hrd]; decide)
-    unfold t_07d9_c4
+    unfold t_0860_c4
     hwalk
     have hLe := memExtSize_le (n := 288) (by decide) 288 L
     have hL32 := memExtSize_32 (n := 288) (by decide) 288 L
@@ -273,7 +273,7 @@ theorem query_approved_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x
       (toU8 (be 4 0x5ae6bd37) ++ toU8 (be 32 H)) (toU8 (be 32 w)) V)
     (hG : 30000 + V + V / 63 ≤ G)
     (hGmax : G < 2 ^ 256) :
-    Halts prog sevm (St b [Nat.toB256 H, x, Nat.toB256 (cdw sevm 0)] M G) t_05a2_c4 := by
+    Halts prog sevm (St b [Nat.toB256 H, x, Nat.toB256 (cdw sevm 0)] M G) t_062d_c4 := by
   have h_push0 := hfork.rules_push0
   have h_shifts := hfork.rules_shifts
   have h_chain := rules_chainid hfork
@@ -281,13 +281,13 @@ theorem query_approved_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x
   have h36 := cdw_lt sevm 36
   simp only [Nat.reducePow] at hkind hH hsplain hspre hsafe hG hHlt hwlt
   hpay 1000
-  unfold t_05a2_c4
+  unfold t_062d_c4
   hwalk
   hby rx_bz (by onorm; omega)
-  unfold t_05d8_c4
+  unfold t_0659_c4
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_05e4_c4
+  unfold t_0665_c4
   hwalk
   hmstAt 96 3 hM
   hwalk
@@ -317,13 +317,13 @@ theorem query_approved_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x
     mem_simp
     rw [eip712_code, safeMessage_code]
     exact hH.symm
-  unfold t_065d_c4
+  unfold t_06de_c4
   hwalk
   hby rx_bz ?kind3
   case kind3 =>
     onorm
     first | omega | (rw [toB256_eq_zero_iff]; omega)
-  unfold t_0666_c4
+  unfold t_06e7_c4
   hwalk
   refine Halts.withMem (P := fun M' => M'.size = 160 ∧ Mem.Wf M') ⟨?asz, ?awf⟩ fun M1 ⟨hM1, hM1wf⟩ => ?_
   case asz => mszAt hM
@@ -361,10 +361,10 @@ theorem query_approved_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x
     hpay 1000
     hwalk
     hby rx_bs (by decide)
-    unfold t_0682_c4
+    unfold t_0703_c4
     hwalk
     hby rx_bs (by rw [hrd]; simp only [toU8_length, be_length]; decide)
-    unfold t_068e_c4
+    unfold t_070f_c4
     hwalk
     refine Halts.withMem (P := fun M' => M'.size = 160 ∧ Mem.Wf M' ∧ Bytes.toB256 (M'.read 0 32).1 = Nat.toB256 w)
       ⟨?msz, ?mwf, ?mw⟩ fun M' ⟨hMs, hMwf', hMw⟩ => ?_
@@ -425,7 +425,7 @@ theorem query_tx_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x : B25
       (toU8 (be 32 (t / 2 ^ 64 * 2 ^ 64))) V)
     (hG : 200000 + copyCost 352 224 (t % 256 * 24 + 1176) + V + V / 63 ≤ G)
     (hGmax : G < 2 ^ 256) :
-    Halts prog sevm (St b [Nat.toB256 H, x, Nat.toB256 (cdw sevm 0)] M G) t_05a2_c4 := by
+    Halts prog sevm (St b [Nat.toB256 H, x, Nat.toB256 (cdw sevm 0)] M G) t_062d_c4 := by
   have h_push0 := hfork.rules_push0
   have h_shifts := hfork.rules_shifts
   have h_chain := rules_chainid hfork
@@ -434,19 +434,19 @@ theorem query_tx_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x : B25
   simp only [Nat.reducePow] at hkind hs hset hG hHlt ht hsame hL hH hge hrel hroot hwots hwplain hwpre
   have htlt : t < 2 ^ 256 := by rw [← ht]; exact sto_lt _ _ _
   hpay 1000
-  unfold t_05a2_c4
+  unfold t_062d_c4
   hwalk
   hby rx_bs ?k01
   case k01 =>
     onorm
     first | omega | (rw [ne_eq, toB256_eq_zero_iff]; omega)
-  unfold t_07e6_c4
+  unfold t_086d_c4
   hwalk
   hby rx_bs ?slot
   case slot =>
     onorm
     first | omega | (rw [ne_eq, toB256_eq_zero_iff]; omega)
-  unfold t_0819_c4
+  unfold t_08a0_c4
   hwalk
   refine Halts.sload hfork (by omega) (by wroom) fun _ _ _ => ?_
   hpay 1000
@@ -455,7 +455,7 @@ theorem query_tx_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x : B25
   case setting =>
     onorm
     first | omega | (rw [ne_eq, toB256_eq_zero_iff]; omega)
-  unfold t_082c_c4
+  unfold t_08b3_c4
   hwalk
   refine Halts.sload hfork (by omega) (by wroom) fun _ _ _ => ?_
   hpay 1000
@@ -463,13 +463,13 @@ theorem query_tx_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x : B25
   onorm
   rw [ht]
   hby rx_bs (by simp only [hsame, ↓reduceIte]; decide)
-  unfold t_0881_c4
+  unfold t_08ef_c4
   hwalk
   hby rx_bs ?len
   case len =>
     onorm
     omega
-  unfold t_089c_c4
+  unfold t_090a_c4
   hwalk
   hmstAt 96 3 hM
   hwalk
@@ -516,13 +516,13 @@ theorem query_tx_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x : B25
     mem_simp
     rw [hM2a, hM2b, eip712_code, safeTx_code, hH]
     rfl
-  unfold t_0918_c4
+  unfold t_0986_c4
   hwalk
   hby rx_bs ?ge
   case ge =>
     onorm
     first | omega | (rw [ne_eq, toB256_eq_zero_iff]; omega)
-  unfold t_0934_c4
+  unfold t_09a2_c4
   hwalk
   hby rx_bs ?rel
   case rel =>
@@ -542,7 +542,7 @@ theorem query_tx_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x : B25
         _ = _ := by norm_num
     rw [e1, e2, Nat.mod_eq_of_lt lt]
     exact hrel
-  unfold t_0967_c4
+  unfold t_09d5_c4
   hwalk
   refine Halts.withMem (P := fun M' => M'.size = 352 ∧ Mem.Wf M') ⟨?fsz, ?fwf⟩ fun M3 ⟨hM3, hM3wf⟩ => ?_
   case fsz => mszAt hM2
@@ -660,10 +660,10 @@ theorem query_tx_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x : B25
     hpay 1000
     hwalk
     hby rx_bs (by decide)
-    unfold t_0a49_c4
+    unfold t_0ab7_c4
     hwalk
     hby rx_bs (by rw [hrd]; simp only [toU8_length, be_length]; decide)
-    unfold t_0a5b_c4
+    unfold t_0ac5_c4
     hwalk
     have hrlt : t / 18446744073709551616 * 18446744073709551616 < 115792089237316195423570985008687907853269984665640564039457584007913129639936 := by omega
     refine Halts.withMem (P := fun M' => M'.size = memExtSize 352 224 (t % 256 * 24 + 1176) ∧ Mem.Wf M' ∧
@@ -694,13 +694,13 @@ theorem query_tx_halts {sevm : Sevm} {b : Devm} {M : Mem} {G V H : Nat} {x : B25
     case nz =>
       rw [ne_eq, toB256_eq_zero_iff]
       omega
-    unfold t_0a68_c4
+    unfold t_0ad2_c4
     hwalk
     hby rx_bs ?eqroot
     case eqroot =>
       onorm
       exact not_false
-    unfold t_0a95_c4
+    unfold t_0aff_c4
     hwalk
     refine Halts.mstoreIn (i' := 0) ?hi hMs hL32 (by omega) fun M2 hM2 => ?_
     case hi => rfl
@@ -714,7 +714,7 @@ theorem query_entry32_halts {sevm : Sevm} {b : Devm} {G : Nat}
     (hsel : selector sevm = 0x1626ba7e)
     (hG : 5000 ≤ G)
     (hcore : ∀ x M G', M.size = 96 → Mem.Wf M → G' ≤ G → G ≤ G' + 5000 →
-      Halts prog sevm (St b [Nat.toB256 (cdw sevm 4), x, Nat.toB256 (cdw sevm 0)] M G') t_05a2_c4) :
+      Halts prog sevm (St b [Nat.toB256 (cdw sevm 4), x, Nat.toB256 (cdw sevm 0)] M G') t_062d_c4) :
     Halts prog sevm (St b [] Mem.empty G) t_0000_c0 := by
   have h_push0 := hfork.rules_push0
   have h_shifts := hfork.rules_shifts
@@ -732,13 +732,13 @@ theorem query_entry32_halts {sevm : Sevm} {b : Devm} {G : Nat}
   unfold t_000f_c0
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_0194_c0
+  unfold t_021f_c0
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_0345_c0
+  unfold t_03d0_c0
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_0567_c0
+  unfold t_05f2_c0
   hwalk
   hby rx_branchTo_succ (by onorm; omega) rfl
   dsimp only
@@ -755,7 +755,7 @@ theorem query_entry66_halts {sevm : Sevm} {b : Devm} {G : Nat}
     (hG : 5000 ≤ G)
     (hcore : ∀ x M G', M.size = 96 → Mem.Wf M → G' ≤ G → G ≤ G' + 5000 →
       Halts prog sevm (St b [Nat.toB256 (kec (sevm.data.sliceD ((cdw sevm 4 + 36) % 2 ^ 256) 66 0)), x,
-        Nat.toB256 (cdw sevm 0)] M G') t_05a2_c4) :
+        Nat.toB256 (cdw sevm 0)] M G') t_062d_c4) :
     Halts prog sevm (St b [] Mem.empty G) t_0000_c0 := by
   have h_push0 := hfork.rules_push0
   have h_shifts := hfork.rules_shifts
@@ -773,25 +773,25 @@ theorem query_entry66_halts {sevm : Sevm} {b : Devm} {G : Nat}
   unfold t_000f_c0
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_0194_c0
+  unfold t_021f_c0
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_0345_c0
+  unfold t_03d0_c0
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_0567_c0
+  unfold t_05f2_c0
   hwalk
   hby rx_btz ?not32
   case not32 =>
     onorm
     omega
-  unfold t_0576_c0
+  unfold t_0601_c0
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_0584_c0
+  unfold t_060f_c0
   hwalk
   hby rx_bs (by onorm; omega)
-  unfold t_0594_c0
+  unfold t_061f_c0
   hwalk
   hby rx_calldatacopy (c := 12) ?cc rfl
   case cc =>
@@ -825,7 +825,7 @@ theorem asked_lt (sevm : Sevm) : asked sevm < 2 ^ 256 := by
 theorem query_entry_halts {sevm : Sevm} {b : Devm} {G : Nat}
     (hfork : CoveredFork sevm.benvStat.fork) (hv : sevm.value = 0) (hform : QueryForm sevm) (hG : 5000 ≤ G)
     (hcore : ∀ x M G', M.size = 96 → Mem.Wf M → G' ≤ G → G ≤ G' + 5000 →
-      Halts prog sevm (St b [Nat.toB256 (asked sevm), x, Nat.toB256 (cdw sevm 0)] M G') t_05a2_c4) :
+      Halts prog sevm (St b [Nat.toB256 (asked sevm), x, Nat.toB256 (cdw sevm 0)] M G') t_062d_c4) :
     Halts prog sevm (St b [] Mem.empty G) t_0000_c0 := by
   rcases hform with h | ⟨h, hl⟩
   · have ha : asked sevm = cdw sevm 4 := by

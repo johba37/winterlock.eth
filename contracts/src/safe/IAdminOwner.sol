@@ -6,6 +6,9 @@ pragma solidity ^0.8.24;
 interface IAdminOwner {
     /// Admin operation `number` set `slot`: to (verifier, key), or with both zero to empty
     event SlotSet(uint256 indexed number, uint256 indexed slot, address verifier, bytes32 key);
+    /// Admin operation `number` expected `slot` to hold (wasVerifier, wasKey), or with both zero to be empty, found
+    /// something else there, and changed nothing
+    event SlotUnchanged(uint256 indexed number, uint256 indexed slot, address wasVerifier, bytes32 wasKey);
     /// Admin operation `number` made (verifier, key) the admin key, and with `reset` emptied every slot
     event Updated(uint256 indexed number, address verifier, bytes32 key, bool reset);
     /// The key in `slot`, at the slot's `setting`, enrolled a tree for `safe`
@@ -13,7 +16,14 @@ interface IAdminOwner {
         address indexed safe, uint256 indexed slot, uint256 setting, bytes32 root, uint256 height, uint256 start
     );
 
-    function setSlot(uint256 slot, address verifier, bytes32 key, bytes calldata signature) external;
+    function setSlot(
+        uint256 slot,
+        address wasVerifier,
+        bytes32 wasKey,
+        address verifier,
+        bytes32 key,
+        bytes calldata signature
+    ) external;
 
     function update(address verifier, bytes32 key, bool reset, bytes calldata signature, bytes calldata newSignature)
         external;

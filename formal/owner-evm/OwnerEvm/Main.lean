@@ -30,7 +30,7 @@ open Jaune Blanc Blanc.Lift Blanc.Lift.AdminOwner
 /-- A call with none of the five selectors reverts. -/
 theorem selector_cases {sevm : Sevm} {pre post : Devm} (image : sevm.code = code)
     (fresh : Exec.FreshEntry sevm pre) (fork : CoveredFork sevm.benvStat.fork) (run : Exec 0 sevm pre (.ok post)) :
-    selector sevm = 0xc9e164a0 ∨ selector sevm = 0xa272d2cb ∨ selector sevm = 0x811adf4f ∨
+    selector sevm = 0x8acdb3b6 ∨ selector sevm = 0xa272d2cb ∨ selector sevm = 0x811adf4f ∨
       selector sevm = 0x1626ba7e ∨ selector sevm = 0x20c13b0b := by
   have hS : ShanghaiOnwards sevm.benvStat.fork := fork.shanghaiOnwards
   by_contra hno

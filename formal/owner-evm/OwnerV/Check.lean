@@ -9,7 +9,7 @@ namespace Blanc.Lift.AdminOwner
 
 open Jaune
 
-/-- Depth 12 covers all 2767 runtime byte positions. -/
+/-- Depth 12 covers all 2877 runtime byte positions. -/
 def codeTries : CodeTries code 12 :=
   CodeTries.ofCode code 12 (by decide +kernel) (by decide +kernel)
 
@@ -19,27 +19,27 @@ theorem entry_0 :
   decide +kernel
 
 theorem entry_1 :
-    checkNode code (Cert.entries cert) 0 0x2cb [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_02cb_c1 = true := by
+    checkNode code (Cert.entries cert) 0 0x356 [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_0356_c1 = true := by
   rw [← checkNodeT_eq codeTries]
   decide +kernel
 
 theorem entry_2 :
-    checkNode code (Cert.entries cert) 0 0x312 [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_0312_c2 = true := by
+    checkNode code (Cert.entries cert) 0 0x39d [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_039d_c2 = true := by
   rw [← checkNodeT_eq codeTries]
   decide +kernel
 
 theorem entry_3 :
-    checkNode code (Cert.entries cert) 0 0x46e [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_046e_c3 = true := by
+    checkNode code (Cert.entries cert) 0 0x4f9 [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] t_04f9_c3 = true := by
   rw [← checkNodeT_eq codeTries]
   decide +kernel
 
 theorem entry_4 :
-    checkNode code (Cert.entries cert) 0 0x5a2 [.unk, .unk, .unk] t_05a2_c4 = true := by
+    checkNode code (Cert.entries cert) 0 0x62d [.unk, .unk, .unk] t_062d_c4 = true := by
   rw [← checkNodeT_eq codeTries]
   decide +kernel
 
 theorem entry_5 :
-    checkNode code (Cert.entries cert) 0 0x698 [.unk, .unk, .unk, .unk, .unk, .unk] t_0698_c5 = true := by
+    checkNode code (Cert.entries cert) 0 0x719 [.unk, .unk, .unk, .unk, .unk] t_0719_c5 = true := by
   rw [← checkNodeT_eq codeTries]
   decide +kernel
 

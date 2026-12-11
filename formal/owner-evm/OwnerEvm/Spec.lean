@@ -43,8 +43,8 @@ def stateOf (σ : Nat → Nat) : Owner.State where
 
 /-! ## What the keys sign -/
 
-/-- keccak256("Winterlock.owner.slot.v1") -/
-def SLOT_DOMAIN : Nat := 0x915586842cb1fde5f13adc96c9fddbefd48b4d4b80211d855975867e21d23dec
+/-- keccak256("Winterlock.owner.slot.v2") -/
+def SLOT_DOMAIN : Nat := 0xe08121938a3990a04d2dcd90d2c7926d8a0c03277465ab70f93c6d2b17d682e4
 /-- keccak256("Winterlock.owner.update.v1") -/
 def UPDATE_DOMAIN : Nat := 0x063e6325ca3bcc3aa2243aab7d437c235d02f6987f2aaa720d0c12cc17633a00
 /-- keccak256("Winterlock.owner.tree.v1") -/
@@ -55,10 +55,11 @@ def MESSAGE_DOMAIN : Nat := 0x8160f159f7e9b3a2b056683d91123182ba9a8aaad7545487da
 def SEED_DOMAIN : Nat := 0xba0d94f19c4cc5429620f39e1db22c4fb0319ee24dace11b05e78316fb092eeb
 
 /-- The digest of a signed message: keccak256 over its fields as 32-byte words, under the tag of its kind. An
-emptied slot is signed as verifier 0 and key 0. -/
+empty slot, expected or set, is signed as verifier 0 and key 0. -/
 def digest : Owner.Signed → Nat
-  | .admin owner number (.set i k) =>
+  | .admin owner number (.set i was k) =>
     Hk (be 32 SLOT_DOMAIN ++ be 32 owner ++ be 32 number ++ be 32 (i.val + 1) ++
+      be 32 (was.elim 0 (·.verifier)) ++ be 32 (was.elim 0 (·.key)) ++
       be 32 (k.elim 0 (·.verifier)) ++ be 32 (k.elim 0 (·.key)))
   | .admin owner number (.update key reset) =>
     Hk (be 32 UPDATE_DOMAIN ++ be 32 owner ++ be 32 number ++ be 32 key.verifier ++ be 32 key.key ++
@@ -115,12 +116,8 @@ error, in a state with the contract code and storage the owner's call started wi
 def Answers (sevm : Sevm) (pre : Devm) (t : Nat) (input out : List Nat) : Prop :=
   ∃ b, SameContracts pre b ∧ StaticAnswered sevm b (Nat.toB256 t).toAdr (toU8 input) (toU8 out)
 
-/-- A key's signature, as the owner passes it to the key's verifier: for an admin operation or a tree its length is
-read as a 32-bit number, for a Safe message as a whole word. -/
-def ShortSig : Owner.Signed → List Nat → Prop
-  | .admin .., sig => sig.length < 2 ^ 32
-  | .tree .., sig => sig.length < 2 ^ 32
-  | .message .., _ => True
+/-- A key's signature, as the owner passes it to the key's verifier: its length is read as a 32-bit number. -/
+def ShortSig (_ : Owner.Signed) (sig : List Nat) : Prop := sig.length < 2 ^ 32
 
 /-- The model's world and surroundings, for one call of the owner: the chain and the owner's address are the
 call's, and the world accepts at least what the contracts on the chain accept. -/

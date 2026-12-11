@@ -31,7 +31,7 @@ theorem update_tail {sevm : Sevm} {b post : Devm} {x0 x1 x2 num ak w96 ver : B25
     {S : List B256} {M : Mem} {G : Nat} (hS : ShanghaiOnwards sevm.benvStat.fork)
     (runC : SFunc.RunCut prog sevm []
       (St b (x0 :: x1 :: x2 :: num :: Nat.toB256 cnt :: ak :: w96 :: Nat.toB256 reset :: Nat.toB256 key :: ver ::
-        Nat.toB256 c4 :: S) M G) t_02cb_c1 (.done (.halted post))) :
+        Nat.toB256 c4 :: S) M G) t_0356_c1 (.done (.halted post))) :
     ∀ k, sto post sevm.currentTarget k =
       if ¬reset % 2 ^ 256 = 0 ∧ (k % 2 ^ 256 = 6 ∨ k % 2 ^ 256 = 4 ∨ k % 2 ^ 256 = 2) then 0
       else if k % 2 ^ 256 = 1 then key % 2 ^ 256
