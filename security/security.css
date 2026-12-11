@@ -1,0 +1,57 @@
+/* Security page: layout only. Every value comes from ../design/tokens.css. */
+
+.sec-text {
+  max-width: var(--measure);
+}
+
+/* The eight parts: ruled rows, each a state mark and a sentence. One column on phones; on wider
+   screens two, filled top to bottom, so the verifiers sit on the left and the owner on the right. */
+.sec-parts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0 var(--space-8);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.sec-parts > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: var(--measure);
+  padding-block: var(--space-4);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+@media (min-width: 48em) {
+  .sec-parts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-rows: repeat(4, auto);
+    grid-auto-flow: column;
+  }
+}
+
+/* A command block: the mono face from base.css on a flat tinted field, wrapping on narrow screens. */
+.sec-code {
+  max-width: var(--measure);
+  padding: var(--space-4);
+  background: var(--tint-surface);
+  border: var(--rule-w) solid var(--field-edge);
+  border-radius: var(--radius);
+  line-height: var(--leading-label);
+  color: var(--text-main);
+  white-space: pre-wrap;
+}
+
+.sec-code code {
+  overflow-wrap: anywhere;
+}
+
+/* A link that stands on its own line reaches the 44 px target. */
+.sec-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+}

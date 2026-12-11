@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Security: don’t trust, verify · Winterlock</title>
+  <meta name="description" content="Winterlock’s Safe owner comes with machine-checked proofs: 7 of 8 parts proved in Lean, about the exact bytes on Sepolia. What a proof shows, what it doesn’t, and how to run the check yourself.">
+  <meta property="og:title" content="Don’t trust. Verify.">
+  <meta property="og:description" content="7 of 8 parts of Winterlock’s Safe owner proved in Lean, and one command to check it yourself. Audit under way, not audited yet.">
+  <meta name="color-scheme" content="light">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="../design/tokens.css">
+  <link rel="stylesheet" href="../design/base.css">
+  <link rel="stylesheet" href="../design/components.css">
+  <link rel="stylesheet" href="security.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap site-header__inner">
+      <a class="brand" href="../">
+        <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+          <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/>
+          <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/>
+        </svg>
+        <span>Winterlock</span>
+      </a>
+      <button type="button" class="site-header__toggle" aria-expanded="false" aria-controls="site-menu" aria-label="Menu">
+        <span class="site-header__lines" aria-hidden="true">
+          <span></span>
+          <span></span>
+        </span>
+      </button>
+      <div class="site-header__menu" id="site-menu">
+        <nav class="site-nav" aria-label="Site">
+          <a href="../wallet/">Wallet</a>
+          <a href="./" aria-current="page">Security</a>
+          <a href="../compare/">Compare</a>
+          <a href="../check/">Check</a>
+          <a href="../docs/">Docs</a>
+        </nav>
+        <div class="site-header__actions">
+          <a class="btn btn--primary" href="../extension/">Get the extension</a>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="stratum stratum--snow stratum--flush stratum--grain" aria-labelledby="h-title">
+      <div class="wrap stack">
+        <p class="t-label">Security</p>
+        <h1 id="h-title" class="t-display">Don’t trust. Verify.</h1>
+        <p class="t-lead">You don’t have to take our word for how Winterlock’s owner contract behaves: a machine has checked proofs about its code, and you can run that check yourself.</p>
+      </div>
+    </section>
+
+    <section id="proofs" class="stratum stratum--sky stratum--grain" aria-labelledby="h-proofs">
+      <div class="wrap stack">
+        <h2 id="h-proofs">What a machine-checked proof is</h2>
+        <div class="stack stack--sm sec-text">
+          <p>Unlike a test, a proof shows that code follows its written rules on every call its statement covers.</p>
+          <p>Winterlock’s proofs are written in <span class="term"><button type="button" class="term__label" aria-describedby="term-lean">Lean</button><span class="term__tip" role="tooltip" id="term-lean">A proof assistant: software that checks every step of a proof, so a proof needs no trust in its writer. Its statements still need reading.</span></span>: software checks every step and rejects the proof if one fails, so it needs no trust in whoever wrote it.</p>
+          <p>No machine can say whether the rules are the right ones: that takes people reading the statements.</p>
+        </div>
+      </div>
+    </section>
+
+    <section id="proved" class="stratum stratum--snow" aria-labelledby="h-proved">
+      <div class="wrap stack stack--lg">
+        <div class="stack stack--sm">
+          <h2 id="h-proved">What’s proved: 7 of 8 parts</h2>
+          <p class="sec-text">The proofs are about the code behind Winterlock’s current <span class="term"><button type="button" class="term__label" aria-describedby="term-safe">Safe</button><span class="term__tip" role="tooltip" id="term-safe">Safe is a smart-contract account whose owners approve its transactions; teams and DAOs use it for treasuries. Your Winterlock wallet is a Safe too.</span></span> owner, byte for byte as it runs on Sepolia, a test network: <span class="term"><button type="button" class="term__label" aria-describedby="term-adminowner">AdminOwner</button><span class="term__tip" role="tooltip" id="term-adminowner">Winterlock’s current Safe owner: a contract whose 12-word admin key only manages three device slots. Browsers in the slots sign with one-time keys.</span></span>, in its second version of 2,877 bytes at <code>0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8</code> (as of 11 December 2026), and the two contracts that check its signatures.</p>
+        </div>
+
+        <ol class="sec-parts" aria-label="The eight parts">
+          <li>
+            <p class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>Proved</p>
+            <p><strong>The one-time verifier’s rules.</strong> What the contract that checks transaction signatures must compute, in Lean, with five properties proved.</p>
+          </li>
+          <li>
+            <p class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>Proved</p>
+            <p><strong>The one-time verifier’s answer.</strong> Every call that returns gives exactly the answer those rules give.</p>
+          </li>
+          <li>
+            <p class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>Proved</p>
+            <p><strong>The one-time verifier’s gas.</strong> Every call that passes its input checks finishes, given enough gas, at an exact cost.</p>
+          </li>
+          <li>
+            <p class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>Proved</p>
+            <p><strong>The key verifier.</strong> Given enough gas, the contract that checks the admin and device keys’ signatures accepts one exactly when its rules in Lean do.</p>
+          </li>
+          <li>
+            <p class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>Proved</p>
+            <p><strong>The owner’s rules.</strong> A model in Lean, with eight properties proved, such as: only the admin key changes keys.</p>
+          </li>
+          <li>
+            <p class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>Proved</p>
+            <p><strong>The owner’s code: the admin key.</strong> Every successful call that changes a device slot or the admin key is a step those rules allow.</p>
+          </li>
+          <li>
+            <p class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>Proved</p>
+            <p><strong>The owner’s code: Safe’s questions.</strong> Asked whether a transaction or message is signed, the owner says yes only for what those rules count, and changes nothing.</p>
+          </li>
+          <li>
+            <p class="state-mark state-mark--pending"><span class="state-mark__bar" aria-hidden="true"></span>Not proved yet</p>
+            <p><strong>The proxy at each owner’s address.</strong> Each person’s owner is a 45-byte proxy that hands every call to AdminOwner’s code. That hand-over is tested, not proved yet.</p>
+          </li>
+        </ol>
+
+        <div class="note note--pending">
+          <p class="note__title">Audit under way, not audited yet</p>
+          <p>Proofs aren’t an audit: they show that the code follows its written rules, not that the cryptography holds.</p>
+        </div>
+
+        <div class="note">
+          <p class="note__title">The only post-quantum Safe owner in our comparison with machine-checked proofs (as of December 2026)</p>
+          <p><a class="sec-link" href="../compare/">See the comparison</a></p>
+        </div>
+      </div>
+    </section>
+
+    <section id="check" class="stratum stratum--dusk stratum--grain" aria-labelledby="h-check">
+      <div class="wrap stack">
+        <h2 id="h-check">Check it yourself</h2>
+        <p class="sec-text">One command rebuilds every proof and checks that the code on Sepolia is the proved bytes. Get <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">the code from GitHub</a> and run it:</p>
+        <pre class="sec-code"><code>git clone https://github.com/winterlock-eth/winterlock
+cd winterlock
+./check-proofs.py</code></pre>
+        <p class="sec-text">Each check prints PASS or FAIL; at the end, “0 failed” means every check passed. GitHub runs the same check on <a href="https://github.com/winterlock-eth/winterlock/actions/workflows/check-proofs.yml" rel="noopener noreferrer">every change to the main branch</a>.</p>
+        <p class="sec-text t-small t-muted">It needs Lean, Foundry and Rust installed, and a network connection: the top of <a href="https://github.com/winterlock-eth/winterlock/blob/main/check-proofs.py" rel="noopener noreferrer">check-proofs.py</a> lists them. It’s in the README’s <a href="https://github.com/winterlock-eth/winterlock#build-and-test" rel="noopener noreferrer">Build and test</a>.</p>
+      </div>
+    </section>
+
+    <section id="open-source" class="stratum stratum--snow" aria-labelledby="h-open-source">
+      <div class="wrap stack stack--sm">
+        <h2 id="h-open-source">Open source</h2>
+        <p class="sec-text">Winterlock’s own code and documentation are under the MIT licence. Code from other projects keeps its own licence.</p>
+      </div>
+    </section>
+
+    <section id="more" class="stratum stratum--snow stratum--compact" aria-labelledby="h-more">
+      <div class="wrap stack stack--sm">
+        <h2 id="h-more">The full detail</h2>
+        <p class="sec-text">The proof, in Docs, has each part’s exact statement, assumptions and limits. The check shows whether a wallet’s or Safe’s public keys are known.</p>
+        <div class="cluster">
+          <a class="btn btn--secondary" href="../proof/">Read the proof</a>
+          <a class="btn btn--quiet" href="../check/">Check a wallet or Safe</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div class="page-end stratum--dusk" data-v="V-17" aria-hidden="true"></div>
+
+  <footer class="stratum stratum--conifer stratum--grain site-footer">
+    <div class="wrap">
+      <div class="site-footer__grid">
+        <div class="stack stack--sm">
+          <a class="brand" href="../">
+            <svg class="brand__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+              <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z"/>
+              <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/>
+            </svg>
+            <span>Winterlock</span>
+          </a>
+          <p class="t-small t-muted">Research prototype: audit under way, not audited yet, on Sepolia only.</p>
+        </div>
+        <nav class="footer-links" aria-label="Footer">
+          <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">GitHub</a>
+          <a href="../board/">Board firmware</a>
+          <a href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Telegram</a>
+          <a href="https://github.com/winterlock-eth/winterlock/blob/main/SECURITY.md" rel="noopener noreferrer">Security policy</a>
+          <a href="https://pq.ethereum.org" rel="noopener noreferrer">Source: Ethereum PQ roadmap</a>
+        </nav>
+      </div>
+      <div class="site-footer__base">
+        <p class="t-small t-muted">Winterlock is an independent community initiative and is not affiliated with Safe or the Safe Ecosystem Foundation. This page loads nothing from other servers: no trackers, no external fonts or scripts.</p>
+      </div>
+    </div>
+  </footer>
+
+  <script src="../design/visuals/kit.js"></script>
+  <script src="../design/visuals/mountain.js"></script>
+</body>
+</html>
