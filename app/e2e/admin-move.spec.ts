@@ -120,6 +120,44 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
       sectors,
     )
 
+  /** The virtual board's flash emptied, as an erased board's (before the board starts in the page). */
+  const clearFlash = (p: Page) =>
+    p.evaluate(
+      () =>
+        new Promise<void>((res) => {
+          const r = indexedDB.open('winterlock-board', 1)
+          r.onupgradeneeded = () => r.result.createObjectStore('sectors')
+          r.onsuccess = () => {
+            const t = r.result.transaction('sectors', 'readwrite')
+            t.objectStore('sectors').clear()
+            t.oncomplete = () => res()
+          }
+        }),
+    )
+
+  /** From the browser's admin key to the virtual board, set up with 12 new words, under operation
+   * 2: the board's words. */
+  async function moveToBoard(a: Page, baseURL: string, vb: VBoard): Promise<string[]> {
+    await a.goto(`${baseURL}/#/owner`)
+    await tid(a, 'go-move-admin').click()
+    await expect(tid(a, 'move-why')).toBeVisible({ timeout: 60_000 })
+    await tid(a, 'move-board').click()
+    await tid(a, 'connect-virtual').click()
+    await tid(a, 'board-setup').click()
+    const words = await vb.setup()
+    await vb.until('Owner address')
+    await vb.press('R')
+    await vb.until('Ready')
+    await vb.press('R')
+    await vb.until('Winterlock')
+    await expect(tid(a, 'move-number')).toHaveAttribute('data-value', '2', { timeout: 60_000 })
+    await tid(a, 'move-board-sign').click()
+    await vb.confirm('New admin key')
+    await vb.dismiss('Signed')
+    await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })
+    return words
+  }
+
   test('browser to board; the board pairs a second browser; the old words are refused on chain', async ({ browser, baseURL }) => {
     test.setTimeout(900_000)
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
@@ -271,12 +309,27 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     const log = joinPath(mkdtempSync(joinPath(tmpdir(), 'phone-log-')), 'log')
     const newSeed = newAdminSeed()
     const newKey = (JSON.parse(admin.readAdminKey(phone(newSeed, 'setup')[0])).key as string).toLowerCase()
-    // the phone signs for one owner: with its list emptied, the words' own; so it learns this owner
-    // again as it learned it first, from the update that made it the admin key, signed once more as
-    // the new key (the same operation, the same answer)
+    // the phone signs for one owner: with its list emptied, the words' own, and it refuses the move
     expect(phoneWithLog(seed, log, ['sign'], wordsRequest, newSeed)).toMatchObject({ refused: expect.stringContaining('sign for one owner') })
-    const readopted = phoneWithLog(seed, log, ['sign'], request)
+    // so it relearns this owner, offered first on this path: the update that made its key the admin
+    // key, under the number and with the reset the chain applied it with: the same request as then
+    await expect(tid(a, 'relearn-first')).toBeVisible()
+    await tid(a, 'relearn-phone').click()
+    await expect(tid(a, 'relearn-phone-why')).toHaveAttribute('data-number', '2', { timeout: 60_000 })
+    await expect(tid(a, 'relearn-phone-why')).toHaveAttribute('data-reset', 'no')
+    const relearn = (await tid(a, 'relearn-request-qr').getAttribute('data-value'))!
+    expect(relearn).toBe(request)
+    // an answer to another request isn't taken
+    await paste(a, 'relearn-answer-reader', phone(newAdminSeed(), 'sign', relearn).join('\n'))
+    await expect(tid(a, 'error')).toBeVisible({ timeout: 60_000 })
+    await expect(tid(a, 'relearn-done')).toHaveCount(0)
+    const readopted = phoneWithLog(seed, log, ['sign'], relearn)
     if (!('parts' in readopted)) throw new Error(`the phone refused its own update again: ${readopted.refused}`)
+    await paste(a, 'relearn-answer-reader', readopted.parts.join('\n'))
+    // checked, and back to the operation: the same request
+    await expect(tid(a, 'relearn-done')).toBeVisible({ timeout: 60_000 })
+    await expect(tid(a, 'relearn-first')).toHaveCount(0)
+    expect((await tid(a, 'request-qr').getAttribute('data-value'))!).toBe(wordsRequest)
     const r = phoneWithLog(seed, log, ['sign'], wordsRequest, newSeed)
     if (!('parts' in r)) throw new Error(`the phone refused: ${r.refused}`)
     await paste(a, 'answer-reader', r.parts.join('\n'))
@@ -588,6 +641,116 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await a.reload()
     await expect(tid(a, 'move-board')).toBeVisible({ timeout: 60_000 })
     await expect(tid(a, 'move-current')).toHaveCount(0)
+    expect((await adminOf(owner)).counter).toBe(2)
+  })
+  test('the board erased and recovered from its words: it serves the owner its words make, relearns this owner, then signs as its admin key', async ({ browser, baseURL }) => {
+    test.skip(!havePhone(), 'needs the phone stand-in (cargo build --release -p winterlock-admin-tool --example phone)')
+    test.setTimeout(900_000)
+    const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
+    const a = await browserFor(browser, baseURL!, svc)
+    const vb = new VBoard(a)
+    const { owner } = await newWords(a, baseURL!)
+    await pairHere(a, 1)
+    const safe = await chain.createSafe([owner], 46n)
+    await join(a, baseURL!, safe)
+    const words = await moveToBoard(a, baseURL!, vb)
+    const boardKey = (await adminOf(owner)).key
+    expect((await adminOf(owner)).counter).toBe(2)
+
+    // erased from its menu, the page loaded anew (the board unplugged), then recovered from the
+    // same words while the move to the phone asks for it
+    await vb.erase()
+    await a.reload()
+    await a.goto(`${baseURL}/#/owner`)
+    await tid(a, 'go-move-admin').click({ timeout: 60_000 })
+    await expect(tid(a, 'move-why')).toContainText('Your admin key is on your board', { timeout: 60_000 })
+    await tid(a, 'move-phone').click()
+    const seed = newAdminSeed()
+    const setupCode = phone(seed, 'setup')[0]
+    const phoneKey = (JSON.parse(admin.readAdminKey(setupCode)).key as string).toLowerCase()
+    await paste(a, 'move-key-reader', setupCode)
+    await expect(tid(a, 'move-request-qr')).toBeVisible({ timeout: 60_000 })
+    await paste(a, 'move-answer-reader', phone(seed, 'sign', (await tid(a, 'move-request-qr').getAttribute('data-value'))!).join('\n'))
+    await expect(tid(a, 'move-current-board')).toBeVisible({ timeout: 60_000 })
+    await tid(a, 'connect-virtual').click()
+    await tid(a, 'board-recover').click()
+    await vb.recover(words)
+
+    // its key is the admin key, but it serves the owner its words make: asked to sign, it relearns
+    // this owner first, under the number the chain applied the move with
+    await expect(tid(a, 'board-sign')).toBeVisible({ timeout: 60_000 })
+    await snap(a, 'relearn-1-sign')
+    await tid(a, 'board-sign').click()
+    await expect(tid(a, 'relearn-board-why')).toHaveAttribute('data-number', '2', { timeout: 120_000 })
+    await expect(tid(a, 'relearn-board-why')).toHaveAttribute('data-reset', 'no')
+    expect(getAddress((await tid(a, 'relearn-owner').getAttribute('data-value'))!)).toBe(owner)
+    await snap(a, 'relearn-2-offered')
+    await tid(a, 'relearn-board-go').click()
+    expect(await vb.confirm('New admin key')).toEqual(['New admin key [1/4]', 'This board [2/4]', 'Slots stay [3/4]', 'Sign it? [4/4]'])
+    await vb.dismiss('Signed')
+    await expect(tid(a, 'relearn-done')).toBeVisible({ timeout: 60_000 })
+    await snap(a, 'relearn-3-done')
+    // nothing went to a chain
+    expect(await adminOf(owner)).toEqual({ key: boardKey, counter: 2 })
+
+    // then it signs for this owner: its half of the move to the phone
+    await tid(a, 'board-sign').click()
+    const pages = await vb.confirm()
+    expect(pages.some((t) => t.startsWith('New admin key'))).toBe(true)
+    await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })
+    expect(await adminOf(owner)).toEqual({ key: phoneKey, counter: 3 })
+  })
+
+  test('a board recovered from its words that signed for the owner they make: offered the relearn, it refuses, and the screen says why', async ({ browser, baseURL }) => {
+    test.setTimeout(900_000)
+    const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
+    const a = await browserFor(browser, baseURL!, svc)
+    const vb = new VBoard(a)
+    const { owner } = await newWords(a, baseURL!)
+    await pairHere(a, 1)
+    const safe = await chain.createSafe([owner], 47n)
+    await join(a, baseURL!, safe)
+    const words = await moveToBoard(a, baseURL!, vb)
+
+    // the same words recovered on a board in a second browser, and set up there: the setup reads the
+    // owner its words make, and the board signs that owner's pairing
+    const b = await browserFor(browser, baseURL!, svc)
+    const vb2 = new VBoard(b)
+    await b.goto(`${baseURL}/#/`)
+    await tid(b, 'go-setup').click()
+    await tid(b, 'admin-board').click()
+    await tid(b, 'connect-virtual').click()
+    await tid(b, 'board-recover').click()
+    await vb2.recover(words)
+    await expect(tid(b, 'owner-read')).toBeVisible({ timeout: 60_000 })
+    expect(getAddress((await tid(b, 'owner-address').getAttribute('data-value'))!)).not.toBe(owner)
+    await expect(tid(b, 'owner-moved')).toHaveCount(0)
+    await tid(b, 'key-next').click()
+    await expect(tid(b, 'board-sign')).toBeVisible({ timeout: 120_000 })
+    // the pairing's board is the setup's own owner's: no relearn there
+    await tid(b, 'board-sign').click()
+    await vb2.confirm()
+    await expect(tid(b, 'admin-home')).toBeVisible({ timeout: 60_000 })
+    await vb2.dismiss('Signed')
+    const flash = await readFlash(b)
+    await b.close()
+
+    // that board in the first browser, for the move to new words: offered the relearn, it refuses
+    await a.reload()
+    await clearFlash(a)
+    await writeFlash(a, flash)
+    await a.goto(`${baseURL}/#/owner`)
+    await tid(a, 'go-move-admin').click({ timeout: 60_000 })
+    await expect(tid(a, 'move-why')).toContainText('Your admin key is on your board', { timeout: 60_000 })
+    await tid(a, 'move-board-words').click()
+    await tid(a, 'connect-virtual').click()
+    await vb.unlock()
+    await expect(tid(a, 'relearn-board-why')).toHaveAttribute('data-number', '2', { timeout: 120_000 })
+    await tid(a, 'relearn-board-go').click()
+    await expect(tid(a, 'relearn-refused-why')).toHaveAttribute('data-why', 'signed-for-own', { timeout: 60_000 })
+    await snap(a, 'relearn-refused')
+    await vb.dismiss('Refused')
+    await expect(tid(a, 'relearn-board-go')).toHaveCount(0)
     expect((await adminOf(owner)).counter).toBe(2)
   })
 })
