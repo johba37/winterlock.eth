@@ -3,14 +3,17 @@
 // relayer's build running against it and Safe's service played by fake-service.ts. A Safe of two
 // owners, threshold 2: the member's owner, with browsers in slots 1 and 2 (the admin key's words in
 // both), and an ordinary key.
-//   - browser A proposes a transfer at nonce 0 (its first key there), then replaces it from the
-//     transaction's screen: the review says it is the last change before A signs (its second key).
-//     Then neither Replace nor Reject is offered at nonce 0, and a new transfer can't take it;
-//   - a copy of A from before the replacement still counts a key at nonce 0, and its cancel is
-//     refused by the stale-log check: the relayer's queue holds the replacement's signature;
+//   - browser A proposes a transfer at nonce 0 (its first key there, a click), then replaces it
+//     from the transaction's screen: the review says it is the last change, and signing it (its
+//     second key) is a hold. Then neither Replace nor Reject is offered at nonce 0, nor Confirm on
+//     another owner's transfer there, and a new transfer can't take it;
+//   - a copy of A from before the replacement still counts a key at nonce 0, and its cancel (a
+//     hold: its last key there) is refused by the stale-log check: the relayer's queue holds the
+//     replacement's signature;
 //   - browser B, the same owner in slot 2, has both its keys at nonce 0. The relayer's queue holds
 //     the owner's two proposals there, its most for one owner, so B gets no Replace; B's cancel is
-//     proposed with its first key;
+//     proposed with its first key; its Confirm of the other owner's transfer is then a hold, and
+//     after it, no Confirm is left there;
 //   - with B's signatures at nonce 0 in the queue, A still has none left there, and signs at nonce
 //     1; the cancel already counts the owner, so A has nothing to confirm;
 //   - the ordinary key confirms the cancel, B hands it to the relayer, and nonce 0 is used up.
@@ -20,7 +23,7 @@
 // relayer's build.
 
 import { type BrowserContext, type Page, expect, test } from '@playwright/test'
-import type { Address, Hex } from 'viem'
+import { type Address, type Hex, parseEther, zeroAddress } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { haveWords, newWords, pairHere, settingOf, tid, useRelayer } from './admin'
 import { FakeService } from './fake-service'
@@ -29,6 +32,19 @@ import { TestRelayer, haveRelayerBuild } from './relayer'
 
 const FORK = process.env.E2E_FORK_URL
 const SEPOLIA = 11155111
+// HOLD_MS (src/ui.tsx), 1.5 seconds, and a margin
+const HOLD = 2_000
+
+/** Presses the hold button `id` for `ms` milliseconds. */
+async function press(p: Page, id: string, ms: number) {
+  const b = tid(p, id)
+  await b.scrollIntoViewIfNeeded()
+  const box = (await b.boundingBox())!
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await p.mouse.down()
+  await p.waitForTimeout(ms)
+  await p.mouse.up()
+}
 
 test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser', () => {
   const chain = new LocalChain()
@@ -101,6 +117,7 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await review(a, '0.01')
     await expect(tid(a, 'relayer-cost')).toHaveAttribute('data-nonce', '0')
     await expect(tid(a, 'keys-notice')).toHaveCount(0)
+    await expect(tid(a, 'last-key-hold')).toHaveCount(0)
     await tid(a, 'sign-propose').click()
     await expect(tid(a, 'done')).toContainText('Proposed at nonce 0 and signed with your first one-time key', { timeout: 120_000 })
     const h1 = (await tid(a, 'done').getAttribute('data-hash')) as Hex
@@ -116,10 +133,18 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await expect(tid(a, 'nonce-replaces')).toBeVisible()
     await review(a, '0.02')
     await expect(tid(a, 'relayer-cost')).toHaveAttribute('data-nonce', '0')
-    // before signing: the last change
+    // before signing: the last change, and a hold in place of the button (the line once)
     await expect(tid(a, 'keys-notice')).toHaveAttribute('data-left', '1')
     await expect(tid(a, 'keys-notice')).toContainText('After this, this browser can sign no other transaction at nonce 0.')
-    await tid(a, 'sign-propose').click()
+    await expect(tid(a, 'last-key-hold')).toHaveText('Hold to sign and propose')
+    await expect(tid(a, 'keys-notice')).toHaveCount(1)
+    await expect(tid(a, 'sign-propose')).toHaveCount(0)
+    // let go early: nothing is signed
+    await press(a, 'last-key-hold', 300)
+    await a.waitForTimeout(500)
+    await expect(tid(a, 'progress')).toHaveCount(0)
+    await expect(tid(a, 'done')).toHaveCount(0)
+    await press(a, 'last-key-hold', HOLD)
     await expect(tid(a, 'done')).toContainText('Proposed at nonce 0 and signed with your second one-time key', { timeout: 120_000 })
     const h2 = (await tid(a, 'done').getAttribute('data-hash')) as Hex
     expect(h2).not.toBe(h1)
@@ -132,6 +157,20 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
       await expect(tid(a, 'replace')).toHaveCount(0)
       await expect(tid(a, 'reject')).toHaveCount(0)
     }
+    // the other owner's transfer at nonce 0, proposed in both queues, which A hasn't signed: no
+    // Confirm, nor a hold, and the keys' line in their place
+    const fields = { to: BOB, value: String(parseEther('0.004')), operation: 0, safeTxGas: '0', baseGas: '0', gasPrice: '0', gasToken: zeroAddress, refundReceiver: zeroAddress, nonce: 0 }
+    const ho = (await chain.hashOf(safe, BOB, parseEther('0.004'), '0x', 0, 0)) as Hex
+    const theirSig = await other.sign({ hash: ho })
+    await relayer.post(`/queue/${SEPOLIA}/api/v2/safes/${safe}/multisig-transactions/`, { ...fields, data: '0x', contractTransactionHash: ho, sender: other.address, signature: theirSig, origin: null })
+    svc.add(safe, { ...fields, data: null }, ho).confirmations.push({ owner: other.address, signature: theirSig, signatureType: 'EOA', submissionDate: new Date().toISOString() })
+    await txPage(a, baseURL!, safe, ho)
+    await expect(tid(a, 'sig-count')).toHaveAttribute('data-valid', '1', { timeout: 60_000 })
+    await expect(tid(a, 'nonce-keys')).toHaveAttribute('data-left', '0', { timeout: 60_000 })
+    await expect(tid(a, 'nonce-keys')).toHaveText('This browser has no one-time keys left for nonce 0: it can sign no other transaction there.')
+    await expect(tid(a, 'confirm')).toHaveCount(0)
+    await expect(tid(a, 'last-key-hold')).toHaveCount(0)
+    await expect(tid(a, 'reject')).toHaveCount(0)
     // a new transfer: nonce 0 isn't offered, the next free one is
     await a.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
     await tid(a, 'new-transfer').click()
@@ -156,7 +195,9 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await tid(pa, 'reject').click()
     await expect(tid(pa, 'keys-notice')).toHaveAttribute('data-left', '1')
     await expect(tid(pa, 'keys-notice')).toContainText('After this, this browser can sign no other transaction at nonce 0.')
-    await tid(pa, 'reject-sign').click()
+    await expect(tid(pa, 'reject-sign')).toHaveCount(0)
+    await expect(tid(pa, 'last-key-hold')).toHaveText('Hold to sign the cancel')
+    await press(pa, 'last-key-hold', HOLD)
     await expect(tid(pa, 'error')).toContainText('key log is out of date', { timeout: 120_000 })
     await expect(tid(pa, 'error')).toContainText('nonce 0')
     await ca.close()
@@ -179,6 +220,22 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await expect(tid(b, 'rejected')).toContainText('Proposed a cancel at nonce 0, signed with your first one-time key', { timeout: 120_000 })
     const hc = (await tid(b, 'rejected').getAttribute('data-hash')) as Hex
     await expect(tid(b, 'nonce-keys')).toHaveAttribute('data-left', '1', { timeout: 60_000 })
+
+    // B's Confirm of the other owner's transfer at nonce 0 is its last key there: a hold, with the
+    // line; then no Confirm is left
+    await txPage(b, baseURL!, safe, ho)
+    await expect(tid(b, 'nonce-keys')).toHaveAttribute('data-left', '1', { timeout: 60_000 })
+    await expect(tid(b, 'nonce-keys')).toContainText('it can sign one more transaction there, and no other after that.')
+    await expect(tid(b, 'last-key-hold')).toHaveText('Hold to confirm')
+    await expect(tid(b, 'confirm')).toHaveCount(0)
+    await press(b, 'last-key-hold', 300)
+    await b.waitForTimeout(500)
+    await expect(tid(b, 'done')).toHaveCount(0)
+    await press(b, 'last-key-hold', HOLD)
+    await expect(tid(b, 'done')).toContainText('Confirmed with your second and last one-time key for this nonce.', { timeout: 120_000 })
+    await expect(tid(b, 'nonce-keys')).toHaveAttribute('data-left', '0', { timeout: 60_000 })
+    await expect(tid(b, 'last-key-hold')).toHaveCount(0)
+    await expect(tid(b, 'confirm')).toHaveCount(0)
 
     // A, with B's signatures at nonce 0 in the queue: still none of its own left there, and the
     // cancel counts the owner already

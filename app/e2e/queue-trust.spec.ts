@@ -10,7 +10,7 @@
 //     transfer still goes at nonce 1, neither is offered as a nonce, and the second's screen offers
 //     no cancel;
 //   - at Safe's service, a cancel at nonce 0 that nobody signed: Reject proposes this browser's own
-//     cancel rather than confirming that one.
+//     cancel rather than confirming that one, with a hold (its last key at nonce 0).
 // Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
@@ -27,6 +27,8 @@ import { TestRelayer, haveRelayerBuild } from './relayer'
 const FORK = process.env.E2E_FORK_URL
 const SEPOLIA = 11155111
 const ZERO = '0x0000000000000000000000000000000000000000' as Address
+// HOLD_MS (src/ui.tsx), 1.5 seconds, and a margin
+const HOLD = 2_000
 
 /** The relayer's queue at `url`, as page `p` reads it, listing `lie` under its hash: in place of the
  * value it holds there, and in its lists even before it holds it. Writes reach it as they are. */
@@ -146,7 +148,15 @@ test.describe('Two queues that disagree, and the lists the app chooses from', ()
     await expect(tid(p, 'nonce-keys')).toHaveAttribute('data-left', '1', { timeout: 60_000 })
     await tid(p, 'reject').click()
     await expect(tid(p, 'keys-notice')).toHaveAttribute('data-left', '1')
-    await tid(p, 'reject-sign').click()
+    // its last key at nonce 0: a hold in place of the button
+    await expect(tid(p, 'reject-sign')).toHaveCount(0)
+    const hold = tid(p, 'last-key-hold')
+    await expect(hold).toHaveText('Hold to sign the cancel')
+    const box = (await hold.boundingBox())!
+    await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await p.mouse.down()
+    await p.waitForTimeout(HOLD)
+    await p.mouse.up()
     await expect(tid(p, 'rejected')).toContainText('Proposed a cancel at nonce 0, signed with your second and last one-time key for it', { timeout: 120_000 })
     expect((await tid(p, 'rejected').getAttribute('data-hash'))?.toLowerCase()).not.toBe(hp.toLowerCase())
   })

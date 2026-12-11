@@ -31,6 +31,7 @@ import { AddressBookOptions, HoldGate, RecipientNotes } from './recipients'
 import { type RecipientCheck, checkRecipient, recordRecipient, refuseTokenToItself } from '../lib/recipients'
 import { refuseEthNotTaken } from '../lib/recipient-wallets'
 import { ListWarning, useListHits } from './warning-lists'
+import { LastKeyGate } from './last-key'
 import { type Hit, listHits, targetsOf } from '../lib/warning-lists'
 
 export function useTokens(chain: number) {
@@ -684,11 +685,13 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               ) : (
                 <div class="actions">
                   {!mineValid && hashOk && !refused && listed.hits !== null && (
+                    <LastKeyGate chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} hash={props.hash} refresh={k} noted={!!col && Number(t.nonce) >= col.nonce && leftAt(keys) !== null} label="Hold to confirm" onDone={doConfirm}>
                     <HoldGate need={listed.hits.length > 0} label="Hold to confirm anyway" onDone={doConfirm} testid="hold-confirm">
                       <button type="button" data-testid="confirm" onClick={doConfirm}>
                         Confirm with this browser
                       </button>
                     </HoldGate>
+                    </LastKeyGate>
                   )}
                   {ready && relayable && !handedIn && listed.hits !== null && (
                     <HoldGate need={listed.hits.length > 0} label="Hold to send anyway" onDone={doRelay} testid="hold-execute">
@@ -725,9 +728,11 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                   </p>
                   {leftAt(keys) !== null && <KeysNotice nonce={Number(t.nonce)} left={leftAt(keys)!} />}
                   <div class="actions row">
+                    <LastKeyGate chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} refresh={k} noted={leftAt(keys) !== null} label="Hold to sign the cancel" onDone={doReject}>
                     <button type="button" data-testid="reject-sign" onClick={doReject}>
                       Sign the cancel
                     </button>
+                    </LastKeyGate>
                     <button type="button" class="secondary" onClick={() => setRejecting(false)}>
                       Keep it
                     </button>
@@ -1011,6 +1016,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
             </div>
           ) : (
             <div class="actions row">
+              <LastKeyGate chain={props.chain} safe={props.safe} nonce={quoted ? Number(quoted.tx.nonce) : null} hash={quoted?.quote.safeTxHash} noted={quoted?.left !== undefined} label={solo ? 'Hold to sign and send' : 'Hold to sign and propose'} onDone={solo ? signAndSend : sign}>
               <HoldGate need={!!checks?.lookAlikes.length || listed.length > 0} label={solo ? 'Hold to sign and send anyway' : 'Hold to sign and propose anyway'} onDone={solo ? signAndSend : sign} testid="hold-send">
                 {solo ? (
                   <button type="button" data-testid="sign-send" onClick={signAndSend}>
@@ -1022,6 +1028,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
                   </button>
                 )}
               </HoldGate>
+              </LastKeyGate>
               <button type="button" class="secondary" onClick={() => setReview(null)}>
                 Change
               </button>

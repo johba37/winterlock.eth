@@ -39,6 +39,7 @@ import { type Call, decode, safeTx } from '../lib/safe'
 import { isSoloSafe } from '../lib/solo'
 import { ErrorLine, Explorer, HoldButton, Panel, Progress, Screen, go, useAction } from '../ui'
 import { BalanceChanges } from './balance-changes'
+import { LastKeyGate } from './last-key'
 import { Describe, useTokens } from './safe'
 
 const short = (a: string) => `${a.slice(0, 10)}…${a.slice(-8)}`
@@ -519,7 +520,8 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
                 Create it, then quote
               </button>
             ) : quoted && quoted.ids === ids ? (
-              solo ? (
+              <LastKeyGate chain={chain} safe={safe} nonce={Number(quoted.q.tx.nonce)} hash={quoted.q.quote.safeTxHash} label={solo ? 'Hold to sign and send' : 'Hold to sign and propose'} onDone={solo ? signSend : propose}>
+              {solo ? (
                 <button type="button" data-testid="batch-sign-send" onClick={signSend}>
                   Sign and send
                 </button>
@@ -527,7 +529,8 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
                 <button type="button" data-testid="batch-sign-propose" onClick={propose}>
                   Sign and propose
                 </button>
-              )
+              )}
+              </LastKeyGate>
             ) : (
               <button type="button" class="secondary" data-testid="batch-quote" onClick={() => prepare(b)}>
                 Ask for a quote again
