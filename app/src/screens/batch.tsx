@@ -38,6 +38,7 @@ import { QUIET, allowAgain, quietSites, watchQuiet } from '../lib/quiet'
 import { type Call, decode, safeTx } from '../lib/safe'
 import { isSoloSafe } from '../lib/solo'
 import { ErrorLine, Explorer, HoldButton, Panel, Progress, Screen, go, useAction } from '../ui'
+import { BalanceChanges } from './balance-changes'
 import { Describe, useTokens } from './safe'
 
 const short = (a: string) => `${a.slice(0, 10)}…${a.slice(-8)}`
@@ -494,6 +495,7 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
             . Nonce <code>{String(quoted.q.tx.nonce)}</code>.
           </p>
         )}
+        {quoted && <BalanceChanges chain={chain} safe={safe} tx={quoted.q.tx} />}
         {av?.toCreate && !quoted && (
           <p data-testid="create-first">
             Your Winterlock Wallet isn’t on {chainById(chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this batch, which pays that back,
