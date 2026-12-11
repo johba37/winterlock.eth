@@ -230,7 +230,9 @@ test.describe.serial('AdminOwner on Sepolia', () => {
       const cache = tb.finish()
       s.cache = bytesToHex(cache)
       s.root = bytesToHex(core.tree_root(cache))
-      const call = deviceKey(s).admin_enroll_call(CHAIN_ID, b(s.owner!), b(s.safe!), SLOT, s.setting!, b(s.root), HEIGHT, START)
+      // the key's record of its signatures holds this one: the budget machine signs it
+      const digest = core.admin_enroll_digest(CHAIN_ID, b(s.owner!), b(s.safe!), SLOT, s.setting!, b(s.root), HEIGHT, START)
+      const call = deviceKey(s).admin_enroll_call(CHAIN_ID, b(s.owner!), b(s.safe!), SLOT, s.setting!, b(s.root), HEIGHT, START, digest)
       await sent(s, 'enroll', await chain.send(secrets().fund, s.owner!, bytesToHex(call)))
       const t = core.admin_tree_word(await word(s.owner!, core.admin_tree_storage_key(b(s.safe!), SLOT)))!
       const v = new DataView(t.buffer, t.byteOffset)
@@ -277,7 +279,8 @@ test.describe.serial('AdminOwner on Sepolia', () => {
 
   test('message', async () => {
     const m = keccak256(toBytes('AdminOwner on Sepolia: an app message'))
-    const data = deviceKey(s).admin_sign_message(CHAIN_ID, b(s.owner!), b(s.safe!), SLOT, s.setting!, b(m))
+    const digest = core.admin_message_digest(CHAIN_ID, b(s.owner!), b(s.safe!), SLOT, s.setting!, b(m))
+    const data = deviceKey(s).admin_sign_message(CHAIN_ID, b(s.owner!), b(s.safe!), SLOT, s.setting!, b(m), digest)
     expect(await safeAccepts(s.safe!, m, contractSignature(s.owner!, data))).toBe(MAGIC)
     // the same signature under another slot, and for another message
     const moved = data.slice()

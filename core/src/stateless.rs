@@ -10,6 +10,14 @@
 
 use alloc::vec::Vec;
 
+/// A stateless key's signatures within its budget, as a state machine (formal/device proves
+/// things about it).
+pub use winterlock_device::stateless as budget;
+
+/// The signatures a device key gives (enrolments and Safe messages): leanSphincs-f's rated 20,000
+/// (docs/overview.md estimates about 31,500), counted by [`budget`].
+pub const DEVICE_KEY_BUDGET: u64 = 20_000;
+
 use crate::{Error, leansphincs, leansphincs_f};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

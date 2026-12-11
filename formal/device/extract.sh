@@ -13,7 +13,13 @@ trap 'rm -rf "$out"' EXIT
   --start-from winterlock_device::admin::decide \
   --start-from winterlock_device::admin::read \
   --start-from winterlock_device::admin::State::new \
+  --start-from winterlock_device::onetime::decide \
+  --start-from winterlock_device::onetime::read \
+  --start-from winterlock_device::onetime::Tree::new \
+  --start-from winterlock_device::stateless::decide \
+  --start-from winterlock_device::stateless::read \
+  --start-from winterlock_device::stateless::Budget::new \
   --dest-file "$out/device.llbc")
 aeneas -backend lean "$out/device.llbc" -dest "$out/lean" -split-files
 cp "$out/lean/Types.lean" "$out/lean/Funs.lean" "$here/Device/"
-(cd "$root" && sha256sum device/Cargo.toml device/src/lib.rs device/src/admin.rs) > "$here/Device/SOURCES.sha256"
+(cd "$root" && sha256sum device/Cargo.toml device/src/lib.rs device/src/admin.rs device/src/onetime.rs device/src/stateless.rs) > "$here/Device/SOURCES.sha256"

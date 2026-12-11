@@ -17,7 +17,7 @@
 import { type Address, encodeFunctionData, formatUnits, getAddress, hexToBytes, isAddressEqual, parseAbi, zeroAddress } from 'viem'
 import { readAdminTree, readOwner } from './admin-chain'
 import { type Ctx, type SafeState, ctxFor, isValidSignature, safeState } from './chain'
-import { type AdminDeviceRecord, type Hex, type TreeRecord, ops, putSetting, setting, treesFor, txDeviceOf, writeStrict } from './db'
+import { type AdminDeviceRecord, type Hex, type TreeRecord, ops, putSetting, setting, treesFor, txDeviceOf } from './db'
 import {
   type Env,
   type Proposed,
@@ -33,7 +33,7 @@ import {
   refusePaymentToOwner,
   safeTxHash,
 } from './flows'
-import { Refused, recordThenSign } from './keylog'
+import { Refused, recordStatelessThen, recordThenSign } from './keylog'
 import { type Quote, type RelayedView, type RelayerTerms, type SafeTxJson, askQuote, handIn, relayedStatus, relayerTerms, relayerUrl } from './relayer'
 import { ERC20_ABI, SAFE_ABI, type SafeTx, batchCalls, contractSignature, encodeForCore, fromService, pack, parseSignature, signatureDevice } from './safe'
 import { postConfirmation, postProposal, type Queues, queuesFor, roomAt, transaction, withData } from './queues'
@@ -448,18 +448,16 @@ export async function adminSignMessage(env: Env, dev: AdminDeviceRecord, chainId
   const problem = await chainProblem(env, dev, ctx, block)
   if (problem) throw new Refused(problem)
   step('Recording the signature, then signing')
-  await writeStrict(env.db, 'stateless', [{ kind: 'message', signer: 'device', chain: chainId, detail: `${getAddress(safe)} slot ${dev.slot} setting ${dev.setting} ${what} ${hash}`, at: Date.now() }])
-  const data = await env.core.call<Uint8Array>('adminSignMessage', {
-    seed: hexToBytes(dev.seed),
-    keptLeaves: hexToBytes(dev.keptLeaves),
-    publicKey: hexToBytes(dev.publicKey),
-    chain: chainId,
-    owner: hexToBytes(dev.owner),
-    safe: hexToBytes(safe),
-    slot: dev.slot,
-    setting: dev.setting,
-    message: hexToBytes(hash),
-  })
+  const at = { chain: chainId, owner: hexToBytes(dev.owner), safe: hexToBytes(safe), slot: dev.slot, setting: dev.setting, message: hexToBytes(hash) }
+  const digest = await env.core.call<Uint8Array>('adminMessageDigest', at)
+  const data = await recordStatelessThen(
+    env.db,
+    env.core,
+    dev,
+    digest,
+    { kind: 'message', chain: chainId, detail: `${getAddress(safe)} slot ${dev.slot} setting ${dev.setting} ${what} ${hash}` },
+    (records) => env.core.call<Uint8Array>('adminSignMessage', { seed: hexToBytes(dev.seed), keptLeaves: hexToBytes(dev.keptLeaves), publicKey: hexToBytes(dev.publicKey), ...at, records }),
+  )
   const signature = pack([{ owner: getAddress(dev.owner), data, contract: true }])
   step('Your Safe checks the signature (EIP-1271)')
   if (!(await safeAccepts(ctx, safe, hash, signature))) throw new Error('Your Safe doesn’t accept the signature (isValidSignature): not giving it out.')

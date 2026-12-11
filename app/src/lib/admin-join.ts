@@ -15,9 +15,9 @@ import { type Address, bytesToHex, getAddress, hexToBytes, isAddressEqual } from
 import { readAdminTree, readOwner, sameKey } from './admin-chain'
 import { carryFor } from './admin-apply'
 import { type Ctx, ownerCodeOf, safeState } from './chain'
-import { type AdminDeviceRecord, type Hex, type TreeRecord, putSetting, putTree, setting, treeId, treesFor, writeStrict } from './db'
+import { type AdminDeviceRecord, type Hex, type TreeRecord, putSetting, putTree, setting, treeId, treesFor } from './db'
 import { TREE_HEIGHT, type Step } from './flows'
-import type { Core } from './keylog'
+import { type Core, recordStatelessThen } from './keylog'
 import { type SetupView, askSetup, setupStatus } from './relayer'
 import { factoryProblem, isSoloSafe, soloCreation } from './solo'
 
@@ -164,21 +164,17 @@ export async function askToJoin(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe
   let enroll = await setting<Hex | null>(env.db, key)
   if (!enroll) {
     step('This browser’s key signs the key tree')
-    await writeStrict(env.db, 'stateless', [{ kind: 'tree-cert', signer: 'device', chain, detail: `${safe} slot ${dev.slot} setting ${dev.setting} root ${tree.root} start ${tree.start} height ${tree.height}`, at: Date.now() }])
+    const at = { chain, owner: hexToBytes(dev.owner), safe: hexToBytes(safe), slot: dev.slot, setting: dev.setting, root: hexToBytes(tree.root), height: tree.height, start: tree.start }
+    const digest = await env.core.call<Uint8Array>('adminEnrollDigest', at)
     enroll = bytesToHex(
-      await env.core.call<Uint8Array>('adminEnrollCall', {
-        seed: hexToBytes(dev.seed),
-        keptLeaves: hexToBytes(dev.keptLeaves),
-        publicKey: hexToBytes(dev.publicKey),
-        chain,
-        owner: hexToBytes(dev.owner),
-        safe: hexToBytes(safe),
-        slot: dev.slot,
-        setting: dev.setting,
-        root: hexToBytes(tree.root),
-        height: tree.height,
-        start: tree.start,
-      }),
+      await recordStatelessThen(
+        env.db,
+        env.core,
+        dev,
+        digest,
+        { kind: 'tree-cert', chain, detail: `${safe} slot ${dev.slot} setting ${dev.setting} root ${tree.root} start ${tree.start} height ${tree.height}` },
+        (records) => env.core.call<Uint8Array>('adminEnrollCall', { seed: hexToBytes(dev.seed), keptLeaves: hexToBytes(dev.keptLeaves), publicKey: hexToBytes(dev.publicKey), ...at, records }),
+      ),
     ) as Hex
     await putSetting(env.db, key, enroll)
   }

@@ -121,4 +121,68 @@ inductive admin.Damage where
 | NotFresh : admin.Damage
 | NothingToSwitch : admin.Damage
 
+/-- [winterlock_device::onetime::Tree]
+    Source: 'device/src/onetime.rs', lines 47:0-54:1
+    Visibility: public -/
+structure onetime.Tree where
+  start : Std.U64
+  nonces : Std.U64
+  uses : alloc.vec.Vec (Std.U64 × (Array Std.U8 32#usize))
+
+/-- [winterlock_device::onetime::Use]
+    Source: 'device/src/onetime.rs', lines 58:0-61:1
+    Visibility: public -/
+structure onetime.Use where
+  index : Std.U64
+  digest : Array Std.U8 32#usize
+
+/-- [winterlock_device::onetime::Refusal]
+    Source: 'device/src/onetime.rs', lines 65:0-70:1
+    Visibility: public -/
+@[discriminant isize]
+inductive onetime.Refusal where
+| Outside : onetime.Refusal
+| ThirdVersion : onetime.Refusal
+
+/-- [winterlock_device::onetime::Decision]
+    Source: 'device/src/onetime.rs', lines 74:0-80:1
+    Visibility: public -/
+@[discriminant isize]
+inductive onetime.Decision where
+| Refuse : onetime.Refusal → onetime.Decision
+| Write : onetime.Use → onetime.Decision
+| Sign : Std.U64 → onetime.Decision
+
+/-- [winterlock_device::onetime::Damage]
+    Source: 'device/src/onetime.rs', lines 84:0-89:1
+    Visibility: public -/
+@[discriminant isize]
+inductive onetime.Damage where
+| Outside : onetime.Damage
+| KeyTwice : onetime.Damage
+
+/-- [winterlock_device::stateless::Budget]
+    Source: 'device/src/stateless.rs', lines 27:0-34:1
+    Visibility: public -/
+structure stateless.Budget where
+  limit : Std.U64
+  count : Std.U64
+  last : Option (Array Std.U8 32#usize)
+
+/-- [winterlock_device::stateless::Decision]
+    Source: 'device/src/stateless.rs', lines 38:0-45:1
+    Visibility: public -/
+@[discriminant isize]
+inductive stateless.Decision where
+| Spent : stateless.Decision
+| Write : Array Std.U8 32#usize → stateless.Decision
+| Sign : stateless.Decision
+
+/-- [winterlock_device::stateless::Damage]
+    Source: 'device/src/stateless.rs', lines 49:0-51:1
+    Visibility: public -/
+@[discriminant isize]
+inductive stateless.Damage where
+| OverBudget : stateless.Damage
+
 end winterlock_device
