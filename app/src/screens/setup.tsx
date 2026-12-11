@@ -108,7 +108,7 @@ export function ChooseAdminDevice() {
         The phone and this browser talk through QR codes: one code to the phone, an animated code back. The board talks over its USB cable and needs firmware 0.2.0 or newer. It keeps nothing but your 12 words, and shows each operation before it signs.
       </p>
       <p class="muted small" data-testid="admin-browser-note">
-        In this browser, your admin key and this browser’s key are in one place. Anything that takes over this browser can spend from your Safes, and can also replace your admin key, which locks your words out. Use it to try Winterlock with small amounts. Your password encrypts both in this browser’s files; it doesn’t stop malware on this computer or anything that takes over this browser. Your 12 words are the way back if this browser’s data is lost.
+        In this browser, your admin key and this browser’s key are in one place. Anything that takes over this browser can spend from your Safes, and can also replace your admin key, which locks your words out. Your password encrypts both in this browser’s files; it doesn’t stop malware on this computer or anything that takes over this browser. Your 12 words are the way back if this browser’s data is lost.
       </p>
     </Screen>
   )
