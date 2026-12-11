@@ -728,7 +728,8 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await expect(tid(b, 'key-next')).toHaveCount(0)
     await tid(b, 'moved-no').click()
     await expect(tid(b, 'owner-read')).toBeVisible({ timeout: 60_000 })
-    expect(getAddress((await tid(b, 'owner-address').getAttribute('data-value'))!)).not.toBe(owner)
+    const own = getAddress((await tid(b, 'owner-address').getAttribute('data-value'))!)
+    expect(own).not.toBe(owner)
     await expect(tid(b, 'owner-moved')).toHaveCount(0)
     await tid(b, 'key-next').click()
     await expect(tid(b, 'board-sign')).toBeVisible({ timeout: 120_000 })
@@ -757,7 +758,36 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await vb.dismiss('Refused')
     await expect(tid(a, 'relearn-board-go')).toHaveCount(0)
     expect((await adminOf(owner)).counter).toBe(2)
+
+    // the advice to erase the board waits for the Safes that list the owner its words make, asked on
+    // a click: Safe's service down, it says so, and gives the erase steps under their condition
+    await expect(tid(a, 'refused-own-owner')).toHaveAttribute('data-value', own)
+    await expect(tid(a, 'refused-erase')).toHaveCount(0)
+    let listing: Address[] | null = null
+    await a.route('https://api.safe.global/tx-service/sep/api/v2/owners/**', (r) =>
+      r.fulfill({
+        status: listing ? 200 : 500,
+        contentType: 'application/json',
+        headers: { 'access-control-allow-origin': '*' },
+        body: JSON.stringify(listing ? { count: listing.length, next: null, previous: null, results: listing.map((address) => ({ address })) } : { error: 'down' }),
+      }),
+    )
+    await tid(a, 'refused-check').click()
+    await expect(tid(a, 'refused-safes')).toHaveAttribute('data-outcome', 'failed', { timeout: 60_000 })
+    await expect(tid(a, 'refused-safes-why')).toBeVisible()
+    await expect(tid(a, 'refused-erase')).toBeVisible()
+    await snap(a, 'relearn-refused-2-failed')
+    // a Safe that lists that owner: named, and no erase steps
+    const ownSafe = await chain.createSafe([own], 51n)
+    listing = [ownSafe]
+    await tid(a, 'refused-check').click()
+    await expect(tid(a, 'refused-safes')).toHaveAttribute('data-outcome', 'listed', { timeout: 60_000 })
+    await expect(tid(a, 'refused-safe')).toHaveAttribute('data-safe', ownSafe)
+    await expect(tid(a, 'refused-help')).toBeVisible()
+    await expect(tid(a, 'refused-erase')).toHaveCount(0)
+    await snap(a, 'relearn-refused-3-listed')
   })
+
   test('setup with a board recovered from words the admin key had moved to: asked first, it relearns the owner, and the browser pairs for that owner', async ({ browser, baseURL }) => {
     test.setTimeout(900_000)
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())

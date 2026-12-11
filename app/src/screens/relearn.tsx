@@ -11,11 +11,12 @@ import { type Address, getAddress, isAddress, isAddressEqual } from 'viem'
 import { useApp } from '../app'
 import { adoptRefused } from '../board/client'
 import { link } from '../board/link'
-import { AnswerReader, asNewKeyRequest, newKeyHalf, requestCbor } from '../lib/admin'
+import { AnswerReader, asNewKeyRequest, newKeyHalf, ownerOf, requestCbor } from '../lib/admin'
 import { firstAdminOf } from '../lib/admin-apply'
 import { shortKey } from '../lib/admin-chain'
 import { short } from '../lib/chain'
 import type { KeyRef } from '../lib/db'
+import { type OwnerSafes, ownerSafes } from '../lib/find-safes'
 import { type Finding, findAdoption } from '../lib/relearn'
 import { ErrorLine, Panel, Progress, Qr, useAction } from '../ui'
 import { CodeReader } from './reader'
@@ -110,8 +111,110 @@ function useFinding(owner: Address, key: KeyRef, initial?: Finding) {
   return { finding, act, further: () => look(finding ?? undefined), again: () => look() }
 }
 
-/** What a refusal to relearn means. */
-export function RelearnRefused(props: { device: Device; why?: 'signed-for-own' | 'adopted-once' }) {
+/** After a refusal because the device signed for the owner its own words make: the advice to erase
+ * it and set it up from the same words again, which empties its log, so that it can relearn
+ * (device/src/admin.rs: a device adopts another owner only while its log is empty, and once). That
+ * loses only what it signed for the owner its words make: a signature for that owner never counts
+ * for yours (the digest names the owner), and until it adopts yours it signs nothing for yours (it
+ * refuses: another owner). What it signed guards something only if that owner is an owner of a
+ * Safe, so the lists by owner are asked first (find-safes.ts, ownerSafes), on the member's click,
+ * as Find your Safes asks them. A Safe that lists it: no erase steps, help instead. */
+function SignedForOwn(props: { device: Device; deviceKey: KeyRef }) {
+  const { env } = useApp()
+  const [own, setOwn] = useState<Address | null>(null)
+  const [safes, setSafes] = useState<OwnerSafes | null>(null)
+  const act = useAction()
+  useEffect(() => {
+    ownerOf(props.deviceKey).then(
+      (o) => setOwn(getAddress(o)),
+      (e) => act.setError(short(e)),
+    )
+  }, [])
+
+  async function check() {
+    setSafes(null)
+    await act.run(async (step) => {
+      try {
+        setSafes(await ownerSafes(env, own!, step))
+      } catch (e) {
+        setSafes({ kind: 'failed', why: [short(e)] })
+      }
+    })
+  }
+
+  const board = props.device === 'board'
+  const erase = (
+    <p data-testid="refused-erase">
+      {board ? 'Erase the board, recover it from the same 12 words, and relearn.' : 'Clear the admin app’s data, enter the same 12 words there again, and relearn.'} It forgets what it signed for the owner its words make. That owner guards
+      nothing unless you made it an owner of a Safe; if you did, don’t do this, and ask for help instead.
+    </p>
+  )
+  const checkButton = (label: string) =>
+    act.busy ? (
+      <Progress step={act.step} started={act.started} />
+    ) : (
+      <button type="button" class="secondary" data-testid="refused-check" onClick={check}>
+        {label}
+      </button>
+    )
+  if (!own) return <ErrorLine error={act.error} />
+  return (
+    <>
+      <p data-testid="refused-own-owner-says">The owner its words make:</p>
+      <OwnerAddress address={own} testid="refused-own-owner" />
+      {!safes && (
+        <>
+          <p class="small" data-testid="refused-check-says">
+            Before anything is erased, check that no Safe lists this owner. The relayer, then Safe’s Transaction Service, get this address, with your IP address, and list the Safes they know with it. Each Safe they list is then checked on the
+            chain through your RPC endpoint.
+          </p>
+          {checkButton('Check its Safes')}
+        </>
+      )}
+      {safes?.kind === 'listed' && (
+        <div data-testid="refused-safes" data-outcome="listed">
+          <p>{safes.safes.length === 1 ? 'A Safe lists this owner:' : 'These Safes list this owner:'}</p>
+          <ul>
+            {safes.safes.map((x) => (
+              <li key={`${x.chain.id}:${x.safe}`} data-testid="refused-safe" data-chain={x.chain.id} data-safe={x.safe}>
+                {x.chain.name}: <code>{x.safe}</code>
+              </li>
+            ))}
+          </ul>
+          <p data-testid="refused-help">
+            <strong>{board ? 'Don’t erase the board' : 'Don’t clear the admin app’s data'}</strong>: what it signed for this owner guards {safes.safes.length === 1 ? 'that Safe' : 'those Safes'}. Ask for help instead.
+          </p>
+        </div>
+      )}
+      {safes?.kind === 'none' && (
+        <>
+          <p data-testid="refused-safes" data-outcome="none">
+            Neither the relayer nor Safe’s service knows a Safe that lists this owner.
+          </p>
+          {erase}
+        </>
+      )}
+      {safes?.kind === 'failed' && (
+        <>
+          <div data-testid="refused-safes" data-outcome="failed">
+            <p>Winterlock couldn’t check every Safe of this owner:</p>
+            <ul class="small" data-testid="refused-safes-why">
+              {safes.why.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+            {checkButton('Check again')}
+          </div>
+          {erase}
+        </>
+      )}
+    </>
+  )
+}
+
+/** The device refused to relearn: why, as the board says it (`why`) or as the phone may show it. */
+export function RelearnRefused(props: { device: Device; deviceKey: KeyRef; why?: 'signed-for-own' | 'adopted-once' }) {
+  const newWords = <p data-testid="refused-new-words">Make new words for your owner with “Move your admin key”, from a device that serves your owner.</p>
   return (
     <Panel title="It can’t relearn your owner" tone="warn" testid="relearn-refused">
       <p data-testid="relearn-refused-why" data-why={props.why ?? 'said'}>
@@ -121,7 +224,20 @@ export function RelearnRefused(props: { device: Device; why?: 'signed-for-own' |
             ? 'The board refused: it became another owner’s admin key already, and serves that owner only.'
             : 'If the admin app says these words have signed for the owner they make, or became another owner’s admin key already, this phone can’t serve your owner.'}
       </p>
-      <p>Make new words for your owner with “Move your admin key”, from a device that serves your owner.</p>
+      {props.why === 'adopted-once' && newWords}
+      {props.why === 'signed-for-own' && <SignedForOwn device={props.device} deviceKey={props.deviceKey} />}
+      {!props.why && (
+        <>
+          <p data-testid="refused-if-adopted">
+            <strong>It says they became another owner’s admin key:</strong>
+          </p>
+          {newWords}
+          <p data-testid="refused-if-signed">
+            <strong>It says they have signed for the owner they make:</strong>
+          </p>
+          <SignedForOwn device={props.device} deviceKey={props.deviceKey} />
+        </>
+      )}
     </Panel>
   )
 }
@@ -159,7 +275,7 @@ export function BoardRelearn(props: { owner: Address; boardKey: KeyRef; finding?
     if (adopted) props.onDone(adopted)
   }
 
-  if (refused) return <RelearnRefused device="board" why={refused} />
+  if (refused) return <RelearnRefused device="board" deviceKey={props.boardKey} why={refused} />
   return (
     <>
       <Progress step={act.step} started={act.started} />
@@ -240,7 +356,7 @@ export function PhoneRelearn(props: { owner: Address; signer: KeyRef; back: stri
   if (refused)
     return (
       <>
-        <RelearnRefused device="phone" />
+        <RelearnRefused device="phone" deviceKey={props.signer} />
         {back}
       </>
     )
