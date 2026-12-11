@@ -10,6 +10,7 @@ import { persisted } from '../lib/platform'
 import { putRelayerUrl, relayerUrl } from '../lib/relayer'
 import { type OutsideService, SERVICES, serviceOn, setServiceOn } from '../lib/services'
 import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
+import { LockSettings } from './lock'
 
 export function Settings() {
   const app = useApp()
@@ -92,6 +93,7 @@ export function Settings() {
       </Panel>
       <RelayerSetting />
       <OutsideServices />
+      <LockSettings />
       <Panel title="This browser">
         <p class="small">
           Storage: {stored === true ? 'kept (persistent)' : stored === false ? 'not marked persistent: the browser may delete it under pressure' : 'unknown'}

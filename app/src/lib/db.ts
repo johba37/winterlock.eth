@@ -1,5 +1,8 @@
-// The app's storage: one IndexedDB database per origin. In the first round nothing is encrypted at
-// rest (docs/notes/signer-app.md, decision 3): the device's own screen lock protects it.
+// The app's storage: one IndexedDB database per profile (lib/profiles.ts). Its keys are encrypted at
+// rest (docs/notes/signer-app.md, decision 3): writes seal them, under the main key the member's
+// password unlocks (lib/sealed.ts, lib/vault.ts), and the typed readers below open them while
+// unlocked. Which fields are secret is in lib/sealed.ts (`secretFields`): the device record's seeds,
+// each tree's salt, and a setup under way ('adminSetup'). The rest is stored as it is.
 //
 // Stores:
 //   device     "this": this browser's device key under an AdminOwner (ADMIN_KEYS), its slot and
@@ -10,7 +13,7 @@
 //   uses       the key log: one record per one-time key used, unique per (chain, Safe, root, key)
 //   stateless  stateless signatures, recorded before they are made (they count against a budget)
 //   safes      the earlier setup's joined Safes (unused since #18)
-//   settings   RPC URLs and the like
+//   settings   RPC URLs and the like; 'vault', the password's record (lib/vault.ts)
 //   checked    executions whose signatures the stale-log check has already compared
 //   held       this owner's signatures the Transaction Service didn't keep (it keeps the first)
 //   dapp       (version 2) the earlier setup's dapps over WalletConnect (unused since #18)
@@ -21,6 +24,8 @@
 //
 // Writes that a signature depends on use a strict-durability transaction and wait for it to
 // complete: the record is on disk before the signature exists.
+
+import { SECRET_STORES, type Sealed, openRecord, sealRecord } from './sealed'
 
 export type Hex = `0x${string}`
 
@@ -82,6 +87,9 @@ export interface AdminDeviceRecord {
   slot: number
   setting: number
   createdAt: number
+  /** at rest: `seed` and `adminSeed`, sealed (lib/sealed.ts). `getAdminDevice` opens them while
+   * unlocked; while locked it gives the record with this in their place */
+  sealed?: Sealed
 }
 
 /** An admin operation, as the app keeps the owner's list. */
@@ -159,6 +167,8 @@ export interface TreeRecord {
    * recorded it (queues.ts, #47): its stale-log check needs the relayer and the chain, not Safe's
    * service. Unset for a tree made before. */
   relayerFirst?: boolean
+  /** at rest: `salt`, sealed (lib/sealed.ts); `treesFor` opens it while unlocked */
+  sealed?: Sealed
 }
 
 export interface UseRecord {
@@ -304,8 +314,10 @@ function result<T>(r: IDBRequest<T>): Promise<T> {
 }
 
 /** Writes records in one strict-durability transaction and resolves once it has completed. `add`
- * refuses an existing key, which is how a one-time key's use stays unique. */
+ * refuses an existing key, which is how a one-time key's use stays unique. A secret in a record is
+ * sealed first (lib/sealed.ts), and refused without the key: nothing writes a key in the clear. */
 export async function writeStrict(db: IDBDatabase, store: string, records: unknown[], mode: 'put' | 'add' = 'put'): Promise<void> {
+  if (SECRET_STORES.includes(store)) records = await Promise.all(records.map((r) => sealRecord(db, store, r)))
   const t = db.transaction(store, 'readwrite', STRICT)
   const s = t.objectStore(store)
   const fin = done(t)
@@ -336,10 +348,11 @@ export async function remove(db: IDBDatabase, store: string, key: IDBValidKey): 
 
 // --- typed helpers ---
 
-/** This browser's device key under an AdminOwner, if it has one. */
+/** This browser's device key under an AdminOwner, if it has one. While locked, without `seed` and
+ * `adminSeed`: they stay in `sealed`, and nothing signs. */
 export async function getAdminDevice(db: IDBDatabase): Promise<AdminDeviceRecord | undefined> {
   const r = await get<AdminDeviceRecord | { kind?: string }>(db, 'device', 'this')
-  return r && r.kind === 'admin' ? (r as AdminDeviceRecord) : undefined
+  return r && r.kind === 'admin' ? openRecord(db, 'device', r as AdminDeviceRecord) : undefined
 }
 
 /** A record of the earlier setup in this browser, if it holds one. */
@@ -458,10 +471,12 @@ export async function dropAnswer(db: IDBDatabase, rec: OpRecord): Promise<'dropp
   return out
 }
 
+/** The key trees of a Safe on a chain; while locked, without their salts. */
 export async function treesFor(db: IDBDatabase, chain: number, safe: string): Promise<TreeRecord[]> {
   const t = db.transaction('trees', 'readonly')
   const rows = (await result(t.objectStore('trees').index('place').getAll([chain, safe.toLowerCase()]))) as TreeRecord[]
-  return rows.sort((a, b) => a.generation - b.generation || a.start - b.start)
+  const open = await Promise.all(rows.map((r) => openRecord(db, 'trees', r)))
+  return open.sort((a, b) => a.generation - b.generation || a.start - b.start)
 }
 
 export function putTree(db: IDBDatabase, tree: TreeRecord): Promise<void> {
@@ -482,8 +497,10 @@ export function usesOf(db: IDBDatabase, chain: number, safe: string, root: strin
   return all<UseRecord>(db, 'uses', IDBKeyRange.bound([chain, s, r, 0], [chain, s, r, Number.MAX_SAFE_INTEGER]))
 }
 
+/** A setting's value; a sealed one ('adminSetup') is undefined while locked. */
 export async function setting<T>(db: IDBDatabase, key: string): Promise<T | undefined> {
-  return (await get<{ key: string; value: T }>(db, 'settings', key))?.value
+  const r = await get<{ key: string; value: T; sealed?: Sealed }>(db, 'settings', key)
+  return (r?.sealed ? await openRecord(db, 'settings', r) : r)?.value
 }
 
 export function putSetting(db: IDBDatabase, key: string, value: unknown): Promise<void> {
