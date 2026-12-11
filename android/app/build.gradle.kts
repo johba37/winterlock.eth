@@ -70,6 +70,8 @@ val buildRust by tasks.registering(Exec::class) {
         fileTree("../rust") { exclude("target") },
         fileTree("../../core/src"),
         "../../core/Cargo.toml",
+        fileTree("../../device/src"),
+        "../../device/Cargo.toml",
         "../../Cargo.lock",
         "../build-rust.sh",
         "../rust/fixtures",

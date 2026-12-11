@@ -271,11 +271,17 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     const log = joinPath(mkdtempSync(joinPath(tmpdir(), 'phone-log-')), 'log')
     const newSeed = newAdminSeed()
     const newKey = (JSON.parse(admin.readAdminKey(phone(newSeed, 'setup')[0])).key as string).toLowerCase()
+    // the phone signs for one owner: with its list emptied, the words' own; so it learns this owner
+    // again as it learned it first, from the update that made it the admin key, signed once more as
+    // the new key (the same operation, the same answer)
+    expect(phoneWithLog(seed, log, ['sign'], wordsRequest, newSeed)).toMatchObject({ refused: expect.stringContaining('sign for one owner') })
+    const readopted = phoneWithLog(seed, log, ['sign'], request)
+    if (!('parts' in readopted)) throw new Error(`the phone refused its own update again: ${readopted.refused}`)
     const r = phoneWithLog(seed, log, ['sign'], wordsRequest, newSeed)
     if (!('parts' in r)) throw new Error(`the phone refused: ${r.refused}`)
     await paste(a, 'answer-reader', r.parts.join('\n'))
     // not kept until the member says the new words are written down: after a reload the list holds
-    // only the request, and the phone, asked again, refuses and shows the answer it gave
+    // only the request, and the phone, asked again, shows the answer it gave (it forgot the words)
     await expect(tid(a, 'move-written-key')).toContainText(newKey.slice(0, 10), { timeout: 60_000 })
     await a.reload()
     await expect(tid(a, 'move-phone-words')).toBeVisible({ timeout: 60_000 })
@@ -283,7 +289,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await expect(tid(a, 'move-words')).toBeVisible({ timeout: 60_000 })
     expect((await tid(a, 'request-qr').getAttribute('data-value'))!).toBe(wordsRequest)
     const twice = phoneWithLog(seed, log, ['sign'], wordsRequest, newAdminSeed())
-    expect('refused' in twice).toBe(true)
+    expect(twice).toEqual(r)
     const shown = phoneWithLog(seed, log, ['again', '3', owner])
     if (!('parts' in shown)) throw new Error(`the phone shows nothing under 3: ${shown.refused}`)
     await paste(a, 'answer-reader', shown.parts.join('\n'))
@@ -308,9 +314,13 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await expect(tid(a, 'move-new-key')).toContainText(newKey.slice(0, 10))
     expect(await adminOf(owner)).toEqual({ key: newKey, counter: 3 })
     expect(await deviceRecord(a)).toMatchObject({ adminDevice: 'phone' })
-    // the phone's log holds the move under number 3 for both keys: it signs no other there
+    // the phone's log holds the move under number 3, one line for both keys: until the new words are
+    // opened on it (or the move abandoned) the old words sign nothing else
     const logged = phoneWithLog(seed, log, ['signed'])
-    expect('parts' in logged && logged.parts.filter((l) => l.split(' ')[1] === '3').length).toBe(2)
+    expect('parts' in logged && logged.parts.filter((l) => l.split(' ')[1] === '3').length).toBe(1)
+    expect(phoneWithLog(seed, log, ['sign'], request)).toMatchObject({ refused: expect.stringContaining('Until that move is finished') })
+    phoneWithLog(newSeed, log, ['finish'])
+    expect(phoneWithLog(seed, log, ['sign'], request)).toMatchObject({ refused: expect.stringContaining('moved to new words on this phone') })
   })
   test('the admin key on the board, to the phone (its stand-in): the phone as the new key, then the board as the admin key', async ({ browser, baseURL }) => {
     test.skip(!havePhone(), 'needs the phone stand-in (cargo build --release -p winterlock-admin-tool --example phone)')

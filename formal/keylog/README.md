@@ -55,7 +55,6 @@ are about their code at the tag [pre-cleanup-2026-12](https://github.com/winterl
 | signer | what it does | result |
 |---|---|---|
 | the board (`board`), for admin numbers | one request at a time; checks memory; `record_admin_op` refuses a number in memory; a log with a number recorded twice leaves it `Damaged`, and it signs nothing | `board_safe` |
-| the phone (`phone`), for admin numbers | one worker thread; reads its log file every time and signs nothing if it is damaged; refuses a number its log holds for another operation; shows the answer only once the new log is written | `phone_safe` |
 | the app (`app`) | a Web Lock; checks IndexedDB every time; `add` refuses a second use of a key; reads the uses back before the core signs | `app_safe`, and safe without any one of the three |
 | a Python command (`pythonCommand`) | a file lock; checks the records it read at start; refuses a log with a key recorded twice; a failed write ends the command | `pythonCommand_safe` |
 | `connect`'s session (`pythonSession`) | as a command, but `serve` answers a failed request and goes on; after a failed write its key log records nothing more until it is opened again | `pythonSession_safe` |
@@ -84,12 +83,16 @@ or after the append position, and nothing before it changes.
   header. The board did go on before 2026-12-09; now `Log::append` stops the log after any failure but `Full` (which
   writes nothing) until the next start, and the power-cut tests fail a write with the power on to check it.
 
-**The phone's log file** (`Keylog/Phone.lean`). The phone keeps its admin log in one file, `signed.log`
-(`android/rust/src/lib.rs`: `log_text`, `read_log`; the app's `SignedLog.write`). It never appends: each write makes
-the whole new text, every record it read and then the new ones, in `signed.log.new`, syncs it, renames it over
-`signed.log` and syncs the folder; only then is the answer shown. The text is a line per record, then an end line
-with the number of records and a hash of the record lines. A record's line ends with a check, a hash of the rest of
-the line, and reads only if it is exactly the line of the record it gives. Any line that doesn't read, an end line
+**The phone's log file** (`Keylog/Phone.lean`). The phone is an admin device that runs the admin device's rules
+(`device/src/admin.rs`; `formal/device` proves what they keep, `Device.safe`). It keeps their records in one file,
+`signed.log` (`android/rust/src/lib.rs`: `log_text`, `read_log`, `replay`; the app's `SignedLog.write`): a line per
+signed answer (which the rules read as an operation, an adoption and an operation, or new words and a move to them),
+per switch to a move's new words, and per abandon of a move. It never appends: each write makes the whole new text,
+every line it read and then the new one, in `signed.log.new`, syncs it, renames it over `signed.log` and syncs the
+folder; then it reads the log again and shows the answer only if the rules say sign on what it read. `signed.log.new`
+is deleted at every start and when a write fails, and never read. The text is a line each, then an end line with the
+number of lines and a hash of them. A line ends with a check, a hash of the rest of the line, and reads only if it is
+exactly the line of the record it gives. Any line that doesn't read, an end line
 that doesn't match, or a text that doesn't end with a newline means damaged: the phone signs nothing. Before its
 first signature the phone writes the empty log and then a marker; a missing file is the empty log only without the
 marker. The model takes the rename as atomic and a sync that returned as durable, and lets a cut leave
@@ -123,18 +126,19 @@ was planned on is gone. The run here is the carried records: the `putOp` that ma
 an append in one transaction, and what the hand-ins carry is `out`. The admin device signs: the board checks its
 own log (`Store::record_admin`, by the rules of `device/`, formal/device); the admin key in the browser (`adminSign` in `app/src/core/ops.ts`) keeps
 nothing, and what it signs leaves the browser only in a hand-in of a carried record; the phone (`android/`) checks
-its own log file (`log_clash`), and what it signs leaves on its screen. An update a device signs as the new key
+its own log file by the same rules (`verdict`, `log_records`), and what it signs leaves on its screen. An update a device signs as the new key
 (issues #12 and #13) is the owner's operation under the update's number, like any other: the board records it after
-an ADOPT record and serves that owner only from then on (the rules in `device/src/admin.rs`); the phone records
-it under both keys (`log_records`). The move screen (`app/src/screens/admin-move.tsx`, #14) asks the device for its
+an ADOPT record and serves that owner only from then on (the rules in `device/src/admin.rs`), and so does the phone,
+whose line for it reads as an adoption and the operation. The move screen (`app/src/screens/admin-move.tsx`, #14) asks the device for its
 half first, and has the browser's admin key sign the update it keeps: `kept_one` covers the browser key's half.
 - `board_admin`: the board signs at most one operation per number, whatever it is asked, as the new key too.
 - `carried_one`: the `ops` store marks at most one operation per owner and number carried, and its hand-ins carry
   only those, with any number of tabs at once, failed writes and restarts.
 - `kept_one`: so of a device whose signatures leave only in hand-ins of records one such store marked carried, at
   most one operation per number leaves. That is the admin key in the browser, whose seed is in that browser's
-  storage. The board and the phone check their own logs (`board_admin`, `phone_safe`), so each signs at most one
-  operation per number while it keeps its log.
+  storage. The board and the phone check their own logs by the admin device's rules (`board_admin` here;
+  `Device.safe` in formal/device for the rules themselves), so each signs at most one operation per number while it
+  keeps its log.
 - `opsBefore_unsafe`: the store before 2026-12-09 let two tabs both find a number free and both keep their own
   operation under it.
 - `two_unsafe`: two lists, each kept safely but not shared, keep one number with two operations.
