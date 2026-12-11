@@ -1,7 +1,9 @@
 // Find your Safes, on the owner's screen (lib/find-safes.ts): two ways, side by side, each run only
 // on its click and each saying first who gets the owner's address. A found Safe is offered only
-// once the chain shows it lists the owner; adding it puts it in this browser's list (addSafe), and
-// its screen then offers to join it.
+// once the chain shows it lists the owner, under the warning that anyone can add the owner to a
+// Safe. "Add" puts it in this browser's list (addSafe) where this browser's keys are enrolled for it
+// already; otherwise it opens the join flow for it, on its chain (screens/admin-join.tsx), which
+// asks for a signature only on the member's click there.
 
 import { useEffect, useState } from 'preact/hooks'
 import type { Address } from 'viem'
@@ -9,9 +11,9 @@ import { useApp } from '../app'
 import { addSafe } from '../lib/admin-join'
 import { rpcUrlFor } from '../lib/chain'
 import { enabledChains, safeUrl } from '../lib/chains'
-import { type ChainResult, type Found, type How, type Searched, findByService, findOnChain } from '../lib/find-safes'
+import { type ChainResult, type Found, type How, type Searched, addChoice, findByService, findOnChain, joinPath } from '../lib/find-safes'
 import { SAFE_SERVICE_ID, serviceOn } from '../lib/services'
-import { ErrorLine, Panel, Progress, useAction } from '../ui'
+import { ErrorLine, Panel, Progress, go, useAction } from '../ui'
 
 const HOW: Record<How, string> = {
   service: 'listed by Safe’s service',
@@ -21,7 +23,7 @@ const HOW: Record<How, string> = {
 }
 
 export function FindSafes(props: { owner: Address; onAdded: () => void }) {
-  const { env } = useApp()
+  const { env, adminDevice } = useApp()
   const chains = enabledChains()
   const names = chains.map((c) => c.name).join(', ')
   const [service, setService] = useState<boolean | null>(null)
@@ -42,6 +44,10 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
   }
 
   async function addOne(chain: number, f: Found) {
+    // the owner's screen shows this panel only to a browser under an AdminOwner
+    const choice = await act.run(() => addChoice(env, adminDevice!, chain, f.safe))
+    if (!choice) return
+    if (choice === 'join') return go(joinPath(chain, f.safe))
     await addSafe(env.db, chain, f.safe, f.solo)
     setAdded((l) => [...l, `${chain}:${f.safe.toLowerCase()}`])
     props.onAdded()
@@ -102,7 +108,7 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
                         In your Safes: open it
                       </a>
                     ) : f.listed ? (
-                      <button type="button" class="secondary" data-testid="found-add" onClick={() => addOne(r.chain.id, f)}>
+                      <button type="button" class="secondary" data-testid="found-add" disabled={act.busy} onClick={() => addOne(r.chain.id, f)}>
                         Add
                       </button>
                     ) : (

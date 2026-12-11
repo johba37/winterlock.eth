@@ -158,7 +158,9 @@ export async function askToJoin(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe
     salt.fill(0)
     await putTree(env.db, tree)
   }
-  await addSafe(env.db, chain, safe, create)
+  // the member's own Safe is listed as theirs whether this setup creates it or it exists already
+  // (Find your Safes opens this flow for it)
+  await addSafe(env.db, chain, safe, isSoloSafe(safe, getAddress(dev.owner)))
 
   const key = `enroll:${tree.id}`
   let enroll = await setting<Hex | null>(env.db, key)

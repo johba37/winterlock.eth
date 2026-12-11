@@ -1,18 +1,19 @@
 // Find your Safes (src/lib/find-safes.ts): Safe's service asked only while it is switched on, its
 // pages followed only on its own URL; the chain searched back in ranges the endpoint takes, with
-// what it searched reported; each address offered only once getOwners lists the owner. The RPC
+// what it searched reported; each address offered only once getOwners lists the owner. "Add"
+// adds a Safe this browser's keys are enrolled for, and opens the join flow for any other. The RPC
 // and Safe's service are stand-ins behind fetch. No network.
 
-import { type Address, decodeFunctionData, encodeFunctionResult, getAddress, pad, parseAbi, toHex } from 'viem'
+import { type Address, bytesToHex, concat, decodeFunctionData, encodeFunctionResult, getAddress, numberToHex, pad, parseAbi, toHex } from 'viem'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { addSafe } from '../src/lib/admin-join'
-import { forgetContexts } from '../src/lib/chain'
+import { addSafe, askToJoin, joinedSafes } from '../src/lib/admin-join'
+import { ctxFor, forgetContexts } from '../src/lib/chain'
 import { CHAINS } from '../src/lib/chains'
-import { putSetting } from '../src/lib/db'
-import { ADDED_OWNER, ENROLLED, findByService, findOnChain, serviceSafes } from '../src/lib/find-safes'
+import { type Hex, type TreeRecord, putSetting, putTree, treeId } from '../src/lib/db'
+import { ADDED_OWNER, ENROLLED, addChoice, findByService, findOnChain, joinPath, serviceSafes } from '../src/lib/find-safes'
 import { SAFE_SERVICE_ID, ServiceOff, setServiceOn } from '../src/lib/services'
 import { soloSafe } from '../src/lib/solo'
-import { freshDb, randAddress } from './helpers'
+import { deviceWithTree, directCore, freshDb, hexBytes, randAddress } from './helpers'
 
 const CHAIN = CHAINS[0]
 const RPC = 'http://rpc.test'
@@ -174,5 +175,120 @@ describe('the chain: Enrolled and AddedOwner events, searched back from the late
     const { env } = await setup({ maxRange: 500n, logs: [] })
     const [r] = await findOnChain(env, OWNER, step)
     expect(r.added).toMatchObject({ to: HEAD, complete: false, capped: true, stopped: '40 requests' })
+  })
+})
+
+describe('“Add”: added where this browser’s keys are enrolled, the join flow otherwise', () => {
+  const core = directCore()
+
+  /** The owner's storage word for a tree (core admin_owner.rs, TreeWord): root (24) ‖ setting (3) ‖
+   * start (4) ‖ height (1). */
+  const treeWord = (t: { root: Hex; setting: number; start: number; height: number }) =>
+    concat([`0x${t.root.slice(2, 50)}`, numberToHex(t.setting, { size: 3 }), numberToHex(t.start, { size: 4 }), numberToHex(t.height, { size: 1 })])
+
+  /** An RPC whose owner holds `word` in the tree slot of (safe, slot), and nothing elsewhere. */
+  async function chainWith(owner: Address, safe: Address, slot: number, word: Hex | null, fail = false) {
+    const key = bytesToHex(await core.call<Uint8Array>('adminTreeStorageKey', { safe: hexBytes(safe), slot }))
+    const asked: string[] = []
+    vi.stubGlobal('fetch', async (_input: string, init?: RequestInit) => {
+      const { id, method, params } = JSON.parse(String(init!.body))
+      asked.push(method)
+      const ok = (result: unknown) => new Response(JSON.stringify({ jsonrpc: '2.0', id, result }), { status: 200 })
+      if (method === 'eth_chainId') return ok(toHex(CHAIN.id))
+      if (method === 'eth_blockNumber') return ok(toHex(HEAD))
+      if (method === 'eth_getStorageAt') {
+        if (fail) return new Response('busy', { status: 503 })
+        const mine = params[0].toLowerCase() === owner.toLowerCase() && params[1].toLowerCase() === key.toLowerCase()
+        return ok(mine && word ? word : pad('0x', { size: 32 }))
+      }
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32601, message: `unexpected ${method}` } }), { status: 200 })
+    })
+    return asked
+  }
+
+  async function browser() {
+    const { db } = await freshDb()
+    await putSetting(db, `rpc:${CHAIN.id}`, RPC)
+    const s = await deviceWithTree(db, core)
+    return { env: { db, core }, ...s }
+  }
+
+  const onChain = (t: TreeRecord, setting = t.generation) => treeWord({ root: t.root, setting, start: t.start, height: t.height })
+
+  it('its tree enrolled for the Safe on the chain: added', async () => {
+    const { env, device, tree } = await browser()
+    await chainWith(device.owner, tree.safe, device.slot, onChain(tree))
+    expect(await addChoice(env, device, CHAIN.id, tree.safe)).toBe('add')
+  })
+
+  it('no tree of this browser for the Safe: the join flow, without reading the chain', async () => {
+    const { env, device } = await browser()
+    const other = randAddress()
+    const asked = await chainWith(device.owner, other, device.slot, null)
+    expect(await addChoice(env, device, CHAIN.id, other)).toBe('join')
+    expect(asked).toEqual([])
+  })
+
+  it('a tree made, but the owner holds none for the Safe (a setup not sent, or refused): the join flow', async () => {
+    const { env, device, tree } = await browser()
+    await chainWith(device.owner, tree.safe, device.slot, null)
+    expect(await addChoice(env, device, CHAIN.id, tree.safe)).toBe('join')
+  })
+
+  it('the owner holds another tree for this slot, or one under an earlier setting: the join flow', async () => {
+    const { env, device, tree } = await browser()
+    await chainWith(device.owner, tree.safe, device.slot, treeWord({ root: toHex(crypto.getRandomValues(new Uint8Array(32))), setting: device.setting, start: tree.start, height: tree.height }))
+    expect(await addChoice(env, device, CHAIN.id, tree.safe)).toBe('join')
+    forgetContexts()
+    await chainWith(device.owner, tree.safe, device.slot, onChain(tree, device.setting - 1))
+    expect(await addChoice(env, device, CHAIN.id, tree.safe)).toBe('join')
+  })
+
+  it('only this browser’s trees count: one of another slot or setting, or another owner, is no tree here', async () => {
+    const { env, device, tree } = await browser()
+    const safe = randAddress()
+    const asked = await chainWith(device.owner, safe, device.slot, null)
+    await putTree(env.db, { ...tree, id: `${tree.id}-slot`, safe, device: device.slot + 1 })
+    await putTree(env.db, { ...tree, id: `${tree.id}-setting`, safe, generation: device.setting - 1 })
+    await putTree(env.db, { ...tree, id: `${tree.id}-owner`, safe, owner: randAddress() })
+    expect(await addChoice(env, device, CHAIN.id, safe)).toBe('join')
+    expect(asked).toEqual([])
+  })
+
+  it('the chain doesn’t answer: no choice (the screen shows the error)', async () => {
+    const { env, device, tree } = await browser()
+    await chainWith(device.owner, tree.safe, device.slot, onChain(tree), true)
+    await expect(addChoice(env, device, CHAIN.id, tree.safe)).rejects.toThrow()
+  })
+
+  it('the member’s own Safe, joined after it exists (as Add opens it): listed as theirs', async () => {
+    const { env, device, tree } = await browser()
+    const own = soloSafe(device.owner)
+    // its tree and enroll call made already: the join goes on to the relayer, which isn't there
+    const t = { ...tree, id: treeId(CHAIN.id, own, tree.root), safe: own }
+    await putTree(env.db, t)
+    await putSetting(env.db, `enroll:${t.id}`, '0x1234')
+    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+      if (String(input).replace(/\/$/, '') !== RPC) return new Response('not here', { status: 503 })
+      const { id, method, params } = JSON.parse(String(init!.body))
+      const ok = (result: unknown) => new Response(JSON.stringify({ jsonrpc: '2.0', id, result }), { status: 200 })
+      if (method === 'eth_chainId') return ok(toHex(CHAIN.id))
+      if (method === 'eth_blockNumber') return ok(toHex(HEAD))
+      if (method === 'eth_getCode') return ok('0x6000')
+      if (method === 'eth_getStorageAt') return ok(pad('0x', { size: 32 }))
+      if (method === 'eth_call') {
+        const d = decodeFunctionData({ abi: SAFE_READS, data: params[0].data })
+        const result = { nonce: 0n, getThreshold: 1n, getOwners: [device.owner], VERSION: '1.4.1' }[d.functionName]
+        return ok(encodeFunctionResult({ abi: SAFE_READS, functionName: d.functionName, result } as never))
+      }
+      return new Response(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32601, message: `unexpected ${method}` } }), { status: 200 })
+    })
+    await expect(askToJoin(env, device, await ctxFor(env.db, CHAIN.id), own, () => {})).rejects.toThrow()
+    expect(await joinedSafes(env.db)).toEqual([expect.objectContaining({ chain: CHAIN.id, safe: own, solo: true })])
+  })
+
+  it('the join flow’s route names the Safe and its chain', () => {
+    const safe = randAddress()
+    expect(joinPath(CHAIN.id, safe.toLowerCase() as Address)).toBe(`/join/${safe}/${CHAIN.id}`)
   })
 })

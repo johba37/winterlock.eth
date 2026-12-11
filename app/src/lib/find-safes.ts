@@ -23,14 +23,17 @@
 //       owner enrolled keys there.
 //
 // Either way, an address is offered only if it has code and its getOwners lists the owner at the
-// latest block; adding it puts it in this browser's list of Safes (admin-join.ts's addSafe), and
-// its screen then offers to join it.
+// latest block. "Add" (addChoice) then either puts it in this browser's list of Safes
+// (admin-join.ts's addSafe), where this browser's keys are enrolled for it already, or opens the
+// join flow for it (screens/admin-join.tsx), which enrols them.
 
 import { type Address, getAddress, isAddress, isAddressEqual, keccak256, pad, toBytes, toHex } from 'viem'
+import { adminTree } from './admin-flows'
 import { joinedSafes } from './admin-join'
 import { type Ctx, ctxFor, safeState, short, stripUrls } from './chain'
 import { type ChainConfig, enabledChains } from './chains'
-import type { Hex } from './db'
+import { type AdminDeviceRecord, type Hex, treesFor } from './db'
+import type { Env } from './flows'
 import { SAFE_SERVICE_ID, needService } from './services'
 import { isSoloSafe, soloSafe } from './solo'
 
@@ -221,3 +224,17 @@ export async function findOnChain(env: { db: IDBDatabase }, owner: Address, step
   }
   return out
 }
+
+/** What "Add" does with a found Safe: 'add' where this browser's keys are enrolled for it already
+ * (the owner holds this browser's key tree for the Safe, under its slot and setting: admin-flows.ts's
+ * adminTree), which puts it in the list as before; 'join' otherwise, which opens the join flow for
+ * it. Without a key tree of its own for the Safe this browser has nothing enrolled there, and the
+ * chain isn't read. */
+export async function addChoice(env: Env, dev: AdminDeviceRecord, chain: number, safe: Address): Promise<'add' | 'join'> {
+  const mine = (await treesFor(env.db, chain, safe)).some((t) => t.device === dev.slot && t.generation === dev.setting && isAddressEqual(t.owner, dev.owner))
+  if (!mine) return 'join'
+  return (await adminTree(env, dev, await ctxFor(env.db, chain), getAddress(safe))) ? 'add' : 'join'
+}
+
+/** The join flow for a Safe on a chain (app.tsx: #/join/{safe}/{chain}). */
+export const joinPath = (chain: number, safe: Address) => `/join/${getAddress(safe)}/${chain}`
