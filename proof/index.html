@@ -193,6 +193,14 @@ footer a { color: var(--slate); }
   .tally { text-align: left; }
   .lede { font-size: 1.1875rem; }
   footer .wrap { grid-template-columns: 1fr; }
+  .map thead { display: none; }
+  .map tr { display: block; padding: 0.7rem 0; border-top: 1px solid var(--frost); }
+  .map td { display: block; border-top: 0; padding: 0.1rem 0; }
+  .map td:first-child { min-width: 0; }
+  .map td:nth-child(2)::before { content: "Folder: "; font-family: var(--sans); color: var(--slate); }
+  .map td:nth-child(3)::before { content: "Theorems: "; font-family: var(--sans); color: var(--slate); }
+  .map code { overflow-wrap: normal; word-break: normal; }
+  .map td:nth-child(3) code { display: inline-block; }
 }
 @media (max-width: 400px) {
   .masthead nav { gap: 0.75rem; font-size: 0.9375rem; }
