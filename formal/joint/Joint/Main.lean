@@ -10,8 +10,10 @@ world the two proved verifiers define (`Joint.world`), with the Safe approvals a
 `tx_valid`: when the owner answers that a signature is valid, either the hash asked is Safe's hash of a transaction,
 and the transaction went through a tree enrolled under the slot's setting, which the slot's key signed by the
 leanSphincs-f specification when the key names the key verifier at `lsf`, and a one-time key of the tree signed the
-hash, by the WOTS specification; or the hash asked is Safe's hash of a message. It needs the model's history: the
-owner's state, as read from its storage, is one the model reaches from a first admin key.
+hash, by the WOTS specification; or the hash asked is Safe's hash of a message, and a slot's key signed it by the
+leanSphincs-f specification (when the key names the key verifier at `lsf`), or the address named as the Safe answers
+`signedMessages` for it with a word that is not zero. For a transaction it needs the model's history: the owner's
+state, as read from its storage, is one the model reaches from a first admin key.
 
 The join ends at the slot's key. That only the admin key puts a key in a slot is the model's
 (`Owner.keys_change_only_by_admin`); no theorem here joins the admin key's signatures to the key verifier's
@@ -79,7 +81,12 @@ either the hash asked is Safe's hash of a transaction of some Safe, on this chai
 * the tree covers the nonce, and the one-time signature, by the WOTS specification, gives the tree's root, which is
   not 0, for the hash asked, by the key that belongs to the nonce, under the tree's seed;
 
-or the hash asked is Safe's hash of a message.
+or the hash asked is Safe's hash of a message of some Safe, on this chain, and either
+
+* slot `i` holds a key, and if the key names the key verifier at `lsf`, it signed the message's digest by the
+  leanSphincs-f specification: the hash asked, for this chain, owner, Safe, slot and the slot's setting; or
+* the address named as the Safe answers `signedMessages(hash)` with a word that is not zero, in a state with the
+  contract code and storage the call starts with.
 
 The owner's state must be one the model reaches from a first admin key `k`, on this chain and for this owner. -/
 theorem tx_valid {sevm : Sevm} {pre post : Devm} {lsf : Nat} {k : Owner.Key} {e0 : Owner.Env}
@@ -101,7 +108,12 @@ theorem tx_valid {sevm : Sevm} {pre post : Devm} {lsf : Nat} {k : Owner.Key} {e0
         t.start ≤ tx.nonce ∧ tx.nonce - t.start < 2 ^ (t.height - 1) ∧
         OneTimeSigned t.root (seed (chainOf sevm) (ownerOf sevm) safe i t.setting t.start)
           ((tx.nonce - t.start) * 2 + which.val) (asked sevm) sig) ∨
-      ∃ safe m, asked sevm = safeMessageHash (chainOf sevm) safe m) := by
+      ∃ (safe : Nat) (m : Nat), asked sevm = safeMessageHash (chainOf sevm) safe m ∧
+        ((∃ (i : Owner.Slot) (hd : Owner.Held) (sig : List Nat),
+            (stateOf (sto pre sevm.currentTarget)).slots i = some hd ∧
+            (hd.key.verifier = lsf →
+              KeySigned hd.key (.message (chainOf sevm) (ownerOf sevm) safe i hd.setting (asked sevm)) sig)) ∨
+          ∃ v, v ≠ 0 ∧ v < 2 ^ 256 ∧ Answers sevm pre safe (be 4 0x5ae6bd37 ++ be 32 (asked sevm)) (be 32 v))) := by
   obtain ⟨hstor, hout, q, hq, habout⟩ :=
     query_refines image fresh fork (sound hwots (wots_not_precompile fork) hlsf hlp) run hsel
   refine ⟨hstor, hout, ?_⟩
@@ -116,12 +128,10 @@ theorem tx_valid {sevm : Sevm} {pre post : Devm} {lsf : Nat} {k : Owner.Key} {e0
     · intro hk
       refine ⟨esig, ?_⟩
       have hev' : (hd.key.verifier != lsf ||
-          (isMessage (.tree (chainOf sevm) (ownerOf sevm) safe i t.setting t.root t.height t.start) &&
-            decide (2 ^ 64 ≤ 64 + esig.length)) ||
           LeanSphincsF.verifyCall LsfEvm.Hk ((be 32 hd.key.key ++
             be 32 (digest (.tree (chainOf sevm) (ownerOf sevm) safe i t.setting t.root t.height t.start)) ++
               esig).map (· % 256))) = true := hev
-      simp only [hk, bne_self_eq_false, isMessage, Bool.false_and, Bool.false_or] at hev'
+      simp only [hk, bne_self_eq_false, Bool.false_or] at hev'
       exact hev'
     · have hpow : 2 ^ (t.height - 1) ≤ 2 ^ 254 :=
         Nat.pow_le_pow_right (by norm_num) (by have := height_lt ht; omega)
@@ -138,11 +148,22 @@ theorem tx_valid {sevm : Sevm} {pre post : Devm} {lsf : Nat} {k : Owner.Key} {e0
       exact hw'
   | message safe i hash sig =>
     right
-    obtain ⟨-, m, hm⟩ := habout
-    exact ⟨safe, m, hm⟩
+    obtain ⟨hh, m, hm⟩ := habout
+    subst hh
+    obtain ⟨hd, hi, hv⟩ := Owner.message_counts hq
+    refine ⟨safe, m, hm, .inl ⟨i, hd, sig, hi, fun hk => ?_⟩⟩
+    have hv' : (hd.key.verifier != lsf ||
+        LeanSphincsF.verifyCall LsfEvm.Hk ((be 32 hd.key.key ++
+          be 32 (digest (.message (chainOf sevm) (ownerOf sevm) safe i hd.setting (asked sevm))) ++ sig).map
+            (· % 256))) =
+          true := hv
+    simp only [hk, bne_self_eq_false, Bool.false_or] at hv'
+    exact hv'
   | approved safe hash =>
     right
-    obtain ⟨-, m, hm⟩ := habout
-    exact ⟨safe, m, hm⟩
+    obtain ⟨hh, m, hm⟩ := habout
+    subst hh
+    have ha : @decide _ (Classical.propDecidable _) = true := hq
+    exact ⟨safe, m, hm, .inr (@of_decide_eq_true _ (Classical.propDecidable _) ha)⟩
 
 end Joint
