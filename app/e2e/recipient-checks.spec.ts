@@ -231,8 +231,8 @@ test.describe('recipient checks before a transfer', () => {
     await review(page, safe, listed, '0.001')
     await expect(tid(page, 'listed')).toHaveAttribute('data-value', listed, { timeout: 60_000 })
     await expect(tid(page, 'listed')).toContainText(`The address ${listed} is on the Test list warning list (this copy of the list is from 2026-12-01). Winterlock hasn’t checked this listing itself.`)
-    await expect(tid(page, 'listed-report').getByRole('link', { name: 'to Test list' })).toHaveAttribute('href', 'https://lists.example/dispute')
-    await expect(tid(page, 'listed-report').getByRole('link', { name: 'to Winterlock’s security contact' })).toHaveAttribute('href', 'https://github.com/winterlock-eth/winterlock/security/advisories/new')
+    await expect(tid(page, 'listed-report').getByRole('link', { name: 'Test list' })).toHaveAttribute('href', 'https://lists.example/dispute')
+    await expect(tid(page, 'listed-report').getByRole('link', { name: 'Winterlock’s security contact' })).toHaveAttribute('href', 'https://github.com/winterlock-eth/winterlock/security/advisories/new')
     await expect(tid(page, 'sign-send')).toHaveCount(0)
     await expect(tid(page, 'hold-send')).toHaveText('Hold to sign and send anyway')
     // allowed here: no warning, the usual button
