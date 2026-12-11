@@ -13,7 +13,7 @@
 //! one admin counter, and no chain: one signature counts on every chain.
 //!
 //! ```text
-//! slot setting   keccak256(abi.encode(SLOT_DOMAIN,   owner, number, slot, verifier, key))
+//! slot setting   keccak256(abi.encode(SLOT_DOMAIN,   owner, number, slot, wasVerifier, wasKey, verifier, key))
 //! update         keccak256(abi.encode(UPDATE_DOMAIN, owner, number, verifier, key, reset))
 //! ```
 //!
@@ -25,8 +25,9 @@
 //! signature  {1: 1, 2: owner, 3: number, 4: op, 5: signer's verifier, 6: signer's key,
 //!             7: signature, 8: the new key's signature (an update to another key)}
 //! admin key  {1: 1, 2: verifier, 3: key, 4: owner}
-//! op         {1: kind, 2: slot, 3: verifier, 4: key, 5: reset}
-//!            kind 0, a slot setting: 2, 3, 4 (verifier and key zero for an empty slot)
+//! op         {1: kind, 2: slot, 3: verifier, 4: key, 5: reset, 6: was verifier, 7: was key}
+//!            kind 0, a slot setting: 2, 3, 4, 6, 7 (the key the slot gets, and the key it is expected
+//!                    to hold; verifier and key zero for an empty slot)
 //!            kind 1, an update: 3, 4, 5
 //!            kind 2, an update to a key the admin device makes from new words (a request only): 5
 //!            kind 3, an update to the admin device's own key, signed by it as the new key (a
@@ -41,10 +42,17 @@
 //! ([`Ask::Op`]), and the device for the same update as the new key ([`Ask::AsNewKey`]); it learns
 //! the device's key from that answer. [`join_update`] checks the two halves and makes one answer
 //! of them, which [`crate::admin_owner::update_call`] turns into the call. A device that signs as the
-//! new key serves that owner from then on ([`device_serves`]): one owner per device's record of
-//! operations, for the life of its setup.
+//! new key serves that owner from then on: one owner per device's record of operations, for the
+//! life of its setup.
+//!
+//! **The device's rules** are the `winterlock-device` crate's ([`device`]; formal/device is about it):
+//! [`device_ask`] turns a request into what the device's rules decide on, [`refusal_text`] says
+//! why the device refuses one.
 
 use alloc::vec::Vec;
+
+/// The admin device's rules: a state machine over its log of signed operations (formal/device).
+pub use winterlock_device::admin as device;
 
 use crate::Error;
 use crate::abi::{create2, word_address, word_u64};
@@ -52,8 +60,8 @@ use crate::hex::h32;
 use crate::keccak::{keccak256, keccak256_parts};
 use crate::leansphincs_f;
 
-/// keccak256("Winterlock.owner.slot.v1")
-pub const SLOT_DOMAIN: [u8; 32] = h32("915586842cb1fde5f13adc96c9fddbefd48b4d4b80211d855975867e21d23dec");
+/// keccak256("Winterlock.owner.slot.v2"): v2 since a slot setting names the key it expects in the slot
+pub const SLOT_DOMAIN: [u8; 32] = h32("e08121938a3990a04d2dcd90d2c7926d8a0c03277465ab70f93c6d2b17d682e4");
 /// keccak256("Winterlock.owner.update.v1")
 pub const UPDATE_DOMAIN: [u8; 32] = h32("063e6325ca3bcc3aa2243aab7d437c235d02f6987f2aaa720d0c12cc17633a00");
 /// The payloads' version.
@@ -75,9 +83,9 @@ pub const DEPLOYER: [u8; 20] = crate::hex::h20("4e59b44847b379578588920cA78FbF26
 /// keccak256("Winterlock.owner.v1"): the salt of every member's owner.
 pub const OWNER_SALT: [u8; 32] = h32("e318ddfecec1af0d9ef6fde54b90fa01fcef2b7aa008155d58545e9d5c82e1aa");
 /// AdminOwner's code: CREATE2 by [`DEPLOYER`] with salt keccak256("Winterlock.owner.code.v1") and
-/// AdminOwner's creation code (formal-owner 8ec1cfc). NOT FINAL: it moves with every change to the
-/// contract's bytes.
-pub const OWNER_CODE: [u8; 20] = crate::hex::h20("a07154557F38ccbd43aB113aEb7A84E355328B11");
+/// AdminOwner's creation code (its second version, owner-s1 5da04c8). NOT FINAL: it moves with every
+/// change to the contract's bytes.
+pub const OWNER_CODE: [u8; 20] = crate::hex::h20("E84aFA7209adE375D34b3BC64c03158Cf3e71eA8");
 /// The creation code of a member's owner: 128 bytes (DeployAdminOwner.s.sol, `initCode`).
 pub const OWNER_INIT_BYTES: usize = 128;
 
@@ -111,8 +119,10 @@ impl KeyRef {
 /// An admin operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Op {
-    /// Slot `slot` (1 to 3) holds `key`, or is empty ([`KeyRef::NONE`]).
-    Set { slot: u8, key: KeyRef },
+    /// Slot `slot` (1 to 3) holds `key`, or is empty ([`KeyRef::NONE`]), if it holds `was` when the
+    /// operation applies ([`KeyRef::NONE`]: if it is empty). If it holds anything else, the operation
+    /// uses up its number and changes nothing (AdminOwner's `SlotUnchanged`).
+    Set { slot: u8, was: KeyRef, key: KeyRef },
     /// The admin key becomes `key`; `reset` also empties every slot.
     Update { key: KeyRef, reset: bool },
 }
@@ -120,10 +130,11 @@ pub enum Op {
 impl Op {
     fn check(&self) -> Result<(), Error> {
         match self {
-            Op::Set { slot, key } => {
+            Op::Set { slot, was, key } => {
                 if *slot == 0 || *slot > SLOTS {
                     return Err(Error::Invalid("a slot is 1, 2 or 3"));
                 }
+                was.check()?;
                 key.check()
             }
             Op::Update { key, .. } => {
@@ -147,7 +158,7 @@ pub enum Ask {
     UpdateToNewWords { reset: bool },
     /// Sign the update of the request's owner's admin key to this device's own key (with
     /// `reset`), as the new key: the current admin key's half comes from where it lives. The
-    /// device then serves that owner ([`device_serves`]).
+    /// device then serves that owner (its rules: [`device`]).
     AsNewKey { reset: bool },
 }
 
@@ -195,11 +206,13 @@ pub struct AdminKeyInfo {
 /// The digest the admin key signs for `op` of `owner` at `number`.
 pub fn digest(owner: &[u8; 20], number: u64, op: &Op) -> [u8; 32] {
     match op {
-        Op::Set { slot, key } => keccak256_parts(&[
+        Op::Set { slot, was, key } => keccak256_parts(&[
             &SLOT_DOMAIN,
             &word_address(owner),
             &word_u64(number),
             &word_u64(*slot as u64),
+            &word_address(&was.verifier),
+            &was.key,
             &word_address(&key.verifier),
             &key.key,
         ]),
@@ -314,44 +327,44 @@ pub const SIGNED_FOR_OWN: &str = "this device has signed for its own owner; eras
 /// A device becomes another owner's admin key once per setup.
 pub const ADOPTED_ONCE: &str = "this device already became another owner's admin key; erase it and set it up with new words for another";
 
-/// The rules by which an admin device takes a request, so that every record in its log of signed
-/// operations (number, digest) belongs to one owner, for the life of its setup:
-///
-/// - The log's owner is the one the device adopted (it signed [`Ask::AsNewKey`] for it) once that
-///   is recorded, else the owner its own key makes ([`owner_address`]). Every request but an
-///   adoption must be for the log's owner: [`OTHER_OWNER`].
-/// - [`Ask::AsNewKey`] on a device that hasn't adopted an owner: for another owner than its own
-///   ([`ALREADY_ADMIN`]), and only with an empty log ([`SIGNED_FOR_OWN`]).
-/// - [`Ask::AsNewKey`] on a device that has: only for that owner and number, while the log is empty
-///   or holds only this operation (the same request again, after a cut before its answer); any
-///   other is [`ADOPTED_ONCE`].
-///
-/// The device records the adoption first, then the number, then signs: at every point each record
-/// in its log is the log's owner's. `adopted` is (owner, number) as the device recorded it; `log`
-/// its signed operations.
-pub fn device_serves(own: &KeyRef, adopted: Option<([u8; 20], u64)>, log: &[(u64, [u8; 32])], req: &Request) -> Result<(), Error> {
-    let mine = owner_address(own)?;
-    match (req.ask, adopted) {
-        (Ask::AsNewKey { .. }, None) => {
-            if req.owner == mine {
-                return Err(Error::Invalid(ALREADY_ADMIN));
-            }
-            if !log.is_empty() {
-                return Err(Error::Invalid(SIGNED_FOR_OWN));
-            }
-            Ok(())
+/// A different operation under a number the device has signed under.
+pub const NUMBER_USED: &str = "this number is already used for a different operation";
+/// A request while a move to new words waits to be finished or abandoned.
+pub const MOVING: &str = "this device is moving to new words: finish or abandon that first";
+/// A move's finish or abandon that doesn't match the move the device waits on.
+pub const NOT_MOVING: &str = "this device has no such move to new words";
+/// New words, or a move, whose key this device has held or moved to before.
+pub const KEY_USED: &str = "this device has used that key before";
+/// A move to a key that isn't the new words this device made last.
+pub const NOT_FRESH: &str = "this device didn't make those new words last";
+
+/// What the device's rules ([`device::decide`]) decide on for `req`, on a device whose admin key is
+/// `own`: the owner, the number and the digest the device would sign. None for an update to new
+/// words, whose key the device makes first ([`device::Ask::NewWords`], then [`device::Ask::Move`]).
+pub fn device_ask(own: &KeyRef, req: &Request) -> Option<device::Ask> {
+    let (owner, number) = (req.owner, req.number);
+    match req.ask {
+        Ask::Op(op) => Some(device::Ask::Op { owner, number, digest: digest(&owner, number, &op) }),
+        Ask::AsNewKey { reset } => {
+            Some(device::Ask::AsNewKey { owner, number, digest: digest(&owner, number, &Op::Update { key: *own, reset }) })
         }
-        (Ask::AsNewKey { reset }, Some((owner, number))) => {
-            let d = digest(&req.owner, req.number, &Op::Update { key: *own, reset });
-            let again = req.owner == owner && req.number == number && (log.is_empty() || log == [(number, d)]);
-            if again { Ok(()) } else { Err(Error::Invalid(ADOPTED_ONCE)) }
-        }
-        (_, adopted) => {
-            if req.owner != adopted.map_or(mine, |(o, _)| o) {
-                return Err(Error::Invalid(OTHER_OWNER));
-            }
-            Ok(())
-        }
+        Ask::UpdateToNewWords { .. } => None,
+    }
+}
+
+/// Why the device refuses, in words for the app.
+pub fn refusal_text(r: device::Refusal) -> &'static str {
+    use device::Refusal as R;
+    match r {
+        R::OtherOwner => OTHER_OWNER,
+        R::AlreadyAdmin => ALREADY_ADMIN,
+        R::SignedForOwn => SIGNED_FOR_OWN,
+        R::AdoptedOnce => ADOPTED_ONCE,
+        R::NumberUsed => NUMBER_USED,
+        R::Moving => MOVING,
+        R::NotMoving => NOT_MOVING,
+        R::KeyUsed => KEY_USED,
+        R::NotFresh => NOT_FRESH,
     }
 }
 
@@ -485,12 +498,14 @@ const KIND_AS_NEW_KEY: u64 = 3;
 fn op_map(out: &mut Vec<u8>, k: u64, ask: &Ask) {
     head(out, UINT, k);
     match ask {
-        Ask::Op(Op::Set { slot, key }) => {
-            head(out, MAP, 4);
+        Ask::Op(Op::Set { slot, was, key }) => {
+            head(out, MAP, 6);
             uint(out, 1, KIND_SET);
             uint(out, 2, *slot as u64);
             bytes(out, 3, &key.verifier);
             bytes(out, 4, &key.key);
+            bytes(out, 6, &was.verifier);
+            bytes(out, 7, &was.key);
         }
         Ask::Op(Op::Update { key, reset }) => {
             head(out, MAP, 4);
@@ -608,21 +623,25 @@ impl AdminKeyInfo {
 
 fn read_op(r: &mut Reader, request: bool) -> Result<Ask, Error> {
     let (major, n) = r.head()?;
-    if major != MAP || !(2..=4).contains(&n) {
-        return Err(Error::Invalid("an operation is a map of 2 to 4 entries"));
+    if major != MAP || !(2..=6).contains(&n) {
+        return Err(Error::Invalid("an operation is a map of 2 to 6 entries"));
     }
     r.expect_key(1)?;
     let kind = r.uint()?;
     match (kind, n) {
-        (KIND_SET, 4) => {
+        (KIND_SET, 6) => {
             r.expect_key(2)?;
             let slot = r.uint()?;
             r.expect_key(3)?;
             let verifier = r.fixed::<20>()?;
             r.expect_key(4)?;
             let key = r.fixed::<32>()?;
+            r.expect_key(6)?;
+            let was_verifier = r.fixed::<20>()?;
+            r.expect_key(7)?;
+            let was_key = r.fixed::<32>()?;
             let slot = u8::try_from(slot).map_err(|_| Error::Invalid("a slot is 1, 2 or 3"))?;
-            Ok(Ask::Op(Op::Set { slot, key: KeyRef { verifier, key } }))
+            Ok(Ask::Op(Op::Set { slot, was: KeyRef { verifier: was_verifier, key: was_key }, key: KeyRef { verifier, key } }))
         }
         (KIND_UPDATE, 4) => {
             r.expect_key(3)?;
@@ -806,13 +825,12 @@ mod tests {
 
     #[test]
     fn domains_are_the_strings_hashes() {
-        assert_eq!(SLOT_DOMAIN, keccak256(b"Winterlock.owner.slot.v1"));
+        assert_eq!(SLOT_DOMAIN, keccak256(b"Winterlock.owner.slot.v2"));
         assert_eq!(UPDATE_DOMAIN, keccak256(b"Winterlock.owner.update.v1"));
         assert_eq!(VERIFIER_F, V);
     }
 
-    /// AdminOwner's test_addressVector (formal-owner 8ec1cfc), and Foundry's cast create2 with the
-    /// 128 bytes written out by hand
+    /// AdminOwner's test_addressVector (owner-s1 5da04c8)
     #[test]
     fn the_owners_address() {
         assert_eq!(OWNER_SALT, keccak256(b"Winterlock.owner.v1"));
@@ -820,17 +838,21 @@ mod tests {
         let init = owner_init_code(&k, &OWNER_CODE);
         assert_eq!(&init[..33], &[&[0x7f][..], &V, &[0; 12]].concat()[..]);
         assert_eq!(&init[93..113], &OWNER_CODE);
-        assert_eq!(owner_address(&k).unwrap(), h20("9d43dD3A6D95051Ef60A487238E16609de191866"));
+        assert_eq!(OWNER_CODE, h20("E84aFA7209adE375D34b3BC64c03158Cf3e71eA8"));
+        assert_eq!(owner_address(&k).unwrap(), h20("646B420E78826F0226df31a999Fa50285bEE0784"));
         assert!(owner_address(&KeyRef::NONE).is_err());
     }
 
     #[test]
     fn a_request_in_bytes() {
-        let req = Request { owner: OWNER, number: 7, ask: Ask::Op(Op::Set { slot: 2, key: KeyRef { verifier: V, key: [0xab; 32] } }) };
-        let mut want = decode("a4010102540000000000000000000000000000000000000000030704a40100020203540000000000000000000000000000000000000000045820").unwrap();
-        want[5..25].copy_from_slice(&OWNER);
-        want[35..55].copy_from_slice(&V);
-        want.extend_from_slice(&[0xab; 32]);
+        let was = KeyRef { verifier: V, key: [0xcd; 32] };
+        let req = Request { owner: OWNER, number: 7, ask: Ask::Op(Op::Set { slot: 2, was, key: KeyRef { verifier: V, key: [0xab; 32] } }) };
+        // {1: 1, 2: owner, 3: 7, 4: {1: 0, 2: 2, 3: verifier, 4: key, 6: was verifier, 7: was key}}
+        let want = [
+            &decode("a4010102").unwrap()[..], &[0x54], &OWNER, &decode("030704a6010002020354").unwrap(), &V,
+            &decode("045820").unwrap(), &[0xab; 32], &[0x06, 0x54], &V, &decode("075820").unwrap(), &[0xcd; 32],
+        ]
+        .concat();
         assert_eq!(req.to_cbor(), want);
         assert_eq!(Request::from_cbor(&want), Ok(req));
     }
@@ -839,8 +861,8 @@ mod tests {
     fn payloads_round_trip() {
         let k = KeyRef::f([0x42; 32]);
         for ask in [
-            Ask::Op(Op::Set { slot: 1, key: k }),
-            Ask::Op(Op::Set { slot: 3, key: KeyRef::NONE }),
+            Ask::Op(Op::Set { slot: 1, was: KeyRef::NONE, key: k }),
+            Ask::Op(Op::Set { slot: 3, was: k, key: KeyRef::NONE }),
             Ask::Op(Op::Update { key: k, reset: false }),
             Ask::UpdateToNewWords { reset: true },
             Ask::AsNewKey { reset: false },
@@ -859,7 +881,7 @@ mod tests {
 
     #[test]
     fn reading_is_strict() {
-        let req = Request { owner: OWNER, number: 5, ask: Ask::Op(Op::Set { slot: 1, key: KeyRef::NONE }) };
+        let req = Request { owner: OWNER, number: 5, ask: Ask::Op(Op::Set { slot: 1, was: KeyRef::NONE, key: KeyRef::NONE }) };
         let good = req.to_cbor();
         let bad = |b: &[u8]| Request::from_cbor(b).is_err();
         // trailing bytes, cut short, another version
@@ -871,11 +893,19 @@ mod tests {
         // the number 5 in a longer head than needed (0x18 0x05)
         let at = good.iter().position(|&b| b == 0x03).unwrap() + 1;
         assert!(bad(&[&good[..at], &[0x18, 0x05], &good[at + 1..]].concat()));
-        // a slot of 0 or 4, a half-empty key, an update to no key, new words in a response
-        let slot = |s: u8| Request { ask: Ask::Op(Op::Set { slot: s, key: KeyRef::NONE }), ..req }.to_cbor();
+        // a slot of 0 or 4, a half-empty key or expected key, an update to no key, new words in a response
+        let slot = |s: u8| Request { ask: Ask::Op(Op::Set { slot: s, was: KeyRef::NONE, key: KeyRef::NONE }), ..req }.to_cbor();
         assert!(bad(&slot(0)) && bad(&slot(4)) && !bad(&slot(3)));
-        let half = Request { ask: Ask::Op(Op::Set { slot: 1, key: KeyRef { verifier: V, key: [0; 32] } }), ..req }.to_cbor();
+        let half = Request { ask: Ask::Op(Op::Set { slot: 1, was: KeyRef::NONE, key: KeyRef { verifier: V, key: [0; 32] } }), ..req }.to_cbor();
         assert!(bad(&half));
+        let half_was = Request { ask: Ask::Op(Op::Set { slot: 1, was: KeyRef { verifier: V, key: [0; 32] }, key: KeyRef::NONE }), ..req }.to_cbor();
+        assert!(bad(&half_was));
+        // a slot setting without the key it expects (the first version's four fields)
+        let first = Request { ask: Ask::Op(Op::Set { slot: 1, was: KeyRef::NONE, key: KeyRef::NONE }), ..req }.to_cbor();
+        let at = first.iter().position(|&b| b == 0xa6).unwrap();
+        let mut four = first[..first.len() - 2 - 21 - 2 - 32].to_vec();
+        four[at] = 0xa4;
+        assert!(bad(&four));
         let none = Request { ask: Ask::Op(Op::Update { key: KeyRef::NONE, reset: true }), ..req }.to_cbor();
         assert!(bad(&none));
         // numbers 0 and 2^24 are no operation's
@@ -896,14 +926,16 @@ mod tests {
 
         // a slot setting: one signature, for the first number
         let device = KeyRef::f([0x42; 32]);
-        let req = Request { owner: info.owner, number: 1, ask: Ask::Op(Op::Set { slot: 2, key: device }) };
+        let req = Request { owner: info.owner, number: 1, ask: Ask::Op(Op::Set { slot: 2, was: KeyRef::NONE, key: device }) };
         assert!(sign(&admin, &Request { number: 0, ..req }, None).is_err());
         let resp = sign(&admin, &req, None).unwrap();
-        assert_eq!((resp.op, resp.signer, resp.signature.len()), (Op::Set { slot: 2, key: device }, me, leansphincs_f::SIG_BYTES));
+        assert_eq!((resp.op, resp.signer, resp.signature.len()), (Op::Set { slot: 2, was: KeyRef::NONE, key: device }, me, leansphincs_f::SIG_BYTES));
         assert_eq!(check(&resp), Ok(Checked { signature: true, new_key: None }));
-        // the signature is the digest's, not another operation's
-        let moved = Response { op: Op::Set { slot: 3, key: device }, ..resp.clone() };
+        // the signature is the digest's, not another operation's: another slot, or another expected key
+        let moved = Response { op: Op::Set { slot: 3, was: KeyRef::NONE, key: device }, ..resp.clone() };
         assert_eq!(check(&moved).unwrap().signature, false);
+        let expected = Response { op: Op::Set { slot: 2, was: KeyRef::f([0x43; 32]), key: device }, ..resp.clone() };
+        assert_eq!(check(&expected).unwrap().signature, false);
 
         // an update to new words: both keys sign, and the response names the new key
         let up = sign(&admin, &Request { owner: info.owner, number: 2, ask: Ask::UpdateToNewWords { reset: true } }, Some(&new)).unwrap();
@@ -927,7 +959,7 @@ mod tests {
         assert_eq!(&b[b.len() - 6..], &[0x04, 0xa2, 0x01, 0x03, 0x05, 0xf5]);
         assert_eq!(Request::from_cbor(&b), Ok(req));
         // the same op map in a response's place doesn't parse
-        let resp = Response { owner: OWNER, number: 7, op: Op::Set { slot: 1, key: KeyRef::NONE }, signer: KeyRef::f([1; 32]), signature: alloc::vec![9; 8], new_key_signature: None };
+        let resp = Response { owner: OWNER, number: 7, op: Op::Set { slot: 1, was: KeyRef::NONE, key: KeyRef::NONE }, signer: KeyRef::f([1; 32]), signature: alloc::vec![9; 8], new_key_signature: None };
         let (mut set, mut as_new) = (Vec::new(), Vec::new());
         op_map(&mut set, 4, &Ask::Op(resp.op));
         op_map(&mut as_new, 4, &Ask::AsNewKey { reset: false });
@@ -976,32 +1008,51 @@ mod tests {
         assert!(join_update(&keep, &keep).is_err());
     }
 
-    /// One owner per device's log, for the life of its setup
+    /// One owner per device's log, for the life of its setup: the device's rules on requests
     #[test]
     fn whom_a_device_serves() {
+        use device::{Decision, Record, State, decide, read};
         let own = KeyRef::f([0x42; 32]);
         let mine = owner_address(&own).unwrap();
         let other = [0x77; 20];
-        let set = |owner: [u8; 20], number: u64| Request { owner, number, ask: Ask::Op(Op::Set { slot: 1, key: KeyRef::f([1; 32]) }) };
+        let set = |owner: [u8; 20], number: u64| Request { owner, number, ask: Ask::Op(Op::Set { slot: 1, was: KeyRef::NONE, key: KeyRef::f([1; 32]) }) };
         let adopt = |owner: [u8; 20], number: u64| Request { owner, number, ask: Ask::AsNewKey { reset: false } };
         let d = |owner: [u8; 20], number: u64| digest(&owner, number, &Op::Update { key: own, reset: false });
-        let refused = |r: Result<(), Error>, why: &'static str| assert_eq!(r, Err(Error::Invalid(why)));
+        let state = |adopted: Option<([u8; 20], u64)>, log: &[(u64, [u8; 32])]| {
+            let mut s = State::new(own.key, mine);
+            if let Some((owner, number)) = adopted {
+                read(&mut s, &Record::Adopt { owner, number }).unwrap();
+            }
+            for &(number, digest) in log {
+                read(&mut s, &Record::Op { number, digest }).unwrap();
+            }
+            s
+        };
+        let takes = |s: &State, req: &Request| match decide(s, &device_ask(&own, req).unwrap()) {
+            Decision::Refuse(r) => Err(refusal_text(r)),
+            _ => Ok(()),
+        };
         // before an adoption: its own owner's requests; an adoption of another owner, with an empty log
-        assert_eq!(device_serves(&own, None, &[], &set(mine, 1)), Ok(()));
-        refused(device_serves(&own, None, &[], &set(other, 1)), OTHER_OWNER);
-        assert_eq!(device_serves(&own, None, &[], &adopt(other, 4)), Ok(()));
-        refused(device_serves(&own, None, &[], &adopt(mine, 4)), ALREADY_ADMIN);
-        refused(device_serves(&own, None, &[(1, [3; 32])], &adopt(other, 4)), SIGNED_FOR_OWN);
-        // adopted: the adopted owner's requests only, and the same adoption again while nothing else is recorded
+        let s = state(None, &[]);
+        assert_eq!(takes(&s, &set(mine, 1)), Ok(()));
+        assert_eq!(takes(&s, &set(other, 1)), Err(OTHER_OWNER));
+        assert_eq!(decide(&s, &device_ask(&own, &adopt(other, 4)).unwrap()), Decision::Write(Record::Adopt { owner: other, number: 4 }));
+        assert_eq!(takes(&s, &adopt(mine, 4)), Err(ALREADY_ADMIN));
+        assert_eq!(takes(&state(None, &[(1, [3; 32])]), &adopt(other, 4)), Err(SIGNED_FOR_OWN));
+        // adopted: the adopted owner's requests only, and the same adoption again under its number
         let a = Some((other, 4));
-        assert_eq!(device_serves(&own, a, &[], &set(other, 5)), Ok(()));
-        refused(device_serves(&own, a, &[], &set(mine, 1)), OTHER_OWNER);
-        assert_eq!(device_serves(&own, a, &[], &adopt(other, 4)), Ok(()));
-        assert_eq!(device_serves(&own, a, &[(4, d(other, 4))], &adopt(other, 4)), Ok(()));
-        refused(device_serves(&own, a, &[(4, d(other, 4)), (5, [1; 32])], &adopt(other, 4)), ADOPTED_ONCE);
-        refused(device_serves(&own, a, &[(4, [1; 32])], &adopt(other, 4)), ADOPTED_ONCE);
-        refused(device_serves(&own, a, &[], &adopt(other, 5)), ADOPTED_ONCE);
-        refused(device_serves(&own, a, &[], &adopt([0x55; 20], 4)), ADOPTED_ONCE);
-        refused(device_serves(&own, a, &[], &adopt(mine, 4)), ADOPTED_ONCE);
+        let s = state(a, &[]);
+        assert_eq!(takes(&s, &set(other, 5)), Ok(()));
+        assert_eq!(takes(&s, &set(mine, 1)), Err(OTHER_OWNER));
+        assert_eq!(decide(&s, &device_ask(&own, &adopt(other, 4)).unwrap()), Decision::Write(Record::Op { number: 4, digest: d(other, 4) }));
+        assert_eq!(decide(&state(a, &[(4, d(other, 4))]), &device_ask(&own, &adopt(other, 4)).unwrap()), Decision::Sign);
+        // the same digest under its number is signed again, also after later operations
+        assert_eq!(takes(&state(a, &[(4, d(other, 4)), (5, [1; 32])]), &adopt(other, 4)), Ok(()));
+        assert_eq!(takes(&state(a, &[(4, [1; 32])]), &adopt(other, 4)), Err(NUMBER_USED));
+        assert_eq!(takes(&s, &adopt(other, 5)), Err(ADOPTED_ONCE));
+        assert_eq!(takes(&s, &adopt([0x55; 20], 4)), Err(ADOPTED_ONCE));
+        assert_eq!(takes(&s, &adopt(mine, 4)), Err(ADOPTED_ONCE));
+        // an update to new words: the device makes the key first
+        assert_eq!(device_ask(&own, &Request { owner: mine, number: 1, ask: Ask::UpdateToNewWords { reset: false } }), None);
     }
 }

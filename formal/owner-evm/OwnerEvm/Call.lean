@@ -134,13 +134,13 @@ theorem newKeyOk_other {w : Owner.World} {s : Owner.State} {m : Owner.Signed} {v
   show (decide _ || _) = true
   rw [h, Bool.or_true]
 
-/-- An admin operation whose signatures the world accepts, with the storage it leaves, is a step of the model. -/
+/-- An admin operation whose signatures the world accepts, with the storage it leaves, is the model's step for that
+operation. -/
 theorem step_admin {w : Owner.World} {e : Owner.Env} {σ σ' : Nat → Nat} {op : Owner.Op} {sig newSig : Owner.Sig}
     (hver : w.verify (stateOf σ).admin (.admin e.owner ((stateOf σ).counter + 1) op) sig = true)
     (hnew : Owner.newKeyOk w (stateOf σ) (.admin e.owner ((stateOf σ).counter + 1) op) newSig op = true)
     (hstate : stateOf σ' = Owner.applyOp (stateOf σ) op) :
-    ∃ c, Owner.step w e (stateOf σ) c = some (stateOf σ') := by
-  refine ⟨.admin op sig newSig, ?_⟩
+    Owner.step w e (stateOf σ) (.admin op sig newSig) = some (stateOf σ') := by
   show (if _ ∧ _ then some _ else none) = some _
   rw [if_pos ⟨hver, hnew⟩, hstate]
 

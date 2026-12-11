@@ -75,9 +75,21 @@ export function deviceOps(w: typeof Wasm): Record<string, Op> {
       return { cache, root: w.tree_root(cache) }
     },
     /** enroll's calldata, with the device key's signature of the tree's digest. The app records the signature first. */
-    adminEnrollCall(a: { seed: Uint8Array; keptLeaves: Uint8Array; publicKey: Uint8Array; chain: number; owner: Uint8Array; safe: Uint8Array; slot: number; setting: number; root: Uint8Array; height: number; start: number }) {
+    adminEnrollCall(a: { seed: Uint8Array; keptLeaves: Uint8Array; publicKey: Uint8Array; chain: number; owner: Uint8Array; safe: Uint8Array; slot: number; setting: number; root: Uint8Array; height: number; start: number; records: Uint8Array }) {
       const k = deviceKey(a.seed, a.keptLeaves, a.publicKey)
-      return k.admin_enroll_call(BigInt(a.chain), a.owner, a.safe, a.slot, a.setting, a.root, a.height, BigInt(a.start))
+      return k.admin_enroll_call(BigInt(a.chain), a.owner, a.safe, a.slot, a.setting, a.root, a.height, BigInt(a.start), a.records)
+    },
+    /** What the device key signs to enrol a tree: the digest the app records first. */
+    adminEnrollDigest(a: { chain: number; owner: Uint8Array; safe: Uint8Array; slot: number; setting: number; root: Uint8Array; height: number; start: number }) {
+      return w.admin_enroll_digest(BigInt(a.chain), a.owner, a.safe, a.slot, a.setting, a.root, a.height, BigInt(a.start))
+    },
+    /** What the device key signs for a Safe message: the digest the app records first. */
+    adminMessageDigest(a: { chain: number; owner: Uint8Array; safe: Uint8Array; slot: number; setting: number; message: Uint8Array }) {
+      return w.admin_message_digest(BigInt(a.chain), a.owner, a.safe, a.slot, a.setting, a.message)
+    },
+    /** The budget machine's step for a stateless signature of `digest`: 1 record it first, 2 sign, 0 the budget is spent. */
+    statelessStep(a: { records: Uint8Array; digest: Uint8Array }) {
+      return w.stateless_step(a.records, a.digest)
     },
     adminSignTransaction(a: { seed: Uint8Array; chain: number; owner: Uint8Array; safe: Uint8Array; slot: number; setting: number; start: number; salt: Uint8Array; cache: Uint8Array; uses: Uint8Array; tx: Uint8Array }) {
       return w.admin_sign_transaction(a.seed, BigInt(a.chain), a.owner, a.safe, a.slot, a.setting, BigInt(a.start), a.salt, a.cache, a.uses, a.tx)
@@ -87,9 +99,9 @@ export function deviceOps(w: typeof Wasm): Record<string, Op> {
       if (!r) return null
       return { keyIndex: u64(r, 0), nonce: u64(r, 8), which: r[16], hash: r.slice(17, 49) }
     },
-    adminSignMessage(a: { seed: Uint8Array; keptLeaves: Uint8Array; publicKey: Uint8Array; chain: number; owner: Uint8Array; safe: Uint8Array; slot: number; setting: number; message: Uint8Array }) {
+    adminSignMessage(a: { seed: Uint8Array; keptLeaves: Uint8Array; publicKey: Uint8Array; chain: number; owner: Uint8Array; safe: Uint8Array; slot: number; setting: number; message: Uint8Array; records: Uint8Array }) {
       const k = deviceKey(a.seed, a.keptLeaves, a.publicKey)
-      return k.admin_sign_message(BigInt(a.chain), a.owner, a.safe, a.slot, a.setting, a.message)
+      return k.admin_sign_message(BigInt(a.chain), a.owner, a.safe, a.slot, a.setting, a.message, a.records)
     },
     adminOwnerAddress(a: { verifier: Uint8Array; key: Uint8Array }) {
       return w.admin_owner_address(a.verifier, a.key)

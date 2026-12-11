@@ -44,8 +44,8 @@ describe('recognising an AdminOwner', () => {
   it('derives the core’s address vector: 128 bytes of creation code, the 45-byte proxy', () => {
     expect(size(adminOwnerInitCode(KEY_VERIFIER_F, ADMIN_KEY))).toBe(128)
     expect(size(adminOwnerRuntime())).toBe(45)
-    expect(adminOwnerAddress(KEY_VERIFIER_F, ADMIN_KEY)).toBe('0x9d43dD3A6D95051Ef60A487238E16609de191866')
-    expect(core).toContain('h20("9d43dD3A6D95051Ef60A487238E16609de191866")')
+    expect(adminOwnerAddress(KEY_VERIFIER_F, ADMIN_KEY)).toBe('0x646B420E78826F0226df31a999Fa50285bEE0784')
+    expect(core).toContain('h20("646B420E78826F0226df31a999Fa50285bEE0784")')
   })
 
   it('knows the proxy to AdminOwner’s code and nothing else', () => {

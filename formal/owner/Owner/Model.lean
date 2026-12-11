@@ -56,8 +56,8 @@ def init (admin : Key) : State := ⟨admin, 0, fun _ => none, fun _ _ => none⟩
 
 /-- What the admin key signs. -/
 inductive Op where
-  /-- give a slot a key, or with `none` empty it -/
-  | set (slot : Slot) (key : Option Key)
+  /-- give a slot a key, or with `none` empty it, if it holds the key `was` (`none`: if it is empty) -/
+  | set (slot : Slot) (was key : Option Key)
   /-- replace the admin key; with `reset`, also empty every slot -/
   | update (key : Key) (reset : Bool)
 deriving DecidableEq
@@ -113,16 +113,20 @@ def setTree (trees : Nat → Slot → Option Tree) (safe : Nat) (i : Slot) (t : 
   fun a j => if a = safe ∧ j = i then some t else trees a j
 
 /-- What an admin operation does. Every operation uses up one number, the counter's value plus one. A key put into
-a slot is marked with the operation's number, so no setting is 0. -/
+a slot is marked with the operation's number, so no setting is 0. A set applies only to the slot it expects: when
+the slot holds another key than `was`, or is empty while `was` names one, or holds one while `was` is `none`, the
+operation uses up its number and changes nothing else. -/
 def applyOp (s : State) : Op → State
-  | .set i k =>
-    { s with counter := s.counter + 1, slots := setSlot s.slots i (k.map fun key => ⟨key, s.counter + 1⟩) }
+  | .set i was k =>
+    { s with counter := s.counter + 1,
+             slots := if (s.slots i).map Held.key = was then setSlot s.slots i (k.map fun key => ⟨key, s.counter + 1⟩)
+               else s.slots }
   | .update key reset =>
     { s with admin := key, counter := s.counter + 1, slots := if reset then fun _ => none else s.slots }
 
 /-- An update to another key also carries that key's signature of the same message. -/
 def newKeyOk (w : World) (s : State) (m : Signed) (newSig : Sig) : Op → Bool
-  | .set _ _ => true
+  | .set _ _ _ => true
   | .update key _ => decide (key = s.admin) || w.verify key m newSig
 
 /-- Within one setting a tree's first nonce only grows. A tree of another setting sets no bound. -/

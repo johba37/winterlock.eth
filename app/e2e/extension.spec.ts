@@ -71,10 +71,11 @@ test('the app in the extension’s side panel', async () => {
   let panel: Raw | null = null
   try {
     let id = ''
-    await test.step('the service worker, under the ID the manifest’s key gives', async () => {
+    await test.step('the service worker, under the ID the manifest’s key gives (if it has one)', async () => {
       const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'))
       id = new URL(sw.url()).host
-      expect(id).toBe(idOf(manifest.key))
+      // the store's upload has no key: the store gives it an ID of its own
+      if (manifest.key) expect(id).toBe(idOf(manifest.key))
       expect(await sw.evaluate(() => (globalThis as any).chrome.sidePanel.getPanelBehavior())).toEqual({ openPanelOnActionClick: true })
       log(`extension ${id}, ${manifest.version_name}`)
     })

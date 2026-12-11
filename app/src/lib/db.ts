@@ -49,8 +49,18 @@ export interface KeyRef {
  * without an offline device; anything that controls the browser then controls the owner). */
 export type AdminDevice = 'phone' | 'board' | 'browser'
 
+/** Where the key that signs the Safe's transactions lives. Today only 'browser': this record holds
+ * it (seed, publicKey, keptLeaves, slot). Later a board or phone too, with the extension as their
+ * companion holding no key (cold/cold): not built yet. */
+export type TxDevice = 'browser' | 'board' | 'phone'
+
+/** Where this owner's transaction key lives: a record from before the field is this browser. */
+export const txDeviceOf = (d: Pick<AdminDeviceRecord, 'txDevice'>): TxDevice => d.txDevice ?? 'browser'
+
 /** This browser's device key under an AdminOwner: the admin key (12 words) is on the admin device,
- * or here; this browser holds a device key, in one of the owner's slots. */
+ * or here; this browser holds a device key, in one of the owner's slots. Three setups follow:
+ * hot/hot (both keys in the browser), hot/cold (the admin key on a board or phone) and, later,
+ * cold/cold (`txDevice` a board or phone too). */
 export interface AdminDeviceRecord {
   id: 'this'
   kind: 'admin'
@@ -59,8 +69,12 @@ export interface AdminDeviceRecord {
   /** the owner's first admin key, written into it at creation: the owner's address follows from it */
   firstAdmin: KeyRef
   adminDevice: AdminDevice
+  /** where the transaction key lives (TxDevice); missing on records from before: this browser */
+  txDevice?: TxDevice
   /** with the admin key in this browser: its 12 words' 16-byte seed (screens/setup.tsx) */
   adminSeed?: Hex
+  /** the 12 words were moved here from elsewhere: this browser knows nothing they signed before */
+  wordsMovedIn?: boolean
   seed: Hex
   publicKey: Hex
   keptLeaves: Hex
@@ -71,18 +85,60 @@ export interface AdminDeviceRecord {
 }
 
 /** An admin operation, as the app keeps the owner's list. */
+/** The owner as the walk below an operation's number gave it when this browser planned the
+ * operation: its admin key and its three slots (index 0 is slot 1; null when empty). A hand-in sends
+ * the operation only while the walk below its number gives the same (admin-chain.ts, `walkFrom`). */
+export interface Basis {
+  admin: KeyRef
+  slots: ({ key: KeyRef; setting: number } | null)[]
+}
+
 export interface OpRecord {
-  /** the owner it is for, lowercase: each owner counts its own numbers. '' for one kept before
-   * version 4 of this database, which didn't say whose it was: it counts for every owner. */
+  /** the owner it is for, lowercase: each owner counts its own numbers */
   owner: string
   number: number
-  op: { kind: 'set'; slot: number; key: KeyRef } | { kind: 'empty'; slot: number } | { kind: 'update'; key: KeyRef; reset: boolean }
+  /** A slot's operation names the key it expects in the slot when it applies (`was`; null: the slot
+   * empty), as the owner's second version takes it: if the slot holds anything else then, the
+   * operation uses up its number and changes nothing.
+   * `new-words`: an update to new words the phone makes (Ask::UpdateToNewWords), so its key comes
+   * with the answer: only ever unanswered, as the record kept before the request is shown. Its
+   * answer is kept as the update it names, in place of this record (putOp), as any answered record
+   * takes an unanswered one's place. */
+  op:
+    | { kind: 'set'; slot: number; was: KeyRef | null; key: KeyRef }
+    | { kind: 'empty'; slot: number; was: KeyRef | null }
+    | { kind: 'update'; key: KeyRef; reset: boolean }
+    | { kind: 'new-words'; reset: boolean }
   /** the request as the admin device got it (the phone's QR text) */
   request: string
   /** once the admin device answered: the admin key that signed, and the call to the owner that applies it */
   signer?: KeyRef
   call?: Hex
   at: number
+  /** an update the move kept (admin-move.tsx): the kind of device that holds the new key */
+  device?: 'board' | 'phone'
+  /** an update the move kept: where the admin key was when the move started (the device record
+   * names the new one once the move is answered) */
+  from?: 'browser' | 'board' | 'phone'
+  /** an update the move kept whose new key the admin device that held the admin key made itself:
+   * new words on the phone, or on the board (which then waits for the app to finish or abandon the
+   * move, ADMIN_FINISH or ADMIN_ABANDON) */
+  ownWords?: true
+  /** an update to a key held elsewhere, unanswered: the new key's half (its answer's CBOR, hex), kept
+   * before the current admin device signs, so that a reload goes on with the move from there.
+   * Dropped once the number is answered. */
+  half?: Hex
+  /** unanswered, other operations this one replaced under its number, oldest first (putOp): a board
+   * that signed one of them signs no other under this number, so the app asks it for that one again.
+   * Dropped once the number is answered. */
+  replaced?: { op: OpRecord['op']; request: string; basis?: Basis }[]
+  /** the owner it was planned on (`Basis`); every record this browser plans has one, the relayer's
+   * (`withRelayerOps`) none */
+  basis?: Basis
+  /** a request to the relayer has contained it: written before the first such request leaves the
+   * browser (`markCarried`), and never cleared. A carried record never leaves the list and never
+   * loses its answer. */
+  carried?: true
 }
 
 export interface TreeRecord {
@@ -124,6 +180,9 @@ export interface StatelessRecord {
   chain: number
   detail: string
   at: number
+  /** The device key that signs (its public key), and the digest it signs: what its budget counts. */
+  key?: Hex
+  digest?: Hex
 }
 
 export interface CheckedRecord {
@@ -209,14 +268,10 @@ export function openDb(factory: IDBFactory = indexedDB, name = DB_NAME, onNewer?
       }
       if (e.oldVersion < 2) db.createObjectStore('dapp', { keyPath: 'safeTxHash' })
       if (e.oldVersion < 3) db.createObjectStore('ops', { keyPath: 'number' })
-      // version 4: the list is per owner; operations already kept get owner '' (any owner)
+      // version 4: the list is per owner; operations kept before it, which named no owner, are dropped
       if (e.oldVersion < 4) {
-        const kept = req.transaction!.objectStore('ops').getAll()
-        kept.onsuccess = () => {
-          db.deleteObjectStore('ops')
-          const s = db.createObjectStore('ops', { keyPath: ['owner', 'number'] })
-          for (const r of kept.result as OpRecord[]) s.put({ ...r, owner: '' })
-        }
+        db.deleteObjectStore('ops')
+        db.createObjectStore('ops', { keyPath: ['owner', 'number'] })
       }
     }
     req.onsuccess = () => {
@@ -294,20 +349,22 @@ export async function getEarlier(db: IDBDatabase): Promise<Earlier | undefined> 
   return { kind: r.kind === 'board' ? 'board' : 'device', owner: (r.owner ?? '0x') as Hex }
 }
 
-/** One owner's list of admin operations, by number, with those kept before the list was per owner
- * (owner ''). Of two under one number (a kept one taken up again, the same operation), the answered
- * one comes last. */
+/** One owner's list of admin operations, by number: one record per number. */
 export async function ops(db: IDBDatabase, owner: string): Promise<OpRecord[]> {
   const o = owner.toLowerCase()
-  const list = (await all<OpRecord>(db, 'ops')).filter((r) => r.owner === o || r.owner === '')
-  return list.sort((a, b) => a.number - b.number || Number(!!a.call) - Number(!!b.call))
+  return (await all<OpRecord>(db, 'ops')).filter((r) => r.owner === o).sort((a, b) => a.number - b.number)
 }
 
-/** Keeps an operation; refuses another operation under an (owner, number) already kept, or under
- * the number in a record kept before version 4 (owner ''), unless it is the same operation (its answer arriving, or another tab with the same request), and keeps an
- * answer already there. The number is read and written in one readwrite transaction: IndexedDB runs
- * those on one store one after another, so two tabs can't both find a number free
- * (formal/keylog/Keylog/Admin.lean, `ops_safe`, its key being the owner and the number). */
+/** Keeps an operation under its (owner, number). An ANSWERED record there is never replaced and
+ * never loses its answer here: another operation is refused; the same one again keeps the record as
+ * it is (its answer, `carried`, its basis). Only `dropAnswer` takes an answer away, from a record
+ * never carried that can no longer apply. An unanswered record of another
+ * operation is replaced, and its request kept in `replaced` until the number is answered. So per
+ * owner and number at most one operation is ever kept answered, and only a kept answer is handed on
+ * (the screens keep it here before they hand it to the relayer). The record is read and written in
+ * one readwrite transaction: IndexedDB runs those on one store one after another, so of two tabs'
+ * answers under one number one is kept and the other refused (formal/keylog/Keylog/Admin.lean,
+ * `answered_one`, its key being the owner and the number). */
 export async function putOp(db: IDBDatabase, rec: OpRecord): Promise<void> {
   if (!/^0x[0-9a-f]{40}$/i.test(rec.owner)) throw new Error('an admin operation is kept with its owner')
   rec = { ...rec, owner: rec.owner.toLowerCase() }
@@ -315,25 +372,90 @@ export async function putOp(db: IDBDatabase, rec: OpRecord): Promise<void> {
   const s = t.objectStore('ops')
   const fin = done(t)
   let refused: Error | undefined
-  // the owner's record under this number, and one kept before version 4 (owner '', any owner):
-  // both read in this transaction, and either holding another operation refuses
-  const mine = s.get([rec.owner, rec.number])
-  const before = s.get(['', rec.number])
-  before.onsuccess = () => {
-    const had = mine.result as OpRecord | undefined
-    const old = before.result as OpRecord | undefined
-    if ([had, old].some((r) => r && JSON.stringify(r.op) !== JSON.stringify(rec.op))) {
-      refused = new Error(`operation ${rec.number} is already another operation`)
+  // the record under this number, read and written in this transaction
+  const got = s.get([rec.owner, rec.number])
+  got.onsuccess = () => {
+    const had = got.result as OpRecord | undefined
+    const op = JSON.stringify(rec.op)
+    if (had?.call && JSON.stringify(had.op) !== op) {
+      refused = new Error(`operation ${rec.number} is already another operation, answered`)
       t.abort()
-    } else if (!(had?.call && !rec.call)) {
-      s.put(rec).onerror = (e) => e.preventDefault()
+      return
     }
+    // the same operation answered already: the record stays as it is
+    if (had?.call) return
+    const { replaced: _, carried: _c, ...out } = rec
+    if (!rec.call) {
+      // the requests this number was shown for before, this one's left out: once each
+      const earlier = [...(had ? [...(had.replaced ?? []), { op: had.op, request: had.request, ...(had.basis ? { basis: had.basis } : {}) }] : []), ...(rec.replaced ?? [])]
+      const seen = new Set([op])
+      const replaced = earlier.filter((r) => !seen.has(JSON.stringify(r.op)) && !!seen.add(JSON.stringify(r.op)))
+      if (replaced.length) Object.assign(out, { replaced })
+    }
+    s.put(out).onerror = (e) => e.preventDefault()
   }
   try {
     await fin
   } catch (e) {
     throw refused ?? e
   }
+}
+
+/** Marks `recs` carried before a request that contains them leaves the browser: in one durable
+ * transaction, each only while it is still answered with the same call. If another tab changed one
+ * since it was read (`dropAnswer`), nothing is marked: false, and the caller reads the list again. */
+export async function markCarried(db: IDBDatabase, recs: OpRecord[]): Promise<boolean> {
+  if (!recs.length) return true
+  const t = db.transaction('ops', 'readwrite', STRICT)
+  const s = t.objectStore('ops')
+  const fin = done(t)
+  let changed = false
+  for (const rec of recs) {
+    const got = s.get([rec.owner.toLowerCase(), rec.number])
+    got.onsuccess = () => {
+      if (changed) return
+      const had = got.result as OpRecord | undefined
+      if (!had?.call || had.call.toLowerCase() !== rec.call?.toLowerCase()) {
+        changed = true
+        t.abort()
+        return
+      }
+      if (!had.carried) s.put({ ...had, carried: true }).onerror = (e) => e.preventDefault()
+    }
+  }
+  try {
+    await fin
+    return true
+  } catch (e) {
+    if (changed) return false
+    throw e
+  }
+}
+
+/** A record a hand-in stopped: the walk below its number no longer gives the owner it was planned
+ * on, so it can't apply as the member signed it. Never carried: it loses its answer and is an
+ * unanswered request under its number again (the next operation planned there replaces it, and a
+ * board that signed it is asked for it again). Carried: it stays as it is. In one transaction:
+ * 'dropped', 'carried', or 'changed' when another tab changed it since it was read. */
+export async function dropAnswer(db: IDBDatabase, rec: OpRecord): Promise<'dropped' | 'carried' | 'changed'> {
+  const t = db.transaction('ops', 'readwrite', STRICT)
+  const s = t.objectStore('ops')
+  const fin = done(t)
+  let out: 'dropped' | 'carried' | 'changed' = 'changed'
+  const got = s.get([rec.owner.toLowerCase(), rec.number])
+  got.onsuccess = () => {
+    const had = got.result as OpRecord | undefined
+    if (!had?.call || had.call.toLowerCase() !== rec.call?.toLowerCase()) return
+    if (had.carried) {
+      out = 'carried'
+      return
+    }
+    const { call: _c, signer: _s, device: _d, carried: _k, ...left } = had
+    s.put({ ...left, at: Date.now() }).onerror = (e) => e.preventDefault()
+    out = 'dropped'
+  }
+  await fin
+  return out
 }
 
 export async function treesFor(db: IDBDatabase, chain: number, safe: string): Promise<TreeRecord[]> {
@@ -344,6 +466,13 @@ export async function treesFor(db: IDBDatabase, chain: number, safe: string): Pr
 
 export function putTree(db: IDBDatabase, tree: TreeRecord): Promise<void> {
   return writeStrict(db, 'trees', [{ ...tree, safeLower: tree.safe.toLowerCase() }])
+}
+
+/** A device key's stateless signatures, in the order they were recorded (the store's keys count up). Every record
+ * with the key, so that one without a digest reaches the check (encodeDigests) as damage. */
+export async function signaturesOf(db: IDBDatabase, key: Hex): Promise<StatelessRecord[]> {
+  const k = key.toLowerCase()
+  return (await all<StatelessRecord>(db, 'stateless')).filter((r) => r.key?.toLowerCase() === k)
 }
 
 /** The key log's uses of one tree. */

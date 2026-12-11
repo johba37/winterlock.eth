@@ -4,15 +4,15 @@
 // the owner is (lib/admin-apply.ts). The owner's next transaction through the relayer pays it back.
 
 import { useEffect, useState } from 'preact/hooks'
-import { getAddress } from 'viem'
+import { type Hex, getAddress } from 'viem'
 import { useApp } from '../app'
 import type { AnswerCall } from '../lib/admin'
 import { requestText } from '../lib/admin'
-import { type ApplyState, applyOn, ownerNow } from '../lib/admin-apply'
-import { type SlotView, ownerSlots, planEmpty } from '../lib/admin-chain'
+import { type ApplyState, type Other, Stopped, UsedUp, applyOn, handInUnsent, keepEarlier, ownerNow } from '../lib/admin-apply'
+import { type SlotView, outcomeOn, ownerSlots, planEmpty, sameKey, shortKey, unchangedText } from '../lib/admin-chain'
 import { type ChainConfig, enabledChains } from '../lib/chains'
 import { type AdminDeviceRecord, type KeyRef, type OpRecord, ops, putOp } from '../lib/db'
-import { RelayerError, handInOps, relayerUrl } from '../lib/relayer'
+import { RelayerError } from '../lib/relayer'
 import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { SignOperation, StopsSigning } from './admin-sign'
 import { OwnerAddress } from './setup'
@@ -37,7 +37,7 @@ export function OwnerSlots(props: { dev: AdminDeviceRecord; slots: SlotView[] | 
               {s.applied ? '.' : props.onChain ? '. Not yet on every chain where your owner is.' : '. Your owner is on no chain yet.'}
             </p>
             {holds === 'other' && (
-              <button type="button" class="secondary" data-testid={`empty-slot-${s.slot}`} onClick={() => go(`/slot/${s.slot}`)}>
+              <button type="button" class="secondary" data-testid={`empty-slot-${s.slot}`} onClick={() => go(`/slot/${s.slot}/${s.key!.key}`)}>
                 Take this key out
               </button>
             )}
@@ -48,7 +48,9 @@ export function OwnerSlots(props: { dev: AdminDeviceRecord; slots: SlotView[] | 
   )
 }
 
-export function EmptySlot(props: { slot: number }) {
+/** `chosen`: the key the member chose to take out on the list of slots (its 32 bytes), if they came
+ * from there. */
+export function EmptySlot(props: { slot: number; chosen?: Hex }) {
   const { env, adminDevice } = useApp()
   const dev = adminDevice!
   const owner = getAddress(dev.owner)
@@ -58,16 +60,22 @@ export function EmptySlot(props: { slot: number }) {
   const [signer, setSigner] = useState<KeyRef | null>(null)
   /** the operation once answered: handed in, then sent on each chain */
   const [answered, setAnswered] = useState<OpRecord | null>(null)
+  /** what the slot holds as the operation is planned: the key it takes out */
+  const [held, setHeld] = useState<{ key: KeyRef; setting: number } | null>(null)
   const [clash, setClash] = useState<string | null>(null)
   const [unread, setUnread] = useState<string | null>(null)
   const [rows, setRows] = useState<{ [chain: number]: ApplyState }>({})
 
   useEffect(() => {
-    start()
+    start(props.chosen)
   }, [])
 
-  function start() {
+  /** `chosen`: the key the member chose; if the slot holds another one now, nothing is signed, and the
+   * member looks at the slots again. Signed again from here: the key the slot holds now, which the
+   * screen names. */
+  function start(chosen?: Hex) {
     setClash(null)
+    setHeld(null)
     setOp(null)
     setAnswered(null)
     setRows({})
@@ -89,14 +97,23 @@ export function EmptySlot(props: { slot: number }) {
       }
       if (isMine(dev, t)) throw new Error(`Slot ${props.slot} holds this browser’s own key. Take it out from another browser of yours.`)
       const pl = planEmpty(list, props.slot, dev.firstAdmin, states)
-      const o: OpRecord['op'] = { kind: 'empty', slot: props.slot }
-      // an earlier try at this same operation keeps its record (its request may be on a phone)
+      // the key the member takes out: the operation expects it in the slot, and changes nothing if
+      // the slot holds anything else when it applies. The key the walk gives there, which must be the
+      // one the member chose and the one the screen names
+      if (!pl.was || !sameKey(pl.was, t.key) || (chosen && chosen.toLowerCase() !== pl.was.key.toLowerCase()))
+        throw new Error(`Slot ${props.slot} now holds another key than the one you chose. Look at your slots again: nothing was signed.`)
+      setHeld({ key: pl.was, setting: t.setting })
+      const o: OpRecord['op'] = { kind: 'empty', slot: props.slot, was: pl.was }
+      // an earlier try at this same operation keeps its record (its request may be on a phone), with
+      // the owner it is planned on now; an unanswered one of another operation is replaced (putOp)
       const had = (await ops(env.db, owner)).find((x) => x.number === pl.number && !x.call)
       const rec: OpRecord =
-        had && JSON.stringify(had.op) === JSON.stringify(o) ? had : { owner: owner.toLowerCase(), number: pl.number, op: o, request: await requestText(dev.owner, pl.number, o), at: Date.now() }
-      // into the list before the admin device sees it: this number is this operation's from now on
+        had && JSON.stringify(had.op) === JSON.stringify(o)
+          ? { ...had, basis: pl.basis }
+          : { owner: owner.toLowerCase(), number: pl.number, op: o, request: await requestText(dev.owner, pl.number, o), basis: pl.basis, at: Date.now() }
+      // into the list before the admin device sees it
       await putOp(env.db, rec).catch((e) => {
-        throw /already another operation/.test(String(e)) ? new Error(`Another tab took operation ${pl.number}. Go on there, or come back once it is done.`) : e
+        throw /already another operation/.test(String(e)) ? new Error(`Another tab of yours got operation ${pl.number} signed just now. Come back: this one gets the next number.`) : e
       })
       setSigner(pl.signer)
       setOp(rec)
@@ -105,9 +122,24 @@ export function EmptySlot(props: { slot: number }) {
 
   async function signed(call: AnswerCall) {
     const rec = { ...op!, signer: call.signer, call: call.call, at: Date.now() }
-    await putOp(env.db, rec)
+    // kept before it is handed on: another tab's answer kept first under this number refuses it
+    try {
+      await putOp(env.db, rec)
+    } catch (e) {
+      if (!/already another operation/.test(String(e))) throw e
+      setClash(`Another tab of yours kept another operation under number ${rec.number} first: this answer is never used. Sign it again, and it gets the next number.`)
+      return
+    }
     setAnswered(rec)
     await handInAndApply(rec)
+  }
+
+  /** The board signed again an operation this browser asked for before under this number: kept,
+   * handed in, then this one is planned again. */
+  async function earlier(rec: OpRecord, step: (what: string) => void, how: Other) {
+    step('Handing the earlier operation to the relayer')
+    await keepEarlier(env, dev.firstAdmin, rec, how)
+    start()
   }
 
   /** To the relayer's list, then sent on every chain where the owner is. */
@@ -116,16 +148,43 @@ export function EmptySlot(props: { slot: number }) {
     return send.run(async (step) => {
       step('Handing the operation to the relayer')
       try {
-        await handInOps(await relayerUrl(env.db), { chainId: enabledChains()[0].id, firstAdmin: dev.firstAdmin, operations: [{ number: rec.number, call: rec.call! }] })
+        // with what the relayer lacks below it, which it needs first
+        await handInUnsent(env, owner, dev.firstAdmin, enabledChains()[0], { mine: rec })
       } catch (e) {
+        if (e instanceof Stopped) {
+          setClash(e.carried ? e.message : `${e.message} Sign it again: it is planned on your owner as it is now.`)
+          return
+        }
+        if (e instanceof UsedUp) {
+          setClash(`${e.message} Slot ${props.slot} keeps its key there. Sign it again, and it gets the next number.`)
+          return
+        }
         if (e instanceof RelayerError && e.status === 409) {
           setClash(`Another browser of yours handed in operation ${rec.number} just before this one: this one is never used. Sign it again, and it gets the next number.`)
           return
         }
         throw e
       }
+      // it empties the slot only if the slot holds the key it expects when it applies; otherwise it
+      // uses up its number on every chain and changes nothing (`outcome`). It is sent either way
+      const keeps = `Slot ${props.slot} keeps the key it holds. Sign it again to take that one out: it gets the next number.`
+      const now = await ownerNow(env, owner)
+      const out = outcomeOn(now.remote, now.states, rec, dev.firstAdmin)
+      if (out.kind === 'unchanged') setClash(`${unchangedText(rec.number, rec.op, out.held)} ${keeps}`)
       step('The relayer sends it on each chain where your owner is')
-      await Promise.all(enabledChains().map((c) => applyOn(env, c, owner, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })))))
+      const got = await Promise.all(enabledChains().map((c) => applyOn(env, c, owner, dev.firstAdmin, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })), undefined, rec)))
+      // done only for this operation: another one under its number, and this one is never used
+      const other = got.find((s) => s.kind === 'other')
+      if (other?.kind === 'other')
+        setClash(
+          other.unsure
+            ? `${other.reason} Slot ${props.slot} keeps its key there. Sign it again, and it gets the next number.`
+            : `${other.reason} This one is never used, and slot ${props.slot} keeps its key there. Sign it again, and it gets the next number.`,
+        )
+      const unchanged = got.find((s) => s.kind === 'unchanged')
+      if (unchanged && !other) setClash(`${unchanged.reason} ${keeps}`)
+      const stopped = got.find((s) => s.kind === 'stopped')
+      if (stopped && !other && !unchanged) setClash(stopped.reason)
     })
   }
 
@@ -144,7 +203,13 @@ export function EmptySlot(props: { slot: number }) {
         <>
           <Panel tone="warn" testid="empty-warning">
             <p>
-              Operation {op.number} empties slot {props.slot} of your owner. Use it for a browser you lost or no longer use.
+              Operation {op.number} empties slot {props.slot} of your owner
+              {held && (
+                <span data-testid="empty-held">
+                  , which holds key {shortKey(held.key)} (put there by operation {held.setting})
+                </span>
+              )}
+              . Use it for a browser you lost or no longer use.
             </p>
             <StopsSigning />
             <p data-testid="empty-admin-key">
@@ -157,6 +222,7 @@ export function EmptySlot(props: { slot: number }) {
             owner={dev.owner}
             op={op}
             signer={signer!}
+            firstAdmin={dev.firstAdmin}
             adminDevice={dev.adminDevice}
             adminSeed={dev.adminSeed}
             title={`Operation ${op.number}: slot ${props.slot} is emptied`}
@@ -168,13 +234,14 @@ export function EmptySlot(props: { slot: number }) {
             }
             boardCheck={`Check on the board: operation ${op.number}, slot ${props.slot} emptied. Then hold both buttons`}
             onSigned={signed}
+            onEarlier={earlier}
           />
         </>
       )}
       {clash && (
         <Panel title="Sign it again" testid="empty-clash">
           <p>{clash}</p>
-          <button type="button" data-testid="empty-again" onClick={start}>
+          <button type="button" data-testid="empty-again" onClick={() => start()}>
             Sign it again
           </button>
         </Panel>
@@ -211,9 +278,12 @@ export function ApplyRow(props: { chain: ChainConfig; state?: ApplyState }) {
       {!s && 'asking the relayer…'}
       {s?.kind === 'not-created' && 'your owner isn’t here yet. Its first setup here applies this operation with the others.'}
       {s?.kind === 'applied' && 'applied.'}
+      {s?.kind === 'unchanged' && 'applied: this operation changed nothing here.'}
       {s?.kind === 'sending' && (s.setup.status === 'sent' ? 'the relayer sent it: waiting for a block.' : 'the relayer sends it shortly.')}
       {s?.kind === 'busy' && `the relayer is asked again shortly (${s.reason.replace(/^The relayer: /, '')}).`}
       {s?.kind === 'refused' && `the relayer didn’t send it: ${s.reason} It goes there with your next setup of a Safe there.`}
+      {s?.kind === 'other' && (s.unsure ? s.reason : `${s.reason} This browser’s operation is never used.`)}
+      {s?.kind === 'stopped' && s.reason}
       {s?.kind === 'error' && s.reason}
     </p>
   )

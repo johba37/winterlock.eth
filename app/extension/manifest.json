@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Winterlock",
-  "version": "0.2.1",
-  "description": "Sign for a Safe with Winterlock's hash-based owners, in the side panel and for the sites you connect. Research prototype, testnet only.",
+  "version": "0.3.0",
+  "description": "A wallet for Safe accounts with hash-based keys, in the side panel and for the sites you connect. Sepolia test network for now.",
   "minimum_chrome_version": "116",
   "icons": { "16": "icons/icon-16.png", "32": "icons/icon-32.png", "48": "icons/icon-48.png", "128": "icons/icon-128.png" },
   "action": {
@@ -11,7 +11,7 @@
   },
   "side_panel": { "default_path": "index.html" },
   "background": { "service_worker": "background.js" },
-  "permissions": ["sidePanel"],
+  "permissions": ["sidePanel", "unlimitedStorage"],
   "content_scripts": [
     { "matches": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"], "js": ["inpage.js"], "run_at": "document_start", "world": "MAIN" },
     { "matches": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"], "js": ["content.js"], "run_at": "document_start" }

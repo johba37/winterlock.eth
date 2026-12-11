@@ -5,13 +5,15 @@
 // waits until the panel says it is there, and asks again. The site is the browser's word for this
 // frame's origin: the panel reads it from the message's sender, not from here.
 ;(() => {
+  // Firefox's `browser` answers with promises; Chromium's `chrome` does too in Manifest V3
+  const api = globalThis.browser?.runtime ? globalThis.browser : chrome
   const DAPP = 'winterlock:dapp'
   const CHANGED = 'winterlock:dapp-changed'
   const OPEN = 'winterlock:open-panel'
   const TO_CONTENT = 'winterlock:to-content'
   const TO_PAGE = 'winterlock:to-page'
   const SEPOLIA = '0xaa36a7'
-  const CLOSED = { code: 4900, message: 'Winterlock’s side panel is closed: open it with Winterlock’s button in the toolbar, then try again.' }
+  const CLOSED = { code: 4900, message: 'Winterlock isn’t open: open it with Winterlock’s button in the toolbar, then try again.' }
   let chainId = SEPOLIA
   let wake = []
 
@@ -20,7 +22,7 @@
   /** The panel's answer, or null if no panel answered (none open in this window, or the extension reloaded). */
   async function ask(method, params) {
     try {
-      const r = await chrome.runtime.sendMessage({ type: DAPP, method, params })
+      const r = await api.runtime.sendMessage({ type: DAPP, method, params })
       return r && typeof r === 'object' && ('result' in r || 'error' in r) ? r : null
     } catch {
       return null
@@ -42,7 +44,7 @@
       if (method === 'eth_accounts') return { result: [] }
       let opened = null
       try {
-        opened = await chrome.runtime.sendMessage({ type: OPEN })
+        opened = await api.runtime.sendMessage({ type: OPEN })
       } catch {
         /* below */
       }
@@ -64,7 +66,7 @@
   })
 
   // the panel opened, or a site, account or chain changed: the provider learns what it is now
-  chrome.runtime.onMessage.addListener((m) => {
+  api.runtime.onMessage.addListener((m) => {
     if (m?.type !== CHANGED) return
     for (const f of wake.splice(0)) f()
     ;(async () => {

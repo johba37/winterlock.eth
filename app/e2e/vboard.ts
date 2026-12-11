@@ -94,6 +94,43 @@ export class VBoard {
     return seen
   }
 
+  /** A move to new words the board makes (ADMIN_NEW_WORDS): the operation's pages, the 12 new words
+   * (four a page), three of them picked back, then "Sign it?" held once the key is made. Returns the
+   * words. */
+  async newWords(): Promise<string[]> {
+    await this.until('New admin words')
+    while (!(await this.lines())[1].trim().startsWith('1.')) await this.press('R')
+    const words: string[] = []
+    while ((await this.title()) === 'New words') {
+      for (const l of (await this.lines()).slice(1, 5)) words.push(l.trim().split(/\s+/)[1])
+      await this.press('R')
+    }
+    expect([await this.title(), words.length]).toEqual(['All written?', 12])
+    await this.press('B')
+    for (let i = 0; i < 3; i++) {
+      const pos = Number((await this.title()).match(/^Word (\d+)\?/)![1])
+      const at = (await this.lines()).slice(1, 5).map((l) => l.slice(2)).indexOf(words[pos - 1])
+      expect(at, `word ${pos} among the choices`).toBeGreaterThanOrEqual(0)
+      await this.press('R'.repeat(at) + 'B')
+    }
+    await this.until('Sign it?', 300_000)
+    await this.press('B')
+    return words
+  }
+
+  /** Steps through a finish's or an abandonment's pages and holds both on the last ("hold both:
+   * yes"). Returns each page's first line. */
+  async yes(first: string): Promise<string[]> {
+    await this.until(first)
+    const seen = [(await this.lines())[0]]
+    for (let i = 0; i < 10 && !/hold both: yes$/.test((await this.lines()).at(-1)!); i++) {
+      await this.press('R')
+      seen.push((await this.lines())[0])
+    }
+    await this.press('B')
+    return seen
+  }
+
   /** Leaves a result screen ("Signed", "Refused") for home. */
   async dismiss(title: string | RegExp, timeout = 120_000) {
     await this.until(title, timeout)

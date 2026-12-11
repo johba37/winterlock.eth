@@ -187,8 +187,9 @@ abstract contract SafeAdminOwnerMessagesTest is AdminOwnerBase {
         deviceSks[i] = StatelessSignerF.testKey(_label("device", i));
         owners[i] = _deployOwner(verifier, StatelessSigner.publicKey(adminSks[i]));
         bytes32 key = StatelessSigner.publicKey(deviceSks[i]);
-        bytes memory sig = StatelessSigner.sign(adminSks[i], _slotDigest(owners[i], 1, SLOT, verifier, key));
-        owners[i].setSlot(SLOT, verifier, key, sig);
+        bytes memory sig =
+            StatelessSigner.sign(adminSks[i], _slotDigest(owners[i], 1, SLOT, address(0), 0, verifier, key));
+        owners[i].setSlot(SLOT, address(0), 0, verifier, key, sig);
     }
 
     function _setUpTeam() internal {

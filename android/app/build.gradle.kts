@@ -14,8 +14,8 @@ android {
         applicationId = "eth.winterlock.admin"
         minSdk = 23
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 3
+        versionName = "0.3.0"
         ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64") }
     }
 
@@ -70,6 +70,8 @@ val buildRust by tasks.registering(Exec::class) {
         fileTree("../rust") { exclude("target") },
         fileTree("../../core/src"),
         "../../core/Cargo.toml",
+        fileTree("../../device/src"),
+        "../../device/Cargo.toml",
         "../../Cargo.lock",
         "../build-rust.sh",
         "../rust/fixtures",

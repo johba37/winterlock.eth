@@ -1644,7 +1644,7 @@ dependencies = [
 
 [[package]]
 name = "winterlock-board"
-version = "0.3.0"
+version = "0.5.0"
 dependencies = [
  "embedded-graphics",
  "embedded-storage",
@@ -1653,7 +1653,7 @@ dependencies = [
 
 [[package]]
 name = "winterlock-board-firmware"
-version = "0.3.0"
+version = "0.5.0"
 dependencies = [
  "critical-section",
  "embedded-storage",
@@ -1676,7 +1676,12 @@ dependencies = [
  "hmac",
  "sha2 0.10.9",
  "tiny-keccak",
+ "winterlock-device",
 ]
+
+[[package]]
+name = "winterlock-device"
+version = "0.1.0"
 
 [[package]]
 name = "xtensa-lx"

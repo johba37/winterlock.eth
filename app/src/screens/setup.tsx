@@ -17,18 +17,18 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { type Address, bytesToHex, getAddress, hexToBytes } from 'viem'
 import { useApp } from '../app'
-import { ADMIN_LEVEL } from '../board/client'
+import { SLOT_EXPECT_LEVEL } from '../board/client'
 import { type MemberSession, memberSession } from '../core/client'
 import { choosePort, serialSupported } from '../board/serial'
 import { link, useLink } from '../board/link'
 import { type AnswerCall, addressParts, readAdminKey, requestText } from '../lib/admin'
-import { type PairingPlan, type SlotView, SlotsFull, ownerSlots, planPairing, readOwner, withRelayerOps } from '../lib/admin-chain'
-import { applyEverywhere, firstAdminOf } from '../lib/admin-apply'
+import { type Outcome, type PairingPlan, type SlotView, SlotsFull, outcomeOn, ownerSlots, planPairing, readOwner, unchangedText, walkTo, withRelayerOps } from '../lib/admin-chain'
+import { Stopped, UsedUp, applyEverywhere, firstAdminOf, handInUnsent, keepEarlier, ownerNow, whoseNumber } from '../lib/admin-apply'
 import { ctxFor, short } from '../lib/chain'
 import { persist } from '../lib/platform'
 import { enabledChains } from '../lib/chains'
 import { ADMIN_KEYS, type AdminDevice, type AdminDeviceRecord, type Hex, type KeyRef, type OpRecord, ops, putOp, putSetting, setting, writeStrict } from '../lib/db'
-import { RelayerError, handInOps, relayerOps, relayerUrl } from '../lib/relayer'
+import { RelayerError, relayerOps, relayerUrl } from '../lib/relayer'
 import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { CodeReader } from './reader'
 import { SignOperation, StopsSigning } from './admin-sign'
@@ -41,6 +41,8 @@ interface PendingSetup {
   owner?: Hex
   /** with the admin key in this browser: its 12 words' seed */
   adminSeed?: Hex
+  /** the 12 words were moved here, not made here: this browser's list starts empty for them */
+  wordsMovedIn?: boolean
   device?: { seed: Hex; publicKey: Hex; keptLeaves: Hex }
   /** the pairing operation, once planned: its number and slot, and the admin key that must sign it */
   number?: number
@@ -116,7 +118,7 @@ export function ChooseAdminDevice() {
 
 export function ReadAdminKey() {
   const { env } = useApp()
-  const [read, setRead] = useState<{ firstAdmin: KeyRef; owner: Hex; adminSeed?: Hex; moved?: number } | null>(null)
+  const [read, setRead] = useState<{ firstAdmin: KeyRef; owner: Hex; adminSeed?: Hex; wordsMovedIn?: boolean; moved?: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -152,7 +154,13 @@ export function ReadAdminKey() {
   }, [])
 
   async function next() {
-    await restartPending(env.db, { adminDevice: device ?? 'phone', firstAdmin: read!.firstAdmin, owner: read!.owner, adminSeed: read!.adminSeed })
+    await restartPending(env.db, {
+      adminDevice: device ?? 'phone',
+      firstAdmin: read!.firstAdmin,
+      owner: read!.owner,
+      adminSeed: read!.adminSeed,
+      ...(read!.wordsMovedIn ? { wordsMovedIn: true } : {}),
+    })
     go('/setup/pair')
   }
 
@@ -219,14 +227,18 @@ function randomPositions12(): number[] {
 }
 
 /** The admin key in this browser: 12 new words, shown once and three of them checked, or the 12
- * words of an owner this member has; then the admin key, read as the board's setup payload is. The
- * words live in a member session (a worker of their own), which ends when this screen does. */
-function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSeed: Hex }): void }) {
+ * words of an owner this member has, moved here; then the admin key, read as the board's setup
+ * payload is. The words live in a member session (a worker of their own), which ends when this
+ * screen does. The words belong in one place (one browser profile, one phone or one board): the
+ * same words in two places can sign two operations under one number, so moving them here asks the
+ * member to say they are nowhere else; the extension can't check that. */
+function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSeed: Hex; wordsMovedIn?: boolean }): void }) {
   const [stage, setStage] = useState<'choose' | 'show' | 'check' | 'enter'>('choose')
   const [words, setWords] = useState<string[]>([])
   const [positions, setPositions] = useState<number[]>([])
   const [answers, setAnswers] = useState<string[]>(['', '', ''])
   const [text, setText] = useState('')
+  const [nowhereElse, setNowhereElse] = useState(false)
   const [wrong, setWrong] = useState<string | null>(null)
   const session = useRef<MemberSession | null>(null)
   const act = useAction()
@@ -251,14 +263,14 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
     setWrong(null)
     setStage('check')
   }
-  async function done() {
+  async function done(wordsMovedIn = false) {
     const r = await act.run(async (step) => {
       const s = session.current!
       step('Making your admin key from your words')
       const k = await readAdminKey(await s.call<Uint8Array>('adminInfo'))
       if (!k.ownerMatches) throw new Error('The owner doesn’t follow from this admin key: don’t use it.')
       const seed = bytesToHex(await s.call<Uint8Array>('adminSeed')) as Hex
-      return { firstAdmin: { verifier: k.verifier, key: k.key }, owner: getAddress(k.owner) as Hex, adminSeed: seed }
+      return { firstAdmin: { verifier: k.verifier, key: k.key }, owner: getAddress(k.owner) as Hex, adminSeed: seed, ...(wordsMovedIn ? { wordsMovedIn } : {}) }
     })
     session.current?.end()
     session.current = null
@@ -279,6 +291,8 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
   async function enter(e: Event) {
     e.preventDefault()
     setWrong(null)
+    // the words belong in one place: not without the member saying they are nowhere else
+    if (!nowhereElse) return setWrong('Tick the box first: these words must be in no other browser, and on no phone or board.')
     await persist()
     try {
       await fresh().call('fromAdminPhrase', { text })
@@ -287,7 +301,7 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
       return
     }
     setText('')
-    await done()
+    await done(true)
   }
 
   if (act.busy) return <Progress step={act.step} started={act.started} />
@@ -347,14 +361,20 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
   if (stage === 'enter')
     return (
       <form class="panel" onSubmit={enter}>
+        <p>Only if no other place holds these words: the browser that held them lost its data, or Winterlock was removed from it.</p>
         <label>
           Your 12 words
           <textarea data-testid="admin-phrase-input" rows={3} autocomplete="off" autocapitalize="none" spellcheck={false} value={text} onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} />
         </label>
+        <label class="check">
+          <input type="checkbox" data-testid="admin-words-nowhere-else" checked={nowhereElse} onChange={(e) => setNowhereElse((e.target as HTMLInputElement).checked)} />
+          These words are in no other browser, and on no phone or board.
+        </label>
+        <p class="muted small">The same words in two places can sign two different operations under one number, and then your chains can differ.</p>
         <ErrorLine error={wrong ?? act.error} />
         <div class="actions row">
-          <button type="submit" data-testid="admin-phrase-submit" disabled={!text.trim()}>
-            Use these words
+          <button type="submit" data-testid="admin-phrase-submit" disabled={!text.trim() || !nowhereElse}>
+            Move them here
           </button>
           <button type="button" class="secondary" onClick={() => setStage('choose')}>
             Back
@@ -365,7 +385,7 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
   return (
     <>
       <Panel>
-        <p>Your admin key comes from 12 words. Make new ones, or enter the 12 words of an owner you have: then this browser pairs as one more of its devices.</p>
+        <p>Your admin key comes from 12 words. Make new ones, or move the 12 words of an owner you have to this browser: then this browser pairs as one more of its devices.</p>
       </Panel>
       <ErrorLine error={act.error} />
       <div class="actions">
@@ -373,7 +393,7 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
           Make my 12 words
         </button>
         <button type="button" class="secondary" data-testid="browser-have" onClick={() => setStage('enter')}>
-          I have my 12 words
+          Move my 12 words to this browser
         </button>
       </div>
     </>
@@ -431,7 +451,7 @@ export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean })
 
   // an unlocked admin device: its key, once
   useEffect(() => {
-    if (st?.state === 'unlocked' && st.admin && st.protocol >= ADMIN_LEVEL && !act.busy && !act.error) void readKey()
+    if (st?.state === 'unlocked' && st.admin && st.protocol >= SLOT_EXPECT_LEVEL && !act.busy && !act.error) void readKey()
   }, [st?.state, st?.admin])
 
   if (s.phase !== 'connected')
@@ -457,10 +477,15 @@ export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean })
       </>
     )
   if (!st) return <p class="muted">Reading the board…</p>
-  const old = st.protocol < ADMIN_LEVEL
+  // below level 5 a board computes another owner's address and refuses this version's slot requests
+  const old = st.protocol < SLOT_EXPECT_LEVEL
   return (
     <Panel title="Your board" testid="board-admin-state" tone={old || (st.state === 'unlocked' && !st.admin) || st.state === 'damaged' ? 'warn' : 'plain'}>
-      {old && <p data-testid="board-old">This board runs firmware {st.version}, which can’t be an admin device. Update it to 0.2.0 or newer.</p>}
+      {old && (
+        <p data-testid="board-old">
+          This board runs firmware {st.version}, which can’t be an admin device for this version of Winterlock. Update it to firmware 0.4.0 or later at winterlock.eth.limo/board/, then connect it again.
+        </p>
+      )}
       {!old && st.state === 'blank' &&
         (props.fresh ? (
           <p>A new or erased board. Set it up: it makes 12 new words, and the key they give becomes your admin key.</p>
@@ -543,6 +568,8 @@ export function PairDevice() {
   /** the relayer's list wasn't read (why), or another browser's operation holds this number there */
   const [unread, setUnread] = useState<string | null>(null)
   const [clash, setClash] = useState<string | null>(null)
+  /** the pairing is answered, and neither the relayer nor a chain shows it under its number yet */
+  const [waiting, setWaiting] = useState<{ number: number; rec: OpRecord; why: string } | null>(null)
   /** every slot holds a key: the member picks one to replace */
   const [full, setFull] = useState<SlotView[] | null>(null)
 
@@ -553,6 +580,7 @@ export function PairDevice() {
   /** Plans the pairing and shows its request; `replace`: the slot the member picked to replace. */
   function start(replace?: SlotView) {
     setClash(null)
+    setWaiting(null)
     setOp(null)
     setP(null)
     setCode(null)
@@ -577,22 +605,30 @@ export function PairDevice() {
         setFull(planned.full)
         return
       }
-      const { unread: why, ...pl } = planned
+      const { unread: why, done, ...pl } = planned
       setUnread(why ?? null)
       cur = { ...cur, ...pl }
       await putSetting(env.db, PENDING, cur)
+      if (done !== undefined) {
+        // this browser's key is in its slot already: the answer was kept before the pairing ended,
+        // or the board signed it again. On from the hand-in; nothing is signed again.
+        setP(cur)
+        await handInThenRecord(cur, pl.number, done, step)
+        return
+      }
       const verifierF = bytesToHex((await env.core.call<{ verifierF: Uint8Array }>('adminContracts')).verifierF) as Hex
-      const o: OpRecord['op'] = { kind: 'set', slot: pl.slot, key: { verifier: verifierF, key: cur.device!.publicKey } }
-      // an earlier try at this same operation keeps its record; under this number another tab may
-      // have put another operation since this one planned, and putOp refuses it
+      const o: OpRecord['op'] = { kind: 'set', slot: pl.slot, was: pl.was, key: { verifier: verifierF, key: cur.device!.publicKey } }
+      // an earlier try at this same operation keeps its record, with the owner it is planned on now;
+      // an unanswered one of another operation is replaced (putOp); one another tab got answered
+      // since this one planned refuses it
       const had = (await ops(env.db, cur.owner!)).find((x) => x.number === pl.number)
       const rec: OpRecord =
         had && JSON.stringify(had.op) === JSON.stringify(o)
-          ? { ...had, owner: cur.owner!.toLowerCase() }
-          : { owner: cur.owner!.toLowerCase(), number: pl.number, op: o, request: await requestText(cur.owner!, pl.number, o), at: Date.now() }
-      // into the list before the admin device sees it: this number is this operation's from now on
+          ? { ...had, owner: cur.owner!.toLowerCase(), basis: pl.basis }
+          : { owner: cur.owner!.toLowerCase(), number: pl.number, op: o, request: await requestText(cur.owner!, pl.number, o), basis: pl.basis, at: Date.now() }
+      // into the list before the admin device sees it
       await putOp(env.db, rec).catch((e) => {
-        throw /already another operation/.test(String(e)) ? new Error(`Another tab took operation ${pl.number} for its own key. Close this tab and go on in the other.`) : e
+        throw /already another operation/.test(String(e)) ? new Error(`Another tab of yours got operation ${pl.number} signed just now. Close this tab, or pair again: this one gets the next number.`) : e
       })
       setOp(rec)
       setCode(await env.core.call<string>('adminCheckCode', { owner: hexToBytes(cur.owner!), slot: pl.slot, key: hexToBytes(cur.device!.publicKey) }))
@@ -601,42 +637,108 @@ export function PairDevice() {
   }
 
   async function finish(call: AnswerCall, step: (what: string) => void) {
-    await putOp(env.db, { ...op!, signer: call.signer, call: call.call, at: Date.now() })
-    // to the relayer at once, where this owner's other browsers read it before they pick a number
-    // (#28). Another operation there under this number was handed in first: this one is never used.
-    // Any other refusal, or no answer: the first join hands it to the relayer with its setup.
-    const url = await relayerUrl(env.db)
-    let handedIn = false
+    // kept before it is handed on: another tab's answer kept first under this number refuses it
+    const rec: OpRecord = { ...op!, signer: call.signer, call: call.call, at: Date.now() }
     try {
-      await handInOps(url, { chainId: enabledChains()[0].id, firstAdmin: p!.firstAdmin!, operations: [{ number: op!.number, call: call.call }] })
-      handedIn = true
+      await putOp(env.db, rec)
     } catch (e) {
-      if (e instanceof RelayerError && e.status === 409) {
+      if (!/already another operation/.test(String(e))) throw e
+      setClash(`Another tab of yours kept another operation under number ${op!.number} first: this answer is never used. Pair again: it gets the next number.`)
+      return
+    }
+    await handInThenRecord(p!, op!.number, rec, step)
+  }
+
+  /** The pairing's answered operation `number` (`rec`; null when only the chains hold it) to the
+   * relayer, then this browser's device record. */
+  async function handInThenRecord(p: PendingSetup, number: number, rec: OpRecord | null, step: (what: string) => void) {
+    // to the relayer at once, where this owner's other browsers read it before they pick a number
+    // (#28). The device record says where this browser's key is, so it is written only once the
+    // pairing is the operation under its number (`whoseNumber`: the relayer's list holds it, or a
+    // chain past the number shows its key there), as the move drops its words. Another operation
+    // there: this one is never used. Neither yet (the relayer away, its list unread, any error
+    // before an answer): no record; the screen waits here to ask the relayer again, and a reload
+    // comes back here (the answer is in the list: `done`).
+    setWaiting(null)
+    if (rec?.call) {
+      const owner = getAddress(p.owner!)
+      const chain = enabledChains()[0]
+      let whose: Outcome
+      try {
+        step('Handing the operation to the relayer')
+        // with what the relayer lacks below it, which it needs first
+        await handInUnsent(env, owner, p.firstAdmin!, chain, { mine: rec })
+        step('Reading the relayer’s list')
+        whose = await whoseNumber(env, chain, owner, rec, p.firstAdmin!)
+      } catch (e) {
+        if (e instanceof Stopped) {
+          setClash(e.carried ? e.message : `${e.message} Pair again: it is planned on your owner as it is now.`)
+          return
+        }
+        if (e instanceof UsedUp) {
+          setClash(`${e.message} This browser is not paired. Pair it again: it gets the next number.`)
+          return
+        }
+        if (e instanceof RelayerError && e.status === 409) {
+          setClash(`${short(e)} This browser’s operation ${number} is never used. Pair it again: it gets the next number.`)
+          return
+        }
+        setWaiting({ number, rec, why: short(e) })
+        return
+      }
+      if (whose.kind === 'other') {
         setClash(
-          `Another browser of yours was paired as operation ${op!.number} just before this one: the relayer holds its answer. This browser’s operation ${op!.number} is never used. Pair it again: it gets the next number.`,
+          whose.unsure
+            ? `Number ${number} of your owner is used up, and operation ${number} didn’t do this. This browser is not paired. Pair it again: it gets the next number.`
+            : `Operation ${number} of your owner is another operation. This browser’s operation ${number} is never used. Pair it again: it gets the next number.`,
         )
+        return
+      }
+      if (whose.kind === 'open') {
+        setWaiting({ number, rec, why: 'The relayer doesn’t list it yet.' })
+        return
+      }
+      // the operation under its number is this one; it puts this browser's key in only if the slot
+      // holds what it expects when it applies (`outcome`), and the record stands only once the walk
+      // shows the key there
+      step('Reading your owner on each chain, and its operations at the relayer')
+      const now = await ownerNow(env, owner)
+      const out = outcomeOn(now.remote, now.states, rec, p.firstAdmin!)
+      const again = 'This browser is not paired. Pair again: it takes the next number and a slot that is empty now.'
+      if (out.kind === 'unchanged') {
+        setClash(`${unchangedText(number, rec.op, out.held)} ${again}`)
+        return
+      }
+      const mineIn = ownerSlots(now.list, now.states).some((s) => s.key?.key.toLowerCase() === p.device!.publicKey.toLowerCase())
+      if (!mineIn) {
+        if (!walkTo(now.states, p.firstAdmin!, now.list, number).reaches) {
+          setWaiting({ number, rec, why: `Your owner’s operations below number ${number} can’t all be read yet.` })
+          return
+        }
+        setClash(`Slot ${p.slot} doesn’t hold this browser’s key. ${again}`)
         return
       }
     }
     // a key replaced (#39): it stops signing only once each chain has applied this operation, so
     // the relayer sends it now on every chain where the owner is; the home screen shows how far
-    if (p!.replaces && handedIn) {
+    if (p.replaces && rec?.call) {
       step('The relayer sends it on each chain where your owner is')
-      await applyEverywhere(env, getAddress(p!.owner!), op!.number).catch(() => {})
+      await applyEverywhere(env, getAddress(p.owner!), number).catch(() => {})
     }
     const dev: AdminDeviceRecord = {
       id: 'this',
       kind: 'admin',
       keys: ADMIN_KEYS,
-      owner: p!.owner!,
-      firstAdmin: p!.firstAdmin!,
-      adminDevice: p!.adminDevice,
-      ...(p!.adminDevice === 'browser' ? { adminSeed: p!.adminSeed } : {}),
-      seed: p!.device!.seed,
-      publicKey: p!.device!.publicKey,
-      keptLeaves: p!.device!.keptLeaves,
-      slot: p!.slot!,
-      setting: op!.number,
+      owner: p.owner!,
+      firstAdmin: p.firstAdmin!,
+      adminDevice: p.adminDevice,
+      txDevice: 'browser',
+      ...(p.adminDevice === 'browser' ? { adminSeed: p.adminSeed, ...(p.wordsMovedIn ? { wordsMovedIn: true } : {}) } : {}),
+      seed: p.device!.seed,
+      publicKey: p.device!.publicKey,
+      keptLeaves: p.device!.keptLeaves,
+      slot: p.slot!,
+      setting: number,
       createdAt: Date.now(),
     }
     await writeStrict(env.db, 'device', [dev])
@@ -665,12 +767,26 @@ export function PairDevice() {
           </div>
         </Panel>
       )}
-      {p && op && !clash && (
+      {waiting && p && !clash && (
+        <Panel title={`Operation ${waiting.number}: signed, and waiting for the relayer`} tone="warn" testid="pair-waiting">
+          <p>
+            Your admin key signed operation {waiting.number}: it puts this browser’s key into slot {p.slot}. This browser is paired once the relayer holds the operation, where your owner’s other browsers read it before they pick a number.
+          </p>
+          <p class="muted small" data-testid="pair-waiting-why">
+            {waiting.why}
+          </p>
+          <button type="button" data-testid="pair-ask-again" onClick={() => act.run((step) => handInThenRecord(p, waiting.number, waiting.rec, step))}>
+            Ask the relayer again
+          </button>
+        </Panel>
+      )}
+      {p && op && !clash && !waiting && (
         <SignOperation
           key={op.number}
           owner={p.owner!}
           op={op}
           signer={p.signer!}
+          firstAdmin={p.firstAdmin!}
           adminDevice={p.adminDevice}
           adminSeed={p.adminSeed}
           title={`Operation ${op.number}: slot ${p.slot} holds this browser’s key`}
@@ -685,9 +801,14 @@ export function PairDevice() {
           codeFor="this browser’s key"
           boardCheck={`Check on the board: operation ${op.number}, slot ${p.slot}, and the check code below. Then hold both buttons`}
           onSigned={finish}
+          onEarlier={async (rec, step, how) => {
+            step('Handing the earlier operation to the relayer')
+            await keepEarlier(env, p!.firstAdmin!, rec, how)
+            start()
+          }}
         />
       )}
-      {p && op && !clash && p.replaces && (
+      {p && op && !clash && !waiting && p.replaces && (
         <Panel tone="warn" testid="pair-replaces">
           <p>This browser’s key takes the place of the key in slot {p.slot}.</p>
           <StopsSigning />
@@ -701,7 +822,7 @@ export function PairDevice() {
           </button>
         </Panel>
       )}
-      {p && op && !clash && (
+      {p && op && !clash && !waiting && (
         <>
           {unread && (
             <p class="muted small" data-testid="relayer-unread">

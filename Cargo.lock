@@ -1469,12 +1469,13 @@ dependencies = [
  "rqrr",
  "ur",
  "wasm-bindgen",
+ "winterlock-admin",
  "winterlock-core",
 ]
 
 [[package]]
 name = "winterlock-board"
-version = "0.3.0"
+version = "0.5.0"
 dependencies = [
  "embedded-graphics",
  "embedded-storage",
@@ -1485,7 +1486,7 @@ dependencies = [
 
 [[package]]
 name = "winterlock-board-wasm"
-version = "0.3.0"
+version = "0.5.0"
 dependencies = [
  "embedded-storage",
  "wasm-bindgen",
@@ -1502,6 +1503,7 @@ dependencies = [
  "sha2",
  "tiny-keccak",
  "wasm-bindgen-test",
+ "winterlock-device",
 ]
 
 [[package]]
@@ -1511,6 +1513,10 @@ dependencies = [
  "wasm-bindgen",
  "winterlock-core",
 ]
+
+[[package]]
+name = "winterlock-device"
+version = "0.1.0"
 
 [[package]]
 name = "zlib-rs"

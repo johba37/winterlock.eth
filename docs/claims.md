@@ -26,7 +26,7 @@ slots, and one-time keys for transactions (`formal/owner/README.md`, "The design
 |---|---|---|
 | One-time verifier, `WotsVerifierD6` | `contracts/src/WotsVerifierD6.sol` | `0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2`, 1,013 bytes |
 | Key verifier, `LeanSphincsFVerifier` | `contracts/src/LeanSphincsFVerifier.sol` | `0x065259C4799A415065184B1e4d622517859A2adf`, 1,284 bytes |
-| The owner, `AdminOwner` | `contracts/src/safe/AdminOwner.sol` | `0xa07154557F38ccbd43aB113aEb7A84E355328B11`, 2,767 bytes |
+| The owner, `AdminOwner`, second version | `contracts/src/safe/AdminOwner.sol` | `0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8`, 2,877 bytes |
 | Each person's owner: an ERC-1167 proxy and its creation code | `contracts/script/DeployAdminOwner.s.sol` | one per admin key, at the same address on every chain |
 | The browser extension: device keys in slots, and the admin key in the browser | `app/` | |
 | The board: an admin device since firmware 0.2.0 | `hardware/board-signer/` | |
@@ -64,11 +64,12 @@ that Safe and chain. The key comes from a tree enrolled for that Safe under the 
 belongs to the transaction's nonce. The same holds for a device's message signature. (`SECURITY.md`: "a signature
 that verifies for the wrong Safe, chain, nonce or message".)
 
-- **Proved (bytecode):** `OwnerEvm.refines` (`formal/owner-evm`), for AdminOwner's 2,767 bytes, under Prague,
+- **Proved (bytecode):** `OwnerEvm.refines` (`formal/owner-evm`), for AdminOwner's 2,877 bytes, under Prague,
   Osaka, BPO1 and BPO2. Every call of `isValidSignature` that succeeds, in either of Safe's two forms, changes no
   account's storage. It returns the answer that means valid only for a hash the model counts: some Safe's hash,
   for this chain, of a transaction the model counts as signed for that Safe, or of a message it counts as signed for
-  that Safe or as approved by it. A call of any other function fails (`selector_cases`).
+  that Safe or as approved by the address named as the Safe (its `signedMessages` answered a word that is not zero;
+  see "Known issues"). A call of any other function fails (`selector_cases`).
 - **Proved (model):** in `formal/owner`:
   - `tx_counts`: a transaction that counts was signed by a one-time key of a tree enrolled under the setting the
     slot holds now;
@@ -84,17 +85,23 @@ that verifies for the wrong Safe, chain, nonce or message".)
   - the Safe's tree for the slot has the setting the slot holds;
   - if the slot's key names the proved key verifier, a signature of the tree's enrolment exists that the
     leanSphincs-f specification accepts for that key;
-  - the tree covers the transaction's nonce, and the one-time signature gives the tree's root for that hash by the
-    WOTS specification, with the key that belongs to the nonce;
+  - the tree covers the transaction's nonce, and the one-time signature gives the tree's root, which is not 0, for
+    that hash by the WOTS specification, with the key that belongs to the nonce;
 
-  or the hash asked is some Safe's hash of a message, for this chain, and nothing more is joined for messages.
+  or the hash asked is some Safe's hash of a message, for this chain, and either a slot's key, when it names the
+  proved key verifier, signed the message's digest (the hash asked, for this chain, owner, Safe, slot and the
+  slot's setting) by the leanSphincs-f specification, or the address named as the Safe answered `signedMessages`
+  for the hash with a word that is not zero.
   `Joint.sound` derives `Sound`'s two verifier clauses from `WotsEvm.returns` and `LsfEvm.returns` (with
-  `Joint.StaticAnswered.run`: a call's answer is a run of the callee's code); a Safe's approval is what its
-  `signedMessages` answers (`Joint.env`). `tx_valid` takes as a premise that the owner's state is one the model
-  reaches from a first admin key (`Owner.enrolledBySlot_reachable` and `Owner.tx_counts_enrolled` in `formal/owner`
-  do the rest).
+  `Joint.StaticAnswered.run`: a call's answer is a run of the callee's code); an approval is what the address named
+  as the Safe answers to `signedMessages` (`Joint.env`). For a transaction, `tx_valid` takes as a premise that the
+  owner's state is one the model reaches from a first admin key (`Owner.enrolledBySlot_reachable` and `Owner.tx_counts_enrolled` in
+  `formal/owner` do the rest). Under the same premise, `Joint.keys_valid` follows the slot's key back to the first
+  admin key by signatures the leanSphincs-f specification accepts, for keys that name the proved key verifier
+  (claim 5).
 - **Proved, about the encoding:** `encode_inj` (`formal/owner-evm/OwnerEvm/Encoding.lean`): two different messages
-  have different encodings when every field is a word and a slot's new key is not the zero key, and every message
+  have different encodings when every field is a word and the keys a slot operation names (expected and new) are
+  not the zero key, and every message
   the code hashes meets both (`fits_set_code` and the other three). So one digest for two different messages would
   be a keccak256 collision (`digest_collision`).
 - **Tested:**
@@ -114,8 +121,10 @@ that verifies for the wrong Safe, chain, nonce or message".)
     it when the code at `0xE267…e6d2` and at the key verifier's address is the proved bytes, neither address a
     precompile; it says nothing of a key whose verifier is another contract;
   - keccak256 has no collisions;
-  - the specifications are the schemes intended: for the one-time verifier this rests on reading; for the key
-    verifier, also on its agreement with the Rust core on 2,304 cases (`formal/lsf/README.md`, "Tests");
+  - the specifications are the schemes intended: for the one-time verifier this rests on reading, and on its
+    agreement with the Python signer and the earlier deployed verifier on generated cases (`formal/wots/README.md`,
+    "Running it"); for the key verifier, also on its agreement with the Rust core on 2,304 cases
+    (`formal/lsf/README.md`, "Tests"). `./check-proofs.py` reruns both on every push to main (its "spec" check);
   - the code at the addresses is the proved bytes (claim 8).
 - **Not covered:**
   - Amsterdam, which Sepolia runs;
@@ -137,17 +146,50 @@ signers' key logs prevent it. (`SECURITY.md`: "a one-time key signing twice for 
   - requests that overlap, writes that fail, and restarts: `app_safe` (the extension). `pythonCommand_safe` and
     `pythonSession_safe` are about the Python signer's command line and `connect` session, which left the
     repository in December 2026 (at the tag above).
+- **Proved (from the Rust source):** in `formal/device`, of the rule that picks a one-time key, as one tree's state
+  machine (`device/src/onetime.rs`). The extension runs this machine (`core-wasm/src/lib.rs`): it reads every use of
+  the tree's durable log into `read` and acts on `decide` twice, before it records a use and again, on the uses read
+  back, before it signs; that use is tested, not proved:
+  `OneTime.decide_spec`, `OneTime.read_spec` and `OneTime.new_spec` (the Rust functions, as Aeneas translates them,
+  return without a panic what a Lean specification gives; `decide_spec` for a tree of at most 2^39 nonces, as
+  `Tree::new` makes); `OneTime.decide_two` (of the records, `decide` reads only the nonce's two); and `OneTime.safe`
+  and `OneTime.two_per_nonce` (in a run model of one tree with writes that fail and leave any records, and restarts:
+  every key signs at most one digest, and of any three signatures at one nonce two are of one digest). This is about
+  one tree, and the nonce and digest a request states. The store, the lock and the order of record and signature
+  around the machine stay with `app_safe`, which holds for any key and hash a request names, however the key was
+  picked. `KeylogRule.pickSlot_eq` (formal/device) proves that formal/keylog's rule for picking a key (`pickSlot`, the
+  rule `Built.oneHash` is about) answers what this machine answers over the same log. `KeylogRule.extension` adds
+  that the machine's answers are ones `app_safe`'s steps allow: a record it names is for a key the log holds nothing
+  for, and a key it signs with holds that hash in the log. That the extension's code makes those steps, and that the
+  record it writes is the one the rule names, is by reading and tests.
+- **Proved, joined to the owner's model:** `TxCounts.counted_signed`, `TxCounts.one_per_key` and
+  `TxCounts.two_per_nonce` (formal/device). The owner counts a transaction through the key of the slot's tree that
+  belongs to its nonce, the index `decide` uses. The one-time scheme's security for the tree's keys, in idealised
+  form, is a hypothesis (`Secure`): for a key that gave at most one digest, every signature the verifier accepts is
+  of a digest the key gave. `OneTime.safe` gives its premise for a device that runs this machine from the tree just
+  made. Then a transaction that counts through the tree was signed by the device at its nonce, with that nonce's
+  key, over the transaction's `rest` (in the owner's model, everything it says besides its nonce; for the contract,
+  the Safe hash asked); two that count through one key are the same transaction; and of three that count at one
+  nonce, two are the same transaction. `Secure` also takes as given that the device alone holds the tree's secrets
+  (one log per tree, below); that the device made the tree the owner holds is by reading. This is about the owner's
+  model, not the contract's bytes: the WOTS specification does not satisfy `Secure` as stated, so it is not joined
+  to `Joint.tx_valid`.
 - **Tested:**
   - `app/test/keylog.test.ts`;
   - `signer/tests/test_keylog.py`.
 - **Assumed:**
   - one log per tree: no copy, no restored backup, and not the same tree on two devices (claim 4 covers detection);
-  - WOTS's one-time property, which is why reuse matters at all.
+  - WOTS's one-time property, which is why reuse matters at all (`Secure` is its idealised form);
+  - that a repeat of a digest gives the identical signature (`core/src/wots.rs` derives the randomizer from the seed,
+    the key's index, the message and a counter: by reading).
 - **Not covered:**
   - the mapping from each signer's code to the model, which is by reading;
-  - faults that change records already written.
+  - faults that change records already written;
+  - a fault while signing.
 - **Under AdminOwner:** the one-time keys are the extension's browser devices. The board holds none: it is an admin
-  device (claim 6).
+  device (claim 6). The extension runs `onetime.rs` (above) and `stateless.rs`, for its device key's budget of
+  stateless signatures (`formal/device/README.md`, "A device key's rules"). A board that also held a device key would
+  run the same two; no firmware does yet.
 
 ### 3. A signer signs only what it showed and computed itself
 
@@ -201,12 +243,30 @@ signer signing something it didn't show or didn't compute itself".)
   - `keys_change_only_by_admin`: only an admin operation, signed by the current admin key for the next number,
     changes the admin key, the counter or a slot;
   - `new_admin_key_signed`: an update to a new admin key carries that key's signature too;
+  - `slot_changes_as_expected`: a slot changes only through a set of that slot whose signed operation names the key
+    the slot held (none, when it was empty), or through a reset update. A set that finds something else in the
+    slot uses its number and changes nothing else;
   - `counter_admin` and `Steps.counter_le`: each operation raises the counter by exactly one, and it never falls;
-  - `enrol_keeps_keys`: an enrolment, the only call a device's key signs, changes no key.
+  - `enrol_keeps_keys`: an enrolment, the only call a device's key signs, changes no key;
+  - `steps_ops` and `applyAll_slot` (`Owner/History.lean`): on the admin key, the counter and the slots, a state the
+    model reaches is some admin operations applied in order, each signed in turn; a key a slot holds was named by
+    the set of that slot whose number the slot's setting records.
 - **Proved (bytecode):** `OwnerEvm.refines`: every call of `setSlot`, `update` or `enroll` that succeeds is one step
-  of the model, under claim 1's assumptions and forks.
-- **Tested:** `AdminOwner.t.sol`: `test_setSlot_refused`, `test_setSlot_number`, `test_update_newKeySigns`,
-  `test_update_number`, `test_counterStops` and `test_adminSignatureOnEveryChain`.
+  of the model, under claim 1's assumptions and forks; `setSlot_refines`, `update_refines` and `enroll_refines`: it
+  is the step for the operation or tree its arguments name (`setOp`, `updateOp`, `enrolOf`).
+- **Proved (bytecode), joined:** in `formal/joint`, under claim 1's assumptions and forks:
+  - `Joint.admin_valid`: a successful call that changes the admin key, the counter or a slot, as read from storage,
+    applied an admin operation to the state it started in, and if the stored admin key names the proved key
+    verifier, a signature of that operation, for this owner and at the counter's next number, exists that the
+    leanSphincs-f specification accepts for the key; for an update to another key that names it, one exists for
+    that key too;
+  - `Joint.keys_valid`: with `tx_valid`'s premise on the owner's history (claim 1), the admin key, counter and slots
+    read from storage are what some admin operations give from a new owner with the first admin key. The operation
+    numbered `j + 1` was signed in this way by the admin key the first `j` leave, the first admin key for the first;
+    a key a slot holds was named by the set of that slot whose number the slot's setting records. A chain through a
+    key that names another verifier stops at that key.
+- **Tested:** `AdminOwner.t.sol`: `test_setSlot_refused`, `test_setSlot_number`, `test_setSlot_expected`,
+  `test_update_newKeySigns`, `test_update_number`, `test_counterStops` and `test_adminSignatureOnEveryChain`.
 
 ### 6. The admin key signs one operation per number, so every chain applies the same operations
 
@@ -217,45 +277,125 @@ update to a key held elsewhere is signed twice, by the current admin key and by 
 [#13](https://github.com/winterlock-eth/winterlock/issues/13)); for that device it is one more operation under the
 owner's number.
 
+The extension plans an operation only under the first number without an answered operation in its list, and the
+admin key that signs it is the one the operations below that number leave: number and signer come from one walk
+(`app/src/lib/admin-chain.ts`). An unanswered request under that number is replaced by the next operation planned
+there. A hand-in sends an answer only once `markCarried` (`app/src/lib/db.ts`) has marked its record carried, and
+a carried record never changes; an answered record no hand-in carried loses its answer (`dropAnswer`) when the
+owner state it was planned on is gone. A board signs one operation per number from its own log: when it refuses
+the replacement, the extension asks it again for the requests its list replaced under that number. The phone
+keeps a log of what it signed by the board's rules (`device/src/admin.rs`, through `verdict` and `log_records` in
+`android/rust/src/lib.rs`), for one admin key and the new words it moves to: it refuses another request under a
+number its key signed for and shows that answer again, and it signs for one owner. An answer the extension
+never asked for is shown on the owner as it is now below its number (`effectOn`, `basisBelow`), and kept, with
+that owner state as what it was planned on, only once the member confirms it.
+
 - **Proved (model):**
   - `admin_any_chain`, `replay` and `replay_new_chain` (`formal/owner`): one history of operations replays on any
     chain with the same result;
-  - in `formal/keylog/Keylog/Admin.lean`: `board_admin` (the board, as an admin device, signs at most one
-    operation per number, whatever it is asked, as the new key too), `ops_safe` (the extension's list of operations
-    shows at most one per owner and number across tabs, failed writes and restarts) and `shown_one` (so a device
-    that keeps nothing, and is asked by one browser only, signs at most one per number);
+  - in `formal/keylog/Keylog/Admin.lean`: `carried_one` (the extension marks at most one operation per owner and
+    number carried, and its hand-ins carry only those, across tabs, failed writes and restarts), `kept_one` (so the
+    browser's admin key, whose signatures leave only in hand-ins of records the list marked carried, gives out at
+    most one per number) and `board_admin` (the board, as an admin device, signs at most one operation per
+    number, whatever it is asked, as the new key too). `carried_one` covers only what the browser hands on;
+  - in `formal/device`, of the admin device's rules (`device/src/admin.rs`), which the board and the phone both run:
+    `decide_spec`, `read_spec` and `new_spec` (the Rust functions, as Aeneas translates them, return without a panic
+    what a Lean specification of the rules gives; `read_spec` for a state whose two lists are shorter than
+    `usize::MAX`), and `safe` (in a run model of the device's loop over that specification, from a device just set
+    up, with writes that fail and leave any records, restarts, new words, moves to them, their halves signed one at
+    a time, finished or abandoned: every key signs at most one digest per number, and every signature is for one
+    owner; no step assumes the new words' key is new to the device). `write_reads` and `writes_end`: a record the
+    rules name reads in, and one request names at most two. This is about digests and the number a request states;
+    that the board and the phone compute the digest from the request's owner, number and operation (`device_ask` in
+    `core/src/admin.rs`), and that each runs its loop as the model does, is tested, not proved. `board_admin` states
+    the same of formal/keylog's model of the board; no proof links the two models;
+  - joined to the owner's model, in `formal/device` (`Device/AdminChains.lean`). `AdminChains.agree` has three
+    hypotheses about a set of keys: every admin signature a verifier accepts for one of them was given by the key's
+    holder, the holders move the admin key only to keys of the set, and they give at most one operation per key and
+    number. Under them, two runs of one owner on two chains, from one first admin key of the set (or from any two
+    states with the same keys and an admin key of the set), hold the same admin key and slots at the same counter.
+    `AdminChains.devices_agree`: for devices running these rules, each from a device just set up, the third
+    hypothesis follows from `Device.safe` when each key's signatures leave one device. The other two, and one device
+    a key, are hypotheses, not proved. Both theorems are about the owner's model. A browser's admin key is not one
+    of the devices: for an owner whose first admin key a browser holds or held, `devices_agree` covers only what
+    follows a number at which two chains hold the same keys with a device's key as the admin key;
+  - in `formal/keylog/Keylog/Phone.lean`, of the phone's log file: `File.reads` (with the rename taken as atomic and
+    a returned sync as durable, the phone's start finds every line whose answer it showed, and only lines written
+    whole); `File.exact`, `File.truncated`, `File.removed` and `File.flip` (a log file reads only if it is exactly
+    the text of a list of lines in the phone's format: cut short, a line taken out or one changed byte reads as
+    damaged, unless two line bodies share a keccak-256); `File.marked_has_log` and `File.deleted` (with the marker,
+    a missing log reads as damaged) and `File.damaged_stays` (a damaged log stays damaged: the phone writes nothing
+    over it). The format's properties are assumptions read from the code;
   - `board_admin` is `board_safe` (`Keylog/Run.lean`: requests that overlap, writes that fail, and restarts) for
     admin numbers. The run model takes the board's restart as reading back what was written; `Flash.restart_finds`
     proves that of the board's flash log, in a model of its scan, for a board that writes nothing after a failed
     write until it restarts (`Keylog/Flash.lean`).
 - **Tested:**
-  - `app/test/admin-ops.test.ts`;
+  - `app/test/admin-ops.test.ts`, and `app/test/board-gap.test.ts` and `app/e2e/admin-board.spec.ts` (the board
+    refuses a replaced request's number and signs the earlier request again);
+  - the phone's log: `android/rust/src/lib.rs` (`the_log_is_one_admin_keys_run_of_the_rules`,
+    `a_move_to_new_words_opened_or_abandoned`, `an_adoption_as_the_new_key`,
+    `the_file_reads_as_written_and_the_rules_take_it`), `android/app/src/test` (`BindingsTest`, its file and a
+    move), `app/e2e/admin-move.spec.ts` (a move on the phone's stand-in, its list emptied first), and
+    `app/e2e/admin-ops.spec.ts` with the phone's stand-in keeping its log (refused under a number it signed, that
+    answer shown again, confirmed and handed in by a browser that never asked for it);
   - `hardware/board-signer/logic/tests/admin.rs` (`it_signs_the_phones_answer_and_one_operation_per_number`,
-    `a_board_becomes_another_owners_admin_key`, `what_a_board_refuses_as_the_new_key`) and `device_serves`'s rules
-    in `core/src/admin.rs` (`whom_a_device_serves`): a board serves one owner for the life of its setup, and takes
-    another only with an empty log;
+    `a_board_becomes_another_owners_admin_key`, `what_a_board_refuses_as_the_new_key`, and from level 6
+    `a_board_moves_to_new_words_it_makes` and `a_move_declined_or_abandoned`), the device's rules
+    (`device/src/admin.rs`'s tests) and their use in `core/src/admin.rs` (`whom_a_device_serves`): a board serves
+    one owner for the life of its setup, and takes another only with an empty log;
   - an update as the new key, joined and applied on anvil, from the virtual board and a second browser key, and from
     the phone's stand-in and the firmware in QEMU when those are built: `app/test/board-new-key.test.ts`;
   - the board's power-cut sweeps in `hardware/board-signer/logic/tests/power_cut.rs`:
-    `an_admin_number_never_signs_two_operations` and `an_adoption_survives_a_cut_anywhere` (a cut at every flash
-    operation),
+    `an_admin_number_never_signs_two_operations`, `an_adoption_survives_a_cut_anywhere` and
+    `a_move_survives_a_cut_anywhere` (a cut at every flash operation),
     `a_write_that_does_not_stick_signs_nothing` and `a_write_that_fails_stops_the_log_until_a_restart` (a write that
     fails with the power on: the fix in GHSA-hjvr-3764-ppgv);
   - QEMU (`hardware/board-signer/README.md`, "What was verified, and how").
 - **Not covered:**
-  - `two_unsafe`: two browsers that pair with one admin key (the phone, or the same 12 words in each browser)
-    before any chain has applied the first pairing both ask for operation 1, and the admin key signs both. Seen in
-    a local run. Since [#28](https://github.com/winterlock-eth/winterlock/issues/28) a browser reads the relayer's
-    list of the owner's operations first, so it takes two pairings at nearly the same moment
-    (`app/e2e/admin-ops.spec.ts`);
+  - the board's use of its rules: that its store reads every admin record through them and writes only the records
+    they name, and that the board signs only when they say so, the digest they compared, is read and tested
+    (`tests/admin.rs`, `power_cut.rs`), not proved. Nor are the translation from Rust (Charon, Aeneas; the sources'
+    SHA-256 is checked against the one recorded at translation) and the compiler. The same holds for the board's
+    move to new words (its records PENDING, MOVE, SWITCH and ABANDON, and both halves): read and tested, not proved;
+  - a phone whose app data was cleared, or that was installed again, or a second phone with the same words: it
+    starts with an empty log, as a recovered board does. Clearing the data is also the way out the phone names for a
+    damaged log, so it carries that gap (two operations under one number if one of the phone's answers had not
+    reached the relayer). The recommended first signature after clearing, as for a board recovered from its words,
+    is the move of the admin key to new words, which limits that to the move's own number without closing it
+    (`app/src/screens/admin-move.tsx`: the phone or a second board holds the new words; from protocol level 6 a board
+    can also make new words for its own move);
+  - the phone's storage: the log's write (the whole new log synced, renamed over it, the folder synced) is taken as
+    atomic and durable; an older whole log put back reads as written; a log file that went missing reads as damaged
+    once the marker is there (written after the empty log, before the first signature), but someone who removes both
+    gets an empty log; not tested on a
+    phone. The log's file format and write are modelled in `formal/keylog/Keylog/Phone.lean`;
+  - the admin words are to be kept in one place: one browser profile, one phone or one board. Two places holding
+    them (the same words typed into a second browser, a browser set up from the phone's or board's words, or a
+    copied or restored browser profile) can sign two operations under one number; nothing on chain stops that
+    (`two_unsafe`: two stores that don't share their list each hand on their own operation under one number). The
+    same words in two browsers is not supported: moving words into a browser asks the member to confirm they are
+    nowhere else (`app/src/screens/setup.tsx`), and the extension can't check it. Since
+    [#28](https://github.com/winterlock-eth/winterlock/issues/28) a browser reads the relayer's list of the owner's
+    operations first (`app/e2e/admin-ops.spec.ts`); that covers only operations that reached the relayer;
   - the phone's half as the new key when the admin key moves to the phone (`app/src/screens/admin-move.tsx`,
-    [#14](https://github.com/winterlock-eth/winterlock/issues/14)): the screen shows the phone its request before the
-    list holds the update, so `shown_one` does not cover that half. The browser's admin key signs the update only
-    after `putOp`, and until the phone's key is the admin key, its half counts only together with the current admin
-    key's half on the same update;
-  - a recovered board, or another device with the same words, starts without the board's record;
+    [#14](https://github.com/winterlock-eth/winterlock/issues/14)): the phone logs its half under its own key, but
+    `kept_one` does not cover it. The browser's admin key signs the update only after `putOp`, and until the phone's
+    key is the admin key, its half counts only together with the current admin key's half on the same update;
+  - a browser the words were moved into starts with an empty list for them, as a phone whose data was cleared; its
+    admin screen recommends the move of the admin key to a phone or board as the next step;
+  - a recovered board, or another device with the same words, starts without the board's record: a second place
+    for the words, as above, with the same advice as for a phone whose data was cleared (the move to new words
+    first);
   - a board whose flash is copied or rolled back;
   - the real chip's flash (the board's flash was tested in QEMU and as a simulated NOR flash);
+  - the seeds a board keeps. The board keeps every seed until it is erased: its current one and, once it makes new
+    words itself, the seed of every key it moved away from and of every set of new words it made and didn't move to.
+    Reading the flash needs no PIN
+    (docs/notes/signer-app.md, "No secure element"), so whoever reads it gets them all. An earlier admin key is still
+    the owner's admin key on every chain that has not applied the move away from it, and that includes a chain where
+    the owner is made later: there its holder can sign another operation under a number the chain has not used. So
+    erase a board before it leaves your hands, and once the admin key has moved off it and the move has applied.
   - erasing the board is not in the model. Its power-cut sweeps check that an erase cut at any flash operation leaves
     nothing of the earlier log (`an_erase_finishes_or_never_started`, `the_third_wrong_pin_erases_even_if_cut`;
     the fix for [#19](https://github.com/winterlock-eth/winterlock/issues/19)).
@@ -267,15 +407,17 @@ owner's number.
     end, using exactly 49,843 + 261·L gas inside the verifier for L levels of Merkle path;
   - `LsfEvm.succeeds`: every call the key verifier's specification accepts, with no ETH and enough gas, succeeds,
     using exactly 96,703 gas inside the verifier.
-- **Proved (bytecode), for the owner, on Prague, Osaka, BPO1 and BPO2:** a call that the model accepts succeeds
-  with enough gas, and every execution of it ends in that same result: `setSlot_succeeds`, `update_succeeds`,
+- **Proved (bytecode), for the owner, on Prague, Osaka, BPO1 and BPO2:** a call that passes the code's checks
+  succeeds with enough gas, and every execution of it ends in that same result. The checks are stricter than the
+  model's: a tree's height is at most 40, its first nonce below 2³² and its root's low 8 bytes zero, and the counter
+  stops at 2²⁴ − 1. The theorems: `setSlot_succeeds`, `update_succeeds`,
   `enroll_succeeds`, and for `isValidSignature`, in both forms, `query_message_succeeds`, `query_approved_succeeds`
   and `query_tx_succeeds` (`formal/owner-evm`, "A correctly signed call succeeds"). The gas that suffices is a fixed
   part between 35,000 and 205,000, plus what copying the signatures costs, plus the gas each called contract uses and
   1/63 of it.
-  The assumption: each called contract (a verifier, or the Safe for an on-chain approval) answers as expected and
-  uses exactly that gas (`Runs`). That is the form `WotsEvm.succeeds` and `LsfEvm.succeeds` give, but the two are
-  not joined to these yet. The call carries no ETH, and
+  The assumption: each called contract (a verifier, or the Safe for an on-chain approval), called with no ETH as a
+  STATICCALL calls, answers as expected and uses exactly that gas (`Runs`). Deriving that from `WotsEvm.succeeds`
+  and `LsfEvm.succeeds` is not done yet (#48). The call carries no ETH, and
   `setSlot`, `update` and `enroll` are not static calls.
 - **Tested:**
   - `AdminOwner.t.sol` (`test_example`);
@@ -326,16 +468,19 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 
 | Gap | Where |
 |---|---|
-| The verifiers' liveness theorems are not joined to the owner's: `Runs` is an assumption | claim 7 |
-| Safe messages in the joined proof: `Joint.tx_valid` says only that the hash is a Safe message's hash, because the owner does not bound a message signature's length and the key verifier's proof covers calls shorter than 2⁶⁴ bytes (#45 has the contract change that would close it) | claim 1, `formal/joint/README.md` |
+| The verifiers' liveness theorems are not joined to the owner's: `Runs` is an assumption | claim 7; [#48](https://github.com/winterlock-eth/winterlock/issues/48) |
+| A key that names a verifier other than the proved one: nothing is proved of what it signs, and a chain of keys through it stops there | claims 1 and 5 |
 | Amsterdam: the owner's proof covers Prague to BPO2, and Sepolia runs Amsterdam | waits for Blanc to cover Amsterdam |
 | The ERC-1167 proxy and its creation code: tested, not proved | `AdminOwner.t.sol` |
 | Calls over time: the owner's theorem is about one call | `formal/owner-evm/README.md`, "What is not proved" |
-| One admin operation per number across browsers that pair at nearly the same moment | claim 6; [#28](https://github.com/winterlock-eth/winterlock/issues/28) narrowed it |
+| One admin operation per number when the admin words are in two places (not supported: the extension asks, it can't check) | claim 6 |
 | The key log's mapping from code to model is by reading; one log per tree | `formal/keylog/README.md`, "What is not proved" |
 | Erasing the board: tested, not in the model | claim 6 |
+| A board keeps every seed until it is erased, readable without a PIN; an earlier admin key still counts on every chain that hasn't applied the move away from it | claim 6 |
+| The board's admin rules are proved from their Rust source as translated; the board's use of them, the translation and the compiler are not | claim 6; `formal/device/README.md`, "What is not proved" |
 | The phone's half as the new key, shown before the list holds the update | claim 6 |
 | What the screens show is tested, not proved | claim 3 |
+| A device key's signature budget is kept by tested code, not by proof: the extension counts its device key's enrolments and Safe messages with the budget machine (`Stateless.safe` is about the machine, not about the extension's use of it). The budget of 20,000 is leanSphincs-f's rated number, from outside the proof. Signatures a device key gave before this version are not in its count, and the admin key's signatures are not counted against a budget ([#42](https://github.com/winterlock-eth/winterlock/issues/42)) | `formal/device/README.md`, "A device key's rules" |
 | That Jaune's EVM matches the Ethereum clients: not proved; measured gas agrees with both proved figures | |
 | The security of WOTS, leanSphincs-f and keccak256: outside these proofs | |
 | The earlier verifiers: tested, no proofs | |
@@ -354,6 +499,12 @@ Already found:
   claim 6, "Not covered"), main a1b450a.
 - Fixed: [#27](https://github.com/winterlock-eth/winterlock/issues/27) (going back during pairing left an operation
   that was never answered, and joining stopped there), main ff46c91.
+- The owner doesn't check that the address an on-chain approval names is a Safe: it asks that address's
+  `signedMessages(hash)` and takes any answer of 32 bytes that are not zero. The SHA-256 and RIPEMD-160 precompiles
+  (addresses 2 and 3) give such an answer for practically every input, so the owner answers "valid", with no
+  signature, for Safe's message hash of any message with address 2 as the Safe. A Safe never asks about such a hash:
+  Safe's hash names the Safe's own address. It matters only to a contract that asks the owner about a hash that
+  someone else picks.
 - The one-time verifier's notes in `formal/wots/README.md`:
   - bits 24..31 of the parameter word are not read;
   - there is no bound on the path length (AdminOwner caps it at 40);
@@ -362,12 +513,14 @@ Already found:
 ## Checking it
 
 - **The proofs, the bytes and the deployed code:** `./check-proofs.py` builds each project under `formal/`, checks
-  that its main theorems use Lean's three standard axioms at most (no `sorry`), runs the owner's vector check, and
-  checks the bytes and the code on Sepolia (claim 8). It prints a pass or a fail for each check; CI runs it on every
+  that its main theorems use Lean's three standard axioms at most (no `sorry`), runs the owner's vector check, runs
+  both specifications on generated cases (the Rust core's for the key verifier, through both its contracts too;
+  the Python signer's and the earlier deployed verifier's for the one-time verifier), and checks the bytes and the
+  code on Sepolia (claim 8). It prints a pass or a fail for each check; CI runs it on every
   push to main. Each folder's README under `formal/` says how to build that project alone.
 - **The tests:**
   - `forge test` in `contracts/`;
-  - `cargo test` for `core/` and `hardware/board-signer/logic/`;
+  - `cargo test` for `core/`, `device/` and `hardware/board-signer/logic/`;
   - `npm test` in `app/` and `exposure/` (the relayer's in its own repository);
   - `python -m unittest` in `signer/` (`signer/README.md`).
 

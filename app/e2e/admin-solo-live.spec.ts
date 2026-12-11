@@ -69,17 +69,17 @@ test('a Safe of one’s own, live on Sepolia', async ({ baseURL }) => {
   const page = d.page
   try {
     await step('setup', async () => {
+      await useRelayer(page, baseURL!, relayer)
       const r = await newWords(page, baseURL!)
       s.words = r.words
       s.owner = r.owner
       save(s)
       await pairHere(page, 1)
-      await useRelayer(page, baseURL!, relayer)
       log(`owner ${s.owner}`)
     })
 
     await step('own', async () => {
-      await page.goto(`${baseURL}/#/`)
+      await page.goto(`${baseURL}/#/owner`)
       await tid(page, 'make-own').click()
       await expect(tid(page, 'to-create')).toBeVisible({ timeout: 60_000 })
       s.safe = getAddress((await tid(page, 'safe-address').getAttribute('data-value'))!)

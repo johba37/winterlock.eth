@@ -102,7 +102,8 @@ test('a site connects, sends a transaction and has messages signed, through the 
   try {
     const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'))
     const id = new URL(sw.url()).host
-    expect(id).toBe(idOf(manifest.key))
+    // the store's upload has no key: the store gives it an ID of its own
+    if (manifest.key) expect(id).toBe(idOf(manifest.key))
     // the helpers open `${base}/#/…`: the query keeps that on the app's page
     const base = `chrome-extension://${id}/index.html?`
     log(`extension ${id}, ${manifest.version_name}; the site at ${site}`)
@@ -112,9 +113,9 @@ test('a site connects, sends a transaction and has messages signed, through the 
     watch(tab, 'extension tab')
     await svc.install(tab)
     await useLocalRpc(tab, base, chain.url)
+    await useRelayer(tab, base, relayer.url)
     const { owner } = await newWords(tab, base)
     await pairHere(tab, 1)
-    await useRelayer(tab, base, relayer.url)
     const wallet = soloSafe(owner)
     log(`owner ${owner}, Winterlock Wallet ${wallet}`)
 

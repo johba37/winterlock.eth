@@ -29,10 +29,16 @@ import { CODE, RpcFail, dappInfo, printable, sessionNamespaces, sessionPropertie
 import { DAPP_CHAIN, OFFERED, type Site, type Via, answerSite, asks, dropAsks, enqueue, rpcError } from './dapp-ext'
 import { putSetting, setting } from './db'
 import type { Env } from './flows'
+import { walletConnectPrefix } from './profiles'
 import { NOT_A_LINK, PROJECT_ID, type WcSession, isWcLink, logWc, setWc, wcState } from './wc-state'
 
 export const RELAY = 'wss://relay.walletconnect.org'
 const LOCK = 'winterlock-walletconnect'
+/** One page runs WalletConnect for a profile at a time. */
+const lockName = () => {
+  const p = walletConnectPrefix(env?.profile)
+  return p ? `${LOCK}:${p}` : LOCK
+}
 const STARTED = 'wc:started'
 const USER_REJECTED = { code: 5000, message: 'User rejected.' }
 const USER_DISCONNECTED = { code: 6000, message: 'User disconnected.' }
@@ -75,9 +81,11 @@ function guardFetch() {
   g.__winterlockGuard = true
 }
 
-/** The core with telemetry, Verify and push registration switched off. */
-function quietCore(projectId: string) {
-  const core = new Core({ projectId, relayUrl: RELAY, telemetryEnabled: false })
+/** The core with telemetry, Verify and push registration switched off. A profile other than the
+ * first keeps its storage under its own prefix (profiles.ts): its own client key, so its own ID at
+ * the relay. */
+function quietCore(projectId: string, prefix?: string) {
+  const core = new Core({ projectId, relayUrl: RELAY, telemetryEnabled: false, ...(prefix ? { customStoragePrefix: prefix } : {}) })
   const c = core as any
   // WalletKit's init posts an INIT event whatever telemetryEnabled says
   c.eventClient.init = async () => {}
@@ -101,7 +109,7 @@ function lock(wait: boolean): Promise<boolean> {
   if (!locks) return Promise.resolve(true)
   return new Promise((ok) => {
     locks
-      .request(LOCK, wait ? {} : { ifAvailable: true }, (l) => {
+      .request(lockName(), wait ? {} : { ifAvailable: true }, (l) => {
         if (!l) {
           ok(false)
           return undefined
@@ -150,7 +158,7 @@ async function run(): Promise<IWalletKit | undefined> {
   }
   guardFetch()
   const k = await WalletKit.init({
-    core: quietCore(PROJECT_ID!),
+    core: quietCore(PROJECT_ID!, walletConnectPrefix(env?.profile)),
     metadata: METADATA,
     // every request at once: reads are answered while a transaction waits for the member
     signConfig: { disableRequestQueue: true },

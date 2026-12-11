@@ -2543,6 +2543,15 @@ These come from `contracts/test/integration/KernelWinterlock.t.sol`, which has 1
 - **Still open:** a copy of a tree's older signatures from Safe's service to the relayer's queue is not built. On mainnet every tree will be made under the rule. On Sepolia a tree from before keeps needing Safe's service, as it did.
 - **Not covered:** an execTransaction that reverted and never reached the relayer (it leaves no log); a copy that signs after the check passed; co-owners who sign in Safe's own app still need Safe's service; the relayer away (#11).
 
+**2026-12-10: profiles prepared, and where the transaction key lives** (`app/src/lib/profiles.ts`, `db.ts`, `walletconnect.ts`, `admin-flows.ts`; tests `app/test/profiles.test.ts`)
+
+- **Why:** someone may want owners and Safes that nothing links: separate owner contracts and Safes, talking to another relayer. Several owners in one extension come in a later update. The storage is laid out for them now, so that update moves nothing.
+- **Decided by the user (2026-12-10):** keys are kept by profile from now on. The extension's setups are named by where the two keys live: hot/hot (the admin key and the transaction key in the browser), hot/cold (the admin key on a board or phone) and, later, cold/cold (the transaction key on a board or phone too, with the extension as a companion that holds no key).
+- **A profile is a database of its own:** its owner, the browser's key and key log, its Safes, its settings (the relayer and RPC it talks to) and its connected sites. No record carries a profile field, and one profile can't read another's. A small registry names the profiles and the active one. The first profile is the database the app always used, so an update moves nothing. Switching profiles will reload the app, so nothing of the other stays in memory.
+- **WalletConnect per profile:** a profile other than the first keeps WalletConnect's storage under its own prefix, so it has its own client key and its own ID at the relay.
+- **The transaction key's place:** `txDevice` on the device record, next to `adminDevice`; a record from before means the browser. The extension signs only when it is the browser; a board or phone there is refused until cold/cold is built.
+- **Not covered:** every profile shares the browser's network address; separate addresses need separate network paths, which the extension doesn't set. There is no screen for profiles yet.
+
 **Cryptography**
 - Hash function on hardware signers: D9 keeps keccak. If a hardware signer can't hash keccak fast enough for key generation and target-sum retries, weigh SHA-256 (+50k gas per signature) against it.
 - **Hardware signing time, measured elsewhere (noted 2026-11-06).** JARDÍN's README reports keccak on a Ledger Nano S+ (ST33K1M5) at about 1.5 ms per hash: 31.5k hashes in 47.3 s. That is about eight times slower than the rate behind the "13 s" above, which came from Ledger's SPHINCS+ benchmark. At 1.5 ms per hash (my estimates, not measured on a device):

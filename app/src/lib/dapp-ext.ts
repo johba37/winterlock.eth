@@ -63,6 +63,19 @@ export async function sites(db: IDBDatabase): Promise<Site[]> {
   return (await setting<Site[] | null>(db, 'dappSites')) ?? []
 }
 
+/** Connects a site to another of the member's Safes: its pages are told, and see that Safe's
+ * address from now on (accountsChanged). */
+export async function moveSite(db: IDBDatabase, origin: string, chain: number, safe: Address): Promise<void> {
+  const list = await sites(db)
+  if (!list.some((s) => s.origin === origin)) throw new Error(`${origin} isn’t connected.`)
+  await putSetting(
+    db,
+    'dappSites',
+    list.map((s) => (s.origin === origin ? { ...s, chain, safe: getAddress(safe), at: Date.now() } : s)),
+  )
+  broadcast()
+}
+
 /** Forgets a site: it sees no account until it asks again. */
 export async function disconnect(db: IDBDatabase, origin: string): Promise<void> {
   await putSetting(

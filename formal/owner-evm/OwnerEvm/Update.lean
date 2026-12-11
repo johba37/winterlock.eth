@@ -3,14 +3,19 @@ import OwnerEvm.Call
 /-!
 # `update`
 
-A successful `update(verifier, key, reset, signature, newSignature)` is the model's admin operation `update`: the
-admin key's verifier accepted the operation's digest; the new key is the admin key itself, or its own verifier
-accepted the same digest; words 0 and 1 hold the new key and the counter one higher; a reset empties the slots.
+A successful `update(verifier, key, reset, signature, newSignature)` is the model's admin operation `update` its
+arguments name (`updateOp`): the admin key's verifier accepted the operation's digest; the new key is the admin key
+itself, or its own verifier accepted the same digest; words 0 and 1 hold the new key and the counter one higher; a
+reset empties the slots.
 -/
 
 namespace OwnerEvm
 
 open Jaune Blanc Blanc.Lift Blanc.Lift.AdminOwner
+
+/-- The operation `update(verifier, key, reset, signature, newSignature)` asks for. -/
+def updateOp (sevm : Sevm) : Owner.Op :=
+  .update ⟨cdw sevm 4 % 2 ^ 160, cdw sevm 36⟩ (decide (¬cdw sevm 68 = 0))
 
 /-- The update digest, as the code lays it out in memory. -/
 theorem digest_update_code (owner number ver key c : Nat) :
@@ -26,7 +31,7 @@ theorem update_tail {sevm : Sevm} {b post : Devm} {x0 x1 x2 num ak w96 ver : B25
     {S : List B256} {M : Mem} {G : Nat} (hS : ShanghaiOnwards sevm.benvStat.fork)
     (runC : SFunc.RunCut prog sevm []
       (St b (x0 :: x1 :: x2 :: num :: Nat.toB256 cnt :: ak :: w96 :: Nat.toB256 reset :: Nat.toB256 key :: ver ::
-        Nat.toB256 c4 :: S) M G) t_02cb_c1 (.done (.halted post))) :
+        Nat.toB256 c4 :: S) M G) t_0356_c1 (.done (.halted post))) :
     ∀ k, sto post sevm.currentTarget k =
       if ¬reset % 2 ^ 256 = 0 ∧ (k % 2 ^ 256 = 6 ∨ k % 2 ^ 256 = 4 ∨ k % 2 ^ 256 = 2) then 0
       else if k % 2 ^ 256 = 1 then key % 2 ^ 256
@@ -60,7 +65,8 @@ set_option maxHeartbeats 1000000 in
 theorem update_refines {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Owner.Env}
     (image : sevm.code = code) (fresh : Exec.FreshEntry sevm pre) (fork : CoveredFork sevm.benvStat.fork)
     (sound : Sound w e sevm pre) (run : Exec 0 sevm pre (.ok post)) (hsel : selector sevm = 0xa272d2cb) :
-    ∃ c, Owner.step w e (stateOf (sto pre sevm.currentTarget)) c = some (stateOf (sto post sevm.currentTarget)) := by
+    ∃ sig newSig, Owner.step w e (stateOf (sto pre sevm.currentTarget)) (.admin (updateOp sevm) sig newSig) =
+      some (stateOf (sto post sevm.currentTarget)) := by
   have hS : ShanghaiOnwards sevm.benvStat.fork := fork.shanghaiOnwards
   obtain ⟨f, hf, srun⟩ := lifted image run
   have hf0 : prog[0]? = some t_0000_c0 := rfl
@@ -197,6 +203,6 @@ theorem update_refines {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Ow
     (ver := cdw sevm 4 % 1461501637330902918203684832716283019655932542976) (key := cdw sevm 36)
     (W := cdw sevm 4 * 2 ^ 96 % 2 ^ 256 / 2 ^ 96 * 2 ^ 96 + sto pre sevm.currentTarget 0 % 16777216 + 1)
     (R := ¬cdw sevm 68 = 0) (by omega) (by norm_num; exact hc36) (by norm_num; omega) (by omega) hσ'
-  exact step_admin hver hnew hstate
+  exact ⟨_, _, step_admin hver hnew hstate⟩
 
 end OwnerEvm

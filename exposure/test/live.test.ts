@@ -145,13 +145,14 @@ describe.skipIf(!LIVE)('live, Sepolia: the standard owner', () => {
     expect(r.verdict.kind).toBe('protected')
   })
 
-  it("0x6FB6...36F1: 1 of 1, an AdminOwner made the extension's way, a transaction through the relayer (2026-12-09): protected", async () => {
+  // made on AdminOwner's first version, which the check no longer names: a Safe on the second version replaces it
+  it.skip("0x6FB6...36F1: 1 of 1, an AdminOwner made the extension's way, a transaction through the relayer (2026-12-09): protected", async () => {
     const r = await check('sep', '0x6FB63f45566e8154Ae94a0b442474f01109A36F1')
     log(summary(r))
     expect(r.owners.map((o) => [o.address, o.facts.kind, o.class])).toEqual([['0x4896d2dA92365388A0f9FA553c23dD50361d986a', 'admin', 'hash-based']])
     expect(r.owners[0].facts).toMatchObject({
       kind: 'admin',
-      code: '0xa07154557F38ccbd43aB113aEb7A84E355328B11',
+      code: '0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8',
       wotsVerifier: 'WotsVerifierD6',
       admin: { verifier: '0x065259C4799A415065184B1e4d622517859A2adf', verifierKind: { name: 'LeanSphincsFVerifier' } },
       slots: [{ slot: 1, verifier: '0x065259C4799A415065184B1e4d622517859A2adf', verifierKind: { name: 'LeanSphincsFVerifier' }, setting: 1 }],
@@ -159,7 +160,8 @@ describe.skipIf(!LIVE)('live, Sepolia: the standard owner', () => {
     expect(r.verdict.kind).toBe('protected')
   })
 
-  it("0xA79F...43b0: 2 of 3, the same AdminOwner and two ECDSA keys (2026-12-09): the keys reach the threshold alone", async () => {
+  // made on AdminOwner's first version, which the check no longer names: a Safe on the second version replaces it
+  it.skip("0xA79F...43b0: 2 of 3, the same AdminOwner and two ECDSA keys (2026-12-09): the keys reach the threshold alone", async () => {
     const r = await check('sep', '0xA79F7C582ec86F5B2D02BeE44E9Cd8c764d743b0')
     log(summary(r))
     expect(r.owners.find((o) => o.address === '0x4896d2dA92365388A0f9FA553c23dD50361d986a')).toMatchObject({ class: 'hash-based', facts: { kind: 'admin' } })

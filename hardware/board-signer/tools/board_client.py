@@ -26,6 +26,8 @@ MAX_PAYLOAD = 16 * 1024
 STATUS, SETUP, RECOVER, CANCEL, ADMIN_INFO, ADMIN_SIGN = 0x01, 0x02, 0x03, 0x08, 0x09, 0x0A
 # since level 4: an update of another owner's admin key to the board's own, signed as the new key
 ADMIN_NEW_KEY = 0x0B
+# since level 6: the move to new words the board makes (an update to them, then its finish or abandonment)
+ADMIN_NEW_WORDS, ADMIN_FINISH, ADMIN_ABANDON = 0x0C, 0x0D, 0x0E
 TEST_BUTTONS, TEST_SCREEN, TEST_MEMORY, TEST_STALL = 0x70, 0x71, 0x72, 0x73
 # answers and events
 A_STATUS, A_IDENTITY, A_DONE, A_ADMIN_INFO, A_ADMIN_SIGNED, A_ERROR = 0x81, 0x82, 0x88, 0x89, 0x8A, 0x8F
@@ -280,11 +282,22 @@ class Board:
         adopted_owner, adopted_number = bytes(20), 0
         if proto >= 4:
             adopted_owner, (adopted_number,) = p[at:at + 20], struct.unpack(">I", p[at + 20:at + 24])
-            assert at + 24 == len(p), "STATUS has other fields"
+            at += 24
+        # level 6: a move to new words the board signed and hasn't finished or abandoned: its number, the new
+        # words' key and the update's reset, zeros if none
+        moving_number, moving_key, moving_reset = 0, bytes(32), False
+        if proto >= 6:
+            (moving_number,), moving_key, r = struct.unpack(">I", p[at:at + 4]), p[at + 4:at + 36], p[at + 36]
+            assert r <= 1, "the reset is a boolean"
+            moving_reset = r == 1
+            at += 37
+        assert at == len(p), "STATUS has other fields"
         return {"protocol": proto, "version": version, "state": STATES.get(state, state), "busy": bool(busy),
                 "test_hooks": bool(flags & 1), "recovered": bool(flags & 2), "admin": bool(flags & 4), "key": key,
                 "owner": owner, "storage_used": used, "storage_size": size, "stateless_signatures": stateless,
-                "adopted": bool(flags & 8), "adopted_owner": adopted_owner, "adopted_number": adopted_number}
+                "adopted": bool(flags & 8), "adopted_owner": adopted_owner, "adopted_number": adopted_number,
+                "moving": bool(flags & 16), "moving_number": moving_number, "moving_key": moving_key,
+                "moving_reset": moving_reset}
 
     def status(self) -> dict:
         return self.parse_status(self.short(STATUS).payload)
@@ -318,6 +331,25 @@ class Board:
         """An admin request's CBOR whose ask is an update as the new key (core admin::Ask::AsNewKey). Returns the
         request id: the member confirms on the board, and the answer is ADMIN_SIGNED (parse_admin_signed)"""
         return self.send(ADMIN_NEW_KEY, struct.pack(">H", len(request_cbor)) + request_cbor)
+
+    def admin_new_words(self, request_cbor: bytes, app_random: bytes) -> int:
+        """An admin request's CBOR whose ask is an update to new words (core admin::Ask::UpdateToNewWords), and 32
+        bytes of the app's randomness. Returns the request id: the member checks the operation, writes down and
+        checks the new words, and confirms; the answer is ADMIN_SIGNED with both signatures. While that move is
+        pending, the same request signs it again with no new words."""
+        assert len(app_random) == 32
+        return self.send(ADMIN_NEW_WORDS, struct.pack(">H", len(request_cbor)) + request_cbor + app_random)
+
+    def admin_finish(self, number: int, key: bytes) -> int:
+        """Finishes the pending move under `number` to the new words' key `key`, once the chain holds it. Returns
+        the request id: the member confirms on the board, and the answer is STATUS"""
+        assert len(key) == 32
+        return self.send(ADMIN_FINISH, struct.pack(">I", number) + key)
+
+    def admin_abandon(self, number: int) -> int:
+        """Abandons the pending move under `number`, once the chain used that number for another operation. Returns
+        the request id: the member confirms on the board, and the answer is STATUS"""
+        return self.send(ADMIN_ABANDON, struct.pack(">I", number))
 
     @staticmethod
     def parse_admin_signed(f: Frame) -> bytes:

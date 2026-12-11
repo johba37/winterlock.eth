@@ -58,12 +58,17 @@ describe('the admin device’s answers for fixed 12 words (admin.json)', () => {
       expect(read[i].read.signature.valid).toBe(true)
       expect(read[i].call.owner.toLowerCase()).toBe(`0x${admin.owner}`)
       const op = read[i].read.op
-      const asked = { kind: op.kind, slot: op.slot, key: { verifier: op.verifier, key: op.key } } as any
+      const asked = { kind: op.kind, slot: op.slot, was: op.was ?? null, key: { verifier: op.verifier, key: op.key } } as any
       expect(answers(read[i].read, `0x${admin.owner}`, r.number, asked)).toBeNull()
     }
     // requests 0 and 1 share number 1: each answer is for its own operation only
     const op0 = read[0].read.op
     expect(read[1].read.number).toBe('1')
-    expect(answers(read[1].read, `0x${admin.owner}`, 1, { kind: op0.kind, slot: op0.slot, key: { verifier: op0.verifier, key: op0.key } } as any)).toBe('This answer is for another operation.')
+    expect(answers(read[1].read, `0x${admin.owner}`, 1, { kind: op0.kind, slot: op0.slot, was: op0.was ?? null, key: { verifier: op0.verifier, key: op0.key } } as any)).toBe('This answer is for another operation.')
+    // a replacement names the key it expects in the slot: asked as expecting it empty, it's another operation
+    const repl = read.findIndex((x) => x.read.op.was && !/^(0x)?0*$/.test(x.read.op.was.key))
+    expect(repl).toBeGreaterThan(-1)
+    const o = read[repl].read.op
+    expect(answers(read[repl].read, `0x${admin.owner}`, admin.requests[repl].number, { kind: o.kind, slot: o.slot, was: null, key: { verifier: o.verifier, key: o.key } } as any)).toBe('This answer is for another operation.')
   })
 })

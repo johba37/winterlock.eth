@@ -229,12 +229,12 @@ fn main() {
     let owner = b.store.identity().unwrap().owner;
     let own = b.store.identity().unwrap().key;
     let device = [0x9E, 0x41, 0x07, 0xC2, 0x5B, 0xD8, 0x13, 0x6A, 0xF0, 0x2D, 0x84, 0x39, 0xE7, 0x5C, 0x0B, 0xA6, 0x71, 0xCE, 0x28, 0x95, 0x4F, 0xB3, 0x60, 0x1D, 0x8A, 0xE5, 0x36, 0x7F, 0xC9, 0x02, 0x5D, 0xB8];
-    ask(&mut b, 2, &Request { owner, number: 1, ask: Ask::Op(Op::Set { slot: 1, key: KeyRef::f(device) }) });
+    ask(&mut b, 2, &Request { owner, number: 1, ask: Ask::Op(Op::Set { slot: 1, was: KeyRef::NONE, key: KeyRef::f(device) }) });
     pages(&mut s, &mut b, "admin-set");
     s.progress("admin-signing", &b, "Signing");
     s.take("admin-signed", &b);
     b.button(Right);
-    ask(&mut b, 3, &Request { owner, number: 1, ask: Ask::Op(Op::Set { slot: 1, key: KeyRef::f([0x22; 32]) }) });
+    ask(&mut b, 3, &Request { owner, number: 1, ask: Ask::Op(Op::Set { slot: 1, was: KeyRef::NONE, key: KeyRef::f([0x22; 32]) }) });
     s.take("admin-number-used", &b);
     b.button(Right);
     let only = |s: &mut Shots, b: &mut B, id: u16, r: Request, name: &str| {
@@ -247,16 +247,16 @@ fn main() {
         b.button(Left);
         b.button(Right);
     };
-    only(&mut s, &mut b, 4, Request { owner, number: 2, ask: Ask::Op(Op::Set { slot: 2, key: KeyRef::NONE }) }, "admin-empty-slot");
+    only(&mut s, &mut b, 4, Request { owner, number: 2, ask: Ask::Op(Op::Set { slot: 2, was: KeyRef::NONE, key: KeyRef::NONE }) }, "admin-empty-slot");
     only(&mut s, &mut b, 5, Request { owner, number: 2, ask: Ask::Op(Op::Update { key: KeyRef::f([0x5D; 32]), reset: false }) }, "admin-new-key");
     only(&mut s, &mut b, 6, Request { owner, number: 2, ask: Ask::Op(Op::Update { key: KeyRef::f(own), reset: true }) }, "admin-reset-slots");
-    ask(&mut b, 7, &Request { owner, number: 2, ask: Ask::Op(Op::Set { slot: 3, key: KeyRef { verifier: [0x7A; 20], key: [0x11; 32] } }) });
+    ask(&mut b, 7, &Request { owner, number: 2, ask: Ask::Op(Op::Set { slot: 3, was: KeyRef::NONE, key: KeyRef { verifier: [0x7A; 20], key: [0x11; 32] } }) });
     press(&mut b, &[Right, Right]);
     s.take("admin-other-verifier", &b);
     press(&mut b, &[Right, Both]);
     b.button(Right);
     s.take("home-after", &b);
-    ask(&mut b, 8, &Request { owner, number: 3, ask: Ask::Op(Op::Set { slot: 2, key: KeyRef::f([0x33; 32]) }) });
+    ask(&mut b, 8, &Request { owner, number: 3, ask: Ask::Op(Op::Set { slot: 2, was: KeyRef::NONE, key: KeyRef::f([0x33; 32]) }) });
     b.button(Left);
     s.take("rejected", &b);
     b.button(Right);
@@ -369,7 +369,7 @@ fn main() {
     b.button(Right);
     s.take("new-key-home", &b);
     let own_owner = b.store.identity().unwrap().owner;
-    ask(&mut b, 31, &Request { owner: own_owner, number: 1, ask: Ask::Op(Op::Set { slot: 1, key: KeyRef::f([0x44; 32]) }) });
+    ask(&mut b, 31, &Request { owner: own_owner, number: 1, ask: Ask::Op(Op::Set { slot: 1, was: KeyRef::NONE, key: KeyRef::f([0x44; 32]) }) });
     s.take("new-key-setup-owner-refused", &b);
     b.button(Right);
     let mut b = set_up_board(9);
@@ -379,7 +379,7 @@ fn main() {
     press(&mut b, &[Left, Left, Left]);
     b.button(Right);
     let own_owner = b.store.identity().unwrap().owner;
-    ask(&mut b, 33, &Request { owner: own_owner, number: 1, ask: Ask::Op(Op::Set { slot: 1, key: KeyRef::f([0x44; 32]) }) });
+    ask(&mut b, 33, &Request { owner: own_owner, number: 1, ask: Ask::Op(Op::Set { slot: 1, was: KeyRef::NONE, key: KeyRef::f([0x44; 32]) }) });
     press(&mut b, &[Right, Right, Both, Right]);
     ask_as(&mut b, ty::ADMIN_NEW_KEY, 34, &Request { owner: other, number: 4, ask: Ask::AsNewKey { reset: false } });
     s.take("new-key-signed-for-own", &b);

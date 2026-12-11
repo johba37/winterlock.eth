@@ -7,3 +7,5 @@ import Joint
 #print axioms Joint.sound
 #print axioms Joint.refines
 #print axioms Joint.tx_valid
+#print axioms Joint.admin_valid
+#print axioms Joint.keys_valid

@@ -3,14 +3,25 @@ import OwnerEvm.Call
 /-!
 # `enroll`
 
-A successful `enroll(safe, slot, root, height, start, signature)` is the model's call `enrol`: the slot holds a key,
-that key's verifier accepted the tree's digest, a tree of the same setting gives way only to a later first nonce,
-and the tree's word holds root, setting, first nonce and height.
+A successful `enroll(safe, slot, root, height, start, signature)` is the model's call `enrol` its arguments name
+(`enrolOf`): the slot holds a key, that key's verifier accepted the tree's digest, a tree of the same setting gives
+way only to a later first nonce, and the tree's word holds root, setting, first nonce and height.
 -/
 
 namespace OwnerEvm
 
 open Jaune Blanc Blanc.Lift Blanc.Lift.AdminOwner
+
+/-- The call `enroll(safe, slot, root, height, start, signature)` asks for, with the key's signature `sig`: a tree
+for the Safe and slot `slot - 1` of the model. -/
+def enrolOf (sevm : Sevm) (sig : Owner.Sig) : Owner.Call :=
+  .enrol (cdw sevm 4 % 2 ^ 160) ⟨(cdw sevm 36 - 1) % 3, Nat.mod_lt _ (by decide)⟩ (cdw sevm 68) (cdw sevm 100)
+    (cdw sevm 132) sig
+
+theorem enrolOf_eq {sevm : Sevm} {sig : Owner.Sig} (hs : 1 ≤ cdw sevm 36 ∧ cdw sevm 36 ≤ 3) :
+    enrolOf sevm sig = .enrol (cdw sevm 4 % 2 ^ 160) ⟨cdw sevm 36 - 1, by omega⟩ (cdw sevm 68) (cdw sevm 100)
+      (cdw sevm 132) sig := by
+  simp only [enrolOf, Nat.mod_eq_of_lt (show cdw sevm 36 - 1 < 3 by omega)]
 
 /-- The tree digest, as the code lays it out in memory. -/
 theorem digest_tree_code (chain owner safe s setting root height start : Nat) (hs : 1 ≤ s ∧ s ≤ 3) :
@@ -25,7 +36,8 @@ set_option maxHeartbeats 1000000 in
 theorem enroll_refines {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Owner.Env}
     (image : sevm.code = code) (fresh : Exec.FreshEntry sevm pre) (fork : CoveredFork sevm.benvStat.fork)
     (sound : Sound w e sevm pre) (run : Exec 0 sevm pre (.ok post)) (hsel : selector sevm = 0x811adf4f) :
-    ∃ c, Owner.step w e (stateOf (sto pre sevm.currentTarget)) c = some (stateOf (sto post sevm.currentTarget)) := by
+    ∃ sig, Owner.step w e (stateOf (sto pre sevm.currentTarget)) (enrolOf sevm sig) =
+      some (stateOf (sto post sevm.currentTarget)) := by
   have hS : ShanghaiOnwards sevm.benvStat.fork := fork.shanghaiOnwards
   obtain ⟨f, hf, srun⟩ := lifted image run
   have hf0 : prog[0]? = some t_0000_c0 := rfl
@@ -84,7 +96,7 @@ theorem enroll_refines {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Ow
             (cdw sevm 4 % 1461501637330902918203684832716283019655932542976 * 256 + cdw sevm 36 +
               57896044618658097711785492504343953926634992332820282019728792003956564819968) /
             256 % 4294967296 < cdw sevm 132) ∧
-      ∃ G', SFunc.RunCut prog sevm [] (St _ _ _ G') t_046e_c3 (Seg.done (Outcome.halted post)) := by
+      ∃ G', SFunc.RunCut prog sevm [] (St _ _ _ G') t_04f9_c3 (Seg.done (Outcome.halted post)) := by
     obrto runC with hset
     · ow at runC
       rcases ric_branchTo (by decide) rfl runC with ⟨hgt, _, runC⟩ | ⟨hgt, _, runC⟩
@@ -154,10 +166,11 @@ theorem enroll_refines {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Ow
     rw [hend]
     simp only [sto_St, sto_addLog, sto_afterSstore, sto_of_stor hpost.stor, sto_afterSload]
   clear hend hpost
-  exact step_enrol (σ := sto pre sevm.currentTarget) (σ' := sto post sevm.currentTarget)
+  have h := step_enrol (σ := sto pre sevm.currentTarget) (σ' := sto post sevm.currentTarget)
     (safe := cdw sevm 4 % 1461501637330902918203684832716283019655932542976) (s := cdw sevm 36)
     (root := cdw sevm 68) (height := cdw sevm 100) (start := cdw sevm 132) hs (by omega) (by omega)
     (by norm_num; exact hc68) (by omega) (by omega) (by norm_num; exact hsetting) (by omega)
     (by norm_num; exact hold) (by norm_num; exact hver) (by omega) hσ'
+  exact ⟨_, by rw [enrolOf_eq hs]; exact h⟩
 
 end OwnerEvm

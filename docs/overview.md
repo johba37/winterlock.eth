@@ -40,14 +40,14 @@ Safe v1.4.1, Foundry under Prague pricing, each call its own transaction (`contr
 
 | | Gas | Calldata |
 |---|---|---|
-| ETH transfer from a 1-of-1 Safe, tree height 4 | 149,436 | 2,180 B |
+| ETH transfer from a 1-of-1 Safe, tree height 4 | 149,394 | 2,180 B |
 | One owner's transaction signature, at the extension's height 10 | about 71,000; an ECDSA owner's: about 6,000 | 1,832 B; ECDSA: 65 B |
 | Each tree level more | about 340 | 24 B |
 | A person's owner (the proxy), once per chain | 108,747 | 160 B |
-| A device key into a slot (`setSlot`) | 254,426; a slot set again: 217,402 | 4,836 B |
-| A device's first tree for a Safe (`enroll`) | 230,454; a later tree: 213,306 | 4,900 B |
-| Another admin key (`update`, two signatures) | 397,040 | 9,572 B |
-| AdminOwner's code, once per chain for everyone | 651,433 | 2,827 B |
+| A device key into a slot (`setSlot`) | 254,862; a slot set again: 218,558 | 4,900 B |
+| A device's first tree for a Safe (`enroll`) | 230,430; a later tree: 213,402 | 4,900 B |
+| Another admin key (`update`, two signatures) | 396,860 | 9,572 B |
+| AdminOwner's code, once per chain for everyone | 675,219 | 2,937 B |
 
 - **A signature's cost in a transaction** comes from the refund's gas table (`app/src/lib/refund-gas.ts`), measured in `contracts/test/integration/SafeRefundGas.t.sol`.
 - **Messages** (`contracts/test/integration/SafeAdminOwnerMessages.t.sol`): a device key's signature makes a 4,885-byte entry in Safe's Transaction Service, under its 5,000-byte cap. A dapp's check of it, an `eth_call`, costs 154k gas on Safe v1.5.0 and 174k on v1.4.1. Sign-in with Ethereum and Permit2 accept it; tokens whose permit accepts only ECDSA can't. Details in [notes/safe-messages.md](notes/safe-messages.md).
@@ -77,7 +77,7 @@ Safe v1.4.1, Foundry under Prague pricing, each call its own transaction (`contr
 
 - **Hash functions only** (keccak). No ECDSA key controls an owner.
 - **One-time keys can't be silently reused.** Keys are tied to Safe nonces, and the extension records each key in its key log before the signature leaves it. The board records each admin operation's number the same way.
-- **A device key has a budget:** about 31,500 signatures, estimated (20,000 as rated upstream). The extension doesn't count them yet ([#42](https://github.com/winterlock-eth/winterlock/issues/42)).
+- **A device key has a budget:** the extension stops a device key at 20,000 enrolments and Safe messages, the number leanSphincs-f is rated for (about 31,500, estimated).
 - **Whoever controls a browser controls its device key,** and with the admin key in that browser, the owner. A lost browser's key is taken out with the admin key.
 - **Strength:** NIST category 1 overall, set by leanSphincs-f's 16-byte hashes. The one-time keys use 24-byte hashes.
 - **Not audited.** Testnet only.
@@ -87,7 +87,7 @@ Safe v1.4.1, Foundry under Prague pricing, each call its own transaction (`contr
 
 - **Moving the admin key** from the browser to the phone or the board ([#14](https://github.com/winterlock-eth/winterlock/issues/14)).
 - **Messages for team Safes** from the extension: it signs messages for 1-of-1 Safes only.
-- **A new tree before the old one runs out** ([#16](https://github.com/winterlock-eth/winterlock/issues/16)), and **counting a device key's signatures** ([#42](https://github.com/winterlock-eth/winterlock/issues/42)).
+- **A new tree before the old one runs out** ([#16](https://github.com/winterlock-eth/winterlock/issues/16)), and, for a device key's budget, **showing the count, a warning before the stop, and a new device key in good time** ([#42](https://github.com/winterlock-eth/winterlock/issues/42)).
 - **Sending without the relayer** ([#11](https://github.com/winterlock-eth/winterlock/issues/11)), and **a post-quantum account for the relayer,** whose own key is ECDSA and would stop working after a freeze ([#38](https://github.com/winterlock-eth/winterlock/issues/38)).
 - **AdminOwner's proof on Amsterdam,** an audit, and mainnet.
 

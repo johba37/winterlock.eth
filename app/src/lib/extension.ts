@@ -1,6 +1,6 @@
 // The app as a browser extension (extension/): every page of the extension is a chrome-extension://
-// page of one origin, the side panel one of them. Only the extension's pages see `chrome`; in the
-// web app these all answer "no".
+// page (moz-extension:// in Firefox) of one origin, the side panel (Firefox's sidebar) one of them.
+// Only the extension's pages see the extension's APIs; in the web app these all answer "no".
 //
 // Chrome shows no port chooser for a side panel: requestPort there fails at once with NotFoundError
 // ("No port selected by the user"), even on the member's own click (Chrome for Testing 159,
@@ -17,9 +17,18 @@ export const PORT_CHOSEN = 'winterlock:port-chosen'
 
 export type PortChosen = { type: typeof PORT_CHOSEN; info: SerialPortInfo }
 
-/** The extension's `chrome`, in its pages only (its APIs' types aren't a dependency). */
+/** The protocols of an extension's pages: Chromium's and Firefox's. */
+const EXTENSION_PROTOCOLS = ['chrome-extension:', 'moz-extension:']
+
+/** Whether this page is one of the extension's. */
+export const inExtension = () => typeof location !== 'undefined' && EXTENSION_PROTOCOLS.includes(location.protocol)
+
+/** The extension's APIs, in its pages only (their types aren't a dependency): Firefox's `browser`,
+ * whose calls answer with promises, or Chromium's `chrome`, whose calls do too in Manifest V3. */
 export function ext(): any {
-  return typeof location !== 'undefined' && location.protocol === 'chrome-extension:' ? (globalThis as any).chrome : undefined
+  if (!inExtension()) return undefined
+  const g = globalThis as any
+  return g.browser?.runtime ? g.browser : g.chrome
 }
 
 /** In the extension, outside a tab: the side panel (or a popup), where no chooser shows. */

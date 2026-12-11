@@ -43,12 +43,14 @@ def cbor_head(major: int, n: int) -> bytes:
     raise ValueError(n)
 
 
-def admin_request_cbor(owner: bytes, number: int, slot: int, verifier: bytes, key: bytes) -> bytes:
+def admin_request_cbor(owner: bytes, number: int, slot: int, verifier: bytes, key: bytes,
+                       was_verifier: bytes = bytes(20), was_key: bytes = bytes(32)) -> bytes:
     """core admin::Request for a slot's key, in admin.rs's CBOR: {1: 1, 2: owner, 3: number, 4: {1: 0, 2: slot, 3:
-    verifier, 4: key}}"""
+    verifier, 4: key, 6: was verifier, 7: was key}}. `was` is the key the slot must hold now (AdminOwner's second
+    version): zeros for an empty slot."""
     u = lambda k, v: cbor_head(0, k) + cbor_head(0, v)  # noqa: E731
     bs = lambda k, v: cbor_head(0, k) + cbor_head(2, len(v)) + v  # noqa: E731
-    op = cbor_head(5, 4) + u(1, 0) + u(2, slot) + bs(3, verifier) + bs(4, key)
+    op = cbor_head(5, 6) + u(1, 0) + u(2, slot) + bs(3, verifier) + bs(4, key) + bs(6, was_verifier) + bs(7, was_key)
     return cbor_head(5, 4) + u(1, 1) + bs(2, owner) + u(3, number) + cbor_head(0, 4) + op
 
 
@@ -56,6 +58,13 @@ def admin_new_key_cbor(owner: bytes, number: int, reset: bool) -> bytes:
     """core admin::Request for an update as the new key: {1: 1, 2: owner, 3: number, 4: {1: 3, 5: reset}}"""
     u = lambda k, v: cbor_head(0, k) + cbor_head(0, v)  # noqa: E731
     op = cbor_head(5, 2) + u(1, 3) + cbor_head(0, 5) + (b"\xf5" if reset else b"\xf4")
+    return cbor_head(5, 4) + u(1, 1) + cbor_head(0, 2) + cbor_head(2, len(owner)) + owner + u(3, number) + cbor_head(0, 4) + op
+
+
+def admin_new_words_cbor(owner: bytes, number: int, reset: bool) -> bytes:
+    """core admin::Request for an update to new words: {1: 1, 2: owner, 3: number, 4: {1: 2, 5: reset}}"""
+    u = lambda k, v: cbor_head(0, k) + cbor_head(0, v)  # noqa: E731
+    op = cbor_head(5, 2) + u(1, 2) + cbor_head(0, 5) + (b"\xf5" if reset else b"\xf4")
     return cbor_head(5, 4) + u(1, 1) + cbor_head(0, 2) + cbor_head(2, len(owner)) + owner + u(3, number) + cbor_head(0, 4) + op
 
 
@@ -114,10 +123,12 @@ def main():
     b.send(bc.ADMIN_INFO)  # admin_info() also waits for the answer
     requests.append(dict(name="adminInfo", args={}))
     owner_a, verifier, dkey = det("admin owner", 20), det("verifier", 20), det("device key", 32)
-    cbor = admin_request_cbor(owner_a, 300, 1, verifier, dkey)
+    was_verifier, was_key = det("was verifier", 20), det("was key", 32)
+    cbor = admin_request_cbor(owner_a, 300, 1, verifier, dkey, was_verifier, was_key)
     b.admin_sign(cbor)
     requests.append(dict(name="adminSign", args={"owner": h(owner_a), "number": 300, "slot": 1, "verifier": h(verifier),
-                                                 "key": h(dkey), "cbor": h(cbor)}))
+                                                 "key": h(dkey), "wasVerifier": h(was_verifier), "wasKey": h(was_key),
+                                                 "cbor": h(cbor)}))
     cbor = admin_new_key_cbor(owner_a, 301, True)
     b.admin_new_key(cbor)
     requests.append(dict(name="adminNewKey", args={"owner": h(owner_a), "number": 301, "reset": True, "cbor": h(cbor)}))
@@ -128,6 +139,23 @@ def main():
         r.update({"type": f.ty, "id": f.id, "payload": h(f.payload), "frame": h(raw)})
     v["requests"] = requests
 
+    # --- level 6: the move to new words (kept apart, so a client without it still reads the rest) ---
+    mb = bc.Board(fake_link())
+    moves = []
+    cbor = admin_new_words_cbor(owner_a, 302, False)
+    mb.admin_new_words(cbor, det("move random", 32))
+    moves.append(dict(name="adminNewWords", args={"owner": h(owner_a), "number": 302, "reset": False, "cbor": h(cbor),
+                                                  "appRandom": h(det("move random", 32))}))
+    mb.admin_finish(302, det("new words key", 32))
+    moves.append(dict(name="adminFinish", args={"number": 302, "key": h(det("new words key", 32))}))
+    mb.admin_abandon(16777215)
+    moves.append(dict(name="adminAbandon", args={"number": 16777215}))
+    for r, raw in zip(moves, mb.link.sent):
+        d = bc.Deframer()
+        d.push(raw)
+        f = d.next()
+        r.update({"type": f.ty, "id": f.id, "payload": h(f.payload), "frame": h(raw)})
+
     # --- answers, as the client parses them ---
     key, owner = det("admin key", 32), det("owner", 20)
     version = b"0.2.0 WINTERLOCK-TEST-HOOKS"
@@ -135,6 +163,14 @@ def main():
     status = (bytes([4, len(version)]) + version + bytes([2, 1, 13]) + key + owner
               + struct.pack(">HIII", 0, 123456, 3080192, 5) + det("adopted owner", 20) + struct.pack(">I", 77))
     st = bc.Board.parse_status(status)
+    # level 6, pending a move (flag 16) under 302 with reset
+    status6 = (bytes([6, len(version)]) + version + bytes([2, 0, 29]) + key + owner
+               + struct.pack(">HIII", 0, 123456, 3080192, 5) + det("adopted owner", 20) + struct.pack(">I", 77)
+               + struct.pack(">I", 302) + det("new words key", 32) + b"\x01")
+    st6 = bc.Board.parse_status(status6)
+    nothing6 = (bytes([6, len(version)]) + version + bytes([2, 0, 4]) + key + owner
+                + struct.pack(">HIII", 0, 123456, 3080192, 0) + bytes(24) + bytes(37))
+    st6n = bc.Board.parse_status(nothing6)
     identity = key + owner + bytes([1])
     idn = bc.Board.parse_identity(bc.Frame(1, bc.A_IDENTITY, 1, identity))
     err = bytes([5]) + bytes([len(b"enter the PIN on the board first")]) + b"enter the PIN on the board first"
@@ -147,6 +183,11 @@ def main():
         "error": {"payload": h(err), "code": 5, "codeName": bc.CODES[5], "text": "enter the PIN on the board first"},
         "adminInfo": {"payload": h(struct.pack(">H", len(info)) + info), "cbor": h(info)},
         "adminSigned": {"payload": h(struct.pack(">H", len(signed_cbor)) + signed_cbor), "cbor": h(signed_cbor)},
+    }
+    v["move"] = {
+        "requests": moves,
+        "status": {"payload": h(status6), "parsed": hexify(st6)},
+        "statusNone": {"payload": h(nothing6), "parsed": hexify(st6n)},
     }
 
     # --- a noisy stream ---

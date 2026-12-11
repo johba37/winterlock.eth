@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Board firmware 0.3.0: put the signer on your board · Winterlock</title>
+  <title>Board firmware 0.4.0: put the signer on your board · Winterlock</title>
   <meta name="description" content="Write the firmware of Winterlock's board, an ESP32 that holds your keys and shows what it signs, from your browser over USB. Reproducible images, their SHA-256s, and what an update keeps.">
-  <meta property="og:title" content="Winterlock board firmware 0.3.0">
+  <meta property="og:title" content="Winterlock board firmware 0.4.0">
   <meta property="og:description" content="Write the board's firmware from your browser over USB. The images are reproducible: the same commit and tools give the same bytes.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../design/tokens.css">
@@ -257,7 +257,7 @@
   <main>
     <section class="stratum stratum--snow stratum--flush stratum--grain" aria-labelledby="page-title">
       <div class="wrap stack">
-        <p class="t-label">Board firmware 0.3.0</p>
+        <p class="t-label">Board firmware 0.4.0</p>
         <h1 id="page-title">Put the signer on your board</h1>
         <p class="t-lead">Winterlock's board is an ESP32 with a small screen and two buttons. It holds your keys and shows what it signs before you confirm. This page writes its firmware from your browser, over USB.</p>
       </div>
@@ -276,7 +276,7 @@
         </fieldset>
         <p class="prose">If the board is connected in the Winterlock extension, close the extension's side panel first: it keeps the board's port while it's open.</p>
         <div class="cluster">
-          <button class="btn btn--primary" id="go" type="button" disabled>Connect and write 0.3.0</button>
+          <button class="btn btn--primary" id="go" type="button" disabled>Connect and write 0.4.0</button>
         </div>
         <p class="state" id="state" aria-live="polite"></p>
         <progress class="flash-progress" id="bar" max="100" value="0" hidden></progress>
@@ -292,13 +292,13 @@
       <div class="wrap columns">
         <div class="stack">
           <h2 id="h-keeps">What an update keeps</h2>
-          <p class="prose">The firmware fills the first 311 KB of the board's flash. What the board stores begins after the first megabyte, and writing the firmware doesn't touch it. Whether the board still signs after the update depends on the version it had:</p>
+          <p class="prose">The firmware fills the first 316 KB of the board's flash. What the board stores begins after the first megabyte, and writing the firmware doesn't touch it. Whether the board still signs after the update depends on the version it had:</p>
           <ul class="ruled-list">
-            <li><b>From 0.2.0, set up as an admin device:</b> it works as before, with the same 12 words, PIN and owner, and its record of signed operations.</li>
+            <li><b>Set up with 0.3.0 or 0.2.0, as an admin device:</b> it keeps its 12 words, PIN and record, but 0.4.0 serves owners of AdminOwner's second version only, so it no longer signs for the owner it was set up for. Erase it on the board, which also clears its record of signed operations, then set it up again in extension 0.3.0 with new words: that makes a new owner. The earlier owner's Safes keep it as their owner.</li>
             <li><b>Set up as a member's signer</b> (24 words, 0.2.0 or older): after the update the board shows "Earlier setup" and signs nothing, since the owner it signed for is retired. Erase it on the board, then set it up in the extension as an admin device, with 12 words.</li>
             <li><b>A blank board:</b> set it up in the extension.</li>
-            <li><b>New in 0.3.0:</b> the board can become an owner's admin key in place of another: it signs the update to its own key as the new key, then serves that owner only. This is how the extension moves an admin key from the browser to the board. And an erase that a power cut interrupts is finished at the next start, so nothing of the old record stays in the flash.</li>
-            <li><b>Use extension 0.2.0 or later:</b> extension 0.1.0 can't read a board on 0.3.0.</li>
+            <li><b>New in 0.4.0:</b> for AdminOwner's second version, a slot's operation names the key it expects in the slot, and the board shows it before the new key: "Slot 2: empty now", or "Slot 2: REPLACES" or "Slot 2: REMOVES" with that key's check code. If the slot holds anything else, nothing changes and the operation's number is used up. Before the board signs a move of the admin key to another device, it asks whether that device's 12 words are written down.</li>
+            <li><b>Use extension 0.3.0 or later,</b> and the Android admin app 0.3.0 if a phone signs too: extension 0.2.x can't use a board on 0.4.0.</li>
           </ul>
         </div>
         <div class="stack">
@@ -327,7 +327,7 @@
 espup install --targets esp32 --toolchain-version 1.97.0.0 --crosstool-toolchain-version 16.1.0_20260609
 git clone https://github.com/winterlock-eth/winterlock
 cd winterlock
-hardware/board-signer/firmware/build-release.sh board-v0.3.0 ../board-images
+hardware/board-signer/firmware/build-release.sh board-v0.4.0 ../board-images
 cat ../board-images/SHA256SUMS</code></pre>
             <div class="cluster">
               <button class="btn btn--secondary copy" type="button" data-c="c1">Copy commands</button>
@@ -339,7 +339,7 @@ cat ../board-images/SHA256SUMS</code></pre>
             <div class="stack stack--sm">
               <h3>Write it without this page</h3>
               <p class="prose t-muted">With espflash, at address 0x0:</p>
-              <pre class="code-block code-block--wrap" id="c2"><code>espflash write-bin 0x0 winterlock-board-0.3.0.bin</code></pre>
+              <pre class="code-block code-block--wrap" id="c2"><code>espflash write-bin 0x0 winterlock-board-0.4.0.bin</code></pre>
               <div class="cluster">
                 <button class="btn btn--secondary copy" type="button" data-c="c2">Copy command</button>
                 <span class="t-small t-muted" id="m-c2" aria-live="polite"></span>

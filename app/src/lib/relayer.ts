@@ -28,6 +28,9 @@ export interface SetupRequest {
   chainId: number
   safe: Address
   firstAdmin: { verifier: Address; key: Hex }
+  /** AdminOwner's code the owner is a proxy to: the owner's address follows from it and the first
+   * admin key, and the relayer serves each version of the owner by it */
+  ownerCode: Address
   /** the admin operations' calls the chain hasn't applied, in order */
   operations: Hex[]
   enroll: Hex
@@ -91,7 +94,7 @@ export const relayerOps = (url: string, owner: Address) =>
 
 /** POST /admin-operations: an answer, handed in as soon as the browser has it. 409: another
  * operation holds that number there. */
-export const handInOps = (url: string, req: { chainId: number; firstAdmin: { verifier: Address; key: Hex }; operations: { number: number; call: Hex }[] }) =>
+export const handInOps = (url: string, req: { chainId: number; firstAdmin: { verifier: Address; key: Hex }; ownerCode: Address; operations: { number: number; call: Hex }[] }) =>
   call<{ owner: Address; operations: RelayerOp[] }>(url, '/admin-operations', req)
 export const setupStatus = (url: string, id: Hex) => call<SetupView>(url, `/setup/${id}`)
 /** POST /admin-operations/apply (#39): the owner's handed-in operations that the chain hasn't

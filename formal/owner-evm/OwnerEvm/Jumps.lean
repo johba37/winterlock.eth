@@ -14,27 +14,27 @@ theorem jumps_0 :
   decide +kernel
 
 theorem jumps_1 :
-    jumpsOkNode code (Cert.entries cert) t_02cb_c1 [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] = true := by
+    jumpsOkNode code (Cert.entries cert) t_0356_c1 [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] = true := by
   rw [← jumpsOkNodeT_eq codeTries]
   decide +kernel
 
 theorem jumps_2 :
-    jumpsOkNode code (Cert.entries cert) t_0312_c2 [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] = true := by
+    jumpsOkNode code (Cert.entries cert) t_039d_c2 [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] = true := by
   rw [← jumpsOkNodeT_eq codeTries]
   decide +kernel
 
 theorem jumps_3 :
-    jumpsOkNode code (Cert.entries cert) t_046e_c3 [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] = true := by
+    jumpsOkNode code (Cert.entries cert) t_04f9_c3 [.unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk, .unk] = true := by
   rw [← jumpsOkNodeT_eq codeTries]
   decide +kernel
 
 theorem jumps_4 :
-    jumpsOkNode code (Cert.entries cert) t_05a2_c4 [.unk, .unk, .unk] = true := by
+    jumpsOkNode code (Cert.entries cert) t_062d_c4 [.unk, .unk, .unk] = true := by
   rw [← jumpsOkNodeT_eq codeTries]
   decide +kernel
 
 theorem jumps_5 :
-    jumpsOkNode code (Cert.entries cert) t_0698_c5 [.unk, .unk, .unk, .unk, .unk, .unk] = true := by
+    jumpsOkNode code (Cert.entries cert) t_0719_c5 [.unk, .unk, .unk, .unk, .unk, .unk] = true := by
   rw [← jumpsOkNodeT_eq codeTries]
   decide +kernel
 

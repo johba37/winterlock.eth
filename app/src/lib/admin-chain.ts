@@ -6,7 +6,7 @@
 import { type Address, bytesToHex, getAddress, hexToBytes, numberToHex, size, slice } from 'viem'
 import type { Core } from './keylog'
 import type { Ctx } from './chain'
-import type { Hex, KeyRef, OpRecord } from './db'
+import type { Basis, Hex, KeyRef, OpRecord } from './db'
 
 export interface SlotState {
   key: KeyRef
@@ -41,8 +41,21 @@ async function word(ctx: Ctx, at: Address, key: bigint | Uint8Array, blockNumber
 
 const hex = (b: Uint8Array) => bytesToHex(b) as Hex
 
-/** The owner's state on a chain: missing (no code, counter 0, slots empty) or its words. */
+/** The owner's state on a chain: missing (no code, counter 0, slots empty) or its words. Read at one
+ * block, always: the code and the eight words at `blockNumber`, or at the block the node names first.
+ * Read at "latest" one by one, a node (or two backends of a public one) could give the counter of one
+ * block and the slots of another, a state that never was, and an operation planned on it. A node
+ * that doesn't have the block it named yet: the block asked for once more. */
 export async function readOwner(ctx: Ctx, core: Core, owner: Address, blockNumber?: bigint): Promise<OwnerState> {
+  if (blockNumber !== undefined) return readOwnerAt(ctx, core, owner, blockNumber)
+  try {
+    return await readOwnerAt(ctx, core, owner, await ctx.client.getBlockNumber({ cacheTime: 0 }))
+  } catch {
+    return readOwnerAt(ctx, core, owner, await ctx.client.getBlockNumber({ cacheTime: 0 }))
+  }
+}
+
+async function readOwnerAt(ctx: Ctx, core: Core, owner: Address, blockNumber: bigint): Promise<OwnerState> {
   const code = await ctx.client.getCode({ address: owner, blockNumber })
   if (!code || code === '0x') return { exists: false, counter: 0, slots: [null, null, null, null] }
   const [w0, w1, ...slotWords] = await Promise.all([0n, 1n, 2n, 3n, 4n, 5n, 6n, 7n].map((k) => word(ctx, owner, k, blockNumber)))
@@ -64,15 +77,19 @@ export async function readAdminTree(ctx: Ctx, core: Core, owner: Address, safe: 
 }
 
 /** An operation's call read back (core admin_owner.rs, set_slot_call and update_call): setSlot's
- * slot, verifier and key (the empty key empties the slot), or update's verifier, key and reset. */
+ * slot, the key it expects there (none: empty) and the key it puts there (the empty key empties the
+ * slot), or update's verifier, key and reset. */
 export function opOfCall(call: Hex): OpRecord['op'] | null {
   if (size(call) < 4 + 3 * 32) return null
   const word = (i: number) => slice(call, 4 + 32 * i, 4 + 32 * (i + 1))
   const key = (w: Hex, k: Hex): KeyRef => ({ verifier: getAddress(slice(w, 12)), key: k.toLowerCase() as Hex })
+  const none = (w: Hex, k: Hex) => BigInt(w) === 0n && BigInt(k) === 0n
   switch (slice(call, 0, 4)) {
-    case '0xc9e164a0': {
+    case '0x8acdb3b6': {
+      if (size(call) < 4 + 6 * 32) return null
       const slot = Number(BigInt(word(0)))
-      return BigInt(word(1)) === 0n && BigInt(word(2)) === 0n ? { kind: 'empty', slot } : { kind: 'set', slot, key: key(word(1), word(2)) }
+      const was = none(word(1), word(2)) ? null : key(word(1), word(2))
+      return none(word(3), word(4)) ? { kind: 'empty', slot, was } : { kind: 'set', slot, was, key: key(word(3), word(4)) }
     }
     case '0xa272d2cb':
       return { kind: 'update', key: key(word(0), word(1)), reset: BigInt(word(2)) !== 0n }
@@ -92,11 +109,21 @@ export function withRelayerOps(list: OpRecord[], owner: string, remote: { number
   return [...by.values()].sort((a, b) => a.number - b.number)
 }
 
-/** A pairing's operation: its number and slot, and the admin key that must sign it. */
+/** A pairing's operation: its number and slot, and the admin key that must sign it. `done`: this
+ * browser's key is in `slot` already, once the walk's operations apply (`ownerSlots`), under
+ * operation `number`: the answer was kept and the pairing stopped before its end (a crash, a closed
+ * tab), or the board signed it again (admin-sign.tsx). Its answered record, or null when only the
+ * chains hold it: the pairing goes on from the hand-in, and nothing is signed again. */
 export interface PairingPlan {
   number: number
   slot: number
+  /** the key the walk gives in `slot` below `number`, which the operation names as expected there;
+   * null: empty */
+  was: KeyRef | null
   signer: KeyRef
+  /** the owner the walk gives below `number`: the operation's record keeps it */
+  basis: Basis
+  done?: OpRecord | null
 }
 
 /** A slot of the owner as it will be once every chain has applied the list's answered operations. */
@@ -110,21 +137,136 @@ export interface SlotView {
   applied: boolean
 }
 
-/** The furthest chain's counter, and the admin key for the list's next operation: the one that
- * chain holds (the first one on no chain), or the key of an answered update in the list past its
- * counter (#14: the admin key moved, not yet applied everywhere). */
-function furthest(chains: OwnerState[], firstAdmin?: KeyRef, list: OpRecord[] = []): { top: OwnerState | null; counter: number; signer?: KeyRef } {
+/** One walk, from the furthest chain's counter over the list's answered operations, in order and
+ * without a gap. `number`: the first number past it without an answered operation, the only number
+ * the app plans an operation under. `signer`: the admin key after the walk, the one that signs under
+ * that number: the furthest chain's (the first one on no chain), or the key of an answered update in
+ * the walk (#14: the admin key moved, not yet applied everywhere). Number and signer come from the
+ * same walk, so an operation is never planned past a number the walk didn't reach, nor signed by a
+ * key an operation below it replaces. `open`: the unanswered record under `number`, if any: an
+ * earlier try, the same operation again or one the new one replaces (db.ts, putOp). */
+function furthest(chains: OwnerState[], firstAdmin?: KeyRef, list: OpRecord[] = []): { top: OwnerState | null; counter: number; number: number; signer?: KeyRef; basis?: Basis; open?: OpRecord } {
   let top: OwnerState | null = null
   for (const st of chains) if (st.exists && (!top || st.counter > top.counter)) top = st
   const counter = top?.counter ?? 0
-  let signer = top?.admin ?? firstAdmin
+  const admin = top?.admin ?? firstAdmin
+  let basis = admin ? basisOf(top, admin) : undefined
   const by = new Map(list.map((o) => [o.number, o]))
-  for (let n = counter + 1; by.get(n)?.call; n++) {
-    const o = by.get(n)!.op
-    if (o.kind === 'update') signer = o.key
-  }
-  return { top, counter, signer }
+  let n = counter + 1
+  for (; by.get(n)?.call; n++) if (basis) basis = applied(basis, by.get(n)!.op, n)
+  const open = list.find((o) => o.number === n && !o.call)
+  return { top, counter, number: n, signer: basis?.admin ?? admin, ...(basis ? { basis } : {}), ...(open ? { open } : {}) }
 }
+
+/** The owner as a chain shows it (`Basis`); on a chain where it isn't yet, its first admin key and
+ * three empty slots. */
+export function basisOf(st: OwnerState | null, firstAdmin: KeyRef): Basis {
+  const exists = !!st?.exists
+  return { admin: (exists && st!.admin) || firstAdmin, slots: [1, 2, 3].map((s) => (exists && st!.slots[s] ? { key: st!.slots[s]!.key, setting: st!.slots[s]!.setting } : null)) }
+}
+
+/** Whether a slot holds what a slot's operation expects: the key `was`, or nothing for null. */
+export function holdsExpected(s: { key: KeyRef } | null | undefined, was: KeyRef | null): boolean {
+  return was ? !!s && sameKey(s.key, was) : !s
+}
+
+/** A slot's operation that changes nothing on the owner `b`: the slot doesn't hold what it expects.
+ * It still uses up its number. */
+export function changesNothing(b: Basis, op: OpRecord['op']): boolean {
+  return (op.kind === 'set' || op.kind === 'empty') && !holdsExpected(b.slots[op.slot - 1], op.was)
+}
+
+/** Operation `n`, a slot's operation whose slot holds `held` when it applies, something else than it
+ * expects (`outcome`: 'unchanged'): what the member reads. In no tense: the same before and after a
+ * chain applies it. */
+export function unchangedText(n: number, op: OpRecord['op'], held: SlotState | null): string {
+  if (op.kind !== 'set' && op.kind !== 'empty') return ''
+  return `Operation ${n} changes nothing: when it applies, slot ${op.slot} holds ${held ? `key ${shortKey(held.key)} (put there by operation ${held.setting})` : 'nothing'}, and the operation expects ${op.was ? `key ${shortKey(op.was)}` : 'it empty'}. Number ${n} is used up.`
+}
+
+/** The owner below number `n` as one walk gives it, and whether that walk reaches past `n`: from the
+ * furthest chain if it has passed `n` (`below` then unknown here: null), else the walk over the
+ * list's answered operations up to `n`. `reaches` false: an operation below `n` is in neither list. */
+export function walkTo(chains: OwnerState[], firstAdmin: KeyRef, list: OpRecord[], n: number): { reaches: boolean; below: Basis | null } {
+  const passed = chains.some((st) => st.exists && st.counter >= n)
+  if (passed) return { reaches: true, below: null }
+  const below = basisBelow(chains, firstAdmin, list, n)
+  return { reaches: !!below && !!list.find((o) => o.number === n && o.call), below }
+}
+
+/** `b` once operation `n` (`op`) applies; `b` itself when it changes nothing. */
+function applied(b: Basis, op: OpRecord['op'], n: number): Basis {
+  // kept only unanswered: its answer is kept as the update it names
+  if (op.kind === 'new-words') throw new Error(`operation ${n}, an update to new words, is in the walk unanswered`)
+  if (op.kind === 'update') return { admin: op.key, slots: op.reset ? [null, null, null] : b.slots }
+  if (changesNothing(b, op)) return b
+  const slots = [...b.slots]
+  slots[op.slot - 1] = op.kind === 'set' ? { key: op.key, setting: n } : null
+  return { admin: b.admin, slots }
+}
+
+/** Two owners alike: the admin key, and each slot's key and the operation that set it. */
+export function sameBasis(a: Basis | undefined, b: Basis | undefined): boolean {
+  if (!a || !b || !sameKey(a.admin, b.admin)) return false
+  return [0, 1, 2].every((i) => {
+    const x = a.slots[i]
+    const y = b.slots[i]
+    return (!x && !y) || (!!x && !!y && x.setting === y.setting && sameKey(x.key, y.key))
+  })
+}
+
+/** The owner the walk gives below number `n`: the furthest chain's, then the list's answered
+ * operations up to n − 1, in order and without a gap. Null when the walk doesn't reach n, or a chain
+ * has passed it. */
+export function basisBelow(chains: OwnerState[], firstAdmin: KeyRef, list: OpRecord[], n: number): Basis | null {
+  let top: OwnerState | null = null
+  for (const st of chains) if (st.exists && (!top || st.counter > top.counter)) top = st
+  const counter = top?.counter ?? 0
+  if (counter >= n) return null
+  let b = basisOf(top, firstAdmin)
+  const by = new Map(list.map((o) => [o.number, o]))
+  for (let m = counter + 1; m < n; m++) {
+    const r = by.get(m)
+    if (!r?.call) return null
+    b = applied(b, r.op, m)
+  }
+  return b
+}
+
+
+/** What `op` does to the owner `b`, in the words the member confirms an answer they didn't ask for
+ * in: the slot's key it puts in, replaces or takes out, or the admin key it moves to. */
+export function effectOn(b: Basis, op: OpRecord['op']): string {
+  if (op.kind === 'new-words') return `moves your admin key to new words the phone makes${op.reset ? ', and empties every slot' : ''}`
+  if (op.kind === 'update') return `moves your admin key to ${shortKey(op.key)}${op.reset ? ', and empties every slot' : ''}`
+  const s = b.slots[op.slot - 1]
+  if (changesNothing(b, op))
+    return `would change nothing: slot ${op.slot} holds ${s ? `key ${shortKey(s.key)} (put there by operation ${s.setting})` : 'nothing'}, the operation expects ${op.was ? `key ${shortKey(op.was)}` : 'it empty'}`
+  if (op.kind === 'empty') return s ? `empties slot ${op.slot}, which holds key ${shortKey(s.key)} (put there by operation ${s.setting})` : `empties slot ${op.slot}, which is empty already`
+  if (!s) return `puts key ${shortKey(op.key)} into slot ${op.slot}, which is empty`
+  if (sameKey(s.key, op.key)) return `puts key ${shortKey(op.key)} into slot ${op.slot}, which holds it already`
+  return `REPLACES the key in slot ${op.slot} (${shortKey(s.key)}, put there by operation ${s.setting}) with key ${shortKey(op.key)}`
+}
+
+/** A request to the relayer for a chain at `st` (a hand-in, or a setup's operations): the walk from
+ * its counter over the merged list's answered operations, in order and without a gap, up to `upTo`.
+ * One the relayer holds (`held`) is its. One of this browser's goes only while the walk below its
+ * number gives the owner it was planned on (`basis`): the walk stops at the first that doesn't
+ * (`stopped`), and nothing above it goes. `ops`: the operations the walk passed, in order. */
+export function walkFrom(st: OwnerState, firstAdmin: KeyRef, list: OpRecord[], held: Set<number>, upTo = Number.MAX_SAFE_INTEGER): { ops: OpRecord[]; stopped?: OpRecord } {
+  const by = new Map(list.map((o) => [o.number, o]))
+  let b = basisOf(st, firstAdmin)
+  const ops: OpRecord[] = []
+  for (let n = st.counter + 1; n <= upTo; n++) {
+    const r = by.get(n)
+    if (!r?.call) break
+    if (!held.has(n) && !sameBasis(r.basis, b)) return { ops, stopped: r }
+    ops.push(r)
+    b = applied(b, r.op, n)
+  }
+  return { ops }
+}
+
 
 /** The owner's admin key once every chain has applied the list's answered operations. */
 export function adminKeyNow(list: OpRecord[], firstAdmin: KeyRef, chains: OwnerState[]): KeyRef {
@@ -145,6 +287,8 @@ export function ownerSlots(list: OpRecord[], chains: OwnerState[]): SlotView[] {
   const by = new Map(list.map((o) => [o.number, o]))
   for (let n = counter + 1; by.get(n)?.call; n++) {
     const o = by.get(n)!.op
+    // one that finds its slot holding something else than it expects changes nothing
+    if ((o.kind === 'set' || o.kind === 'empty') && !holdsExpected(slots[o.slot - 1].key ? { key: slots[o.slot - 1].key! } : null, o.was)) continue
     if (o.kind === 'set') slots[o.slot - 1] = { slot: o.slot, key: o.key, setting: n, applied: false }
     else if (o.kind === 'empty') slots[o.slot - 1] = { slot: o.slot, key: null, setting: n, applied: false }
     else if (o.reset) for (const s of slots) Object.assign(s, { key: null, setting: n, applied: false })
@@ -159,69 +303,210 @@ export class SlotsFull extends Error {
   }
 }
 
-const nextNumber = (list: OpRecord[], counter: number) => Math.max(counter, ...list.map((o) => o.number), 0) + 1
-
 /** The number and slot for putting this browser's key (`key`) into the owner, from the owner's
- * list (`ops(db, owner)`) and its state on each chain. An earlier try of this pairing, unanswered
- * and not yet passed by a chain, is the same operation: its number and slot again (a number shown
- * for one operation is never given to another, #20). Otherwise the number after every one the
- * chains applied and the list holds, and the first slot neither a chain nor an answered operation
- * past the chains' counter has filled; or `replace`, a slot whose key this browser's takes the
- * place of (#39). Every slot full and none to replace: `SlotsFull`. `list` is sorted by number. */
+ * list (`ops(db, owner)`) and its state on each chain. The number is the walk's (`furthest`): the
+ * first one without an answered operation. An earlier try of this pairing under it, unanswered, is
+ * the same operation: its slot again. Otherwise the first slot neither a chain nor an answered
+ * operation of the walk has filled; or `replace`, a slot whose key this browser's takes the place of
+ * (#39). An unanswered try of another operation under the number is replaced (db.ts, putOp): the
+ * admin key answers at most one operation per number that the list keeps. Every slot full and none
+ * to replace: `SlotsFull`. `list` is sorted by number. */
 export function planPairing(list: OpRecord[], key: Hex, firstAdmin: KeyRef, chains: OwnerState[], replace?: number): PairingPlan {
-  const again = list.find((o) => !o.call && o.op.kind === 'set' && o.op.key.key.toLowerCase() === key.toLowerCase() && (replace === undefined || o.op.slot === replace))
-  const { counter, signer } = furthest(chains, firstAdmin, list)
+  const { top, counter, number, signer, basis, open } = furthest(chains, firstAdmin, list)
+  const held = ownerSlots(list, chains).find((s) => s.key?.key.toLowerCase() === key.toLowerCase())
+  const wasIn = (slot: number) => basis!.slots[slot - 1]?.key ?? null
+  if (held) return { number: held.setting, slot: held.slot, was: null, signer: signer!, basis: basis!, done: list.find((o) => o.number === held.setting && o.call) ?? null }
+  // an earlier try of this pairing under the number: its slot again, while that slot still holds
+  // what the try expects there (and is the one to replace); a try whose answer was dropped
+  // (`dropAnswer`) may name a slot another operation has filled since
+  if (
+    open?.op.kind === 'set' &&
+    open.op.key.key.toLowerCase() === key.toLowerCase() &&
+    holdsExpected(basis?.slots[open.op.slot - 1], open.op.was) &&
+    (replace === undefined ? !open.op.was : open.op.slot === replace)
+  )
+    return { number, slot: open.op.slot, was: open.op.was, signer: signer!, basis: basis! }
   const used = new Set<number>()
   for (const st of chains) if (st.exists) for (let s = 1; s <= 3; s++) if (st.slots[s]) used.add(s)
-  if (again && again.op.kind === 'set' && again.number > counter) return { number: again.number, slot: again.op.slot, signer: signer! }
   // answered operations the chains haven't applied yet (another browser's pairing, from the
-  // relayer's list) fill or empty their slots first
+  // relayer's list) fill or empty their slots first; one that finds its slot holding something else
+  // than it expects changes nothing
+  let b = basisOf(top, firstAdmin)
   for (const o of list) {
-    if (!o.call || o.number <= counter) continue
-    if (o.op.kind === 'set') used.add(o.op.slot)
-    else if (o.op.kind === 'empty') used.delete(o.op.slot)
+    if (!o.call || o.number <= counter || o.number >= number) continue
+    const after = applied(b, o.op, o.number)
+    if (after !== b) {
+      if (o.op.kind === 'set') used.add(o.op.slot)
+      else if (o.op.kind === 'empty') used.delete(o.op.slot)
+      else if (o.op.kind === 'update' && o.op.reset) used.clear()
+    }
+    b = after
   }
-  const number = nextNumber(list, counter)
   if (replace !== undefined) {
     if (![1, 2, 3].includes(replace)) throw new Error('A slot is 1, 2 or 3.')
-    return { number, slot: replace, signer: signer! }
+    return { number, slot: replace, was: wasIn(replace), signer: signer!, basis: basis! }
   }
-  const slot = [1, 2, 3].find((s) => !used.has(s))
+  const slot = [1, 2, 3].find((s) => !used.has(s) && !wasIn(s))
   if (!slot) throw new SlotsFull()
-  return { number, slot, signer: signer! }
+  return { number, slot, was: null, signer: signer!, basis: basis! }
 }
 
-/** The number for emptying `slot` (#39), as `planPairing` picks one: an earlier unanswered try to
- * empty it that no chain has passed keeps its number; otherwise the next one. */
+/** The number for emptying `slot` (#39), as `planPairing` picks one: the walk's (`furthest`). */
 export function planEmpty(list: OpRecord[], slot: number, firstAdmin: KeyRef, chains: OwnerState[]): PairingPlan {
-  const { counter, signer } = furthest(chains, firstAdmin, list)
-  const again = list.find((o) => !o.call && o.op.kind === 'empty' && o.op.slot === slot && o.number > counter)
-  return { number: again?.number ?? nextNumber(list, counter), slot, signer: signer! }
+  const { number, signer, basis } = furthest(chains, firstAdmin, list)
+  return { number, slot, was: basis!.slots[slot - 1]?.key ?? null, signer: signer!, basis: basis! }
 }
 
 /** The move of the admin key to `key` (#14). `answered`: an update to that key, answered and in the
- * list past the furthest chain's counter: the move is signed already, and only sent. Otherwise its
- * number and the admin key that must sign it: an earlier try of this same move that no chain has
- * passed keeps its number (the current admin key may have signed it before the answer was kept;
- * signing the same operation again is fine), else the next one. */
-export type UpdatePlan = { answered: OpRecord } | { number: number; signer: KeyRef }
+ * list past the furthest chain's counter: the move is signed already, and only sent. Otherwise the
+ * walk's number (`furthest`) and the admin key that must sign it. An earlier try of this same move
+ * under it is the same operation (the current admin key may have signed it before the answer was
+ * kept; signing the same operation again is fine); a try of a move to another key is replaced. */
+export type UpdatePlan = { answered: OpRecord } | { number: number; signer: KeyRef; basis: Basis }
 
 export function planUpdate(list: OpRecord[], key: KeyRef, firstAdmin: KeyRef, chains: OwnerState[]): UpdatePlan {
-  const { counter, signer } = furthest(chains, firstAdmin, list)
-  const mine = list.filter((o) => o.number > counter && o.op.kind === 'update' && sameKey(o.op.key, key))
-  const answered = mine.find((o) => o.call)
+  const { counter, number, signer, basis } = furthest(chains, firstAdmin, list)
+  const answered = list.find((o) => o.number > counter && o.call && o.op.kind === 'update' && sameKey(o.op.key, key))
   if (answered) return { answered }
   if (sameKey(signer, key)) throw new Error('That device’s key already is your owner’s admin key.')
-  return { number: mine[0]?.number ?? nextNumber(list, counter), signer: signer! }
+  return { number, signer: signer!, basis: basis! }
 }
 
-/** The calls that bring a chain at `counter` up to the app's list: the answered operations from
- * counter + 1 on, in order, as far as they run without a gap. */
-export function catchUp(list: OpRecord[], counter: number): Hex[] {
+/** The move of the admin key to new words the phone that holds it makes: the walk's number
+ * (`furthest`) and the admin key that must sign it. The phone's answer names the new key. */
+export function planNewWords(list: OpRecord[], firstAdmin: KeyRef, chains: OwnerState[]): { number: number; signer: KeyRef; basis: Basis } {
+  const { number, signer, basis } = furthest(chains, firstAdmin, list)
+  return { number, signer: signer!, basis: basis! }
+}
+
+/** A move this browser signed and kept (`device` on its answered update) that hasn't ended: after
+ * the walk the owner's admin key is the move's key, and this browser still holds its words. The move
+ * screen goes on with it from the hand-in. One record says it, written once (putOp), so a reload at
+ * any point after the answer is kept finds it. */
+export function moveUnderWay(list: OpRecord[], local: OpRecord[], firstAdmin: KeyRef, chains: OwnerState[]): (OpRecord & { device: 'board' | 'phone' }) | null {
+  const now = furthest(chains, firstAdmin, list).signer
+  const rec = [...local].reverse().find((o) => o.call && o.device && o.op.kind === 'update' && sameKey(o.op.key, now))
+  return rec ? (rec as OpRecord & { device: 'board' | 'phone' }) : null
+}
+
+/** What a chain at `counter` lacks of the list: its answered operations from counter + 1 on, in
+ * order, as far as they run without a gap, up to `upTo`. */
+export function unsent(list: OpRecord[], counter: number, upTo = Number.MAX_SAFE_INTEGER): { number: number; call: Hex }[] {
   const by = new Map(list.map((o) => [o.number, o]))
-  const calls: Hex[] = []
-  for (let n = counter + 1; by.get(n)?.call; n++) calls.push(by.get(n)!.call!)
-  return calls
+  const out: { number: number; call: Hex }[] = []
+  for (let n = counter + 1; n <= upTo && by.get(n)?.call; n++) out.push({ number: n, call: by.get(n)!.call! })
+  return out
+}
+
+/** The calls that bring a chain at `counter` up to the app's list (`unsent`'s). */
+export function catchUp(list: OpRecord[], counter: number): Hex[] {
+  return unsent(list, counter).map((o) => o.call)
+}
+
+/** Two operations alike: kind, slot, key (in any case: the relayer's list gives a checksummed
+ * verifier) and reset. */
+export function sameOp(a: OpRecord['op'], b: OpRecord['op']): boolean {
+  if (a.kind === 'update') return b.kind === 'update' && sameKey(a.key, b.key) && a.reset === b.reset
+  if (a.kind === 'new-words') return b.kind === 'new-words' && a.reset === b.reset
+  const sameWas = (x: KeyRef | null, y: KeyRef | null) => (!x && !y) || sameKey(x ?? undefined, y ?? undefined)
+  if (a.kind === 'set') return b.kind === 'set' && a.slot === b.slot && sameWas(a.was, b.was) && sameKey(a.key, b.key)
+  return b.kind === 'empty' && a.slot === b.slot && sameWas(a.was, b.was)
+}
+
+/** Whether a chain shows `rec`'s effect: its key in its slot, put there under its number; its slot
+ * empty; the admin key moved to its key. */
+export function shows(st: OwnerState, rec: OpRecord): boolean {
+  const o = rec.op
+  if (o.kind === 'new-words') return false
+  if (o.kind === 'update') return sameKey(st.admin, o.key)
+  const s = st.slots[o.slot]
+  if (o.kind === 'empty') return !s
+  return !!s && s.setting === rec.number && sameKey(s.key, o.key)
+}
+
+/** What became of `mine` under its number, as one chain `st` and the relayer's list show it:
+ * - 'mine': it is the operation under its number, and nothing shows that it changes nothing;
+ * - 'unchanged': it is, and it is a slot's operation whose slot holds `held` when it applies,
+ *   something else than it expects: it uses up its number and changes nothing;
+ * - 'other': another operation took the number, and this one is never used;
+ * - 'open': not decided yet.
+ * The relayer's list says whose the number is when it holds one there: it keeps one per number, also
+ * after a chain has applied it. Without a record there, a chain that has passed the number says by
+ * the operation's effect (`shows`): for a slot's operation it can't tell 'unchanged' from 'other' then,
+ * and says 'other', `unsure`: the number is used up, and this operation didn't do this there.
+ * What the slot holds when it applies: once the chain has passed the number, its slot if an operation
+ * below the number set it last; else the walk below the number over the relayer's list
+ * (`relayerBelow`). Where neither shows it, 'mine'. */
+export type Outcome = { kind: 'mine' } | { kind: 'unchanged'; held: SlotState | null } | { kind: 'other'; unsure?: true } | { kind: 'open' }
+
+export function outcome(remote: { number: number; call: Hex }[] | null, st: OwnerState, mine: OpRecord, firstAdmin: KeyRef): Outcome {
+  const n = mine.number
+  const r = remote?.find((x) => x.number === n)
+  if (!r) {
+    if (st.counter < n) return { kind: 'open' }
+    if (shows(st, mine)) return { kind: 'mine' }
+    return mine.op.kind === 'set' || mine.op.kind === 'empty' ? { kind: 'other', unsure: true } : { kind: 'other' }
+  }
+  const op = opOfCall(r.call)
+  if (!op || !sameOp(op, mine.op)) return { kind: 'other' }
+  const o = mine.op
+  if (o.kind !== 'set' && o.kind !== 'empty') return { kind: 'mine' }
+  if (st.exists && st.counter >= n) {
+    const s = st.slots[o.slot]
+    // filled under its number: this operation's key took effect (`shows`), else another's
+    if (s && s.setting === n) return { kind: shows(st, mine) ? 'mine' : 'other' }
+    // nothing at or past the number changed the slot: it held this when the operation applied
+    if (s && s.setting < n && !holdsExpected(s, o.was)) return { kind: 'unchanged', held: s }
+  }
+  const below = relayerBelow(remote!, st, firstAdmin, n)
+  return below && changesNothing(below, o) ? { kind: 'unchanged', held: below.slots[o.slot - 1] } : { kind: 'mine' }
+}
+
+/** `outcome`'s kind. */
+export function verdict(remote: { number: number; call: Hex }[] | null, st: OwnerState, mine: OpRecord, firstAdmin: KeyRef): Outcome['kind'] {
+  return outcome(remote, st, mine, firstAdmin).kind
+}
+
+/** `outcome` over every chain: another operation under the number on one of them first, then what
+ * shows that it changes nothing, then 'mine', then 'open'. */
+export function outcomeOn(remote: { number: number; call: Hex }[] | null, chains: OwnerState[], mine: OpRecord, firstAdmin: KeyRef): Outcome {
+  const all = chains.map((st) => outcome(remote, st, mine, firstAdmin))
+  for (const k of ['other', 'unchanged', 'mine'] as const) {
+    const f = all.find((o) => o.kind === k)
+    if (f) return f
+  }
+  return { kind: 'open' }
+}
+
+/** The owner below number `n` as the relayer's list gives it: from `st` if it hasn't passed `n`, else
+ * from the first admin key and three empty slots, over the list's operations in order and without a
+ * gap. Where the list reaches the chain's counter it must give the chain's owner there; a list that
+ * doesn't is not used. Null: a gap below `n`, or a list unlike the chain. */
+export function relayerBelow(remote: { number: number; call: Hex }[], st: OwnerState, firstAdmin: KeyRef, n: number): Basis | null {
+  const by = new Map(remote.map((x) => [x.number, x.call]))
+  const run = (b: Basis, from: number, to: number): Basis | null => {
+    for (let m = from; m < to; m++) {
+      const call = by.get(m)
+      const op = call && opOfCall(call)
+      if (!op) return null
+      b = applied(b, op, m)
+    }
+    return b
+  }
+  if (!st.exists || st.counter < n) return run(basisOf(st, firstAdmin), (st.exists ? st.counter : 0) + 1, n)
+  const below = run(basisOf(null, firstAdmin), 1, n)
+  if (!below) return null
+  const there = run(below, n, st.counter + 1)
+  return !there || sameBasis(there, basisOf(st, firstAdmin)) ? below : null
+}
+
+/** A key as the screens name it: its first 8 hex digits and its last 4. */
+export const shortKey = (k: KeyRef) => `${k.key.slice(0, 10)}…${k.key.slice(-4)}`
+
+/** The admin device signed its half of a move of the admin key to `key` under `number`, and the
+ * move was never finished: the device signs nothing else under that number. */
+export function unfinishedMove(number: number, device: 'board' | 'phone', key: KeyRef): string {
+  return `Under number ${number} your ${device} signed its half of a move of your admin key to key ${shortKey(key)}, and that move was never finished. Finish it first: open “Move your admin key” (in the browser that started the move it goes on by itself; elsewhere choose the same device and let it sign again). Don’t erase the device that holds key ${shortKey(key)} before that. If that device and its words are gone, don’t finish the move: give it up on the “Move your admin key” screen of the browser that started it, and follow what it says there.`
 }
 
 export const sameKey = (a: KeyRef | undefined, b: KeyRef | undefined) => !!a && !!b && a.verifier.toLowerCase() === b.verifier.toLowerCase() && a.key.toLowerCase() === b.key.toLowerCase()

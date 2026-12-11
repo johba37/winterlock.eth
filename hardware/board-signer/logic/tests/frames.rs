@@ -42,8 +42,9 @@ fn frames_match_the_python_client() {
             ("adminInfo", Request::AdminInfo) => {}
             ("adminSign", Request::AdminSign(q)) => {
                 let key = KeyRef { verifier: b(&args["verifier"]).try_into().unwrap(), key: b(&args["key"]).try_into().unwrap() };
+                let was = KeyRef { verifier: b(&args["wasVerifier"]).try_into().unwrap(), key: b(&args["wasKey"]).try_into().unwrap() };
                 let slot = args["slot"].as_u64().unwrap() as u8;
-                assert_eq!((q.owner.to_vec(), q.number, q.ask), (b(&args["owner"]), args["number"].as_u64().unwrap(), Ask::Op(Op::Set { slot, key })));
+                assert_eq!((q.owner.to_vec(), q.number, q.ask), (b(&args["owner"]), args["number"].as_u64().unwrap(), Ask::Op(Op::Set { slot, was, key })));
                 assert_eq!(q.to_cbor(), b(&args["cbor"]), "the core writes the same CBOR");
             }
             ("adminNewKey", Request::AdminSign(q)) => {
@@ -51,6 +52,28 @@ fn frames_match_the_python_client() {
                 assert_eq!((q.owner.to_vec(), q.number, q.ask), (b(&args["owner"]), args["number"].as_u64().unwrap(), Ask::AsNewKey { reset }));
                 assert_eq!(q.to_cbor(), b(&args["cbor"]), "the core writes the same CBOR");
             }
+            (n, q) => panic!("{n} parsed as {q:?}"),
+        }
+    }
+    // level 6: the move's requests, as the Python client builds them
+    let moves = v["move"]["requests"].as_array().unwrap();
+    assert_eq!(moves.len(), 3);
+    for r in moves {
+        let mut d = Deframer::new();
+        d.push(&b(&r["frame"]));
+        let f = d.next_frame().expect("a whole frame");
+        let req = proto::parse_request(f.ty, &f.payload).expect("the board parses it");
+        let args = &r["args"];
+        let number = args["number"].as_u64().unwrap();
+        match (r["name"].as_str().unwrap(), req) {
+            ("adminNewWords", Request::AdminNewWords { req: q, app_random }) => {
+                let reset = args["reset"].as_bool().unwrap();
+                assert_eq!((q.owner.to_vec(), q.number, q.ask), (b(&args["owner"]), number, Ask::UpdateToNewWords { reset }));
+                assert_eq!(q.to_cbor(), b(&args["cbor"]), "the core writes the same CBOR");
+                assert_eq!(app_random.to_vec(), b(&args["appRandom"]));
+            }
+            ("adminFinish", Request::AdminFinish { number: n, key }) => assert_eq!((n, key.to_vec()), (number, b(&args["key"]))),
+            ("adminAbandon", Request::AdminAbandon { number: n }) => assert_eq!(n, number),
             (n, q) => panic!("{n} parsed as {q:?}"),
         }
     }

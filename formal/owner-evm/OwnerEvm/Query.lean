@@ -86,9 +86,9 @@ theorem height_pos {h r : Nat} (hh : h < 256)
     exact hr
 
 /-- The end of every query that counts: the call's selector, in place, is returned. -/
-theorem query_tail {sevm : Sevm} {b post : Devm} {s0 s1 s2 s3 s4 : B256} {S : List B256} {M : Mem} {G : Nat}
+theorem query_tail {sevm : Sevm} {b post : Devm} {s0 s1 s2 s3 : B256} {S : List B256} {M : Mem} {G : Nat}
     (runC : SFunc.RunCut prog sevm []
-      (St b (s0 :: s1 :: s2 :: s3 :: s4 :: Nat.toB256 (cdw sevm 0) :: S) M G) t_0698_c5
+      (St b (s0 :: s1 :: s2 :: s3 :: Nat.toB256 (cdw sevm 0) :: S) M G) t_0719_c5
       (.done (.halted post))) (hM : Mem.Wf M) :
     post.output = toU8 (be 32 (selector sevm * 2 ^ 224)) ∧ ∀ a, Devm.getStor post a = Devm.getStor b a := by
   ow at runC
@@ -109,12 +109,16 @@ set_option maxHeartbeats 2000000 in
 theorem query_core {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Owner.Env}
     (fork : CoveredFork sevm.benvStat.fork) (sound : Sound w e sevm pre) {H : Nat} (hH : H < 2 ^ 256) {x : B256}
     {M : Mem} (hM : Mem.Wf M) {G : Nat}
-    (runC : SFunc.RunCut prog sevm [] (St pre [Nat.toB256 H, x, Nat.toB256 (cdw sevm 0)] M G) t_05a2_c4
+    (runC : SFunc.RunCut prog sevm [] (St pre [Nat.toB256 H, x, Nat.toB256 (cdw sevm 0)] M G) t_062d_c4
       (.done (.halted post))) :
     (∀ a, Devm.getStor post a = Devm.getStor pre a) ∧ post.output = toU8 (be 32 (selector sevm * 2 ^ 224)) ∧
       ∃ q, Owner.counts w e (stateOf (sto pre sevm.currentTarget)) q = true ∧ About e.chain q H := by
   have hS : ShanghaiOnwards sevm.benvStat.fork := fork.shanghaiOnwards
   simp only [Nat.reducePow] at hH
+  ow at runC
+  -- the Safe's word is an address
+  obr runC with hsafe
+  onorm at hsafe
   ow at runC
   rcases ric_branch runC with ⟨hkind, _, runC⟩ | ⟨hkind, _, runC⟩
   · -- a message
@@ -198,14 +202,14 @@ theorem query_core {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Owner.
       onorm at hans'
       have hL := cdw_lt sevm (cdw sevm 36 % 4294967296 + 4)
       have hcs := cdw_lt sevm (cdw sevm 36 % 4294967296 + 68)
-      have e1 : (cdw sevm (cdw sevm 36 % 4294967296 + 4) +
+      have e1 : (cdw sevm (cdw sevm 36 % 4294967296 + 4) % 4294967296 +
             115792089237316195423570985008687907853269984665640564039457584007913129639808) %
           115792089237316195423570985008687907853269984665640564039457584007913129639936 =
-          cdw sevm (cdw sevm 36 % 4294967296 + 4) - 128 := by omega
-      have e2 : (cdw sevm (cdw sevm 36 % 4294967296 + 4) +
+          cdw sevm (cdw sevm 36 % 4294967296 + 4) % 4294967296 - 128 := by omega
+      have e2 : (cdw sevm (cdw sevm 36 % 4294967296 + 4) % 4294967296 +
             115792089237316195423570985008687907853269984665640564039457584007913129639872) %
           115792089237316195423570985008687907853269984665640564039457584007913129639936 =
-          cdw sevm (cdw sevm 36 % 4294967296 + 4) - 128 + 64 := by omega
+          cdw sevm (cdw sevm 36 % 4294967296 + 4) % 4294967296 - 128 + 64 := by omega
       rw [e1, e2] at hans'
       mem_simp_kds at hans'
       have hs : 1 ≤ cdw sevm (cdw sevm 36 % 4294967296 + 68) ∧ cdw sevm (cdw sevm 36 % 4294967296 + 68) ≤ 3 := by
@@ -219,10 +223,10 @@ theorem query_core {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Owner.
       have hver := sound.verify_key same
         (sto pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 4294967296 + 68) * 2) / 79228162514264337593543950336)
         (sto pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 4294967296 + 68) * 2 + 1))
-        (.message (chainOf sevm) (ownerOf sevm)
-          (cdw sevm (cdw sevm 36 % 4294967296 + 100) % 1461501637330902918203684832716283019655932542976)
+        (.message (chainOf sevm) (ownerOf sevm) (cdw sevm (cdw sevm 36 % 4294967296 + 100))
           ⟨cdw sevm (cdw sevm 36 % 4294967296 + 68) - 1, by omega⟩
-          (sto pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 4294967296 + 68) * 2) % 16777216) H) trivial hans' hout
+          (sto pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 4294967296 + 68) * 2) % 16777216) H)
+        (by unfold ShortSig; rw [List.length_map, sliceD_length]; omega) hans' hout
       rw [← sound.chain, ← sound.owner] at hver
       clear hans' hcode
       obtain ⟨hout', hstor⟩ := query_tail runC (by mem_disch)
@@ -290,11 +294,11 @@ theorem query_core {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Owner.
     onorm at hans' hout
     mem_simp at hout
     -- names for the words read
-    have htlt := sto_lt pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 4294967296 + 100) % 1461501637330902918203684832716283019655932542976 * 256 + cdw sevm (cdw sevm 36 % 4294967296 + 68) + 57896044618658097711785492504343953926634992332820282019728792003956564819968)
+    have htlt := sto_lt pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 4294967296 + 100) * 256 + cdw sevm (cdw sevm 36 % 4294967296 + 68) + 57896044618658097711785492504343953926634992332820282019728792003956564819968)
     have hLlt := cdw_lt sevm (cdw sevm 36 % 4294967296 + 4)
     have hNlt := cdw_lt sevm (cdw sevm 36 % 4294967296 + 420)
     have hslt := cdw_lt sevm (cdw sevm 36 % 4294967296 + 68)
-    generalize hT : sto pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 4294967296 + 100) % 1461501637330902918203684832716283019655932542976 * 256 + cdw sevm (cdw sevm 36 % 4294967296 + 68) + 57896044618658097711785492504343953926634992332820282019728792003956564819968) = t at hans' hsame hsiglen hge hrel hroot' htlt
+    generalize hT : sto pre sevm.currentTarget (cdw sevm (cdw sevm 36 % 4294967296 + 100) * 256 + cdw sevm (cdw sevm 36 % 4294967296 + 68) + 57896044618658097711785492504343953926634992332820282019728792003956564819968) = t at hans' hsame hsiglen hge hrel hroot' htlt
     generalize hL : cdw sevm (cdw sevm 36 % 4294967296 + 4) = L at hans' hsiglen hLlt
     generalize hN : cdw sevm (cdw sevm 36 % 4294967296 + 420) = N at hans' hge hrel hNlt hhash
     simp only [Nat.reducePow] at htlt hLlt hNlt hslt
@@ -333,11 +337,11 @@ theorem query_core {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Owner.
       apply hnz
       rw [hout', toB256_toU8_be, h0]
     have same : SameContracts pre
-        (afterSload sevm (afterSload sevm pre (Nat.toB256 (cdw sevm (cdw sevm 36 % 4294967296 + 68) * 2))) (Nat.toB256 (cdw sevm (cdw sevm 36 % 4294967296 + 100) % 1461501637330902918203684832716283019655932542976 * 256 + cdw sevm (cdw sevm 36 % 4294967296 + 68) + 57896044618658097711785492504343953926634992332820282019728792003956564819968))) :=
+        (afterSload sevm (afterSload sevm pre (Nat.toB256 (cdw sevm (cdw sevm 36 % 4294967296 + 68) * 2))) (Nat.toB256 (cdw sevm (cdw sevm 36 % 4294967296 + 100) * 256 + cdw sevm (cdw sevm 36 % 4294967296 + 68) + 57896044618658097711785492504343953926634992332820282019728792003956564819968))) :=
       ((SameContracts.refl pre).sload _).sload _
     have hsl : (List.sliceD sevm.data (cdw sevm 36 % 4294967296 + 452) (L - 416) 0).length = L - 416 := sliceD_length _ _ _ _
     have hwots := sound.wots_of same (t / 18446744073709551616 * 18446744073709551616) (chainOf sevm)
-      (ownerOf sevm) (cdw sevm (cdw sevm 36 % 4294967296 + 100) % 1461501637330902918203684832716283019655932542976) ⟨cdw sevm (cdw sevm 36 % 4294967296 + 68) - 1, by omega⟩
+      (ownerOf sevm) (cdw sevm (cdw sevm 36 % 4294967296 + 100)) ⟨cdw sevm (cdw sevm 36 % 4294967296 + 68) - 1, by omega⟩
       (t / 1099511627776 % 16777216) (t / 256 % 4294967296)
       ((N - t / 256 % 4294967296) * 2 + cdw sevm (cdw sevm 36 % 4294967296 + 36)) ⟨N, H⟩
       (sig := List.sliceD sevm.data (cdw sevm 36 % 4294967296 + 452) (L - 416) 0) hr0 (by omega) (by rw [hsl]; omega)
@@ -345,8 +349,9 @@ theorem query_core {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Owner.
     rw [← sound.chain, ← sound.owner] at hwots
     clear hans'
     have hcnt := counts_tx (w := w) (e := e) (σ := sto pre sevm.currentTarget)
-      (safe := cdw sevm (cdw sevm 36 % 4294967296 + 100) % 1461501637330902918203684832716283019655932542976) (s := cdw sevm (cdw sevm 36 % 4294967296 + 68)) (which := cdw sevm (cdw sevm 36 % 4294967296 + 36))
-      (N := N) (H := H) (t := t) hs (Nat.mod_lt _ (by norm_num)) hsetting hw2 hT hsame hh hst hrel' hwots
+      (safe := cdw sevm (cdw sevm 36 % 4294967296 + 100)) (s := cdw sevm (cdw sevm 36 % 4294967296 + 68)) (which := cdw sevm (cdw sevm 36 % 4294967296 + 36))
+      (N := N) (H := H) (t := t) hs
+      (by have := cdw_lt sevm (cdw sevm 36 % 4294967296 + 100); simp only [Nat.reducePow] at this; omega) hsetting hw2 hT hsame hh hst hrel' hwots
     -- the hash asked about is Safe's hash of this transaction
     rw [eip712_code, safeTx_code, ← sound.chain] at hhash
     have hnonce : Bytes.toNat (sevm.data.sliceD (cdw sevm 36 % 4294967296 + 132 + 288) 32 0) = N := by
@@ -422,7 +427,7 @@ theorem query_refines {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Own
     simp (disch := mem_disch) only [read_write_self] at runC
     have hasked : asked sevm = kec (List.sliceD sevm.data ((cdw sevm 4 + 36) % 115792089237316195423570985008687907853269984665640564039457584007913129639936) 66 0) := by
       unfold asked
-      rw [if_neg (by unfold selector; simp only [Nat.reducePow]; omega)]
+      rw [ite_eq_right (by unfold selector; simp only [Nat.reducePow]; omega)]
       simp only [Nat.reducePow]
     rw [hasked]
     exact query_core fork sound (by unfold kec; exact B256.toNat_lt _) (by mem_disch) runC
@@ -432,7 +437,7 @@ theorem query_refines {sevm : Sevm} {pre post : Devm} {w : Owner.World} {e : Own
     onorm at runC
     have hasked : asked sevm = cdw sevm 4 := by
       unfold asked
-      rw [if_pos (by unfold selector; simp only [Nat.reducePow]; omega)]
+      rw [ite_eq_left (by unfold selector; simp only [Nat.reducePow]; omega)]
     rw [hasked]
     exact query_core fork sound hc4 (by mem_disch) runC
 

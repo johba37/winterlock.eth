@@ -12,12 +12,13 @@
 // tree starts at its nonce 0.
 
 import { type Address, bytesToHex, getAddress, hexToBytes, isAddressEqual } from 'viem'
-import { catchUp, readAdminTree, readOwner, sameKey, withRelayerOps } from './admin-chain'
-import { type Ctx, safeState } from './chain'
-import { type AdminDeviceRecord, type Hex, type TreeRecord, ops, putSetting, putTree, setting, treeId, treesFor, writeStrict } from './db'
+import { readAdminTree, readOwner, sameKey } from './admin-chain'
+import { carryFor } from './admin-apply'
+import { type Ctx, ownerCodeOf, safeState } from './chain'
+import { type AdminDeviceRecord, type Hex, type TreeRecord, putSetting, putTree, setting, treeId, treesFor } from './db'
 import { TREE_HEIGHT, type Step } from './flows'
-import type { Core } from './keylog'
-import { type SetupView, askSetup, relayerOps, relayerUrl, setupStatus } from './relayer'
+import { type Core, recordStatelessThen } from './keylog'
+import { type SetupView, askSetup, setupStatus } from './relayer'
 import { factoryProblem, isSoloSafe, soloCreation } from './solo'
 
 interface Env {
@@ -163,40 +164,34 @@ export async function askToJoin(env: Env, dev: AdminDeviceRecord, ctx: Ctx, safe
   let enroll = await setting<Hex | null>(env.db, key)
   if (!enroll) {
     step('This browser’s key signs the key tree')
-    await writeStrict(env.db, 'stateless', [{ kind: 'tree-cert', signer: 'device', chain, detail: `${safe} slot ${dev.slot} setting ${dev.setting} root ${tree.root} start ${tree.start} height ${tree.height}`, at: Date.now() }])
+    const at = { chain, owner: hexToBytes(dev.owner), safe: hexToBytes(safe), slot: dev.slot, setting: dev.setting, root: hexToBytes(tree.root), height: tree.height, start: tree.start }
+    const digest = await env.core.call<Uint8Array>('adminEnrollDigest', at)
     enroll = bytesToHex(
-      await env.core.call<Uint8Array>('adminEnrollCall', {
-        seed: hexToBytes(dev.seed),
-        keptLeaves: hexToBytes(dev.keptLeaves),
-        publicKey: hexToBytes(dev.publicKey),
-        chain,
-        owner: hexToBytes(dev.owner),
-        safe: hexToBytes(safe),
-        slot: dev.slot,
-        setting: dev.setting,
-        root: hexToBytes(tree.root),
-        height: tree.height,
-        start: tree.start,
-      }),
+      await recordStatelessThen(
+        env.db,
+        env.core,
+        dev,
+        digest,
+        { kind: 'tree-cert', chain, detail: `${safe} slot ${dev.slot} setting ${dev.setting} root ${tree.root} start ${tree.start} height ${tree.height}` },
+        (records) => env.core.call<Uint8Array>('adminEnrollCall', { seed: hexToBytes(dev.seed), keptLeaves: hexToBytes(dev.keptLeaves), publicKey: hexToBytes(dev.publicKey), ...at, records }),
+      ),
     ) as Hex
     await putSetting(env.db, key, enroll)
   }
 
   step('Reading your owner on this chain')
-  const url = await relayerUrl(env.db)
-  const st = await readOwner(ctx, env.core, dev.owner)
   // this browser's operations, with those its owner's other browsers handed to the relayer (#28):
-  // one paired before this one may not be on this chain yet
-  const remote = await relayerOps(url, getAddress(dev.owner)).then(
-    (r) => r.operations,
-    () => [],
-  )
-  const list = withRelayerOps(await ops(env.db, dev.owner), dev.owner, remote)
-  const operations = catchUp(list, st.counter)
-  if (st.counter + operations.length < dev.setting) throw new Error(`This browser lacks the signed admin operations ${st.counter + operations.length + 1} to ${dev.setting}, which this chain hasn’t applied yet.`)
+  // one paired before this one may not be on this chain yet. The setup carries them as a hand-in
+  // does (carryFor): this browser's only while the owner below each is the one it was planned on,
+  // marked carried before the request leaves.
+  const c = await carryFor(env, getAddress(dev.owner), dev.firstAdmin, ctx.chain, {})
+  const url = c.url
+  const operations = c.ops.map((o) => o.call!)
+  if (c.stopped && c.stopped.number <= dev.setting) throw c.stopped
+  if (c.st.counter + operations.length < dev.setting) throw new Error(`This browser lacks the signed admin operations ${c.st.counter + operations.length + 1} to ${dev.setting}, which this chain hasn’t applied yet.`)
 
   step(create ? 'Asking the relayer to create your Winterlock Wallet and set up your owner on it' : 'Asking the relayer to set up your owner on this Safe')
-  const setup = await askSetup(url, { chainId: chain, safe, firstAdmin: dev.firstAdmin, operations, enroll, ...(create ? { safeCreation: soloCreation(getAddress(dev.owner)) } : {}) })
+  const setup = await askSetup(url, { chainId: chain, safe, firstAdmin: dev.firstAdmin, ownerCode: await ownerCodeOf(env.core), operations, enroll, ...(create ? { safeCreation: soloCreation(getAddress(dev.owner)) } : {}) })
   await putSetting(env.db, pendingKey(chain, safe), { id: setup.id, relayer: url })
   return setup
 }

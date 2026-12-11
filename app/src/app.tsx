@@ -6,12 +6,14 @@ import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import { useLink } from './board/link'
 import { core } from './core/client'
 import { short } from './lib/chain'
-import { type AdminDeviceRecord, DB_NAME, type Earlier, getAdminDevice, getEarlier, openDb } from './lib/db'
+import { type AdminDeviceRecord, type Earlier, getAdminDevice, getEarlier, openDb } from './lib/db'
+import { activeProfile } from './lib/profiles'
 import type { Env } from './lib/flows'
 import { BoardDock } from './screens/board'
 import { EarlierSetup, Install, Welcome } from './screens/onboarding'
 import { Settings } from './screens/settings'
-import { AskBar, DappAskScreen } from './screens/dapp-ask'
+import { AskBar, ConnectedSites, DappAskScreen } from './screens/dapp-ask'
+import { WalletConnectPanel } from './screens/walletconnect'
 import { startDapps } from './lib/dapp-ext'
 import { resumeWc } from './lib/wc-state'
 import { SafeScreen, Send, TxScreen } from './screens/safe'
@@ -21,12 +23,19 @@ import { OwnersScreen } from './screens/owners'
 import { MoveAdminKey } from './screens/admin-move'
 import { AdminJoin } from './screens/admin-join'
 import { ChooseAdminDevice, PairDevice, ReadAdminKey } from './screens/setup'
-import { Screen } from './ui'
+import { HeaderExtra, Screen } from './ui'
+import { joinedSafes } from './lib/admin-join'
+import { type Chosen, currentSafe } from './lib/current'
+import { SafeSwitch } from './screens/switcher'
+import { EarlierOwnerNotice, EarlierOwnerScreen } from './screens/earlier-owner'
+import { bytesToHex, hexToBytes } from 'viem'
 
 export interface AppState {
   env: Env
   /** this browser's device key under an AdminOwner, once set up */
   adminDevice: AdminDeviceRecord | null
+  /** the owner is of AdminOwner's first version (set up with 0.2): this version can't manage it */
+  earlierOwner?: boolean
   reload(): Promise<void>
 }
 
@@ -69,6 +78,20 @@ export function App() {
     }
   }, [env])
 
+  // an owner of AdminOwner's first version (set up with 0.2): its address doesn't follow from its
+  // first admin key under the code this version knows
+  const [earlierOwner, setEarlierOwner] = useState(false)
+  useEffect(() => {
+    if (!env || !adminDevice) return setEarlierOwner(false)
+    const f = adminDevice.firstAdmin
+    env.core
+      .call<Uint8Array>('adminOwnerAddress', { verifier: hexToBytes(f.verifier), key: hexToBytes(f.key) })
+      .then(
+        (a) => setEarlierOwner(bytesToHex(a).toLowerCase() !== adminDevice.owner.toLowerCase()),
+        () => setEarlierOwner(false),
+      )
+  }, [env, adminDevice])
+
   // WalletConnect's dapps (lib/walletconnect.ts): again at the start while a session lasts
   const haveAdmin = !!adminDevice
   useEffect(() => {
@@ -89,8 +112,10 @@ export function App() {
       try {
         if (!globalThis.indexedDB) throw new Error('This browser has no IndexedDB (a private window?): the app can’t keep a device key here.')
         if (!navigator.locks) throw new Error('This browser has no Web Locks: update it to use the app.')
-        const db = await openDb(indexedDB, DB_NAME, () => setFatal('A newer version of the app opened in another tab: reload this page to use it.'))
-        setEnv({ db, core: core() })
+        // the active profile's database (lib/profiles.ts): the first profile's is the one the app always used
+        const profile = await activeProfile(indexedDB)
+        const db = await openDb(indexedDB, profile.db, () => setFatal('A newer version of the app opened in another tab: reload this page to use it.'))
+        setEnv({ db, core: core(), profile })
         setEarlier((await getEarlier(db)) ?? null)
         setAdminDevice((await getAdminDevice(db)) ?? null)
       } catch (err) {
@@ -115,6 +140,7 @@ export function App() {
   const state: AppState = {
     env,
     adminDevice,
+    earlierOwner,
     reload: async () => {
       setEarlier((await getEarlier(env.db)) ?? null)
       setAdminDevice((await getAdminDevice(env.db)) ?? null)
@@ -131,32 +157,68 @@ export function App() {
   const dock = linkState.phase !== 'none'
   return (
     <AppContext.Provider value={state}>
-      <div class={dock ? 'with-dock' : ''}>
-        {adminDevice && <AskBar />}
-        {page(path, adminDevice)}
-        {dock && <BoardDock />}
-      </div>
+      <HeaderExtra.Provider value={adminDevice ? <SafeSwitch /> : null}>
+        <div class={dock ? 'with-dock' : ''}>
+          {adminDevice && <AskBar />}
+          {earlierOwner && (path === '/' || path === '/owner') && <EarlierOwnerNotice />}
+          {page(path, adminDevice, earlierOwner)}
+          {dock && <BoardDock />}
+        </div>
+      </HeaderExtra.Provider>
     </AppContext.Provider>
   )
 }
 
-function page(path: string, adminDevice: AdminDeviceRecord | null) {
+function page(path: string, adminDevice: AdminDeviceRecord | null, earlierOwner = false) {
   const p = path.split('/').filter(Boolean)
   if (p[0] === 'install') return <Install />
   if (p[0] === 'settings') return <Settings />
   if (adminDevice) {
+    // an owner this version can't manage: its admin screens say so in place of their forms
+    if (earlierOwner && p[0] === 'join') return <EarlierOwnerScreen title="Join a Safe" />
+    if (earlierOwner && p[0] === 'slot') return <EarlierOwnerScreen title={`Take the key out of slot ${p[1] ?? ''}`} />
+    if (earlierOwner && p[0] === 'admin-key') return <EarlierOwnerScreen title="Move your admin key" />
     if (p[0] === 'join') return <AdminJoin key={p[1] ?? ''} safe={p[1]} />
     // dapps reach a browser under an AdminOwner through the extension (lib/dapp-ext.ts)
     if (p[0] === 'dapp') return <DappAskScreen />
     if (p[0] === 'safe' && p[1] && p[2]) return safePage(p)
-    if (p[0] === 'slot' && p[1]) return <EmptySlot key={p[1]} slot={Number(p[1])} />
+    if (p[0] === 'slot' && p[1]) return <EmptySlot key={p[1]} slot={Number(p[1])} chosen={p[2] as `0x${string}` | undefined} />
     if (p[0] === 'admin-key' && p[1] === 'move') return <MoveAdminKey />
-    return <AdminHome />
+    if (p[0] === 'owner') return <AdminHome back="/" />
+    return <Home />
   }
   if (p[0] === 'setup' && p[1] === 'key') return <ReadAdminKey />
   if (p[0] === 'setup' && p[1] === 'pair') return <PairDevice />
   if (p[0] === 'setup') return <ChooseAdminDevice />
   return <Welcome />
+}
+
+/** The home: the chosen Safe (lib/current.ts), or the owner's screen while there is none. */
+function Home() {
+  const app = useApp()
+  const [chosen, setChosen] = useState<Chosen | null | undefined>(undefined)
+  useEffect(() => {
+    joinedSafes(app.env.db)
+      .then((l) => currentSafe(app.env.db, l))
+      .then(setChosen, () => setChosen(null))
+  }, [])
+  if (chosen === undefined)
+    return (
+      <Screen title="Winterlock">
+        <p class="muted">Opening…</p>
+      </Screen>
+    )
+  return chosen ? <SafeHome chain={chosen.chain} safe={chosen.safe} /> : <AdminHome />
+}
+
+/** A Safe's screen at the top, with the sites connected to it and WalletConnect under it. */
+function SafeHome(props: { chain: number; safe: `0x${string}` }) {
+  return (
+    <SafeScreen key={`${props.chain}/${props.safe}`} chain={props.chain} safe={props.safe}>
+      <ConnectedSites here={{ chain: props.chain, safe: props.safe }} />
+      <WalletConnectPanel />
+    </SafeScreen>
+  )
 }
 
 function safePage(p: string[]) {
@@ -166,5 +228,5 @@ function safePage(p: string[]) {
   if (p[3] === 'tx' && p[4]) return <TxScreen key={`${chain}/${safe}/${p[4]}`} chain={chain} safe={safe} hash={p[4] as `0x${string}`} />
   if (p[3] === 'send') return <Send key={`${chain}/${safe}/send`} chain={chain} safe={safe} />
   if (p[3] === 'owners') return <OwnersScreen key={`${chain}/${safe}/owners`} chain={chain} safe={safe} />
-  return <SafeScreen key={`${chain}/${safe}`} chain={chain} safe={safe} />
+  return <SafeHome key={`${chain}/${safe}`} chain={chain} safe={safe} />
 }

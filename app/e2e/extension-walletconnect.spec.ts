@@ -97,7 +97,8 @@ test('a dapp connects through WalletConnect, sends a transaction and has message
   try {
     const sw = ctx.serviceWorkers()[0] ?? (await ctx.waitForEvent('serviceworker'))
     const id = new URL(sw.url()).host
-    expect(id).toBe(idOf(manifest.key))
+    // the store's upload has no key: the store gives it an ID of its own
+    if (manifest.key) expect(id).toBe(idOf(manifest.key))
     // the helpers open `${base}/#/…`: the query keeps that on the app's page
     const base = `chrome-extension://${id}/index.html?`
     log(`extension ${id}, ${manifest.version_name}`)
@@ -110,9 +111,9 @@ test('a dapp connects through WalletConnect, sends a transaction and has message
     t.on('websocket', (w) => hosts.add(new URL(w.url()).host))
     await svc.install(t)
     await useLocalRpc(t, base, chain.url)
+    await useRelayer(t, base, relayer.url)
     const { owner } = await newWords(t, base)
     await pairHere(t, 1)
-    await useRelayer(t, base, relayer.url)
     const wallet = soloSafe(owner)
     log(`owner ${owner}, Winterlock Wallet ${wallet}`)
     const wcHosts = () => [...hosts].filter((h) => /(^|\.)(walletconnect\.(org|com)|reown\.com)$/.test(h))

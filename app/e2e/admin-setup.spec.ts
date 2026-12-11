@@ -10,7 +10,7 @@ import { expect, test } from '@playwright/test'
 import { type ChildProcess, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { getAddress } from 'viem'
-import { havePhone, newAdminSeed, phone as phoneWith, tid } from './admin'
+import { havePhone, newAdminSeed, phone as phoneWith, relayerList, tid } from './admin'
 import { ANVIL, freePort, useLocalRpc } from './local'
 
 // a throwaway admin seed, new each run: its owner exists on no chain
@@ -41,6 +41,8 @@ test.describe('AdminOwner setup', () => {
 
   test('choose, read the admin key, pair, status', async ({ page, baseURL }) => {
     await useLocalRpc(page, baseURL!, rpc)
+    // no relayer runs here: a stand-in for its list, which takes the pairing
+    await relayerList(page)
     await page.goto(`${baseURL}/#/`)
     await tid(page, 'go-setup').click()
     await tid(page, 'admin-phone').click()
@@ -98,7 +100,7 @@ test.describe('AdminOwner setup', () => {
     )
     expect(kept.ops).toHaveLength(1)
     expect(kept.ops[0]).toMatchObject({ number: 1, op: { kind: 'set', slot: 1 } })
-    expect(kept.ops[0].call.slice(0, 10)).toBe('0xc9e164a0')
+    expect(kept.ops[0].call.slice(0, 10)).toBe('0x8acdb3b6')
     expect(kept.device).toMatchObject({ kind: 'admin', slot: 1, setting: 1, owner })
   })
 })

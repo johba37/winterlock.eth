@@ -1,8 +1,10 @@
 // A Safe: joining it (owner address, enrolment), its queue, a transaction, and a new transfer. Its
 // owners and threshold are on their own screen (owners.tsx).
 
+import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, encodeFunctionData, getAddress, toHex } from 'viem'
+import { chooseSafe } from '../lib/current'
 import { short } from '../lib/chain'
 import { useApp } from '../app'
 import { type AdminSafeView, type Quoted, type Sent, adminConfirm, createSolo, adminProposeTx, adminReject, adminRelay, adminSafeView, adminSendTx, handInDirect, mostPaid, paysRelayer, quoteTransfer, relayed } from '../lib/admin-flows'
@@ -162,9 +164,14 @@ function heldOwner(sig: Hex, fallback: Hex): Hex {
   }
 }
 
-export function SafeScreen(props: { chain: number; safe: Address }) {
+/** A Safe's screen, at the top of the app: the home shows the chosen Safe here, and opening a Safe
+ * chooses it (lib/current.ts). `children` come last: the sites connected to it (app.tsx). */
+export function SafeScreen(props: { chain: number; safe: Address; children?: ComponentChildren }) {
   const app = useApp()
   const admin = app.adminDevice!
+  useEffect(() => {
+    chooseSafe(app.env.db, props.chain, props.safe).catch(() => {})
+  }, [])
   const [aview, setAview] = useState<AdminSafeView | null>(null)
   const [items, setItems] = useState<QueueItem[] | null>(null)
   const [away, setAway] = useState<Away[]>([])
@@ -249,7 +256,7 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
   // the member's own 1-of-1 Safe (lib/solo.ts) is their Winterlock Wallet
   const wallet = isSoloSafe(props.safe, getAddress(admin.owner))
   return (
-    <Screen title={wallet ? 'Winterlock Wallet' : 'Safe'} back="/" testid="safe">
+    <Screen title={wallet ? 'Winterlock Wallet' : 'Safe'} testid="safe">
       <Panel>
         <Addr label={`${wallet ? 'Your Winterlock Wallet' : 'Safe'} on ${c.name}`} value={props.safe} testid="safe-address" full />
         {state && !aview?.toCreate && (
@@ -396,6 +403,7 @@ export function SafeScreen(props: { chain: number; safe: Address }) {
           Balances and history: <a href={`${c.safeApp}/home?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener">Safe’s app</a>.
         </p>
       )}
+      {props.children}
     </Screen>
   )
 }

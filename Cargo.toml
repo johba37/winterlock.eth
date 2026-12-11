@@ -7,6 +7,7 @@
 resolver = "3"
 members  = [
   "core",
+  "device",
   "core-wasm",
   "hardware/board-signer/logic",
   "hardware/board-signer/wasm",
