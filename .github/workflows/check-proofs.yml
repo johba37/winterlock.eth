@@ -1,14 +1,35 @@
-# Runs ./check-proofs.py on every push to main (issue #25): each Lean proof under formal/ builds and its main
-# theorems use Lean's standard axioms only, the contracts compile to the bytes the bytecode proofs are about, the
-# code at the Sepolia addresses is those bytes, and each specification gives the expected answers on generated cases
-# (the Rust core's for leanSphincs-f; the earlier deployed verifier's and the Python signer's for WOTS). From scratch
-# it takes about 20 minutes (the first run, on 9 December 2026: 17 minutes for the checks, 10 of them for the first
-# bytecode proof with Blanc and Jaune), plus the specification cases.
+# Runs ./check-proofs.py (issue #25) on a push to main or a pull request that changes a file it checks or builds from,
+# and by hand from the Actions tab: each Lean proof under formal/ builds and its main theorems use Lean's standard
+# axioms only, the contracts compile to the bytes the bytecode proofs are about, the code at the Sepolia addresses is
+# those bytes, and each specification gives the expected answers on generated cases (the Rust core's for
+# leanSphincs-f; the earlier deployed verifier's and the Python signer's for WOTS). From scratch it takes about 20
+# minutes (the first run, on 9 December 2026: 17 minutes for the checks, 10 of them for the first bytecode proof with
+# Blanc and Jaune), plus the specification cases. Lake's builds are cached (below); Lake rebuilds what changed and
+# replays the warnings of what it does not rebuild, and the axioms are printed afresh on every run.
 name: check-proofs
 
 on:
   push:
     branches: [main]
+    # what check-proofs.py reads (issue #61); a change elsewhere cannot change its result
+    paths: &paths
+      - "formal/**"
+      - "check-proofs.py"
+      - ".github/workflows/check-proofs.yml"
+      # the proved bytecode's sources, and the settings they are compiled with
+      - "contracts/src/WotsVerifierD6.sol"
+      - "contracts/src/LeanSphincsFVerifier.sol"
+      - "contracts/src/safe/AdminOwner.sol"
+      - "contracts/foundry.toml"
+      # the Rust sources formal/device is translated from (Device/SOURCES.sha256)
+      - "device/Cargo.toml"
+      - "device/src/**"
+      # the specification cases: formal/lsf/gen runs the core, formal/wots/test/gen_cases.py the Python signer
+      - "core/**"
+      - "signer/winterlock_signer/**"
+      - "signer/requirements.txt"
+  pull_request:
+    paths: *paths
   workflow_dispatch:
 
 permissions:
@@ -19,8 +40,10 @@ env:
   RUST_TOOLCHAIN: "1.98.1"
 
 concurrency:
-  group: check-proofs
-  cancel-in-progress: false
+  # main: one group, and a newer push waits for the running one; a pull request: its own group, where a newer push
+  # cancels the older run
+  group: ${{ github.ref == 'refs/heads/main' && 'check-proofs' || format('check-proofs-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
   check:
@@ -30,12 +53,38 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # the Lean toolchains and the packages the projects pin: a change to either starts the Lake caches afresh
+      - name: The Lake caches' key
+        id: lake
+        env:
+          PINS: ${{ hashFiles('formal/*/lean-toolchain', 'formal/*/lake-manifest.json') }}
+        run: echo "key=lake-$RUNNER_OS-$PINS" >> "$GITHUB_OUTPUT"
 
       # each project's lean-toolchain picks its Lean version
       - name: Lean
         run: |
           curl -sSfL https://raw.githubusercontent.com/leanprover/elan/v4.5.0/elan-init.sh | sh -s -- -y --default-toolchain none
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      # The packages built here, in the folder the projects share (SHARE_LAKE_PACKAGES): Blanc, Jaune and Aeneas's
+      # library. Mathlib and its dependencies come prebuilt from `lake exe cache get` and are not kept here.
+      - name: Restore Lake's build of the shared packages
+        id: lake-packages
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            formal/wots-evm/.lake/packages/blanc
+            formal/wots-evm/.lake/packages/jaune
+            formal/wots-evm/.lake/packages/aeneas
+          key: ${{ steps.lake.outputs.key }}-packages
+      # The projects' own builds, saved after every run: the latest one of the same toolchains and pins is restored
+      - name: Restore Lake's build of the projects
+        id: lake-builds
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: formal/*/.lake/build
+          key: ${{ steps.lake.outputs.key }}-builds-${{ github.sha }}
+          restore-keys: ${{ steps.lake.outputs.key }}-builds-
 
       - name: Foundry
         uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
@@ -47,6 +96,17 @@ jobs:
         run: |
           rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal
           rustup default "$RUST_TOOLCHAIN"
+      # the same key as the contracts' job in tests.yml
+      - name: Cache cargo's registry and the case generator's build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            formal/lsf/gen/target/
+          key: cargo-lsf-gen-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('formal/lsf/gen/Cargo.lock') }}
+          restore-keys: cargo-lsf-gen-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
@@ -56,6 +116,25 @@ jobs:
           signer/.venv/bin/pip install -r signer/requirements.txt
 
       - name: Check
+        id: check
         env:
           SHARE_LAKE_PACKAGES: "1"
         run: ./check-proofs.py
+
+      # the packages once all checks passed (they are kept under their pins, never saved again); the projects' builds
+      # also when a check failed, so that the next run builds only what changed since
+      - name: Save Lake's build of the shared packages
+        if: ${{ steps.check.outcome == 'success' && steps.lake-packages.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            formal/wots-evm/.lake/packages/blanc
+            formal/wots-evm/.lake/packages/jaune
+            formal/wots-evm/.lake/packages/aeneas
+          key: ${{ steps.lake.outputs.key }}-packages
+      - name: Save Lake's build of the projects
+        if: ${{ !cancelled() }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: formal/*/.lake/build
+          key: ${{ steps.lake.outputs.key }}-builds-${{ github.sha }}
