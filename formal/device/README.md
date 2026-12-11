@@ -54,6 +54,10 @@ no proof links the two models.
   compiler (rustc, LLVM, Espressif's Xtensa back end): the proofs are about the source. `extract.sh` records the
   SHA-256 of the sources it translated (`Device/SOURCES.sha256`), and `check-proofs.py` fails when they have changed
   since; it doesn't run Charon and Aeneas again.
+- **The phone.** The phone runs the same rules (`android/rust/src/lib.rs`): `replay` reads the records of every line of
+  its log through `read`, `verdict` and `log_records` run `decide`'s loop, and `recorded` checks that `decide` says
+  sign on the log as read again before the answer is shown. That is read and tested, not proved. Its log file is
+  formal/keylog's (`Keylog/Phone.lean`).
 - **The shell.** `Store` and `Board` are read and tested, not proved: that the board scans every stored admin record
   through `read`, writes only the records `decide` names, reads one in only once it is written and read back, writes
   nothing after a failed write until it restarts (the log's `Stopped`), and signs only when `decide` says sign, the
