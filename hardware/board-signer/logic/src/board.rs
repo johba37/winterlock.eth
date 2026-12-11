@@ -51,8 +51,7 @@ pub const EARLIER_ADMIN: &str = "Set up for an earlier AdminOwner: another owner
 /// Two of the admin device's refusals (all of them: `admin::refusal_text`).
 pub const NUMBER_USED: &str = admin::NUMBER_USED;
 pub const OTHER_OWNER: &str = admin::OTHER_OWNER;
-pub const NEW_WORDS: &str = "this board doesn't make new words for an update";
-/// A request this firmware doesn't take to the rules' signature (a move's).
+/// A request this firmware doesn't take to the rules' signature.
 const UNCHECKED: &str = "this request can't be checked";
 pub const PIN_MIN: usize = 4;
 pub const PIN_MAX: usize = 8;
@@ -227,6 +226,29 @@ struct AdminJob {
     rules: rules::Ask,
 }
 
+/// A move to new words under way (ADMIN_NEW_WORDS), until the words are checked and their key is
+/// recorded: the request, and the new words.
+struct MoveCtx {
+    id: u16,
+    owner: [u8; 20],
+    number: u64,
+    reset: bool,
+    /// The new seed's 16 bytes, then zeros.
+    seed: Secret,
+    words: [u16; WORDS],
+    /// The operation's pages, shown before the words.
+    pages: Vec<Screen>,
+}
+
+/// What a confirmation on the board does that signs nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Act {
+    /// Switch to the pending move's new key.
+    Finish { number: u64, key: [u8; 32] },
+    /// Give up the pending move: the board keeps its key.
+    Abandon { number: u64 },
+}
+
 enum Mode {
     Blank,
     Damaged(&'static str),
@@ -254,6 +276,10 @@ enum Mode {
     PinMismatch,
     Identity { recovered: bool, page: usize },
     Admin { job: Box<AdminJob>, pages: Vec<Screen>, page: usize },
+    /// A move's pages before its words.
+    MoveIntro(usize),
+    /// A finish or an abandon of a move, to confirm.
+    Confirm { id: u16, act: Act, pages: Vec<Screen>, page: usize },
     Result { title: String, lines: Vec<String> },
 }
 
@@ -277,6 +303,10 @@ pub struct Board<F: NorFlash, P: Platform> {
     pub platform: P,
     mode: Mode,
     setup: Option<SetupCtx>,
+    /// A move to new words, from its request until its key is recorded.
+    moving: Option<MoveCtx>,
+    /// The new words' key, once made, until the move is signed (so it isn't made twice).
+    fresh_key: Option<leansphincs_f::Key>,
     session: Option<Session>,
     screen: Screen,
     version: &'static str,
@@ -301,7 +331,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             Phase::Ready => Mode::Locked(PinPad::new()),
             Phase::Damaged(why) => Mode::Damaged(why),
         };
-        let mut b = Board { store, platform, mode, setup: None, session: None, screen: Screen::lines("", &[], "", ""), version };
+        let mut b = Board { store, platform, mode, setup: None, moving: None, fresh_key: None, session: None, screen: Screen::lines("", &[], "", ""), version };
         b.draw();
         let payload = b.status_payload();
         b.platform.send(&proto::encode(ty::EV_BOOTED, 0, &payload));
@@ -371,7 +401,8 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
     fn pending(&self) -> Option<u16> {
         match &self.mode {
             Mode::Admin { job, .. } => Some(job.id),
-            _ => self.setup.as_ref().map(|s| s.id),
+            Mode::Confirm { id, .. } => Some(*id),
+            _ => self.setup.as_ref().map(|s| s.id).or(self.moving.as_ref().map(|m| m.id)),
         }
     }
 
@@ -434,7 +465,13 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                     1 => "1 operation signed".to_string(),
                     n => format!("{n} operations signed"),
                 };
-                s("Winterlock", &["Admin device.", &o, &t], "", "menu >")
+                match self.store.admin().and_then(|a| a.moving) {
+                    Some(m) => {
+                        let l = format!("no. {}: finish it", m.number);
+                        s("Winterlock", &["Admin device.", &o, "Moving to new words,", &l], "", "menu >")
+                    }
+                    None => s("Winterlock", &["Admin device.", &o, &t], "", "menu >"),
+                }
             }
             Mode::Menu(c) => Screen {
                 title: "Menu".into(),
@@ -460,11 +497,14 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 s("New board", &[&l1, &l2, "them on paper, in", "order. Keep it safe."], "< cancel", "next >")
             }
             Mode::Words(p) => {
-                let ctx = self.setup.as_ref().expect("setup");
+                let words = self.shown_words();
                 let list = phrase::wordlist();
-                let l: Vec<String> = (0..4).map(|i| format!("{:>2}. {}", 4 * p + i + 1, list[ctx.words[4 * p + i] as usize])).collect();
-                Screen { body: Body::Lines(l), ..s("Your words", &[], "< back", "next >") }.with_corner(&format!("{}/{}", p + 1, WORDS / 4))
+                let l: Vec<String> = (0..4).map(|i| format!("{:>2}. {}", 4 * p + i + 1, list[words[4 * p + i] as usize])).collect();
+                let title = if self.moving.is_some() { "New words" } else { "Your words" };
+                Screen { body: Body::Lines(l), ..s(title, &[], "< back", "next >") }.with_corner(&format!("{}/{}", p + 1, WORDS / 4))
             }
+            Mode::MoveIntro(p) => self.moving.as_ref().expect("a move").pages[*p].clone(),
+            Mode::Confirm { pages, page, .. } => pages[*page].clone(),
             Mode::Written => {
                 let l2 = format!("{WORDS} words, in order.");
                 s("All written?", &["Check you wrote all", &l2, "Then 3 of them are", "asked back."], "< words", "hold both: yes")
@@ -612,6 +652,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             (Mode::SetupIntro, Left) => return self.abandon_setup(),
             (Mode::SetupIntro, Right) => Mode::Words(0),
             (m @ Mode::SetupIntro, Both) => m,
+            (Mode::Words(0), Left) if self.moving.is_some() => Mode::MoveIntro(self.moving.as_ref().expect("a move").pages.len() - 1),
             (Mode::Words(0), Left) => Mode::SetupIntro,
             (Mode::Words(p), Left) => Mode::Words(p - 1),
             (Mode::Words(p), Right) if p + 1 == WORDS / 4 => Mode::Written,
@@ -623,12 +664,13 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             (Mode::Check { round, check, cursor }, Left) => Mode::Check { round, check, cursor: (cursor + CHOICES - 1) % CHOICES },
             (Mode::Check { round, check, cursor }, Right) => Mode::Check { round, check, cursor: (cursor + 1) % CHOICES },
             (Mode::Check { round, check, cursor }, Both) => {
-                let ctx = self.setup.as_ref().expect("setup");
                 let pos = check.positions[round];
-                if check.choices[round][cursor] != ctx.words[pos] {
+                if check.choices[round][cursor] != self.shown_words()[pos] {
                     Mode::CheckWrong(pos)
                 } else if round + 1 < CHECKS {
                     Mode::Check { round: round + 1, check, cursor: 0 }
+                } else if self.moving.is_some() {
+                    return self.move_words_checked();
                 } else {
                     Mode::PinIntro
                 }
@@ -729,6 +771,22 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             (Mode::Admin { job, pages, page }, Right) if page + 1 < pages.len() => Mode::Admin { job, pages, page: page + 1 },
             (Mode::Admin { job, pages, page }, Both) if page + 1 == pages.len() => return self.admin_sign(*job),
             (m @ Mode::Admin { .. }, _) => m,
+            // a move's pages, then its words
+            (Mode::MoveIntro(0), Left) => return self.abandon_new_words(),
+            (Mode::MoveIntro(p), Left) => Mode::MoveIntro(p - 1),
+            (Mode::MoveIntro(p), Right) if p + 1 == self.moving.as_ref().expect("a move").pages.len() => Mode::Words(0),
+            (Mode::MoveIntro(p), Right) => Mode::MoveIntro(p + 1),
+            (m @ Mode::MoveIntro(_), Both) => m,
+            // a finish or an abandon
+            (Mode::Confirm { id, page: 0, .. }, Left) => {
+                self.fail(id, Fail::new(Code::Rejected, "rejected on the board"));
+                self.result("Rejected", "Nothing changed.");
+                return;
+            }
+            (Mode::Confirm { id, act, pages, page }, Left) => Mode::Confirm { id, act, pages, page: page - 1 },
+            (Mode::Confirm { id, act, pages, page }, Right) if page + 1 < pages.len() => Mode::Confirm { id, act, pages, page: page + 1 },
+            (Mode::Confirm { id, act, pages, page }, Both) if page + 1 == pages.len() => return self.confirmed(id, act),
+            (m @ Mode::Confirm { .. }, _) => m,
             (Mode::Result { .. }, Right | Both) => return self.rest(),
             (m @ Mode::Result { .. }, Left) => m,
         };
@@ -747,7 +805,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             }
         }
         positions.sort_unstable();
-        let words = self.setup.as_ref().expect("setup").words;
+        let words = self.shown_words();
         let mut choices = [[0u16; CHOICES]; CHECKS];
         for (r, &pos) in positions.iter().enumerate() {
             let right = words[pos];
@@ -866,6 +924,8 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
     fn erase(&mut self, why: &'static str) {
         self.session = None;
         self.setup = None;
+        self.moving = None;
+        self.fresh_key = None;
         self.progress("Erasing", "Erasing the seed", 0, 1, "and the key log");
         match self.store.wipe() {
             Ok(()) => self.go(Mode::Erased(why)),
@@ -899,40 +959,15 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
     /// rounds (the least hit wins, as on one core), then the FORS trees in two halves. Verified
     /// before it is returned.
     fn stateless_sign(&mut self, m: &[u8; 32]) -> Result<Vec<u8>, &'static str> {
-        let text = "The admin key signs";
         let Board { platform, session, screen, .. } = self;
         let key = &session.as_ref().ok_or("locked")?.key;
-        let mut round = 0u64;
-        let i = loop {
-            let (mut a, mut b) = (None, None);
-            let (lo, hi) = (2 * round * GRIND_CHUNK, (2 * round + 1) * GRIND_CHUNK);
-            platform.both(&mut || a = key.grind_range(m, lo, GRIND_CHUNK), &mut || b = key.grind_range(m, hi, GRIND_CHUNK));
-            if let Some(i) = a.or(b) {
-                break i;
-            }
-            round += 1;
-            // GRIND_MEAN candidates on average: the bar fills to 3/4 at twice that
-            let done = (round * 2 * GRIND_CHUNK).min(3 * GRIND_MEAN) as u32;
-            *screen = Screen {
-                title: "Signing".into(),
-                corner: String::new(),
-                body: Body::Progress { text: text.into(), done, total: 4 * GRIND_MEAN as u32, note: "about 3 to 10 s".into() },
-                left: String::new(),
-                right: String::new(),
-            };
-            let f = screen.render();
-            platform.show(screen, &f);
-        };
-        let (mut fa, mut fb) = (Ok(Vec::new()), Ok(Vec::new()));
-        let half = leansphincs_f::K / 2;
-        platform.both(&mut || fa = key.fors_part(m, i, 0..half), &mut || fb = key.fors_part(m, i, half..leansphincs_f::K));
-        let mut fors = fa.map_err(|_| "FORS")?;
-        fors.extend(fb.map_err(|_| "FORS")?);
-        let sig = key.finish(m, i, &fors).map_err(|_| "finish")?;
-        if !leansphincs_f::verify(&key.public_key(), m, &sig) {
-            return Err("the stateless signature failed its own verification");
-        }
-        Ok(sig)
+        sign_spread(platform, screen, key, m, "The admin key signs")
+    }
+
+    /// A stateless signature by the new words' key, as [`Self::stateless_sign`].
+    fn fresh_sign(&mut self, key: &leansphincs_f::Key, m: &[u8; 32]) -> Result<Vec<u8>, &'static str> {
+        let Board { platform, screen, .. } = self;
+        sign_spread(platform, screen, key, m, "The new words sign")
     }
 
     // --- setup and recovery ---
@@ -1005,6 +1040,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 if let Some(pid) = self.pending() {
                     self.fail(pid, Fail::new(Code::Cancelled, "cancelled by the app"));
                     self.setup = None;
+                    self.moving = None;
                     self.rest();
                 }
                 return self.send(ty::A_DONE, id, &[]);
@@ -1074,6 +1110,9 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 }
                 match req {
                     Request::AdminSign(r) => self.request_admin_sign(id, r),
+                    Request::AdminNewWords { req, app_random } => self.request_new_words(id, req, app_random),
+                    Request::AdminFinish { number, key } => self.request_act(id, Act::Finish { number, key }),
+                    Request::AdminAbandon { number } => self.request_act(id, Act::Abandon { number }),
                     _ => unreachable!(),
                 }
             }
@@ -1100,10 +1139,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
 
     fn request_admin_sign(&mut self, id: u16, req: admin::Request) {
         let own = admin::KeyRef::f(self.store.identity().expect("set up").key);
-        let Some(ask) = admin::device_ask(&own, &req) else {
-            let why = if self.store.log_owner() == Some(req.owner) { NEW_WORDS } else { OTHER_OWNER };
-            return self.refuse(id, why);
-        };
+        let Some(ask) = admin::device_ask(&own, &req) else { return self.refuse(id, UNCHECKED) };
         match self.decide(&ask) {
             Decision::Refuse(r) => return self.refuse(id, admin::refusal_text(r)),
             Decision::Write(_) | Decision::Sign => {}
@@ -1128,7 +1164,11 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
         let Some(s) = &self.session else { return self.rest() };
         let signer = admin::KeyRef::f(s.key.public_key());
         let req = admin::Request { owner: job.owner, number: job.number, ask: job.ask };
-        if admin::device_ask(&signer, &req) != Some(job.rules) {
+        let expected = match job.ask {
+            admin::Ask::UpdateToNewWords { reset } => self.move_ask(job.owner, job.number, reset),
+            _ => admin::device_ask(&signer, &req),
+        };
+        if expected != Some(job.rules) {
             return self.refuse(job.id, UNCHECKED);
         }
         self.progress("Signing", "Recording the number", 0, 1, "");
@@ -1146,21 +1186,239 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 _ => return self.refuse(job.id, UNCHECKED),
             }
         }
-        let digest = match job.rules {
-            rules::Ask::Op { digest, .. } | rules::Ask::AsNewKey { digest, .. } => digest,
+        let (digest, fresh) = match job.rules {
+            rules::Ask::Op { digest, .. } | rules::Ask::AsNewKey { digest, .. } => (digest, None),
+            rules::Ask::Move { digest, key, .. } => (digest, Some(key)),
             _ => return self.refuse(job.id, UNCHECKED),
         };
         let signature = match self.stateless_sign(&digest) {
             Ok(sig) => sig,
             Err(why) => return self.fail_flow(job.id, why),
         };
-        let resp = admin::Response { owner: job.owner, number: job.number, op: job.op, signer, signature, new_key_signature: None };
+        // a move's second half: the new words' key, the last PENDING's (formal/device: pending_fresh)
+        let new_key_signature = match fresh {
+            None => None,
+            Some(key) => {
+                let new_key = match self.fresh_key.take() {
+                    Some(k) if k.public_key() == key => k,
+                    _ => match self.fresh_from_store(key) {
+                        Ok(k) => k,
+                        Err(e) => return self.storage_failed(Some(job.id), e),
+                    },
+                };
+                match self.fresh_sign(&new_key, &digest) {
+                    Ok(sig) => Some(sig),
+                    Err(why) => return self.fail_flow(job.id, why),
+                }
+            }
+        };
+        let resp = admin::Response { owner: job.owner, number: job.number, op: job.op, signer, signature, new_key_signature };
         let c = resp.to_cbor();
         let mut w = Writer::new();
         w.u16(c.len() as u16).bytes(&c);
         self.send(ty::A_ADMIN_SIGNED, job.id, &w.0);
-        let text = format!("Operation {} signed. The app sends it.", job.number);
+        let text = if fresh.is_some() {
+            format!("No. {} signed. The app sends it, then finishes the move.", job.number)
+        } else {
+            format!("Operation {} signed. The app sends it.", job.number)
+        };
         self.result("Signed", &text);
+    }
+
+    // --- the move to new words ---
+
+    /// The rules' ask for an update to new words under `number` with `reset`: to the pending move's
+    /// key, or else to the new words recorded last. None without either.
+    fn move_ask(&self, owner: [u8; 20], number: u64, reset: bool) -> Option<rules::Ask> {
+        let st = self.store.admin()?;
+        let key = st.moving.map(|m| m.key).or(st.fresh)?;
+        let op = admin::Op::Update { key: admin::KeyRef::f(key), reset };
+        Some(rules::Ask::Move { owner, number, digest: admin::digest(&owner, number, &op), key })
+    }
+
+    /// The words on the word pages: the setup's, or the move's.
+    fn shown_words(&self) -> [u16; WORDS] {
+        match (&self.setup, &self.moving) {
+            (Some(c), _) => c.words,
+            (None, Some(m)) => m.words,
+            (None, None) => [0; WORDS],
+        }
+    }
+
+    /// The new words' key from the store (the last PENDING's seed and kept nodes), checked against `key`.
+    fn fresh_from_store(&self, key: [u8; 32]) -> Result<leansphincs_f::Key, StoreError> {
+        let f = self.store.fresh_seed()?;
+        let root = SecretRoot(keys::admin_root(&f.seed).map_err(|_| StoreError::Damaged)?);
+        let k = keys::key_from_nodes(&root.0, f.nodes).map_err(|_| StoreError::Damaged)?;
+        if k.public_key() != key || f.key != key {
+            return Err(StoreError::Damaged);
+        }
+        Ok(k)
+    }
+
+    /// ADMIN_NEW_WORDS. While a move is pending, the same request signs its two halves again, with
+    /// no new words. Otherwise the request is checked as the rules will check the move (the log's
+    /// owner, a number not used), then the board makes new words from its randomness and the app's
+    /// and shows the operation's pages, the words and the check; their key is made and recorded
+    /// (PENDING) only once the words are checked, and the move (MOVE) only once it is confirmed.
+    fn request_new_words(&mut self, id: u16, req: admin::Request, app_random: [u8; 32]) {
+        let admin::Ask::UpdateToNewWords { reset } = req.ask else { return self.refuse(id, UNCHECKED) };
+        let (owner, number) = (req.owner, req.number);
+        let st = self.store.admin().expect("set up");
+        if let Some(m) = st.moving {
+            let Some(ask) = self.move_ask(owner, number, reset) else { return self.refuse(id, UNCHECKED) };
+            match self.decide(&ask) {
+                Decision::Sign => {}
+                Decision::Refuse(r) => return self.refuse(id, admin::refusal_text(r)),
+                _ => return self.refuse(id, UNCHECKED),
+            }
+            let op = admin::Op::Update { key: admin::KeyRef::f(m.key), reset };
+            let mut pages = move_pages(&owner, number, reset);
+            pages.push(move_sign_page(number, true));
+            let job = AdminJob { id, owner, number, ask: req.ask, op, rules: ask };
+            return self.go(Mode::Admin { job: Box::new(job), pages: numbered(pages), page: 0 });
+        }
+        if owner != st.owner {
+            return self.refuse(id, OTHER_OWNER);
+        }
+        if rules::signed(&st.ops, number).is_some() {
+            return self.refuse(id, NUMBER_USED);
+        }
+        if admin::check_number(number).is_err() {
+            return self.refuse(id, UNCHECKED);
+        }
+        let board = Secret(self.random32());
+        let mut seed = Secret(keys::mix_seed(&board.0, &app_random));
+        // the first 16 bytes are the new seed; the rest isn't kept
+        seed.0[SEED_LEN..].fill(0);
+        let words = keys::phrase_indices_12(&keys::admin_seed(&seed.0));
+        let mut pages = move_pages(&owner, number, reset);
+        let l1 = format!("The next {} pages", WORDS / 4);
+        let l2 = format!("show {WORDS} new words.");
+        pages.push(Screen::lines("New words", &[&l1, &l2, "Write them on paper,", "in order."], "< back", "next >"));
+        self.fresh_key = None;
+        self.moving = Some(MoveCtx { id, owner, number, reset, seed, words, pages: numbered(pages) });
+        self.go(Mode::MoveIntro(0));
+    }
+
+    /// The new words are checked: their key is made (on both cores) and recorded (PENDING), then
+    /// the move is shown to confirm.
+    fn move_words_checked(&mut self) {
+        let Some(ctx) = self.moving.take() else { return self.rest() };
+        let fail = |b: &mut Self, why: &'static str| {
+            b.fail(ctx.id, Fail::new(Code::Storage, why));
+            b.result("Failed", "The new key could not be made. Nothing was signed.");
+        };
+        let seed16 = keys::admin_seed(&ctx.seed.0);
+        let root = match keys::admin_root(&seed16) {
+            Ok(r) => SecretRoot(r),
+            Err(_) => return fail(self, "the new words' key could not be made"),
+        };
+        let nodes = self.key_nodes(&root.0, "New words");
+        let key = match keys::key_from_nodes(&root.0, nodes) {
+            Ok(k) => k,
+            Err(_) => return fail(self, "the new words' key could not be made"),
+        };
+        drop(root);
+        let pk = key.public_key();
+        match self.decide(&rules::Ask::NewWords { key: pk }) {
+            Decision::Write(rules::Record::Pending { .. }) => {
+                if let Err(e) = self.store.record_pending(&seed16, &pk, key.kept_nodes()) {
+                    return self.storage_failed(Some(ctx.id), e);
+                }
+            }
+            Decision::Done => {}
+            Decision::Refuse(r) => return self.refuse(ctx.id, admin::refusal_text(r)),
+            _ => return self.refuse(ctx.id, UNCHECKED),
+        }
+        drop(ctx.seed);
+        let Some(ask) = self.move_ask(ctx.owner, ctx.number, ctx.reset) else { return self.refuse(ctx.id, UNCHECKED) };
+        match self.decide(&ask) {
+            Decision::Write(_) | Decision::Sign => {}
+            Decision::Refuse(r) => return self.refuse(ctx.id, admin::refusal_text(r)),
+            Decision::Done => return self.refuse(ctx.id, UNCHECKED),
+        }
+        self.fresh_key = Some(key);
+        let op = admin::Op::Update { key: admin::KeyRef::f(pk), reset: ctx.reset };
+        let ask_ = admin::Ask::UpdateToNewWords { reset: ctx.reset };
+        let job = AdminJob { id: ctx.id, owner: ctx.owner, number: ctx.number, ask: ask_, op, rules: ask };
+        self.go(Mode::Admin { job: Box::new(job), pages: alloc::vec![move_sign_page(ctx.number, false)], page: 0 });
+    }
+
+    /// The move's pages or words given up on the board: nothing was recorded.
+    fn abandon_new_words(&mut self) {
+        if let Some(ctx) = self.moving.take() {
+            self.fail(ctx.id, Fail::new(Code::Rejected, "rejected on the board"));
+        }
+        self.result("Rejected", "Nothing was signed.");
+    }
+
+    /// ADMIN_FINISH and ADMIN_ABANDON: the rules decide; what they would write is shown to confirm.
+    /// When there is nothing to do (a finish already done, an abandon with nothing pending), the
+    /// answer is STATUS, which says what the board holds.
+    fn request_act(&mut self, id: u16, act: Act) {
+        let ask = match act {
+            Act::Finish { number, key } => rules::Ask::Finish { number, key },
+            Act::Abandon { number } => rules::Ask::Abandon { number },
+        };
+        match self.decide(&ask) {
+            Decision::Refuse(r) => self.refuse(id, admin::refusal_text(r)),
+            Decision::Done => {
+                let p = self.status_payload();
+                self.send(ty::A_STATUS, id, &p);
+            }
+            Decision::Write(_) => {
+                let pages = match act {
+                    Act::Finish { number, .. } => finish_pages(number),
+                    Act::Abandon { number } => abandon_pages(number),
+                };
+                self.go(Mode::Confirm { id, act, pages: numbered(pages), page: 0 });
+            }
+            Decision::Sign => self.refuse(id, UNCHECKED),
+        }
+    }
+
+    /// A confirmed finish or abandon: the rules decide again and the record they name is written.
+    /// A finish makes the new words' key the session's key. The answer is STATUS.
+    fn confirmed(&mut self, id: u16, act: Act) {
+        let ask = match act {
+            Act::Finish { number, key } => rules::Ask::Finish { number, key },
+            Act::Abandon { number } => rules::Ask::Abandon { number },
+        };
+        match (self.decide(&ask), act) {
+            (Decision::Write(rules::Record::Switch), Act::Finish { key, .. }) => {
+                self.progress("Finishing", "Switching to the", 0, 1, "new words");
+                let new_key = match self.fresh_from_store(key) {
+                    Ok(k) => k,
+                    Err(e) => return self.storage_failed(Some(id), e),
+                };
+                let Ok(own) = keys::admin_owner(&key) else { return self.refuse(id, UNCHECKED) };
+                if let Err(e) = self.store.record_switch(&own) {
+                    return self.storage_failed(Some(id), e);
+                }
+                self.session = Some(Session { key: new_key });
+                self.fresh_key = None;
+                let p = self.status_payload();
+                self.send(ty::A_STATUS, id, &p);
+                self.result("Moved", "The board signs with the new words now. The old words no longer sign here.");
+            }
+            (Decision::Write(r @ rules::Record::Abandon), Act::Abandon { .. }) => {
+                if let Err(e) = self.store.record_admin(&r) {
+                    return self.storage_failed(Some(id), e);
+                }
+                self.fresh_key = None;
+                let p = self.status_payload();
+                self.send(ty::A_STATUS, id, &p);
+                self.result("Abandoned", "The board keeps its key. The new words sign nothing.");
+            }
+            (Decision::Refuse(r), _) => self.refuse(id, admin::refusal_text(r)),
+            (Decision::Done, _) => {
+                let p = self.status_payload();
+                self.send(ty::A_STATUS, id, &p);
+                self.rest();
+            }
+            _ => self.refuse(id, UNCHECKED),
+        }
     }
 
     fn status_payload(&self) -> Vec<u8> {
@@ -1187,6 +1445,18 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
         if adopted.is_some() {
             flags |= 8;
         }
+        // a move to new words, signed and not yet finished or abandoned (level 6): its number, its
+        // new key and its reset, which the board finds from the recorded digest
+        let moving = self.store.admin().and_then(|a| {
+            let m = a.moving?;
+            let reset = (0..2).map(|r| r == 1).find(|&reset| {
+                admin::digest(&a.owner, m.number, &admin::Op::Update { key: admin::KeyRef::f(m.key), reset }) == m.digest
+            })?;
+            Some((m.number, m.key, reset))
+        });
+        if moving.is_some() {
+            flags |= 16;
+        }
         let (used, size) = self.store.usage();
         // a &str in both builds, so `.text(version)` below compiles (and passes clippy) in each
         #[cfg(feature = "test-hooks")]
@@ -1209,7 +1479,11 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
             .u32(self.store.admin_ops().len() as u32)
             // the adopted owner and its update's number (below 2^24), zeros if none (level 4)
             .bytes(&adopted.map_or([0; 20], |(o, _)| o))
-            .u32(adopted.map_or(0, |(_, n)| n as u32));
+            .u32(adopted.map_or(0, |(_, n)| n as u32))
+            // the pending move: number, new key, reset; zeros if none (level 6)
+            .u32(moving.map_or(0, |(n, _, _)| n as u32))
+            .bytes(&moving.map_or([0; 32], |(_, k, _)| k))
+            .u8(moving.is_some_and(|(_, _, r)| r) as u8);
         w.0
     }
 }
@@ -1295,6 +1569,36 @@ fn was_pages(owner_addr: &[u8; 20], slot: u8, was: &admin::KeyRef, verb: &str) -
 }
 
 /// What an update does to the owner's slots: with `reset`, every device key stops signing.
+/// A move to new words' pages before the words: the owner and the number, what the update does to
+/// the slots.
+fn move_pages(owner_addr: &[u8; 20], number: u64, reset: bool) -> Vec<Screen> {
+    let n = format!("Operation no. {number}");
+    alloc::vec![
+        Screen::lines("New admin words", &[&n, "for the owner", &eight_eight(owner_addr), "Same as the app?"], "< reject", "next >"),
+        slots_page(reset),
+    ]
+}
+
+/// The move's confirmation: both keys sign the update.
+fn move_sign_page(number: u64, again: bool) -> Screen {
+    let n = format!("Operation no. {number}");
+    let last = if again { "again." } else { "to them." };
+    Screen::lines("Sign it?", &["The admin key and", "the new words sign", &n, last], "< reject", "hold both: sign")
+}
+
+fn finish_pages(number: u64) -> Vec<Screen> {
+    let l = format!("under no. {number}.");
+    alloc::vec![
+        Screen::lines("Finish the move", &["The app says the", "chain holds the new", "words' key", &l], "< reject", "next >"),
+        Screen::lines("Old words stop", &["From now on only the", "new words sign here.", "Keep them safe."], "< back", "hold both: yes"),
+    ]
+}
+
+fn abandon_pages(number: u64) -> Vec<Screen> {
+    let l = format!("No. {number} went to");
+    alloc::vec![Screen::lines("Abandon the move", &["The app says", &l, "another operation.", "The key stays."], "< no", "hold both: yes")]
+}
+
 fn slots_page(reset: bool) -> Screen {
     if reset {
         Screen::lines("Slots emptied", &["Every slot emptied:", "every device key, the", "browser's too, stops", "signing, every chain."], "< back", "next >")
@@ -1306,6 +1610,43 @@ fn slots_page(reset: bool) -> Screen {
 fn numbered(pages: Vec<Screen>) -> Vec<Screen> {
     let total = pages.len();
     pages.into_iter().enumerate().map(|(i, p)| p.with_corner(&format!("{}/{}", i + 1, total))).collect()
+}
+
+/// A stateless signature by `key`, spread over both cores: the randomizer search in rounds (the
+/// least hit wins, as on one core), then the FORS trees in two halves. Verified before it is
+/// returned.
+fn sign_spread<P: Platform>(platform: &mut P, screen: &mut Screen, key: &leansphincs_f::Key, m: &[u8; 32], text: &str) -> Result<Vec<u8>, &'static str> {
+    let mut round = 0u64;
+    let i = loop {
+        let (mut a, mut b) = (None, None);
+        let (lo, hi) = (2 * round * GRIND_CHUNK, (2 * round + 1) * GRIND_CHUNK);
+        platform.both(&mut || a = key.grind_range(m, lo, GRIND_CHUNK), &mut || b = key.grind_range(m, hi, GRIND_CHUNK));
+        if let Some(i) = a.or(b) {
+            break i;
+        }
+        round += 1;
+        // GRIND_MEAN candidates on average: the bar fills to 3/4 at twice that
+        let done = (round * 2 * GRIND_CHUNK).min(3 * GRIND_MEAN) as u32;
+        *screen = Screen {
+            title: "Signing".into(),
+            corner: String::new(),
+            body: Body::Progress { text: text.into(), done, total: 4 * GRIND_MEAN as u32, note: "about 3 to 10 s".into() },
+            left: String::new(),
+            right: String::new(),
+        };
+        let f = screen.render();
+        platform.show(screen, &f);
+    };
+    let (mut fa, mut fb) = (Ok(Vec::new()), Ok(Vec::new()));
+    let half = leansphincs_f::K / 2;
+    platform.both(&mut || fa = key.fors_part(m, i, 0..half), &mut || fb = key.fors_part(m, i, half..leansphincs_f::K));
+    let mut fors = fa.map_err(|_| "FORS")?;
+    fors.extend(fb.map_err(|_| "FORS")?);
+    let sig = key.finish(m, i, &fors).map_err(|_| "finish")?;
+    if !leansphincs_f::verify(&key.public_key(), m, &sig) {
+        return Err("the stateless signature failed its own verification");
+    }
+    Ok(sig)
 }
 
 /// An update as the new key's pages: the owner and the number, that the board becomes that owner's
