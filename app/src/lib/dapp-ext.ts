@@ -51,6 +51,7 @@ import { Refused } from './keylog'
 import { type MessageCheck, messageCheck } from './message-guards'
 import { rpcUrlFor } from './chain'
 import { safeUrl } from './chains'
+import type { TypedData } from './erc7730'
 import type { Call } from './safe'
 import { callsStatusOf, capabilities, forgetTab, sendCallsWant } from './batch'
 import { noteRejected, quietRefusal } from './quiet'
@@ -109,7 +110,7 @@ export async function disconnect(db: IDBDatabase, origin: string): Promise<void>
 export interface MessageView {
   text?: string
   hex?: Hex
-  typed?: { domain: [string, string][]; primaryType: string; message: string; permit?: Permit }
+  typed?: { domain: [string, string][]; primaryType: string; message: string; permit?: Permit; data?: TypedData }
 }
 
 /** A dapp's text as the panel shows it: its lines kept, each line printable (lib/dapp.ts). */
@@ -187,7 +188,9 @@ export function typedMessage(ps: unknown[], safe: Address, chain: number): { has
   }
   const message = lines(JSON.stringify(td.message, (_k, v) => (typeof v === 'bigint' ? v.toString() : v), 2))
   const permit = permitOf({ domain, types: td.types, primaryType: td.primaryType, message: td.message })
-  return { hash, view: { typed: { domain: fields, primaryType: printable(td.primaryType, 80), message, ...(permit ? { permit } : {}) } } }
+  // `data`: as the site sent it, for its ERC-7730 reading (screens/readable.tsx)
+  const data: TypedData = { domain, types: td.types, primaryType: td.primaryType, message: td.message }
+  return { hash, view: { typed: { domain: fields, primaryType: printable(td.primaryType, 80), message, data, ...(permit ? { permit } : {}) } } }
 }
 
 // --- what the member approves ---

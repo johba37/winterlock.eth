@@ -25,6 +25,7 @@ import { SafeSettingsCheck, TakeoverCheck } from './guards'
 import { OwnerChangeChecks } from './owners'
 import { KeysLine, KeysNotice, NonceChoice, ReplaceAction, leftAt, useNonceKeys } from './replace-cancel'
 import { type QuotedAt, cancelAt, proposeAt, quoteTransferAt, sendAt } from '../lib/replace'
+import { Readable } from './readable'
 import { OwnerAddress } from './setup'
 
 export function useTokens(chain: number) {
@@ -562,6 +563,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               </p>
             )}
             {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} />}
+            {hashOk === true && <Readable chain={props.chain} safe={props.safe} tx={t} />}
             {hashOk === true && decoding.decoded.kind === 'owners' && !rec.isExecuted && <OwnerChangeChecks chain={props.chain} safe={props.safe} change={decoding.decoded.change} />}
             {hashOk === true && decoding.warnings.length > 0 && (
               <ul class="warnings small">

@@ -23,6 +23,7 @@ import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
 import { ApprovalEdit, PermitView } from './approvals'
 import { BalanceChanges } from './balance-changes'
 import { MessageButtons, MessageNotes } from './message-guards'
+import { Readable } from './readable'
 import { Describe, useTokens } from './safe'
 import { AddToBatch, CallsAsk } from './batch'
 
@@ -218,6 +219,7 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           <pre class="message">{w.view.typed.message}</pre>
         </div>
       )}
+      {w.view.typed?.data && <Readable chain={site.chain} safe={site.safe} typed={w.view.typed.data} />}
       <MessageNotes a={a} />
       {!w.check?.refused && (
         <p class="muted small">
@@ -336,6 +338,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         <code>{site.safe}</code> on {chainById(site.chain).name}
       </p>
       <Describe d={decoding.decoded} tokens={tokens} safe={site.safe} />
+      <Readable chain={site.chain} safe={site.safe} tx={safeTx({ ...call, nonce: 0n })} />
       {!sent && <ApprovalEdit call={call} original={asked} tokens={tokens} disabled={act.busy} onEdit={edit} />}
       {decoding.warnings.map((w) => (
         <p key={w} class="error small">

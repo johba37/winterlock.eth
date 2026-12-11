@@ -8,8 +8,11 @@ test('Settings lists the outside services; Safe’s service switched off stays o
   await page.goto(`${baseURL}/#/settings`)
   await expect(tid(page, 'services-panel')).toBeVisible()
   for (const id of ['rpc', 'relayer', 'safe-service', 'walletconnect']) await expect(tid(page, `service-${id}`)).toBeVisible()
-  // only Safe's service has a switch
-  await expect(page.locator('[data-testid^="service-switch-"]')).toHaveCount(1)
+  // the services that can't be switched off have no switch
+  for (const id of ['rpc', 'relayer', 'walletconnect']) await expect(tid(page, `service-switch-${id}`)).toHaveCount(0)
+  // 4byte.directory is off until switched on
+  await expect(tid(page, 'service-switch-selector-names')).not.toBeChecked()
+  await expect(tid(page, 'service-selector-names')).toContainText('Off until you switch it on.')
   await expect(tid(page, 'service-switch-safe-service')).toBeChecked()
   await tid(page, 'service-switch-safe-service').uncheck()
   await expect(tid(page, 'service-off-safe-service')).toContainText('co-owners who use Safe’s app don’t see your proposals')
