@@ -204,7 +204,7 @@ export function SignOperation(props: SignOperationProps) {
       if (op.op.kind === 'new-words') {
         const st = await link.need().status()
         if (st.protocol < MOVE_LEVEL)
-          throw new Error(`This board runs firmware ${st.version}, which can’t make new words for your admin key. Update it to the latest firmware at winterlock.eth.limo/board/, then connect it again.`)
+          throw new Error(`This board runs firmware ${st.version}, which can’t make new words for your admin key. Update it to firmware 0.5.0 or later at winterlock.eth.limo/board/, then connect it again.`)
         if (st.moving && st.moving.number !== op.number)
           throw new Error(`This board is moving your admin key to new words under number ${st.moving.number}: finish or abandon that move first. Start “Move your admin key” again.`)
       }

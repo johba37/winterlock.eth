@@ -216,7 +216,7 @@ export function MoveAdminKey() {
     await act.run(async (step) => {
       const st = await link.need().status()
       if (st.protocol < MOVE_LEVEL)
-        throw new Error(`This board runs firmware ${st.version}, which can’t make new words for your admin key. Update it to the latest firmware at winterlock.eth.limo/board/, then connect it again.`)
+        throw new Error(`This board runs firmware ${st.version}, which can’t make new words for your admin key. Update it to firmware 0.5.0 or later at winterlock.eth.limo/board/, then connect it again.`)
       if ((r.adopted?.owner ?? r.owner).toLowerCase() !== owner.toLowerCase()) throw new Error('This board serves another owner: connect the one that holds your owner’s admin key.')
       if (st.moving) return boardPending({ number: st.moving.number, key: { verifier: r.firstAdmin.verifier, key: st.moving.key }, reset: st.moving.reset }, r.firstAdmin, step)
       if (!sameKey(planNewWords(now!.list, dev.firstAdmin, now!.states).signer, r.firstAdmin)) throw new Error('This board doesn’t hold your owner’s admin key: connect the one that does.')
