@@ -194,7 +194,10 @@ test.describe('Putting a Safe’s settings back', () => {
 
     await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${removeGuard}`)
     await expect(tid(page, 'guard-line')).toBeVisible({ timeout: 30_000 })
-    await expect(tid(page, 'hold-confirm')).toHaveText('Hold to confirm', { timeout: 30_000 })
+    // a hold either way: the guard's, or the last-key gate's where this browser has one key left at
+    // the nonce (it used the first to confirm the module's removal there)
+    const hold = page.locator('[data-testid="hold-confirm"], [data-testid="last-key-hold"]')
+    await expect(hold).toHaveText('Hold to confirm', { timeout: 30_000 })
     await expect(tid(page, 'confirm')).toHaveCount(0)
     await expect(tid(page, 'takeover-refused')).toHaveCount(0)
     await snap(page, '5-queue-guard-hold')
@@ -203,7 +206,7 @@ test.describe('Putting a Safe’s settings back', () => {
     await expect(tid(page, 'takeover-refused')).toContainText(`Winterlock doesn’t sign this. It calls the Safe itself (setGuard to ${STRANGER}).`, { timeout: 30_000 })
     await expect(tid(page, 'sig-count')).toBeVisible()
     await expect(tid(page, 'confirm')).toHaveCount(0)
-    await expect(tid(page, 'hold-confirm')).toHaveCount(0)
+    await expect(page.locator('[data-testid="hold-confirm"], [data-testid="last-key-hold"]')).toHaveCount(0)
     await snap(page, '6-queue-guard-refused')
 
     await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${setHandler}`)
