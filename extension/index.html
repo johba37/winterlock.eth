@@ -17,10 +17,6 @@
       min-width: 0;
     }
 
-    .prose {
-      max-width: var(--measure);
-    }
-
     .rule-top {
       padding-top: var(--space-7);
       border-top: var(--rule-w) solid var(--rule);
@@ -32,99 +28,6 @@
 
     pre code {
       overflow-wrap: normal;
-    }
-
-    .note--pending {
-      border-inline-start-color: var(--state-violet);
-    }
-
-    .facts {
-      display: grid;
-      grid-template-columns: minmax(10rem, auto) minmax(0, 1fr);
-      gap: var(--space-2) var(--space-6);
-      padding-top: var(--space-5);
-      border-top: var(--rule-w) solid var(--rule);
-      font-size: var(--text-label);
-      line-height: var(--leading-label);
-    }
-
-    .facts dt {
-      color: var(--text-muted);
-      font-weight: var(--weight-medium);
-    }
-
-    .facts dd {
-      min-width: 0;
-    }
-
-    .ruled-list {
-      padding: 0;
-      list-style: none;
-      max-width: var(--measure);
-      border-top: var(--rule-w) solid var(--rule);
-    }
-
-    .ruled-list li {
-      padding-block: var(--space-3);
-      border-bottom: var(--rule-w) solid var(--rule);
-    }
-
-    .ruled-list b {
-      display: block;
-    }
-
-    .steps {
-      padding: 0;
-      list-style: none;
-      counter-reset: step;
-      max-width: var(--measure);
-      border-top: var(--rule-w) solid var(--rule);
-    }
-
-    .steps li {
-      position: relative;
-      counter-increment: step;
-      padding-block: var(--space-3);
-      padding-inline-start: var(--space-7);
-      border-bottom: var(--rule-w) solid var(--rule);
-    }
-
-    .steps li::before {
-      content: counter(step) ".";
-      position: absolute;
-      inset-inline-start: 0;
-      font-weight: var(--weight-bold);
-      font-variant-numeric: tabular-nums;
-      color: var(--heading-color);
-    }
-
-    .code-block {
-      padding: var(--space-4) var(--space-5);
-      border-inline-start: var(--rule-w-strong) solid var(--state-amber);
-      border-radius: var(--radius);
-      background: var(--tint-hover);
-      line-height: var(--leading-body);
-    }
-
-    .code-block--wrap {
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-    }
-
-    .code-block--wrap code {
-      overflow-wrap: anywhere;
-    }
-
-
-    @media (max-width: 37.5em) {
-      .facts {
-        grid-template-columns: minmax(0, 1fr);
-        gap: var(--space-1);
-      }
-
-      .facts dd + dt {
-        margin-top: var(--space-3);
-      }
     }
   </style>
 </head>
@@ -176,12 +79,12 @@
             <a class="btn btn--primary" href="https://github.com/winterlock-eth/winterlock/releases/download/extension-v0.3.0/winterlock-extension-0.3.0.zip" rel="noopener noreferrer">Download the extension (1.9 MB)</a>
           </div>
           <p class="prose t-small t-muted">The download comes from the GitHub release. Its SHA-256 is below: compare it before you unpack.</p>
-          <dl class="facts">
-            <dt>File</dt><dd><code>winterlock-extension-0.3.0.zip</code>, 1,908,723 bytes</dd>
-            <dt>SHA-256</dt><dd><code>a681e78708fe7d93f6c3f3709f226a586018ca7c31dce88fedd95b0078636005</code></dd>
-            <dt>Built from</dt><dd><a href="https://github.com/winterlock-eth/winterlock/commit/9fced477a8a9b45f9bfd746db9c7e33a73c20c81" rel="noopener noreferrer"><code>9fced477a8a9</code></a>, tag <a href="https://github.com/winterlock-eth/winterlock/releases/tag/extension-v0.3.0" rel="noopener noreferrer"><code>extension-v0.3.0</code></a></dd>
-            <dt>Extension ID</dt><dd><code>ejblmljcmhepodkhfkhjnahbdipehhib</code></dd>
-            <dt>Relayer</dt><dd><code>https://relayer.offbearin.gs</code>, on Sepolia; Settings can name another</dd>
+          <dl class="kv">
+            <div class="kv__row"><dt>File</dt><dd><code>winterlock-extension-0.3.0.zip</code>, 1,908,723 bytes</dd></div>
+            <div class="kv__row"><dt>SHA-256</dt><dd><code>a681e78708fe7d93f6c3f3709f226a586018ca7c31dce88fedd95b0078636005</code></dd></div>
+            <div class="kv__row"><dt>Built from</dt><dd><a href="https://github.com/winterlock-eth/winterlock/commit/9fced477a8a9b45f9bfd746db9c7e33a73c20c81" rel="noopener noreferrer"><code>9fced477a8a9</code></a>, tag <a href="https://github.com/winterlock-eth/winterlock/releases/tag/extension-v0.3.0" rel="noopener noreferrer"><code>extension-v0.3.0</code></a></dd></div>
+            <div class="kv__row"><dt>Extension ID</dt><dd><code>ejblmljcmhepodkhfkhjnahbdipehhib</code></dd></div>
+            <div class="kv__row"><dt>Relayer</dt><dd><code>https://relayer.offbearin.gs</code>, on Sepolia; Settings can name another</dd></div>
           </dl>
           <p class="prose t-small t-muted">To compare the SHA-256: <code>shasum -a 256 winterlock-extension-0.3.0.zip</code> on a Mac, <code>sha256sum</code> on Linux.</p>
         </div>
@@ -189,7 +92,7 @@
         <div class="stack rule-top">
           <h2 id="h-install">Load it</h2>
           <div class="columns">
-            <ol class="steps" role="list">
+            <ol class="step-list" role="list">
               <li>Unpack the zip. It holds one folder, <code>winterlock-extension-0.3.0</code>. Put that folder where it can stay: Chrome loads the extension from it each time it starts.</li>
               <li>Open <code>chrome://extensions</code> and turn on <b>Developer mode</b>, top right.</li>
               <li>Click <b>Load unpacked</b> and choose the folder.</li>
@@ -232,7 +135,7 @@
         <div class="stack stack--sm">
           <h3>Build the same bytes</h3>
           <p class="prose t-muted">The zip is reproducible: the same commit and the same tools give the same bytes. Two builds in different folders, one from a fresh checkout, gave the zip on this page; a build on another machine hasn't been compared yet. With Rust's installer, rustup, and Node 24.14.0 in place:</p>
-          <pre class="code-block code-block--wrap"><code>rustup toolchain install 1.98.1 --target wasm32-unknown-unknown
+          <pre class="code"><code>rustup toolchain install 1.98.1 --target wasm32-unknown-unknown
 cargo install wasm-bindgen-cli --version 0.2.130 --locked
 git clone https://github.com/winterlock-eth/winterlock
 cd winterlock/app

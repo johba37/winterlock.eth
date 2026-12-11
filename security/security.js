@@ -1,10 +1,12 @@
 // Security page: the eight parts as bands that each open one sentence, and the check's output
 // printed once, a line at a time. Load after visuals/kit.js: motion runs through WLV.loop, so it
-// pauses off screen and shows its end state with reduced motion. Without this script the page shows
-// the list of parts and the whole output.
+// pauses off screen and shows its end state with reduced motion. The tiles open and close the one
+// panel through visuals/reveal.js; this script fills it on "reveal:change". Without this script the
+// page shows the list of parts and the whole output.
 (function () {
   "use strict";
-  const WLV = window.WLV;
+  // kit.js's helpers, or null without it (reveal.js alone makes a WLV with only WLV.reveal).
+  const WLV = window.WLV && window.WLV.loop ? window.WLV : null;
 
   // A duration token in seconds ("600ms" or "6s").
   const seconds = (name) => {
@@ -43,12 +45,11 @@
   const pieces = document.getElementById("sec-pieces");
   const list = document.querySelector(".sec-parts");
   if (pieces && list) {
-    const panel = document.getElementById("sec-panel");
     const panelState = document.getElementById("sec-panel-state");
+    const panelGlyph = panelState.querySelector("use");
     const panelStateText = document.getElementById("sec-panel-state-text");
     const panelTitle = document.getElementById("sec-panel-title");
     const panelText = document.getElementById("sec-panel-text");
-    const closeButton = document.getElementById("sec-panel-close");
     const say = document.getElementById("sec-say");
     const tiles = Array.from(pieces.querySelectorAll(".sec-tile"));
 
@@ -74,39 +75,18 @@
       bands.forEach((band, i) => { band.dataset.state = i < n ? "proved" : "pending"; });
     });
 
-    let current = null;
-    const open = (tile) => {
+    // The open tile's part, in the one panel: its state mark with the same glyph, title and words.
+    pieces.addEventListener("reveal:change", (e) => {
+      const tile = e.detail;
+      if (!tile) { say.textContent = ""; return; }
       const p = part(tile);
       fillAll();
-      current = tile;
-      tiles.forEach((t) => t.setAttribute("aria-expanded", String(t === tile)));
       panelState.className = p.mark.className;
+      panelGlyph.setAttribute("href", p.mark.querySelector("use").getAttribute("href"));
       panelStateText.textContent = p.mark.textContent.trim();
       panelTitle.textContent = p.name;
       panelText.textContent = p.text;
-      panel.hidden = false;
       say.textContent = p.name + ". " + panelStateText.textContent + ". " + p.text;
-    };
-    const close = (returnFocus) => {
-      if (!current) return;
-      const tile = current;
-      current = null;
-      tiles.forEach((t) => t.setAttribute("aria-expanded", "false"));
-      panel.hidden = true;
-      say.textContent = "";
-      if (returnFocus) tile.focus();
-    };
-
-    tiles.forEach((t) => t.addEventListener("click", () => {
-      if (current === t) close(false);
-      else open(t);
-    }));
-    closeButton.addEventListener("click", () => close(true));
-    pieces.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && current) {
-        e.preventDefault();
-        close(true);
-      }
     });
   }
 

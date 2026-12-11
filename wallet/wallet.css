@@ -1,19 +1,6 @@
 /* The Wallet page. Values come from design/tokens.css only; everything else from
    design/components.css. */
 
-/* A section's text beside its product shot keeps to the reading measure. */
-.wallet-text {
-  max-width: var(--measure);
-}
-
-/* The steps of a transfer, numbered, with room between them. */
-.wallet-steps {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
-  padding-inline-start: var(--space-6);
-}
-
 /* The note under the first product shot, as wide as the shot. */
 .wallet-shot-note {
   width: 100%;
@@ -23,9 +10,10 @@
 
 /* ---- What's inside (W-2) ----------------------------------------------------------------------
    The wallet's four parts in one diagram, a column of parts joined by labelled links. Each part is
-   a button in a heading that opens its sentence (aria-expanded). A band of light crosses the last
-   link, browser to Safe (data-phase, set by wallet.js: 0 rest, 1 crossing, 2 arrived, still).
-   Without JavaScript every sentence shows and the light rests mid-link. */
+   a button in a heading that opens its sentence: the reveal (components.css, "Reveal"), which also
+   gives an open part its look. A band of light crosses the last link, browser to Safe (data-phase,
+   set by wallet.js: 0 rest, 1 crossing, 2 arrived, still). Without JavaScript every sentence shows
+   and the light rests mid-link. */
 
 .w2 {
   display: grid;
@@ -69,11 +57,6 @@
 
 .w2__part:hover {
   background: var(--tint-hover);
-}
-
-.w2__part[aria-expanded="true"] {
-  border-top-color: var(--state-amber);
-  background: var(--tint-surface);
 }
 
 .w2__name {

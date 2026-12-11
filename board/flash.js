@@ -44,9 +44,13 @@ export function md5(data) {
 
 let ui;
 
+// The flasher's words; done ("ok") and failed ("bad") show as a state mark, its glyph and the words.
 function say(text, kind = "") {
-  ui.state.textContent = text;
-  ui.state.className = "state " + kind;
+  const mark = { ok: ["protected", "state-yes"], bad: ["danger", "state-no"] }[kind];
+  ui.state.className = mark ? "state state-mark state-mark--" + mark[0] : "state";
+  ui.glyph.toggleAttribute("hidden", !mark);
+  if (mark) ui.glyph.querySelector("use").setAttribute("href", "../design/icons.svg#" + mark[1]);
+  ui.stateText.textContent = text;
 }
 
 function logLine(text) {
@@ -179,12 +183,18 @@ function showFacts(release) {
     v.append(el("a", image.file, { href: image.file, download: "" }), ` ${image.size.toLocaleString("en")} bytes`, el("br"), el("code", image.sha256));
     rows.push([`${what}, SHA-256`, v]);
   }
-  ui.facts.replaceChildren(...rows.flatMap(([k, v]) => [el("dt", k), (() => { const d = el("dd"); d.append(v); return d; })()]));
+  ui.facts.replaceChildren(...rows.map(([k, v]) => {
+    const row = el("div", undefined, { class: "kv__row" }), d = el("dd");
+    d.append(v);
+    row.append(el("dt", k), d);
+    return row;
+  }));
+  ui.facts.hidden = false;
 }
 
 async function start() {
   ui = {
-    go: $("go"), state: $("state"), bar: $("bar"), log: $("log"), facts: $("facts"),
+    go: $("go"), state: $("state"), glyph: $("state-glyph"), stateText: $("state-text"), bar: $("bar"), log: $("log"), facts: $("facts"),
     noserial: $("noserial"), loadfail: $("loadfail")
   };
   for (const b of document.querySelectorAll(".copy")) {

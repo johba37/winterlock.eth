@@ -57,7 +57,7 @@
     <section id="proofs" class="stratum stratum--sky stratum--grain" aria-labelledby="h-proofs">
       <div class="wrap stack">
         <h2 id="h-proofs">What a machine-checked proof is</h2>
-        <div class="stack stack--sm sec-text">
+        <div class="stack stack--sm prose">
           <p>Unlike a test, a proof shows that code follows its written rules on every call its statement covers.</p>
           <p>Winterlock’s proofs are written in <span class="term"><button type="button" class="term__label" aria-describedby="term-lean">Lean</button><span class="term__tip" role="tooltip" id="term-lean">A proof assistant: software that checks every step of a proof, so a proof needs no trust in its writer. Its statements still need reading.</span></span>: software checks every step and rejects the proof if one fails, so it needs no trust in whoever wrote it.</p>
           <p>No machine can say whether the rules are the right ones: that takes people reading the statements.</p>
@@ -69,26 +69,26 @@
       <div class="wrap stack stack--lg">
         <div class="stack stack--sm">
           <h2 id="h-proved">What’s proved: 7 of 8 parts</h2>
-          <p class="sec-text">The proofs are about the code behind Winterlock’s current <span class="term"><button type="button" class="term__label" aria-describedby="term-safe">Safe</button><span class="term__tip" role="tooltip" id="term-safe">Safe is a smart-contract account whose owners approve its transactions; teams and DAOs use it for treasuries. Your Winterlock wallet is a Safe too.</span></span> owner, byte for byte as it runs on Sepolia, a test network: <span class="term"><button type="button" class="term__label" aria-describedby="term-adminowner">AdminOwner</button><span class="term__tip" role="tooltip" id="term-adminowner">Winterlock’s current Safe owner: a contract whose 12-word admin key only manages three device slots. Browsers in the slots sign with one-time keys.</span></span>, in its second version of 2,877 bytes at <code>0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8</code> (as of 11 December 2026), and the two contracts that check its signatures.</p>
+          <p class="prose">The proofs are about the code behind Winterlock’s current <span class="term"><button type="button" class="term__label" aria-describedby="term-safe">Safe</button><span class="term__tip" role="tooltip" id="term-safe">Safe is a smart-contract account whose owners approve its transactions; teams and DAOs use it for treasuries. Your Winterlock wallet is a Safe too.</span></span> owner, byte for byte as it runs on Sepolia, a test network: <span class="term"><button type="button" class="term__label" aria-describedby="term-adminowner">AdminOwner</button><span class="term__tip" role="tooltip" id="term-adminowner">Winterlock’s current Safe owner: a contract whose 12-word admin key only manages three device slots. Browsers in the slots sign with one-time keys.</span></span>, in its second version of 2,877 bytes at <code>0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8</code> (as of 11 December 2026), and the two contracts that check its signatures.</p>
         </div>
 
         <!-- With security.js: the eight parts as bands; each opens its sentence, read from the list below, which steps aside. -->
-        <div class="sec-pieces" id="sec-pieces" hidden>
+        <div class="sec-pieces reveal" id="sec-pieces" data-reveal hidden>
           <p class="t-small t-muted">Choose a part to read what’s proved about it.</p>
           <div class="sec-board" role="group" aria-labelledby="h-proved">
             <div class="sec-group sec-group--3">
               <p class="sec-group__name" id="sec-g-wots">One-time verifier</p>
-              <button type="button" class="sec-tile" id="sec-t-spec" data-part="part-spec" aria-labelledby="sec-g-wots sec-t-spec" aria-expanded="false" aria-controls="sec-panel">
+              <button type="button" class="sec-tile reveal__trigger" id="sec-t-spec" data-part="part-spec" aria-labelledby="sec-g-wots sec-t-spec" aria-expanded="false" aria-controls="sec-panel">
                 <span class="sec-band" data-state="proved" aria-hidden="true"></span>
                 <span class="sec-tile__name">Its rules</span>
                 <span class="sec-tile__state">proved</span>
               </button>
-              <button type="button" class="sec-tile" id="sec-t-answer" data-part="part-answer" aria-labelledby="sec-g-wots sec-t-answer" aria-expanded="false" aria-controls="sec-panel">
+              <button type="button" class="sec-tile reveal__trigger" id="sec-t-answer" data-part="part-answer" aria-labelledby="sec-g-wots sec-t-answer" aria-expanded="false" aria-controls="sec-panel">
                 <span class="sec-band" data-state="proved" aria-hidden="true"></span>
                 <span class="sec-tile__name">Its answer</span>
                 <span class="sec-tile__state">proved</span>
               </button>
-              <button type="button" class="sec-tile" id="sec-t-gas" data-part="part-gas" aria-labelledby="sec-g-wots sec-t-gas" aria-expanded="false" aria-controls="sec-panel">
+              <button type="button" class="sec-tile reveal__trigger" id="sec-t-gas" data-part="part-gas" aria-labelledby="sec-g-wots sec-t-gas" aria-expanded="false" aria-controls="sec-panel">
                 <span class="sec-band" data-state="proved" aria-hidden="true"></span>
                 <span class="sec-tile__name">Its gas</span>
                 <span class="sec-tile__state">proved</span>
@@ -96,7 +96,7 @@
             </div>
             <div class="sec-group sec-group--1">
               <p class="sec-group__name" id="sec-g-keys">Key verifier</p>
-              <button type="button" class="sec-tile" id="sec-t-keys" data-part="part-keys" aria-labelledby="sec-g-keys sec-t-keys" aria-expanded="false" aria-controls="sec-panel">
+              <button type="button" class="sec-tile reveal__trigger" id="sec-t-keys" data-part="part-keys" aria-labelledby="sec-g-keys sec-t-keys" aria-expanded="false" aria-controls="sec-panel">
                 <span class="sec-band" data-state="proved" aria-hidden="true"></span>
                 <span class="sec-tile__name">Its answer</span>
                 <span class="sec-tile__state">proved</span>
@@ -104,17 +104,17 @@
             </div>
             <div class="sec-group sec-group--3">
               <p class="sec-group__name" id="sec-g-owner">Owner</p>
-              <button type="button" class="sec-tile" id="sec-t-model" data-part="part-model" aria-labelledby="sec-g-owner sec-t-model" aria-expanded="false" aria-controls="sec-panel">
+              <button type="button" class="sec-tile reveal__trigger" id="sec-t-model" data-part="part-model" aria-labelledby="sec-g-owner sec-t-model" aria-expanded="false" aria-controls="sec-panel">
                 <span class="sec-band" data-state="proved" aria-hidden="true"></span>
                 <span class="sec-tile__name">Its rules</span>
                 <span class="sec-tile__state">proved</span>
               </button>
-              <button type="button" class="sec-tile" id="sec-t-admin" data-part="part-admin" aria-labelledby="sec-g-owner sec-t-admin" aria-expanded="false" aria-controls="sec-panel">
+              <button type="button" class="sec-tile reveal__trigger" id="sec-t-admin" data-part="part-admin" aria-labelledby="sec-g-owner sec-t-admin" aria-expanded="false" aria-controls="sec-panel">
                 <span class="sec-band" data-state="proved" aria-hidden="true"></span>
                 <span class="sec-tile__name">Admin key</span>
                 <span class="sec-tile__state">proved</span>
               </button>
-              <button type="button" class="sec-tile" id="sec-t-devices" data-part="part-devices" aria-labelledby="sec-g-owner sec-t-devices" aria-expanded="false" aria-controls="sec-panel">
+              <button type="button" class="sec-tile reveal__trigger" id="sec-t-devices" data-part="part-devices" aria-labelledby="sec-g-owner sec-t-devices" aria-expanded="false" aria-controls="sec-panel">
                 <span class="sec-band" data-state="proved" aria-hidden="true"></span>
                 <span class="sec-tile__name">Safe’s questions</span>
                 <span class="sec-tile__state">proved</span>
@@ -122,7 +122,7 @@
             </div>
             <div class="sec-group sec-group--1">
               <p class="sec-group__name" id="sec-g-proxy">Proxy</p>
-              <button type="button" class="sec-tile sec-tile--todo" id="sec-t-proxy" data-part="part-proxy" aria-labelledby="sec-g-proxy sec-t-proxy" aria-expanded="false" aria-controls="sec-panel">
+              <button type="button" class="sec-tile sec-tile--todo reveal__trigger" id="sec-t-proxy" data-part="part-proxy" aria-labelledby="sec-g-proxy sec-t-proxy" aria-expanded="false" aria-controls="sec-panel">
                 <span class="sec-band" aria-hidden="true"></span>
                 <span class="sec-tile__name">Its code</span>
                 <span class="sec-tile__state">not yet</span>
@@ -131,8 +131,8 @@
           </div>
           <div class="sec-panel" id="sec-panel" role="region" aria-labelledby="sec-panel-title" hidden>
             <div class="sec-panel__head">
-              <p class="state-mark" id="sec-panel-state"><span class="state-mark__bar" aria-hidden="true"></span><span id="sec-panel-state-text"></span></p>
-              <button type="button" class="btn btn--quiet" id="sec-panel-close">Close</button>
+              <p class="state-mark" id="sec-panel-state"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg><span id="sec-panel-state-text"></span></p>
+              <button type="button" class="btn btn--quiet" id="sec-panel-close" data-reveal-close hidden>Close</button>
             </div>
             <h3 class="t-h3" id="sec-panel-title"></h3>
             <p class="sec-panel__text" id="sec-panel-text"></p>
@@ -142,35 +142,35 @@
 
         <ol class="sec-parts" aria-label="The eight parts">
           <li id="part-spec">
-            <p class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>Proved</p>
+            <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
             <p><strong>The one-time verifier’s rules.</strong> What the contract that checks transaction signatures must compute, in Lean, with five properties proved.</p>
           </li>
           <li id="part-answer">
-            <p class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>Proved</p>
+            <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
             <p><strong>The one-time verifier’s answer.</strong> Every call that returns gives exactly the answer those rules give.</p>
           </li>
           <li id="part-gas">
-            <p class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>Proved</p>
+            <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
             <p><strong>The one-time verifier’s gas.</strong> Every call that passes its input checks finishes, given enough gas, at an exact cost.</p>
           </li>
           <li id="part-keys">
-            <p class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>Proved</p>
+            <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
             <p><strong>The key verifier.</strong> Given enough gas, the contract that checks the admin and device keys’ signatures accepts one exactly when its rules in Lean do.</p>
           </li>
           <li id="part-model">
-            <p class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>Proved</p>
+            <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
             <p><strong>The owner’s rules.</strong> A model in Lean, with eight properties proved, such as: only the admin key changes keys.</p>
           </li>
           <li id="part-admin">
-            <p class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>Proved</p>
+            <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
             <p><strong>The owner’s code: the admin key.</strong> Every successful call that changes a device slot or the admin key is a step those rules allow.</p>
           </li>
           <li id="part-devices">
-            <p class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>Proved</p>
+            <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
             <p><strong>The owner’s code: Safe’s questions.</strong> Asked whether a transaction or message is signed, the owner says yes only for what those rules count, and changes nothing.</p>
           </li>
           <li id="part-proxy">
-            <p class="state-mark state-mark--pending"><span class="state-mark__bar" aria-hidden="true"></span>Not proved yet</p>
+            <p class="state-mark state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Not proved yet</p>
             <p><strong>The proxy at each owner’s address.</strong> Each person’s owner is a 45-byte proxy that hands every call to AdminOwner’s code. That hand-over is tested, not proved yet.</p>
           </li>
         </ol>
@@ -182,7 +182,7 @@
 
         <div class="note">
           <p class="note__title">The only post-quantum Safe owner in our comparison with machine-checked proofs (as of December 2026)</p>
-          <p><a class="sec-link" href="../compare/">See the comparison</a></p>
+          <p><a class="more-link" href="../compare/">See the comparison</a></p>
         </div>
       </div>
     </section>
@@ -190,39 +190,39 @@
     <section id="check" class="stratum stratum--dusk stratum--grain" aria-labelledby="h-check">
       <div class="wrap stack">
         <h2 id="h-check">Check it yourself</h2>
-        <p class="sec-text">One command rebuilds every proof and checks that the code on Sepolia is the proved bytes. Get <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">the code from GitHub</a> and run it:</p>
-        <pre class="sec-code"><code>git clone https://github.com/winterlock-eth/winterlock
+        <p class="prose">One command rebuilds every proof and checks that the code on Sepolia is the proved bytes. Get <a href="https://github.com/winterlock-eth/winterlock" rel="noopener noreferrer">the code from GitHub</a> and run it:</p>
+        <pre class="code"><code>git clone https://github.com/winterlock-eth/winterlock
 cd winterlock
 ./check-proofs.py</code></pre>
-        <figure class="sec-run">
-          <figcaption class="sec-run__cap"><a href="https://github.com/winterlock-eth/winterlock/actions/runs/48820113368" rel="noopener noreferrer">The same check on GitHub</a> at commit <code>cf46e76</code>, 11 December 2026, in an excerpt: 32 of its 37 lines are left out, as are GitHub’s timestamps. <a href="https://github.com/winterlock-eth/winterlock/actions/workflows/check-proofs.yml" rel="noopener noreferrer">Every run of the check</a></figcaption>
-          <div class="sec-run__out" id="sec-run-out">
-            <p class="sec-run__gap">11 PASS lines left out</p>
-            <samp class="sec-run__line"><span class="sec-run__pass">PASS</span>  deployed AdminOwner: Sepolia 0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8: SHA-256 229d08f69520868a14bb190640bdf8ea4f1bbebfba7eb760f3b77035878a1851</samp>
-            <p class="sec-run__gap">11 PASS lines left out</p>
-            <samp class="sec-run__line"><span class="sec-run__pass">PASS</span>  proof owner-evm: lake build: 408 s</samp>
-            <samp class="sec-run__line"><span class="sec-run__pass">PASS</span>  proof owner-evm: axioms: 23 theorems, standard axioms only</samp>
-            <p class="sec-run__gap">10 PASS lines left out</p>
-            <samp class="sec-run__line"></samp>
-            <samp class="sec-run__line sec-run__line--sum">35 passed, 0 failed, in 2033 s; logs in /tmp/check-proofs-93h1t_hx</samp>
+        <figure class="stack stack--sm prose">
+          <figcaption class="t-small t-muted"><a href="https://github.com/winterlock-eth/winterlock/actions/runs/48820113368" rel="noopener noreferrer">The same check on GitHub</a> at commit <code>cf46e76</code>, 11 December 2026, in an excerpt: 32 of its 37 lines are left out, as are GitHub’s timestamps. <a href="https://github.com/winterlock-eth/winterlock/actions/workflows/check-proofs.yml" rel="noopener noreferrer">Every run of the check</a></figcaption>
+          <div class="code code--lines" id="sec-run-out">
+            <p class="code__gap">11 PASS lines left out</p>
+            <samp class="code__line"><span class="code__pass">PASS</span>  deployed AdminOwner: Sepolia 0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8: SHA-256 229d08f69520868a14bb190640bdf8ea4f1bbebfba7eb760f3b77035878a1851</samp>
+            <p class="code__gap">11 PASS lines left out</p>
+            <samp class="code__line"><span class="code__pass">PASS</span>  proof owner-evm: lake build: 408 s</samp>
+            <samp class="code__line"><span class="code__pass">PASS</span>  proof owner-evm: axioms: 23 theorems, standard axioms only</samp>
+            <p class="code__gap">10 PASS lines left out</p>
+            <samp class="code__line"></samp>
+            <samp class="code__line code__line--result">35 passed, 0 failed, in 2033 s; logs in /tmp/check-proofs-93h1t_hx</samp>
           </div>
         </figure>
-        <p class="sec-text">Each check prints PASS or FAIL; at the end, “0 failed” means every check passed. GitHub runs the same check on <a href="https://github.com/winterlock-eth/winterlock/actions/workflows/check-proofs.yml" rel="noopener noreferrer">every change to the main branch</a>.</p>
-        <p class="sec-text t-small t-muted">It needs Lean, Foundry and Rust installed, and a network connection: the top of <a href="https://github.com/winterlock-eth/winterlock/blob/main/check-proofs.py" rel="noopener noreferrer">check-proofs.py</a> lists them. It’s in the README’s <a href="https://github.com/winterlock-eth/winterlock#build-and-test" rel="noopener noreferrer">Build and test</a>.</p>
+        <p class="prose">Each check prints PASS or FAIL; at the end, “0 failed” means every check passed. GitHub runs the same check on <a href="https://github.com/winterlock-eth/winterlock/actions/workflows/check-proofs.yml" rel="noopener noreferrer">every change to the main branch</a>.</p>
+        <p class="prose t-small t-muted">It needs Lean, Foundry and Rust installed, and a network connection: the top of <a href="https://github.com/winterlock-eth/winterlock/blob/main/check-proofs.py" rel="noopener noreferrer">check-proofs.py</a> lists them. It’s in the README’s <a href="https://github.com/winterlock-eth/winterlock#build-and-test" rel="noopener noreferrer">Build and test</a>.</p>
       </div>
     </section>
 
     <section id="open-source" class="stratum stratum--snow" aria-labelledby="h-open-source">
       <div class="wrap stack stack--sm">
         <h2 id="h-open-source">Open source</h2>
-        <p class="sec-text">Winterlock’s own code and documentation are under the MIT licence. Code from other projects keeps its own licence.</p>
+        <p class="prose">Winterlock’s own code and documentation are under the MIT licence. Code from other projects keeps its own licence.</p>
       </div>
     </section>
 
     <section id="more" class="stratum stratum--snow stratum--compact" aria-labelledby="h-more">
       <div class="wrap stack stack--sm">
         <h2 id="h-more">The full detail</h2>
-        <p class="sec-text">The proof, in Docs, has each part’s exact statement, assumptions and limits. The check shows whether a wallet’s or Safe’s public keys are known.</p>
+        <p class="prose">The proof, in Docs, has each part’s exact statement, assumptions and limits. The check shows whether a wallet’s or Safe’s public keys are known.</p>
         <div class="cluster">
           <a class="btn btn--secondary" href="../proof/">Read the proof</a>
           <a class="btn btn--quiet" href="../check/">Check a wallet or Safe</a>
@@ -262,6 +262,7 @@ cd winterlock
 
   <script src="../design/visuals/kit.js"></script>
   <script src="../design/visuals/mountain.js"></script>
+  <script src="../design/visuals/reveal.js"></script>
   <script src="security.js"></script>
 </body>
 </html>

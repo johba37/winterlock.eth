@@ -2560,9 +2560,9 @@ select.input:focus {
 /* =============================================================================================
    16. The crossroads (V-40): freeze or fork. A road drawn in characters leaves Today, splits into
    the freeze and the fork, and both branches run into the # mark, your Winterlock wallet. Each
-   sign is a button that opens its panel below the map. Load visuals/kit.js and
-   visuals/crossroads.js. On snow.
-   <div class="crossroads">
+   sign is a button that opens its panel below the map, through the reveal (23). Load
+   visuals/kit.js, visuals/reveal.js and visuals/crossroads.js. On snow.
+   <div class="crossroads" data-reveal>
      <h2 class="crossroads__title">…</h2>
      <div class="crossroads__map">
        <div class="crossroads__art" data-v="V-40"></div>
@@ -2578,7 +2578,7 @@ select.input:focus {
      <div class="crossroads__panels">
        <div class="note crossroads__panel" id="ID"><h3 class="note__title">…</h3><p>…</p>
          <div class="cluster"><a class="crossroads__more" href="…">… <span aria-hidden="true">→</span></a>
-         <button type="button" class="btn btn--quiet crossroads__close" hidden>Close</button></div></div>
+         <button type="button" class="btn btn--quiet" data-reveal-close hidden>Close</button></div></div>
        …
      </div>
    </div>

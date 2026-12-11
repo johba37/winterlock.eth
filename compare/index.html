@@ -13,58 +13,11 @@
   <link rel="stylesheet" href="../design/components.css">
   <style>
     /* Page-local layout. Tokens only. */
-    .cmp-text {
-      max-width: var(--measure);
-    }
 
     /* Eight columns: wide enough to read on a desktop; narrower screens scroll inside .table-wrap,
        with the first column kept in view. */
     .cmp-table {
       min-width: calc(var(--table-min) * 1.95);
-    }
-
-    /* State chips: a glyph and a word, so a state never rests on colour alone. Amber with a
-       check: yes. Violet with a half mark: partly, announced or in progress. Ink with a cross:
-       no. Dashed: not published, which is not the same as no. */
-    .cmp-chip {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--space-1);
-      max-width: 100%;
-      padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
-      border: var(--rule-w) solid;
-      border-radius: var(--radius);
-      font-size: var(--text-small);
-      font-weight: var(--weight-semibold);
-      line-height: var(--leading-tight);
-    }
-
-    .cmp-chip__glyph {
-      flex: none;
-      width: var(--space-4);
-      height: var(--space-4);
-    }
-
-    .cmp-chip--yes {
-      background: var(--state-amber);
-      border-color: var(--state-amber);
-      color: var(--state-amber-ink);
-    }
-
-    .cmp-chip--part {
-      border-color: var(--state-violet);
-      color: var(--text-violet);
-    }
-
-    .cmp-chip--no {
-      border-color: var(--text-main);
-      color: var(--text-main);
-    }
-
-    .cmp-chip--unknown {
-      border-style: dashed;
-      border-color: var(--text-muted);
-      color: var(--text-muted);
     }
 
     /* Figures: one bar per row on a scale shared down the column, whose end is the column's
@@ -109,26 +62,8 @@
       margin-top: 0;
     }
 
-    /* The key: the four chips, the bar and the dash, in a row that wraps. */
-    .cmp-legend {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: var(--space-3) var(--space-6);
-      padding: 0;
-      list-style: none;
-      font-size: var(--text-small);
-      line-height: var(--leading-small);
-    }
-
-    .cmp-legend li {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: var(--space-2);
-    }
-
-    .cmp-legend .cmp-bar {
+    /* The key (.state-legend): the bar, as wide as a short one. */
+    .state-legend .cmp-bar {
       width: var(--space-9);
       margin: 0;
     }
@@ -158,13 +93,6 @@
       gap: 0;
       padding: 0;
       list-style: none;
-    }
-
-    .cmp-sources a {
-      display: inline-flex;
-      align-items: center;
-      min-height: var(--target);
-      padding-block: var(--space-1);
     }
 
     .cmp-list {
@@ -222,13 +150,6 @@
   </header>
 
   <main>
-    <!-- The chips' glyphs: a check, a half mark, a cross and a dashed ring. -->
-    <svg class="sr-only" aria-hidden="true" focusable="false">
-      <symbol id="cmp-yes" viewBox="0 0 16 16"><path d="M3.5 8.5 6.5 11.5 12.5 4.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
-      <symbol id="cmp-part" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.25" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 2.75a5.25 5.25 0 0 0 0 10.5Z" fill="currentColor"/></symbol>
-      <symbol id="cmp-no" viewBox="0 0 16 16"><path d="M4.5 4.5 11.5 11.5M11.5 4.5 4.5 11.5" fill="none" stroke="currentColor" stroke-width="2"/></symbol>
-      <symbol id="cmp-unknown" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.25" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2.4 1.72"/></symbol>
-    </svg>
     <section class="stratum stratum--snow stratum--flush stratum--grain" aria-labelledby="h-title">
       <div class="wrap stack">
         <p class="t-label">Compare</p>
@@ -242,11 +163,11 @@
       <div class="wrap stack stack--lg">
         <h2 id="h-table" class="sr-only">The comparison</h2>
         <div class="stack stack--sm">
-          <ul class="cmp-legend" aria-label="Key to the table">
-            <li><span class="cmp-chip cmp-chip--yes"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-yes"/></svg>Yes</span></li>
-            <li><span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Partly, announced or in progress</span></li>
-            <li><span class="cmp-chip cmp-chip--no"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-no"/></svg>No</span></li>
-            <li><span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span> <span class="t-muted">We found no public figure or statement</span></li>
+          <ul class="state-legend" aria-label="Key to the table">
+            <li><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Yes</span></li>
+            <li><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Partly, announced or in progress</span></li>
+            <li><span class="state-mark state-mark--chip"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>No</span></li>
+            <li><span class="state-mark state-mark--chip state-mark--unknown"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-unknown"/></svg>Not published</span> <span class="t-muted">We found no public figure or statement</span></li>
             <li><span class="cmp-bar" style="--n: 2; --max: 5" aria-hidden="true"></span> <span class="t-muted">The project’s own figure, on one scale down each column: a shorter bar is a smaller figure</span></li>
             <li><span aria-hidden="true">—</span> <span class="t-muted">Not applicable</span></li>
           </ul>
@@ -270,7 +191,7 @@
                 <tr>
                   <th scope="row">Winterlock<span class="cmp-what">Safe owners and signer</span></th>
                   <td>
-                    <span class="cmp-chip cmp-chip--yes"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-yes"/></svg>Same Safe and address</span>
+                    <span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Same Safe and address</span>
                     <span class="cmp-detail">Owners swapped one at a time; Safe’s code unchanged</span>
                   </td>
                   <td>
@@ -281,54 +202,54 @@
                     <span class="cmp-bar cmp-bar--gas" style="--n: 257760" aria-hidden="true"></span><span class="cmp-figure">258k per 2-of-3 transfer, measured with our earlier owner</span>
                     <span class="cmp-detail">About 71k per owner check</span>
                   </td>
-                  <td><span class="cmp-chip cmp-chip--yes"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-yes"/></svg>Works</span></td>
-                  <td><span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Sepolia only</span></td>
+                  <td><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Works</span></td>
+                  <td><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Sepolia only</span></td>
                   <td>
-                    <span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Under way</span>
+                    <span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Under way</span>
                     <span class="cmp-detail">Not audited yet</span>
                   </td>
                   <td>
-                    <span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>7 of 8 parts proved</span>
+                    <span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>7 of 8 parts proved</span>
                   </td>
                   <td>
                     <ul class="cmp-sources">
-                      <li><a href="https://github.com/winterlock-eth/winterlock/blob/main/README.md">Our README</a></li>
-                      <li><a href="https://github.com/winterlock-eth/winterlock/blob/main/docs/findings.md">Our findings</a></li>
+                      <li><a class="more-link" href="https://github.com/winterlock-eth/winterlock/blob/main/README.md">Our README</a></li>
+                      <li><a class="more-link" href="https://github.com/winterlock-eth/winterlock/blob/main/docs/findings.md">Our findings</a></li>
                     </ul>
                   </td>
                 </tr>
                 <tr>
                   <th scope="row">Safe and the Ethereum Foundation<span class="cmp-what">leanSPHINCS signer adapter</span></th>
                   <td>
-                    <span class="cmp-chip cmp-chip--yes"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-yes"/></svg>Same Safe</span>
+                    <span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Same Safe</span>
                     <span class="cmp-detail">A post-quantum owner is added</span>
                   </td>
                   <td>
-                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Size not published</span>
+                    <span class="state-mark state-mark--chip state-mark--unknown"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-unknown"/></svg>Size not published</span>
                     <span class="cmp-detail">leanSPHINCS, hash-based</span>
                   </td>
-                  <td><span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span></td>
-                  <td><span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span></td>
+                  <td><span class="state-mark state-mark--chip state-mark--unknown"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-unknown"/></svg>Not published</span></td>
+                  <td><span class="state-mark state-mark--chip state-mark--unknown"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-unknown"/></svg>Not published</span></td>
                   <td>
-                    <span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Announced</span>
+                    <span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Announced</span>
                     <span class="cmp-detail">Not released</span>
                   </td>
-                  <td><span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span></td>
+                  <td><span class="state-mark state-mark--chip state-mark--unknown"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-unknown"/></svg>Not published</span></td>
                   <td>
-                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span>
+                    <span class="state-mark state-mark--chip state-mark--unknown"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-unknown"/></svg>Not published</span>
                     <span class="cmp-detail">Read 10 December 2026</span>
                   </td>
                   <td>
                     <ul class="cmp-sources">
-                      <li><a href="https://x.com/safe/status/2129947381273612686">Safe on X, 7 Dec</a></li>
-                      <li><a href="https://github.com/safe-fndn/safe-smart-account/releases">Safe’s releases</a></li>
+                      <li><a class="more-link" href="https://x.com/safe/status/2129947381273612686">Safe on X, 7 Dec</a></li>
+                      <li><a class="more-link" href="https://github.com/safe-fndn/safe-smart-account/releases">Safe’s releases</a></li>
                     </ul>
                   </td>
                 </tr>
                 <tr>
                   <th scope="row">PQ1<span class="cmp-what">Freedom Factory: hardware wallet</span></th>
                   <td>
-                    <span class="cmp-chip cmp-chip--yes"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-yes"/></svg>Same Safe</span>
+                    <span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Same Safe</span>
                     <span class="cmp-detail">The PQ1’s own account is added as an owner and approves each transaction on-chain</span>
                   </td>
                   <td>
@@ -337,30 +258,30 @@
                   </td>
                   <td><span class="cmp-bar cmp-bar--gas" style="--n: 229399" aria-hidden="true"></span><span class="cmp-figure">229k per approval</span></td>
                   <td>
-                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span>
+                    <span class="state-mark state-mark--chip state-mark--unknown"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-unknown"/></svg>Not published</span>
                     <span class="cmp-detail">Through Ambire</span>
                   </td>
                   <td>
-                    <span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Contracts on Base</span>
+                    <span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Contracts on Base</span>
                     <span class="cmp-detail">No devices shipped</span>
                   </td>
-                  <td><span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Under way</span></td>
+                  <td><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Under way</span></td>
                   <td>
-                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span>
+                    <span class="state-mark state-mark--chip state-mark--unknown"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-unknown"/></svg>Not published</span>
                     <span class="cmp-detail">Read 10 December 2026</span>
                   </td>
                   <td>
                     <ul class="cmp-sources">
-                      <li><a href="https://github.com/EthereumPhone/PQ1">PQ1 repository</a></li>
-                      <li><a href="https://freedomfactory.io/learn/25-quantum-wallet-myths-answered">Freedom Factory’s answers</a></li>
-                      <li><a href="https://github.com/AmbireTech/extension/releases/tag/v6.27.0">Ambire’s release</a></li>
+                      <li><a class="more-link" href="https://github.com/EthereumPhone/PQ1">PQ1 repository</a></li>
+                      <li><a class="more-link" href="https://freedomfactory.io/learn/25-quantum-wallet-myths-answered">Freedom Factory’s answers</a></li>
+                      <li><a class="more-link" href="https://github.com/AmbireTech/extension/releases/tag/v6.27.0">Ambire’s release</a></li>
                     </ul>
                   </td>
                 </tr>
                 <tr>
                   <th scope="row">safu<span class="cmp-what">Bermuda: modified Safe</span></th>
                   <td>
-                    <span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Same address</span>
+                    <span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Same address</span>
                     <span class="cmp-detail">Safe’s code replaced by Safu 2.0.5; modules and guards removed</span>
                   </td>
                   <td>
@@ -369,33 +290,33 @@
                   </td>
                   <td><span class="cmp-bar cmp-bar--gas" style="--n: 645390" aria-hidden="true"></span><span class="cmp-figure">645k per 2-of-3 transfer</span></td>
                   <td>
-                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span>
+                    <span class="state-mark state-mark--chip state-mark--unknown"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-unknown"/></svg>Not published</span>
                     <span class="cmp-detail">Its own app</span>
                   </td>
                   <td>
-                    <span class="cmp-chip cmp-chip--yes"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-yes"/></svg>On Ethereum and Gnosis</span>
+                    <span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>On Ethereum and Gnosis</span>
                     <span class="cmp-detail">Alpha</span>
                   </td>
                   <td>
-                    <span class="cmp-chip cmp-chip--no"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-no"/></svg>Not audited</span>
+                    <span class="state-mark state-mark--chip"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Not audited</span>
                     <span class="cmp-detail">Its request for audit quotes is public</span>
                   </td>
                   <td>
-                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span>
+                    <span class="state-mark state-mark--chip state-mark--unknown"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-unknown"/></svg>Not published</span>
                     <span class="cmp-detail">Read 10 December 2026</span>
                   </td>
                   <td>
                     <ul class="cmp-sources">
-                      <li><a href="https://github.com/BermudaBay/safu">safu repository</a></li>
-                      <li><a href="https://github.com/BermudaBay/safu/blob/main/AUDIT_RFQ.md">safu’s audit request</a></li>
-                      <li><a href="https://cryptonews.net/news/ethereum/33859517/">The Defiant, 7 Dec</a></li>
+                      <li><a class="more-link" href="https://github.com/BermudaBay/safu">safu repository</a></li>
+                      <li><a class="more-link" href="https://github.com/BermudaBay/safu/blob/main/AUDIT_RFQ.md">safu’s audit request</a></li>
+                      <li><a class="more-link" href="https://cryptonews.net/news/ethereum/33859517/">The Defiant, 7 Dec</a></li>
                     </ul>
                   </td>
                 </tr>
                 <tr>
                   <th scope="row">ZKNox<span class="cmp-what">Hybrid accounts as owners, also in Kohaku</span></th>
                   <td>
-                    <span class="cmp-chip cmp-chip--yes"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-yes"/></svg>Same Safe</span>
+                    <span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Same Safe</span>
                     <span class="cmp-detail">Owners regrouped into an ECDSA Safe and a post-quantum Safe</span>
                   </td>
                   <td>
@@ -403,24 +324,24 @@
                     <span class="cmp-detail">ECDSA and ML-DSA (lattice)</span>
                   </td>
                   <td><span class="cmp-bar cmp-bar--gas" style="--n: 4949950" aria-hidden="true"></span><span class="cmp-figure">4.95M per transaction with two post-quantum signers</span></td>
-                  <td><span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>A fork of Safe’s app</span></td>
-                  <td><span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Sepolia</span></td>
-                  <td><span class="cmp-chip cmp-chip--no"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-no"/></svg>Not audited</span></td>
+                  <td><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>A fork of Safe’s app</span></td>
+                  <td><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Sepolia</span></td>
+                  <td><span class="state-mark state-mark--chip"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Not audited</span></td>
                   <td>
-                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span>
+                    <span class="state-mark state-mark--chip state-mark--unknown"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-unknown"/></svg>Not published</span>
                     <span class="cmp-detail">Read 10 December 2026</span>
                   </td>
                   <td>
                     <ul class="cmp-sources">
-                      <li><a href="https://github.com/ZKNoxHQ/pq-wallet/blob/main/safe/README.md">pq-wallet’s Safe notes</a></li>
-                      <li><a href="https://github.com/ethereum/kohaku/tree/master/packages/pq-account">Kohaku’s account</a></li>
+                      <li><a class="more-link" href="https://github.com/ZKNoxHQ/pq-wallet/blob/main/safe/README.md">pq-wallet’s Safe notes</a></li>
+                      <li><a class="more-link" href="https://github.com/ethereum/kohaku/tree/master/packages/pq-account">Kohaku’s account</a></li>
                     </ul>
                   </td>
                 </tr>
                 <tr>
                   <th scope="row">Ethlabs<span class="cmp-what">leanSPHINCS smart account</span></th>
                   <td>
-                    <span class="cmp-chip cmp-chip--no"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-no"/></svg>Not a Safe</span>
+                    <span class="state-mark state-mark--chip"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Not a Safe</span>
                     <span class="cmp-detail">A new single-user account</span>
                   </td>
                   <td>
@@ -429,42 +350,42 @@
                   </td>
                   <td><span class="cmp-bar cmp-bar--gas" style="--n: 339130" aria-hidden="true"></span><span class="cmp-figure">339k per transfer</span></td>
                   <td><span class="cmp-detail">Not a Safe</span></td>
-                  <td><span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Prototype code</span></td>
-                  <td><span class="cmp-chip cmp-chip--no"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-no"/></svg>Not audited</span></td>
+                  <td><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Prototype code</span></td>
+                  <td><span class="state-mark state-mark--chip"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Not audited</span></td>
                   <td>
-                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span>
+                    <span class="state-mark state-mark--chip state-mark--unknown"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-unknown"/></svg>Not published</span>
                     <span class="cmp-detail">Read 10 December 2026</span>
                   </td>
                   <td>
                     <ul class="cmp-sources">
-                      <li><a href="https://github.com/ethlabs-org/PQAI-Accounts">PQAI-Accounts repository</a></li>
+                      <li><a class="more-link" href="https://github.com/ethlabs-org/PQAI-Accounts">PQAI-Accounts repository</a></li>
                     </ul>
                   </td>
                 </tr>
                 <tr>
                   <th scope="row">Ambire Ice<span class="cmp-what">Hardware wallet for Safe</span></th>
-                  <td><span class="cmp-chip cmp-chip--yes"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-yes"/></svg>Signs as a Safe owner</span></td>
+                  <td><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Signs as a Safe owner</span></td>
                   <td>
-                    <span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Planned</span>
+                    <span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Planned</span>
                     <span class="cmp-detail">A post-quantum key; no scheme named</span>
                   </td>
                   <td><span aria-hidden="true">—</span><span class="sr-only">Not applicable</span></td>
                   <td>
-                    <span class="cmp-chip cmp-chip--yes"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-yes"/></svg>Works</span>
+                    <span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Works</span>
                     <span class="cmp-detail">With ordinary keys today</span>
                   </td>
                   <td>
-                    <span class="cmp-chip cmp-chip--part"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-part"/></svg>Delivery expected</span>
+                    <span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Delivery expected</span>
                     <span class="cmp-detail">Batch 2: in up to 6 months</span>
                   </td>
-                  <td><span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span></td>
+                  <td><span class="state-mark state-mark--chip state-mark--unknown"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-unknown"/></svg>Not published</span></td>
                   <td>
-                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span>
+                    <span class="state-mark state-mark--chip state-mark--unknown"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-unknown"/></svg>Not published</span>
                     <span class="cmp-detail">Read 10 December 2026</span>
                   </td>
                   <td>
                     <ul class="cmp-sources">
-                      <li><a href="https://www.ambire.com/ice">Ambire Ice</a></li>
+                      <li><a class="more-link" href="https://www.ambire.com/ice">Ambire Ice</a></li>
                     </ul>
                   </td>
                 </tr>
@@ -472,24 +393,24 @@
                   <th scope="row">MetaMask, Ledger, Trezor, Rabby, Coinbase<span class="cmp-what">Wallets</span></th>
                   <td><span aria-hidden="true">—</span><span class="sr-only">Not applicable</span></td>
                   <td>
-                    <span class="cmp-chip cmp-chip--no"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-no"/></svg>Not announced</span>
+                    <span class="state-mark state-mark--chip"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Not announced</span>
                     <span class="cmp-detail">No post-quantum signing for Ethereum accounts</span>
                   </td>
                   <td><span aria-hidden="true">—</span><span class="sr-only">Not applicable</span></td>
                   <td><span aria-hidden="true">—</span><span class="sr-only">Not applicable</span></td>
                   <td>
-                    <span class="cmp-chip cmp-chip--no"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-no"/></svg>Not announced</span>
+                    <span class="state-mark state-mark--chip"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Not announced</span>
                     <span class="cmp-detail">Ledger plans post-quantum hardware in 2027</span>
                   </td>
                   <td><span aria-hidden="true">—</span><span class="sr-only">Not applicable</span></td>
                   <td>
-                    <span class="cmp-chip cmp-chip--unknown"><svg class="cmp-chip__glyph" aria-hidden="true" focusable="false"><use href="#cmp-unknown"/></svg>Not published</span>
+                    <span class="state-mark state-mark--chip state-mark--unknown"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-unknown"/></svg>Not published</span>
                     <span class="cmp-detail">Read 10 December 2026</span>
                   </td>
                   <td>
                     <ul class="cmp-sources">
-                      <li><a href="https://www.ledger.com/blog-preparing-post-quantum-cryptography">Ledger, 3 Dec</a></li>
-                      <li><a href="https://guardian.security/blog/quantum-resistant-crypto-list/">Guardian’s tracker, 6 Dec</a></li>
+                      <li><a class="more-link" href="https://www.ledger.com/blog-preparing-post-quantum-cryptography">Ledger, 3 Dec</a></li>
+                      <li><a class="more-link" href="https://guardian.security/blog/quantum-resistant-crypto-list/">Guardian’s tracker, 6 Dec</a></li>
                     </ul>
                   </td>
                 </tr>

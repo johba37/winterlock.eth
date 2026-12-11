@@ -1,10 +1,11 @@
 // V-40: the crossroads, freeze or fork. A road drawn in DM Mono characters leaves Today, splits into
 // the freeze and the fork, and both branches run into the # mark, your Winterlock wallet.
-// A plain script: load kit.js first. The markup is in components.css, "The crossroads".
-// 1. Every .crossroads: its signs are buttons that open one road's panel at a time. A sign again, the
-//    open panel's Close button or Escape closes it, and Escape returns focus to the sign. The root
-//    carries data-open with the open road, so CSS and the drawing can light it. Without JavaScript
-//    every panel shows.
+// A plain script: load kit.js first, and visuals/reveal.js. The markup is in components.css, "The
+// crossroads".
+// 1. The signs are the reveal's (data-reveal on .crossroads): a sign opens its road's panel and
+//    closes the other; the sign again, the panel's Close button or Escape closes it. reveal.js does
+//    that; this script follows the choice on "reveal:change" (the open sign's data-road). Without
+//    JavaScript every panel shows.
 // 2. The road (data-v="V-40"), on a canvas behind the signs: from the signs' places in the layout to
 //    the mark, on one grid of characters with the mark. At rest a faint band of hex runs both roads
 //    into the mark every 9 s; the chosen road turns amber and the band runs it alone. No character
@@ -14,53 +15,7 @@
 (function () {
   "use strict";
   const WLV = window.WLV;
-  const reduced = () => !!(WLV && WLV.reduced());
-
-  /* ------------------------------------------------------------------------ one road at a time */
-
-  document.querySelectorAll(".crossroads").forEach((root) => {
-    if (root.classList.contains("is-live")) return;
-    const signs = Array.from(root.querySelectorAll("button[data-road][aria-controls]"));
-    const panelOf = (b) => document.getElementById(b.getAttribute("aria-controls"));
-    const signOf = (road) => signs.find((b) => b.dataset.road === road);
-    const set = (road) => {
-      for (const b of signs) {
-        const on = b.dataset.road === road;
-        b.setAttribute("aria-expanded", on ? "true" : "false");
-        panelOf(b).hidden = !on;
-      }
-      if (road) root.dataset.open = road;
-      else delete root.dataset.open;
-      root.dispatchEvent(new CustomEvent("crossroads:change", { detail: road || "" }));
-    };
-    const close = () => {
-      const b = signOf(root.dataset.open);
-      set("");
-      if (b) b.focus();
-    };
-    set("");
-    root.classList.add("is-live");
-
-    for (const b of signs) {
-      b.addEventListener("click", () => {
-        const road = b.getAttribute("aria-expanded") === "true" ? "" : b.dataset.road;
-        set(road);
-        if (!road) return;
-        // The panel opens below the map: bring it into view if it isn't.
-        const p = panelOf(b), r = p.getBoundingClientRect();
-        if (r.bottom > window.innerHeight || r.top < 0) p.scrollIntoView({ block: "nearest", behavior: reduced() ? "auto" : "smooth" });
-      });
-    }
-    root.querySelectorAll(".crossroads__close").forEach((c) => {
-      c.hidden = false;
-      c.addEventListener("click", close);
-    });
-    root.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && root.dataset.open) { e.preventDefault(); close(); }
-    });
-  });
-
-  if (!WLV) return;
+  if (!WLV || !WLV.register) return;
 
   /* ---------------------------------------------------------------------- the road, V-40 */
 
@@ -103,7 +58,9 @@
     root.querySelectorAll("button[data-road]").forEach((b) => { sign[b.dataset.road] = b; });
     const fam = WLV.css("--font-mono", el) || "monospace";
     const cv = WLV.canvas(el);
-    let L = null, open = root.dataset.open || "";
+    // The road already chosen, if a sign was opened before the road mounted.
+    const chosen = root.classList.contains("is-live") && root.querySelector('button[data-road][aria-expanded="true"]');
+    let L = null, open = chosen ? chosen.dataset.road : "";
 
     const place = (n, o) => {
       const r = n.getBoundingClientRect(), x = r.left - o.left, y = r.top - o.top;
@@ -264,7 +221,7 @@
     }
 
     const loop = WLV.loop(el, draw, { fps: 15 });
-    root.addEventListener("crossroads:change", (e) => { open = e.detail; loop.redraw(); loop.wake(); });
+    root.addEventListener("reveal:change", (e) => { open = (e.detail && e.detail.dataset.road) || ""; loop.redraw(); loop.wake(); });
     // The signs can move without the map changing size (when the text's font arrives): with reduced
     // motion nothing else would draw the road again.
     const ro = new ResizeObserver(() => loop.redraw());

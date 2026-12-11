@@ -21,10 +21,6 @@
       min-width: 0;
     }
 
-    .prose {
-      max-width: var(--measure);
-    }
-
     .rule-top {
       padding-top: var(--space-6);
       border-top: var(--rule-w) solid var(--rule);
@@ -36,16 +32,6 @@
 
     pre code {
       overflow-wrap: normal;
-    }
-
-    .note--pending {
-      border-inline-start-color: var(--state-violet);
-    }
-
-    .note--danger {
-      border-inline-start-color: var(--state-danger);
-      color: var(--text-danger);
-      font-weight: var(--weight-semibold);
     }
 
     .choice-group {
@@ -87,19 +73,10 @@
       color: var(--text-muted);
     }
 
+    /* The flasher's words: a line kept free for them; done and failed show as a state mark. */
     .state {
       min-height: calc(var(--leading-body) * 1em);
       max-width: var(--measure);
-    }
-
-    .state.ok {
-      color: var(--text-amber);
-      font-weight: var(--weight-semibold);
-    }
-
-    .state.bad {
-      color: var(--text-danger);
-      font-weight: var(--weight-semibold);
     }
 
     .flash-progress {
@@ -127,99 +104,11 @@
       background: var(--state-amber);
     }
 
-    .log-details {
-      max-width: var(--measure);
-    }
-
-    .log-details summary {
-      min-height: var(--target);
-      padding-block: var(--space-3);
-      font-size: var(--text-label);
-      font-weight: var(--weight-medium);
-      line-height: var(--leading-label);
-      color: var(--text-muted);
-      cursor: pointer;
-    }
-
-    .log-details summary:hover {
-      color: var(--text-main);
-    }
-
+    /* The flasher's log keeps its lines whole (.code--scroll) and stays 14rem tall, scrolled to its
+       end as it grows. */
     .log-output {
-      margin-top: var(--space-2);
       max-height: 14rem;
-      overflow: auto;
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-      border-inline-start-color: var(--text-muted);
-    }
-
-    .facts {
-      display: grid;
-      grid-template-columns: minmax(12rem, auto) minmax(0, 1fr);
-      gap: var(--space-2) var(--space-6);
-      padding-top: var(--space-5);
-      border-top: var(--rule-w) solid var(--rule);
-      font-size: var(--text-label);
-      line-height: var(--leading-label);
-    }
-
-    .facts:empty {
-      display: none;
-    }
-
-    .facts dt {
-      color: var(--text-muted);
-      font-weight: var(--weight-medium);
-    }
-
-    .facts dd {
-      min-width: 0;
-    }
-
-    .ruled-list {
-      padding: 0;
-      list-style: none;
-      max-width: var(--measure);
-      border-top: var(--rule-w) solid var(--rule);
-    }
-
-    .ruled-list li {
-      padding-block: var(--space-3);
-      border-bottom: var(--rule-w) solid var(--rule);
-    }
-
-    .ruled-list b {
-      display: block;
-    }
-
-    .code-block {
-      padding: var(--space-4) var(--space-5);
-      border-inline-start: var(--rule-w-strong) solid var(--state-amber);
-      border-radius: var(--radius);
-      background: var(--tint-hover);
-      line-height: var(--leading-body);
-    }
-
-    .code-block--wrap {
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-    }
-
-    .code-block--wrap code {
-      overflow-wrap: anywhere;
-    }
-
-
-    @media (max-width: 37.5em) {
-      .facts {
-        grid-template-columns: minmax(0, 1fr);
-        gap: var(--space-1);
-      }
-
-      .facts dd + dt {
-        margin-top: var(--space-3);
-      }
+      overflow-y: auto;
     }
   </style>
 </head>
@@ -278,13 +167,15 @@
         <div class="cluster">
           <button class="btn btn--primary" id="go" type="button" disabled>Connect and write 0.4.0</button>
         </div>
-        <p class="state" id="state" aria-live="polite"></p>
+        <p class="state" id="state" aria-live="polite"><svg class="state-mark__glyph" id="state-glyph" aria-hidden="true" focusable="false" hidden><use href="../design/icons.svg#state-yes"/></svg><span id="state-text"></span></p>
         <progress class="flash-progress" id="bar" max="100" value="0" hidden></progress>
-        <details class="log-details">
-          <summary>What the flasher said</summary>
-          <pre class="code-block log-output" id="log"></pre>
+        <details class="disclosure prose">
+          <summary class="disclosure__summary">What the flasher said</summary>
+          <div class="disclosure__body">
+            <pre class="code code--scroll log-output" id="log" tabindex="0" role="region" aria-label="What the flasher said"></pre>
+          </div>
         </details>
-        <dl class="facts" id="facts"></dl>
+        <dl class="kv" id="facts" hidden></dl>
       </div>
     </section>
 
@@ -323,7 +214,7 @@
           <div class="stack stack--sm">
             <h3>Build the same bytes</h3>
             <p class="prose t-muted">The images are reproducible: the same commit and the same tools give the same bytes, in any folder and under any user. With Rust's installer, rustup, in place:</p>
-            <pre class="code-block code-block--wrap" id="c1"><code>cargo install espup@0.19.0 espflash@4.7.0 --locked
+            <pre class="code" id="c1"><code>cargo install espup@0.19.0 espflash@4.7.0 --locked
 espup install --targets esp32 --toolchain-version 1.97.0.0 --crosstool-toolchain-version 16.1.0_20260609
 git clone https://github.com/winterlock-eth/winterlock
 cd winterlock
@@ -339,7 +230,7 @@ cat ../board-images/SHA256SUMS</code></pre>
             <div class="stack stack--sm">
               <h3>Write it without this page</h3>
               <p class="prose t-muted">With espflash, at address 0x0:</p>
-              <pre class="code-block code-block--wrap" id="c2"><code>espflash write-bin 0x0 winterlock-board-0.4.0.bin</code></pre>
+              <pre class="code" id="c2"><code>espflash write-bin 0x0 winterlock-board-0.4.0.bin</code></pre>
               <div class="cluster">
                 <button class="btn btn--secondary copy" type="button" data-c="c2">Copy command</button>
                 <span class="t-small t-muted" id="m-c2" aria-live="polite"></span>

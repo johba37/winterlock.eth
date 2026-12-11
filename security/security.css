@@ -1,8 +1,4 @@
-/* Security page: its layout, the eight parts (S-1) and the run's output (S-3). Every value comes from ../design/tokens.css. */
-
-.sec-text {
-  max-width: var(--measure);
-}
+/* Security page: its layout and the eight parts (S-1). Every value comes from ../design/tokens.css. */
 
 /* The eight parts: ruled rows, each a state mark and a sentence. One column on phones; on wider
    screens two, filled top to bottom, so the verifiers sit on the left and the owner on the right. */
@@ -33,44 +29,18 @@
   }
 }
 
-/* A command block: the mono face from base.css on a flat tinted field, wrapping on narrow screens. */
-.sec-code {
-  max-width: var(--measure);
-  padding: var(--space-4);
-  background: var(--tint-surface);
-  border: var(--rule-w) solid var(--field-edge);
-  border-radius: var(--radius);
-  line-height: var(--leading-label);
-  color: var(--text-main);
-  white-space: pre-wrap;
-}
-
-.sec-code code {
-  overflow-wrap: anywhere;
-}
-
-/* A link that stands on its own line reaches the 44 px target. */
-.sec-link {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target);
-}
-
 /* Shown or hidden by security.js. Without it the board stays hidden and the list shows. */
 .sec-pieces[hidden],
-.sec-panel[hidden],
 .sec-parts[hidden] {
   display: none;
 }
 
 /* The eight parts as bands, with security.js. Four columns on phones (the verifiers on one row, the
    owner and the proxy on the next), eight from 48em. A group spans as many columns as it has parts,
-   so every band is the same width. */
+   so every band is the same width. The tiles open the one panel through the reveal (components.css,
+   "Reveal"), which also gives an open tile its look. */
 .sec-pieces {
   --sec-gap: var(--space-2);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-5);
 }
 
 .sec-board {
@@ -119,23 +89,17 @@
   margin: 0;
   padding: var(--space-2) 0;
   border: 0;
-  border-bottom: var(--rule-w-strong) solid transparent;
   border-radius: var(--radius);
   background: none;
   color: var(--text-main);
   font: inherit;
   text-align: center;
   cursor: pointer;
-  transition: background-color var(--duration) var(--ease), border-color var(--duration) var(--ease);
+  transition: background-color var(--duration) var(--ease);
 }
 
-.sec-tile:hover,
-.sec-tile[aria-expanded="true"] {
+.sec-tile:hover {
   background: var(--tint-hover);
-}
-
-.sec-tile[aria-expanded="true"] {
-  border-bottom-color: var(--text-main);
 }
 
 /* A signer band (V-39): violet, filled with amber from the bottom when its part is proved. Its
@@ -220,64 +184,4 @@
   .sec-board {
     grid-template-columns: repeat(8, minmax(0, 1fr));
   }
-}
-
-/* The check's output: mono lines on the same flat tinted field as the command block. The lines
-   left out are counted in the text face, so they never read as output. */
-.sec-run {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  max-width: var(--measure);
-}
-
-.sec-run__cap {
-  font-size: var(--text-small);
-  line-height: var(--leading-small);
-  color: var(--text-muted);
-}
-
-.sec-run__out {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  padding: var(--space-4);
-  background: var(--tint-surface);
-  border: var(--rule-w) solid var(--field-edge);
-  border-radius: var(--radius);
-}
-
-.sec-run__out > * {
-  transition: opacity var(--duration) var(--ease);
-}
-
-.sec-run__line {
-  display: block;
-  min-height: calc(var(--text-small) * var(--leading-small));
-  font-size: var(--text-small);
-  line-height: var(--leading-small);
-  color: var(--text-muted);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.sec-run__pass {
-  font-weight: var(--weight-medium);
-  color: var(--text-amber);
-}
-
-.sec-run__line--sum {
-  font-weight: var(--weight-medium);
-  color: var(--text-main);
-}
-
-.sec-run__gap {
-  font-size: var(--text-small);
-  line-height: var(--leading-small);
-  color: var(--text-muted);
-}
-
-/* Not printed yet in the replay: still in the page, and read by screen readers. */
-.sec-run__out > .is-waiting {
-  opacity: 0;
 }

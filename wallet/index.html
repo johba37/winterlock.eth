@@ -48,7 +48,7 @@
   <main>
     <section class="stratum stratum--snow stratum--flush stratum--grain" aria-labelledby="h-title">
       <div class="wrap columns">
-        <div class="stack wallet-text">
+        <div class="stack prose">
           <p class="t-label">Wallet</p>
           <h1 id="h-title" class="t-display">A wallet built on Safe, signed with hash functions</h1>
           <p class="t-lead">Winterlock runs in Chrome’s side panel: your account is a <span class="term"><button type="button" class="term__label" aria-describedby="term-safe">Safe</button><span class="term__tip" role="tooltip" id="term-safe">Safe is a smart-contract account whose owners approve its transactions; teams and DAOs use it for treasuries. Your Winterlock wallet is a Safe too.</span></span>, and each transfer is signed with a fresh <span class="term"><button type="button" class="term__label" aria-describedby="term-one-time-key">one-time key</button><span class="term__tip" role="tooltip" id="term-one-time-key">A hash-based key that signs only once (WOTS). Winterlock signs each Safe transaction with a fresh one from a key tree, and tracks those used.</span></span>.</p>
@@ -70,7 +70,7 @@
 
     <section class="stratum stratum--snow" aria-labelledby="h-ways">
       <div class="wrap columns">
-        <div class="stack wallet-text">
+        <div class="stack prose">
           <div class="stack stack--sm">
             <h2 id="h-ways">Two ways in</h2>
             <p class="t-lead">Start a wallet of your own, or bring Winterlock to a Safe you already have.</p>
@@ -97,15 +97,15 @@
 
     <section class="stratum stratum--sky stratum--grain" aria-labelledby="h-inside">
       <div class="wrap columns">
-        <div class="stack wallet-text">
+        <div class="stack prose reveal" data-reveal>
           <div class="stack stack--sm">
             <h2 id="h-inside">What’s inside</h2>
             <p class="t-lead">Four parts, each with one job.</p>
-            <p class="t-small t-muted" data-w2-hint hidden>Tap a part to see what it does.</p>
+            <p class="t-small t-muted" data-reveal-hint hidden>Tap a part to see what it does.</p>
           </div>
           <div class="w2" data-w2 data-phase="still">
             <div class="w2__node">
-              <h3 class="w2__head"><button type="button" class="w2__part" aria-expanded="true" aria-controls="w2-say-admin">
+              <h3 class="w2__head"><button type="button" class="w2__part reveal__trigger" aria-expanded="true" aria-controls="w2-say-admin">
                 <span class="w2-pic w2-pic--words" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
                 <span class="w2__name">The admin key</span>
                 <span class="w2__meta">made from 12 words</span>
@@ -114,7 +114,7 @@
             </div>
             <div class="w2__link w2__link--manage"><span class="w2__line" aria-hidden="true"></span><span class="w2__link-text">fills or empties</span></div>
             <div class="w2__node">
-              <h3 class="w2__head"><button type="button" class="w2__part" aria-expanded="true" aria-controls="w2-say-slots">
+              <h3 class="w2__head"><button type="button" class="w2__part reveal__trigger" aria-expanded="true" aria-controls="w2-say-slots">
                 <span class="w2-pic w2-pic--slots" aria-hidden="true"><i class="is-full"></i><i></i><i></i></span>
                 <span class="w2__name">Three device slots</span>
                 <span class="w2__meta">one in use</span>
@@ -123,7 +123,7 @@
             </div>
             <div class="w2__link"><span class="w2__line" aria-hidden="true"></span><span class="w2__link-text">let it sign</span></div>
             <div class="w2__node">
-              <h3 class="w2__head"><button type="button" class="w2__part" aria-expanded="true" aria-controls="w2-say-browser">
+              <h3 class="w2__head"><button type="button" class="w2__part reveal__trigger" aria-expanded="true" aria-controls="w2-say-browser">
                 <span class="w2-pic w2-pic--browser" aria-hidden="true"><i></i></span>
                 <span class="w2__name">This browser</span>
                 <span class="w2__meta">the extension in Chrome</span>
@@ -132,7 +132,7 @@
             </div>
             <div class="w2__link w2__link--sign"><span class="w2__line" aria-hidden="true"><span class="w2-beam"></span></span><span class="w2__link-text">signs each transfer</span></div>
             <div class="w2__node">
-              <h3 class="w2__head"><button type="button" class="w2__part" aria-expanded="true" aria-controls="w2-say-safe">
+              <h3 class="w2__head"><button type="button" class="w2__part reveal__trigger" aria-expanded="true" aria-controls="w2-say-safe">
                 <span class="w2-pic w2-pic--safe" aria-hidden="true"><i></i><i></i></span>
                 <span class="w2__name">Your Safe</span>
                 <span class="w2__meta">holds your funds</span>
@@ -154,9 +154,9 @@
 
     <section class="stratum stratum--snow" aria-labelledby="h-transfer">
       <div class="wrap columns">
-        <div class="stack wallet-text">
+        <div class="stack prose">
           <h2 id="h-transfer">How a transfer works</h2>
-          <ol class="wallet-steps">
+          <ol class="step-list">
             <li><strong>You press send.</strong> Pick an amount and who gets it. The relayer quotes the most it can be paid, before anything is signed.</li>
             <li><strong>Your browser signs.</strong> It uses a fresh one-time key, once.</li>
             <li><strong>The relayer sends it and pays the gas.</strong> Your Safe checks the signature with its owner and moves the funds only if it holds.</li>
@@ -216,6 +216,7 @@
   </footer>
 
   <script src="../design/visuals/kit.js"></script>
+  <script src="../design/visuals/reveal.js"></script>
   <script src="wallet.js"></script>
   <script src="../design/visuals/mountain.js"></script>
 </body>
