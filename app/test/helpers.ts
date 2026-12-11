@@ -37,13 +37,26 @@ export interface Setup {
   tree: TreeRecord
 }
 
-/** A browser's device key in slot 2 of an AdminOwner (set by operation 3), with a key tree for a Safe
- * (height 4: nonces start to start + 7). */
-export async function deviceWithTree(db: IDBDatabase, core = directCore(), start = 5, height = 4): Promise<Setup> {
+/** A device key's seed and what newDeviceKey gives for it (about a second to make). */
+export interface DeviceKey {
+  seed: Uint8Array
+  publicKey: Uint8Array
+  keptLeaves: Uint8Array
+}
+
+export async function newDeviceKey(core = directCore()): Promise<DeviceKey> {
   const seed = rand(32)
-  const owner = randAddress()
-  const safe = randAddress()
-  const k = await core.call<{ publicKey: Uint8Array; keptLeaves: Uint8Array }>('newDeviceKey', { seed })
+  return { seed, ...(await core.call<{ publicKey: Uint8Array; keptLeaves: Uint8Array }>('newDeviceKey', { seed })) }
+}
+
+/** A browser's device key in slot 2 of an AdminOwner (set by operation 3), with a key tree for a Safe
+ * (height 4: nonces start to start + 7). The owner, the Safe and the device key are new unless
+ * `place` gives them. */
+export async function deviceWithTree(db: IDBDatabase, core = directCore(), start = 5, height = 4, place: { owner?: Address; safe?: Address; key?: DeviceKey } = {}): Promise<Setup> {
+  const owner = place.owner ?? randAddress()
+  const safe = place.safe ?? randAddress()
+  const k = place.key ?? (await newDeviceKey(core))
+  const seed = k.seed
   const device: AdminDeviceRecord = {
     id: 'this',
     kind: 'admin',
