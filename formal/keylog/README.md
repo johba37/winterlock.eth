@@ -55,6 +55,7 @@ are about their code at the tag [pre-cleanup-2026-12](https://github.com/winterl
 | signer | what it does | result |
 |---|---|---|
 | the board (`board`), for admin numbers | one request at a time; checks memory; `record_admin_op` refuses a number in memory; a log with a number recorded twice leaves it `Damaged`, and it signs nothing | `board_safe` |
+| the phone (`phone`), for admin numbers | one worker thread; reads its log file every time and signs nothing if it is damaged; refuses a number its log holds for another operation; shows the answer only once the new log is written | `phone_safe` |
 | the app (`app`) | a Web Lock; checks IndexedDB every time; `add` refuses a second use of a key; reads the uses back before the core signs | `app_safe`, and safe without any one of the three |
 | a Python command (`pythonCommand`) | a file lock; checks the records it read at start; refuses a log with a key recorded twice; a failed write ends the command | `pythonCommand_safe` |
 | `connect`'s session (`pythonSession`) | as a command, but `serve` answers a failed request and goes on; after a failed write its key log records nothing more until it is opened again | `pythonSession_safe` |
@@ -83,6 +84,32 @@ or after the append position, and nothing before it changes.
   header. The board did go on before 2026-12-09; now `Log::append` stops the log after any failure but `Full` (which
   writes nothing) until the next start, and the power-cut tests fail a write with the power on to check it.
 
+**The phone's log file** (`Keylog/Phone.lean`). The phone keeps its admin log in one file, `signed.log`
+(`android/rust/src/lib.rs`: `log_text`, `read_log`; the app's `SignedLog.write`). It never appends: each write makes
+the whole new text, every record it read and then the new ones, in `signed.log.new`, syncs it, renames it over
+`signed.log` and syncs the folder; only then is the answer shown. The text is a line per record, then an end line
+with the number of records and a hash of the record lines. A record's line ends with a check, a hash of the rest of
+the line, and reads only if it is exactly the line of the record it gives. Any line that doesn't read, an end line
+that doesn't match, or a text that doesn't end with a newline means damaged: the phone signs nothing. Before its
+first signature the phone writes the empty log and then a marker; a missing file is the empty log only without the
+marker. The model takes the rename as atomic and a sync that returned as durable, and lets a cut leave
+anything in the temporary file. It has the format's properties as assumptions (`Format`): a line reads only as its
+record; no line holds a newline; every check has one length and is the last field, so no line is a strict prefix of
+another; a record's line can't start an end line, which holds the count. A small format (`ex`) shows they hold
+together.
+- `File.reads`: the log always reads, and what it reads holds every record whose answer was shown, and only records
+  of the first log or ones a write wrote whole.
+- `File.exact`: a file reads only if it is exactly the text the phone writes for what it reads.
+- `File.truncated`: a log cut short anywhere, to nothing too, reads as damaged.
+- `File.removed`: a log with one record's line taken out reads as damaged.
+- `File.flip`: a log with one changed byte reads as damaged, or two different line bodies have the same check
+  (in the app, a keccak-256 collision).
+- `File.marked_has_log`, `File.deleted`: without a fault the marker is there only with a log, so a missing log never
+  reads as damaged; a log deleted once the marker is there reads as damaged. Deleting both reads as the empty log.
+  The phone writes the empty log and the marker when it starts and again before each write, if the marker isn't
+  there (`SignedLog.prepare`).
+- `File.damaged_stays`: a log that reads as damaged stays so: no write starts from it.
+
 **Admin operation numbers** (`Keylog/Admin.lean`). `formal/owner` assumes the admin key signs at most one operation
 per number. Here a name is an owner and an operation's number (each owner counts its own), and a value the operation.
 There are two roles. The asker keeps the owner's list of operations: the app's `ops` store (`putOp` in
@@ -95,70 +122,22 @@ a carried record never changes, and an answered record no hand-in carried loses 
 was planned on is gone. The run here is the carried records: the `putOp` that marks a record carried is a check and
 an append in one transaction, and what the hand-ins carry is `out`. The admin device signs: the board checks its
 own log (`Store::record_admin_op`); the admin key in the browser (`adminSign` in `app/src/core/ops.ts`) keeps
-nothing, and what it signs leaves the browser only in a hand-in of a carried record; the phone
-(`android/`) keeps nothing, and what it signs leaves on its screen. An update a device signs as the new key (issues
-#12 and #13) is the owner's operation under the update's number, like any other: the board records it after an
-ADOPT record and serves that owner only from then on (`device_serves` in `core/src/admin.rs`); the phone signs it
-as any request. The move screen (`app/src/screens/admin-move.tsx`, #14) asks the device for its half first, and has
-the browser's admin key sign the update it keeps: `kept_one` covers the browser key's half.
+nothing, and what it signs leaves the browser only in a hand-in of a carried record; the phone (`android/`) checks
+its own log file (`log_clash`), and what it signs leaves on its screen. An update a device signs as the new key
+(issues #12 and #13) is the owner's operation under the update's number, like any other: the board records it after
+an ADOPT record and serves that owner only from then on (`device_serves` in `core/src/admin.rs`); the phone records
+it under both keys (`log_records`). The move screen (`app/src/screens/admin-move.tsx`, #14) asks the device for its
+half first, and has the browser's admin key sign the update it keeps: `kept_one` covers the browser key's half.
 - `board_admin`: the board signs at most one operation per number, whatever it is asked, as the new key too.
 - `carried_one`: the `ops` store marks at most one operation per owner and number carried, and its hand-ins carry
   only those, with any number of tabs at once, failed writes and restarts.
 - `kept_one`: so of a device whose signatures leave only in hand-ins of records one such store marked carried, at
   most one operation per number leaves. That is the admin key in the browser, whose seed is in that browser's
-  storage. The phone may sign two requests under one number (one that replaced the other, or two browsers'); the
-  browser carries one answer.
+  storage. The board and the phone check their own logs (`board_admin`, `phone_safe`), so each signs at most one
+  operation per number while it keeps its log.
 - `opsBefore_unsafe`: the store before 2026-12-09 let two tabs both find a number free and both keep their own
   operation under it.
 - `two_unsafe`: two lists, each kept safely but not shared, keep one number with two operations.
-
-**Fixed on 2026-12-09.** Before, `connect`'s session went on recording after a failed write, and the Python key log
-took a key's first record when it opened a log (`pythonSessionBefore`). `pythonSessionBefore_unsafe` is a run of the
-model, and it matched the code: an `fsync` that fails after its line reached the file leaves the record out of the
-session's memory, the session signs another hash with that key, and after a restart the first record wins, so the
-failed hash is signed too. Each of the two changes alone makes it safe (`pythonSessionBefore_refuses_safe`,
-`pythonSessionBefore_failStops_safe`); the signer now has both.
-
-**The board's flash log** (`Keylog/Flash.lean`). The run model takes a completed write as durable: a restart reads
-everything written, plus whatever failed writes left (`log ++ junk`). On the board the log is an append-only area of
-NOR flash (`hardware/board-signer/logic/src/store/log.rs`) read back by a scan at each start. The model has the scan
-word by word, as `Log::scan` does it (two blank words end the log; an invalid header is skipped a word at a time; a
-valid one with a bad checksum is skipped by its length), for any checksum function. An append that completes leaves
-its record exactly (`Log::append` reads it all back); one that fails, or a power cut during one, may leave anything at
-or after the append position, and nothing before it changes.
-- `restart_finds`: a board that writes nothing after a failed append until the next start finds, at every start,
-  what its last start found, then every record appended since, in order, then whatever the failed write left: the
-  run model's restart. The proof follows the scan through what was found before: a record written at the append
-  position can't turn the header before it valid, since a valid header's second word carries the complement of the
-  mark where a record's first word carries the mark.
-- `goes_on_loses`: a board that goes on after a failed append can lose a record it completed: the flash ignores a
-  header's write, the next record goes after it and reads back, and the next start's scan ends the log at the blank
-  header. The board did go on before 2026-12-09; now `Log::append` stops the log after any failure but `Full` (which
-  writes nothing) until the next start, and the power-cut tests fail a write with the power on to check it.
-
-**Admin operation numbers** (`Keylog/Admin.lean`). `formal/owner` assumes the admin key signs at most one operation
-per number. Here a name is an owner and an operation's number (each owner counts its own), and a value the operation.
-There are two roles. The asker keeps the owner's list of operations and shows a request only once the list holds it:
-the app's `ops` store (`putOp` in `app/src/lib/db.ts`, called by `PairDevice` in `app/src/screens/setup.tsx`, by
-`app/src/screens/slots.tsx` and by `app/src/screens/admin-move.tsx`). Since
-version 4 of the app's database it keeps one record per owner and number; records from before version 4 have the
-owner `''` and count for every owner, and `putOp` reads both in its one transaction. The admin device signs: the board checks
-its own log (`Store::record_admin_op`); the phone (`android/`) and the admin key in the browser (`adminSign` in
-`app/src/core/ops.ts`) keep nothing, and sign the request they are shown. An update a device signs as the new key
-(issues #12 and #13) is the owner's operation under the update's number, like any other: the board records it after
-an ADOPT record and serves that owner only from then on (`device_serves` in `core/src/admin.rs`); the phone and the
-browser key sign it as any request. The move screen (`app/src/screens/admin-move.tsx`, #14) asks the device for its
-half before the list holds the update, and has the browser's admin key sign only after `putOp`: `shown_one` covers
-the browser key's half, not the phone's.
-- `board_admin`: the board signs at most one operation per number, whatever it is asked, as the new key too.
-- `ops_safe`: the `ops` store shows at most one operation per owner and number, with any number of tabs at once,
-  failed writes and restarts.
-- `shown_one`: so a device that signs only what one such store has shown signs at most one operation per number.
-  That is the admin key in the browser, whose seed is in that browser's storage, and the phone when one browser
-  asks it.
-- `opsBefore_unsafe`: the store before 2026-12-09 let two tabs both find a number free and both show their own
-  operation under it.
-- `two_unsafe`: two lists, each kept safely but not shared, show one number with two operations.
 
 **Fixed on 2026-12-09.** `putOp` read the number in one transaction and wrote it with `put` in another, with no lock
 (`opsBefore`), so two tabs pairing at once could each keep and show their own operation under one number.
@@ -173,8 +152,9 @@ is gone, so the run became the carried records (`carried_one`, which was `answer
 
 ## What is not proved
 
-- **The mapping.** The table above says how each signer behaves, and `Flash.lean` how `log.rs` scans and appends.
-  That is from reading the code, not proved.
+- **The mapping.** The table above says how each signer behaves, `Flash.lean` how `log.rs` scans and appends, and
+  `Phone.lean` how the phone writes and reads its file and that its format has the properties of `Format`. That is
+  from reading the code, not proved.
 - **The erase, and faults behind the append position.** `Flash.lean` has no erase: `Log::wipe`, and `Store::open` on
   a partition whose first sector is blank (it finishes an erase cut short, #19, or formats an empty partition), are
   left to the power-cut tests. And it lets a failed write
@@ -205,10 +185,15 @@ is gone, so the run became the carried records (`carried_one`, which was `answer
   relayer's list of the owner's operations before it picks a number and hands in each answer at once, and the relayer
   refuses a second operation under a number it holds: two browsers that pair one after the other no longer clash
   (`app/e2e/admin-ops.spec.ts`). Two that ask at nearly the same moment still both get a signature under one number;
-  the second is refused by the relayer and pairs again under the next. Only the board, which keeps its own log, is
-  outside this.
+  the second is refused by the relayer and pairs again under the next. Only the board and the phone, which keep
+  their own logs, are outside this, as long as they keep them: a phone whose app data is cleared (its way out of a
+  damaged log) forgets what it signed, and could sign another operation under a number it signed before.
 - **Rollback.** Storage only grows: nothing removes a record except erasing the board or deleting the app's data,
-  which also removes the salts the keys come from.
+  which also removes the salts the keys come from. The phone's log is the exception: it holds no secrets, so
+  clearing its data (log and marker), or an older whole `signed.log` put back, leaves the words able to sign; the
+  older file reads as written.
+- **The phone's storage.** That a rename is atomic and that a sync that returned is durable, on a phone's file system
+  and flash, is assumed, not tested.
 
 ## Check it
 
