@@ -216,7 +216,8 @@ export function ReadAdminKey() {
           </Panel>
           <div class="actions">
             <button type="button" data-testid="key-next" onClick={next}>
-              I wrote them down
+              {/* the trial path folds the 16 characters away: nothing to have written down */}
+              {device === 'browser' && !read.wordsMovedIn ? 'Continue' : 'I wrote them down'}
             </button>
             {device === 'phone' && (
               <button type="button" class="secondary" onClick={() => setRead(null)}>

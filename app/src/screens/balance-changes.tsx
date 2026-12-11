@@ -145,8 +145,18 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
       {est?.outflows
         .filter((o) => o.share?.large)
         .map((o) => (
-          <p key={o.key} class="error small" data-testid="large-outflow" data-asset={o.key} data-percent={o.share!.percent} data-refund={o.refund?.toString()}>
-            {o.refund
+          <p
+            key={o.key}
+            class="error small"
+            data-testid="large-outflow"
+            data-asset={o.key}
+            data-percent={o.share!.percent}
+            data-refund={o.refund?.toString()}
+            data-fee-only={o.feeOnly ? 'yes' : undefined}
+          >
+            {o.feeOnly
+              ? `Large outflow: ${props.relayer ? 'the relayer’s fee' : 'the gas refund'} at its most is up to ${o.share!.percent === 100 ? 'all' : `${o.share!.percent}%`} of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
+              : o.refund
               ? `Large outflow: with ${props.relayer ? 'the relayer’s fee' : 'the gas refund'} at its most, it sends out up to ${o.share!.percent === 100 ? 'all' : `${o.share!.percent}%`} of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
               : `Large outflow: it sends out ${o.share!.percent === 100 ? 'all' : `${o.share!.percent}%`} of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`}
           </p>

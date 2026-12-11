@@ -12,7 +12,8 @@
 //   from that owner as the sender without a hash. Both slots are checked first against getThreshold()
 //   and nonce(); a Safe that keeps them elsewhere isn't run. The refund fields (baseGas, gasPrice,
 //   gasToken, refundReceiver) are zero in the run: the gas refund isn't in the list. The warning
-//   counts it, at its most, where it is paid in an asset that leaves the Safe anyway (refundOf).
+//   counts it, at its most, where it is paid in an asset that leaves the Safe anyway (refundOf), and
+//   gives it an entry of its own in an asset that doesn't (the fee alone, at its most).
 // - Safe's own simulateAndRevert (SimulateTxAccessor) runs the call without any override, but it
 //   always reverts, and a reverted run's events are gone: eth_simulateV1 returns none for it, and
 //   geth's callTracer drops the logs of failed frames. It says whether the call fails, not what moves.
@@ -218,21 +219,34 @@ export function refundOf(tx: SafeTx): { asset: Asset; amount: bigint } | null {
   return { asset, amount: mostPaid(tx) }
 }
 
+/** One holding's net outflow (netOutflows): `refund`, the most of the gas refund counted in it;
+ * `feeOnly`, an entry for the refund alone, in an asset with no other net outflow. */
+export interface Outflow {
+  asset: Asset
+  amount: bigint
+  refund?: bigint
+  feeOnly?: true
+}
+
 /** What leaves the Safe on balance, per holding: out less in, where that is more than zero. With
- * `refund` (refundOf), a holding that leaves anyway in the asset the refund is paid in counts it
- * too, at its most (`refund` on the entry): a refund in another asset changes no entry. */
-export function netOutflows(moves: Move[], refund: { asset: Asset; amount: bigint } | null = null): Map<string, { asset: Asset; amount: bigint; refund?: bigint }> {
-  const out = new Map<string, { asset: Asset; amount: bigint; refund?: bigint }>()
+ * `refund` (refundOf), the holding the refund is paid in counts it too, at its most (`refund` on
+ * the entry); where the run moves none of that asset out on balance, the refund is its entry alone
+ * (`feeOnly`), so its share is checked as well. */
+export function netOutflows(moves: Move[], refund: { asset: Asset; amount: bigint } | null = null): Map<string, Outflow> {
+  const out = new Map<string, Outflow>()
   for (const m of moves) {
     const k = holdingKey(m.asset)
     const have = out.get(k) ?? { asset: m.asset, amount: 0n }
     out.set(k, { asset: have.asset, amount: have.amount + m.out - m.in })
   }
   for (const [k, v] of out) if (v.amount <= 0n) out.delete(k)
-  const r = refund && refund.amount > 0n ? out.get(holdingKey(refund.asset)) : undefined
-  if (r) {
-    r.amount += refund!.amount
-    r.refund = refund!.amount
+  if (refund && refund.amount > 0n) {
+    const k = holdingKey(refund.asset)
+    const r = out.get(k)
+    if (r) {
+      r.amount += refund.amount
+      r.refund = refund.amount
+    } else out.set(k, { asset: refund.asset, amount: refund.amount, refund: refund.amount, feeOnly: true })
   }
   return out
 }
@@ -415,13 +429,13 @@ export interface Estimate {
   /** each token's symbol and decimals, by its address in lower case */
   tokens: Record<string, TokenInfo>
   /** per holding with a net outflow: its share of what the Safe held; `refund`, the most of the gas
-   * refund counted in it (netOutflows) */
-  outflows: { key: string; asset: Asset; amount: bigint; refund?: bigint; share: { percent: number; large: boolean } | null }[]
+   * refund counted in it, `feeOnly`, the refund alone (netOutflows) */
+  outflows: { key: string; asset: Asset; amount: bigint; refund?: bigint; feeOnly?: true; share: { percent: number; large: boolean } | null }[]
 }
 
 /** The simulation with what the screen needs to show it: the tokens' labels, and each net
- * outflow's share of the Safe's balance before, the gas refund at its most counted where it is
- * paid in an asset that leaves anyway. */
+ * outflow's share of the Safe's balance before, the gas refund at its most counted in the asset
+ * it is paid in (on its own where nothing else of it leaves). */
 export async function estimate(ctx: Ctx, safe: Address, tx: SafeTx): Promise<Estimate> {
   const simulation = await simulate(ctx, safe, tx)
   const host = (() => {
@@ -433,14 +447,17 @@ export async function estimate(ctx: Ctx, safe: Address, tx: SafeTx): Promise<Est
   })()
   if (simulation.kind !== 'ran' || !simulation.success) return { simulation, host, tokens: {}, outflows: [] }
   const tokens: Record<string, TokenInfo> = {}
-  const addrs = [...new Set(simulation.moves.flatMap((m) => (m.asset.kind === 'eth' ? [] : [m.asset.token])))]
-  await Promise.all(addrs.map(async (t) => (tokens[lower(t)] = await tokenLabel(ctx, t))))
+  const refund = refundOf(tx)
+  // the refund's token is named too: its warning may stand alone, with no move of it
+  const addrs = [...new Set([...simulation.moves, ...(refund ? [refund] : [])].flatMap((m) => (m.asset.kind === 'eth' ? [] : [lower(m.asset.token)])))]
+  await Promise.all(addrs.map(async (t) => (tokens[t] = await tokenLabel(ctx, getAddress(t)))))
   const outflows = await Promise.all(
-    [...netOutflows(simulation.moves, refundOf(tx))].map(async ([key, { asset, amount, refund }]) => ({
+    [...netOutflows(simulation.moves, refund)].map(async ([key, { asset, amount, refund, feeOnly }]) => ({
       key,
       asset,
       amount,
       ...(refund ? { refund } : {}),
+      ...(feeOnly ? { feeOnly } : {}),
       share: outflowShare(amount, await balanceBefore(ctx, safe, asset), !!refund),
     })),
   )
