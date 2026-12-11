@@ -4,7 +4,10 @@
 // holder is the virtual board (ADMIN_NEW_KEY), a second admin key in this browser (new 12 words
 // here), the phone (android/testtool's stand-in, issue #13: its animated answer read back as the app
 // reads the phone's), or, with QEMU_NEW_KEY=<the new-key.json qemu_admin.py writes>, the firmware in
-// QEMU. The phone's case needs the stand-in built (it is skipped without):
+// QEMU. The board also moves the admin key to new words it makes itself (ADMIN_NEW_WORDS, level 6):
+// both keys sign one update, and the board signs with its old key until the app finishes the move
+// (ADMIN_FINISH) or abandons it (ADMIN_ABANDON); QEMU_MOVE=<the move.json qemu_admin.py writes>
+// checks the firmware's answers too. The phone's case needs the stand-in built (it is skipped without):
 //   cargo build --release -p winterlock-admin-tool --example phone
 //
 // With anvil (Foundry's; ~/.foundry/bin or the PATH), every case then goes to a local chain with
@@ -21,10 +24,10 @@ import { createServer } from 'node:net'
 import { homedir } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { type Address, type Hex, concat, createPublicClient, createWalletClient, getAddress, http, keccak256, pad, toBytes, toHex } from 'viem'
+import { type Address, type Hex, bytesToHex, concat, createPublicClient, createWalletClient, getAddress, http, keccak256, pad, toBytes, toHex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { BoardClient, CODE } from '../src/board/client'
+import { BoardClient, CODE, boardMoving } from '../src/board/client'
 import { MemorySectors } from '../src/board/runner'
 import { readAdminKey, requestCbor, requestText } from '../src/lib/admin'
 import type { OpRecord } from '../src/lib/db'
@@ -95,6 +98,65 @@ function phoneAnswer(parts: string[]): adminWasm.Answer {
 
 const moves: Move[] = []
 
+/** ADMIN_NEW_WORDS on the board's screens: the operation's pages, the 12 new words (four a page),
+ * three of them picked back, then "Sign it?" held once the key is made. Returns the pages' titles and
+ * the words. */
+async function newWordsOnBoard(t: DirectBoard): Promise<{ pages: string[]; words: string[] }> {
+  await t.until('New admin words')
+  const pages = [t.lines()[0]]
+  while (!t.lines()[1].trim().startsWith('1.')) {
+    await t.press('R')
+    pages.push(t.lines()[0])
+  }
+  // the first page of the words
+  pages.pop()
+  const words: string[] = []
+  while (t.title() === 'New words') {
+    for (const l of t.lines().slice(1, 5)) words.push(l.trim().split(/\s+/)[1])
+    await t.press('R')
+  }
+  expect([t.title(), words.length]).toEqual(['All written?', 12])
+  await t.press('B')
+  for (let i = 0; i < 3; i++) {
+    const pos = Number(t.title().match(/^Word (\d+)\?/)![1])
+    const at = t.lines().slice(1, 5).map((l) => l.slice(2)).indexOf(words[pos - 1])
+    expect(at, `word ${pos} among the choices`).toBeGreaterThanOrEqual(0)
+    await t.press('R'.repeat(at) + 'B')
+  }
+  await t.until('Sign it?', 60_000)
+  pages.push(t.lines()[0])
+  await t.press('B')
+  return { pages, words }
+}
+
+/** Steps through a finish's or an abandonment's pages and holds both on the last. Returns their titles. */
+async function yesOnBoard(t: DirectBoard, first: string): Promise<string[]> {
+  await t.until(first)
+  const seen = [t.lines()[0]]
+  while (!/hold both: yes$/.test(t.lines().at(-1)!)) {
+    await t.press('R')
+    seen.push(t.lines()[0])
+  }
+  await t.press('B')
+  return seen
+}
+
+/** A board set up through the client, its 12 words and its key as a core admin key. */
+async function boardWithKey() {
+  const t = new DirectBoard(new MemorySectors())
+  const c = new BoardClient(t)
+  await c.connect()
+  const pending = c.setup(crypto.getRandomValues(new Uint8Array(32)))
+  const words = await setupOnBoard(t)
+  const id = await pending
+  await t.until('Owner address')
+  await t.press('RR')
+  const k = wasm.AdminKey.from_seed(wasm.phrase_12_to_seed(words.join(' ')))
+  const info = await readAdminKey(k.info())
+  expect(info.key.toLowerCase()).toBe(id.key.toLowerCase())
+  return { t, c, id, key: { k, key: info.key.toLowerCase() as Hex, owner: getAddress(info.owner) } }
+}
+
 describe('an admin key moved to another key: two halves joined', () => {
   it('the virtual board becomes the owner’s admin key (ADMIN_NEW_KEY), and serves that owner only', async () => {
     const store = new MemorySectors()
@@ -127,7 +189,7 @@ describe('an admin key moved to another key: two halves joined', () => {
 
     // STATUS: the adoption, with its number; the owner field stays the key's
     const st = await c.status()
-    expect([st.protocol, st.adopted, st.owner]).toEqual([5, { owner: browser.owner, number: 1 }, id.owner])
+    expect([st.protocol, st.adopted, st.owner]).toEqual([6, { owner: browser.owner, number: 1 }, id.owner])
 
     // the owner's next number, signed by the board's key as that owner's admin key
     const pn = c.adminSign(await cbor(browser.owner, 2, setOp(1, NEXT_KEY)))
@@ -196,6 +258,124 @@ describe('an admin key moved to another key: two halves joined', () => {
     const update = await join(browser, key, true, half)
     moves.push({ name: 'phone', browser, newKey: key, reset: true, update, next: JSON.parse(next.call()).call })
   }, 120_000)
+
+  it('the virtual board moves the admin key to new words it makes (ADMIN_NEW_WORDS), and finishes the move once told', async () => {
+    const { t, c, id, key: old } = await boardWithKey()
+    const owner = id.owner as Hex
+    const request = await cbor(owner, 1, { kind: 'new-words', reset: false })
+
+    // declined on its first page: nothing pending, number 1 stays free
+    const declined = c.adminNewWords(request, crypto.getRandomValues(new Uint8Array(32)))
+    await t.until('New admin words')
+    await t.press('L')
+    await expect(declined).rejects.toMatchObject({ code: CODE.REJECTED })
+    await t.press('R')
+    expect((await c.status()).moving).toBeNull()
+
+    // the move: the update to the new words' key, signed by the board's key and by the new words
+    const p = c.adminNewWords(request, crypto.getRandomValues(new Uint8Array(32)))
+    const { pages, words } = await newWordsOnBoard(t)
+    expect(pages).toEqual(['New admin words [1/3]', 'Slots stay [2/3]', 'New words [3/3]', 'Sign it?'])
+    const moved = await p
+    const read = JSON.parse(adminWasm.describeAnswer(moved))
+    expect([read.owner.toLowerCase(), read.number, read.op.kind, read.op.reset, read.signature.valid, read.newKeySignature.valid, read.signerIsNewKey]).toEqual([owner.toLowerCase(), '1', 'update', false, true, true, false])
+    expect(read.signer.key.toLowerCase()).toBe(old.key)
+    const newKey = read.op.key.toLowerCase() as Hex
+    // the words the board showed are the new key's
+    const fresh = await readAdminKey(wasm.AdminKey.from_seed(wasm.phrase_12_to_seed(words.join(' '))).info())
+    expect(fresh.key.toLowerCase()).toBe(newKey)
+    await t.until(/Signed|Winterlock/)
+    if (t.title() === 'Signed') await t.press('R')
+
+    // pending: STATUS says so; every other request is refused with the app's hint
+    expect((await c.status()).moving).toEqual({ number: 1, key: newKey, reset: false })
+    const refused = await c.adminSign(await cbor(owner, 2, setOp(1, NEXT_KEY))).catch((e) => e)
+    expect(boardMoving(refused)).toBe(true)
+    expect(String(refused.message)).toMatch(/Move your admin key/)
+    await t.until('Refused')
+    await t.press('R')
+
+    // the same request again: the same bytes, no new words
+    const again = c.adminNewWords(request, crypto.getRandomValues(new Uint8Array(32)))
+    await t.until('New admin words')
+    while (!/hold both: sign$/.test(t.lines().at(-1)!)) {
+      expect(t.title()).not.toBe('New words')
+      await t.press('R')
+    }
+    await t.press('B')
+    expect(bytesToHex(await again)).toBe(bytesToHex(moved))
+    await t.until(/Signed|Winterlock/)
+    if (t.title() === 'Signed') await t.press('R')
+
+    // a finish to another key isn't this move's
+    await expect(c.adminFinish(1, old.key)).rejects.toMatchObject({ code: CODE.REFUSED, text: 'this device has no such move to new words' })
+    await t.until('Refused')
+    await t.press('R')
+
+    // a restart while pending: still pending, unlocks with the same PIN into the old key
+    await t.restart()
+    expect((await c.status()).moving).toEqual({ number: 1, key: newKey, reset: false })
+    await unlockOnBoard(t)
+
+    // the finish: STATUS then names the new key, the move is no longer pending
+    const f = c.adminFinish(1, newKey)
+    expect(await yesOnBoard(t, 'Finish the move')).toEqual(['Finish the move [1/2]', 'Old words stop [2/2]'])
+    const st = await f
+    expect([st.moving, st.key?.toLowerCase(), st.adopted]).toEqual([null, newKey, { owner: getAddress(owner), number: 1 }])
+    await t.until('Moved')
+    await t.press('R')
+    // done: at once again, with STATUS
+    expect((await c.adminFinish(1, newKey)).key?.toLowerCase()).toBe(newKey)
+
+    // the owner's next number, signed by the new words' key
+    const pn = c.adminSign(await cbor(owner, 2, setOp(1, NEXT_KEY)))
+    await confirmOnBoard(t)
+    const next = await pn
+    expect(JSON.parse(adminWasm.describeAnswer(next)).signer.key.toLowerCase()).toBe(newKey)
+    await t.until('Signed')
+    await t.press('R')
+    await c.close()
+
+    moves.push({ name: 'virtual board, its own new words', browser: old, newKey, reset: false, update: nextCall(moved), next: nextCall(next) })
+  }, 300_000)
+
+  it('the virtual board abandons its move to new words once told: it keeps its key, and the number stays used', async () => {
+    const { t, c, id, key: old } = await boardWithKey()
+    const owner = id.owner as Hex
+    const p = c.adminNewWords(await cbor(owner, 1, { kind: 'new-words', reset: false }), crypto.getRandomValues(new Uint8Array(32)))
+    await newWordsOnBoard(t)
+    await p
+    await t.until(/Signed|Winterlock/)
+    if (t.title() === 'Signed') await t.press('R')
+    expect((await c.status()).moving?.number).toBe(1)
+    // an abandonment of another number isn't this move's
+    await expect(c.adminAbandon(2)).rejects.toMatchObject({ code: CODE.REFUSED, text: 'this device has no such move to new words' })
+    await t.until('Refused')
+    await t.press('R')
+    const a = c.adminAbandon(1)
+    expect(await yesOnBoard(t, 'Abandon the move')).toEqual(['Abandon the move [1/1]'])
+    const st = await a
+    expect([st.moving, st.key?.toLowerCase()]).toEqual([null, old.key])
+    await t.until('Abandoned')
+    await t.press('R')
+    // number 1 stays used; number 2 is signed by the old key
+    await expect(c.adminSign(await cbor(owner, 1, setOp(1, NEXT_KEY)))).rejects.toMatchObject({ code: CODE.REFUSED })
+    await t.until('Refused')
+    await t.press('R')
+    const pn = c.adminSign(await cbor(owner, 2, setOp(1, NEXT_KEY)))
+    await confirmOnBoard(t)
+    expect(JSON.parse(adminWasm.describeAnswer(await pn)).signer.key.toLowerCase()).toBe(old.key)
+    await c.close()
+  }, 300_000)
+
+  it.skipIf(!process.env.QEMU_MOVE)('the firmware in QEMU moved to new words it made (QEMU_MOVE)', async () => {
+    const q = JSON.parse(readFileSync(process.env.QEMU_MOVE!, 'utf8'))
+    const read = JSON.parse(adminWasm.describeAnswer(hexBytes(`0x${q.move}`)))
+    expect([read.owner.toLowerCase(), read.op.kind, read.op.key.toLowerCase(), read.signer.key.toLowerCase(), read.signature.valid, read.newKeySignature.valid]).toEqual([`0x${q.owner}`, 'update', `0x${q.newKey}`, `0x${q.oldKey}`, true, true])
+    const fresh = await readAdminKey(wasm.AdminKey.from_seed(wasm.phrase_12_to_seed(q.words)).info())
+    expect(fresh.key.toLowerCase()).toBe(`0x${q.newKey}`)
+    expect(JSON.parse(adminWasm.describeAnswer(hexBytes(`0x${q.next}`))).signer.key.toLowerCase()).toBe(`0x${q.newKey}`)
+  })
 
   it.skipIf(!process.env.QEMU_NEW_KEY)('the firmware in QEMU as the new key (QEMU_NEW_KEY)', async () => {
     const q = JSON.parse(readFileSync(process.env.QEMU_NEW_KEY!, 'utf8'))

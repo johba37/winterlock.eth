@@ -2,23 +2,26 @@
 // phone's admin app, with 12 new words of its own (a key that has been in this browser stays as
 // exposed as the browser was); then this browser deletes its admin key's words. From the phone or
 // the board that holds it: to new words, the step recommended after the phone's data was cleared or
-// a board was set up again from its words (from a browser, this move is that step): on the same phone,
-// which makes the words and signs with both keys (one request, Ask::UpdateToNewWords), or on
-// another device. It is AdminOwner's `update`, keeping the slots. With the new key on another
+// a board was set up again from its words (from a browser, this move is that step): on the same phone
+// or board, which makes the words and signs with both keys (one request, Ask::UpdateToNewWords), or
+// on another device. A board that made new words itself signs with its old key until the app finishes
+// the move on it (ADMIN_FINISH), once a chain has applied it; or abandons it (ADMIN_ABANDON), once a
+// chain used the number for another operation. Until then it signs nothing else. It is AdminOwner's `update`, keeping the slots. With the new key on another
 // device, that device signs first, as the new key (#12, #13), and only then does the current admin
 // key sign it, so that key never signs an operation number the move doesn't use. The two halves
 // joined are one operation: kept here, handed to the relayer, and sent on every chain where the
 // owner exists.
 
+import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, bytesToHex, getAddress, hexToBytes } from 'viem'
 import { useApp } from '../app'
-import { SLOT_EXPECT_LEVEL } from '../board/client'
-import { link } from '../board/link'
+import { MOVE_LEVEL, SLOT_EXPECT_LEVEL } from '../board/client'
+import { link, useLink } from '../board/link'
 import { memberSession } from '../core/client'
 import { AnswerReader, type AnswerCall, answers, asNewKeyRequest, joinHalves, newKeyHalf, readAdminKey, requestCbor, requestText } from '../lib/admin'
 import { type ApplyState, type Other, Stopped, applyOn, handInUnsent, keepEarlier, ownerNow, whoseNumber } from '../lib/admin-apply'
-import { type OwnerState, moveUnderWay, opOfCall, planNewWords, planUpdate, sameKey, shortKey, verdict } from '../lib/admin-chain'
+import { type OwnerState, moveUnderWay, opOfCall, planNewWords, planUpdate, sameKey, sameOp, shortKey, verdict } from '../lib/admin-chain'
 import { short } from '../lib/chain'
 import { enabledChains } from '../lib/chains'
 import { type AdminDeviceRecord, type Basis, type KeyRef, type OpRecord, getAdminDevice, ops, putOp, writeStrict } from '../lib/db'
@@ -49,8 +52,16 @@ type Stage =
   /** the new key's half is in and the update kept, unanswered: the phone or the board that holds
    * the admin key now signs its half */
   | { kind: 'current'; device: Device; half: Uint8Array; rec: OpRecord; signer: KeyRef; ready: boolean }
-  /** the phone that holds the admin key makes new words and signs the update with both keys */
+  /** the phone or the board that holds the admin key makes new words and signs the update with both
+   * keys */
   | { kind: 'words'; rec: OpRecord; signer: KeyRef }
+  /** the board that holds the admin key, connected to make new words (level 6): a move it signed
+   * before and waits to finish or abandon comes first */
+  | { kind: 'board-words' }
+  /** the board's pending move to new words under `number`, as the chains decide it: a chain applied
+   * it (finish), or another operation under its number (abandon); or no chain has that number yet,
+   * and this browser can't go on with the move (open) */
+  | { kind: 'board-pending'; number: number; key: KeyRef; decide: 'finish' | 'abandon' | 'open'; where: string[] }
   /** the phone's answer to the move to new words, in memory only: kept (and so handed in with
    * anything) once the member says the new words are written down. Until then the list holds the
    * unanswered request, and the phone's list the answer */
@@ -70,7 +81,7 @@ export function MoveAdminKey() {
   const [now, setNow] = useState<{ list: OpRecord[]; states: OwnerState[] } | null>(null)
   const act = useAction()
 
-  function read() {
+  function read(note?: string) {
     setStage({ kind: 'reading' })
     return act.run(async (step) => {
       step('Reading your owner on each chain, and its operations at the relayer')
@@ -93,7 +104,7 @@ export function MoveAdminKey() {
         if (halfRec && plan && !('answered' in plan) && plan.number === halfRec.number)
           return setStage({ kind: 'current', device: halfRec.device!, half: hexToBytes(halfRec.half!), rec: halfRec, signer: plan.signer, ready: source === 'phone' })
       }
-      setStage({ kind: 'choose' })
+      setStage({ kind: 'choose', note })
     })
   }
   useEffect(() => {
@@ -186,26 +197,78 @@ export function MoveAdminKey() {
     await keepJoined(st.rec, current, st.half, st.signer, st.device)
   }
 
-  /** The phone that holds the admin key makes new words: the request, kept first as the move to
-   * new words under the walk's number. */
-  async function startNewWords() {
-    await act.run(async () => {
-      const plan = planNewWords(now!.list, dev.firstAdmin, now!.states)
-      const rec: OpRecord = { owner: owner.toLowerCase(), number: plan.number, op: NEW_WORDS, request: await requestText(owner, plan.number, NEW_WORDS), basis: plan.basis, at: Date.now(), from: source }
-      await putOp(env.db, rec).catch((e) => {
-        throw /already another operation/.test(String(e)) ? new Error(`Another tab took operation ${plan.number}. Start the move again.`) : e
-      })
-      setStage({ kind: 'words', rec, signer: plan.signer })
+  /** The phone or the board that holds the admin key makes new words: the request, kept first as
+   * the move to new words under the walk's number. */
+  async function newWords(number?: number) {
+    const plan = planNewWords(now!.list, dev.firstAdmin, now!.states)
+    if (number !== undefined && plan.number !== number) throw new Error(`Operation ${number} isn’t the next one of your owner any more. Start the move again.`)
+    const rec: OpRecord = { owner: owner.toLowerCase(), number: plan.number, op: NEW_WORDS, request: await requestText(owner, plan.number, NEW_WORDS), basis: plan.basis, at: Date.now(), from: source }
+    await putOp(env.db, rec).catch((e) => {
+      throw /already another operation/.test(String(e)) ? new Error(`Another tab took operation ${plan.number}. Start the move again.`) : e
+    })
+    setStage({ kind: 'words', rec, signer: plan.signer })
+  }
+  const startNewWords = () => act.run(() => newWords())
+
+  /** The board that holds the admin key, connected and read: a move to new words it signed before
+   * comes first (`boardPending`); else its new words, planned as the phone's are. */
+  async function boardForWords(r: BoardRead) {
+    await act.run(async (step) => {
+      const st = await link.need().status()
+      if (st.protocol < MOVE_LEVEL)
+        throw new Error(`This board runs firmware ${st.version}, which can’t make new words for your admin key. Update it to the latest firmware at winterlock.eth.limo/board/, then connect it again.`)
+      if ((r.adopted?.owner ?? r.owner).toLowerCase() !== owner.toLowerCase()) throw new Error('This board serves another owner: connect the one that holds your owner’s admin key.')
+      if (st.moving) return boardPending({ number: st.moving.number, key: { verifier: r.firstAdmin.verifier, key: st.moving.key }, reset: st.moving.reset }, r.firstAdmin, step)
+      if (!sameKey(planNewWords(now!.list, dev.firstAdmin, now!.states).signer, r.firstAdmin)) throw new Error('This board doesn’t hold your owner’s admin key: connect the one that does.')
+      await newWords()
     })
   }
 
-  /** The phone's answer to the move to new words: the update it names, kept as the move. */
+  /** The board signed a move to new words under `m.number` and signs nothing else until the app
+   * finishes or abandons it. A chain that has applied that number decides: the move (finish) or
+   * another operation (abandon). The board takes the app's word for it, so only a chain's state
+   * counts here, not the relayer's list alone. Before any chain has the number, this browser goes on
+   * with the move: from its answer, kept here; else the board signs the same request again (the same
+   * bytes, no new words), if the number is still the walk's next one. */
+  async function boardPending(m: { number: number; key: KeyRef; reset: boolean }, boardKey: KeyRef, step: (what: string) => void) {
+    step('Reading your owner on each chain, and its operations at the relayer')
+    const n = await ownerNow(env, owner)
+    setNow(n)
+    const move: OpRecord = { owner: owner.toLowerCase(), number: m.number, op: { kind: 'update', key: m.key, reset: m.reset }, request: '', at: Date.now() }
+    const chains = enabledChains()
+    const said = n.states.flatMap((st, i) => (st.exists && st.counter >= m.number ? [{ name: chains[i].name, kind: verdict(n.remote, st, move, dev.firstAdmin) }] : []))
+    for (const [decide, kind] of [
+      ['finish', 'mine'],
+      ['abandon', 'other'],
+    ] as const) {
+      const where = said.filter((x) => x.kind === kind).map((x) => x.name)
+      if (where.length) return setStage({ kind: 'board-pending', number: m.number, key: m.key, decide, where })
+    }
+    const local = (await ops(env.db, owner)).find((o) => o.number === m.number)
+    if (local?.call && local.op.kind === 'update' && sameKey(local.op.key, m.key)) return setStage({ kind: 'send', device: 'board', rec: local })
+    const plan = planNewWords(n.list, dev.firstAdmin, n.states)
+    const op: OpRecord['op'] = { kind: 'new-words', reset: m.reset }
+    if (plan.number === m.number && sameKey(plan.signer, boardKey)) {
+      if (local && !local.call && sameOp(local.op, op)) return setStage({ kind: 'words', rec: local, signer: plan.signer })
+      const rec: OpRecord = { owner: owner.toLowerCase(), number: m.number, op, request: await requestText(owner, m.number, op), basis: plan.basis, at: Date.now(), from: 'board' }
+      await putOp(env.db, rec)
+      return setStage({ kind: 'words', rec, signer: plan.signer })
+    }
+    setStage({ kind: 'board-pending', number: m.number, key: m.key, decide: 'open', where: [] })
+  }
+
+  /** The answer to the move to new words, from the phone or the board: the update it names, kept as
+   * the move. The phone's is kept once the member says the new words are written down; the board
+   * asked three of them back before it signed. */
   async function withWords(call: AnswerCall) {
     const st = stage as Extract<Stage, { kind: 'words' }>
     const op = opOfCall(call.call)
-    if (op?.kind !== 'update' || op.reset) throw new Error('The phone’s answer isn’t the move of your admin key to new words.')
+    const device = source as Device
+    if (op?.kind !== 'update' || op.reset !== (st.rec.op as { reset: boolean }).reset) throw new Error(`The ${deviceName(device)}’s answer isn’t the move of your admin key to new words.`)
+    const rec = { ...st.rec, op, signer: call.signer, call: call.call, at: Date.now(), device, ownWords: true as const }
+    if (device === 'board') return keepAnswered(rec)
     // not kept yet: kept, it would go with any hand-in of this browser's
-    setStage({ kind: 'written', rec: { ...st.rec, op, signer: call.signer, call: call.call, at: Date.now(), device: 'phone' } })
+    setStage({ kind: 'written', rec })
   }
 
   /** The new device is gone: this browser gives the move up. The new key's half leaves the record,
@@ -247,7 +310,44 @@ export function MoveAdminKey() {
         </Panel>
       )}
       {stage.kind === 'choose' && source === 'browser' && <Choose onChoose={(device) => setStage({ kind: 'key', device })} />}
-      {stage.kind === 'choose' && source !== 'browser' && <ChooseFromDevice source={source} busy={act.busy} onChoose={(device) => setStage({ kind: 'key', device })} onNewWords={startNewWords} />}
+      {stage.kind === 'choose' && source !== 'browser' && (
+        <ChooseFromDevice source={source} busy={act.busy} onChoose={(device) => setStage({ kind: 'key', device })} onNewWords={source === 'board' ? () => setStage({ kind: 'board-words' }) : startNewWords} />
+      )}
+      {stage.kind === 'board-words' && (
+        <>
+          <Panel testid="move-board-words-connect">
+            <p>Connect the board that holds your admin key, and unlock it.</p>
+          </Panel>
+          {!act.busy && !act.error && <BoardKey onRead={boardForWords} />}
+          {act.error && (
+            <p>
+              <button type="button" class="secondary" data-testid="move-board-words-again" onClick={() => {
+                act.setError(null)
+                void link.disconnect()
+              }}>
+                Connect the board again
+              </button>
+            </p>
+          )}
+          <p>
+            <button type="button" class="secondary" onClick={() => setStage({ kind: 'choose' })}>
+              Another device
+            </button>
+          </p>
+        </>
+      )}
+      {stage.kind === 'board-pending' && stage.decide === 'finish' && <BoardFinish number={stage.number} newKey={stage.key} where={stage.where} />}
+      {stage.kind === 'board-pending' && stage.decide === 'abandon' && (
+        <BoardAbandon number={stage.number} where={stage.where} onAbandoned={() => read(`The board abandoned its move to new words under number ${stage.number} and keeps its key, which stays your admin key. The new words it showed for that move control nothing: destroy that paper. Start the move again if you want to.`)} />
+      )}
+      {stage.kind === 'board-pending' && stage.decide === 'open' && (
+        <Panel tone="warn" testid="move-board-open">
+          <p>
+            Your board signed a move of your admin key to new words, key {shortKey(stage.key)}, under number {stage.number}. No chain has applied operation {stage.number} yet, and this browser can’t go on with that move: another browser of yours may have
+            started it. Go on there: its “Move your admin key” hands the move in. Once a chain has applied operation {stage.number}, come back here: the board then finishes or abandons the move.
+          </p>
+        </Panel>
+      )}
       {stage.kind === 'key' && stage.device === 'board' && <BoardForMove onRead={(r) => withKey('board', r.firstAdmin, r.adopted)} />}
       {stage.kind === 'key' && stage.device === 'phone' && <PhoneForMove onRead={(k) => withKey('phone', k)} />}
       {stage.kind === 'key' && (
@@ -295,9 +395,15 @@ export function MoveAdminKey() {
         <>
           <Panel testid="move-words">
             <p>
-              Operation {stage.rec.number}: your phone makes <strong>12 new words</strong>, and the key they give becomes your admin key on every chain. Write the new words down and check them on the phone before it signs: they are your admin key’s backup from
+              Operation {stage.rec.number}: your {deviceName(source as Device)} makes <strong>12 new words</strong>, and the key they give becomes your admin key on every chain. Write the new words down and check them on the {deviceName(source as Device)} before it signs: they are your admin key’s backup from
               then on, and the words it holds now control nothing. The slots stay as they are: your devices go on signing.
             </p>
+            {source === 'board' && (
+              <p data-testid="move-words-board">
+                The board makes the new words’ key after you checked them (about a minute and a half), then asks “Sign it?”. Once a chain has applied the move, you finish it on the board here, and from then on it signs with the new words. Until then it signs
+                nothing else.
+              </p>
+            )}
           </Panel>
           <SignOperation
             key={stage.rec.number}
@@ -305,10 +411,10 @@ export function MoveAdminKey() {
             op={stage.rec}
             signer={stage.signer}
             firstAdmin={dev.firstAdmin}
-            adminDevice="phone"
+            adminDevice={source as Device}
             title={`Operation ${stage.rec.number}: new words for your admin key`}
             what={null}
-            boardCheck=""
+            boardCheck={`Follow the board: check operation ${stage.rec.number} and your owner, write down the 12 new words it shows and pick the three it asks for. It then makes their key, and asks “Sign it?”: hold both buttons. (A board that signed this move before shows no words: it signs the same move again.)`}
             onSigned={withWords}
             onEarlier={earlier}
           />
@@ -317,7 +423,7 @@ export function MoveAdminKey() {
       {stage.kind === 'again' && (
         <Panel tone="warn" testid="move-again">
           <p>{stage.text}</p>
-          <button type="button" data-testid="move-start-again" onClick={read}>
+          <button type="button" data-testid="move-start-again" onClick={() => read()}>
             Start the move again
           </button>
         </Panel>
@@ -378,7 +484,10 @@ function ChooseFromDevice(props: { source: Device; busy: boolean; onChoose(d: De
           </>
         ) : (
           <>
-            <button type="button" data-testid="move-phone" onClick={() => props.onChoose('phone')}>
+            <button type="button" data-testid="move-board-words" disabled={props.busy} onClick={props.onNewWords}>
+              New words on this board
+            </button>
+            <button type="button" class="secondary" data-testid="move-phone" onClick={() => props.onChoose('phone')}>
               To the admin app on an offline phone
             </button>
             <button type="button" class="secondary" data-testid="move-board" onClick={() => props.onChoose('board')}>
@@ -496,6 +605,90 @@ function PhoneForMove(props: { onRead(k: KeyRef): void }) {
   )
 }
 
+/** The board that holds the admin key, connected and unlocked, for a finish or an abandonment. */
+function BoardReady(props: { children: ComponentChildren }) {
+  const s = useLink()
+  if (s.phase === 'connected' && s.status?.state === 'unlocked') return <>{props.children}</>
+  return <BoardKey onRead={() => {}} />
+}
+
+/** The board's own move to new words, applied on a chain: the board finishes it (ADMIN_FINISH) and
+ * signs with the new words from then on. It takes the app's word that a chain holds the new key under
+ * that number, so this is shown only once a chain does. */
+function BoardFinish(props: { number: number; newKey: KeyRef; where: string[] }) {
+  const act = useAction()
+  const [finished, setFinished] = useState(false)
+  async function finish() {
+    await act.run(async (step, signal) => {
+      step(`Check on the board: “Finish the move” under no. ${props.number}, then “Old words stop”. Then hold both buttons`)
+      const st = await link.need().adminFinish(props.number, props.newKey.key, { signal })
+      if (st.moving || st.key?.toLowerCase() !== props.newKey.key.toLowerCase()) throw new Error('The board still signs with another key: the move isn’t finished on it.')
+      setFinished(true)
+    })
+  }
+  if (finished)
+    return (
+      <Panel testid="move-finished">
+        <p>The board signs with the new words now: key {shortKey(props.newKey)}. The words it signed with before sign nothing there any more.</p>
+        <p>
+          <a href="#/" data-testid="move-back">
+            Back
+          </a>
+        </p>
+      </Panel>
+    )
+  return (
+    <Panel title="Finish the move on the board" testid="move-finish">
+      <p>
+        {props.where.join(' and ')} {props.where.length === 1 ? 'has' : 'have'} applied operation {props.number}: your admin key there is key {shortKey(props.newKey)}, the new words’ key. The board still signs with the old words’ key, and signs nothing else
+        until you finish the move on it.
+      </p>
+      <BoardReady>
+        <ErrorLine error={act.error} />
+        {act.busy ? (
+          <Progress step={act.step} started={act.started} onCancel={act.cancel} />
+        ) : (
+          <button type="button" data-testid="move-board-finish" onClick={finish}>
+            Finish the move on the board
+          </button>
+        )}
+      </BoardReady>
+    </Panel>
+  )
+}
+
+/** The board's own move to new words under a number a chain used for another operation: the board
+ * abandons it (ADMIN_ABANDON) and keeps its key. */
+function BoardAbandon(props: { number: number; where: string[]; onAbandoned(): void }) {
+  const act = useAction()
+  async function abandon() {
+    await act.run(async (step, signal) => {
+      step(`Check on the board: “Abandon the move”, no. ${props.number}. Then hold both buttons`)
+      const st = await link.need().adminAbandon(props.number, { signal })
+      if (st.moving) throw new Error('The board still waits to finish or abandon its move.')
+      props.onAbandoned()
+    })
+  }
+  return (
+    <Panel title="Abandon the board’s move" tone="warn" testid="move-abandon">
+      <p>
+        Your board signed a move of your admin key to new words under number {props.number}, but on {props.where.join(' and ')} your owner’s operation {props.number} is another operation: the move never applies. Abandon it on the board: the board keeps
+        its key, which stays your admin key, and signs again.
+      </p>
+      <BoardReady>
+        <ErrorLine error={act.error} />
+        {act.busy ? (
+          <Progress step={act.step} started={act.started} onCancel={act.cancel} />
+        ) : (
+          <button type="button" data-testid="move-board-abandon" onClick={abandon}>
+            Abandon it on the board
+          </button>
+        )}
+      </BoardReady>
+    </Panel>
+  )
+}
+
 /** The device signs the update to its own key, as the new key. */
 function DeviceSigns(props: { stage: Extract<Stage, { kind: 'sign' }>; source: Source; owner: Address; busy: boolean; onHalf(half: Uint8Array): void }) {
   const { stage: st } = props
@@ -577,6 +770,8 @@ function SendMove(props: { rec: OpRecord; device: Device; source: Source; owner:
   const [rows, setRows] = useState<{ [chain: number]: ApplyState }>({})
   const [clash, setClash] = useState<string | null>(null)
   const [moved, setMoved] = useState(false)
+  /** the board made the new words itself: it finishes the move once a chain has applied it */
+  const own = !!rec.ownWords && device === 'board'
 
   useEffect(() => {
     void handInAndApply()
@@ -658,13 +853,17 @@ function SendMove(props: { rec: OpRecord; device: Device; source: Source; owner:
             {done && created.length > 0 ? `, as ${created.map((c) => c.name).join(' and ')} ${created.length === 1 ? 'has' : 'have'}` : ''}. On a chain where your owner isn’t yet, a setup from here applies the move first. Until then the old words still count there: whoever
             holds them could set your owner up on that chain with another operation. Keep the paper with the old words as safe as the new one, or destroy it.
           </p>
-          {/* the old board holds the old words' key until erased; not before the move has applied: until then it holds the only device copy of the admin key */}
-          {done && created.length > 0 && rec.from === 'board' && (
+          {/* the old board holds the old words' key until erased; not before the move has applied: until then it holds the only device copy of the admin key. Not for the board's own new words: it holds the new key too */}
+          {done && created.length > 0 && rec.from === 'board' && !own && (
             <p data-testid="move-erase-board">
               {device === 'board' ? 'The board that held your admin key before still holds the old words’ key.' : 'Your board still holds the old words’ key.'} Erase it from its menu (hold both buttons).
             </p>
           )}
-          {done && (
+          {own && done && created.length > 0 && rec.op.kind === 'update' && <BoardFinish number={rec.number} newKey={rec.op.key} where={created.map((c) => c.name)} />}
+          {own && done && created.length === 0 && (
+            <p data-testid="move-finish-later">Your owner isn’t on any chain yet. Once a setup has applied operation {rec.number} on a chain, come back to “Move your admin key” and choose “New words on this board”: the board finishes the move there.</p>
+          )}
+          {done && !(own && created.length > 0) && (
             <p>
               <a href="#/" data-testid="move-back">
                 Back

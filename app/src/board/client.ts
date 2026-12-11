@@ -12,6 +12,14 @@
 // refuses every request and only erases; the member's requests (GAS_KEY, TREES, ENROL, SIGN) are
 // gone with STATUS level 3.
 //
+// Since level 6 the board moves the admin key to new words it makes itself: ADMIN_NEW_WORDS carries
+// a request whose ask is UpdateToNewWords and the app's randomness; the member writes down and checks
+// the words, and the answer is the whole update, signed by the admin key and by the new words (the
+// phone's answer for the same request). The move is then pending (STATUS `moving`) until the app sends
+// ADMIN_FINISH, once a chain holds the new key under that number, or ADMIN_ABANDON, once a chain used
+// the number for another operation. While pending, the same request signs it again, and every other
+// request is refused.
+//
 // Some requests wait for the member on the board: setup and recovery (minutes, at the member's
 // pace) and an admin signature (the member confirms, then a few seconds on the chip). They have no
 // timeout: the caller shows progress and may cancel (an AbortSignal sends CANCEL). Once the member
@@ -21,7 +29,7 @@
 // While the board computes it doesn't read the port, and bytes sent then may be lost: the short
 // requests (STATUS, ADMIN_INFO, CANCEL) are retried after a timeout.
 
-import { type Address, type Hex, getAddress, toHex } from 'viem'
+import { type Address, type Hex, getAddress, hexToBytes, toHex } from 'viem'
 import { Deframer, type Frame, Reader, T, Writer, encode } from './frame'
 import type { Transport } from './transport'
 
@@ -70,6 +78,9 @@ export class BoardError extends Error {
         return `The board’s link closed (${text}).`
       case 'restarted':
         return 'The board restarted: whatever it was doing was dropped. Enter the PIN on the board, then try again.'
+      case CODE.REFUSED:
+        if (MOVING.test(text)) return 'The board is moving your admin key to new words it made, and signs nothing else until that move is finished or abandoned. Open “Move your admin key” and choose “New words on this board”: Winterlock reads the chain and finishes or abandons it there.'
+        return `The board says: ${text} (${ERROR_CODES[code]}).`
       default:
         return `The board says: ${text} (${ERROR_CODES[code] ?? `error ${code}`}).`
     }
@@ -78,6 +89,9 @@ export class BoardError extends Error {
 
 /** The board's refusal of another operation under a number its log holds (board.rs, NUMBER_USED):
  * it signs only the one it signed under that number. */
+/** The board's refusal while a move to new words it made is pending (core admin::MOVING). */
+const MOVING = /is moving to new words/
+export const boardMoving = (e: unknown): boolean => e instanceof BoardError && e.code === CODE.REFUSED && MOVING.test(e.text)
 export const numberUsed = (e: unknown): boolean => e instanceof BoardError && e.code === CODE.REFUSED && /already used for a different operation/.test(e.text)
 
 export type BoardState = 'blank' | 'locked' | 'unlocked' | 'damaged'
@@ -95,6 +109,8 @@ export const NEW_KEY_LEVEL = 4
 /** The first STATUS level whose slot operations name the key they expect (AdminOwner's second
  * version, firmware 0.4.0): a board below it can't read the slot requests this version makes. */
 export const SLOT_EXPECT_LEVEL = 5
+/** The first STATUS level with the move to new words the board makes itself (ADMIN_NEW_WORDS). */
+export const MOVE_LEVEL = 6
 
 export interface BoardStatus {
   /** the level: 1 up to firmware 0.1.8, 2 for 0.2.0 (the admin device's messages), 3 since (admin
@@ -119,6 +135,9 @@ export interface BoardStatus {
    * is that owner's only once the update is applied on a chain (the owner's admin key word holds
    * the board's key); `owner` above stays the one the board's key makes. null if none. */
   adopted: { owner: Address; number: number } | null
+  /** The move to new words the board signed and waits to finish or abandon (level 6): its number,
+   * the new words' key and the update's reset. null if none. */
+  moving: { number: number; key: Hex; reset: boolean } | null
 }
 
 export interface Identity {
@@ -154,6 +173,12 @@ export function parseStatus(p: Uint8Array): BoardStatus {
     const [o, n] = [r.take(20), r.u32()]
     if (flags & 8) adopted = { owner: getAddress(hex(o)), number: n }
   }
+  // level 6: the pending move to new words, zeros if none
+  let moving: BoardStatus['moving'] = null
+  if (protocol >= MOVE_LEVEL) {
+    const [n, k, reset] = [r.u32(), r.take(32), r.u8()]
+    if (flags & 16) moving = { number: n, key: hex(k), reset: reset === 1 }
+  }
   const s: BoardStatus = {
     protocol,
     version,
@@ -168,6 +193,7 @@ export function parseStatus(p: Uint8Array): BoardStatus {
     storageSize,
     statelessSignatures,
     adopted,
+    moving,
   }
   r.end()
   return s
@@ -192,6 +218,24 @@ export function parseSized(p: Uint8Array): Uint8Array {
 export function adminSignPayload(cbor: Uint8Array): Uint8Array {
   if (cbor.length > 0xffff) throw new Error('an admin request is at most 65,535 bytes')
   return new Writer().u16(cbor.length).bytes(cbor).out()
+}
+
+/** ADMIN_NEW_WORDS's payload: the request's CBOR with its length, then the app's randomness. */
+export function newWordsPayload(cbor: Uint8Array, appRandom: Uint8Array): Uint8Array {
+  if (appRandom.length !== 32) throw new Error('the app’s randomness is 32 bytes')
+  return new Writer().bytes(adminSignPayload(cbor)).bytes(appRandom).out()
+}
+
+/** ADMIN_FINISH's payload: the pending move's number and the new words' key. */
+export function finishPayload(number: number, key: Hex): Uint8Array {
+  const k = hexToBytes(key)
+  if (k.length !== 32) throw new Error('a key is 32 bytes')
+  return new Writer().u32(number).bytes(k).out()
+}
+
+/** ADMIN_ABANDON's payload: the pending move's number. */
+export function abandonPayload(number: number): Uint8Array {
+  return new Writer().u32(number).out()
 }
 
 /** SETUP's payload: the app's randomness and the role byte. */
@@ -428,6 +472,28 @@ export class BoardClient {
    * refuses the type as unknown. */
   async adminNewKey(request: Uint8Array, w: Waiting = {}): Promise<Uint8Array> {
     return parseSized((await this.request(T.ADMIN_NEW_KEY, adminSignPayload(request), T.A_ADMIN_SIGNED, w)).payload)
+  }
+
+  /** The move to new words on the board itself (level 6): `request` is an admin request's CBOR whose
+   * ask is UpdateToNewWords. The member checks the operation, writes down and checks the new words,
+   * waits for their key and confirms; the answer is the update signed by the admin key and by the new
+   * words (core admin::Response). While that move is pending, the same request signs it again with no
+   * new words, and `appRandom` is then unused. */
+  async adminNewWords(request: Uint8Array, appRandom: Uint8Array, w: Waiting = {}): Promise<Uint8Array> {
+    return parseSized((await this.request(T.ADMIN_NEW_WORDS, newWordsPayload(request, appRandom), T.A_ADMIN_SIGNED, w)).payload)
+  }
+
+  /** Finishes the pending move under `number` once a chain holds `key` as the owner's admin key under
+   * it: the member confirms, and the board signs with the new words from then on. At once if it
+   * already does. */
+  async adminFinish(number: number, key: Hex, w: Waiting = {}): Promise<BoardStatus> {
+    return parseStatus((await this.request(T.ADMIN_FINISH, finishPayload(number, key), T.A_STATUS, w)).payload)
+  }
+
+  /** Abandons the pending move under `number` once a chain used the number for another operation:
+   * the member confirms, and the board keeps its key. At once if nothing is pending. */
+  async adminAbandon(number: number, w: Waiting = {}): Promise<BoardStatus> {
+    return parseStatus((await this.request(T.ADMIN_ABANDON, abandonPayload(number), T.A_STATUS, w)).payload)
   }
 
   /** Cancels the request the board is working on, if any. */
