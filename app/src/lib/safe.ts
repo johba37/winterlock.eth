@@ -121,10 +121,18 @@ export function parseSignature(sig: Hex): ParsedSignature {
   throw new Error('unknown signature form')
 }
 
-/** The device number in an owner's transaction or message signature data, if it is one. */
+/** A 32-byte word whose bytes are all zero but the last: that byte, else undefined. */
+const smallWord = (w: Uint8Array): number | undefined => (w.length === 32 && w.subarray(0, 31).every((b) => b === 0) ? w[31] : undefined)
+
+/** The slot in an AdminOwner's transaction or message signature data, if it is one. In words of 32
+ * bytes (AdminOwner.sol): a transaction [which: 0 or 1][slot][safe]…, a message [2][slot][safe]…,
+ * an approved message [3][any][safe]…, which names no slot. */
 export function signatureDevice(data: Uint8Array): number | undefined {
-  if (data.length < 22 || data[0] === 0x03) return undefined
-  return data[1] <= 3 ? data[1] : undefined
+  if (data.length < 64) return undefined
+  const which = smallWord(data.subarray(0, 32))
+  if (which === undefined || which > 2) return undefined
+  const slot = smallWord(data.subarray(32, 64))
+  return slot !== undefined && slot >= 1 && slot <= 3 ? slot : undefined
 }
 
 /** Safe's signatures blob, owners in increasing order (safe.py's pack). */

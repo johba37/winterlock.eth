@@ -8,7 +8,7 @@
 // as they were; the two refusals after it (the owner contract's check, the relayer's queue) leave
 // the key's use recorded and the signature with no one.
 
-import { type Hex, decodeFunctionData, getAddress, parseAbi, toHex } from 'viem'
+import { type Hex, decodeFunctionData, getAddress, hexToBytes, parseAbi, toHex } from 'viem'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { adminConfirm, adminProposeTx, adminReject, quoteTransfer } from '../src/lib/admin-flows'
 import { putSetting, putTree } from '../src/lib/db'
@@ -79,22 +79,24 @@ describe('adminConfirm', () => {
     const h = await w.propose(w.others[0], transfer(5n))
     await adminConfirm(w.env, w.dev, w.chain.id, w.address, h, w.step)
     const writes = w.relayer.queue.writes.length
-    const again = await adminConfirm(w.env, w.dev, w.chain.id, w.address, h, w.step)
-    expect(again.note).toMatch(/already confirmed it/)
-    expect(again.slot).toBeUndefined()
+    expect(await adminConfirm(w.env, w.dev, w.chain.id, w.address, h, w.step)).toEqual({ note: 'You already confirmed it from this browser.' })
     expect(await w.uses()).toHaveLength(1)
     expect(w.relayer.queue.writes).toHaveLength(writes)
   })
 
-  // signatureDevice (lib/safe.ts) reads the device from byte 1 of the signature data, the earlier
-  // owner's layout; AdminOwner's data starts with the word `which` (0 or 1) and has the slot in its
-  // second word (core admin_owner.rs, parse_tx_signature), so it reads 0 for every slot. The note
-  // then names "slot 0" for this browser's own confirmation, as the Safe's screen does (safe.tsx).
-  it.fails('a second time: the note says it was this browser’s own confirmation (signatureDevice reads the earlier layout)', async () => {
+  it('a confirmation of this owner from its key in another slot: the note names that slot, and no key is used', async () => {
     const w = await adminWorld()
     const h = await w.propose(w.others[0], transfer(5n))
     await adminConfirm(w.env, w.dev, w.chain.id, w.address, h, w.step)
-    expect((await adminConfirm(w.env, w.dev, w.chain.id, w.address, h, w.step)).note).toBe('You already confirmed it from this browser.')
+    // the queue's confirmation of this owner, its slot word (the data's second, after the contract
+    // signature's 97 bytes) made 3, and the owner contract made to take it
+    const mine = mineAt(w, w.relayer.queue, h)!
+    const b = hexToBytes(mine.signature!)
+    b[97 + 63] = 3
+    mine.signature = toHex(b)
+    w.chain.ownerCheck(w.owner.address, () => true)
+    expect(await adminConfirm(w.env, w.dev, w.chain.id, w.address, h, w.step)).toEqual({ note: 'Your owner already confirmed it with the key in slot 3: the Safe counts each owner once.' })
+    expect(await w.uses()).toHaveLength(1)
   })
 
   describe('the relayer’s queue has no room at the nonce (roomAt): refused before anything is signed', () => {
@@ -315,8 +317,7 @@ describe('adminReject', () => {
     const w = await adminWorld()
     const first = await adminReject(w.env, w.dev, w.chain.id, w.address, 5, w.step)
     const again = await adminReject(w.env, w.dev, w.chain.id, w.address, 5, w.step)
-    expect(again).toMatchObject({ hash: first.hash, confirmed: true })
-    expect(again.note).toMatch(/already confirmed it/)
+    expect(again).toMatchObject({ hash: first.hash, confirmed: true, note: 'You already confirmed it from this browser.' })
     expect(await w.uses()).toHaveLength(1)
   })
 })

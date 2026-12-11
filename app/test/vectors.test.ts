@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { getAddress, toHex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { describe, expect, it } from 'vitest'
-import { encodeForCore, fromService, contractSignature, parseSignature, pack, blobSignatureOf, execCalldata, execSignatures, decode, safeTx, formatUnits, parseUnits } from '../src/lib/safe'
+import { encodeForCore, fromService, contractSignature, parseSignature, pack, blobSignatureOf, execCalldata, execSignatures, decode, safeTx, formatUnits, parseUnits, signatureDevice } from '../src/lib/safe'
 import { hexBytes, wasm } from './helpers'
 
 const vec = (name: string) => JSON.parse(readFileSync(new URL(`../../core/tests/vectors/${name}`, import.meta.url), 'utf8'))
@@ -67,6 +67,33 @@ describe('Safe formats', () => {
     expect(blobSignatureOf(blob, b)).toEqual(db)
     const tx = safeTx({ to: a, value: 5n, nonce: 3n })
     expect(execSignatures(execCalldata(tx, blob))).toBe(blob)
+  })
+
+  it('the slot in an AdminOwner signature’s data: a transaction’s and a message’s, none for an approved message or anything else', () => {
+    // words of 32 bytes, then the rest of a signature (the Safe's word and more)
+    const words = (...w: (number | Uint8Array)[]) => {
+      const out = new Uint8Array(32 * w.length + 64)
+      w.forEach((x, i) => (typeof x === 'number' ? (out[32 * i + 31] = x) : out.set(x, 32 * i)))
+      return out
+    }
+    expect(signatureDevice(words(0, 2))).toBe(2)
+    expect(signatureDevice(words(1, 3))).toBe(3)
+    // a message: [2][slot][safe]
+    expect(signatureDevice(words(2, 1))).toBe(1)
+    // approved: [3][any][safe], no slot
+    expect(signatureDevice(words(3, 2))).toBeUndefined()
+    // junk: which past 3, a slot of 0 or past 3, a high byte in either word, too short, the earlier layout
+    for (const junk of [
+      words(4, 1),
+      words(0, 0),
+      words(0, 4),
+      words(Uint8Array.of(1, ...new Uint8Array(31)), 1),
+      words(0, Uint8Array.of(...new Uint8Array(30), 1, 2)),
+      words(0, 2).slice(0, 63),
+      new Uint8Array(0),
+      Uint8Array.of(0x01, 0x02, ...new Uint8Array(200)),
+    ])
+      expect(signatureDevice(junk)).toBeUndefined()
   })
 
   it('decodes transfers and marks anything else', () => {
