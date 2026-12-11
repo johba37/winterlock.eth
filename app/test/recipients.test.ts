@@ -1,0 +1,248 @@
+// The recipient checks before a transfer (lib/recipients.ts): look-alike addresses, the address
+// book, the recipients of transfers signed here and in the relayer's queue, a token sent to its
+// own contract (refused), and contracts.
+
+import { type Address, encodeFunctionData, getAddress, keccak256, toHex } from 'viem'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { addSafe } from '../src/lib/admin-join'
+import type { Ctx } from '../src/lib/chain'
+import { chainById } from '../src/lib/chains'
+import { Refused } from '../src/lib/keylog'
+import { LOOK_ALIKE_DIFFER, LOOK_ALIKE_ENDS, addressBook, bookName, checkRecipient, lookAlike, putBookEntry, recordRecipient, refuseTokenToItself, removeBookEntry, sentTo } from '../src/lib/recipients'
+import { putRelayerUrl } from '../src/lib/relayer'
+import { ERC20_ABI } from '../src/lib/safe'
+import { soloSafe } from '../src/lib/solo'
+import { directCore, freshDb, randAddress } from './helpers'
+
+const SEPOLIA = 11155111
+
+/** `a` with the hex digits at `positions` changed. */
+function change(a: Address, positions: number[]): Address {
+  const d = a.slice(2).toLowerCase().split('')
+  for (const i of positions) d[i] = d[i] === '0' ? '1' : '0'
+  return getAddress(`0x${d.join('')}`)
+}
+const middle = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => from + i)
+
+describe('look-alike addresses', () => {
+  const a = getAddress('0x1234567890abcdef1234567890abcdef12345678')
+
+  it('the same first 3 and last 3 hex digits, another address: alike', () => {
+    const b = change(a, middle(3, 37))
+    expect(lookAlike(a, b)).toEqual({ lead: 3, trail: 3, differ: 34 })
+    // letter case doesn't matter
+    expect(lookAlike(a.toLowerCase(), b.toUpperCase().replace('0X', '0x'))).toEqual({ lead: 3, trail: 3, differ: 34 })
+  })
+
+  it('2 at one end isn’t enough, however many at the other', () => {
+    expect(lookAlike(a, change(a, [2, ...middle(5, 37)]))).toBeNull()
+    expect(lookAlike(a, change(a, [...middle(3, 30), 37]))).toBeNull()
+    expect(LOOK_ALIKE_ENDS).toBe(3)
+  })
+
+  it('at most 4 digits different anywhere: alike; 5: not', () => {
+    expect(lookAlike(a, change(a, [0, 10, 20, 39]))).toEqual({ lead: 0, trail: 0, differ: 4 })
+    expect(lookAlike(a, change(a, [0, 10, 20, 30, 39]))).toBeNull()
+    expect(LOOK_ALIKE_DIFFER).toBe(4)
+  })
+
+  it('the same address isn’t a look-alike of itself', () => {
+    expect(lookAlike(a, a.toLowerCase())).toBeNull()
+  })
+
+  it('unrelated addresses almost never look alike: none among 300 × 300 fixed ones', () => {
+    const xs = Array.from({ length: 300 }, (_, i) => keccak256(toHex(`x${i}`)).slice(0, 42))
+    const ys = Array.from({ length: 300 }, (_, i) => keccak256(toHex(`y${i}`)).slice(0, 42))
+    let hits = 0
+    for (const x of xs) for (const y of ys) if (lookAlike(x, y)) hits++
+    expect(hits).toBe(0)
+  })
+})
+
+describe('the address book and the recipients of transfers signed here', () => {
+  it('adds, renames, lists by name and removes; per database', async () => {
+    const { db } = await freshDb()
+    const bob = randAddress()
+    const ann = randAddress()
+    await putBookEntry(db, bob.toLowerCase(), 'Bob')
+    await putBookEntry(db, ann, '  Ann\n‮evil  ')
+    expect((await addressBook(db)).map((e) => [e.name, e.address])).toEqual([
+      ['Ann evil', ann],
+      ['Bob', bob],
+    ])
+    await putBookEntry(db, bob, 'Robert')
+    expect((await addressBook(db)).map((e) => e.name)).toEqual(['Ann evil', 'Robert'])
+    await removeBookEntry(db, ann)
+    expect((await addressBook(db)).map((e) => e.address)).toEqual([bob])
+    // another profile's database knows nothing of it
+    expect(await addressBook((await freshDb()).db)).toEqual([])
+    expect(bookName('x'.repeat(100))).toHaveLength(60)
+  })
+
+  it('keeps one record per recipient, the latest', async () => {
+    const { db } = await freshDb()
+    const to = randAddress()
+    await recordRecipient(db, SEPOLIA, randAddress(), to)
+    await recordRecipient(db, SEPOLIA, randAddress(), to.toLowerCase() as Address)
+    expect((await sentTo(db)).map((r) => r.address)).toEqual([to])
+  })
+})
+
+describe('a token to its own contract', () => {
+  it('is refused, letter case aside; ETH and other recipients go on', () => {
+    const token = randAddress()
+    expect(() => refuseTokenToItself(token, token)).toThrow(Refused)
+    expect(() => refuseTokenToItself(token.toLowerCase() as Address, token)).toThrow(/token’s own contract/)
+    refuseTokenToItself(randAddress(), token)
+    refuseTokenToItself(token)
+  })
+})
+
+/** A chain whose only code is `codes`; there is no Safe at all, unless `nonce` names the Safe's. */
+function fakeCtx(codes: Record<string, string>, safe?: { address: Address; nonce: number }): Ctx {
+  return {
+    chain: chainById(SEPOLIA),
+    rpcUrl: 'http://127.0.0.1:9',
+    client: {
+      getCode: async ({ address }: { address: Address }) => {
+        if (safe && address.toLowerCase() === safe.address.toLowerCase()) return '0x6080'
+        return codes[address.toLowerCase()]
+      },
+      readContract: async ({ functionName }: { functionName: string }) => {
+        if (functionName === 'nonce') return BigInt(safe?.nonce ?? 0)
+        if (functionName === 'getThreshold') return 1n
+        if (functionName === 'getOwners') return []
+        return '1.4.1'
+      },
+    } as any,
+  }
+}
+
+describe('the checks on a recipient', () => {
+  afterEach(() => vi.unstubAllGlobals())
+  const owner = randAddress()
+  const safe = randAddress()
+
+  it('a first transfer to an unknown account: a notice, nothing else', async () => {
+    const { db } = await freshDb()
+    const to = randAddress()
+    const c = await checkRecipient({ db, core: directCore() }, fakeCtx({}), { chain: SEPOLIA, safe, owner, to })
+    expect(c).toMatchObject({ to, firstTime: true, contract: false, lookAlikes: [] })
+    expect(c.known).toBeUndefined()
+  })
+
+  it('a look-alike of an address book entry, of a Safe of the member’s, of an earlier recipient', async () => {
+    const { db } = await freshDb()
+    const env = { db, core: directCore() }
+    const bob = randAddress()
+    await putBookEntry(db, bob, 'Bob')
+    const fake = change(bob, middle(4, 36))
+    const c = await checkRecipient(env, fakeCtx({}), { chain: SEPOLIA, safe, owner, to: fake })
+    expect(c.firstTime).toBe(true)
+    expect(c.lookAlikes).toEqual([{ address: bob, kind: 'book', label: '“Bob” in your address book', lead: 4, trail: 4, differ: 32 }])
+
+    const team = randAddress()
+    await addSafe(db, SEPOLIA, team)
+    const c2 = await checkRecipient(env, fakeCtx({}), { chain: SEPOLIA, safe, owner, to: change(team, [5]) })
+    expect(c2.lookAlikes.map((k) => [k.label, k.differ])).toEqual([['one of your Safes', 1]])
+    // the member's own Winterlock Wallet and owner contract, even before they're joined
+    const c3 = await checkRecipient(env, fakeCtx({}), { chain: SEPOLIA, safe, owner, to: change(soloSafe(owner), middle(3, 37)) })
+    expect(c3.lookAlikes.map((k) => k.label)).toEqual(['your Winterlock Wallet'])
+    const c4 = await checkRecipient(env, fakeCtx({}), { chain: SEPOLIA, safe, owner, to: change(owner, [20]) })
+    expect(c4.lookAlikes.map((k) => k.label)).toEqual(['your owner contract'])
+
+    const paid = randAddress()
+    await recordRecipient(db, SEPOLIA, safe, paid)
+    const c5 = await checkRecipient(env, fakeCtx({}), { chain: SEPOLIA, safe, owner, to: change(paid, middle(3, 37)) })
+    expect(c5.lookAlikes.map((k) => k.label)).toEqual(['an earlier recipient'])
+  })
+
+  it('an address the member chose (address book, own Safe) has no look-alike warning; one known only from history may itself be one', async () => {
+    const { db } = await freshDb()
+    const env = { db, core: directCore() }
+    const bob = randAddress()
+    const fake = change(bob, middle(3, 37))
+    await putBookEntry(db, bob, 'Bob')
+    await putBookEntry(db, fake, 'Bob too')
+    const c = await checkRecipient(env, fakeCtx({}), { chain: SEPOLIA, safe, owner, to: fake })
+    expect(c).toMatchObject({ firstTime: false, lookAlikes: [], known: { kind: 'book', label: '“Bob too” in your address book' } })
+
+    await removeBookEntry(db, fake)
+    await recordRecipient(db, SEPOLIA, safe, fake)
+    const c2 = await checkRecipient(env, fakeCtx({}), { chain: SEPOLIA, safe, owner, to: fake })
+    expect(c2.firstTime).toBe(false)
+    expect(c2.known?.kind).toBe('sent')
+    expect(c2.lookAlikes.map((k) => k.address)).toEqual([bob])
+  })
+
+  it('a contract gets a warning; one of the member’s Safes and an EIP-7702 account don’t', async () => {
+    const { db } = await freshDb()
+    const env = { db, core: directCore() }
+    const contract = randAddress()
+    const delegated = randAddress()
+    const team = randAddress()
+    await addSafe(db, SEPOLIA, team)
+    const ctx = fakeCtx({ [contract.toLowerCase()]: '0x6080604052', [delegated.toLowerCase()]: `0xef0100${randAddress().slice(2)}`, [team.toLowerCase()]: '0x6080' })
+    expect((await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to: contract })).contract).toBe(true)
+    expect((await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to: delegated })).contract).toBe(false)
+    const own = await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to: team })
+    expect(own).toMatchObject({ contract: false, firstTime: false, known: { kind: 'own', label: 'one of your Safes' } })
+  })
+
+  it('refuses a token sent to its own contract before reading anything', async () => {
+    const { db } = await freshDb()
+    const token = randAddress()
+    const ctx = fakeCtx({})
+    ctx.client.getCode = (() => {
+      throw new Error('read')
+    }) as any
+    await expect(checkRecipient({ db, core: directCore() }, ctx, { chain: SEPOLIA, safe, owner, to: token, token })).rejects.toBeInstanceOf(Refused)
+  })
+
+  it('reads the Safe’s executed transfers in the relayer’s queue: ETH, tokens and a batch’s calls; not pending, failed or dropped ones', async () => {
+    const { db } = await freshDb()
+    await putRelayerUrl(db, 'https://relayer.example')
+    const [eth, tokenTo, pending, failed, dropped] = [randAddress(), randAddress(), randAddress(), randAddress(), randAddress()]
+    const token = randAddress()
+    const row = (to: Address, value: string, data: string | null, more: object = {}) => ({ safe, to, value, data, operation: 0, nonce: 0, safeTxHash: '0x', isExecuted: true, isSuccessful: true, ...more })
+    const rows = [
+      row(eth, '1000', null),
+      row(token, '0', encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [tokenTo, 5n] })),
+      row(pending, '1', null, { isExecuted: false }),
+      row(failed, '1', null, { isSuccessful: false }),
+      row(dropped, '1', null, { dataDropped: true }),
+    ]
+    const asked: string[] = []
+    vi.stubGlobal('fetch', async (url: string) => {
+      asked.push(url)
+      if (url.includes('/multisig-transactions/')) return new Response(JSON.stringify({ count: rows.length, next: null, previous: null, results: rows }), { status: 200 })
+      return new Response('{}', { status: 404 })
+    })
+    const env = { db, core: directCore() }
+    const ctx = fakeCtx({}, { address: safe, nonce: 5 })
+    for (const [to, sent] of [
+      [eth, true],
+      [tokenTo, true],
+      [pending, false],
+      [failed, false],
+      [dropped, false],
+    ] as const) {
+      const c = await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to })
+      expect([to, c.firstTime, c.historyAway]).toEqual([to, !sent, undefined])
+    }
+    expect(asked.some((u) => u.startsWith(`https://relayer.example/queue/${SEPOLIA}/api/v2/safes/${safe}/multisig-transactions/?nonce__gte=0&nonce__lt=5`))).toBe(true)
+    // the token's own contract isn't a recipient
+    expect((await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to: token })).firstTime).toBe(true)
+  })
+
+  it('a relayer that doesn’t answer: the check goes on, and says the history wasn’t read', async () => {
+    const { db } = await freshDb()
+    await putRelayerUrl(db, 'https://relayer.example')
+    vi.stubGlobal('fetch', async () => {
+      throw new TypeError('fetch failed')
+    })
+    const c = await checkRecipient({ db, core: directCore() }, fakeCtx({}, { address: safe, nonce: 3 }), { chain: SEPOLIA, safe, owner, to: randAddress() })
+    expect(c.firstTime).toBe(true)
+    expect(c.historyAway).toMatch(/didn’t answer/)
+  })
+})

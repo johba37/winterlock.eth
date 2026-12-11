@@ -26,11 +26,17 @@ import { MessageButtons, MessageNotes } from './message-guards'
 import { Readable } from './readable'
 import { Describe, useTokens } from './safe'
 import { AddToBatch, CallsAsk } from './batch'
+import { AskListGate, ListedNote } from './warning-lists'
 
 /** The requests waiting for the member, kept current. */
 export function useAsks(): Ask[] {
   const [, setN] = useState(0)
-  useEffect(() => watchAsks(() => setN((n) => n + 1)), [])
+  useEffect(() => {
+    const stop = watchAsks(() => setN((n) => n + 1))
+    // a request queued between the render and this subscription told no one: render once more
+    setN((n) => n + 1)
+    return stop
+  }, [])
   return asks()
 }
 
@@ -95,15 +101,17 @@ export function DappAskScreen() {
         )}
         {list.length > 1 && <p class="muted small">{list.length - 1} more waiting after this one.</p>}
       </Panel>
-      {a.want.kind === 'connect' ? (
-        <ConnectAsk key={a.id} a={a} dev={dev} />
-      ) : a.want.kind === 'tx' ? (
-        <TxAsk key={a.id} a={a} dev={dev} />
-      ) : a.want.kind === 'calls' ? (
-        <CallsAsk key={a.id} a={a} dev={dev} />
-      ) : (
-        <MessageAsk key={a.id} a={a} dev={dev} />
-      )}
+      <AskListGate key={a.id} a={a}>
+        {a.want.kind === 'connect' ? (
+          <ConnectAsk key={a.id} a={a} dev={dev} />
+        ) : a.want.kind === 'tx' ? (
+          <TxAsk key={a.id} a={a} dev={dev} />
+        ) : a.want.kind === 'calls' ? (
+          <CallsAsk key={a.id} a={a} dev={dev} />
+        ) : (
+          <MessageAsk key={a.id} a={a} dev={dev} />
+        )}
+      </AskListGate>
     </Screen>
   )
 }
@@ -447,7 +455,8 @@ export function ConnectedSites(props: { here?: { chain: number; safe: Address } 
         list.map((s) => (
           <p key={s.origin} class="small row" data-testid="dapp-site" data-origin={s.origin}>
             <span>
-              <strong>{s.origin}</strong>{' '}
+              <strong>{s.origin}</strong>
+              <ListedNote site={s.origin} />{' '}
               {props.here && s.chain === props.here.chain && s.safe.toLowerCase() === props.here.safe.toLowerCase() ? (
                 'sees this Safe'
               ) : (
