@@ -2,9 +2,10 @@
 // ones (lib/sealed.ts says which fields are secret).
 //
 // The crypto. One random main key (AES-GCM-256) seals the secrets. The password wraps it:
-// PBKDF2-SHA-256 over the password (NFC) with a random 16-byte salt and ITERATIONS rounds gives 64
-// bytes. The first 32 are an AES-GCM key that wraps the main key. A hash of the last 32 is kept as
-// the check value, so a wrong password is told apart from a damaged record. The record (setting
+// PBKDF2-SHA-256 over the password (NFC) with a random 16-byte salt and ITERATIONS rounds gives 32
+// bytes (one block: an attacker and the browser each run the rounds once per guess). HKDF-SHA-256
+// expands them into an AES-GCM key that wraps the main key and a check value, kept so that a wrong
+// password is told apart from a damaged record. The record (setting
 // 'vault') holds the salt, the count, the check value and the wrapped key. A new password wraps the
 // same main key again: no other record changes. WebCrypto only (no new dependency); AES and the
 // hashes are symmetric, so no elliptic curve is involved.
@@ -52,6 +53,7 @@ export const AUTO_LOCK_CHOICES = [10, 60, 480, 0] as const
 const RECORD = 'vault'
 const AUTO_LOCK = 'vault:autoLock'
 const CHECK_LABEL = 'winterlock/vault/check/v1'
+const KEK_LABEL = 'winterlock/vault/wrap/v1'
 const WRAP_AAD = 'winterlock/vault/main-key/v1'
 
 export interface VaultRecord {
@@ -80,15 +82,15 @@ async function derive(password: string, salt: Uint8Array<ArrayBuffer>, iteration
   const pw = enc.encode(password.normalize('NFC'))
   const base = await crypto.subtle.importKey('raw', pw, 'PBKDF2', false, ['deriveBits'])
   pw.fill(0)
-  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, base, 512))
-  const first = bits.slice(0, 32)
-  const kek = await crypto.subtle.importKey('raw', first, 'AES-GCM', false, ['encrypt', 'decrypt'])
-  const label = enc.encode(CHECK_LABEL)
-  const tagged = new Uint8Array(label.length + 32)
-  tagged.set(label)
-  tagged.set(bits.subarray(32), label.length)
-  const check = bytesToHex(new Uint8Array(await crypto.subtle.digest('SHA-256', tagged)))
-  for (const b of [bits, first, tagged]) b.fill(0)
+  const bits = new Uint8Array(await crypto.subtle.deriveBits({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations }, base, 256))
+  const prk = await crypto.subtle.importKey('raw', bits, 'HKDF', false, ['deriveBits'])
+  bits.fill(0)
+  const expand = async (label: string) =>
+    new Uint8Array(await crypto.subtle.deriveBits({ name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: enc.encode(label) }, prk, 256))
+  const wrapping = await expand(KEK_LABEL)
+  const kek = await crypto.subtle.importKey('raw', wrapping, 'AES-GCM', false, ['encrypt', 'decrypt'])
+  wrapping.fill(0)
+  const check = bytesToHex(await expand(CHECK_LABEL))
   return { kek, check }
 }
 
@@ -109,7 +111,7 @@ async function unwrap(rec: VaultRecord, password: string): Promise<Uint8Array<Ar
   try {
     return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: fromHex(rec.iv), additionalData: enc.encode(WRAP_AAD) }, kek, fromHex(rec.wrapped)))
   } catch {
-    throw new Error('The password is right, but the key it unlocks is damaged in this browser’s storage.')
+    throw new Error('The password is right, but the key it unlocks is damaged in this browser’s storage. Start again as for a forgotten password.')
   }
 }
 
@@ -482,6 +484,6 @@ export async function migrate(db: IDBDatabase, hooks: MoveHooks = {}): Promise<n
       (t) => hooks.during?.(3, t),
     )
   }
-  if (failed.length) throw new Error(`These records’ encrypted copies didn’t read back, so they keep their keys as before: ${failed.join(', ')}.`)
+  if (failed.length) throw new Error(`These records’ encrypted copies didn’t read back, so their keys stay unencrypted for now: ${failed.join(', ')}.`)
   return checked.length
 }

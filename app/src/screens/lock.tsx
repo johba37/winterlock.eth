@@ -134,7 +134,7 @@ export function Forgotten() {
         So without the password you start again. Delete what Winterlock keeps in this browser, then set it up with your admin key: your 12 words here, or your phone or board. Your admin key puts a
         new key for this browser into a slot of your owner. Then take the old key out of its slot, and join your Safes again.
       </p>
-      <p class="small">Your Safes and their funds don’t change. Without your password and without your admin key, no one can put a new key into your owner.</p>
+      <p class="small">Your Safes and their funds don’t change. If you have neither your password nor your admin key, nobody can give your owner a new key, you included: a Safe that needs this owner’s signature then stays locked.</p>
     </>
   )
 }
@@ -166,9 +166,9 @@ export function CreatePassword(props: { migrate: boolean }) {
           </p>
         )}
         <p class="small">
-          A copy of this browser’s files then gives no one your keys. It doesn’t stop malware on this computer, or anyone using this browser while Winterlock is unlocked.
+          Someone with a copy of this browser’s files then needs your password to get your keys. The copy still shows your Safes, the sites you connected and what you signed. It doesn’t stop malware on this computer, or anyone using this browser while Winterlock is unlocked.
         </p>
-        <p class="muted small">You type it after the browser restarts, and after an hour without use. Settings can change the hour.</p>
+        <p class="muted small">You type it after the browser restarts or the extension updates, and after an hour in which you didn’t use Winterlock. You can change the hour in Settings.</p>
       </Panel>
       <form class="panel" onSubmit={submit}>
         <label>
@@ -242,7 +242,7 @@ export function Unlock() {
   )
 }
 
-const LOCK_LABELS: Record<number, string> = { 10: '10 minutes', 60: '1 hour', 480: '8 hours', 0: 'Only when the browser closes' }
+const LOCK_LABELS: Record<number, string> = { 10: 'after 10 minutes without use', 60: 'after 1 hour without use', 480: 'after 8 hours without use', 0: 'only when the browser closes' }
 
 /** Settings: the auto-lock, the lock now, and a new password. Nothing before a password is set. */
 export function LockSettings() {
@@ -284,10 +284,10 @@ export function LockSettings() {
   return (
     <Panel title="Password and lock" testid="lock-panel">
       <p class="small">
-        The keys Winterlock keeps in this browser are encrypted with your password. While it is unlocked, anything that runs in this browser can use them, malware included.
+        The keys Winterlock keeps in this browser are encrypted with your password. While it is unlocked, malware on this computer or anything that takes over this browser can use them.
       </p>
       <label>
-        Lock after no use for
+        Lock
         <select data-testid="auto-lock" value={String(m)} onChange={(e) => choose(Number((e.target as HTMLSelectElement).value))}>
           {AUTO_LOCK_CHOICES.map((n) => (
             <option key={n} value={String(n)}>
@@ -296,6 +296,9 @@ export function LockSettings() {
           ))}
         </select>
       </label>
+      <p class="muted small" data-testid="lock-closed-panel">
+        While the side panel is closed, the lock happens when it next opens; until then the key stays in the browser’s memory.
+      </p>
       <ErrorLine error={error} />
       <div class="actions row">
         <button type="button" class="secondary" data-testid="lock-now" onClick={() => lock(db)}>
@@ -324,6 +327,9 @@ export function LockSettings() {
               Your password is changed.
             </p>
           )}
+          <p class="muted small">
+            A new password protects the same keys. If someone may have a copy of this browser’s files and your old password, replace this browser’s key from your admin key instead.
+          </p>
           <div class="actions">
             <button type="submit" class="secondary" data-testid="password-change-submit" disabled={act.busy}>
               Change it

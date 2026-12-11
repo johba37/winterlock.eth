@@ -56,7 +56,7 @@ sets up again in the store's copy, with a new browser key paired by the admin ke
   > Websites find a wallet through an EIP-6963 announcement and talk to it through an EIP-1193 provider. Two content scripts, in the top frame only, put that provider in the page and carry the site's requests to the side panel. They don't read the page's content. Nothing happens for a site until the user connects it in the side panel, and every transaction or signature it asks for waits for the user's approval there. localhost and 127.0.0.1 are for developers testing their own sites.
 
 - `storage`:
-  > The wallet's keys are encrypted with the user's password. Once the user unlocks them, the decryption key is kept in storage.session (memory only, never written to disk, not available to content scripts) until the wallet locks itself after a time without use or the browser closes, so the side panel can be closed and opened again without the password. Nothing else is kept there.
+  > The wallet's keys are encrypted with the user's password. Once the user unlocks them, the decryption key is kept in storage.session (held in memory, not written to disk by the browser, not available to content scripts) until the wallet locks itself after a time without use (checked while a page of the extension is open) or the browser closes, so the side panel can be closed and opened again without the password. Besides it, only the time of the user's last input is kept there.
 - `unlimitedStorage`:
   > The wallet's keys are kept in the extension's IndexedDB. Without this permission Chrome may evict that storage under storage pressure, which would delete the user's keys.
 
