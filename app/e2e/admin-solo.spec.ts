@@ -145,7 +145,9 @@ test.describe('AdminOwner: a Safe of one’s own', () => {
 
 // The same on a test network where the relayer's setups are free and give a first balance
 // (relayer/src/grant.ts), as a new user on the trial path sees it, in a side panel's 360 px: the
-// home without a Safe leads with making the Winterlock Wallet, which is created at once with
+// welcome, the admin key in this browser as the first choice, the 16 characters to compare folded,
+// and the pairing signed at once after "I wrote them down"; the home without a Safe leads with
+// making the Winterlock Wallet, which is created at once with
 // nothing in it and gets a first balance in USDC from the relayer. Its screen shows the address,
 // balances and Send first, the Safe's details under one click, and no empty queue. Its first
 // transfer starts on USDC (no ETH in it), shows the recipient in full, sends USDC and pays the
@@ -193,8 +195,28 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     await svc.install(page)
     await useLocalRpc(page, baseURL!, chain.url)
     await useRelayer(page, baseURL!, relayer.url)
-    await newWords(page, baseURL!)
-    await pairHere(page, 1)
+    // the welcome, for someone with nothing yet; the admin key in this browser is the first choice
+    await page.goto(`${baseURL}/#/`)
+    await expect(tid(page, 'welcome')).toBeVisible()
+    await expect(page.locator('header.bar h1')).toHaveText('Winterlock')
+    await snap(page, 'free-welcome')
+    await newWords(page, baseURL!, async (p, name) => {
+      if (name === '1-choose') {
+        await expect(p.locator('[data-testid="setup-choose"] .actions button').first()).toHaveAttribute('data-testid', 'admin-browser')
+        await expect(tid(p, 'admin-move-later')).toBeVisible()
+        await snap(p, 'free-setup-choose')
+      }
+      if (name === '5-owner') await snap(p, 'free-setup-owner')
+    })
+    // the trial path: the 16 characters to compare wait behind a click, and this browser pairs
+    // itself once "I wrote them down" is clicked
+    await expect(tid(page, 'owner-compare')).toBeVisible()
+    await expect(tid(page, 'owner-compare').locator('p')).toBeHidden()
+    await tid(page, 'key-next').click()
+    await expect(tid(page, 'pair-auto').or(tid(page, 'admin-home')).first()).toBeVisible({ timeout: 120_000 })
+    await expect(tid(page, 'browser-sign')).toHaveCount(0)
+    await expect(tid(page, 'admin-home')).toBeVisible({ timeout: 120_000 })
+    expect([(await deviceRecord(page)).slot, (await deviceRecord(page)).setting]).toEqual([1, 1])
 
     // no Safe yet: the home leads with making one, created now for free on this chain; the switcher
     // offers the same

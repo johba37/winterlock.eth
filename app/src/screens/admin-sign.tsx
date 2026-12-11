@@ -50,6 +50,9 @@ export interface SignOperationProps {
    * answer to a request this browser never made (`how` 'scanned', with the owner it was confirmed
    * on as its basis) */
   onEarlier: (rec: OpRecord, step: (what: string) => void, how: Other) => Promise<void>
+  /** with the admin key in this browser: signed at once, once, as its button signs it (the trial
+   * path's pairing); the button shows only if that didn't go through */
+  auto?: boolean
 }
 
 /** What a key taken out of its slot, or replaced, no longer does (#39). */
@@ -88,8 +91,11 @@ export function SignOperation(props: SignOperationProps) {
     })
   }
 
+  /** an automatic signature (`auto`) not tried yet: no button meanwhile */
+  const [autoPending, setAutoPending] = useState(!!props.auto && adminDevice === 'browser')
   useEffect(() => {
     if (adminDevice === 'phone') readAgain()
+    if (autoPending) void signHere().finally(() => setAutoPending(false))
   }, [])
 
   async function finish(got: { read: AnswerRead; bytes: Uint8Array; call(): AnswerCall }, step: (what: string) => void = () => {}) {
@@ -307,7 +313,7 @@ export function SignOperation(props: SignOperationProps) {
       <Panel title={props.title} testid="browser-sign-panel">
         {props.what}
         <ErrorLine error={here.error} />
-        {here.busy ? (
+        {here.busy || autoPending ? (
           <Progress step={here.step} started={here.started} />
         ) : (
           <button type="button" data-testid="browser-sign" onClick={signHere}>
