@@ -1,5 +1,5 @@
 // AdminOwner live on Sepolia, driven by the app's own WebAssembly: the extension's half of the
-// device side, checked against the deployed owner (code 0xa071…8B11, the proved bytes), with the
+// device side, checked against the deployed owner (code 0xE84a…1eA8, the proved bytes of the second version), with the
 // phone played by android/testtool's `phone` example on a throwaway admin seed.
 //
 //   setup     the phone's setup code read back: the admin key, and the owner it gives

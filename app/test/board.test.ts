@@ -67,7 +67,8 @@ describe('the virtual board as an admin device, through the board client', () =>
     // --- an operation, confirmed on the board ---
     const op1 = setOp(1, 0x11)
     const p1 = c.adminSign(await cbor(id.owner, 1, op1))
-    expect(await confirmOnBoard(t)).toEqual(['Admin operation [1/3]', 'Slot 1: new key [2/3]', 'Sign it? [3/3]'])
+    // what the slot must hold now, then the key it gets
+    expect(await confirmOnBoard(t)).toEqual(['Admin operation [1/4]', 'Slot 1: empty now [2/4]', 'Slot 1: new key [3/4]', 'Sign it? [4/4]'])
     const r1 = await p1
     const a1 = await boardAnswer(r1)
     expect(a1.read.signature.valid).toBe(true)
