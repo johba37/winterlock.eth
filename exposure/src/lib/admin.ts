@@ -19,7 +19,7 @@ import { type Address, type Hex, getAddress, getContractAddress, keccak256, pad,
 import type { KeyType, OwnerFacts } from './types'
 
 /** AdminOwner's code (core/src/admin.rs OWNER_CODE), the same on every chain. */
-export const ADMIN_OWNER_CODE: Address = '0xa07154557F38ccbd43aB113aEb7A84E355328B11'
+export const ADMIN_OWNER_CODE: Address = '0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8'
 /** The WOTS verifier AdminOwner's code pins for one-time keys (contracts/src/safe/AdminOwner.sol;
  * contracts/script/DeployAdminOwner.s.sol deploys it). */
 export const ADMIN_WOTS_VERIFIER = { name: 'WotsVerifierD6', address: '0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2' as Address }

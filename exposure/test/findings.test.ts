@@ -15,7 +15,7 @@ const KEY_VERIFIER_F = '0x065259C4799A415065184B1e4d622517859A2adf'
 const LSF = { name: 'LeanSphincsFVerifier', scheme: 'leanSphincs-f' } as const
 const WL: OwnerFacts = {
   kind: 'admin',
-  code: '0xa07154557F38ccbd43aB113aEb7A84E355328B11',
+  code: '0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8',
   wotsVerifier: 'WotsVerifierD6',
   admin: { verifier: KEY_VERIFIER_F, verifierKind: LSF, key: `0x${'11'.repeat(32)}`, operations: 1 },
   slots: [{ slot: 1, verifier: KEY_VERIFIER_F, verifierKind: LSF, key: `0x${'12'.repeat(32)}`, setting: 1 }],
