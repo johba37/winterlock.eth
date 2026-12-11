@@ -106,7 +106,7 @@ same files. The build here is reproducible: the same commit and tools give the s
   >
   > app/extension/README.md and the page https://winterlock.eth.limo/extension/ describe the build in full.
   >
-  > The large file assets/phishdestroy-*.js holds one string: the warning list the add-on checks sites against, a copy of PhishDestroy's list of reported sites (MIT, its license in third-party/phishdestroy-destroylist.txt), committed as app/src/data/phishdestroy.txt.
+  > The large file assets/phishdestroy-*.txt is a text file of hosts, one per line, that the add-on reads from its own package: the warning list it checks sites against, a copy of PhishDestroy's list of reported sites (MIT, its license in third-party/phishdestroy-destroylist.txt), committed as app/src/data/phishdestroy.txt.
   >
   > The validator's warnings, explained:
   > - `sidePanel.setPanelBehavior` and `sidePanel.open` (background.js): the same background script serves Chrome; in Firefox it takes the other branch (`browser.sidebarAction`), and those two calls never run.
