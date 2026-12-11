@@ -79,7 +79,7 @@ export class BoardError extends Error {
       case 'restarted':
         return 'The board restarted: whatever it was doing was dropped. Enter the PIN on the board, then try again.'
       case CODE.REFUSED:
-        if (MOVING.test(text)) return 'The board is moving your admin key to new words it made, and signs nothing else until that move is finished or abandoned. Open “Move your admin key” and choose “New words on this board”: Winterlock reads the chain and finishes or abandons it there.'
+        if (MOVING.test(text)) return 'The board is moving your admin key to new words it made, and signs nothing else until that move is finished or abandoned. Open “Move your admin key” and choose “New words on this board”: Winterlock reads the chains and tells you whether to finish or abandon it on the board.'
         return `The board says: ${text} (${ERROR_CODES[code]}).`
       default:
         return `The board says: ${text} (${ERROR_CODES[code] ?? `error ${code}`}).`
