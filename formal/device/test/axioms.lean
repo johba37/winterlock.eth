@@ -6,7 +6,7 @@ import Device.Run
 #print axioms Device.decide_spec
 #print axioms Device.read_spec
 #print axioms Device.new_spec
-#print axioms Device.switched_spec
 #print axioms Device.safe
+#print axioms Device.pending_fresh
 #print axioms Device.write_reads
 #print axioms Device.writes_end

@@ -52,7 +52,7 @@ pub const EARLIER_ADMIN: &str = "Set up for an earlier AdminOwner: another owner
 pub const NUMBER_USED: &str = admin::NUMBER_USED;
 pub const OTHER_OWNER: &str = admin::OTHER_OWNER;
 pub const NEW_WORDS: &str = "this board doesn't make new words for an update";
-/// A request the rules answer with something this firmware doesn't do (a move's finish).
+/// A request this firmware doesn't take to the rules' signature (a move's).
 const UNCHECKED: &str = "this request can't be checked";
 pub const PIN_MIN: usize = 4;
 pub const PIN_MAX: usize = 8;
@@ -222,8 +222,8 @@ struct AdminJob {
     number: u64,
     ask: admin::Ask,
     op: admin::Op,
-    digest: [u8; 32],
-    /// What the device's rules decide on: the owner, the number, the digest.
+    /// What the device's rules decide on: the owner, the number, the digest; the digest they say
+    /// sign for is the one signed.
     rules: rules::Ask,
 }
 
@@ -1107,15 +1107,14 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
         match self.decide(&ask) {
             Decision::Refuse(r) => return self.refuse(id, admin::refusal_text(r)),
             Decision::Write(_) | Decision::Sign => {}
-            Decision::Switch(_) | Decision::Done => return self.refuse(id, UNCHECKED),
+            Decision::Done => return self.refuse(id, UNCHECKED),
         }
         let op = req.ask.op_for(&own).expect("not an update to new words");
-        let digest = admin::digest(&req.owner, req.number, &op);
         let pages = match req.ask {
             admin::Ask::AsNewKey { reset } => new_key_pages(&req.owner, req.number, reset),
             _ => admin_pages(&req.owner, req.number, &op, &own.key),
         };
-        let job = AdminJob { id, owner: req.owner, number: req.number, ask: req.ask, op, digest, rules: ask };
+        let job = AdminJob { id, owner: req.owner, number: req.number, ask: req.ask, op, rules: ask };
         self.go(Mode::Admin { job: Box::new(job), pages, page: 0 });
     }
 
@@ -1147,7 +1146,11 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                 _ => return self.refuse(job.id, UNCHECKED),
             }
         }
-        let signature = match self.stateless_sign(&job.digest) {
+        let digest = match job.rules {
+            rules::Ask::Op { digest, .. } | rules::Ask::AsNewKey { digest, .. } => digest,
+            _ => return self.refuse(job.id, UNCHECKED),
+        };
+        let signature = match self.stateless_sign(&digest) {
             Ok(sig) => sig,
             Err(why) => return self.fail_flow(job.id, why),
         };

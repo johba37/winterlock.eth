@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace winterlock_device
 
 /-- [winterlock_device::admin::{winterlock_device::admin::State}::new]:
-    Source: 'device/src/admin.rs', lines 166:4-168:5
+    Source: 'device/src/admin.rs', lines 181:4-183:5
     Visibility: public -/
 def admin.State.new
   (key : Array Std.U8 32#usize) (owner : Array Std.U8 20#usize) :
@@ -35,11 +35,12 @@ def admin.State.new
       adopted := none,
       ops := (alloc.vec.Vec.new (Std.U64 × (Array Std.U8 32#usize))),
       moving := none,
-      moved := (alloc.vec.Vec.new (Array Std.U8 32#usize))
+      moved := (alloc.vec.Vec.new (Array Std.U8 32#usize)),
+      fresh := none
     }
 
 /-- [winterlock_device::admin::signed]: loop body 0:
-    Source: 'device/src/admin.rs', lines 174:4-181:1
+    Source: 'device/src/admin.rs', lines 189:4-196:1
     Visibility: public -/
 @[rust_loop_body]
 def admin.signed_loop.body
@@ -58,7 +59,7 @@ def admin.signed_loop.body
   else ok (done none)
 
 /-- [winterlock_device::admin::signed]: loop 0:
-    Source: 'device/src/admin.rs', lines 174:4-181:1
+    Source: 'device/src/admin.rs', lines 189:4-196:1
     Visibility: public -/
 @[rust_loop]
 def admin.signed_loop
@@ -71,7 +72,7 @@ def admin.signed_loop
     i
 
 /-- [winterlock_device::admin::signed]:
-    Source: 'device/src/admin.rs', lines 172:0-181:1
+    Source: 'device/src/admin.rs', lines 187:0-196:1
     Visibility: public -/
 @[reducible]
 def admin.signed
@@ -81,7 +82,7 @@ def admin.signed
   admin.signed_loop ops number 0#usize
 
 /-- [winterlock_device::admin::named]: loop body 0:
-    Source: 'device/src/admin.rs', lines 186:4-193:1
+    Source: 'device/src/admin.rs', lines 201:4-208:1
     Visibility: public -/
 @[rust_loop_body]
 def admin.named_loop.body
@@ -101,7 +102,7 @@ def admin.named_loop.body
   else ok (done false)
 
 /-- [winterlock_device::admin::named]: loop 0:
-    Source: 'device/src/admin.rs', lines 186:4-193:1
+    Source: 'device/src/admin.rs', lines 201:4-208:1
     Visibility: public -/
 @[rust_loop]
 def admin.named_loop
@@ -114,7 +115,7 @@ def admin.named_loop
     i
 
 /-- [winterlock_device::admin::named]:
-    Source: 'device/src/admin.rs', lines 184:0-193:1
+    Source: 'device/src/admin.rs', lines 199:0-208:1
     Visibility: public -/
 @[reducible]
 def admin.named
@@ -123,8 +124,18 @@ def admin.named
   := do
   admin.named_loop keys key 0#usize
 
+/-- [winterlock_device::admin::is_fresh]:
+    Source: 'device/src/admin.rs', lines 211:0-216:1 -/
+def admin.is_fresh
+  (fresh : Option (Array Std.U8 32#usize)) (key : Array Std.U8 32#usize) :
+  Result Bool
+  := do
+  match fresh with
+  | none => ok false
+  | some k => core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 k key
+
 /-- [winterlock_device::admin::by_number]:
-    Source: 'device/src/admin.rs', lines 196:0-207:1 -/
+    Source: 'device/src/admin.rs', lines 219:0-230:1 -/
 def admin.by_number
   (ops : Slice (Std.U64 × (Array Std.U8 32#usize))) (number : Std.U64)
   (digest : Array Std.U8 32#usize) :
@@ -141,7 +152,7 @@ def admin.by_number
     else ok (admin.Decision.Refuse admin.Refusal.NumberUsed)
 
 /-- [winterlock_device::admin::decide]:
-    Source: 'device/src/admin.rs', lines 210:0-294:1
+    Source: 'device/src/admin.rs', lines 233:0-338:1
     Visibility: public -/
 def admin.decide
   (s : admin.State) (ask : admin.Ask) : Result admin.Decision := do
@@ -187,6 +198,29 @@ def admin.decide
           else
             let s1 := alloc.vec.Vec.deref s.ops
             admin.by_number s1 number digest
+  | admin.Ask.NewWords key =>
+    let b := core.option.Option.is_some s.moving
+    if b
+    then ok (admin.Decision.Refuse admin.Refusal.Moving)
+    else
+      let b1 ←
+        core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 key s.key
+      if b1
+      then ok (admin.Decision.Refuse admin.Refusal.KeyUsed)
+      else
+        let s1 := alloc.vec.Vec.deref s.moved
+        let b2 ← admin.named s1 key
+        if b2
+        then ok (admin.Decision.Refuse admin.Refusal.KeyUsed)
+        else
+          match s.fresh with
+          | none => ok (admin.Decision.Write (admin.Record.Pending key))
+          | some k =>
+            let b3 ←
+              core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 k key
+            if b3
+            then ok admin.Decision.Done
+            else ok (admin.Decision.Write (admin.Record.Pending key))
   | admin.Ask.Move owner number digest key =>
     match s.moving with
     | none =>
@@ -196,22 +230,27 @@ def admin.decide
       if b
       then ok (admin.Decision.Refuse admin.Refusal.OtherOwner)
       else
-        let b1 ←
-          core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 key s.key
+        let b1 ← admin.is_fresh s.fresh key
         if b1
-        then ok (admin.Decision.Refuse admin.Refusal.KeyUsed)
-        else
-          let s1 := alloc.vec.Vec.deref s.moved
-          let b2 ← admin.named s1 key
+        then
+          let b2 ←
+            core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 key
+              s.key
           if b2
           then ok (admin.Decision.Refuse admin.Refusal.KeyUsed)
           else
-            let s2 := alloc.vec.Vec.deref s.ops
-            let o ← admin.signed s2 number
-            match o with
-            | none =>
-              ok (admin.Decision.Write (admin.Record.Move number digest key))
-            | some _ => ok (admin.Decision.Refuse admin.Refusal.NumberUsed)
+            let s1 := alloc.vec.Vec.deref s.moved
+            let b3 ← admin.named s1 key
+            if b3
+            then ok (admin.Decision.Refuse admin.Refusal.KeyUsed)
+            else
+              let s2 := alloc.vec.Vec.deref s.ops
+              let o ← admin.signed s2 number
+              match o with
+              | none =>
+                ok (admin.Decision.Write (admin.Record.Move number digest key))
+              | some _ => ok (admin.Decision.Refuse admin.Refusal.NumberUsed)
+        else ok (admin.Decision.Refuse admin.Refusal.NotFresh)
     | some m =>
       let b ←
         core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 owner
@@ -255,7 +294,7 @@ def admin.decide
         let b ←
           core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 key m.key
         if b
-        then ok (admin.Decision.Switch m)
+        then ok (admin.Decision.Write admin.Record.Switch)
         else ok (admin.Decision.Refuse admin.Refusal.NotMoving)
       else ok (admin.Decision.Refuse admin.Refusal.NotMoving)
   | admin.Ask.Abandon number =>
@@ -267,7 +306,7 @@ def admin.decide
       else ok (admin.Decision.Refuse admin.Refusal.NotMoving)
 
 /-- [winterlock_device::admin::read]:
-    Source: 'device/src/admin.rs', lines 298:0-344:1
+    Source: 'device/src/admin.rs', lines 342:0-416:1
     Visibility: public -/
 def admin.read
   (s : admin.State) (r : admin.Record) :
@@ -298,10 +337,10 @@ def admin.read
         ok (core.result.Result.Ok (),
           { s with owner, adopted := (some number) })
       else ok (core.result.Result.Err admin.Damage.AdoptedLate, s)
-  | admin.Record.Move number digest key =>
+  | admin.Record.Pending key =>
     let b := core.option.Option.is_some s.moving
     if b
-    then ok (core.result.Result.Err admin.Damage.MoveTwice, s)
+    then ok (core.result.Result.Err admin.Damage.WhileMoving, s)
     else
       let b1 ←
         core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 key s.key
@@ -312,39 +351,66 @@ def admin.read
         let b2 ← admin.named s1 key
         if b2
         then ok (core.result.Result.Err admin.Damage.KeyTwice, s)
+        else ok (core.result.Result.Ok (), { s with fresh := (some key) })
+  | admin.Record.Move number digest key =>
+    let b := core.option.Option.is_some s.moving
+    if b
+    then ok (core.result.Result.Err admin.Damage.MoveTwice, s)
+    else
+      let b1 ← admin.is_fresh s.fresh key
+      if b1
+      then
+        let b2 ←
+          core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 key s.key
+        if b2
+        then ok (core.result.Result.Err admin.Damage.KeyTwice, s)
         else
-          let s2 := alloc.vec.Vec.deref s.ops
-          let o ← admin.signed s2 number
-          let b3 := core.option.Option.is_some o
+          let s1 := alloc.vec.Vec.deref s.moved
+          let b3 ← admin.named s1 key
           if b3
-          then ok (core.result.Result.Err admin.Damage.NumberTwice, s)
+          then ok (core.result.Result.Err admin.Damage.KeyTwice, s)
           else
-            let v ← alloc.vec.Vec.push s.ops (number, digest)
-            let v1 ← alloc.vec.Vec.push s.moved key
-            ok (core.result.Result.Ok (),
-              {
-                s
-                  with
-                  ops := v,
-                  moving := (some { number, digest, key }),
-                  moved := v1
-              })
+            let s2 := alloc.vec.Vec.deref s.ops
+            let o ← admin.signed s2 number
+            let b4 := core.option.Option.is_some o
+            if b4
+            then ok (core.result.Result.Err admin.Damage.NumberTwice, s)
+            else
+              let v ← alloc.vec.Vec.push s.ops (number, digest)
+              let v1 ← alloc.vec.Vec.push s.moved key
+              ok (core.result.Result.Ok (),
+                {
+                  s
+                    with
+                    ops := v,
+                    moving := (some { number, digest, key }),
+                    moved := v1
+                })
+      else ok (core.result.Result.Err admin.Damage.NotFresh, s)
   | admin.Record.Abandon =>
     let b := core.option.Option.is_none s.moving
     if b
     then ok (core.result.Result.Err admin.Damage.NothingToAbandon, s)
-    else ok (core.result.Result.Ok (), { s with moving := none })
-
-/-- [winterlock_device::admin::switched]:
-    Source: 'device/src/admin.rs', lines 350:0-352:1
-    Visibility: public -/
-def admin.switched
-  (owner : Array Std.U8 20#usize) (m : admin.Move) :
-  Result (Array admin.Record 2#usize)
-  := do
-  ok
-    (Array.make 2#usize [
-      admin.Record.Adopt owner m.number, admin.Record.Op m.number m.digest
-      ])
+    else
+      ok (core.result.Result.Ok (), { s with moving := none, fresh := none })
+  | admin.Record.Switch =>
+    match s.moving with
+    | none => ok (core.result.Result.Err admin.Damage.NothingToSwitch, s)
+    | some m =>
+      let v ← alloc.vec.Vec.push s.moved s.key
+      let v1 ←
+        alloc.vec.Vec.push (alloc.vec.Vec.new (Std.U64 × (Array Std.U8
+          32#usize))) (m.number, m.digest)
+      ok (core.result.Result.Ok (),
+        {
+          s
+            with
+            key := m.key,
+            adopted := (some m.number),
+            ops := v1,
+            moving := none,
+            moved := v,
+            fresh := none
+        })
 
 end winterlock_device

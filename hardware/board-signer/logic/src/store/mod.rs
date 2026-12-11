@@ -23,14 +23,15 @@
 //! record has been written and read back.
 //!
 //! **The admin records** (ADMIN, ADOPT, MOVE, ABANDON) are the admin device's log, and the device's
-//! rules are a state machine over them (`winterlock_device::admin`, proved in formal/device): its
-//! state starts at READY (the key, READY's owner), and every admin record is read into it in order
-//! (`read`). A record the rules refuse isn't one the board wrote: the board is damaged and signs
-//! nothing. The board writes a record only when the rules name it (`decide`), and only reads it in
-//! once it is written and read back ([`Store::record_admin`]). What the rules keep: one operation
-//! per number (what formal/owner takes as given of the admin key), and one owner per log, the owner of the ADOPT
-//! record if there is one, else READY's. The adoption leaves READY's owner as it is, which the
-//! unlock checks against the key.
+//! rules are a state machine over them (`winterlock_device::admin`; formal/device proves things
+//! about them): its state starts at READY (the key, READY's owner), and every admin record is read
+//! into it in order (`read`). A record the rules refuse isn't one the board wrote: the board is
+//! damaged and signs nothing. The board writes a record only when the rules name it (`decide`), and
+//! only reads it in once it is written and read back ([`Store::record_admin`]). What the rules
+//! keep: one digest per number and key, and one owner per log, the owner of the ADOPT record if
+//! there is one, else READY's. The adoption leaves READY's owner as it is, which the unlock checks
+//! against the key. A move needs the new words' record before it, which this firmware doesn't
+//! write: it makes no new words.
 //!
 //! **A member's board** (firmware up to 0.2.0) has the same first records, with a 32-byte seed and
 //! the member key in KEY's place, then key trees (TREE 0x20), certificate records (CERT 0x21) and key
@@ -260,14 +261,16 @@ fn decode(ty: u8, h: &[u8]) -> Option<Record> {
     })
 }
 
-/// An admin record's type and payload.
-fn encode(r: &Record) -> (u8, Vec<u8>) {
-    match r {
+/// An admin record's type and payload; None for new words and a switch, whose records carry
+/// more than the rules read (a seed, an owner), and which this firmware doesn't write.
+fn encode(r: &Record) -> Option<(u8, Vec<u8>)> {
+    Some(match r {
         Record::Op { number, digest } => (rec::ADMIN, [&number.to_be_bytes()[..], digest].concat()),
         Record::Adopt { owner, number } => (rec::ADOPT, [&owner[..], &number.to_be_bytes()].concat()),
         Record::Move { number, digest, key } => (rec::MOVE, [&number.to_be_bytes()[..], digest, key].concat()),
         Record::Abandon => (rec::ABANDON, Vec::new()),
-    }
+        Record::Pending { .. } | Record::Switch => return None,
+    })
 }
 
 /// Why a log's admin records aren't the board's.
@@ -280,6 +283,8 @@ fn damage_text(d: Damage) -> &'static str {
         Damage::MoveTwice => "a move recorded while another was pending",
         Damage::NothingToAbandon => "a move abandoned that wasn't pending",
         Damage::KeyTwice => "a move to a key used before",
+        Damage::NotFresh => "a move to a key that isn't the new words'",
+        Damage::NothingToSwitch => "a switch with no move pending",
     }
 }
 
@@ -468,9 +473,9 @@ impl<F: NorFlash> Store<F> {
     pub fn record_admin(&mut self, r: &Record) -> Result<(), StoreError> {
         self.ready()?;
         let Some(state) = self.admin.as_ref() else { return Err(StoreError::State) };
+        let Some((ty, p)) = encode(r) else { return Err(StoreError::State) };
         let mut next = state.clone();
         machine::read(&mut next, r).map_err(|_| StoreError::State)?;
-        let (ty, p) = encode(r);
         self.append(ty, &[&p])?;
         self.admin = Some(next);
         Ok(())
@@ -675,10 +680,11 @@ mod tests {
         assert!(matches!(reopen(st).phase(), Phase::Damaged(_)));
     }
 
-    /// A move's records read back as written; one the rules refuse damages the board, which then
-    /// reads no further admin records.
+    /// The admin records are read through the rules: a move with no new words before it isn't one
+    /// the board wrote, and damages it; the board reads no further admin records then. (New words
+    /// and the switch carry a seed and an owner, and this firmware writes neither.)
     #[test]
-    fn a_moves_records_read_back() {
+    fn admin_records_go_through_the_rules() {
         let nodes = vec![[7u8; 16]; 1024];
         let fresh = || {
             let (mut st, _) = Store::open(SimFlash::new(8)).unwrap();
@@ -686,30 +692,23 @@ mod tests {
             st
         };
         let reopen = |st: Store<SimFlash>| Store::open(st.log.into_inner().flash.reboot()).unwrap().0;
-        let mv = |number: u64, key: [u8; 32]| Record::Move { number, digest: [6; 32], key };
+        let mv = Record::Move { number: 2, digest: [6; 32], key: [8; 32] };
         let mut st = fresh();
         st.record_admin(&op(1, [1; 32])).unwrap();
-        st.record_admin(&mv(2, [8; 32])).unwrap();
-        // pending: no operation, no second move
-        assert_eq!(st.record_admin(&op(3, [1; 32])), Err(StoreError::State));
-        assert_eq!(st.record_admin(&mv(3, [9; 32])), Err(StoreError::State));
-        st.record_admin(&Record::Abandon).unwrap();
-        // the abandoned move's key isn't moved to again; its number stays used
-        assert_eq!(st.record_admin(&mv(3, [8; 32])), Err(StoreError::State));
-        assert_eq!(st.record_admin(&op(2, [1; 32])), Err(StoreError::State));
-        st.record_admin(&op(3, [1; 32])).unwrap();
+        assert_eq!(st.record_admin(&mv), Err(StoreError::State), "the rules refuse it");
+        assert_eq!(st.record_admin(&Record::Abandon), Err(StoreError::State));
+        assert_eq!(st.record_admin(&Record::Pending { key: [8; 32] }), Err(StoreError::State), "not written here");
         let before = st.admin().cloned();
         let st = reopen(st);
         assert_eq!((st.phase(), st.admin().cloned()), (Phase::Ready, before));
-        // written by something else: a move to a key used before, then a record that reads fine
+        // written by something else: a move with no new words, then a record that reads fine
         let mut st = fresh();
-        st.record_admin(&mv(1, [8; 32])).unwrap();
-        st.record_admin(&Record::Abandon).unwrap();
-        let (ty, p) = encode(&mv(2, [8; 32]));
+        st.record_admin(&op(1, [1; 32])).unwrap();
+        let (ty, p) = encode(&mv).unwrap();
         st.append(ty, &[&p]).unwrap();
-        st.append(rec::ABANDON, &[]).unwrap();
+        st.append(rec::ADMIN, &[&3u64.to_be_bytes(), &[1; 32]]).unwrap();
         let st = reopen(st);
-        assert_eq!(st.phase(), Phase::Damaged("a move to a key used before"));
+        assert_eq!(st.phase(), Phase::Damaged("a move to a key that isn't the new words'"));
         assert_eq!(st.admin_ops().len(), 1);
     }
 }

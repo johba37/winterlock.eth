@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace winterlock_device
 
 /-- [winterlock_device::admin::Move]
-    Source: 'device/src/admin.rs', lines 56:0-60:1
+    Source: 'device/src/admin.rs', lines 57:0-61:1
     Visibility: public -/
 structure admin.Move where
   number : Std.U64
@@ -29,7 +29,7 @@ structure admin.Move where
   key : Array Std.U8 32#usize
 
 /-- [winterlock_device::admin::State]
-    Source: 'device/src/admin.rs', lines 64:0-78:1
+    Source: 'device/src/admin.rs', lines 65:0-83:1
     Visibility: public -/
 structure admin.State where
   key : Array Std.U8 32#usize
@@ -38,23 +38,26 @@ structure admin.State where
   ops : alloc.vec.Vec (Std.U64 × (Array Std.U8 32#usize))
   moving : Option admin.Move
   moved : alloc.vec.Vec (Array Std.U8 32#usize)
+  fresh : Option (Array Std.U8 32#usize)
 
 /-- [winterlock_device::admin::Record]
-    Source: 'device/src/admin.rs', lines 82:0-91:1
+    Source: 'device/src/admin.rs', lines 87:0-100:1
     Visibility: public -/
 @[discriminant isize]
 inductive admin.Record where
 | Op : Std.U64 → Array Std.U8 32#usize → admin.Record
 | Adopt : Array Std.U8 20#usize → Std.U64 → admin.Record
+| Pending : Array Std.U8 32#usize → admin.Record
 | Move :
   Std.U64 →
   Array Std.U8 32#usize →
   Array Std.U8 32#usize →
   admin.Record
 | Abandon : admin.Record
+| Switch : admin.Record
 
 /-- [winterlock_device::admin::Ask]
-    Source: 'device/src/admin.rs', lines 95:0-108:1
+    Source: 'device/src/admin.rs', lines 104:0-119:1
     Visibility: public -/
 @[discriminant isize]
 inductive admin.Ask where
@@ -68,6 +71,7 @@ inductive admin.Ask where
   Std.U64 →
   Array Std.U8 32#usize →
   admin.Ask
+| NewWords : Array Std.U8 32#usize → admin.Ask
 | Move :
   Array Std.U8 20#usize →
   Std.U64 →
@@ -78,7 +82,7 @@ inductive admin.Ask where
 | Abandon : Std.U64 → admin.Ask
 
 /-- [winterlock_device::admin::Refusal]
-    Source: 'device/src/admin.rs', lines 112:0-129:1
+    Source: 'device/src/admin.rs', lines 123:0-142:1
     Visibility: public -/
 @[discriminant isize]
 inductive admin.Refusal where
@@ -90,20 +94,20 @@ inductive admin.Refusal where
 | Moving : admin.Refusal
 | NotMoving : admin.Refusal
 | KeyUsed : admin.Refusal
+| NotFresh : admin.Refusal
 
 /-- [winterlock_device::admin::Decision]
-    Source: 'device/src/admin.rs', lines 133:0-143:1
+    Source: 'device/src/admin.rs', lines 146:0-154:1
     Visibility: public -/
 @[discriminant isize]
 inductive admin.Decision where
 | Refuse : admin.Refusal → admin.Decision
 | Write : admin.Record → admin.Decision
 | Sign : admin.Decision
-| Switch : admin.Move → admin.Decision
 | Done : admin.Decision
 
 /-- [winterlock_device::admin::Damage]
-    Source: 'device/src/admin.rs', lines 147:0-162:1
+    Source: 'device/src/admin.rs', lines 158:0-177:1
     Visibility: public -/
 @[discriminant isize]
 inductive admin.Damage where
@@ -114,5 +118,7 @@ inductive admin.Damage where
 | MoveTwice : admin.Damage
 | NothingToAbandon : admin.Damage
 | KeyTwice : admin.Damage
+| NotFresh : admin.Damage
+| NothingToSwitch : admin.Damage
 
 end winterlock_device
