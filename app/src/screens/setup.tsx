@@ -110,10 +110,10 @@ export function ChooseAdminDevice() {
         You can start in this browser and move your admin key to a phone or the board later: the device makes new words for it.
       </p>
       <p class="muted small">
-        The phone and this browser talk through QR codes: one code to the phone, an animated code back. The board talks over its USB cable and needs firmware 0.2.0 or newer. It keeps nothing but your 12 words, and shows each operation before it signs.
+        The phone and this browser talk through QR codes: one code to the phone, an animated code back. The board talks over its USB cable and needs firmware 0.4.0 or newer. It keeps nothing but your 12 words, and shows each operation before it signs.
       </p>
       <p class="muted small" data-testid="admin-browser-note">
-        In this browser, your admin key and this browser’s key are in one place. Anything that takes over this browser can spend from your Safes, and can also replace your admin key, which locks your words out. Your password encrypts both in this browser’s files; it doesn’t stop malware on this computer or anything that takes over this browser. Your 12 words are the way back if this browser’s data is lost.
+        In this browser, your admin key and this browser’s key are in one place. Anything that takes over this browser can spend from your wallet and your Safes, and can also replace your admin key, which locks your words out. Your password encrypts both in this browser’s files; it doesn’t stop malware on this computer or anything that takes over this browser. Your 12 words are the way back if this browser’s data is lost.
       </p>
     </Screen>
   )
@@ -198,16 +198,17 @@ export function ReadAdminKey() {
             {device === 'browser' && !read.wordsMovedIn ? (
               // the trial path: no other owners yet, so the comparison waits behind a click
               <details data-testid="owner-compare">
-                <summary class="small">When other owners add you</summary>
-                <p>
-                  <strong>Write down the first 8 and the last 8 characters</strong> in bold. When your Safe’s other owners add your owner, compare these 16 characters with the address their wallet shows.
-                </p>
+                <summary class="small">For joining a team’s Safe later</summary>
+                <p>When the owners of a team’s Safe add your owner, compare these 16 characters with the address their wallet shows.</p>
               </details>
             ) : (
               <p>
                 <strong>Write down the first 8 and the last 8 characters</strong> in bold.{device === 'browser' ? '' : ` The ${device === 'board' ? 'board' : 'phone'} shows the same.`} When your Safe’s other owners add your owner, compare these 16 characters with the address their wallet shows.
               </p>
             )}
+            <p class="small" data-testid="owner-what">
+              Your owner is the address that signs with your keys: the only owner of your Winterlock Wallet, and the owner a team adds to its Safe.
+            </p>
             <p class="muted small">
               {read.moved !== undefined
                 ? 'The same address on every chain: it follows from your owner’s first admin key, not from the board’s words.'
@@ -816,7 +817,7 @@ export function PairDevice() {
           what={
             auto ? (
               <p data-testid="pair-auto" data-number={op.number} data-slot={p.slot}>
-                This browser pairs itself with your admin key: slot {p.slot} of your owner gets this browser’s key.
+                Your admin key is in this browser, so it signs at once: it puts this browser’s key into slot {p.slot} of your owner.
               </p>
             ) : (
               <>

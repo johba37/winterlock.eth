@@ -61,6 +61,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
 
   const s = est?.simulation
   const it = props.wallet ? 'your wallet' : 'the Safe'
+  const fee = props.relayer ? 'the relayer’s fee' : 'the gas refund'
   const amber = !!error || s?.kind === 'not-run' || s?.kind === 'checked'
   const state = error ? 'error' : !s ? 'running' : s.kind === 'ran' ? (s.success ? 'ran' : 'fails') : s.kind
   const tried = s?.kind === 'not-run' || s?.kind === 'checked' ? (s.tried ?? []) : []
@@ -155,10 +156,14 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
             data-fee-only={o.feeOnly ? 'yes' : undefined}
           >
             {o.feeOnly
-              ? `Large outflow: ${props.relayer ? 'the relayer’s fee' : 'the gas refund'} at its most is up to ${o.share!.percent === 100 ? 'all' : `${o.share!.percent}%`} of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
+              ? o.share!.percent === 100
+                ? `Large fee: ${fee} can take all of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
+                : `Large fee: ${fee} is up to ${o.share!.percent}% of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
               : o.refund
-              ? `Large outflow: with ${props.relayer ? 'the relayer’s fee' : 'the gas refund'} at its most, it sends out up to ${o.share!.percent === 100 ? 'all' : `${o.share!.percent}%`} of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
-              : `Large outflow: it sends out ${o.share!.percent === 100 ? 'all' : `${o.share!.percent}%`} of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`}
+                ? o.share!.percent === 100
+                  ? `Large outflow: with ${fee}, it can send out all of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
+                  : `Large outflow: with ${fee}, it sends out up to ${o.share!.percent}% of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
+                : `Large outflow: it sends out ${o.share!.percent === 100 ? 'all' : `${o.share!.percent}%`} of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`}
           </p>
         ))}
       {s?.kind === 'ran' && (
@@ -168,7 +173,8 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
             Run with {s.method} at {est!.host} on the chain’s current state: the Safe’s own execTransaction, as if the transaction were signed (for this run only, the threshold is 1 and the nonce
             is this transaction’s). The chain can change before the transaction executes.{s.behind ? ' The transactions queued before it are not run first.' : ''} Only ETH and token transfers
             are listed: not allowances, not owner changes, not tokens that change balances without a Transfer event (wrapping ETH to WETH shows only the ETH leaving). Token names are the tokens’
-            own: check the address of one you don’t know.{props.tx.gasPrice > 0n ? ' The gas refund isn’t included.' : ''}
+            own: check the address of one you don’t know.
+            {props.tx.gasPrice > 0n && <span data-testid="balance-changes-fee-note"> {props.relayer ? 'The relayer’s fee' : 'The gas refund'} isn’t in the list.</span>}
           </p>
         </details>
       )}

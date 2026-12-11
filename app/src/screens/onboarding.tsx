@@ -16,7 +16,7 @@ export function Welcome() {
     <Screen title="Winterlock" testid="welcome">
       <Panel>
         <p data-testid="welcome-what">
-          <strong>Sign with keys a quantum computer can’t break.</strong> Set up this browser, then make your Winterlock Wallet, or join a team’s Safe.
+          <strong>Sign with keys a quantum computer can’t break.</strong> Set up this browser, then make your Winterlock Wallet or join a team’s Safe.
         </p>
         <p class="muted small">Research prototype on the Sepolia test network. The contracts are not audited: use test funds only.</p>
       </Panel>
@@ -27,7 +27,7 @@ export function Welcome() {
         </button>
       </div>
       <p class="muted small" data-testid="welcome-admin-key">
-        Setup makes your admin key from 12 words. It can stay in this browser to try Winterlock, or live on an offline device: a phone or the board.
+        Setup makes your admin key from 12 words. Keep it in this browser to try Winterlock, or on an offline device: an old phone or the Winterlock board.
       </p>
       <p class="small">
         <a href="#/settings">Settings</a>

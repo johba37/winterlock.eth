@@ -144,10 +144,10 @@ test.describe('Estimated balance changes before signing', () => {
       expect(fee).toBeGreaterThan(0n)
       const most = 600_000_000_000_000_000n + fee
       await expect(warning).toHaveAttribute('data-percent', String((most * 100n + 10n ** 18n - 1n) / 10n ** 18n))
-      // how it was estimated: folded, its wording as it was
+      // how it was estimated: folded, with the note that the fee isn't in the list
       const how = panel.getByTestId('balance-changes-how')
       await expect(how.locator('p')).toBeHidden()
-      await expect(how).toContainText('The gas refund isn’t included.')
+      await expect(how.getByTestId('balance-changes-fee-note')).toHaveCount(1)
       await expect(panel).not.toContainText(/\bsafe to\b|is safe/i)
       await snap(p, 'send-eth')
       // signing stays open: the warning doesn't stop it

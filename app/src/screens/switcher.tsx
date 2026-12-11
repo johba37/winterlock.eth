@@ -91,7 +91,7 @@ export function SafeSwitch() {
           </>
         ) : (
           <span class="who">
-            <strong>No Safe yet</strong>
+            <strong>No wallet or Safe yet</strong>
           </span>
         )}
         <span class="caret" aria-hidden="true">
@@ -101,7 +101,7 @@ export function SafeSwitch() {
       {open && (
         // a choice closes it, also the one already chosen (the address doesn't change then)
         <div class="safemenu" data-testid="safe-menu" onClick={() => setOpen(false)}>
-          <p class="label">Your Safes</p>
+          <p class="label">Your wallet and Safes</p>
           {list.length === 0 && <p class="label">None yet.</p>}
           {list.map((s) => {
             const here = !!chosen && chosen.chain === s.chain && chosen.safe.toLowerCase() === s.safe.toLowerCase()

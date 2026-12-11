@@ -58,7 +58,7 @@ test.describe('the Safe switcher', () => {
     await p.goto(`${baseURL}/#/`)
     await expect(tid(p, 'admin-home')).toBeVisible()
     await expect(tid(p, 'make-own-first').getByTestId('make-own')).toBeVisible()
-    await expect(tid(p, 'safe-switch')).toContainText('No Safe yet')
+    await expect(tid(p, 'safe-switch')).toHaveAttribute('data-safe', '')
     await tid(p, 'safe-switch').click()
     await expect(tid(p, 'menu-make-own')).toBeVisible()
     await shot(p, '1-no-safe-menu')

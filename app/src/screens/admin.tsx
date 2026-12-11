@@ -88,8 +88,8 @@ export function AdminHome(props: { back?: string }) {
   const makeOwnOffer = !haveOwn && !earlierOwner && (
     <>
       <p class="small" data-testid="make-own-text" data-free={offer === undefined ? undefined : offer?.freeSetups ? 'yes' : 'no'}>
-        No team Safe? Make a Winterlock Wallet: your own wallet, with your owner as its only owner, which you use from here. Its address is known at once, so it receives funds before it exists.
-        {offer === undefined ? '' : offer?.freeSetups ? ` On ${chain.name} it can be created now, for free.` : ' Your first transfer creates it.'}
+        Make a Winterlock Wallet: your own wallet, which you use from here. Your owner is its only owner.
+        {offer === undefined ? '' : offer?.freeSetups ? ` On ${chain.name}, creating it is free.` : ' Its address is known at once, so it can receive funds before it exists. Your first transfer creates it.'}
       </p>
       <button type="button" data-testid="make-own" onClick={makeOwn}>
         Make my Winterlock Wallet
@@ -119,11 +119,11 @@ export function AdminHome(props: { back?: string }) {
         <Panel tone="warn" testid="admin-in-browser">
           <p>Your admin key and this browser’s key are in one place: anything that takes over this browser controls your owner. Your 12 words are the way back; removing the extension deletes both keys.</p>
           <p data-testid="admin-one-place">
-            Keep these words in this browser only, and don’t copy or restore this browser’s profile elsewhere. To add another browser, move the admin key to a phone or board first.
+            Keep these words in this browser only, and don’t copy or restore this browser’s profile elsewhere. To add another browser, move the admin key to a phone or the board first.
           </p>
           {dev.wordsMovedIn && (
             <p data-testid="admin-moved-in">
-              Your words were moved here, so this browser doesn’t know what they signed before. As the next step, move your admin key to a phone or board: it makes new words there, and the words you moved here control nothing after that.
+              Your words were moved here, so this browser doesn’t know what they signed before. As the next step, move your admin key to a phone or the board: it makes new words there, and the words you moved here control nothing after that.
             </p>
           )}
           <p>
@@ -137,7 +137,7 @@ export function AdminHome(props: { back?: string }) {
       {rows.map((r) => (
         <ChainStatus key={r.chain.id} row={r} dev={dev} list={list} reread={() => readChain(r.chain)} />
       ))}
-      <Panel title="Your Safes">
+      <Panel title="Your wallet and Safes">
         {safes?.length === 0 && <p class="muted small">None yet.</p>}
         {safes?.map((s) => (
           <p key={`${s.chain}:${s.safe}`} class="small" data-testid="joined-safe" data-solo={s.solo ? 'yes' : 'no'}>
@@ -199,11 +199,11 @@ function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRec
       <p data-testid={`chain-${chain.id}-status`} data-status={status}>
         {status === 'not-created' &&
           (free
-            ? 'Your owner isn’t on this chain yet. It is created when you create your Winterlock Wallet, for free here, or first join a Safe here.'
+            ? 'Your owner isn’t on this chain yet. The relayer sets it up, for free here, when you create your Winterlock Wallet or first join a Safe.'
             : 'Your owner isn’t on this chain yet. It is created when you first join a Safe here, or send from your Winterlock Wallet.')}
         {status === 'waiting' && `Your owner is here, but hasn’t applied operation ${props.dev.setting} yet, which puts this browser in its slot. It is sent when you next use this chain.`}
         {status === 'active' && `This browser signs here: slot ${props.dev.slot} holds its key.`}
-        {status === 'removed' && `Slot ${props.dev.slot} doesn’t hold this browser’s key here: it doesn’t sign for your Safes on ${chain.name}.`}
+        {status === 'removed' && `Slot ${props.dev.slot} doesn’t hold this browser’s key here: it doesn’t sign for your wallet or your Safes on ${chain.name}.`}
       </p>
       {state.exists && (
         <p class="muted small" data-testid={`chain-${chain.id}-counter`}>

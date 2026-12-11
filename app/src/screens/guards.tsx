@@ -4,7 +4,7 @@
 // (screens/safe-undo.tsx). Both read the chain from this browser.
 
 import { useEffect, useState } from 'preact/hooks'
-import type { Address } from 'viem'
+import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
 import { ctxFor, short } from '../lib/chain'
 import { Refused } from '../lib/keylog'
@@ -12,6 +12,7 @@ import { relayerTerms, relayerUrl } from '../lib/relayer'
 import type { SafeTx } from '../lib/safe'
 import { type SafeSettings, MODULES_PAGE, allDefault, defaultHandler, readSafeSettings } from '../lib/safe-settings'
 import type { UndoAsk } from '../lib/safe-undo'
+import { isSoloSafe } from '../lib/solo'
 import { refuseTakeover } from '../lib/takeover'
 import { Panel } from '../ui'
 import { UndoButton, UndoPanel } from './safe-undo'
@@ -147,12 +148,15 @@ export function SafeSettingsView(props: { chain: number; safe: Address; read: Se
   const { s, error } = props.read
   // the setting the member asked to put back
   const [asked, setAsked] = useState<UndoAsk | null>(null)
+  // the member's own Safe, their Winterlock Wallet: "your wallet" in the lines
+  const owner = useApp().adminDevice?.owner
+  const wallet = !!owner && isSoloSafe(props.safe, getAddress(owner))
   if (s === null || (s === undefined && !error)) return null
   const isDefault = !error && allDefault(s!)
   if ((props.part === 'default' && !isDefault) || (props.part === 'rest' && isDefault)) return null
   const body = error ? (
     <p class="small muted" data-testid="safe-settings" data-state="unread">
-      The Safe’s modules, guard and fallback handler couldn’t be read: {error}
+      {wallet ? 'Your wallet’s' : 'The Safe’s'} modules, guard and fallback handler couldn’t be read: {error}
     </p>
   ) : allDefault(s!) ? (
     <p class="small muted" data-testid="safe-settings" data-state="default">
@@ -161,7 +165,7 @@ export function SafeSettingsView(props: { chain: number; safe: Address; read: Se
   ) : (
     <div data-testid="safe-settings" data-state="other">
       <p class="small">
-        <strong>Not the default.</strong> The default is no module, no guard, and Safe’s CompatibilityFallbackHandler. This Safe has:
+        <strong>Not the default.</strong> The default is no module, no guard, and Safe’s CompatibilityFallbackHandler. {wallet ? 'Your wallet has:' : 'This Safe has:'}
       </p>
       <SettingsLines s={s!} onUndo={props.undo && !asked ? setAsked : undefined} />
       {asked && (

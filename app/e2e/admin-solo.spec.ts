@@ -210,6 +210,7 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     })
     // the trial path: the 16 characters to compare wait behind a click, and this browser pairs
     // itself once "I wrote them down" is clicked
+    await expect(tid(page, 'owner-what')).toBeVisible()
     await expect(tid(page, 'owner-compare')).toBeVisible()
     await expect(tid(page, 'owner-compare').locator('p')).toBeHidden()
     await tid(page, 'key-next').click()
@@ -292,6 +293,7 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
     // the result leads; the checks before signing are gone
     await expect(tid(page, 'send-result')).toBeVisible()
+    await expect(tid(page, 'signed-label')).toBeVisible()
     await expect(tid(page, 'balance-changes')).toHaveCount(0)
     await expect(tid(page, 'large-outflow')).toHaveCount(0)
     await expect(tid(page, 'first-time')).toHaveCount(0)

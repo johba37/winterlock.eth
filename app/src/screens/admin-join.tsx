@@ -11,6 +11,7 @@ import { type JoinState, askToJoin, joinState } from '../lib/admin-join'
 import { ctxFor, short } from '../lib/chain'
 import { type ChainConfig, chainById, enabledChains } from '../lib/chains'
 import { type ChainOffer, chainOffer, relayerUrl } from '../lib/relayer'
+import { isSoloSafe } from '../lib/solo'
 import { ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { useAdminDevice } from './admin'
 import { SafeSettingsCheck } from './guards'
@@ -91,11 +92,16 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
     if (r) setState({ kind: 'setup', setup: r })
   }
 
+  // the member's own Safe, their Winterlock Wallet (its screen links here without a key tree):
+  // "your wallet" in the lines
+  const wallet = !!safe && isSoloSafe(safe, getAddress(dev.owner))
+  const it = wallet ? 'your wallet' : 'the Safe'
+
   return (
-    <Screen title="Join a Safe" back="/" testid="admin-join">
+    <Screen title={wallet ? 'Your Winterlock Wallet' : 'Join a Safe'} back="/" testid="admin-join">
       <form class="actions" onSubmit={check}>
         <label class="small" for="join-safe">
-          The Safe’s address on {chain.name}
+          {wallet ? 'Your wallet’s' : 'The Safe’s'} address on {chain.name}
         </label>
         <input id="join-safe" data-testid="join-safe-input" autocomplete="off" placeholder="0x…" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} />
         <button type="submit" data-testid="join-check">
@@ -103,7 +109,7 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
         </button>
       </form>
       <ErrorLine error={readError} />
-      {safe && !state && !readError && <p class="muted">Reading the Safe…</p>}
+      {safe && !state && !readError && <p class="muted">Reading {it}…</p>}
       {safe && state && (
         <div data-testid="join-state" data-state={state.kind === 'setup' ? `setup-${state.setup.status}` : state.kind}>
           {state.kind === 'not-listed' && (
@@ -124,28 +130,36 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
             </Panel>
           )}
           {state.kind === 'ready' && (
-            <Panel title="Your owner is an owner of this Safe">
-              <p>This browser makes a key tree for the Safe: one-time keys for its next 512 transactions. The relayer then sets up your owner on {chain.name} and enrols the tree.</p>
+            <Panel title={wallet ? 'Your owner is your wallet’s only owner' : 'Your owner is an owner of this Safe'}>
+              <p>This browser makes a key tree for {it}: one-time keys for its next 512 transactions. The relayer then sets up your owner on {chain.name} and enrols the tree.</p>
               <p class="muted small" data-testid="join-cost">
                 {offer?.freeSetups
-                  ? `On ${chain.name} the relayer pays for setups for good: the Safe pays nothing back and needs no ETH for one.${offer.grantUsdc ? ` A Safe’s first setup also gives it ${formatUnits(offer.grantUsdc, 6)} test USDC, once for each Safe and owner, while the relayer has some.` : ''}`
-                  : 'The relayer pays for this first setup. The Safe pays it back with its next transaction through the relayer. The Safe needs at least 0.001 ETH for that.'}{' '}
+                  ? `On ${chain.name} the relayer pays for setups for good: ${it} pays nothing back and needs no ETH for one.${
+                      offer.grantUsdc
+                        ? wallet
+                          ? ` The relayer also gives your wallet ${formatUnits(offer.grantUsdc, 6)} test USDC to start, once for each owner, while its supply lasts: enough for a few transactions and their fees.`
+                          : ` A Safe’s first setup also gives it ${formatUnits(offer.grantUsdc, 6)} test USDC, once for each Safe and owner, while the relayer has some.`
+                        : ''
+                    }`
+                  : wallet
+                    ? 'The relayer pays for this first setup. Your wallet pays it back with its next transaction through the relayer. It needs at least 0.001 ETH for that.'
+                    : 'The relayer pays for this first setup. The Safe pays it back with its next transaction through the relayer. The Safe needs at least 0.001 ETH for that.'}{' '}
                 Relayer: <code>{relayer}</code>
               </p>
               <button type="button" data-testid="join-ask" disabled={act.busy} onClick={ask}>
-                Set up this browser for the Safe
+                Set up this browser for {it}
               </button>
             </Panel>
           )}
           {state.kind === 'setup' && <SetupPanel state={state} explorer={chainById(chain.id).explorer} onAgain={ask} busy={act.busy} />}
           {state.kind === 'joined' && (
-            <Panel title="This browser signs for this Safe" tone="ok">
+            <Panel title={wallet ? 'This browser signs for your wallet' : 'This browser signs for this Safe'} tone="ok">
               <p>
-                Its key tree covers the Safe’s nonces {state.tree.start} to {state.tree.start + 2 ** (state.tree.height - 1) - 1}.
+                Its key tree covers {wallet ? 'your wallet’s' : 'the Safe’s'} nonces {state.tree.start} to {state.tree.start + 2 ** (state.tree.height - 1) - 1}.
               </p>
               <p>
                 <a href={`#/safe/${chain.id}/${safe}`} data-testid="open-safe">
-                  Open the Safe
+                  {wallet ? 'Open your wallet' : 'Open the Safe'}
                 </a>
               </p>
             </Panel>

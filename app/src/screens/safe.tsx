@@ -336,12 +336,12 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
             </p>
           ) : (
             <>
-              <p>Its address is fixed already: send ETH or tokens to it on {c.name} now. Your owner is its only owner.</p>
+              <p>Its address is fixed already, so it can receive ETH and tokens on {c.name} now. Your owner is its only owner.</p>
               {offer?.freeSetups ? (
                 <>
                   <p data-testid="create-free">
                     On {c.name} the relayer creates it for free: your wallet, your owner on it and this browser’s keys, in one transaction at its own cost, which your wallet never pays back.
-                    {offer.grantUsdc ? ` It also gives it ${formatUnits(offer.grantUsdc, 6)} test USDC to start, once for each owner, while it has some: enough for a few transactions and their fees.` : ''}
+                    {offer.grantUsdc ? ` The relayer also gives your wallet ${formatUnits(offer.grantUsdc, 6)} test USDC to start, once for each owner, while its supply lasts: enough for a few transactions and their fees.` : ''}
                   </p>
                   <ErrorLine error={create.error} />
                   {create.busy ? (
@@ -387,7 +387,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
           {aview.behind && (
             <p>
               <a href={`#/join/${props.safe}`} data-testid="go-join-safe">
-                {wallet ? 'Join your wallet' : 'Join the Safe'}
+                {wallet ? 'Set up this browser for your wallet' : 'Join the Safe'}
               </a>
               : the relayer sends the admin operations this browser holds with its setup.
             </p>
@@ -406,7 +406,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
                 This browser has no key tree for {wallet ? 'your wallet' : 'this Safe'} yet.
               </p>
               <a href={`#/join/${props.safe}`} data-testid="go-join-safe">
-                {wallet ? 'Join your wallet' : 'Join the Safe'}
+                {wallet ? 'Set up this browser for your wallet' : 'Join the Safe'}
               </a>
             </>
           )}
@@ -444,11 +444,11 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
       {!aview?.toCreate &&
         (wallet ? (
           <p class="muted small" data-testid="wallet-is-safe">
-            Your wallet is a Safe underneath:{' '}
+            Your wallet is a Safe contract:{' '}
             <a href={`${c.safeApp}/home?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener">
               Safe’s app
             </a>{' '}
-            shows its balances and history too.
+            shows all its balances and its history.
           </p>
         ) : (
           <p class="muted small">
@@ -584,7 +584,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
       setRelay(v)
       if (v.status === 'refused') act.setError(`The relayer refused it: ${v.reason ?? 'no reason given'}.`)
       else if (v.status === 'included')
-        setDone({ text: v.callSuccess === false ? 'The relayer sent it, but the Safe’s call failed: the nonce is used.' : 'The relayer sent it: executed.', tx: v.txHash })
+        setDone({ text: v.callSuccess === false ? `The relayer sent it, but ${wallet ? 'your wallet’s' : 'the Safe’s'} call failed: the nonce is used.` : 'The relayer sent it: executed.', tx: v.txHash })
       else setDone({ text: v.status === 'waiting' ? `Handed to the relayer: ${v.reason ?? 'it sends it soon'}.` : 'Handed to the relayer: it sent it and waits for a block.' })
     }
     setK(k + 1)
@@ -735,7 +735,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                   {done.text} {done.tx && <Explorer base={c.explorer} tx={done.tx} />}
                 </p>
               )}
-              {col && Number(t.nonce) >= col.nonce && <KeysLine keys={keys} nonce={Number(t.nonce)} />}
+              {col && Number(t.nonce) >= col.nonce && <KeysLine keys={keys} nonce={Number(t.nonce)} wallet={wallet} />}
               {act.busy ? (
                 <Progress step={act.step} started={act.started} />
               ) : (
@@ -1051,6 +1051,11 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
               </button>
             </>
           ) : null}
+          {result && (
+            <p class="small muted" data-testid="signed-label">
+              What you signed:
+            </p>
+          )}
           <p data-testid="review-summary">
             Send{' '}
             <strong>
@@ -1163,7 +1168,7 @@ export function SentResult(props: { sent: Sent; explorer: string; busy: boolean;
   const text =
     relay?.status === 'included'
       ? relay.callSuccess === false
-        ? 'The relayer sent it, but the Safe’s call failed: the nonce is used.'
+        ? `The relayer sent it, but ${props.wallet ? 'your wallet’s' : 'the Safe’s'} call failed: the nonce is used.`
         : 'The relayer sent it: executed.'
       : relay?.status === 'waiting'
         ? `Handed to the relayer: ${relay.reason ?? 'it sends it soon'}.`
