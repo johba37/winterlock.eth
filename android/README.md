@@ -70,8 +70,8 @@ to its bytes.
   have been recorded and never handed in. The extension's move screen asks for it ("Move your admin
   key to new words"): the phone makes the new words and signs with both keys, or the new words go
   on a board, which signs as the new key before the phone signs as the current one. A board
-  recovered from its words takes the same step first; it doesn't make new words for its own move,
-  so the phone or a second board holds them.
+  recovered from its words takes the same step first: from firmware level 6 it makes the new words
+  for its own move, or the phone or a second board holds them.
 - **What the list can't see.** An older whole list put back (a backup restored, which the app
   doesn't make: `allowBackup` is off) reads as written. The phone's storage is trusted to keep what
   was synced, and the rename to be atomic.
