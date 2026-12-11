@@ -7,7 +7,7 @@ import { useEffect, useState } from 'preact/hooks'
 import { useApp } from '../app'
 import { type Ask, reject } from '../lib/dapp-ext'
 import { decode, safeTx } from '../lib/safe'
-import { type Allowed, type Hit, type ListMeta, FALSE_LISTING_ISSUE, activeLists, allow, allowlist, indexLists, listHits, targetsOf, unallow } from '../lib/warning-lists'
+import { type Allowed, BUNDLED, type Hit, type ListMeta, FALSE_LISTING_ISSUE, activeLists, allow, allowlist, listHits, targetsOf, unallow } from '../lib/warning-lists'
 import { HoldButton, Panel } from '../ui'
 
 /** The listings of a site and of addresses, read again when they change; null until read. */
@@ -157,7 +157,7 @@ export function WarningListsSetting() {
   const [k, setK] = useState(0)
   useEffect(() => {
     ;(async () => {
-      setLists(indexLists(await activeLists(app.env.db)).lists)
+      setLists(await activeLists(app.env.db))
       setAllowed(await allowlist(app.env.db))
     })().catch(() => {})
   }, [k])
@@ -173,9 +173,9 @@ export function WarningListsSetting() {
         against the warning lists Winterlock carries. The check runs in this browser: nothing is sent anywhere for it. A warning names its list; Winterlock hasn’t checked the listings itself.
         {lists?.length ? ' No warning doesn’t mean a site or address is safe.' : ''}
       </p>
-      {lists?.map((l) => (
+      {lists?.map((l, i) => (
         <p key={l.name + l.date} class="small" data-testid="warning-list">
-          <strong>{l.name}</strong>, this copy from {l.date}: {l.domainCount} {l.domainCount === 1 ? 'site' : 'sites'} and {l.addressCount} {l.addressCount === 1 ? 'address' : 'addresses'}
+          <strong>{l.name}</strong>, this copy from {l.date}: {l.domainCount.toLocaleString('en-US')} {l.domainCount === 1 ? 'site' : 'sites'} and {l.addressCount.toLocaleString('en-US')} {l.addressCount === 1 ? 'address' : 'addresses'}
           {l.license ? `, ${l.license}` : ''}
           {l.source && (
             <>
@@ -187,7 +187,7 @@ export function WarningListsSetting() {
               )
             </>
           )}
-          .
+          .{i < BUNDLED.length && ' It comes with this version of Winterlock: nothing is downloaded for it.'}
         </p>
       ))}
       {allowed.length > 0 && (

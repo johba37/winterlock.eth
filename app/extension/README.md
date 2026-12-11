@@ -46,6 +46,17 @@ panel. After a new build, click the extension's reload arrow on `chrome://extens
 
 ### A release
 
+First bring the bundled warning list up to date (`src/lib/warnlist-bundled.ts`), and commit what
+the script writes:
+
+```sh
+git ls-remote https://github.com/phishdestroy/destroylist refs/heads/main   # their latest commit
+node scripts/update-warnlist.mjs <that commit>   # downloads, checks and writes src/data/phishdestroy.*
+```
+
+If it says that meta.json was built from another commit, their `dist` branch hasn't caught up with
+`main` yet: run it with the commit it names. The build reads only the committed copy, offline.
+
 ```sh
 VITE_WALLETCONNECT_PROJECT_ID=… RELAYER_URL=https://… npm run extension:zip   # the same, then release-extension/: the zip and SHA256SUMS
 ```

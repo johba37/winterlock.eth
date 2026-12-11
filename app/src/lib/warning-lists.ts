@@ -9,9 +9,14 @@
 // A site or address that no list names is not thereby checked in any way.
 //
 // Lists reach the app in two ways:
-//   - bundled: BUNDLED, below. It is empty: no list whose license lets it be bundled has been
-//     chosen yet. A bundled list must come from a public source under MIT, Apache-2.0 or CC0, with
-//     its source, commit and license in a comment next to it.
+//   - bundled: BUNDLED, below. PhishDestroy's "Primary" feed of reported sites (domains only, MIT):
+//     a copy of one commit of theirs in src/data/, with its source, commit, date and license next to
+//     it (lib/warnlist-bundled.ts). Its sites are looked up in a sorted file that loads on the first
+//     check of a site, not indexed as an updated list's are. Before each release, a maintainer runs
+//     scripts/update-warnlist.mjs with their latest commit and commits what it writes: the build
+//     reads only the committed copy, and the app fetches nothing for it. Another bundled list must
+//     come from a public source under MIT, Apache-2.0 or CC0, with its source, commit and license
+//     next to it.
 //   - updated: copies an update would keep in the setting 'warnlist:updated'. Nothing downloads
 //     them yet: there is no update source, and none until one is chosen and named in Settings and on
 //     the privacy page (services.ts). The tests put lists there.
@@ -27,8 +32,9 @@
 import { type Address, getAddress } from 'viem'
 import { all, putSetting, remove, setting } from './db'
 import type { Decoded } from './safe'
+import { type HostSet, PHISHDESTROY } from './warnlist-bundled'
 
-/** A warning list, as bundled or kept by an update. */
+/** A warning list, as an update keeps it (a bundled list is a BundledList). */
 export interface WarningList {
   /** its name, as the warnings name it: "… is on the <name> warning list" */
   name: string
@@ -45,8 +51,8 @@ export interface WarningList {
   addresses: string[]
 }
 
-/** The lists bundled with this version: none yet (see the top of this file). */
-export const BUNDLED: WarningList[] = []
+/** The lists bundled with this version (see the top of this file). */
+export const BUNDLED: BundledList[] = [PHISHDESTROY]
 
 /** Where a false listing is reported to Winterlock, so that the copy it carries can leave the entry
  * out: a public issue from the repository's template (.github/ISSUE_TEMPLATE/false-listing.yml). */
@@ -130,15 +136,30 @@ export function checkList(x: unknown): WarningList | null {
 /** A list as a warning names it: everything but its entries. */
 export type ListMeta = Omit<WarningList, 'domains' | 'addresses'> & { domainCount: number; addressCount: number }
 
+/** A list bundled with this version, as a warning names it, and its sites, which load on the first
+ * check of a site (lib/warnlist-bundled.ts). It names no addresses. */
+export interface BundledList extends ListMeta {
+  sites: () => Promise<HostSet>
+}
+
+const metaOf = ({ sites: _, ...meta }: BundledList): ListMeta => meta
+
 /** The lists, ready for lookups. */
 export interface ListIndex {
   lists: ListMeta[]
   domains: Map<string, number[]>
   addresses: Map<string, number[]>
+  /** the bundled lists' sites, looked up where they are rather than copied into `domains` */
+  sites: { list: number; hosts: HostSet }[]
 }
 
-export function indexLists(lists: WarningList[]): ListIndex {
-  const ix: ListIndex = { lists: [], domains: new Map(), addresses: new Map() }
+/** `lists` (updated copies, checked here), after the bundled lists with their sites loaded. */
+export function indexLists(lists: WarningList[], bundled: { list: ListMeta; hosts: HostSet }[] = []): ListIndex {
+  const ix: ListIndex = { lists: [], domains: new Map(), addresses: new Map(), sites: [] }
+  for (const b of bundled) {
+    ix.sites.push({ list: ix.lists.length, hosts: b.hosts })
+    ix.lists.push(b.list)
+  }
   const put = (m: Map<string, number[]>, k: string, i: number) => {
     const had = m.get(k)
     if (!had) m.set(k, [i])
@@ -174,6 +195,7 @@ export function siteHits(ix: ListIndex, site: string): Hit[] {
   const labels = host.split('.')
   for (let i = 0; i <= labels.length - 2; i++) {
     const entry = labels.slice(i).join('.')
+    if (!SHARED_HOSTS.has(entry)) for (const s of ix.sites) if (s.hosts.has(entry)) out.push({ kind: 'site', value: host, entry, list: ix.lists[s.list] })
     for (const n of ix.domains.get(entry) ?? []) out.push({ kind: 'site', value: host, entry, list: ix.lists[n] })
   }
   return out
@@ -217,10 +239,16 @@ export function targetsOf(d: Decoded): Address[] {
   }
 }
 
-/** The lists in use: the bundled ones and those an update kept. */
-export async function activeLists(db: IDBDatabase): Promise<WarningList[]> {
+/** The lists an update kept, as kept: indexLists checks them. */
+async function updatedLists(db: IDBDatabase): Promise<WarningList[]> {
   const updated = await setting<unknown>(db, UPDATED).catch(() => undefined)
-  return [...BUNDLED, ...(Array.isArray(updated) ? (updated as WarningList[]) : [])]
+  return Array.isArray(updated) ? (updated as WarningList[]) : []
+}
+
+/** The lists in use, as Settings names them: the bundled ones (their sites not loaded) and those an
+ * update kept. */
+export async function activeLists(db: IDBDatabase): Promise<ListMeta[]> {
+  return [...BUNDLED.map(metaOf), ...indexLists(await updatedLists(db)).lists]
 }
 
 // --- the allowlist ---
@@ -250,7 +278,9 @@ export function unallow(db: IDBDatabase, kind: Hit['kind'], value: string): Prom
 
 /** The listings of a site and of addresses that the member hasn't allowed. */
 export async function listHits(db: IDBDatabase, p: { site?: string | null; addresses?: string[] }): Promise<Hit[]> {
-  const ix = indexLists(await activeLists(db))
+  // a site is looked up in the bundled lists too, whose sites load on the first such check
+  const bundled = p.site ? await Promise.all(BUNDLED.map(async (b) => ({ list: metaOf(b), hosts: await b.sites() }))) : []
+  const ix = indexLists(await updatedLists(db), bundled)
   if (!ix.lists.length) return []
   const hits = [...(p.site ? siteHits(ix, p.site) : []), ...addressHits(ix, p.addresses ?? [])]
   if (!hits.length) return hits

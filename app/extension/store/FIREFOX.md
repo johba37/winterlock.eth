@@ -102,6 +102,8 @@ same files. The build here is reproducible: the same commit and tools give the s
   >
   > app/extension/README.md and the page https://winterlock.eth.limo/extension/ describe the build in full.
   >
+  > The large file assets/phishdestroy-*.js holds one string: the warning list the add-on checks sites against, a copy of PhishDestroy's list of reported sites (MIT, its license in third-party/phishdestroy-destroylist.txt), committed as app/src/data/phishdestroy.txt.
+  >
   > The validator's warnings, explained:
   > - `sidePanel.setPanelBehavior` and `sidePanel.open` (background.js): the same background script serves Chrome; in Firefox it takes the other branch (`browser.sidebarAction`), and those two calls never run.
   > - `innerHTML` (assets/index-*.js): Preact's renderer, which sets it only for an element given `dangerouslySetInnerHTML`; the add-on's code never passes that property (app/src has no such use).
