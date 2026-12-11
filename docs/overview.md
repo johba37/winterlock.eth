@@ -87,7 +87,7 @@ Safe v1.4.1, Foundry under Prague pricing, each call its own transaction (`contr
 
 - **Moving the admin key** from the browser to the phone or the board ([#14](https://github.com/winterlock-eth/winterlock/issues/14)).
 - **Messages for team Safes** from the extension: it signs messages for 1-of-1 Safes only.
-- **A new tree before the old one runs out** ([#16](https://github.com/winterlock-eth/winterlock/issues/16)), and, for a device key's budget, **showing its count, a warning before the stop, and renewing the key** ([#42](https://github.com/winterlock-eth/winterlock/issues/42)).
+- **A new tree before the old one runs out** ([#16](https://github.com/winterlock-eth/winterlock/issues/16)), and, for a device key's budget, **showing the count, a warning before the stop, and a new device key in good time** ([#42](https://github.com/winterlock-eth/winterlock/issues/42)).
 - **Sending without the relayer** ([#11](https://github.com/winterlock-eth/winterlock/issues/11)), and **a post-quantum account for the relayer,** whose own key is ECDSA and would stop working after a freeze ([#38](https://github.com/winterlock-eth/winterlock/issues/38)).
 - **AdminOwner's proof on Amsterdam,** an audit, and mainnet.
 
