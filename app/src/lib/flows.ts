@@ -8,7 +8,8 @@ import { type Ctx, ctxFor, isOwnerContract, isValidSignature, safeState } from '
 import { type CheckedConfirmation, checkConfirmations } from './confirmations'
 import { type HeldRecord, type Hex, get, writeStrict } from './db'
 import { type Core, Refused } from './keylog'
-import { type Away, holds, pending, queuesFor, transaction } from './queues'
+import { type Away, type FieldsHash, pending, queuesFor, transaction } from './queues'
+import { cancelToConfirm, nextFree } from './queue-trust'
 import { type Decoded, ERC20_ABI, MULTISEND, type SafeTx, cancelTx, decode, encodeForCore, fromService, parseSignature, stripMetadata } from './safe'
 import { SAFE_SERVICE, Service, type ServiceTx, type Source } from './service'
 import type { Profile } from './profiles'
@@ -66,10 +67,23 @@ export async function safeTxHash(core: Core, chainId: number, safe: Address, tx:
   return hex(await core.call<Uint8Array>('safeTxHash', { chain: chainId, safe: hexToBytes(safe), tx: encodeForCore(tx) }))
 }
 
+/** The core's SafeTx hash of a queue's listing, or null where its fields don't make a SafeTx: for
+ * queues.ts to keep, of the queues' listings under one hash, fields that hash to it. */
+export function listingHash(core: Core, chainId: number, safe: Address): FieldsHash {
+  return async (t) => {
+    try {
+      return await safeTxHash(core, chainId, safe, fromService(t))
+    } catch {
+      return null
+    }
+  }
+}
+
 /** The Safe's pending transactions from both queues, each decoded and its hash checked here, and
- * each one's confirmations checked against the chain (confirmations.ts). */
-export async function queue(env: Env, dev: { owner: Hex }, chainId: number, safe: Address, fromNonce: number): Promise<Queued> {
-  const { value: items, away } = await pending(await queuesFor(env.db, chainId), safe, fromNonce)
+ * each one's confirmations checked against the chain (confirmations.ts). `dev`: whose confirmation
+ * makes one `mine` (null: no one's). */
+export async function queue(env: Env, dev: { owner: Hex } | null, chainId: number, safe: Address, fromNonce: number): Promise<Queued> {
+  const { value: items, away } = await pending(await queuesFor(env.db, chainId), safe, fromNonce, listingHash(env.core, chainId, safe))
   const ctx = await ctxFor(env.db, chainId)
   const block = await ctx.client.getBlockNumber({ cacheTime: 0 })
   const st = await safeState(ctx, safe, block)
@@ -94,7 +108,7 @@ export async function queue(env: Env, dev: { owner: Hex }, chainId: number, safe
         // the Safe counts an owner once
         confirmations: c.sigs.length,
         notCounted: c.list.filter((x) => !x.counts).length,
-        mine: c.sigs.some((x) => x.owner.toLowerCase() === dev.owner.toLowerCase()),
+        mine: !!dev && c.sigs.some((x) => x.owner.toLowerCase() === dev.owner.toLowerCase()),
         held: s.held ?? [],
         onlyRelayer: (s.confirmations ?? []).filter((x) => !x.held?.includes('service')).length,
       }
@@ -152,11 +166,13 @@ export async function refusePaymentToOwner(env: Env, ctx: Ctx, safe: Address, tx
   }
 }
 
-/** The next free nonce: after the Safe's, the queues', and any in `also` (proposals made here that
- * a queue may not list yet). Either queue's answer is enough. */
-export async function nextNonce(db: IDBDatabase, chainId: number, safe: Address, safeNonce: number, also: number[] = []): Promise<number> {
-  const { value: queued } = await pending(await queuesFor(db, chainId), safe, safeNonce)
-  return Math.max(safeNonce, ...queued.map((p) => Number(p.nonce) + 1), ...also.filter((n) => n >= safeNonce).map((n) => n + 1))
+/** The next free nonce: after the Safe's, the queues' transactions as queue-trust.ts counts them
+ * (fields that hash to their hash; one without a confirmation that counts holds only the next
+ * nonce), and any in `also` (proposals made here that a queue may not list yet). Either queue's
+ * answer is enough. */
+export async function nextNonce(env: Env, chainId: number, safe: Address, safeNonce: number, also: number[] = []): Promise<number> {
+  const { items } = await queue(env, null, chainId, safe, safeNonce)
+  return nextFree(safeNonce, items, also)
 }
 
 /** What a reject did: the cancel's SafeTx hash, and whether it was proposed here or confirmed. */
@@ -172,14 +188,12 @@ export function isCancel(tx: SafeTx, safe: Address): boolean {
 /** The SafeTx hash of a cancel at `nonce` that a queue holds, if any: the one without refund
  * fields (as Safe's app makes it), else the first proposed. Cancels made here carry a refund to
  * the relayer, so two members' cancels may differ; the second member confirms the first one's
- * rather than proposing another. */
+ * rather than proposing another. Only a cancel whose fields hash to its hash and a confirmation of
+ * which counts (queue-trust.ts). */
 export async function queuedCancel(env: Env, chainId: number, safe: Address, nonce: number): Promise<Hex | null> {
-  const q = await queuesFor(env.db, chainId)
   const plain = await safeTxHash(env.core, chainId, safe, cancelTx(safe, BigInt(nonce)))
-  if (await holds(q, plain)) return plain
-  const { value: queued } = await pending(q, safe, nonce)
-  const c = queued.find((p) => Number(p.nonce) === nonce && isCancel(fromService(p), safe))
-  return c ? (c.safeTxHash.toLowerCase() as Hex) : null
+  const { items } = await queue(env, null, chainId, safe, nonce)
+  return cancelToConfirm(items.filter((i) => isCancel(i.tx, safe)), nonce, plain)
 }
 
 export interface Transfer {
@@ -248,7 +262,7 @@ export async function collect(env: Env, chainId: number, safe: Address, hash: He
   const ctx = await ctxFor(env.db, chainId)
   const block = await ctx.client.getBlockNumber({ cacheTime: 0 })
   const st = await safeState(ctx, safe, block)
-  rec ??= (await transaction(await queuesFor(env.db, chainId), hash)).value
+  rec ??= (await transaction(await queuesFor(env.db, chainId), hash, listingHash(env.core, chainId, safe))).value
   const held = await get<HeldRecord>(env.db, 'held', hash.toLowerCase())
   const listed = [...(held ? [{ signature: held.signature, here: true }] : []), ...(rec.confirmations ?? [])]
   const tx = fromService(rec)

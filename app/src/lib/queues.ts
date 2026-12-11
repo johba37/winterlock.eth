@@ -13,7 +13,8 @@
 // Reads ask both and merge them by SafeTx hash, with the union of the confirmations; each
 // transaction and confirmation says where it is held. A queue that doesn't answer is reported
 // next to what the other one gave. Everything is decoded and checked as before: neither queue is
-// trusted for more than holding public data.
+// trusted for more than holding public data. Where the two list different fields under one hash,
+// the reads that are given the core's hash (FieldsHash) keep the fields that hash to it.
 
 import type { Address } from 'viem'
 import { chainById } from './chains'
@@ -97,7 +98,8 @@ const lower = (s: string | null | undefined) => (s ?? '').toLowerCase()
 
 /** The transactions of several queues as one list, by SafeTx hash: each with the queues that hold
  * it, its confirmations the union of theirs (one per owner and signature), in nonce order. The
- * fields are the first queue's; the app checks them against the hash as before. */
+ * fields are the first queue's (mergeChecked keeps those that hash to the hash); the app checks
+ * them against the hash as before. */
 export function merge(lists: { source: Source; txs: ServiceTx[] }[]): ServiceTx[] {
   const byHash = new Map<string, ServiceTx>()
   for (const { source, txs } of lists) {
@@ -131,13 +133,59 @@ export function merge(lists: { source: Source; txs: ServiceTx[] }[]): ServiceTx[
       if (indexed && !(have as { signatures?: Hex | null }).signatures) (have as { signatures?: Hex | null }).signatures = indexed
     }
   }
-  return [...byHash.values()].sort((a, b) => Number(a.nonce) - Number(b.nonce) || (a.submissionDate ?? '').localeCompare(b.submissionDate ?? ''))
+  return [...byHash.values()].sort(inOrder)
 }
 
-/** The Safe's pending transactions from `fromNonce` on, from both queues. */
-export async function pending(q: Queues, safe: Address, fromNonce: number): Promise<Answer<ServiceTx[]>> {
+const inOrder = (a: ServiceTx, b: ServiceTx) => Number(a.nonce) - Number(b.nonce) || (a.submissionDate ?? '').localeCompare(b.submissionDate ?? '')
+
+/** The core's SafeTx hash of a listing's fields (flows.ts's listingHash), or null where they don't
+ * make a SafeTx. */
+export type FieldsHash = (t: ServiceTx) => Promise<Hex | null>
+
+/** The fields a SafeTx hash covers, as a queue lists them. */
+const FIELDS = ['to', 'value', 'data', 'operation', 'safeTxGas', 'baseGas', 'gasPrice', 'gasToken', 'refundReceiver', 'nonce'] as const
+const fieldsKey = (t: ServiceTx) => FIELDS.map((f) => lower(String(t[f] ?? (f === 'data' ? '0x' : '')))).join('|')
+
+/**
+ * As merge, but where the queues list different fields under one SafeTx hash, it keeps fields that
+ * hash to it (`hashOf`, the core's hash): the merged ones first (merge's: the first queue's, with
+ * the other's data where the first let it go), then each queue's own listing in turn. Where none
+ * does, the merged fields stay, and the app shows them as differing and signs nothing. A queue that
+ * lies about an honest transaction's fields then can't hide it while the other queue lists it
+ * right. The confirmations are the union either way: they count only through the checks against
+ * the hash (confirmations.ts).
+ */
+export async function mergeChecked(lists: { source: Source; txs: ServiceTx[] }[], hashOf: FieldsHash): Promise<ServiceTx[]> {
+  const merged = merge(lists)
+  const listings = new Map<string, ServiceTx[]>()
+  for (const { txs } of lists) for (const t of txs) if (!t.dataDropped) listings.set(lower(t.safeTxHash), [...(listings.get(lower(t.safeTxHash)) ?? []), t])
+  await Promise.all(
+    merged.map(async (m) => {
+      const seen = new Set<string>()
+      const candidates = [m, ...(listings.get(lower(m.safeTxHash)) ?? [])].filter((c) => !seen.has(fieldsKey(c)) && seen.add(fieldsKey(c)))
+      // one set of fields: nothing to choose
+      if (candidates.length < 2) return
+      for (const c of candidates) {
+        if (c.dataDropped) continue
+        if (lower(await hashOf(c)) !== lower(m.safeTxHash)) continue
+        if (c !== m) {
+          for (const f of FIELDS) (m as unknown as Record<string, unknown>)[f] = c[f]
+          delete m.dataDropped
+        }
+        return
+      }
+    }),
+  )
+  return merged.sort(inOrder)
+}
+
+const mergeWith = (lists: { source: Source; txs: ServiceTx[] }[], hashOf?: FieldsHash) => (hashOf ? mergeChecked(lists, hashOf) : Promise.resolve(merge(lists)))
+
+/** The Safe's pending transactions from `fromNonce` on, from both queues; with `hashOf`, the
+ * fields that hash to each one's hash where the queues differ (mergeChecked). */
+export async function pending(q: Queues, safe: Address, fromNonce: number, hashOf?: FieldsHash): Promise<Answer<ServiceTx[]>> {
   const { got, away } = await ask(q, (s) => s.pending(safe, fromNonce))
-  return { value: merge(got.map((g) => ({ source: g.source, txs: g.value }))).filter((t) => !t.isExecuted), away }
+  return { value: (await mergeWith(got.map((g) => ({ source: g.source, txs: g.value })), hashOf)).filter((t) => !t.isExecuted), away }
 }
 
 /** Refuses a transaction whose data no queue still holds: the relayer's queue lets it go 30 days
@@ -147,15 +195,15 @@ export function withData(t: ServiceTx): ServiceTx {
   return t
 }
 
-/** The transactions at one nonce, from both queues. */
-export async function atNonce(q: Queues, safe: Address, nonce: number): Promise<Answer<ServiceTx[]>> {
+/** The transactions at one nonce, from both queues; `hashOf` as for pending. */
+export async function atNonce(q: Queues, safe: Address, nonce: number, hashOf?: FieldsHash): Promise<Answer<ServiceTx[]>> {
   const { got, away } = await ask(q, (s) => s.atNonce(safe, nonce))
-  return { value: merge(got.map((g) => ({ source: g.source, txs: g.value }))), away }
+  return { value: await mergeWith(got.map((g) => ({ source: g.source, txs: g.value })), hashOf), away }
 }
 
-/** One transaction by its SafeTx hash, from the queues that hold it. Throws a ServiceError with
- * status 404 if none of those that answer does. */
-export async function transaction(q: Queues, hash: Hex): Promise<Answer<ServiceTx>> {
+/** One transaction by its SafeTx hash, from the queues that hold it; `hashOf` as for pending.
+ * Throws a ServiceError with status 404 if none of those that answer does. */
+export async function transaction(q: Queues, hash: Hex, hashOf?: FieldsHash): Promise<Answer<ServiceTx>> {
   const { got, away } = await ask(q, (s) =>
     s.transaction(hash).catch((e) => {
       if (e instanceof ServiceError && e.status === 404) return null
@@ -167,7 +215,7 @@ export async function transaction(q: Queues, hash: Hex): Promise<Answer<ServiceT
     if (away.length) throw new ServiceError(`No queue that answers holds ${hash}. ${away.map((a) => a.error).join(' ')}`)
     throw new ServiceError(`Neither the relayer’s queue nor ${SAFE_SERVICE} holds ${hash}.`, 404)
   }
-  return { value: merge(held.map((g) => ({ source: g.source, txs: [g.value] })))[0], away }
+  return { value: (await mergeWith(held.map((g) => ({ source: g.source, txs: [g.value] })), hashOf))[0], away }
 }
 
 /** Whether either queue holds a transaction with this SafeTx hash. */

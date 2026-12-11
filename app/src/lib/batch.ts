@@ -269,7 +269,7 @@ export async function quoteBatch(env: Env, chain: number, safe: Address, calls: 
   if (calls.length === 1) return quoteCall(env, chain, safe, calls[0])
   const ctx = await ctxFor(env.db, chain)
   const safeNonce = Number(await ctx.client.readContract({ address: safe, abi: SAFE_ABI, functionName: 'nonce' }))
-  return adminQuote(env, chain, safe, batchCall(calls), await nextNonce(env.db, chain, safe, safeNonce))
+  return adminQuote(env, chain, safe, batchCall(calls), await nextNonce(env, chain, safe, safeNonce))
 }
 
 // --- EIP-5792 ---
