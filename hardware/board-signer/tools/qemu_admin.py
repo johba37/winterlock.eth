@@ -196,10 +196,14 @@ def main():
         key_line("after a restart: unlocked as before; its setup owner's request:", err)
     _, nxt = sign(q.board, op(owner, 2, 0x44))
     q.board.press("R")
-    # with the owner's next number in its log, the same adoption isn't a re-send after a cut: refused
-    err = refused_new_key(q.board, admin_new_key_cbor(owner, 1, False))
+    # the same adoption again, after the owner's next number: its number holds that digest, so the same half
+    # again (one digest per number); as the new key under another number: refused
+    _, again = new_key(q.board, admin_new_key_cbor(owner, 1, False))
+    assert again == half, "the same adoption gave other bytes"
+    err = refused_new_key(q.board, admin_new_key_cbor(owner, 3, False))
     assert "already became another owner's admin key" in str(err), err
-    key_line("the adopted owner's number 2 (slot 1 gets a key): signed; then the same adoption again:", err)
+    key_line("the adopted owner's number 2 (slot 1 gets a key): signed; the same adoption again: the same half;"
+             " as the new key under number 3:", err)
     q.kill()
     with open(os.path.join(out, "new-key.json"), "w") as f:
         json.dump({"note": "qemu_admin.py: the board's answers as another owner's admin key, for app/test/board-new-key.test.ts",
