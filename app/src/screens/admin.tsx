@@ -91,6 +91,14 @@ export function AdminHome(props: { back?: string }) {
       {dev.adminDevice === 'browser' && (
         <Panel tone="warn" testid="admin-in-browser">
           <p>Your admin key and this browser’s key are in one place: anything that takes over this browser controls your owner. Keep small amounts here. Your 12 words are the way back; removing the extension deletes both keys.</p>
+          <p data-testid="admin-one-place">
+            Keep these words in this browser only, and don’t copy or restore this browser’s profile elsewhere. To add another browser, move the admin key to a phone or board first.
+          </p>
+          {dev.wordsMovedIn && (
+            <p data-testid="admin-moved-in">
+              Your words were moved here, so this browser doesn’t know what they signed before. As the next step, move your admin key to a phone or board: it makes new words there, and the words you moved here control nothing after that.
+            </p>
+          )}
           <p>
             <a href="#/admin-key/move" data-testid="go-move-admin">
               Move your admin key to an offline device

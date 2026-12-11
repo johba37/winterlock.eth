@@ -552,7 +552,7 @@ describe('an operation goes only on the owner it was planned on; a carried one n
     expect(again).toMatchObject({ number: 2, op: c.op, request: c.request, basis: c.basis })
   })
 
-  it('wl-lean’s run: B’s pairing planned on its own lost 1 doesn’t go on top of A’s 1, and B pairs under the next number', async () => {
+  it('a model run: B’s pairing planned on its own lost 1 doesn’t go on top of A’s 1, and B pairs under the next number', async () => {
     const db = await openDb(new IDBFactory())
     const a1 = { number: 1, call: setCall(1, 0xa) }
     const b1 = rec(1, setOp(2, 0x99), setCall(2, 0x99), owner([null, null, null]))

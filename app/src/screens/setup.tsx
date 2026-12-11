@@ -41,6 +41,8 @@ interface PendingSetup {
   owner?: Hex
   /** with the admin key in this browser: its 12 words' seed */
   adminSeed?: Hex
+  /** the 12 words were moved here, not made here: this browser's list starts empty for them */
+  wordsMovedIn?: boolean
   device?: { seed: Hex; publicKey: Hex; keptLeaves: Hex }
   /** the pairing operation, once planned: its number and slot, and the admin key that must sign it */
   number?: number
@@ -116,7 +118,7 @@ export function ChooseAdminDevice() {
 
 export function ReadAdminKey() {
   const { env } = useApp()
-  const [read, setRead] = useState<{ firstAdmin: KeyRef; owner: Hex; adminSeed?: Hex; moved?: number } | null>(null)
+  const [read, setRead] = useState<{ firstAdmin: KeyRef; owner: Hex; adminSeed?: Hex; wordsMovedIn?: boolean; moved?: number } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
 
@@ -152,7 +154,13 @@ export function ReadAdminKey() {
   }, [])
 
   async function next() {
-    await restartPending(env.db, { adminDevice: device ?? 'phone', firstAdmin: read!.firstAdmin, owner: read!.owner, adminSeed: read!.adminSeed })
+    await restartPending(env.db, {
+      adminDevice: device ?? 'phone',
+      firstAdmin: read!.firstAdmin,
+      owner: read!.owner,
+      adminSeed: read!.adminSeed,
+      ...(read!.wordsMovedIn ? { wordsMovedIn: true } : {}),
+    })
     go('/setup/pair')
   }
 
@@ -219,14 +227,18 @@ function randomPositions12(): number[] {
 }
 
 /** The admin key in this browser: 12 new words, shown once and three of them checked, or the 12
- * words of an owner this member has; then the admin key, read as the board's setup payload is. The
- * words live in a member session (a worker of their own), which ends when this screen does. */
-function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSeed: Hex }): void }) {
+ * words of an owner this member has, moved here; then the admin key, read as the board's setup
+ * payload is. The words live in a member session (a worker of their own), which ends when this
+ * screen does. The words belong in one place (one browser profile, one phone or one board): the
+ * same words in two places can sign two operations under one number, so moving them here asks the
+ * member to say they are nowhere else; the extension can't check that. */
+function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSeed: Hex; wordsMovedIn?: boolean }): void }) {
   const [stage, setStage] = useState<'choose' | 'show' | 'check' | 'enter'>('choose')
   const [words, setWords] = useState<string[]>([])
   const [positions, setPositions] = useState<number[]>([])
   const [answers, setAnswers] = useState<string[]>(['', '', ''])
   const [text, setText] = useState('')
+  const [nowhereElse, setNowhereElse] = useState(false)
   const [wrong, setWrong] = useState<string | null>(null)
   const session = useRef<MemberSession | null>(null)
   const act = useAction()
@@ -251,14 +263,14 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
     setWrong(null)
     setStage('check')
   }
-  async function done() {
+  async function done(wordsMovedIn = false) {
     const r = await act.run(async (step) => {
       const s = session.current!
       step('Making your admin key from your words')
       const k = await readAdminKey(await s.call<Uint8Array>('adminInfo'))
       if (!k.ownerMatches) throw new Error('The owner doesn’t follow from this admin key: don’t use it.')
       const seed = bytesToHex(await s.call<Uint8Array>('adminSeed')) as Hex
-      return { firstAdmin: { verifier: k.verifier, key: k.key }, owner: getAddress(k.owner) as Hex, adminSeed: seed }
+      return { firstAdmin: { verifier: k.verifier, key: k.key }, owner: getAddress(k.owner) as Hex, adminSeed: seed, ...(wordsMovedIn ? { wordsMovedIn } : {}) }
     })
     session.current?.end()
     session.current = null
@@ -279,6 +291,8 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
   async function enter(e: Event) {
     e.preventDefault()
     setWrong(null)
+    // the words belong in one place: not without the member saying they are nowhere else
+    if (!nowhereElse) return setWrong('Tick the box first: these words must be in no other browser, and on no phone or board.')
     await persist()
     try {
       await fresh().call('fromAdminPhrase', { text })
@@ -287,7 +301,7 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
       return
     }
     setText('')
-    await done()
+    await done(true)
   }
 
   if (act.busy) return <Progress step={act.step} started={act.started} />
@@ -347,14 +361,20 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
   if (stage === 'enter')
     return (
       <form class="panel" onSubmit={enter}>
+        <p>Only if no other place holds these words: the browser that held them lost its data, or Winterlock was removed from it.</p>
         <label>
           Your 12 words
           <textarea data-testid="admin-phrase-input" rows={3} autocomplete="off" autocapitalize="none" spellcheck={false} value={text} onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} />
         </label>
+        <label class="check">
+          <input type="checkbox" data-testid="admin-words-nowhere-else" checked={nowhereElse} onChange={(e) => setNowhereElse((e.target as HTMLInputElement).checked)} />
+          These words are in no other browser, and on no phone or board.
+        </label>
+        <p class="muted small">The same words in two places can sign two different operations under one number, and then your chains can differ.</p>
         <ErrorLine error={wrong ?? act.error} />
         <div class="actions row">
-          <button type="submit" data-testid="admin-phrase-submit" disabled={!text.trim()}>
-            Use these words
+          <button type="submit" data-testid="admin-phrase-submit" disabled={!text.trim() || !nowhereElse}>
+            Move them here
           </button>
           <button type="button" class="secondary" onClick={() => setStage('choose')}>
             Back
@@ -365,7 +385,7 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
   return (
     <>
       <Panel>
-        <p>Your admin key comes from 12 words. Make new ones, or enter the 12 words of an owner you have: then this browser pairs as one more of its devices.</p>
+        <p>Your admin key comes from 12 words. Make new ones, or move the 12 words of an owner you have to this browser: then this browser pairs as one more of its devices.</p>
       </Panel>
       <ErrorLine error={act.error} />
       <div class="actions">
@@ -373,7 +393,7 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
           Make my 12 words
         </button>
         <button type="button" class="secondary" data-testid="browser-have" onClick={() => setStage('enter')}>
-          I have my 12 words
+          Move my 12 words to this browser
         </button>
       </div>
     </>
@@ -680,7 +700,7 @@ export function PairDevice() {
       firstAdmin: p.firstAdmin!,
       adminDevice: p.adminDevice,
       txDevice: 'browser',
-      ...(p.adminDevice === 'browser' ? { adminSeed: p.adminSeed } : {}),
+      ...(p.adminDevice === 'browser' ? { adminSeed: p.adminSeed, ...(p.wordsMovedIn ? { wordsMovedIn: true } : {}) } : {}),
       seed: p.device!.seed,
       publicKey: p.device!.publicKey,
       keptLeaves: p.device!.keptLeaves,

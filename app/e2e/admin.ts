@@ -127,6 +127,7 @@ export async function haveWords(p: Page, baseURL: string, words: string[]): Prom
   await tid(p, 'admin-browser').click()
   await tid(p, 'browser-have').click()
   await tid(p, 'admin-phrase-input').fill(words.join(' '))
+  await tid(p, 'admin-words-nowhere-else').check()
   await tid(p, 'admin-phrase-submit').click()
   await expect(tid(p, 'owner-read')).toBeVisible({ timeout: 60_000 })
   return getAddress((await tid(p, 'owner-address').getAttribute('data-value'))!)

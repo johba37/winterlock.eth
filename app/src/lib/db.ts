@@ -73,6 +73,8 @@ export interface AdminDeviceRecord {
   txDevice?: TxDevice
   /** with the admin key in this browser: its 12 words' 16-byte seed (screens/setup.tsx) */
   adminSeed?: Hex
+  /** the 12 words were moved here from elsewhere: this browser knows nothing they signed before */
+  wordsMovedIn?: boolean
   seed: Hex
   publicKey: Hex
   keptLeaves: Hex
