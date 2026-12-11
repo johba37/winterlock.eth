@@ -31,12 +31,14 @@ pub enum AdminError {
     Payload(String),
     /// The key or the signing.
     Key(String),
+    /// The phone's list of what it signed doesn't read as it was written: it signs nothing.
+    Log(String),
 }
 
 impl fmt::Display for AdminError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            AdminError::Words(m) | AdminError::Payload(m) | AdminError::Key(m) => f.write_str(m),
+            AdminError::Words(m) | AdminError::Payload(m) | AdminError::Key(m) | AdminError::Log(m) => f.write_str(m),
         }
     }
 }
@@ -310,6 +312,12 @@ impl Signed {
 // (the same operation). The log holds requests and answers: public keys, owners, operations and
 // signatures, nothing secret. A reinstall, cleared app data or a second phone with the same words
 // starts with an empty log, as a second board does.
+//
+// The file is never appended to: each write makes the whole new log (`log_text`) in a file of its
+// own and puts it in the log's place at once (the app: synced, renamed over, the folder synced). A
+// cut can only leave that other file, never read as the log. So the log reads as written or not at
+// all: a line that doesn't read is damage, not a cut, and a damaged log (`read_log`'s error) signs
+// nothing for any key, as the board signs nothing from a log it can't read, until it is emptied.
 
 /// One operation this phone signed, with the answer it showed.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
@@ -379,28 +387,52 @@ fn same_place(a: &Logged, b: &Logged) -> bool {
 }
 
 /// A record as one line of the log's file: signer, owner, number, digest, request and answer, by
-/// spaces.
+/// spaces, then the check: keccak-256 of the line's text before it, so that a byte changed
+/// anywhere in the line, in a signature too, is found.
 #[uniffi::export]
 pub fn log_line(rec: Logged) -> String {
-    format!("{} {} {} {} {} {}\n", rec.signer, rec.owner, rec.number, rec.digest, hex::encode0x(&rec.request), hex::encode0x(&rec.answer))
+    let text = format!("{} {} {} {} {} {}", rec.signer, rec.owner, rec.number, rec.digest, hex::encode0x(&rec.request), hex::encode0x(&rec.answer));
+    let check = hex::encode0x(&winterlock_core::keccak::keccak256(text.as_bytes()));
+    format!("{text} {check}\n")
 }
 
-/// The log's file, one record a line. A line that isn't exactly a record's line is left out: only
-/// the last append can be cut (a crash while it was written), its answer was never shown, since the
-/// phone shows an answer only once its record is written, and the next append starts on a line of
-/// its own (`log_needs_newline`).
+/// The whole log's text, as a write puts it in the log's place: one line a record, in order, then
+/// the end line, "end <records> <keccak-256 of every byte before it>", so that a line taken out or
+/// the file cut at a line's end is found too.
 #[uniffi::export]
-pub fn read_log(text: String) -> Vec<Logged> {
-    text.lines().filter_map(read_line).collect()
+pub fn log_text(records: Vec<Logged>) -> String {
+    let n = records.len();
+    let body: String = records.into_iter().map(log_line).collect();
+    let end = hex::encode0x(&winterlock_core::keccak::keccak256(body.as_bytes()));
+    format!("{body}end {n} {end}\n")
+}
+
+/// The log's file (it exists: a write made it). It reads only as `log_text` wrote it: every record
+/// line exactly a record's line (`log_line`), then the end line, whose count and hash hold. Anything
+/// else is damage (the log is never appended to, so no cut can be in it), and the phone signs
+/// nothing: the error says what doesn't read.
+#[uniffi::export]
+pub fn read_log(text: String) -> Result<Vec<Logged>, AdminError> {
+    let damaged = |what: String| AdminError::Log(format!("This phone's list of what it signed is damaged: {what}. It signs nothing until the list is emptied."));
+    let Some(body_end) = text.strip_suffix('\n').map(|t| t.rfind('\n').map_or(0, |i| i + 1)) else {
+        return Err(damaged("it doesn't end as it was written".into()));
+    };
+    let (body, end) = text.split_at(body_end);
+    let records = body.split_terminator('\n').enumerate().map(|(i, l)| read_line(l).ok_or_else(|| damaged(format!("line {} doesn't read", i + 1)))).collect::<Result<Vec<_>, _>>()?;
+    let check = hex::encode0x(&winterlock_core::keccak::keccak256(body.as_bytes()));
+    if end != format!("end {} {check}\n", records.len()) {
+        return Err(damaged("its end line doesn't match its records: one may be missing".into()));
+    }
+    Ok(records)
 }
 
 /// A line read back: only if it is exactly `log_line` of the record it gives (without the line's
-/// end), and that record holds together: its request and answer decode whole (the decoders refuse
-/// bytes after the payload), are for one owner and number, and its signer and digest are the
-/// answer's. So no cut prefix of a line reads, and no line reads as another record.
+/// end), its check holds, and that record holds together: its request and answer decode whole (the
+/// decoders refuse bytes after the payload), are for one owner, number and operation, and its
+/// signer and digest are the answer's.
 fn read_line(l: &str) -> Option<Logged> {
     let f: Vec<&str> = l.split(' ').collect();
-    let [signer, _, _, _, request, answer] = f[..] else { return None };
+    let [signer, _, _, _, request, answer, _] = f[..] else { return None };
     let signer: [u8; 32] = hex::decode(signer)?.try_into().ok()?;
     let (request, answer) = (hex::decode(request)?, hex::decode(answer)?);
     let req = admin::Request::from_cbor(&request).ok()?;
@@ -409,19 +441,18 @@ fn read_line(l: &str) -> Option<Logged> {
         (Op::Update { key, .. }, Some(_)) => Some(key.key),
         _ => None,
     };
-    if req.owner != resp.owner || req.number != resp.number || (signer != resp.signer.key && Some(signer) != new_key) {
+    let same_op = match (req.ask, resp.op) {
+        (Ask::Op(op), _) => op == resp.op,
+        (Ask::AsNewKey { reset }, Op::Update { key, reset: r }) => key == resp.signer && reset == r,
+        (Ask::UpdateToNewWords { reset }, Op::Update { reset: r, .. }) => reset == r && new_key.is_some(),
+        _ => false,
+    };
+    if req.owner != resp.owner || req.number != resp.number || !same_op || (signer != resp.signer.key && Some(signer) != new_key) {
         return None;
     }
     let digest = hex::encode0x(&admin::digest(&resp.owner, resp.number, &resp.op));
     let rec = Logged { signer: hex::encode0x(&signer), owner: checksummed(&resp.owner), number: resp.number, digest, request, answer };
     (log_line(rec.clone()).strip_suffix('\n') == Some(l)).then_some(rec)
-}
-
-/// Whether an append to a log file that ends in `last` (its last byte; None: empty) starts with a
-/// line end: after a cut, the file ends inside a line, and the next record must not join it.
-#[uniffi::export]
-pub fn log_needs_newline(last: Option<u8>) -> bool {
-    last.is_some_and(|b| b != b'\n')
 }
 
 /// A logged record's request: what it asked, to show what was signed.
@@ -534,32 +565,39 @@ mod tests {
         sign_logged(&mut log, &n, request(o2, 3, Ask::AsNewKey { reset: false }), None).unwrap();
         assert!(n.signed(log[2].clone()));
         assert!(sign_logged(&mut log, &n, request(o2, 3, Ask::Op(Op::Set { slot: 1, key: KeyRef::NONE })), None).is_err());
-        // the file: one line each; a cut last line is left out
+        // the file: one line each, read as written
         let lines: Vec<String> = log.iter().map(|r| log_line(r.clone())).collect();
-        let whole: String = lines.concat();
-        assert_eq!(read_log(whole.clone()), log);
-        for cut in 0..lines[2].len() - 1 {
-            let mut text = lines[..2].concat();
-            text.push_str(&lines[2][..cut]);
-            assert_eq!(read_log(text.clone()), log[..2], "cut at {cut}");
-            // the next append starts a line of its own, so it reads
-            assert_eq!(log_needs_newline(text.as_bytes().last().copied()), cut > 0);
-            if cut > 0 {
-                text.push('\n');
-            }
-            text.push_str(&lines[1]);
-            assert_eq!(read_log(text), [&log[..2], &log[1..2]].concat(), "cut at {cut}, then an append");
+        let whole = log_text(log.clone());
+        assert!(whole.starts_with(&lines.concat()) && whole.lines().count() == 4);
+        assert_eq!(read_log(whole.clone()).unwrap(), log);
+        assert!(read_log(log_text(vec![])).unwrap().is_empty());
+        let damaged = |t: String| matches!(read_log(t), Err(AdminError::Log(_)));
+        let with_end = |ls: &[String]| {
+            let body = ls.concat();
+            format!("{body}end {} {}\n", ls.len(), hex::encode0x(&winterlock_core::keccak::keccak256(body.as_bytes())))
+        };
+        assert_eq!(with_end(&lines), whole);
+        // another signer in a line, even with an end line made for it: its check no longer holds,
+        // even for the new key, whose signature the answer carries
+        assert!(damaged(with_end(&[lines[0].replacen(&log[0].signer, &log[1].signer, 1)])));
+        assert!(damaged(with_end(&[lines[0].replacen(&log[0].signer, &format!("0x{}", "77".repeat(32)), 1)])));
+        assert!(damaged(with_end(&[lines[0].to_uppercase().replace("0X", "0x")])));
+        assert!(damaged(with_end(&[lines[0].replacen(" 2 ", " 3 ", 1)])));
+        // a write replaces the log whole; text that was never a whole log doesn't read: every cut,
+        // at a line's end too, a line taken out, a zero-filled tail, an empty file
+        for cut in 0..whole.len() {
+            assert!(damaged(whole[..cut].to_string()), "cut at {cut}");
         }
-        // a line cut just before its end reads: written whole
-        assert_eq!(read_log(whole.trim_end().to_string()), log);
-        // a zero-filled tail, a line in capitals, a field changed: none reads
-        assert_eq!(read_log(format!("{}{}", lines[..2].concat(), "\0".repeat(40))), log[..2]);
-        assert!(read_log(lines[0].to_uppercase().replace("0X", "0x")).is_empty());
-        assert!(read_log(lines[0].replacen(" 2 ", " 3 ", 1)).is_empty());
-        // the new key's signature is in this answer: under it, the line is record 1's
-        assert_eq!(read_log(lines[0].replacen(&log[0].signer, &log[1].signer, 1)), log[1..2]);
-        assert!(read_log(lines[0].replacen(&log[0].signer, &format!("0x{}", "77".repeat(32)), 1)).is_empty());
-        assert_eq!(log_needs_newline(None), false);
+        assert!(damaged(format!("{}end 2 {}\n", lines[0].clone() + &lines[2], &whole[whole.len() - 67..whole.len() - 1])));
+        assert!(damaged(format!("{}{}", lines[..2].concat(), "\0".repeat(40))));
+        // one byte changed anywhere in an earlier record or the end line, in a signature too
+        let two = with_end(&lines[..2]);
+        let ends = two.len() - 1 - two[..two.len() - 1].rfind('\n').unwrap();
+        for at in (0..lines[0].len()).chain(two.len() - ends..two.len()) {
+            let mut b = two.clone().into_bytes();
+            b[at] ^= if b[at] == b'0' { 0x01 } else { 0x02 };
+            assert!(damaged(String::from_utf8_lossy(&b).into_owned()), "byte {at} changed");
+        }
     }
 
     #[test]

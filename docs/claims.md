@@ -269,9 +269,11 @@ that owner state as what it was planned on, only once the member confirms it.
   - QEMU (`hardware/board-signer/README.md`, "What was verified, and how").
 - **Not covered:**
   - a phone whose app data was cleared, or that was installed again, or a second phone with the same words: it
-    starts with an empty log, as a recovered board does;
-  - a power cut on a real phone between the log's write and the answer: the file and, for a new file, its folder
-    are synced before the answer is shown; not tested on a phone;
+    starts with an empty log, as a recovered board does. Clearing the data is also the way out the phone names for a
+    damaged log, so it carries that gap (two operations under one number if one of the phone's answers had not
+    reached the relayer);
+  - the phone's storage: the log's write (the whole new log synced, renamed over it, the folder synced) is taken as
+    atomic and durable; an older whole log put back reads as written; not tested on a phone;
   - `two_unsafe`: two browsers that pair with one admin key (the phone, or the same 12 words in each browser)
     before any chain has applied the first pairing both ask for operation 1, and the admin key signs both. Seen in
     a local run. Since [#28](https://github.com/winterlock-eth/winterlock/issues/28) a browser reads the relayer's

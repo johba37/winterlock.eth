@@ -22,7 +22,7 @@
 // build.
 
 import { type Browser, type Page, expect, test } from '@playwright/test'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join as joinPath } from 'node:path'
 import { type Address, getAddress } from 'viem'
@@ -464,6 +464,11 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     // the phone's log: what it signed
     const lines = signed(phoneWithLog(seed, log, ['signed'])).split('\n')
     expect(lines.map((l) => l.split(' ').slice(1, 2)[0])).toEqual(['1', '2'])
+    // one byte of its log changed: the phone signs nothing, not even what it signed before
+    const bytes = readFileSync(log)
+    bytes[100] ^= 2
+    writeFileSync(log, bytes)
+    expect(() => phoneWithLog(seed, log, ['sign'], r1)).toThrow(/damaged/)
   })
 
   test('all three slots full: a fourth browser replaces the key in slot 2 (#39)', async ({ browser, baseURL }) => {

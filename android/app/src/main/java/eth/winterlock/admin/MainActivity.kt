@@ -309,7 +309,8 @@ class MainActivity : ComponentActivity() {
      * another operation for, for that owner. */
     private fun review(req: Request) {
         val k = admin ?: return home()
-        k.logClash(log.read(), req)?.let { return refused(it) }
+        val logged = runCatching { log.read() }.getOrElse { return damaged(it) }
+        k.logClash(logged, req)?.let { return refused(it) }
         val v = req.view()
         val plan = k.plan(req)
         val fVerifier = k.view().verifier
@@ -424,7 +425,7 @@ class MainActivity : ComponentActivity() {
             val ms = SystemClock.elapsedRealtime() - t0
             newKey?.close()
             val asNewKey = plan.kind == PlanKind.AS_NEW_KEY
-            runOnUiThread { signed.fold({ answer(it, ms, newWords = newKey != null, asNewKey = asNewKey) }, { failed(it) }) }
+            runOnUiThread { signed.fold({ answer(it, ms, newWords = newKey != null, asNewKey = asNewKey) }, { if (it is AdminException.Log) damaged(it) else failed(it) }) }
         }
     }
 
@@ -446,7 +447,7 @@ class MainActivity : ComponentActivity() {
     /** What this phone signed with the session's words, newest first; each answer can be shown again. */
     private fun signedList() {
         val k = admin ?: return home()
-        val mine = log.read().filter { k.signed(it) }.asReversed()
+        val mine = runCatching { log.read() }.getOrElse { return damaged(it) }.filter { k.signed(it) }.asReversed()
         val p = Page(this)
         p.title("What this phone signed")
         p.text(if (mine.isEmpty()) "Nothing yet, with these words." else "With these words, newest first. Pick one to show its answer to the computer again.")
@@ -454,6 +455,18 @@ class MainActivity : ComponentActivity() {
             p.button("${r.owner.take(10)}…${r.owner.takeLast(8)}, number ${r.number}: ${loggedWhat(r)}", primary = false) { again(r) }
         }
         p.note("The list stays on this phone: requests and answers, nothing secret. Clearing the app's data or installing it again empties it, and then this phone signs as a new one would.")
+        p.button("Back") { session() }
+        show(p) { session() }
+    }
+
+    /** The list of what this phone signed doesn't read as it was written: the phone can't know
+     * which numbers it signed for, for any key, so it signs nothing until the list is emptied. */
+    private fun damaged(e: Throwable) {
+        val p = Page(this)
+        p.title("This phone's list is damaged")
+        p.error(e.message ?: e.toString())
+        p.text("The list of what this phone signed doesn't read as it was written, so the phone can't tell which numbers it signed for. It signs nothing, for any words, until the list is emptied.")
+        p.text("To empty it, clear this app's data in the phone's settings (Apps, Winterlock admin, Storage). That sets this phone up again: like a new phone, it no longer knows what it signed, so under a number it signed for before it could sign another operation. Do it only once every answer this phone gave has reached the relayer; or use another phone.")
         p.button("Back") { session() }
         show(p) { session() }
     }

@@ -1,15 +1,15 @@
 package eth.winterlock.admin
 
+import eth.winterlock.admin.core.AdminException
 import eth.winterlock.admin.core.Logged
 import eth.winterlock.admin.core.RequestKind
-import eth.winterlock.admin.core.logLine
-import eth.winterlock.admin.core.logNeedsNewline
 import eth.winterlock.admin.core.logNew
+import eth.winterlock.admin.core.logText
 import eth.winterlock.admin.core.loggedRequest
 import eth.winterlock.admin.core.readLog
 import java.io.File
 import java.io.FileOutputStream
-import java.io.RandomAccessFile
+import java.io.IOException
 
 /**
  * What this phone signed, as the board keeps it: under each signing key, owner and number, one
@@ -17,28 +17,34 @@ import java.io.RandomAccessFile
  * request and the answer shown, public keys, owners, operations and signatures, nothing secret.
  * An answer is shown only once its record is in the file and the storage has it ([write]).
  *
+ * The file is never appended to: a write makes the whole new log in a file of its own, and puts it
+ * in the log's place at once. A cut leaves only that other file, which is never read as the log.
+ * So the log reads as written or not at all ([read]), and a log that doesn't read makes the phone
+ * sign nothing, as the board does, until the app's data is cleared.
+ *
  * Clearing the app's data, installing it again, or a second phone with the same words starts with
  * an empty log, as a second board does.
  */
 internal class SignedLog(private val file: File, private val syncDir: (File) -> Unit = {}) {
+    private val next = File(file.path + ".new")
+
+    /** The log. Throws [AdminException.Log] when it doesn't read as it was written. */
     fun read(): List<Logged> = if (file.exists()) readLog(file.readText()) else emptyList()
 
-    /** Appends the records the log doesn't hold yet, and returns once the storage has them: the
-     * file's bytes, and the folder's entry for it when this write made the file. After a cut, the
-     * file ends inside a line: the append starts a line of its own, so the cut line alone is left
-     * out when the log is read. */
+    /** Puts the log with the records it doesn't hold yet in the log's place, and returns once the
+     * storage has it: the new file synced, renamed over the log, the folder synced. */
     fun write(records: List<Logged>) {
-        val new = logNew(read(), records)
+        val old = read()
+        val new = logNew(old, records)
         if (new.isEmpty()) return
-        val made = !file.exists()
-        val last = if (made || file.length() == 0L) null else RandomAccessFile(file, "r").use { it.seek(it.length() - 1); it.read().toUByte() }
-        FileOutputStream(file, true).use { out ->
-            if (logNeedsNewline(last)) out.write('\n'.code)
-            for (r in new) out.write(logLine(r).toByteArray())
+        // a cut one from before is written over
+        FileOutputStream(next).use { out ->
+            out.write(logText(old + new).toByteArray())
             out.flush()
             out.fd.sync()
         }
-        if (made) syncDir(file.absoluteFile.parentFile!!)
+        if (!next.renameTo(file)) throw IOException("the new list didn't take the old one's place")
+        syncDir(file.absoluteFile.parentFile!!)
     }
 }
 

@@ -10,7 +10,6 @@ import eth.winterlock.admin.core.seedOfWords
 import eth.winterlock.admin.core.wordMatches
 import eth.winterlock.admin.core.wordsOfSeed
 import eth.winterlock.admin.core.wordsStarting
-import eth.winterlock.admin.core.logLine
 import eth.winterlock.admin.core.loggedAnswer
 import java.io.File
 import java.nio.file.Files
@@ -47,7 +46,7 @@ class BindingsTest {
         assertNull(admin.logClash(log.read(), req))
         val signed = admin.sign(req, null)
         log.write(admin.logRecords(req, signed))
-        // the new file's folder synced once
+        // the folder synced after the new log took the old one's place
         assertEquals(1, synced)
         val logged = log.read()
         assertEquals(1, logged.size)
@@ -67,11 +66,20 @@ class BindingsTest {
         // another key's log doesn't refuse it
         val k2 = AdminKey.fromSeed(ByteArray(16) { 2 })
         assertNull(k2.logClash(listOf(other), req))
-        // a cut append leaves part of a line: the next record starts a line of its own, and reads
-        file.appendText(logLine(logged[0]).take(90))
+        // a write cut short leaves only the new log's own file: the log reads as before, and the
+        // next write keeps it
+        val text = file.readText()
+        File(file.path + ".new").writeText(text.take(90))
         assertEquals(1, log.read().size)
         log.write(k2.logRecords(req, k2.sign(req, null)))
         assertEquals(listOf(true, false), log.read().map { admin.signed(it) })
+        assertEquals(2, synced)
+        // one byte changed in the log: it doesn't read, and the phone signs nothing
+        val b = file.readBytes()
+        b[200] = (b[200].toInt() xor 2).toByte()
+        file.writeBytes(b)
+        val e = runCatching { log.read() }.exceptionOrNull()
+        assertTrue(e is AdminException.Log && e.message!!.contains("line 1 doesn't read"))
         signed.close()
     }
 

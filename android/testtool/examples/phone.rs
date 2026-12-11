@@ -12,21 +12,40 @@
 //!
 //! With PHONE_LOG=<file> it keeps the phone's log as the app does (the phone's crate,
 //! `winterlock_admin`): a request under a number this key signed another operation for, for that
-//! owner, is refused (exit 3, what was signed on stderr); an answer is written to the log and synced
-//! before it is printed; the same request again is signed again.
+//! owner, is refused (exit 3, what was signed on stderr); an answer is written to the log (the
+//! whole log replaced, synced) before it is printed; the same request again is signed again; a
+//! damaged log signs nothing (exit 4).
 //!
 //!   ADMIN_SEED=… PHONE_LOG=… phone signed             the log: "owner number what" a line
 //!   ADMIN_SEED=… PHONE_LOG=… phone again <n> [owner]  the answer this key gave under number n, again
 use std::io::{Read, Write};
 
-use winterlock_admin::{Logged, log_line, log_needs_newline, log_new, logged_answer, logged_request, read_log, read_request};
+use winterlock_admin::{Logged, log_new, log_text, logged_answer, logged_request, read_log, read_request};
 use winterlock_admin_tool::{KEY_TYPE, REQUEST_TYPE, SIGNATURE_TYPE};
 use winterlock_core::{admin, hex};
 
+/// The log, as the app reads it: damaged, the phone signs nothing (exit 4).
 fn log() -> Option<(std::path::PathBuf, Vec<Logged>)> {
     let path = std::path::PathBuf::from(std::env::var_os("PHONE_LOG")?);
-    let text = std::fs::read_to_string(&path).unwrap_or_default();
-    Some((path, read_log(text)))
+    // no file: nothing signed yet; a file is always a whole log, as a write made it
+    let Ok(bytes) = std::fs::read(&path) else { return Some((path, vec![])) };
+    match read_log(String::from_utf8_lossy(&bytes).into_owned()) {
+        Ok(l) => Some((path, l)),
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(4)
+        }
+    }
+}
+
+/// The whole new log in a file of its own, synced, renamed over the log, the folder synced: as the app.
+fn replace_log(path: &std::path::Path, records: Vec<Logged>) {
+    let tmp = path.with_extension("log.new");
+    let mut f = std::fs::File::create(&tmp).unwrap();
+    f.write_all(log_text(records).as_bytes()).unwrap();
+    f.sync_all().unwrap();
+    std::fs::rename(&tmp, path).unwrap();
+    std::fs::File::open(path.parent().unwrap()).unwrap().sync_all().unwrap();
 }
 
 fn print_answer(cbor: &[u8]) {
@@ -74,15 +93,10 @@ fn main() {
                 std::process::exit(3);
             }
             let signed = k.sign(r.clone(), None).expect("signed");
-            let last = std::fs::read(&path).ok().and_then(|b| b.last().copied());
-            let mut f = std::fs::OpenOptions::new().create(true).append(true).open(&path).unwrap();
-            if log_needs_newline(last) {
-                f.write_all(b"\n").unwrap();
+            let new = log_new(logged.clone(), k.log_records(r, signed.clone()).unwrap());
+            if !new.is_empty() {
+                replace_log(&path, [logged, new].concat());
             }
-            for rec in log_new(logged, k.log_records(r, signed.clone()).unwrap()) {
-                f.write_all(log_line(rec).as_bytes()).unwrap();
-            }
-            f.sync_all().unwrap();
             print_answer(&signed.bytes());
         }
         Some("signed") => {

@@ -31,12 +31,27 @@ to its bytes.
   `rust/src/lib.rs`). A request under a number its key signed another operation for, for that
   owner, is refused before it is shown to sign: the phone says what it signed there and shows that
   answer again, and the computer hands it in. The same request again is signed again. Each answer
-  goes in the list, and the storage has it (the file synced, and its folder when the file is new),
-  before the answer is shown. "What this phone signed" lists the session key's operations, newest
+  goes in the list, and the storage has it, before the answer is shown: the whole new list is
+  written to a file of its own, synced, renamed over the list, and the folder synced, so a cut
+  leaves the list as it was. "What this phone signed" lists the session key's operations, newest
   first, and shows any answer again: an update to new words too, which can't be signed again once
-  the new words are forgotten. The list holds requests and answers: public keys, owners,
-  operations and signatures, nothing secret. Clearing the app's data, installing it again, or a
-  second phone with the same words starts with an empty list, as a second board does.
+  the new words are forgotten.
+- **A damaged list signs nothing.** Every line carries a check (keccak-256 of the rest), and the
+  list ends with a line that counts the records and hashes them all, so a byte changed, a line
+  taken out or the file cut short is found. The list reads only as it was written. If it doesn't,
+  the phone can't tell which numbers it signed for, so it signs nothing for any words and says how
+  to empty the list: clearing the app's data, which sets the phone up again. Like a new phone, it
+  then no longer knows what it signed: under a number it signed for before, it could sign another
+  operation. Clear it only once every answer the phone gave has reached the relayer, or move the
+  admin key to new words from elsewhere.
+- **What the list can't see.** An older whole list put back (a backup restored, which the app
+  doesn't make: `allowBackup` is off) reads as written. The phone's storage is trusted to keep
+  what was synced, and the rename to be atomic.
+- **What the list holds.** Requests and answers: public keys, owners, operations and signatures,
+  nothing secret. But the answers are signed operations: someone with the unlocked phone can show
+  them again, including one the member signed and then didn't use, and a computer can hand that in.
+  Clearing the app's data, installing it again, or a second phone with the same words starts with
+  an empty list, as a second board does.
   - Updating to new words made here: both keys sign.
   - Updating to a key held elsewhere: this phone gives its half only, and says so.
   - Becoming the admin key (an update as the new key, issue #13): another owner's admin key
