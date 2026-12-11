@@ -45,6 +45,26 @@ declares it as required, the only type: the user agrees to it on installing.
 "data_collection_permissions": { "required": ["financialAndPaymentInfo"] }
 ```
 
+Two more uses send data of the same type, each only when the user chooses it:
+
+- **"Ask Safe's service"** under Find your Safes sends Safe's Transaction Service the user's owner
+  address, to list the Safes that have it as an owner. The owner address is the account the
+  user's Safes are held under, as an account number is a bank account's: `financialAndPaymentInfo`.
+  It is sent only on that click, and never while Safe's service is switched off in Settings.
+- **The selector-name lookup** sends 4byte.directory the first two bytes of a function selector,
+  when nothing that comes with the extension names a function that a transaction, or a site's
+  request for one, calls. Those bytes are part of the transaction the user is shown, so they too
+  are `financialAndPaymentInfo` ("transactions"), not the site's content. The lookup is off until
+  the user switches it on in Settings.
+
+Firefox's consent is by type, not by use, and the type is required already, so neither needs a
+declaration of its own; the extension's own switches (Settings, Outside services) are where the
+user turns them on or off. The add-on declares no optional type and makes no `permissions.request`
+for one. Declaring the lookup as an optional type would mean naming a type the add-on doesn't
+require, and then asking for it with `permissions.request({ data_collection: [...] })` from the
+click on the lookup's switch, checking it before each lookup, and turning the switch off when the
+user takes it back in about:addons.
+
 Nothing about the user's activity on sites (`websiteActivity`, `browsingActivity`) or their
 content leaves the browser: the list of connected sites stays in it.
 
