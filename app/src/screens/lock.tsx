@@ -166,7 +166,7 @@ export function CreatePassword(props: { migrate: boolean }) {
           </p>
         )}
         <p class="small">
-          Someone with a copy of this browser’s files then needs your password to get your keys. The copy still shows your Safes, the sites you connected and what you signed. It doesn’t stop malware on this computer, or anyone using this browser while Winterlock is unlocked.
+          Someone with a copy of this browser’s files then needs your password to get your keys. The copy still shows your Safes, the sites you connected and what you signed. The password doesn’t stop malware on this computer, or anyone using this browser while Winterlock is unlocked.
         </p>
         <p class="muted small">You type it after the browser restarts or the extension updates, and after an hour in which you didn’t use Winterlock. You can change the hour in Settings.</p>
       </Panel>
