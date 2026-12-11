@@ -649,8 +649,9 @@ function BoardFinish(props: { number: number; newKey: KeyRef; where: string[]; o
       </p>
       {others.length > 0 && (
         <p data-testid="move-finish-others">
-          On {others.join(' and ')} operation {props.number} is another operation: there the old words’ key stays your admin key, and once the move is finished the board no longer signs with it. Keep the paper with the old words: only they sign for your
-          owner’s admin key there.
+          On {others.join(' and ')} operation {props.number} is another operation, so the move doesn’t apply there: your owner is no longer the same on {others.join(' and ')} as on {props.where.join(' and ')}. Once the move is finished, an operation
+          the board signs applies only where the new words’ key is your admin key, as on {props.where.join(' and ')}. If the old words’ key is still your admin key on {others.join(' and ')}, only the paper with the old words signs for it: keep it.
+          Winterlock can’t bring the chains back in step yet.
         </p>
       )}
       <BoardReady>
