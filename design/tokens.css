@@ -188,6 +188,9 @@
   --slab-max: 26rem;
   --slab-block: 4.5rem;
   --table-min: 36rem;
+  --table-bar-min: 6rem; /* the narrowest a figure's bar in a table grows (.table-bar) */
+  --peek-row: 4.5rem; /* a row in a table's preview window (.table-wrap--peek): two lines, or a figure and its bar */
+  --peek-head: 3rem; /* the header row in that window */
   --panel-narrow: 320px; /* Chrome side panel default width */
   --panel-wide: 40rem; /* 640 px: web app column maximum */
   --screen-bar-h: 52px; /* compact sticky extension screen bar */

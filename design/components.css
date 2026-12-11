@@ -160,13 +160,19 @@
 /* Terms: a word in running text with its explanation in a tip, in place of an info icon. The
    label reads as text with a dotted underline, in the text's own colour; it is a button, so a
    keyboard or a tap reaches it. The tip shows below it on hover and on focus, above it when there
-   is no room below, and the pointer can cross onto it. visuals/kit.js keeps it inside the
-   viewport, hides it on Escape, and makes a tap show it and a tap elsewhere hide it.
+   is more room there, and the pointer can cross onto it. visuals/kit.js fixes the tip to the
+   viewport beside its label (.term--placed), moved left or right to stay whole, so a box that
+   scrolls or clips, such as a .table-wrap, never cuts it; it follows the label while anything
+   scrolls. It also hides the tip on Escape, and makes a tap show it and a tap elsewhere hide it.
+   Without the script the tip sits under its label.
    <span class="term"><button type="button" class="term__label" aria-describedby="term-ID">Label</button><span class="term__tip" role="tooltip" id="term-ID">Text</span></span>
    A tip with links: no role="tooltip" (a tooltip holds text only), and the links on one line at
    its end, in .term__links. The tip stays open while focus is inside it, so Tab goes from the
    label to its links; hidden, its links can't be reached. Keep it no longer than a text tip.
-   <span class="term__tip" id="term-ID">Text <span class="term__links"><a href="…">One</a> · <a href="…">Two</a></span></span> */
+   <span class="term__tip" id="term-ID">Text <span class="term__links"><a href="…">One</a> · <a href="…">Two</a></span></span>
+   In a table the label is a header's words or a cell's answer: a word, a figure (.table-figure)
+   or a state chip, whose classes the button takes, so the dotted underline runs under its word:
+   <button type="button" class="term__label state-mark state-mark--chip state-mark--protected" aria-describedby="ID"><svg class="state-mark__glyph" …></svg>Works</button> */
 .term {
   position: relative;
   display: inline-block;
@@ -261,6 +267,16 @@
   bottom: auto;
 }
 
+/* Placed by kit.js: fixed to the viewport; the script sets its top and left from the label's box. */
+.term--placed .term__tip {
+  position: fixed;
+  top: 0;
+  right: auto;
+  bottom: auto;
+  left: 0;
+  margin: 0;
+}
+
 .term:is(:hover, :focus-within):not(.is-dismissed) .term__label {
   text-decoration-style: solid;
 }
@@ -329,6 +345,104 @@
   background: var(--surface);
   border-inline-end: var(--rule-w) solid var(--rule);
   font-weight: var(--weight-semibold);
+}
+
+/* A header in two rows, a group over some columns (<th scope="col" colspan="2">) and the others
+   spanning both rows (rowspan="2"): the words sit on the lower row's line, and only the first row's
+   first cell stays in view. */
+.table thead th[rowspan] {
+  vertical-align: bottom;
+}
+
+.table thead th[colspan] {
+  border-bottom-color: var(--rule);
+}
+
+.table thead tr + tr > :first-child {
+  position: static;
+  background: none;
+  border-inline-end: 0;
+}
+
+/* Tips in a table: a header's tip asks the column's question and says what each answer means; a
+   cell shows one answer, and its tip carries the detail (Terms, above, for the markup). A cell whose
+   tip is open sits above the sticky cells around it. */
+.table :is(th, td):has(.term:is(:hover, :focus-within)) {
+  z-index: 3;
+}
+
+/* A reference row, there only to compare with (an ordinary account): muted, its bars too.
+   <tr class="table__ref"> */
+.table .table__ref > * {
+  color: var(--text-muted);
+}
+
+/* A figure compared down a column: its bar, then the figure. The bar is an <svg> as wide as the
+   cell, whose viewBox is as wide as the column's largest figure and whose one <rect> is as wide as
+   the row's, so the bars of a column share one scale and a shorter bar is a smaller figure. No
+   script and no style attribute; the figure after it says the same in words.
+   <svg class="table-bar" viewBox="0 0 LARGEST 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="FIGURE" height="1"/></svg><span class="table-figure">FIGURE</span> */
+.table-bar {
+  display: block;
+  width: 100%;
+  min-width: var(--table-bar-min);
+  height: var(--space-2);
+  margin-block: var(--space-1) var(--space-2);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.table-bar rect {
+  fill: var(--text-main);
+}
+
+.table__ref .table-bar rect {
+  fill: var(--text-muted);
+}
+
+.table-figure {
+  display: block;
+  font-weight: var(--weight-semibold);
+}
+
+/* A preview of a longer table: the window shows the header and three rows and cuts the fourth at
+   its foot, with no fade, so the reader sees there is more. Rows keep one height (--peek-row: up
+   to two lines, or a figure and its bar) and answers stay on one line, so the cut falls mid-row.
+   It scrolls inside only while the pointer is over it or focus is in it, and with a finger on a
+   touch screen; the header row stays. Give it role="region", a name and tabindex="0", and put a
+   .more-link to the whole table after it.
+   <div class="table-wrap table-wrap--peek" role="region" aria-labelledby="ID" tabindex="0"><table class="table">… */
+.table-wrap--peek {
+  max-height: calc(var(--peek-head) + 3.5 * var(--peek-row));
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+
+.table-wrap--peek:is(:hover, :focus-within) {
+  overflow: auto;
+}
+
+@media (hover: none) {
+  .table-wrap--peek {
+    overflow: auto;
+  }
+}
+
+.table-wrap--peek .table th,
+.table-wrap--peek .table td {
+  height: var(--peek-row);
+}
+
+.table-wrap--peek .table td {
+  white-space: nowrap;
+}
+
+.table-wrap--peek .table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: var(--peek-head);
+  background: var(--surface);
+  white-space: nowrap;
 }
 
 @media (max-width: 37.5em) {

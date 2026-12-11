@@ -333,31 +333,53 @@
     });
   };
 
-  // Terms (.term in components.css): CSS shows a term's tip on hover and focus. This places the tip
-  // below its label, or above it when there is no room, and inside the viewport; hides it on
-  // Escape until the pointer or focus comes back; and makes a tap focus the label (Safari doesn't)
-  // and a tap elsewhere hide it. Listens on the document, so terms rendered later work too.
+  // Terms (.term in components.css): CSS shows a term's tip on hover and focus. This fixes the tip
+  // to the viewport beside its label (.term--placed): below it, or above it when it doesn't fit
+  // below and there is more room above, and moved left or right to stay whole, so a box that
+  // scrolls or clips, such as a .table-wrap, never cuts it. The tip follows its label while
+  // anything scrolls, and hides when a box scrolls the label out of sight. It hides on Escape until
+  // the pointer or focus comes back; a tap focuses the label (Safari doesn't) and a tap elsewhere
+  // hides the tip. Listens on the document, so terms rendered later work too.
   const termOf = (n) => (n && n.closest ? n.closest(".term") : null);
   const resetTip = (term) => {
     const tip = term && term.querySelector(".term__tip");
-    if (tip) tip.style.left = "";
-    if (term) term.classList.remove("term--above");
+    if (tip) tip.style.left = tip.style.top = "";
+    if (term) term.classList.remove("term--above", "term--placed");
   };
   const placeTip = (term) => {
-    const tip = term.querySelector(".term__tip");
-    if (!tip) return;
-    term.classList.remove("term--above");
-    tip.style.left = "";
+    const tip = term.querySelector(".term__tip"), label = term.querySelector(".term__label");
+    if (!tip || !label) return;
+    resetTip(term);
+    term.classList.add("term--placed");
     const r = tip.getBoundingClientRect();
-    if (!r.width) return;
-    const edge = parseFloat(WLV.css("--space-4")) || 16;
+    if (!r.width) { term.classList.remove("term--placed"); return; }
+    const edge = parseFloat(WLV.css("--space-4")) || 16, gap = parseFloat(WLV.css("--space-2")) || 8;
     const vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
-    const tr = term.getBoundingClientRect(), below = r.bottom - tr.bottom;
-    if (r.bottom > vh - edge && tr.top - below >= edge) term.classList.add("term--above");
-    let shift = Math.min(0, vw - edge - r.right);
-    if (r.left + shift < edge) shift = edge - r.left;
-    if (shift) tip.style.left = shift + "px";
+    const l = label.getBoundingClientRect();
+    const roomBelow = vh - edge - l.bottom - gap, roomAbove = l.top - gap - edge;
+    const above = r.height > roomBelow && roomAbove > roomBelow;
+    if (above) term.classList.add("term--above");
+    // r is the tip at top 0, left 0: the viewport's corner, or the corner of an ancestor that holds
+    // fixed boxes (a container query's box does), so both offsets are taken from there.
+    tip.style.top = (above ? l.top - gap - r.height : l.bottom + gap) - r.top + "px";
+    tip.style.left = Math.max(edge, Math.min(l.left, vw - edge - r.width)) - r.left + "px";
   };
+  const follow = (e) => {
+    const box = e && e.target && e.target.nodeType === 1 ? e.target : null;
+    document.querySelectorAll(".term--placed").forEach((term) => {
+      if (box && box.contains(term)) {
+        const b = box.getBoundingClientRect(), l = term.querySelector(".term__label").getBoundingClientRect();
+        if (l.right <= b.left || l.left >= b.right || l.bottom <= b.top || l.top >= b.bottom) {
+          term.classList.add("is-dismissed");
+          resetTip(term);
+          return;
+        }
+      }
+      placeTip(term);
+    });
+  };
+  document.addEventListener("scroll", follow, { capture: true, passive: true });
+  window.addEventListener("resize", () => follow(), { passive: true });
   const openTerm = (term) => {
     term.classList.remove("is-dismissed");
     const tip = term.querySelector(".term__tip");

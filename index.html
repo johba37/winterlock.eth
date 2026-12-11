@@ -65,13 +65,6 @@
       width: auto;
     }
 
-    /* The short bands: a heading, then a sentence or two and a link; side by side from 900 px.
-       Not .band: that is the system's signer band, a violet slanted block. */
-    .home-band {
-      display: grid;
-      gap: var(--space-4) var(--space-8);
-    }
-
     /* Narrow: the mark sits close under the header. */
     @media (width < 56.25em) {
       .home-hero {
@@ -97,11 +90,6 @@
         justify-self: end;
         width: 100%;
         max-width: calc(var(--space-4) * 26.25);
-      }
-
-      .home-band {
-        grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-        align-items: baseline;
       }
     }
   </style>
@@ -142,7 +130,7 @@
       <div class="wrap hero">
         <div class="stack hero__text">
           <h1 id="hero-title" class="t-display">A post-quantum wallet, built on Safe.</h1>
-          <p class="hero__sub">Be ready before <span class="term"><button type="button" class="term__label" aria-describedby="term-fork">the fork</button><span class="term__tip" id="term-fork">Hegotá: a network upgrade the Ethereum Foundation is targeting for Q1 2027, letting accounts sign without elliptic curves. <span class="term__links"><a href="https://blog.ethereum.org/2026/12/08/pqai-2" rel="noopener noreferrer">The Foundation’s post</a> · <a href="freeze-or-fork/">Freeze or fork</a></span></span></span>. Run a personal <span class="term"><button type="button" class="term__label" aria-describedby="term-pqai">PQAI</button><span class="term__tip" role="tooltip" id="term-pqai">PQAI is the Ethereum Foundation's term for post-quantum and post-AI security. Winterlock's owners sign with hash-based keys, not elliptic-curve ones.</span></span> wallet, or protect a shared <span class="term"><button type="button" class="term__label" aria-describedby="term-safe">Safe</button><span class="term__tip" role="tooltip" id="term-safe">Safe is a smart-contract account whose owners approve its transactions; teams and DAOs use it for treasuries. Your Winterlock wallet is a Safe too.</span></span> — signed with hash functions.</p>
+          <p class="hero__sub">Be ready before <span class="term"><button type="button" class="term__label" aria-describedby="term-fork">the fork</button><span class="term__tip" id="term-fork">Hegotá: a network upgrade the Ethereum Foundation is targeting for Q1 2027, letting accounts sign without elliptic curves. <span class="term__links"><a href="https://blog.ethereum.org/2026/12/08/pqai-2" rel="noopener noreferrer">The Foundation’s post</a> · <a href="freeze-or-fork/">Freeze or fork</a></span></span></span>. Run a personal <span class="term"><button type="button" class="term__label" aria-describedby="term-pqai">PQAI</button><span class="term__tip" role="tooltip" id="term-pqai">PQAI is the Ethereum Foundation’s term for post-quantum and post-AI security. Winterlock’s owners sign with hash-based keys, not elliptic-curve ones.</span></span> wallet, or protect a shared <span class="term"><button type="button" class="term__label" aria-describedby="term-safe">Safe</button><span class="term__tip" role="tooltip" id="term-safe">Safe is a smart-contract account whose owners approve its transactions; teams and DAOs use it for treasuries. Your Winterlock wallet is a Safe too.</span></span> — signed with hash functions.</p>
           <div class="cluster">
             <a class="btn btn--primary" href="extension/">
               <!-- Google Chrome logo: Simple Icons, CC0. Alternative: a white logo, style="fill: var(--field)" in place of fill="currentColor". -->
@@ -266,16 +254,66 @@
 
     <div class="breaker" data-v="V-32" aria-hidden="true"></div>
 
-    <section class="stratum stratum--snow stratum--compact" aria-labelledby="verify-title">
-      <div class="wrap home-band">
-        <h2 id="verify-title">Don’t trust. Verify.</h2>
+    <section class="stratum stratum--snow stratum--compact" aria-labelledby="compare-title">
+      <div class="wrap stack">
         <div class="stack stack--sm">
-          <p>7 of 8 parts of the code behind your wallet’s owner are machine-checked in <span class="term"><button type="button" class="term__label" aria-describedby="term-lean">Lean</button><span class="term__tip" role="tooltip" id="term-lean">A proof assistant: software that checks every step of a proof, so a proof needs no trust in its writer. Its statements still need reading.</span></span>, and anyone can rerun that check. Audit under way, not audited yet.</p>
-          <div class="cluster">
-            <a class="btn btn--secondary" href="security/">Verify it yourself</a>
-            <a class="btn btn--quiet" href="compare/">Compare the options</a>
-          </div>
+          <h2 id="compare-title">How Winterlock compares</h2>
+          <p id="compare-note">Gas to send 0.01 ETH from a one-signer account, measured by us the same way for each, on 11 December 2026.</p>
         </div>
+        <div class="table-wrap table-wrap--peek" role="region" aria-labelledby="compare-title" aria-describedby="compare-note" tabindex="0">
+          <table class="table" aria-labelledby="compare-title">
+            <thead>
+              <tr>
+                <th scope="col">Project</th>
+                <th scope="col"><span class="term"><button type="button" class="term__label" aria-describedby="tip-h-cost">Transaction cost</button><span class="term__tip" role="tooltip" id="tip-h-cost">Gas to send 0.01 ETH from a one-signer account, measured by us the same way for each. Not released: no public code to measure.</span></span></th>
+                <th scope="col"><span class="term"><button type="button" class="term__label" aria-describedby="tip-h-status">Status</button><span class="term__tip" role="tooltip" id="tip-h-status">Where can you use it today? Mainnet or Testnet: it’s deployed there. Prototype code: code, no deployment. Announced: not usable yet.</span></span></th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr class="table__ref">
+                <th scope="row">A normal Safe, one ordinary key</th>
+                <td><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="66312" height="1"/></svg><span class="table-figure">66,312</span></td>
+                <td>Not a post-quantum option</td>
+              </tr>
+              <tr>
+                <th scope="row">Winterlock</th>
+                <td><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="191278" height="1"/></svg><span class="table-figure"><span class="term"><button type="button" class="term__label" aria-describedby="tip-wl-send">191,278</button><span class="term__tip" role="tooltip" id="tip-wl-send">As the extension sends it, with the Safe repaying its relayer in ETH (10,539 gas). Without that refund: 180,739.</span></span></span></td>
+                <td><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="design/icons.svg#state-part"/></svg>Testnet</span></td>
+              </tr>
+              <tr>
+                <th scope="row">PQ1</th>
+                <td><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="334816" height="1"/></svg><span class="table-figure">334,816</span></td>
+                <td><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="design/icons.svg#state-part"/></svg>Announced</span></td>
+              </tr>
+              <tr>
+                <th scope="row">safu</th>
+                <td><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="336080" height="1"/></svg><span class="table-figure">336,080</span></td>
+                <td><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="design/icons.svg#state-yes"/></svg>Mainnet</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Ethlabs</th>
+                <td><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="339850" height="1"/></svg><span class="table-figure">339,850</span></td>
+                <td><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="design/icons.svg#state-part"/></svg>Prototype code</span></td>
+              </tr>
+              <tr>
+                <th scope="row">ZKNox</th>
+                <td><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="1432607" height="1"/></svg><span class="table-figure">1,432,607</span></td>
+                <td><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="design/icons.svg#state-part"/></svg>Testnet</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Safe: leanSPHINCS signer adapter</th>
+                <td><span class="state-mark state-mark--chip state-mark--unknown"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="design/icons.svg#state-unknown"/></svg>Not released</span></td>
+                <td><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="design/icons.svg#state-part"/></svg>Announced</span></td>
+              </tr>
+              <tr>
+                <th scope="row">Ambire Ice</th>
+                <td><span class="state-mark state-mark--chip state-mark--unknown"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="design/icons.svg#state-unknown"/></svg>Not released</span></td>
+                <td><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="design/icons.svg#state-part"/></svg>Announced</span></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <a class="more-link" href="compare/">See the full comparison<span aria-hidden="true"> →</span></a>
       </div>
     </section>
   </main>
