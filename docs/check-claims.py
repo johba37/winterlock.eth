@@ -4,7 +4,8 @@
 The page names things in backticks. A name with a slash or a file extension is a path: it must exist from the
 repository's root, or end a tracked path (the page often names a file once with its folder, then alone). Any other
 name must be defined somewhere in the code: a Lean theorem or definition, a Rust or Python function, a Solidity
-function or contract, a TypeScript function or test. Lean names may carry their namespace (`Flash.restart_finds`).
+function or contract, a TypeScript function or test, a Kotlin class. Lean names may carry their
+namespace (`Flash.restart_finds`).
 What is neither a path nor a name (commands, numbers, words in code type) is skipped; NOT_DEFINED lists the names the
 page uses that are not definitions in this repository, with the reason.
 
@@ -57,7 +58,7 @@ def defined(name):
     last = name.split(".")[-1]
     # the definition keyword, then optionally a namespace and quotes (tests named by a string), then the name
     pattern = DEFINES + r"""\s*[('"`]?\s*(?:[A-Za-z_][\w]*\.)*""" + re.escape(last) + r"\b"
-    out = git("grep", "-l", "-P", pattern, "--", "*.lean", "*.rs", "*.sol", "*.ts", "*.py", ":!*/.lake/*")
+    out = git("grep", "-l", "-P", pattern, "--", "*.lean", "*.rs", "*.sol", "*.ts", "*.py", "*.kt", ":!*/.lake/*")
     return bool(out.strip())
 
 

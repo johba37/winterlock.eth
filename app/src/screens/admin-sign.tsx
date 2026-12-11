@@ -5,11 +5,14 @@
 
 import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
-import { hexToBytes } from 'viem'
+import { getAddress, hexToBytes } from 'viem'
+import { useApp } from '../app'
+import { numberUsed } from '../board/client'
 import { link } from '../board/link'
 import { memberSession } from '../core/client'
-import { type AnswerCall, type AnswerRead, AnswerReader, answers, boardAnswer, requestCbor } from '../lib/admin'
-import { sameKey } from '../lib/admin-chain'
+import { type AnswerCall, type AnswerRead, AnswerReader, answers, boardAnswer, earlierOps, opWords, requestCbor, requestText } from '../lib/admin'
+import { type Other, ownerBelow } from '../lib/admin-apply'
+import { effectOn, opOfCall, sameKey } from '../lib/admin-chain'
 import { short } from '../lib/chain'
 import type { AdminDevice, Hex, KeyRef, OpRecord } from '../lib/db'
 import { ErrorLine, Panel, Progress, Qr, useAction } from '../ui'
@@ -21,6 +24,8 @@ export interface SignOperationProps {
   op: OpRecord
   /** the admin key that must sign it */
   signer: KeyRef
+  /** the owner's first admin key, which its address follows from */
+  firstAdmin: KeyRef
   adminDevice: AdminDevice
   /** with the admin key in this browser: its 12 words' seed */
   adminSeed?: Hex
@@ -35,6 +40,12 @@ export interface SignOperationProps {
   boardCheck: string
   /** the checked answer's call; `step` shows what comes next */
   onSigned: (call: AnswerCall, step: (what: string) => void) => Promise<void>
+  /** under this one's number the admin device signed another operation, which is kept and handed
+   * on (`keepEarlier`), and the screen plans this one again, under the next number: the board or
+   * the phone signed again one this one replaced (`earlierOps`), or the member confirmed the phone's
+   * answer to a request this browser never made (`how` 'scanned', with the owner it was confirmed
+   * on as its basis) */
+  onEarlier: (rec: OpRecord, step: (what: string) => void, how: Other) => Promise<void>
 }
 
 /** What a key taken out of its slot, or replaced, no longer does (#39). */
@@ -50,20 +61,62 @@ export function StopsSigning() {
 /** Keyed by the operation's number: a new operation starts it afresh. */
 export function SignOperation(props: SignOperationProps) {
   const { op, adminDevice } = props
+  const { env } = useApp()
   const [reader, setReader] = useState<AnswerReader | null>(null)
+  /** a new reader for each answer read to its end: one that was refused, or put aside */
+  const [readerKey, setReaderKey] = useState(0)
   const [progress, setProgress] = useState<string | undefined>()
   const [answerError, setAnswerError] = useState<string | null>(null)
+  /** the board refused this operation: under its number it signed `rec`, which this browser asked
+   * for before; `left`, the older ones to try after it */
+  const [earlier, setEarlier] = useState<{ rec: OpRecord; left: OpRecord[] } | null>(null)
+  /** the member says the phone refused this request: it signed another operation under its number */
+  const [refused, setRefused] = useState(false)
+  /** the phone's answer under this number to a request this browser never made, with what it does
+   * to the owner as it is now, for the member to confirm */
+  const [scanned, setScanned] = useState<{ rec: OpRecord; effect: string } | null>(null)
+
+  function readAgain() {
+    setProgress(undefined)
+    AnswerReader.start().then((r) => {
+      setReader(r)
+      setReaderKey((k) => k + 1)
+    })
+  }
 
   useEffect(() => {
-    if (adminDevice === 'phone') AnswerReader.start().then(setReader)
+    if (adminDevice === 'phone') readAgain()
   }, [])
 
   async function finish(got: { read: AnswerRead; call: AnswerCall }, step: (what: string) => void = () => {}) {
     setAnswerError(null)
     const wrong = answers(got.read, props.owner, op.number, op.op)
-    if (wrong) throw new Error(wrong)
+    // the phone's answer for another operation under this number (it refused this one)
+    const otherOp = adminDevice === 'phone' && got.read.owner.toLowerCase() === props.owner.toLowerCase() && got.read.number === String(op.number) && got.read.signature.valid
+    if (wrong && !otherOp) throw new Error(wrong)
     if (!sameKey(got.call.signer, props.signer)) throw new Error('This answer is signed by another admin key than your owner’s: other words?')
+    if (wrong) return otherAnswer(got, step)
     await props.onSigned(got.call, step)
+  }
+
+  /** The phone's answer under this number for another operation: one this browser asked for before
+   * and replaced, kept as the board's is; or one it never asked for, which the member confirms on
+   * the owner as it is now before anything is kept. */
+  async function otherAnswer(got: { read: AnswerRead; call: AnswerCall }, step: (what: string) => void) {
+    const before = earlierOps(op).find((r) => !answers(got.read, props.owner, r.number, r.op))
+    if (before) return props.onEarlier({ ...before, signer: got.call.signer, call: got.call.call, at: Date.now() }, step, 'phone')
+    const other = opOfCall(got.call.call)
+    if (!other) throw new Error('This answer’s operation doesn’t read.')
+    step('Reading your owner as it is now')
+    const basis = await ownerBelow(env, getAddress(props.owner), props.firstAdmin, op.number)
+    if (!basis)
+      throw new Error(
+        `Your owner below number ${op.number} can’t be read here as it is now, or a chain has passed number ${op.number}: this answer can’t be confirmed, so it isn’t kept. The phone keeps it: read it again later.`,
+      )
+    setScanned({
+      rec: { owner: props.owner, number: op.number, op: other, request: await requestText(props.owner as Hex, op.number, other), basis, signer: got.call.signer, call: got.call.call, at: Date.now() },
+      effect: effectOn(basis, other),
+    })
   }
 
   function onText(text: string): boolean {
@@ -71,8 +124,20 @@ export function SignOperation(props: SignOperationProps) {
     const r = reader!.take(text)
     setProgress(r.done ? 'All parts are in.' : `${r.have} of ${r.of || '?'} parts`)
     if (!r.done) return false
-    finish({ read: reader!.read(), call: reader!.call() }).catch((e) => setAnswerError(short(e)))
+    finish({ read: reader!.read(), call: reader!.call() }, setProgress).catch((e) => {
+      setAnswerError(short(e))
+      readAgain()
+    })
     return true
+  }
+
+  const keep = useAction()
+  async function keepScanned() {
+    const sc = scanned!
+    await keep.run(async (step) => {
+      step('Handing it to the relayer')
+      await props.onEarlier(sc.rec, step, 'scanned')
+    })
   }
 
   const here = useAction()
@@ -99,8 +164,44 @@ export function SignOperation(props: SignOperationProps) {
     await board.run(async (step, signal) => {
       step(props.boardCheck)
       // the board's refusals come as it says them (BoardError)
-      const cbor = await link.need().adminSign(await requestCbor(op.request), { signal })
+      let cbor: Uint8Array
+      try {
+        cbor = await link.need().adminSign(await requestCbor(op.request), { signal })
+      } catch (e) {
+        if (numberUsed(e)) return toEarlier(earlierOps(op))
+        throw e
+      }
       await finish(await boardAnswer(cbor), step)
+    })
+  }
+
+  /** The board holds another operation under this number: the latest of `left` this browser
+   * asked for before, or none this browser holds. */
+  function toEarlier(left: OpRecord[]) {
+    setEarlier(null)
+    if (!left.length)
+      throw new Error(`The board signed another operation under number ${op.number}, one this browser doesn’t hold: another browser of yours may have asked for it. Come back once it has handed it to the relayer.`)
+    setEarlier({ rec: left[0], left: left.slice(1) })
+  }
+
+  /** The earlier operation, signed again on the board (the same bytes), checked as any answer, and
+   * kept by the screen. */
+  async function signEarlierOnBoard() {
+    const e = earlier!
+    await board.run(async (step, signal) => {
+      step(`Check on the board: operation ${e.rec.number}, ${opWords(e.rec.op)}. Then hold both buttons`)
+      let cbor: Uint8Array
+      try {
+        cbor = await link.need().adminSign(await requestCbor(e.rec.request), { signal })
+      } catch (x) {
+        if (numberUsed(x)) return toEarlier(e.left)
+        throw x
+      }
+      const got = await boardAnswer(cbor)
+      const wrong = answers(got.read, props.owner, e.rec.number, e.rec.op)
+      if (wrong) throw new Error(wrong)
+      if (!sameKey(got.call.signer, props.signer)) throw new Error('This answer is signed by another admin key than your owner’s: other words?')
+      await props.onEarlier({ ...e.rec, signer: got.call.signer, call: got.call.call, at: Date.now() }, step, 'board')
     })
   }
 
@@ -109,6 +210,23 @@ export function SignOperation(props: SignOperationProps) {
       {props.code}
     </p>
   )
+
+  if (adminDevice === 'board' && earlier)
+    return (
+      <Panel title={`Operation ${op.number}: the board signed another one`} tone="warn" testid="board-earlier">
+        <p data-testid="board-earlier-why">
+          Under number {op.number} the board signed another operation that this browser asked for before ({opWords(earlier.rec.op)}), and it signs no other under that number. Sign that one again on the board; then this one gets the next number.
+        </p>
+        <ErrorLine error={board.error} />
+        {board.busy ? (
+          <Progress step={board.step} started={board.started} onCancel={board.cancel} />
+        ) : (
+          <button type="button" data-testid="board-sign-earlier" onClick={signEarlierOnBoard}>
+            Sign it on the board
+          </button>
+        )}
+      </Panel>
+    )
 
   if (adminDevice === 'board')
     return (
@@ -149,6 +267,39 @@ export function SignOperation(props: SignOperationProps) {
       </Panel>
     )
 
+  if (scanned)
+    return (
+      <Panel title={`Operation ${op.number}: an answer this browser didn’t ask for`} tone="warn" testid="phone-other">
+        <p data-testid="phone-other-what">
+          Under number {op.number} your admin key signed an operation that this browser didn’t ask for: another browser of yours may have. On your owner as it is now, it <strong>{scanned.effect}</strong>.
+        </p>
+        <p>Hand it in only if you meant it. Then this browser’s own operation gets the next number.</p>
+        <ErrorLine error={keep.error} />
+        {keep.busy ? (
+          <Progress step={keep.step} started={keep.started} />
+        ) : (
+          <>
+            <button type="button" data-testid="phone-other-keep" onClick={keepScanned}>
+              Hand it in
+            </button>{' '}
+            <button
+              type="button"
+              class="secondary"
+              data-testid="phone-other-cancel"
+              onClick={() => {
+                setScanned(null)
+                readAgain()
+              }}
+            >
+              Not this one
+            </button>
+          </>
+        )}
+        {!keep.busy && <p class="muted small">Not this one: the phone signs no other operation under number {op.number}, so this browser goes on only once your owner has an operation {op.number}.</p>}
+      </Panel>
+    )
+
+  const asked = earlierOps(op)
   return (
     <>
       <Panel title={props.title}>
@@ -165,8 +316,22 @@ export function SignOperation(props: SignOperationProps) {
           </>
         )}
         <p class="muted small">Then sign on the phone. It shows an animated code: read it here.</p>
+        {!refused && (
+          <button type="button" class="secondary" data-testid="phone-refused" onClick={() => setRefused(true)}>
+            The phone refused it
+          </button>
+        )}
       </Panel>
-      {reader && <CodeReader what="its animated answer" onText={onText} progress={progress} testid="answer-reader" />}
+      {refused && (
+        <Panel title={`Operation ${op.number}: the phone signed another one`} tone="warn" testid="phone-earlier">
+          <p data-testid="phone-earlier-why">
+            Under number {op.number} the phone signed another operation, and it signs no other under that number.{' '}
+            {asked.length ? `This browser asked for ${asked.map((r) => opWords(r.op)).join(', or ')} under it before. ` : 'This browser didn’t ask for it: another browser of yours may have. '}
+            In the admin app, open “What this phone signed”, pick operation {op.number} and show its answer again: read it here. Then this one gets the next number.
+          </p>
+        </Panel>
+      )}
+      {reader && <CodeReader key={readerKey} what="its animated answer" onText={onText} progress={progress} testid="answer-reader" />}
       <ErrorLine error={answerError} />
     </>
   )

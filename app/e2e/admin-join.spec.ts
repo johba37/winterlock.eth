@@ -40,15 +40,14 @@ test.describe('AdminOwner: joining a Safe', () => {
 
   test('waits for the owners, then the relayer sets it up', async ({ page, baseURL }) => {
     await useLocalRpc(page, baseURL!, chain.url)
-    const owner = await setUpBrowser(page, baseURL!, newAdminSeed())
-    await expect(tid(page, 'chain-11155111-status')).toHaveAttribute('data-status', 'not-created')
-
-    // the relayer: this run's, on the fork
+    // the relayer: this run's, on the fork; before the pairing, which it must hold
     await page.goto(`${baseURL}/#/settings`)
     await tid(page, 'relayer-edit').click()
     await tid(page, 'relayer-input').fill(relayerUrl)
     await tid(page, 'relayer-save').click()
     await expect(tid(page, 'relayer-url')).toHaveText(relayerUrl)
+    const owner = await setUpBrowser(page, baseURL!, newAdminSeed())
+    await expect(tid(page, 'chain-11155111-status')).toHaveAttribute('data-status', 'not-created')
 
     // a Safe whose owners haven't added the owner yet
     const other = await chain.createSafe([privateKeyToAccount(generatePrivateKey()).address], 1n)
@@ -104,6 +103,7 @@ test.describe('AdminOwner: joining a Safe', () => {
   // (other words, tried first) don't count.
   test('back from pairing, other words, back again: operation 1 all along, then a join', async ({ page, baseURL }) => {
     await useLocalRpc(page, baseURL!, chain.url)
+    await useRelayer(page, baseURL!, relayerUrl)
     const [a, b] = [newAdminSeed(), newAdminSeed()]
     await page.goto(`${baseURL}/#/`)
     await tid(page, 'go-setup').click()
@@ -135,7 +135,6 @@ test.describe('AdminOwner: joining a Safe', () => {
     const dev = await deviceRecord(page)
     expect([getAddress(dev.owner), dev.slot, dev.setting]).toEqual([third.owner, 1, 1])
 
-    await useRelayer(page, baseURL!, relayerUrl)
     const safe: Address = await chain.createSafe([third.owner], 27n)
     await page.goto(`${baseURL}/#/join/${safe}`)
     await expect(tid(page, 'join-state')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 })

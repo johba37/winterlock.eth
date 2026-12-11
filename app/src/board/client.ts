@@ -76,6 +76,10 @@ export class BoardError extends Error {
   }
 }
 
+/** The board's refusal of another operation under a number its log holds (board.rs, NUMBER_USED):
+ * it signs only the one it signed under that number. */
+export const numberUsed = (e: unknown): boolean => e instanceof BoardError && e.code === CODE.REFUSED && /already used for a different operation/.test(e.text)
+
 export type BoardState = 'blank' | 'locked' | 'unlocked' | 'damaged'
 const STATES: BoardState[] = ['blank', 'locked', 'unlocked', 'damaged']
 

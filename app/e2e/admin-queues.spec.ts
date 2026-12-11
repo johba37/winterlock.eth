@@ -47,9 +47,9 @@ test.describe('AdminOwner: the relayer’s queue, with Safe’s service away', (
     const p = await ctx.newPage()
     await svc.install(p)
     await useLocalRpc(p, baseURL, chain.url)
+    await useRelayer(p, baseURL, relayer.url)
     const { owner } = await newWords(p, baseURL)
     await pairHere(p, 1)
-    await useRelayer(p, baseURL, relayer.url)
     return { p, owner }
   }
 
@@ -104,6 +104,7 @@ test.describe('AdminOwner: the relayer’s queue, with Safe’s service away', (
     const ctx = await browser.newContext()
     const { p, owner } = await member(ctx, baseURL!, svc)
     // Settings names both queues
+    await p.goto(`${baseURL}/#/settings`)
     await expect(tid(p, 'queue-hosts')).toContainText(`${new URL(relayer.url).host}/queue/`)
     const safe = await chain.createSafe([owner], 31n)
     await join(p, baseURL!, safe)

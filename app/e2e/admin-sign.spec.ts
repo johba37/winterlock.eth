@@ -41,12 +41,13 @@ test.describe('AdminOwner: transactions through the relayer', () => {
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
     await svc.install(page)
     await useLocalRpc(page, baseURL!, chain.url)
-    const owner = await setUpBrowser(page, baseURL!, newAdminSeed())
+    // the relayer before the pairing: a browser is paired once the relayer holds its operation
     await page.goto(`${baseURL}/#/settings`)
     await tid(page, 'relayer-edit').click()
     await tid(page, 'relayer-input').fill(relayer.url)
     await tid(page, 'relayer-save').click()
     await expect(tid(page, 'relayer-url')).toHaveText(relayer.url)
+    const owner = await setUpBrowser(page, baseURL!, newAdminSeed())
 
     // a Safe of the browser's owner and an ordinary key, both needed
     const other = privateKeyToAccount(generatePrivateKey())

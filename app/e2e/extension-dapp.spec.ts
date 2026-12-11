@@ -113,9 +113,9 @@ test('a site connects, sends a transaction and has messages signed, through the 
     watch(tab, 'extension tab')
     await svc.install(tab)
     await useLocalRpc(tab, base, chain.url)
+    await useRelayer(tab, base, relayer.url)
     const { owner } = await newWords(tab, base)
     await pairHere(tab, 1)
-    await useRelayer(tab, base, relayer.url)
     const wallet = soloSafe(owner)
     log(`owner ${owner}, Winterlock Wallet ${wallet}`)
 

@@ -3,7 +3,8 @@
 //   - 12 new words, shown once and three of them checked; the owner they give; this browser
 //     paired as slot 1, signed by the admin key here
 //   - a 1-of-1 Safe of the owner joined through the relayer, and a transfer sent through it
-//   - the same words in a fresh browser: the same owner, and that browser paired as slot 2
+//   - the words moved to a fresh browser once the first is gone: the same owner, that browser paired
+//     as slot 2, and its home recommends moving the admin key to a phone or board
 // Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
@@ -39,12 +40,14 @@ test.describe('AdminOwner: the admin key in this browser', () => {
     chain.stop()
   })
 
-  test('new words, a Safe joined and a transfer sent; the words again in a fresh browser', async ({ page, baseURL, browser }) => {
+  test('new words, a Safe joined and a transfer sent; the words moved to a fresh browser', async ({ page, baseURL, browser }) => {
     test.setTimeout(600_000)
     await page.setViewportSize({ width: 430, height: 690 })
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
     await svc.install(page)
     await useLocalRpc(page, baseURL!, chain.url)
+    // the relayer before the pairing: a browser is paired once the relayer holds its operation
+    await useRelayer(page, baseURL!, relayer.url)
 
     const { words, owner } = await newWords(page, baseURL!, snap)
     await pairHere(page, 1, snap)
@@ -53,8 +56,9 @@ test.describe('AdminOwner: the admin key in this browser', () => {
     expect(dev.adminSeed).toMatch(/^0x[0-9a-f]{32}$/)
     expect(dev.slot).toBe(1)
     expect(getAddress(dev.owner)).toBe(owner)
-
-    await useRelayer(page, baseURL!, relayer.url)
+    expect(dev.wordsMovedIn).toBeUndefined()
+    await expect(tid(page, 'admin-one-place')).toBeVisible()
+    await expect(tid(page, 'admin-moved-in')).toHaveCount(0)
 
     // a 1-of-1 Safe of the owner (createSafe gives it 1 ETH), joined: the relayer deploys the
     // owner, applies the pairing and enrols the tree
@@ -80,16 +84,20 @@ test.describe('AdminOwner: the admin key in this browser', () => {
     expect(svc.txs.size).toBe(0)
     expect(await chain.client().getBalance({ address: BOB })).toBe(before + parseEther('0.01'))
 
-    // the same words in a fresh browser: the same owner; slot 1 holds the first browser's key on
-    // chain, so this one pairs as slot 2
+    // the words moved to a fresh browser, the first one gone (the words belong in one place): the
+    // same owner; slot 1 holds the first browser's key on chain, so this one pairs as slot 2
+    await page.close()
     const ctx2 = await browser.newContext()
     const p2 = await ctx2.newPage()
     await useLocalRpc(p2, baseURL!, chain.url)
+    await useRelayer(p2, baseURL!, relayer.url)
     await p2.goto(`${baseURL}/#/`)
     await tid(p2, 'go-setup').click()
     await tid(p2, 'admin-browser').click()
     await tid(p2, 'browser-have').click()
     await tid(p2, 'admin-phrase-input').fill('not twelve words')
+    await expect(tid(p2, 'admin-phrase-submit')).toBeDisabled()
+    await tid(p2, 'admin-words-nowhere-else').check()
     await tid(p2, 'admin-phrase-submit').click()
     await expect(p2.getByText('Those aren’t 12 words of an admin key')).toBeVisible()
     expect(await haveWords(p2, baseURL!, words)).toBe(owner)
@@ -98,6 +106,8 @@ test.describe('AdminOwner: the admin key in this browser', () => {
     expect(dev2.slot).toBe(2)
     expect(dev2.adminSeed).toBe(dev.adminSeed)
     expect(dev2.publicKey).not.toBe(dev.publicKey)
+    expect(dev2.wordsMovedIn).toBe(true)
+    await expect(tid(p2, 'admin-moved-in')).toBeVisible()
     await ctx2.close()
   })
 })

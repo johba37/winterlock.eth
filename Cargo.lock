@@ -1469,6 +1469,7 @@ dependencies = [
  "rqrr",
  "ur",
  "wasm-bindgen",
+ "winterlock-admin",
  "winterlock-core",
 ]
 

@@ -235,7 +235,16 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await paste(a, 'move-key-reader', setupCode)
     await expect(tid(a, 'move-request-qr')).toBeVisible({ timeout: 60_000 })
     const request = (await tid(a, 'move-request-qr').getAttribute('data-value'))!
+    // the hand-in doesn't reach the relayer; a reload then goes on from the kept answer alone
+    let refused = 0
+    const handIn = `${relayer.url}/admin-operations`
+    await a.route(handIn, (r) => (refused++, r.abort()))
     await paste(a, 'move-answer-reader', phone(seed, 'sign', request).join('\n'))
+    await expect.poll(() => refused, { timeout: 120_000 }).toBeGreaterThan(0)
+    await expect(tid(a, 'move-retry')).toBeVisible({ timeout: 60_000 })
+    expect(await deviceRecord(a)).toMatchObject({ adminDevice: 'browser' })
+    await a.unroute(handIn)
+    await a.reload()
     await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })
     expect(await adminOf(owner)).toEqual({ key: phoneKey, counter: 2 })
     expect(await deviceRecord(a)).toMatchObject({ adminDevice: 'phone' })

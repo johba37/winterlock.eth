@@ -31,12 +31,14 @@ pub enum AdminError {
     Payload(String),
     /// The key or the signing.
     Key(String),
+    /// The phone's list of what it signed doesn't read as it was written: it signs nothing.
+    Log(String),
 }
 
 impl fmt::Display for AdminError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            AdminError::Words(m) | AdminError::Payload(m) | AdminError::Key(m) => f.write_str(m),
+            AdminError::Words(m) | AdminError::Payload(m) | AdminError::Key(m) | AdminError::Log(m) => f.write_str(m),
         }
     }
 }
@@ -300,6 +302,190 @@ impl Signed {
     }
 }
 
+// --- the phone's log ---
+//
+// The phone keeps what it signed, as the board keeps its per-number log: under each signing key,
+// owner and number, one operation. A request under a number this key signed another operation
+// for, for that owner, is refused before it is shown to sign, and the phone says what it signed
+// there and shows that answer again. Each answer goes in the log, and the write is finished, before
+// the answer is shown: no answer leaves the phone unlogged. The same request again is signed again
+// (the same operation). The log holds requests and answers: public keys, owners, operations and
+// signatures, nothing secret. A reinstall, cleared app data or a second phone with the same words
+// starts with an empty log, as a second board does.
+//
+// The file is never appended to: each write makes the whole new log (`log_text`) in a file of its
+// own and puts it in the log's place at once (the app: synced, renamed over, the folder synced). A
+// cut can only leave that other file, never read as the log. So the log reads as written or not at
+// all: a line that doesn't read is damage, not a cut, and a damaged log (`read_log`'s error) signs
+// nothing for any key, as the board signs nothing from a log it can't read, until it is emptied.
+
+/// One operation this phone signed, with the answer it showed.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct Logged {
+    /// The public key that signed it, 0x hex: the session's words', or new words' as the new key.
+    pub signer: String,
+    /// The owner, checksummed.
+    pub owner: String,
+    pub number: u64,
+    /// What the key signed: the operation under that owner and number (`admin::digest`), 0x hex.
+    pub digest: String,
+    /// The request as it came (its CBOR), to say what was signed.
+    pub request: Vec<u8>,
+    /// The answer as it was shown (its CBOR), to show it again: an update to new words can't be
+    /// signed again once the new words are forgotten.
+    pub answer: Vec<u8>,
+}
+
+#[uniffi::export]
+impl AdminKey {
+    /// The record in `log` that refuses `req` for this key: one under the same owner and number for
+    /// another operation. An update to new words names a key not made yet, so any record under its
+    /// number refuses it. None: sign it.
+    pub fn log_clash(&self, log: Vec<Logged>, req: Arc<Request>) -> Option<Logged> {
+        let me = KeyRef::f(self.key.public_key());
+        let r = &req.inner;
+        let d = r.ask.op_for(&me).map(|op| hex::encode0x(&admin::digest(&r.owner, r.number, &op)));
+        let place = Logged { signer: hex::encode0x(&me.key), owner: checksummed(&r.owner), number: r.number, digest: String::new(), request: vec![], answer: vec![] };
+        log.into_iter().find(|l| same_place(l, &place) && d.as_ref().is_none_or(|d| !d.eq_ignore_ascii_case(&l.digest)))
+    }
+
+    /// The records `signed`, this key's answer to `req`, goes in the log as: under the key that
+    /// signed, and under the new key too when the answer carries its signature of the same operation
+    /// (new words).
+    pub fn log_records(&self, req: Arc<Request>, signed: Arc<Signed>) -> Result<Vec<Logged>, AdminError> {
+        let resp = admin::Response::from_cbor(&signed.cbor).map_err(|e| AdminError::Payload(e.to_string()))?;
+        if resp.owner != req.inner.owner || resp.number != req.inner.number || resp.signer.key != self.key.public_key() {
+            return Err(AdminError::Payload("this answer isn't this key's answer to this request".into()));
+        }
+        let d = hex::encode0x(&admin::digest(&resp.owner, resp.number, &resp.op));
+        let rec = |k: &[u8; 32]| Logged { signer: hex::encode0x(k), owner: checksummed(&resp.owner), number: resp.number, digest: d.clone(), request: req.inner.to_cbor(), answer: signed.cbor.clone() };
+        let mut out = vec![rec(&resp.signer.key)];
+        if let (Op::Update { key, .. }, Some(_)) = (resp.op, &resp.new_key_signature) {
+            if key != resp.signer {
+                out.push(rec(&key.key));
+            }
+        }
+        Ok(out)
+    }
+
+    /// Whether this session's words signed `rec`.
+    pub fn signed(&self, rec: Logged) -> bool {
+        rec.signer.eq_ignore_ascii_case(&hex::encode0x(&self.key.public_key()))
+    }
+}
+
+/// The records of `records` the log doesn't hold yet: the ones the phone writes before it shows the
+/// answer. Records under a place the log holds for another operation aren't left out: they are a
+/// clash, and `log_clash` refused the request before it was signed.
+#[uniffi::export]
+pub fn log_new(log: Vec<Logged>, records: Vec<Logged>) -> Vec<Logged> {
+    records.into_iter().filter(|r| !log.iter().any(|l| same_place(l, r) && l.digest.eq_ignore_ascii_case(&r.digest))).collect()
+}
+
+fn same_place(a: &Logged, b: &Logged) -> bool {
+    a.signer.eq_ignore_ascii_case(&b.signer) && a.owner.eq_ignore_ascii_case(&b.owner) && a.number == b.number
+}
+
+/// A record as one line of the log's file: signer, owner, number, digest, request and answer, by
+/// spaces, then the check: keccak-256 of the line's text before it, so that a byte changed
+/// anywhere in the line, in a signature too, is found.
+#[uniffi::export]
+pub fn log_line(rec: Logged) -> String {
+    let text = format!("{} {} {} {} {} {}", rec.signer, rec.owner, rec.number, rec.digest, hex::encode0x(&rec.request), hex::encode0x(&rec.answer));
+    let check = hex::encode0x(&winterlock_core::keccak::keccak256(text.as_bytes()));
+    format!("{text} {check}\n")
+}
+
+/// The whole log's text, as a write puts it in the log's place: one line a record, in order, then
+/// the end line, "end <records> <keccak-256 of every byte before it>", so that a line taken out or
+/// the file cut at a line's end is found too.
+#[uniffi::export]
+pub fn log_text(records: Vec<Logged>) -> String {
+    let n = records.len();
+    let body: String = records.into_iter().map(log_line).collect();
+    let end = hex::encode0x(&winterlock_core::keccak::keccak256(body.as_bytes()));
+    format!("{body}end {n} {end}\n")
+}
+
+/// The log as the phone finds it: its file's text (None: no file), and whether the marker is
+/// there. Before the first signature the phone writes the empty log (`log_text` of no records,
+/// whole, as every write), then the marker, both synced. Neither: a fresh app (or one whose data
+/// was cleared, which removes both), an empty log. The log without the marker: a stop between the
+/// two, which reads as the log. The marker without the log: only a fault, the file gone; an empty
+/// log is the one state in which the phone signs anything, so that is damage. It doesn't help
+/// against someone who removes both.
+#[uniffi::export]
+pub fn read_log_file(text: Option<String>, started: bool) -> Result<Vec<Logged>, AdminError> {
+    match (text, started) {
+        (Some(t), _) => read_log(t),
+        (None, false) => Ok(vec![]),
+        (None, true) => Err(AdminError::Log(
+            "This phone's list of what it signed is damaged: its file is missing. It signs nothing until the list is emptied.".into(),
+        )),
+    }
+}
+
+/// The log's file (it exists: a write made it). It reads only as `log_text` wrote it: every record
+/// line exactly a record's line (`log_line`), then the end line, whose count and hash hold. Anything
+/// else is damage (the log is never appended to, so no cut can be in it), and the phone signs
+/// nothing: the error says what doesn't read.
+#[uniffi::export]
+pub fn read_log(text: String) -> Result<Vec<Logged>, AdminError> {
+    let damaged = |what: String| AdminError::Log(format!("This phone's list of what it signed is damaged: {what}. It signs nothing until the list is emptied."));
+    let Some(body_end) = text.strip_suffix('\n').map(|t| t.rfind('\n').map_or(0, |i| i + 1)) else {
+        return Err(damaged("it doesn't end as it was written".into()));
+    };
+    let (body, end) = text.split_at(body_end);
+    let records = body.split_terminator('\n').enumerate().map(|(i, l)| read_line(l).ok_or_else(|| damaged(format!("line {} doesn't read", i + 1)))).collect::<Result<Vec<_>, _>>()?;
+    let check = hex::encode0x(&winterlock_core::keccak::keccak256(body.as_bytes()));
+    if end != format!("end {} {check}\n", records.len()) {
+        return Err(damaged("its end line doesn't match its records: one may be missing".into()));
+    }
+    Ok(records)
+}
+
+/// A line read back: only if it is exactly `log_line` of the record it gives (without the line's
+/// end), its check holds, and that record holds together: its request and answer decode whole (the
+/// decoders refuse bytes after the payload), are for one owner, number and operation, and its
+/// signer and digest are the answer's.
+fn read_line(l: &str) -> Option<Logged> {
+    let f: Vec<&str> = l.split(' ').collect();
+    let [signer, _, _, _, request, answer, _] = f[..] else { return None };
+    let signer: [u8; 32] = hex::decode(signer)?.try_into().ok()?;
+    let (request, answer) = (hex::decode(request)?, hex::decode(answer)?);
+    let req = admin::Request::from_cbor(&request).ok()?;
+    let resp = admin::Response::from_cbor(&answer).ok()?;
+    let new_key = match (resp.op, &resp.new_key_signature) {
+        (Op::Update { key, .. }, Some(_)) => Some(key.key),
+        _ => None,
+    };
+    let same_op = match (req.ask, resp.op) {
+        (Ask::Op(op), _) => op == resp.op,
+        (Ask::AsNewKey { reset }, Op::Update { key, reset: r }) => key == resp.signer && reset == r,
+        (Ask::UpdateToNewWords { reset }, Op::Update { reset: r, .. }) => reset == r && new_key.is_some(),
+        _ => false,
+    };
+    if req.owner != resp.owner || req.number != resp.number || !same_op || (signer != resp.signer.key && Some(signer) != new_key) {
+        return None;
+    }
+    let digest = hex::encode0x(&admin::digest(&resp.owner, resp.number, &resp.op));
+    let rec = Logged { signer: hex::encode0x(&signer), owner: checksummed(&resp.owner), number: resp.number, digest, request, answer };
+    (log_line(rec.clone()).strip_suffix('\n') == Some(l)).then_some(rec)
+}
+
+/// A logged record's request: what it asked, to show what was signed.
+#[uniffi::export]
+pub fn logged_request(rec: Logged) -> Result<Arc<Request>, AdminError> {
+    let inner = admin::Request::from_cbor(&rec.request).map_err(|e| AdminError::Payload(e.to_string()))?;
+    Ok(Arc::new(Request { inner }))
+}
+
+/// A logged record's answer, to show again as it was shown.
+#[uniffi::export]
+pub fn logged_answer(rec: Logged) -> Result<Arc<Signed>, AdminError> {
+    Signed::new(rec.answer)
+}
+
 // --- helpers ---
 
 /// The payload of a one-part UR of `ur_type`.
@@ -334,6 +520,106 @@ mod tests {
 
     fn request_ur(r: &admin::Request) -> String {
         ur::ur::encode(&r.to_cbor(), &ur::Type::Custom(REQUEST_TYPE)).to_uppercase()
+    }
+
+    fn request(owner: [u8; 20], number: u64, ask: Ask) -> Arc<Request> {
+        Arc::new(Request { inner: admin::Request { owner, number, ask } })
+    }
+
+    /// Signs `req` as the phone does: refused on a clash, else signed and logged.
+    fn sign_logged(log: &mut Vec<Logged>, k: &AdminKey, req: Arc<Request>, new_key: Option<Arc<AdminKey>>) -> Result<Arc<Signed>, Logged> {
+        if let Some(c) = k.log_clash(log.clone(), req.clone()) {
+            return Err(c);
+        }
+        let signed = k.sign(req.clone(), new_key).unwrap();
+        let recs = k.log_records(req, signed.clone()).unwrap();
+        log.extend(log_new(log.clone(), recs));
+        Ok(signed)
+    }
+
+    #[test]
+    fn the_log_takes_one_operation_per_key_owner_and_number() {
+        let k = AdminKey::from_seed(vec![3; 16]).unwrap();
+        let owner = [0x11; 20];
+        let set = |slot: u8| Ask::Op(Op::Set { slot, key: KeyRef::f([0x44; 32]) });
+        let mut log = vec![];
+        let first = sign_logged(&mut log, &k, request(owner, 5, set(1)), None).unwrap();
+        assert_eq!(log.len(), 1);
+        assert!(k.signed(log[0].clone()));
+        // the same request again: signed again, the same answer, nothing new in the log
+        let again = sign_logged(&mut log, &k, request(owner, 5, set(1)), None).unwrap();
+        assert_eq!(again.bytes(), first.bytes());
+        assert_eq!(log.len(), 1);
+        // another operation under that number: refused, naming what was signed there, whose answer shows again
+        let Err(c) = sign_logged(&mut log, &k, request(owner, 5, set(2)), None) else { panic!("signed under a number it signed for") };
+        assert_eq!(c, log[0]);
+        assert_eq!(logged_answer(c.clone()).unwrap().bytes(), first.bytes());
+        assert_eq!(logged_request(c).unwrap().view().slot, 1);
+        // another number, another owner, another key: signed
+        sign_logged(&mut log, &k, request(owner, 6, set(2)), None).unwrap();
+        sign_logged(&mut log, &k, request([0x12; 20], 5, set(2)), None).unwrap();
+        let k2 = AdminKey::from_seed(vec![4; 16]).unwrap();
+        sign_logged(&mut log, &k2, request(owner, 5, set(2)), None).unwrap();
+        assert_eq!(log.len(), 4);
+        // an answer that isn't this key's to this request doesn't go in
+        assert!(k2.log_records(request(owner, 5, set(1)), first).is_err());
+    }
+
+    #[test]
+    fn new_words_log_both_keys_and_the_file_reads_back() {
+        let k = AdminKey::from_seed(vec![3; 16]).unwrap();
+        let n = AdminKey::from_seed(vec![5; 16]).unwrap();
+        let owner = admin::owner_address(&KeyRef::f(k.key.public_key())).unwrap();
+        let mut log = vec![];
+        let up = request(owner, 2, Ask::UpdateToNewWords { reset: false });
+        sign_logged(&mut log, &k, up.clone(), Some(n.clone())).unwrap();
+        assert_eq!(log.len(), 2);
+        assert!(k.signed(log[0].clone()) && n.signed(log[1].clone()));
+        assert_eq!(log[0].digest, log[1].digest);
+        // new words again under that number: refused, whatever the words
+        assert!(sign_logged(&mut log, &k, up, Some(AdminKey::from_seed(vec![6; 16]).unwrap())).is_err());
+        // the half as the new key goes under the phone's own key
+        let o2 = [0x22; 20];
+        sign_logged(&mut log, &n, request(o2, 3, Ask::AsNewKey { reset: false }), None).unwrap();
+        assert!(n.signed(log[2].clone()));
+        assert!(sign_logged(&mut log, &n, request(o2, 3, Ask::Op(Op::Set { slot: 1, key: KeyRef::NONE })), None).is_err());
+        // the file: one line each, read as written
+        let lines: Vec<String> = log.iter().map(|r| log_line(r.clone())).collect();
+        let whole = log_text(log.clone());
+        assert!(whole.starts_with(&lines.concat()) && whole.lines().count() == 4);
+        assert_eq!(read_log(whole.clone()).unwrap(), log);
+        assert!(read_log(log_text(vec![])).unwrap().is_empty());
+        // the three states of a phone without a log's file, and one with it
+        assert!(read_log_file(None, false).unwrap().is_empty());
+        assert!(matches!(read_log_file(None, true), Err(AdminError::Log(m)) if m.contains("its file is missing")));
+        assert_eq!(read_log_file(Some(whole.clone()), true).unwrap(), log);
+        let damaged = |t: String| matches!(read_log(t), Err(AdminError::Log(_)));
+        let with_end = |ls: &[String]| {
+            let body = ls.concat();
+            format!("{body}end {} {}\n", ls.len(), hex::encode0x(&winterlock_core::keccak::keccak256(body.as_bytes())))
+        };
+        assert_eq!(with_end(&lines), whole);
+        // another signer in a line, even with an end line made for it: its check no longer holds,
+        // even for the new key, whose signature the answer carries
+        assert!(damaged(with_end(&[lines[0].replacen(&log[0].signer, &log[1].signer, 1)])));
+        assert!(damaged(with_end(&[lines[0].replacen(&log[0].signer, &format!("0x{}", "77".repeat(32)), 1)])));
+        assert!(damaged(with_end(&[lines[0].to_uppercase().replace("0X", "0x")])));
+        assert!(damaged(with_end(&[lines[0].replacen(" 2 ", " 3 ", 1)])));
+        // a write replaces the log whole; text that was never a whole log doesn't read: every cut,
+        // at a line's end too, a line taken out, a zero-filled tail, an empty file
+        for cut in 0..whole.len() {
+            assert!(damaged(whole[..cut].to_string()), "cut at {cut}");
+        }
+        assert!(damaged(format!("{}end 2 {}\n", lines[0].clone() + &lines[2], &whole[whole.len() - 67..whole.len() - 1])));
+        assert!(damaged(format!("{}{}", lines[..2].concat(), "\0".repeat(40))));
+        // one byte changed anywhere in an earlier record or the end line, in a signature too
+        let two = with_end(&lines[..2]);
+        let ends = two.len() - 1 - two[..two.len() - 1].rfind('\n').unwrap();
+        for at in (0..lines[0].len()).chain(two.len() - ends..two.len()) {
+            let mut b = two.clone().into_bytes();
+            b[at] ^= if b[at] == b'0' { 0x01 } else { 0x02 };
+            assert!(damaged(String::from_utf8_lossy(&b).into_owned()), "byte {at} changed");
+        }
     }
 
     #[test]
@@ -468,8 +754,8 @@ mod tests {
     /// An update of another owner's admin key to these words' key (#13): read, planned, signed by
     /// these words' key alone, and joined with the current admin key's half into one update. For
     /// the owner these words already are the admin key of, it is refused. Later requests for that
-    /// owner are signed as any other: the phone keeps nothing, so it can't refuse them, and shows
-    /// that the owner isn't the one its words made at first.
+    /// owner are signed as any other (the phone doesn't keep which owners it became the admin key
+    /// of), and show that the owner isn't the one its words made at first.
     #[test]
     fn an_update_as_the_new_key() {
         let current = AdminKey::from_seed(vec![4; 16]).unwrap();

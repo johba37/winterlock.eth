@@ -230,19 +230,45 @@ update to a key held elsewhere is signed twice, by the current admin key and by 
 [#13](https://github.com/winterlock-eth/winterlock/issues/13)); for that device it is one more operation under the
 owner's number.
 
+The extension plans an operation only under the first number without an answered operation in its list, and the
+admin key that signs it is the one the operations below that number leave: number and signer come from one walk
+(`app/src/lib/admin-chain.ts`). An unanswered request under that number is replaced by the next operation planned
+there. A hand-in sends an answer only once `markCarried` (`app/src/lib/db.ts`) has marked its record carried, and
+a carried record never changes; an answered record no hand-in carried loses its answer (`dropAnswer`) when the
+owner state it was planned on is gone. A board signs one operation per number from its own log: when it refuses
+the replacement, the extension asks it again for the requests its list replaced under that number. The phone
+keeps a log of what it signed by the same rule (`log_clash` in `android/rust/src/lib.rs`): it refuses another
+request under a number its key signed for, for that owner, and shows that answer again. An answer the extension
+never asked for is shown on the owner as it is now below its number (`effectOn`, `basisBelow`), and kept, with
+that owner state as what it was planned on, only once the member confirms it.
+
 - **Proved (model):**
   - `admin_any_chain`, `replay` and `replay_new_chain` (`formal/owner`): one history of operations replays on any
     chain with the same result;
-  - in `formal/keylog/Keylog/Admin.lean`: `board_admin` (the board, as an admin device, signs at most one
-    operation per number, whatever it is asked, as the new key too), `ops_safe` (the extension's list of operations
-    shows at most one per owner and number across tabs, failed writes and restarts) and `shown_one` (so a device
-    that keeps nothing, and is asked by one browser only, signs at most one per number);
+  - in `formal/keylog/Keylog/Admin.lean`: `carried_one` (the extension marks at most one operation per owner and
+    number carried, and its hand-ins carry only those, across tabs, failed writes and restarts), `kept_one` (so the
+    browser's admin key, whose signatures leave only in hand-ins of records the list marked carried, gives out at
+    most one per number) and `board_admin` (the board, as an admin device, signs at most one operation per
+    number, whatever it is asked, as the new key too). `carried_one` covers only what the browser hands on;
+  - in `formal/keylog/Keylog/Phone.lean`: `phone_safe` (while it keeps its log, the phone signs at most one
+    operation per key, owner and number); `File.reads` (with the rename taken as atomic and a returned sync as
+    durable, the phone's start finds every record whose answer it showed, and only records written whole);
+    `File.exact`, `File.truncated`, `File.removed` and `File.flip` (a log file reads only if it is exactly the text
+    of a list of records in the phone's format: cut short, a line taken out or one changed byte reads as damaged,
+    unless two line bodies share a keccak-256); `File.marked_has_log` and `File.deleted` (with the marker, a missing
+    log reads as damaged) and `File.damaged_stays` (a damaged log stays damaged: the phone writes nothing over it).
+    The format's properties are assumptions read from the code;
   - `board_admin` is `board_safe` (`Keylog/Run.lean`: requests that overlap, writes that fail, and restarts) for
     admin numbers. The run model takes the board's restart as reading back what was written; `Flash.restart_finds`
     proves that of the board's flash log, in a model of its scan, for a board that writes nothing after a failed
     write until it restarts (`Keylog/Flash.lean`).
 - **Tested:**
-  - `app/test/admin-ops.test.ts`;
+  - `app/test/admin-ops.test.ts`, and `app/test/board-gap.test.ts` and `app/e2e/admin-board.spec.ts` (the board
+    refuses a replaced request's number and signs the earlier request again);
+  - the phone's log: `android/rust/src/lib.rs` (`the_log_takes_one_operation_per_key_owner_and_number`,
+    `new_words_log_both_keys_and_the_file_reads_back`), `android/app/src/test` (`BindingsTest`, its file), and
+    `app/e2e/admin-ops.spec.ts` with the phone's stand-in keeping its log (refused under a number it signed, that
+    answer shown again, confirmed and handed in by a browser that never asked for it);
   - `hardware/board-signer/logic/tests/admin.rs` (`it_signs_the_phones_answer_and_one_operation_per_number`,
     `a_board_becomes_another_owners_admin_key`, `what_a_board_refuses_as_the_new_key`) and `device_serves`'s rules
     in `core/src/admin.rs` (`whom_a_device_serves`): a board serves one owner for the life of its setup, and takes
@@ -256,17 +282,34 @@ owner's number.
     fails with the power on: the fix in GHSA-hjvr-3764-ppgv);
   - QEMU (`hardware/board-signer/README.md`, "What was verified, and how").
 - **Not covered:**
-  - `two_unsafe`: two browsers that pair with one admin key (the phone, or the same 12 words in each browser)
-    before any chain has applied the first pairing both ask for operation 1, and the admin key signs both. Seen in
-    a local run. Since [#28](https://github.com/winterlock-eth/winterlock/issues/28) a browser reads the relayer's
-    list of the owner's operations first, so it takes two pairings at nearly the same moment
-    (`app/e2e/admin-ops.spec.ts`);
+  - a phone whose app data was cleared, or that was installed again, or a second phone with the same words: it
+    starts with an empty log, as a recovered board does. Clearing the data is also the way out the phone names for a
+    damaged log, so it carries that gap (two operations under one number if one of the phone's answers had not
+    reached the relayer). The recommended first signature after clearing, as for a board recovered from its words,
+    is the move of the admin key to new words, which limits that to the move's own number without closing it; the
+    extension has no screen yet that asks a phone or a board holding the admin key for it;
+  - the phone's storage: the log's write (the whole new log synced, renamed over it, the folder synced) is taken as
+    atomic and durable; an older whole log put back reads as written; a log file that went missing reads as damaged
+    once the marker is there (written after the empty log, before the first signature), but someone who removes both
+    gets an empty log; not tested on a
+    phone. The log's file format and write are modelled in `formal/keylog/Keylog/Phone.lean`;
+  - the admin words are to be kept in one place: one browser profile, one phone or one board. Two places holding
+    them (the same words typed into a second browser, a browser set up from the phone's or board's words, or a
+    copied or restored browser profile) can sign two operations under one number; nothing on chain stops that
+    (`two_unsafe`: two stores that don't share their list each hand on their own operation under one number). The
+    same words in two browsers is not supported: moving words into a browser asks the member to confirm they are
+    nowhere else (`app/src/screens/setup.tsx`), and the extension can't check it. Since
+    [#28](https://github.com/winterlock-eth/winterlock/issues/28) a browser reads the relayer's list of the owner's
+    operations first (`app/e2e/admin-ops.spec.ts`); that covers only operations that reached the relayer;
   - the phone's half as the new key when the admin key moves to the phone (`app/src/screens/admin-move.tsx`,
-    [#14](https://github.com/winterlock-eth/winterlock/issues/14)): the screen shows the phone its request before the
-    list holds the update, so `shown_one` does not cover that half. The browser's admin key signs the update only
-    after `putOp`, and until the phone's key is the admin key, its half counts only together with the current admin
-    key's half on the same update;
-  - a recovered board, or another device with the same words, starts without the board's record;
+    [#14](https://github.com/winterlock-eth/winterlock/issues/14)): the phone logs its half under its own key, but
+    `kept_one` does not cover it. The browser's admin key signs the update only after `putOp`, and until the phone's
+    key is the admin key, its half counts only together with the current admin key's half on the same update;
+  - a browser the words were moved into starts with an empty list for them, as a phone whose data was cleared; its
+    admin screen recommends the move of the admin key to a phone or board as the next step;
+  - a recovered board, or another device with the same words, starts without the board's record: a second place
+    for the words, as above, with the same advice as for a phone whose data was cleared (the move to new words
+    first);
   - a board whose flash is copied or rolled back;
   - the real chip's flash (the board's flash was tested in QEMU and as a simulated NOR flash);
   - erasing the board is not in the model. Its power-cut sweeps check that an erase cut at any flash operation leaves
@@ -346,7 +389,7 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 | Amsterdam: the owner's proof covers Prague to BPO2, and Sepolia runs Amsterdam | waits for Blanc to cover Amsterdam |
 | The ERC-1167 proxy and its creation code: tested, not proved | `AdminOwner.t.sol` |
 | Calls over time: the owner's theorem is about one call | `formal/owner-evm/README.md`, "What is not proved" |
-| One admin operation per number across browsers that pair at nearly the same moment | claim 6; [#28](https://github.com/winterlock-eth/winterlock/issues/28) narrowed it |
+| One admin operation per number when the admin words are in two places (not supported: the extension asks, it can't check) | claim 6 |
 | The key log's mapping from code to model is by reading; one log per tree | `formal/keylog/README.md`, "What is not proved" |
 | Erasing the board: tested, not in the model | claim 6 |
 | The phone's half as the new key, shown before the list holds the update | claim 6 |

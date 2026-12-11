@@ -7,7 +7,7 @@
 //     to the relayer at once (no proposal at Safe's service); the owner's code is the one the app
 //     recognizes an AdminOwner by (lib/chain.ts, isOwnerContract)
 //   - a second transfer, with nothing owed
-//   - the same words in a fresh browser: the same Safe, joined as slot 2
+//   - the words moved to a fresh browser once the first is gone: the same Safe, joined as slot 2
 // No screen of Safe's app on the way. Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
@@ -60,9 +60,9 @@ test.describe('AdminOwner: a Safe of one’s own', () => {
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
     await svc.install(page)
     await useLocalRpc(page, baseURL!, chain.url)
+    await useRelayer(page, baseURL!, relayer.url)
     const { words, owner } = await newWords(page, baseURL!)
     await pairHere(page, 1)
-    await useRelayer(page, baseURL!, relayer.url)
 
     // the home offers the member's own Safe; its address is Safe's factory's for its parameters
     await page.goto(`${baseURL}/#/`)
@@ -120,13 +120,15 @@ test.describe('AdminOwner: a Safe of one’s own', () => {
     await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
     expect(await chain.client().getBalance({ address: BOB })).toBe(before + parseEther('0.012'))
 
-    // the same words in a fresh browser: the same owner and Safe; it joins as slot 2
+    // the words moved to a fresh browser, the first one gone (the words belong in one place): the
+    // same owner and Safe; it joins as slot 2
+    await page.close()
     const ctx2 = await browser.newContext()
     const p2 = await ctx2.newPage()
     await useLocalRpc(p2, baseURL!, chain.url)
+    await useRelayer(p2, baseURL!, relayer.url)
     expect(await haveWords(p2, baseURL!, words)).toBe(owner)
     await pairHere(p2, 2)
-    await useRelayer(p2, baseURL!, relayer.url)
     await p2.goto(`${baseURL}/#/`)
     await tid(p2, 'make-own').click()
     expect(getAddress((await tid(p2, 'safe-address').getAttribute('data-value'))!)).toBe(safe)
@@ -185,9 +187,9 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
     await svc.install(page)
     await useLocalRpc(page, baseURL!, chain.url)
+    await useRelayer(page, baseURL!, relayer.url)
     await newWords(page, baseURL!)
     await pairHere(page, 1)
-    await useRelayer(page, baseURL!, relayer.url)
 
     await page.goto(`${baseURL}/#/`)
     await tid(page, 'make-own').click()
