@@ -7,8 +7,9 @@
 //
 // The checkout is ethereum/clear-signing-erc7730-registry at <commit> (a tarball from GitHub, say).
 // The script refuses a checkout whose LICENSE.md isn't CC0 1.0, and writes the URL, the commit and
-// the license into both files. Chains default to the ones enabled in src/lib/chains.ts; a test
-// checks that they match (test/erc7730.test.ts), so enabling a chain means running this again.
+// the license into both files. Chains default to Sepolia and the L2 test networks in
+// src/lib/chains.ts, the L2s while they are still off; a test checks that they cover every enabled
+// chain (test/erc7730.test.ts), so switching on another chain means running this again.
 //
 // Kept, for each descriptor with a deployment on those chains (its `includes` merged in, as ERC-7730
 // says): the display formats and the definitions they use, the EIP-712 domain constraints, and the
@@ -33,8 +34,9 @@ import { getAddress, parseAbiItem, toFunctionSelector, toFunctionSignature } fro
 const here = dirname(fileURLToPath(import.meta.url))
 const OUT = join(here, '..', 'src', 'data')
 const SOURCE = 'https://github.com/ethereum/clear-signing-erc7730-registry'
-/** The chains enabled in src/lib/chains.ts. */
-const CHAINS = [11155111]
+/** Sepolia and the L2 test networks in src/lib/chains.ts: Arbitrum Sepolia and OP Sepolia are off
+ * until the relayer serves them, and bundled already, so that switching them on needs no new run. */
+const CHAINS = [11155111, 421614, 11155420]
 
 const [root, commit, chainArg] = process.argv.slice(2)
 if (!root || !commit || !/^[0-9a-f]{40}$/.test(commit)) throw new Error('usage: node scripts/erc7730-extract.mjs <registry checkout> <commit, 40 hex digits> [chain ids]')
