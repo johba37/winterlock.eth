@@ -13,7 +13,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, bytesToHex, getAddress, hexToBytes } from 'viem'
 import { useApp } from '../app'
-import { NEW_KEY_LEVEL } from '../board/client'
+import { SLOT_EXPECT_LEVEL } from '../board/client'
 import { link } from '../board/link'
 import { memberSession } from '../core/client'
 import { AnswerReader, type AnswerCall, answers, asNewKeyRequest, joinHalves, newKeyHalf, readAdminKey, requestCbor, requestText } from '../lib/admin'
@@ -41,7 +41,8 @@ const NEW_WORDS: OpRecord['op'] = { kind: 'new-words', reset: false }
 
 type Stage =
   | { kind: 'reading' }
-  | { kind: 'choose' }
+  /** `note`: what the member reads after giving a move up */
+  | { kind: 'choose'; note?: string }
   | { kind: 'key'; device: Device }
   /** the device signs the update as the new key: its half */
   | { kind: 'sign'; device: Device; key: KeyRef; number: number; signer: KeyRef; basis: Basis; request: string }
@@ -133,7 +134,7 @@ export function MoveAdminKey() {
     await act.run(async (step) => {
       await newKeyHalf(half, owner, st.number, st.key, false)
       const op = UPDATE(st.key)
-      const rec: OpRecord = { owner: owner.toLowerCase(), number: st.number, op, request: await requestText(owner, st.number, op), basis: st.basis, at: Date.now(), device: st.device }
+      const rec: OpRecord = { owner: owner.toLowerCase(), number: st.number, op, request: await requestText(owner, st.number, op), basis: st.basis, at: Date.now(), device: st.device, from: source }
       // the new key's half with it, from a device: a reload goes on from there
       if (source !== 'browser') rec.half = bytesToHex(half)
       // into the list before the admin key signs: this number is this operation's from now on
@@ -190,7 +191,7 @@ export function MoveAdminKey() {
   async function startNewWords() {
     await act.run(async () => {
       const plan = planNewWords(now!.list, dev.firstAdmin, now!.states)
-      const rec: OpRecord = { owner: owner.toLowerCase(), number: plan.number, op: NEW_WORDS, request: await requestText(owner, plan.number, NEW_WORDS), basis: plan.basis, at: Date.now() }
+      const rec: OpRecord = { owner: owner.toLowerCase(), number: plan.number, op: NEW_WORDS, request: await requestText(owner, plan.number, NEW_WORDS), basis: plan.basis, at: Date.now(), from: source }
       await putOp(env.db, rec).catch((e) => {
         throw /already another operation/.test(String(e)) ? new Error(`Another tab took operation ${plan.number}. Start the move again.`) : e
       })
@@ -205,6 +206,24 @@ export function MoveAdminKey() {
     if (op?.kind !== 'update' || op.reset) throw new Error('The phone’s answer isn’t the move of your admin key to new words.')
     // not kept yet: kept, it would go with any hand-in of this browser's
     setStage({ kind: 'written', rec: { ...st.rec, op, signer: call.signer, call: call.call, at: Date.now(), device: 'phone' } })
+  }
+
+  /** The new device is gone: this browser gives the move up. The new key's half leaves the record,
+   * so this browser can never finish the move onto a key nobody holds; the record stays a request
+   * under its number, which the next plan may replace. */
+  async function giveUp() {
+    const st = stage as Extract<Stage, { kind: 'current' }>
+    await act.run(async () => {
+      const { half: _half, device: _device, ...request } = st.rec
+      await putOp(env.db, request)
+      const k = shortKey((st.rec.op as { key: KeyRef }).key)
+      const admin = deviceName(source as Device)
+      const out = source === 'phone' ? 'to clear the admin app’s data and enter your admin words again' : 'to erase it from its menu and set it up again from its words'
+      setStage({
+        kind: 'choose',
+        note: `This browser gave the move to key ${k} up and can no longer finish it. Start the move again with another device. If your ${admin} had already signed its half, it refuses anything else under number ${st.rec.number} and shows that half: don’t hand that half in anywhere. Its way out is then ${out}: it then no longer knows what it signed, with the risk named there, and the move takes number ${st.rec.number} again.`,
+      })
+    })
   }
 
   /** Under the move's number the admin device had signed another operation: kept and handed on
@@ -222,6 +241,11 @@ export function MoveAdminKey() {
     <Screen title="Move your admin key" back="/" testid="move-admin">
       <Progress step={act.step} started={act.started} />
       <ErrorLine error={act.error} />
+      {stage.kind === 'choose' && stage.note && (
+        <Panel tone="warn" testid="move-given-up">
+          <p>{stage.note}</p>
+        </Panel>
+      )}
       {stage.kind === 'choose' && source === 'browser' && <Choose onChoose={(device) => setStage({ kind: 'key', device })} />}
       {stage.kind === 'choose' && source !== 'browser' && <ChooseFromDevice source={source} busy={act.busy} onChoose={(device) => setStage({ kind: 'key', device })} onNewWords={startNewWords} />}
       {stage.kind === 'key' && stage.device === 'board' && <BoardForMove onRead={(r) => withKey('board', r.firstAdmin, r.adopted)} />}
@@ -240,6 +264,9 @@ export function MoveAdminKey() {
             <p>
               The {deviceName(stage.device)} signed. Now your {deviceName(source)} signs operation {stage.rec.number} with your admin key: it moves your admin key to the {deviceName(stage.device)}’s key, {shortKey((stage.rec.op as { key: KeyRef }).key)}. The slots stay as they are.
             </p>
+            <p data-testid="move-current-only-if">
+              Go on only if the {deviceName(stage.device)} still holds key {shortKey((stage.rec.op as { key: KeyRef }).key)}, or you have its 12 words written down. Once your {deviceName(source)} has signed, number {stage.rec.number} belongs to this move, and after the move only those words sign for your admin key.
+            </p>
           </Panel>
           {!stage.ready && <CurrentBoard signer={stage.signer} onReady={() => setStage({ ...stage, ready: true })} />}
           {stage.ready && (
@@ -257,6 +284,11 @@ export function MoveAdminKey() {
             onEarlier={earlier}
           />
           )}
+          <p>
+            <button type="button" class="secondary" data-testid="move-give-up" disabled={act.busy} onClick={giveUp}>
+              The {deviceName(stage.device)} with key {shortKey((stage.rec.op as { key: KeyRef }).key)} is gone: give this move up
+            </button>
+          </p>
         </>
       )}
       {stage.kind === 'words' && (
@@ -302,8 +334,8 @@ function Choose(props: { onChoose(d: Device): void }) {
       <Panel tone="warn" testid="move-why">
         <p>Your admin key is in this browser now: anything that takes over this browser controls your owner. Move it to an offline device, and this browser keeps only its own key, in its slot.</p>
         <p>
-          The device makes <strong>12 new words</strong>, and the key they give becomes your admin key on every chain. The words this browser holds then control nothing, and this browser deletes them. The slots stay as they are: this browser and your other
-          devices go on signing.
+          The device makes <strong>12 new words</strong>, and the key they give becomes your admin key on every chain where your owner is. There the words this browser holds then control nothing, and this browser deletes them. The slots stay as they are:
+          this browser and your other devices go on signing.
         </p>
       </Panel>
       <div class="actions">
@@ -326,7 +358,7 @@ function ChooseFromDevice(props: { source: Device; busy: boolean; onChoose(d: De
     <>
       <Panel testid="move-why">
         <p>
-          Your admin key is on your {deviceName(props.source)}. Move it to <strong>12 new words</strong>, and the key they give becomes your admin key on every chain; the words your {deviceName(props.source)} holds now then control nothing. The slots stay as
+          Your admin key is on your {deviceName(props.source)}. Move it to <strong>12 new words</strong>, and the key they give becomes your admin key on every chain where your owner is; there the words your {deviceName(props.source)} holds now then control nothing. The slots stay as
           they are: your devices go on signing.
         </p>
         <p>
@@ -421,7 +453,9 @@ function BoardForMove(props: { onRead(r: BoardRead): void }) {
   const [old, setOld] = useState<string | null>(null)
   async function read(r: BoardRead) {
     const st = await link.need().status()
-    if (st.protocol < NEW_KEY_LEVEL) return setOld(`This board runs firmware ${st.version}, which can’t become your owner’s admin key. Update its firmware, then connect it again.`)
+    // below level 5 it could take the admin key over and then not sign this version's slot operations
+    if (st.protocol < SLOT_EXPECT_LEVEL)
+      return setOld(`This board runs firmware ${st.version}, which can’t become your owner’s admin key. Update it to firmware 0.4.0 or later at winterlock.eth.limo/board/, then connect it again.`)
     props.onRead(r)
   }
   return (
@@ -621,8 +655,15 @@ function SendMove(props: { rec: OpRecord; device: Device; source: Source; owner:
           </p>
           <p>
             <strong>The old 12 words control nothing</strong> on {created.length === chains.length ? 'any chain' : 'a chain'} once it has applied operation {rec.number}
-            {done && created.length > 0 ? `, as ${created.map((c) => c.name).join(' and ')} ${created.length === 1 ? 'has' : 'have'}` : ''}. On a chain where your owner isn’t yet, its first setup there applies the move first.
+            {done && created.length > 0 ? `, as ${created.map((c) => c.name).join(' and ')} ${created.length === 1 ? 'has' : 'have'}` : ''}. On a chain where your owner isn’t yet, a setup from here applies the move first. Until then the old words still count there: whoever
+            holds them could set your owner up on that chain with another operation. Keep the paper with the old words as safe as the new one, or destroy it.
           </p>
+          {/* the old board holds the old words' key until erased; not before the move has applied: until then it holds the only device copy of the admin key */}
+          {done && created.length > 0 && rec.from === 'board' && (
+            <p data-testid="move-erase-board">
+              {device === 'board' ? 'The board that held your admin key before still holds the old words’ key.' : 'Your board still holds the old words’ key.'} Erase it from its menu (hold both buttons).
+            </p>
+          )}
           {done && (
             <p>
               <a href="#/" data-testid="move-back">

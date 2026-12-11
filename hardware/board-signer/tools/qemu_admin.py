@@ -69,7 +69,7 @@ def main():
     # --- a setup as the admin device: 12 words ---
     q = Qemu(flash, out, "1-setup")
     st = q.board.wait_booted(120)
-    assert st["protocol"] == 4, st
+    assert st["protocol"] == 5, st
     key_line("booted:", st["version"], "level", st["protocol"], "state", st["state"])
     words, ident, s = setup(q, os.urandom(32))
     assert len(words) == 12
@@ -176,7 +176,7 @@ def main():
     for p in pages:
         key_line("  page:", " | ".join(x.strip() for x in p))
     st = q.board.status()
-    assert st["protocol"] == 4 and st["adopted"] and st["adopted_owner"] == owner and st["adopted_number"] == 1, st
+    assert st["protocol"] == 5 and st["adopted"] and st["adopted_owner"] == owner and st["adopted_number"] == 1, st
     assert st["owner"] == ident["owner"] and st["stateless_signatures"] == 1, st
     key_line("STATUS: adopted owner", owner.hex(), "number 1; its own owner field stays", ident["owner"].hex())
     q.kill()

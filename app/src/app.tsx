@@ -27,11 +27,15 @@ import { HeaderExtra, Screen } from './ui'
 import { joinedSafes } from './lib/admin-join'
 import { type Chosen, currentSafe } from './lib/current'
 import { SafeSwitch } from './screens/switcher'
+import { EarlierOwnerNotice, EarlierOwnerScreen } from './screens/earlier-owner'
+import { bytesToHex, hexToBytes } from 'viem'
 
 export interface AppState {
   env: Env
   /** this browser's device key under an AdminOwner, once set up */
   adminDevice: AdminDeviceRecord | null
+  /** the owner is of AdminOwner's first version (set up with 0.2): this version can't manage it */
+  earlierOwner?: boolean
   reload(): Promise<void>
 }
 
@@ -73,6 +77,20 @@ export function App() {
       stop?.()
     }
   }, [env])
+
+  // an owner of AdminOwner's first version (set up with 0.2): its address doesn't follow from its
+  // first admin key under the code this version knows
+  const [earlierOwner, setEarlierOwner] = useState(false)
+  useEffect(() => {
+    if (!env || !adminDevice) return setEarlierOwner(false)
+    const f = adminDevice.firstAdmin
+    env.core
+      .call<Uint8Array>('adminOwnerAddress', { verifier: hexToBytes(f.verifier), key: hexToBytes(f.key) })
+      .then(
+        (a) => setEarlierOwner(bytesToHex(a).toLowerCase() !== adminDevice.owner.toLowerCase()),
+        () => setEarlierOwner(false),
+      )
+  }, [env, adminDevice])
 
   // WalletConnect's dapps (lib/walletconnect.ts): again at the start while a session lasts
   const haveAdmin = !!adminDevice
@@ -122,6 +140,7 @@ export function App() {
   const state: AppState = {
     env,
     adminDevice,
+    earlierOwner,
     reload: async () => {
       setEarlier((await getEarlier(env.db)) ?? null)
       setAdminDevice((await getAdminDevice(env.db)) ?? null)
@@ -141,7 +160,8 @@ export function App() {
       <HeaderExtra.Provider value={adminDevice ? <SafeSwitch /> : null}>
         <div class={dock ? 'with-dock' : ''}>
           {adminDevice && <AskBar />}
-          {page(path, adminDevice)}
+          {earlierOwner && (path === '/' || path === '/owner') && <EarlierOwnerNotice />}
+          {page(path, adminDevice, earlierOwner)}
           {dock && <BoardDock />}
         </div>
       </HeaderExtra.Provider>
@@ -149,11 +169,15 @@ export function App() {
   )
 }
 
-function page(path: string, adminDevice: AdminDeviceRecord | null) {
+function page(path: string, adminDevice: AdminDeviceRecord | null, earlierOwner = false) {
   const p = path.split('/').filter(Boolean)
   if (p[0] === 'install') return <Install />
   if (p[0] === 'settings') return <Settings />
   if (adminDevice) {
+    // an owner this version can't manage: its admin screens say so in place of their forms
+    if (earlierOwner && p[0] === 'join') return <EarlierOwnerScreen title="Join a Safe" />
+    if (earlierOwner && p[0] === 'slot') return <EarlierOwnerScreen title={`Take the key out of slot ${p[1] ?? ''}`} />
+    if (earlierOwner && p[0] === 'admin-key') return <EarlierOwnerScreen title="Move your admin key" />
     if (p[0] === 'join') return <AdminJoin key={p[1] ?? ''} safe={p[1]} />
     // dapps reach a browser under an AdminOwner through the extension (lib/dapp-ext.ts)
     if (p[0] === 'dapp') return <DappAskScreen />

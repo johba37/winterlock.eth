@@ -158,6 +158,8 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     expect(pages).toEqual(['New admin key [1/4]', 'This board [2/4]', 'Slots stay [3/4]', 'Sign it? [4/4]'])
     await vb.dismiss('Signed')
     await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })
+    // the admin key left a browser, not a board: nothing to erase
+    await expect(tid(a, 'move-erase-board')).toHaveCount(0)
     await expect(tid(a, `apply-${SEPOLIA}`)).toHaveAttribute('data-status', 'applied')
     await snap(a, '3-done')
 
@@ -364,6 +366,8 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })
     await expect(tid(a, 'move-new-key')).toContainText(phoneKey.slice(0, 10))
     expect(await adminOf(owner)).toEqual({ key: phoneKey, counter: 2 })
+    // applied: the board that held the admin key is told to erase it
+    await expect(tid(a, 'move-erase-board')).toContainText('Your board still holds the old words’ key. Erase it from its menu')
     expect(await deviceRecord(a)).toMatchObject({ adminDevice: 'phone' })
   })
 
@@ -434,5 +438,68 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     )
     expect(kept.find((o) => o.number === 3)).toMatchObject({ device: 'board' })
     expect(kept.find((o) => o.number === 3)?.half).toBeUndefined()
+  })
+
+  test('the admin key on the phone (its stand-in), to a board that is then gone: the move given up drops the board’s half, and a reload starts afresh', async ({ browser, baseURL }) => {
+    test.skip(!havePhone(), 'needs the phone stand-in (cargo build --release -p winterlock-admin-tool --example phone)')
+    test.setTimeout(600_000)
+    const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
+    const a = await browserFor(browser, baseURL!, svc)
+    const { owner } = await newWords(a, baseURL!)
+    await pairHere(a, 1)
+    const safe = await chain.createSafe([owner], 45n)
+    await join(a, baseURL!, safe)
+    const seed = newAdminSeed()
+    const setupCode = phone(seed, 'setup')[0]
+    await a.goto(`${baseURL}/#/admin-key/move`)
+    await tid(a, 'move-phone').click()
+    await paste(a, 'move-key-reader', setupCode)
+    await expect(tid(a, 'move-request-qr')).toBeVisible({ timeout: 60_000 })
+    const request = (await tid(a, 'move-request-qr').getAttribute('data-value'))!
+    await paste(a, 'move-answer-reader', phone(seed, 'sign', request).join('\n'))
+    await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })
+
+    // the board signs as the new key; before the phone signs, the member is told when to go on
+    await a.goto(`${baseURL}/#/owner`)
+    await tid(a, 'go-move-admin').click({ timeout: 60_000 })
+    await tid(a, 'move-board').click()
+    await tid(a, 'connect-virtual').click()
+    await tid(a, 'board-setup').click()
+    const vb = new VBoard(a)
+    await vb.setup()
+    await vb.until('Owner address')
+    await vb.press('R')
+    await vb.until('Ready')
+    await vb.press('R')
+    await vb.until('Winterlock')
+    await expect(tid(a, 'move-number')).toHaveAttribute('data-value', '3', { timeout: 60_000 })
+    await tid(a, 'move-board-sign').click()
+    await vb.confirm('New admin key')
+    await vb.dismiss('Signed')
+    await expect(tid(a, 'move-current-only-if')).toContainText('Go on only if the board still holds key', { timeout: 60_000 })
+
+    // the board is gone: given up, the board's half leaves the record, which stays a request
+    await tid(a, 'move-give-up').click()
+    await expect(tid(a, 'move-given-up')).toContainText('This browser gave the move to key', { timeout: 60_000 })
+    await expect(tid(a, 'move-given-up')).toContainText('to clear the admin app’s data and enter your admin words again')
+    await expect(tid(a, 'move-current')).toHaveCount(0)
+    const kept = await a.evaluate(
+      () =>
+        new Promise<any[]>((res) => {
+          const r = indexedDB.open('winterlock')
+          r.onsuccess = () => {
+            const g = r.result.transaction('ops', 'readonly').objectStore('ops').getAll()
+            g.onsuccess = () => res(g.result)
+          }
+        }),
+    )
+    const three = kept.find((o) => o.number === 3)
+    expect(three).toMatchObject({ op: { kind: 'update' } })
+    expect([three?.half, three?.device, three?.call]).toEqual([undefined, undefined, undefined])
+    // a reload doesn't come back to the phone's turn: the devices to choose from
+    await a.reload()
+    await expect(tid(a, 'move-board')).toBeVisible({ timeout: 60_000 })
+    await expect(tid(a, 'move-current')).toHaveCount(0)
+    expect((await adminOf(owner)).counter).toBe(2)
   })
 })

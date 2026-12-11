@@ -44,7 +44,7 @@ describe('the virtual board as an admin device, through the board client', () =>
     const { t, c, booted } = await connected(store)
     expect(booted).toEqual(['blank'])
     const s0 = await c.status()
-    expect([s0.state, s0.testHooks, s0.version, s0.storageSize, s0.protocol, s0.adopted]).toEqual(['blank', false, '0.3.0 virtual', 0x2f0000, 4, null])
+    expect([s0.state, s0.testHooks, s0.version, s0.storageSize, s0.protocol, s0.adopted]).toEqual(['blank', false, '0.4.0 virtual', 0x2f0000, 5, null])
 
     // --- setup: 12 words on the board, three asked back, a PIN twice ---
     const pending = c.setup(crypto.getRandomValues(new Uint8Array(32)))
@@ -67,7 +67,8 @@ describe('the virtual board as an admin device, through the board client', () =>
     // --- an operation, confirmed on the board ---
     const op1 = setOp(1, 0x11)
     const p1 = c.adminSign(await cbor(id.owner, 1, op1))
-    expect(await confirmOnBoard(t)).toEqual(['Admin operation [1/3]', 'Slot 1: new key [2/3]', 'Sign it? [3/3]'])
+    // what the slot must hold now, then the key it gets
+    expect(await confirmOnBoard(t)).toEqual(['Admin operation [1/4]', 'Slot 1: empty now [2/4]', 'Slot 1: new key [3/4]', 'Sign it? [4/4]'])
     const r1 = await p1
     const a1 = await boardAnswer(r1)
     expect(a1.read.signature.valid).toBe(true)
