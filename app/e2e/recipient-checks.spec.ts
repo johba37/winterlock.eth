@@ -7,17 +7,20 @@
 //   - a contract: a warning; a token to its own contract: refused before the review
 //   - the address book in Settings and as the recipient field's suggestions
 // and the warning lists (lib/warning-lists.ts, screens/warning-lists.tsx), with a test list where an
-// update would keep it (no list is bundled):
+// update would keep it, beside the bundled list (PhishDestroy's, src/data/phishdestroy.txt):
 //   - a listed recipient: the warning names the list and its date, and links to report a false
 //     listing; hold to send; allowed here, then warned about again from Settings
+//   - Settings names both lists, the bundled one first
 //   - a listed site asking to connect: the warning first, held through to the request, or rejected;
 //     a site under a gateway the list names whole isn't warned about
+//   - a site on the bundled list: the same warning, naming PhishDestroy and its appeals page
 // Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
 // relayer's build.
 
 import { type Page, expect, test } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 import { type Address, getAddress, keccak256, parseEther, toHex } from 'viem'
 import { SAFE_141 } from '../src/lib/solo'
 import { newWords, pairHere, tid, useRelayer } from './admin'
@@ -29,6 +32,11 @@ const FORK = process.env.E2E_FORK_URL
 const USDC = getAddress('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238')
 // HOLD_MS (src/ui.tsx), 1.5 seconds, and a margin
 const HOLD = 2_000
+/** The bundled list's copy (scripts/update-warnlist.mjs), and a site of two labels it names. */
+const PHISHDESTROY = JSON.parse(readFileSync(new URL('../src/data/phishdestroy.json', import.meta.url), 'utf8'))
+const BUNDLED_SITE = readFileSync(new URL('../src/data/phishdestroy.txt', import.meta.url), 'utf8')
+  .split('\n', 10_000)
+  .find((h) => h.split('.').length === 2)!
 
 /** `a` with its hex digits from 4 to 35 changed: the same first 4 and last 4. */
 function alike(a: Address): Address {
@@ -221,7 +229,7 @@ test.describe('recipient checks before a transfer', () => {
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
     await svc.install(page)
     const safe = await ownSafe(page, baseURL!)
-    // a test list, where an update would keep it: no list is bundled, and nothing is downloaded
+    // a test list, where an update would keep it (nothing downloads one yet)
     const listed = getAddress(keccak256(toHex('recipient checks: listed')).slice(0, 42))
     await putSettingIn(page, 'warnlist:updated', [
       { name: 'Test list', date: '2026-12-01', dispute: 'https://lists.example/dispute', domains: ['listed.example', 'eth.limo'], addresses: [listed] },
@@ -245,7 +253,11 @@ test.describe('recipient checks before a transfer', () => {
 
     // Settings: the list, and the address not warned about; warned about again
     await page.goto('/#/settings')
-    await expect(tid(page, 'warning-list')).toContainText('Test list, this copy from 2026-12-01: 1 site and 1 address')
+    await expect(tid(page, 'warning-list').first()).toHaveText(
+      `PhishDestroy, this copy from ${PHISHDESTROY.date}: ${PHISHDESTROY.hosts.toLocaleString('en-US')} sites and 0 addresses, MIT (source). It comes with this version of Winterlock: nothing is downloaded for it.`,
+    )
+    await expect(tid(page, 'warning-list').first().getByRole('link', { name: 'source' })).toHaveAttribute('href', 'https://github.com/phishdestroy/destroylist')
+    await expect(tid(page, 'warning-list').nth(1)).toHaveText('Test list, this copy from 2026-12-01: 1 site and 1 address.')
     await expect(tid(page, 'allowed')).toHaveAttribute('data-value', listed)
     await tid(page, 'unallow').click()
     await expect(tid(page, 'allowed')).toHaveCount(0)
@@ -267,6 +279,16 @@ test.describe('recipient checks before a transfer', () => {
     // rejected from the warning itself
     await ask(page, 'https://listed.example')
     await expect(tid(page, 'listed-panel')).toBeVisible()
+    await tid(page, 'dapp-reject').click()
+    await expect(tid(page, 'listed-panel')).toHaveCount(0)
+
+    // a site on the bundled list: the warning names PhishDestroy, and their appeals page
+    await ask(page, `https://${BUNDLED_SITE}`)
+    await expect(tid(page, 'listed')).toContainText(
+      `The site ${BUNDLED_SITE} is on the PhishDestroy warning list (this copy of the list is from ${PHISHDESTROY.date}). Winterlock hasn’t checked this listing itself.`,
+    )
+    await expect(tid(page, 'listed-report').getByRole('link', { name: 'PhishDestroy' })).toHaveAttribute('href', 'https://phishdestroy.io/appeals/')
+    await expect(tid(page, 'dapp-connect')).toHaveCount(0)
     await tid(page, 'dapp-reject').click()
     await expect(tid(page, 'listed-panel')).toHaveCount(0)
     expect(svc.txs.size).toBe(0)
