@@ -36,6 +36,22 @@ npm run dev         # http://localhost:5173
 
 The core's bindings are in `core-wasm/`, a separate crate, so `core/` stays `no_std` and free of wasm-bindgen. The virtual board's are in `hardware/board-signer/wasm/` for the same reason.
 
+## Play: the screens in named states
+
+For design work: the app as the extension's side panel, in a normal tab, next to a bar that picks a named state (first open, the 12 words, the owner's three slots, the home with a transfer waiting and the key tree, the Winterlock Wallet before it exists, a site asking to connect, a phishing warning, a site's transaction to check) or jumps to a screen.
+
+```sh
+cd app
+npm ci
+npm run play        # http://127.0.0.1:5190 (another port: npm run play -- --port 5191)
+```
+
+It needs no WebAssembly (no `npm run wasm`): the core's workers run a stand-in, `src/play/core.ts`, that answers the screens' reads with fixed values. The chain, the relayer and Safe's service are the unit tests' stand-ins (`test/chain-stand-in.ts`, `test/queue-stand-in.ts`), in the page's memory; any other network address is refused, and the console names it. Each pick of a state empties the page's storage and seeds the state again; what you do in the panel stays until the next pick. If the panel locks, its password is `play password`. Signing, building key trees and the admin phone's QR codes don't work here.
+
+It is the real app, so an edit to a screen or to `src/styles.css` shows at once. Development only: the page is served by `vite.play.config.ts` and exists nowhere else, so `npm run build` and `npm run extension` don't contain it.
+
+**To add a state**, add an entry to `STATES` in `src/play/states.ts`: its route, a `seed` that writes this browser's storage and the stand-ins' data (the sample data and the seeds are in `src/play/world.ts`), and a `then` for what only a click or a site's request reaches. `test/play.test.ts` checks the states' data against the app's reads.
+
 ## Test
 
 ```sh

@@ -8,6 +8,7 @@
   "scripts": {
     "wasm": "scripts/build-wasm.sh",
     "dev": "vite",
+    "play": "vite --config vite.play.config.ts",
     "build": "scripts/build-wasm.sh && tsc --noEmit && vite build",
     "extension": "scripts/build-wasm.sh && tsc --noEmit && vite build --outDir dist-extension --emptyOutDir && node scripts/build-extension.mjs dist-extension",
     "extension:zip": "npm run extension && node scripts/pack-extension.mjs dist-extension release-extension",
