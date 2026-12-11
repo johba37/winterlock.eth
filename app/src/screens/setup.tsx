@@ -806,6 +806,7 @@ export function PairDevice() {
             await keepEarlier(env, p!.firstAdmin!, rec, how)
             start()
           }}
+          relearn={false}
         />
       )}
       {p && op && !clash && !waiting && p.replaces && (
