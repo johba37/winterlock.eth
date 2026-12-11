@@ -2,8 +2,8 @@
 // beside each module, guard and fallback handler that isn't the default, then the check before
 // signing: what it does, the relayer's cost, and a hold for removing a guard. Nothing is signed
 // until the member clicks (or holds) to sign. Also a call to the Safe itself in words, wherever a
-// transaction is described (Describe in screens/safe.tsx), and the line that goes with removing a
-// guard.
+// transaction is described (Describe in screens/safe-shared.tsx), and the line that goes with
+// removing a guard.
 
 import { useEffect, useState } from 'preact/hooks'
 import type { Address, Hex } from 'viem'
@@ -14,7 +14,7 @@ import { registry, registryName } from '../lib/erc7730'
 import { type UndoAsk, handlerRelease, settingCall } from '../lib/safe-undo'
 import { type UndoPlan, bookNameOf, planUndo, quoteUndo, signUndo } from '../lib/safe-undo-flows'
 import { ErrorLine, HoldButton, Progress, go, useAction } from '../ui'
-import { SentResult } from './safe'
+import { SentResult } from './send'
 
 /** Why removing a guard is held to sign. */
 export function GuardLine(props: { module?: boolean }) {

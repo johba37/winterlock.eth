@@ -40,7 +40,7 @@ import { isSoloSafe } from '../lib/solo'
 import { ErrorLine, Explorer, HoldButton, Panel, Progress, Screen, go, useAction } from '../ui'
 import { BalanceChanges } from './balance-changes'
 import { LastKeyGate } from './last-key'
-import { Describe, useChainOffer, useTokens } from './safe'
+import { Describe, useChainOffer, useTokens } from './safe-shared'
 
 const short = (a: string) => `${a.slice(0, 10)}…${a.slice(-8)}`
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
