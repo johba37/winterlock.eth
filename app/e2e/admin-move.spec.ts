@@ -158,6 +158,8 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     expect(pages).toEqual(['New admin key [1/4]', 'This board [2/4]', 'Slots stay [3/4]', 'Sign it? [4/4]'])
     await vb.dismiss('Signed')
     await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })
+    // the admin key left a browser, not a board: nothing to erase
+    await expect(tid(a, 'move-erase-board')).toHaveCount(0)
     await expect(tid(a, `apply-${SEPOLIA}`)).toHaveAttribute('data-status', 'applied')
     await snap(a, '3-done')
 
@@ -364,6 +366,8 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })
     await expect(tid(a, 'move-new-key')).toContainText(phoneKey.slice(0, 10))
     expect(await adminOf(owner)).toEqual({ key: phoneKey, counter: 2 })
+    // applied: the board that held the admin key is told to erase it
+    await expect(tid(a, 'move-erase-board')).toContainText('Your board still holds the old words’ key. Erase it from its menu')
     expect(await deviceRecord(a)).toMatchObject({ adminDevice: 'phone' })
   })
 
