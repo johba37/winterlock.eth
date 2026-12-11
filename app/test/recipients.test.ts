@@ -8,7 +8,7 @@ import { addSafe } from '../src/lib/admin-join'
 import type { Ctx } from '../src/lib/chain'
 import { chainById } from '../src/lib/chains'
 import { Refused } from '../src/lib/keylog'
-import { LOOK_ALIKE_DIFFER, LOOK_ALIKE_ENDS, addressBook, bookName, checkRecipient, lookAlike, putBookEntry, recordRecipient, refuseTokenToItself, removeBookEntry, sentTo } from '../src/lib/recipients'
+import { LOOK_ALIKE_DIFFER, LOOK_ALIKE_ENDS, addressBook, bookLookAlikes, bookName, checkRecipient, lookAlike, putBookEntry, recordRecipient, refuseTokenToItself, removeBookEntry, sentTo } from '../src/lib/recipients'
 import { putRelayerUrl } from '../src/lib/relayer'
 import { ERC20_ABI } from '../src/lib/safe'
 import { soloSafe } from '../src/lib/solo'
@@ -187,6 +187,26 @@ describe('the checks on a recipient', () => {
     expect((await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to: delegated })).contract).toBe(false)
     const own = await checkRecipient(env, ctx, { chain: SEPOLIA, safe, owner, to: team })
     expect(own).toMatchObject({ contract: false, firstTime: false, known: { kind: 'own', label: 'one of your Safes' } })
+  })
+
+  it('a recipient whose code can’t be read says so, rather than saying nothing about a contract', async () => {
+    const { db } = await freshDb()
+    const ctx = fakeCtx({})
+    ctx.client.getCode = (async () => {
+      throw new Error('the endpoint is away\nmore detail')
+    }) as any
+    const c = await checkRecipient({ db, core: directCore() }, ctx, { chain: SEPOLIA, safe, owner, to: randAddress() })
+    expect(c).toMatchObject({ contract: false, codeAway: 'the endpoint is away' })
+  })
+
+  it('a new address-book entry is compared with the book, the Safes and earlier recipients; an entry already there isn’t', async () => {
+    const { db } = await freshDb()
+    const bob = getAddress(`0x1234${'5'.repeat(32)}abcd`)
+    await putBookEntry(db, bob, 'Bob')
+    const fake = getAddress(`0x1234${'6'.repeat(32)}abcd`)
+    expect((await bookLookAlikes(db, fake)).map((k) => [k.address, k.kind])).toEqual([[bob, 'book']])
+    expect(await bookLookAlikes(db, bob)).toEqual([])
+    expect(await bookLookAlikes(db, randAddress())).toEqual([])
   })
 
   it('refuses a token sent to its own contract before reading anything', async () => {

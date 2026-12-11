@@ -37,32 +37,32 @@ export function ListWarning(props: { hits: Hit[]; onAllowed: (h: Hit) => void })
       {props.hits.map((h) => (
         <div key={`${h.kind}${h.value}${h.entry}${h.list.name}`} data-testid="listed" data-kind={h.kind} data-value={h.value}>
           <p class="error small">
-            <code>{h.value}</code> is on the {h.list.name} warning list
+            The {h.kind === 'site' ? 'site' : 'address'} <code>{h.value}</code> is on the {h.list.name} warning list
             {h.entry !== h.value && (
               <>
                 , under <code>{h.entry}</code>
               </>
             )}{' '}
-            (updated {h.list.date}). Winterlock hasn’t checked this listing itself.
+            (this copy of the list is from {h.list.date}). Winterlock hasn’t checked this listing itself.
           </p>
           <p class="small" data-testid="listed-report">
-            Listed by mistake? Report it{' '}
-            {h.list.dispute && (
-              <>
-                <a href={h.list.dispute} target="_blank" rel="noreferrer noopener">
-                  to {h.list.name}
-                </a>{' '}
-                or{' '}
-              </>
+            Listed by mistake? Only the list’s publisher can take it off: report it to{' '}
+            {h.list.dispute ? (
+              <a href={h.list.dispute} target="_blank" rel="noreferrer noopener">
+                {h.list.name}
+              </a>
+            ) : (
+              h.list.name
             )}
+            . Winterlock can leave the entry out of the copy it carries: tell{' '}
             <a href={SECURITY_CONTACT} target="_blank" rel="noreferrer noopener">
-              to Winterlock’s security contact
+              Winterlock’s security contact
             </a>
             .
           </p>
           <div class="actions row">
             <HoldButton
-              label={`Hold to stop warning about this ${h.kind === 'site' ? 'site' : 'address'}`}
+              label={`Hold to stop all warnings about this ${h.kind === 'site' ? 'site' : 'address'}`}
               tone="secondary"
               testid="listed-allow"
               onDone={() => {
@@ -71,6 +71,7 @@ export function ListWarning(props: { hits: Hit[]; onAllowed: (h: Hit) => void })
                   .catch(() => {})
               }}
             />
+            <span class="muted small">Settings turns them on again.</span>
           </div>
         </div>
       ))}
@@ -91,7 +92,7 @@ function ListGate(props: { site: string | null; addresses: string[]; onReject: (
         <ListWarning hits={hits} onAllowed={refresh} />
         {!passed && (
           <div class="actions row">
-            <HoldButton label="Hold to continue anyway" tone="danger" testid="listed-continue" onDone={() => setPassed(true)} />
+            <HoldButton label="Hold to see the request anyway" tone="danger" testid="listed-continue" onDone={() => setPassed(true)} />
             <button type="button" class="secondary" data-testid="dapp-reject" onClick={props.onReject}>
               Reject
             </button>
@@ -111,13 +112,23 @@ function typedAddresses(a: Ask): string[] {
   return `${t.domain.map(([, v]) => v).join(' ')} ${t.message}`.match(ADDRESS) ?? []
 }
 
+/** The addresses a site's call names, decoded; a call that doesn't decode gives its target. */
+function callTargets(call: { to: string; value: bigint; data: `0x${string}` }, safe: `0x${string}`): string[] {
+  try {
+    return targetsOf(decode(safeTx({ ...call, nonce: 0n } as never), safe).decoded)
+  } catch {
+    return [call.to]
+  }
+}
+
 /** A site's request (dapp-ask.tsx), checked against the lists: the site, and the addresses its
- * transaction's decoded calls name or its typed data shows. A dapp through WalletConnect is checked
- * by the URL it gives for itself. */
+ * transaction's or batch's decoded calls name or its typed data shows. A dapp through WalletConnect
+ * is checked by the URL it gives for itself. */
 export function AskListGate(props: { a: Ask; children: ComponentChildren }) {
   const a = props.a
   let addresses: string[] = []
-  if (a.want.kind === 'tx' && a.site) addresses = targetsOf(decode(safeTx({ ...a.want.call, nonce: 0n }), a.site.safe).decoded)
+  if (a.want.kind === 'tx' && a.site) addresses = callTargets(a.want.call, a.site.safe)
+  else if (a.want.kind === 'calls' && a.site) addresses = a.want.calls.flatMap((c) => callTargets(c, a.site!.safe))
   else addresses = typedAddresses(a)
   return (
     <ListGate site={a.origin} addresses={addresses} onReject={() => reject(a)}>
@@ -133,7 +144,7 @@ export function ListedNote(props: { site: string }) {
   return (
     <span class="error small" data-testid="listed-note">
       {' '}
-      On the {hits[0].list.name} warning list (updated {hits[0].list.date}).
+      On the {hits[0].list.name} warning list (this copy of the list is from {hits[0].list.date}).
     </span>
   )
 }
@@ -152,18 +163,19 @@ export function WarningListsSetting() {
   }, [k])
   return (
     <Panel title="Warning lists" testid="warning-lists">
-      <p class="small">
-        A site that connects, the address you send to, and the addresses a transaction calls are checked against the warning lists Winterlock carries. The check runs in this browser: nothing is
-        sent anywhere for it. A warning names its list; Winterlock hasn’t checked the listings itself.
-      </p>
       {lists?.length === 0 && (
-        <p class="muted small" data-testid="warning-lists-none">
-          This version carries no list yet, and it downloads none.
+        <p class="small" data-testid="warning-lists-none">
+          This version carries no warning list yet and downloads none, so nothing is checked against one.
         </p>
       )}
+      <p class={lists?.length === 0 ? 'muted small' : 'small'}>
+        {lists?.length === 0 ? 'Once it carries one, a' : 'A'} site that connects, the address you send to, and the addresses a site’s request or a queued transaction calls are checked
+        against the warning lists Winterlock carries. The check runs in this browser: nothing is sent anywhere for it. A warning names its list; Winterlock hasn’t checked the listings itself.
+        {lists?.length ? ' No warning doesn’t mean a site or address is safe.' : ''}
+      </p>
       {lists?.map((l) => (
         <p key={l.name + l.date} class="small" data-testid="warning-list">
-          <strong>{l.name}</strong>, updated {l.date}: {l.domainCount} {l.domainCount === 1 ? 'site' : 'sites'} and {l.addressCount} {l.addressCount === 1 ? 'address' : 'addresses'}
+          <strong>{l.name}</strong>, this copy from {l.date}: {l.domainCount} {l.domainCount === 1 ? 'site' : 'sites'} and {l.addressCount} {l.addressCount === 1 ? 'address' : 'addresses'}
           {l.license ? `, ${l.license}` : ''}
           {l.source && (
             <>
