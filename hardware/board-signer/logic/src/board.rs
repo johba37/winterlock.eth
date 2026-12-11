@@ -850,6 +850,8 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
     }
 
     fn reject(&mut self, id: u16) {
+        // a move's new key, if it was made, isn't needed in memory any more
+        self.fresh_key = None;
         self.fail(id, Fail::new(Code::Rejected, "rejected on the board"));
         self.result("Rejected", "Nothing was signed.");
     }
@@ -1041,6 +1043,7 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
                     self.fail(pid, Fail::new(Code::Cancelled, "cancelled by the app"));
                     self.setup = None;
                     self.moving = None;
+                    self.fresh_key = None;
                     self.rest();
                 }
                 return self.send(ty::A_DONE, id, &[]);
@@ -1163,6 +1166,11 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
     fn admin_sign(&mut self, job: AdminJob) {
         let Some(s) = &self.session else { return self.rest() };
         let signer = admin::KeyRef::f(s.key.public_key());
+        // the key the rules' state names, and no other (it holds by the unlock and the switch;
+        // checked here so that it doesn't rest on them)
+        if self.store.admin().map(|a| a.key) != Some(signer.key) {
+            return self.refuse(job.id, UNCHECKED);
+        }
         let req = admin::Request { owner: job.owner, number: job.number, ask: job.ask };
         let expected = match job.ask {
             admin::Ask::UpdateToNewWords { reset } => self.move_ask(job.owner, job.number, reset),
