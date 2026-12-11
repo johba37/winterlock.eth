@@ -131,11 +131,12 @@ export function Forgotten() {
         here.
       </p>
       <p class="small">
-        So without the password you start again. Delete what Winterlock keeps in this browser, then set it up with your admin key: your 12 words here, or your phone or board. Your admin key puts a
+        So without the password you start again. Delete Winterlock’s keys in this browser (the list of your Safes and the settings go with them), then set it up with your admin key: your 12 words here, or your phone or board. Your admin key puts a
         new key for this browser into a slot of your owner. Then take the old key out of its slot, and join your Safes again.
       </p>
       <p class="small">
         The record of what your keys signed stays in this browser, so that your admin key, brought back from your 12 words, doesn’t sign another operation under a number it used already.
+        Removing the extension deletes this record too.
       </p>
       <p class="small">Your Safes and their funds don’t change. If you have neither your password nor your admin key, nobody can give your owner a new key, you included: a Safe that needs this owner’s signature then stays locked.</p>
     </>
@@ -239,7 +240,7 @@ export function Unlock() {
       <details class="panel" data-testid="forgot">
         <summary>Forgot your password?</summary>
         <Forgotten />
-        <HoldButton label="Hold to delete Winterlock’s keys and data here" tone="danger" testid="forget-all" disabled={act.busy} onDone={startAgain} />
+        <HoldButton label="Hold to delete Winterlock’s keys and settings here" tone="danger" testid="forget-all" disabled={act.busy} onDone={startAgain} />
       </details>
     </Screen>
   )

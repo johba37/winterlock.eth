@@ -34,6 +34,8 @@ import {
   walkTo,
 } from '../src/lib/admin-chain'
 import { earlierOps } from '../src/lib/admin'
+import { deleteEverything } from '../src/lib/vault'
+import { freshDb } from './helpers'
 import { Stopped, handInUnsent, keepEarlier } from '../src/lib/admin-apply'
 import { type Basis, type Hex, type OpRecord, dropAnswer, markCarried, openDb, ops, putOp } from '../src/lib/db'
 
@@ -167,6 +169,17 @@ describe('the pairing’s number (planPairing)', () => {
     expect(planPairing([set(1, 0xb)], mine, first, [none])).toEqual({ number: 1, slot: 1, was: null, signer: first })
     // answered: the next number, and its slot is taken
     expect(planPairing([answer(set(1, 0xb))], mine, first, [none])).toEqual({ number: 2, slot: 2, was: null, signer: first })
+  })
+
+  it('a forgotten password: the delete keeps the answered operations, so the admin key from the same words pairs under the next number', async () => {
+    const { db } = await freshDb()
+    // operation 1, answered in this browser before the password was lost: the old browser key into slot 1
+    await putOp(db, answer(set(1, 0xb)))
+    await deleteEverything(db)
+    const list = await ops(db, OWNER)
+    expect(list.map((o) => o.number)).toEqual([1])
+    // not number 1 again; and the kept operation, if it is handed in, fills slot 1 with the old key
+    expect(planPairing(list, mine, first, [none])).toEqual({ number: 2, slot: 2, was: null, signer: first })
   })
 
   it('a try a chain has passed is not taken up again: the number after the chain’s', () => {

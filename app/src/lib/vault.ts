@@ -351,7 +351,8 @@ function swapRecord(db: IDBDatabase, was: VaultRecord, now: VaultRecord): Promis
   })
 }
 
-/** Forgotten password: deletes everything this profile keeps, the password's record with it. */
+/** Forgotten password: deletes the keys and what goes with them, the password's record included; the
+ * key log and the admin operations stay (db.ts, KEPT_STORES). */
 export async function deleteEverything(db: IDBDatabase): Promise<void> {
   await wipe(db)
   clearKey(db)
@@ -375,7 +376,11 @@ export async function setAutoLock(db: IDBDatabase, m: number): Promise<void> {
   if (!(AUTO_LOCK_CHOICES as readonly number[]).includes(m)) throw new Error(`no auto-lock of ${m} minutes`)
   await putSetting(db, AUTO_LOCK, m)
   minutes.set(db, m)
-  if (keyOf(db)) scheduleLock(db, lastKept.get(db) ?? Date.now())
+  if (!keyOf(db)) return
+  // from the latest input any page of the extension kept, not only this page's
+  const s = sessionArea()
+  const got = s ? await s.get([activeName(db)]).catch(() => ({})) : {}
+  scheduleLock(db, Math.max(lastKept.get(db) ?? 0, Number(got?.[activeName(db)] ?? 0)) || Date.now())
 }
 
 function overdue(db: IDBDatabase, active: number, now: number): boolean {
