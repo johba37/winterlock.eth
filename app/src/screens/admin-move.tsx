@@ -13,11 +13,11 @@ import { NEW_KEY_LEVEL } from '../board/client'
 import { link } from '../board/link'
 import { memberSession } from '../core/client'
 import { AnswerReader, answers, asNewKeyRequest, joinHalves, newKeyHalf, readAdminKey, requestCbor, requestText } from '../lib/admin'
-import { type ApplyState, applyOn, handInUnsent, ownerNow, whoseNumber } from '../lib/admin-apply'
+import { type ApplyState, Stopped, applyOn, handInUnsent, ownerNow, whoseNumber } from '../lib/admin-apply'
 import { type OwnerState, moveUnderWay, planUpdate, sameKey } from '../lib/admin-chain'
 import { short } from '../lib/chain'
 import { enabledChains } from '../lib/chains'
-import { type AdminDeviceRecord, type KeyRef, type OpRecord, getAdminDevice, ops, putOp, writeStrict } from '../lib/db'
+import { type AdminDeviceRecord, type Basis, type KeyRef, type OpRecord, getAdminDevice, ops, putOp, writeStrict } from '../lib/db'
 import { RelayerError } from '../lib/relayer'
 import { ErrorLine, Panel, Progress, Qr, Screen, useAction } from '../ui'
 import { useAdminDevice } from './admin'
@@ -36,7 +36,7 @@ type Stage =
   | { kind: 'choose' }
   | { kind: 'key'; device: Device }
   /** the device signs the update as the new key: its half */
-  | { kind: 'sign'; device: Device; key: KeyRef; number: number; signer: KeyRef; request: string }
+  | { kind: 'sign'; device: Device; key: KeyRef; number: number; signer: KeyRef; basis: Basis; request: string }
   /** signed and joined: handed to the relayer and sent */
   | { kind: 'send'; device: Device; rec: OpRecord }
 
@@ -72,7 +72,7 @@ export function MoveAdminKey() {
           `This board already became the admin key of ${adopted.owner.toLowerCase() === owner.toLowerCase() ? 'your owner' : 'another owner'} with operation ${adopted.number}, and a board does that once. Erase it from its menu (hold both buttons), then set it up again here.`,
         )
       if (!sameKey(plan.signer, await browserKey())) throw new Error('Your owner’s admin key isn’t the one in this browser any more: another device holds it.')
-      setStage({ kind: 'sign', device, key, number: plan.number, signer: plan.signer, request: await asNewKeyRequest(owner, plan.number, false) })
+      setStage({ kind: 'sign', device, key, number: plan.number, signer: plan.signer, basis: plan.basis, request: await asNewKeyRequest(owner, plan.number, false) })
     })
   }
 
@@ -96,7 +96,7 @@ export function MoveAdminKey() {
       await newKeyHalf(half, owner, st.number, st.key, false)
       step('Signing the move with your admin key in this browser')
       const op = UPDATE(st.key)
-      const rec: OpRecord = { owner: owner.toLowerCase(), number: st.number, op, request: await requestText(owner, st.number, op), at: Date.now() }
+      const rec: OpRecord = { owner: owner.toLowerCase(), number: st.number, op, request: await requestText(owner, st.number, op), basis: st.basis, at: Date.now() }
       // into the list before the admin key signs: this number is this operation's from now on
       await putOp(env.db, rec).catch((e) => {
         throw /already another operation/.test(String(e)) ? new Error(`Another tab took operation ${st.number}. Start the move again.`) : e
@@ -314,6 +314,10 @@ function SendMove(props: { rec: OpRecord; device: Device; owner: Address; dev: A
         // with what the relayer lacks below it, which it needs first
         await handInUnsent(env, getAddress(props.owner), props.dev.firstAdmin, enabledChains()[0], { mine: rec })
       } catch (e) {
+        if (e instanceof Stopped) {
+          setClash(e.carried ? `${e.message} Your admin key stays in this browser.` : `${e.message} Your admin key stays in this browser. Start the move again: it is planned on your owner as it is now.`)
+          return
+        }
         if (e instanceof RelayerError && e.status === 409) {
           // never used: the relayer's operation under this number comes first in the list, so the
           // walk's admin key isn't this move's, and the next visit starts a new move

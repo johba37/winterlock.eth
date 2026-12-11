@@ -23,7 +23,7 @@ import { choosePort, serialSupported } from '../board/serial'
 import { link, useLink } from '../board/link'
 import { type AnswerCall, addressParts, readAdminKey, requestText } from '../lib/admin'
 import { type PairingPlan, type SlotView, SlotsFull, ownerSlots, planPairing, readOwner, withRelayerOps } from '../lib/admin-chain'
-import { applyEverywhere, firstAdminOf, handInUnsent, keepEarlier, whoseNumber } from '../lib/admin-apply'
+import { Stopped, applyEverywhere, firstAdminOf, handInUnsent, keepEarlier, whoseNumber } from '../lib/admin-apply'
 import { ctxFor, short } from '../lib/chain'
 import { persist } from '../lib/platform'
 import { enabledChains } from '../lib/chains'
@@ -593,13 +593,14 @@ export function PairDevice() {
       }
       const verifierF = bytesToHex((await env.core.call<{ verifierF: Uint8Array }>('adminContracts')).verifierF) as Hex
       const o: OpRecord['op'] = { kind: 'set', slot: pl.slot, key: { verifier: verifierF, key: cur.device!.publicKey } }
-      // an earlier try at this same operation keeps its record; an unanswered one of another
-      // operation is replaced (putOp); one another tab got answered since this one planned refuses it
+      // an earlier try at this same operation keeps its record, with the owner it is planned on now;
+      // an unanswered one of another operation is replaced (putOp); one another tab got answered
+      // since this one planned refuses it
       const had = (await ops(env.db, cur.owner!)).find((x) => x.number === pl.number)
       const rec: OpRecord =
         had && JSON.stringify(had.op) === JSON.stringify(o)
-          ? { ...had, owner: cur.owner!.toLowerCase() }
-          : { owner: cur.owner!.toLowerCase(), number: pl.number, op: o, request: await requestText(cur.owner!, pl.number, o), at: Date.now() }
+          ? { ...had, owner: cur.owner!.toLowerCase(), basis: pl.basis }
+          : { owner: cur.owner!.toLowerCase(), number: pl.number, op: o, request: await requestText(cur.owner!, pl.number, o), basis: pl.basis, at: Date.now() }
       // into the list before the admin device sees it
       await putOp(env.db, rec).catch((e) => {
         throw /already another operation/.test(String(e)) ? new Error(`Another tab of yours got operation ${pl.number} signed just now. Close this tab, or pair again: this one gets the next number.`) : e
@@ -645,6 +646,10 @@ export function PairDevice() {
         step('Reading the relayer’s list')
         whose = await whoseNumber(env, chain, owner, rec)
       } catch (e) {
+        if (e instanceof Stopped) {
+          setClash(e.carried ? e.message : `${e.message} Pair again: it is planned on your owner as it is now.`)
+          return
+        }
         if (e instanceof RelayerError && e.status === 409) {
           setClash(`${short(e)} This browser’s operation ${number} is never used. Pair it again: it gets the next number.`)
           return

@@ -83,6 +83,14 @@ export interface AdminDeviceRecord {
 }
 
 /** An admin operation, as the app keeps the owner's list. */
+/** The owner as the walk below an operation's number gave it when this browser planned the
+ * operation: its admin key and its three slots (index 0 is slot 1; null when empty). A hand-in sends
+ * the operation only while the walk below its number gives the same (admin-chain.ts, `walkFrom`). */
+export interface Basis {
+  admin: KeyRef
+  slots: ({ key: KeyRef; setting: number } | null)[]
+}
+
 export interface OpRecord {
   /** the owner it is for, lowercase: each owner counts its own numbers */
   owner: string
@@ -99,7 +107,14 @@ export interface OpRecord {
   /** unanswered, other operations this one replaced under its number, oldest first (putOp): a board
    * that signed one of them signs no other under this number, so the app asks it for that one again.
    * Dropped once the number is answered. */
-  replaced?: { op: OpRecord['op']; request: string }[]
+  replaced?: { op: OpRecord['op']; request: string; basis?: Basis }[]
+  /** the owner it was planned on (`Basis`); every record this browser plans has one, the relayer's
+   * (`withRelayerOps`) none */
+  basis?: Basis
+  /** a request to the relayer has contained it: written before the first such request leaves the
+   * browser (`markCarried`), and never cleared. A carried record never leaves the list and never
+   * loses its answer. */
+  carried?: true
 }
 
 export interface TreeRecord {
@@ -314,7 +329,9 @@ export async function ops(db: IDBDatabase, owner: string): Promise<OpRecord[]> {
 }
 
 /** Keeps an operation under its (owner, number). An ANSWERED record there is never replaced and
- * never loses its answer: another operation is refused; the same one again keeps the answer. An unanswered record of another
+ * never loses its answer here: another operation is refused; the same one again keeps the record as
+ * it is (its answer, `carried`, its basis). Only `dropAnswer` takes an answer away, from a record
+ * never carried that can no longer apply. An unanswered record of another
  * operation is replaced, and its request kept in `replaced` until the number is answered. So per
  * owner and number at most one operation is ever kept answered, and only a kept answer is handed on
  * (the screens keep it here before they hand it to the relayer). The record is read and written in
@@ -338,12 +355,12 @@ export async function putOp(db: IDBDatabase, rec: OpRecord): Promise<void> {
       t.abort()
       return
     }
-    // the same operation answered already: its answer stays
-    if (had?.call && !rec.call) return
-    const { replaced: _, ...out } = rec
+    // the same operation answered already: the record stays as it is
+    if (had?.call) return
+    const { replaced: _, carried: _c, ...out } = rec
     if (!rec.call) {
       // the requests this number was shown for before, this one's left out: once each
-      const earlier = [...(had ? [...(had.replaced ?? []), { op: had.op, request: had.request }] : []), ...(rec.replaced ?? [])]
+      const earlier = [...(had ? [...(had.replaced ?? []), { op: had.op, request: had.request, ...(had.basis ? { basis: had.basis } : {}) }] : []), ...(rec.replaced ?? [])]
       const seen = new Set([op])
       const replaced = earlier.filter((r) => !seen.has(JSON.stringify(r.op)) && !!seen.add(JSON.stringify(r.op)))
       if (replaced.length) Object.assign(out, { replaced })
@@ -355,6 +372,63 @@ export async function putOp(db: IDBDatabase, rec: OpRecord): Promise<void> {
   } catch (e) {
     throw refused ?? e
   }
+}
+
+/** Marks `recs` carried before a request that contains them leaves the browser: in one durable
+ * transaction, each only while it is still answered with the same call. If another tab changed one
+ * since it was read (`dropAnswer`), nothing is marked: false, and the caller reads the list again. */
+export async function markCarried(db: IDBDatabase, recs: OpRecord[]): Promise<boolean> {
+  if (!recs.length) return true
+  const t = db.transaction('ops', 'readwrite', STRICT)
+  const s = t.objectStore('ops')
+  const fin = done(t)
+  let changed = false
+  for (const rec of recs) {
+    const got = s.get([rec.owner.toLowerCase(), rec.number])
+    got.onsuccess = () => {
+      if (changed) return
+      const had = got.result as OpRecord | undefined
+      if (!had?.call || had.call.toLowerCase() !== rec.call?.toLowerCase()) {
+        changed = true
+        t.abort()
+        return
+      }
+      if (!had.carried) s.put({ ...had, carried: true }).onerror = (e) => e.preventDefault()
+    }
+  }
+  try {
+    await fin
+    return true
+  } catch (e) {
+    if (changed) return false
+    throw e
+  }
+}
+
+/** A record a hand-in stopped: the walk below its number no longer gives the owner it was planned
+ * on, so it can't apply as the member signed it. Never carried: it loses its answer and is an
+ * unanswered request under its number again (the next operation planned there replaces it, and a
+ * board that signed it is asked for it again). Carried: it stays as it is. In one transaction:
+ * 'dropped', 'carried', or 'changed' when another tab changed it since it was read. */
+export async function dropAnswer(db: IDBDatabase, rec: OpRecord): Promise<'dropped' | 'carried' | 'changed'> {
+  const t = db.transaction('ops', 'readwrite', STRICT)
+  const s = t.objectStore('ops')
+  const fin = done(t)
+  let out: 'dropped' | 'carried' | 'changed' = 'changed'
+  const got = s.get([rec.owner.toLowerCase(), rec.number])
+  got.onsuccess = () => {
+    const had = got.result as OpRecord | undefined
+    if (!had?.call || had.call.toLowerCase() !== rec.call?.toLowerCase()) return
+    if (had.carried) {
+      out = 'carried'
+      return
+    }
+    const { call: _c, signer: _s, device: _d, carried: _k, ...left } = had
+    s.put({ ...left, at: Date.now() }).onerror = (e) => e.preventDefault()
+    out = 'dropped'
+  }
+  await fin
+  return out
 }
 
 export async function treesFor(db: IDBDatabase, chain: number, safe: string): Promise<TreeRecord[]> {

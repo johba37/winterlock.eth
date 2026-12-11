@@ -279,6 +279,58 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     expect(await listed(owner)).toEqual([1, 2, 3])
   })
 
+  test('an operation planned on one of this browser’s that lost its number: never used, and signed again on the owner as it is', async ({ browser, baseURL }) => {
+    test.setTimeout(600_000)
+    const handIn = `${relayer.url}/admin-operations`
+    const p1 = await fresh(browser, baseURL!)
+    const { words, owner } = await newWords(p1, baseURL!)
+    await toPairing(p1, 1, 1)
+    await signHere(p1)
+    const [b, c] = [await fresh(browser, baseURL!), await fresh(browser, baseURL!)]
+    for (const [p, n] of [[b, 2], [c, 3]] as const) {
+      expect(await haveWords(p, baseURL!, words)).toBe(owner)
+      await toPairing(p, n, n)
+      await signHere(p)
+    }
+    const safe = await chain.createSafe([owner], 35n)
+    await join(p1, baseURL!, safe)
+    expect(await listed(owner)).toEqual([1, 2, 3])
+
+    // B takes slot 3's key out, and its hand-in doesn't reach the relayer: 4 is in B's list only
+    await b.route(handIn, (r) => r.abort())
+    await b.goto(`${baseURL}/#/slot/3`)
+    await expect(tid(b, 'browser-sign-panel')).toContainText('Operation 4: slot 3 is emptied', { timeout: 60_000 })
+    await tid(b, 'browser-sign').click()
+    await expect(tid(b, 'empty-retry')).toBeVisible({ timeout: 120_000 })
+    await b.unroute(handIn)
+    // B plans slot 1's emptying as 5, on its own 4
+    await b.goto(`${baseURL}/#/slot/1`)
+    await expect(tid(b, 'browser-sign-panel')).toContainText('Operation 5: slot 1 is emptied', { timeout: 60_000 })
+    // meanwhile the first browser's 4 (slot 2's key out) is handed in and applied
+    await p1.goto(`${baseURL}/#/slot/2`)
+    await expect(tid(p1, 'browser-sign-panel')).toContainText('Operation 4: slot 2 is emptied', { timeout: 60_000 })
+    await tid(p1, 'browser-sign').click()
+    await expect(tid(p1, 'empty-done')).toBeVisible({ timeout: 300_000 })
+    expect(await listed(owner)).toEqual([1, 2, 3, 4])
+
+    // B's 5 was planned on an owner without slot 3's key and with slot 2's: never used
+    await tid(b, 'browser-sign').click()
+    await expect(tid(b, 'empty-clash')).toContainText('changed after this browser planned it', { timeout: 120_000 })
+    await expect(tid(b, 'empty-clash')).toContainText('Sign it again')
+    expect(await listed(owner)).toEqual([1, 2, 3, 4])
+    // signed again, on the owner as it is: 5 goes, on top of the first browser's 4
+    await tid(b, 'empty-again').click()
+    await expect(tid(b, 'browser-sign-panel')).toContainText('Operation 5: slot 1 is emptied', { timeout: 60_000 })
+    await tid(b, 'browser-sign').click()
+    await expect(tid(b, 'empty-done')).toBeVisible({ timeout: 300_000 })
+    expect(await listed(owner)).toEqual([1, 2, 3, 4, 5])
+    // slot 3 keeps its key: B's 4 never went
+    await c.goto(`${baseURL}/#/owner`)
+    await expect(tid(c, `chain-${SEPOLIA}-status`)).toHaveAttribute('data-status', 'active', { timeout: 60_000 })
+    await expect(tid(c, 'slot-1')).toHaveAttribute('data-holds', 'empty')
+    await expect(tid(c, 'slot-2')).toHaveAttribute('data-holds', 'empty')
+  })
+
   test('another operation applied under the number between a pairing’s plan and its hand-in: never used, with the relayer’s list or without', async ({ browser, baseURL }) => {
     test.setTimeout(600_000)
     const p1 = await fresh(browser, baseURL!)

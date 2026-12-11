@@ -29,7 +29,7 @@ export function adminWasm(): Promise<typeof AdminWasm> {
 /** The requests under `rec`'s number that it replaced (db.ts, putOp), latest first: a board that
  * refuses `rec` signed one of them, and signs that one again with the same bytes. */
 export function earlierOps(rec: OpRecord): OpRecord[] {
-  return [...(rec.replaced ?? [])].reverse().map((r) => ({ owner: rec.owner, number: rec.number, op: r.op, request: r.request, at: 0 }))
+  return [...(rec.replaced ?? [])].reverse().map((r) => ({ owner: rec.owner, number: rec.number, op: r.op, request: r.request, ...(r.basis ? { basis: r.basis } : {}), at: 0 }))
 }
 
 /** What an operation does, in a few words. */

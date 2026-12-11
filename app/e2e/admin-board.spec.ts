@@ -125,7 +125,8 @@ test.describe('AdminOwner setup with the board', () => {
       ;(window as any).signed = link.need().adminSign(await requestCbor(request))
       await new Promise<void>((res) => {
         const t = db.transaction('ops', 'readwrite')
-        t.objectStore('ops').put({ ...rec, replaced: [{ op, request }] })
+        // planned on the same owner as the pairing, under the same number
+        t.objectStore('ops').put({ ...rec, replaced: [{ op, request, basis: rec.basis }] })
         t.oncomplete = () => res()
       })
       return op
