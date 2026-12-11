@@ -20,8 +20,10 @@
 //
 // Auto-lock: after `autoLock` minutes without the member's input in the app (a click or a key), the
 // key is dropped everywhere. A site's request isn't the member's input and doesn't keep it unlocked.
-// While the side panel is closed the deadline is checked when it opens again: the key stays in
-// storage.session until then, or until the browser closes.
+// While no page of the extension is open, an alarm (the alarms permission) wakes background.js when
+// the lock is due, and it drops the key from storage.session: counted from the input time kept
+// there, which touch() keeps at most every 30 s, so up to 30 s after the deadline, never before it.
+// A page that opens checks the deadline too.
 //
 // Not protected: anything that runs in this browser while it is unlocked (malware, a page of this
 // extension that is compromised) can use the keys. The password protects a copy of the profile's
@@ -143,13 +145,39 @@ const activeName = (db: IDBDatabase) => `winterlock-vault-active:${db.name}`
 async function keep(db: IDBDatabase, main: Uint8Array<ArrayBuffer>, rec: VaultRecord) {
   const s = sessionArea()
   if (!s) return
-  await s.set({ [keptName(db)]: { key: bytesToHex(main), salt: rec.salt } satisfies Kept, [activeName(db)]: Date.now() })
+  const now = Date.now()
+  await s.set({ [keptName(db)]: { key: bytesToHex(main), salt: rec.salt } satisfies Kept, [activeName(db)]: now })
+  scheduleLock(db, now)
 }
 
 async function unkeep(db: IDBDatabase) {
+  unscheduleLock(db)
   await sessionArea()
     ?.remove([keptName(db), activeName(db)])
     .catch(() => {})
+}
+
+// --- the lock on time while no page of the extension is open (background.js) ---
+
+/** The alarm's name; background.js takes the database's name from it. */
+export const LOCK_ALARM = 'winterlock-lock:'
+const alarmName = (db: IDBDatabase) => `${LOCK_ALARM}${db.name}`
+/** touch() keeps the input time at most this often: the alarm allows for it. */
+const KEEP_EVERY = 30_000
+
+/** Asks the browser to wake background.js when the auto-lock is due, counting from `active`, the
+ * input time kept in storage.session; none for "only when the browser closes". */
+function scheduleLock(db: IDBDatabase, active: number) {
+  const alarms = sessionArea() && ext()?.alarms
+  if (!alarms) return
+  const m = autoLockOf(db)
+  const asked = m > 0 ? alarms.create(alarmName(db), { when: active + m * 60_000 + KEEP_EVERY }) : alarms.clear(alarmName(db))
+  Promise.resolve(asked).catch(() => {})
+}
+
+function unscheduleLock(db: IDBDatabase) {
+  const alarms = sessionArea() && ext()?.alarms
+  if (alarms) Promise.resolve(alarms.clear(alarmName(db))).catch(() => {})
 }
 
 // --- the state the screens follow ---
@@ -210,6 +238,7 @@ export async function resumeVault(db: IDBDatabase): Promise<VaultView> {
       main.fill(0)
       lastActive.set(db, active)
       lastKept.set(db, active)
+      scheduleLock(db, active)
     } else {
       dropKey(db)
       if (kept) await unkeep(db)
@@ -346,6 +375,7 @@ export async function setAutoLock(db: IDBDatabase, m: number): Promise<void> {
   if (!(AUTO_LOCK_CHOICES as readonly number[]).includes(m)) throw new Error(`no auto-lock of ${m} minutes`)
   await putSetting(db, AUTO_LOCK, m)
   minutes.set(db, m)
+  if (keyOf(db)) scheduleLock(db, lastKept.get(db) ?? Date.now())
 }
 
 function overdue(db: IDBDatabase, active: number, now: number): boolean {
@@ -358,11 +388,12 @@ function overdue(db: IDBDatabase, active: number, now: number): boolean {
 export function touch(db: IDBDatabase, now = Date.now()) {
   if (!keyOf(db)) return
   lastActive.set(db, now)
-  if (now - (lastKept.get(db) ?? 0) < 30_000) return
+  if (now - (lastKept.get(db) ?? 0) < KEEP_EVERY) return
   lastKept.set(db, now)
   sessionArea()
     ?.set({ [activeName(db)]: now })
     .catch(() => {})
+  scheduleLock(db, now)
 }
 
 /** Whether the auto-lock is due now. */

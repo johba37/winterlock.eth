@@ -299,9 +299,6 @@ export function LockSettings() {
           ))}
         </select>
       </label>
-      <p class="muted small" data-testid="lock-closed-panel">
-        While the side panel is closed, the lock happens when it next opens; until then the key stays in the browser’s memory.
-      </p>
       <ErrorLine error={error} />
       <div class="actions row">
         <button type="button" class="secondary" data-testid="lock-now" onClick={() => lock(db)}>

@@ -13,7 +13,9 @@ The same extension as Chrome's, packed for Firefox from the same build by `npm r
 - **Firefox's settings** (`browser_specific_settings.gecko`): the add-on's ID
   `winterlock@citizentech.de`, Firefox 140 or later, and its data collection declaration (below).
 - **`storage`:** only `storage.session`, as in Chrome: the key the password unlocks, in memory until
-  the auto-lock (checked while a page of the extension is open) or until Firefox closes.
+  the auto-lock or until Firefox closes.
+- **`alarms`:** as in Chrome: with the sidebar closed, an alarm wakes the background script when the
+  auto-lock is due, and it drops that key from `storage.session`.
 - **`unlimitedStorage`:** the keys are in the extension's IndexedDB, which Firefox may evict under
   storage pressure unless the add-on has this permission. Firefox names it at install ("Store
   unlimited amount of client-side data").
