@@ -19,7 +19,16 @@
     14. Message to sign (extension)
     15. Board's connection bar (extension)
     16. The crossroads (V-40): freeze or fork
-    17. Reason tiles (R-5) */
+    17. Reason tiles (R-5)
+    18. Disclosure: a section that opens and closes
+    19. Code: a command, a file or a run's output
+    20. Prose width and ruled lists
+    21. Numbered steps
+    22. Dated ledger and sources list
+    23. Reveal: tap a thing to read a short explanation
+
+   One format per use case: design/README.md says which component serves which use, and what never
+   to use for it. State marks (5) take their glyphs from icons.svg. */
 
 /* =============================================================================================
    1. Page structure
@@ -1068,7 +1077,17 @@ select.input:focus {
 }
 
 /* =============================================================================================
-   5. State marks: a slanted bar and a word. Amber protected, violet pending, red danger.
+   5. State marks: a glyph and a word, so a state never rests on colour alone. Four states, the
+   same on every stratum, each with its glyph from icons.svg:
+     .state-mark--protected  amber, #state-yes      yes, proved, protected, signed
+     .state-mark--pending    violet, #state-part    partly, pending, planned, in progress
+     .state-mark--danger     red, #state-no         no, exposed, failed
+     .state-mark--unknown    muted, #state-unknown  not published, not known (not the same as no)
+   <span class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true"
+     focusable="false"><use href="icons.svg#state-yes"/></svg>Proved</span>
+   .state-mark--chip puts the glyph and word in a ruled box, for a table cell or a legend; yes is
+   filled with amber. The slanted bar (.state-mark__bar) is the earlier form: pages still use it,
+   and move to the glyph when they move onto these components.
    ============================================================================================= */
 
 .state-mark {
@@ -1110,6 +1129,63 @@ select.input:focus {
 
 .state-mark--danger .state-mark__bar {
   background: var(--state-danger);
+}
+
+/* The glyph takes the word's colour. */
+.state-mark__glyph {
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+}
+
+.state-mark--unknown {
+  color: var(--text-muted);
+}
+
+.state-mark--unknown .state-mark__bar {
+  border: var(--rule-w) dashed currentColor;
+}
+
+.state-mark--chip {
+  gap: var(--space-1);
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
+  border: var(--rule-w) solid currentColor;
+  border-radius: var(--radius);
+  font-size: var(--text-small);
+  line-height: var(--leading-tight);
+}
+
+.state-mark--chip.state-mark--protected {
+  border-color: var(--state-amber);
+  background: var(--state-amber);
+  color: var(--state-amber-ink);
+}
+
+.state-mark--chip.state-mark--unknown {
+  border-style: dashed;
+}
+
+/* A legend: the marks the content uses, each with its word, in a row that wraps; a short muted
+   note may follow a mark. Never a swatch of colour alone.
+   <ul class="state-legend"><li><span class="state-mark state-mark--chip …">…</span></li>…</ul> */
+.state-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+}
+
+.state-legend > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
 }
 
 /* =============================================================================================
@@ -2779,4 +2855,384 @@ select.input:focus {
   .reasons__tiles {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+}
+
+/* =============================================================================================
+   18. Disclosure: a section that opens and closes, on the native <details>, so a keyboard, a
+   screen reader and a page without JavaScript all work as they are. Ruled above and below on the
+   stratum, no box; a 44 px summary with + at its end, − while open. One disclosure after another
+   shares a rule. The body is as wide as its column: add .prose to keep its text to the measure,
+   leave it off for a table or two columns. A heading in the summary takes the summary's look.
+   For a longer section only; a short explanation behind a tap is the reveal (23).
+   <details class="disclosure">
+     <summary class="disclosure__summary">…</summary>
+     <div class="disclosure__body prose">…</div>
+   </details>
+   ============================================================================================= */
+
+.disclosure {
+  border-top: var(--rule-w) solid var(--rule);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.disclosure + .disclosure {
+  border-top: 0;
+}
+
+.disclosure__summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: var(--target);
+  padding: var(--space-3) var(--space-2);
+  margin-inline: calc(-1 * var(--space-2));
+  border-radius: var(--radius);
+  font-size: var(--text-ui);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
+  color: var(--text-main);
+  cursor: pointer;
+  transition: background-color var(--duration) var(--ease), color var(--duration) var(--ease);
+}
+
+.disclosure__summary::-webkit-details-marker {
+  display: none;
+}
+
+.disclosure__summary > :is(h2, h3, h4) {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+
+/* The sign is decoration: its alternative text is empty, so it isn't read with the summary. */
+.disclosure__summary::after {
+  content: "+";
+  content: "+" / "";
+  flex: none;
+  font-family: var(--font-display);
+  font-size: var(--text-h3);
+  font-weight: var(--weight-medium);
+  line-height: 1;
+  color: var(--text-muted);
+}
+
+.disclosure[open] > .disclosure__summary::after {
+  content: "\2212";
+  content: "\2212" / "";
+}
+
+.disclosure__summary:is(:hover, .is-hover) {
+  background: var(--tint-hover);
+  color: var(--heading-color);
+}
+
+.disclosure__summary:is(:hover, .is-hover)::after {
+  color: var(--heading-color);
+}
+
+.disclosure__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-block: var(--space-3) var(--space-5);
+}
+
+/* =============================================================================================
+   19. Code: a command to run, a file, or a run's output, in DM Mono on a flat tinted field with
+   the field's edge, kept to the measure. No window chrome, no prompt sign, no syntax colours. It
+   wraps by default, so a long command reads on 320 px. .code--scroll keeps every line whole and
+   scrolls sideways: give it tabindex="0", role="region" and an aria-label, so a keyboard can
+   scroll it. A caption, when it needs one, goes above it in a figure.
+   <pre class="code"><code>…</code></pre>
+   <figure class="stack stack--sm"><figcaption class="t-small t-muted">…</figcaption>
+     <pre class="code"><code>…</code></pre></figure>
+   A run's output, an excerpt line by line: .code--lines with one <samp class="code__line"> a line,
+   in the muted ink; the line that gives the result in the main ink (.code__line--result); PASS in
+   amber (.code__pass), FAIL in red (.code__fail); the lines left out counted in the text face, so
+   they never read as output (<p class="code__gap">). A line not printed yet in a replay keeps its
+   place (.is-waiting).
+   <div class="code code--lines"><p class="code__gap">11 PASS lines left out</p>
+     <samp class="code__line"><span class="code__pass">PASS</span>  …</samp> …</div>
+   ============================================================================================= */
+
+.code {
+  display: block;
+  max-width: var(--measure);
+  margin: 0;
+  padding: var(--space-4);
+  border: var(--rule-w) solid var(--field-edge);
+  border-radius: var(--radius);
+  background: var(--tint-surface);
+  color: var(--text-main);
+  font-family: var(--font-mono);
+  font-size: var(--text-mono);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-label);
+  font-variant-numeric: tabular-nums;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.code :is(code, samp) {
+  font-size: inherit;
+  overflow-wrap: inherit;
+}
+
+.code--scroll,
+.code--scroll :is(code, samp) {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.code--scroll {
+  overflow-x: auto;
+}
+
+.code--lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  white-space: normal;
+}
+
+.code--lines > * {
+  transition: opacity var(--duration) var(--ease);
+}
+
+.code--lines > .is-waiting {
+  opacity: 0;
+}
+
+.code__line {
+  display: block;
+  min-height: calc(var(--text-mono) * var(--leading-label));
+  color: var(--text-muted);
+  white-space: pre-wrap;
+}
+
+.code__line--result {
+  font-weight: var(--weight-medium);
+  color: var(--text-main);
+}
+
+.code__pass,
+.code__fail {
+  font-weight: var(--weight-medium);
+}
+
+.code__pass {
+  color: var(--text-amber);
+}
+
+.code__fail {
+  color: var(--text-danger);
+}
+
+.code__gap {
+  font-family: var(--font-sans);
+  font-size: var(--text-small);
+  font-variant-numeric: normal;
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+/* =============================================================================================
+   20. Prose width and ruled lists. .prose keeps text to the reading measure, on a paragraph or a
+   block of them. .ruled-list: points one under the other, each ruled below, the first words in
+   bold on a line of their own.
+   <ul class="ruled-list"><li><b>A lead.</b> Then the point.</li>…</ul>
+   ============================================================================================= */
+
+.prose {
+  max-width: var(--measure);
+}
+
+.ruled-list {
+  padding: 0;
+  list-style: none;
+  max-width: var(--measure);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.ruled-list li {
+  padding-block: var(--space-3);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.ruled-list b {
+  display: block;
+}
+
+/* =============================================================================================
+   21. Numbered steps: what to do, in order. An <ol> of ruled rows, each number (01, 02 …) in the
+   heading ink in a column before its step; a step is a sentence, or a title (h3) with its text
+   and, if it needs them, a command (.code) and a button. Kept to the measure.
+   <ol class="step-list"><li>…</li>…</ol>
+   .step-list--across: up to three steps side by side where there's room (one under the other on a
+   phone), each ruled at the top, its number above its title, its buttons in a .cluster at its
+   foot, level with the others'. Then each step's content is in elements, not loose text.
+   ============================================================================================= */
+
+.step-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  max-width: var(--measure);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.step-list > li {
+  position: relative;
+  min-width: 0;
+  counter-increment: step;
+  padding-block: var(--space-4);
+  padding-inline-start: var(--space-8);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.step-list > li > * + * {
+  margin-top: var(--space-3);
+}
+
+.step-list > li::before {
+  content: counter(step, decimal-leading-zero);
+  position: absolute;
+  top: var(--space-4);
+  inset-inline-start: 0;
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--heading-color);
+}
+
+.step-list--across {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-6) var(--space-7);
+  max-width: none;
+  border-top: 0;
+}
+
+.step-list--across > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5) 0 0;
+  border-top: var(--rule-w) solid var(--rule);
+  border-bottom: 0;
+}
+
+.step-list--across > li > * + * {
+  margin-top: 0;
+}
+
+.step-list--across > li::before {
+  position: static;
+}
+
+.step-list--across > li > .cluster:last-child {
+  margin-top: auto;
+  padding-top: var(--space-2);
+}
+
+/* =============================================================================================
+   22. Dated ledger and sources list.
+   .ledger: a dated history (releases, what was proved when), oldest first, ruled rows; the date in
+   a column of its own where there's room, above its line on a phone.
+   <ol class="ledger"><li class="ledger__row"><time class="ledger__date" datetime="2026-12-11">11 Dec
+     2026</time><p class="ledger__text">…</p></li>…</ol>
+   .sources-list: what a page rests on, numbered, at the page's end in a disclosure (18) titled
+   "What this rests on (N sources)". Each source: who, the title linked, its date, and the words
+   the page relies on, quoted.
+   <ol class="sources-list"><li>…</li>…</ol>
+   ============================================================================================= */
+
+.ledger {
+  container-type: inline-size;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.ledger__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1) var(--space-6);
+  align-items: baseline;
+  padding-block: var(--space-4);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.ledger__date {
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
+  font-variant-numeric: tabular-nums;
+  color: var(--heading-color);
+}
+
+.ledger__text {
+  max-width: var(--measure);
+}
+
+@container (min-width: 28rem) {
+  .ledger__row {
+    grid-template-columns: calc(var(--space-10) * 2) minmax(0, 1fr);
+  }
+}
+
+.sources-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: var(--measure);
+  margin: 0;
+  padding: 0 0 0 var(--space-5);
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+/* =============================================================================================
+   23. Reveal: tap a thing to read a short explanation. One format for every "tap a part, read its
+   sentence": the crossroads' signs (V-40), the Security page's eight parts (S-1), the reason tiles
+   (R-5) and the Wallet page's parts (W-2). Load visuals/reveal.js; it needs nothing else.
+   A group carries data-reveal. Each button in it with aria-controls opens the panel it names and
+   closes the group's open one; the button again, a Close button in the panel (data-reveal-close,
+   hidden until the script shows it) or Escape closes it, and Close and Escape return focus to the
+   button. Without JavaScript every panel shows and the buttons do nothing, so write them with
+   aria-expanded="true"; a hint (data-reveal-hint, hidden) shows only once the script runs.
+   <div class="reveal" data-reveal>
+     <p class="t-small t-muted" data-reveal-hint hidden>Tap one to read what it does.</p>
+     <div class="cluster">
+       <button type="button" class="btn btn--secondary reveal__trigger" aria-expanded="true"
+         aria-controls="ID">…</button> …
+     </div>
+     <div class="note" id="ID"><p>…</p><div class="cluster"><button type="button"
+       class="btn btn--quiet" data-reveal-close hidden>Close</button></div></div> …
+   </div>
+   The states: at rest, the trigger's own face; hover and keyboard focus, the light pass (B-1) and
+   the focus ring; open, lit as a done button is, with a strong rule in the text's colour along its
+   foot. A panel sits below its triggers, or inside its trigger (R-5: the script leaves it to CSS,
+   so a row of tiles keeps its height). Never a modal, a popover of its own or a custom accordion.
+   ============================================================================================= */
+
+.reveal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* Components set display on .note and .btn, which would beat the hidden attribute. */
+.reveal [hidden] {
+  display: none;
+}
+
+.reveal.is-live .reveal__trigger[aria-expanded="true"] {
+  background-color: var(--light-pass);
+  box-shadow: inset 0 calc(-1 * var(--rule-w-strong)) 0 currentColor;
 }
