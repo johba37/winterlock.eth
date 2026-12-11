@@ -278,8 +278,7 @@ that owner state as what it was planned on, only once the member confirms it.
     atomic and durable; an older whole log put back reads as written; a log file that went missing reads as damaged
     once the marker is there (written after the empty log, before the first signature), but someone who removes both
     gets an empty log; not tested on a
-    phone. The log's file format and write are modelled in `formal/keylog` (branch
-    phone-log-proof, not merged);
+    phone. The log's file format and write are modelled in `formal/keylog/Keylog/Phone.lean`;
   - `two_unsafe`: two browsers that pair with one admin key (the phone, or the same 12 words in each browser)
     before any chain has applied the first pairing both ask for operation 1, and the admin key signs both. Seen in
     a local run. Since [#28](https://github.com/winterlock-eth/winterlock/issues/28) a browser reads the relayer's
