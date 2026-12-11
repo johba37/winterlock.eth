@@ -20,6 +20,8 @@ import type { ServiceTx } from '../lib/service'
 import { Addr, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { OwnerChangeChecks } from './owners'
 import { OwnerAddress } from './setup'
+import { AddressBookOptions, HoldGate, RecipientNotes } from './recipients'
+import { type RecipientCheck, checkRecipient, recordRecipient, refuseTokenToItself } from '../lib/recipients'
 
 export function useTokens(chain: number) {
   const app = useApp()
@@ -726,6 +728,8 @@ export function Send(props: { chain: number; safe: Address }) {
   const [to, setTo] = useState('')
   const [amount, setAmount] = useState('')
   const [review, setReview] = useState<{ to: Address; amount: bigint; token?: Address } | null>(null)
+  // what the recipient checks found (lib/recipients.ts)
+  const [checks, setChecks] = useState<RecipientCheck | null>(null)
   const [fails, setFails] = useState<string | null>(null)
   const [balance, setBalance] = useState<bigint | null>(null)
   const [done, setDone] = useState<{ text: string; hash: string } | null>(null)
@@ -785,6 +789,9 @@ export function Send(props: { chain: number; safe: Address }) {
       } else {
         r = { to: recipient, amount: parseUnits(amount, 18) }
       }
+      refuseTokenToItself(r.to, r.token)
+      const checking = ctxFor(app.env.db, props.chain).then((ctx) => checkRecipient(app.env, ctx, { chain: props.chain, safe: props.safe, owner: getAddress(admin.owner), to: r.to, token: r.token }))
+      checking.catch(() => {})
       // the Safe's call itself: refused if it pays an owner contract, a warning if it fails now
       const call = r.token
         ? { to: r.token, value: 0n, data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [r.to, r.amount] }) }
@@ -797,6 +804,7 @@ export function Send(props: { chain: number; safe: Address }) {
       const v = await adminSafeView(app.env, admin, props.chain, props.safe)
       setAv(v)
       setQuoted(!v.toCreate ? await quoteTransfer(app.env, props.chain, props.safe, r) : null)
+      setChecks(await checking.catch(() => null))
       setReview(r)
     } catch (err) {
       act.setError(short(err))
@@ -820,6 +828,7 @@ export function Send(props: { chain: number; safe: Address }) {
   async function signAndSend() {
     const r = await act.run((step, signal) => adminSendTx(app.env, admin, props.chain, props.safe, quoted!.tx, step, signal))
     if (r) setSent(r)
+    if (r) recordRecipient(app.env.db, props.chain, props.safe, review!.to).catch(() => {})
   }
 
   async function handInAgain() {
@@ -829,6 +838,7 @@ export function Send(props: { chain: number; safe: Address }) {
 
   async function sign() {
     const r = await act.run((step) => adminProposeTx(app.env, admin, props.chain, props.safe, quoted!.tx, step))
+    if (r) recordRecipient(app.env.db, props.chain, props.safe, review!.to).catch(() => {})
     if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.note ?? 'The other owners confirm it in Safe’s app or this app.'}${r.refund ? ` ${r.refund}` : ''}`, hash: r.hash })
   }
 
@@ -862,8 +872,9 @@ export function Send(props: { chain: number; safe: Address }) {
           )}
           <label>
             To
-            <input data-testid="to-input" autocomplete="off" spellcheck={false} value={to} onInput={(e) => setTo((e.target as HTMLInputElement).value)} placeholder="0x…" />
+            <input data-testid="to-input" list="address-book" autocomplete="off" spellcheck={false} value={to} onInput={(e) => setTo((e.target as HTMLInputElement).value)} placeholder="0x…" />
           </label>
+          <AddressBookOptions id="address-book" />
           <label>
             Amount{asset === 'eth' ? ' in ETH' : info ? ` in ${info.symbol}` : ''}
             <input data-testid="amount-input" inputMode="decimal" autocomplete="off" value={amount} onInput={(e) => setAmount((e.target as HTMLInputElement).value)} placeholder="0.01" />
@@ -882,6 +893,7 @@ export function Send(props: { chain: number; safe: Address }) {
             </strong>{' '}
             from {wallet ? 'your Winterlock Wallet' : 'the Safe'} to <code>{review.to}</code>
           </p>
+          <RecipientNotes check={checks} what={review.token ? 'tokens' : 'ETH'} />
           {quoted && (
             <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
               {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.most}</strong> for sending it
@@ -936,15 +948,17 @@ export function Send(props: { chain: number; safe: Address }) {
             </div>
           ) : (
             <div class="actions row">
-              {solo ? (
-                <button type="button" data-testid="sign-send" onClick={signAndSend}>
-                  Sign and send
-                </button>
-              ) : (
-                <button type="button" data-testid="sign-propose" onClick={sign}>
-                  Sign and propose
-                </button>
-              )}
+              <HoldGate need={!!checks?.lookAlikes.length} label={solo ? 'Hold to send anyway' : 'Hold to propose anyway'} onDone={solo ? signAndSend : sign} testid="hold-send">
+                {solo ? (
+                  <button type="button" data-testid="sign-send" onClick={signAndSend}>
+                    Sign and send
+                  </button>
+                ) : (
+                  <button type="button" data-testid="sign-propose" onClick={sign}>
+                    Sign and propose
+                  </button>
+                )}
+              </HoldGate>
               <button type="button" class="secondary" onClick={() => setReview(null)}>
                 Change
               </button>
