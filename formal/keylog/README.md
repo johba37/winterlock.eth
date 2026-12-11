@@ -121,11 +121,11 @@ replaced by another under its number. A hand-in sends an answer only once a `put
 a carried record never changes, and an answered record no hand-in carried loses its answer when the owner state it
 was planned on is gone. The run here is the carried records: the `putOp` that marks a record carried is a check and
 an append in one transaction, and what the hand-ins carry is `out`. The admin device signs: the board checks its
-own log (`Store::record_admin_op`); the admin key in the browser (`adminSign` in `app/src/core/ops.ts`) keeps
+own log (`Store::record_admin`, by the rules of `device/`, formal/device); the admin key in the browser (`adminSign` in `app/src/core/ops.ts`) keeps
 nothing, and what it signs leaves the browser only in a hand-in of a carried record; the phone (`android/`) checks
 its own log file (`log_clash`), and what it signs leaves on its screen. An update a device signs as the new key
 (issues #12 and #13) is the owner's operation under the update's number, like any other: the board records it after
-an ADOPT record and serves that owner only from then on (`device_serves` in `core/src/admin.rs`); the phone records
+an ADOPT record and serves that owner only from then on (the rules in `device/src/admin.rs`); the phone records
 it under both keys (`log_records`). The move screen (`app/src/screens/admin-move.tsx`, #14) asks the device for its
 half first, and has the browser's admin key sign the update it keeps: `kept_one` covers the browser key's half.
 - `board_admin`: the board signs at most one operation per number, whatever it is asked, as the new key too.

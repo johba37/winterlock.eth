@@ -130,4 +130,9 @@ dependencies = [
  "hmac",
  "sha2",
  "tiny-keccak",
+ "winterlock-device",
 ]
+
+[[package]]
+name = "winterlock-device"
+version = "0.1.0"

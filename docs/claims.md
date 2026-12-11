@@ -270,9 +270,9 @@ that owner state as what it was planned on, only once the member confirms it.
     `app/e2e/admin-ops.spec.ts` with the phone's stand-in keeping its log (refused under a number it signed, that
     answer shown again, confirmed and handed in by a browser that never asked for it);
   - `hardware/board-signer/logic/tests/admin.rs` (`it_signs_the_phones_answer_and_one_operation_per_number`,
-    `a_board_becomes_another_owners_admin_key`, `what_a_board_refuses_as_the_new_key`) and `device_serves`'s rules
-    in `core/src/admin.rs` (`whom_a_device_serves`): a board serves one owner for the life of its setup, and takes
-    another only with an empty log;
+    `a_board_becomes_another_owners_admin_key`, `what_a_board_refuses_as_the_new_key`), the device's rules
+    (`device/src/admin.rs`'s tests) and their use in `core/src/admin.rs` (`whom_a_device_serves`): a board serves
+    one owner for the life of its setup, and takes another only with an empty log;
   - an update as the new key, joined and applied on anvil, from the virtual board and a second browser key, and from
     the phone's stand-in and the firmware in QEMU when those are built: `app/test/board-new-key.test.ts`;
   - the board's power-cut sweeps in `hardware/board-signer/logic/tests/power_cut.rs`:

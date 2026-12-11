@@ -27,8 +27,8 @@ A step (`Step`):
   storage's commit, not modelled here.
 
 Proved (`safe`): from a device just set up, in every run, every key signs at most one digest per number, and every
-signature is for one owner. This is what formal/owner assumes of the admin key (`Sound`). It holds for one setup:
-words recovered on another device, or after an erase, start an empty log.
+signature is for one owner: what formal/owner takes as given of the admin key, for this device's signatures. It
+holds for one setup: words recovered on another device, or after an erase, start an empty log.
 -/
 
 namespace Device

@@ -363,10 +363,13 @@ fn a_board_becomes_another_owners_admin_key() {
     let r2 = admin_sign(&mut b, 5, &set(owner, 2, 1, [0x44; 32])).unwrap();
     assert_eq!((r2.owner, r2.signer), (owner, me));
     assert!(admin::check(&r2).unwrap().signature);
-    // its setup owner's requests: refused, and no second adoption
+    // its setup owner's requests: refused, and no second adoption; the same one again gives the
+    // same half (its digest is the one recorded under its number)
     assert_eq!(admin_sign(&mut b, 6, &set(setup_owner, 1, 1, [1; 32])), Err((Code::Refused as u8, OTHER_OWNER.to_string())));
-    assert_eq!(new_key(&mut b, 7, &req), Err((Code::Refused as u8, admin::ADOPTED_ONCE.to_string())));
+    assert_eq!(new_key(&mut b, 7, &req).unwrap().to_cbor(), half.to_cbor());
     assert_eq!(new_key(&mut b, 8, &as_new_key([0x55; 20], 1, false)), Err((Code::Refused as u8, admin::ADOPTED_ONCE.to_string())));
+    assert_eq!(new_key(&mut b, 13, &as_new_key(owner, 2, false)), Err((Code::Refused as u8, admin::ADOPTED_ONCE.to_string())));
+    assert_eq!(new_key(&mut b, 14, &as_new_key(owner, 1, true)), Err((Code::Refused as u8, NUMBER_USED.to_string())));
 
     // after a restart: it unlocks as usual (the stored owner is still its key's), and serves the
     // adopted owner only

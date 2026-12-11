@@ -24,6 +24,8 @@ count       = []
 hbkd        = ["dep:hmac"]
 
 [dependencies]
+# The admin device's rules as a state machine, proved in formal/device.
+winterlock-device = { path = "../device" }
 tiny-keccak = { version = "2.0.2", features = ["keccak"], optional = true }
 keccak      = { version = "0.2.2", optional = true }
 sha2        = { version = "0.10.9", default-features = false }

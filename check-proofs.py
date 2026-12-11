@@ -19,8 +19,9 @@ Needs elan (Lean), forge, and network access for `deployed`; for `spec` also car
 keccak256 (signer/requirements.txt; signer/.venv is used when it exists). Python's standard library only otherwise.
 SEPOLIA_RPC overrides the public RPC. Lean builds one file at a time (LEAN_NUM_THREADS=1 unless set): the bytecode proofs need up to about
 7 GiB of memory that way. With SHARE_LAKE_PACKAGES=1 the three bytecode proofs and their join, which pin the same
-Blanc, Jaune and mathlib, share formal/wots-evm's packages folder, so Blanc and Jaune build once (CI does this; it
-adds symlinks under formal/*/.lake): from scratch the checks then take about 20 minutes (17 on GitHub's runner on 9
+Blanc, Jaune and mathlib, share formal/wots-evm's packages folder, so Blanc and Jaune build once, and the device's
+rules (formal/device, the same mathlib and Aeneas's library besides) share it too (CI does this; it adds symlinks
+under formal/*/.lake): from scratch the checks then take about 20 minutes (17 on GitHub's runner on 9
 December 2026, 10 of them for the first bytecode proof with Blanc and Jaune).
 
 Exit status: 0 when every check passes, 1 otherwise. Logs of failed steps are printed in part and kept in full in
@@ -53,8 +54,11 @@ PROJECTS = [
     ("lsf-evm", []),
     ("owner-evm", ["test/vectors.lean"]),
     ("joint", []),
+    ("device", []),
 ]
-SHARED = ["wots-evm", "lsf-evm", "owner-evm", "joint"]
+# Projects that share the first one's packages folder: each pins the same revisions of the first one's packages, and
+# may pin more (formal/device: Aeneas's library), which then go in the same folder.
+SHARED = ["wots-evm", "lsf-evm", "owner-evm", "joint", "device"]
 
 # What each bytecode proof is about.
 CONTRACTS = [
@@ -147,7 +151,7 @@ def share_packages():
     os.makedirs(first, exist_ok=True)
     for p in SHARED[1:]:
         with open(os.path.join(FORMAL, p, "lake-manifest.json")) as f:
-            if git_pins(json.load(f)) != want:
+            if not set(want) <= set(git_pins(json.load(f))):
                 report(False, f"proof {p}: shared packages", f"its manifest differs from {SHARED[0]}'s")
                 continue
         here = os.path.join(FORMAL, p, ".lake", "packages")

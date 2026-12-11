@@ -702,20 +702,36 @@ pub fn admin_join_update(current: &[u8], new: &[u8]) -> Result<AdminUpdate, JsEr
     Ok(AdminUpdate { owner: joined.owner, number: joined.number, key, reset, signer: joined.signer, call, answer: joined.to_cbor() })
 }
 
-/// Whether an admin device whose key is `own_key` (32) takes `request` (CBOR): one owner per log of
-/// signed operations, for the life of its setup (core `admin::device_serves`). `adopted_owner` is
-/// empty, or the owner it adopted with `adopted_number`; `log` its signed operations, 40 bytes
-/// each (number, 8 bytes big-endian ‖ digest). An error says why not.
+/// Whether an admin device whose key is `own_key` (32) takes `request` (CBOR), by the device's
+/// rules (core `admin::device`, proved in formal/device): one operation per number, one owner per
+/// log, for the life of its setup. `adopted_owner` is empty, or the owner it adopted with
+/// `adopted_number`; `log` its signed operations, 40 bytes each (number, 8 bytes big-endian ‖
+/// digest). An update to new words is checked for its owner only (the device makes its key). An
+/// error says why not.
 #[wasm_bindgen]
 pub fn admin_device_serves(own_key: &[u8], adopted_owner: &[u8], adopted_number: u32, log: &[u8], request: &[u8]) -> Result<(), JsError> {
+    use admin::device::{Decision, Record, State, decide, read};
     let own = KeyRef::f(arr(own_key, "key")?);
-    let adopted = if adopted_owner.is_empty() { None } else { Some((arr(adopted_owner, "adopted owner")?, adopted_number as u64)) };
-    if log.len() % 40 != 0 {
+    let mut state = State::new(own.key, admin::owner_address(&own).map_err(js)?);
+    if !adopted_owner.is_empty() {
+        let r = Record::Adopt { owner: arr(adopted_owner, "adopted owner")?, number: adopted_number as u64 };
+        read(&mut state, &r).map_err(|_| JsError::new("not a device's log"))?;
+    }
+    if !log.len().is_multiple_of(40) {
         return Err(JsError::new("log: 40 bytes an operation"));
     }
-    let log: Vec<(u64, [u8; 32])> = log.chunks(40).map(|c| (u64::from_be_bytes(c[..8].try_into().unwrap()), c[8..].try_into().unwrap())).collect();
+    for c in log.chunks(40) {
+        let r = Record::Op { number: u64::from_be_bytes(c[..8].try_into().unwrap()), digest: c[8..].try_into().unwrap() };
+        read(&mut state, &r).map_err(|_| JsError::new("not a device's log"))?;
+    }
     let req = admin::Request::from_cbor(request).map_err(js)?;
-    admin::device_serves(&own, adopted, &log, &req).map_err(js)
+    let Some(ask) = admin::device_ask(&own, &req) else {
+        return if req.owner == state.owner { Ok(()) } else { Err(JsError::new(admin::OTHER_OWNER)) };
+    };
+    match decide(&state, &ask) {
+        Decision::Refuse(r) => Err(JsError::new(admin::refusal_text(r))),
+        _ => Ok(()),
+    }
 }
 
 /// AdminOwner's code and the leanSphincs-f key verifier, 20 bytes each, the same on every chain.

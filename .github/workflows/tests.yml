@@ -89,6 +89,9 @@ jobs:
         env:
           WASM_BINDGEN_TEST_ONLY_NODE: "1"
         run: cargo test --target wasm32-unknown-unknown
+      - name: The admin device's rules (formal/device proves them)
+        working-directory: device
+        run: cargo test
       - name: The board's logic
         working-directory: hardware/board-signer/logic
         run: |
