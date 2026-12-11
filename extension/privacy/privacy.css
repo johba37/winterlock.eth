@@ -1,0 +1,20 @@
+/* Page-local components not yet in design/components.css, as on the extension page. Tokens only. */
+.prose {
+  max-width: var(--measure);
+}
+
+.ruled-list {
+  padding: 0;
+  list-style: none;
+  max-width: var(--measure);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.ruled-list li {
+  padding-block: var(--space-3);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.ruled-list b {
+  display: block;
+}

@@ -54,6 +54,6 @@ node "$here/board/images.mjs" "$here/board/release.json" \
 mkdir -p "$out/extension"
 cp "$here/extension/index.html" "$here/extension/release.json" "$out/extension/"
 mkdir -p "$out/extension/privacy"
-cp "$here/extension/privacy/index.html" "$out/extension/privacy/"
+cp "$here/extension/privacy/index.html" "$here/extension/privacy/privacy.css" "$out/extension/privacy/"
 node "$here/extension/zip.mjs" "$here/extension/release.json" "$here/extension/index.html"
 echo "site in $out: $(find "$out" -type f | wc -l) files, $(du -sh "$out" | cut -f1)"
