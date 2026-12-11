@@ -11,7 +11,7 @@ import { type ApplyState, applyOn, ownerList } from '../lib/admin-apply'
 import { type OwnerState, catchUp, ownerSlots, readOwner, sameKey } from '../lib/admin-chain'
 import { ctxFor, short } from '../lib/chain'
 import { type ChainConfig, enabledChains } from '../lib/chains'
-import { type JoinedSafe, addSafe, joinedSafes } from '../lib/admin-join'
+import { type JoinedSafe, addOwnSafe, joinedSafes } from '../lib/admin-join'
 import { soloSafe } from '../lib/solo'
 import type { AdminDeviceRecord, OpRecord } from '../lib/db'
 import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
@@ -20,6 +20,7 @@ import { ConnectedSites } from './dapp-ask'
 import { WalletConnectPanel } from './walletconnect'
 import { ApplyRow, OwnerSlots } from './slots'
 import { FindSafes } from './find-safes'
+import { useChainOffer } from './safe'
 
 export function useAdminDevice(): AdminDeviceRecord {
   const d = useApp().adminDevice
@@ -48,13 +49,15 @@ interface ChainRow {
 }
 
 /** The owner's screen: its address, slots and chains, the Safes it joined. The home while it has no
- * Safe; after that one step away (#/owner, the switcher's "Your owner and keys"). */
+ * Safe, with making the member's own Safe at its top; after that one step away (#/owner, the
+ * switcher's "Your owner and keys"). */
 export function AdminHome(props: { back?: string }) {
   const { env, earlierOwner } = useApp()
   const dev = useAdminDevice()
   const [rows, setRows] = useState<ChainRow[]>(enabledChains().map((chain) => ({ chain })))
   const [list, setList] = useState<OpRecord[]>([])
-  const [safes, setSafes] = useState<JoinedSafe[]>([])
+  // null while the list is read
+  const [safes, setSafes] = useState<JoinedSafe[] | null>(null)
 
   const readChain = (chain: ChainConfig) =>
     ctxFor(env.db, chain.id)
@@ -75,14 +78,29 @@ export function AdminHome(props: { back?: string }) {
   const slots = read ? ownerSlots(list, rows.flatMap((r) => (r.state ? [r.state] : []))) : null
   const chain = enabledChains()[0]
   const own = soloSafe(dev.owner)
-  const haveOwn = safes.some((s) => s.chain === chain.id && s.safe.toLowerCase() === own.toLowerCase())
+  const haveOwn = !!safes?.some((s) => s.chain === chain.id && s.safe.toLowerCase() === own.toLowerCase())
+  const offer = useChainOffer(chain.id)
   /** The member's own Safe: its address is known before it exists, the same on every chain. */
   async function makeOwn() {
-    await addSafe(env.db, chain.id, own, true)
-    go(`/safe/${chain.id}/${own}`)
+    const o = await addOwnSafe(env.db, dev.owner)
+    go(`/safe/${o.chain}/${o.safe}`)
   }
+  const makeOwnOffer = !haveOwn && !earlierOwner && (
+    <>
+      <p class="small" data-testid="make-own-text" data-free={offer === undefined ? undefined : offer?.freeSetups ? 'yes' : 'no'}>
+        No team Safe? Make a Winterlock Wallet: a Safe with your owner as its only owner (a solo Safe), which you use from here. Its address is known at once, so it receives funds before it exists.
+        {offer === undefined ? '' : offer?.freeSetups ? ` On ${chain.name} it can be created now, for free.` : ' Your first transfer creates it.'}
+      </p>
+      <button type="button" data-testid="make-own" onClick={makeOwn}>
+        Make my Winterlock Wallet
+      </button>
+    </>
+  )
+  // no Safe yet: making the member's own is the next step, at the top
+  const first = safes?.length === 0 && !earlierOwner
   return (
     <Screen title={props.back !== undefined ? 'Your owner and keys' : 'Winterlock'} back={props.back} testid="admin-home">
+      {first && <Panel testid="make-own-first">{makeOwnOffer}</Panel>}
       <Panel title="Your owner">
         <OwnerAddress address={dev.owner} />
         <p class="muted small">
@@ -120,8 +138,8 @@ export function AdminHome(props: { back?: string }) {
         <ChainStatus key={r.chain.id} row={r} dev={dev} list={list} reread={() => readChain(r.chain)} />
       ))}
       <Panel title="Your Safes">
-        {safes.length === 0 && <p class="muted small">None yet.</p>}
-        {safes.map((s) => (
+        {safes?.length === 0 && <p class="muted small">None yet.</p>}
+        {safes?.map((s) => (
           <p key={`${s.chain}:${s.safe}`} class="small" data-testid="joined-safe" data-solo={s.solo ? 'yes' : 'no'}>
             <a href={`#/safe/${s.chain}/${s.safe}`}>
               {s.solo && 'Winterlock Wallet '}
@@ -129,16 +147,7 @@ export function AdminHome(props: { back?: string }) {
             </a>
           </p>
         ))}
-        {!haveOwn && !earlierOwner && (
-          <>
-            <p class="small">
-              No team Safe? Make a Winterlock Wallet: a Safe with your owner as its only owner (a solo Safe), which you use from here. Its address is known at once, so it receives funds before it exists. Your first transfer creates it.
-            </p>
-            <button type="button" data-testid="make-own" onClick={makeOwn}>
-              Make my Winterlock Wallet
-            </button>
-          </>
-        )}
+        {safes && !first && makeOwnOffer}
         {!earlierOwner && (
           <p>
             <a href="#/join" data-testid="go-join">
@@ -162,6 +171,7 @@ function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRec
   const { chain, state, error } = props.row
   const apply = useAction()
   const [sent, setSent] = useState<ApplyState | null>(null)
+  const offer = useChainOffer(chain.id)
   if (error)
     return (
       <Panel title={chain.name} tone="warn" testid={`chain-${chain.id}`}>
@@ -175,6 +185,7 @@ function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRec
       </Panel>
     )
   const status = slotStatus(props.dev, state)
+  const free = !!offer?.freeSetups
   const behind = catchUp(props.list, state.counter).length
   /** The relayer sends the operations this chain lacks (#39), followed until it has applied them. */
   const sendNow = () =>
@@ -186,7 +197,10 @@ function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRec
   return (
     <Panel title={chain.name} tone={status === 'removed' ? 'warn' : 'plain'} testid={`chain-${chain.id}`}>
       <p data-testid={`chain-${chain.id}-status`} data-status={status}>
-        {status === 'not-created' && 'Your owner isn’t on this chain yet. It is created when you first join a Safe here, or send from your Winterlock Wallet.'}
+        {status === 'not-created' &&
+          (free
+            ? 'Your owner isn’t on this chain yet. It is created when you create your Winterlock Wallet, for free here, or first join a Safe here.'
+            : 'Your owner isn’t on this chain yet. It is created when you first join a Safe here, or send from your Winterlock Wallet.')}
         {status === 'waiting' && `Your owner is here, but hasn’t applied operation ${props.dev.setting} yet, which puts this browser in its slot. It is sent when you next use this chain.`}
         {status === 'active' && `This browser signs here: slot ${props.dev.slot} holds its key.`}
         {status === 'removed' && `Slot ${props.dev.slot} doesn’t hold this browser’s key here: it doesn’t sign for your Safes on ${chain.name}.`}

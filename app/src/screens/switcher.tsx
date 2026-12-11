@@ -1,15 +1,17 @@
 // The Safe switcher at the top of every screen, once the browser has an owner: it names the chosen
-// Safe (lib/current.ts) and opens a menu of the member's Safes, with joining one, the owner's
-// screen and the settings. Not while a site's request is open (#/dapp): it decides for one Safe.
+// Safe (lib/current.ts) and opens a menu of the member's Safes, with making their own Winterlock
+// Wallet (as the home does) and joining one, the owner's screen and the settings. Not while a
+// site's request is open (#/dapp): it decides for one Safe.
 
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
-import { type JoinedSafe, joinedSafes } from '../lib/admin-join'
+import { type JoinedSafe, addOwnSafe, joinedSafes } from '../lib/admin-join'
 import { blockie } from '../lib/blockie'
 import { chainById } from '../lib/chains'
 import { type Chosen, currentSafe, watchChosen } from '../lib/current'
 import { isSoloSafe } from '../lib/solo'
+import { go } from '../ui'
 
 /** An address's blockie, as Etherscan and Safe's app draw it. */
 export function Blockie(props: { address: string; size?: number }) {
@@ -68,6 +70,12 @@ export function SafeSwitch() {
   if (!owner || list === null || hash === '#/dapp') return null
   const name = (s: { safe: Address }) => (isSoloSafe(s.safe, owner) ? 'Winterlock Wallet' : 'Safe')
   const haveOwn = list.some((s) => isSoloSafe(s.safe, owner))
+  /** The member's own Safe, as the home's "Make my Winterlock Wallet" makes it: its screen next. */
+  async function makeOwn(e: Event) {
+    e.preventDefault()
+    const o = await addOwnSafe(app.env.db, owner!)
+    go(`/safe/${o.chain}/${o.safe}`)
+  }
   return (
     <div class="safeswitch">
       <button type="button" class="safechip" data-testid="safe-switch" data-safe={chosen?.safe ?? ''} aria-expanded={open} onClick={() => setOpen(!open)}>
@@ -110,14 +118,14 @@ export function SafeSwitch() {
               </a>
             )
           })}
-          <a class="opt" href="#/join" data-testid="menu-join">
-            + Join a team’s Safe
-          </a>
-          {!haveOwn && (
-            <a class="opt" href="#/owner" data-testid="menu-make-own">
+          {!haveOwn && !app.earlierOwner && (
+            <a class="opt" href="#/owner" data-testid="menu-make-own" onClick={makeOwn}>
               + Make my Winterlock Wallet
             </a>
           )}
+          <a class="opt" href="#/join" data-testid="menu-join">
+            + Join a team’s Safe
+          </a>
           <hr />
           <a class="opt" href="#/owner" data-testid="menu-owner">
             Your owner and keys
