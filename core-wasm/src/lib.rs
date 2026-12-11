@@ -4,14 +4,16 @@
 //!
 //! The key log's storage contract across the boundary (the core's `KeyLogStore` is synchronous,
 //! IndexedDB isn't):
-//! 1. [`pick_use`] reads the uses the app's durable log holds for a tree and says which slot and
-//!    key would sign the hash: the use to record.
+//! 1. [`pick_use`] reads every use the app's durable log holds for a tree into the one-time
+//!    machine (`keylog::onetime`: `read` each, `decide`; formal/device proves things about it) and
+//!    says which slot and key would sign the hash: the use to record.
 //! 2. The app writes that use to IndexedDB (a strict-durability transaction, completed), under a
 //!    Web Lock for the device.
-//! 3. [`admin_sign_transaction`] gets the uses read back from IndexedDB, now including the new one, and
-//!    runs the core's `keylog::record` over a store that can't append. It finds the use already
-//!    recorded and returns the core's `Recorded`, which is the only thing that signs. If the use
-//!    isn't in what was read back, the append fails and nothing is signed.
+//! 3. [`admin_sign_transaction`] gets the uses read back from IndexedDB, now including the new one,
+//!    reads them into the machine again, and signs only if `decide` says sign, with the key it
+//!    names (through the core's `keylog::record_sign` over a store that can't append, which finds
+//!    the use recorded and returns the `Recorded` that signs). A log the machine refuses as damaged
+//!    (a key recorded twice, or outside the tree) signs nothing.
 //!
 //! Keys follow ERC-8499 (`derive::erc8499`): a 12-word phrase's seed gives the admin key
 //! ([`AdminKey`]); a device's 32 random bytes give its random root, from which come its device key
@@ -33,10 +35,10 @@
 
 use wasm_bindgen::prelude::*;
 use winterlock_core::derive::{self, erc8499};
-use winterlock_core::keylog::{self, KeyLogStore, KeyUse, TreeRef};
+use winterlock_core::keylog::{self, KeyLogStore, KeyUse, TreeRef, onetime};
 use winterlock_core::leansphincs::Node;
 use winterlock_core::safe::{Operation, SafeTx};
-use winterlock_core::stateless::{self, KeyType, Signer};
+use winterlock_core::stateless::{self, KeyType, Signer, budget};
 use winterlock_core::admin::KeyRef;
 use winterlock_core::{U256, admin, admin_owner, keccak, leansphincs_f, phrase, safe, wots};
 
@@ -360,6 +362,46 @@ impl KeyLogStore for DurableUses<'_> {
     }
 }
 
+/// A tree's state in the one-time machine: every use the durable log holds for it, read in
+/// through `onetime::read`. A use the machine refuses (a key recorded twice, or outside the tree)
+/// means a log the app didn't write as the rules name: an error, and nothing signs.
+fn tree_state(start: u64, height: u32, uses: &[u8]) -> Result<onetime::Tree, JsError> {
+    let nonces = keylog::capacity(height).map_err(js)?;
+    let mut t = onetime::Tree::new(start, nonces).ok_or_else(|| JsError::new("a tree of 1 to 40 levels from a nonce below 2^32"))?;
+    let (records, rest) = uses.as_chunks::<USE_BYTES>();
+    if !rest.is_empty() {
+        return Err(JsError::new("the key log's uses are malformed"));
+    }
+    for u in records {
+        let rec = onetime::Use { index: u64::from_be_bytes(u[..8].try_into().unwrap()), digest: u[8..].try_into().unwrap() };
+        if let Err(e) = onetime::read(&mut t, &rec) {
+            let what = match e {
+                onetime::Damage::Outside => "a key outside the tree",
+                onetime::Damage::KeyTwice => "a key recorded twice",
+            };
+            return Err(JsError::new(&format!("the key log is damaged ({what}: key {}): nothing is signed from it", rec.index)));
+        }
+    }
+    Ok(t)
+}
+
+/// The refusal of `decide`, in the core's words.
+fn refused(t: &onetime::Tree, nonce: u64, height: u32, r: onetime::Refusal) -> JsError {
+    match r {
+        onetime::Refusal::Outside => match keylog::key_index(nonce, t.start, 0, height) {
+            Err(e) => js(e),
+            Ok(_) => JsError::new("the nonce is outside the tree"),
+        },
+        onetime::Refusal::ThirdVersion => {
+            let first = (nonce - t.start) * 2;
+            match (onetime::used(&t.uses, first), onetime::used(&t.uses, first + 1)) {
+                (Some(a), Some(b)) => js(keylog::Refused::<&str>::ThirdVersion { nonce, first: a, second: b }),
+                _ => JsError::new("both keys of the nonce are used"),
+            }
+        }
+    }
+}
+
 fn nonce_u64(n: &U256) -> Result<u64, JsError> {
     n.to_u64().ok_or_else(|| JsError::new("the nonce is too large for a key tree"))
 }
@@ -369,13 +411,18 @@ fn nonce_u64(n: &U256) -> Result<u64, JsError> {
 /// key index (8, big-endian), or the core's refusal.
 #[wasm_bindgen]
 #[allow(clippy::too_many_arguments)]
-pub fn pick_use(chain: u64, safe_addr: &[u8], root: &[u8], start: u64, height: u32, nonce: u64, hash: &[u8], uses: &[u8]) -> Result<Vec<u8>, JsError> {
-    let tree = TreeRef { chain, safe: arr(safe_addr, "safe")?, root: arr(root, "root")?, start, height };
-    let store = DurableUses { chain, safe: tree.safe, root: tree.root, uses };
+pub fn pick_use(_chain: u64, safe_addr: &[u8], root: &[u8], start: u64, height: u32, nonce: u64, hash: &[u8], uses: &[u8]) -> Result<Vec<u8>, JsError> {
+    // the uses are the app's for this tree (chain, Safe, root); these are checked as bytes only
+    let (_safe, _root): ([u8; 20], wots::Value) = (arr(safe_addr, "safe")?, arr(root, "root")?);
     let h = arr::<32>(hash, "hash")?;
-    let pick = keylog::pick_slot(&store, &tree, nonce, &h).map_err(js)?;
-    let k = keylog::key_index(nonce, start, pick.slot, height).map_err(js)?;
-    let mut out = vec![pick.slot, pick.already as u8];
+    let t = tree_state(start, height, uses)?;
+    let (k, already) = match onetime::decide(&t, nonce, &h) {
+        onetime::Decision::Sign(i) => (i, true),
+        onetime::Decision::Write(u) => (u.index, false),
+        onetime::Decision::Refuse(r) => return Err(refused(&t, nonce, height, r)),
+    };
+    let slot = (k % 2) as u8;
+    let mut out = vec![slot, already as u8];
     out.extend_from_slice(&k.to_be_bytes());
     Ok(out)
 }
@@ -454,7 +501,13 @@ pub fn admin_sign_transaction(
     let nonce = nonce_u64(&t.nonce)?;
     let tref = TreeRef { chain, safe: at.safe, root: tree.root, start, height: tree.height };
     let mut store = DurableUses { chain, safe: at.safe, root: tree.root, uses };
-    let rec = keylog::record(&mut store, &tref, nonce, &hash).map_err(js)?;
+    let state = tree_state(start, tree.height, uses)?;
+    let index = match onetime::decide(&state, nonce, &hash) {
+        onetime::Decision::Sign(i) => i,
+        onetime::Decision::Write(_) => return Err(JsError::new("this use isn't in the durable key log: record it first")),
+        onetime::Decision::Refuse(r) => return Err(refused(&state, nonce, tree.height, r)),
+    };
+    let rec = keylog::record_sign(&mut store, &tref, nonce, (index % 2) as u8, &hash).map_err(js)?;
     let mut sk = admin_tree_secret(device_seed, &at, tree.height, salt)?;
     let out = admin_owner::sign_transaction(&rec, &tree, &sk, slot, &t).map_err(js);
     wipe(&mut sk);
@@ -504,23 +557,97 @@ pub fn admin_tree_signature_use(
     Ok(Some(out))
 }
 
+// --- a device key's stateless signatures and their budget ---
+//
+// The same contract as the key log's: the app keeps a durable record of the digest of every
+// stateless signature of its device key, in order (32 bytes each), and under the device's Web
+// Lock: (1) [`stateless_step`] reads the records into the budget machine (`stateless::budget`:
+// `read` each, `decide`; formal/device proves things about it) and says whether to record the
+// digest first; (2) the app records it, durably; (3) the signing call gets the records read back
+// and signs only if `decide` says sign.
+
+/// The budget machine over a device key's records. More records than the budget means a record
+/// the app didn't write as the rules name: an error, and nothing signs.
+fn budget_state(records: &[u8]) -> Result<budget::Budget, JsError> {
+    let (digests, rest) = records.as_chunks::<32>();
+    if !rest.is_empty() {
+        return Err(JsError::new("the record of this key's signatures is malformed"));
+    }
+    let mut b = budget::Budget::new(stateless::DEVICE_KEY_BUDGET);
+    for d in digests {
+        if budget::read(&mut b, d).is_err() {
+            return Err(JsError::new(&format!(
+                "the record of this key's signatures is damaged: it holds more than the key's {} signatures. Nothing is signed",
+                stateless::DEVICE_KEY_BUDGET
+            )));
+        }
+    }
+    Ok(b)
+}
+
+fn spent() -> JsError {
+    JsError::new(&format!(
+        "This browser's device key has given the {} signatures it is rated for. Put a new device key in its slot (your admin key does that) before it signs again",
+        stateless::DEVICE_KEY_BUDGET
+    ))
+}
+
+/// Signs only if the budget machine, over the records read back, says sign `digest`.
+fn budget_signs(records: &[u8], digest: &[u8; 32]) -> Result<(), JsError> {
+    match budget::decide(&budget_state(records)?, digest) {
+        budget::Decision::Sign => Ok(()),
+        budget::Decision::Write(_) => Err(JsError::new("this signature isn't in the durable record of the key's signatures: record it first")),
+        budget::Decision::Spent => Err(spent()),
+    }
+}
+
+/// Step 1 for a stateless signature of `digest` by the device key, over the durable `records` of
+/// its signatures: 1 to record the digest first, 2 to sign, 0 when the budget is spent (the app
+/// says what to do then: it knows the slot). Damaged records are an error.
+#[wasm_bindgen]
+pub fn stateless_step(records: &[u8], digest: &[u8]) -> Result<u8, JsError> {
+    Ok(match budget::decide(&budget_state(records)?, &arr::<32>(digest, "digest")?) {
+        budget::Decision::Write(_) => 1,
+        budget::Decision::Sign => 2,
+        budget::Decision::Spent => 0,
+    })
+}
+
+/// What the key in `slot` signs to enrol a tree for a Safe: the digest to record first.
+#[wasm_bindgen]
+#[allow(clippy::too_many_arguments)]
+pub fn admin_enroll_digest(chain: u64, owner_addr: &[u8], safe_addr: &[u8], slot: u8, setting: u32, root: &[u8], height: u32, start: u64) -> Result<Vec<u8>, JsError> {
+    let at = admin_place(chain, owner_addr, safe_addr, slot, setting, start)?;
+    Ok(admin_owner::tree_digest(&at, &arr(root, "root")?, height).map_err(js)?.to_vec())
+}
+
+/// What the key in `slot` signs for a Safe message of `safe_addr`: the digest to record first.
+#[wasm_bindgen]
+pub fn admin_message_digest(chain: u64, owner_addr: &[u8], safe_addr: &[u8], slot: u8, setting: u32, message: &[u8]) -> Result<Vec<u8>, JsError> {
+    Ok(admin_owner::message_key_digest(chain, &arr(owner_addr, "owner")?, &arr(safe_addr, "safe")?, slot, setting, message).map_err(js)?.to_vec())
+}
+
 #[wasm_bindgen]
 impl StatelessKey {
     /// As the key in `slot` of an AdminOwner (filled by operation `setting`): the enroll call of a
-    /// tree for a Safe, with the key's signature of its digest. The app records it before calling this.
+    /// tree for a Safe, with the key's signature of its digest, if the budget machine says sign it
+    /// over `records`, the durable records of the key's signatures read back.
     #[allow(clippy::too_many_arguments)]
-    pub fn admin_enroll_call(&self, chain: u64, owner_addr: &[u8], safe_addr: &[u8], slot: u8, setting: u32, root: &[u8], height: u32, start: u64) -> Result<Vec<u8>, JsError> {
+    pub fn admin_enroll_call(&self, chain: u64, owner_addr: &[u8], safe_addr: &[u8], slot: u8, setting: u32, root: &[u8], height: u32, start: u64, records: &[u8]) -> Result<Vec<u8>, JsError> {
         let at = admin_place(chain, owner_addr, safe_addr, slot, setting, start)?;
         let r = arr(root, "root")?;
+        budget_signs(records, &admin_owner::tree_digest(&at, &r, height).map_err(js)?)?;
         let sig = admin_owner::sign_tree(&self.key, &at, &r, height).map_err(js)?;
         admin_owner::enroll_call(&at, &r, height, &sig).map_err(js)
     }
 
     /// As the key in `slot` of an AdminOwner: the owner's signature data for a SafeMessage of
-    /// `safe_addr`. The app records it before calling this.
+    /// `safe_addr`, if the budget machine says sign it over `records`, as above.
     #[allow(clippy::too_many_arguments)]
-    pub fn admin_sign_message(&self, chain: u64, owner_addr: &[u8], safe_addr: &[u8], slot: u8, setting: u32, message: &[u8]) -> Result<Vec<u8>, JsError> {
-        admin_owner::sign_message(&self.key, chain, &arr(owner_addr, "owner")?, &arr(safe_addr, "safe")?, slot, setting, message).map_err(js)
+    pub fn admin_sign_message(&self, chain: u64, owner_addr: &[u8], safe_addr: &[u8], slot: u8, setting: u32, message: &[u8], records: &[u8]) -> Result<Vec<u8>, JsError> {
+        let (owner, safe_a) = (arr(owner_addr, "owner")?, arr(safe_addr, "safe")?);
+        budget_signs(records, &admin_owner::message_key_digest(chain, &owner, &safe_a, slot, setting, message).map_err(js)?)?;
+        admin_owner::sign_message(&self.key, chain, &owner, &safe_a, slot, setting, message).map_err(js)
     }
 }
 

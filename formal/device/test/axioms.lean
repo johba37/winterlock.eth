@@ -1,5 +1,6 @@
 import Device.Code
 import Device.Run
+import Device.CodeTx
 
 /-! The main theorems and what they rest on: Lean's standard axioms only. -/
 
@@ -10,3 +11,16 @@ import Device.Run
 #print axioms Device.pending_fresh
 #print axioms Device.write_reads
 #print axioms Device.writes_end
+#print axioms Device.OneTime.decide_spec
+#print axioms Device.OneTime.read_spec
+#print axioms Device.OneTime.new_spec
+#print axioms Device.OneTime.safe
+#print axioms Device.OneTime.two_per_nonce
+#print axioms Device.OneTime.decide_two
+#print axioms Device.OneTime.write_reads
+#print axioms Device.OneTime.write_then_sign
+#print axioms Device.Stateless.decide_spec
+#print axioms Device.Stateless.read_spec
+#print axioms Device.Stateless.new_spec
+#print axioms Device.Stateless.safe
+#print axioms Device.Stateless.write_then_sign

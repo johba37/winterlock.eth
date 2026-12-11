@@ -413,4 +413,184 @@ def admin.read
             fresh := none
         })
 
+/-- [winterlock_device::onetime::MAX_NONCES]
+    Source: 'device/src/onetime.rs', lines 41:0-41:36
+    Visibility: public -/
+@[global_simps, irreducible]
+def onetime.MAX_NONCES : Result Std.U64 := 1#u64 <<< 39#i32
+
+/-- [winterlock_device::onetime::START_LIMIT]
+    Source: 'device/src/onetime.rs', lines 43:0-43:37
+    Visibility: public -/
+@[global_simps, irreducible]
+def onetime.START_LIMIT : Result Std.U64 := 1#u64 <<< 32#i32
+
+/-- [winterlock_device::onetime::{winterlock_device::onetime::Tree}::new]:
+    Source: 'device/src/onetime.rs', lines 94:4-99:5
+    Visibility: public -/
+def onetime.Tree.new
+  (start : Std.U64) (nonces : Std.U64) : Result (Option onetime.Tree) := do
+  if nonces = 0#u64
+  then ok none
+  else
+    let i ← onetime.MAX_NONCES
+    if nonces > i
+    then ok none
+    else
+      let i1 ← onetime.START_LIMIT
+      if start >= i1
+      then ok none
+      else
+        ok (some
+          {
+            start,
+            nonces,
+            uses := (alloc.vec.Vec.new (Std.U64 × (Array Std.U8 32#usize)))
+          })
+
+/-- [winterlock_device::onetime::used]: loop body 0:
+    Source: 'device/src/onetime.rs', lines 105:4-112:1
+    Visibility: public -/
+@[rust_loop_body]
+def onetime.used_loop.body
+  (uses : Slice (Std.U64 × (Array Std.U8 32#usize))) (index : Std.U64)
+  (i : Std.Usize) :
+  Result (ControlFlow Std.Usize (Option (Array Std.U8 32#usize)))
+  := do
+  let i1 := Slice.len uses
+  if i < i1
+  then
+    let (i2, a) ← Slice.index_usize uses i
+    if i2 = index
+    then ok (done (some a))
+    else let i3 ← i + 1#usize
+         ok (cont i3)
+  else ok (done none)
+
+/-- [winterlock_device::onetime::used]: loop 0:
+    Source: 'device/src/onetime.rs', lines 105:4-112:1
+    Visibility: public -/
+@[rust_loop]
+def onetime.used_loop
+  (uses : Slice (Std.U64 × (Array Std.U8 32#usize))) (index : Std.U64)
+  (i : Std.Usize) :
+  Result (Option (Array Std.U8 32#usize))
+  := do
+  loop
+    (fun i1 => onetime.used_loop.body uses index i1)
+    i
+
+/-- [winterlock_device::onetime::used]:
+    Source: 'device/src/onetime.rs', lines 103:0-112:1
+    Visibility: public -/
+@[reducible]
+def onetime.used
+  (uses : Slice (Std.U64 × (Array Std.U8 32#usize))) (index : Std.U64) :
+  Result (Option (Array Std.U8 32#usize))
+  := do
+  onetime.used_loop uses index 0#usize
+
+/-- [winterlock_device::onetime::is]:
+    Source: 'device/src/onetime.rs', lines 115:0-120:1
+    Visibility: public -/
+def onetime.is
+  (o : Option (Array Std.U8 32#usize)) (digest : Array Std.U8 32#usize) :
+  Result Bool
+  := do
+  match o with
+  | none => ok false
+  | some d =>
+    core.array.equality.PartialEqArray.eq core.cmp.PartialEqU8 d digest
+
+/-- [winterlock_device::onetime::decide]:
+    Source: 'device/src/onetime.rs', lines 123:0-148:1
+    Visibility: public -/
+def onetime.decide
+  (t : onetime.Tree) (nonce : Std.U64) (digest : Array Std.U8 32#usize) :
+  Result onetime.Decision
+  := do
+  if nonce < t.start
+  then ok (onetime.Decision.Refuse onetime.Refusal.Outside)
+  else
+    let k ← nonce - t.start
+    if k >= t.nonces
+    then ok (onetime.Decision.Refuse onetime.Refusal.Outside)
+    else
+      let first ← k * 2#u64
+      let second ← first + 1#u64
+      let s := alloc.vec.Vec.deref t.uses
+      let a ← onetime.used s first
+      let s1 := alloc.vec.Vec.deref t.uses
+      let b ← onetime.used s1 second
+      let b1 ← onetime.is a digest
+      if b1
+      then ok (onetime.Decision.Sign first)
+      else
+        let b2 ← onetime.is b digest
+        if b2
+        then ok (onetime.Decision.Sign second)
+        else
+          let b3 := core.option.Option.is_none a
+          if b3
+          then ok (onetime.Decision.Write { index := first, digest })
+          else
+            let b4 := core.option.Option.is_none b
+            if b4
+            then ok (onetime.Decision.Write { index := second, digest })
+            else ok (onetime.Decision.Refuse onetime.Refusal.ThirdVersion)
+
+/-- [winterlock_device::onetime::read]:
+    Source: 'device/src/onetime.rs', lines 152:0-161:1
+    Visibility: public -/
+def onetime.read
+  (t : onetime.Tree) (u : onetime.Use) :
+  Result ((core.result.Result Unit onetime.Damage) × onetime.Tree)
+  := do
+  let i ← u.index / 2#u64
+  if i >= t.nonces
+  then ok (core.result.Result.Err onetime.Damage.Outside, t)
+  else
+    let s := alloc.vec.Vec.deref t.uses
+    let o ← onetime.used s u.index
+    let b := core.option.Option.is_some o
+    if b
+    then ok (core.result.Result.Err onetime.Damage.KeyTwice, t)
+    else
+      let v ← alloc.vec.Vec.push t.uses (u.index, u.digest)
+      ok (core.result.Result.Ok (), { t with uses := v })
+
+/-- [winterlock_device::stateless::{winterlock_device::stateless::Budget}::new]:
+    Source: 'device/src/stateless.rs', lines 55:4-57:5
+    Visibility: public -/
+def stateless.Budget.new (limit : Std.U64) : Result stateless.Budget := do
+  ok { limit, count := 0#u64, last := none }
+
+/-- [winterlock_device::stateless::decide]:
+    Source: 'device/src/stateless.rs', lines 61:0-69:1
+    Visibility: public -/
+def stateless.decide
+  (b : stateless.Budget) (digest : Array Std.U8 32#usize) :
+  Result stateless.Decision
+  := do
+  let b1 ← onetime.is b.last digest
+  if b1
+  then ok stateless.Decision.Sign
+  else
+    if b.count >= b.limit
+    then ok stateless.Decision.Spent
+    else ok (stateless.Decision.Write digest)
+
+/-- [winterlock_device::stateless::read]:
+    Source: 'device/src/stateless.rs', lines 73:0-80:1
+    Visibility: public -/
+def stateless.read
+  (b : stateless.Budget) (digest : Array Std.U8 32#usize) :
+  Result ((core.result.Result Unit stateless.Damage) × stateless.Budget)
+  := do
+  if b.count >= b.limit
+  then ok (core.result.Result.Err stateless.Damage.OverBudget, b)
+  else
+    let i ← b.count + 1#u64
+    ok (core.result.Result.Ok (), { b with count := i, last := (some digest) })
+
 end winterlock_device

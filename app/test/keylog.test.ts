@@ -100,6 +100,35 @@ describe('key log', () => {
     expect((await core.call<Uint8Array>('adminSignTransaction', { ...args, uses: ok })).length).toBe(13 * 32 + 1176 + 24 * 4)
   })
 
+  it('a log the one-time machine reads as damaged signs nothing', async () => {
+    const { db } = await freshDb()
+    const { core, device, tree } = await deviceWithTree(db)
+    const t = tx(8, 1n)
+    const h = hashOf(tree, t)
+    const use = (keyIndex: number, hash = h) => ({ chain: tree.chain, safe: tree.safe, root: tree.root, keyIndex, nonce: 8, slot: 0, start: 5, hash, at: 0 })
+    const args = {
+      seed: hexBytes(device.seed),
+      chain: tree.chain,
+      owner: hexBytes(tree.owner),
+      safe: hexBytes(tree.safe),
+      slot: tree.device,
+      setting: tree.generation,
+      start: tree.start,
+      salt: hexBytes(tree.salt),
+      cache: hexBytes(tree.cache),
+      tx: encodeForCore(t),
+    }
+    // key 6 recorded twice (the store refuses that; a log that has it wasn't written by these rules)
+    const twice = encodeUses([use(6), use(6, toHex(new Uint8Array(32).fill(1)))])
+    await expect(core.call('adminSignTransaction', { ...args, uses: twice })).rejects.toThrow(/damaged \(a key recorded twice: key 6\)/)
+    const pick = { chain: tree.chain, safe: hexBytes(tree.safe), root: hexBytes(tree.root), start: tree.start, height: tree.height, nonce: 8, hash: hexBytes(h) }
+    await expect(core.call('pickUse', { ...pick, uses: twice })).rejects.toThrow(/damaged/)
+    // a key past the tree's 8 nonces (16 keys)
+    const outside = encodeUses([use(6), use(16)])
+    await expect(core.call('adminSignTransaction', { ...args, uses: outside })).rejects.toThrow(/damaged \(a key outside the tree: key 16\)/)
+    await expect(core.call('pickUse', { ...pick, uses: outside })).rejects.toThrow(/damaged/)
+  })
+
   it('the store refuses a second record of the same key', async () => {
     const { db } = await freshDb()
     const use = { chain: 1, safe: '0xab', root: '0xcd' as const, keyIndex: 4, nonce: 2, slot: 0, start: 0, hash: '0x01' as const, at: 0 }

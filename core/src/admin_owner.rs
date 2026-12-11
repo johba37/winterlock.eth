@@ -311,12 +311,16 @@ pub fn sign_tree<K: Signer + ?Sized>(key: &K, at: &TreePlace, root: &wots::Value
     stateless_sign(key, &tree_digest(at, root, height)?)
 }
 
+/// What the slot's key signs for a Safe message: [`message_digest`] of its SafeMessage hash.
+pub fn message_key_digest(chain: u64, owner: &[u8; 20], safe: &[u8; 20], slot: u8, setting: u32, message: &[u8]) -> Result<[u8; 32], Error> {
+    message_digest(chain, owner, safe, slot, setting, &crate::safe::safe_message_hash(chain, safe, message))
+}
+
 /// The owner's signature of a Safe message: `message` is what the Safe hashes (an app's bytes32
 /// for isValidSignature(bytes32, bytes)). It counts against the key's signature budget.
 #[allow(clippy::too_many_arguments)]
 pub fn sign_message<K: Signer + ?Sized>(key: &K, chain: u64, owner: &[u8; 20], safe: &[u8; 20], slot: u8, setting: u32, message: &[u8]) -> Result<Vec<u8>, Error> {
-    let smh = crate::safe::safe_message_hash(chain, safe, message);
-    let sig = stateless_sign(key, &message_digest(chain, owner, safe, slot, setting, &smh)?)?;
+    let sig = stateless_sign(key, &message_key_digest(chain, owner, safe, slot, setting, message)?)?;
     message_signature(slot, safe, &keccak256(message), &sig)
 }
 

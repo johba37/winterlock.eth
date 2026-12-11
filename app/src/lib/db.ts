@@ -176,6 +176,9 @@ export interface StatelessRecord {
   chain: number
   detail: string
   at: number
+  /** The device key that signs (its public key), and the digest it signs: what its budget counts. */
+  key?: Hex
+  digest?: Hex
 }
 
 export interface CheckedRecord {
@@ -459,6 +462,13 @@ export async function treesFor(db: IDBDatabase, chain: number, safe: string): Pr
 
 export function putTree(db: IDBDatabase, tree: TreeRecord): Promise<void> {
   return writeStrict(db, 'trees', [{ ...tree, safeLower: tree.safe.toLowerCase() }])
+}
+
+/** A device key's stateless signatures, in the order they were recorded (the store's keys count up). Every record
+ * with the key, so that one without a digest reaches the check (encodeDigests) as damage. */
+export async function signaturesOf(db: IDBDatabase, key: Hex): Promise<StatelessRecord[]> {
+  const k = key.toLowerCase()
+  return (await all<StatelessRecord>(db, 'stateless')).filter((r) => r.key?.toLowerCase() === k)
 }
 
 /** The key log's uses of one tree. */
