@@ -8,7 +8,10 @@
 import { type Address, decodeFunctionData, encodeFunctionResult, getAddress, parseAbi, toHex } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { cancelSignable } from '../src/lib/admin-flows'
+import type { Ctx } from '../src/lib/chain'
 import { CHAINS } from '../src/lib/chains'
+import type { RelayerTerms } from '../src/lib/relayer'
 import { type Hex, putSetting } from '../src/lib/db'
 import { collect, listingHash, nextNonce, queue, queuedCancel, safeTxHash } from '../src/lib/flows'
 import { type Checked, cancelToConfirm, forNonces, nextFree } from '../src/lib/queue-trust'
@@ -277,5 +280,35 @@ describe('the flows, from two queues that lie', () => {
     // the lying listing of the plain cancel, with the other queue's honest one: the honest fields
     env = await stub([lying], [await row(plain)])
     expect(await queuedCancel(env, CHAIN, SAFE, 4)).toBe(hp)
+  })
+
+  it('a queued cancel whose refund this browser wouldn’t sign is left, and the member’s own is proposed instead', async () => {
+    const FEE = getAddress('0x00000000000000000000000000000000000000fe')
+    const terms = { chains: [{ chainId: CHAIN, name: 'Sepolia', currencies: { ETH: null } }], feeAccount: FEE, feeUsd: '0', usdDecimals: 6 } as unknown as RelayerTerms
+    let asked = 0
+    const signable = cancelSignable({ chain: CHAINS[0] } as unknown as Ctx, SAFE, async () => {
+      asked++
+      return terms
+    })
+    const toAlice = safeTx({ to: SAFE, nonce: 4n, gasPrice: 1n, baseGas: 50_000n, refundReceiver: alice.address })
+    const toFee = safeTx({ to: SAFE, nonce: 4n, gasPrice: 1n, baseGas: 50_000n, refundReceiver: FEE })
+    const [ha, hf, hp] = [await hash(toAlice), await hash(toFee), await hash(cancelTx(SAFE, 4n))]
+    // an owner's cancel whose refund goes to someone other than the relayer's fee account: left
+    let env = await stub([await row(toAlice, [await signed(bob, ha)])], [])
+    expect(await queuedCancel(env, CHAIN, SAFE, 4)).toBe(ha)
+    expect(await queuedCancel(env, CHAIN, SAFE, 4, signable)).toBeNull()
+    // next to one whose refund goes to the fee account: that one
+    env = await stub([await row(toAlice, [await signed(bob, ha)]), await row(toFee, [await signed(alice, hf)])], [])
+    expect(await queuedCancel(env, CHAIN, SAFE, 4, signable)).toBe(hf)
+    // the plain cancel pays no refund: it passes, and the terms are read once for all of them
+    env = await stub([await row(toAlice, [await signed(bob, ha)])], [await row(cancelTx(SAFE, 4n), [await signed(alice, hp)])])
+    expect(await queuedCancel(env, CHAIN, SAFE, 4, signable)).toBe(hp)
+    expect(asked).toBe(1)
+    // a relayer that doesn't answer: a cancel paying a refund can't be checked, so it is left too
+    const away = cancelSignable({ chain: CHAINS[0] } as unknown as Ctx, SAFE, async () => {
+      throw new Error('down')
+    })
+    expect(await away(toFee)).toBe(false)
+    expect(await away(cancelTx(SAFE, 4n))).toBe(true)
   })
 })
