@@ -4,7 +4,7 @@
 // tests (warnlist-bundled.test.ts).
 
 import { type Address, encodeFunctionData } from 'viem'
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { putSetting } from '../src/lib/db'
 import { ERC20_ABI, type Decoded, batchTx, decode, safeTx } from '../src/lib/safe'
 import { BUNDLED, SECURITY_CONTACT, SHARED_HOSTS, activeLists, addressHits, allow, allowlist, checkList, hostOf, indexLists, listHits, siteHits, targetsOf, unallow } from '../src/lib/warning-lists'
@@ -104,6 +104,9 @@ describe('the addresses a decoded transaction names', () => {
 })
 
 describe('the lists in use and the allowlist', () => {
+  // the bundled list's sites are read from the app's own file, which Node can't fetch: none here
+  beforeEach(() => void vi.spyOn(BUNDLED[0], 'sites').mockResolvedValue({ size: 0, has: () => false }))
+
   it('with no updated list, only the bundled list is in use, and it names neither', async () => {
     const { db } = await freshDb()
     expect((await activeLists(db)).map((l) => l.name)).toEqual(['PhishDestroy'])

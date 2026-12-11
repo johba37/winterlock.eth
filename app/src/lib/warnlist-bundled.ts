@@ -5,11 +5,13 @@
 //   - src/data/phishdestroy.json: its source, commit, date, license and count, which Settings and
 //     the warnings show without loading the hosts;
 //   - public/third-party/phishdestroy-destroylist.txt: their license, shipped with the app.
-// Nothing is fetched at run time. The hosts are a chunk of their own, loaded on the first check of
-// a site and kept for the page; they are looked up in that one string, by binary search, without
-// a string or a set entry for each host.
+// Nothing comes from the network for it. The hosts are a text file packaged with the app (an asset
+// of the build, not a script): the app reads it from its own origin on the first check of a site,
+// keeps it for the page, and looks the hosts up in that one string, by binary search, without a
+// string or a set entry for each host.
 
 import meta from '../data/phishdestroy.json'
+import hostsUrl from '../data/phishdestroy.txt?url'
 import type { BundledList } from './warning-lists'
 
 /** Hosts, looked up whole. */
@@ -56,17 +58,21 @@ export function sortedHosts(text: string): HostSet {
   }
 }
 
+/** The hosts in the app's own file at `url`. */
+export async function fetchHosts(url: string): Promise<HostSet> {
+  const r = await fetch(url)
+  if (!r.ok) throw new Error(`${url}: ${r.status}`)
+  return sortedHosts(await r.text())
+}
+
 let loading: Promise<HostSet> | null = null
 
-/** PhishDestroy's hosts, loaded once per page. */
+/** PhishDestroy's hosts, read once per page; read again on the next check if reading failed. */
 function phishDestroyHosts(): Promise<HostSet> {
-  return (loading ??= import('../data/phishdestroy.txt?raw').then(
-    (m) => sortedHosts(m.default),
-    (e) => {
-      loading = null
-      throw e
-    },
-  ))
+  return (loading ??= fetchHosts(hostsUrl).catch((e) => {
+    loading = null
+    throw e
+  }))
 }
 
 export const PHISHDESTROY: BundledList = {

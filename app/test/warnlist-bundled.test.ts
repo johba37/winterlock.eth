@@ -1,8 +1,9 @@
 // The warning list that comes with the app (lib/warnlist-bundled.ts): the lookup in a sorted file,
-// with a small fixture (test/fixtures/warnlist.txt); the bundled list beside an updated one, with
+// with a small fixture (test/fixtures/warnlist.txt); reading the app's own file, once per page,
+// with fetch stubbed (Node can't fetch the app's URL); the bundled list beside an updated one, with
 // whole shared hosts left out and the same matching rule; the allowlist; the copy committed in
-// src/data/ (made by scripts/update-warnlist.mjs); and the sites the app relies on, which must not
-// be on it.
+// src/data/ (made by scripts/update-warnlist.mjs, read here through the file system); and the sites
+// the app relies on, which must not be on it.
 
 import { readFileSync } from 'node:fs'
 import { describe, expect, it, vi } from 'vitest'
@@ -37,6 +38,29 @@ describe('the lookup in a sorted file', () => {
     expect(open.has('xn--bcher-kva.example')).toBe(true)
     expect(open.has('xn--bcher-kva.exampl')).toBe(false)
     expect(sortedHosts('').has('eth.limo')).toBe(false)
+  })
+})
+
+describe('reading the packaged file', () => {
+  it('reads the app’s own file once per page, and again after a failure; nothing else', async () => {
+    const fetched: string[] = []
+    let status = 404
+    vi.stubGlobal('fetch', async (url: string) => {
+      fetched.push(String(url))
+      return new Response(status === 200 ? FIXTURE : 'not found', { status })
+    })
+    try {
+      await expect(PHISHDESTROY.sites()).rejects.toThrow('404')
+      status = 200
+      const [a, b] = await Promise.all([PHISHDESTROY.sites(), PHISHDESTROY.sites()])
+      expect(a).toBe(b)
+      expect(await PHISHDESTROY.sites()).toBe(a)
+      expect([a.size, a.has('listed.example'), a.has('notlisted.example')]).toEqual([6, true, false])
+      expect(fetched.length).toBe(2)
+      for (const u of fetched) expect(u).toMatch(/^\/[^/].*phishdestroy\.txt$/)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
 
@@ -98,7 +122,8 @@ describe('PhishDestroy’s list, as bundled', () => {
 
   it('a listed site, and a site under it, warned about until allowed here; an address check doesn’t load the sites', async () => {
     const { db } = await freshDb()
-    const load = vi.spyOn(PHISHDESTROY, 'sites')
+    // the committed copy, read through the file system in place of the app's own URL
+    const load = vi.spyOn(PHISHDESTROY, 'sites').mockImplementation(async () => sortedHosts(DATA))
     expect(await listHits(db, { addresses: [randAddress()] })).toEqual([])
     expect(load).not.toHaveBeenCalled()
     const hits = await listHits(db, { site: `https://${first}` })
