@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest'
 import { BoardError, CODE, adoptRefused } from '../src/board/client'
 import type { Ctx } from '../src/lib/chain'
 import type { Hex, KeyRef, OpRecord } from '../src/lib/db'
-import { BUDGET, type Finding, type Records, type Source, UPDATED, UPDATE_ABI, UPDATE_DOMAIN, latestUpdated, lookChains, lookOn, sum, updateDigest } from '../src/lib/relearn'
+import { BUDGET, type Finding, type Records, type Source, UPDATED, UPDATE_ABI, UPDATE_DOMAIN, latestUpdated, lookChains, lookOn, moveSource, sum, updateDigest } from '../src/lib/relearn'
 import { directCore, randAddress } from './helpers'
 
 const core = directCore()
@@ -287,22 +287,22 @@ describe('where the logs can’t settle it: a signed update whose two signatures
     expect(r.reads()).toBe(0)
   })
 
-  it('the key’s own signature doesn’t hold: unsure, and why', async () => {
+  it('the key’s own signature isn’t valid: unsure, and why', async () => {
     const r = records({ relayer: [{ number: 2, call: update(2, K, false, FIRST, OLD) }] })
     const f = await lookChains([src('Sepolia', pruned())], core, OWNER, K, undefined, BUDGET, r.fn)
     expect(f.kind).toBe('unsure')
-    expect(f.chains[0]).toMatchObject({ kind: 'unsure', why: expect.stringContaining('its signature by this key doesn’t hold') })
+    expect(f.chains[0]).toMatchObject({ kind: 'unsure', why: expect.stringContaining('its signature by this key isn’t valid') })
   })
 
-  it('the admin key’s signature doesn’t hold, or the admin key below it isn’t known: unsure, and why', async () => {
+  it('the admin key’s signature isn’t valid, or the admin key before it isn’t known: unsure, and why', async () => {
     // signed by another key than the admin key the walk gives below 2 (the first one)
     const other = records({ relayer: [{ number: 2, call: update(2, K, false, OLD) }] })
     const f = await lookChains([src('Sepolia', pruned())], core, OWNER, K, undefined, BUDGET, other.fn)
-    expect(f.chains[0]).toMatchObject({ kind: 'unsure', why: expect.stringContaining('its signature by the admin key below it doesn’t hold') })
+    expect(f.chains[0]).toMatchObject({ kind: 'unsure', why: expect.stringContaining('its signature by the admin key before it isn’t valid') })
     // operation 1 in neither list: the walk doesn't reach 2
     const gap = records({ mine: [], relayer: [{ number: 2, call: update(2, K, false, FIRST) }] })
     const g = await lookChains([src('Sepolia', pruned())], core, OWNER, K, undefined, BUDGET, gap.fn)
-    expect(g.chains[0]).toMatchObject({ kind: 'unsure', why: expect.stringContaining('don’t hold every operation below it') })
+    expect(g.chains[0]).toMatchObject({ kind: 'unsure', why: expect.stringContaining('don’t hold every operation before it') })
     // no first admin key
     const none = records({ firstAdmin: null, relayer: [{ number: 2, call: update(2, K, false, FIRST) }] })
     expect((await lookChains([src('Sepolia', pruned())], core, OWNER, K, undefined, BUDGET, none.fn)).kind).toBe('unsure')
@@ -340,6 +340,17 @@ describe('where the logs can’t settle it: a signed update whose two signatures
     expect((await lookChains([src('Sepolia', pruned())], core, OWNER, K)).kind).toBe('unsure')
   })
 
+  it('where the texts say the move came from: only the chains whose logs show it applied; with none, the signed update', () => {
+    const signed = { chain: 'Gnosis', kind: 'signed' as const, block: 1n, number: 2, reset: false, from: ['relayer' as const] }
+    const found = (chain: string) => ({ chain, kind: 'found' as const, block: 1n, number: 2, reset: false, at: 1n })
+    const f = (chains: Finding['chains']) => sum(chains) as Extract<Finding, { kind: 'found' }>
+    // a chain known from a signed update alone isn't said to have applied it
+    expect(moveSource(f([found('Sepolia'), signed]))).toBe('which Sepolia applied')
+    expect(moveSource(f([found('Sepolia'), found('Base')]))).toBe('which Sepolia and Base applied')
+    expect(moveSource(f([signed]))).toBe('as the signed update below shows')
+    expect(moveSource(f([signed, { chain: 'Base', kind: 'other' }]))).toBe('as the signed update below shows')
+  })
+
   it('the sum: a signed chain counts as found; a chain whose signed updates disagree stops the step', () => {
     const signed = { chain: 'A', kind: 'signed' as const, block: 1n, number: 2, reset: false, from: ['relayer' as const] }
     const found = { chain: 'B', kind: 'found' as const, block: 1n, number: 2, reset: false, at: 1n }
@@ -350,11 +361,14 @@ describe('where the logs can’t settle it: a signed update whose two signatures
 })
 
 describe('the board’s refusals to relearn', () => {
-  // the core's texts (core/src/admin.rs, SIGNED_FOR_OWN and ADOPTED_ONCE), as the board sends them
+  // the core's texts (core/src/admin.rs, SIGNED_FOR_OWN and ADOPTED_ONCE), as board 0.5.0 sends them
   const refused = (text: string) => new BoardError(CODE.REFUSED, text)
   it('SignedForOwn and AdoptedOnce are told apart; anything else is not one of them', () => {
     expect(adoptRefused(refused('this device has signed for its own owner; erase it and set it up with new words to become another owner\'s admin key'))).toBe('signed-for-own')
     expect(adoptRefused(refused('this device already became another owner\'s admin key; erase it and set it up with new words for another'))).toBe('adopted-once')
+    // board 0.5.1's texts of the same two refusals
+    expect(adoptRefused(refused("this device has signed for its own owner, so it doesn't become another owner's admin key; the app says what to do next"))).toBe('signed-for-own')
+    expect(adoptRefused(refused("this device already became another owner's admin key; the app says what to do next"))).toBe('adopted-once')
     expect(adoptRefused(refused('this request is for another owner'))).toBeNull()
     expect(adoptRefused(new BoardError(CODE.REJECTED, 'rejected'))).toBeNull()
     expect(adoptRefused(new Error('this device has signed for its own owner'))).toBeNull()
