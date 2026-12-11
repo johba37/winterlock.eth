@@ -180,6 +180,7 @@
   --wrap-max: 1200px;
   --header-min: 68px;
   --nav-popover-max: 22rem; /* widest the mobile navigation popover grows */
+  --docs-sidebar: 15.5rem; /* width of the desktop docs sidebar */
   --mark-size: 28px;
   --mark-size-sm: 22px; /* compact # mark inside the extension screen bar */
   --bands-h: 52px;

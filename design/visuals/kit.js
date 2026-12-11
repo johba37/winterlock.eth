@@ -219,14 +219,42 @@
     });
   };
 
+  // Docs navigation (.docs in components.css): adds .has-docs, opens the disclosure on desktop
+  // (> 60em) and keeps it collapsed on mobile (<= 60em), syncing across breakpoint changes and
+  // closing on link click on mobile. Skips static previews marked [data-docs-static]. Safe to call
+  // again: dataset.docsReady guards it.
+  const initDocs = (scope) => {
+    scope.querySelectorAll(".docs").forEach((docs) => {
+      if (docs.dataset.docsReady || docs.closest("[data-docs-static]")) return;
+      const drawer = docs.querySelector(".docs__drawer");
+      if (!drawer) return;
+      docs.dataset.docsReady = "true";
+      docs.classList.add("has-docs");
+      drawer.open = desktopQuery.matches;
+
+      const nav = drawer.querySelector(".docs__nav");
+      if (nav) {
+        nav.addEventListener("click", (e) => {
+          if (!desktopQuery.matches && e.target && e.target.closest && e.target.closest("a")) {
+            drawer.open = false;
+          }
+        });
+      }
+      desktopQuery.addEventListener("change", (e) => {
+        drawer.open = e.matches;
+      });
+    });
+  };
+
   // Mounts each [data-v] visual under root once, when it comes within 300px of the screen (an
   // eager one at once), and marks it aria-hidden: these visuals are decoration. An ID with no
   // registered visual gets data-missing, so a missing script never blanks the page. Also pauses
-  // loading bands off screen and wires mobile site header menus. Safe to call again after new
-  // content arrives: nothing mounts twice.
+  // loading bands off screen and wires mobile site header menus and docs drawers. Safe to call
+  // again after new content arrives: nothing mounts twice.
   WLV.mountAll = (root) => {
     const scope = root || document;
     initMenus(scope);
+    initDocs(scope);
     const mountOne = (el) => {
       const id = el.dataset.v, mount = registry[id];
       if (!mount) { el.dataset.missing = "true"; return; }
