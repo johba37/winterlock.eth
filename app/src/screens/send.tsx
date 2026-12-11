@@ -6,7 +6,7 @@ import { type Address, encodeFunctionData, getAddress } from 'viem'
 import { short } from '../lib/chain'
 import { useApp } from '../app'
 import { type AdminSafeView, type Quoted, type Sent, createSolo, adminProposeTx, adminSafeView, adminSendTx, handInDirect, quoteTransfer } from '../lib/admin-flows'
-import { type ChainOffer, chainOffer } from '../lib/relayer'
+import { type ChainOffer, type RelayedView, chainOffer } from '../lib/relayer'
 import { ctxFor, fmtEth, safeCallFails } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { isSoloSafe } from '../lib/solo'
@@ -373,14 +373,7 @@ export function SentResult(props: { sent: Sent; explorer: string; busy: boolean;
         </div>
       </>
     )
-  const text =
-    relay?.status === 'included'
-      ? relay.callSuccess === false
-        ? `The relayer sent it, but ${props.wallet ? 'your wallet’s' : 'the Safe’s'} call failed: the nonce is used.`
-        : 'The relayer sent it: executed.'
-      : relay?.status === 'waiting'
-        ? `Handed to the relayer: ${relay.reason ?? 'it sends it soon'}.`
-        : 'Handed to the relayer: it sent it and waits for a block.'
+  const text = relayedLine(relay, props.wallet)
   return (
     <>
       <p class="okline" data-testid="done" data-hash={hash} data-tx={relay?.txHash ?? ''}>
@@ -391,4 +384,16 @@ export function SentResult(props: { sent: Sent; explorer: string; busy: boolean;
       </button>
     </>
   )
+}
+
+/** Where a transaction the relayer took stands, in one line, from its view (null: it gave none yet).
+ * Not for a refusal, which each screen shows as a problem. `wallet`: the member's own Safe. */
+export function relayedLine(relay: RelayedView | null, wallet?: boolean): string {
+  return relay?.status === 'included'
+    ? relay.callSuccess === false
+      ? `The relayer sent it, but ${wallet ? 'your wallet’s' : 'the Safe’s'} call failed: the nonce is used.`
+      : 'The relayer sent it: executed.'
+    : relay?.status === 'waiting'
+      ? `Handed to the relayer: ${relay.reason ?? 'it sends it soon'}.`
+      : 'Handed to the relayer: it sent it and waits for a block.'
 }

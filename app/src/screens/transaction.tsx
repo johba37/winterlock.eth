@@ -28,6 +28,7 @@ import { LastKeyGate } from './last-key'
 import { targetsOf } from '../lib/warning-lists'
 import { removesGuard } from '../lib/safe-undo'
 import { Describe, NotAtService, QueuesAway, useTokens } from './safe-shared'
+import { relayedLine } from './send'
 
 /** Why a listed signature doesn't count, in a few words. */
 const NOT_COUNTED: Record<Refusal, string> = {
@@ -102,9 +103,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
     if (v) {
       setRelay(v)
       if (v.status === 'refused') act.setError(`The relayer refused it: ${v.reason ?? 'no reason given'}.`)
-      else if (v.status === 'included')
-        setDone({ text: v.callSuccess === false ? `The relayer sent it, but ${wallet ? 'your wallet’s' : 'the Safe’s'} call failed: the nonce is used.` : 'The relayer sent it: executed.', tx: v.txHash })
-      else setDone({ text: v.status === 'waiting' ? `Handed to the relayer: ${v.reason ?? 'it sends it soon'}.` : 'Handed to the relayer: it sent it and waits for a block.' })
+      else setDone({ text: relayedLine(v, wallet), tx: v.status === 'included' ? v.txHash : undefined })
     }
     setK(k + 1)
   }
