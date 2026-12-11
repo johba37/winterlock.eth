@@ -62,11 +62,12 @@ to its bytes.
   then no longer knows what it signed: under a number it signed for before, it could sign another
   operation. Clear it only once the computer has handed in every answer the phone gave.
 - **After clearing, the recommended next step** is that the first thing the phone signs is the
-  move of the admin key to new words (for words that became another owner's admin key, after the
-  update that made them so, signed again: the same answer as before): a signer that lost its list
-  signs one thing, its own replacement, and the new key's list is complete from its first number. That limits the exposure
+  move of the admin key to new words: a signer that lost its list signs one thing, its own
+  replacement, and the new key's list is complete from its first number. Words that became another
+  owner's admin key sign one thing before it: the update that made them so, again. It gives the
+  same answer as before and tells the phone its owner. Signing the move first limits the exposure
   to the move's own number; it doesn't close it, since an earlier operation under that number may
-  have been recorded and never landed. The extension's move screen asks for it ("Move your admin
+  have been recorded and never handed in. The extension's move screen asks for it ("Move your admin
   key to new words"): the phone makes the new words and signs with both keys, or the new words go
   on a board, which signs as the new key before the phone signs as the current one. A board
   recovered from its words takes the same step first; it doesn't make new words for its own move,

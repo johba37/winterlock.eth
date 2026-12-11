@@ -571,7 +571,7 @@ impl AdminKey {
             Some(s) if s.key == me.key => s,
             Some(s) if s.moving.is_some_and(|m| m.key == me.key) => {
                 let n = s.moving.expect("pending").number;
-                return Ok(Verdict::Refused { why: format!("These are the new words of the move under number {n}. Confirm on this phone first that the move was handed in (type them, then finish the move): then they are its admin key and sign here."), rec: None });
+                return Ok(Verdict::Refused { why: format!("These are the new words of the move under number {n}. They sign here only after the move is finished on this phone. Go back and finish it once the computer says the move was handed in: from then on they are this phone's admin key."), rec: None });
             }
             Some(s) if rules::named(&s.moved, &me.key) => return Ok(Verdict::Refused { why: MOVED_AWAY.into(), rec: None }),
             Some(_) => return Ok(Verdict::Refused { why: OTHER_LIST.into(), rec: None }),
@@ -977,7 +977,7 @@ mod tests {
         refused(sign_logged(&mut log, &k, request(owner, 2, Ask::UpdateToNewWords { reset: true }), Some(n.clone())));
         // the new words sign only once the member confirms the move here
         let (why, _) = refused(sign_logged(&mut log.clone(), &n, request(owner, 3, set(2)), None));
-        assert!(why.contains("Confirm on this phone first"), "{why}");
+        assert!(why.contains("only after the move is finished on this phone"), "{why}");
         // and only the pending move's words finish it, only the log's key abandons it
         assert!(AdminKey::from_seed(vec![6; 16]).unwrap().finish_records(log.clone()).is_err());
         assert!(n.abandon_records(log.clone()).is_err());
