@@ -1,4 +1,4 @@
-/* Security page: layout only. Every value comes from ../design/tokens.css. */
+/* Security page: its layout, the eight parts (S-1) and the run's output (S-3). Every value comes from ../design/tokens.css. */
 
 .sec-text {
   max-width: var(--measure);
@@ -54,4 +54,230 @@
   display: inline-flex;
   align-items: center;
   min-height: var(--target);
+}
+
+/* Shown or hidden by security.js. Without it the board stays hidden and the list shows. */
+.sec-pieces[hidden],
+.sec-panel[hidden],
+.sec-parts[hidden] {
+  display: none;
+}
+
+/* The eight parts as bands, with security.js. Four columns on phones (the verifiers on one row, the
+   owner and the proxy on the next), eight from 48em. A group spans as many columns as it has parts,
+   so every band is the same width. */
+.sec-pieces {
+  --sec-gap: var(--space-2);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.sec-board {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-6) var(--sec-gap);
+}
+
+.sec-group {
+  display: grid;
+  grid-template-columns: repeat(var(--sec-n), minmax(0, 1fr));
+  gap: var(--space-2) var(--sec-gap);
+  align-content: start;
+  min-width: 0;
+}
+
+.sec-group--3 {
+  --sec-n: 3;
+  grid-column: span 3;
+}
+
+.sec-group--1 {
+  --sec-n: 1;
+  grid-column: span 1;
+}
+
+.sec-group__name {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: flex-end;
+  padding-bottom: var(--space-1);
+  border-bottom: var(--rule-w-strong) solid var(--text-main);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-small);
+  color: var(--text-main);
+}
+
+.sec-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--space-1);
+  min-width: 0;
+  min-height: var(--target);
+  margin: 0;
+  padding: var(--space-2) 0;
+  border: 0;
+  border-bottom: var(--rule-w-strong) solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-main);
+  font: inherit;
+  text-align: center;
+  cursor: pointer;
+  transition: background-color var(--duration) var(--ease), border-color var(--duration) var(--ease);
+}
+
+.sec-tile:hover,
+.sec-tile[aria-expanded="true"] {
+  background: var(--tint-hover);
+}
+
+.sec-tile[aria-expanded="true"] {
+  border-bottom-color: var(--text-main);
+}
+
+/* A signer band (V-39): violet, filled with amber from the bottom when its part is proved. Its
+   slant stays clear of the tile's edges. */
+.sec-band {
+  position: relative;
+  display: block;
+  height: var(--bands-h);
+  margin: 0 calc(var(--bands-h) * tan(var(--slant)) / -2 + var(--space-2)) var(--space-1);
+  overflow: hidden;
+  background: var(--state-violet);
+  transform: skewX(var(--slant));
+  mask-image: var(--edge-band);
+  mask-size: 100% 100%;
+}
+
+.sec-band::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--state-amber);
+  transform: scaleY(0);
+  transform-origin: 50% 100%;
+  transition: transform var(--duration-fill) var(--ease);
+}
+
+.sec-band[data-state="proved"]::before {
+  transform: scaleY(1);
+}
+
+.sec-tile__name {
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-small);
+}
+
+.sec-tile__state {
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-amber);
+}
+
+.sec-tile--todo .sec-tile__state {
+  color: var(--text-violet);
+}
+
+.sec-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  max-width: var(--measure);
+  padding-top: var(--space-4);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.sec-panel__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  align-self: stretch;
+}
+
+.sec-panel__text {
+  font-size: var(--text-lead);
+  line-height: var(--leading-lead);
+}
+
+@media (max-width: 47.99em) {
+  /* Two lines of room for a group's name, so the bands of a row line up. */
+  .sec-group__name {
+    min-height: calc(var(--text-small) * var(--leading-small) * 2 + var(--space-1));
+  }
+}
+
+@media (min-width: 48em) {
+  .sec-pieces {
+    --sec-gap: var(--space-3);
+  }
+
+  .sec-board {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
+
+/* The check's output: mono lines on the same flat tinted field as the command block. The lines
+   left out are counted in the text face, so they never read as output. */
+.sec-run {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: var(--measure);
+}
+
+.sec-run__cap {
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+.sec-run__out {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-4);
+  background: var(--tint-surface);
+  border: var(--rule-w) solid var(--field-edge);
+  border-radius: var(--radius);
+}
+
+.sec-run__out > * {
+  transition: opacity var(--duration) var(--ease);
+}
+
+.sec-run__line {
+  display: block;
+  min-height: calc(var(--text-small) * var(--leading-small));
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sec-run__pass {
+  font-weight: var(--weight-medium);
+  color: var(--text-amber);
+}
+
+.sec-run__line--sum {
+  font-weight: var(--weight-medium);
+  color: var(--text-main);
+}
+
+.sec-run__gap {
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+/* Not printed yet in the replay: still in the page, and read by screen readers. */
+.sec-run__out > .is-waiting {
+  opacity: 0;
 }
