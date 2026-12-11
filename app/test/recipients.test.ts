@@ -2,16 +2,16 @@
 // book, the recipients of transfers signed here and in the relayer's queue, a token sent to its
 // own contract (refused), and contracts (more in recipient-wallets.test.ts).
 
-import { type Address, encodeFunctionData, getAddress, keccak256, toHex } from 'viem'
+import { type Address, type Hex, encodeFunctionData, getAddress, keccak256, toHex } from 'viem'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addSafe } from '../src/lib/admin-join'
 import type { Ctx } from '../src/lib/chain'
-import { chainById } from '../src/lib/chains'
 import { Refused } from '../src/lib/keylog'
 import { LOOK_ALIKE_DIFFER, LOOK_ALIKE_ENDS, addressBook, bookLookAlikes, bookName, checkRecipient, lookAlike, putBookEntry, recordRecipient, refuseTokenToItself, removeBookEntry, sentTo } from '../src/lib/recipients'
 import { putRelayerUrl } from '../src/lib/relayer'
 import { ERC20_ABI } from '../src/lib/safe'
 import { soloSafe } from '../src/lib/solo'
+import { ChainStandIn } from './chain-stand-in'
 import { directCore, freshDb, randAddress } from './helpers'
 
 const SEPOLIA = 11155111
@@ -98,24 +98,13 @@ describe('a token to its own contract', () => {
   })
 })
 
-/** A chain whose only code is `codes`; there is no Safe at all, unless `nonce` names the Safe's. */
+/** A chain whose only code is `codes` (and the canonical contracts'); there is no Safe at all,
+ * unless `safe` names one, with no owners and threshold 1. */
 function fakeCtx(codes: Record<string, string>, safe?: { address: Address; nonce: number }): Ctx {
-  return {
-    chain: chainById(SEPOLIA),
-    rpcUrl: 'http://127.0.0.1:9',
-    client: {
-      getCode: async ({ address }: { address: Address }) => {
-        if (safe && address.toLowerCase() === safe.address.toLowerCase()) return '0x6080'
-        return codes[address.toLowerCase()]
-      },
-      readContract: async ({ functionName }: { functionName: string }) => {
-        if (functionName === 'nonce') return BigInt(safe?.nonce ?? 0)
-        if (functionName === 'getThreshold') return 1n
-        if (functionName === 'getOwners') return []
-        return '1.4.1'
-      },
-    } as any,
-  }
+  const chain = new ChainStandIn({ chainId: SEPOLIA })
+  for (const [a, c] of Object.entries(codes)) chain.setCode(a as Address, c as Hex)
+  if (safe) chain.addSafe({ address: safe.address, owners: [], nonce: safe.nonce })
+  return chain.ctx()
 }
 
 describe('the checks on a recipient', () => {

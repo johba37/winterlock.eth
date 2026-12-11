@@ -2,7 +2,7 @@
 // owners and threshold are on their own screen (owners.tsx).
 
 import type { ComponentChildren } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { type Address, encodeFunctionData, getAddress } from 'viem'
 import { chooseSafe } from '../lib/current'
 import { short } from '../lib/chain'
@@ -21,7 +21,7 @@ import type { ServiceTx } from '../lib/service'
 import { Addr, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { ApprovalLine } from './approvals'
 import { BalanceChanges } from './balance-changes'
-import { SafeSettingsCheck, TakeoverCheck } from './guards'
+import { SafeSettingsView, TakeoverCheck, useSafeSettings } from './guards'
 import { OwnerChangeChecks } from './owners'
 import { KeysLine, KeysNotice, NonceChoice, ReplaceAction, canCancel, leftAt, useNonceKeys } from './replace-cancel'
 import { type QuotedAt, cancelAt, proposeAt, quoteTransferAt, sendAt } from '../lib/replace'
@@ -35,6 +35,7 @@ import { LastKeyGate } from './last-key'
 import { type Hit, listHits, targetsOf } from '../lib/warning-lists'
 import { SelfCall } from './safe-undo'
 import { removesGuard } from '../lib/safe-undo'
+import { defaultAsset, plainWallet, showQueue } from '../lib/wallet-view'
 
 export function useTokens(chain: number) {
   const app = useApp()
@@ -50,6 +51,25 @@ export function useTokens(chain: number) {
     }
   }
   return { tokens, want }
+}
+
+/** The relayer's offer on a chain (lib/relayer.ts): undefined while it is read, null if it isn't.
+ * Where its setups are free, a Winterlock Wallet can be created now; elsewhere its first transfer
+ * creates it, and the screens say which. */
+export function useChainOffer(chain: number): ChainOffer | null | undefined {
+  const app = useApp()
+  const [offer, setOffer] = useState<ChainOffer | null | undefined>(undefined)
+  useEffect(() => {
+    let live = true
+    chainOffer(app.env.db, chain).then(
+      (o) => live && setOffer(o),
+      () => live && setOffer(null),
+    )
+    return () => {
+      live = false
+    }
+  }, [chain])
+  return offer
 }
 
 export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: string; decimals: number }>; safe: Address }) {
@@ -171,6 +191,8 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
   const [offer, setOffer] = useState<ChainOffer | null>(null)
   const [usdc, setUsdc] = useState<bigint | null>(null)
   const create = useAction()
+  // its modules, guard and fallback handler, read again with the rest
+  const settings = useSafeSettings(props.chain, props.safe, k)
 
   useEffect(() => {
     chainOffer(app.env.db, props.chain)
@@ -243,23 +265,41 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
   const canSign = !!aview?.tree || (!!aview?.toCreate && !aview.problem)
   // the member's own 1-of-1 Safe (lib/solo.ts) is their Winterlock Wallet
   const wallet = isSoloSafe(props.safe, getAddress(admin.owner))
+  // its short layout (lib/wallet-view.ts): the address, balances and Send first, the Safe's details
+  // under one click, warnings as they are; a team Safe keeps the full one. While the Safe is being
+  // read, a wallet counts as one of one.
+  const plain = plainWallet(wallet, state ? state.threshold : 1)
+  // the free creation is the first step there: a transfer waits for it
+  const createFirst = !!aview?.toCreate && !aview.problem && !!offer?.freeSetups
+  const stateLine = state && !aview?.toCreate && (
+    <p class="small" data-testid="safe-state">
+      {state.threshold} of {state.owners.length} owners, next nonce <code>{state.nonce}</code>, Safe v{state.version}
+      {isOwner && (
+        <>
+          {' · '}
+          <a href={`#/safe/${props.chain}/${props.safe}/owners`} data-testid="go-owners">
+            Owners and threshold
+          </a>
+        </>
+      )}
+    </p>
+  )
+  const actions = (
+    <div class="actions row">
+      <button type="button" class={plain && createFirst ? 'secondary' : undefined} data-testid="new-transfer" disabled={!canSign} onClick={() => go(`/safe/${props.chain}/${props.safe}/send`)}>
+        New transfer
+      </button>
+      <button type="button" class="secondary" data-testid="refresh" onClick={() => setK(k + 1)}>
+        Refresh
+      </button>
+    </div>
+  )
+  const relayerAway = away.some((a) => a.source === 'relayer')
   return (
     <Screen title={wallet ? 'Winterlock Wallet' : 'Safe'} testid="safe">
       <Panel>
         <Addr label={`${wallet ? 'Your Winterlock Wallet' : 'Safe'} on ${c.name}`} value={props.safe} testid="safe-address" full />
-        {state && !aview?.toCreate && (
-          <p class="small" data-testid="safe-state">
-            {state.threshold} of {state.owners.length} owners, next nonce <code>{state.nonce}</code>, Safe v{state.version}
-            {isOwner && (
-              <>
-                {' · '}
-                <a href={`#/safe/${props.chain}/${props.safe}/owners`} data-testid="go-owners">
-                  Owners and threshold
-                </a>
-              </>
-            )}
-          </p>
-        )}
+        {!plain && stateLine}
         {aview && (
           <p class="small" data-testid="safe-balance" data-wei={aview.balance.toString()} data-usdc={usdc?.toString()}>
             It holds <strong>{fmtEth(aview.balance)} ETH</strong>
@@ -272,8 +312,21 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
             .
           </p>
         )}
-        {aview && !aview.toCreate && <SafeSettingsCheck key={k} chain={props.chain} safe={props.safe} undo={!!aview.tree && !aview.problem} />}
+        {aview && !aview.toCreate && <SafeSettingsView chain={props.chain} safe={props.safe} read={settings} undo={!!aview.tree && !aview.problem} part={plain ? 'rest' : undefined} />}
         {loadError && <p class="error">{loadError}</p>}
+        {plain && actions}
+        {plain && aview && !aview.toCreate && (
+          <details data-testid="wallet-details">
+            <summary class="small muted">Details</summary>
+            {stateLine}
+            <SafeSettingsView chain={props.chain} safe={props.safe} read={settings} part="default" />
+            {aview.isOwner && !aview.problem && aview.tree && (
+              <p class="small" data-testid="tree-state" data-left={aview.left}>
+                Key tree: {aview.left} of {aview.capacity} nonces left for this browser on your wallet (nonces {aview.tree.start} to {aview.tree.start + aview.capacity - 1}).
+              </p>
+            )}
+          </details>
+        )}
       </Panel>
       {aview?.toCreate && (
         <Panel title={`Your Winterlock Wallet, not on ${c.name} yet`} tone={aview.problem ? 'warn' : 'plain'} testid="to-create">
@@ -283,12 +336,12 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
             </p>
           ) : (
             <>
-              <p>Its address is fixed already: send ETH or tokens to it on {c.name} now. It is a Safe with your owner as its only owner.</p>
+              <p>Its address is fixed already, so it can receive ETH and tokens on {c.name} now. Your owner is its only owner.</p>
               {offer?.freeSetups ? (
                 <>
                   <p data-testid="create-free">
-                    On {c.name} the relayer creates it for free: the Safe, your owner on it and this browser’s keys, in one transaction at its own cost, which the wallet never pays back.
-                    {offer.grantUsdc ? ` It also gives it ${formatUnits(offer.grantUsdc, 6)} test USDC to start, once for each owner, while it has some: enough for a few transactions and their fees.` : ''}
+                    On {c.name} the relayer creates it for free: your wallet, your owner on it and this browser’s keys, in one transaction at its own cost, which your wallet never pays back.
+                    {offer.grantUsdc ? ` The relayer also gives your wallet ${formatUnits(offer.grantUsdc, 6)} test USDC to start, once for each owner, while its supply lasts: enough for a few transactions and their fees.` : ''}
                   </p>
                   <ErrorLine error={create.error} />
                   {create.busy ? (
@@ -301,7 +354,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
                 </>
               ) : (
                 <p>
-                  Your first transfer creates it: the relayer creates the Safe, sets up your owner on it and enrols this browser’s keys, in one transaction at its own cost. That first transfer pays it back. It needs at least 0.001 ETH for that.
+                  Your first transfer creates it: the relayer creates your wallet, sets up your owner on it and enrols this browser’s keys, in one transaction at its own cost. That first transfer pays it back. It needs at least 0.001 ETH for that.
                 </p>
               )}
             </>
@@ -334,14 +387,14 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
           {aview.behind && (
             <p>
               <a href={`#/join/${props.safe}`} data-testid="go-join-safe">
-                Join the Safe
+                {wallet ? 'Set up this browser for your wallet' : 'Join the Safe'}
               </a>
               : the relayer sends the admin operations this browser holds with its setup.
             </p>
           )}
         </Panel>
       )}
-      {aview && !aview.toCreate && aview.isOwner && !aview.problem && (
+      {aview && !aview.toCreate && aview.isOwner && !aview.problem && !(plain && aview.tree) && (
         <Panel title="Key tree" tone={aview.tree ? 'plain' : 'warn'} testid="tree-panel">
           {aview.tree ? (
             <p data-testid="tree-state" data-left={aview.left}>
@@ -350,54 +403,58 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
           ) : (
             <>
               <p data-testid="tree-state" data-left="0">
-                This browser has no key tree for this Safe yet.
+                This browser has no key tree for {wallet ? 'your wallet' : 'this Safe'} yet.
               </p>
               <a href={`#/join/${props.safe}`} data-testid="go-join-safe">
-                Join the Safe
+                {wallet ? 'Set up this browser for your wallet' : 'Join the Safe'}
               </a>
             </>
           )}
         </Panel>
       )}
-      <Panel title="Waiting for signatures" testid="queue">
-        {items === null && !loadError && <p class="muted">Reading the queues…</p>}
-        <QueuesAway away={away} shared={(state?.threshold ?? 1) > 1} />
-        {items?.length === 0 && <p class="muted">Nothing pending.</p>}
-        <ul class="list">
-          {items?.map((it) => (
-            <li key={it.hash}>
-              <a class="item" href={`#/safe/${props.chain}/${props.safe}/tx/${it.hashOk ? it.hash : it.service.safeTxHash}`} data-testid="queue-item" data-hash={it.hash}>
-                <span class="small mono">NONCE {String(it.tx.nonce).padStart(3, '0')}</span>
-                {it.hashOk ? (
-                  <Describe d={it.decoding.decoded} tokens={tokens} safe={props.safe} />
-                ) : (
-                  <span class="error" data-testid="queue-hash-differs">
-                    The queue’s hash differs from the one computed here, so what it does isn’t shown, and this browser won’t sign it.
+      {showQueue(plain, items?.length ?? 0, relayerAway) && (
+        <Panel title="Waiting for signatures" testid="queue">
+          {items === null && !loadError && <p class="muted">Reading the queues…</p>}
+          <QueuesAway away={away} shared={(state?.threshold ?? 1) > 1} />
+          {items?.length === 0 && <p class="muted">Nothing pending.</p>}
+          <ul class="list">
+            {items?.map((it) => (
+              <li key={it.hash}>
+                <a class="item" href={`#/safe/${props.chain}/${props.safe}/tx/${it.hashOk ? it.hash : it.service.safeTxHash}`} data-testid="queue-item" data-hash={it.hash}>
+                  <span class="small mono">NONCE {String(it.tx.nonce).padStart(3, '0')}</span>
+                  {it.hashOk ? (
+                    <Describe d={it.decoding.decoded} tokens={tokens} safe={props.safe} />
+                  ) : (
+                    <span class="error" data-testid="queue-hash-differs">
+                      The queue’s hash differs from the one computed here, so what it does isn’t shown, and this browser won’t sign it.
+                    </span>
+                  )}
+                  <span class="small" data-testid="queue-count" data-valid={it.confirmations}>
+                    {it.confirmations} of {state?.threshold ?? '?'} signatures{it.mine ? ', including yours' : ''}
                   </span>
-                )}
-                <span class="small" data-testid="queue-count" data-valid={it.confirmations}>
-                  {it.confirmations} of {state?.threshold ?? '?'} signatures{it.mine ? ', including yours' : ''}
-                </span>
-                <NotCounted n={it.notCounted} />
-                {(state?.threshold ?? 1) > 1 && <NotAtService held={it.held} onlyRelayer={it.onlyRelayer} />}
-              </a>
-            </li>
-          ))}
-        </ul>
-        <div class="actions row">
-          <button type="button" data-testid="new-transfer" disabled={!canSign} onClick={() => go(`/safe/${props.chain}/${props.safe}/send`)}>
-            New transfer
-          </button>
-          <button type="button" class="secondary" data-testid="refresh" onClick={() => setK(k + 1)}>
-            Refresh
-          </button>
-        </div>
-      </Panel>
-      {!aview?.toCreate && (
-        <p class="muted small">
-          Balances and history: <a href={`${c.safeApp}/home?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener">Safe’s app</a>.
-        </p>
+                  <NotCounted n={it.notCounted} />
+                  {(state?.threshold ?? 1) > 1 && <NotAtService held={it.held} onlyRelayer={it.onlyRelayer} />}
+                </a>
+              </li>
+            ))}
+          </ul>
+          {!plain && actions}
+        </Panel>
       )}
+      {!aview?.toCreate &&
+        (wallet ? (
+          <p class="muted small" data-testid="wallet-is-safe">
+            Your wallet is a Safe contract:{' '}
+            <a href={`${c.safeApp}/home?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener">
+              Safe’s app
+            </a>{' '}
+            shows all its balances and its history.
+          </p>
+        ) : (
+          <p class="muted small">
+            Balances and history: <a href={`${c.safeApp}/home?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener">Safe’s app</a>.
+          </p>
+        ))}
       {props.children}
     </Screen>
   )
@@ -527,7 +584,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
       setRelay(v)
       if (v.status === 'refused') act.setError(`The relayer refused it: ${v.reason ?? 'no reason given'}.`)
       else if (v.status === 'included')
-        setDone({ text: v.callSuccess === false ? 'The relayer sent it, but the Safe’s call failed: the nonce is used.' : 'The relayer sent it: executed.', tx: v.txHash })
+        setDone({ text: v.callSuccess === false ? `The relayer sent it, but ${wallet ? 'your wallet’s' : 'the Safe’s'} call failed: the nonce is used.` : 'The relayer sent it: executed.', tx: v.txHash })
       else setDone({ text: v.status === 'waiting' ? `Handed to the relayer: ${v.reason ?? 'it sends it soon'}.` : 'Handed to the relayer: it sent it and waits for a block.' })
     }
     setK(k + 1)
@@ -542,6 +599,8 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   // through the relayer: a transaction that pays it, not handed in yet (or refused before)
   const relayable = !!t && !!feeAccount && paysRelayer(t, feeAccount)
   const handedIn = relay && relay.status !== 'refused'
+  // the member's own Safe, their Winterlock Wallet: "your wallet" in its lines
+  const wallet = isSoloSafe(props.safe, getAddress(admin.owner))
   return (
     <Screen title="Transaction" back={`/safe/${props.chain}/${props.safe}`} testid="tx">
       {loadError && <p class="error">{loadError}</p>}
@@ -578,10 +637,10 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
             )}
             {hashOk === true && <ListWarning hits={listed.hits ?? []} onAllowed={listed.refresh} />}
             {hashOk === true && !rec.isExecuted && <TakeoverCheck chain={props.chain} safe={props.safe} tx={t} onRefused={setRefused} />}
-            {hashOk === true && !rec.isExecuted && <BalanceChanges chain={props.chain} safe={props.safe} tx={t} />}
+            {hashOk === true && !rec.isExecuted && <BalanceChanges chain={props.chain} safe={props.safe} tx={t} relayer={relayable} wallet={wallet} />}
             {hashOk === true && t.gasPrice > 0n && (
               <p class="small" data-testid="tx-refund">
-                {relayable ? 'The Safe pays the relayer' : <>The Safe repays <code>{t.refundReceiver}</code></>} at most{' '}
+                {relayable ? `${wallet ? 'Your wallet' : 'The Safe'} pays the relayer` : <>{wallet ? 'Your wallet' : 'The Safe'} repays <code>{t.refundReceiver}</code></>} at most{' '}
                 {!BigInt(t.gasToken)
                   ? `${formatUnits(mostPaid(t), 18)} ETH`
                   : tokens[t.gasToken.toLowerCase()]
@@ -676,7 +735,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                   {done.text} {done.tx && <Explorer base={c.explorer} tx={done.tx} />}
                 </p>
               )}
-              {col && Number(t.nonce) >= col.nonce && <KeysLine keys={keys} nonce={Number(t.nonce)} />}
+              {col && Number(t.nonce) >= col.nonce && <KeysLine keys={keys} nonce={Number(t.nonce)} wallet={wallet} />}
               {act.busy ? (
                 <Progress step={act.step} started={act.started} />
               ) : (
@@ -702,7 +761,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                       It pays the relayer nothing, so the relayer can’t send it: another owner executes it, in Safe’s app say.
                     </p>
                   )}
-                  {col && !ready && Number(t.nonce) > col.nonce && <p class="muted small">The Safe executes nonce {col.nonce} first.</p>}
+                  {col && !ready && Number(t.nonce) > col.nonce && <p class="muted small">{wallet ? 'Your wallet' : 'The Safe'} executes nonce {col.nonce} first.</p>}
                   {col && Number(t.nonce) < col.nonce && (
                     <p class="muted small" data-testid="nonce-used">
                       Nonce {String(t.nonce)} is used up: another transaction at it was executed, so this one can’t execute any more.
@@ -719,7 +778,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               {rejecting && !act.busy && (
                 <div data-testid="reject-panel">
                   <p class="small">
-                    Reject proposes a cancel at nonce {String(t.nonce)}: a transaction that does nothing (0 ETH from the Safe to itself), as Safe’s app’s Reject does. If another owner proposed that cancel
+                    Reject proposes a cancel at nonce {String(t.nonce)}: a transaction that does nothing (0 ETH from {wallet ? 'your wallet' : 'the Safe'} to itself), as Safe’s app’s Reject does. If another owner proposed that cancel
                     already, this confirms it. Whichever transaction at this nonce is executed first uses the nonce up, and the other can’t execute any more. Signing the cancel uses one of the
                     nonce’s two one-time keys.
                   </p>
@@ -766,6 +825,8 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
   const [quoted, setQuoted] = useState<(Quoted & Partial<QuotedAt>) | null>(null)
   const [chosen, setChosen] = useState<number | null>(props.nonce ?? null)
   const [asset, setAsset] = useState<'eth' | 'usdc' | 'token'>('eth')
+  // the member's own choice of asset, which the default (lib/wallet-view.ts) doesn't overwrite
+  const chosenAsset = useRef(false)
   const [token, setToken] = useState('')
   const [offer, setOffer] = useState<ChainOffer | null>(null)
   const [usdcBalance, setUsdcBalance] = useState<bigint | null>(null)
@@ -791,18 +852,25 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
   const act = useAction()
   const solo = av?.state.threshold === 1
   const wallet = isSoloSafe(props.safe, getAddress(admin.owner))
+  // the Winterlock Wallet's short layout (lib/wallet-view.ts): the nonce under Details
+  const plain = plainWallet(wallet, av?.state.threshold)
 
   useEffect(() => {
     ;(async () => {
+      let eth: bigint | null = null
+      let usdc: bigint | null = null
       try {
         const ctx = await ctxFor(app.env.db, props.chain)
-        setBalance(await ctx.client.getBalance({ address: props.safe }))
+        eth = await ctx.client.getBalance({ address: props.safe })
+        setBalance(eth)
         const o = await chainOffer(app.env.db, props.chain)
         setOffer(o)
-        if (o.usdc) setUsdcBalance(await ctx.client.readContract({ address: o.usdc, abi: ERC20_ABI, functionName: 'balanceOf', args: [props.safe] }))
+        if (o.usdc) setUsdcBalance((usdc = await ctx.client.readContract({ address: o.usdc, abi: ERC20_ABI, functionName: 'balanceOf', args: [props.safe] })))
       } catch {
         /* not shown */
       }
+      // the form starts on an asset the Safe holds, unless the member chose one meanwhile
+      if (!chosenAsset.current) setAsset(defaultAsset(eth, usdc))
     })()
   }, [])
 
@@ -823,6 +891,15 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
       }
     })()
   }, [asset, token, offer])
+
+  // the recipient in full, once the field holds an address: the field itself cuts it off
+  const toAddress = (() => {
+    try {
+      return parseAddress(to)
+    } catch {
+      return null
+    }
+  })()
 
   async function next(e: Event) {
     e.preventDefault()
@@ -903,18 +980,27 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
     if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.note ?? 'The other owners confirm it in Safe’s app or this app.'}${r.refund ? ` ${r.refund}` : ''}`, hash: r.hash })
   }
 
+  // signed and handed in, or proposed: what happened leads the screen
+  const result = !!sent || !!done
   return (
     <Screen title="New transfer" back={`/safe/${props.chain}/${props.safe}`} testid="send">
       {!review ? (
         <form class="panel" onSubmit={next}>
           {balance !== null && (
-            <p class="small">
-              The Safe holds {fmtEth(balance)} ETH{usdcBalance !== null ? ` and ${formatUnits(usdcBalance, 6)} USDC` : ''}.
+            <p class="small" data-testid="send-holds">
+              {wallet ? 'Your wallet' : 'The Safe'} holds {fmtEth(balance)} ETH{usdcBalance !== null ? ` and ${formatUnits(usdcBalance, 6)} USDC` : ''}.
             </p>
           )}
           <label>
             What
-            <select data-testid="asset" value={asset} onChange={(e) => setAsset((e.target as HTMLSelectElement).value as 'eth' | 'usdc' | 'token')}>
+            <select
+              data-testid="asset"
+              value={asset}
+              onChange={(e) => {
+                chosenAsset.current = true
+                setAsset((e.target as HTMLSelectElement).value as 'eth' | 'usdc' | 'token')
+              }}
+            >
               <option value="eth">ETH</option>
               {offer?.usdc && <option value="usdc">USDC</option>}
               <option value="token">An ERC-20 token</option>
@@ -935,6 +1021,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
             To
             <input data-testid="to-input" list="address-book" autocomplete="off" spellcheck={false} value={to} onInput={(e) => setTo((e.target as HTMLInputElement).value)} placeholder="0x…" />
           </label>
+          {toAddress && <OwnerAddress address={toAddress} testid="to-address" />}
           <AddressBookOptions id="address-book" />
           <label>
             Amount{asset === 'eth' ? ' in ETH' : info ? ` in ${info.symbol}` : ''}
@@ -947,47 +1034,10 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
           </button>
         </form>
       ) : (
-        <Panel title="Check before you sign">
-          <p data-testid="review-summary">
-            Send{' '}
-            <strong>
-              {review.token && info ? `${formatUnits(review.amount, info.decimals)} ${info.symbol}` : `${formatUnits(review.amount, 18)} ETH`}
-            </strong>{' '}
-            from {wallet ? 'your Winterlock Wallet' : 'the Safe'} to <code>{review.to}</code>
-          </p>
-          <RecipientNotes check={checks} away={checksAway} what={review.token ? 'tokens' : 'ETH'} ethTaken={!fails} />
-          <ListWarning hits={listed} onAllowed={(h) => setListed((l) => l.filter((x) => x !== h))} />
-          {quoted && (
-            <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
-              {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.most}</strong> for sending it
-              {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? 'creating your Winterlock Wallet and setting up your owner on it' : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}` : ''}. Nonce{' '}
-              <code>{String(quoted.tx.nonce)}</code>.
-            </p>
-          )}
-          {quoted?.left !== undefined && <KeysNotice nonce={Number(quoted.tx.nonce)} left={quoted.left} />}
-          {quoted && <BalanceChanges chain={props.chain} safe={props.safe} tx={quoted.tx} />}
-          {av?.toCreate && !quoted && (
-            <p data-testid="create-first">
-              Your Winterlock Wallet isn’t on {chainById(props.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transfer
-              {offer?.freeSetups ? '' : ', which pays that back'}, and you sign.
-            </p>
-          )}
-          {fails && (
-            <p class="error" data-testid="call-fails">
-              Sent now, the Safe’s call would fail ({fails}). Signed as it is, the transaction can’t execute until that changes, and it uses one of the nonce’s two one-time keys.
-            </p>
-          )}
-          {solo ? (
-            <p class="muted small">This browser signs with a one-time key and hands it to the relayer, which sends it at once: {wallet ? 'your Winterlock Wallet' : 'this Safe'} needs no other signature.</p>
-          ) : (
-            <p class="muted small">
-              This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing moves until enough owners confirm and it is handed to the
-              relayer.
-            </p>
-          )}
-          <ErrorLine error={act.error} />
+        <Panel title={result ? undefined : 'Check before you sign'} testid={result ? 'send-result' : 'send-review'}>
+          {/* once signed, the result leads: the checks before signing no longer apply */}
           {sent ? (
-            <SentResult sent={sent} explorer={chainById(props.chain).explorer} busy={act.busy} onAgain={handInAgain} back={() => go(`/safe/${props.chain}/${props.safe}`)} />
+            <SentResult sent={sent} explorer={chainById(props.chain).explorer} busy={act.busy} onAgain={handInAgain} back={() => go(`/safe/${props.chain}/${props.safe}`)} wallet={wallet} />
           ) : done ? (
             <>
               <p class="okline" data-testid="done" data-hash={done.hash}>
@@ -997,10 +1047,67 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
                 See it
               </button>
               <button type="button" class="secondary" onClick={() => go(`/safe/${props.chain}/${props.safe}`)}>
-                Back to the Safe
+                {wallet ? 'Back to your wallet' : 'Back to the Safe'}
               </button>
             </>
-          ) : act.busy ? (
+          ) : null}
+          {result && (
+            <p class="small muted" data-testid="signed-label">
+              What you signed:
+            </p>
+          )}
+          <p data-testid="review-summary">
+            Send{' '}
+            <strong>
+              {review.token && info ? `${formatUnits(review.amount, info.decimals)} ${info.symbol}` : `${formatUnits(review.amount, 18)} ETH`}
+            </strong>{' '}
+            from {wallet ? 'your Winterlock Wallet' : 'the Safe'} to <code>{review.to}</code>
+          </p>
+          {!result && <RecipientNotes check={checks} away={checksAway} what={review.token ? 'tokens' : 'ETH'} ethTaken={!fails} wallet={wallet} />}
+          {!result && <ListWarning hits={listed} onAllowed={(h) => setListed((l) => l.filter((x) => x !== h))} />}
+          {quoted && (
+            <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
+              {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.most}</strong> for sending it
+              {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? 'creating your Winterlock Wallet and setting up your owner on it' : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}` : ''}.
+              {!plain && (
+                <>
+                  {' '}
+                  Nonce <code>{String(quoted.tx.nonce)}</code>.
+                </>
+              )}
+            </p>
+          )}
+          {quoted && plain && (
+            <details data-testid="review-details">
+              <summary class="small muted">Details</summary>
+              <p class="small muted" data-testid="review-nonce">
+                Nonce <code>{String(quoted.tx.nonce)}</code>.
+              </p>
+            </details>
+          )}
+          {!result && quoted?.left !== undefined && <KeysNotice nonce={Number(quoted.tx.nonce)} left={quoted.left} />}
+          {!result && quoted && <BalanceChanges chain={props.chain} safe={props.safe} tx={quoted.tx} relayer wallet={wallet} />}
+          {!result && av?.toCreate && !quoted && (
+            <p data-testid="create-first">
+              Your Winterlock Wallet isn’t on {chainById(props.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transfer
+              {offer?.freeSetups ? '' : ', which pays that back'}, and you sign.
+            </p>
+          )}
+          {!result && fails && (
+            <p class="error" data-testid="call-fails">
+              Sent now, {wallet ? 'your wallet’s' : 'the Safe’s'} call would fail ({fails}). Signed as it is, the transaction can’t execute until that changes, and it uses one of the nonce’s two one-time keys.
+            </p>
+          )}
+          {result ? null : solo ? (
+            <p class="muted small">This browser signs with a one-time key and hands it to the relayer, which sends it at once: {wallet ? 'your Winterlock Wallet' : 'this Safe'} needs no other signature.</p>
+          ) : (
+            <p class="muted small">
+              This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing moves until enough owners confirm and it is handed to the
+              relayer.
+            </p>
+          )}
+          <ErrorLine error={act.error} />
+          {result ? null : act.busy ? (
             <Progress step={act.step} started={act.started} />
           ) : av?.toCreate && !quoted ? (
             <div class="actions row">
@@ -1037,8 +1144,9 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
   )
 }
 
-/** A 1-of-1 Safe's transaction, signed here and handed to the relayer: where it stands. */
-export function SentResult(props: { sent: Sent; explorer: string; busy: boolean; onAgain: () => void; back: () => void }) {
+/** A 1-of-1 Safe's transaction, signed here and handed to the relayer: where it stands. `wallet`:
+ * the member's own Safe, which the way back calls "your wallet". */
+export function SentResult(props: { sent: Sent; explorer: string; busy: boolean; onAgain: () => void; back: () => void; wallet?: boolean }) {
   const { relay, handInError, hash, nonce } = props.sent
   const problem = handInError ? `The relayer didn’t take it: ${handInError}` : relay?.status === 'refused' ? `The relayer refused it: ${relay.reason ?? 'no reason given'}.` : null
   if (problem)
@@ -1052,7 +1160,7 @@ export function SentResult(props: { sent: Sent; explorer: string; busy: boolean;
             Hand it in again
           </button>
           <button type="button" class="secondary" onClick={props.back}>
-            Back to the Safe
+            {props.wallet ? 'Back to your wallet' : 'Back to the Safe'}
           </button>
         </div>
       </>
@@ -1060,7 +1168,7 @@ export function SentResult(props: { sent: Sent; explorer: string; busy: boolean;
   const text =
     relay?.status === 'included'
       ? relay.callSuccess === false
-        ? 'The relayer sent it, but the Safe’s call failed: the nonce is used.'
+        ? `The relayer sent it, but ${props.wallet ? 'your wallet’s' : 'the Safe’s'} call failed: the nonce is used.`
         : 'The relayer sent it: executed.'
       : relay?.status === 'waiting'
         ? `Handed to the relayer: ${relay.reason ?? 'it sends it soon'}.`
@@ -1071,7 +1179,7 @@ export function SentResult(props: { sent: Sent; explorer: string; busy: boolean;
         {text} {relay?.txHash && <Explorer base={props.explorer} tx={relay.txHash} />}
       </p>
       <button type="button" onClick={props.back}>
-        Back to the Safe
+        {props.wallet ? 'Back to your wallet' : 'Back to the Safe'}
       </button>
     </>
   )

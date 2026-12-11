@@ -40,7 +40,7 @@ import { isSoloSafe } from '../lib/solo'
 import { ErrorLine, Explorer, HoldButton, Panel, Progress, Screen, go, useAction } from '../ui'
 import { BalanceChanges } from './balance-changes'
 import { LastKeyGate } from './last-key'
-import { Describe, useTokens } from './safe'
+import { Describe, useChainOffer, useTokens } from './safe'
 
 const short = (a: string) => `${a.slice(0, 10)}…${a.slice(-8)}`
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
@@ -261,6 +261,7 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
   const app = useApp()
   const dev = app.adminDevice!
   const chain = props.chain
+  const offer = useChainOffer(chain)
   const safe = getAddress(props.safe)
   const owner = getAddress(dev.owner)
   const wallet = isSoloSafe(safe, owner)
@@ -414,7 +415,7 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
                 </button>
               )}
               <button type="button" class="secondary" onClick={() => go(back)}>
-                Back to the Safe
+                {wallet ? 'Back to your wallet' : 'Back to the Safe'}
               </button>
             </div>
           )}
@@ -496,11 +497,11 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
             . Nonce <code>{String(quoted.q.tx.nonce)}</code>.
           </p>
         )}
-        {quoted && <BalanceChanges chain={chain} safe={safe} tx={quoted.q.tx} />}
+        {quoted && <BalanceChanges chain={chain} safe={safe} tx={quoted.q.tx} relayer wallet={wallet} />}
         {av?.toCreate && !quoted && (
           <p data-testid="create-first">
-            Your Winterlock Wallet isn’t on {chainById(chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this batch, which pays that back,
-            and you sign.
+            Your Winterlock Wallet isn’t on {chainById(chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this batch
+            {offer?.freeSetups ? '' : ', which pays that back'}, and you sign.
           </p>
         )}
         {quoted && (

@@ -1,5 +1,5 @@
 {
-  "name": "Winterlock signer",
+  "name": "Winterlock",
   "short_name": "Winterlock",
   "description": "Sign for a Safe with Winterlock's hash-based owners. Research prototype, testnet only.",
   "id": "./",

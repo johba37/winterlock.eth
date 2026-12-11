@@ -11,7 +11,7 @@ import { addSafe, askToJoin, joinedSafes } from '../src/lib/admin-join'
 import { ctxFor, forgetContexts } from '../src/lib/chain'
 import { CHAINS } from '../src/lib/chains'
 import { type Hex, type TreeRecord, putSetting, putTree, treeId } from '../src/lib/db'
-import { ADDED_OWNER, ENROLLED, HOW, addChoice, findByRelayer, findByService, findOnChain, joinPath, relayerList, serviceList, serviceSafes } from '../src/lib/find-safes'
+import { ADDED_OWNER, ENROLLED, HOW, addChoice, findByRelayer, findByService, findOnChain, joinPath, ownerSafes, relayerList, serviceList, serviceSafes } from '../src/lib/find-safes'
 import { SAFE_SERVICE_ID, ServiceOff, setServiceOn } from '../src/lib/services'
 import { soloSafe } from '../src/lib/solo'
 import { deviceWithTree, directCore, freshDb, hexBytes, randAddress } from './helpers'
@@ -400,5 +400,75 @@ describe('“Add”: added where this browser’s keys are enrolled, the join fl
   it('the join flow’s route names the Safe and its chain', () => {
     const safe = randAddress()
     expect(joinPath(CHAIN.id, safe.toLowerCase() as Address)).toBe(`/join/${safe}/${CHAIN.id}`)
+  })
+})
+
+describe('the Safes that list the owner a device’s words make, before the advice to erase it: the relayer’s list, then Safe’s service’s', () => {
+  const RELAYER = 'http://relayer-owner-safes.test'
+  const QUEUE = `${RELAYER}/queue/${CHAIN.id}/api`
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+  const list = (addresses: string[]) => json({ count: addresses.length, next: null, previous: null, results: addresses.map((address) => ({ address })) })
+  const terms = json({ chains: [{ chainId: CHAIN.id, name: CHAIN.name, currencies: {}, queue: `/queue/${CHAIN.id}/api` }], feeAccount: randAddress(), feeUsd: '0', usdDecimals: 6 })
+  /** the relayer's list and Safe's service's, each by its answer */
+  async function lists(relayer: () => Response, service: () => Response) {
+    const s = await setup({}, (url) => (url === `${RELAYER}/` ? terms.clone() : url.startsWith(`${QUEUE}/v2/owners/${OWNER}/safes/`) ? relayer() : url.startsWith(`${CHAIN.service}/v2/owners/${OWNER}/safes/`) ? service() : new Response('{}', { status: 404 })))
+    await putSetting(s.env.db, 'relayer', RELAYER)
+    return s
+  }
+  const asked = (c: Chain, base: string) => c.fetched.filter((u) => u.startsWith(base))
+
+  it('a Safe that lists it now: listed, named with its chain; the relayer’s answer is enough, and Safe’s service isn’t asked', async () => {
+    const { chain, env } = await lists(
+      () => list([TEAM, LEFT]),
+      () => list([]),
+    )
+    expect(await ownerSafes(env, OWNER)).toEqual({ kind: 'listed', safes: [{ chain: CHAIN, safe: TEAM }] })
+    expect(asked(chain, CHAIN.service)).toEqual([])
+  })
+
+  it('the relayer knows none, Safe’s service names one that lists it: listed', async () => {
+    const { env } = await lists(
+      () => list([]),
+      () => list([LEFT, TEAM]),
+    )
+    expect(await ownerSafes(env, OWNER)).toEqual({ kind: 'listed', safes: [{ chain: CHAIN, safe: TEAM }] })
+  })
+
+  it('none: Safe’s service answered on every chain, and no Safe either list names lists it now; the relayer’s trouble doesn’t matter', async () => {
+    const { env } = await lists(
+      () => json({ error: 'no' }, 404),
+      () => list([LEFT]),
+    )
+    expect(await ownerSafes(env, OWNER)).toEqual({ kind: 'none' })
+  })
+
+  it('failed: Safe’s service didn’t answer, even though the relayer’s list is empty (it knows only the Safes it served)', async () => {
+    const { env } = await lists(
+      () => list([]),
+      () => json({ error: 'down' }, 500),
+    )
+    const r = await ownerSafes(env, OWNER)
+    expect(r.kind).toBe('failed')
+    expect(r.kind === 'failed' && r.why).toEqual([`${CHAIN.name}: Safe’s Transaction Service answered HTTP 500.`])
+  })
+
+  it('failed: Safe’s service switched off in Settings; not asked', async () => {
+    const { chain, env } = await lists(
+      () => list([]),
+      () => list([TEAM]),
+    )
+    await setServiceOn(env.db, SAFE_SERVICE_ID, false)
+    const r = await ownerSafes(env, OWNER)
+    expect(r).toMatchObject({ kind: 'failed', why: [expect.stringMatching(/switched off in Settings/)] })
+    expect(asked(chain, CHAIN.service)).toEqual([])
+  })
+
+  it('failed: a Safe a list names can’t be read on the chain', async () => {
+    const { env } = await lists(
+      () => list([NOT_SAFE]),
+      () => list([]),
+    )
+    const r = await ownerSafes(env, OWNER)
+    expect(r).toMatchObject({ kind: 'failed', why: [expect.stringContaining(NOT_SAFE)] })
   })
 })

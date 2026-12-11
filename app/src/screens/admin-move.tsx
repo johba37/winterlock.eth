@@ -26,10 +26,12 @@ import { short } from '../lib/chain'
 import { enabledChains } from '../lib/chains'
 import { type AdminDeviceRecord, type Basis, type KeyRef, type OpRecord, getAdminDevice, ops, putOp, writeStrict } from '../lib/db'
 import { RelayerError } from '../lib/relayer'
+import { type Finding, findAdoption } from '../lib/relearn'
 import { ErrorLine, Panel, Progress, Qr, Screen, useAction } from '../ui'
 import { useAdminDevice } from './admin'
 import { SignOperation } from './admin-sign'
 import { CodeReader } from './reader'
+import { BoardRelearn } from './relearn'
 import { BoardKey, type BoardRead, OwnerAddress } from './setup'
 import { ApplyRow } from './slots'
 
@@ -58,6 +60,9 @@ type Stage =
   /** the board that holds the admin key, connected to make new words (level 6): a move it signed
    * before and waits to finish or abandon comes first */
   | { kind: 'board-words' }
+  /** that board serves another owner, set up again from words that had become your admin key: it
+   * relearns your owner first (screens/relearn.tsx), then goes on to new words */
+  | { kind: 'board-relearn'; read: BoardRead; finding: Finding }
   /** the board's pending move to new words under `number`, as the chains decide it: a chain applied
    * it (finish), or another operation under its number (abandon); or no chain has that number yet,
    * and this browser can't go on with the move (open) */
@@ -217,7 +222,16 @@ export function MoveAdminKey() {
       const st = await link.need().status()
       if (st.protocol < MOVE_LEVEL)
         throw new Error(`This board runs firmware ${st.version}, which can’t make new words for your admin key. Update it to firmware 0.5.0 or later at winterlock.eth.limo/board/, then connect it again.`)
-      if ((r.adopted?.owner ?? r.owner).toLowerCase() !== owner.toLowerCase()) throw new Error('This board serves another owner: connect the one that holds your owner’s admin key.')
+      if ((r.adopted?.owner ?? r.owner).toLowerCase() !== owner.toLowerCase()) {
+        // set up again from words that had become your admin key: it relearns your owner first, if a
+        // chain holds its key as your owner's admin key
+        if (!r.adopted) {
+          step('The board serves another owner. Reading your owner on each chain, and the update that made the board’s key its admin key')
+          const finding = await findAdoption(env, owner, r.firstAdmin)
+          if (finding.kind !== 'not-admin') return setStage({ kind: 'board-relearn', read: r, finding })
+        }
+        throw new Error('This board serves another owner: connect the one that holds your owner’s admin key.')
+      }
       if (st.moving) return boardPending({ number: st.moving.number, key: { verifier: r.firstAdmin.verifier, key: st.moving.key }, reset: st.moving.reset }, r.firstAdmin, step)
       if (!sameKey(planNewWords(now!.list, dev.firstAdmin, now!.states).signer, r.firstAdmin)) throw new Error('This board doesn’t hold your owner’s admin key: connect the one that does.')
       await newWords()
@@ -335,6 +349,16 @@ export function MoveAdminKey() {
           </p>
         </>
       )}
+      {stage.kind === 'board-relearn' && (
+        <>
+          <BoardRelearn owner={owner} boardKey={stage.read.firstAdmin} finding={stage.finding} onDone={(adopted) => boardForWords({ ...stage.read, adopted })} />
+          <p>
+            <button type="button" class="secondary" onClick={() => setStage({ kind: 'choose' })}>
+              Another device
+            </button>
+          </p>
+        </>
+      )}
       {stage.kind === 'board-pending' && stage.decide === 'finish' && <BoardFinish number={stage.number} newKey={stage.key} where={stage.where} others={stage.others} />}
       {stage.kind === 'board-pending' && stage.decide === 'abandon' && (
         <BoardAbandon number={stage.number} where={stage.where} onAbandoned={() => read(`The board abandoned its move to new words under number ${stage.number} and keeps its key. The new words it showed sign nothing on the board. Keep their paper as safe as your admin key’s words: the signed move still exists, and on a chain that applied it under number ${stage.number} the new words’ key would be your admin key. Start the move again if you want to.`)} />
@@ -417,6 +441,7 @@ export function MoveAdminKey() {
             boardCheck={`Follow the board: check operation ${stage.rec.number} and your owner, write down the 12 new words it shows and pick the three it asks for. It then makes their key, and asks “Sign it?”: hold both buttons. (A board that signed this move before shows no words: it signs the same move again, to the words it showed then.)`}
             onSigned={withWords}
             onEarlier={earlier}
+            relearn={source === 'phone' ? 'first' : undefined}
           />
         </>
       )}

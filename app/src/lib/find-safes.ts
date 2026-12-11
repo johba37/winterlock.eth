@@ -186,6 +186,9 @@ export async function serviceSafes(db: IDBDatabase, list: OwnersList, owner: Add
   return out
 }
 
+/** A found address's problem when it is a Safe whose getOwners doesn't list the owner now. */
+const NOT_LISTED = 'It doesn’t list your owner now.'
+
 /** Each address checked at the latest block: a Safe whose getOwners lists the owner. */
 async function checked(ctx: Ctx, db: IDBDatabase, owner: Address, found: Map<string, How[]>): Promise<Found[]> {
   const have = await joinedSafes(db)
@@ -197,7 +200,7 @@ async function checked(ctx: Ctx, db: IDBDatabase, owner: Address, found: Map<str
     try {
       const st = await safeState(ctx, safe)
       const listed = st.owners.some((o) => isAddressEqual(o, owner))
-      out.push({ ...base, listed, ...(listed ? {} : { problem: 'It doesn’t list your owner now.' }) })
+      out.push({ ...base, listed, ...(listed ? {} : { problem: NOT_LISTED }) })
     } catch (e) {
       out.push({ ...base, listed: false, problem: short(e) })
     }
@@ -311,3 +314,33 @@ export async function addChoice(env: Env, dev: AdminDeviceRecord, chain: number,
 
 /** The join flow for a Safe on a chain (app.tsx: #/join/{safe}/{chain}). */
 export const joinPath = (chain: number, safe: Address) => `/join/${getAddress(safe)}/${chain}`
+
+/** The Safes that list `owner` now, as far as the lists by owner know: for the advice after a
+ * device refused to relearn because it had signed for the owner its own words make
+ * (screens/relearn.tsx). Ways (r) then (a), each Safe checked at the latest block as above; no
+ * chain search, which reaches back only some days on public endpoints.
+ *   - 'listed': a Safe lists it (Safe's service isn't asked once the relayer's list names one);
+ *   - 'none': Safe's service answered on every enabled chain, and no Safe either list names lists it;
+ *   - 'failed', with the reasons: Safe's service didn't answer on a chain, or is switched off, or a
+ *     Safe a list names couldn't be read. The relayer's list alone doesn't make 'none': it knows only
+ *     the Safes it served. */
+export type OwnerSafes = { kind: 'listed'; safes: { chain: ChainConfig; safe: Address }[] } | { kind: 'none' } | { kind: 'failed'; why: string[] }
+
+export async function ownerSafes(env: { db: IDBDatabase }, owner: Address, step: Step = () => {}): Promise<OwnerSafes> {
+  const listed = (rs: ChainResult[]) => rs.flatMap((r) => r.found.filter((f) => f.listed).map((f) => ({ chain: r.chain, safe: f.safe })))
+  const unread = (rs: ChainResult[]) => rs.flatMap((r) => r.found.filter((f) => !f.listed && f.problem !== NOT_LISTED).map((f) => `${r.chain.name}: ${f.safe}: ${f.problem}`))
+  const byRelayer = await findByRelayer(env, owner, step)
+  let safes = listed(byRelayer)
+  if (safes.length) return { kind: 'listed', safes }
+  let byService: ChainResult[] = []
+  const why: string[] = []
+  try {
+    byService = await findByService(env, owner, step)
+  } catch (e) {
+    why.push(short(e))
+  }
+  safes = listed(byService)
+  if (safes.length) return { kind: 'listed', safes }
+  why.push(...byService.filter((r) => r.error).map((r) => `${r.chain.name}: ${r.error}`), ...unread(byRelayer), ...unread(byService))
+  return why.length ? { kind: 'failed', why } : { kind: 'none' }
+}

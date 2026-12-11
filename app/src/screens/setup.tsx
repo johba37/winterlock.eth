@@ -9,7 +9,9 @@
 //                 the member notes
 //   /setup/pair   this browser's device key, the request that a slot holds it, and the admin
 //                 device's answer read and checked (in this browser: signed here after its own
-//                 screen, and read as the board's answer is); then this browser is set up
+//                 screen, and read as the board's answer is); then this browser is set up. On the
+//                 trial path (12 words made in this browser) the pairing is signed at once, the
+//                 first time, by the same code as its button, and one line says so
 //
 // Until the answer is in, the setup's state is kept in settings ('adminSetup'); the operation itself
 // goes into the owner's list (db.ts, ops) before its request is shown, and keeps its number.
@@ -32,6 +34,7 @@ import { RelayerError, relayerOps, relayerUrl } from '../lib/relayer'
 import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { CodeReader } from './reader'
 import { SignOperation, StopsSigning } from './admin-sign'
+import { MovedHere } from './relearn'
 
 const PENDING = 'adminSetup'
 
@@ -89,26 +92,29 @@ export function ChooseAdminDevice() {
     <Screen title="Your admin key" back="/" testid="setup-choose">
       <Panel>
         <p>
-          <strong>Your 12 words give one admin key.</strong> It only manages keys: it puts this browser’s key into your owner and can take it out again. It never signs for your Safe.
+          <strong>Your 12 words give one admin key.</strong> It only manages keys: it puts this browser’s key into your owner and can take it out again. It never signs for your wallet or your Safes.
         </p>
         <p class="muted small">Keep it on a device that stays offline: then it can take this browser’s key out again if this browser is lost or taken over. With a phone or the board, this browser makes its own key and never sees your words.</p>
       </Panel>
       <div class="actions">
-        <button type="button" data-testid="admin-phone" onClick={() => choose('phone')}>
+        <button type="button" data-testid="admin-browser" onClick={() => choose('browser')}>
+          In this browser, to try Winterlock
+        </button>
+        <button type="button" class="secondary" data-testid="admin-phone" onClick={() => choose('phone')}>
           An old phone with the Winterlock admin app
         </button>
         <button type="button" class="secondary" data-testid="admin-board" onClick={() => choose('board')}>
           The Winterlock board, over USB
         </button>
-        <button type="button" class="secondary" data-testid="admin-browser" onClick={() => choose('browser')}>
-          In this browser, to try Winterlock
-        </button>
       </div>
+      <p class="small" data-testid="admin-move-later">
+        You can start in this browser and move your admin key to a phone or the board later: the device makes new words for it.
+      </p>
       <p class="muted small">
-        The phone and this browser talk through QR codes: one code to the phone, an animated code back. The board talks over its USB cable and needs firmware 0.2.0 or newer. It keeps nothing but your 12 words, and shows each operation before it signs.
+        The phone and this browser talk through QR codes: one code to the phone, an animated code back. The board talks over its USB cable and needs firmware 0.4.0 or newer. It keeps nothing but your 12 words, and shows each operation before it signs.
       </p>
       <p class="muted small" data-testid="admin-browser-note">
-        In this browser, your admin key and this browser’s key are in one place. Anything that takes over this browser can spend from your Safes, and can also replace your admin key, which locks your words out. Your password encrypts both in this browser’s files; it doesn’t stop malware on this computer or anything that takes over this browser. Your 12 words are the way back if this browser’s data is lost.
+        In this browser, your admin key and this browser’s key are in one place. Anything that takes over this browser can spend from your wallet and your Safes, and can also replace your admin key, which locks your words out. Your password encrypts both in this browser’s files; it doesn’t stop malware on this computer or anything that takes over this browser. Your 12 words are the way back if this browser’s data is lost.
       </p>
     </Screen>
   )
@@ -118,15 +124,24 @@ export function ChooseAdminDevice() {
 
 export function ReadAdminKey() {
   const { env } = useApp()
-  const [read, setRead] = useState<{ firstAdmin: KeyRef; owner: Hex; adminSeed?: Hex; wordsMovedIn?: boolean; moved?: number } | null>(null)
+  /** `deviceKey`: the board's or the phone's own key, which signs; `recovered`: a board recovered
+   * from its words that adopted no owner */
+  const [read, setRead] = useState<{ firstAdmin: KeyRef; owner: Hex; adminSeed?: Hex; wordsMovedIn?: boolean; moved?: number; deviceKey?: KeyRef; recovered?: boolean } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  /** the member says the admin key moved to these words (screens/relearn.tsx, MovedHere) */
+  const [movedHere, setMovedHere] = useState(false)
+  /** the member says these words make their owner, after the offer a recovered board shows first */
+  const [ownOwner, setOwnOwner] = useState(false)
 
   /** The board's key, or the owner it became the admin key of (#14): that owner's first admin key,
-   * which its address follows from, comes from the relayer, checked here. */
+   * which its address follows from, comes from the relayer, checked here. A board recovered from its
+   * words that adopted none: the member is asked first whether its admin key moved to them. */
   async function fromBoard(r: BoardRead) {
     setError(null)
-    if (!r.adopted) return setRead({ firstAdmin: r.firstAdmin, owner: r.owner })
+    setMovedHere(false)
+    setOwnOwner(false)
+    if (!r.adopted) return setRead({ firstAdmin: r.firstAdmin, owner: r.owner, deviceKey: r.firstAdmin, recovered: r.recovered })
     try {
       setRead({ firstAdmin: await firstAdminOf(env.db, r.adopted.owner), owner: getAddress(r.adopted.owner), moved: r.adopted.number })
     } catch (e) {
@@ -141,7 +156,9 @@ export function ReadAdminKey() {
     readAdminKey(text)
       .then((r) => {
         if (!r.ownerMatches) throw new Error('The owner in this setup code doesn’t follow from its admin key: don’t use it.')
-        setRead({ firstAdmin: { verifier: r.verifier, key: r.key }, owner: getAddress(r.owner) })
+        const key = { verifier: r.verifier, key: r.key }
+        setMovedHere(false)
+        setRead({ firstAdmin: key, owner: getAddress(r.owner), deviceKey: key })
       })
       .catch((e) => setError(short(e)))
       .finally(() => setBusy(false))
@@ -164,8 +181,47 @@ export function ReadAdminKey() {
     go('/setup/pair')
   }
 
+  // a board or a phone that adopted no owner: its words may have become another owner's admin key
+  const mayHaveMoved = !!read && read.moved === undefined && !!read.deviceKey && (device === 'board' || device === 'phone')
+  const deviceName = device === 'board' ? 'board' : 'phone'
+  const moved =
+    mayHaveMoved &&
+    (movedHere ? (
+      <MovedHere
+        device={device as 'board' | 'phone'}
+        deviceKey={read!.deviceKey!}
+        ownOwner={getAddress(read!.owner)}
+        onBack={() => setMovedHere(false)}
+        onDone={(r) => {
+          setMovedHere(false)
+          setRead({ firstAdmin: r.firstAdmin, owner: r.owner, moved: r.moved })
+        }}
+      />
+    ) : (
+      device === 'board' &&
+      read!.recovered &&
+      !ownOwner && (
+        <Panel title="Did your admin key move to these words?" tone="warn" testid="moved-offer">
+          <p data-testid="moved-offer-says">
+            This board was recovered from its 12 words. Did your owner’s admin key move to these words before, to this board or to another device? Then the board learns that owner again first. If not, these words make an owner of their own,
+            this one:
+          </p>
+          <OwnerAddress address={read!.owner} testid="moved-own-owner" />
+          <div class="actions">
+            <button type="button" data-testid="moved-yes" onClick={() => setMovedHere(true)}>
+              My admin key moved to these words
+            </button>
+            <button type="button" class="secondary" data-testid="moved-no" onClick={() => setOwnOwner(true)}>
+              No: set up the owner these words make
+            </button>
+          </div>
+        </Panel>
+      )
+    ))
+
   return (
     <Screen title={device === 'browser' ? 'Your admin key' : 'Read your admin key'} back="/setup" testid="setup-key">
+      {moved}
       {!read && device === 'board' && (
         <>
           <BoardKey onRead={fromBoard} />
@@ -181,30 +237,47 @@ export function ReadAdminKey() {
           <CodeReader what="its setup code" onText={onText} testid="key-reader" />
           <ErrorLine error={error} />
         </>
-      ) : !read ? null : (
+      ) : !read || moved ? null : (
         <>
           <Panel title="Your owner" tone="ok" testid="owner-read">
             <OwnerAddress address={read.owner} />
             {read.moved !== undefined && (
               <p data-testid="owner-moved">
-                The board became this owner’s admin key with operation {read.moved}: it signs for this owner only.
+                The {device === 'phone' ? 'admin app' : 'board'} became this owner’s admin key with operation {read.moved}: it signs for this owner only.
               </p>
             )}
-            <p>
-              <strong>Write down the first 8 and the last 8 characters</strong> in bold.{device === 'browser' ? '' : ` The ${device === 'board' ? 'board' : 'phone'} shows the same.`} When your Safe’s other owners add your owner, compare these 16 characters with the address their wallet shows.
+            {device === 'browser' && !read.wordsMovedIn ? (
+              // the trial path: no other owners yet, so the comparison waits behind a click
+              <details data-testid="owner-compare">
+                <summary class="small">For joining a team’s Safe later</summary>
+                <p>When the owners of a team’s Safe add your owner, compare the first 8 and the last 8 characters, in bold above, with the address their wallet shows.</p>
+              </details>
+            ) : (
+              <p>
+                <strong>Write down the first 8 and the last 8 characters</strong> in bold.{device === 'browser' || (device === 'phone' && read.moved !== undefined) ? '' : ` The ${device === 'board' ? 'board' : 'phone'} shows the same.`} When your Safe’s other owners add your owner, compare these 16 characters with the address their wallet shows.
+              </p>
+            )}
+            <p class="small" data-testid="owner-what">
+              Your owner is the address that signs with your keys: the only owner of your Winterlock Wallet, and the owner a team adds to its Safe.
             </p>
             <p class="muted small">
               {read.moved !== undefined
-                ? 'The same address on every chain: it follows from your owner’s first admin key, not from the board’s words.'
+                ? `The same address on every chain: it follows from your owner’s first admin key, not from the ${deviceName}’s words.`
                 : 'The same address on every chain: it follows from your words alone.'}
             </p>
           </Panel>
           <div class="actions">
             <button type="button" data-testid="key-next" onClick={next}>
-              I wrote them down
+              {/* the trial path folds the 16 characters away: nothing to have written down */}
+              {device === 'browser' && !read.wordsMovedIn ? 'Continue' : 'I wrote them down'}
             </button>
+            {mayHaveMoved && (
+              <button type="button" class="secondary" data-testid="moved-yes" onClick={() => setMovedHere(true)}>
+                My admin key moved to these words
+              </button>
+            )}
             {device === 'phone' && (
-              <button type="button" class="secondary" onClick={() => setRead(null)}>
+              <button type="button" class="secondary" data-testid="key-read-again" onClick={() => setRead(null)}>
                 Read another code
               </button>
             )}
@@ -406,6 +479,8 @@ export interface BoardRead {
   firstAdmin: KeyRef
   owner: Hex
   adopted: { owner: Address; number: number } | null
+  /** STATUS: the board was recovered from its words (its log started empty then) */
+  recovered: boolean
 }
 
 /** The board as the admin device: connected, set up or recovered with 12 words if blank, unlocked;
@@ -430,7 +505,8 @@ export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean })
       const c = link.need()
       const k = await readAdminKey(await c.adminInfo())
       if (!k.ownerMatches) throw new Error('The owner the board names doesn’t follow from its admin key: don’t use it.')
-      return { firstAdmin: { verifier: k.verifier, key: k.key }, owner: getAddress(k.owner) as Hex, adopted: (await c.status()).adopted }
+      const st = await c.status()
+      return { firstAdmin: { verifier: k.verifier, key: k.key }, owner: getAddress(k.owner) as Hex, adopted: st.adopted, recovered: st.recovered }
     })
     if (r) props.onRead(r)
   }
@@ -572,6 +648,10 @@ export function PairDevice() {
   const [waiting, setWaiting] = useState<{ number: number; rec: OpRecord; why: string } | null>(null)
   /** every slot holds a key: the member picks one to replace */
   const [full, setFull] = useState<SlotView[] | null>(null)
+  /** the trial path (the 12 words made in this browser, which pairs itself): the pairing is signed
+   * at once, by the same code as its button, the first time only: once this browser's list holds
+   * an operation of this owner, it goes as on the other paths */
+  const [auto, setAuto] = useState(false)
 
   useEffect(() => {
     start()
@@ -585,6 +665,7 @@ export function PairDevice() {
     setP(null)
     setCode(null)
     setFull(null)
+    setAuto(false)
     act.run(async (step) => {
       let cur = await pending(env.db)
       if (!cur?.owner) {
@@ -621,7 +702,8 @@ export function PairDevice() {
       // an earlier try at this same operation keeps its record, with the owner it is planned on now;
       // an unanswered one of another operation is replaced (putOp); one another tab got answered
       // since this one planned refuses it
-      const had = (await ops(env.db, cur.owner!)).find((x) => x.number === pl.number)
+      const mine = await ops(env.db, cur.owner!)
+      const had = mine.find((x) => x.number === pl.number)
       const rec: OpRecord =
         had && JSON.stringify(had.op) === JSON.stringify(o)
           ? { ...had, owner: cur.owner!.toLowerCase(), basis: pl.basis }
@@ -632,6 +714,7 @@ export function PairDevice() {
       })
       setOp(rec)
       setCode(await env.core.call<string>('adminCheckCode', { owner: hexToBytes(cur.owner!), slot: pl.slot, key: hexToBytes(cur.device!.publicKey) }))
+      setAuto(cur.adminDevice === 'browser' && !cur.wordsMovedIn && !cur.replaces && mine.length === 0)
       setP(cur)
     })
   }
@@ -789,14 +872,21 @@ export function PairDevice() {
           firstAdmin={p.firstAdmin!}
           adminDevice={p.adminDevice}
           adminSeed={p.adminSeed}
-          title={`Operation ${op.number}: slot ${p.slot} holds this browser’s key`}
+          title={auto ? '' : `Operation ${op.number}: slot ${p.slot} holds this browser’s key`}
           what={
-            <>
-              <p>Your admin key in this browser signs this operation, and nothing else: it puts this browser’s key into slot {p.slot} of your owner:</p>
-              <OwnerAddress address={p.owner!} testid="browser-sign-owner" />
-              <p class="muted small">An admin operation counts on every chain where your owner is; this one has number {op.number}.</p>
-            </>
+            auto ? (
+              <p data-testid="pair-auto" data-number={op.number} data-slot={p.slot}>
+                Your admin key is in this browser, so it signs at once: it puts this browser’s key into slot {p.slot} of your owner.
+              </p>
+            ) : (
+              <>
+                <p>Your admin key in this browser signs this operation, and nothing else: it puts this browser’s key into slot {p.slot} of your owner:</p>
+                <OwnerAddress address={p.owner!} testid="browser-sign-owner" />
+                <p class="muted small">An admin operation counts on every chain where your owner is; this one has number {op.number}.</p>
+              </>
+            )
           }
+          auto={auto}
           code={code}
           codeFor="this browser’s key"
           boardCheck={`Check on the board: operation ${op.number}, slot ${p.slot}, and the check code below. Then hold both buttons`}
@@ -806,6 +896,7 @@ export function PairDevice() {
             await keepEarlier(env, p!.firstAdmin!, rec, how)
             start()
           }}
+          relearn={false}
         />
       )}
       {p && op && !clash && !waiting && p.replaces && (
@@ -829,9 +920,11 @@ export function PairDevice() {
               The relayer’s list of your admin operations wasn’t read: {unread} This number counts only this browser’s operations and your owner on each chain, so pair no other browser until this one has joined a Safe.
             </p>
           )}
-          <p class="muted small" data-testid="pair-one-at-a-time">
-            Pair one browser at a time, and join a Safe with this one before you pair the next: two browsers that pair at the same moment ask your admin key for the same number.
-          </p>
+          {!auto && (
+            <p class="muted small" data-testid="pair-one-at-a-time">
+              Pair one browser at a time, and join a Safe with this one before you pair the next: two browsers that pair at the same moment ask your admin key for the same number.
+            </p>
+          )}
         </>
       )}
     </Screen>

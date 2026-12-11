@@ -144,10 +144,17 @@ test.describe('AdminOwner: a Safe of one’s own', () => {
 })
 
 // The same on a test network where the relayer's setups are free and give a first balance
-// (relayer/src/grant.ts): the member's own Safe, created at once with nothing in it, gets a first
-// balance in USDC from the relayer, and its first transfer sends USDC and pays the relayer in USDC,
-// with nothing owed for the setup. The balance here is 10 USDC, not Sepolia's 2: anvil's fork prices
-// gas with a tip of 1 gwei, where Sepolia's is a few hundred wei, and the quote must cover twice the
+// (relayer/src/grant.ts), as a new user on the trial path sees it, in a side panel's 360 px: the
+// welcome, the admin key in this browser as the first choice, the 16 characters to compare folded,
+// and the pairing signed at once after "I wrote them down"; the home without a Safe leads with
+// making the Winterlock Wallet, which is created at once with
+// nothing in it and gets a first balance in USDC from the relayer. Its screen shows the address,
+// balances and Send first, the Safe's details under one click, and no empty queue. Its first
+// transfer starts on USDC (no ETH in it), shows the recipient in full, sends USDC and pays the
+// relayer in USDC, with nothing owed for the setup: 4 of 10 USDC is 40%, but with the relayer's fee
+// at its most the warning says up to more than half. Once sent, the result leads and the checks
+// before signing are gone. The balance here is 10 USDC, not Sepolia's 2: anvil's fork prices gas
+// with a tip of 1 gwei, where Sepolia's is a few hundred wei, and the quote must cover twice the
 // estimate.
 test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
   const chain = new LocalChain()
@@ -183,15 +190,48 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
 
   test('created at once with nothing in it, given USDC; its first transfer pays in USDC and owes nothing', async ({ page, baseURL }) => {
     test.setTimeout(600_000)
-    await page.setViewportSize({ width: 430, height: 690 })
+    await page.setViewportSize({ width: 360, height: 690 })
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
     await svc.install(page)
     await useLocalRpc(page, baseURL!, chain.url)
     await useRelayer(page, baseURL!, relayer.url)
-    await newWords(page, baseURL!)
-    await pairHere(page, 1)
-
+    // the welcome, for someone with nothing yet; the admin key in this browser is the first choice
     await page.goto(`${baseURL}/#/`)
+    await expect(tid(page, 'welcome')).toBeVisible()
+    await expect(page.locator('header.bar h1')).toHaveText('Winterlock')
+    await snap(page, 'free-welcome')
+    await newWords(page, baseURL!, async (p, name) => {
+      if (name === '1-choose') {
+        await expect(p.locator('[data-testid="setup-choose"] .actions button').first()).toHaveAttribute('data-testid', 'admin-browser')
+        await expect(tid(p, 'admin-move-later')).toBeVisible()
+        await snap(p, 'free-setup-choose')
+      }
+      if (name === '5-owner') await snap(p, 'free-setup-owner')
+    })
+    // the trial path: the 16 characters to compare wait behind a click, and this browser pairs
+    // itself once "I wrote them down" is clicked
+    await expect(tid(page, 'owner-what')).toBeVisible()
+    await expect(tid(page, 'owner-compare')).toBeVisible()
+    await expect(tid(page, 'owner-compare').locator('p')).toBeHidden()
+    await tid(page, 'key-next').click()
+    await expect(tid(page, 'pair-auto').or(tid(page, 'admin-home')).first()).toBeVisible({ timeout: 120_000 })
+    await expect(tid(page, 'browser-sign')).toHaveCount(0)
+    await expect(tid(page, 'admin-home')).toBeVisible({ timeout: 120_000 })
+    expect([(await deviceRecord(page)).slot, (await deviceRecord(page)).setting]).toEqual([1, 1])
+
+    // no Safe yet: the home leads with making one, created now for free on this chain; the switcher
+    // offers the same
+    await page.goto(`${baseURL}/#/`)
+    const first = tid(page, 'make-own-first')
+    await expect(first).toBeVisible()
+    await expect(first.getByTestId('make-own')).toBeVisible()
+    await expect(tid(page, 'make-own')).toHaveCount(1)
+    await expect(tid(page, 'make-own-text')).toHaveAttribute('data-free', 'yes', { timeout: 30_000 })
+    await expect(tid(page, 'chain-11155111-status')).toHaveAttribute('data-status', 'not-created', { timeout: 30_000 })
+    await snap(page, 'free-0-home')
+    await tid(page, 'safe-switch').click()
+    await expect(tid(page, 'menu-make-own')).toBeVisible()
+    await tid(page, 'safe-switch').click()
     await tid(page, 'make-own').click()
     await expect(tid(page, 'to-create')).toBeVisible({ timeout: 30_000 })
     const safe = getAddress((await tid(page, 'safe-address').getAttribute('data-value'))!)
@@ -205,27 +245,69 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     await expect(tid(page, 'safe-balance')).toHaveAttribute('data-usdc', '10000000', { timeout: 60_000 })
     await expect(tid(page, 'safe-balance')).toHaveAttribute('data-wei', '0')
     expect(await usdcOf(safe)).toBe(10_000_000n)
+    // the wallet's screen: address, balances and Send first; version, nonce, settings and key tree
+    // under Details; no empty "Waiting for signatures"
+    await expect(tid(page, 'new-transfer')).toBeEnabled()
+    await expect(tid(page, 'wallet-details')).toBeVisible()
+    await expect(tid(page, 'safe-state')).toBeHidden()
+    await expect(tid(page, 'tree-state')).toHaveAttribute('data-left', '512', { timeout: 30_000 })
+    await expect(tid(page, 'tree-state')).toBeHidden()
+    await expect(tid(page, 'safe-settings')).toHaveAttribute('data-state', 'default', { timeout: 30_000 })
+    await expect(tid(page, 'safe-settings')).toBeHidden()
+    await expect(tid(page, 'queue')).toHaveCount(0)
     await snap(page, 'free-2-created')
+    await tid(page, 'wallet-details').locator('summary').click()
+    await expect(tid(page, 'safe-state')).toBeVisible()
+    await expect(tid(page, 'tree-state')).toBeVisible()
+    await snap(page, 'free-2-created-details')
 
     // the first transfer: USDC out, the relayer paid in USDC, nothing owed for the setup
     const bob = await usdcOf(BOB)
     await tid(page, 'new-transfer').click()
-    await tid(page, 'asset').selectOption('usdc')
+    // no ETH in it: the form starts on its USDC
+    await expect(tid(page, 'asset')).toHaveValue('usdc', { timeout: 30_000 })
     await tid(page, 'to-input').fill(BOB)
-    await tid(page, 'amount-input').fill('0.5')
+    await expect(tid(page, 'to-address')).toHaveAttribute('data-value', BOB)
+    await tid(page, 'amount-input').fill('4')
+    await snap(page, 'free-3-form')
     await tid(page, 'review').click()
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '0', { timeout: 60_000 })
     await expect(tid(page, 'relayer-cost')).toContainText('USDC')
     await expect(tid(page, 'relayer-cost')).not.toContainText('setting up')
-    await snap(page, 'free-3-quoted')
+    // a 1-of-1 wallet: the nonce under Details
+    await expect(tid(page, 'review-nonce')).toBeHidden()
+    // 4 of 10 USDC is 40%: with the relayer's fee at its most, in USDC too, up to more than half
+    const panel = tid(page, 'balance-changes')
+    await expect(panel).toHaveAttribute('data-state', 'ran', { timeout: 60_000 })
+    const warning = panel.getByTestId('large-outflow')
+    await expect(warning).toHaveAttribute('data-asset', `erc20:${USDC.toLowerCase()}`)
+    const fee = BigInt((await warning.getAttribute('data-refund'))!)
+    expect(fee).toBeGreaterThan(1_000_000n)
+    // the share of a most is rounded up
+    await expect(warning).toHaveAttribute('data-percent', String(((4_000_000n + fee) * 100n + 9_999_999n) / 10_000_000n))
+    // how it was estimated: one click away
+    await expect(tid(page, 'balance-changes-how')).toHaveCount(1)
+    await expect(tid(page, 'balance-changes-how').locator('p')).toBeHidden()
+    await snap(page, 'free-4-quoted')
     await tid(page, 'sign-send').click()
     await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
-    expect(await usdcOf(BOB)).toBe(bob + 500_000n)
+    // the result leads; the checks before signing are gone
+    await expect(tid(page, 'send-result')).toBeVisible()
+    await expect(tid(page, 'signed-label')).toBeVisible()
+    await expect(tid(page, 'balance-changes')).toHaveCount(0)
+    await expect(tid(page, 'large-outflow')).toHaveCount(0)
+    await expect(tid(page, 'first-time')).toHaveCount(0)
+    await snap(page, 'free-5-sent')
+    expect(await usdcOf(BOB)).toBe(bob + 4_000_000n)
     const left = await usdcOf(safe)
-    expect(left).toBeLessThan(9_500_000n)
+    expect(left).toBeLessThan(6_000_000n)
     expect(left).toBeGreaterThan(0n)
-    console.log(`a given balance's first transfer: 0.5 USDC sent, ${Number(9_500_000n - left) / 1e6} USDC to the relayer, ${Number(left) / 1e6} left`)
+    expect(6_000_000n - left).toBeLessThanOrEqual(fee)
+    console.log(`a given balance's first transfer: 4 USDC sent, ${Number(6_000_000n - left) / 1e6} USDC to the relayer (at most ${Number(fee) / 1e6}), ${Number(left) / 1e6} left`)
     expect(svc.txs.size).toBe(0)
+    await tid(page, 'send-result').getByRole('button').click()
+    await expect(tid(page, 'safe-balance')).toHaveAttribute('data-usdc', left.toString(), { timeout: 60_000 })
+    await snap(page, 'free-6-after')
   })
 })
 

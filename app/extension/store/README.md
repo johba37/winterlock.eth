@@ -80,13 +80,13 @@ What the extension sends, and to whom, is on the privacy page. The keys never le
 
 ## Test instructions (for the reviewer)
 
-> Winterlock runs on the Sepolia test network. It needs no account and no funds: on Sepolia the relayer creates a Safe for free and gives it a few test USDC.
+> Winterlock runs on the Sepolia test network. It needs no account and no funds: on Sepolia the relayer creates a Winterlock Wallet for free and gives it a few test USDC.
 >
 > 1. Click Winterlock's toolbar button: the side panel opens.
-> 2. "Set up this browser with your admin key" → "In this browser, to try Winterlock" → "Make my 12 words".
+> 2. "Set up this browser" → "In this browser, to try Winterlock" → "Make my 12 words".
 > 3. Note the 12 words, click "I wrote them down: hide them", type the three words it asks for, and click "Check".
-> 4. The owner's address appears: click "I wrote them down", then "Sign it with my admin key". This browser's key goes into the owner.
-> 5. "Make my Winterlock Wallet", then "Create it now". The relayer creates the Safe on Sepolia (about a minute) and gives it test USDC.
+> 4. The owner's address appears: click "Continue". This browser pairs itself: its key goes into the owner.
+> 5. "Make my Winterlock Wallet", then "Create it now". The relayer creates the wallet on Sepolia (about a minute) and gives it test USDC.
 > 6. "New transfer": send 0.5 USDC to any address, check the quote, and click "Sign and send".
 > 7. Optional, a website: open a site that lists installed wallets (EIP-6963) and works on Sepolia, choose "Winterlock" in its wallet list, and approve the connection in the side panel. Its transactions and signature requests wait in the side panel for approval.
 

@@ -1,5 +1,6 @@
 // Estimated balance changes (lib/balance-changes.ts): the moves read from a run's events and call
-// frames, the large-outflow share, the run's call and storage override, and the order of methods
+// frames, the large-outflow share (with the gas refund at its most where it is paid in an asset that
+// leaves anyway), the run's call and storage override, and the order of methods
 // against a stand-in RPC: eth_simulateV1, then debug_traceCall, then eth_call's check only, and the
 // runs that don't happen (a used nonce, a Safe that keeps its slots elsewhere, the Safe refusing
 // the stand-in signature).
@@ -37,6 +38,7 @@ import {
   movesOf,
   netOutflows,
   outflowShare,
+  refundOf,
   revertText,
   runCall,
   runOverride,
@@ -195,6 +197,89 @@ describe('the large outflow', () => {
   })
 })
 
+describe('the large outflow, with the gas refund', () => {
+  const USDC_TX = safeTx({ to: TOKEN, nonce: 0n, safeTxGas: 52_247n, baseGas: 5_000n, gasPrice: 10n, gasToken: TOKEN, refundReceiver: OTHER_OWNER })
+
+  it('is the refund at its most, in ETH or in the gas token, and none without a gas price', () => {
+    expect(refundOf(safeTx({ to: BOB, nonce: 0n, safeTxGas: 50_000n }))).toBeNull()
+    expect(refundOf(safeTx({ to: BOB, nonce: 0n, safeTxGas: 50_000n, baseGas: 1_000n, gasPrice: 3n }))).toEqual({ asset: { kind: 'eth' }, amount: 153_000n })
+    expect(refundOf(USDC_TX)).toEqual({ asset: { kind: 'erc20', token: TOKEN }, amount: 572_470n })
+  })
+
+  it('counts a refund in the token that goes out: 1 USDC plus up to 0.57247 USDC of 2 USDC is up to 79%', () => {
+    const net = netOutflows([{ asset: { kind: 'erc20', token: TOKEN }, out: 1_000_000n, in: 0n }], refundOf(USDC_TX))
+    expect([...net].map(([k, v]) => [k, v.amount, v.refund])).toEqual([[`erc20:${TOKEN.toLowerCase()}`, 1_572_470n, 572_470n]])
+    // rounded up, as it is a most; without the refund it was half
+    expect(outflowShare(1_572_470n, 2_000_000n, true)).toEqual({ percent: 79, large: true })
+    expect(outflowShare(1_000_000n, 2_000_000n)).toEqual({ percent: 50, large: true })
+    // a refund that makes a small outflow large
+    const small = netOutflows([{ asset: { kind: 'erc20', token: TOKEN }, out: 400_000n, in: 0n }], refundOf(USDC_TX))
+    expect(outflowShare(small.get(`erc20:${TOKEN.toLowerCase()}`)!.amount, 2_000_000n, true)).toEqual({ percent: 49, large: false })
+    expect(outflowShare(small.get(`erc20:${TOKEN.toLowerCase()}`)!.amount, 1_500_000n, true)).toEqual({ percent: 65, large: true })
+  })
+
+  it('leaves another token’s outflow as it is, and gives the refund an entry of its own', () => {
+    const net = netOutflows([{ asset: { kind: 'erc1155', token: MULTI, id: 3n }, out: 2n, in: 0n }, { asset: { kind: 'eth' }, out: 5n, in: 0n }], refundOf(USDC_TX))
+    expect([...net].map(([k, v]) => [k, v.amount, v.refund, v.feeOnly])).toEqual([
+      [`erc1155:${MULTI.toLowerCase()}:3`, 2n, undefined, undefined],
+      ['eth', 5n, undefined, undefined],
+      [`erc20:${TOKEN.toLowerCase()}`, 572_470n, 572_470n, true],
+    ])
+  })
+
+  it('takes what comes in of the refund’s token off the refund: the difference under it, no entry from it up', () => {
+    // 0.1 USDC comes in, the refund is up to 0.57247 USDC: up to 0.47247 USDC leaves, the fee's
+    expect([...netOutflows([{ asset: { kind: 'erc20', token: TOKEN }, out: 0n, in: 100_000n }], refundOf(USDC_TX))]).toEqual([
+      [`erc20:${TOKEN.toLowerCase()}`, { asset: { kind: 'erc20', token: TOKEN }, amount: 472_470n, refund: 572_470n, feeOnly: true }],
+    ])
+    // 100 USDC comes in: the wallet ends with more, no entry
+    expect(netOutflows([{ asset: { kind: 'erc20', token: TOKEN }, out: 0n, in: 100_000_000n }], refundOf(USDC_TX)).size).toBe(0)
+    // exactly the refund comes in: nothing leaves on balance
+    expect(netOutflows([{ asset: { kind: 'erc20', token: TOKEN }, out: 0n, in: 572_470n }], refundOf(USDC_TX)).size).toBe(0)
+    // some goes out, more comes in, less than the refund: still the fee's, as nothing else leaves
+    expect(netOutflows([{ asset: { kind: 'erc20', token: TOKEN }, out: 100_000n, in: 300_000n }], refundOf(USDC_TX)).get(`erc20:${TOKEN.toLowerCase()}`)).toEqual({
+      asset: { kind: 'erc20', token: TOKEN },
+      amount: 372_470n,
+      refund: 572_470n,
+      feeOnly: true,
+    })
+    // what leaves anyway, less some that comes in, plus the refund: not the fee's alone
+    expect(netOutflows([{ asset: { kind: 'erc20', token: TOKEN }, out: 300_000n, in: 100_000n }], refundOf(USDC_TX)).get(`erc20:${TOKEN.toLowerCase()}`)).toEqual({
+      asset: { kind: 'erc20', token: TOKEN },
+      amount: 772_470n,
+      refund: 572_470n,
+    })
+  })
+
+  it('checks a fee alone: ETH goes out, a fee of up to 1.9 USDC of 2 USDC is up to 95%', () => {
+    // 1.9 USDC at its most: (safeTxGas + baseGas) · gasPrice
+    const tx = safeTx({ to: BOB, value: 10n ** 16n, nonce: 0n, safeTxGas: 180_000n, baseGas: 10_000n, gasPrice: 10n, gasToken: TOKEN, refundReceiver: OTHER_OWNER })
+    const net = netOutflows([{ asset: { kind: 'eth' }, out: 10n ** 16n, in: 0n }], refundOf(tx))
+    expect(net.get('eth')).toEqual({ asset: { kind: 'eth' }, amount: 10n ** 16n })
+    const fee = net.get(`erc20:${TOKEN.toLowerCase()}`)!
+    expect(fee).toEqual({ asset: { kind: 'erc20', token: TOKEN }, amount: 1_900_000n, refund: 1_900_000n, feeOnly: true })
+    expect(outflowShare(fee.amount, 2_000_000n, true)).toEqual({ percent: 95, large: true })
+    // a small fee alone is no warning
+    expect(outflowShare(fee.amount, 20_000_000n, true)).toEqual({ percent: 10, large: false })
+    // no gas price: no refund, no entry
+    expect(netOutflows([{ asset: { kind: 'eth' }, out: 5n, in: 0n }], refundOf(safeTx({ to: BOB, value: 5n, nonce: 0n, safeTxGas: 50_000n }))).size).toBe(1)
+  })
+
+  it('counts a refund in ETH in the ETH that goes out', () => {
+    const tx = safeTx({ to: BOB, value: 600n, nonce: 0n, safeTxGas: 20n, baseGas: 5n, gasPrice: 2n })
+    const net = netOutflows([{ asset: { kind: 'eth' }, out: 600n, in: 0n }], refundOf(tx))
+    expect(net.get('eth')).toEqual({ asset: { kind: 'eth' }, amount: 650n, refund: 50n })
+    expect(outflowShare(650n, 1_000n, true)).toEqual({ percent: 65, large: true })
+  })
+
+  it('rounds a most up, never past 100', () => {
+    expect(outflowShare(1n, 3n, true)).toEqual({ percent: 34, large: false })
+    expect(outflowShare(50n, 100n, true)).toEqual({ percent: 50, large: true })
+    expect(outflowShare(999n, 1_000n, true)).toEqual({ percent: 100, large: true })
+    expect(outflowShare(1_001n, 1_000n, true)).toEqual({ percent: 100, large: true })
+  })
+})
+
 describe('the run’s call', () => {
   it('is execTransaction without the refund, from the owner, with its approved-hash signature', () => {
     const tx = safeTx({ to: BOB, value: 5n, data: '0xabcd', nonce: 9n, safeTxGas: 70_000n, baseGas: 1n, gasPrice: 2n, gasToken: TOKEN, refundReceiver: OTHER_OWNER })
@@ -335,9 +420,10 @@ describe('simulate, against a stand-in RPC', () => {
     })
     expect(e.host).toBe('rpc.example')
     expect(e.tokens).toEqual({ [TOKEN.toLowerCase()]: { symbol: 'USDC', decimals: 6 } })
-    expect(e.outflows.map((o) => [o.key, o.amount, o.share])).toEqual([
-      ['eth', 300n, { percent: 30, large: false }],
-      [`erc20:${TOKEN.toLowerCase()}`, 6_000n, { percent: 60, large: true }],
+    // TX's refund is paid in ETH, at most 50,000 gas at 3 wei: the ETH that goes out counts it
+    expect(e.outflows.map((o) => [o.key, o.amount, o.refund, o.share])).toEqual([
+      ['eth', 150_300n, 150_000n, { percent: 100, large: true }],
+      [`erc20:${TOKEN.toLowerCase()}`, 6_000n, undefined, { percent: 60, large: true }],
     ])
     const sim = s.asked.find((a) => a.method === 'eth_simulateV1')!.params
     expect(sim[1]).toBe('latest')
@@ -477,9 +563,32 @@ describe('simulate, against a stand-in RPC', () => {
     expect(e.tokens[NFT.toLowerCase()]).toEqual({ symbol: 'NFT', decimals: undefined })
     expect(e.tokens[MULTI.toLowerCase()]).toEqual({ symbol: undefined, decimals: undefined })
     expect(e.outflows.map((o) => [o.key, o.amount, o.share])).toEqual([
+      // 5 wei of ETH come in; the refund in ETH, 150,000 wei at its most, less those, of none held
+      ['eth', 149_995n, { percent: 100, large: true }],
       [`erc20:${TOKEN.toLowerCase()}`, 1n, null],
       [`erc721:${NFT.toLowerCase()}`, 2n, { percent: 50, large: true }],
       [`erc1155:${MULTI.toLowerCase()}:9`, 4n, { percent: 40, large: false }],
     ])
+  })
+
+  it('counts the refund at its most in the token that goes out: 40% becomes up to 60%', async () => {
+    const s = stand(base({ simulate: () => ok([erc20(TOKEN, SAFE, BOB, 4_000n)]) }))
+    const tx = safeTx({ to: TOKEN, data: '0xa9059cbb', nonce: 6n, safeTxGas: 1_500n, baseGas: 500n, gasPrice: 1n, gasToken: TOKEN, refundReceiver: OTHER_OWNER })
+    const e = await estimate(s.ctx, SAFE, tx)
+    // the list itself is the run's, without the refund
+    expect(e.simulation).toMatchObject({ kind: 'ran', success: true, moves: [{ asset: { kind: 'erc20', token: TOKEN }, out: 4_000n, in: 0n }] })
+    expect(e.outflows.map((o) => [o.key, o.amount, o.refund, o.share])).toEqual([[`erc20:${TOKEN.toLowerCase()}`, 6_000n, 2_000n, { percent: 60, large: true }]])
+  })
+
+  it('checks a fee alone, in a token the run doesn’t move: ETH goes out, up to 1,900 of 2,000 USDC units is 95%', async () => {
+    const s = stand(base({ tokens: { [TOKEN.toLowerCase()]: { symbol: 'USDC', decimals: 6, balance: 2_000n } }, simulate: () => ok([eth(ETH_LOG_SIMULATE, SAFE, BOB, 100n)]) }))
+    const tx = safeTx({ to: BOB, value: 100n, nonce: 6n, safeTxGas: 1_500n, baseGas: 400n, gasPrice: 1n, gasToken: TOKEN, refundReceiver: OTHER_OWNER })
+    const e = await estimate(s.ctx, SAFE, tx)
+    expect(e.outflows.map((o) => [o.key, o.amount, o.refund, o.feeOnly, o.share])).toEqual([
+      ['eth', 100n, undefined, undefined, { percent: 10, large: false }],
+      [`erc20:${TOKEN.toLowerCase()}`, 1_900n, 1_900n, true, { percent: 95, large: true }],
+    ])
+    // the token is named though the run doesn't move it
+    expect(e.tokens[TOKEN.toLowerCase()]).toEqual({ symbol: 'USDC', decimals: 6 })
   })
 })
