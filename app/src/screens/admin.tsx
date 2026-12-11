@@ -20,7 +20,7 @@ import { ConnectedSites } from './dapp-ask'
 import { WalletConnectPanel } from './walletconnect'
 import { ApplyRow, OwnerSlots } from './slots'
 import { FindSafes } from './find-safes'
-import { useChainOffer } from './safe'
+import { useChainOffer } from './safe-shared'
 
 export function useAdminDevice(): AdminDeviceRecord {
   const d = useApp().adminDevice

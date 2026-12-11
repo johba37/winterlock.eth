@@ -14,7 +14,7 @@ import { registry, registryName } from '../lib/erc7730'
 import { type UndoAsk, handlerRelease, settingCall } from '../lib/safe-undo'
 import { type UndoPlan, bookNameOf, planUndo, quoteUndo, signUndo } from '../lib/safe-undo-flows'
 import { ErrorLine, HoldButton, Progress, go, useAction } from '../ui'
-import { SentResult } from './safe'
+import { SentResult } from './send'
 
 /** Why removing a guard is held to sign. */
 export function GuardLine(props: { module?: boolean }) {
