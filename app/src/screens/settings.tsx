@@ -1,4 +1,4 @@
-// Settings: the RPC per chain, the relayer, the outside services this browser talks to (#20), and
+// Settings: the RPC per chain, the relayer, the outside services this browser talks to, and
 // this browser's storage.
 
 import { useEffect, useState } from 'preact/hooks'

@@ -1,4 +1,4 @@
-// The outside services this browser talks to (services.ts, #20): each named with what it learns;
+// The outside services this browser talks to (services.ts): each named with what it learns;
 // a switch only where the member may turn one off, read from the settings.
 
 import { describe, expect, it } from 'vitest'

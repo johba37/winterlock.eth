@@ -1,4 +1,4 @@
-// The outside services in Settings (#20): every service the app talks to, what it learns, and the
+// The outside services in Settings: every service the app talks to, what it learns, and the
 // switch for Safe's Transaction Service, kept across a reload.
 
 import { expect, test } from '@playwright/test'
