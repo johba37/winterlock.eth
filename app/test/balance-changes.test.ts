@@ -1,5 +1,6 @@
 // Estimated balance changes (lib/balance-changes.ts): the moves read from a run's events and call
-// frames, the large-outflow share, the run's call and storage override, and the order of methods
+// frames, the large-outflow share (with the gas refund at its most where it is paid in an asset that
+// leaves anyway), the run's call and storage override, and the order of methods
 // against a stand-in RPC: eth_simulateV1, then debug_traceCall, then eth_call's check only, and the
 // runs that don't happen (a used nonce, a Safe that keeps its slots elsewhere, the Safe refusing
 // the stand-in signature).
@@ -37,6 +38,7 @@ import {
   movesOf,
   netOutflows,
   outflowShare,
+  refundOf,
   revertText,
   runCall,
   runOverride,
@@ -195,6 +197,52 @@ describe('the large outflow', () => {
   })
 })
 
+describe('the large outflow, with the gas refund', () => {
+  const USDC_TX = safeTx({ to: TOKEN, nonce: 0n, safeTxGas: 52_247n, baseGas: 5_000n, gasPrice: 10n, gasToken: TOKEN, refundReceiver: OTHER_OWNER })
+
+  it('is the refund at its most, in ETH or in the gas token, and none without a gas price', () => {
+    expect(refundOf(safeTx({ to: BOB, nonce: 0n, safeTxGas: 50_000n }))).toBeNull()
+    expect(refundOf(safeTx({ to: BOB, nonce: 0n, safeTxGas: 50_000n, baseGas: 1_000n, gasPrice: 3n }))).toEqual({ asset: { kind: 'eth' }, amount: 153_000n })
+    expect(refundOf(USDC_TX)).toEqual({ asset: { kind: 'erc20', token: TOKEN }, amount: 572_470n })
+  })
+
+  it('counts a refund in the token that goes out: 1 USDC plus up to 0.57247 USDC of 2 USDC is up to 79%', () => {
+    const net = netOutflows([{ asset: { kind: 'erc20', token: TOKEN }, out: 1_000_000n, in: 0n }], refundOf(USDC_TX))
+    expect([...net].map(([k, v]) => [k, v.amount, v.refund])).toEqual([[`erc20:${TOKEN.toLowerCase()}`, 1_572_470n, 572_470n]])
+    // rounded up, as it is a most; without the refund it was half
+    expect(outflowShare(1_572_470n, 2_000_000n, true)).toEqual({ percent: 79, large: true })
+    expect(outflowShare(1_000_000n, 2_000_000n)).toEqual({ percent: 50, large: true })
+    // a refund that makes a small outflow large
+    const small = netOutflows([{ asset: { kind: 'erc20', token: TOKEN }, out: 400_000n, in: 0n }], refundOf(USDC_TX))
+    expect(outflowShare(small.get(`erc20:${TOKEN.toLowerCase()}`)!.amount, 2_000_000n, true)).toEqual({ percent: 49, large: false })
+    expect(outflowShare(small.get(`erc20:${TOKEN.toLowerCase()}`)!.amount, 1_500_000n, true)).toEqual({ percent: 65, large: true })
+  })
+
+  it('leaves another token’s outflow as it is, and adds no entry for the refund alone', () => {
+    const net = netOutflows([{ asset: { kind: 'erc1155', token: MULTI, id: 3n }, out: 2n, in: 0n }, { asset: { kind: 'eth' }, out: 5n, in: 0n }], refundOf(USDC_TX))
+    expect([...net].map(([k, v]) => [k, v.amount, v.refund])).toEqual([
+      [`erc1155:${MULTI.toLowerCase()}:3`, 2n, undefined],
+      ['eth', 5n, undefined],
+    ])
+    // a token that only comes in: the refund in it is no outflow here
+    expect(netOutflows([{ asset: { kind: 'erc20', token: TOKEN }, out: 0n, in: 10n }], refundOf(USDC_TX)).size).toBe(0)
+  })
+
+  it('counts a refund in ETH in the ETH that goes out', () => {
+    const tx = safeTx({ to: BOB, value: 600n, nonce: 0n, safeTxGas: 20n, baseGas: 5n, gasPrice: 2n })
+    const net = netOutflows([{ asset: { kind: 'eth' }, out: 600n, in: 0n }], refundOf(tx))
+    expect(net.get('eth')).toEqual({ asset: { kind: 'eth' }, amount: 650n, refund: 50n })
+    expect(outflowShare(650n, 1_000n, true)).toEqual({ percent: 65, large: true })
+  })
+
+  it('rounds a most up, never past 100', () => {
+    expect(outflowShare(1n, 3n, true)).toEqual({ percent: 34, large: false })
+    expect(outflowShare(50n, 100n, true)).toEqual({ percent: 50, large: true })
+    expect(outflowShare(999n, 1_000n, true)).toEqual({ percent: 100, large: true })
+    expect(outflowShare(1_001n, 1_000n, true)).toEqual({ percent: 100, large: true })
+  })
+})
+
 describe('the run’s call', () => {
   it('is execTransaction without the refund, from the owner, with its approved-hash signature', () => {
     const tx = safeTx({ to: BOB, value: 5n, data: '0xabcd', nonce: 9n, safeTxGas: 70_000n, baseGas: 1n, gasPrice: 2n, gasToken: TOKEN, refundReceiver: OTHER_OWNER })
@@ -335,9 +383,10 @@ describe('simulate, against a stand-in RPC', () => {
     })
     expect(e.host).toBe('rpc.example')
     expect(e.tokens).toEqual({ [TOKEN.toLowerCase()]: { symbol: 'USDC', decimals: 6 } })
-    expect(e.outflows.map((o) => [o.key, o.amount, o.share])).toEqual([
-      ['eth', 300n, { percent: 30, large: false }],
-      [`erc20:${TOKEN.toLowerCase()}`, 6_000n, { percent: 60, large: true }],
+    // TX's refund is paid in ETH, at most 50,000 gas at 3 wei: the ETH that goes out counts it
+    expect(e.outflows.map((o) => [o.key, o.amount, o.refund, o.share])).toEqual([
+      ['eth', 150_300n, 150_000n, { percent: 100, large: true }],
+      [`erc20:${TOKEN.toLowerCase()}`, 6_000n, undefined, { percent: 60, large: true }],
     ])
     const sim = s.asked.find((a) => a.method === 'eth_simulateV1')!.params
     expect(sim[1]).toBe('latest')
@@ -481,5 +530,14 @@ describe('simulate, against a stand-in RPC', () => {
       [`erc721:${NFT.toLowerCase()}`, 2n, { percent: 50, large: true }],
       [`erc1155:${MULTI.toLowerCase()}:9`, 4n, { percent: 40, large: false }],
     ])
+  })
+
+  it('counts the refund at its most in the token that goes out: 40% becomes up to 60%', async () => {
+    const s = stand(base({ simulate: () => ok([erc20(TOKEN, SAFE, BOB, 4_000n)]) }))
+    const tx = safeTx({ to: TOKEN, data: '0xa9059cbb', nonce: 6n, safeTxGas: 1_500n, baseGas: 500n, gasPrice: 1n, gasToken: TOKEN, refundReceiver: OTHER_OWNER })
+    const e = await estimate(s.ctx, SAFE, tx)
+    // the list itself is the run's, without the refund
+    expect(e.simulation).toMatchObject({ kind: 'ran', success: true, moves: [{ asset: { kind: 'erc20', token: TOKEN }, out: 4_000n, in: 0n }] })
+    expect(e.outflows.map((o) => [o.key, o.amount, o.refund, o.share])).toEqual([[`erc20:${TOKEN.toLowerCase()}`, 6_000n, 2_000n, { percent: 60, large: true }]])
   })
 })

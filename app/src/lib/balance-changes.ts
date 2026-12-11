@@ -11,7 +11,8 @@
 //   the call from the Safe's first owner with an approved-hash signature (v = 1), which the Safe takes
 //   from that owner as the sender without a hash. Both slots are checked first against getThreshold()
 //   and nonce(); a Safe that keeps them elsewhere isn't run. The refund fields (baseGas, gasPrice,
-//   gasToken, refundReceiver) are zero in the run: the gas refund isn't in the list.
+//   gasToken, refundReceiver) are zero in the run: the gas refund isn't in the list. The warning
+//   counts it, at its most, where it is paid in an asset that leaves the Safe anyway (refundOf).
 // - Safe's own simulateAndRevert (SimulateTxAccessor) runs the call without any override, but it
 //   always reverts, and a reverted run's events are gone: eth_simulateV1 returns none for it, and
 //   geth's callTracer drops the logs of failed frames. It says whether the call fails, not what moves.
@@ -32,7 +33,7 @@
 import { type Address, decodeAbiParameters, getAddress, hexToBigInt, isAddress, pad, parseAbi, size, toEventSelector, toHex, zeroAddress } from 'viem'
 import { type Ctx, safeState, short } from './chain'
 import type { Hex } from './db'
-import { ERC20_ABI, type SafeTx, execCalldata } from './safe'
+import { ERC20_ABI, type SafeTx, execCalldata, mostPaid } from './safe'
 
 /** Safe's storage slots (Safe v1.3.0 to v1.5.0): OwnerManager's threshold, and Safe's nonce. */
 export const THRESHOLD_SLOT = 4n
@@ -209,24 +210,41 @@ export function holdingKey(a: Asset): string {
   return a.kind === 'erc721' ? `erc721:${lower(a.token)}` : assetKey(a)
 }
 
-/** What leaves the Safe on balance, per holding: out less in, where that is more than zero. */
-export function netOutflows(moves: Move[]): Map<string, { asset: Asset; amount: bigint }> {
-  const out = new Map<string, { asset: Asset; amount: bigint }>()
+/** The most a SafeTx's gas refund takes from the Safe, and in what: ETH, or its gas token. Null
+ * without a refund (a gas price of zero). The run leaves the refund out (runCall). */
+export function refundOf(tx: SafeTx): { asset: Asset; amount: bigint } | null {
+  if (tx.gasPrice === 0n) return null
+  const asset: Asset = BigInt(tx.gasToken) === 0n ? { kind: 'eth' } : { kind: 'erc20', token: getAddress(tx.gasToken) }
+  return { asset, amount: mostPaid(tx) }
+}
+
+/** What leaves the Safe on balance, per holding: out less in, where that is more than zero. With
+ * `refund` (refundOf), a holding that leaves anyway in the asset the refund is paid in counts it
+ * too, at its most (`refund` on the entry): a refund in another asset changes no entry. */
+export function netOutflows(moves: Move[], refund: { asset: Asset; amount: bigint } | null = null): Map<string, { asset: Asset; amount: bigint; refund?: bigint }> {
+  const out = new Map<string, { asset: Asset; amount: bigint; refund?: bigint }>()
   for (const m of moves) {
     const k = holdingKey(m.asset)
     const have = out.get(k) ?? { asset: m.asset, amount: 0n }
     out.set(k, { asset: have.asset, amount: have.amount + m.out - m.in })
   }
   for (const [k, v] of out) if (v.amount <= 0n) out.delete(k)
+  const r = refund && refund.amount > 0n ? out.get(holdingKey(refund.asset)) : undefined
+  if (r) {
+    r.amount += refund!.amount
+    r.refund = refund!.amount
+  }
   return out
 }
 
 /** The share, in percent and at most 100, that `amount` is of what the Safe held: large from
- * LARGE_OUTFLOW_PERCENT. Unknown without the balance. */
-export function outflowShare(amount: bigint, balance: bigint | null): { percent: number; large: boolean } | null {
+ * LARGE_OUTFLOW_PERCENT. Unknown without the balance. `upTo`: an amount that is a most (a refund
+ * at its most in it), whose share is rounded up, not down. */
+export function outflowShare(amount: bigint, balance: bigint | null, upTo = false): { percent: number; large: boolean } | null {
   if (balance === null) return null
   if (amount >= balance) return { percent: 100, large: true }
-  return { percent: Number((amount * 100n) / balance), large: amount * 100n >= balance * LARGE_OUTFLOW_PERCENT }
+  const percent = Number(upTo ? (amount * 100n + balance - 1n) / balance : (amount * 100n) / balance)
+  return { percent, large: amount * 100n >= balance * LARGE_OUTFLOW_PERCENT }
 }
 
 // --- running it ---
@@ -396,12 +414,14 @@ export interface Estimate {
   host: string
   /** each token's symbol and decimals, by its address in lower case */
   tokens: Record<string, TokenInfo>
-  /** per holding with a net outflow: its share of what the Safe held */
-  outflows: { key: string; asset: Asset; amount: bigint; share: { percent: number; large: boolean } | null }[]
+  /** per holding with a net outflow: its share of what the Safe held; `refund`, the most of the gas
+   * refund counted in it (netOutflows) */
+  outflows: { key: string; asset: Asset; amount: bigint; refund?: bigint; share: { percent: number; large: boolean } | null }[]
 }
 
 /** The simulation with what the screen needs to show it: the tokens' labels, and each net
- * outflow's share of the Safe's balance before. */
+ * outflow's share of the Safe's balance before, the gas refund at its most counted where it is
+ * paid in an asset that leaves anyway. */
 export async function estimate(ctx: Ctx, safe: Address, tx: SafeTx): Promise<Estimate> {
   const simulation = await simulate(ctx, safe, tx)
   const host = (() => {
@@ -416,7 +436,13 @@ export async function estimate(ctx: Ctx, safe: Address, tx: SafeTx): Promise<Est
   const addrs = [...new Set(simulation.moves.flatMap((m) => (m.asset.kind === 'eth' ? [] : [m.asset.token])))]
   await Promise.all(addrs.map(async (t) => (tokens[lower(t)] = await tokenLabel(ctx, t))))
   const outflows = await Promise.all(
-    [...netOutflows(simulation.moves)].map(async ([key, { asset, amount }]) => ({ key, asset, amount, share: outflowShare(amount, await balanceBefore(ctx, safe, asset)) })),
+    [...netOutflows(simulation.moves, refundOf(tx))].map(async ([key, { asset, amount, refund }]) => ({
+      key,
+      asset,
+      amount,
+      ...(refund ? { refund } : {}),
+      share: outflowShare(amount, await balanceBefore(ctx, safe, asset), !!refund),
+    })),
   )
   return { simulation, host, tokens, outflows }
 }

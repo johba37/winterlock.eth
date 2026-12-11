@@ -2,6 +2,7 @@
 // signed or confirmed: a dapp's request, a new transfer, a transaction waiting for signatures. The
 // transaction runs once per quote (per set of its fields) at the chain's configured RPC, and nothing
 // else is asked (lib/balance-changes.ts). It only warns: nothing here stops the member from signing.
+// The changes and warnings come first; how they were estimated is one click away.
 
 import { useEffect, useState } from 'preact/hooks'
 import type { Address } from 'viem'
@@ -32,7 +33,8 @@ export function holdingName(a: Asset, tokens: Record<string, TokenInfo>): string
   return `token #${a.id} of ${t.symbol ?? shortAddress(a.token)}`
 }
 
-export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx }) {
+/** `relayer`: the transaction's gas refund pays the relayer (its fee), which the warning names so. */
+export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx; relayer?: boolean }) {
   const app = useApp()
   const key = txKey(props.chain, props.safe, props.tx)
   const [est, setEst] = useState<Estimate | null>(null)
@@ -141,17 +143,22 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
       {est?.outflows
         .filter((o) => o.share?.large)
         .map((o) => (
-          <p key={o.key} class="error small" data-testid="large-outflow" data-asset={o.key} data-percent={o.share!.percent}>
-            Large outflow: it sends out {o.share!.percent === 100 ? 'all' : `${o.share!.percent}%`} of the {holdingName(o.asset, est.tokens)} the Safe holds now.
+          <p key={o.key} class="error small" data-testid="large-outflow" data-asset={o.key} data-percent={o.share!.percent} data-refund={o.refund?.toString()}>
+            {o.refund
+              ? `Large outflow: with ${props.relayer ? 'the relayer’s fee' : 'the gas refund'} at its most, it sends out up to ${o.share!.percent === 100 ? 'all' : `${o.share!.percent}%`} of the ${holdingName(o.asset, est.tokens)} the Safe holds now.`
+              : `Large outflow: it sends out ${o.share!.percent === 100 ? 'all' : `${o.share!.percent}%`} of the ${holdingName(o.asset, est.tokens)} the Safe holds now.`}
           </p>
         ))}
       {s?.kind === 'ran' && (
-        <p class="muted small">
-          Run with {s.method} at {est!.host} on the chain’s current state: the Safe’s own execTransaction, as if the transaction were signed (for this run only, the threshold is 1 and the nonce
-          is this transaction’s). The chain can change before the transaction executes.{s.behind ? ' The transactions queued before it are not run first.' : ''} Only ETH and token transfers
-          are listed: not allowances, not owner changes, not tokens that change balances without a Transfer event (wrapping ETH to WETH shows only the ETH leaving). Token names are the tokens’
-          own: check the address of one you don’t know.{props.tx.gasPrice > 0n ? ' The gas refund isn’t included.' : ''}
-        </p>
+        <details data-testid="balance-changes-how">
+          <summary class="small muted">How this was estimated</summary>
+          <p class="muted small">
+            Run with {s.method} at {est!.host} on the chain’s current state: the Safe’s own execTransaction, as if the transaction were signed (for this run only, the threshold is 1 and the nonce
+            is this transaction’s). The chain can change before the transaction executes.{s.behind ? ' The transactions queued before it are not run first.' : ''} Only ETH and token transfers
+            are listed: not allowances, not owner changes, not tokens that change balances without a Transfer event (wrapping ETH to WETH shows only the ETH leaving). Token names are the tokens’
+            own: check the address of one you don’t know.{props.tx.gasPrice > 0n ? ' The gas refund isn’t included.' : ''}
+          </p>
+        </details>
       )}
     </div>
   )

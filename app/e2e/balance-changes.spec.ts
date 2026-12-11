@@ -1,8 +1,9 @@
 // "Estimated balance changes (current state)" (screens/balance-changes.tsx, lib/balance-changes.ts)
 // on each screen that shows a SafeTx, on a local fork of Sepolia with the relayer's build running
 // against it and Safe's service played by fake-service.ts:
-//   - a new transfer of a 1-of-1 Safe: ETH out, with the red warning at 60% of its ETH and none at
-//     1%; a test token's transfer, 40% of it, without the warning;
+//   - a new transfer of a 1-of-1 Safe: ETH out, with the red warning at 60% of its ETH, the
+//     relayer's fee in ETH counted at its most (up to 61% or more), and none at 1%; a test token's
+//     transfer, 40% of it, without the warning (the fee is in ETH); how it was estimated, folded;
 //   - a site's request (the panel's queue, as the extension fills it): all of the token out, red;
 //   - a 2-of-2 Safe's proposal, waiting for the second signature: the transaction's screen runs it
 //     with eth_simulateV1; with the RPC refusing that, with debug_traceCall; refusing both, it says
@@ -135,9 +136,18 @@ test.describe('Estimated balance changes before signing', () => {
       await expect(rows.first()).toHaveAttribute('data-dir', 'out')
       await expect(rows.first()).toHaveAttribute('data-asset', 'eth')
       await expect(rows.first()).toHaveAttribute('data-amount', '600000000000000000')
-      await expect(rows.first()).toContainText('−0.6 ETH leaves the Safe')
-      await expect(panel.getByTestId('large-outflow')).toHaveText('Large outflow: it sends out 60% of the ETH the Safe holds now.')
-      await expect(panel).toContainText('The gas refund isn’t included.')
+      await expect(rows.first()).toContainText('−0.6 ETH')
+      // the relayer's fee is paid in ETH: the share counts it at its most, rounded up
+      const warning = panel.getByTestId('large-outflow')
+      await expect(warning).toHaveAttribute('data-asset', 'eth')
+      const fee = BigInt((await warning.getAttribute('data-refund'))!)
+      expect(fee).toBeGreaterThan(0n)
+      const most = 600_000_000_000_000_000n + fee
+      await expect(warning).toHaveAttribute('data-percent', String((most * 100n + 10n ** 18n - 1n) / 10n ** 18n))
+      // how it was estimated: folded, its wording as it was
+      const how = panel.getByTestId('balance-changes-how')
+      await expect(how.locator('p')).toBeHidden()
+      await expect(how).toContainText('The gas refund isn’t included.')
       await expect(panel).not.toContainText(/\bsafe to\b|is safe/i)
       await snap(p, 'send-eth')
       // signing stays open: the warning doesn't stop it
@@ -154,7 +164,8 @@ test.describe('Estimated balance changes before signing', () => {
       const row = panel.getByTestId('balance-change')
       await expect(row).toHaveAttribute('data-asset', `erc20:${token.toLowerCase()}`)
       await expect(row).toHaveAttribute('data-amount', '400000')
-      await expect(row).toContainText('−0.4 TST leaves the Safe')
+      await expect(row).toContainText('−0.4 TST')
+      // the fee is in ETH: the token's share is its own
       await expect(panel.getByTestId('large-outflow')).toHaveCount(0)
       await snap(p, 'send-token')
     })
@@ -175,7 +186,8 @@ test.describe('Estimated balance changes before signing', () => {
       await expect(tid(p, 'relayer-cost')).toBeVisible({ timeout: 60_000 })
       const panel = await ran(p)
       await expect(panel.getByTestId('balance-change')).toHaveAttribute('data-amount', '1000000')
-      await expect(panel.getByTestId('large-outflow')).toHaveText('Large outflow: it sends out all of the TST the Safe holds now.')
+      await expect(panel.getByTestId('large-outflow')).toHaveAttribute('data-percent', '100')
+      await expect(panel.getByTestId('large-outflow')).not.toHaveAttribute('data-refund', /./)
       await snap(p, 'dapp')
       await tid(p, 'dapp-reject').click()
       expect(await p.evaluate(() => (window as any).asked)).toContain('rejected')
