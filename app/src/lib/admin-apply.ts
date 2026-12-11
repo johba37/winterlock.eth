@@ -6,7 +6,7 @@
 import { type Address, getAddress } from 'viem'
 import { ownerOf } from './admin'
 import { type Outcome, type OwnerState, basisBelow, outcome, readOwner, unchangedText, walkFrom, withRelayerOps } from './admin-chain'
-import { ctxFor, short } from './chain'
+import { ctxFor, ownerCodeOf, short } from './chain'
 import { type ChainConfig, enabledChains } from './chains'
 import { type Basis, type Hex, type KeyRef, type OpRecord, dropAnswer, markCarried, ops, putOp } from './db'
 import type { Core } from './keylog'
@@ -147,7 +147,7 @@ export async function handInUnsent(env: Env, owner: Address, firstAdmin: KeyRef,
   const once = async () => {
     const c = await carryFor(env, owner, firstAdmin, chain, opts)
     for (let i = 0; i < c.todo.length; i += OPS_PER_HAND_IN)
-      await handInOps(c.url, { chainId: chain.id, firstAdmin, operations: c.todo.slice(i, i + OPS_PER_HAND_IN).map((o) => ({ number: o.number, call: o.call! })) })
+      await handInOps(c.url, { chainId: chain.id, firstAdmin, ownerCode: await ownerCodeOf(env.core), operations: c.todo.slice(i, i + OPS_PER_HAND_IN).map((o) => ({ number: o.number, call: o.call! })) })
     return c.stopped ? { stopped: c.stopped } : {}
   }
   try {

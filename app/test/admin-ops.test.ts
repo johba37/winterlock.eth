@@ -48,6 +48,8 @@ const planEmpty = (...a: Parameters<typeof planEmptyWith>) => plain(planEmptyWit
 const planUpdate = (...a: Parameters<typeof planUpdateWith>) => plain(planUpdateWith(...a))
 
 const OWNER = '0x00000000000000000000000000000000000000aa'
+/** A core that knows only AdminOwner's code: what a hand-in reads of it */
+const CORE = { call: async () => ({ code: new Uint8Array(20).fill(0xe8) }) } as never
 /** setSlot's words for no key: an empty slot, expected or set */
 const Z20 = '0x0000000000000000000000000000000000000000' as Hex
 const Z32 = `0x${'00'.repeat(32)}` as Hex
@@ -380,7 +382,7 @@ describe('an unanswered operation under the first open number (one walk for the 
     })
     vi.stubGlobal('fetch', fetch)
     try {
-      const env = { db, core: undefined as never }
+      const env = { db, core: CORE }
       const got = await Promise.allSettled([keepEarlier(env, key(0xf1), answer(based(set(1, 0xa)))), keepEarlier(env, key(0xf1), answer(based(set(1, 0xb))))])
       expect(got.map((g) => g.status).sort()).toEqual(['fulfilled', 'rejected'])
       expect(sent).toHaveLength(1)
@@ -581,7 +583,7 @@ describe('an operation goes only on the owner it was planned on; a carried one n
     await putOp(db, b2)
     const sent = await relayerHolding([a1])
     try {
-      const env = { db, core: undefined as never }
+      const env = { db, core: CORE }
       const err = await handInUnsent(env, OWNER as Hex, first, chain, { mine: b2 }).catch((e) => e)
       expect(err).toBeInstanceOf(Stopped)
       expect([err.number, err.carried]).toEqual([2, false])
@@ -604,7 +606,7 @@ describe('an operation goes only on the owner it was planned on; a carried one n
     await putOp(db, a2)
     const sent = await relayerHolding([b1])
     try {
-      const env = { db, core: undefined as never }
+      const env = { db, core: CORE }
       // "Send them now": nothing goes past the stop, which is said
       const got = await handInUnsent(env, OWNER as Hex, first, chain, {})
       expect([got.stopped?.number, got.stopped?.carried]).toEqual([2, false])
@@ -616,7 +618,7 @@ describe('an operation goes only on the owner it was planned on; a carried one n
       await putOp(db2, a1)
       await putOp(db2, a2)
       expect(await markCarried(db2, [a2])).toBe(true)
-      const err = await handInUnsent({ db: db2, core: undefined as never }, OWNER as Hex, first, chain, { mine: a2 }).catch((e) => e)
+      const err = await handInUnsent({ db: db2, core: CORE }, OWNER as Hex, first, chain, { mine: a2 }).catch((e) => e)
       expect([err instanceof Stopped, err.number, err.carried]).toEqual([true, 2, true])
       expect((await ops(db2, OWNER))[1]).toMatchObject({ call: a2.call, carried: true })
       expect(sent).toEqual([])
@@ -632,7 +634,7 @@ describe('an operation goes only on the owner it was planned on; a carried one n
     const earlier = rec(2, setOp(1, 0xe), setCall(1, 0xe), owner([null, null, null]))
     const sent = await relayerHolding([held])
     try {
-      const err = await keepEarlier({ db, core: undefined as never }, first, earlier).catch((e) => e)
+      const err = await keepEarlier({ db, core: CORE }, first, earlier).catch((e) => e)
       expect(String(err)).toMatch(/The board signs no other operation under number 2/)
       expect(sent).toEqual([])
       expect((await ops(db, OWNER))[0]).toMatchObject({ number: 2, request: earlier.request })
@@ -650,7 +652,7 @@ describe('an operation goes only on the owner it was planned on; a carried one n
     expect(await markCarried(db, [a1])).toBe(true)
     const sent = await relayerHolding([])
     try {
-      await handInUnsent({ db, core: undefined as never }, OWNER as Hex, first, chain, { mine: a1 })
+      await handInUnsent({ db, core: CORE }, OWNER as Hex, first, chain, { mine: a1 })
       expect(sent).toEqual([[{ number: 1, call: a1.call }]])
       expect((await ops(db, OWNER))[0]).toMatchObject({ call: a1.call, carried: true })
     } finally {
