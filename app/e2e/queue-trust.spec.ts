@@ -36,7 +36,9 @@ async function relayerLies(p: Page, url: string, lie: { safeTxHash: Hex; nonce: 
   await p.route(`${url}/queue/**`, async (route) => {
     const req = route.request()
     if (req.method() !== 'GET') return route.fallback()
-    const res = await route.fetch()
+    // a read still under way when the test's relayer stops: aborted, not thrown into the next test
+    const res = await route.fetch().catch(() => null)
+    if (!res) return route.abort().catch(() => {})
     const u = new URL(req.url())
     if (/\/v2\/multisig-transactions\/0x[0-9a-fA-F]{64}\/$/.test(u.pathname)) {
       if (!u.pathname.toLowerCase().includes(h)) return route.fulfill({ response: res })
@@ -73,7 +75,9 @@ test.describe('Two queues that disagree, and the lists the app chooses from', ()
   test('the fields that hash win over a queue’s lie; made-up transactions move no nonce; an unsigned cancel isn’t confirmed', async ({ browser, baseURL }) => {
     test.setTimeout(900_000)
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
-    const p = await (await browser.newContext()).newPage()
+    const context = await browser.newContext()
+    // closed at the end, so that its page stops reading the queue before the relayer stops
+    const p = await context.newPage()
     await svc.install(p)
     await useLocalRpc(p, baseURL!, chain.url)
     await useRelayer(p, baseURL!, relayer.url)
@@ -149,5 +153,6 @@ test.describe('Two queues that disagree, and the lists the app chooses from', ()
     await tid(p, 'reject-sign').click()
     await expect(tid(p, 'rejected')).toContainText('Proposed a cancel at nonce 0, signed with your second and last one-time key for it', { timeout: 120_000 })
     expect((await tid(p, 'rejected').getAttribute('data-hash'))?.toLowerCase()).not.toBe(hp.toLowerCase())
+    await context.close()
   })
 })
