@@ -1,4 +1,4 @@
-# The admin device's rules, from the Rust code, in Lean
+# A signing device's rules, from the Rust code, in Lean
 
 The board is AdminOwner's admin device: it signs the owner's admin operations, one number at a time, and must never
 sign two operations under one number (formal/owner/README.md takes that as given: "The admin key signs at most one
@@ -11,7 +11,8 @@ storage and signing code (`hardware/board-signer/logic`: `Store::open` reads eve
 shell around it.
 
 This folder translates the crate to Lean with Aeneas, proves the translation computes a specification, and proves what
-the specification keeps over every run of a model of the shell's loop (`Step`).
+the specification keeps over every run of a model of the shell's loop (`Step`). The crate also holds the rules of a
+device key, for transactions (below: "A device key's rules"), proved the same way.
 
 ## What is proved
 
@@ -71,8 +72,45 @@ no proof links the two models.
   model. Words recovered on another device, or after an erase, start with an empty log, which knows nothing of what
   the words signed before.
 
-A board that will later hold both an owner's admin key and a device key (a treasury's cold signer) would add a second
-machine beside this one, for transactions; this one stays the admin key's.
+## A device key's rules
+
+A board that holds both an owner's admin key and a device key in one of its slots (a treasury's cold signer) needs a
+device key's rules beside the admin key's. They are two more machines in the crate, apart from `admin.rs`:
+- `device/src/onetime.rs`, one tree of one-time keys. A tree covers `nonces` nonces from `start`, two keys a nonce
+  (AdminOwner's index: `(nonce - start) · 2` and the one after it). `decide`: a nonce outside the tree is refused; a
+  key of the nonce that signed this digest signs it again; otherwise the first key of the nonce that signed nothing
+  records the digest first; when both signed other digests, it is refused. `read`: a key outside the tree, or one
+  recorded twice, is damage.
+- `device/src/stateless.rs`, the stateless key's signatures (enrolments, Safe messages) within a budget (`limit`):
+  the digest recorded last signs again; past the budget, refused; otherwise recorded first. `read`: a record past the
+  budget is damage.
+
+Proved (`Device/CodeTx.lean`, `Device/OneTime.lean`, `Device/Stateless.lean`):
+- `OneTime.decide_spec`, `OneTime.read_spec`, `OneTime.new_spec`, and `Stateless.decide_spec`, `Stateless.read_spec`,
+  `Stateless.new_spec`: the Rust functions return, without a panic, what the specifications give.
+  `OneTime.decide_spec` assumes a tree of at most 2^39 nonces (40 levels, AdminOwner's limit), which `Tree::new`
+  gives and `read` keeps; `OneTime.read_spec`, a list shorter than `usize::MAX`.
+- `OneTime.safe`: from a tree just made, in every run of a model of the same kind as `Run.lean`'s (writes that complete
+  and are read in, writes that fail and leave any records behind, restarts that read everything again and stop the
+  device for good on damage, signatures when `decide` says sign), every key of the tree signs at most one digest, and
+  every signature at a nonce is by one of that nonce's two keys. `OneTime.two_per_nonce`: so of any three signatures
+  at one nonce, two are of one digest.
+- `OneTime.write_reads` and `OneTime.write_then_sign`: a record `decide` names reads in, and then `decide` signs with
+  its key (one record a request). `OneTime.decide_two`: `decide` looks only at the tree's place and the nonce's two
+  keys.
+- `Stateless.safe`: from a key with no signature given, in every run of such a model, every digest the key signed is
+  one of at most `limit` digests. `Stateless.write_then_sign`: one record a request.
+
+Not proved:
+- **Between trees.** One machine is one tree. That two trees share no one-time key is the caller's: each tree's
+  secrets come from the device's own random seed, the tree's place and height, and a random salt of its own (ERC-8499's
+  tree secret), and the caller files each record under its tree.
+- **The digest.** That the digest is the hash of the transaction or message the device shows is the caller's.
+- **The budget's number.** What `limit` to set is outside this proof (docs/overview.md: about 31,500, estimated).
+- **Who runs them.** No board firmware runs these two machines yet. The extension's key log does run `onetime::decide`:
+  `core/src/keylog.rs`'s `pick_slot` asks it over the two records its store finds for the nonce (`decide_two` says
+  those are all it reads). The store, its lock and the order of record and signature there are formal/keylog's
+  (`app_safe`), not this proof's; nothing counts the extension's stateless signatures yet (issue #42).
 
 ## Building
 
@@ -85,5 +123,6 @@ lake env lean test/axioms.lean  # each main theorem: propext, Classical.choice, 
 To translate the crate again (after a change to `device/`): Aeneas and Charon nightly-2026.11.09 (`5a392f4`, the
 revision `lakefile.lean` pins), with Charon's Rust nightly (nightly-2026-09-17 with rustc-dev), on the PATH, then
 `./extract.sh`. It writes `Device/Types.lean`, `Device/Funs.lean` and `Device/SOURCES.sha256`; the proofs in
-`Code.lean` then show whether the change still computes the specification. `extract.sh` translates only `decide`,
-`read`, `State::new` and what they call, so the derived traits stay out and the translation has no axioms.
+`Code.lean` and `CodeTx.lean` then show whether the change still computes the specifications. `extract.sh` translates
+only each machine's `decide`, `read` and constructor and what they call, so the derived traits stay out and the
+translation has no axioms.

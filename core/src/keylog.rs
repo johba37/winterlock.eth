@@ -3,7 +3,9 @@
 //!
 //! The rules: a one-time key signs one hash only (the same hash again is allowed: signatures are
 //! deterministic). The slot is picked here, never by the user: slot 0 first, slot 1 for a
-//! second, different SafeTx at the same nonce (D4), and nothing after that.
+//! second, different SafeTx at the same nonce (D4), and nothing after that. [`pick_slot`] asks the
+//! one-time machine (`winterlock_device::onetime::decide`, which formal/device proves things
+//! about) over the nonce's two records, the only ones its answer depends on.
 //!
 //! The contract between core and platform: [`KeyLogStore::append_use`] returns only once the use
 //! is durable (written and flushed: fsync, a committed IndexedDB transaction, a flash write read
@@ -13,6 +15,8 @@
 
 use alloc::vec::Vec;
 use core::fmt;
+
+use winterlock_device::onetime;
 
 use crate::wots::Value;
 use crate::{Error, U256, hex};
@@ -135,24 +139,29 @@ pub struct Pick {
 }
 
 /// Which slot signs `hash` at `nonce` (keylog.py's pick_slot): the slot that already signed this
-/// hash, else the first unused one; refused when both signed other hashes.
+/// hash, else the first unused one; refused when both signed other hashes. The one-time machine
+/// decides, over the nonce's two records as the store holds them.
 pub fn pick_slot<S: KeyLogStore>(store: &S, tree: &TreeRef, nonce: u64, hash: &[u8; 32]) -> Result<Pick, Refused<S::Error>> {
+    let first = key_index(nonce, tree.start, 0, tree.height).map_err(Refused::NotInTree)?;
+    let nonces = capacity(tree.height).map_err(Refused::NotInTree)?;
+    let mut t = onetime::Tree { start: tree.start, nonces, uses: Vec::new() };
     let mut used: [Option<[u8; 32]>; SLOTS] = [None; SLOTS];
     for slot in 0..SLOTS as u8 {
-        let k = key_index(nonce, tree.start, slot, tree.height).map_err(Refused::NotInTree)?;
+        let k = first + slot as u64;
         if let Some(h) = store.find_use(tree.chain, &tree.safe, &tree.root, k).map_err(Refused::Store)? {
-            if h == *hash {
-                return Ok(Pick { slot, already: true });
-            }
+            t.uses.push((k, h));
             used[slot as usize] = Some(h);
         }
     }
-    for slot in 0..SLOTS as u8 {
-        if used[slot as usize].is_none() {
-            return Ok(Pick { slot, already: false });
-        }
+    match onetime::decide(&t, nonce, hash) {
+        onetime::Decision::Sign(i) => Ok(Pick { slot: (i - first) as u8, already: true }),
+        onetime::Decision::Write(u) => Ok(Pick { slot: (u.index - first) as u8, already: false }),
+        onetime::Decision::Refuse(onetime::Refusal::ThirdVersion) => match used {
+            [Some(first), Some(second)] => Err(Refused::ThirdVersion { nonce, first, second }),
+            _ => unreachable!("the machine refuses a third version only when both keys signed"),
+        },
+        onetime::Decision::Refuse(onetime::Refusal::Outside) => unreachable!("key_index found the nonce in the tree"),
     }
-    Err(Refused::ThirdVersion { nonce, first: used[0].unwrap(), second: used[1].unwrap() })
 }
 
 /// Checks the key and records its use, durably, before anything signs with it (keylog.py's

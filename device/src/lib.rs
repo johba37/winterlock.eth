@@ -6,6 +6,10 @@
 //!
 //! - [`admin`]: AdminOwner's admin device: which admin operations it signs, for which owner, and
 //!   the move of its admin key to new words.
+//! - [`onetime`]: a device's tree of one-time keys: which key signs a Safe transaction, one digest
+//!   a key, two versions a nonce.
+//! - [`stateless`]: a device key's stateless signatures (enrolments, Safe messages) within its
+//!   budget.
 //!
 //! The code is kept to what Aeneas translates: loops are `while` loops over indices, no closures,
 //! no traits of its own, no `?`.
@@ -18,3 +22,5 @@ extern crate alloc;
 extern crate std;
 
 pub mod admin;
+pub mod onetime;
+pub mod stateless;
