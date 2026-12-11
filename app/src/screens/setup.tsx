@@ -291,6 +291,8 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
   async function enter(e: Event) {
     e.preventDefault()
     setWrong(null)
+    // the words belong in one place: not without the member saying they are nowhere else
+    if (!nowhereElse) return setWrong('Tick the box first: these words must be in no other browser, and on no phone or board.')
     await persist()
     try {
       await fresh().call('fromAdminPhrase', { text })
