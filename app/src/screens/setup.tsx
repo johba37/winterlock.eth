@@ -89,21 +89,24 @@ export function ChooseAdminDevice() {
     <Screen title="Your admin key" back="/" testid="setup-choose">
       <Panel>
         <p>
-          <strong>Your 12 words give one admin key.</strong> It only manages keys: it puts this browser’s key into your owner and can take it out again. It never signs for your Safe.
+          <strong>Your 12 words give one admin key.</strong> It only manages keys: it puts this browser’s key into your owner and can take it out again. It never signs for your wallet or your Safes.
         </p>
         <p class="muted small">Keep it on a device that stays offline: then it can take this browser’s key out again if this browser is lost or taken over. With a phone or the board, this browser makes its own key and never sees your words.</p>
       </Panel>
       <div class="actions">
-        <button type="button" data-testid="admin-phone" onClick={() => choose('phone')}>
+        <button type="button" data-testid="admin-browser" onClick={() => choose('browser')}>
+          In this browser, to try Winterlock
+        </button>
+        <button type="button" class="secondary" data-testid="admin-phone" onClick={() => choose('phone')}>
           An old phone with the Winterlock admin app
         </button>
         <button type="button" class="secondary" data-testid="admin-board" onClick={() => choose('board')}>
           The Winterlock board, over USB
         </button>
-        <button type="button" class="secondary" data-testid="admin-browser" onClick={() => choose('browser')}>
-          In this browser, to try Winterlock
-        </button>
       </div>
+      <p class="small" data-testid="admin-move-later">
+        You can start in this browser and move your admin key to a phone or the board later: the device makes new words for it.
+      </p>
       <p class="muted small">
         The phone and this browser talk through QR codes: one code to the phone, an animated code back. The board talks over its USB cable and needs firmware 0.2.0 or newer. It keeps nothing but your 12 words, and shows each operation before it signs.
       </p>
