@@ -103,8 +103,11 @@ The firmware reads the table it booted with and refuses to start if `signer` isn
 | an admin operation (number, digest) | 52 |
 | another owner adopted (owner, number; once) | 40 |
 | a PIN try, a right PIN | 12 each |
+| new words the board made (PENDING: seed, key, kept nodes) | 16,444 |
+| a move to them (MOVE: number, digest, key) | 84 |
+| its switch (SWITCH: the new key's own owner), or its abandonment (ABANDON) | 32, or 12 |
 
-So the partition holds about 58,000 admin operations. When it is full the board says so and signs nothing new. The last 8 KB are kept for PIN tries (341 unlocks) and the WIPE record, so a full board still unlocks and erases; erasing and recovering starts it afresh.
+So the partition holds about 58,000 admin operations, or about 180 moves to new words (each new words' record holds their key's 16 KB of nodes, as the setup does). When it is full the board says so and signs nothing new. The last 8 KB are kept for PIN tries (341 unlocks) and the WIPE record, so a full board still unlocks and erases; erasing and recovering starts it afresh.
 
 **An erase** writes a WIPE record, then erases the partition sector by sector, starting with the seed's. A start that finds a WIPE record finishes the erase. A start that finds the first header blank but anything else in the partition finishes it too: a power cut after the first sector leaves the WIPE record where the scan doesn't reach it, and formatting over the rest would have left the earlier log's owner, PIN check value and operations in the flash (#19).
 

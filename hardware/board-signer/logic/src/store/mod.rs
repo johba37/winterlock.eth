@@ -34,8 +34,8 @@
 //! [`Store::record_pending`] and [`Store::record_switch`] for the two that carry more). What the rules
 //! keep: one digest per number and key, and one owner per log, the owner of the ADOPT record if
 //! there is one, else READY's. The adoption leaves READY's owner as it is, which the unlock checks
-//! against the key. A move needs the new words' record before it, which this firmware doesn't
-//! write: it makes no new words.
+//! against the key. A move needs the new words' record before it (PENDING: their seed, key and kept
+//! nodes); the switch (SWITCH: the new key's own owner) makes them the board's seed and key.
 //!
 //! **A member's board** (firmware up to 0.2.0) has the same first records, with a 32-byte seed and
 //! the member key in KEY's place, then key trees (TREE 0x20), certificate records (CERT 0x21) and key
@@ -789,8 +789,8 @@ mod tests {
     }
 
     /// The admin records are read through the rules: a move with no new words before it isn't one
-    /// the board wrote, and damages it; the board reads no further admin records then. (New words
-    /// and the switch carry a seed and an owner, and this firmware writes neither.)
+    /// the board wrote, and damages it; the board reads no further admin records then. New words,
+    /// a move to them and the switch: the board's seed, key and owner are the new words' after it.
     #[test]
     fn new_words_a_move_and_the_switch() {
         let nodes = vec![[7u8; 16]; 1024];

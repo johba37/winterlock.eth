@@ -6,9 +6,15 @@ operation per number"). Its rules are a state machine with no I/O, in Rust (`dev
 `winterlock-device`): `decide` says what to do with a request (refuse, write a record first, sign, nothing to do), and
 `read` takes a record into the state, or refuses it as damage. The records are the board's one append-only log: the
 operations it signed, an adoption, new words, a move to them, its abandon, and the switch to the new key. The board's
-storage and signing code (`hardware/board-signer/logic`: `Store::open` reads every admin record through `read`,
-`Store::record_admin` writes the records `decide` names, `Board::admin_sign` signs when `decide` says sign) is the
-shell around it.
+storage and signing code in `hardware/board-signer/logic` is the shell around it:
+- `Store::open` reads every admin record through `read`;
+- `Store::record_admin`, `Store::record_pending` and `Store::record_switch` write the records `decide` names, each
+  read on a copy of the state first;
+- `Store::fresh_seed` gives the seed kept with the new words recorded last, only while the state's `fresh` is their
+  key;
+- `Board::fresh_from_store` rebuilds the new key from that seed and checks it is the key asked for;
+- `Board::admin_sign` signs when `decide` says sign, with the key the state names, and for a move, the new key's half
+  with that seed.
 
 This folder translates the crate to Lean with Aeneas, proves the translation computes a specification, and proves what
 the specification keeps over every run of a model of the shell's loop (`Step`). The crate also holds the rules of a
@@ -69,8 +75,8 @@ no proof links the two models.
   switch (SWITCH). Finish and Abandon take the extension's word: a lie costs the board the use of one key, never a
   second digest under a number. `tests/admin.rs` (`a_board_moves_to_new_words_it_makes`,
   `a_move_declined_or_abandoned`) and `power_cut.rs` (`a_move_survives_a_cut_anywhere`) cover it.
-  The board keeps every seed until it is erased: its current one and, once it makes new words itself, the seed of a
-  key it moved away from and of new words it abandoned. Reading the flash needs no PIN (docs/notes/signer-app.md, "No
+  The board keeps every seed until it is erased: its current one and, once it makes new words itself, the seed of
+  every key it moved away from and of every set of new words it made and didn't move to. Reading the flash needs no PIN (docs/notes/signer-app.md, "No
   secure element"), so whoever reads it gets them all. An earlier admin key is still the owner's admin key on every
   chain that has not applied the move away from it, and that includes a chain where the owner is made later: there its
   holder can sign another operation under a number the chain has not used. So erase a board before it leaves your

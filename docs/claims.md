@@ -344,7 +344,8 @@ that owner state as what it was planned on, only once the member confirms it.
   - a board whose flash is copied or rolled back;
   - the real chip's flash (the board's flash was tested in QEMU and as a simulated NOR flash);
   - the seeds a board keeps. The board keeps every seed until it is erased: its current one and, once it makes new
-    words itself, the seed of a key it moved away from and of new words it abandoned. Reading the flash needs no PIN
+    words itself, the seed of every key it moved away from and of every set of new words it made and didn't move to.
+    Reading the flash needs no PIN
     (docs/notes/signer-app.md, "No secure element"), so whoever reads it gets them all. An earlier admin key is still
     the owner's admin key on every chain that has not applied the move away from it, and that includes a chain where
     the owner is made later: there its holder can sign another operation under a number the chain has not used. So
