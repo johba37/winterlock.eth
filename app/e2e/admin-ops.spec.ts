@@ -361,9 +361,10 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     await expect(tid(p2, 'pair-clash')).toContainText('is never used', { timeout: 120_000 })
     await expect(tid(p2, 'admin-home')).toHaveCount(0)
     // the relayer's list not read: the chain has passed 2, and slot 2 holds another key under it
+    // (the chain alone can't tell another operation from one that changed nothing: it says neither)
     await p4.route('**/admin-operations/0x*', (r) => r.abort())
     await tid(p4, 'browser-sign').click()
-    await expect(tid(p4, 'pair-clash')).toContainText('is never used', { timeout: 120_000 })
+    await expect(tid(p4, 'pair-clash')).toContainText('Number 2 of your owner is used up on Sepolia, and operation 2 didn’t do this there.', { timeout: 120_000 })
     await expect(tid(p4, 'admin-home')).toHaveCount(0)
     expect(await listed(owner)).toEqual([1, 2])
   })
@@ -401,7 +402,7 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     // the relayer's list not read: the chain has passed 4, and slot 2 still holds its key
     await p1.route('**/admin-operations/0x*', (r) => r.abort())
     await tid(p1, 'browser-sign').click()
-    await expect(tid(p1, 'empty-clash')).toContainText('is never used', { timeout: 120_000 })
+    await expect(tid(p1, 'empty-clash')).toContainText('Number 4 of your owner is used up on Sepolia, and operation 4 didn’t do this there.', { timeout: 120_000 })
     await expect(tid(p1, 'empty-done')).toHaveCount(0)
     await p1.unroute('**/admin-operations/0x*')
     await p1.goto(`${baseURL}/#/owner`)

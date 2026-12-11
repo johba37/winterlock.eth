@@ -8,7 +8,7 @@ import { type Hex, getAddress } from 'viem'
 import { useApp } from '../app'
 import type { AnswerCall } from '../lib/admin'
 import { requestText } from '../lib/admin'
-import { type ApplyState, type Other, Stopped, applyOn, handInUnsent, keepEarlier, ownerNow } from '../lib/admin-apply'
+import { type ApplyState, type Other, Stopped, UsedUp, applyOn, handInUnsent, keepEarlier, ownerNow } from '../lib/admin-apply'
 import { type SlotView, outcomeOn, ownerSlots, planEmpty, sameKey, shortKey, unchangedText } from '../lib/admin-chain'
 import { type ChainConfig, enabledChains } from '../lib/chains'
 import { type AdminDeviceRecord, type KeyRef, type OpRecord, ops, putOp } from '../lib/db'
@@ -101,7 +101,7 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
       // the slot holds anything else when it applies. The key the walk gives there, which must be the
       // one the member chose and the one the screen names
       if (!pl.was || !sameKey(pl.was, t.key) || (chosen && chosen.toLowerCase() !== pl.was.key.toLowerCase()))
-        throw new Error(`Slot ${props.slot} holds another key now than the one you chose. Look at your slots again: nothing was signed.`)
+        throw new Error(`Slot ${props.slot} now holds another key than the one you chose. Look at your slots again: nothing was signed.`)
       setHeld({ key: pl.was, setting: t.setting })
       const o: OpRecord['op'] = { kind: 'empty', slot: props.slot, was: pl.was }
       // an earlier try at this same operation keeps its record (its request may be on a phone), with
@@ -155,6 +155,10 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
           setClash(e.carried ? e.message : `${e.message} Sign it again: it is planned on your owner as it is now.`)
           return
         }
+        if (e instanceof UsedUp) {
+          setClash(`${e.message} Slot ${props.slot} keeps its key there. Sign it again, and it gets the next number.`)
+          return
+        }
         if (e instanceof RelayerError && e.status === 409) {
           setClash(`Another browser of yours handed in operation ${rec.number} just before this one: this one is never used. Sign it again, and it gets the next number.`)
           return
@@ -171,7 +175,12 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
       const got = await Promise.all(enabledChains().map((c) => applyOn(env, c, owner, dev.firstAdmin, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })), undefined, rec)))
       // done only for this operation: another one under its number, and this one is never used
       const other = got.find((s) => s.kind === 'other')
-      if (other) setClash(`${other.reason} This one is never used, and slot ${props.slot} keeps its key there. Sign it again, and it gets the next number.`)
+      if (other?.kind === 'other')
+        setClash(
+          other.unsure
+            ? `${other.reason} Slot ${props.slot} keeps its key there. Sign it again, and it gets the next number.`
+            : `${other.reason} This one is never used, and slot ${props.slot} keeps its key there. Sign it again, and it gets the next number.`,
+        )
       const unchanged = got.find((s) => s.kind === 'unchanged')
       if (unchanged && !other) setClash(`${unchanged.reason} ${keeps}`)
       const stopped = got.find((s) => s.kind === 'stopped')
@@ -273,7 +282,7 @@ export function ApplyRow(props: { chain: ChainConfig; state?: ApplyState }) {
       {s?.kind === 'sending' && (s.setup.status === 'sent' ? 'the relayer sent it: waiting for a block.' : 'the relayer sends it shortly.')}
       {s?.kind === 'busy' && `the relayer is asked again shortly (${s.reason.replace(/^The relayer: /, '')}).`}
       {s?.kind === 'refused' && `the relayer didn’t send it: ${s.reason} It goes there with your next setup of a Safe there.`}
-      {s?.kind === 'other' && `${s.reason} This browser’s operation is never used.`}
+      {s?.kind === 'other' && (s.unsure ? s.reason : `${s.reason} This browser’s operation is never used.`)}
       {s?.kind === 'stopped' && s.reason}
       {s?.kind === 'error' && s.reason}
     </p>

@@ -432,24 +432,29 @@ export function shows(st: OwnerState, rec: OpRecord): boolean {
  * - 'open': not decided yet.
  * The relayer's list says whose the number is when it holds one there: it keeps one per number, also
  * after a chain has applied it. Without a record there, a chain that has passed the number says by
- * the operation's effect (`shows`): it can't tell 'unchanged' from 'other' then, and says 'other'.
+ * the operation's effect (`shows`): for a slot's operation it can't tell 'unchanged' from 'other' then,
+ * and says 'other', `unsure`: the number is used up, and this operation didn't do this there.
  * What the slot holds when it applies: once the chain has passed the number, its slot if an operation
  * below the number set it last; else the walk below the number over the relayer's list
  * (`relayerBelow`). Where neither shows it, 'mine'. */
-export type Outcome = { kind: 'mine' } | { kind: 'unchanged'; held: SlotState | null } | { kind: 'other' } | { kind: 'open' }
+export type Outcome = { kind: 'mine' } | { kind: 'unchanged'; held: SlotState | null } | { kind: 'other'; unsure?: true } | { kind: 'open' }
 
 export function outcome(remote: { number: number; call: Hex }[] | null, st: OwnerState, mine: OpRecord, firstAdmin: KeyRef): Outcome {
   const n = mine.number
   const r = remote?.find((x) => x.number === n)
-  if (!r) return st.counter < n ? { kind: 'open' } : { kind: shows(st, mine) ? 'mine' : 'other' }
+  if (!r) {
+    if (st.counter < n) return { kind: 'open' }
+    if (shows(st, mine)) return { kind: 'mine' }
+    return mine.op.kind === 'set' || mine.op.kind === 'empty' ? { kind: 'other', unsure: true } : { kind: 'other' }
+  }
   const op = opOfCall(r.call)
   if (!op || !sameOp(op, mine.op)) return { kind: 'other' }
   const o = mine.op
   if (o.kind !== 'set' && o.kind !== 'empty') return { kind: 'mine' }
   if (st.exists && st.counter >= n) {
     const s = st.slots[o.slot]
-    // put there under its number: it took effect
-    if (s && s.setting === n) return { kind: 'mine' }
+    // filled under its number: this operation's key took effect (`shows`), else another's
+    if (s && s.setting === n) return { kind: shows(st, mine) ? 'mine' : 'other' }
     // nothing at or past the number changed the slot: it held this when the operation applied
     if (s && s.setting < n && !holdsExpected(s, o.was)) return { kind: 'unchanged', held: s }
   }

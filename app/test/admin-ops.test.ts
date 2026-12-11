@@ -762,8 +762,9 @@ describe('what became of a slot’s operation: it changes nothing where its slot
   it('a chain past the number, the relayer’s list cut: the chain’s slot shows it if an operation below the number set it last, else nothing is said', () => {
     const cut = all.slice(1)
     expect(outcome(cut, chain(2, [0xa, 1]), two, first)).toEqual({ kind: 'unchanged', held: held0xa })
-    // put there under its number: it took effect
+    // put there under its number: it took effect; another key under its number: another operation's
     expect(outcome(cut, chain(2, [0xb, 2]), two, first)).toEqual({ kind: 'mine' })
+    expect(outcome(cut, chain(2, [0xc, 2]), two, first)).toEqual({ kind: 'other' })
     // emptied since, and the list has a gap below 2: nothing shows that it changed nothing
     expect(outcome(cut, chain(3, null), two, first)).toEqual({ kind: 'mine' })
   })
@@ -782,7 +783,8 @@ describe('what became of a slot’s operation: it changes nothing where its slot
     expect(outcomeOn(all, [none, chain(3, null)], two, first)).toEqual({ kind: 'unchanged', held: held0xa })
     expect(outcomeOn(null, [chain(1, [0xa, 1])], two, first)).toEqual({ kind: 'open' })
     // without the relayer's list a chain past the number can't tell it from another operation's
-    expect(outcomeOn(null, [chain(2, [0xa, 1])], two, first)).toEqual({ kind: 'other' })
+    expect(outcomeOn(null, [chain(2, [0xa, 1])], two, first)).toEqual({ kind: 'other', unsure: true })
+    expect(outcomeOn(null, [chain(2, [0xb, 2])], two, first)).toEqual({ kind: 'mine' })
   })
 })
 

@@ -23,7 +23,7 @@ import { choosePort, serialSupported } from '../board/serial'
 import { link, useLink } from '../board/link'
 import { type AnswerCall, addressParts, readAdminKey, requestText } from '../lib/admin'
 import { type Outcome, type PairingPlan, type SlotView, SlotsFull, outcomeOn, ownerSlots, planPairing, readOwner, unchangedText, walkTo, withRelayerOps } from '../lib/admin-chain'
-import { Stopped, applyEverywhere, firstAdminOf, handInUnsent, keepEarlier, ownerNow, whoseNumber } from '../lib/admin-apply'
+import { Stopped, UsedUp, applyEverywhere, firstAdminOf, handInUnsent, keepEarlier, ownerNow, whoseNumber } from '../lib/admin-apply'
 import { ctxFor, short } from '../lib/chain'
 import { persist } from '../lib/platform'
 import { enabledChains } from '../lib/chains'
@@ -658,7 +658,7 @@ export function PairDevice() {
     if (rec?.call) {
       const owner = getAddress(p.owner!)
       const chain = enabledChains()[0]
-      let whose: Outcome['kind']
+      let whose: Outcome
       try {
         step('Handing the operation to the relayer')
         // with what the relayer lacks below it, which it needs first
@@ -670,6 +670,10 @@ export function PairDevice() {
           setClash(e.carried ? e.message : `${e.message} Pair again: it is planned on your owner as it is now.`)
           return
         }
+        if (e instanceof UsedUp) {
+          setClash(`${e.message} This browser is not paired. Pair it again: it gets the next number.`)
+          return
+        }
         if (e instanceof RelayerError && e.status === 409) {
           setClash(`${short(e)} This browser’s operation ${number} is never used. Pair it again: it gets the next number.`)
           return
@@ -677,11 +681,15 @@ export function PairDevice() {
         setWaiting({ number, rec, why: short(e) })
         return
       }
-      if (whose === 'other') {
-        setClash(`Operation ${number} of your owner is another operation. This browser’s operation ${number} is never used. Pair it again: it gets the next number.`)
+      if (whose.kind === 'other') {
+        setClash(
+          whose.unsure
+            ? `Number ${number} of your owner is used up, and operation ${number} didn’t do this. This browser is not paired. Pair it again: it gets the next number.`
+            : `Operation ${number} of your owner is another operation. This browser’s operation ${number} is never used. Pair it again: it gets the next number.`,
+        )
         return
       }
-      if (whose === 'open') {
+      if (whose.kind === 'open') {
         setWaiting({ number, rec, why: 'The relayer doesn’t list it yet.' })
         return
       }
