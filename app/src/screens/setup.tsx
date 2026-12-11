@@ -23,7 +23,7 @@ import { choosePort, serialSupported } from '../board/serial'
 import { link, useLink } from '../board/link'
 import { type AnswerCall, addressParts, readAdminKey, requestText } from '../lib/admin'
 import { type PairingPlan, type SlotView, SlotsFull, ownerSlots, planPairing, readOwner, withRelayerOps } from '../lib/admin-chain'
-import { applyEverywhere, firstAdminOf, handInUnsent, keepEarlier } from '../lib/admin-apply'
+import { applyEverywhere, firstAdminOf, handInUnsent, keepEarlier, whoseNumber } from '../lib/admin-apply'
 import { ctxFor, short } from '../lib/chain'
 import { persist } from '../lib/platform'
 import { enabledChains } from '../lib/chains'
@@ -543,6 +543,8 @@ export function PairDevice() {
   /** the relayer's list wasn't read (why), or another browser's operation holds this number there */
   const [unread, setUnread] = useState<string | null>(null)
   const [clash, setClash] = useState<string | null>(null)
+  /** the pairing is answered, and neither the relayer nor a chain shows it under its number yet */
+  const [waiting, setWaiting] = useState<{ number: number; rec: OpRecord; why: string } | null>(null)
   /** every slot holds a key: the member picks one to replace */
   const [full, setFull] = useState<SlotView[] | null>(null)
 
@@ -553,6 +555,7 @@ export function PairDevice() {
   /** Plans the pairing and shows its request; `replace`: the slot the member picked to replace. */
   function start(replace?: SlotView) {
     setClash(null)
+    setWaiting(null)
     setOp(null)
     setP(null)
     setCode(null)
@@ -624,28 +627,43 @@ export function PairDevice() {
    * relayer, then this browser's device record. */
   async function handInThenRecord(p: PendingSetup, number: number, rec: OpRecord | null, step: (what: string) => void) {
     // to the relayer at once, where this owner's other browsers read it before they pick a number
-    // (#28). Another operation under this number, at the relayer or applied on the chain: this one
-    // is never used, and no device record is written. Any other refusal, or no answer: the record is
-    // written, and "Send them now" or the first join hands it to the relayer.
-    let handedIn = false
+    // (#28). The device record says where this browser's key is, so it is written only once the
+    // pairing is the operation under its number (`whoseNumber`: the relayer's list holds it, or a
+    // chain past the number shows its key there), as the move drops its words. Another operation
+    // there: this one is never used. Neither yet (the relayer away, its list unread, any error
+    // before an answer): no record; the screen waits here to ask the relayer again, and a reload
+    // comes back here (the answer is in the list: `done`).
+    setWaiting(null)
     if (rec?.call) {
-      step('Handing the operation to the relayer')
+      const owner = getAddress(p.owner!)
+      const chain = enabledChains()[0]
+      let whose: 'mine' | 'other' | 'open'
       try {
+        step('Handing the operation to the relayer')
         // with what the relayer lacks below it, which it needs first
-        await handInUnsent(env, getAddress(p.owner!), p.firstAdmin!, enabledChains()[0], { mine: rec })
-        handedIn = true
+        await handInUnsent(env, owner, p.firstAdmin!, chain, { mine: rec })
+        step('Reading the relayer’s list')
+        whose = await whoseNumber(env, chain, owner, rec)
       } catch (e) {
         if (e instanceof RelayerError && e.status === 409) {
-          setClash(
-            `${short(e)} This browser’s operation ${number} is never used. Pair it again: it gets the next number.`,
-          )
+          setClash(`${short(e)} This browser’s operation ${number} is never used. Pair it again: it gets the next number.`)
           return
         }
+        setWaiting({ number, rec, why: short(e) })
+        return
+      }
+      if (whose === 'other') {
+        setClash(`Operation ${number} of your owner is another operation. This browser’s operation ${number} is never used. Pair it again: it gets the next number.`)
+        return
+      }
+      if (whose === 'open') {
+        setWaiting({ number, rec, why: 'The relayer doesn’t list it yet.' })
+        return
       }
     }
     // a key replaced (#39): it stops signing only once each chain has applied this operation, so
     // the relayer sends it now on every chain where the owner is; the home screen shows how far
-    if (p.replaces && handedIn) {
+    if (p.replaces && rec?.call) {
       step('The relayer sends it on each chain where your owner is')
       await applyEverywhere(env, getAddress(p.owner!), number).catch(() => {})
     }
@@ -691,7 +709,20 @@ export function PairDevice() {
           </div>
         </Panel>
       )}
-      {p && op && !clash && (
+      {waiting && p && !clash && (
+        <Panel title={`Operation ${waiting.number}: signed, and waiting for the relayer`} tone="warn" testid="pair-waiting">
+          <p>
+            Your admin key signed operation {waiting.number}: it puts this browser’s key into slot {p.slot}. This browser is paired once the relayer holds the operation, where your owner’s other browsers read it before they pick a number.
+          </p>
+          <p class="muted small" data-testid="pair-waiting-why">
+            {waiting.why}
+          </p>
+          <button type="button" data-testid="pair-ask-again" onClick={() => act.run((step) => handInThenRecord(p, waiting.number, waiting.rec, step))}>
+            Ask the relayer again
+          </button>
+        </Panel>
+      )}
+      {p && op && !clash && !waiting && (
         <SignOperation
           key={op.number}
           owner={p.owner!}
@@ -718,7 +749,7 @@ export function PairDevice() {
           }}
         />
       )}
-      {p && op && !clash && p.replaces && (
+      {p && op && !clash && !waiting && p.replaces && (
         <Panel tone="warn" testid="pair-replaces">
           <p>This browser’s key takes the place of the key in slot {p.slot}.</p>
           <StopsSigning />
@@ -732,7 +763,7 @@ export function PairDevice() {
           </button>
         </Panel>
       )}
-      {p && op && !clash && (
+      {p && op && !clash && !waiting && (
         <>
           {unread && (
             <p class="muted small" data-testid="relayer-unread">

@@ -8,8 +8,10 @@
 //   told so, pairs again as operation 2, and both join one Safe.
 // - One browser takes the other's key out of its slot (#39): the relayer sends the operation at
 //   once, the emptied browser shows it is removed, and its Safe screen signs nothing.
-// - A pairing whose hand-in failed: "Send them now" hands it in, then the relayer sends it; a later
-//   operation's hand-in carries an earlier one the relayer lacks.
+// - An emptying whose hand-in failed: "Send them now" hands it in, then the relayer sends it; a
+//   later operation's hand-in carries an earlier one the relayer lacks.
+// - A pairing the relayer hasn't taken writes no device record and waits; another browser's
+//   operation under its number, and it pairs under the next.
 // - All three slots full: a fourth browser replaces the key in slot 2, sent at once the same way.
 // Spends nothing: nothing is sent to Sepolia itself.
 //
@@ -175,49 +177,106 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
 
   test('a hand-in that failed: “Send them now” hands it in and sends it; a later operation carries what lies below it', async ({ browser, baseURL }) => {
     test.setTimeout(600_000)
+    const handIn = `${relayer.url}/admin-operations`
     const p1 = await fresh(browser, baseURL!)
     const { words, owner } = await newWords(p1, baseURL!)
     await toPairing(p1, 1, 1)
     await signHere(p1)
+    const others = []
+    for (const n of [2, 3]) {
+      const p = await fresh(browser, baseURL!)
+      expect(await haveWords(p, baseURL!, words)).toBe(owner)
+      await toPairing(p, n, n)
+      await signHere(p)
+      others.push(p)
+    }
     const safe = await chain.createSafe([owner], 31n)
     await join(p1, baseURL!, safe)
-    expect(await listed(owner)).toEqual([1])
-    const handIn = `${relayer.url}/admin-operations`
+    expect(await listed(owner)).toEqual([1, 2, 3])
 
-    // a second browser pairs while its hand-in doesn't reach the relayer: its device record is
-    // kept, and only its own list holds operation 2
-    const p2 = await fresh(browser, baseURL!)
-    expect(await haveWords(p2, baseURL!, words)).toBe(owner)
-    await p2.route(handIn, (r) => r.abort())
-    await toPairing(p2, 2, 2)
-    await signHere(p2)
-    await p2.unroute(handIn)
-    expect(await listed(owner)).toEqual([1])
-    await p2.goto(`${baseURL}/#/owner`)
-    await expect(tid(p2, `chain-${SEPOLIA}-status`)).toHaveAttribute('data-status', 'waiting', { timeout: 60_000 })
-    await expect(tid(p2, `chain-${SEPOLIA}-counter`)).toContainText('1 more signed, not sent here yet')
+    // the first browser takes slot 3's key out while its hand-in doesn't reach the relayer: the
+    // answer is kept in its list only, and its home shows it signed, not sent
+    await p1.route(handIn, (r) => r.abort())
+    await p1.goto(`${baseURL}/#/slot/3`)
+    await expect(tid(p1, 'browser-sign-panel')).toContainText('Operation 4: slot 3 is emptied', { timeout: 60_000 })
+    await tid(p1, 'browser-sign').click()
+    await expect(tid(p1, 'empty-retry')).toBeVisible({ timeout: 120_000 })
+    await p1.unroute(handIn)
+    expect(await listed(owner)).toEqual([1, 2, 3])
+    await p1.goto(`${baseURL}/#/owner`)
+    await expect(tid(p1, `chain-${SEPOLIA}-counter`)).toContainText('1 more signed, not sent here yet', { timeout: 60_000 })
     // “Send them now”: what the relayer lacks is handed in first, then sent
-    await tid(p2, `apply-now-${SEPOLIA}`).click()
-    await expect(tid(p2, `chain-${SEPOLIA}-status`)).toHaveAttribute('data-status', 'active', { timeout: 300_000 })
-    expect(await listed(owner)).toEqual([1, 2])
-
-    // a third browser pairs the same way (operation 3, not handed in), then takes the second's key
-    // out (operation 4): its hand-in carries operation 3, and the relayer sends both
-    const p3 = await fresh(browser, baseURL!)
-    expect(await haveWords(p3, baseURL!, words)).toBe(owner)
-    await p3.route(handIn, (r) => r.abort())
-    await toPairing(p3, 3, 3)
-    await signHere(p3)
-    await p3.unroute(handIn)
-    expect(await listed(owner)).toEqual([1, 2])
-    await p3.goto(`${baseURL}/#/slot/2`)
-    await expect(tid(p3, 'browser-sign-panel')).toContainText('Operation 4: slot 2 is emptied', { timeout: 60_000 })
-    await tid(p3, 'browser-sign').click()
-    await expect(tid(p3, `apply-${SEPOLIA}`)).toHaveAttribute('data-status', 'applied', { timeout: 300_000 })
+    await tid(p1, `apply-now-${SEPOLIA}`).click()
+    await expect(tid(p1, `chain-${SEPOLIA}-counter`)).toContainText('4 admin operations applied', { timeout: 300_000 })
+    await expect(tid(p1, `apply-now-${SEPOLIA}`)).toHaveCount(0)
     expect(await listed(owner)).toEqual([1, 2, 3, 4])
-    await p3.goto(`${baseURL}/#/owner`)
-    await expect(tid(p3, `chain-${SEPOLIA}-status`)).toHaveAttribute('data-status', 'active', { timeout: 60_000 })
-    await expect(tid(p3, 'slot-2')).toHaveAttribute('data-holds', 'empty')
+    await expect(tid(p1, 'slot-3')).toHaveAttribute('data-holds', 'empty', { timeout: 60_000 })
+
+    // a fourth browser pairs into slot 3 (5); the first takes slot 2's key out unsent (6), then
+    // slot 3's (7): that hand-in carries 6, and the relayer sends both
+    const p4 = await fresh(browser, baseURL!)
+    expect(await haveWords(p4, baseURL!, words)).toBe(owner)
+    await toPairing(p4, 5, 3)
+    await signHere(p4)
+    await p1.route(handIn, (r) => r.abort())
+    await p1.goto(`${baseURL}/#/slot/2`)
+    await expect(tid(p1, 'browser-sign-panel')).toContainText('Operation 6: slot 2 is emptied', { timeout: 60_000 })
+    await tid(p1, 'browser-sign').click()
+    await expect(tid(p1, 'empty-retry')).toBeVisible({ timeout: 120_000 })
+    await p1.unroute(handIn)
+    expect(await listed(owner)).toEqual([1, 2, 3, 4, 5])
+    await p1.goto(`${baseURL}/#/slot/3`)
+    await expect(tid(p1, 'browser-sign-panel')).toContainText('Operation 7: slot 3 is emptied', { timeout: 60_000 })
+    await tid(p1, 'browser-sign').click()
+    await expect(tid(p1, 'empty-done')).toBeVisible({ timeout: 300_000 })
+    expect(await listed(owner)).toEqual([1, 2, 3, 4, 5, 6, 7])
+    await p1.goto(`${baseURL}/#/owner`)
+    await expect(tid(p1, 'slot-2')).toHaveAttribute('data-holds', 'empty', { timeout: 60_000 })
+    await expect(tid(p1, 'slot-3')).toHaveAttribute('data-holds', 'empty')
+    await expect(tid(p1, `chain-${SEPOLIA}-counter`)).toContainText('7 admin operations applied')
+  })
+
+  test('a pairing the relayer hasn’t taken: no device record until it holds it; another browser’s operation under the number, and it pairs under the next', async ({ browser, baseURL }) => {
+    test.setTimeout(600_000)
+    const handIn = `${relayer.url}/admin-operations`
+    const p1 = await fresh(browser, baseURL!)
+    const { words, owner } = await newWords(p1, baseURL!)
+    await toPairing(p1, 1, 1)
+    await signHere(p1)
+    // two browsers plan operation 2
+    const [a, b] = [await fresh(browser, baseURL!), await fresh(browser, baseURL!)]
+    for (const p of [a, b]) {
+      expect(await haveWords(p, baseURL!, words)).toBe(owner)
+      await toPairing(p, 2, 2)
+    }
+    // the first's answer doesn't reach the relayer: it waits, with no device record
+    await a.route(handIn, (r) => r.abort())
+    await tid(a, 'browser-sign').click()
+    await expect(tid(a, 'pair-waiting')).toContainText('Operation 2: signed, and waiting for the relayer', { timeout: 120_000 })
+    expect(await deviceRecord(a)).toBeUndefined()
+    // a reload comes back to the hand-in, and still no record
+    await a.reload()
+    await expect(tid(a, 'pair-waiting')).toBeVisible({ timeout: 120_000 })
+    expect(await deviceRecord(a)).toBeUndefined()
+    expect(await listed(owner)).toEqual([1])
+    // the second's reaches it, and its pairing applies with a join
+    await signHere(b)
+    expect(await listed(owner)).toEqual([1, 2])
+    const safe = await chain.createSafe([owner], 34n)
+    await join(b, baseURL!, safe)
+    await b.goto(`${baseURL}/#/owner`)
+    await expect(tid(b, `chain-${SEPOLIA}-status`)).toHaveAttribute('data-status', 'active', { timeout: 60_000 })
+    // the first asks again: operation 2 is the other browser's, so it pairs under 3
+    await a.unroute(handIn)
+    await tid(a, 'pair-ask-again').click()
+    await expect(tid(a, 'pair-clash')).toContainText('is never used', { timeout: 120_000 })
+    expect(await deviceRecord(a)).toBeUndefined()
+    await tid(a, 'pair-again').click()
+    await expect(tid(a, 'browser-sign-panel')).toContainText('Operation 3: slot 3 holds this browser’s key', { timeout: 120_000 })
+    await signHere(a)
+    const d = await deviceRecord(a)
+    expect([d.slot, d.setting]).toEqual([3, 3])
+    expect(await listed(owner)).toEqual([1, 2, 3])
   })
 
   test('another operation applied under the number between a pairing’s plan and its hand-in: never used, with the relayer’s list or without', async ({ browser, baseURL }) => {

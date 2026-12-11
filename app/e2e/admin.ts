@@ -131,6 +131,29 @@ export async function pairHere(p: Page, slot: number, snap: Snap = noSnap) {
   await snap(p, `7-home-slot-${slot}`)
 }
 
+/** A stand-in for the relayer's list of admin operations, for a run without a relayer: a browser is
+ * paired once the relayer holds its operation. A hand-in keeps the operations it doesn't hold yet
+ * (another one under a number it holds: 409, as the relayer answers), and the list gives them. It
+ * answers at the run's relayer address only (playwright.config.ts), so a relayer set in the settings
+ * is the one asked. Returns the hand-ins, in order. */
+export async function relayerList(p: Page, url = 'http://127.0.0.1:9') {
+  const kept = new Map<number, string>()
+  const handedIn: { number: number; call: string }[][] = []
+  const list = () => [...kept].sort(([a], [b]) => a - b).map(([number, call]) => ({ number, call, chainId: 11155111, createdAt: new Date(0).toISOString() }))
+  const json = (body: unknown, status = 200) => ({ status, contentType: 'application/json', body: JSON.stringify(body) })
+  await p.route(`${url}/admin-operations`, async (r) => {
+    if (r.request().method() !== 'POST') return r.fallback()
+    const ops = JSON.parse(r.request().postData()!).operations as { number: number; call: string }[]
+    handedIn.push(ops)
+    const clash = ops.find((o) => kept.has(o.number) && kept.get(o.number) !== o.call)
+    if (clash) return r.fulfill(json({ error: `operation ${clash.number} is already another operation` }, 409))
+    for (const o of ops) kept.set(o.number, o.call)
+    await r.fulfill(json({ owner: '0x', operations: list() }))
+  })
+  await p.route(`${url}/admin-operations/0x*`, (r) => r.fulfill(json({ owner: r.request().url().split('/').pop(), operations: list() })))
+  return handedIn
+}
+
 /** The relayer this browser uses. */
 export async function useRelayer(p: Page, baseURL: string, url: string) {
   await p.goto(`${baseURL}/#/settings`)

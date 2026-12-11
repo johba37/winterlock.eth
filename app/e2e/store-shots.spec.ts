@@ -58,9 +58,9 @@ test.describe('pictures for the store', () => {
     await expect(tid(p, 'welcome')).toBeVisible()
     await shot(p, 'welcome')
 
+    await useRelayer(p, baseURL!, relayer.url)
     const { owner } = await newWords(p, baseURL!)
     await pairHere(p, 1)
-    await useRelayer(p, baseURL!, relayer.url)
 
     // the member's own Safe, funded at its address before it exists
     await p.goto(`${baseURL}/#/`)

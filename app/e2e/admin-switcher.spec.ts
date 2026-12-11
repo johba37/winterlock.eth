@@ -49,9 +49,9 @@ test.describe('the Safe switcher', () => {
     const p = await ctx.newPage()
     await svc.install(p)
     await useLocalRpc(p, baseURL!, chain.url)
+    await useRelayer(p, baseURL!, relayer.url)
     const { owner } = await newWords(p, baseURL!)
     await pairHere(p, 1)
-    await useRelayer(p, baseURL!, relayer.url)
 
     // no Safe yet: the home is the owner's screen, and the switcher says so
     await p.goto(`${baseURL}/#/`)

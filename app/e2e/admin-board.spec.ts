@@ -8,7 +8,7 @@ import { expect, test } from '@playwright/test'
 import { type ChildProcess, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { getAddress } from 'viem'
-import { tid } from './admin'
+import { relayerList, tid } from './admin'
 import { ANVIL, freePort, useLocalRpc } from './local'
 import { VBoard } from './vboard'
 
@@ -37,6 +37,8 @@ test.describe('AdminOwner setup with the board', () => {
   test('set up with 12 words, the key read, the pairing signed on the board', async ({ page, baseURL }) => {
     const vb = new VBoard(page)
     await useLocalRpc(page, baseURL!, rpc)
+    // no relayer runs here: a stand-in for its list, which takes the pairing
+    await relayerList(page)
     await page.goto(`${baseURL}/#/`)
     await tid(page, 'go-setup').click()
     await tid(page, 'admin-board').click()
@@ -88,13 +90,8 @@ test.describe('AdminOwner setup with the board', () => {
   test('the board signed an earlier request under the number: it refuses the pairing, signs that one again, then the pairing', async ({ page, baseURL }) => {
     const vb = new VBoard(page)
     await useLocalRpc(page, baseURL!, rpc)
-    // the relayer takes what is handed in (nothing listens otherwise): a stand-in for its POST
-    const handedIn: { number: number }[][] = []
-    await page.route('**/admin-operations', async (r) => {
-      if (r.request().method() !== 'POST') return r.fallback()
-      handedIn.push(JSON.parse(r.request().postData()!).operations)
-      await r.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ owner: '0x', operations: [] }) })
-    })
+    // no relayer runs here: a stand-in for its list, which takes what is handed in
+    const handedIn = await relayerList(page)
     await page.goto(`${baseURL}/#/`)
     await tid(page, 'go-setup').click()
     await tid(page, 'admin-board').click()
@@ -157,8 +154,8 @@ test.describe('AdminOwner setup with the board', () => {
     await expect(tid(page, 'admin-home')).toBeVisible({ timeout: 60_000 })
     await vb.dismiss('Signed')
     await expect(page.getByText('This browser’s key is in slot 1, put there by operation 2')).toBeVisible()
-    // the relayer's list can't be read here, so the pairing's hand-in carries 1 again, below it
-    expect(handedIn.map((h) => h.map((o) => o.number))).toEqual([[1], [1, 2]])
+    // the relayer's list holds 1, so the pairing's hand-in carries 2 alone
+    expect(handedIn.map((h) => h.map((o) => o.number))).toEqual([[1], [2]])
     const list = await page.evaluate(
       () =>
         new Promise<any[]>((res) => {
