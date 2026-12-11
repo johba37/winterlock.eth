@@ -1,6 +1,7 @@
 package eth.winterlock.admin
 
 import eth.winterlock.admin.core.AdminException
+import eth.winterlock.admin.core.LogKind
 import eth.winterlock.admin.core.Logged
 import eth.winterlock.admin.core.RequestKind
 import eth.winterlock.admin.core.logNew
@@ -12,10 +13,15 @@ import java.io.FileOutputStream
 import java.io.IOException
 
 /**
- * What this phone signed, as the board keeps it: under each signing key, owner and number, one
- * operation (android/rust, `Logged`). One record a line, in a file of the app's own storage: the
- * request and the answer shown, public keys, owners, operations and signatures, nothing secret.
- * An answer is shown only once its record is in the file and the storage has it ([write]).
+ * What this phone signed, as the board keeps it: one run of the admin device's rules for one admin
+ * key and the new words it moves to (android/rust, `Logged`; the rules are formal/device's). One
+ * line a record, in a file of the app's own storage: the request and the answer shown, a move's
+ * end, public keys, owners, operations and signatures, nothing secret. An answer is shown only once
+ * its line is in the file, the storage has it ([write]), and the file read back holds it.
+ *
+ * A signature exists outside the app's memory only in the log: the new log's own file, which holds
+ * it before it takes the log's place, is deleted when that fails, and a leftover one from a cut is
+ * deleted at the start, never read.
  *
  * The file is never appended to: a write makes the whole new log in a file of its own, and puts it
  * in the log's place at once. A cut leaves only that other file, which is never read as the log.
@@ -34,6 +40,11 @@ import java.io.IOException
 internal class SignedLog(private val file: File, private val syncDir: (File) -> Unit = {}) {
     private val next = File(file.path + ".new")
     private val started = File(file.path + ".started")
+
+    init {
+        // a write that didn't finish: its file goes, unread, before the log is first read
+        next.delete()
+    }
 
     /** The log. Throws [AdminException.Log] when it doesn't read as it was written, or its file
      * is missing once the marker is there. */
@@ -58,20 +69,30 @@ internal class SignedLog(private val file: File, private val syncDir: (File) -> 
     }
 
     /** The whole `text` in the log's place: the new file synced, renamed over the log, the folder
-     * synced. A cut one from before is written over. */
+     * synced. A cut one from before is written over; one that doesn't take the log's place is
+     * deleted. */
     private fun replace(text: String) {
-        FileOutputStream(next).use { out ->
-            out.write(text.toByteArray())
-            out.flush()
-            out.fd.sync()
+        try {
+            FileOutputStream(next).use { out ->
+                out.write(text.toByteArray())
+                out.flush()
+                out.fd.sync()
+            }
+            if (!next.renameTo(file)) throw IOException("the new list didn't take the old one's place")
+        } finally {
+            next.delete()
         }
-        if (!next.renameTo(file)) throw IOException("the new list didn't take the old one's place")
         syncDir(file.absoluteFile.parentFile!!)
     }
 }
 
 /** What a logged request asked, in a few words. */
 internal fun loggedWhat(rec: Logged): String {
+    when (rec.kind) {
+        LogKind.SWITCH -> return "the new words of the move typed: the admin key here from then on"
+        LogKind.ABANDON -> return "the move to new words abandoned"
+        LogKind.SIGNED -> {}
+    }
     val v = loggedRequest(rec).use { it.view() }
     val reset = if (v.reset) ", and every slot emptied" else ""
     return when (v.kind) {

@@ -1,52 +1,43 @@
 import Keylog.Run
 
 /-!
-# The phone's admin log
+# The phone's admin log file
 
-The phone, as an admin device, keeps a file of records (signer key, owner, number, digest, request, answer, check),
-one per line. A place is (signer, owner, number). On its one worker thread, for each request:
-1. It reads the log. If it is damaged, the phone signs nothing.
-2. It refuses when a record at the place has another digest.
-3. It signs.
-4. It writes the whole new log: every record it read, then the answer's records, to a temporary file, which it
-   syncs, renames over the log, and then syncs the folder.
-5. It shows the answer only after all of that returned.
-A stored answer can be shown again, and the same request again signs the same bytes and writes nothing.
+The phone is an admin device. It runs the admin device's rules, the state machine of `device/src/admin.rs`
+(`formal/device`, whose `safe` is about them): it replays its log through the rules' `read`, asks their `decide`, and
+writes what they name before it shows an answer (`android/rust/src/lib.rs`: `replay`, `verdict`, `log_records`,
+`recorded`). That it does so is read and tested, not proved. This file is about the log's storage: a file of lines, one
+per line kind, then an end line with the count and a hash of the lines. The line kinds: an answer the phone signed
+(signer key, owner, number, digest, request, answer), a switch to the new words of a move (the new key, owner, number,
+digest), and an abandon of a move (the key, owner, number, digest); each ends with its check, a hash of the rest.
 
-Two questions, two parts:
-- `phone`: steps 1 to 5 are a signer of `Run.lean` that takes one request at a time and checks storage, so at most
-  one digest per place leaves it (`phone_safe`, by `safe_of_exclusive`). Its check refuses when any record at the
-  place has another digest, which only refuses more than the model's lookup. An update to new words also writes a
-  record under the new key in the same write; that place is checked in the same step (read, not modelled).
-- The file (`File`): `Run.lean` takes a completed write as durable, and a failed one as adding records. Here the log
-  is bytes: the record lines, then an end line with their count and a hash of them. A write builds the whole new text
-  from what it read, a cut may leave anything in the temporary file, and the rename is atomic. A start reads the log
-  only, and anything but a text the phone writes reads as damaged.
-  - `File.reads`: the log always reads; what it reads holds every record whose answer was shown, and only records
-    of the first log or ones a write wrote whole.
-  - `File.exact`: a file reads only if it is exactly the text of what it reads.
-  - `File.truncated`, `File.removed`: a log cut short anywhere, or with one record's line taken out, reads as damaged.
-  - `File.flip`: one changed byte in a log reads as damaged, or two different line bodies have the same check.
-  - `File.marked_has_log`, `File.deleted`: the phone writes a marker once the log exists (the empty log first). So
-    without a fault a missing log never reads as damaged, and a log deleted once the marker is there does.
-  - `File.damaged_stays`: a log that reads as damaged stays so; no write starts from it.
+For each request, on its one worker thread, the phone reads the log (damaged: it signs nothing), signs in memory if
+the rules say sign, writes the whole new log (every line it read, then the new one) to a temporary file, which it
+syncs, renames over the log, and then syncs the folder, reads the log again, and shows the answer only if the rules
+say sign on what it read. The temporary file is deleted at every start and when a write fails, and never read: a
+signature exists outside the app's memory only in the log.
+
+The file (`File`): the log is bytes. A write builds the whole new text from what it read, a cut may leave anything in
+the temporary file, and the rename is atomic. A start reads the log only, and anything but a text the phone writes
+reads as damaged.
+- `File.reads`: the log always reads; what it reads holds every line whose answer was shown, and only lines of the
+  first log or ones a write wrote whole.
+- `File.exact`: a file reads only if it is exactly the text of what it reads.
+- `File.truncated`, `File.removed`: a log cut short anywhere, or with one line taken out, reads as damaged.
+- `File.flip`: one changed byte in a log reads as damaged, or two different line bodies have the same check.
+- `File.marked_has_log`, `File.deleted`: the phone writes a marker once the log exists (the empty log first). So
+  without a fault a missing log never reads as damaged, and a log deleted once the marker is there does.
+- `File.damaged_stays`: a log that reads as damaged stays so; no write starts from it.
 -/
 
 namespace Keylog
 
-/-- The phone: one worker thread; it reads the log every time; a record only where the place is free (it checked on
-the same thread just before); the answer shown once the write returned; it reads every record at a start. -/
-def phone : Signer := ⟨.ifAbsent, .afterAppend, true, .storage, .firstWins, false⟩
-
-theorem phone_safe {K V : Type} [DecidableEq K] [DecidableEq V] {s0 s : St K V} (h0 : Start phone s0)
-    (hr : Reach phone s0 s) : Safe s :=
-  safe_of_exclusive rfl (Or.inl rfl) h0 hr
-
 namespace File
 
-/-- The line format. Bytes are `Nat`s. A record's line is its body, then its check: in the app the body is
-"signer owner number digest request answer" and the check is " 0x" and the keccak-256 of the body in hex. The end line
-is "end", the count and the keccak-256 of the record lines (`endl`). -/
+/-- The line format. Bytes are `Nat`s. A line is its body, then its check: in the app the body is "signer owner number
+digest request answer" for a signed answer, "switch key owner number digest" or "abandon key owner number digest", and
+the check is " 0x" and the keccak-256 of the body in hex. The end line is "end", the count and the keccak-256 of the
+lines (`endl`). -/
 structure Format (R : Type) where
   body : R → List Nat
   check : List Nat → List Nat
@@ -60,9 +51,10 @@ structure Format (R : Type) where
   nl_endl : ∀ b n, nl ∉ endl b n
   /-- Every check has the same length. -/
   check_len : ∀ b b', (check b).length = (check b').length
-  /-- No line is a strict prefix of another: lines have a fixed number of fields, and the check is the last one. -/
+  /-- No line is a strict prefix of another: each kind of line has a fixed number of fields and its own first field
+  ("0x…", "switch", "abandon"), and the check is the last one. -/
   prefix_free : ∀ a b t, body a ++ check (body a) ++ t = body b ++ check (body b) → t = []
-  /-- A record's line starts "0x", the end line "end". -/
+  /-- A line starts "0x", "switch" or "abandon", the end line "end". -/
   endl_not_line : ∀ r t b n, body r ++ check (body r) ++ t ≠ endl b n
   /-- The end line holds the count. -/
   endl_count : ∀ b n b' n', endl b n = endl b' n' → n = n'

@@ -251,8 +251,9 @@ there. A hand-in sends an answer only once `markCarried` (`app/src/lib/db.ts`) h
 a carried record never changes; an answered record no hand-in carried loses its answer (`dropAnswer`) when the
 owner state it was planned on is gone. A board signs one operation per number from its own log: when it refuses
 the replacement, the extension asks it again for the requests its list replaced under that number. The phone
-keeps a log of what it signed by the same rule (`log_clash` in `android/rust/src/lib.rs`): it refuses another
-request under a number its key signed for, for that owner, and shows that answer again. An answer the extension
+keeps a log of what it signed by the board's rules (`device/src/admin.rs`, through `verdict` and `log_records` in
+`android/rust/src/lib.rs`), for one admin key and the new words it moves to: it refuses another request under a
+number its key signed for and shows that answer again, and it signs for one owner. An answer the extension
 never asked for is shown on the owner as it is now below its number (`effectOn`, `basisBelow`), and kept, with
 that owner state as what it was planned on, only once the member confirms it.
 
@@ -264,24 +265,24 @@ that owner state as what it was planned on, only once the member confirms it.
     browser's admin key, whose signatures leave only in hand-ins of records the list marked carried, gives out at
     most one per number) and `board_admin` (the board, as an admin device, signs at most one operation per
     number, whatever it is asked, as the new key too). `carried_one` covers only what the browser hands on;
-  - in `formal/device`, of the board's admin rules (`device/src/admin.rs`): `decide_spec`, `read_spec` and
-    `new_spec` (the Rust functions, as Aeneas translates them, return without a panic what a Lean specification of
-    the rules gives; `read_spec` for a state whose two lists are shorter than `usize::MAX`), and `safe` (in a run
-    model of the board's loop over that specification, from a device just set up, with writes that fail and leave
-    any records, restarts, new words, moves to them, their halves signed one at a time, finished or abandoned: every
-    key signs at most one digest per number, and every signature is for one owner; no step assumes the new words'
-    key is new to the device). `write_reads` and `writes_end`: a record the rules name reads in, and one request
-    names at most two. This is about digests and the number a request states; that the board computes the digest
-    from the request's owner, number and operation (`device_ask` in `core/src/admin.rs`) is tested, not proved.
-    `board_admin` states the same of formal/keylog's model of the board; no proof links the two models;
-  - in `formal/keylog/Keylog/Phone.lean`: `phone_safe` (while it keeps its log, the phone signs at most one
-    operation per key, owner and number); `File.reads` (with the rename taken as atomic and a returned sync as
-    durable, the phone's start finds every record whose answer it showed, and only records written whole);
-    `File.exact`, `File.truncated`, `File.removed` and `File.flip` (a log file reads only if it is exactly the text
-    of a list of records in the phone's format: cut short, a line taken out or one changed byte reads as damaged,
-    unless two line bodies share a keccak-256); `File.marked_has_log` and `File.deleted` (with the marker, a missing
-    log reads as damaged) and `File.damaged_stays` (a damaged log stays damaged: the phone writes nothing over it).
-    The format's properties are assumptions read from the code;
+  - in `formal/device`, of the admin device's rules (`device/src/admin.rs`), which the board and the phone both run:
+    `decide_spec`, `read_spec` and `new_spec` (the Rust functions, as Aeneas translates them, return without a panic
+    what a Lean specification of the rules gives; `read_spec` for a state whose two lists are shorter than
+    `usize::MAX`), and `safe` (in a run model of the device's loop over that specification, from a device just set
+    up, with writes that fail and leave any records, restarts, new words, moves to them, their halves signed one at
+    a time, finished or abandoned: every key signs at most one digest per number, and every signature is for one
+    owner; no step assumes the new words' key is new to the device). `write_reads` and `writes_end`: a record the
+    rules name reads in, and one request names at most two. This is about digests and the number a request states;
+    that the board and the phone compute the digest from the request's owner, number and operation (`device_ask` in
+    `core/src/admin.rs`), and that each runs its loop as the model does, is tested, not proved. `board_admin` states
+    the same of formal/keylog's model of the board; no proof links the two models;
+  - in `formal/keylog/Keylog/Phone.lean`, of the phone's log file: `File.reads` (with the rename taken as atomic and
+    a returned sync as durable, the phone's start finds every line whose answer it showed, and only lines written
+    whole); `File.exact`, `File.truncated`, `File.removed` and `File.flip` (a log file reads only if it is exactly
+    the text of a list of lines in the phone's format: cut short, a line taken out or one changed byte reads as
+    damaged, unless two line bodies share a keccak-256); `File.marked_has_log` and `File.deleted` (with the marker,
+    a missing log reads as damaged) and `File.damaged_stays` (a damaged log stays damaged: the phone writes nothing
+    over it). The format's properties are assumptions read from the code;
   - `board_admin` is `board_safe` (`Keylog/Run.lean`: requests that overlap, writes that fail, and restarts) for
     admin numbers. The run model takes the board's restart as reading back what was written; `Flash.restart_finds`
     proves that of the board's flash log, in a model of its scan, for a board that writes nothing after a failed
@@ -289,8 +290,10 @@ that owner state as what it was planned on, only once the member confirms it.
 - **Tested:**
   - `app/test/admin-ops.test.ts`, and `app/test/board-gap.test.ts` and `app/e2e/admin-board.spec.ts` (the board
     refuses a replaced request's number and signs the earlier request again);
-  - the phone's log: `android/rust/src/lib.rs` (`the_log_takes_one_operation_per_key_owner_and_number`,
-    `new_words_log_both_keys_and_the_file_reads_back`), `android/app/src/test` (`BindingsTest`, its file), and
+  - the phone's log: `android/rust/src/lib.rs` (`the_log_is_one_admin_keys_run_of_the_rules`,
+    `a_move_to_new_words_opened_or_abandoned`, `an_adoption_as_the_new_key`,
+    `the_file_reads_as_written_and_the_rules_take_it`), `android/app/src/test` (`BindingsTest`, its file and a
+    move), `app/e2e/admin-move.spec.ts` (a move on the phone's stand-in, its list emptied first), and
     `app/e2e/admin-ops.spec.ts` with the phone's stand-in keeping its log (refused under a number it signed, that
     answer shown again, confirmed and handed in by a browser that never asked for it);
   - `hardware/board-signer/logic/tests/admin.rs` (`it_signs_the_phones_answer_and_one_operation_per_number`,

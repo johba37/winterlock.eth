@@ -43,7 +43,6 @@ open Keylog
 #print axioms two_unsafe
 
 -- the phone's admin log
-#print axioms phone_safe
 #print axioms File.reads
 #print axioms File.marked_has_log
 #print axioms File.deleted
