@@ -17,6 +17,7 @@
 
 import { bytesToHex, hexToBytes } from 'viem'
 import { type AdminDeviceRecord, type Hex, type StatelessRecord, type TreeRecord, type UseRecord, signaturesOf, usesOf, writeStrict } from './db'
+import { assertUnlocked } from './sealed'
 
 export interface Core {
   call<T>(op: string, args?: unknown, progress?: (done: number, total: number) => void): Promise<T>
@@ -65,6 +66,8 @@ export async function recordThenSign(
   // a tree belongs to a slot and its setting (TreeRecord's device and generation)
   const at = { chain: tree.chain, safe: hexToBytes(tree.safe), root: hexToBytes(tree.root) }
   return locks.request(lockName(device), { mode: 'exclusive' }, async () => {
+    // locked (lib/vault.ts): nothing is recorded or signed
+    assertUnlocked(db)
     // 1. pick
     const before = await usesOf(db, tree.chain, tree.safe, tree.root)
     let pick: { slot: number; already: boolean; keyIndex: number }
@@ -132,6 +135,7 @@ export async function recordStatelessThen<T>(
   locks: LockManager = navigator.locks,
 ): Promise<T> {
   return locks.request(budgetLockName(device), { mode: 'exclusive' }, async () => {
+    assertUnlocked(db)
     const before = encodeDigests(await signaturesOf(db, device.publicKey))
     let step: number
     try {
