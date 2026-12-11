@@ -149,7 +149,7 @@
       <div class="wrap hero">
         <div class="stack hero__text">
           <h1 id="hero-title" class="t-display">A post-quantum wallet, built on Safe.</h1>
-          <p class="hero__sub">Be ready before <span class="term"><button type="button" class="term__label" aria-describedby="term-fork">the fork</button><span class="term__tip" id="term-fork">Hegotá: a network upgrade the Ethereum Foundation is targeting for Q1 2027, letting accounts sign without elliptic curves. <span class="term__links"><a href="https://blog.ethereum.org/2026/12/08/pqai-2" rel="noopener noreferrer">The Foundation’s post</a> · <a href="freeze-or-fork/">Freeze or fork</a></span></span></span>. Run a personal <span class="term"><button type="button" class="term__label" aria-describedby="term-pqai">PQAI</button><span class="term__tip" role="tooltip" id="term-pqai">PQAI is the Ethereum Foundation's term for post-quantum and post-AI security. Winterlock's owners sign with hash-based keys, not elliptic-curve ones.</span></span> wallet, or protect a shared Safe — signed with hash functions.</p>
+          <p class="hero__sub">Be ready before <span class="term"><button type="button" class="term__label" aria-describedby="term-fork">the fork</button><span class="term__tip" id="term-fork">Hegotá: a network upgrade the Ethereum Foundation is targeting for Q1 2027, letting accounts sign without elliptic curves. <span class="term__links"><a href="https://blog.ethereum.org/2026/12/08/pqai-2" rel="noopener noreferrer">The Foundation’s post</a> · <a href="freeze-or-fork/">Freeze or fork</a></span></span></span>. Run a personal <span class="term"><button type="button" class="term__label" aria-describedby="term-pqai">PQAI</button><span class="term__tip" role="tooltip" id="term-pqai">PQAI is the Ethereum Foundation's term for post-quantum and post-AI security. Winterlock's owners sign with hash-based keys, not elliptic-curve ones.</span></span> wallet, or protect a shared <span class="term"><button type="button" class="term__label" aria-describedby="term-safe">Safe</button><span class="term__tip" role="tooltip" id="term-safe">Safe is a smart-contract account whose owners approve its transactions; teams and DAOs use it for treasuries. Your Winterlock wallet is a Safe too.</span></span> — signed with hash functions.</p>
           <div class="cluster">
             <a class="btn btn--primary" href="extension/">
               <!-- Google Chrome logo: Simple Icons, CC0. Alternative: a white logo, style="fill: var(--field)" in place of fill="currentColor". -->
@@ -192,32 +192,6 @@
           <span class="t-label">Or see a result first:</span>
           <a href="check/#/sep:0x8db6B632D743aef641146DC943acb64957155388">a wallet that has signed</a>
           <a href="check/#/sep:0x6FB63f45566e8154Ae94a0b442474f01109A36F1">a test Safe with hash-based owners</a>
-        </div>
-      </div>
-    </section>
-
-    <section class="stratum stratum--sky stratum--grain stratum--compact" aria-labelledby="how-title">
-      <div class="wrap home-band">
-        <h2 id="how-title">How it works</h2>
-        <div class="stack stack--sm">
-          <p>Each signer’s key is swapped for an owner that checks <span class="term"><button type="button" class="term__label" aria-describedby="term-hash-based">hash-based signatures</button><span class="term__tip" role="tooltip" id="term-hash-based">Built on a hash function alone, with no elliptic curve, so breaking elliptic curves gives nothing to sign with. Winterlock’s keys use keccak.</span></span>. The extension signs your Safe’s transactions with <span class="term"><button type="button" class="term__label" aria-describedby="term-one-time-key">one-time keys</button><span class="term__tip" role="tooltip" id="term-one-time-key">A hash-based key that signs only once (WOTS). Winterlock signs each Safe transaction with a fresh one from a key tree, and tracks those used.</span></span>, and a 12-word admin key decides which browsers can sign.</p>
-          <div class="cluster">
-            <a class="btn btn--secondary" href="how-it-works/">How it works, step by step</a>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <div class="breaker" data-v="V-32" aria-hidden="true"></div>
-
-    <section class="stratum stratum--snow stratum--compact" aria-labelledby="compare-title">
-      <div class="wrap home-band">
-        <h2 id="compare-title">How it compares</h2>
-        <div class="stack stack--sm">
-          <p>Other projects are building post-quantum wallets and signers for Ethereum too. See how Winterlock compares with them, with sources.</p>
-          <div class="cluster">
-            <a class="btn btn--secondary" href="compare/">Compare the options</a>
-          </div>
         </div>
       </div>
     </section>
@@ -265,6 +239,49 @@
         </div>
       </div>
     </section>
+
+    <section class="stratum stratum--sky stratum--grain stratum--compact" aria-labelledby="reasons-title">
+      <div class="wrap">
+        <div class="reasons">
+          <h2 id="reasons-title" class="t-h3">Why Winterlock</h2>
+          <ul class="reasons__tiles" aria-labelledby="reasons-title">
+            <li>
+              <button type="button" class="btn btn--secondary reasons__tile" aria-labelledby="reason-key" aria-describedby="reason-key-say" aria-controls="reason-key-say">
+                <span class="reasons__head" id="reason-key">No key to expose</span>
+                <span class="reasons__say" id="reason-key-say">Your wallet signs with hash-based keys, so breaking elliptic curves gives nothing to sign with.</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="btn btn--secondary reasons__tile" aria-labelledby="reason-safe" aria-describedby="reason-safe-say" aria-controls="reason-safe-say">
+                <span class="reasons__head" id="reason-safe">Keeps your Safe</span>
+                <span class="reasons__say" id="reason-safe-say">Your Safe keeps its address and balances; only its owners change.</span>
+              </button>
+            </li>
+            <li>
+              <button type="button" class="btn btn--secondary reasons__tile" aria-labelledby="reason-proved" aria-describedby="reason-proved-say" aria-controls="reason-proved-say">
+                <span class="reasons__head" id="reason-proved">Proved, audit under way</span>
+                <span class="reasons__say" id="reason-proved-say">Machine-checked proofs cover 7 of 8 parts of the code that checks your signatures.</span>
+              </button>
+            </li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <div class="breaker" data-v="V-32" aria-hidden="true"></div>
+
+    <section class="stratum stratum--snow stratum--compact" aria-labelledby="verify-title">
+      <div class="wrap home-band">
+        <h2 id="verify-title">Don’t trust. Verify.</h2>
+        <div class="stack stack--sm">
+          <p>7 of 8 parts of the code behind your wallet’s owner are machine-checked in <span class="term"><button type="button" class="term__label" aria-describedby="term-lean">Lean</button><span class="term__tip" role="tooltip" id="term-lean">A proof assistant: software that checks every step of a proof, so a proof needs no trust in its writer. Its statements still need reading.</span></span>, and anyone can rerun that check. Audit under way, not audited yet.</p>
+          <div class="cluster">
+            <a class="btn btn--secondary" href="security/">Verify it yourself</a>
+            <a class="btn btn--quiet" href="compare/">Compare the options</a>
+          </div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <div class="page-end stratum--dusk" data-v="V-17" aria-hidden="true"></div>
@@ -301,6 +318,7 @@
   <script src="design/visuals/birches.js"></script>
   <script src="design/visuals/mountain.js"></script>
   <script src="design/visuals/crossroads.js"></script>
+  <script src="design/visuals/reasons.js"></script>
   <script>
     /* The check form: build the check page's route, check/#/eth:0x..., from what was typed. */
     (function () {

@@ -18,7 +18,8 @@
     13. QR frame (extension)
     14. Message to sign (extension)
     15. Board's connection bar (extension)
-    16. The crossroads (V-40): freeze or fork */
+    16. The crossroads (V-40): freeze or fork
+    17. Reason tiles (R-5) */
 
 /* =============================================================================================
    1. Page structure
@@ -2689,5 +2690,93 @@ select.input:focus {
   /* The open panel takes the crossroads' full width, not the note's measure. */
   .crossroads__panel {
     max-width: none;
+  }
+}
+
+/* =============================================================================================
+   17. Reason tiles (R-5): a few short reasons, each a tile that shows only its headline; a tap, a
+   click or keyboard focus shows its one sentence inside it. Each tile is a button (.btn
+   .btn--secondary), so the light pass (B-1) is its only motion. Load visuals/reasons.js: it adds
+   .is-live and aria-expanded. Then a sentence shows only while its tile is open or has keyboard
+   focus; an open tile stays lit, as a done button does; opening one closes the others. From 46rem
+   the tiles sit side by side and each keeps room for its sentence, so nothing below moves;
+   narrower, a tile grows when it opens. Without JavaScript every sentence shows. No term (.term)
+   inside a tile: a tile is a button.
+   <div class="reasons">
+     <h2 id="ID">…</h2>
+     <ul class="reasons__tiles" aria-labelledby="ID">
+       <li><button type="button" class="btn btn--secondary reasons__tile" aria-labelledby="HEAD"
+         aria-describedby="SAY" aria-controls="SAY"><span class="reasons__head" id="HEAD">…</span>
+         <span class="reasons__say" id="SAY">…</span></button></li>
+       …
+     </ul>
+   </div>
+   ============================================================================================= */
+
+.reasons {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-6);
+}
+
+.reasons__tiles {
+  display: grid;
+  gap: var(--space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.reasons__tiles > li {
+  display: flex;
+  min-width: 0;
+}
+
+.reasons__tile {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  justify-items: start;
+  gap: var(--space-3);
+  width: 100%;
+  padding: var(--space-5);
+  font-size: var(--text-body);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-body);
+  text-align: start;
+}
+
+.reasons__head {
+  font-family: var(--font-display);
+  font-size: var(--text-h2);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-h2);
+  letter-spacing: var(--tracking-h2);
+  color: var(--heading-color);
+  text-wrap: balance;
+}
+
+.reasons__tile[aria-expanded="true"] {
+  background-color: var(--light-pass);
+}
+
+.reasons.is-live .reasons__say {
+  visibility: hidden;
+}
+
+.reasons.is-live .reasons__tile:is([aria-expanded="true"], :focus-visible) .reasons__say {
+  visibility: visible;
+}
+
+@container (width < 46rem) {
+  .reasons.is-live .reasons__tile:not([aria-expanded="true"], :focus-visible) .reasons__say {
+    display: none;
+  }
+}
+
+@container (min-width: 46rem) {
+  .reasons__tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
