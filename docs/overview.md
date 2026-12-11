@@ -77,7 +77,7 @@ Safe v1.4.1, Foundry under Prague pricing, each call its own transaction (`contr
 
 - **Hash functions only** (keccak). No ECDSA key controls an owner.
 - **One-time keys can't be silently reused.** Keys are tied to Safe nonces, and the extension records each key in its key log before the signature leaves it. The board records each admin operation's number the same way.
-- **A device key has a budget:** about 31,500 signatures, estimated (20,000 as rated upstream). The extension doesn't count them yet ([#42](https://github.com/winterlock-eth/winterlock/issues/42)).
+- **A device key has a budget:** the extension stops a device key at 20,000 enrolments and Safe messages, the number leanSphincs-f is rated for (about 31,500, estimated).
 - **Whoever controls a browser controls its device key,** and with the admin key in that browser, the owner. A lost browser's key is taken out with the admin key.
 - **Strength:** NIST category 1 overall, set by leanSphincs-f's 16-byte hashes. The one-time keys use 24-byte hashes.
 - **Not audited.** Testnet only.
@@ -87,7 +87,7 @@ Safe v1.4.1, Foundry under Prague pricing, each call its own transaction (`contr
 
 - **Moving the admin key** from the browser to the phone or the board ([#14](https://github.com/winterlock-eth/winterlock/issues/14)).
 - **Messages for team Safes** from the extension: it signs messages for 1-of-1 Safes only.
-- **A new tree before the old one runs out** ([#16](https://github.com/winterlock-eth/winterlock/issues/16)), and **counting a device key's signatures** ([#42](https://github.com/winterlock-eth/winterlock/issues/42)).
+- **A new tree before the old one runs out** ([#16](https://github.com/winterlock-eth/winterlock/issues/16)), and, for a device key's budget, **showing its count, a warning before the stop, and renewing the key** ([#42](https://github.com/winterlock-eth/winterlock/issues/42)).
 - **Sending without the relayer** ([#11](https://github.com/winterlock-eth/winterlock/issues/11)), and **a post-quantum account for the relayer,** whose own key is ECDSA and would stop working after a freeze ([#38](https://github.com/winterlock-eth/winterlock/issues/38)).
 - **AdminOwner's proof on Amsterdam,** an audit, and mainnet.
 

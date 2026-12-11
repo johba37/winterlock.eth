@@ -112,16 +112,18 @@ Not proved:
 - **A repeat.** The digest recorded last is signed again without a count. That this uses nothing of the key rests on
   the signer: the same digest gives the same signature (the randomizer comes from the seed and the digest;
   `core/src/leansphincs_f.rs`).
-- **The budget's number.** What `limit` to set is outside this proof (docs/overview.md: about 31,500, estimated).
+- **The budget's number.** What `limit` to set is outside this proof. The extension sets 20,000, the number
+  leanSphincs-f is rated for (docs/overview.md estimates about 31,500).
 - **Who runs them.** The browser extension runs both, from the same Rust compiled to WebAssembly
   (`core-wasm/src/lib.rs`). For a one-time signature it reads every use its durable log holds for the tree into
-  `onetime::read`, where a log the machine reads as damaged signs nothing, and acts on `decide`: once to pick the use to
-  record, and again on the uses read back after the record, signing only when `decide` says sign. For an enrolment or
-  a Safe message it does the same with `stateless.rs` and a budget of 20,000 (`DEVICE_KEY_BUDGET` in
-  `core/src/stateless.rs`, leanSphincs-f's rated number). That use is tested (`app/test/keylog.test.ts`,
-  `app/test/stateless-budget.test.ts`), not proved. Around it, the extension's part: a Web Lock for the device key over
-  the whole step, a record that completes durably before the records are read back, the records read back in the
-  order they were written, and one log per tree. The order of record and signature is also `app_safe`'s
+  `onetime::read`; if the machine reads the log as damaged, nothing is signed. It then acts on `decide` twice: once to
+  pick the use to record, and again on the uses read back after the record, signing only when `decide` says sign. For
+  an enrolment or a Safe message it does the same with `stateless.rs` and a budget of 20,000 (`DEVICE_KEY_BUDGET` in
+  `core/src/stateless.rs`, leanSphincs-f's rated number). Signatures a device key gave before this version are not in
+  its count. That use is tested (`app/test/keylog.test.ts`, `app/test/stateless-budget.test.ts`), not proved. The
+  machine's guarantee rests on what the extension provides around it, which is outside this proof: a Web Lock for the
+  device key over the whole step, a record that completes durably before the records are read back, the records read
+  back in the order they were written, and one log per tree. The order of record and signature is also `app_safe`'s
   (formal/keylog), a model with its own statement of the one-time rule; that the two rules are the same is by reading,
   not proved. No board firmware runs these two machines yet.
 

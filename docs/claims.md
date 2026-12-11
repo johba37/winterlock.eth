@@ -148,8 +148,8 @@ signers' key logs prevent it. (`SECURITY.md`: "a one-time key signing twice for 
     repository in December 2026 (at the tag above).
 - **Proved (from the Rust source):** in `formal/device`, of the rule that picks a one-time key, as one tree's state
   machine (`device/src/onetime.rs`). The extension runs this machine (`core-wasm/src/lib.rs`): it reads every use of
-  the tree's durable log into `read` and acts on `decide`, before it records a use and again on the uses read back
-  before it signs; that use is tested, not proved:
+  the tree's durable log into `read` and acts on `decide` twice, before it records a use and again, on the uses read
+  back, before it signs; that use is tested, not proved:
   `OneTime.decide_spec`, `OneTime.read_spec` and `OneTime.new_spec` (the Rust functions, as Aeneas translates them,
   return without a panic what a Lean specification gives; `decide_spec` for a tree of at most 2^39 nonces, as
   `Tree::new` makes); `OneTime.decide_two` (of the records, `decide` reads only the nonce's two); and `OneTime.safe`
@@ -425,7 +425,7 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 | The board's admin rules are proved from their Rust source as translated; the board's use of them, the translation and the compiler are not | claim 6; `formal/device/README.md`, "What is not proved" |
 | The phone's half as the new key, shown before the list holds the update | claim 6 |
 | What the screens show is tested, not proved | claim 3 |
-| A device key's signature budget: the extension counts its device key's enrolments and Safe messages with the budget machine (`Stateless.safe` is about the machine); its use of the machine is tested, not proved, and the budget of 20,000 is leanSphincs-f's rated number, outside the proof ([#42](https://github.com/winterlock-eth/winterlock/issues/42)) | `formal/device/README.md`, "A device key's rules" |
+| A device key's signature budget is kept by tested code, not by proof: the extension counts its device key's enrolments and Safe messages with the budget machine (`Stateless.safe` is about the machine, not about the extension's use of it). The budget of 20,000 is leanSphincs-f's rated number, from outside the proof. Signatures a device key gave before this version are not in its count, and the admin key's signatures are not counted against a budget ([#42](https://github.com/winterlock-eth/winterlock/issues/42)) | `formal/device/README.md`, "A device key's rules" |
 | That Jaune's EVM matches the Ethereum clients: not proved; measured gas agrees with both proved figures | |
 | The security of WOTS, leanSphincs-f and keccak256: outside these proofs | |
 | The earlier verifiers: tested, no proofs | |
