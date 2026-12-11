@@ -642,3 +642,24 @@ ol.calls li p {
   font-family: ui-monospace, monospace;
   font-size: 12px;
 }
+
+/* A Safe's batch of dapp calls (screens/batch.tsx): its bar, and a site quieted after rejections */
+.batchbar {
+  display: block;
+  padding: 0.5rem 1rem;
+  background: var(--glacier);
+  color: var(--on-ink);
+  font-weight: 650;
+  text-align: center;
+  text-decoration: none;
+}
+.batchbar.quiet {
+  margin: 0;
+  background: var(--surface);
+  color: var(--ink);
+  font-weight: 400;
+  border-bottom: 1px solid var(--frost);
+}
+.batch-add {
+  margin-top: 0.75rem;
+}

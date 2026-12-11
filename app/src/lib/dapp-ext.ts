@@ -12,7 +12,16 @@
 //   eth_sendTransaction           a SafeTx the member reviews in the panel. A 1-of-1 Safe's is
 //                                 signed and handed to the relayer, and the answer is the relayer's
 //                                 transaction hash; with more owners it is proposed at Safe's
-//                                 service, and the answer is its SafeTx hash, as Safe's own app answers
+//                                 service, and the answer is its SafeTx hash, as Safe's own app answers.
+//                                 The member may put it in the Safe's batch instead (lib/batch.ts):
+//                                 the site gets the same answer once the batch is out
+//   wallet_sendCalls              EIP-5792: the calls go in the Safe's batch together, which the
+//                                 member signs as one SafeTx; the site gets {id}, its own id or the
+//                                 SafeTx hash, once the batch is out
+//   wallet_getCallsStatus         that batch followed through the relayer, the queues and the chain
+//   wallet_getCapabilities        atomic: supported, on the site's chain, for its Safe
+//                                 (the three EIP-5792 methods for a page's site; a dapp through
+//                                 WalletConnect isn't offered them, and gets 4200)
 //   personal_sign,                a SafeMessage of the message's EIP-191 or EIP-712 hash, signed by
 //   eth_signTypedData_v4          this browser's key in its slot, for a 1-of-1 Safe on the chain:
 //                                 the Safe must accept it (EIP-1271) before it is given out. Some are
@@ -24,6 +33,9 @@
 // frame's origin (MessageSender.origin), never what the page says. A side panel belongs to one
 // window: each answers its own window's tabs. With no panel open, the content script answers the
 // chain and "no accounts" itself, and has the extension open the panel for anything else.
+//
+// A site that floods the member is held back (lib/quiet.ts): a few of its requests wait at once,
+// and once the member has rejected several of them, its next ones are refused for a while.
 //
 // A dapp in another browser or on a phone connects through WalletConnect (lib/walletconnect.ts): its
 // session is its site, and its requests wait in the same queue (an Ask with `via`). Its name and
@@ -39,6 +51,8 @@ import { type MessageCheck, messageCheck } from './message-guards'
 import { rpcUrlFor } from './chain'
 import { safeUrl } from './chains'
 import type { Call } from './safe'
+import { callsStatusOf, capabilities, forgetTab, sendCallsWant } from './batch'
+import { noteRejected, quietRefusal } from './quiet'
 
 /** A page's request, from the content script. */
 export const DAPP = 'winterlock:dapp'
@@ -176,7 +190,12 @@ export function typedMessage(ps: unknown[], safe: Address, chain: number): { has
 
 // --- what the member approves ---
 
-export type Want = { kind: 'connect' } | { kind: 'tx'; call: Call } | { kind: 'message'; method: 'personal_sign' | 'eth_signTypedData_v4'; hash: Hex; view: MessageView; check?: MessageCheck }
+export type Want =
+  | { kind: 'connect' }
+  | { kind: 'tx'; call: Call }
+  /** wallet_sendCalls: calls asked for together, which go in the Safe's batch (lib/batch.ts) */
+  | { kind: 'calls'; calls: Call[]; id?: string }
+  | { kind: 'message'; method: 'personal_sign' | 'eth_signTypedData_v4'; hash: Hex; view: MessageView; check?: MessageCheck }
 
 /** A dapp that came through WalletConnect: its name and URL as it describes itself. */
 export interface Via {
@@ -228,6 +247,9 @@ const notify = () => {
 
 /** Puts a request in the member's queue; it settles with what the member decides. */
 export function enqueue(from: From, site: Site | null, want: Want): Promise<unknown> {
+  // a site that floods the member is refused at once (lib/quiet.ts)
+  const quiet = quietRefusal(from.origin, queue.filter((x) => x.origin === from.origin).length)
+  if (quiet) return Promise.reject(quiet)
   return new Promise((ok, no) => {
     const a: Ask = {
       ...from,
@@ -270,6 +292,13 @@ function finish(a: Ask) {
 /** The member says no. */
 export function reject(a: Ask) {
   a.fail(new RpcFail(CODE.rejected, 'the member rejected the request'))
+  noteRejected(a.origin)
+}
+
+/** The member put the request's calls in a batch (lib/batch.ts): it leaves the queue unanswered,
+ * and the batch answers it once it is out, or refuses it if its calls leave the batch. */
+export function setAside(a: Ask) {
+  finish(a)
 }
 
 /** The member approves: from here the request finishes even if its page or dapp goes. Called
@@ -302,6 +331,7 @@ export function dropAsks(which: (a: Ask) => boolean, why: string) {
 /** A page closed or left: its requests the member hasn't approved go. */
 function dropTab(tabId: number, why: string) {
   dropAsks((a) => a.tabId === tabId, why)
+  forgetTab(tabId)
 }
 
 // --- answers ---
@@ -387,7 +417,10 @@ export async function answerSite(env: Env, from: From, site: Site, method: strin
   if (method === 'eth_signTypedData_v4') return enqueue(from, site, { kind: 'message', method, ...typedMessage(ps, site.safe, site.chain), check: await messageCheck(env.db, site, method, ps) })
   if (OLD_MESSAGES.has(method)) throw new RpcFail(CODE.unsupported, `${method} isn’t supported: use personal_sign or eth_signTypedData_v4`)
   if (method === 'wallet_sendCalls' || method === 'wallet_getCallsStatus' || method === 'wallet_getCapabilities') {
-    throw new RpcFail(CODE.unsupported, `${method} isn’t supported yet: use eth_sendTransaction`)
+    if (from.via) throw new RpcFail(CODE.unsupported, `${method} isn’t supported yet: use eth_sendTransaction`)
+    if (method === 'wallet_getCapabilities') return capabilities(site, ps)
+    if (method === 'wallet_getCallsStatus') return callsStatusOf(env, from.origin, site, ps)
+    return enqueue(from, site, await sendCallsWant(env.db, from.origin, site, ps))
   }
   const p = plan(method, ps, undefined, { chain: site.chain, safe: site.safe, batches: false })
   if (p.kind === 'answer') return p.result

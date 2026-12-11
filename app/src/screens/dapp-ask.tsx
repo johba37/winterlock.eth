@@ -21,6 +21,7 @@ import { isSoloSafe, soloSafe } from '../lib/solo'
 import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
 import { MessageButtons, MessageNotes } from './message-guards'
 import { Describe, useTokens } from './safe'
+import { AddToBatch, CallsAsk } from './batch'
 
 /** The requests waiting for the member, kept current. */
 export function useAsks(): Ask[] {
@@ -58,7 +59,14 @@ export function DappAskScreen() {
       </Screen>
     )
   const who = a.via ? 'A dapp' : 'A site'
-  const title = a.want.kind === 'connect' ? `${who} asks to connect` : a.want.kind === 'tx' ? `${who} asks for a transaction` : `${who} asks for a signature`
+  const title =
+    a.want.kind === 'connect'
+      ? `${who} asks to connect`
+      : a.want.kind === 'tx' || (a.want.kind === 'calls' && a.want.calls.length === 1)
+        ? `${who} asks for a transaction`
+        : a.want.kind === 'calls'
+          ? `${who} asks for ${a.want.calls.length} calls in one transaction`
+          : `${who} asks for a signature`
   return (
     <Screen title={title} testid="dapp-ask">
       <Panel>
@@ -83,7 +91,15 @@ export function DappAskScreen() {
         )}
         {list.length > 1 && <p class="muted small">{list.length - 1} more waiting after this one.</p>}
       </Panel>
-      {a.want.kind === 'connect' ? <ConnectAsk key={a.id} a={a} dev={dev} /> : a.want.kind === 'tx' ? <TxAsk key={a.id} a={a} dev={dev} /> : <MessageAsk key={a.id} a={a} dev={dev} />}
+      {a.want.kind === 'connect' ? (
+        <ConnectAsk key={a.id} a={a} dev={dev} />
+      ) : a.want.kind === 'tx' ? (
+        <TxAsk key={a.id} a={a} dev={dev} />
+      ) : a.want.kind === 'calls' ? (
+        <CallsAsk key={a.id} a={a} dev={dev} />
+      ) : (
+        <MessageAsk key={a.id} a={a} dev={dev} />
+      )}
     </Screen>
   )
 }
@@ -384,6 +400,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           </button>
         </div>
       )}
+      {!act.busy && !sent && <AddToBatch a={a} />}
     </Panel>
   )
 }
