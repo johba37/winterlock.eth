@@ -68,7 +68,7 @@ export class Stopped extends Error {
   ) {
     super(
       carried
-        ? `This browser handed operation ${number} to the relayer before, and it can no longer apply: your owner below it isn’t the one it was planned on any more. This browser hands in nothing past it: set this browser up again.`
+        ? `This browser handed operation ${number} to the relayer before, and it can no longer apply: your owner below it isn’t the one it was planned on any more. This browser hands in nothing past it until another device of yours uses number ${number}. Or set Winterlock up in another browser profile, where it starts afresh.`
         : `Your owner below operation ${number} changed after this browser planned it, so its answer is never used.`,
     )
   }
