@@ -10,13 +10,15 @@ import { useApp } from '../app'
 import { MOVE_LEVEL, SLOT_EXPECT_LEVEL, numberUsed } from '../board/client'
 import { link } from '../board/link'
 import { memberSession } from '../core/client'
-import { type AnswerCall, type AnswerRead, AnswerReader, answers, boardAnswer, earlierOps, opWords, readAnswer, requestCbor, requestText } from '../lib/admin'
+import { type AnswerCall, type AnswerRead, AnswerReader, answers, boardAnswer, earlierOps, opWords, readAdminKey, readAnswer, requestCbor, requestText } from '../lib/admin'
 import { type Other, ownerBelow } from '../lib/admin-apply'
 import { effectOn, opOfCall, sameKey, unfinishedMove } from '../lib/admin-chain'
 import { short } from '../lib/chain'
 import type { AdminDevice, Hex, KeyRef, OpRecord } from '../lib/db'
+import { type Finding, findAdoption } from '../lib/relearn'
 import { ErrorLine, Panel, Progress, Qr, useAction } from '../ui'
 import { CodeReader } from './reader'
+import { BoardRelearn, PhoneRelearn } from './relearn'
 
 export interface SignOperationProps {
   owner: Hex
@@ -50,6 +52,11 @@ export interface SignOperationProps {
    * answer to a request this browser never made (`how` 'scanned', with the owner it was confirmed
    * on as its basis) */
   onEarlier: (rec: OpRecord, step: (what: string) => void, how: Other) => Promise<void>
+  /** the phone or the board may serve another owner than `owner`, set up again from words that had
+   * become its admin key: it relearns `owner` (screens/relearn.tsx). False during setup, whose owner
+   * is the one the device serves. `first`: the phone's way to it comes before the request (the move
+   * to new words, the step recommended after the phone's data was cleared) */
+  relearn?: false | 'first'
 }
 
 /** What a key taken out of its slot, or replaced, no longer does (#39). */
@@ -79,6 +86,13 @@ export function SignOperation(props: SignOperationProps) {
   /** the phone's answer under this number to a request this browser never made, with what it does
    * to the owner as it is now, for the member to confirm */
   const [scanned, setScanned] = useState<{ rec: OpRecord; effect: string; newWords: boolean } | null>(null)
+  /** the board serves another owner, and a chain says its key is this owner's admin key: it relearns
+   * the owner first (`finding`: the chains as read) */
+  const [boardRelearn, setBoardRelearn] = useState<{ key: KeyRef; finding: Finding } | null>(null)
+  /** the member says the admin app answers that its words sign for one owner: it relearns the owner */
+  const [phoneRelearn, setPhoneRelearn] = useState(false)
+  /** the device relearned the owner */
+  const [relearned, setRelearned] = useState(false)
 
   function readAgain() {
     setProgress(undefined)
@@ -188,9 +202,28 @@ export function SignOperation(props: SignOperationProps) {
     })
   }
 
+  /** The board, read before it signs for the owner: one that serves another owner, has adopted none
+   * and whose key a chain holds as this owner's admin key relearns the owner first. True: the
+   * relearn is offered, and nothing is signed now. Any other board goes on, and refuses what it
+   * refuses as before. */
+  async function boardRelearnFirst(step: (what: string) => void): Promise<boolean> {
+    if (props.relearn === false) return false
+    const c = link.need()
+    const st = await c.status()
+    if (st.state !== 'unlocked' || !st.owner || st.adopted || st.owner.toLowerCase() === props.owner.toLowerCase()) return false
+    const k = await readAdminKey(await c.adminInfo())
+    const key = { verifier: k.verifier, key: k.key }
+    step('The board serves another owner. Reading your owner on each chain, and the update that made the board’s key its admin key')
+    const finding = await findAdoption(env, getAddress(props.owner), key)
+    if (finding.kind === 'not-admin') return false
+    setBoardRelearn({ key, finding })
+    return true
+  }
+
   const board = useAction()
   async function signOnBoard() {
     await board.run(async (step, signal) => {
+      if (await boardRelearnFirst(step)) return
       step(props.boardCheck)
       // a slot's operation of this version: a board below level 5 can't read its request
       if (op.op.kind === 'set' || op.op.kind === 'empty') {
@@ -239,6 +272,7 @@ export function SignOperation(props: SignOperationProps) {
   async function signEarlierOnBoard() {
     const e = earlier!
     await board.run(async (step, signal) => {
+      if (await boardRelearnFirst(step)) return
       step(`Check on the board: operation ${e.rec.number}, ${opWords(e.rec.op)}. Then hold both buttons`)
       let cbor: Uint8Array
       try {
@@ -261,12 +295,32 @@ export function SignOperation(props: SignOperationProps) {
     </p>
   )
 
+  const relearnedLine = relearned && (
+    <p class="okline" data-testid="relearn-done">
+      The {adminDevice === 'board' ? 'board' : 'admin app'} serves your owner again.
+    </p>
+  )
+
+  if (adminDevice === 'board' && boardRelearn)
+    return (
+      <BoardRelearn
+        owner={getAddress(props.owner)}
+        boardKey={boardRelearn.key}
+        finding={boardRelearn.finding}
+        onDone={() => {
+          setBoardRelearn(null)
+          setRelearned(true)
+        }}
+      />
+    )
+
   if (adminDevice === 'board' && earlier)
     return (
       <Panel title={`Operation ${op.number}: the board signed another one`} tone="warn" testid="board-earlier">
         <p data-testid="board-earlier-why">
           Under number {op.number} the board signed another operation that this browser asked for before ({opWords(earlier.rec.op)}), and it signs no other under that number. Sign that one again on the board; then this one gets the next number.
         </p>
+        {relearnedLine}
         <ErrorLine error={board.error} />
         {board.busy ? (
           <Progress step={board.step} started={board.started} onCancel={board.cancel} />
@@ -291,6 +345,7 @@ export function SignOperation(props: SignOperationProps) {
         ) : (
           <p>The board shows the operation. Check it before you hold both buttons.</p>
         )}
+        {relearnedLine}
         <ErrorLine error={board.error} />
         {board.busy ? (
           <Progress step={board.step} started={board.started} onCancel={board.cancel} />
@@ -352,10 +407,40 @@ export function SignOperation(props: SignOperationProps) {
       </Panel>
     )
 
+  if (phoneRelearn)
+    return (
+      <PhoneRelearn
+        owner={getAddress(props.owner)}
+        signer={props.signer}
+        back={`Back to operation ${op.number}`}
+        onDone={() => {
+          setPhoneRelearn(false)
+          setRelearned(true)
+          readAgain()
+        }}
+        onBack={() => {
+          setPhoneRelearn(false)
+          readAgain()
+        }}
+      />
+    )
+
   const asked = earlierOps(op)
+  const toRelearn = props.relearn !== false && (
+    <button type="button" class="secondary" data-testid="relearn-phone" onClick={() => setPhoneRelearn(true)}>
+      My admin app says these words sign for one owner
+    </button>
+  )
   return (
     <>
+      {props.relearn === 'first' && !relearned && (
+        <Panel testid="relearn-first">
+          <p>Was your phone’s app data cleared, or the admin app set up again from your words? Then it serves the owner its words make, and refuses this request until it has relearned your owner.</p>
+          {toRelearn}
+        </Panel>
+      )}
       <Panel title={props.title}>
+        {relearnedLine}
         <p>Open “Sign a request” in the admin app and scan this code.</p>
         <div class="qr-box" data-testid="request-qr" data-value={op.request}>
           <Qr text={op.request} size={260} />
@@ -370,9 +455,12 @@ export function SignOperation(props: SignOperationProps) {
         )}
         <p class="muted small">Then sign on the phone. It shows an animated code: read it here.</p>
         {!refused && (
-          <button type="button" class="secondary" data-testid="phone-refused" onClick={() => setRefused(true)}>
-            The phone refused it
-          </button>
+          <div class="actions">
+            <button type="button" class="secondary" data-testid="phone-refused" onClick={() => setRefused(true)}>
+              The phone refused it
+            </button>
+            {props.relearn !== 'first' && toRelearn}
+          </div>
         )}
       </Panel>
       {refused && (
