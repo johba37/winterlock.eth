@@ -50,8 +50,9 @@ type Stage =
   | { kind: 'current'; device: Device; half: Uint8Array; rec: OpRecord; signer: KeyRef; ready: boolean }
   /** the phone that holds the admin key makes new words and signs the update with both keys */
   | { kind: 'words'; rec: OpRecord; signer: KeyRef }
-  /** the phone's answer to the move to new words, kept and not handed in: the member says the new
-   * words are written down before it leaves this browser */
+  /** the phone's answer to the move to new words, in memory only: kept (and so handed in with
+   * anything) once the member says the new words are written down. Until then the list holds the
+   * unanswered request, and the phone's list the answer */
   | { kind: 'written'; rec: OpRecord & { device: Device } }
   /** signed and joined: handed to the relayer and sent */
   | { kind: 'send'; device: Device; rec: OpRecord }
@@ -66,8 +67,6 @@ export function MoveAdminKey() {
   const source: Source = dev.adminDevice
   const [stage, setStage] = useState<Stage>({ kind: 'reading' })
   const [now, setNow] = useState<{ list: OpRecord[]; states: OwnerState[] } | null>(null)
-  /** the move from the phone to new words it made there: one device, before and after */
-  const sameDevice = (rec: { device: Device }) => source === 'phone' && rec.device === 'phone'
   const act = useAction()
 
   function read() {
@@ -85,10 +84,7 @@ export function MoveAdminKey() {
       // browser it ends when the words here are deleted; from a device, once the relayer or a chain
       // has it (and this browser's record names the device that holds the admin key now)
       const rec = moveUnderWay(n.list, local, dev.firstAdmin, n.states)
-      if (rec && (source === 'browser' ? !!dev.adminSeed : open(rec) || rec.device !== source)) {
-        if (sameDevice(rec) && open(rec)) return setStage({ kind: 'written', rec })
-        return setStage({ kind: 'send', device: rec.device, rec })
-      }
+      if (rec && (source === 'browser' ? !!dev.adminSeed : open(rec) || rec.device !== source)) return setStage({ kind: 'send', device: rec.device, rec })
       // the new key's half is kept, and the admin key's isn't in: the device that holds it signs now
       if (source !== 'browser') {
         const halfRec = [...local].reverse().find((o) => !o.call && o.half && o.device && o.op.kind === 'update')
@@ -207,8 +203,8 @@ export function MoveAdminKey() {
     const st = stage as Extract<Stage, { kind: 'words' }>
     const op = opOfCall(call.call)
     if (op?.kind !== 'update' || op.reset) throw new Error('The phone’s answer isn’t the move of your admin key to new words.')
-    const done = { ...st.rec, op, signer: call.signer, call: call.call, at: Date.now(), device: 'phone' as const }
-    await keepAnswered(done, { kind: 'written', rec: done })
+    // not kept yet: kept, it would go with any hand-in of this browser's
+    setStage({ kind: 'written', rec: { ...st.rec, op, signer: call.signer, call: call.call, at: Date.now(), device: 'phone' } })
   }
 
   /** Under the move's number the admin device had signed another operation: kept and handed on
@@ -294,7 +290,7 @@ export function MoveAdminKey() {
           </button>
         </Panel>
       )}
-      {stage.kind === 'written' && <WordsWritten rec={stage.rec} onGo={() => setStage({ kind: 'send', device: stage.rec.device, rec: stage.rec })} />}
+      {stage.kind === 'written' && <WordsWritten rec={stage.rec} busy={act.busy} onGo={() => act.run(() => keepAnswered(stage.rec))} />}
       {stage.kind === 'send' && <SendMove rec={stage.rec} device={stage.device} source={source} owner={owner} dev={dev} onMoved={reload} />}
     </Screen>
   )
@@ -366,7 +362,7 @@ function ChooseFromDevice(props: { source: Device; busy: boolean; onChoose(d: De
 /** Before the phone's move to new words leaves this browser: an older answer of the phone's can come
  * back under the number (one whose words were thrown away after a try that seemed to fail), and once
  * it is handed in, only the words the phone showed then sign for the admin key. */
-function WordsWritten(props: { rec: OpRecord & { device: Device }; onGo(): void }) {
+function WordsWritten(props: { rec: OpRecord & { device: Device }; busy: boolean; onGo(): void }) {
   const [ticked, setTicked] = useState(false)
   const key = (props.rec.op as { key: KeyRef }).key
   return (
@@ -378,12 +374,12 @@ function WordsWritten(props: { rec: OpRecord & { device: Device }; onGo(): void 
         <input type="checkbox" data-testid="move-words-written" checked={ticked} onChange={(e) => setTicked((e.target as HTMLInputElement).checked)} /> I have these 12 words written down
       </label>
       <div class="actions">
-        <button type="button" data-testid="move-hand-in" disabled={!ticked} onClick={() => ticked && props.onGo()}>
+        <button type="button" data-testid="move-hand-in" disabled={!ticked || props.busy} onClick={() => ticked && props.onGo()}>
           Hand it in
         </button>
       </div>
       <p class="muted small">
-        Without them, don’t hand it in: the move stays in this browser, unsent, and your admin key stays on your phone. But your phone signs nothing else under number {props.rec.number} while its list holds this move. Its way out is to clear the admin
+        Without them, don’t hand it in: the move is not kept in this browser, and your admin key stays on your phone. But your phone signs nothing else under number {props.rec.number} while its list holds this move. Its way out is to clear the admin
         app’s data and enter your current 12 admin words again: it then no longer knows what it signed, with the risk the app names when you clear it, and its first signature should be a move to new words again.
       </p>
     </Panel>
