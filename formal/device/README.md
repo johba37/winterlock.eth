@@ -151,6 +151,32 @@ Not proved:
   (formal/keylog), and formal/keylog's rule for picking a key is this machine's (`KeylogRule`, above); that the
   extension's code makes `app_safe`'s steps, and writes the record the machine names, is by reading and tests. No board firmware runs these two machines yet.
 
+## One-time keys and the owner's model
+
+The owner counts a Safe transaction when the one-time verifier accepts a signature by the key of the slot's tree that
+belongs to the transaction's nonce, index `(nonce - start) · 2 + which` (`Owner.txCounts`), the index `decide` signs
+with. A one-time scheme is secure only for a key that signs at most once. `Device/TxCounts.lean` (which requires
+`../owner`) states that security for one tree's keys as a hypothesis in that form, and joins it to `OneTime.safe`.
+
+Proved:
+- `TxCounts.counted_signed`: take a device's run from a tree just made with the owner's tree's first nonce, and
+  `Secure` for the tree's keys and the device's signatures (a key that gave at most one digest has every signature
+  the verifier accepts be of a digest it gave; a key that gave none has none accepted). A transaction that counts
+  through the tree was signed by the device, at a request for the transaction's nonce, with the key that belongs to
+  the nonce, over the transaction's hash.
+- `TxCounts.one_per_key`: two transactions that count through one key of the tree have the same hash.
+  `TxCounts.two_per_nonce`: of three that count through the tree at one nonce, two have the same hash. They may count
+  in different states of the owner, as long as the slot's tree for the Safe is the same tree in each.
+
+Not proved:
+- **Secure** is a hypothesis: the one-time scheme's security, and also that this device alone holds the tree's
+  secrets and its signatures are all of those given with them: one log per tree (claim 2 of `docs/claims.md`), and no
+  other tree with the same keys ("Between trees", above). For the owner on a chain, `World.wots` is the WOTS
+  specification (`formal/joint`, `Joint.world`), so `Secure` is that specification's one-time security.
+- **The tree.** That the device made the tree the owner holds, with its first nonce and its keys under the tree's
+  root and seed, is by reading: the extension enrols the tree it made.
+- **The run.** That the extension makes `OneTime.Step`'s steps is by reading and tests ("Who runs them", above).
+
 ## The admin rules and the owner's model
 
 `formal/owner` assumes the admin key signs at most one operation per number: admin operations name no chain, so two

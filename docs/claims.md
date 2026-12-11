@@ -162,6 +162,15 @@ signers' key logs prevent it. (`SECURITY.md`: "a one-time key signing twice for 
   that the machine's answers are ones `app_safe`'s steps allow: a record it names is for a key the log holds nothing
   for, and a key it signs with holds that hash in the log. That the extension's code makes those steps, and that the
   record it writes is the one the rule names, is by reading and tests.
+- **Proved, joined to the owner's model:** `TxCounts.counted_signed`, `TxCounts.one_per_key` and
+  `TxCounts.two_per_nonce` (formal/device). The owner counts a transaction through the key of the slot's tree that
+  belongs to its nonce, the index `decide` uses. The WOTS scheme's security for the tree's keys is a hypothesis
+  (`Secure`): a key that gave at most one digest has every signature the verifier accepts be of a digest it gave.
+  `OneTime.safe` gives its premise for a device that runs this machine from the tree just made. Then a transaction
+  that counts through the tree was signed by the device at its nonce, with that nonce's key, over the transaction's
+  hash; two that count through one key have the same hash; and of three that count at one nonce, two do. `Secure`
+  also takes as given that the device alone holds the tree's secrets (one log per tree, below); that the device made
+  the tree the owner holds is by reading.
 - **Tested:**
   - `app/test/keylog.test.ts`;
   - `signer/tests/test_keylog.py`.
