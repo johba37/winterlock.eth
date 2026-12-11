@@ -306,7 +306,7 @@ function stand(c: Chain): { ctx: Ctx; asked: { method: string; params: any }[] }
 }
 
 const base = (over: Partial<Chain> = {}): Chain => ({
-  nonce: 4n,
+  nonce: 6n,
   threshold: 2n,
   owners: [OWNER, OTHER_OWNER],
   eth: 1_000n,
@@ -439,6 +439,10 @@ describe('simulate, against a stand-in RPC', () => {
     const used = stand(base({ simulate: () => ok([]) }))
     expect(await simulate(used.ctx, SAFE, { ...TX, nonce: 3n })).toEqual({ kind: 'used', nonce: 3n })
     expect(used.asked.some((a) => a.method === 'eth_simulateV1')).toBe(false)
+    // queued behind others: run all the same, and said so
+    const ahead = stand(base({ simulate: () => ok([]) }))
+    expect(await simulate(ahead.ctx, SAFE, { ...TX, nonce: 8n })).toMatchObject({ kind: 'ran', behind: true })
+    expect((await simulate(ahead.ctx, SAFE, TX)).behind).toBeUndefined()
     const moved = stand(base({ simulate: () => ok([]), slots: { threshold: 0n } }))
     expect(await simulate(moved.ctx, SAFE, TX)).toEqual({ kind: 'not-run', reason: 'this Safe doesn’t keep its threshold and nonce where Safe’s contracts do' })
     expect(moved.asked.some((a) => a.method === 'eth_simulateV1')).toBe(false)

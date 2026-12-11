@@ -73,13 +73,13 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
       {state === 'running' && <p class="muted small">Running it on the chain’s current state…</p>}
       {error && (
         <p class="small" data-testid="balance-changes-not-run">
-          <span class="tag amber">couldn’t simulate</span> Couldn’t simulate it: {error}
+          <span class="tag amber">couldn’t simulate</span> {error}. What it would move isn’t known.
         </p>
       )}
-      {s?.kind === 'used' && <p class="muted small">Not simulated: nonce {String(s.nonce)} is used up.</p>}
+      {s?.kind === 'used' && <p class="muted small">Not simulated: nonce {String(s.nonce)} is used already.</p>}
       {s?.kind === 'not-run' && (
         <p class="small" data-testid="balance-changes-not-run">
-          <span class="tag amber">couldn’t simulate</span> Couldn’t simulate it at {est!.host}: {s.reason}. What it would move isn’t known.
+          <span class="tag amber">couldn’t simulate</span> At {est!.host}: {s.reason}. What it would move isn’t known.
         </p>
       )}
       {s?.kind === 'checked' && (
@@ -87,6 +87,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
           <span class="tag amber">couldn’t simulate</span> The RPC at {est!.host} answers neither eth_simulateV1 nor debug_traceCall, so what it would move isn’t known. Only whether the Safe’s call
           fails now was checked:{' '}
           {s.success ? 'it doesn’t.' : <strong class="error" data-testid="balance-changes-fails">it fails{s.reason ? ` (${s.reason})` : ''}.</strong>}
+          {s.behind ? ' The transactions queued before it were not run first.' : ''}
         </p>
       )}
       {tried.length > 0 && (
@@ -146,8 +147,10 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
         ))}
       {s?.kind === 'ran' && (
         <p class="muted small">
-          Run with {s.method} at {est!.host} on the chain’s current state. The chain can change before the transaction executes. Only ETH and token transfers are listed: not allowances, not
-          owner changes, not tokens that move without a Transfer event.{props.tx.gasPrice > 0n ? ' The gas refund isn’t included.' : ''}
+          Run with {s.method} at {est!.host} on the chain’s current state: the Safe’s own execTransaction, as if the transaction were signed (for this run only, the threshold is 1 and the nonce
+          is this transaction’s). The chain can change before the transaction executes.{s.behind ? ' The transactions queued before it are not run first.' : ''} Only ETH and token transfers
+          are listed: not allowances, not owner changes, not tokens that change balances without a Transfer event (wrapping ETH to WETH shows only the ETH leaving). Token names are the tokens’
+          own: check the address of one you don’t know.{props.tx.gasPrice > 0n ? ' The gas refund isn’t included.' : ''}
         </p>
       )}
     </div>

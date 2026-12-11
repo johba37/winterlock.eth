@@ -90,7 +90,7 @@ export interface Transfer {
 
 export type Method = 'eth_simulateV1' | 'debug_traceCall'
 
-export type Simulation =
+export type Simulation = (
   /** the run: whether the Safe's call succeeds in it, and what moved */
   | { kind: 'ran'; method: Method; success: boolean; reason?: string; moves: Move[] }
   /** neither method answered: only whether the Safe's call fails, from eth_call */
@@ -99,6 +99,10 @@ export type Simulation =
   | { kind: 'not-run'; reason: string; tried?: string[] }
   /** a nonce the Safe has used: nothing to run */
   | { kind: 'used'; nonce: bigint }
+) & {
+  /** the transaction is queued behind others (its nonce is above the Safe's): they aren't run first */
+  behind?: true
+}
 
 // --- reading what moved ---
 
@@ -333,6 +337,11 @@ async function viaCall(ctx: Ctx, safe: Address, call: { from: Address; to: Addre
 export async function simulate(ctx: Ctx, safe: Address, tx: SafeTx): Promise<Simulation> {
   const st = await safeState(ctx, safe)
   if (tx.nonce < BigInt(st.nonce)) return { kind: 'used', nonce: tx.nonce }
+  const r = await runAt(ctx, safe, tx, st)
+  return tx.nonce > BigInt(st.nonce) ? { ...r, behind: true } : r
+}
+
+async function runAt(ctx: Ctx, safe: Address, tx: SafeTx, st: Awaited<ReturnType<typeof safeState>>): Promise<Simulation> {
   if (!st.owners.length) return { kind: 'not-run', reason: 'the Safe has no owners to run it as' }
   const [threshold, nonce] = await Promise.all([ctx.client.getStorageAt({ address: safe, slot: word(THRESHOLD_SLOT) }), ctx.client.getStorageAt({ address: safe, slot: word(NONCE_SLOT) })])
   if (BigInt(threshold ?? '0x0') !== BigInt(st.threshold) || BigInt(nonce ?? '0x0') !== BigInt(st.nonce))
