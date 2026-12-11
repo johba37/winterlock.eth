@@ -279,14 +279,17 @@ describe('locked', () => {
     expect(dueToLock(db, t0 + 10_000 * 60_000)).toBe(false)
   })
 
-  it('a forgotten password: everything goes, the password’s record with it', async () => {
-    const { db } = await freshDb()
-    await writeStrict(db, 'device', [device()])
-    await lock(db)
-    await deleteEverything(db)
-    expect(vaultView(db)).toEqual({ status: 'none', plain: false })
-    expect(await rawDevice(db)).toBeUndefined()
-    expect(await vaultRecord(db)).toBeUndefined()
+  it('a forgotten password: the keys go, the password’s record with them; the record of what they signed stays', async () => {
+    const b = await before()
+    await createVault(b.db, PW, 1000)
+    await lock(b.db)
+    await deleteEverything(b.db)
+    expect(vaultView(b.db)).toEqual({ status: 'none', plain: false })
+    expect(await rawDevice(b.db)).toBeUndefined()
+    expect(await all(b.db, 'trees')).toEqual([])
+    expect(await vaultRecord(b.db)).toBeUndefined()
+    expect(await all(b.db, 'uses')).toEqual(b.uses)
+    expect(await all(b.db, 'ops')).toEqual([b.op])
   })
 })
 

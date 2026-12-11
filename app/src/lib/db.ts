@@ -507,9 +507,16 @@ export function putSetting(db: IDBDatabase, key: string, value: unknown): Promis
   return writeStrict(db, 'settings', [{ key, value }])
 }
 
-/** Everything this device holds, for "forget this device". */
+/** The records of what this browser's keys signed: the key log (uses, stateless) and the admin
+ * operations (ops). They hold no key, and a delete keeps them: the admin key comes back from the 12
+ * words, and with its operations kept here it still answers at most one operation per owner and
+ * number in this browser (putOp); a new device key has new roots, so the old uses don't touch it. */
+export const KEPT_STORES = ['uses', 'stateless', 'ops']
+
+/** Everything this device holds but the records of what its keys signed (KEPT_STORES), for "forget
+ * this device" and for a forgotten password. */
 export async function wipe(db: IDBDatabase): Promise<void> {
-  const names = Array.from(db.objectStoreNames)
+  const names = Array.from(db.objectStoreNames).filter((n) => !KEPT_STORES.includes(n))
   const t = db.transaction(names, 'readwrite', STRICT)
   const fin = done(t)
   for (const n of names) t.objectStore(n).clear()

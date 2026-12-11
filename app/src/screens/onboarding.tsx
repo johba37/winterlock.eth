@@ -93,7 +93,7 @@ export function EarlierSetup(props: { earlier: Earlier }) {
       </Panel>
       <Panel title="Start again with this version" tone="warn">
         <p class="small">
-          Deletes everything this browser holds for the earlier setup: {e.kind === 'board' ? 'the board’s record and the gas key the board gave it' : 'its device key, key log and gas key'}. {e.kind === 'board' ? 'The board keeps its keys.' : 'Your 24 words still give your member key and gas key.'} Then set
+          Deletes what this browser holds for the earlier setup: {e.kind === 'board' ? 'the board’s record and the gas key the board gave it' : 'its device key and gas key'}. The record of what its keys signed stays. {e.kind === 'board' ? 'The board keeps its keys.' : 'Your 24 words still give your member key and gas key.'} Then set
           up this browser with your admin key.
         </p>
         {confirm ? (
