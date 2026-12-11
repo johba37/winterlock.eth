@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
 import eth.winterlock.admin.core.AdminException
 import eth.winterlock.admin.core.AdminKey
+import eth.winterlock.admin.core.LogKind
 import eth.winterlock.admin.core.Logged
 import eth.winterlock.admin.core.Plan
 import eth.winterlock.admin.core.PlanKind
@@ -22,6 +23,9 @@ import eth.winterlock.admin.core.Request
 import eth.winterlock.admin.core.RequestKind
 import eth.winterlock.admin.core.RequestView
 import eth.winterlock.admin.core.Signed
+import eth.winterlock.admin.core.Standing
+import eth.winterlock.admin.core.Verdict
+import eth.winterlock.admin.core.listView
 import eth.winterlock.admin.core.loggedAnswer
 import eth.winterlock.admin.core.loggedRequest
 import eth.winterlock.admin.core.readRequest
@@ -38,10 +42,15 @@ import java.util.concurrent.Executors
  * The offline admin device. It never keeps the words: a session starts with 12 words (new, typed or
  * scanned from a SeedQR), makes the admin key, signs requests scanned from the computer, and ends
  * when the member is done or leaves the app. Ending it ends the process, and with it everything
- * it held. What it keeps is the log of what it signed ([SignedLog]): under each key, owner and
- * number one operation, as the board keeps it. The messages themselves are the core's
- * (core/src/admin.rs), reached through android/rust.
+ * it held. What it keeps is the log of what it signed ([SignedLog]): one run of the admin device's
+ * rules, as the board keeps it, for one admin key (the first words that sign here) and the new words
+ * it moves to. Other words sign nothing here until the app's data is cleared. The messages and the
+ * rules are the core's (core/src/admin.rs, device/src/admin.rs), reached through android/rust.
  */
+/** Shown with a move to new words' answer shown again. */
+private const val NEW_WORDS_AGAIN =
+    "The 12 words this phone showed when it signed that move are your admin key's words once the answer is handed in. Show it only if you have them written down."
+
 class MainActivity : ComponentActivity() {
     private val work = Executors.newSingleThreadExecutor()
     private val random = SecureRandom()
@@ -117,8 +126,10 @@ class MainActivity : ComponentActivity() {
         val p = Page(this)
         p.title("Winterlock admin")
         p.text("This phone signs a Winterlock owner's admin operations: which device keys may sign for it, and which key is its admin key.")
-        p.text("It never keeps your 12 words: you give them each time, and it forgets them when you are done or leave the app. It keeps a list of what it signed, so that it signs one operation per number: requests and answers, nothing secret.")
+        p.text("It never keeps your 12 words: you give them each time, and it forgets them when you are done or leave the app. It keeps a list of what it signed, for one admin key and the new words it moves to, so that it signs one operation per number: requests and answers, nothing secret.")
         p.button("Make new words") {
+            val served = runCatching { listView(log.read()) }.getOrElse { return@button trouble(it) }
+            if (served != null) return@button servesAnother(served.key, served.owner, words = false)
             newWords("Your new words", back = { home() }) { seed ->
                 makeKey(seed) { key, ms -> start(key, ms); keyCode(setup = true) }
             }
@@ -138,15 +149,43 @@ class MainActivity : ComponentActivity() {
         adminMs = ms
     }
 
-    /** The session's main screen. */
+    /** The session's main screen, as the phone's list makes the session's words: its admin key (a
+     * move to new words pending or not), the new words of a pending move, or words that sign
+     * nothing here. */
     private fun session() {
         val k = admin ?: return home()
+        val logged = runCatching { log.read() }.getOrElse { return trouble(it) }
+        val standing = runCatching { k.standing(logged) }.getOrElse { return trouble(it) }
+        when (standing) {
+            is Standing.MoveKey -> return finishMove(standing.number)
+            is Standing.MovedAway -> return signsNothing(
+                "These words sign nothing here",
+                "These words moved to new words on this phone, or were new words it made and didn't move to. On this phone only the admin key it moved to signs.",
+            )
+            is Standing.Other -> return servesAnother(standing.key, standing.owner, words = true)
+            is Standing.New, is Standing.Current -> {}
+        }
         val v = k.view()
+        val served = runCatching { listView(logged) }.getOrNull()?.owner ?: v.owner
         val p = Page(this)
         p.title("Ready to sign")
-        p.heading("OWNER OF THESE WORDS")
-        p.mono(addressText(v.owner), 17f)
-        p.button("Scan a request") { withCamera { scanRequest() } }
+        if (served.equals(v.owner, ignoreCase = true)) {
+            p.heading("OWNER OF THESE WORDS")
+            p.mono(addressText(v.owner), 17f)
+        } else {
+            p.heading("OWNER THESE WORDS SIGN FOR")
+            p.mono(addressText(served), 17f)
+            p.note("These words became this owner's admin key, or moved to it from words that were.")
+        }
+        val moving = (standing as? Standing.Current)?.moving
+        if (moving != null) {
+            p.warn("These words signed the move of the admin key to new words under number $moving. Until that move is finished (open the new words on this phone) or abandoned, they sign nothing else.")
+            p.button("Show the move's answer again") {
+                runCatching { k.signedList(log.read()).first { it.number == moving } }.fold({ again(it) }, { trouble(it) })
+            }
+            p.button("Abandon the move", primary = false) { abandonMove(moving) }
+        }
+        p.button("Scan a request", primary = moving == null) { withCamera { scanRequest() } }
         p.button("Show the admin key's QR code", primary = false) { keyCode(setup = false) }
         p.button("What this phone signed", primary = false) { signedList() }
         p.button("Forget the words and close", primary = false) { forget() }
@@ -309,12 +348,17 @@ class MainActivity : ComponentActivity() {
         s.start()
     }
 
-    /** The request in plain words, then Sign or Cancel; refused under a number this key signed
-     * another operation for, for that owner. */
+    /** The request in plain words, then Sign or Cancel; what the rules refuse is refused, under a
+     * number signed for another operation with that answer to show again, and a move to new words
+     * this phone signed is shown again. */
     private fun review(req: Request) {
         val k = admin ?: return home()
-        val logged = runCatching { log.read() }.getOrElse { return damaged(it) }
-        k.logClash(logged, req)?.let { return refused(it) }
+        val verdict = runCatching { k.verdict(log.read(), req) }.getOrElse { return trouble(it) }
+        when (verdict) {
+            is Verdict.ShowAgain -> return signedBefore(verdict.rec)
+            is Verdict.Refused -> return verdict.rec?.let { refused(it) } ?: notSigned(verdict.why)
+            is Verdict.Sign -> {}
+        }
         val v = req.view()
         val plan = k.plan(req)
         val fVerifier = k.view().verifier
@@ -378,13 +422,8 @@ class MainActivity : ComponentActivity() {
             }
         }
         p.heading("OWNER")
-        if (v.kind == RequestKind.AS_NEW_KEY && plan.ownerIsTheseWords) {
-            p.mono(addressText(v.owner), 15f)
-            p.warn("These words already are this owner's admin key: there is nothing to hand over.")
-            p.button("Cancel", primary = false) { session() }
-            show(p) { session() }
-            return
-        } else if (v.kind == RequestKind.AS_NEW_KEY) {
+        // (as the new key for the owner these words make: the rules refused it above)
+        if (v.kind == RequestKind.AS_NEW_KEY) {
             p.mono(addressText(v.owner), 17f)
             p.warn("The owner whose admin key these words become. Compare its first and last 8 characters with the computer, and write them next to these words: later requests name this owner, not the one these words made at first.")
         } else if (plan.ownerIsTheseWords) {
@@ -430,11 +469,20 @@ class MainActivity : ComponentActivity() {
         work.execute {
             val t0 = SystemClock.elapsedRealtime()
             val signed = runCatching {
-                k.logClash(log.read(), req)?.let { throw IllegalStateException("Under number ${it.number} this phone signed another operation for this owner: ${loggedWhat(it)}.") }
+                val logged = log.read()
+                when (val v = k.verdict(logged, req)) {
+                    is Verdict.Sign -> {}
+                    is Verdict.ShowAgain -> throw IllegalStateException("This phone signed this request before: show that answer again from its list.")
+                    is Verdict.Refused -> throw IllegalStateException(v.why)
+                }
                 val s = k.sign(req, newKey)
-                // in the log, and on the storage, before it is shown
-                runCatching { log.write(k.logRecords(req, s)) }.getOrElse {
+                // in the log, on the storage, and read back as the rules sign it, before it is shown
+                runCatching {
+                    log.write(k.logRecords(logged, req, s))
+                    check(k.recorded(log.read(), req, s)) { "the list read back doesn't hold it" }
+                }.getOrElse {
                     s.close()
+                    if (it is AdminException.Log) throw it
                     throw IllegalStateException("This phone couldn't write the answer to its list of what it signed, so it doesn't show it: ${it.message}")
                 }
                 s
@@ -442,7 +490,51 @@ class MainActivity : ComponentActivity() {
             val ms = SystemClock.elapsedRealtime() - t0
             newKey?.close()
             val asNewKey = plan.kind == PlanKind.AS_NEW_KEY
-            runOnUiThread { signed.fold({ answer(it, ms, newWords = newKey != null, asNewKey = asNewKey) }, { if (it is AdminException.Log) damaged(it) else failed(it) }) }
+            runOnUiThread { signed.fold({ answer(it, ms, newWords = newKey != null, asNewKey = asNewKey) }, { trouble(it) }) }
+        }
+    }
+
+    // --- the move to new words -----------------------------------------------------------------
+
+    /** The session's words are the new words of the move under `number`: opening them here
+     * finishes it once the member says so, and they are this phone's admin key from then on. */
+    private fun finishMove(number: ULong) {
+        val p = Page(this)
+        p.title("Finish the move")
+        p.text("These are the new words this phone made for the move of the admin key under number $number.")
+        p.text("Finish the move once the computer says it was handed in: the owner's admin key is these words' key. From then on this phone signs with these words, and the old words sign nothing here.")
+        p.warn("If number $number went to another operation, the move doesn't apply there: don't finish it. Give the old words instead, and abandon the move.")
+        p.button("Finish the move") { endMove(finish = true) }
+        p.button("Not now: forget the words and close", primary = false) { forget() }
+        show(p) { forget() }
+    }
+
+    /** The member gives up the move under `number`, its number gone to another operation. */
+    private fun abandonMove(number: ULong) {
+        val p = Page(this)
+        p.title("Abandon the move")
+        p.text("Abandon the move under number $number only if the computer says that number went to another operation, so that the move can't be handed in.")
+        p.text("These words go on signing here. The new words this phone made for the move sign nothing on it.")
+        p.warn("Keep the new words' paper: wherever the move under number $number still applies, their key is the admin key.")
+        p.button("Abandon the move") { endMove(finish = false) }
+        p.button("Back", primary = false) { session() }
+        show(p) { session() }
+    }
+
+    /** The move's end in the list, on the storage and read back: its new words opened, or the move
+     * abandoned. */
+    private fun endMove(finish: Boolean) {
+        val k = admin ?: return home()
+        val p = Page(this)
+        p.title(if (finish) "Finishing the move" else "Abandoning the move")
+        show(p) {}
+        work.execute {
+            val done = runCatching {
+                val logged = log.read()
+                log.write(if (finish) k.finishRecords(logged) else k.abandonRecords(logged))
+                check(k.standing(log.read()) == Standing.Current(null)) { "the list read back doesn't show the move's end" }
+            }
+            runOnUiThread { done.fold({ session() }, { trouble(it) }) }
         }
     }
 
@@ -458,8 +550,8 @@ class MainActivity : ComponentActivity() {
         p.text("For this owner, this phone signed another operation under number ${rec.number}:")
         p.mono(loggedWhat(rec), 15f)
         p.text("It signs no other under that number. Show that answer to the computer: it hands it in, and what you asked for now gets the next number.")
-        if (loggedRequest(rec).use { it.view() }.kind == RequestKind.UPDATE_TO_NEW_WORDS) {
-            p.warn("The 12 words this phone showed when it signed that move are your admin key's words once the answer is handed in. Show it only if you have them written down.")
+        if (rec.kind == LogKind.SIGNED && loggedRequest(rec).use { it.view() }.kind == RequestKind.UPDATE_TO_NEW_WORDS) {
+            p.warn(NEW_WORDS_AGAIN)
         }
         handOver(rec)?.let { p.warn(it) }
         p.heading("OWNER")
@@ -472,7 +564,7 @@ class MainActivity : ComponentActivity() {
     /** What this phone signed with the session's words, newest first; each answer can be shown again. */
     private fun signedList() {
         val k = admin ?: return home()
-        val mine = runCatching { log.read() }.getOrElse { return damaged(it) }.filter { k.signed(it) }.asReversed()
+        val mine = runCatching { k.signedList(log.read()) }.getOrElse { return trouble(it) }
         val p = Page(this)
         p.title("What this phone signed")
         p.text(if (mine.isEmpty()) "Nothing yet, with these words." else "With these words, newest first. Pick one to show its answer to the computer again.")
@@ -496,10 +588,65 @@ class MainActivity : ComponentActivity() {
         show(p) { session() }
     }
 
+    /** A move to new words this phone signed and forgot the words of: the same request again
+     * shows that answer again. */
+    private fun signedBefore(rec: Logged) {
+        val p = Page(this)
+        p.title("Number ${rec.number} is signed already")
+        p.text("This phone signed this move to new words under number ${rec.number}, and forgot the new words once they were written down. It shows that answer again; it makes no other new words while the move is pending.")
+        p.warn(NEW_WORDS_AGAIN)
+        p.heading("OWNER")
+        p.mono(addressText(rec.owner), 15f)
+        p.button("Show that answer") { again(rec) }
+        p.button("Cancel", primary = false) { session() }
+        show(p) { session() }
+    }
+
+    /** What the rules refuse, and why. */
+    private fun notSigned(why: String) {
+        val p = Page(this)
+        p.title("Not signed")
+        p.text(why)
+        p.button("Back") { session() }
+        show(p) { session() }
+    }
+
+    /** Words that sign nothing on this phone. */
+    private fun signsNothing(title: String, why: String) {
+        val p = Page(this)
+        p.title(title)
+        p.text(why)
+        p.button("Forget the words and close") { forget() }
+        show(p) { forget() }
+    }
+
+    /** This phone's list is another admin key's: other words, new ones too, sign here only once it
+     * is emptied. */
+    private fun servesAnother(key: String, owner: String, words: Boolean) {
+        val p = Page(this)
+        p.title("This phone holds another admin key's list")
+        p.text("This phone keeps what admin key ${shortKey(key)} signed, for the owner below. It serves that one admin key, and the new words it moves to.")
+        p.heading("OWNER")
+        p.mono(addressText(owner), 15f)
+        p.text("To move that admin key to new words, give its words here and scan the computer's request: this phone makes the new words.")
+        p.text("Other words sign here only once the list is emptied: clear this app's data in the phone's settings (Apps, Winterlock admin, Storage). Do it only once every answer this phone gave has reached the relayer.")
+        if (words) {
+            p.button("Forget the words and close") { forget() }
+            show(p) { forget() }
+        } else {
+            p.button("Back") { home() }
+            show(p) { home() }
+        }
+    }
+
+    /** The list doesn't read, or the rules don't take it: damaged; anything else failed. */
+    private fun trouble(e: Throwable) = if (e is AdminException.Log) damaged(e) else failed(e)
+
     /** A logged answer, shown again as it was shown. */
     private fun again(rec: Logged) {
         val s = runCatching { loggedAnswer(rec) }.getOrElse { return failed(it) }
-        answer(s, 0, newWords = false, asNewKey = false, again = true, warning = handOver(rec))
+        val newWords = runCatching { loggedRequest(rec).use { it.view().kind } }.getOrNull() == RequestKind.UPDATE_TO_NEW_WORDS
+        answer(s, 0, newWords = false, asNewKey = false, again = true, warning = if (newWords) NEW_WORDS_AGAIN else handOver(rec))
     }
 
     /** This phone's half of a move of the admin key to a key another device holds: shown again, it can
@@ -527,6 +674,7 @@ class MainActivity : ComponentActivity() {
         p.note("The answer is ${signed.fragments()} parts; the computer needs about that many codes, more if it misses some. " + if (again) "Shown again from this phone's list of what it signed." else "Signed in ${seconds(ms)}.")
         if (newWords) {
             p.warn("The new words become the admin key once the computer has sent this update. Keep the old words until then; after it, they no longer count.")
+            p.note("Then give the new words here to finish the move: until it is finished or abandoned, the old words sign nothing else on this phone.")
         }
         if (asNewKey) {
             p.warn("These words become the owner's admin key once the computer has sent this update with the current key's signature. Until then the current key stays the admin key.")

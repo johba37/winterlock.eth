@@ -237,8 +237,9 @@ there. A hand-in sends an answer only once `markCarried` (`app/src/lib/db.ts`) h
 a carried record never changes; an answered record no hand-in carried loses its answer (`dropAnswer`) when the
 owner state it was planned on is gone. A board signs one operation per number from its own log: when it refuses
 the replacement, the extension asks it again for the requests its list replaced under that number. The phone
-keeps a log of what it signed by the same rule (`log_clash` in `android/rust/src/lib.rs`): it refuses another
-request under a number its key signed for, for that owner, and shows that answer again. An answer the extension
+keeps a log of what it signed by the board's rules (`device/src/admin.rs`, through `verdict` and `log_records` in
+`android/rust/src/lib.rs`), for one admin key and the new words it moves to: it refuses another request under a
+number its key signed for and shows that answer again, and it signs for one owner. An answer the extension
 never asked for is shown on the owner as it is now below its number (`effectOn`, `basisBelow`), and kept, with
 that owner state as what it was planned on, only once the member confirms it.
 
@@ -275,8 +276,10 @@ that owner state as what it was planned on, only once the member confirms it.
 - **Tested:**
   - `app/test/admin-ops.test.ts`, and `app/test/board-gap.test.ts` and `app/e2e/admin-board.spec.ts` (the board
     refuses a replaced request's number and signs the earlier request again);
-  - the phone's log: `android/rust/src/lib.rs` (`the_log_takes_one_operation_per_key_owner_and_number`,
-    `new_words_log_both_keys_and_the_file_reads_back`), `android/app/src/test` (`BindingsTest`, its file), and
+  - the phone's log: `android/rust/src/lib.rs` (`the_log_is_one_admin_keys_run_of_the_rules`,
+    `a_move_to_new_words_opened_or_abandoned`, `an_adoption_as_the_new_key`,
+    `the_file_reads_as_written_and_the_rules_take_it`), `android/app/src/test` (`BindingsTest`, its file and a
+    move), `app/e2e/admin-move.spec.ts` (a move on the phone's stand-in, its list emptied first), and
     `app/e2e/admin-ops.spec.ts` with the phone's stand-in keeping its log (refused under a number it signed, that
     answer shown again, confirmed and handed in by a browser that never asked for it);
   - `hardware/board-signer/logic/tests/admin.rs` (`it_signs_the_phones_answer_and_one_operation_per_number`,

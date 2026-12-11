@@ -14,22 +14,29 @@
 //! NEW_SEED (32 hex characters), where the app makes 12 new words: both keys sign the update.
 //!
 //! With PHONE_LOG=<file> it keeps the phone's log as the app does (the phone's crate,
-//! `winterlock_admin`): a request under a number this key signed another operation for, for that
-//! owner, is refused (exit 3, what was signed on stderr); an answer is written to the log (the
-//! whole log replaced, synced) before it is printed; the same request again is signed again; a
-//! damaged log signs nothing (exit 4).
+//! `winterlock_admin`, on the admin device's rules): what the rules refuse is refused (exit 3, why
+//! on stderr: under a number this key signed another operation for, what it signed); an answer is
+//! written to the log (the whole log replaced, synced) and read back before it is printed; the same
+//! request again is signed again, a move to new words shown again; a damaged log signs nothing
+//! (exit 4). One admin key per log: the words that sign first, and the new words they move to.
 //!
 //!   ADMIN_SEED=… PHONE_LOG=… phone signed             the log: "owner number what" a line
 //!   ADMIN_SEED=… PHONE_LOG=… phone again <n> [owner]  the answer this key gave under number n, again
+//!   ADMIN_SEED=<new words' seed> PHONE_LOG=… phone finish   the new words of the pending move opened:
+//!                                                  the log's key from here on
+//!   ADMIN_SEED=… PHONE_LOG=… phone abandon            the pending move given up
 use std::io::{Read, Write};
 
-use winterlock_admin::{Logged, log_new, log_text, logged_answer, logged_request, read_log_file, read_request};
+use winterlock_admin::{LogKind, Logged, Verdict, log_new, log_text, logged_answer, logged_request, read_log_file, read_request};
 use winterlock_admin_tool::{KEY_TYPE, REQUEST_TYPE, SIGNATURE_TYPE};
 use winterlock_core::{admin, hex};
 
 /// The log, as the app reads it: damaged, the phone signs nothing (exit 4).
 fn log() -> Option<(std::path::PathBuf, Vec<Logged>)> {
     let path = std::path::PathBuf::from(std::env::var_os("PHONE_LOG")?);
+    // a write that didn't finish left its file: deleted, never read (a signature is outside memory
+    // only in the log)
+    let _ = std::fs::remove_file(path.with_extension("log.new"));
     let text = std::fs::read(&path).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
     match read_log_file(text, started(&path).exists()) {
         Ok(l) => Some((path, l)),
@@ -82,6 +89,11 @@ fn print_answer(cbor: &[u8]) {
 
 /// What a logged request asks, in a few words.
 fn what(rec: &Logged) -> String {
+    match rec.kind {
+        LogKind::Switch => return "the new words opened".into(),
+        LogKind::Abandon => return "the move abandoned".into(),
+        LogKind::Signed => {}
+    }
     let v = logged_request(rec.clone()).unwrap().view();
     match v.kind {
         winterlock_admin::RequestKind::SetSlot => format!("slot {} holds key {}", v.slot, v.key),
@@ -123,17 +135,28 @@ fn main() {
             };
             let k = winterlock_admin::AdminKey::from_seed(seed.to_vec()).unwrap();
             let r = read_request(text.trim().to_string()).unwrap();
-            if let Some(c) = k.log_clash(logged.clone(), r.clone()) {
-                eprintln!("refused: under number {} this phone signed another operation for {}: {}", c.number, c.owner, what(&c));
-                std::process::exit(3);
+            match k.verdict(logged.clone(), r.clone()).unwrap() {
+                Verdict::Sign => {}
+                Verdict::ShowAgain { rec } => return print_answer(&logged_answer(rec).unwrap().bytes()),
+                Verdict::Refused { rec: Some(c), .. } => {
+                    eprintln!("refused: under number {} this phone signed another operation for {}: {}", c.number, c.owner, what(&c));
+                    std::process::exit(3);
+                }
+                Verdict::Refused { why, rec: None } => {
+                    eprintln!("refused: {why}");
+                    std::process::exit(3);
+                }
             }
             prepare(&path);
             let new_key = new_seed.map(|s| winterlock_admin::AdminKey::from_seed(s.to_vec()).unwrap());
             let signed = k.sign(r.clone(), new_key).expect("signed");
-            let new = log_new(logged.clone(), k.log_records(r, signed.clone()).unwrap());
+            let new = log_new(logged.clone(), k.log_records(logged.clone(), r.clone(), signed.clone()).unwrap());
             if !new.is_empty() {
                 replace_log(&path, [logged, new].concat());
             }
+            // read back as the app does before it shows the answer: the rules sign it as the log is
+            let (_, back) = log().unwrap();
+            assert!(k.recorded(back, r, signed.clone()).unwrap(), "the log holds the answer");
             print_answer(&signed.bytes());
         }
         Some("signed") => {
@@ -145,17 +168,27 @@ fn main() {
             let n: u64 = std::env::args().nth(2).and_then(|a| a.parse().ok()).expect("a number");
             let owner = std::env::args().nth(3);
             let k = winterlock_admin::AdminKey::from_seed(seed.to_vec()).unwrap();
-            let rec = log()
-                .expect("PHONE_LOG")
-                .1
+            let rec = k
+                .signed_list(log().expect("PHONE_LOG").1)
                 .into_iter()
-                .rev()
-                .find(|r| r.number == n && k.signed(r.clone()) && owner.as_ref().is_none_or(|o| o.eq_ignore_ascii_case(&r.owner)))
+                .find(|r| r.number == n && owner.as_ref().is_none_or(|o| o.eq_ignore_ascii_case(&r.owner)))
                 .expect("this key signed nothing under that number");
             print_answer(&logged_answer(rec).unwrap().bytes());
         }
+        Some(what @ ("finish" | "abandon")) => {
+            let k = winterlock_admin::AdminKey::from_seed(seed.to_vec()).unwrap();
+            let (path, logged) = log().expect("PHONE_LOG");
+            let recs = if what == "finish" { k.finish_records(logged.clone()) } else { k.abandon_records(logged.clone()) };
+            match recs {
+                Ok(new) => replace_log(&path, [logged, new].concat()),
+                Err(e) => {
+                    eprintln!("refused: {e}");
+                    std::process::exit(3);
+                }
+            }
+        }
         _ => {
-            eprintln!("phone setup | phone sign | phone signed | phone again <number> [owner]");
+            eprintln!("phone setup | phone sign | phone signed | phone again <number> [owner] | phone finish | phone abandon");
             std::process::exit(2);
         }
     }

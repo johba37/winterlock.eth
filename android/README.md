@@ -26,16 +26,28 @@ to its bytes.
   (`ur:winterlock-admin-signature`, fountain-coded parts of 200 bytes). It holds the operation with
   any key filled in, the admin key and its 4,660-byte leanSphincs-f signature. It also holds the
   new key's signature when this phone made the new words.
-- **One operation per number.** The phone keeps a list of what it signed, as the board keeps its
-  log: under each key, owner and number one operation (`SignedLog`, and `log_clash` in
-  `rust/src/lib.rs`). A request under a number its key signed another operation for, for that
-  owner, is refused before it is shown to sign: the phone says what it signed there and shows that
-  answer again, and the computer hands it in. The same request again is signed again. Each answer
-  goes in the list, and the storage has it, before the answer is shown: the whole new list is
-  written to a file of its own, synced, renamed over the list, and the folder synced, so a cut
-  leaves the list as it was. "What this phone signed" lists the session key's operations, newest
-  first, and shows any answer again: an update to new words too, which can't be signed again once
-  the new words are forgotten.
+- **One operation per number, by the board's rules.** The phone keeps a list of what it signed as
+  the board keeps its log: one run of the admin device's rules (`device/src/admin.rs`, which
+  `formal/device` proves), read again line by line at every reading (`SignedLog`, and `verdict`,
+  `log_records` and `recorded` in `rust/src/lib.rs`). It serves one admin key, the first words
+  that sign here, and the new words it moves to; other words sign nothing until the list is
+  emptied. The key signs for one owner: the one its words make, or the one it became the admin key
+  of. A request under a number the key signed another operation for is refused before it is shown
+  to sign: the phone says what it signed there and shows that answer again, and the computer hands
+  it in. The same request again is signed again. Each answer goes in the list, the storage has it,
+  and the list read back holds it, before the answer is shown: the whole new list is written to a
+  file of its own, synced, renamed over the list, and the folder synced, so a cut leaves the list
+  as it was. That file is deleted, unread, when the rename fails and at the next start: a
+  signature is outside the app's memory only in the list. "What this phone signed" lists the
+  session key's operations, newest first, and shows any answer again.
+- **A move to new words.** The phone makes the new words, both keys sign the update, and the list
+  takes one line for it. Until the move ends the old words sign nothing else, and the same request
+  shows that answer again. It ends when the new words are given on the phone and the member says
+  the move was handed in (from then on they are the list's admin key, and the old words sign
+  nothing here), or when the member abandons it because its number went to another operation.
+- **After the list is emptied** the words start again at the owner they make. Words that became
+  another owner's admin key learn it again as they did first: the phone signs, as the new key, the
+  update that made them the admin key (the same operation, the same answer).
 - **A damaged list signs nothing.** Every line carries a check (keccak-256 of the rest), and the
   list ends with a line that counts the records and hashes them all, so a byte changed, a line
   taken out or the file cut short is found. The list reads only as it was written. If it doesn't,
