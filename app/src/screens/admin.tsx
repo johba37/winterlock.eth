@@ -88,7 +88,7 @@ export function AdminHome(props: { back?: string }) {
   const makeOwnOffer = !haveOwn && !earlierOwner && (
     <>
       <p class="small" data-testid="make-own-text" data-free={offer === undefined ? undefined : offer?.freeSetups ? 'yes' : 'no'}>
-        No team Safe? Make a Winterlock Wallet: a Safe with your owner as its only owner (a solo Safe), which you use from here. Its address is known at once, so it receives funds before it exists.
+        No team Safe? Make a Winterlock Wallet: your own wallet, with your owner as its only owner, which you use from here. Its address is known at once, so it receives funds before it exists.
         {offer === undefined ? '' : offer?.freeSetups ? ` On ${chain.name} it can be created now, for free.` : ' Your first transfer creates it.'}
       </p>
       <button type="button" data-testid="make-own" onClick={makeOwn}>

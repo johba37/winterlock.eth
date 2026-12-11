@@ -415,7 +415,7 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
                 </button>
               )}
               <button type="button" class="secondary" onClick={() => go(back)}>
-                Back to the Safe
+                {wallet ? 'Back to your wallet' : 'Back to the Safe'}
               </button>
             </div>
           )}
@@ -497,7 +497,7 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
             . Nonce <code>{String(quoted.q.tx.nonce)}</code>.
           </p>
         )}
-        {quoted && <BalanceChanges chain={chain} safe={safe} tx={quoted.q.tx} relayer />}
+        {quoted && <BalanceChanges chain={chain} safe={safe} tx={quoted.q.tx} relayer wallet={wallet} />}
         {av?.toCreate && !quoted && (
           <p data-testid="create-first">
             Your Winterlock Wallet isn’t on {chainById(chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this batch

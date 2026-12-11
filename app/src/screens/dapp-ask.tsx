@@ -367,7 +367,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           <code>{String(quoted.tx.nonce)}</code>.
         </p>
       )}
-      {quoted && <BalanceChanges chain={site.chain} safe={site.safe} tx={quoted.tx} relayer />}
+      {quoted && <BalanceChanges chain={site.chain} safe={site.safe} tx={quoted.tx} relayer wallet={wallet} />}
       {av?.toCreate && !quoted && (
         <p data-testid="create-first">
           Your Winterlock Wallet isn’t on {chainById(site.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transaction

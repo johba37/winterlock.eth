@@ -33,8 +33,9 @@ export function holdingName(a: Asset, tokens: Record<string, TokenInfo>): string
   return `token #${a.id} of ${t.symbol ?? shortAddress(a.token)}`
 }
 
-/** `relayer`: the transaction's gas refund pays the relayer (its fee), which the warning names so. */
-export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx; relayer?: boolean }) {
+/** `relayer`: the transaction's gas refund pays the relayer (its fee), which the warning names so.
+ * `wallet`: the member's own Safe, their Winterlock Wallet, which the lines call "your wallet". */
+export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx; relayer?: boolean; wallet?: boolean }) {
   const app = useApp()
   const key = txKey(props.chain, props.safe, props.tx)
   const [est, setEst] = useState<Estimate | null>(null)
@@ -59,6 +60,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
   }, [key])
 
   const s = est?.simulation
+  const it = props.wallet ? 'your wallet' : 'the Safe'
   const amber = !!error || s?.kind === 'not-run' || s?.kind === 'checked'
   const state = error ? 'error' : !s ? 'running' : s.kind === 'ran' ? (s.success ? 'ran' : 'fails') : s.kind
   const tried = s?.kind === 'not-run' || s?.kind === 'checked' ? (s.tried ?? []) : []
@@ -86,7 +88,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
       )}
       {s?.kind === 'checked' && (
         <p class="small" data-testid="balance-changes-not-run">
-          <span class="tag amber">couldn’t simulate</span> The RPC at {est!.host} answers neither eth_simulateV1 nor debug_traceCall, so what it would move isn’t known. Only whether the Safe’s call
+          <span class="tag amber">couldn’t simulate</span> The RPC at {est!.host} answers neither eth_simulateV1 nor debug_traceCall, so what it would move isn’t known. Only whether {it}’s call
           fails now was checked:{' '}
           {s.success ? 'it doesn’t.' : <strong class="error" data-testid="balance-changes-fails">it fails{s.reason ? ` (${s.reason})` : ''}.</strong>}
           {s.behind ? ' The transactions queued before it were not run first.' : ''}
@@ -104,12 +106,12 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
       )}
       {s?.kind === 'ran' && !s.success && (
         <p class="error small" data-testid="balance-changes-fails">
-          In this run the Safe’s call fails{s.reason ? ` (${s.reason})` : ''}, so there are no balance changes to list.
+          In this run {it}’s call fails{s.reason ? ` (${s.reason})` : ''}, so there are no balance changes to list.
         </p>
       )}
       {s?.kind === 'ran' && s.success && s.moves.length === 0 && (
         <p class="small" data-testid="balance-changes-none">
-          No ETH or tokens leave or enter the Safe in this run.
+          No ETH or tokens leave or enter {it} in this run.
         </p>
       )}
       {s?.kind === 'ran' && s.success && s.moves.length > 0 && (
@@ -128,7 +130,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
                     {dir === 'out' ? '−' : '+'}
                     {amountText(m.asset, v, est!.tokens)}
                   </strong>{' '}
-                  {dir === 'out' ? 'leaves the Safe' : 'enters the Safe'}
+                  {dir === 'out' ? `leaves ${it}` : `enters ${it}`}
                   {m.asset.kind !== 'eth' && (
                     <span class="muted">
                       {' '}
@@ -145,8 +147,8 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
         .map((o) => (
           <p key={o.key} class="error small" data-testid="large-outflow" data-asset={o.key} data-percent={o.share!.percent} data-refund={o.refund?.toString()}>
             {o.refund
-              ? `Large outflow: with ${props.relayer ? 'the relayer’s fee' : 'the gas refund'} at its most, it sends out up to ${o.share!.percent === 100 ? 'all' : `${o.share!.percent}%`} of the ${holdingName(o.asset, est.tokens)} the Safe holds now.`
-              : `Large outflow: it sends out ${o.share!.percent === 100 ? 'all' : `${o.share!.percent}%`} of the ${holdingName(o.asset, est.tokens)} the Safe holds now.`}
+              ? `Large outflow: with ${props.relayer ? 'the relayer’s fee' : 'the gas refund'} at its most, it sends out up to ${o.share!.percent === 100 ? 'all' : `${o.share!.percent}%`} of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
+              : `Large outflow: it sends out ${o.share!.percent === 100 ? 'all' : `${o.share!.percent}%`} of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`}
           </p>
         ))}
       {s?.kind === 'ran' && (

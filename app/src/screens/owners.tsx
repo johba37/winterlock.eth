@@ -9,6 +9,7 @@ import { useApp } from '../app'
 import { type AdminSafeView, type Quoted, type Sent, adminProposeTx, adminSafeView, adminSendTx, handInDirect, quoteCall } from '../lib/admin-flows'
 import { ctxFor, safeCallFails, safeState, short } from '../lib/chain'
 import { chainById } from '../lib/chains'
+import { isSoloSafe } from '../lib/solo'
 import { parseAddress } from '../lib/flows'
 import { type OwnerChange, decodeOwnerChange, ownerChangeData } from '../lib/owner-calls'
 import { type OwnerChangeView, type OwnerKind, explainOwnerChange, kindText, ownerKinds } from '../lib/owners'
@@ -328,7 +329,7 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
             ))}
           <ErrorLine error={act.error} />
           {sent ? (
-            <SentResult sent={sent} explorer={c.explorer} busy={act.busy} onAgain={handInAgain} back={back} />
+            <SentResult sent={sent} explorer={c.explorer} busy={act.busy} onAgain={handInAgain} back={back} wallet={isSoloSafe(props.safe, me)} />
           ) : done ? (
             <>
               <p class="okline" data-testid="done" data-hash={done.hash}>
