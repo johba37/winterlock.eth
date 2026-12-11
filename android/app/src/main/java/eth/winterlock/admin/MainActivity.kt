@@ -336,9 +336,13 @@ class MainActivity : ComponentActivity() {
             }
             RequestKind.EMPTY_SLOT -> {
                 p.title("Remove a device: slot ${v.slot}")
-                if (v.wasEmpty) p.text("Slot ${v.slot} is empty, and stays so.")
-                else p.text("Slot ${v.slot} holds key ${shortKey(v.wasKey)} and becomes empty: the device with key ${shortKey(v.wasKey)} can no longer sign for the owner.")
-                p.text(otherwise(v))
+                if (v.wasEmpty) {
+                    // nothing changes either way: the browser that asks wants the number used up
+                    p.text("This operation changes nothing: it expects slot ${v.slot} empty and leaves it empty. It only uses up number ${v.number}.")
+                } else {
+                    p.text("Slot ${v.slot} holds key ${shortKey(v.wasKey)} and becomes empty: the device with key ${shortKey(v.wasKey)} can no longer sign for the owner.")
+                    p.text(otherwise(v))
+                }
             }
             RequestKind.UPDATE -> if (plan.kind == PlanKind.ONE_SIGNATURE) {
                 if (v.reset) {

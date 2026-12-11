@@ -27,6 +27,9 @@ import {
   basisBelow,
   changesNothing,
   effectOn,
+  outcome,
+  outcomeOn,
+  relayerBelow,
   unchangedText,
   walkTo,
 } from '../src/lib/admin-chain'
@@ -453,26 +456,26 @@ describe('applied means this operation: the relayer’s list, else the chain’s
 
   it('the relayer’s list decides when it holds the number, whatever the chain’s counter', () => {
     // its verifier checksummed, the browser's lowercase: the same operation
-    expect(verdict([{ number: 4, call: emptyCall(2) }], chain(4, [null, { k: 0x52, setting: 2 }, null]), emptying(4, 2))).toBe('mine')
+    expect(verdict([{ number: 4, call: emptyCall(2) }], chain(4, [null, { k: 0x52, setting: 2 }, null]), emptying(4, 2), key(0xad))).toBe('mine')
     // another operation took 4 and the chain applied it: this one is never used
-    expect(verdict([{ number: 4, call: emptyCall(1) }], chain(4, [null, { k: 0x52, setting: 2 }, null]), emptying(4, 2))).toBe('other')
-    expect(verdict([{ number: 2, call: setCall(2, 0xb) }], chain(2, [{ k: 0x51, setting: 1 }, { k: 0xb, setting: 2 }, null]), pairing(2, 2, 0xa))).toBe('other')
-    expect(verdict([{ number: 2, call: setCall(2, 0xa) }], chain(1, [{ k: 0x51, setting: 1 }, null, null]), pairing(2, 2, 0xa))).toBe('mine')
+    expect(verdict([{ number: 4, call: emptyCall(1) }], chain(4, [null, { k: 0x52, setting: 2 }, null]), emptying(4, 2), key(0xad))).toBe('other')
+    expect(verdict([{ number: 2, call: setCall(2, 0xb) }], chain(2, [{ k: 0x51, setting: 1 }, { k: 0xb, setting: 2 }, null]), pairing(2, 2, 0xa), key(0xad))).toBe('other')
+    expect(verdict([{ number: 2, call: setCall(2, 0xa) }], chain(1, [{ k: 0x51, setting: 1 }, null, null]), pairing(2, 2, 0xa), key(0xad))).toBe('mine')
   })
 
   it('without the relayer’s list: the chain’s effect once it has passed the number, else not decided', () => {
     // an empty: slot 2 still holds its key under 4, so 4 was another operation
-    expect(verdict(null, chain(4, [null, { k: 0x52, setting: 2 }, null]), emptying(4, 2))).toBe('other')
-    expect(verdict(null, chain(4, [{ k: 0x51, setting: 1 }, null, null]), emptying(4, 2))).toBe('mine')
+    expect(verdict(null, chain(4, [null, { k: 0x52, setting: 2 }, null]), emptying(4, 2), key(0xad))).toBe('other')
+    expect(verdict(null, chain(4, [{ k: 0x51, setting: 1 }, null, null]), emptying(4, 2), key(0xad))).toBe('mine')
     // a pairing: its key in its slot under its number, or not
-    expect(verdict(null, chain(2, [{ k: 0x51, setting: 1 }, { k: 0xb, setting: 2 }, null]), pairing(2, 2, 0xa))).toBe('other')
-    expect(verdict(null, chain(2, [{ k: 0x51, setting: 1 }, { k: 0xa, setting: 2 }, null]), pairing(2, 2, 0xa))).toBe('mine')
+    expect(verdict(null, chain(2, [{ k: 0x51, setting: 1 }, { k: 0xb, setting: 2 }, null]), pairing(2, 2, 0xa), key(0xad))).toBe('other')
+    expect(verdict(null, chain(2, [{ k: 0x51, setting: 1 }, { k: 0xa, setting: 2 }, null]), pairing(2, 2, 0xa), key(0xad))).toBe('mine')
     // an update: the admin key is its key
     const move: OpRecord = { owner: OWNER, number: 3, op: { kind: 'update', key: key(0xde), reset: false }, request: 'r', call: '0x12', at: 0 }
-    expect(verdict(null, chain(3, [null, null, null], key(0xde)), move)).toBe('mine')
-    expect(verdict(null, chain(3, [null, null, null]), move)).toBe('other')
+    expect(verdict(null, chain(3, [null, null, null], key(0xde)), move, key(0xad))).toBe('mine')
+    expect(verdict(null, chain(3, [null, null, null]), move, key(0xad))).toBe('other')
     // the chain hasn't passed the number
-    expect(verdict(null, chain(1, [{ k: 0x51, setting: 1 }, null, null]), pairing(2, 2, 0xa))).toBe('open')
+    expect(verdict(null, chain(1, [{ k: 0x51, setting: 1 }, null, null]), pairing(2, 2, 0xa), key(0xad))).toBe('open')
     expect(sameOp(opOfCall(setCall(2, 0xa))!, pairing(2, 2, 0xa).op)).toBe(true)
   })
 })
@@ -698,9 +701,10 @@ describe('a slot’s operation names the key it expects (the owner’s second ve
     expect(changesNothing(below2, list[1].op)).toBe(true)
     expect(changesNothing(below2, { kind: 'set', slot: 2, was: null, key: key(0xb) })).toBe(false)
     expect(basisBelow([none], first, list, 3)).toEqual(below2)
-    expect(unchangedText(2, list[1].op, below2)).toMatch(
-      /^Operation 2 applied and changed nothing: slot 1 did not hold what it expected \(it expected it empty; it holds key 0x\w+…\w{4}, put there by operation 1\)\. Operation 2 is used up\.$/,
+    expect(unchangedText(2, list[1].op, below2.slots[0])).toMatch(
+      /^Operation 2 changes nothing: when it applies, slot 1 holds key 0x\w+…\w{4} \(put there by operation 1\), and the operation expects it empty\. Number 2 is used up\.$/,
     )
+    expect(unchangedText(3, { kind: 'empty', slot: 2, was: key(0xc) }, null)).toMatch(/^Operation 3 changes nothing: when it applies, slot 2 holds nothing, and the operation expects key 0x\w+…\w{4}\. Number 3 is used up\.$/)
     // the next pairing: number 3, into slot 2, which is empty
     expect(planPairing(list, key(0xc).key, first, [none])).toEqual({ number: 3, slot: 2, was: null, signer: first })
   })
@@ -724,6 +728,61 @@ describe('a slot’s operation names the key it expects (the owner’s second ve
     // a chain past the number: it reaches, and the owner below isn't known here
     const on2: OwnerState = { exists: true, admin: first, counter: 2, slots: [null, { key: key(0xa), setting: 1 }, null, null] }
     expect(walkTo([on2], first, [], 2)).toEqual({ reaches: true, below: null })
+  })
+})
+
+describe('what became of a slot’s operation: it changes nothing where its slot holds something else (outcome)', () => {
+  const first = key(0xf1)
+  const abi = parseAbi(['function setSlot(uint256, address, bytes32, address, bytes32, bytes)'])
+  const call = (slot: number, was: number | null, k: number | null) =>
+    encodeFunctionData({ abi, functionName: 'setSlot', args: [BigInt(slot), was === null ? Z20 : key(was).verifier, was === null ? Z32 : key(was).key, k === null ? Z20 : key(k).verifier, k === null ? Z32 : key(k).key, '0x12'] })
+  // 1 puts 0xa into slot 1; 2 expects slot 1 empty (planned before 1): it changes nothing; 3 takes 0xa out
+  const all = [
+    { number: 1, call: call(1, null, 0xa) },
+    { number: 2, call: call(1, null, 0xb) },
+    { number: 3, call: call(1, 0xa, null) },
+  ]
+  const rec = (number: number, op: OpRecord['op']): OpRecord => ({ owner: OWNER, number, op, request: '', call: '0x12', at: 0 })
+  const two = rec(2, { kind: 'set', slot: 1, was: null, key: key(0xb) })
+  const one = rec(1, { kind: 'set', slot: 1, was: null, key: key(0xa) })
+  const chain = (counter: number, slot1: [number, number] | null): OwnerState => ({ exists: true, admin: first, counter, slots: [null, slot1 && { key: key(slot1[0]), setting: slot1[1] }, null, null] })
+  const none: OwnerState = { exists: false, counter: 0, slots: [null, null, null, null] }
+  const held0xa = { key: key(0xa), setting: 1 }
+
+  it('a chain past the number, the relayer’s list complete: the walk from number 1 shows what the slot held', () => {
+    // the chain alone can't tell: 3 emptied slot 1 since
+    const past = chain(3, null)
+    expect(outcome(all, past, two, first)).toEqual({ kind: 'unchanged', held: held0xa })
+    expect(outcome(all, past, one, first)).toEqual({ kind: 'mine' })
+    expect(relayerBelow(all, past, first, 2)?.slots[0]).toEqual(held0xa)
+    // a list that doesn't give the chain's owner at its counter is not used
+    expect(relayerBelow(all, chain(3, [0xa, 1]), first, 2)).toBeNull()
+  })
+
+  it('a chain past the number, the relayer’s list cut: the chain’s slot shows it if an operation below the number set it last, else nothing is said', () => {
+    const cut = all.slice(1)
+    expect(outcome(cut, chain(2, [0xa, 1]), two, first)).toEqual({ kind: 'unchanged', held: held0xa })
+    // put there under its number: it took effect
+    expect(outcome(cut, chain(2, [0xb, 2]), two, first)).toEqual({ kind: 'mine' })
+    // emptied since, and the list has a gap below 2: nothing shows that it changed nothing
+    expect(outcome(cut, chain(3, null), two, first)).toEqual({ kind: 'mine' })
+  })
+
+  it('a chain below the number: the walk from it over the relayer’s list shows what the slot holds when it applies', () => {
+    expect(outcome(all.slice(0, 2), chain(1, [0xa, 1]), two, first)).toEqual({ kind: 'unchanged', held: held0xa })
+    expect(outcome(all.slice(0, 2), none, two, first)).toEqual({ kind: 'unchanged', held: held0xa })
+    expect(outcome(all.slice(0, 1), none, one, first)).toEqual({ kind: 'mine' })
+    // the relayer doesn't hold it yet
+    expect(outcome(all.slice(0, 1), chain(1, [0xa, 1]), two, first)).toEqual({ kind: 'open' })
+    // another operation under the number
+    expect(outcome([...all.slice(0, 1), { number: 2, call: call(2, null, 0xb) }], none, two, first)).toEqual({ kind: 'other' })
+  })
+
+  it('over every chain: another operation first, then what shows that it changes nothing', () => {
+    expect(outcomeOn(all, [none, chain(3, null)], two, first)).toEqual({ kind: 'unchanged', held: held0xa })
+    expect(outcomeOn(null, [chain(1, [0xa, 1])], two, first)).toEqual({ kind: 'open' })
+    // without the relayer's list a chain past the number can't tell it from another operation's
+    expect(outcomeOn(null, [chain(2, [0xa, 1])], two, first)).toEqual({ kind: 'other' })
   })
 })
 

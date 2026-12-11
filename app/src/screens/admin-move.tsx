@@ -77,7 +77,7 @@ export function MoveAdminKey() {
       setNow(n)
       const local = await ops(env.db, owner)
       const open = (rec: OpRecord) => {
-        const v = n.states.map((st) => verdict(n.remote, st, rec))
+        const v = n.states.map((st) => verdict(n.remote, st, rec, dev.firstAdmin))
         return v.includes('open') && !v.includes('other')
       }
       // a move signed and kept here that hasn't ended: go on with it from the hand-in. From this
@@ -572,7 +572,7 @@ function SendMove(props: { rec: OpRecord; device: Device; source: Source; owner:
       }
       // this browser's words go only once the move is the operation under its number: the relayer
       // ignores one under a number a chain has passed, which its list read before couldn't show
-      const whose = await whoseNumber(env, enabledChains()[0], getAddress(props.owner), rec)
+      const whose = await whoseNumber(env, enabledChains()[0], getAddress(props.owner), rec, props.dev.firstAdmin)
       if (whose === 'other') {
         setClash(`Operation ${rec.number} of your owner is another operation: this move is never used, and your admin key stays ${whereNow(props.source)}. A board that signed it becomes no other owner’s admin key: erase it from its menu, set it up again, and start the move again.`)
         return

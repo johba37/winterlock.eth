@@ -176,12 +176,12 @@ export function changesNothing(b: Basis, op: OpRecord['op']): boolean {
   return (op.kind === 'set' || op.kind === 'empty') && !holdsExpected(b.slots[op.slot - 1], op.was)
 }
 
-/** Operation `n`, a slot's operation that met the owner `b` below it with its slot holding something
- * else than it expects: what the member reads. */
-export function unchangedText(n: number, op: OpRecord['op'], b: Basis): string {
+/** Operation `n`, a slot's operation whose slot holds `held` when it applies, something else than it
+ * expects (`outcome`: 'unchanged'): what the member reads. In no tense: the same before and after a
+ * chain applies it. */
+export function unchangedText(n: number, op: OpRecord['op'], held: SlotState | null): string {
   if (op.kind !== 'set' && op.kind !== 'empty') return ''
-  const s = b.slots[op.slot - 1]
-  return `Operation ${n} applied and changed nothing: slot ${op.slot} did not hold what it expected (it expected ${op.was ? `key ${shortKey(op.was)}` : 'it empty'}; it holds ${s ? `key ${shortKey(s.key)}, put there by operation ${s.setting}` : 'nothing'}). Operation ${n} is used up.`
+  return `Operation ${n} changes nothing: when it applies, slot ${op.slot} holds ${held ? `key ${shortKey(held.key)} (put there by operation ${held.setting})` : 'nothing'}, and the operation expects ${op.was ? `key ${shortKey(op.was)}` : 'it empty'}. Number ${n} is used up.`
 }
 
 /** The owner below number `n` as one walk gives it, and whether that walk reaches past `n`: from the
@@ -424,18 +424,75 @@ export function shows(st: OwnerState, rec: OpRecord): boolean {
   return !!s && s.setting === rec.number && sameKey(s.key, o.key)
 }
 
-/** Whether `mine` is the operation under its number. The relayer's list says so when it holds one
- * there: it keeps one per number, also after a chain has applied it. Without a record there, a chain
- * that has passed the number says by the operation's effect (`shows`). Otherwise it isn't decided
- * yet: 'open'. 'other': another operation took the number, and this one is never used. */
-export function verdict(remote: { number: number; call: Hex }[] | null, st: OwnerState, mine: OpRecord): 'mine' | 'other' | 'open' {
-  const r = remote?.find((x) => x.number === mine.number)
-  if (r) {
-    const op = opOfCall(r.call)
-    return op && sameOp(op, mine.op) ? 'mine' : 'other'
+/** What became of `mine` under its number, as one chain `st` and the relayer's list show it:
+ * - 'mine': it is the operation under its number, and nothing shows that it changes nothing;
+ * - 'unchanged': it is, and it is a slot's operation whose slot holds `held` when it applies,
+ *   something else than it expects: it uses up its number and changes nothing;
+ * - 'other': another operation took the number, and this one is never used;
+ * - 'open': not decided yet.
+ * The relayer's list says whose the number is when it holds one there: it keeps one per number, also
+ * after a chain has applied it. Without a record there, a chain that has passed the number says by
+ * the operation's effect (`shows`): it can't tell 'unchanged' from 'other' then, and says 'other'.
+ * What the slot holds when it applies: once the chain has passed the number, its slot if an operation
+ * below the number set it last; else the walk below the number over the relayer's list
+ * (`relayerBelow`). Where neither shows it, 'mine'. */
+export type Outcome = { kind: 'mine' } | { kind: 'unchanged'; held: SlotState | null } | { kind: 'other' } | { kind: 'open' }
+
+export function outcome(remote: { number: number; call: Hex }[] | null, st: OwnerState, mine: OpRecord, firstAdmin: KeyRef): Outcome {
+  const n = mine.number
+  const r = remote?.find((x) => x.number === n)
+  if (!r) return st.counter < n ? { kind: 'open' } : { kind: shows(st, mine) ? 'mine' : 'other' }
+  const op = opOfCall(r.call)
+  if (!op || !sameOp(op, mine.op)) return { kind: 'other' }
+  const o = mine.op
+  if (o.kind !== 'set' && o.kind !== 'empty') return { kind: 'mine' }
+  if (st.exists && st.counter >= n) {
+    const s = st.slots[o.slot]
+    // put there under its number: it took effect
+    if (s && s.setting === n) return { kind: 'mine' }
+    // nothing at or past the number changed the slot: it held this when the operation applied
+    if (s && s.setting < n && !holdsExpected(s, o.was)) return { kind: 'unchanged', held: s }
   }
-  if (st.counter < mine.number) return 'open'
-  return shows(st, mine) ? 'mine' : 'other'
+  const below = relayerBelow(remote!, st, firstAdmin, n)
+  return below && changesNothing(below, o) ? { kind: 'unchanged', held: below.slots[o.slot - 1] } : { kind: 'mine' }
+}
+
+/** `outcome`'s kind. */
+export function verdict(remote: { number: number; call: Hex }[] | null, st: OwnerState, mine: OpRecord, firstAdmin: KeyRef): Outcome['kind'] {
+  return outcome(remote, st, mine, firstAdmin).kind
+}
+
+/** `outcome` over every chain: another operation under the number on one of them first, then what
+ * shows that it changes nothing, then 'mine', then 'open'. */
+export function outcomeOn(remote: { number: number; call: Hex }[] | null, chains: OwnerState[], mine: OpRecord, firstAdmin: KeyRef): Outcome {
+  const all = chains.map((st) => outcome(remote, st, mine, firstAdmin))
+  for (const k of ['other', 'unchanged', 'mine'] as const) {
+    const f = all.find((o) => o.kind === k)
+    if (f) return f
+  }
+  return { kind: 'open' }
+}
+
+/** The owner below number `n` as the relayer's list gives it: from `st` if it hasn't passed `n`, else
+ * from the first admin key and three empty slots, over the list's operations in order and without a
+ * gap. Where the list reaches the chain's counter it must give the chain's owner there; a list that
+ * doesn't is not used. Null: a gap below `n`, or a list unlike the chain. */
+export function relayerBelow(remote: { number: number; call: Hex }[], st: OwnerState, firstAdmin: KeyRef, n: number): Basis | null {
+  const by = new Map(remote.map((x) => [x.number, x.call]))
+  const run = (b: Basis, from: number, to: number): Basis | null => {
+    for (let m = from; m < to; m++) {
+      const call = by.get(m)
+      const op = call && opOfCall(call)
+      if (!op) return null
+      b = applied(b, op, m)
+    }
+    return b
+  }
+  if (!st.exists || st.counter < n) return run(basisOf(st, firstAdmin), (st.exists ? st.counter : 0) + 1, n)
+  const below = run(basisOf(null, firstAdmin), 1, n)
+  if (!below) return null
+  const there = run(below, n, st.counter + 1)
+  return !there || sameBasis(there, basisOf(st, firstAdmin)) ? below : null
 }
 
 /** A key as the screens name it: its first 8 hex digits and its last 4. */

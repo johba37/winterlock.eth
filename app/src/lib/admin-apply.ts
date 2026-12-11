@@ -5,7 +5,7 @@
 
 import { type Address, getAddress } from 'viem'
 import { ownerOf } from './admin'
-import { type OwnerState, basisBelow, readOwner, verdict, walkFrom, withRelayerOps } from './admin-chain'
+import { type Outcome, type OwnerState, basisBelow, outcome, readOwner, unchangedText, verdict, walkFrom, withRelayerOps } from './admin-chain'
 import { ctxFor, short } from './chain'
 import { type ChainConfig, enabledChains } from './chains'
 import { type Basis, type Hex, type KeyRef, type OpRecord, dropAnswer, markCarried, ops, putOp } from './db'
@@ -23,6 +23,9 @@ export type ApplyState =
   | { kind: 'not-created' }
   /** the chain has applied them */
   | { kind: 'applied'; state: OwnerState }
+  /** the chain has applied them, and the caller's operation, a slot's, changed nothing there: its
+   * slot held something else than it expects (`outcome`) */
+  | { kind: 'unchanged'; state: OwnerState; reason: string }
   /** the relayer is sending them */
   | { kind: 'sending'; setup: SetupView }
   /** another setup of the owner is on its way there, or the relayer has had too many requests:
@@ -101,7 +104,7 @@ export async function carryFor(env: Env, owner: Address, firstAdmin: KeyRef, cha
     const held = new Set((remote ?? []).map((r) => r.number))
     const mine = opts.mine
     const upTo = opts.upTo ?? mine?.number
-    const v = mine ? verdict(remote, st, mine) : undefined
+    const v = mine ? verdict(remote, st, mine, firstAdmin) : undefined
     if (mine && v === 'other') throw new RelayerError(`Operation ${mine.number} of your owner is another operation ${held.has(mine.number) ? 'at the relayer' : `on ${chain.name}`}.`, 409)
     const w = walkFrom(st, firstAdmin, list, held, upTo)
     let stopped: Stopped | undefined
@@ -145,12 +148,12 @@ export async function handInUnsent(env: Env, owner: Address, firstAdmin: KeyRef,
 }
 
 /** `verdict` read afresh: the relayer's list, if it can be read, and `chain`'s state. */
-export async function whoseNumber(env: Env, chain: ChainConfig, owner: Address, rec: OpRecord): Promise<'mine' | 'other' | 'open'> {
+export async function whoseNumber(env: Env, chain: ChainConfig, owner: Address, rec: OpRecord, firstAdmin: KeyRef): Promise<Outcome['kind']> {
   const remote = await relayerOps(await relayerUrl(env.db), owner).then(
     (r) => r.operations,
     () => null,
   )
-  return verdict(remote, await readOwner(await ctxFor(env.db, chain.id), env.core, owner), rec)
+  return verdict(remote, await readOwner(await ctxFor(env.db, chain.id), env.core, owner), rec, firstAdmin)
 }
 
 /** How an answer under a number this browser's own operation wanted came: the board or the phone
@@ -259,7 +262,9 @@ export async function applyOn(env: Env, chain: ChainConfig, owner: Address, firs
       (r) => r.operations,
       () => null,
     )
-    if (verdict(remote, s.state, mine) === 'other') s = { kind: 'other', reason: `Operation ${mine.number} of your owner is another operation on ${chain.name}.` }
+    const o = outcome(remote, s.state, mine, firstAdmin)
+    if (o.kind === 'other') s = { kind: 'other', reason: `Operation ${mine.number} of your owner is another operation on ${chain.name}.` }
+    else if (o.kind === 'unchanged') s = { kind: 'unchanged', state: s.state, reason: unchangedText(mine.number, mine.op, o.held) }
   }
   s = stop(s)
   onState(s)

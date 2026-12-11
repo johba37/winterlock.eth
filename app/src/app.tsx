@@ -158,7 +158,7 @@ function page(path: string, adminDevice: AdminDeviceRecord | null) {
     // dapps reach a browser under an AdminOwner through the extension (lib/dapp-ext.ts)
     if (p[0] === 'dapp') return <DappAskScreen />
     if (p[0] === 'safe' && p[1] && p[2]) return safePage(p)
-    if (p[0] === 'slot' && p[1]) return <EmptySlot key={p[1]} slot={Number(p[1])} />
+    if (p[0] === 'slot' && p[1]) return <EmptySlot key={p[1]} slot={Number(p[1])} chosen={p[2] as `0x${string}` | undefined} />
     if (p[0] === 'admin-key' && p[1] === 'move') return <MoveAdminKey />
     if (p[0] === 'owner') return <AdminHome back="/" />
     return <Home />
