@@ -7,11 +7,12 @@
 // the applied update holds that signature already.
 
 import { useEffect, useState } from 'preact/hooks'
-import { type Address, getAddress } from 'viem'
+import { type Address, getAddress, isAddress, isAddressEqual } from 'viem'
 import { useApp } from '../app'
 import { adoptRefused } from '../board/client'
 import { link } from '../board/link'
 import { AnswerReader, asNewKeyRequest, newKeyHalf, requestCbor } from '../lib/admin'
+import { firstAdminOf } from '../lib/admin-apply'
 import { shortKey } from '../lib/admin-chain'
 import { short } from '../lib/chain'
 import type { KeyRef } from '../lib/db'
@@ -188,8 +189,9 @@ export function BoardRelearn(props: { owner: Address; boardKey: KeyRef; finding?
 
 /** The phone relearns `owner`: the update to its key, `signer` (the admin key that signs for the
  * owner), under the number a chain applied it with, as a QR code; the phone's answer read and
- * checked. `onBack`: the member goes back to the operation, done or not. */
-export function PhoneRelearn(props: { owner: Address; signer: KeyRef; number: number; onDone(): void; onBack(): void }) {
+ * checked; `onDone` gets that number. `onBack`: the member goes back (the button's words: `back`),
+ * done or not. */
+export function PhoneRelearn(props: { owner: Address; signer: KeyRef; back: string; onDone(number: number): void; onBack(): void }) {
   const { finding, act, further, again } = useFinding(props.owner, props.signer)
   const [request, setRequest] = useState<string | null>(null)
   const [reader, setReader] = useState<AnswerReader | null>(null)
@@ -220,7 +222,7 @@ export function PhoneRelearn(props: { owner: Address; signer: KeyRef; number: nu
     const f = finding as Extract<Finding, { kind: 'found' }>
     setError(null)
     newKeyHalf(reader!.bytes(), props.owner, f.number, props.signer, f.reset)
-      .then(props.onDone)
+      .then(() => props.onDone(f.number))
       .catch((e) => {
         setError(short(e))
         readAgain()
@@ -231,7 +233,7 @@ export function PhoneRelearn(props: { owner: Address; signer: KeyRef; number: nu
   const back = (
     <p>
       <button type="button" class="secondary" data-testid="relearn-back" onClick={props.onBack}>
-        Back to operation {props.number}
+        {props.back}
       </button>
     </p>
   )
@@ -267,6 +269,72 @@ export function PhoneRelearn(props: { owner: Address; signer: KeyRef; number: nu
           <ErrorLine error={error} />
         </>
       )}
+      {back}
+    </>
+  )
+}
+
+/** Setup with a board or a phone whose words had become another owner's admin key (the member says
+ * so): the member gives that owner's address; its first admin key comes from the relayer, checked
+ * (`firstAdminOf`); the device relearns it as above, and setup goes on for that owner as for a board
+ * that adopted it (`moved`: the update's number). Until the device has relearned it, nothing is
+ * signed. */
+export function MovedHere(props: { device: Device; deviceKey: KeyRef; ownOwner: Address; onDone(r: { owner: Address; firstAdmin: KeyRef; moved: number }): void; onBack(): void }) {
+  const { env } = useApp()
+  const [text, setText] = useState('')
+  const [owner, setOwner] = useState<{ owner: Address; firstAdmin: KeyRef } | null>(null)
+  const act = useAction()
+
+  async function find(e: Event) {
+    e.preventDefault()
+    await act.run(async (step) => {
+      const t = text.trim()
+      if (!isAddress(t, { strict: false })) throw new Error('That isn’t an address: 0x and 40 hex characters.')
+      const o = getAddress(t)
+      if (isAddressEqual(o, props.ownOwner)) throw new Error('That is the owner these words make: their admin key didn’t move to them. Go back and set up that owner.')
+      step('Asking the relayer for that owner’s first admin key')
+      setOwner({ owner: o, firstAdmin: await firstAdminOf(env.db, o) })
+    })
+  }
+
+  const back = (
+    <p>
+      <button type="button" class="secondary" data-testid="moved-back" onClick={props.onBack}>
+        Back
+      </button>
+    </p>
+  )
+  if (owner && props.device === 'phone')
+    return <PhoneRelearn owner={owner.owner} signer={props.deviceKey} back="Back" onDone={(moved) => props.onDone({ ...owner, moved })} onBack={props.onBack} />
+  if (owner)
+    return (
+      <>
+        <BoardRelearn owner={owner.owner} boardKey={props.deviceKey} onDone={(a) => props.onDone({ ...owner, moved: a.number })} />
+        {back}
+      </>
+    )
+  return (
+    <>
+      <form class="panel" onSubmit={find} data-testid="moved-form">
+        <p>
+          Give your owner’s address: the one your Safes list as an owner. Winterlock reads on its chains when your admin key moved to these words, and the {props.device === 'board' ? 'board' : 'admin app'} learns that owner again. Nothing is signed
+          for the owner these words make.
+        </p>
+        <label>
+          Your owner’s address
+          <input data-testid="moved-owner-input" autocomplete="off" autocapitalize="none" spellcheck={false} placeholder="0x…" value={text} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
+        </label>
+        <ErrorLine error={act.error} />
+        {act.busy ? (
+          <Progress step={act.step} started={act.started} />
+        ) : (
+          <div class="actions row">
+            <button type="submit" data-testid="moved-owner-submit" disabled={!text.trim()}>
+              Find the move
+            </button>
+          </div>
+        )}
+      </form>
       {back}
     </>
   )

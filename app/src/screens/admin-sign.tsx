@@ -412,7 +412,7 @@ export function SignOperation(props: SignOperationProps) {
       <PhoneRelearn
         owner={getAddress(props.owner)}
         signer={props.signer}
-        number={op.number}
+        back={`Back to operation ${op.number}`}
         onDone={() => {
           setPhoneRelearn(false)
           setRelearned(true)

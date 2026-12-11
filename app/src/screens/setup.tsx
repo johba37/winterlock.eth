@@ -32,6 +32,7 @@ import { RelayerError, relayerOps, relayerUrl } from '../lib/relayer'
 import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { CodeReader } from './reader'
 import { SignOperation, StopsSigning } from './admin-sign'
+import { MovedHere } from './relearn'
 
 const PENDING = 'adminSetup'
 
@@ -118,15 +119,24 @@ export function ChooseAdminDevice() {
 
 export function ReadAdminKey() {
   const { env } = useApp()
-  const [read, setRead] = useState<{ firstAdmin: KeyRef; owner: Hex; adminSeed?: Hex; wordsMovedIn?: boolean; moved?: number } | null>(null)
+  /** `deviceKey`: the board's or the phone's own key, which signs; `recovered`: a board recovered
+   * from its words that adopted no owner */
+  const [read, setRead] = useState<{ firstAdmin: KeyRef; owner: Hex; adminSeed?: Hex; wordsMovedIn?: boolean; moved?: number; deviceKey?: KeyRef; recovered?: boolean } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
+  /** the member says the admin key moved to these words (screens/relearn.tsx, MovedHere) */
+  const [movedHere, setMovedHere] = useState(false)
+  /** the member says these words make their owner, after the offer a recovered board shows first */
+  const [ownOwner, setOwnOwner] = useState(false)
 
   /** The board's key, or the owner it became the admin key of (#14): that owner's first admin key,
-   * which its address follows from, comes from the relayer, checked here. */
+   * which its address follows from, comes from the relayer, checked here. A board recovered from its
+   * words that adopted none: the member is asked first whether its admin key moved to them. */
   async function fromBoard(r: BoardRead) {
     setError(null)
-    if (!r.adopted) return setRead({ firstAdmin: r.firstAdmin, owner: r.owner })
+    setMovedHere(false)
+    setOwnOwner(false)
+    if (!r.adopted) return setRead({ firstAdmin: r.firstAdmin, owner: r.owner, deviceKey: r.firstAdmin, recovered: r.recovered })
     try {
       setRead({ firstAdmin: await firstAdminOf(env.db, r.adopted.owner), owner: getAddress(r.adopted.owner), moved: r.adopted.number })
     } catch (e) {
@@ -141,7 +151,9 @@ export function ReadAdminKey() {
     readAdminKey(text)
       .then((r) => {
         if (!r.ownerMatches) throw new Error('The owner in this setup code doesn’t follow from its admin key: don’t use it.')
-        setRead({ firstAdmin: { verifier: r.verifier, key: r.key }, owner: getAddress(r.owner) })
+        const key = { verifier: r.verifier, key: r.key }
+        setMovedHere(false)
+        setRead({ firstAdmin: key, owner: getAddress(r.owner), deviceKey: key })
       })
       .catch((e) => setError(short(e)))
       .finally(() => setBusy(false))
@@ -164,8 +176,47 @@ export function ReadAdminKey() {
     go('/setup/pair')
   }
 
+  // a board or a phone that adopted no owner: its words may have become another owner's admin key
+  const mayHaveMoved = !!read && read.moved === undefined && !!read.deviceKey && (device === 'board' || device === 'phone')
+  const deviceName = device === 'board' ? 'board' : 'phone'
+  const moved =
+    mayHaveMoved &&
+    (movedHere ? (
+      <MovedHere
+        device={device as 'board' | 'phone'}
+        deviceKey={read!.deviceKey!}
+        ownOwner={getAddress(read!.owner)}
+        onBack={() => setMovedHere(false)}
+        onDone={(r) => {
+          setMovedHere(false)
+          setRead({ firstAdmin: r.firstAdmin, owner: r.owner, moved: r.moved })
+        }}
+      />
+    ) : (
+      device === 'board' &&
+      read!.recovered &&
+      !ownOwner && (
+        <Panel title="Did your admin key move to these words?" tone="warn" testid="moved-offer">
+          <p>
+            This board was recovered from its 12 words. Did your owner’s admin key move to these words before, to this board or to another device? Then the board learns that owner again first. If not, these words make an owner of their own,
+            this one:
+          </p>
+          <OwnerAddress address={read!.owner} testid="moved-own-owner" />
+          <div class="actions">
+            <button type="button" data-testid="moved-yes" onClick={() => setMovedHere(true)}>
+              My admin key moved to these words
+            </button>
+            <button type="button" class="secondary" data-testid="moved-no" onClick={() => setOwnOwner(true)}>
+              No: set up the owner these words make
+            </button>
+          </div>
+        </Panel>
+      )
+    ))
+
   return (
     <Screen title={device === 'browser' ? 'Your admin key' : 'Read your admin key'} back="/setup" testid="setup-key">
+      {moved}
       {!read && device === 'board' && (
         <>
           <BoardKey onRead={fromBoard} />
@@ -181,21 +232,21 @@ export function ReadAdminKey() {
           <CodeReader what="its setup code" onText={onText} testid="key-reader" />
           <ErrorLine error={error} />
         </>
-      ) : !read ? null : (
+      ) : !read || moved ? null : (
         <>
           <Panel title="Your owner" tone="ok" testid="owner-read">
             <OwnerAddress address={read.owner} />
             {read.moved !== undefined && (
               <p data-testid="owner-moved">
-                The board became this owner’s admin key with operation {read.moved}: it signs for this owner only.
+                The {device === 'phone' ? 'admin app' : 'board'} became this owner’s admin key with operation {read.moved}: it signs for this owner only.
               </p>
             )}
             <p>
-              <strong>Write down the first 8 and the last 8 characters</strong> in bold.{device === 'browser' ? '' : ` The ${device === 'board' ? 'board' : 'phone'} shows the same.`} When your Safe’s other owners add your owner, compare these 16 characters with the address their wallet shows.
+              <strong>Write down the first 8 and the last 8 characters</strong> in bold.{device === 'browser' || (device === 'phone' && read.moved !== undefined) ? '' : ` The ${device === 'board' ? 'board' : 'phone'} shows the same.`} When your Safe’s other owners add your owner, compare these 16 characters with the address their wallet shows.
             </p>
             <p class="muted small">
               {read.moved !== undefined
-                ? 'The same address on every chain: it follows from your owner’s first admin key, not from the board’s words.'
+                ? `The same address on every chain: it follows from your owner’s first admin key, not from the ${deviceName}’s words.`
                 : 'The same address on every chain: it follows from your words alone.'}
             </p>
           </Panel>
@@ -203,8 +254,13 @@ export function ReadAdminKey() {
             <button type="button" data-testid="key-next" onClick={next}>
               I wrote them down
             </button>
+            {mayHaveMoved && (
+              <button type="button" class="secondary" data-testid="moved-yes" onClick={() => setMovedHere(true)}>
+                My admin key moved to these words
+              </button>
+            )}
             {device === 'phone' && (
-              <button type="button" class="secondary" onClick={() => setRead(null)}>
+              <button type="button" class="secondary" data-testid="key-read-again" onClick={() => setRead(null)}>
                 Read another code
               </button>
             )}
@@ -406,6 +462,8 @@ export interface BoardRead {
   firstAdmin: KeyRef
   owner: Hex
   adopted: { owner: Address; number: number } | null
+  /** STATUS: the board was recovered from its words (its log started empty then) */
+  recovered: boolean
 }
 
 /** The board as the admin device: connected, set up or recovered with 12 words if blank, unlocked;
@@ -430,7 +488,8 @@ export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean })
       const c = link.need()
       const k = await readAdminKey(await c.adminInfo())
       if (!k.ownerMatches) throw new Error('The owner the board names doesn’t follow from its admin key: don’t use it.')
-      return { firstAdmin: { verifier: k.verifier, key: k.key }, owner: getAddress(k.owner) as Hex, adopted: (await c.status()).adopted }
+      const st = await c.status()
+      return { firstAdmin: { verifier: k.verifier, key: k.key }, owner: getAddress(k.owner) as Hex, adopted: st.adopted, recovered: st.recovered }
     })
     if (r) props.onRead(r)
   }
