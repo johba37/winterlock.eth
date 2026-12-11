@@ -19,6 +19,7 @@ import { type Decoded, ERC20_ABI, decode, formatUnits, fromService, parseSignatu
 import type { ServiceTx } from '../lib/service'
 import { Addr, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { ApprovalLine } from './approvals'
+import { SafeSettingsCheck, TakeoverCheck } from './guards'
 import { OwnerChangeChecks } from './owners'
 import { OwnerAddress } from './setup'
 
@@ -272,6 +273,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
             .
           </p>
         )}
+        {aview && !aview.toCreate && <SafeSettingsCheck key={k} chain={props.chain} safe={props.safe} />}
         {loadError && <p class="error">{loadError}</p>}
       </Panel>
       {aview?.toCreate && (
@@ -448,6 +450,8 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   const [done, setDone] = useState<{ text: string; tx?: string } | null>(null)
   const [rejecting, setRejecting] = useState(false)
   const [rejected, setRejected] = useState<Rejected | null>(null)
+  // why Winterlock doesn't sign it, if it doesn't (lib/takeover.ts)
+  const [refused, setRefused] = useState<string | null>(null)
   // the relayer's fee account, and its view of this transaction if handed in
   const [feeAccount, setFeeAccount] = useState<Address | null>(null)
   const [relay, setRelay] = useState<RelayedView | null>(null)
@@ -536,6 +540,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 ))}
               </ul>
             )}
+            {!rec.isExecuted && <TakeoverCheck chain={props.chain} safe={props.safe} tx={t} onRefused={setRefused} />}
             {t.gasPrice > 0n && (
               <p class="small" data-testid="tx-refund">
                 {relayable ? 'The Safe pays the relayer' : <>The Safe repays <code>{t.refundReceiver}</code></>} at most{' '}
@@ -632,7 +637,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 <Progress step={act.step} started={act.started} />
               ) : (
                 <div class="actions">
-                  {!mineValid && hashOk && (
+                  {!mineValid && hashOk && !refused && (
                     <button type="button" data-testid="confirm" onClick={doConfirm}>
                       Confirm with this browser
                     </button>

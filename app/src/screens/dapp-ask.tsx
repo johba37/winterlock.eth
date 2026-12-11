@@ -17,6 +17,7 @@ import type { AdminDeviceRecord } from '../lib/db'
 import { ext } from '../lib/extension'
 import { refusePaymentToOwner } from '../lib/flows'
 import { type Call, decode, safeTx, tokensOf } from '../lib/safe'
+import { refuseTakeover } from '../lib/takeover'
 import { isSoloSafe, soloSafe } from '../lib/solo'
 import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
 import { ApprovalEdit, PermitView } from './approvals'
@@ -257,6 +258,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       if (!v.isOwner) throw new Error(`Your owner isn’t an owner of ${site.safe}.`)
       if (v.problem) throw new Error(v.problem)
       const ctx = await ctxFor(app.env.db, site.chain)
+      await refuseTakeover(ctx, site.safe, safeTx({ ...call, nonce: 0n }), 'dapp')
       await refusePaymentToOwner(app.env, ctx, site.safe, safeTx({ ...call, nonce: 0n }), owner)
       if (v.toCreate) return
       setFails(await safeCallFails(ctx, site.safe, call))
