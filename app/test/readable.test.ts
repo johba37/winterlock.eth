@@ -61,6 +61,15 @@ describe('the parts of a transaction', () => {
     expect(addressesOfTx(safeTx({ to: WETH, data: transfer, nonce: 0n }), SAFE).sort()).toEqual([BOB, WETH].sort())
     expect(addressesOfTx(exec, SAFE).sort()).toEqual([OTHER_SAFE, WETH].sort())
   })
+
+  it('a call to the Safe itself names the module, guard or fallback handler it sets', () => {
+    const SETTINGS = parseAbi(['function disableModule(address prevModule, address module)', 'function setGuard(address guard)', 'function setFallbackHandler(address handler)'])
+    const self = (data: Hex) => addressesOfTx(safeTx({ to: SAFE, data, nonce: 0n }), SAFE)
+    expect(self(encodeFunctionData({ abi: SETTINGS, functionName: 'disableModule', args: ['0x0000000000000000000000000000000000000001', BOB] }))).toEqual([BOB])
+    expect(self(encodeFunctionData({ abi: SETTINGS, functionName: 'setGuard', args: [WETH] }))).toEqual([WETH])
+    expect(self(encodeFunctionData({ abi: SETTINGS, functionName: 'setGuard', args: ['0x0000000000000000000000000000000000000000'] }))).toEqual([])
+    expect(self(encodeFunctionData({ abi: SETTINGS, functionName: 'setFallbackHandler', args: [BOB] }))).toEqual([BOB])
+  })
 })
 
 // --- ENS ---

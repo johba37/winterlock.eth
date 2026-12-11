@@ -364,10 +364,11 @@ const SAFE_SELF = parseAbi([
   'function disableModule(address prevModule, address module)',
   'function setGuard(address guard)',
   'function setFallbackHandler(address handler)',
+  'function setModuleGuard(address moduleGuard)',
 ])
 
 /** Whether a call from the Safe changes who or what controls it: a call to itself with one of
- * these selectors (safe.py's DANGEROUS, and disableModule). */
+ * these selectors (safe.py's DANGEROUS, and disableModule and Safe v1.5.0's setModuleGuard). */
 export function controlsSafe(c: { to: Address; data: Hex }, safe: Address): boolean {
   if (c.to.toLowerCase() !== safe.toLowerCase() || size(c.data) < 4) return false
   const sel = c.data.slice(0, 10).toLowerCase()

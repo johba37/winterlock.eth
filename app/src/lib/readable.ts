@@ -8,6 +8,7 @@ import { type Address, type Hex, getAddress, size } from 'viem'
 import { type Line, type Reading, type Registry, type Result, type Shown, readCall } from './erc7730'
 import { type Guess, bundledGuesses } from './selectors'
 import { type SafeTx, batchCalls, decode, safeTx, splitExec } from './safe'
+import { settingCall } from './safe-undo'
 
 /** A call the app's decoder doesn't read, and what the bundled data says of it. */
 export interface Part {
@@ -106,6 +107,13 @@ export function addressesOfTx(t: SafeTx, safe: Address): Address[] {
           add(c.oldOwner)
           add(c.newOwner)
         }
+        return
+      }
+      case 'self': {
+        // a module, guard or fallback handler the call names (safe-undo.ts)
+        const s = settingCall(tx, from)
+        const named = !s ? null : s.fn === 'disableModule' ? s.module : s.fn === 'setFallbackHandler' ? s.handler : s.guard
+        if (named && BigInt(named) !== 0n) add(named)
       }
     }
   }

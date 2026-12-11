@@ -1,5 +1,6 @@
 // What can take a Safe over (lib/takeover.ts), refused before a key signs: a call to the Safe
-// itself (but a cancel, and from the queue a change of owners), a delegatecall to anything but
+// itself (but a cancel, and from the queue a change of owners or a setting put back, which
+// safe-undo.test.ts covers), a delegatecall to anything but
 // MultiSendCallOnly v1.4.1 with its code checked and its calls under the same rule, and a gas refund
 // that isn't none or the configured relayer's. For a dapp's request (dapp.ts) and for confirming a
 // transaction from the queue (admin-flows.ts, adminConfirm), which refuses before any key is used.
@@ -71,7 +72,7 @@ describe('a call to the Safe itself', () => {
   it('from the queue: modules, guard, fallback handler and setup refused; a change of owners or threshold passes', () => {
     for (const data of [enableModule, setGuard, setHandler, setup, '0xdeadbeef' as Hex]) expect(takeoverRefusal(tx({ to: SAFE, data }), SAFE, 'queue', null)?.rule).toBe('self')
     expect(takeoverRefusal(tx({ to: SAFE, data: enableModule }), SAFE, 'queue', null)?.text).toBe(
-      'It calls the Safe itself (enableModule). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. Winterlock signs no such call, apart from a cancel and a change of owners or threshold.',
+      'It calls the Safe itself (enableModule). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. Winterlock signs no such call, apart from a cancel, a change of owners or threshold, removing a module or a guard, and putting back Safe’s default fallback handler.',
     )
     for (const data of [addOwner, ownerChangeData([OWNER, STRANGER], { kind: 'remove', owner: STRANGER, threshold: 1 }), ownerChangeData([OWNER], { kind: 'threshold', threshold: 1 })]) {
       expect(takeoverRefusal(tx({ to: SAFE, data }), SAFE, 'queue', null)).toBeNull()
@@ -95,7 +96,7 @@ describe('a delegatecall', () => {
     const bad = batchTx([{ to: OTHER, value: 1n, data: '0x' }, { to: SAFE, value: 0n, data: setGuard }], 3n)
     const r = takeoverRefusal(bad, SAFE, 'queue', null)
     expect(r?.rule).toBe('batch-self')
-    expect(r?.text).toMatch(/^Call 2 of the batch calls the Safe itself \(setGuard\)/)
+    expect(r?.text).toMatch(/^Call 2 of the batch calls the Safe itself \(setGuard to 0x5555555555555555555555555555555555555555\)/)
     // a change of owners inside a batch: refused, from the queue too
     expect(takeoverRefusal(batchTx([{ to: SAFE, value: 0n, data: addOwner }, { to: OTHER, value: 1n, data: '0x' }], 3n), SAFE, 'queue', null)?.rule).toBe('batch-self')
     // a cancel inside a batch passes
@@ -236,8 +237,15 @@ describe('confirming a transaction from the queue', () => {
     expect(await all(db, 'uses')).toEqual([])
   })
 
-  it('lets a cancel and a change of owners through to the usual checks', async () => {
-    for (const t of [cancelTx(SAFE, 3n), tx({ to: SAFE, data: addOwner }), tx({ gasPrice: 7n, refundReceiver: FEE })]) {
+  it('refuses a guard that isn’t zero, before any key is used', async () => {
+    const { env, dev, hash, db } = await withQueued(tx({ to: SAFE, data: setGuard }))
+    await expect(adminConfirm(env, dev, 11155111, SAFE, hash, () => {})).rejects.toThrow(/^Winterlock doesn’t sign this\. It calls the Safe itself \(setGuard to 0x5555/)
+    expect(await all(db, 'uses')).toEqual([])
+  })
+
+  it('lets a cancel, a change of owners and a module’s removal through to the usual checks', async () => {
+    const disableModule = encodeFunctionData({ abi: parseAbi(['function disableModule(address prevModule, address module)']), functionName: 'disableModule', args: ['0x0000000000000000000000000000000000000001', STRANGER] })
+    for (const t of [cancelTx(SAFE, 3n), tx({ to: SAFE, data: addOwner }), tx({ to: SAFE, data: disableModule }), tx({ gasPrice: 7n, refundReceiver: FEE })]) {
       const { env, dev, hash, asked } = await withQueued(t)
       const e = await adminConfirm(env, dev, 11155111, SAFE, hash, () => {}).then(
         () => null,
