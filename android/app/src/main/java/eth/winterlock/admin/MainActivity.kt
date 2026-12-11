@@ -23,6 +23,7 @@ import eth.winterlock.admin.core.RequestKind
 import eth.winterlock.admin.core.RequestView
 import eth.winterlock.admin.core.Signed
 import eth.winterlock.admin.core.loggedAnswer
+import eth.winterlock.admin.core.loggedRequest
 import eth.winterlock.admin.core.readRequest
 import eth.winterlock.admin.core.seedOfCompactSeedQr
 import eth.winterlock.admin.core.seedOfSeedQr
