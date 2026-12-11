@@ -19,6 +19,7 @@ import { OwnerAddress } from './setup'
 import { ConnectedSites } from './dapp-ask'
 import { WalletConnectPanel } from './walletconnect'
 import { ApplyRow, OwnerSlots } from './slots'
+import { FindSafes } from './find-safes'
 
 export function useAdminDevice(): AdminDeviceRecord {
   const d = useApp().adminDevice
@@ -146,6 +147,7 @@ export function AdminHome(props: { back?: string }) {
           </p>
         )}
       </Panel>
+      {!earlierOwner && <FindSafes owner={getAddress(dev.owner)} onAdded={() => joinedSafes(env.db).then(setSafes)} />}
       <ConnectedSites />
       <WalletConnectPanel />
       <p class="small">

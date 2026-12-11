@@ -1,0 +1,171 @@
+// Find your Safes (src/lib/find-safes.ts): Safe's service asked only while it is switched on, its
+// pages followed only on its own URL; the chain searched back in ranges the endpoint takes, with
+// what it searched reported; each address offered only once getOwners lists the owner. The RPC
+// and Safe's service are stand-ins behind fetch. No network.
+
+import { type Address, decodeFunctionData, encodeFunctionResult, getAddress, pad, parseAbi, toHex } from 'viem'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { addSafe } from '../src/lib/admin-join'
+import { forgetContexts } from '../src/lib/chain'
+import { CHAINS } from '../src/lib/chains'
+import { putSetting } from '../src/lib/db'
+import { ADDED_OWNER, ENROLLED, findByService, findOnChain, serviceSafes } from '../src/lib/find-safes'
+import { SAFE_SERVICE_ID, ServiceOff, setServiceOn } from '../src/lib/services'
+import { soloSafe } from '../src/lib/solo'
+import { freshDb, randAddress } from './helpers'
+
+const CHAIN = CHAINS[0]
+const RPC = 'http://rpc.test'
+const OWNER = randAddress()
+const TEAM = randAddress()
+const JOINED = randAddress()
+/** a Safe that added the owner once and removed it since */
+const LEFT = randAddress()
+const NOT_SAFE = randAddress()
+const OWN = soloSafe(OWNER)
+const HEAD = 120_000n
+
+const SAFE_READS = parseAbi(['function nonce() view returns (uint256)', 'function getThreshold() view returns (uint256)', 'function getOwners() view returns (address[])', 'function VERSION() view returns (string)'])
+
+interface Chain {
+  /** the widest range eth_getLogs takes */
+  maxRange: bigint
+  /** refuses a search without an address, as Sepolia's publicnode.com does */
+  needsAddress: boolean
+  /** the oldest block it keeps logs for */
+  oldest: bigint
+  logs: { address: Address; topics: string[]; block: bigint }[]
+  asked: { method: string; params: any[] }[]
+  fetched: string[]
+}
+
+function stubFetch(c: Chain, service: (url: string) => Response) {
+  vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+    const url = String(input)
+    c.fetched.push(url)
+    if (url.replace(/\/$/, '') !== RPC) return service(url)
+    const { id, method, params } = JSON.parse(String(init!.body))
+    c.asked.push({ method, params })
+    const ok = (result: unknown) => new Response(JSON.stringify({ jsonrpc: '2.0', id, result }), { status: 200 })
+    const fail = (message: string) => new Response(JSON.stringify({ jsonrpc: '2.0', id, error: { code: -32701, message } }), { status: 200 })
+    if (method === 'eth_chainId') return ok(toHex(CHAIN.id))
+    if (method === 'eth_blockNumber') return ok(toHex(HEAD))
+    if (method === 'eth_getCode') return ok([TEAM, JOINED, LEFT, OWN, NOT_SAFE].map((a) => a.toLowerCase()).includes(params[0].toLowerCase()) ? '0x6000' : '0x')
+    if (method === 'eth_getLogs') {
+      const f = params[0]
+      const from = BigInt(f.fromBlock)
+      const to = BigInt(f.toBlock)
+      if (!f.address && c.needsAddress) return fail('Please specify an address in your request')
+      if (to - from + 1n > c.maxRange) return fail(`exceed maximum block range: ${c.maxRange}`)
+      if (from < c.oldest) return fail('pruned history unavailable')
+      return ok(
+        c.logs
+          .filter((l) => l.block >= from && l.block <= to && (!f.address || l.address.toLowerCase() === f.address.toLowerCase()) && f.topics.every((t: string | null, i: number) => !t || l.topics[i]?.toLowerCase() === t.toLowerCase()))
+          .map((l) => ({ address: l.address.toLowerCase(), topics: l.topics, data: '0x', blockNumber: toHex(l.block) })),
+      )
+    }
+    if (method === 'eth_call') {
+      const to = getAddress(params[0].to)
+      if (to === NOT_SAFE) return fail('execution reverted')
+      const d = decodeFunctionData({ abi: SAFE_READS, data: params[0].data })
+      const owners = to === LEFT ? [randAddress()] : [OWNER, randAddress()]
+      const result = { nonce: 3n, getThreshold: 1n, getOwners: owners, VERSION: '1.4.1' }[d.functionName]
+      return ok(encodeFunctionResult({ abi: SAFE_READS, functionName: d.functionName, result } as never))
+    }
+    return fail(`unexpected ${method}`)
+  })
+}
+
+const topic = (a: Address) => pad(a, { size: 32 }).toLowerCase()
+
+async function setup(c: Partial<Chain> = {}, service: (url: string) => Response = () => new Response('{}', { status: 404 })) {
+  const chain: Chain = { maxRange: 50_000n, needsAddress: false, oldest: 0n, logs: [], asked: [], fetched: [], ...c }
+  stubFetch(chain, service)
+  const { db } = await freshDb()
+  await putSetting(db, `rpc:${CHAIN.id}`, RPC)
+  return { chain, env: { db } }
+}
+
+beforeEach(() => forgetContexts())
+afterEach(() => vi.unstubAllGlobals())
+const step = () => {}
+
+describe('Safe’s service: owners → Safes', () => {
+  const list = (addresses: string[], next: string | null = null) => new Response(JSON.stringify({ count: addresses.length, next, previous: null, results: addresses.map((address) => ({ address, owners: [], threshold: 1, nonce: 0 })) }), { status: 200 })
+
+  it('asks its v2 list for the owner, follows its pages on its own URL only, and offers what getOwners confirms', async () => {
+    const base = `${CHAIN.service}/v2/owners/${OWNER}/safes/`
+    const { chain, env } = await setup({}, (url) =>
+      url === `${base}?limit=100`
+        ? list([TEAM, LEFT], `${base}?limit=100&offset=2`)
+        : url === `${base}?limit=100&offset=2`
+          ? list([NOT_SAFE, randAddress()], 'https://elsewhere.example/next')
+          : new Response('{}', { status: 404 }),
+    )
+    const [r] = await findByService(env, OWNER, step)
+    expect(r.error).toBeUndefined()
+    expect(chain.fetched.filter((u) => u !== `${RPC}/`)).toEqual([`${base}?limit=100`, `${base}?limit=100&offset=2`])
+    const by = Object.fromEntries(r.found.map((f) => [f.safe, f]))
+    expect(by[TEAM]).toMatchObject({ listed: true, how: ['service'], have: false })
+    // listed by the service, but its owners on chain don't include the owner: not offered
+    expect(by[LEFT]).toMatchObject({ listed: false, problem: 'It doesn’t list your owner now.' })
+    expect(by[NOT_SAFE].listed).toBe(false)
+    expect(r.found.filter((f) => f.listed)).toHaveLength(1)
+  })
+
+  it('switched off: refused before anything is sent', async () => {
+    const { chain, env } = await setup({}, () => list([TEAM]))
+    await setServiceOn(env.db, SAFE_SERVICE_ID, false)
+    await expect(findByService(env, OWNER, step)).rejects.toBeInstanceOf(ServiceOff)
+    await expect(serviceSafes(env.db, CHAIN, OWNER)).rejects.toBeInstanceOf(ServiceOff)
+    expect(chain.fetched).toEqual([])
+  })
+
+  it('a service that answers something else: said for the chain', async () => {
+    const { env } = await setup({}, () => new Response('nope', { status: 500 }))
+    const [r] = await findByService(env, OWNER, step)
+    expect(r.error).toMatch(/HTTP 500/)
+    expect(r.found).toEqual([])
+  })
+})
+
+describe('the chain: Enrolled and AddedOwner events, searched back from the latest block', () => {
+  const enrolled = (safe: Address, block: bigint) => ({ address: OWNER, topics: [ENROLLED, topic(safe), topic(randAddress())], block })
+  const addedTo = (safe: Address, block: bigint) => ({ address: safe, topics: [ADDED_OWNER, topic(OWNER)], block })
+
+  it('finds the Safes the owner enrolled keys for, those that added it, and its own Safe; offers those that list it now', async () => {
+    const { chain, env } = await setup({ logs: [enrolled(JOINED, 100n), addedTo(TEAM, 90_000n), addedTo(LEFT, 5n), addedTo(JOINED, 99n), { address: randAddress(), topics: [ADDED_OWNER, topic(randAddress())], block: 7n }] })
+    await addSafe(env.db, CHAIN.id, JOINED)
+    const [r] = await findOnChain(env, OWNER, step)
+    const by = Object.fromEntries(r.found.map((f) => [f.safe, f]))
+    expect(Object.keys(by).sort()).toEqual([JOINED, TEAM, LEFT, OWN].sort())
+    expect(by[JOINED]).toMatchObject({ how: ['enrolled', 'added'], listed: true, have: true })
+    expect(by[TEAM]).toMatchObject({ how: ['added'], listed: true, have: false })
+    expect(by[LEFT]).toMatchObject({ listed: false })
+    expect(by[OWN]).toMatchObject({ how: ['own'], solo: true, listed: true })
+    expect(r.enrolled).toEqual({ from: 0n, to: HEAD, complete: true })
+    expect(r.added).toEqual({ from: 0n, to: HEAD, complete: true })
+    // 120,001 blocks in ranges of 50,000: three requests each
+    expect(chain.asked.filter((a) => a.method === 'eth_getLogs')).toHaveLength(6)
+  })
+
+  it('an endpoint that refuses a search without an address: the Enrolled search still runs, and the result says so', async () => {
+    const { env } = await setup({ needsAddress: true, logs: [enrolled(JOINED, 100n), addedTo(TEAM, 90_000n)] })
+    const [r] = await findOnChain(env, OWNER, step)
+    // the member's own Safe has code here: it follows from the owner, no search needed
+    expect(r.found.map((f) => f.safe)).toEqual([JOINED, OWN])
+    expect(r.added).toMatchObject({ complete: false, refused: true, stopped: expect.stringMatching(/specify an address/) })
+    expect(r.enrolled?.complete).toBe(true)
+  })
+
+  it('narrower ranges when the endpoint refuses wide ones; it stops where the endpoint keeps no older logs, and says where', async () => {
+    const { chain, env } = await setup({ maxRange: 10_000n, oldest: 110_001n, logs: [addedTo(TEAM, 115_000n), addedTo(LEFT, 50n)] })
+    const [r] = await findOnChain(env, OWNER, step)
+    expect(r.found.map((f) => f.safe)).toEqual([TEAM, OWN])
+    expect(r.added).toMatchObject({ to: HEAD, complete: false, stopped: 'pruned history unavailable' })
+    // as far back as ranges of at least 500 blocks reach
+    expect(r.added!.from >= 110_001n && r.added!.from < 110_001n + 500n).toBe(true)
+    // bounded: no search asks more than 40 times
+    expect(chain.asked.filter((a) => a.method === 'eth_getLogs').length).toBeLessThanOrEqual(80)
+  })
+})
