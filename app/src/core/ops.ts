@@ -87,7 +87,7 @@ export function deviceOps(w: typeof Wasm): Record<string, Op> {
     adminMessageDigest(a: { chain: number; owner: Uint8Array; safe: Uint8Array; slot: number; setting: number; message: Uint8Array }) {
       return w.admin_message_digest(BigInt(a.chain), a.owner, a.safe, a.slot, a.setting, a.message)
     },
-    /** The budget machine's step for a stateless signature of `digest`: 1 record it first, 2 sign. */
+    /** The budget machine's step for a stateless signature of `digest`: 1 record it first, 2 sign, 0 the budget is spent. */
     statelessStep(a: { records: Uint8Array; digest: Uint8Array }) {
       return w.stateless_step(a.records, a.digest)
     },

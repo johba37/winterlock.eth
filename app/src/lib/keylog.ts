@@ -100,16 +100,25 @@ export async function recordThenSign(
   })
 }
 
-/** A device key's stateless signatures as the core reads them: their digests (32 bytes each), in order. */
+/** A device key's stateless signatures as the core reads them: their digests (32 bytes each), in order. A record
+ * whose digest isn't 32 bytes is damage: nothing signs from it. */
 export function encodeDigests(records: StatelessRecord[]): Uint8Array {
   const out = new Uint8Array(32 * records.length)
-  records.forEach((r, i) => out.set(hexToBytes(r.digest!), 32 * i))
+  records.forEach((r, i) => {
+    if (!r.digest || !/^0x[0-9a-f]{64}$/i.test(r.digest)) throw new Refused('the record of this key’s signatures is damaged: a record’s digest isn’t 32 bytes. Nothing was signed.')
+    out.set(hexToBytes(r.digest), 32 * i)
+  })
   return out
+}
+
+/** The lock over a device key's budget: its public key's, as the budget is the key's. */
+export function budgetLockName(device: Pick<AdminDeviceRecord, 'publicKey'>): string {
+  return `winterlock-budget-${device.publicKey.toLowerCase()}`
 }
 
 /**
  * A stateless signature of `digest` by this browser's device key, within its budget: under the
- * device's Web Lock, the core's budget machine says whether to record the digest first (refused
+ * key's Web Lock, the core's budget machine says whether to record the digest first (refused
  * when the budget is spent); the record is written durably; `sign` gets the records read back and
  * signs only if the machine says sign over them.
  */
@@ -122,7 +131,7 @@ export async function recordStatelessThen<T>(
   sign: (records: Uint8Array) => Promise<T>,
   locks: LockManager = navigator.locks,
 ): Promise<T> {
-  return locks.request(lockName(device), { mode: 'exclusive' }, async () => {
+  return locks.request(budgetLockName(device), { mode: 'exclusive' }, async () => {
     const before = encodeDigests(await signaturesOf(db, device.publicKey))
     let step: number
     try {
@@ -130,6 +139,11 @@ export async function recordStatelessThen<T>(
     } catch (e) {
       throw new Refused((e as Error).message)
     }
+    if (step === 0)
+      throw new Refused(
+        `This browser’s device key has given the 20,000 signatures it is rated for and signs nothing more. Pair a new browser profile with your admin key, then take this browser’s key out of slot ${device.slot} (“Your owner’s slots”).`,
+      )
+    if (step !== 1 && step !== 2) throw new Refused(`the core answered step ${step} for this signature, which this app doesn’t know. Nothing was signed.`)
     if (step === 1) {
       const record: StatelessRecord = { ...rec, signer: 'device', key: device.publicKey.toLowerCase() as Hex, digest: bytesToHex(digest), at: Date.now() }
       try {

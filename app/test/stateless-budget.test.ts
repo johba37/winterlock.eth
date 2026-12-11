@@ -4,7 +4,7 @@
 import { toHex } from 'viem'
 import { describe, expect, it, vi } from 'vitest'
 import { type StatelessRecord, all, signaturesOf, writeStrict } from '../src/lib/db'
-import { Refused, encodeDigests, recordStatelessThen } from '../src/lib/keylog'
+import { Refused, budgetLockName, encodeDigests, recordStatelessThen } from '../src/lib/keylog'
 import { deviceWithTree, freshDb, hexBytes, rand } from './helpers'
 
 const BUDGET = 20_000
@@ -79,6 +79,24 @@ describe('a device key’s budget', () => {
     expect((await signaturesOf(db, device.publicKey)).map((r) => [r.kind, r.digest])).toEqual([['tree-cert', toHex(digest)]])
   })
 
+  it('a record whose digest isn’t 32 bytes is damage: nothing signs', async () => {
+    const { db, device, signMessage } = await setup()
+    await signMessage(rand(32))
+    await writeStrict(db, 'stateless', [{ ...filler(device.publicKey, 1)[0], digest: toHex(rand(31)) }])
+    await expect(signMessage(rand(32))).rejects.toThrow(/damaged: a record’s digest isn’t 32 bytes/)
+    expect(await signaturesOf(db, device.publicKey)).toHaveLength(2)
+  })
+
+  it('runs under the key’s own lock', async () => {
+    const { db, core, device, digestOf, sign } = await setup()
+    const names: string[] = []
+    const locks = { request: (name: string, _o: unknown, f: () => unknown) => (names.push(name), f()) } as unknown as LockManager
+    const m = rand(32)
+    await recordStatelessThen(db, core, device, await digestOf(m), { kind: 'message', chain: 1, detail: 'test' }, sign(m), locks)
+    expect(names).toEqual([budgetLockName(device)])
+    expect(names[0]).toBe(`winterlock-budget-${device.publicKey.toLowerCase()}`)
+  })
+
   it('only the key’s own records count', async () => {
     const { db, device, signMessage } = await setup()
     await writeStrict(db, 'stateless', [...filler(toHex(rand(32)), 3), { kind: 'message', signer: 'device', chain: 1, detail: 'before the budget', at: 0 }])
@@ -94,7 +112,7 @@ describe('a device key’s budget', () => {
     await signMessage(last) // the 20,000th
     const m = rand(32)
     await expect(signMessage(m)).rejects.toThrow(Refused)
-    await expect(signMessage(m)).rejects.toThrow(/20000 signatures it is rated for.*new device key/)
+    await expect(signMessage(m)).rejects.toThrow(/20,000 signatures it is rated for.*take this browser’s key out of slot 2/)
     expect(await signaturesOf(db, device.publicKey)).toHaveLength(BUDGET)
     // the last one's repeat is still the same signature: it isn't a new one
     expect((await signMessage(last)).length).toBeGreaterThan(0)

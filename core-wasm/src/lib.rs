@@ -602,13 +602,14 @@ fn budget_signs(records: &[u8], digest: &[u8; 32]) -> Result<(), JsError> {
 }
 
 /// Step 1 for a stateless signature of `digest` by the device key, over the durable `records` of
-/// its signatures: 1 to record the digest first, 2 to sign; refused when the budget is spent.
+/// its signatures: 1 to record the digest first, 2 to sign, 0 when the budget is spent (the app
+/// says what to do then: it knows the slot). Damaged records are an error.
 #[wasm_bindgen]
 pub fn stateless_step(records: &[u8], digest: &[u8]) -> Result<u8, JsError> {
     Ok(match budget::decide(&budget_state(records)?, &arr::<32>(digest, "digest")?) {
         budget::Decision::Write(_) => 1,
         budget::Decision::Sign => 2,
-        budget::Decision::Spent => return Err(spent()),
+        budget::Decision::Spent => 0,
     })
 }
 

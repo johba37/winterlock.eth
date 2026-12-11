@@ -464,13 +464,13 @@ export function putTree(db: IDBDatabase, tree: TreeRecord): Promise<void> {
   return writeStrict(db, 'trees', [{ ...tree, safeLower: tree.safe.toLowerCase() }])
 }
 
-/** The key log's uses of one tree. */
 /** A device key's stateless signatures, in the order they were recorded (the store's keys count up). */
 export async function signaturesOf(db: IDBDatabase, key: Hex): Promise<StatelessRecord[]> {
   const k = key.toLowerCase()
   return (await all<StatelessRecord>(db, 'stateless')).filter((r) => r.key?.toLowerCase() === k && r.digest)
 }
 
+/** The key log's uses of one tree. */
 export function usesOf(db: IDBDatabase, chain: number, safe: string, root: string): Promise<UseRecord[]> {
   const s = safe.toLowerCase()
   const r = root.toLowerCase()
