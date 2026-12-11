@@ -1,0 +1,155 @@
+// "Estimated balance changes (current state)" on each screen that shows a SafeTx before it is
+// signed or confirmed: a dapp's request, a new transfer, a transaction waiting for signatures. The
+// transaction runs once per quote (per set of its fields) at the chain's configured RPC, and nothing
+// else is asked (lib/balance-changes.ts). It only warns: nothing here stops the member from signing.
+
+import { useEffect, useState } from 'preact/hooks'
+import type { Address } from 'viem'
+import { useApp } from '../app'
+import { type Asset, type Estimate, type TokenInfo, assetKey, estimate, txKey } from '../lib/balance-changes'
+import { ctxFor, short } from '../lib/chain'
+import { type SafeTx, formatUnits } from '../lib/safe'
+
+export const BALANCE_CHANGES_TITLE = 'Estimated balance changes (current state)'
+
+const shortAddress = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`
+
+/** An amount of an asset as the list shows it: "1.5 USDC", "PUNK #42". */
+export function amountText(a: Asset, amount: bigint, tokens: Record<string, TokenInfo>): string {
+  if (a.kind === 'eth') return `${formatUnits(amount, 18)} ETH`
+  const t = tokens[a.token.toLowerCase()] ?? {}
+  if (a.kind === 'erc20') return t.decimals !== undefined ? `${formatUnits(amount, t.decimals)} ${t.symbol ?? 'tokens'}` : `${amount} units of the token`
+  if (a.kind === 'erc721') return `${t.symbol ?? 'NFT'} #${a.id}`
+  return `${amount} of token #${a.id}`
+}
+
+/** What a holding is called in the warning: "ETH", "USDC", "PUNK NFTs", "token #3 of 0x…". */
+export function holdingName(a: Asset, tokens: Record<string, TokenInfo>): string {
+  if (a.kind === 'eth') return 'ETH'
+  const t = tokens[a.token.toLowerCase()] ?? {}
+  if (a.kind === 'erc20') return t.symbol ?? `token ${shortAddress(a.token)}`
+  if (a.kind === 'erc721') return `${t.symbol ?? shortAddress(a.token)} NFTs`
+  return `token #${a.id} of ${t.symbol ?? shortAddress(a.token)}`
+}
+
+export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx }) {
+  const app = useApp()
+  const key = txKey(props.chain, props.safe, props.tx)
+  const [est, setEst] = useState<Estimate | null>(null)
+  const [error, setError] = useState<string | null>(null)
+
+  // once per quote: the key changes only with the transaction's fields
+  useEffect(() => {
+    let live = true
+    setEst(null)
+    setError(null)
+    ;(async () => {
+      try {
+        const e = await estimate(await ctxFor(app.env.db, props.chain), props.safe, props.tx)
+        if (live) setEst(e)
+      } catch (e) {
+        if (live) setError(short(e))
+      }
+    })()
+    return () => {
+      live = false
+    }
+  }, [key])
+
+  const s = est?.simulation
+  const amber = !!error || s?.kind === 'not-run' || s?.kind === 'checked'
+  const state = error ? 'error' : !s ? 'running' : s.kind === 'ran' ? (s.success ? 'ran' : 'fails') : s.kind
+  const tried = s?.kind === 'not-run' || s?.kind === 'checked' ? (s.tried ?? []) : []
+  return (
+    <div
+      data-testid="balance-changes"
+      data-state={state}
+      data-method={s?.kind === 'ran' ? s.method : undefined}
+      style={{ display: 'grid', gap: '0.4rem', padding: '0.75rem', border: `1px solid ${amber ? 'var(--lamp)' : 'var(--frost)'}`, borderRadius: '8px', background: 'var(--bg)' }}
+    >
+      <p>
+        <strong>{BALANCE_CHANGES_TITLE}</strong>
+      </p>
+      {state === 'running' && <p class="muted small">Running it on the chain’s current state…</p>}
+      {error && (
+        <p class="small" data-testid="balance-changes-not-run">
+          <span class="tag amber">couldn’t simulate</span> Couldn’t simulate it: {error}
+        </p>
+      )}
+      {s?.kind === 'used' && <p class="muted small">Not simulated: nonce {String(s.nonce)} is used up.</p>}
+      {s?.kind === 'not-run' && (
+        <p class="small" data-testid="balance-changes-not-run">
+          <span class="tag amber">couldn’t simulate</span> Couldn’t simulate it at {est!.host}: {s.reason}. What it would move isn’t known.
+        </p>
+      )}
+      {s?.kind === 'checked' && (
+        <p class="small" data-testid="balance-changes-not-run">
+          <span class="tag amber">couldn’t simulate</span> The RPC at {est!.host} answers neither eth_simulateV1 nor debug_traceCall, so what it would move isn’t known. Only whether the Safe’s call
+          fails now was checked:{' '}
+          {s.success ? 'it doesn’t.' : <strong class="error" data-testid="balance-changes-fails">it fails{s.reason ? ` (${s.reason})` : ''}.</strong>}
+        </p>
+      )}
+      {tried.length > 0 && (
+        <details>
+          <summary class="small muted">What the RPC answered</summary>
+          <ul class="small muted">
+            {tried.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+      {s?.kind === 'ran' && !s.success && (
+        <p class="error small" data-testid="balance-changes-fails">
+          In this run the Safe’s call fails{s.reason ? ` (${s.reason})` : ''}, so there are no balance changes to list.
+        </p>
+      )}
+      {s?.kind === 'ran' && s.success && s.moves.length === 0 && (
+        <p class="small" data-testid="balance-changes-none">
+          No ETH or tokens leave or enter the Safe in this run.
+        </p>
+      )}
+      {s?.kind === 'ran' && s.success && s.moves.length > 0 && (
+        <ul class="small" data-testid="balance-changes-list" style={{ margin: 0, paddingLeft: '1.1rem' }}>
+          {s.moves.flatMap((m) =>
+            (
+              [
+                ['out', m.out],
+                ['in', m.in],
+              ] as const
+            )
+              .filter(([, v]) => v > 0n)
+              .map(([dir, v]) => (
+                <li key={`${assetKey(m.asset)} ${dir}`} data-testid="balance-change" data-dir={dir} data-asset={assetKey(m.asset)} data-amount={v.toString()}>
+                  <strong class="mono">
+                    {dir === 'out' ? '−' : '+'}
+                    {amountText(m.asset, v, est!.tokens)}
+                  </strong>{' '}
+                  {dir === 'out' ? 'leaves the Safe' : 'enters the Safe'}
+                  {m.asset.kind !== 'eth' && (
+                    <span class="muted">
+                      {' '}
+                      (token <code>{m.asset.token}</code>)
+                    </span>
+                  )}
+                </li>
+              )),
+          )}
+        </ul>
+      )}
+      {est?.outflows
+        .filter((o) => o.share?.large)
+        .map((o) => (
+          <p key={o.key} class="error small" data-testid="large-outflow" data-asset={o.key} data-percent={o.share!.percent}>
+            Large outflow: it sends out {o.share!.percent === 100 ? 'all' : `${o.share!.percent}%`} of the {holdingName(o.asset, est.tokens)} the Safe holds now.
+          </p>
+        ))}
+      {s?.kind === 'ran' && (
+        <p class="muted small">
+          Run with {s.method} at {est!.host} on the chain’s current state. The chain can change before the transaction executes. Only ETH and token transfers are listed: not allowances, not
+          owner changes, not tokens that move without a Transfer event.{props.tx.gasPrice > 0n ? ' The gas refund isn’t included.' : ''}
+        </p>
+      )}
+    </div>
+  )
+}
