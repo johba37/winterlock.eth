@@ -11,10 +11,10 @@
 //   - warned, and held to sign: a personal_sign of 32 bytes, the length of a hash.
 //
 // Why: a Safe answers an app's EIP-1271 question about a hash with its owners' signatures of that
-// hash as a SafeMessage (Safe's CompatibilityFallbackHandler). A Safe v1.5.0 with the member's Safe
-// as an owner asks it the same question about its own SafeTx hash. So typed data that is another
-// Safe's transaction, signed here as a message, could count as the member's Safe's confirmation of
-// that transaction.
+// hash as a SafeMessage (Safe's CompatibilityFallbackHandler). A Safe with the member's Safe as an
+// owner asks it that question about its own SafeTx when it checks a contract signature. So typed
+// data that is another Safe's transaction, signed here as a message, could count as the member's
+// Safe's confirmation of that transaction.
 //
 // The owner contract's own messages (AdminOwner.sol: a slot setting, an update, a tree, a message)
 // are not EIP-712 types. Each is keccak256 of ABI words whose first word is a domain word of its own
