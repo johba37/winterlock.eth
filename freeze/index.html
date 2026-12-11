@@ -294,7 +294,7 @@
     }
 
     /* Narrow screens: steps first, then each kind of account stacked through them */
-    @media (max-width: 60rem) {
+    @media (max-width: 74rem) {
       .board {
         border-top: 0;
         border-bottom: 0;
@@ -366,7 +366,7 @@
     }
 
     /* Narrow screens with script: compact 4-column status strip per account; details open on demand */
-    @media (max-width: 60rem) {
+    @media (max-width: 74rem) {
       .js .board {
         gap: 0;
       }
@@ -593,7 +593,29 @@
     </div>
   </header>
 
-  <main>
+  <div class="docs">
+    <aside class="docs__side" aria-label="Docs navigation">
+      <details class="docs__drawer">
+        <summary class="docs__toggle">In Docs</summary>
+        <nav class="docs__nav" aria-label="Docs">
+          <ul class="docs__list">
+            <li><a href="../docs/">Overview</a></li>
+            <li><a href="../how-it-works/">How it works</a></li>
+            <li><a href="../freeze-or-fork/">Freeze or fork</a></li>
+            <li><a href="../freeze/" aria-current="page">The freeze in detail</a></li>
+            <li><a href="../proof/">The proof</a></li>
+            <li><a href="../docs/glossary/">Glossary</a></li>
+          </ul>
+          <p class="docs__group">Set up</p>
+          <ul class="docs__list">
+            <li><a href="../extension/">The extension</a></li>
+            <li><a href="../board/">The board</a></li>
+          </ul>
+        </nav>
+      </details>
+    </aside>
+
+    <main class="docs__main">
     <section class="stratum stratum--snow stratum--flush" aria-labelledby="page-title">
       <div class="wrap stack stack--lg">
         <header class="stack">
@@ -771,7 +793,8 @@
         </details>
       </div>
     </section>
-  </main>
+    </main>
+  </div>
 
   <div class="page-end stratum--dusk" data-v="V-17"></div>
 
