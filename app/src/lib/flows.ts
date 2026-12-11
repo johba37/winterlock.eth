@@ -189,11 +189,14 @@ export function isCancel(tx: SafeTx, safe: Address): boolean {
  * fields (as Safe's app makes it), else the first proposed. Cancels made here carry a refund to
  * the relayer, so two members' cancels may differ; the second member confirms the first one's
  * rather than proposing another. Only a cancel whose fields hash to its hash and a confirmation of
- * which counts (queue-trust.ts). */
-export async function queuedCancel(env: Env, chainId: number, safe: Address, nonce: number): Promise<Hex | null> {
+ * which counts (queue-trust.ts), and, given `signable`, one it accepts (admin-flows.ts's
+ * cancelSignable: a refund Winterlock would sign). */
+export async function queuedCancel(env: Env, chainId: number, safe: Address, nonce: number, signable?: (tx: SafeTx) => Promise<boolean>): Promise<Hex | null> {
   const plain = await safeTxHash(env.core, chainId, safe, cancelTx(safe, BigInt(nonce)))
   const { items } = await queue(env, null, chainId, safe, nonce)
-  return cancelToConfirm(items.filter((i) => isCancel(i.tx, safe)), nonce, plain)
+  const cancels = items.filter((i) => isCancel(i.tx, safe))
+  const ok = signable ? (await Promise.all(cancels.map(async (c) => ((await signable(c.tx)) ? [c] : [])))).flat() : cancels
+  return cancelToConfirm(ok, nonce, plain)
 }
 
 export interface Transfer {

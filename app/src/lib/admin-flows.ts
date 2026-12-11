@@ -311,13 +311,32 @@ export async function adminConfirm(env: Env, dev: AdminDeviceRecord, chainId: nu
   return { note, slot: s.slot }
 }
 
+/** Whether this browser would sign a queued cancel as it is listed, its refund included
+ * (takeover.ts's rule for the queue): the relayer's terms read once, and only for a cancel that pays
+ * a refund. A cancel it would refuse is left in the queue; adminReject then proposes the member's
+ * own, rather than stopping at that refusal. */
+export function cancelSignable(ctx: Ctx, safe: Address, terms: () => Promise<RelayerTerms>): (tx: SafeTx) => Promise<boolean> {
+  let got: Promise<RelayerTerms> | undefined
+  const once = () => (got ??= terms())
+  return async (tx) => {
+    try {
+      await refuseTakeover(ctx, safe, tx, 'queue', once)
+      return true
+    } catch (e) {
+      if (e instanceof Refused) return false
+      throw e
+    }
+  }
+}
+
 /**
  * Rejects the transactions at `nonce` with a cancel there (as flows.ts's reject does): another
- * owner's cancel that a queue holds is confirmed; otherwise a cancel that pays the relayer is
- * proposed.
+ * owner's cancel that a queue holds is confirmed, if this browser would sign its refund; otherwise
+ * a cancel that pays the relayer is proposed.
  */
 export async function adminReject(env: Env, dev: AdminDeviceRecord, chainId: number, safe: Address, nonce: number, step: Step): Promise<Rejected> {
-  const existing = await queuedCancel(env, chainId, safe, nonce)
+  const ctx = await ctxFor(env.db, chainId)
+  const existing = await queuedCancel(env, chainId, safe, nonce, cancelSignable(ctx, safe, async () => (await relayerOf(env)).terms))
   if (existing) {
     const r = await adminConfirm(env, dev, chainId, safe, existing, step)
     return { hash: existing, nonce, slot: r.slot ?? 0, note: r.note, confirmed: true }
