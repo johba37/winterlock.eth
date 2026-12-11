@@ -106,6 +106,9 @@ together.
   (in the app, a keccak-256 collision).
 - `File.marked_has_log`, `File.deleted`: without a fault the marker is there only with a log, so a missing log never
   reads as damaged; a log deleted once the marker is there reads as damaged. Deleting both reads as the empty log.
+  The phone writes the empty log and the marker when it starts and again before each write, if the marker isn't
+  there (`SignedLog.prepare`).
+- `File.damaged_stays`: a log that reads as damaged stays so: no write starts from it.
 
 **Admin operation numbers** (`Keylog/Admin.lean`). `formal/owner` assumes the admin key signs at most one operation
 per number. Here a name is an owner and an operation's number (each owner counts its own), and a value the operation.

@@ -29,6 +29,7 @@ Two questions, two parts:
   - `File.flip`: one changed byte in a log reads as damaged, or two different line bodies have the same check.
   - `File.marked_has_log`, `File.deleted`: the phone writes a marker once the log exists (the empty log first). So
     without a fault a missing log never reads as damaged, and a log deleted once the marker is there does.
+  - `File.damaged_stays`: a log that reads as damaged stays so; no write starts from it.
 -/
 
 namespace Keylog
@@ -371,6 +372,21 @@ theorem marked_has_log {s0 s : St R} (h0 : s0.mark = true → s0.log ≠ none) (
 
 /-- A log deleted once the marker is there reads as damaged. -/
 theorem deleted : readLog F none true = none := rfl
+
+/-- A log that reads as damaged stays as it is: no write starts from it, so the phone signs nothing more. -/
+theorem damaged_stays {s s' : St R} (h : readLog F s.log s.mark = none) (hr : Reach F s s') :
+    readLog F s'.log s'.mark = none := by
+  induction hr with
+  | refl => exact h
+  | @step s1 _ _ st ih =>
+    cases st with
+    | cut t => exact ih
+    | marked hl =>
+      cases hs : s1.log with
+      | none => exact absurd hs hl
+      | some t => rw [hs] at ih; exact ih
+    | renamed rs new h' => rw [ih] at h'; cases h'
+    | done rs new h' => rw [ih] at h'; cases h'
 
 /-- A log cut short anywhere, to nothing too, reads as damaged. -/
 theorem truncated (L : List R) (t s : List Nat) (hs : s ≠ []) (h : t ++ s = text F L) : read F t = none := by

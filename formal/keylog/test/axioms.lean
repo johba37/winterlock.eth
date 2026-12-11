@@ -47,6 +47,7 @@ open Keylog
 #print axioms File.reads
 #print axioms File.marked_has_log
 #print axioms File.deleted
+#print axioms File.damaged_stays
 #print axioms File.exact
 #print axioms File.truncated
 #print axioms File.removed
