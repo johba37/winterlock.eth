@@ -293,7 +293,7 @@ function ShownView(props: { s: Shown; ctx: Ctx }) {
         const symbol = printable(known.symbol, 20)
         return (
           <span data-testid="readable-token-own">
-            <strong>{s.over ? `${s.over} ${symbol}` : `${formatUnits(s.amount, known.decimals)} ${symbol}`}</strong> (token <code>{short(s.token)}</code>, the token’s own symbol)
+            <strong>{s.over ? `${s.over} ${symbol}` : `${formatUnits(s.amount, known.decimals)} ${symbol}`}</strong> (token <code>{s.token}</code>, the token’s own symbol)
           </span>
         )
       }
@@ -316,7 +316,7 @@ function ShownView(props: { s: Shown; ctx: Ctx }) {
       if (!meta && known === undefined) return <code>{s.token}</code>
       return meta ? (
         <>
-          {s.meta ? meta.symbol : printable(meta.symbol, 20)} <code>{short(s.token)}</code>
+          {s.meta ? meta.symbol : printable(meta.symbol, 20)} <code>{s.token}</code>
         </>
       ) : (
         <>
