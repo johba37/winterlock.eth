@@ -58,10 +58,13 @@
           </div>
           <p class="t-small t-muted">Research prototype on Sepolia: audit under way, not audited yet.</p>
         </div>
-        <figure class="shot shot--wide">
-          <div class="visual shot__slot" data-capture="Chrome window, about 1280 by 800, with Winterlock open in the side panel at its default width, on the Winterlock Wallet screen of a created 1-of-1 Winterlock Wallet on Sepolia holding test ETH and USDC; a new tab in the main window." data-alt="Chrome with the Winterlock extension open in its side panel, showing a Winterlock Wallet’s address and its ETH and USDC balance on Sepolia.">Screenshot to come</div>
-          <figcaption class="t-small t-muted">The extension in Chrome’s side panel.</figcaption>
-        </figure>
+        <div class="stack stack--sm">
+          <figure class="shot">
+            <img src="img/wallet-home.png" width="419" height="800" alt="Winterlock’s side panel on the Winterlock Wallet screen: the wallet’s address on Sepolia, 1 of 1 owners, a balance of 0.2 ETH and 0 USDC, 511 of 512 nonces left for this browser in its key tree, nothing waiting for signatures, and the New transfer button.">
+            <figcaption class="t-small t-muted">A Winterlock Wallet in the side panel: its address, balance and key tree.</figcaption>
+          </figure>
+          <p class="t-small t-muted wallet-shot-note">The pictures show the extension on a test copy of Sepolia. Its look is changing: it moves to this site’s design.</p>
+        </div>
       </div>
     </section>
 
@@ -86,8 +89,8 @@
           </div>
         </div>
         <figure class="shot">
-          <div class="visual shot__slot" data-capture="Side panel, Winterlock Wallet screen right after Make my Winterlock Wallet, before the wallet exists on Sepolia: the address with its copy button and the panel Your Winterlock Wallet, not on Sepolia yet." data-alt="The Winterlock Wallet screen before the wallet exists on Sepolia: its address, and a note that funds can be sent to it now.">Screenshot to come</div>
-          <figcaption class="t-small t-muted">A new Winterlock Wallet: its address is ready before the Safe exists.</figcaption>
+          <img src="img/wallet-switcher.png" width="419" height="559" loading="lazy" alt="The side panel’s Safe switcher, open: under Your Safes, the Winterlock Wallet, chosen, and a second Safe, both on Sepolia; then Join a team’s Safe, Your owner and keys, and Settings.">
+          <figcaption class="t-small t-muted">The switcher: your Winterlock Wallet, a second Safe, and Join a team’s Safe.</figcaption>
         </figure>
       </div>
     </section>
@@ -97,15 +100,45 @@
         <div class="stack wallet-text">
           <div class="stack stack--sm">
             <h2 id="h-inside">What’s inside</h2>
-            <p class="t-lead">Three parts, each with one job.</p>
+            <p class="t-lead">Four parts, each with one job.</p>
+            <p class="t-small t-muted" data-w2-hint hidden>Tap a part to see what it does.</p>
           </div>
-          <div class="stack stack--sm">
-            <h3>The admin key</h3>
-            <p>Your 12 words make it. Keep it offline, on an old Android phone or the USB board. It signs nothing for your Safe: it only puts browsers into three device slots, or takes them out.</p>
-          </div>
-          <div class="stack stack--sm">
-            <h3>This browser</h3>
-            <p>The extension signs your transfers, each with a fresh one-time key that is used once. A browser signs only while its key sits in a slot, so a lost one can be locked out.</p>
+          <div class="w2" data-w2 data-phase="still">
+            <div class="w2__node">
+              <h3 class="w2__head"><button type="button" class="w2__part" aria-expanded="true" aria-controls="w2-say-admin">
+                <span class="w2-pic w2-pic--words" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span>
+                <span class="w2__name">The admin key</span>
+                <span class="w2__meta">made from 12 words</span>
+              </button></h3>
+              <p class="w2__say" id="w2-say-admin">Your 12 words make it. Keep it offline, on an old Android phone or the USB board. It signs nothing for your Safe: it only puts browsers into three device slots, or takes them out.</p>
+            </div>
+            <div class="w2__link w2__link--manage"><span class="w2__line" aria-hidden="true"></span><span class="w2__link-text">fills or empties</span></div>
+            <div class="w2__node">
+              <h3 class="w2__head"><button type="button" class="w2__part" aria-expanded="true" aria-controls="w2-say-slots">
+                <span class="w2-pic w2-pic--slots" aria-hidden="true"><i class="is-full"></i><i></i><i></i></span>
+                <span class="w2__name">Three device slots</span>
+                <span class="w2__meta">one in use</span>
+              </button></h3>
+              <p class="w2__say" id="w2-say-slots">A browser signs only while its key sits in a slot, so a lost one can be locked out.</p>
+            </div>
+            <div class="w2__link"><span class="w2__line" aria-hidden="true"></span><span class="w2__link-text">let it sign</span></div>
+            <div class="w2__node">
+              <h3 class="w2__head"><button type="button" class="w2__part" aria-expanded="true" aria-controls="w2-say-browser">
+                <span class="w2-pic w2-pic--browser" aria-hidden="true"><i></i></span>
+                <span class="w2__name">This browser</span>
+                <span class="w2__meta">the extension in Chrome</span>
+              </button></h3>
+              <p class="w2__say" id="w2-say-browser">The extension signs your transfers, each with a fresh one-time key that is used once.</p>
+            </div>
+            <div class="w2__link w2__link--sign"><span class="w2__line" aria-hidden="true"><span class="w2-beam"></span></span><span class="w2__link-text">signs each transfer</span></div>
+            <div class="w2__node">
+              <h3 class="w2__head"><button type="button" class="w2__part" aria-expanded="true" aria-controls="w2-say-safe">
+                <span class="w2-pic w2-pic--safe" aria-hidden="true"><i></i><i></i></span>
+                <span class="w2__name">Your Safe</span>
+                <span class="w2__meta">holds your funds</span>
+              </button></h3>
+              <p class="w2__say" id="w2-say-safe">Your account is a Safe. It holds your funds and checks every signature before anything moves.</p>
+            </div>
           </div>
           <div class="stack stack--sm">
             <h3>The relayer</h3>
@@ -113,8 +146,8 @@
           </div>
         </div>
         <figure class="shot">
-          <div class="visual shot__slot" data-capture="Side panel, Your owner and keys screen, with the admin key on the board or the Android admin app: the owner address and the panel Your owner’s slots, one slot holding this browser’s key and the other two empty." data-alt="The owner screen in the side panel: the owner’s address and its three device slots, one holding this browser’s key and two empty.">Screenshot to come</div>
-          <figcaption class="t-small t-muted">Three device slots: one holds this browser’s key.</figcaption>
+          <img src="img/wallet-owner.png" width="419" height="800" loading="lazy" alt="The Your owner and keys screen in the side panel: the owner’s address; a line that this browser’s key is in slot 1 and the admin key is in this browser too; a warning that with both keys in one place, anything that takes over this browser controls the owner, with a link to move the admin key to an offline device; and the start of Your owner’s slots.">
+          <figcaption class="t-small t-muted">Your owner and keys: this browser’s key is in slot 1, and the admin key is in this browser too.</figcaption>
         </figure>
       </div>
     </section>
@@ -132,8 +165,8 @@
           <p class="t-small t-muted">In a team Safe, nothing moves until enough owners have signed.</p>
         </div>
         <figure class="shot">
-          <div class="visual shot__slot" data-capture="Side panel, New transfer, Check before you sign, for a created Winterlock Wallet on Sepolia: sending USDC to an address, the line It pays the relayer at most … USDC for sending it, and the Sign and send button." data-alt="Reviewing a transfer in the side panel: the amount, the recipient’s address, and the most the wallet pays the relayer, above the Sign and send button.">Screenshot to come</div>
-          <figcaption class="t-small t-muted">Before you sign: the most the relayer can be paid.</figcaption>
+          <img src="img/wallet-quote.png" width="419" height="716" loading="lazy" alt="The New transfer screen in the side panel, Check before you sign: send 0.05 ETH from the Winterlock Wallet to an address; the most it pays the relayer for sending it, about 0.0018 ETH, including the gas for creating the wallet and setting up its owner; then the Sign and send and Change buttons.">
+          <figcaption class="t-small t-muted">Check before you sign: the most the relayer can be paid, including the gas for creating the wallet.</figcaption>
         </figure>
       </div>
     </section>
@@ -183,6 +216,7 @@
   </footer>
 
   <script src="../design/visuals/kit.js"></script>
+  <script src="wallet.js"></script>
   <script src="../design/visuals/mountain.js"></script>
 </body>
 </html>
