@@ -40,8 +40,8 @@
 //!   used. A key is moved to once: a move names neither the device's key nor a key it held or
 //!   moved to before ([`State::moved`]), so each new key signs one digest before it becomes the
 //!   device's key, and no key comes back. The device can't read a chain: Finish and Abandon believe
-//!   the caller, and either lie costs the device its copy of one key (the words of both are on
-//!   paper).
+//!   the caller, and either lie costs the device the use of one key, never a second digest under
+//!   a number (the words of both are on paper).
 
 use alloc::vec::Vec;
 

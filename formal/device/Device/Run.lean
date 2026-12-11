@@ -24,9 +24,9 @@ A step (`Step`):
   does, each on its own, in any order, any number of times.
 
 Proved (`safe`): from a device just set up, in every run of this model, every key signs at most one digest per number,
-and every signature is for one owner. No step assumes the new words are fresh: every key that signed is the device's
-key or among its moved keys, and the rules refuse new words, and a move, to those. It holds for one setup: words
-recovered on another device, or after an erase, start an empty log.
+and every signature is for one owner. No step assumes the new words' key is new to the device: every key that signed
+is the device's key or one of the keys it moved to or away from, and the rules refuse new words, and a move, to those.
+It holds for one setup: words recovered on another device, or after an erase, start an empty log.
 -/
 
 namespace Device
