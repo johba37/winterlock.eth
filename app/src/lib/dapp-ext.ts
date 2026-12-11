@@ -8,7 +8,8 @@
 //   eth_accounts                  the site's Safe once it is connected, none before
 //   eth_requestAccounts           the site's Safe; a site not connected yet asks the member once,
 //                                 who picks one of their Safes on the chain
-//   wallet_switchEthereumChain    Sepolia only (4902 for any other chain)
+//   wallet_switchEthereumChain    Sepolia only (4902 for any other chain; for an L2 the app knows,
+//                                 with why, which the side panel shows too: lib/site-chains.ts)
 //   eth_sendTransaction           a SafeTx the member reviews in the panel. A 1-of-1 Safe's is
 //                                 signed and handed to the relayer, and the answer is the relayer's
 //                                 transaction hash; with more owners it is proposed at Safe's
@@ -55,6 +56,7 @@ import type { TypedData } from './erc7730'
 import type { Call } from './safe'
 import { callsStatusOf, capabilities, forgetTab, sendCallsWant } from './batch'
 import { noteRejected, quietRefusal } from './quiet'
+import { siteL2Refusal } from './site-chains'
 
 /** A page's request, from the content script. */
 export const DAPP = 'winterlock:dapp'
@@ -376,8 +378,9 @@ export function rpcError(e: unknown): { code: number; message: string; data?: un
 
 const asList = (params: unknown): unknown[] => (Array.isArray(params) ? params : params === undefined || params === null ? [] : [params])
 
-/** wallet_switchEthereumChain and wallet_addEthereumChain: to `chain`, or 4902. */
-function switchChain(ps: unknown[], chain: number): null {
+/** wallet_switchEthereumChain and wallet_addEthereumChain of `origin`: to `chain`, or 4902; to an L2
+ * the app knows, 4902 with why, noted for the side panel. */
+function switchChain(origin: string, ps: unknown[], chain: number): null {
   const p = ps[0] as { chainId?: unknown } | undefined
   let want: bigint | null = null
   try {
@@ -386,6 +389,8 @@ function switchChain(ps: unknown[], chain: number): null {
     /* below */
   }
   if (want === BigInt(chain)) return null
+  const l2 = want === null ? null : siteL2Refusal(origin, want)
+  if (l2) throw l2
   throw new RpcFail(CODE.unknownChain, `Winterlock serves Sepolia (${DAPP_CHAIN}) only while its owner contract is unaudited`)
 }
 
@@ -402,7 +407,7 @@ export async function answer(env: Env, dev: AdminDeviceRecord | null, origin: st
     if (site) return [site.safe]
     return enqueue({ origin, tabId }, null, { kind: 'connect' })
   }
-  if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') return switchChain(ps, chain)
+  if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') return switchChain(origin, ps, chain)
   if (READS.has(method)) return rpc(env.db, chain, method, ps)
   if (!dev) throw new RpcFail(4100, NOT_SET_UP)
   if (!site) throw new RpcFail(4100, `${origin} isn’t connected: ask for accounts first (eth_requestAccounts)`)
@@ -416,7 +421,7 @@ export async function answerSite(env: Env, from: From, site: Site, method: strin
   if (method === 'eth_chainId') return toHex(site.chain)
   if (method === 'net_version') return String(site.chain)
   if (method === 'eth_accounts' || method === 'eth_requestAccounts') return [site.safe]
-  if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') return switchChain(ps, site.chain)
+  if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') return switchChain(from.origin, ps, site.chain)
   if (READS.has(method)) return rpc(env.db, site.chain, method, ps)
   if (method === 'personal_sign') return enqueue(from, site, { kind: 'message', method, ...personalMessage(ps, site.safe), check: await messageCheck(env.db, site, method, ps) })
   if (method === 'eth_signTypedData_v4') return enqueue(from, site, { kind: 'message', method, ...typedMessage(ps, site.safe, site.chain), check: await messageCheck(env.db, site, method, ps) })
