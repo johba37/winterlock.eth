@@ -98,6 +98,7 @@ fn what(rec: &Logged) -> String {
     match v.kind {
         winterlock_admin::RequestKind::SetSlot => format!("slot {} holds key {}", v.slot, v.key),
         winterlock_admin::RequestKind::EmptySlot => format!("slot {} is emptied", v.slot),
+        winterlock_admin::RequestKind::UpdateToNewWords => "the admin key moves to new words the phone made".into(),
         _ => format!("the admin key becomes {}", v.key),
     }
 }
