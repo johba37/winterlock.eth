@@ -151,12 +151,47 @@ Not proved:
   (formal/keylog), and formal/keylog's rule for picking a key is this machine's (`KeylogRule`, above); that the
   extension's code makes `app_safe`'s steps, and writes the record the machine names, is by reading and tests. No board firmware runs these two machines yet.
 
+## The admin rules and the owner's model
+
+`formal/owner` assumes the admin key signs at most one operation per number: admin operations name no chain, so two
+different operations under one number could each apply on a chain that has not used the number, and the two chains
+would then hold different keys. `Device/AdminChains.lean` (which requires `../owner`) proves the consequence of that
+assumption and that the admin rules give it.
+
+Proved:
+- `AdminChains.agree_prefix` and `AdminChains.agree`: two runs of one owner (one address, one first admin key) on
+  two chains, in the owner's model (`Owner.run`). Let `H` be keys for which every admin signature a verifier accepts
+  is one the key's holder gave (`Unforgeable`), whose holders sign updates only to keys in `H` (`Closed`) and give at
+  most one operation per key and number (`OnePer`). If the first admin key is in `H`, the admin operations of the
+  run with the lower counter are the first ones of the other, in the same order; at the same counter the two hold
+  the same admin key, counter and slots.
+- `AdminChains.devices_onePer` and `AdminChains.devices_agree`: devices that run the admin rules, each from a device
+  just set up (`Device.Reach (Device.Dev.new key owner)`), with each key's signatures leaving one device, give at
+  most one operation per key and number (from `Device.safe`); so the above holds for the keys they hold.
+
+Not proved:
+- **Unforgeable** is the signature scheme's security: a hypothesis. It is stated for the holders' keys only, since
+  anyone can sign with a key of their own.
+- **Closed:** that the members move the admin key only to keys their devices hold is their choice, which no device
+  can check (the rules sign whatever digest the request names): a hypothesis.
+- **One device a key:** the admin words in one place, as claim 6 of `docs/claims.md` says the extension asks for and
+  can't check.
+- **The digest.** Here a device's digest is the operation, with the message's owner and number, as the owner model
+  takes a message as its fields. That the board and the phone compute the digest from the operation, owner and
+  number they show is by reading (`device_ask` in `core/src/admin.rs`); that the contract's encoding is injective is
+  proved for the bytecode (`formal/owner-evm`, `encode_inj`), and that keccak256 has no collisions is assumed.
+- **The chain.** This is about the owner's model. That each successful call of the contract is a step of the model
+  is `OwnerEvm.refines`; that a chain's calls compose into a run of the model is not proved (claim 1 of
+  `docs/claims.md`, calls over time).
+- **The browser's admin key** is not a device running these rules: formal/keylog's `kept_one` is about it, and no
+  theorem here takes it as a holder.
+
 ## Building
 
 ```
 cd formal/device
 lake build                      # Lean 4.35.0 and the mathlib of formal/wots-evm; Aeneas's Lean library builds once;
-                                # ../keylog builds too (KeylogRule.lean imports it)
+                                # ../keylog and ../owner build too (KeylogRule.lean and AdminChains.lean import them)
 lake env lean test/axioms.lean  # each main theorem: propext, Classical.choice, Quot.sound at most
 ```
 

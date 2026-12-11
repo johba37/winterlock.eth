@@ -12,6 +12,15 @@
    "configFile": "lakefile.lean"
   },
   {
+   "type": "path",
+   "scope": "",
+   "name": "owner",
+   "manifestFile": "lake-manifest.json",
+   "inherited": false,
+   "dir": "../owner",
+   "configFile": "lakefile.lean"
+  },
+  {
    "url": "https://github.com/AeneasVerif/aeneas",
    "type": "git",
    "subDir": "backends/lean",
