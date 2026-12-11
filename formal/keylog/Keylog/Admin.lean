@@ -13,19 +13,23 @@ There are two roles:
 - **The asker** keeps the owner's list of operations: the app's `ops` store (`app/src/lib/db.ts`, `putOp`, one
   record per owner and number). The screens that ask (`PairDevice` in `app/src/screens/setup.tsx`, the slots screen
   `app/src/screens/slots.tsx`, the move screen `app/src/screens/admin-move.tsx`) keep a request unanswered, show
-  it, and keep its answer with a second `putOp` before they hand the answer to the relayer; an answer `putOp`
-  refuses is never used. The number they plan (`furthest` in `app/src/lib/admin-chain.ts`) is the first one past
-  the furthest chain's counter without an answered operation in the list (with the relayer's), so an unanswered
-  request may be asked again under its number for another operation: `putOp` replaces an unanswered record, but
-  never an answered one, and keeps an answer already there. So the answered records only grow, one per name, and
-  this file's run is theirs: `log` is the answered records, a `check` and its `append` are one `putOp` of an answer
-  (one readwrite transaction; IndexedDB runs those of one store one after another), and `out` is the answers handed
-  on. The unanswered records are not in the run: they hold no answer.
+  it, and keep its answer with a second `putOp`. The number they plan (`furthest` in `app/src/lib/admin-chain.ts`)
+  is the first one past the furthest chain's counter without an answered operation in the list (with the
+  relayer's), so an unanswered request may be asked again under its number for another operation: `putOp`
+  replaces an unanswered record.
+  A hand-in sends an answer only once a `putOp` has marked its record carried, and an answer that `putOp` refuses
+  to mark is never sent. A carried record never changes. An answered record that no hand-in carried loses its
+  answer, and so becomes an unanswered request under its number, when the owner state it was planned on is gone:
+  the walk below its number no longer gives it. So the carried records only grow, one per name, and this file's run
+  is theirs: `log` is the carried records, a `check` and its `append` are the one `putOp` that marks a record
+  carried (one readwrite transaction; IndexedDB runs those of one store one after another), and `out` is what the
+  hand-ins carried. The other records are not in the run: no answer of theirs has left the browser.
 - **The admin device** signs requests:
   - the board checks its own flash log (`Store::record_admin_op`): what it signs is its own run's `out`, whoever
     asked;
   - the admin key in the browser (`app/src/core/ops.ts`, `adminSign`) keeps nothing, and its signatures leave the
-    browser only in an answer the store kept;
+    browser only in a hand-in of a record the store marked carried. It may sign a second operation under a number
+    whose first answer lost its answer before any hand-in carried it; that first signature never left;
   - the phone (`android/`) keeps nothing, and its signature leaves on its screen when it signs. The phone may sign
     two requests under one number: one replaced by the other, or two browsers' requests.
 
@@ -44,11 +48,11 @@ this is that owner's operation under the update's number, a request like any oth
 
 Proved:
 - `board_admin`: the board signs at most one operation per number, whatever it is asked, as the new key too.
-- `answered_one`: the `ops` store keeps at most one answered operation per owner and number, and hands on only
-  those, with any number of tabs at once, failed writes and restarts.
-- `kept_one`: of a device whose signatures leave only in answers one such store kept, at most one operation per
-  number leaves. The admin key in the browser is such a device: its seed is in that browser's storage only. The
-  phone is not: what it signed is on its screen.
+- `carried_one`: the `ops` store marks at most one operation per owner and number carried, and its hand-ins carry
+  only those, with any number of tabs at once, failed writes and restarts.
+- `kept_one`: of a device whose signatures leave only in hand-ins of records one such store marked carried, at most
+  one operation per number leaves. The admin key in the browser is such a device: its seed is in that browser's
+  storage only. The phone is not: what it signed is on its screen.
 What goes wrong:
 - `opsBefore_unsafe`: the `ops` store before 2026-12-09 read the number in one transaction and wrote it in another,
   with no lock: two tabs both find number 0 free, and each keeps its own operation under it.
@@ -57,9 +61,9 @@ What goes wrong:
   plans a number (issue #28), and the relayer keeps one operation per number, so it takes two browsers asking at
   nearly the same moment, and the relayer still applies only one of them.
 
-IndexedDB's `put` replaces a record where the model's `append` adds one. An answer is put only where no answer of
-another operation is (`.ifAbsent`), so the answered records never hold a second operation under a number, and the
-two agree; an unanswered `put` replaces only an unanswered record, which isn't in the run.
+IndexedDB's `put` replaces a record where the model's `append` adds one. A record is marked carried only where no
+carried record of another operation is (`.ifAbsent`), so the carried records never hold a second operation under a
+number, and the two agree; every other `put` changes only a record that isn't carried, which isn't in the run.
 -/
 
 namespace Keylog
@@ -80,15 +84,15 @@ theorem safe_iff (s : St K V) : Safe s ↔ OnePer s.out := Iff.rfl
 another; no lock; the request was shown once the write had completed. -/
 def opsBefore : Signer := ⟨.plain, .afterAppend, false, .storage, .firstWins, false⟩
 
-/-- The app's `ops` store, as it keeps answers: `putOp` reads the record under the owner and number and writes in one
-readwrite transaction (IndexedDB runs the readwrite transactions of one store one after another); it refuses when an
-answer of another operation is there, and keeps an answer of the same one; the answer is handed on once that
-transaction has completed. -/
+/-- The app's `ops` store, as it marks records carried: `putOp` reads the record under the owner and number and writes
+in one readwrite transaction (IndexedDB runs the readwrite transactions of one store one after another); it refuses
+when a carried record of another operation is there, and keeps one of the same operation; a hand-in carries the
+answer once that transaction has completed. -/
 def ops : Signer := ⟨.ifAbsent, .afterAppend, false, .storage, .firstWins, false⟩
 
-/-- The `ops` store keeps at most one answered operation per name (per owner and number), and the answers it hands on
-are those. -/
-theorem answered_one {s0 s : St K V} (h0 : Start ops s0) (hr : Reach ops s0 s) : Safe s :=
+/-- The `ops` store marks at most one operation per name (per owner and number) carried, and what its hand-ins carry
+is those. -/
+theorem carried_one {s0 s : St K V} (h0 : Start ops s0) (hr : Reach ops s0 s) : Safe s :=
   safe_of_storage_ifAbsent rfl rfl h0 hr
 
 /-- The board, as an admin device, signs at most one operation per number, whatever it is asked: its requests are
@@ -96,11 +100,11 @@ the run's `check` steps, which take any number and operation; an update it signs
 theorem board_admin {s0 s : St K V} (h0 : Start board s0) (hr : Reach board s0 s) : OnePer s.out :=
   board_safe h0 hr
 
-/-- A device whose signatures leave only in answers one `ops` store kept and handed on: what leaves holds at most one
-operation per number. -/
+/-- A device whose signatures leave only in hand-ins of records one `ops` store marked carried: what leaves holds at
+most one operation per number. -/
 theorem kept_one {s0 s : St K V} (h0 : Start ops s0) (hr : Reach ops s0 s) {sig : List (K × V)}
     (hs : ∀ a ∈ sig, a ∈ s.out) : OnePer sig :=
-  OnePer.sub (answered_one h0 hr) hs
+  OnePer.sub (carried_one h0 hr) hs
 
 /-- Before 2026-12-09: two tabs both find number 0 free, both write it, both hand on their own. -/
 theorem opsBefore_unsafe : ∃ s, Reach opsBefore (⟨[], [], false, [], []⟩ : St Nat Nat) s ∧ ¬ Safe s := by
@@ -128,7 +132,7 @@ theorem opsBefore_unsafe : ∃ s, Reach opsBefore (⟨[], [], false, [], []⟩ :
   have := h (0, 1) (by decide) (0, 2) (by decide) rfl
   simp at this
 
-/-- One answer kept by `ops`, from an empty store: number 0 with operation `v` is handed on. -/
+/-- One record marked carried by `ops`, from an empty store: number 0 with operation `v` is handed on. -/
 theorem ops_one (v : Nat) :
     Reach ops (⟨[], [], false, [], []⟩ : St Nat Nat) ⟨[(0, v)], [(0, v)], false, [], [(0, v)]⟩ := by
   let r : Req Nat Nat := ⟨0, v, .checked true⟩

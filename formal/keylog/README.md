@@ -88,24 +88,26 @@ per number. Here a name is an owner and an operation's number (each owner counts
 There are two roles. The asker keeps the owner's list of operations: the app's `ops` store (`putOp` in
 `app/src/lib/db.ts`, one record per owner and number), used by `PairDevice` in `app/src/screens/setup.tsx`, by
 `app/src/screens/slots.tsx` and by `app/src/screens/admin-move.tsx`. A screen keeps its request unanswered, shows
-it, and keeps the answer with a second `putOp` before it hands the answer to the relayer; an answer `putOp` refuses
-is never used. It plans the first number past the furthest chain's counter that has no answered operation in the
-list (`furthest` in `app/src/lib/admin-chain.ts`), so an unanswered request may be replaced by another under its
-number; `putOp` never replaces an answered record and keeps an answer already there. The run here is the answered
-records: an answer's `putOp` is a check and an append in one transaction, and what is handed on is `out`. The admin
-device signs: the board checks its own log (`Store::record_admin_op`); the admin key in the browser (`adminSign` in
-`app/src/core/ops.ts`) keeps nothing, and what it signs leaves the browser only in a kept answer; the phone
+it, and keeps the answer with a second `putOp`. It plans the first number past the furthest chain's counter that
+has no answered operation in the list (`furthest` in `app/src/lib/admin-chain.ts`), so an unanswered request may be
+replaced by another under its number. A hand-in sends an answer only once a `putOp` has marked its record carried;
+a carried record never changes, and an answered record no hand-in carried loses its answer when the owner state it
+was planned on is gone. The run here is the carried records: the `putOp` that marks a record carried is a check and
+an append in one transaction, and what the hand-ins carry is `out`. The admin device signs: the board checks its
+own log (`Store::record_admin_op`); the admin key in the browser (`adminSign` in `app/src/core/ops.ts`) keeps
+nothing, and what it signs leaves the browser only in a hand-in of a carried record; the phone
 (`android/`) keeps nothing, and what it signs leaves on its screen. An update a device signs as the new key (issues
 #12 and #13) is the owner's operation under the update's number, like any other: the board records it after an
 ADOPT record and serves that owner only from then on (`device_serves` in `core/src/admin.rs`); the phone signs it
 as any request. The move screen (`app/src/screens/admin-move.tsx`, #14) asks the device for its half first, and has
 the browser's admin key sign the update it keeps: `kept_one` covers the browser key's half.
 - `board_admin`: the board signs at most one operation per number, whatever it is asked, as the new key too.
-- `answered_one`: the `ops` store keeps at most one answered operation per owner and number, and hands on only
-  those, with any number of tabs at once, failed writes and restarts.
-- `kept_one`: so of a device whose signatures leave only in answers one such store kept, at most one operation per
-  number leaves. That is the admin key in the browser, whose seed is in that browser's storage. The phone may sign
-  two requests under one number (one that replaced the other, or two browsers'); the browser keeps one answer.
+- `carried_one`: the `ops` store marks at most one operation per owner and number carried, and its hand-ins carry
+  only those, with any number of tabs at once, failed writes and restarts.
+- `kept_one`: so of a device whose signatures leave only in hand-ins of records one such store marked carried, at
+  most one operation per number leaves. That is the admin key in the browser, whose seed is in that browser's
+  storage. The phone may sign two requests under one number (one that replaced the other, or two browsers'); the
+  browser carries one answer.
 - `opsBefore_unsafe`: the store before 2026-12-09 let two tabs both find a number free and both keep their own
   operation under it.
 - `two_unsafe`: two lists, each kept safely but not shared, keep one number with two operations.
@@ -166,6 +168,8 @@ and keeps an answer already there; `PairDevice` no longer takes another tab's op
 day (issue #27, main ff46c91) the store was keyed by owner and number, so that going back during pairing keeps the
 same operation. On 2026-12-10 the planning changed to the first open number, so that an unanswered request below
 later ones no longer leaves a gap, and `putOp` may replace an unanswered record; what it keeps answered is as before.
+On 2026-12-11 an answered record that no hand-in carried may lose its answer once the owner state it was planned on
+is gone, so the run became the carried records (`carried_one`, which was `answered_one`).
 
 ## What is not proved
 
