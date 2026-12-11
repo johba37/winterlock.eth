@@ -152,6 +152,7 @@ test.describe('Two queues that disagree, and the lists the app chooses from', ()
     await expect(tid(p, 'reject-sign')).toHaveCount(0)
     const hold = tid(p, 'last-key-hold')
     await expect(hold).toHaveText('Hold to sign the cancel')
+    await hold.scrollIntoViewIfNeeded()
     const box = (await hold.boundingBox())!
     await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await p.mouse.down()
