@@ -69,6 +69,8 @@ class MainActivity : ComponentActivity() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() = onBack()
         })
+        // the empty list and its marker, before any signature (each write does it too, if this fails)
+        work.execute { runCatching { log.prepare() } }
         home()
     }
 

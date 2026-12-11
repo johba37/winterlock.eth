@@ -46,8 +46,9 @@ class BindingsTest {
         assertNull(admin.logClash(log.read(), req))
         val signed = admin.sign(req, null)
         log.write(admin.logRecords(req, signed))
-        // the folder synced after the new log took the old one's place
-        assertEquals(1, synced)
+        // the folder synced after the empty log, the marker, and the log with the record
+        assertEquals(3, synced)
+        assertTrue(File(file.path + ".started").exists())
         val logged = log.read()
         assertEquals(1, logged.size)
         assertTrue(admin.signed(logged[0]))
@@ -58,7 +59,7 @@ class BindingsTest {
         assertNull(admin.logClash(log.read(), req))
         log.write(admin.logRecords(req, admin.sign(req, null)))
         assertEquals(1, log.read().size)
-        assertEquals(1, synced)
+        assertEquals(3, synced)
         // another operation under that number: refused, naming the logged one
         val other = logged[0].copy(digest = "0x" + "00".repeat(32))
         // (the generated record's byte arrays compare by reference: its fields, then)
@@ -73,7 +74,7 @@ class BindingsTest {
         assertEquals(1, log.read().size)
         log.write(k2.logRecords(req, k2.sign(req, null)))
         assertEquals(listOf(true, false), log.read().map { admin.signed(it) })
-        assertEquals(2, synced)
+        assertEquals(4, synced)
         // one byte changed in the log: it doesn't read, and the phone signs nothing
         val b = file.readBytes()
         b[200] = (b[200].toInt() xor 2).toByte()
@@ -81,6 +82,34 @@ class BindingsTest {
         val e = runCatching { log.read() }.exceptionOrNull()
         assertTrue(e is AdminException.Log && e.message!!.contains("line 1 doesn't read"))
         signed.close()
+    }
+
+    @Test
+    fun aMissingLogIsDamagedOnceTheMarkerIsThere() {
+        val dir = Files.createTempDirectory("signed-log").toFile()
+        val file = File(dir, "signed.log")
+        val marker = File(dir, "signed.log.started")
+        val log = SignedLog(file)
+        // neither: a fresh app, an empty log; prepared: the empty log, then the marker
+        assertEquals(0, log.read().size)
+        log.prepare()
+        assertTrue(file.exists() && marker.exists())
+        assertEquals(0, log.read().size)
+        // the log only (a stop between the two steps): it reads, and the marker follows
+        marker.delete()
+        assertEquals(0, log.read().size)
+        log.prepare()
+        assertTrue(marker.exists())
+        // the marker only: the log went missing, damaged
+        file.delete()
+        val gone = runCatching { log.read() }.exceptionOrNull()
+        assertTrue(gone is AdminException.Log && gone.message!!.contains("its file is missing"))
+        // and neither the start nor a write puts an empty log in its place
+        log.prepare()
+        assertTrue(runCatching { log.write(emptyList()) }.exceptionOrNull() is AdminException.Log && !file.exists())
+        // both gone (cleared data): a fresh log
+        marker.delete()
+        assertEquals(0, log.read().size)
     }
 
     @Test

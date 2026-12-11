@@ -20,22 +20,44 @@
 //!   ADMIN_SEED=… PHONE_LOG=… phone again <n> [owner]  the answer this key gave under number n, again
 use std::io::{Read, Write};
 
-use winterlock_admin::{Logged, log_new, log_text, logged_answer, logged_request, read_log, read_request};
+use winterlock_admin::{Logged, log_new, log_text, logged_answer, logged_request, read_log_file, read_request};
 use winterlock_admin_tool::{KEY_TYPE, REQUEST_TYPE, SIGNATURE_TYPE};
 use winterlock_core::{admin, hex};
 
 /// The log, as the app reads it: damaged, the phone signs nothing (exit 4).
 fn log() -> Option<(std::path::PathBuf, Vec<Logged>)> {
     let path = std::path::PathBuf::from(std::env::var_os("PHONE_LOG")?);
-    // no file: nothing signed yet; a file is always a whole log, as a write made it
-    let Ok(bytes) = std::fs::read(&path) else { return Some((path, vec![])) };
-    match read_log(String::from_utf8_lossy(&bytes).into_owned()) {
+    let text = std::fs::read(&path).ok().map(|b| String::from_utf8_lossy(&b).into_owned());
+    match read_log_file(text, started(&path).exists()) {
         Ok(l) => Some((path, l)),
         Err(e) => {
             eprintln!("{e}");
             std::process::exit(4)
         }
     }
+}
+
+/// The marker the first write makes before the log: with it, a missing log is damage.
+fn started(path: &std::path::Path) -> std::path::PathBuf {
+    let mut p = path.as_os_str().to_owned();
+    p.push(".started");
+    p.into()
+}
+
+fn sync_dir(path: &std::path::Path) {
+    std::fs::File::open(path.parent().unwrap()).unwrap().sync_all().unwrap();
+}
+
+/// As the app before its first signature: the empty log, then the marker, each synced.
+fn prepare(path: &std::path::Path) {
+    if started(path).exists() {
+        return;
+    }
+    if !path.exists() {
+        replace_log(path, vec![]);
+    }
+    std::fs::File::create(started(path)).unwrap().sync_all().unwrap();
+    sync_dir(path);
 }
 
 /// The whole new log in a file of its own, synced, renamed over the log, the folder synced: as the app.
@@ -45,7 +67,7 @@ fn replace_log(path: &std::path::Path, records: Vec<Logged>) {
     f.write_all(log_text(records).as_bytes()).unwrap();
     f.sync_all().unwrap();
     std::fs::rename(&tmp, path).unwrap();
-    std::fs::File::open(path.parent().unwrap()).unwrap().sync_all().unwrap();
+    sync_dir(path);
 }
 
 fn print_answer(cbor: &[u8]) {
@@ -92,6 +114,7 @@ fn main() {
                 eprintln!("refused: under number {} this phone signed another operation for {}: {}", c.number, c.owner, what(&c));
                 std::process::exit(3);
             }
+            prepare(&path);
             let signed = k.sign(r.clone(), None).expect("signed");
             let new = log_new(logged.clone(), k.log_records(r, signed.clone()).unwrap());
             if !new.is_empty() {

@@ -407,6 +407,24 @@ pub fn log_text(records: Vec<Logged>) -> String {
     format!("{body}end {n} {end}\n")
 }
 
+/// The log as the phone finds it: its file's text (None: no file), and whether the marker is
+/// there. Before the first signature the phone writes the empty log (`log_text` of no records,
+/// whole, as every write), then the marker, both synced. Neither: a fresh app (or one whose data
+/// was cleared, which removes both), an empty log. The log without the marker: a stop between the
+/// two, which reads as the log. The marker without the log: only a fault, the file gone; an empty
+/// log is the one state in which the phone signs anything, so that is damage. It doesn't help
+/// against someone who removes both.
+#[uniffi::export]
+pub fn read_log_file(text: Option<String>, started: bool) -> Result<Vec<Logged>, AdminError> {
+    match (text, started) {
+        (Some(t), _) => read_log(t),
+        (None, false) => Ok(vec![]),
+        (None, true) => Err(AdminError::Log(
+            "This phone's list of what it signed is damaged: its file is missing. It signs nothing until the list is emptied.".into(),
+        )),
+    }
+}
+
 /// The log's file (it exists: a write made it). It reads only as `log_text` wrote it: every record
 /// line exactly a record's line (`log_line`), then the end line, whose count and hash hold. Anything
 /// else is damage (the log is never appended to, so no cut can be in it), and the phone signs
@@ -571,6 +589,10 @@ mod tests {
         assert!(whole.starts_with(&lines.concat()) && whole.lines().count() == 4);
         assert_eq!(read_log(whole.clone()).unwrap(), log);
         assert!(read_log(log_text(vec![])).unwrap().is_empty());
+        // the three states of a phone without a log's file, and one with it
+        assert!(read_log_file(None, false).unwrap().is_empty());
+        assert!(matches!(read_log_file(None, true), Err(AdminError::Log(m)) if m.contains("its file is missing")));
+        assert_eq!(read_log_file(Some(whole.clone()), true).unwrap(), log);
         let damaged = |t: String| matches!(read_log(t), Err(AdminError::Log(_)));
         let with_end = |ls: &[String]| {
             let body = ls.concat();
