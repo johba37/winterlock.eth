@@ -3,7 +3,7 @@
 // before the app opens at `route`; `then` runs once the app shows, for what only a click or a site
 // reaches. To add one, add an entry: world.ts has the sample data and the seeds.
 
-import { parseEther, toHex } from 'viem'
+import { encodeFunctionData, parseAbi, parseEther, toHex } from 'viem'
 import { putSetting } from '../lib/db'
 import { siteAsks } from './chrome'
 import { CHAIN, PAYEE, SAFE, SITE, WAITING_HASH, WALLET, type World, paired, password, safes, settings, site, waiting } from './world'
@@ -14,6 +14,34 @@ export interface State {
   route: string
   seed?: (db: IDBDatabase, w: World) => Promise<void>
   then?: (w: World) => Promise<void>
+}
+
+/** Typed data a site asks to sign: EIP-712's own example, on the sample chain. */
+const MAIL = {
+  types: {
+    EIP712Domain: [
+      { name: 'name', type: 'string' },
+      { name: 'version', type: 'string' },
+      { name: 'chainId', type: 'uint256' },
+      { name: 'verifyingContract', type: 'address' },
+    ],
+    Person: [
+      { name: 'name', type: 'string' },
+      { name: 'wallet', type: 'address' },
+    ],
+    Mail: [
+      { name: 'from', type: 'Person' },
+      { name: 'to', type: 'Person' },
+      { name: 'contents', type: 'string' },
+    ],
+  },
+  primaryType: 'Mail',
+  domain: { name: 'Ether Mail', version: '1', chainId: CHAIN, verifyingContract: '0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC' },
+  message: {
+    from: { name: 'Cow', wallet: '0xCD2a3d9F938E13CD947Ec05AbC7FE734Df8DD826' },
+    to: { name: 'Bob', wallet: '0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB' },
+    contents: 'Hello, Bob!',
+  },
 }
 
 /** A site the phishing list (src/data/phishdestroy.txt) names. */
@@ -87,6 +115,26 @@ export const STATES: State[] = [
       await site(db)
     },
     then: ask(SITE, 'eth_sendTransaction', [{ from: SAFE, to: PAYEE, value: toHex(parseEther('0.05')) }]),
+  },
+  {
+    id: 'typed',
+    label: 'A site asks to sign typed data (EIP-712)',
+    route: '/',
+    seed: async (db, w) => {
+      await home(db, w)
+      await site(db)
+    },
+    then: ask(SITE, 'eth_signTypedData_v4', [SAFE, JSON.stringify(MAIL)]),
+  },
+  {
+    id: 'refused',
+    label: 'A site’s request refused: a call to the Safe itself',
+    route: '/',
+    seed: async (db, w) => {
+      await home(db, w)
+      await site(db)
+    },
+    then: ask(SITE, 'eth_sendTransaction', [{ from: SAFE, to: SAFE, data: encodeFunctionData({ abi: parseAbi(['function enableModule(address module)']), functionName: 'enableModule', args: [PAYEE] }) }]),
   },
 ]
 
