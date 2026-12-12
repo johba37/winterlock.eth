@@ -75,7 +75,8 @@ export function MessageNotes(props: { a: Ask }) {
  * A refused message, as a refusal (#81): the heading and reason first, Close at hand, and what the
  * site asked folded under them (`children`, with `account`, the account it was asked of). Closed,
  * the site hears why with -32602 (closeRefused); one refused for what this browser knows
- * (`privately`) is answered as a rejection, 4001, so that the site doesn't learn it.
+ * (`privately`) is answered as a rejection, 4001, so that the site doesn't learn it. Either way the
+ * panel goes straight on, with no answer's screen.
  */
 export function RefusedMessage(props: { a: Ask; account: ComponentChildren; children: ComponentChildren }) {
   const w = props.a.want as MessageWant
@@ -91,7 +92,8 @@ export function RefusedMessage(props: { a: Ask; account: ComponentChildren; chil
         {told ? TEXTS.nextTold(who) : TEXTS.nextPrivate(who)}
       </p>
       <div class="actions row">
-        <button type="button" data-testid="dapp-close" onClick={() => (told ? closeRefused(props.a, w.check!) : reject(props.a))}>
+        {/* straight on, with no answer's screen: the refusal said what happens (lib/message-guards.ts) */}
+        <button type="button" data-testid="dapp-close" onClick={() => closeRefused(props.a, w.check!)}>
           {TEXTS.close}
         </button>
       </div>

@@ -7,7 +7,7 @@
 import { type Address, getAddress, hashTypedData, keccak256, toBytes, toHex, zeroAddress } from 'viem'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CODE, RpcFail } from '../src/lib/dapp'
-import { answer, asks, connectSite, dismissRefused, refusedAsks, reject, rpcError } from '../src/lib/dapp-ext'
+import { answer, asks, connectSite, dismissRefused, lastAnswer, refusedAsks, rpcError } from '../src/lib/dapp-ext'
 import type { AdminDeviceRecord } from '../src/lib/db'
 import { putSetting, writeStrict } from '../src/lib/db'
 import type { Env } from '../src/lib/flows'
@@ -256,12 +256,14 @@ describe('through the panel’s queue', () => {
     expect(refusedAsks()).toEqual([])
     closeRefused(asks()[0], (asks()[0].want as any).check)
     expect(await failure(own)).toMatchObject({ code: CODE.params })
-    // another of the member's accounts: refused privately; closed, the site hears a rejection
+    // another of the member's accounts: refused privately; closed, the site hears a rejection, and
+    // the panel goes straight on: no answer's screen after a refusal
     const other = answer(e, DEV, SITE, 1, 'eth_signTypedData_v4', [SAFE, JSON.stringify(mail(OTHER))])
     await vi.waitFor(() => expect(asks()).toHaveLength(1))
     expect((asks()[0].want as any).check).toMatchObject({ privately: true })
-    reject(asks()[0])
+    closeRefused(asks()[0], (asks()[0].want as any).check)
     expect(await failure(other)).toEqual({ code: CODE.rejected, message: 'The user rejected the request.' })
+    expect(lastAnswer()).toBeNull()
     // neither was refused before the panel: the bar stays empty
     expect(refusedAsks()).toEqual([])
     // typed data refused before the panel (for another chain) goes to the bar, with what the site was told
