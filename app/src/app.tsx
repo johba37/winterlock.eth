@@ -244,6 +244,7 @@ function page(path: string, adminDevice: AdminDeviceRecord | null, earlierOwner 
     return <Home />
   }
   if (p[0] === 'setup' && p[1] === 'start') return <StartSetup intent={p[2]} />
+  if (p[0] === 'setup' && p[1] === 'device') return <StartSetup device={p[2]} />
   // after a forgotten password's hold-to-delete (screens/lock.tsx), and the setup from 12 words it leads to
   if (p[0] === 'keys-deleted') return <KeysDeleted admin={p[1]} slot={Number(p[2]) || undefined} owner={p[3]} />
   if (p[0] === 'setup' && p[1] === 'words') return <ReadAdminKey words again={p[2] === 'again' ? againOf(p[3], p[4]) : undefined} />

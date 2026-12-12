@@ -7,7 +7,9 @@
 //                 the welcome's three choices: the admin key in this browser, from 12 new words,
 //                 and what follows the pairing (the wallet; the wallet's address to move funds in;
 //                 joining a Safe)
-//   /setup        more options: where the admin key is. /setup/again/<slot>/<owner>: so, after a
+//   /setup/device/{phone|board|browser}
+//                 one of the welcome's More options, which open in place: where the admin key is
+//   /setup        the same choices on a screen of their own. /setup/again/<slot>/<owner>: so, after a
 //                 forgotten password's delete when a phone or a board held the admin key; on to
 //                 /setup/key/again/…
 //   /setup/key    the admin key read: the admin device's setup code, or in this browser 12 words
@@ -139,14 +141,17 @@ export function passwordSteps(path: string): StepSpec {
   return setupSteps('password', isIntent(intent) ? { intent, newWords: true } : { newWords: false })
 }
 
+const isDevice = (x: unknown): x is AdminDevice => x === 'phone' || x === 'board' || x === 'browser'
+
 /** The welcome's choice (#/setup/start/{intent}): the admin key in this browser, from 12 new words,
- * then what the choice leads to. Written once the password is set, as the setup under way is
- * sealed with it. */
-export function StartSetup(props: { intent?: string }) {
+ * then what the choice leads to; or one of its More options (#/setup/device/{device}): where the
+ * admin key is. Written once the password is set, as the setup under way is sealed with it. */
+export function StartSetup(props: { intent?: string; device?: string }) {
   const { env } = useApp()
   useEffect(() => {
     const intent = isIntent(props.intent) ? props.intent : undefined
-    restartPending(env.db, { adminDevice: 'browser', ...(intent ? { intent } : {}) }).then(() => location.replace('#/setup/key'))
+    const fresh: PendingSetup = isDevice(props.device) ? { adminDevice: props.device } : { adminDevice: 'browser', ...(intent ? { intent } : {}) }
+    restartPending(env.db, fresh).then(() => location.replace('#/setup/key'))
   }, [])
   return (
     <Screen title="Your admin key" back="/" testid="setup-start">
@@ -170,35 +175,31 @@ export function OwnerAddress(props: { address: string; testid?: string }) {
 
 // --- 1: where the admin key is ---
 
-/** `again`: after a forgotten password's delete, the deleted record's slot and owner, carried on. */
-export function ChooseAdminDevice(props: { again?: Again } = {}) {
-  const { env } = useApp()
-  async function choose(adminDevice: AdminDevice) {
-    await restartPending(env.db, { adminDevice })
-    go(props.again ? `/setup/key/again${againPath(props.again)}` : '/setup/key')
-  }
+/** Where the admin key lives: the question, the three places, and what keeping it in this browser
+ * risks. The welcome's More options opens them in place; the screen of their own (/setup) shows them
+ * after a forgotten password's delete and on the way back from the admin key's screen. Laid out by
+ * the column they stand in. */
+export function AdminDeviceChoices(props: { onChoose(d: AdminDevice): void; disabled?: boolean }) {
   return (
-    <Screen title="More options" back="/" testid="setup-choose" steps={setupSteps('key', { newWords: false })}>
-      <Panel>
-        <p>
-          Where does your{' '}
-          <Term tip="Your 12 words give one admin key. It only manages keys: it puts this browser’s key into your Winterlock signer and can take it out again. It never signs for your wallet or your Safes.">
-            admin key
-          </Term>{' '}
-          live?{' '}
-          <Term tip="Keep it on a device that stays offline: then it can take this browser’s key out again if this browser is lost or taken over. With a phone or the board, this browser makes its own key and never sees your words.">
-            Offline is safest.
-          </Term>
-        </p>
-      </Panel>
-      <div class="actions">
-        <button type="button" class="btn btn--secondary" data-testid="admin-phone" onClick={() => choose('phone')}>
+    <>
+      <p>
+        Where does your{' '}
+        <Term tip="Your 12 words give one admin key. It only manages keys: it puts this browser’s key into your Winterlock signer and can take it out again. It never signs for your wallet or your Safes.">
+          admin key
+        </Term>{' '}
+        live?{' '}
+        <Term tip="Keep it on a device that stays offline: then it can take this browser’s key out again if this browser is lost or taken over. With a phone or the board, this browser makes its own key and never sees your words.">
+          Offline is safest.
+        </Term>
+      </p>
+      <div class="actions" data-testid="admin-choices">
+        <button type="button" class="btn btn--secondary" data-testid="admin-phone" disabled={props.disabled} onClick={() => props.onChoose('phone')}>
           An old phone with the Winterlock admin app
         </button>
-        <button type="button" class="btn btn--secondary" data-testid="admin-board" onClick={() => choose('board')}>
+        <button type="button" class="btn btn--secondary" data-testid="admin-board" disabled={props.disabled} onClick={() => props.onChoose('board')}>
           The Winterlock board, over USB
         </button>
-        <button type="button" class="btn btn--secondary" data-testid="admin-browser" onClick={() => choose('browser')}>
+        <button type="button" class="btn btn--secondary" data-testid="admin-browser" disabled={props.disabled} onClick={() => props.onChoose('browser')}>
           In this browser, to try Winterlock
         </button>
       </div>
@@ -210,11 +211,26 @@ export function ChooseAdminDevice(props: { again?: Again } = {}) {
         </Term>
       </p>
       <p class="t-small" data-testid="admin-browser-note">
-        In this browser, your admin key and this browser’s key are in one place: anything that takes over this browser can spend from your wallet and your Safes, and replace your admin key.{' '}
-        <Term tip="Replacing your admin key locks your words out. Your password encrypts both in this browser’s files; it doesn’t stop malware on this computer or anything that takes over this browser. Your 12 words are the way back if this browser’s data is lost.">
-          What the password does
+        In this browser, your admin key sits beside this browser’s key: whatever takes over this browser can spend from your wallet and Safes, and{' '}
+        <Term tip="That locks your words out. Your password encrypts both keys in this browser’s files; it doesn’t stop malware on this computer or anything that takes over this browser. Your 12 words are the way back if this browser’s data is lost.">
+          replace your admin key
         </Term>
+        .
       </p>
+    </>
+  )
+}
+
+/** `again`: after a forgotten password's delete, the deleted record's slot and owner, carried on. */
+export function ChooseAdminDevice(props: { again?: Again } = {}) {
+  const { env } = useApp()
+  async function choose(adminDevice: AdminDevice) {
+    await restartPending(env.db, { adminDevice })
+    go(props.again ? `/setup/key/again${againPath(props.again)}` : '/setup/key')
+  }
+  return (
+    <Screen title="More options" back="/" testid="setup-choose" steps={setupSteps('key', { newWords: false })}>
+      <AdminDeviceChoices onChoose={choose} />
     </Screen>
   )
 }

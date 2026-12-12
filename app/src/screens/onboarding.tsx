@@ -8,7 +8,8 @@ import { type Earlier, wipe } from '../lib/db'
 import { prototypeLine } from '../lib/l2'
 import { isIOS, mayHoldKeys } from '../lib/platform'
 import { PRIVACY_PAGE } from '../lib/services'
-import { Addr, Panel, Screen, Term, go } from '../ui'
+import { Addr, Chevron, Panel, Screen, Term, go } from '../ui'
+import { AdminDeviceChoices } from './setup'
 
 /** The last release with the earlier setup. */
 export const EARLIER_RELEASE = 'https://github.com/winterlock-eth/winterlock/releases/tag/extension-v0.1.0'
@@ -21,23 +22,30 @@ export function Welcome() {
       <div class="welcome-band stratum stratum--sky stratum--panel stratum--flush stratum--grain stratum--bleed">
         <TurningMark />
         <p class="t-h2" data-testid="welcome-what">
-          <strong>Sign with keys designed to resist quantum computers.</strong>
+          <strong>Your wallet for the quantum and AI era.</strong>
         </p>
-        <p class="t-muted t-small" data-testid="welcome-networks">
-          Audit under way, not audited yet: <Term tip={prototypeLine()}>use test funds only</Term>.
-        </p>
+        <Term class="state-mark state-mark--chip state-mark--protected" testid="welcome-test-funds" tip={`${prototypeLine()} Audit under way, not audited yet.`}>
+          Test funds only
+        </Term>
       </div>
       {!can && <InstallFirst />}
-      <div class="stack" data-testid="welcome-choices">
+      <div class="actions" data-testid="welcome-choices">
         <Choice testid="welcome-create" primary disabled={!can} to="/setup/start/create" label="Create a new wallet" />
         <Choice testid="welcome-wallet" disabled={!can} to="/setup/start/wallet" label="I have a wallet" />
         <Choice testid="welcome-safe" disabled={!can} to="/setup/start/safe" label="I have a Safe" />
       </div>
-      <div>
-        <a class="more-link" href="#/setup" data-testid="go-setup">
-          More options<span aria-hidden="true"> →</span>
-        </a>
-      </div>
+      {/* where else the admin key can live, opened in place; the password comes first (app.tsx) */}
+      <details class="disclosure disclosure--link" data-testid="welcome-more">
+        <summary class="disclosure__summary" data-testid="go-setup">
+          <span class="disclosure__link">
+            More options
+            <Chevron class="disclosure__chevron" />
+          </span>
+        </summary>
+        <div class="disclosure__body">
+          <AdminDeviceChoices disabled={!can} onChoose={(d) => go(`/setup/device/${d}`)} />
+        </div>
+      </details>
       <p class="t-small">
         <a href="#/settings">Settings</a> ·{' '}
         <a href={PRIVACY_PAGE} target="_blank" rel="noopener noreferrer" data-testid="welcome-privacy">
@@ -51,11 +59,9 @@ export function Welcome() {
 /** One of the welcome's choices: its button. */
 function Choice(props: { label: string; to: string; testid: string; primary?: boolean; disabled?: boolean }) {
   return (
-    <div class="welcome-choice">
-      <button class={`btn ${props.primary ? 'btn--primary' : 'btn--secondary'}`} type="button" data-testid={props.testid} disabled={props.disabled} onClick={() => go(props.to)}>
-        {props.label}
-      </button>
-    </div>
+    <button class={`btn ${props.primary ? 'btn--primary' : 'btn--secondary'}`} type="button" data-testid={props.testid} disabled={props.disabled} onClick={() => go(props.to)}>
+      {props.label}
+    </button>
   )
 }
 

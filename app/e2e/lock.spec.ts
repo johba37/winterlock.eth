@@ -133,7 +133,9 @@ test('a password before the setup; a reload locks; a wrong password; lock now; s
   await expect(t(page, 'lock-panel')).toHaveCount(0)
   await page.goto(`${baseURL}/#/`)
 
+  // More options opens in place; a choice there asks for the password first
   await t(page, 'go-setup').click()
+  await t(page, 'admin-browser').click()
   await expect(t(page, 'vault-create')).toBeVisible()
   // one sentence first; what the password protects and doesn't (the malware), behind a fold
   await expect(t(page, 'password-lead')).toBeVisible()
@@ -158,13 +160,12 @@ test('a password before the setup; a reload locks; a wrong password; lock now; s
   await expect(t(page, 'password-problem')).toHaveCount(0)
   await fillBothAtOnce(page, 'a good password')
   await t(page, 'password-set').click()
-  await expect(t(page, 'setup-choose')).toBeVisible({ timeout: 30_000 })
+  await expect(t(page, 'setup-key')).toBeVisible({ timeout: 30_000 })
   const vault = (await raw(page, 'settings', 'vault')).value
   expect(vault).toMatchObject({ v: 1, kdf: 'PBKDF2-SHA-256', iterations: 600_000 })
   expect(vault.salt).toMatch(/^0x[0-9a-f]{32}$/)
 
   // the admin key in this browser: its words' seed goes into the setup under way, sealed
-  await t(page, 'admin-browser').click()
   await t(page, 'browser-new').click()
   const words = (await t(page, 'admin-words').getAttribute('data-value'))!.split(' ')
   await t(page, 'admin-words-written').click()

@@ -112,9 +112,9 @@ test.describe('the extension in Firefox', () => {
       // were made here)
       await ff.go('#/')
       const owner = await ff.run<string>(
-        `await wl.click('go-setup')
+        `await wl.click('go-setup'); await wl.click('admin-browser')
          await wl.fill('password-new', args[0]); await wl.fill('password-again', args[0]); await wl.click('password-set')
-         await wl.click('admin-browser'); await wl.click('browser-new')
+         await wl.click('browser-new')
          const words = (await wl.attr('admin-words', 'data-value')).split(' ')
          if (words.length !== 12) throw new Error('not 12 words')
          await wl.click('admin-words-written')

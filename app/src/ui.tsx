@@ -262,12 +262,13 @@ export function Named(props: { name: string; address: string; testid?: string })
 
 /** A word with its explanation in a tip (design/components.css, "Terms"; visuals/kit.js places it in
  * the panel): a dotted underline that opens one or two sentences on hover, focus or a tap, closed by
- * Escape. Its label is a button: never inside a link, a button or a summary. */
-export function Term(props: { tip: ComponentChildren; children: ComponentChildren; testid?: string }) {
+ * Escape. Its label is a button: never inside a link, a button or a summary. `class`: the label's
+ * own classes beside term__label, as a state chip's, whose word the underline then runs under. */
+export function Term(props: { tip: ComponentChildren; children: ComponentChildren; testid?: string; class?: string }) {
   const id = useId()
   return (
     <span class="term" data-testid={props.testid}>
-      <button type="button" class="term__label" aria-describedby={id}>
+      <button type="button" class={props.class ? `term__label ${props.class}` : 'term__label'} aria-describedby={id}>
         {props.children}
       </button>
       <span class="term__tip" role="tooltip" id={id}>

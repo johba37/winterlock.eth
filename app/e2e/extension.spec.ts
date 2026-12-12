@@ -135,15 +135,16 @@ test('the app in the extension’s side panel', async () => {
     const p = panel!
 
     await test.step('“Connect the board” in the panel: the extension’s window asks for the port', async () => {
+      // More options opens in place on the welcome; the board there asks for the first password
+      // (screens/lock.tsx) before its screen
       await p.click('go-setup')
-      // the first password (screens/lock.tsx), before the choice of admin device
+      await p.until(`!!document.querySelector('[data-testid="admin-board"]')`, 'the choice of admin device')
+      await p.click('admin-board')
       await p.until(`!!document.querySelector('[data-testid="password-new"]')`, 'the password’s screen')
       await p.eval(
         `for (const id of ['password-new', 'password-again']) { const e = document.querySelector('[data-testid="' + id + '"]'); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, ${JSON.stringify(PASSWORD)}); e.dispatchEvent(new Event('input', { bubbles: true })) }`,
       )
       await p.click('password-set')
-      await p.until(`!!document.querySelector('[data-testid="admin-board"]')`, 'the choice of admin device')
-      await p.click('admin-board')
       await p.until(`!!document.querySelector('[data-testid="connect-usb"]:not([disabled])')`, 'the board screen')
       const opened = ctx.waitForEvent('page', { timeout: 15_000 })
       await p.click('connect-usb')

@@ -238,8 +238,8 @@ details:not(.disclosure) > summary {
   border-bottom: var(--rule-w) solid var(--rule);
 }
 
-/* ---- The welcome (screens/onboarding.tsx): the opening on sky, the turning mark over the claim,
-   centred; then each choice's button ---------------------------------------------------------- */
+/* ---- The welcome (screens/onboarding.tsx): the opening on sky, the turning mark over the claim
+   and its amber chip, centred ------------------------------------------------------------------- */
 
 .welcome-band {
   display: flex;
@@ -250,10 +250,9 @@ details:not(.disclosure) > summary {
   text-align: center;
 }
 
-.welcome-choice {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
+/* "Test funds only": a state chip with its word and no glyph, so the word sits in the middle. */
+.welcome-band .state-mark--chip {
+  padding-inline: var(--space-2);
 }
 
 /* ---- The home (screens/safe-home.tsx): the wallet home (components.css, 30), then rows -------- */

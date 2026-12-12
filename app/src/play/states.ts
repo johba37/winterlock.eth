@@ -155,6 +155,7 @@ const ask = (origin: string, method: string, params: unknown[] = []) => async ()
 
 export const STATES: State[] = [
   { id: 'first-open', label: 'Welcome: three choices, nothing set up', route: '/' },
+  { id: 'welcome-more', label: 'Welcome: More options open in place, the admin key’s three places', route: '/', then: () => click('[data-testid="go-setup"]') },
   { id: 'password', label: 'Setup, step 1: choose a password', route: '/setup/start/create' },
   { id: 'words', label: 'The 12 words, to write down', route: '/setup/key', seed: newWords },
   { id: 'words-check', label: 'The backup check: each word from four', route: '/setup/key', seed: newWords, then: () => click('[data-testid="admin-words-written"]') },
