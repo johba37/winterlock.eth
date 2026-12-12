@@ -17,6 +17,10 @@ import type { Ctx } from './chain'
 import { Refused } from './keylog'
 import { SENTINEL } from './owner-calls'
 import { SAFE_ABI, type SafeTx, batchCalls } from './safe'
+import { DEFAULT_HANDLER, handlerRelease } from './safe-settings'
+
+// the takeover rule's handlers live in safe-settings.ts, a leaf, so that safe.ts's putsBack reads them too
+export { DEFAULT_HANDLER, handlerRelease }
 
 export const UNDO_ABI = parseAbi([
   'function disableModule(address prevModule, address module)',
@@ -27,25 +31,8 @@ export const UNDO_ABI = parseAbi([
 
 const MODULES_ABI = parseAbi(['function getModulesPaginated(address start, uint256 pageSize) view returns (address[] array, address next)'])
 
-/**
- * Safe's CompatibilityFallbackHandler for each Safe version: its canonical address and the
- * keccak256 of its runtime code, as safe-global/safe-deployments lists them under
- * "deployments.canonical" in src/assets/v<version>/compatibility_fallback_handler.json, release
- * v1.37.68 (https://github.com/safe-global/safe-deployments, commit
- * 9884ff9a5d533f8676d032a6cc34100cfa80deb9; MIT). On 2026-12-11 the code at each address on
- * Sepolia and on Arbitrum One hashed to these (eth_getCode over their public RPCs).
- */
-export const DEFAULT_HANDLER: Readonly<Record<string, { address: Address; codeHash: Hex }>> = {
-  '1.3.0': { address: getAddress('0xf48f2B2d2a534e402487b3ee7C18c33Aec0Fe5e4'), codeHash: '0x03e69f7ce809e81687c69b19a7d7cca45b6d551ffdec73d9bb87178476de1abf' },
-  '1.4.1': { address: getAddress('0xfd0732Dc9E303f09fCEf3a7388Ad10A83459Ec99'), codeHash: '0x7c6007a5d711cea8dfd5d91f5940ec29c7f200fe511eb1fc1397b367af3c42f9' },
-  '1.5.0': { address: getAddress('0x3EfCBb83A4A7AfcB4F68D501E2c2203a38be77f4'), codeHash: '0x3c6a85bcf7b563daa624b884b4e9a1b9fa5371edde7be945d998071a48f28bbc' },
-}
-
-/** Of those releases, the ones with setModuleGuard. All three have setGuard (since v1.3.0). */
+/** Of DEFAULT_HANDLER's releases, the ones with setModuleGuard. All three have setGuard (since v1.3.0). */
 const HAS_MODULE_GUARD = ['1.5.0']
-
-/** The release whose default handler is at `a`, if one is. */
-export const handlerRelease = (a: Address): string | undefined => Object.keys(DEFAULT_HANDLER).find((v) => isAddressEqual(DEFAULT_HANDLER[v].address, a))
 
 const isZero = (a: Address) => BigInt(a) === 0n
 

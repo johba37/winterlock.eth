@@ -8,6 +8,7 @@ import type { Address } from 'viem'
 import { useApp } from '../app'
 import { type ChainOffer, chainOffer } from '../lib/relayer'
 import { ctxFor } from '../lib/chain'
+import { chainById } from '../lib/chains'
 import { tokenInfo } from '../lib/flows'
 import { type Away, RELAYER_QUEUE } from '../lib/queues'
 import { type SignatureView, countingOnlyAtRelayer } from '../lib/queue-view'
@@ -75,10 +76,21 @@ export function useChainOffer(chain: number): ChainOffer | null | undefined {
   return offer
 }
 
+/** Whether Safe's service serves the chain, as the screens tell it: not where the chain has none,
+ * nor where the relayer's terms say its queue is the only one there (onlyQueue). Undefined while
+ * the terms are read; a chain with a service counts as served if they can't be read. */
+export function useSafeService(chain: number): boolean | undefined {
+  const offer = useChainOffer(chain)
+  if (!chainById(chain).service) return false
+  if (offer === undefined) return undefined
+  return !offer?.onlyQueue
+}
+
 /** What a transaction does, as decode reads it. `names`: what the block under it says of its raw
  * calls (screens/readable.tsx, onNames): a call it describes or names by a guess isn't called
- * unreadable here (#76, #78). */
-export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: string; decimals: number }>; safe: Address; names?: Map<string, CallName> }) {
+ * unreadable here (#76, #78). `wallet`: the Safe is the member's own, which an approval's line calls
+ * "your wallet" (#80). */
+export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: string; decimals: number }>; safe: Address; names?: Map<string, CallName>; wallet?: boolean }) {
   const d = props.d
   if (d.kind === 'cancel') return <p>Cancel: an empty transaction that only uses up this nonce.</p>
   if (d.kind === 'eth')
@@ -112,8 +124,8 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
         transaction before it signs.
       </p>
     )
-  if (d.kind === 'allowance') return <ApprovalLine approval={{ kind: 'erc20', how: 'approve', token: d.token, spender: d.spender, amount: d.amount }} tokens={props.tokens} />
-  if (d.kind === 'approval') return <ApprovalLine approval={d.approval} tokens={props.tokens} />
+  if (d.kind === 'allowance') return <ApprovalLine approval={{ kind: 'erc20', how: 'approve', token: d.token, spender: d.spender, amount: d.amount }} tokens={props.tokens} wallet={props.wallet} />
+  if (d.kind === 'approval') return <ApprovalLine approval={d.approval} tokens={props.tokens} wallet={props.wallet} />
   if (d.kind === 'batch')
     return (
       <div data-testid="tx-summary">
@@ -123,7 +135,7 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
         <ol class="calls">
           {d.calls.map((c, i) => (
             <li key={i} data-testid="batch-call">
-              <Describe d={c.decoding.decoded} tokens={props.tokens} safe={props.safe} names={props.names} />
+              <Describe d={c.decoding.decoded} tokens={props.tokens} safe={props.safe} names={props.names} wallet={props.wallet} />
             </li>
           ))}
         </ol>
@@ -225,7 +237,9 @@ export function QueuesAway(props: { away: Away[]; shared: boolean }) {
 /** For a Safe with more than one owner: what Safe's service doesn't hold, which co-owners who
  * use Safe's app don't see. Of the signatures, only those that count matter there
  * (queue-view.ts's countingOnlyAtRelayer): each is named. */
-export function NotAtService(props: { held: string[]; signatures: SignatureView[] }) {
+export function NotAtService(props: { held: string[]; signatures: SignatureView[]; service: boolean | undefined }) {
+  // nothing to say where Safe's app doesn't serve the chain (useSafeService), or while that is read
+  if (!props.service) return null
   if (!props.held.includes('relayer')) return null
   if (!props.held.includes('service'))
     return (

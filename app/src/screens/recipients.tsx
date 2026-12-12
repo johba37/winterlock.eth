@@ -21,6 +21,14 @@ export const TEXTS = {
   contractTokens: 'A contract can’t refuse tokens: if it can’t send them on, they stay there forever.',
   kindsSummary: 'Which wallets Winterlock recognises',
   kinds: 'A Safe, an ERC-4337 account and an EIP-7702 account (an ordinary account with delegated code). This contract answers as none of them. It may still be a wallet of another kind, or a contract made to pass funds on: Winterlock can’t tell.',
+  /** data-testid="recipient-pending": next to a first transfer's notice, the pending transactions
+   * with an owner's valid signature that pay the same address */
+  pendingTo: (nonces: number[], wallet: boolean) => {
+    const at = [...new Set(nonces)]
+    const where = at.length === 1 ? `nonce ${at[0]}` : `nonces ${at.slice(0, -1).join(', ')} and ${at[at.length - 1]}`
+    const owner = wallet ? 'your owner' : 'an owner'
+    return nonces.length === 1 ? `The transaction pending at ${where}, signed by ${owner}, also pays this address.` : `${nonces.length} transactions pending at ${where}, each signed by ${owner}, also pay this address.`
+  },
 }
 
 /** `children` (an action's button), or while `need`, a hold button that does the same. */
@@ -78,8 +86,9 @@ function Compare(props: { a: string; aLabel: string; b: string; bLabel: string }
 /** What the checks found about a transfer's recipient, on the review before signing; `away`: why
  * they couldn't run; `ethTaken`: an ETH transfer whose Safe's call went through when it was run
  * before the review; `wallet`: from the member's own Safe, "your wallet" in the lines; `listed`: a
- * warning list names the recipient or the token (its warning comes first, above these notes). */
-export function RecipientNotes(props: { check: RecipientCheck | null; away?: string | null; what: 'ETH' | 'tokens'; ethTaken?: boolean; wallet?: boolean; listed?: boolean }) {
+ * warning list names the recipient or the token (its warning comes first, above these notes);
+ * `pending`: the nonces of pending transactions with an owner's valid signature that pay it too. */
+export function RecipientNotes(props: { check: RecipientCheck | null; away?: string | null; what: 'ETH' | 'tokens'; ethTaken?: boolean; wallet?: boolean; listed?: boolean; pending?: number[] }) {
   const app = useApp()
   const c = props.check
   const [name, setName] = useState('')
@@ -159,6 +168,11 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
             {!red && (
               <p class="small" data-testid="first-time">
                 {TEXTS.firstTime}
+              </p>
+            )}
+            {!!props.pending?.length && (
+              <p class="small" data-testid="recipient-pending" data-n={props.pending.length} data-nonces={[...new Set(props.pending)].join(' ')}>
+                {TEXTS.pendingTo(props.pending, !!props.wallet)}
               </p>
             )}
             {offerBook && (

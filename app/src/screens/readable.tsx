@@ -11,13 +11,23 @@ import type { Address } from 'viem'
 import { useApp } from '../app'
 import { ctxFor, short } from '../lib/chain'
 import { ENS_RESOLVER, ensName } from '../lib/ens'
-import { type Line, type Reading, type Registry, type Result, type Shown, type TokenMeta, type TypedData, notReadWhy, readTyped, registry, registryName } from '../lib/erc7730'
+import { type Line, type Reading, type Registry, type Result, type Shown, type TokenMeta, type TypedData, notReadWhy, readTyped, registry, registryName, registryOwner } from '../lib/erc7730'
 import { printable } from '../lib/dapp'
 import { tokenInfo } from '../lib/flows'
 import { type CallName, type Part, addressesIn, addressesOfTx, callNames, parts, selectorOf, tokensIn } from '../lib/readable'
 import { type Guess, bundledSelectors, guesses, lookUpNames } from '../lib/selectors'
 import { type SafeTx, formatUnits } from '../lib/safe'
 import { SELECTOR_SERVICE_ID, serviceOn } from '../lib/services'
+import { isSoloSafe } from '../lib/solo'
+
+/** The sentences #80 changed here, in one place (wl-market reads them). */
+export const TEXTS = {
+  /** after a registry's name for an address (data-testid="readable-name"): the contract's name
+   * only, its owner in words beside it */
+  inRegistry: (owner?: string) => (owner ? ` (in the registry, which names ${owner} as its owner)` : ' (in the registry)'),
+  /** the Safe the block is for, in a reading's values (data-testid="readable-value") */
+  self: (wallet: boolean) => (wallet ? ' (your wallet)' : ' (this Safe)'),
+}
 
 interface Found {
   parts: Part[]
@@ -92,12 +102,13 @@ export function Readable(props: { chain: number; safe: Address; tx?: SafeTx; typ
   const named = found.addresses.flatMap((a) => {
     const ens = names[a.toLowerCase()]
     const r = registryName(reg, props.chain, a)
-    return ens || r ? [{ a, ens, r }] : []
+    return ens || r ? [{ a, ens, r, owner: registryOwner(reg, props.chain, a) }] : []
   })
   const typed = found.typed
   const readings = found.parts.some((p) => 'reading' in p.result) || (typed && 'reading' in typed)
   if (!found.parts.length && !(typed && ('reading' in typed || typed.why === 'no-fit')) && !named.length) return null
-  const ctx: Ctx = { safe: props.safe, tokens, names, reg, chain: props.chain }
+  const owner = app.adminDevice?.owner
+  const ctx: Ctx = { safe: props.safe, wallet: !!owner && isSoloSafe(props.safe, owner as Address), tokens, names, reg, chain: props.chain }
   return (
     <div class="readable" data-testid="readable">
       {found.parts.map((p, i) => (
@@ -122,7 +133,7 @@ export function Readable(props: { chain: number; safe: Address; tx?: SafeTx; typ
         <div class="small" data-testid="readable-names">
           <p class="muted">Names of the addresses:</p>
           <ul>
-            {named.map(({ a, ens, r }) => (
+            {named.map(({ a, ens, r, owner }) => (
               <li key={a} data-testid="readable-name" data-address={a}>
                 <code>{a}</code>
                 {ens && (
@@ -134,7 +145,8 @@ export function Readable(props: { chain: number; safe: Address; tx?: SafeTx; typ
                 {r && (
                   <>
                     {' '}
-                    <strong>{r}</strong> (in the registry)
+                    <strong>{r}</strong>
+                    <span class="muted">{TEXTS.inRegistry(owner)}</span>
                   </>
                 )}
               </li>
@@ -148,6 +160,8 @@ export function Readable(props: { chain: number; safe: Address; tx?: SafeTx; typ
 
 interface Ctx {
   safe: Address
+  /** the Safe is the member's own: "your wallet" */
+  wallet: boolean
   chain: number
   reg: Registry
   tokens: Record<string, TokenMeta | null>
@@ -280,7 +294,7 @@ function ShownView(props: { s: Shown; ctx: Ctx }) {
         <>
           <code>{s.address}</code>
           {self ? (
-            ' (this Safe)'
+            TEXTS.self(ctx.wallet)
           ) : (
             <>
               {ens && <> (ENS: {ens})</>}
