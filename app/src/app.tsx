@@ -18,6 +18,7 @@ import { WalletConnectPanel } from './screens/walletconnect'
 import { startDapps } from './lib/dapp-ext'
 import { resumeWc } from './lib/wc-state'
 import { SafeScreen, Send, TxScreen } from './screens/safe'
+import { Receive } from './screens/receive'
 import { AdminHome } from './screens/admin'
 import { EmptySlot } from './screens/slots'
 import { OwnersScreen } from './screens/owners'
@@ -237,5 +238,6 @@ function safePage(p: string[]) {
   if (p[3] === 'send') return <Send key={`${chain}/${safe}/send/${p[4] ?? ''}`} chain={chain} safe={safe} nonce={/^\d+$/.test(p[4] ?? '') ? Number(p[4]) : undefined} />
   if (p[3] === 'owners') return <OwnersScreen key={`${chain}/${safe}/owners`} chain={chain} safe={safe} />
   if (p[3] === 'batch') return <BatchScreen key={`${chain}/${safe}/batch`} chain={chain} safe={safe} />
+  if (p[3] === 'receive') return <Receive key={`${chain}/${safe}/receive`} chain={chain} safe={safe} />
   return <SafeHome key={`${chain}/${safe}`} chain={chain} safe={safe} />
 }
