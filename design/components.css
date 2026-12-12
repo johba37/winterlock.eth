@@ -5,7 +5,7 @@
    Contents
      1. Page structure: wrap, stacks, strata, notes, terms, tables
      2. Site parts: header, footer, docs layout
-     3. Buttons, and their behaviour: the light pass (B-1)
+     3. Buttons, and their behaviour: the light pass (B-1), hold to confirm
      4. Input fields, the address check form and radio choices
      5. State marks
      6. Signer bands: loading, failed, filling
@@ -28,6 +28,10 @@
     23. Reveal: tap a thing to read a short explanation
     24. A link on its own line
     25. Tabs: one of several views
+    26. Balance (extension)
+    27. Switcher: the account at hand and its menu (extension)
+    28. The screen's foot: the last call kept in view (extension)
+    29. Route: the steps of a flow (extension)
 
    One format per use case: design/README.md says which component serves which use, and what never
    to use for it. State marks (5) take their glyphs from icons.svg. */
@@ -103,6 +107,19 @@
 
 .stratum--flush {
   border-top: 0;
+}
+
+/* A stratum inside an extension screen: a panel's padding, not a page's. The route (29) stands on
+   sky this way at the top of a screen: <div class="stratum stratum--sky stratum--panel
+   stratum--flush">. */
+.stratum--panel {
+  padding: var(--space-4) var(--space-3);
+}
+
+@container (min-width: 28rem) {
+  .stratum--panel {
+    padding-inline: var(--space-5);
+  }
 }
 
 /* Print grain, on large flat strata only. */
@@ -1136,6 +1153,64 @@
 
 /* ---- End of button behaviour ------------------------------------------------------------------ */
 
+/* ---- Hold to confirm: a button that acts only once it has been held ----------------------------
+   For going on past a strong warning (a listed or look-alike address), and for the last one-time
+   key at a nonce: there one click is too easy. While the button is held, by the pointer or by Space
+   or Enter, it carries .is-holding: the light fills it from its start, its edge at the slant, at an
+   even pace over --duration-hold; letting go early empties it at once. Its script acts when the
+   button has been held for that long. The label says what it does ("Hold to send anyway"), the
+   accessible name adds "(press and hold)", and while it is held the label says "Keep holding".
+   With reduced motion the fill doesn't run: the button is lit while it is held, and acts at the
+   same moment. Any button tone; on a warning it is .btn--danger.
+   <button class="btn btn--danger btn--hold" type="button" aria-label="Hold to send anyway (press and hold)">
+     <span class="btn__labels"><span data-s="rest">Hold to send anyway</span>
+     <span data-s="hold">Keep holding</span></span></button> */
+.btn--hold {
+  user-select: none;
+  touch-action: none;
+}
+
+.btn--hold::after {
+  content: "";
+  position: absolute;
+  top: calc(-1 * var(--rule-w));
+  bottom: calc(-1 * var(--rule-w));
+  left: -20%;
+  z-index: -1;
+  width: 140%;
+  background: var(--light-pass);
+  transform: translateX(-100%) skewX(var(--slant));
+  pointer-events: none;
+}
+
+.btn--primary.btn--hold::after {
+  background: var(--light-pass-primary);
+}
+
+.btn--hold.is-holding::after {
+  animation: hold-fill var(--duration-hold) var(--ease-light) 1 both;
+}
+
+.btn--hold.is-holding .btn__labels > [data-s="rest"] {
+  visibility: hidden;
+}
+
+.btn--hold.is-holding .btn__labels > [data-s="hold"] {
+  visibility: visible;
+}
+
+@keyframes hold-fill {
+  from { transform: translateX(-100%) skewX(var(--slant)); }
+  to { transform: translateX(0) skewX(var(--slant)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn--hold.is-holding::after {
+    animation: none;
+    transform: translateX(0) skewX(var(--slant));
+  }
+}
+
 /* =============================================================================================
    4. Input fields: label above, a hint, an error; a white field with a 1.5 px rule; mono for
    addresses (.input--mono). Mark an invalid field with aria-invalid="true" and point
@@ -1308,6 +1383,21 @@ select.input:focus {
   font-size: var(--text-small);
   line-height: var(--leading-small);
   color: var(--text-muted);
+}
+
+/* Short options side by side, as the words of the backup check ("Word #4": four of the person's
+   own words): two a row in the side panel, four from 28rem. Each choice is still a whole 44 px row.
+   <fieldset class="choice-group choice-group--across"> … </fieldset> */
+.choice-group--across {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 var(--space-3);
+}
+
+@container (min-width: 28rem) {
+  .choice-group--across {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
 }
 
 /* =============================================================================================
@@ -1864,6 +1954,7 @@ select.input:focus {
    ============================================================================================= */
 
 .screen-bar {
+  position: relative;
   width: 100%;
   container-type: inline-size;
   background: var(--surface);
@@ -3606,5 +3697,353 @@ select.input:focus {
     overflow: visible;
     clip: auto;
     white-space: normal;
+  }
+}
+
+/* =============================================================================================
+   26. Balance (extension): what an account holds, as a figure at the top of its home: each amount
+   in DM Mono, as amounts are, at a heading's size, side by side and wrapping in the side panel.
+   Name the block for screen readers (aria-label="Balance" on its section). While it is read, the
+   words "Reading…" in the muted ink stand in its place.
+   <p class="balance"><span class="balance__amount">0.3 ETH</span>
+     <span class="balance__amount">25 USDC</span></p>
+   ============================================================================================= */
+
+.balance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-1) var(--space-5);
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-h3);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-tight);
+  font-variant-numeric: tabular-nums;
+  color: var(--heading-color);
+}
+
+.balance__amount {
+  white-space: nowrap;
+}
+
+/* =============================================================================================
+   27. Switcher (extension): the account at hand, in the screen bar, and a menu of the person's
+   accounts that opens under the bar. On the home it takes the title's place in the bar (the
+   title stays for screen readers, .sr-only); on other screens it is a row under the bar. The
+   toggle names the account, its network and its short address, with the account's picture before
+   it (its blockie, as Safe's app draws it) and the row chevron after it, turned down while the menu
+   is open (aria-expanded). The menu lies over the screen, as wide as the bar: its rows are list
+   rows that open (11), the account at hand marked with a state mark and aria-current, then the
+   rows that make or join one, and the settings. A choice, a click outside or a new screen closes
+   it.
+   <div class="switcher">
+     <button class="switcher__toggle" type="button" aria-expanded="false">
+       <svg class="switcher__picture">…</svg>
+       <span class="switcher__who"><span class="switcher__name">Winterlock Wallet</span>
+         <span class="switcher__meta">Sepolia · <span class="mono">0x18D2…9F3C</span></span></span>
+       <svg class="switcher__chevron" aria-hidden="true" focusable="false"><use href="icons.svg#nav-next"/></svg>
+     </button>
+     <div class="switcher__menu"><p class="switcher__label">Your wallet and Safes</p>
+       <ul class="list"><li><a class="list-row list-row--link" href="…">…</a></li> …</ul></div>
+   </div>
+   ============================================================================================= */
+
+.switcher {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.screen-bar > .switcher {
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.switcher__toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--target);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-main);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--duration) var(--ease);
+}
+
+.screen-bar > .switcher .switcher__toggle {
+  padding-inline: var(--space-3);
+}
+
+.switcher__toggle:is(:hover, .is-hover) {
+  background: var(--tint-hover);
+}
+
+.switcher__picture {
+  display: block;
+  flex: none;
+}
+
+.switcher__who {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.switcher__name {
+  font-family: var(--font-display);
+  font-size: var(--text-body);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  color: var(--heading-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.switcher__meta {
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+.switcher__chevron {
+  display: block;
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+  color: var(--text-muted);
+}
+
+.switcher__toggle[aria-expanded="true"] .switcher__chevron {
+  transform: rotate(90deg);
+}
+
+.switcher__menu {
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  z-index: 3;
+  max-height: calc(100dvh - var(--screen-bar-h) * 2);
+  overflow-y: auto;
+  border-block: var(--rule-w) solid var(--rule);
+  background: var(--surface);
+  color: var(--text-main);
+}
+
+.switcher__label {
+  padding: var(--space-2) var(--space-3) 0;
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+.switcher__menu .list {
+  border-top: 0;
+}
+
+.switcher__menu .list-row:last-child {
+  border-bottom: 0;
+}
+
+.switcher__menu .list-row--link {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding-inline: var(--space-3);
+}
+
+.switcher__menu .list-row--link:has(> .switcher__picture) {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+@container (min-width: 28rem) {
+  .screen-bar > .switcher .switcher__toggle,
+  .switcher__label,
+  .switcher__menu .list-row--link {
+    padding-inline: var(--space-5);
+  }
+}
+
+/* =============================================================================================
+   28. The screen's foot (extension): the last call kept in view. On a request or a signing screen
+   only, Confirm and Reject (or Sign and Change) stay pinned to the bottom of the panel while the
+   details scroll above them, on conifer, the forest floor, as the page's last call is. It is the
+   last child of the screen's body, as wide as the screen; sticky, so at the end of the screen it
+   rests in its place. The primary action first and widest, then the others. A notice that belongs
+   to the action (the last one-time key at a nonce) may stand above the buttons, as wide as the foot;
+   a running action shows its signer bands and words there in place of the buttons. Nowhere else:
+   a home, a form or a setup screen keeps its buttons where they are.
+   <div class="screen-foot stratum--conifer">
+     <button class="btn btn--primary" type="button">Sign and send</button>
+     <button class="btn btn--secondary" type="button">Reject</button>
+   </div>
+   ============================================================================================= */
+
+.screen-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) calc(var(--space-3) + env(safe-area-inset-bottom));
+  background: var(--surface);
+  color: var(--text-main);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.screen-foot:empty {
+  display: none;
+}
+
+.screen-foot > .btn {
+  flex: 1 1 auto;
+}
+
+.screen-foot > .btn--primary {
+  flex-grow: 2;
+}
+
+.screen-foot > :not(.btn) {
+  flex: 1 1 100%;
+}
+
+@container (min-width: 28rem) {
+  .screen-foot {
+    padding-inline: var(--space-5);
+  }
+}
+
+/* =============================================================================================
+   29. Route: the steps of a flow (extension), E-3, the journey: where a setup, a transfer, a
+   site's request or a team's signing stands, at the top of its screen on sky (a .stratum--panel,
+   1). An ordered list of stops, each a mark and its label, and a short line where the step needs
+   one (usually the step at hand; a team's signatures add their signer bands, 6). A ruled line
+   joins the stops. The mark is a bar at the slant, as the route is progress: filled amber, done;
+   filled violet, the step at hand (aria-current="step"), its label in the heading ink and bold;
+   ruled, still to come, its label muted. The words "Done:" and "Next:" before a label are .sr-only,
+   so a stop's state never rests on colour alone. Below 28rem the route runs top to bottom; from
+   28rem left to right, each stop under a strong rule in its state's colour. Labels and lines come
+   from the screen's own words; a route has three to five stops.
+   <div class="stratum stratum--sky stratum--panel stratum--flush">
+     <ol class="route" aria-label="Setting up this browser">
+       <li class="route__stop" data-state="done"><span class="route__mark" aria-hidden="true"></span>
+         <span class="route__body"><span class="route__label"><span class="sr-only">Done: </span>Choose a password</span></span></li>
+       <li class="route__stop" data-state="now" aria-current="step"><span class="route__mark" aria-hidden="true"></span>
+         <span class="route__body"><span class="route__label">Your 12 words</span>
+         <span class="route__text">Write them down, with their numbers.</span></span></li>
+       <li class="route__stop" data-state="next"><span class="route__mark" aria-hidden="true"></span>
+         <span class="route__body"><span class="route__label"><span class="sr-only">Next: </span>Check your words</span></span></li>
+     </ol>
+   </div>
+   ============================================================================================= */
+
+.route {
+  container-type: inline-size;
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  column-gap: var(--space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.route__stop {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--space-4) minmax(0, 1fr);
+  gap: 0 var(--space-3);
+  padding-bottom: var(--space-2);
+}
+
+.route__stop:last-child {
+  padding-bottom: 0;
+}
+
+/* The line to the next stop, from under this stop's mark. */
+.route__stop:not(:last-child)::before {
+  content: "";
+  position: absolute;
+  top: calc(var(--space-4) + var(--space-2));
+  bottom: 0;
+  left: calc(var(--space-2) - var(--rule-w) / 2);
+  border-inline-start: var(--rule-w) solid var(--rule);
+}
+
+.route__mark {
+  justify-self: center;
+  width: var(--space-2);
+  height: var(--space-4);
+  margin-top: calc((var(--text-label) * var(--leading-label) - var(--space-4)) / 2);
+  border: var(--rule-w) solid var(--text-muted);
+  transform: skewX(var(--slant));
+}
+
+.route__stop[data-state="done"] .route__mark {
+  background: var(--state-amber);
+  border-color: var(--state-amber);
+}
+
+.route__stop[data-state="now"] .route__mark {
+  background: var(--text-violet);
+  border-color: var(--text-violet);
+}
+
+.route__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.route__label {
+  font-size: var(--text-label);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-label);
+  color: var(--text-main);
+}
+
+.route__stop[data-state="now"] .route__label {
+  font-weight: var(--weight-bold);
+  color: var(--heading-color);
+}
+
+.route__stop[data-state="next"] .route__label {
+  color: var(--text-muted);
+}
+
+.route__text {
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+.route__body > .bands {
+  margin-top: var(--space-1);
+}
+
+@container (min-width: 28rem) {
+  .route__stop {
+    grid-row: 1;
+    padding: var(--space-2) 0 0;
+    border-top: var(--rule-w-strong) solid var(--rule);
+  }
+
+  .route__stop:not(:last-child)::before {
+    display: none;
+  }
+
+  .route__stop[data-state="done"] {
+    border-top-color: var(--state-amber);
+  }
+
+  .route__stop[data-state="now"] {
+    border-top-color: var(--text-violet);
   }
 }

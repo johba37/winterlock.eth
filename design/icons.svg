@@ -18,4 +18,13 @@
   <symbol id="state-unknown" viewBox="0 0 24 24">
     <circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="3.4 2.49"/>
   </symbol>
+
+  <!-- Navigation (extension): back to the screen before, in the screen bar's back control; the row chevron of a
+       row or a toggle that opens something (list rows that open, the switcher). -->
+  <symbol id="nav-back" viewBox="0 0 24 24">
+    <path d="M15 5 8 12l7 7" fill="none" stroke="currentColor" stroke-width="3"/>
+  </symbol>
+  <symbol id="nav-next" viewBox="0 0 24 24">
+    <path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" stroke-width="3"/>
+  </symbol>
 </svg>
