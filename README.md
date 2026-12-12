@@ -38,7 +38,7 @@ Before AdminOwner came owner v2 (`WinterlockOwner`) and the combined owner (`Com
 | `android/` | The admin app for an offline Android phone (Kotlin, the core over UniFFI); `android/README.md` |
 | `hardware/board-signer/` | The board: ESP32 firmware, its logic as a library, and a virtual board in WebAssembly; its README |
 | `core/`, `core-wasm/` | The keys' cryptography and rules in `no_std` Rust, for the browser, the board and the phone, and its WebAssembly bindings |
-| `formal/` | Machine-checked proofs in Lean, one project each: `wots` and `wots-evm` (the one-time keys' verifier), `lsf` and `lsf-evm` (the admin keys' verifier), `owner` and `owner-evm` (AdminOwner), `keylog` (key logs) |
+| `formal/` | Machine-checked proofs in Lean, one project each: `wots` and `wots-evm` (the one-time keys' verifier), `lsf` and `lsf-evm` (the admin keys' verifier), `owner` and `owner-evm` (AdminOwner), `keylog` (key logs), `joint` (the proofs joined), `device` (the devices' rules, from their Rust code); and `system`, a model of the whole system searched up to a bound, not proved |
 | `exposure/` | The exposure check: a TypeScript library on viem and the page at winterlock.eth/check; `exposure/README.md` |
 | `signer/` | The Python reference and the tools that write the shared test vectors; `signer/README.md` |
 | `docs/` | `claims.md`, `decisions.md`, `findings.md`, `overview.md` (one page), `notes/` (longer design notes) and `brand/` (mark, lockups, colours) |
