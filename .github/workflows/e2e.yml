@@ -12,7 +12,7 @@ name: browser specs
 
 on:
   push:
-    branches: [main]
+    branches: [main, ci-e2e]
   schedule:
     - cron: "17 3 * * *"
   workflow_dispatch:
