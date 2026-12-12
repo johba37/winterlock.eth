@@ -37,7 +37,7 @@ import { refusePaymentToOwner } from '../lib/flows'
 import { QUIET, allowAgain, quietSites, watchQuiet } from '../lib/quiet'
 import { type Call, decode, safeTx } from '../lib/safe'
 import { isSoloSafe } from '../lib/solo'
-import { ErrorLine, Explorer, HoldButton, Panel, Progress, Screen, go, useAction } from '../ui'
+import { Chevron, ErrorLine, Explorer, HoldButton, Panel, Progress, Screen, go, useAction } from '../ui'
 import { BalanceChanges } from './balance-changes'
 import { LastKeyGate } from './last-key'
 import { Describe, useChainOffer, useTokens } from './safe'
@@ -74,12 +74,12 @@ function CallView(props: { call: Call; safe: Address; tokens: Record<string, { s
     <>
       <Describe d={d.decoded} tokens={props.tokens} safe={safe} />
       {call.value > 0n && d.decoded.kind !== 'eth' && (
-        <p class="small">
+        <p class="t-small">
           With <strong>{formatUnits(call.value, 18)} ETH</strong>.
         </p>
       )}
       {d.warnings.map((w) => (
-        <p key={w} class="error small">
+        <p key={w} class="error t-small">
           {w}
         </p>
       ))}
@@ -137,7 +137,7 @@ export function AddToBatch(props: { a: Ask; primary?: boolean; calls?: Call[] })
 
   return (
     <div class="batch-add" data-testid="batch-add-panel" data-count={k}>
-      <p class="muted small" data-testid="batch-state">
+      <p class="t-muted t-small" data-testid="batch-state">
         {k
           ? `The batch for this Safe holds ${plural(k, 'call')}, not signed yet.`
           : many
@@ -145,19 +145,19 @@ export function AddToBatch(props: { a: Ask; primary?: boolean; calls?: Call[] })
             : 'Or put it in a batch for this Safe, and sign it later with other calls as one transaction.'}
       </p>
       {full ? (
-        <p class={props.primary ? 'error small' : 'muted small'} data-testid="batch-full">
+        <p class={props.primary ? 'error t-small' : 't-muted t-small'} data-testid="batch-full">
           {full}
         </p>
       ) : others.length ? (
         <>
-          <p class="error small" data-testid="batch-other-sites">
+          <p class="error t-small" data-testid="batch-other-sites">
             The batch holds calls from {others.join(', ')}. Added to it, {many ? 'these calls go' : 'this call goes'} in one transaction with theirs: all of the calls are made or none,
             and each site gets the same transaction’s hash, so it can see the others’ calls.
           </p>
           <HoldButton label="Hold to add to their batch" testid="batch-add-shared" disabled={act.busy} onDone={add} />
         </>
       ) : (
-        <button type="button" class={props.primary ? '' : 'secondary'} data-testid="batch-add" disabled={act.busy} onClick={add}>
+        <button type="button" class={props.primary ? 'btn btn--primary' : 'btn btn--secondary'} data-testid="batch-add" disabled={act.busy} onClick={add}>
           Add to batch
         </button>
       )}
@@ -175,7 +175,7 @@ export function CallsAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const wallet = isSoloSafe(site.safe, getAddress(dev.owner))
   return (
     <Panel title={`From ${wallet ? 'your Winterlock Wallet' : 'the Safe'}`}>
-      <p class="small">
+      <p class="t-small">
         <code>{site.safe}</code> on {chainById(site.chain).name}
       </p>
       <p data-testid="calls-summary">{calls.length === 1 ? 'One call:' : `${calls.length} calls, made in this order, all or none:`}</p>
@@ -186,10 +186,10 @@ export function CallsAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           </li>
         ))}
       </ol>
-      <p class="muted small">You sign them on the batch’s screen. The {a.via ? 'dapp' : 'site'} gets its answer once the batch is sent.</p>
+      <p class="t-muted t-small">You sign them on the batch’s screen. The {a.via ? 'dapp' : 'site'} gets its answer once the batch is sent.</p>
       <AddToBatch a={a} primary />
       <div class="actions row">
-        <button type="button" class="secondary" data-testid="dapp-reject" onClick={() => reject(a)}>
+        <button type="button" class="btn btn--secondary" data-testid="dapp-reject" onClick={() => reject(a)}>
           Reject
         </button>
       </div>
@@ -219,20 +219,23 @@ export function BatchBar() {
   const shown = list.filter((b) => here !== `#${batchPath(b.chain, b.safe)}`.toLowerCase() && here !== '#/dapp')
   if (!shown.length && !quiet.length) return null
   return (
-    <div class="batchbars">
+    <div class="alerts">
       {shown.map((b) => {
         const n = callsOf(b.items).length
         return (
-          <a key={`${b.chain}:${b.safe}`} class="batchbar" href={`#${batchPath(b.chain, b.safe)}`} data-testid="batch-bar" data-count={n}>
-            Batch for {owner && isSoloSafe(b.safe, owner) ? 'your Winterlock Wallet' : `the Safe ${short(b.safe)}`}: {plural(n, 'call')}, not signed yet
+          <a key={`${b.chain}:${b.safe}`} class="screen-bar__alert" href={`#${batchPath(b.chain, b.safe)}`} data-testid="batch-bar" data-count={n}>
+            <span>
+              Batch for {owner && isSoloSafe(b.safe, owner) ? 'your Winterlock Wallet' : `the Safe ${short(b.safe)}`}: {plural(n, 'call')}, not signed yet
+            </span>
+            <Chevron class="screen-bar__icon" />
           </a>
         )
       })}
       {quiet.map((s) => (
-        <p key={s.origin} class="batchbar quiet" data-testid="quiet-bar" data-origin={s.origin}>
+        <p key={s.origin} class="note note--pending t-small" data-testid="quiet-bar" data-origin={s.origin}>
           You rejected {QUIET.rejects} requests from {s.origin} within two minutes: its requests are refused without being shown until{' '}
           {new Date(s.until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.{' '}
-          <button type="button" class="secondary" data-testid="quiet-allow" onClick={() => allowAgain(s.origin)}>
+          <button type="button" class="btn btn--secondary" data-testid="quiet-allow" onClick={() => allowAgain(s.origin)}>
             Allow them again
           </button>
         </p>
@@ -399,22 +402,22 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
               {out.proposed!.note ?? 'The other owners confirm it in Safe’s app or this app.'}
             </p>
           )}
-          {!problem && <p class="muted small">Each site that was still waiting got its answer.</p>}
+          {!problem && <p class="t-muted t-small">Each site that was still waiting got its answer.</p>}
           {act.busy ? (
             <Progress step={act.step} started={act.started} />
           ) : (
             <div class="actions row">
               {problem && (
-                <button type="button" data-testid="hand-in-again" onClick={handInAgain}>
+                <button class="btn btn--primary" type="button" data-testid="hand-in-again" onClick={handInAgain}>
                   Hand it in again
                 </button>
               )}
               {problem && stillWaiting > 0 && (
-                <button type="button" class="secondary" data-testid="batch-give-up" onClick={() => failItems(out.items, new RpcFail(CODE.failed, problem))}>
+                <button type="button" class="btn btn--secondary" data-testid="batch-give-up" onClick={() => failItems(out.items, new RpcFail(CODE.failed, problem))}>
                   Tell the {stillWaiting === 1 ? 'site' : 'sites'} it failed
                 </button>
               )}
-              <button type="button" class="secondary" onClick={() => go(back)}>
+              <button type="button" class="btn btn--secondary" onClick={() => go(back)}>
                 {wallet ? 'Back to your wallet' : 'Back to the Safe'}
               </button>
             </div>
@@ -427,13 +430,13 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
   if (!b)
     return (
       <Screen title={title} back={back} testid="batch">
-        <p class="muted">Reading the batch…</p>
+        <p class="t-muted">Reading the batch…</p>
       </Screen>
     )
   if (!b.items.length)
     return (
       <Screen title={title} back={back} testid="batch">
-        <p class="muted" data-testid="batch-empty">
+        <p class="t-muted" data-testid="batch-empty">
           Nothing is in the batch. A site’s transaction goes here when you choose Add to batch on its request.
         </p>
       </Screen>
@@ -445,7 +448,7 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
   return (
     <Screen title={title} back={back} testid="batch">
       <Panel>
-        <p class="small">
+        <p class="t-small">
           <code>{safe}</code> on {chainById(chain).name}
         </p>
         <p data-testid="batch-summary" data-count={calls.length}>
@@ -455,14 +458,14 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
           A batch takes at most {MAX_BATCH_CALLS}.
         </p>
         {sites.size > 1 && (
-          <p class="error small" data-testid="batch-sites-warning">
+          <p class="error t-small" data-testid="batch-sites-warning">
             Calls from {sites.size} sites go out as one transaction: all are made or none, and each site gets the same hash and can see the others’ calls.
           </p>
         )}
       </Panel>
       {b.items.map((i) => (
         <Panel key={i.id} testid="batch-item">
-          <p class="small" data-origin={i.origin}>
+          <p class="t-small" data-origin={i.origin}>
             From <strong data-testid="batch-item-site">{siteName(i)}</strong>
             {i.method === 'wallet_sendCalls' && i.calls.length > 1 ? `, ${i.calls.length} calls asked for together` : ''}
           </p>
@@ -477,12 +480,12 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
             })}
           </ol>
           {!waiting(i.id) && (
-            <p class="muted small" data-testid="batch-not-waiting">
+            <p class="t-muted t-small" data-testid="batch-not-waiting">
               The {i.via ? 'dapp' : 'site'} no longer waits for an answer: its page was left, or Winterlock’s panel closed since. Its {i.calls.length === 1 ? 'call goes' : 'calls go'} with the
               batch unless you remove {i.calls.length === 1 ? 'it' : 'them'}.
             </p>
           )}
-          <button type="button" class="secondary" data-testid="batch-remove" disabled={act.busy} onClick={() => removeFromBatch(app.env.db, chain, safe, i.id)}>
+          <button type="button" class="btn btn--secondary" data-testid="batch-remove" disabled={act.busy} onClick={() => removeFromBatch(app.env.db, chain, safe, i.id)}>
             Remove
           </button>
         </Panel>
@@ -505,7 +508,7 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
           </p>
         )}
         {quoted && (
-          <p class="muted small">
+          <p class="t-muted t-small">
             {solo
               ? 'This browser signs it with a single one-time key and hands it to the relayer, which sends it at once; then each waiting site gets its answer.'
               : 'This browser signs it with a single one-time key and proposes it at Safe’s Transaction Service; then each waiting site gets its answer. Nothing moves until enough owners confirm it.'}
@@ -517,29 +520,29 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
         ) : (
           <div class="actions row">
             {av?.toCreate && !quoted ? (
-              <button type="button" data-testid="create-safe" disabled={!!av.problem} onClick={create}>
+              <button class="btn btn--primary" type="button" data-testid="create-safe" disabled={!!av.problem} onClick={create}>
                 Create it, then quote
               </button>
             ) : quoted && quoted.ids === ids ? (
               <LastKeyGate chain={chain} safe={safe} nonce={Number(quoted.q.tx.nonce)} hash={quoted.q.quote.safeTxHash} label={solo ? 'Hold to sign and send' : 'Hold to sign and propose'} onDone={solo ? signSend : propose}>
               {solo ? (
-                <button type="button" data-testid="batch-sign-send" onClick={signSend}>
+                <button class="btn btn--primary" type="button" data-testid="batch-sign-send" onClick={signSend}>
                   Sign and send
                 </button>
               ) : (
-                <button type="button" data-testid="batch-sign-propose" onClick={propose}>
+                <button class="btn btn--primary" type="button" data-testid="batch-sign-propose" onClick={propose}>
                   Sign and propose
                 </button>
               )}
               </LastKeyGate>
             ) : (
-              <button type="button" class="secondary" data-testid="batch-quote" onClick={() => prepare(b)}>
+              <button type="button" class="btn btn--secondary" data-testid="batch-quote" onClick={() => prepare(b)}>
                 Ask for a quote again
               </button>
             )}
             <button
               type="button"
-              class="secondary"
+              class="btn btn--secondary"
               data-testid="batch-discard"
               onClick={async () => {
                 await discardBatch(app.env.db, chain, safe)

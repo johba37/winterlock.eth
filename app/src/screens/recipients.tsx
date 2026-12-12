@@ -23,7 +23,7 @@ function marked(x: string, y: string) {
 /** Two addresses one under the other, their differences marked. */
 function Compare(props: { a: string; aLabel: string; b: string; bLabel: string }) {
   return (
-    <div class="small" data-testid="look-alike-compare">
+    <div class="t-small" data-testid="look-alike-compare">
       <div>
         {props.aLabel}: <code>{marked(props.a, props.b)}</code>
       </div>
@@ -52,7 +52,7 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
   const [error, setError] = useState<string | null>(null)
   if (!c)
     return props.away ? (
-      <p class="error small" data-testid="recipient-checks-away">
+      <p class="error t-small" data-testid="recipient-checks-away">
         The recipient checks couldn’t run: {props.away}. Compare the address yourself.
       </p>
     ) : null
@@ -69,7 +69,7 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
   return (
     <div data-testid="recipient-checks">
       {c.lookAlikes.map((k) => (
-        <div key={k.address} class="error small" data-testid="look-alike" data-address={k.address}>
+        <div key={k.address} class="error t-small" data-testid="look-alike" data-address={k.address}>
           <p>
             This address only looks like {k.label}: {howAlike(k)} It may be a typing error, or an address someone made so that you copy it by mistake. Compare every character before you send.
           </p>
@@ -77,12 +77,12 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
         </div>
       ))}
       {c.known && c.known.kind !== 'sent' && (
-        <p class="small" data-testid="recipient-known">
+        <p class="t-small" data-testid="recipient-known">
           This address is {c.known.label}.
         </p>
       )}
       {c.unrecognised && (
-        <p class="error small" data-testid="recipient-contract" data-what={props.what}>
+        <p class="error t-small" data-testid="recipient-contract" data-what={props.what}>
           The recipient is a contract that Winterlock couldn’t recognise as a wallet (a Safe, an ERC-4337 account or an account with an EIP-7702 delegation).{' '}
           {props.what === 'tokens'
             ? 'A contract can’t refuse tokens: if it has no code to send them on, they stay there for good.'
@@ -92,30 +92,30 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
         </p>
       )}
       {c.codeAway && (
-        <p class="error small" data-testid="recipient-code-away">
+        <p class="error t-small" data-testid="recipient-code-away">
           Whether the recipient is a contract couldn’t be read: {c.codeAway}.
         </p>
       )}
       {c.historyAway && (
-        <p class="error small" data-testid="recipient-history-away">
+        <p class="error t-small" data-testid="recipient-history-away">
           {props.wallet ? 'Your wallet’s' : 'This Safe’s'} executed transfers in the relayer’s queue weren’t read ({c.historyAway}), so the look-alike check compared fewer addresses.
         </p>
       )}
       {c.firstTime &&
         (added ? (
-          <p class="small" data-testid="book-added">
+          <p class="t-small" data-testid="book-added">
             Added to your address book{added.name ? ` as “${added.name}”` : ''}.
           </p>
         ) : (
           <div data-testid="first-time">
-            <p class="small">
+            <p class="t-small">
               A first transfer to this address, as far as this browser knows: it isn’t in your address book, this browser signed no transfer to it
               {c.historyAway ? '.' : `, and ${props.wallet ? 'your wallet’s' : 'this Safe’s'} executed transfers at the relayer show none.`}
             </p>
             {c.lookAlikes.length === 0 && (
             <div class="actions row">
-              <input data-testid="book-name" autocomplete="off" maxLength={NAME_MAX} value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder="Name (optional)" />
-              <button type="button" class="secondary" data-testid="book-add" onClick={add}>
+              <input class="input" data-testid="book-name" autocomplete="off" maxLength={NAME_MAX} value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder="Name (optional)" />
+              <button type="button" class="btn btn--secondary" data-testid="book-add" onClick={add}>
                 Add to address book
               </button>
             </div>
@@ -184,16 +184,16 @@ export function AddressBookSetting() {
 
   return (
     <Panel title="Address book" testid="address-book">
-      <p class="small">Addresses you send to, with names you give them. The New transfer screen suggests them, and warns when a recipient only looks like one of them. They stay in this browser.</p>
-      {book?.length === 0 && <p class="muted small">None yet.</p>}
+      <p class="t-small">Addresses you send to, with names you give them. The New transfer screen suggests them, and warns when a recipient only looks like one of them. They stay in this browser.</p>
+      {book?.length === 0 && <p class="t-muted t-small">None yet.</p>}
       {book?.map((e) => (
-        <p key={e.address} class="small row" data-testid="book-entry" data-address={e.address}>
+        <p key={e.address} class="t-small row" data-testid="book-entry" data-address={e.address}>
           <span>
             {e.name && <strong>{e.name}</strong>} <code>{e.address}</code>
           </span>{' '}
           <button
             type="button"
-            class="secondary"
+            class="btn btn--secondary"
             data-testid="book-remove"
             onClick={async () => {
               await removeBookEntry(app.env.db, e.address)
@@ -205,7 +205,7 @@ export function AddressBookSetting() {
         </p>
       ))}
       <form class="actions" onSubmit={add}>
-        <input
+        <input class="input"
           data-testid="book-address-input"
           autocomplete="off"
           spellcheck={false}
@@ -216,17 +216,17 @@ export function AddressBookSetting() {
           }}
           placeholder="0x…"
         />
-        <input data-testid="book-name-input" autocomplete="off" maxLength={NAME_MAX} value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder="Name (optional)" />
+        <input class="input" data-testid="book-name-input" autocomplete="off" maxLength={NAME_MAX} value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder="Name (optional)" />
         {alike ? (
           <HoldButton label="Hold to add it anyway" tone="danger" testid="book-save-anyway" onDone={() => put(true)} />
         ) : (
-          <button type="submit" class="secondary" data-testid="book-save">
+          <button type="submit" class="btn btn--secondary" data-testid="book-save">
             Add to address book
           </button>
         )}
       </form>
       {alike?.found.map((k) => (
-        <div key={k.address} class="error small" data-testid="book-look-alike" data-address={k.address}>
+        <div key={k.address} class="error t-small" data-testid="book-look-alike" data-address={k.address}>
           <p>
             This address only looks like {k.label}: {howAlike(k)} It may be a typing error, or an address someone made so that you copy it by mistake. Compare every character before you add
             it: an address in the book is never compared again.

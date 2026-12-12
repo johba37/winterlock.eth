@@ -198,7 +198,7 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     // the welcome, for someone with nothing yet; the admin key in this browser is the first choice
     await page.goto(`${baseURL}/#/`)
     await expect(tid(page, 'welcome')).toBeVisible()
-    await expect(page.locator('header.bar h1')).toHaveText('Winterlock')
+    await expect(page.locator('.screen-bar__title')).toHaveText('Winterlock')
     await snap(page, 'free-welcome')
     await newWords(page, baseURL!, async (p, name) => {
       if (name === '1-choose') {

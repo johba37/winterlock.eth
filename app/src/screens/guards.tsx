@@ -60,7 +60,7 @@ function SettingsLines(props: { s: SafeSettings; onUndo?: (a: UndoAsk) => void }
   const handler = defaultHandler(s.fallbackHandler)
   const undo = (a: UndoAsk) => props.onUndo && <UndoButton ask={a} onAsk={props.onUndo} />
   return (
-    <ul class="warnings small">
+    <ul class="warnings t-small">
       {s.modules.map((m) => (
         <li key={m} data-testid="safe-module" data-address={m}>
           Module <code>{m}</code>: it can make the Safe’s transactions without the owners’ signatures.
@@ -155,16 +155,16 @@ export function SafeSettingsView(props: { chain: number; safe: Address; read: Se
   const isDefault = !error && allDefault(s!)
   if ((props.part === 'default' && !isDefault) || (props.part === 'rest' && isDefault)) return null
   const body = error ? (
-    <p class="small muted" data-testid="safe-settings" data-state="unread">
+    <p class="t-small t-muted" data-testid="safe-settings" data-state="unread">
       {wallet ? 'Your wallet’s' : 'The Safe’s'} modules, guard and fallback handler couldn’t be read: {error}
     </p>
   ) : allDefault(s!) ? (
-    <p class="small muted" data-testid="safe-settings" data-state="default">
+    <p class="t-small t-muted" data-testid="safe-settings" data-state="default">
       No modules and no guard. Fallback handler: Safe’s CompatibilityFallbackHandler {defaultHandler(s!.fallbackHandler)}.
     </p>
   ) : (
     <div data-testid="safe-settings" data-state="other">
-      <p class="small">
+      <p class="t-small">
         <strong>Not the default.</strong> The default is no module, no guard, and Safe’s CompatibilityFallbackHandler. {wallet ? 'Your wallet, a Safe contract, has:' : 'This Safe has:'}
       </p>
       <SettingsLines s={s!} onUndo={props.undo && !asked ? setAsked : undefined} />
@@ -179,7 +179,7 @@ export function SafeSettingsView(props: { chain: number; safe: Address; read: Se
           }}
         />
       )}
-      <p class="muted small" data-testid="undo-rule">
+      <p class="t-muted t-small" data-testid="undo-rule">
         Winterlock signs only these changes to them, from the Safe’s screen or the queue: removing a module or a guard, and putting back Safe’s default fallback handler. It refuses
         every other change, adding one included, and any change a site or dapp asks for.
       </p>

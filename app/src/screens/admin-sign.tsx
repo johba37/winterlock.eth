@@ -296,7 +296,7 @@ export function SignOperation(props: SignOperationProps) {
   }
 
   const code = props.code && (
-    <p class="check-code" data-testid="check-code">
+    <p class="qr-frame__code" data-testid="check-code">
       {props.code}
     </p>
   )
@@ -322,7 +322,7 @@ export function SignOperation(props: SignOperationProps) {
 
   if (adminDevice === 'board' && earlier)
     return (
-      <Panel title={`Operation ${op.number}: the board signed another one`} tone="warn" testid="board-earlier">
+      <Panel title={`Operation ${op.number}: the board signed another one`} tone="danger" testid="board-earlier">
         <p data-testid="board-earlier-why">
           Under number {op.number} the board signed another operation that this browser asked for before ({opWords(earlier.rec.op)}), and it signs no other under that number. Sign that one again on the board; then this one gets the next number.
         </p>
@@ -331,7 +331,7 @@ export function SignOperation(props: SignOperationProps) {
         {board.busy ? (
           <Progress step={board.step} started={board.started} onCancel={board.cancel} />
         ) : (
-          <button type="button" data-testid="board-sign-earlier" onClick={signEarlierOnBoard}>
+          <button class="btn btn--primary" type="button" data-testid="board-sign-earlier" onClick={signEarlierOnBoard}>
             Sign it on the board
           </button>
         )}
@@ -356,7 +356,7 @@ export function SignOperation(props: SignOperationProps) {
         {board.busy ? (
           <Progress step={board.step} started={board.started} onCancel={board.cancel} />
         ) : (
-          <button type="button" data-testid="board-sign" onClick={signOnBoard}>
+          <button class="btn btn--primary" type="button" data-testid="board-sign" onClick={signOnBoard}>
             Sign it on the board
           </button>
         )}
@@ -371,7 +371,7 @@ export function SignOperation(props: SignOperationProps) {
         {here.busy || autoPending ? (
           <Progress step={here.step} started={here.started} />
         ) : (
-          <button type="button" data-testid="browser-sign" onClick={signHere}>
+          <button class="btn btn--primary" type="button" data-testid="browser-sign" onClick={signHere}>
             Sign it with my admin key
           </button>
         )}
@@ -380,7 +380,7 @@ export function SignOperation(props: SignOperationProps) {
 
   if (scanned)
     return (
-      <Panel title={`Operation ${op.number}: an answer this browser didn’t ask for`} tone="warn" testid="phone-other">
+      <Panel title={`Operation ${op.number}: an answer this browser didn’t ask for`} tone="danger" testid="phone-other">
         <p data-testid="phone-other-what">
           Under number {op.number} your admin key signed an operation that this browser didn’t ask for: another browser of yours may have. On your owner as it is now, it <strong>{scanned.effect}</strong>.
         </p>
@@ -393,12 +393,12 @@ export function SignOperation(props: SignOperationProps) {
           <Progress step={keep.step} started={keep.started} />
         ) : (
           <>
-            <button type="button" data-testid="phone-other-keep" onClick={keepScanned}>
+            <button class="btn btn--primary" type="button" data-testid="phone-other-keep" onClick={keepScanned}>
               Hand it in
             </button>{' '}
             <button
               type="button"
-              class="secondary"
+              class="btn btn--secondary"
               data-testid="phone-other-cancel"
               onClick={() => {
                 setScanned(null)
@@ -409,7 +409,7 @@ export function SignOperation(props: SignOperationProps) {
             </button>
           </>
         )}
-        {!keep.busy && <p class="muted small">Not this one: the phone signs no other operation under number {op.number}, so this browser goes on only once your owner has an operation {op.number}.</p>}
+        {!keep.busy && <p class="t-muted t-small">Not this one: the phone signs no other operation under number {op.number}, so this browser goes on only once your owner has an operation {op.number}.</p>}
       </Panel>
     )
 
@@ -433,7 +433,7 @@ export function SignOperation(props: SignOperationProps) {
 
   const asked = earlierOps(op)
   const toRelearn = props.relearn !== false && (
-    <button type="button" class="secondary" data-testid="relearn-phone" onClick={() => setPhoneRelearn(true)}>
+    <button type="button" class="btn btn--secondary" data-testid="relearn-phone" onClick={() => setPhoneRelearn(true)}>
       My admin app says these words sign for one owner
     </button>
   )
@@ -449,7 +449,7 @@ export function SignOperation(props: SignOperationProps) {
         {relearnedLine}
         <p>Open “Sign a request” in the admin app and scan this code.</p>
         <div class="qr-box" data-testid="request-qr" data-value={op.request}>
-          <Qr text={op.request} size={260} />
+          <Qr text={op.request} />
         </div>
         {code && (
           <>
@@ -459,10 +459,10 @@ export function SignOperation(props: SignOperationProps) {
             {code}
           </>
         )}
-        <p class="muted small">Then sign on the phone. It shows an animated code: read it here.</p>
+        <p class="t-muted t-small">Then sign on the phone. It shows an animated code: read it here.</p>
         {!refused && (
           <div class="actions">
-            <button type="button" class="secondary" data-testid="phone-refused" onClick={() => setRefused(true)}>
+            <button type="button" class="btn btn--secondary" data-testid="phone-refused" onClick={() => setRefused(true)}>
               The phone refused it
             </button>
             {props.relearn !== 'first' && toRelearn}
@@ -470,7 +470,7 @@ export function SignOperation(props: SignOperationProps) {
         )}
       </Panel>
       {refused && (
-        <Panel title={`Operation ${op.number}: the phone signed another one`} tone="warn" testid="phone-earlier">
+        <Panel title={`Operation ${op.number}: the phone signed another one`} tone="danger" testid="phone-earlier">
           <p data-testid="phone-earlier-why">
             Under number {op.number} the phone signed another operation, and it signs no other under that number.{' '}
             {asked.length ? `This browser asked for ${asked.map((r) => opWords(r.op)).join(', or ')} under it before. ` : 'This browser didn’t ask for it: another browser of yours may have. '}

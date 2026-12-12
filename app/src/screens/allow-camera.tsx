@@ -21,7 +21,7 @@ export function AllowCamera() {
     <main class="screen" data-testid="allow-camera">
       <h1>Allow the camera</h1>
       <p>The side panel reads the admin phone’s QR codes with the camera. The browser asks here whether the extension may use it; this window closes after.</p>
-      <button type="button" data-testid="allow-camera-button" onClick={allow}>
+      <button class="btn btn--primary" type="button" data-testid="allow-camera-button" onClick={allow}>
         Allow the camera
       </button>
       {err && (

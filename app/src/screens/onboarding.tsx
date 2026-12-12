@@ -18,18 +18,18 @@ export function Welcome() {
         <p data-testid="welcome-what">
           <strong>Sign with keys a quantum computer can’t break.</strong> Set up this browser, then make your Winterlock Wallet or join a team’s Safe.
         </p>
-        <p class="muted small">Research prototype on the Sepolia test network. The contracts are not audited: use test funds only.</p>
+        <p class="t-muted t-small">Research prototype on the Sepolia test network. The contracts are not audited: use test funds only.</p>
       </Panel>
       {!mayHoldKeys() && <InstallFirst />}
       <div class="actions">
-        <button type="button" data-testid="go-setup" disabled={!mayHoldKeys()} onClick={() => go('/setup')}>
+        <button class="btn btn--primary" type="button" data-testid="go-setup" disabled={!mayHoldKeys()} onClick={() => go('/setup')}>
           Set up this browser
         </button>
       </div>
-      <p class="muted small" data-testid="welcome-admin-key">
+      <p class="t-muted t-small" data-testid="welcome-admin-key">
         Setup makes your admin key from 12 words. Keep it in this browser to try Winterlock, or on an offline device: an old phone or the Winterlock board.
       </p>
-      <p class="small">
+      <p class="t-small">
         <a href="#/settings">Settings</a>
       </p>
     </Screen>
@@ -51,7 +51,7 @@ export function Install() {
   return (
     <Screen title="Install on iPhone or iPad" back="/" testid="install">
       <Panel>
-        <ol class="steps">
+        <ol class="step-list">
           <li>Open this page in Safari.</li>
           <li>
             Tap the <strong>Share</strong> button (the square with an arrow pointing up).
@@ -64,7 +64,7 @@ export function Install() {
           </li>
         </ol>
       </Panel>
-      {isIOS() ? null : <p class="muted small">On this device the app works in the browser; installing it is optional.</p>}
+      {isIOS() ? null : <p class="t-muted t-small">On this device the app works in the browser; installing it is optional.</p>}
     </Screen>
   )
 }
@@ -92,8 +92,8 @@ export function EarlierSetup(props: { earlier: Earlier }) {
         </p>
         <Addr label="Earlier owner" value={e.owner} testid="earlier-owner" />
       </Panel>
-      <Panel title="Start again with this version" tone="warn">
-        <p class="small">
+      <Panel title="Start again with this version" tone="danger">
+        <p class="t-small">
           Deletes what this browser holds for the earlier setup: {e.kind === 'board' ? 'the board’s record and the gas key the board gave it' : 'its device key and gas key'}. The record of what was signed here stays. {e.kind === 'board' ? 'The board keeps its keys.' : 'Your 24 words still give your member key and gas key.'} Then set
           up this browser with your admin key.
         </p>
@@ -101,7 +101,7 @@ export function EarlierSetup(props: { earlier: Earlier }) {
           <div class="actions row">
             <button
               type="button"
-              class="danger"
+              class="btn btn--danger"
               data-testid="earlier-forget-confirm"
               onClick={async () => {
                 await wipe(app.env.db)
@@ -111,12 +111,12 @@ export function EarlierSetup(props: { earlier: Earlier }) {
             >
               Delete it from this browser
             </button>
-            <button type="button" class="secondary" onClick={() => setConfirm(false)}>
+            <button type="button" class="btn btn--secondary" onClick={() => setConfirm(false)}>
               Keep it
             </button>
           </div>
         ) : (
-          <button type="button" class="secondary" data-testid="earlier-forget" onClick={() => setConfirm(true)}>
+          <button type="button" class="btn btn--secondary" data-testid="earlier-forget" onClick={() => setConfirm(true)}>
             Start again
           </button>
         )}

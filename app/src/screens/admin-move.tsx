@@ -334,7 +334,7 @@ export function MoveAdminKey() {
           {!act.busy && !act.error && <BoardKey onRead={boardForWords} />}
           {act.error && (
             <p>
-              <button type="button" class="secondary" data-testid="move-board-words-again" onClick={() => {
+              <button type="button" class="btn btn--secondary" data-testid="move-board-words-again" onClick={() => {
                 act.setError(null)
                 void link.disconnect()
               }}>
@@ -343,7 +343,7 @@ export function MoveAdminKey() {
             </p>
           )}
           <p>
-            <button type="button" class="secondary" onClick={() => setStage({ kind: 'choose' })}>
+            <button type="button" class="btn btn--secondary" onClick={() => setStage({ kind: 'choose' })}>
               Another device
             </button>
           </p>
@@ -353,7 +353,7 @@ export function MoveAdminKey() {
         <>
           <BoardRelearn owner={owner} boardKey={stage.read.firstAdmin} finding={stage.finding} onDone={(adopted) => boardForWords({ ...stage.read, adopted })} />
           <p>
-            <button type="button" class="secondary" onClick={() => setStage({ kind: 'choose' })}>
+            <button type="button" class="btn btn--secondary" onClick={() => setStage({ kind: 'choose' })}>
               Another device
             </button>
           </p>
@@ -375,7 +375,7 @@ export function MoveAdminKey() {
       {stage.kind === 'key' && stage.device === 'phone' && <PhoneForMove onRead={(k) => withKey('phone', k)} />}
       {stage.kind === 'key' && (
         <p>
-          <button type="button" class="secondary" onClick={() => setStage({ kind: 'choose' })}>
+          <button type="button" class="btn btn--secondary" onClick={() => setStage({ kind: 'choose' })}>
             Another device
           </button>
         </p>
@@ -408,7 +408,7 @@ export function MoveAdminKey() {
           />
           )}
           <p>
-            <button type="button" class="secondary" data-testid="move-give-up" disabled={act.busy} onClick={giveUp}>
+            <button type="button" class="btn btn--secondary" data-testid="move-give-up" disabled={act.busy} onClick={giveUp}>
               The {deviceName(stage.device)} with key {shortKey((stage.rec.op as { key: KeyRef }).key)} is gone: give this move up
             </button>
           </p>
@@ -448,7 +448,7 @@ export function MoveAdminKey() {
       {stage.kind === 'again' && (
         <Panel tone="warn" testid="move-again">
           <p>{stage.text}</p>
-          <button type="button" data-testid="move-start-again" onClick={() => read()}>
+          <button class="btn btn--primary" type="button" data-testid="move-start-again" onClick={() => read()}>
             Start the move again
           </button>
         </Panel>
@@ -470,14 +470,14 @@ function Choose(props: { onChoose(d: Device): void }) {
         </p>
       </Panel>
       <div class="actions">
-        <button type="button" data-testid="move-board" onClick={() => props.onChoose('board')}>
+        <button class="btn btn--primary" type="button" data-testid="move-board" onClick={() => props.onChoose('board')}>
           To the board
         </button>
-        <button type="button" class="secondary" data-testid="move-phone" onClick={() => props.onChoose('phone')}>
+        <button type="button" class="btn btn--secondary" data-testid="move-phone" onClick={() => props.onChoose('phone')}>
           To the admin app on an offline phone
         </button>
       </div>
-      <p class="muted small">Not with the 12 words this browser holds: a key that has been in this browser stays as exposed as the browser was.</p>
+      <p class="t-muted t-small">Not with the 12 words this browser holds: a key that has been in this browser stays as exposed as the browser was.</p>
     </>
   )
 }
@@ -500,22 +500,22 @@ function ChooseFromDevice(props: { source: Device; busy: boolean; onChoose(d: De
       <div class="actions">
         {props.source === 'phone' ? (
           <>
-            <button type="button" data-testid="move-phone-words" disabled={props.busy} onClick={props.onNewWords}>
+            <button class="btn btn--primary" type="button" data-testid="move-phone-words" disabled={props.busy} onClick={props.onNewWords}>
               New words on this phone
             </button>
-            <button type="button" class="secondary" data-testid="move-board" onClick={() => props.onChoose('board')}>
+            <button type="button" class="btn btn--secondary" data-testid="move-board" onClick={() => props.onChoose('board')}>
               To a board
             </button>
           </>
         ) : (
           <>
-            <button type="button" data-testid="move-board-words" disabled={props.busy} onClick={props.onNewWords}>
+            <button class="btn btn--primary" type="button" data-testid="move-board-words" disabled={props.busy} onClick={props.onNewWords}>
               New words on this board
             </button>
-            <button type="button" class="secondary" data-testid="move-phone" onClick={() => props.onChoose('phone')}>
+            <button type="button" class="btn btn--secondary" data-testid="move-phone" onClick={() => props.onChoose('phone')}>
               To the admin app on an offline phone
             </button>
-            <button type="button" class="secondary" data-testid="move-board" onClick={() => props.onChoose('board')}>
+            <button type="button" class="btn btn--secondary" data-testid="move-board" onClick={() => props.onChoose('board')}>
               To another board
             </button>
           </>
@@ -540,11 +540,11 @@ function WordsWritten(props: { rec: OpRecord & { device: Device }; busy: boolean
         <input type="checkbox" data-testid="move-words-written" checked={ticked} onChange={(e) => setTicked((e.target as HTMLInputElement).checked)} /> I have these 12 words written down
       </label>
       <div class="actions">
-        <button type="button" data-testid="move-hand-in" disabled={!ticked || props.busy} onClick={() => ticked && props.onGo()}>
+        <button class="btn btn--primary" type="button" data-testid="move-hand-in" disabled={!ticked || props.busy} onClick={() => ticked && props.onGo()}>
           Hand it in
         </button>
       </div>
-      <p class="muted small">
+      <p class="t-muted t-small">
         Without them, don’t hand it in: the move is not kept in this browser, and your admin key stays on your phone. But your phone signs nothing else under number {props.rec.number} while its list holds this move. Its way out is to clear the admin
         app’s data and enter your current 12 admin words again: it then no longer knows what it signed, with the risk the app names when you clear it, and its first signature should be a move to new words again.
       </p>
@@ -567,7 +567,7 @@ function CurrentBoard(props: { signer: KeyRef; onReady(): void }) {
           <ErrorLine error={wrong} />
           <button
             type="button"
-            class="secondary"
+            class="btn btn--secondary"
             data-testid="move-other-board"
             onClick={() => {
               setWrong(null)
@@ -684,7 +684,7 @@ function BoardFinish(props: { number: number; newKey: KeyRef; where: string[]; o
         {act.busy ? (
           <Progress step={act.step} started={act.started} onCancel={act.cancel} />
         ) : (
-          <button type="button" data-testid="move-board-finish" onClick={finish}>
+          <button class="btn btn--primary" type="button" data-testid="move-board-finish" onClick={finish}>
             Finish the move on the board
           </button>
         )}
@@ -716,7 +716,7 @@ function BoardAbandon(props: { number: number; where: string[]; onAbandoned(): v
         {act.busy ? (
           <Progress step={act.step} started={act.started} onCancel={act.cancel} />
         ) : (
-          <button type="button" data-testid="move-board-abandon" onClick={abandon}>
+          <button class="btn btn--primary" type="button" data-testid="move-board-abandon" onClick={abandon}>
             Abandon it on the board
           </button>
         )}
@@ -761,7 +761,7 @@ function DeviceSigns(props: { stage: Extract<Stage, { kind: 'sign' }>; source: S
         makes the {deviceName(st.device)}’s key your owner’s admin key. Check that the {deviceName(st.device)} shows operation {st.number} and this owner:
       </p>
       <OwnerAddress address={props.owner} testid="move-owner" />
-      <p class="muted small">
+      <p class="t-muted t-small">
         Then {props.source === 'browser' ? 'this browser’s admin key' : `your ${deviceName(props.source)}, with your admin key,`} signs the same operation, and the two signatures together are the move.
       </p>
     </>
@@ -775,7 +775,7 @@ function DeviceSigns(props: { stage: Extract<Stage, { kind: 'sign' }>; source: S
           <Progress step={board.step} started={board.started} onCancel={board.cancel} />
         ) : (
           !props.busy && (
-            <button type="button" data-testid="move-board-sign" onClick={onBoard}>
+            <button class="btn btn--primary" type="button" data-testid="move-board-sign" onClick={onBoard}>
               Sign it on the board
             </button>
           )
@@ -788,9 +788,9 @@ function DeviceSigns(props: { stage: Extract<Stage, { kind: 'sign' }>; source: S
         {what}
         <p>Open “Sign a request” in the admin app and scan this code.</p>
         <div class="qr-box" data-testid="move-request-qr" data-value={st.request}>
-          <Qr text={st.request} size={260} />
+          <Qr text={st.request} />
         </div>
-        <p class="muted small">Then sign on the phone. It shows an animated code: read it here.</p>
+        <p class="t-muted t-small">Then sign on the phone. It shows an animated code: read it here.</p>
       </Panel>
       {reader && <CodeReader what="its animated answer" onText={onText} progress={progress} testid="move-answer-reader" />}
     </>
@@ -874,7 +874,7 @@ function SendMove(props: { rec: OpRecord; device: Device; source: Source; owner:
       <Progress step={send.step} started={send.started} />
       <ErrorLine error={send.error} />
       {!send.busy && !done && (
-        <button type="button" class="secondary" data-testid="move-retry" onClick={handInAndApply}>
+        <button type="button" class="btn btn--secondary" data-testid="move-retry" onClick={handInAndApply}>
           Ask the relayer again
         </button>
       )}

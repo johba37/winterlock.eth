@@ -4,6 +4,7 @@ import { type ComponentChildren, createContext } from 'preact'
 import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import qrcode from 'qrcode-generator'
 import { short } from './lib/chain'
+import icons from '../../design/icons.svg'
 
 export function go(path: string) {
   location.hash = path
@@ -12,73 +13,154 @@ export function go(path: string) {
 /** What the app puts under each screen's title: the Safe switcher once the browser has an owner. */
 export const HeaderExtra = createContext<ComponentChildren>(null)
 
-export function Screen(props: { title: string; back?: string; children: ComponentChildren; testid?: string }) {
+/** The sprite of the design system's icons (design/icons.svg): `<use href={icon('state-yes')}>`. */
+export const icon = (id: string) => `${icons}#${id}`
+
+/** A state's glyph from the sprite, beside its word (design/README.md, "Icons"). */
+export function Glyph(props: { id: 'state-yes' | 'state-part' | 'state-no' | 'state-unknown' }) {
+  return (
+    <svg class="state-mark__glyph" aria-hidden="true" focusable="false">
+      <use href={icon(props.id)} />
+    </svg>
+  )
+}
+
+/** The chevron at the end of a row that opens, and the back control's (as on the E-1 screens). */
+export function Chevron(props: { back?: boolean; class?: string }) {
+  return (
+    <svg class={props.class ?? 'list-row__chevron'} viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+      <path
+        fill="currentColor"
+        d={
+          props.back
+            ? 'M10.3 2.5a.75.75 0 0 1 0 1.06L5.86 8l4.44 4.44a.75.75 0 1 1-1.06 1.06l-5-5a.75.75 0 0 1 0-1.06l5-5a.75.75 0 0 1 1.06 0Z'
+            : 'M5.7 2.5a.75.75 0 0 1 1.06 0l5 5a.75.75 0 0 1 0 1.06l-5 5a.75.75 0 1 1-1.06-1.06L10.14 8 5.7 3.56a.75.75 0 0 1 0-1.06Z'
+        }
+      />
+    </svg>
+  )
+}
+
+/** A screen: the sticky screen bar (the mark or a back control, the title) with the switcher
+ * under it, then the body. `switcher`: the switcher takes the title's place in the bar, as on the
+ * home; the title is still there for screen readers. */
+export function Screen(props: { title: string; back?: string; children: ComponentChildren; testid?: string; switcher?: boolean }) {
   const extra = useContext(HeaderExtra)
+  const inBar = !!props.switcher && !!extra
   return (
     <main class="screen" data-testid={props.testid}>
-      <div class="top">
-        <header class="bar">
+      <div class="screen-bar screen-bar--sticky">
+        <header class="screen-bar__row">
           {props.back !== undefined ? (
-            <a class="back" href={`#${props.back}`} aria-label="Back">
-              ‹
+            <a class="screen-bar__back" href={`#${props.back}`} aria-label="Back">
+              <Chevron back class="screen-bar__icon" />
             </a>
           ) : (
             <Mark />
           )}
-          <h1>{props.title}</h1>
+          {inBar ? (
+            <>
+              <h1 class="sr-only">{props.title}</h1>
+              {extra}
+            </>
+          ) : (
+            <div class="screen-bar__heading">
+              <h1 class="screen-bar__title">{props.title}</h1>
+            </div>
+          )}
         </header>
-        {extra}
+        {!inBar && extra}
       </div>
       <div class="body">{props.children}</div>
     </main>
   )
 }
 
-/** The Permanent Way mark (docs/brand/mark.svg). */
+/** The # mark (design/components.css, "The # mark"): two bars and the slanted strokes, one cell of light. */
 export function Mark() {
   return (
-    <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
-      <path class="ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z" />
-      <path class="lamp" d="M17.33 13.8H21.53L20.07 18.2H15.87Z" />
+    <svg class="screen-bar__mark" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+      <path class="mark__ink" d="M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z" />
+      <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z" />
     </svg>
   )
 }
 
-export function Panel(props: { title?: string; children: ComponentChildren; tone?: 'warn' | 'ok' | 'plain'; testid?: string }) {
+/** A section of a screen: ruled above, a heading at the panel's size. A caution is a pending note,
+ * a failure or a security warning a danger note, a success a protected one. */
+export function Panel(props: { title?: string; children: ComponentChildren; tone?: 'warn' | 'danger' | 'ok' | 'plain'; testid?: string }) {
+  const note = { warn: ' note note--pending', danger: ' note note--danger', ok: ' note note--protected', plain: '' }[props.tone ?? 'plain']
   return (
-    <section class={`panel ${props.tone ?? 'plain'}`} data-testid={props.testid}>
-      {props.title && <h2>{props.title}</h2>}
+    <section class={`panel${note}`} data-testid={props.testid}>
+      {props.title && <h2 class="panel__title">{props.title}</h2>}
       {props.children}
     </section>
   )
 }
 
-export function Addr(props: { value: string; label?: string; testid?: string; full?: boolean }) {
-  const [copied, setCopied] = useState(false)
-  const v = props.value
+/** Copies `text`; true for 1.6 s after it worked (the button's done state). */
+export function useCopy(text: string): [boolean, () => Promise<void>] {
+  const [done, setDone] = useState(false)
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(v)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
+      await navigator.clipboard.writeText(text)
+      setDone(true)
+      setTimeout(() => setDone(false), 1600)
     } catch {
       /* no clipboard: the text is selectable */
     }
   }
+  return [done, copy]
+}
+
+/** A Copy button with its done state, said in a polite live region. */
+export function CopyButton(props: { text: string; testid?: string; label?: string }) {
+  const [done, copy] = useCopy(props.text)
+  return (
+    <>
+      <button type="button" class={`btn btn--secondary addr__copy${done ? 'is-done' : ''}`} data-testid={props.testid} onClick={copy}>
+        <span class="btn__labels">
+          <span data-s="rest">{props.label ?? 'Copy'}</span>
+          <span data-s="done">Copied</span>
+        </span>
+      </button>
+      <span class="sr-only" aria-live="polite">
+        {done ? 'Copied' : ''}
+      </span>
+    </>
+  )
+}
+
+/** An address in DM Mono, its first and last characters stressed, with a Copy button. */
+export function Addr(props: { value: string; label?: string; testid?: string; full?: boolean }) {
+  const v = props.value
   return (
     <div class="addr">
-      {props.label && <span class="label">{props.label}</span>}
-      <code data-testid={props.testid} data-value={v} class={props.full ? 'full' : ''}>
-        {props.full ? v : `${v.slice(0, 8)}…${v.slice(-6)}`}
-      </code>
-      <button type="button" class="link" onClick={copy}>
-        {copied ? 'Copied' : 'Copy'}
-      </button>
+      {props.label && <span class="addr__label">{props.label}</span>}
+      <div class="addr__row">
+        <span class="addr__value" data-testid={props.testid} data-value={v}>
+          {props.full ? (
+            <>
+              <span class="addr__head">{v.slice(0, 6)}</span>
+              <span class="addr__mid">{v.slice(6, -4)}</span>
+              <span class="addr__tail">{v.slice(-4)}</span>
+            </>
+          ) : (
+            <>
+              <span class="addr__head">{v.slice(0, 8)}</span>
+              <span class="addr__mid">…</span>
+              <span class="addr__tail">{v.slice(-6)}</span>
+            </>
+          )}
+        </span>
+        <CopyButton text={v} />
+      </div>
     </div>
   )
 }
 
-export function Qr(props: { text: string; size?: number }) {
+/** A QR code on the QR frame's white stage, in the frame's ink. */
+export function Qr(props: { text: string; label?: string; children?: ComponentChildren }) {
   const q = qrcode(0, 'M')
   q.addData(props.text)
   q.make()
@@ -86,10 +168,16 @@ export function Qr(props: { text: string; size?: number }) {
   const cells: string[] = []
   for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) cells.push(`M${c + 4} ${r + 4}h1v1h-1z`)
   return (
-    <svg class="qr" viewBox={`0 0 ${n + 8} ${n + 8}`} width={props.size ?? 200} height={props.size ?? 200} role="img" aria-label={props.text}>
-      <rect width={n + 8} height={n + 8} fill="#fff" />
-      <path d={cells.join('')} fill="#000" />
-    </svg>
+    <div class="qr-frame">
+      <div class="qr-frame__inner">
+        <div class="qr-frame__stage">
+          <svg class="qr-frame__svg" viewBox={`0 0 ${n + 8} ${n + 8}`} role="img" aria-label={props.label ?? props.text} shape-rendering="crispEdges">
+            <path d={cells.join('')} />
+          </svg>
+        </div>
+        {props.children && <div class="qr-frame__aside">{props.children}</div>}
+      </div>
+    </div>
   )
 }
 
@@ -99,6 +187,7 @@ export interface StepState {
   total?: number
 }
 
+/** Signer bands while something works (V-36), or filling as it goes (V-39), with its words. */
 export function Progress(props: { step: StepState | null; started?: number; onCancel?: () => void }) {
   const [, tick] = useState(0)
   useEffect(() => {
@@ -109,19 +198,24 @@ export function Progress(props: { step: StepState | null; started?: number; onCa
   const { label, done, total } = props.step
   const pct = total ? Math.round((100 * (done ?? 0)) / total) : undefined
   const secs = props.started ? Math.floor((Date.now() - props.started) / 1000) : undefined
+  const lit = pct === undefined ? 0 : Math.round((pct / 100) * BANDS)
   return (
     <div class="progress" role="status" aria-live="polite" data-testid="progress">
-      <p>
-        {label}
-        {pct !== undefined ? ` (${pct}%)` : '…'}
+      <p class="progress__line">
+        <span class={`bands bands--small ${pct === undefined ? 'bands--loading' : 'bands--fill'}`} aria-hidden="true">
+          {Array.from({ length: BANDS }, (_, i) => (
+            <span key={i} class="band" data-state={i < lit ? 'signed' : undefined} />
+          ))}
+        </span>
+        <span>
+          {label}
+          {pct !== undefined ? ` (${pct}%)` : '…'}
+        </span>
       </p>
-      <div class={`track ${pct === undefined ? 'busy' : ''}`}>
-        <div class="fill" style={{ width: pct !== undefined ? `${pct}%` : undefined }} />
-      </div>
-      {secs !== undefined && secs > 1 && <p class="muted small">{secs} s</p>}
+      {secs !== undefined && secs > 1 && <p class="t-muted t-small">{secs} s</p>}
       {props.onCancel && (
         <div class="actions row">
-          <button type="button" class="secondary" data-testid="cancel" onClick={props.onCancel}>
+          <button type="button" class="btn btn--secondary" data-testid="cancel" onClick={props.onCancel}>
             Cancel
           </button>
         </div>
@@ -129,6 +223,9 @@ export function Progress(props: { step: StepState | null; started?: number; onCa
     </div>
   )
 }
+
+/** How many bands a progress line has. */
+const BANDS = 5
 
 /** Runs an action with progress and an error line. The action gets an AbortSignal: cancel()
  * aborts it (a board then gets CANCEL). */
@@ -214,7 +311,7 @@ export function HoldButton(props: { label: string; onDone: () => void; disabled?
   return (
     <button
       type="button"
-      class={`hold ${props.tone ?? ''}`}
+      class={`btn ${props.tone === 'danger' ? 'btn--danger' : props.tone === 'secondary' ? 'btn--secondary' : 'btn--primary'} hold`}
       data-testid={props.testid}
       disabled={props.disabled}
       aria-label={`${props.label} (press and hold)`}

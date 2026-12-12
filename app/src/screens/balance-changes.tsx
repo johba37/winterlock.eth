@@ -75,21 +75,21 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
       <p>
         <strong>{BALANCE_CHANGES_TITLE}</strong>
       </p>
-      {state === 'running' && <p class="muted small">Running it on the chain’s current state…</p>}
+      {state === 'running' && <p class="t-muted t-small">Running it on the chain’s current state…</p>}
       {error && (
-        <p class="small" data-testid="balance-changes-not-run">
-          <span class="tag amber">couldn’t simulate</span> {error}. What it would move isn’t known.
+        <p class="t-small" data-testid="balance-changes-not-run">
+          <span class="state-mark state-mark--chip state-mark--pending">couldn’t simulate</span> {error}. What it would move isn’t known.
         </p>
       )}
-      {s?.kind === 'used' && <p class="muted small">Not simulated: nonce {String(s.nonce)} is used already.</p>}
+      {s?.kind === 'used' && <p class="t-muted t-small">Not simulated: nonce {String(s.nonce)} is used already.</p>}
       {s?.kind === 'not-run' && (
-        <p class="small" data-testid="balance-changes-not-run">
-          <span class="tag amber">couldn’t simulate</span> At {est!.host}: {s.reason}. What it would move isn’t known.
+        <p class="t-small" data-testid="balance-changes-not-run">
+          <span class="state-mark state-mark--chip state-mark--pending">couldn’t simulate</span> At {est!.host}: {s.reason}. What it would move isn’t known.
         </p>
       )}
       {s?.kind === 'checked' && (
-        <p class="small" data-testid="balance-changes-not-run">
-          <span class="tag amber">couldn’t simulate</span> The RPC at {est!.host} answers neither eth_simulateV1 nor debug_traceCall, so what it would move isn’t known. Only whether {it}’s call
+        <p class="t-small" data-testid="balance-changes-not-run">
+          <span class="state-mark state-mark--chip state-mark--pending">couldn’t simulate</span> The RPC at {est!.host} answers neither eth_simulateV1 nor debug_traceCall, so what it would move isn’t known. Only whether {it}’s call
           fails now was checked:{' '}
           {s.success ? 'it doesn’t.' : <strong class="error" data-testid="balance-changes-fails">it fails{s.reason ? ` (${s.reason})` : ''}.</strong>}
           {s.behind ? ' The transactions queued before it were not run first.' : ''}
@@ -97,8 +97,8 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
       )}
       {tried.length > 0 && (
         <details>
-          <summary class="small muted">What the RPC answered</summary>
-          <ul class="small muted">
+          <summary class="t-small t-muted">What the RPC answered</summary>
+          <ul class="t-small t-muted">
             {tried.map((t) => (
               <li key={t}>{t}</li>
             ))}
@@ -106,17 +106,17 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
         </details>
       )}
       {s?.kind === 'ran' && !s.success && (
-        <p class="error small" data-testid="balance-changes-fails">
+        <p class="error t-small" data-testid="balance-changes-fails">
           In this run {it}’s call fails{s.reason ? ` (${s.reason})` : ''}, so there are no balance changes to list.
         </p>
       )}
       {s?.kind === 'ran' && s.success && s.moves.length === 0 && (
-        <p class="small" data-testid="balance-changes-none">
+        <p class="t-small" data-testid="balance-changes-none">
           No ETH or tokens leave or enter {it} in this run.
         </p>
       )}
       {s?.kind === 'ran' && s.success && s.moves.length > 0 && (
-        <ul class="small" data-testid="balance-changes-list" style={{ margin: 0, paddingLeft: '1.1rem' }}>
+        <ul class="t-small" data-testid="balance-changes-list" style={{ margin: 0, paddingLeft: '1.1rem' }}>
           {s.moves.flatMap((m) =>
             (
               [
@@ -133,7 +133,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
                   </strong>{' '}
                   {dir === 'out' ? `leaves ${it}` : `enters ${it}`}
                   {m.asset.kind !== 'eth' && (
-                    <span class="muted">
+                    <span class="t-muted">
                       {' '}
                       (token <code>{m.asset.token}</code>)
                     </span>
@@ -148,7 +148,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
         .map((o) => (
           <p
             key={o.key}
-            class="error small"
+            class="error t-small"
             data-testid="large-outflow"
             data-asset={o.key}
             data-percent={o.share!.percent}
@@ -172,8 +172,8 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
         ))}
       {s?.kind === 'ran' && (
         <details data-testid="balance-changes-how">
-          <summary class="small muted">How this was estimated</summary>
-          <p class="muted small">
+          <summary class="t-small t-muted">How this was estimated</summary>
+          <p class="t-muted t-small">
             Run with {s.method} at {est!.host} on the chain’s current state: the Safe’s own execTransaction, as if the transaction were signed (for this run only, the threshold is 1 and the nonce
             is this transaction’s). The chain can change before the transaction executes.{s.behind ? ' The transactions queued before it are not run first.' : ''} Only ETH and token transfers
             are listed: not allowances, not owner changes, not tokens that change balances without a Transfer event (wrapping ETH to WETH shows only the ETH leaving). Token names are the tokens’

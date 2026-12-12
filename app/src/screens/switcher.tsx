@@ -11,7 +11,7 @@ import { blockie } from '../lib/blockie'
 import { chainById } from '../lib/chains'
 import { type Chosen, currentSafe, watchChosen } from '../lib/current'
 import { isSoloSafe } from '../lib/solo'
-import { go } from '../ui'
+import { Chevron, Glyph, go } from '../ui'
 
 /** An address's blockie, as Etherscan and Safe's app draw it. */
 export function Blockie(props: { address: string; size?: number }) {
@@ -78,61 +78,81 @@ export function SafeSwitch() {
   }
   return (
     <div class="safeswitch">
-      <button type="button" class="safechip" data-testid="safe-switch" data-safe={chosen?.safe ?? ''} aria-expanded={open} onClick={() => setOpen(!open)}>
+      <button type="button" class="safeswitch__chip" data-testid="safe-switch" data-safe={chosen?.safe ?? ''} aria-expanded={open} onClick={() => setOpen(!open)}>
         {chosen ? (
           <>
             <Blockie address={chosen.safe} />
-            <span class="who">
-              <strong>
-                {name(chosen)} <span class="dim">· {chainById(chosen.chain).name}</span>
-              </strong>
-              <code>{short(chosen.safe)}</code>
+            <span class="safeswitch__who">
+              <span class="safeswitch__name">{name(chosen)}</span>
+              <span class="safeswitch__meta">
+                {chainById(chosen.chain).name} · <span class="mono">{short(chosen.safe)}</span>
+              </span>
             </span>
           </>
         ) : (
-          <span class="who">
-            <strong>No wallet or Safe yet</strong>
+          <span class="safeswitch__who">
+            <span class="safeswitch__name">No wallet or Safe yet</span>
           </span>
         )}
-        <span class="caret" aria-hidden="true">
-          ▾
-        </span>
+        <Chevron />
       </button>
       {open && (
         // a choice closes it, also the one already chosen (the address doesn't change then)
         <div class="safemenu" data-testid="safe-menu" onClick={() => setOpen(false)}>
-          <p class="label">Your wallet and Safes</p>
-          {list.length === 0 && <p class="label">None yet.</p>}
-          {list.map((s) => {
-            const here = !!chosen && chosen.chain === s.chain && chosen.safe.toLowerCase() === s.safe.toLowerCase()
-            return (
-              <a key={`${s.chain}:${s.safe}`} class="opt" href={`#/safe/${s.chain}/${getAddress(s.safe)}`} data-testid="safe-option" data-safe={getAddress(s.safe)} aria-current={here}>
-                <Blockie address={s.safe} size={20} />
-                <span class="who">
-                  <strong>
-                    {name(s)} <span class="dim">· {chainById(s.chain).name}</span>
-                  </strong>
-                  <code>{short(s.safe)}</code>
-                </span>
-                {here && <span aria-label="chosen">✓</span>}
+          <p class="safemenu__label">Your wallet and Safes</p>
+          {list.length === 0 && <p class="safemenu__label">None yet.</p>}
+          <ul class="list">
+            {list.map((s) => {
+              const here = !!chosen && chosen.chain === s.chain && chosen.safe.toLowerCase() === s.safe.toLowerCase()
+              return (
+                <li key={`${s.chain}:${s.safe}`}>
+                  <a class="list-row list-row--link safemenu__safe" href={`#/safe/${s.chain}/${getAddress(s.safe)}`} data-testid="safe-option" data-safe={getAddress(s.safe)} aria-current={here}>
+                    <Blockie address={s.safe} size={20} />
+                    <span class="list-row__main">
+                      <span class="list-row__title">{name(s)}</span>
+                      <span class="list-row__meta">
+                        {chainById(s.chain).name} · <span class="mono">{short(s.safe)}</span>
+                      </span>
+                    </span>
+                    {here ? (
+                      <span class="state-mark state-mark--protected">
+                        <Glyph id="state-yes" />
+                        Open
+                      </span>
+                    ) : (
+                      <Chevron />
+                    )}
+                  </a>
+                </li>
+              )
+            })}
+            {!haveOwn && !app.earlierOwner && (
+              <li>
+                <a class="list-row list-row--link" href="#/owner" data-testid="menu-make-own" onClick={makeOwn}>
+                  <span class="list-row__title">Make my Winterlock Wallet</span>
+                  <Chevron />
+                </a>
+              </li>
+            )}
+            <li>
+              <a class="list-row list-row--link" href="#/join" data-testid="menu-join">
+                <span class="list-row__title">Join a team’s Safe</span>
+                <Chevron />
               </a>
-            )
-          })}
-          {!haveOwn && !app.earlierOwner && (
-            <a class="opt" href="#/owner" data-testid="menu-make-own" onClick={makeOwn}>
-              + Make my Winterlock Wallet
-            </a>
-          )}
-          <a class="opt" href="#/join" data-testid="menu-join">
-            + Join a team’s Safe
-          </a>
-          <hr />
-          <a class="opt" href="#/owner" data-testid="menu-owner">
-            Your owner and keys
-          </a>
-          <a class="opt" href="#/settings" data-testid="menu-settings">
-            Settings
-          </a>
+            </li>
+            <li>
+              <a class="list-row list-row--link" href="#/owner" data-testid="menu-owner">
+                <span class="list-row__title">Your owner and keys</span>
+                <Chevron />
+              </a>
+            </li>
+            <li>
+              <a class="list-row list-row--link" href="#/settings" data-testid="menu-settings">
+                <span class="list-row__title">Settings</span>
+                <Chevron />
+              </a>
+            </li>
+          </ul>
         </div>
       )}
     </div>

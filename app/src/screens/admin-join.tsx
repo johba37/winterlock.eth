@@ -100,16 +100,16 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
   return (
     <Screen title={wallet ? 'Keys for your wallet' : 'Join a Safe'} back="/" testid="admin-join">
       <form class="actions" onSubmit={check}>
-        <label class="small" for="join-safe">
+        <label class="t-small" for="join-safe">
           {wallet ? 'Your wallet’s' : 'The Safe’s'} address on {chain.name}
         </label>
-        <input id="join-safe" data-testid="join-safe-input" autocomplete="off" placeholder="0x…" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} />
-        <button type="submit" data-testid="join-check">
+        <input class="input" id="join-safe" data-testid="join-safe-input" autocomplete="off" placeholder="0x…" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} />
+        <button class="btn btn--primary" type="submit" data-testid="join-check">
           Check
         </button>
       </form>
       <ErrorLine error={readError} />
-      {safe && !state && !readError && <p class="muted">Reading {it}…</p>}
+      {safe && !state && !readError && <p class="t-muted">Reading {it}…</p>}
       {safe && state && (
         <div data-testid="join-state" data-state={state.kind === 'setup' ? `setup-${state.setup.status}` : state.kind}>
           {state.kind === 'not-listed' && (
@@ -118,14 +118,14 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
               <p>
                 In their wallet, one of the Safe’s owners adds this address as an owner (in Safe{'{'}Wallet{'}'}: Settings, then Setup, then Add new signer), and as many owners as the Safe needs sign that. <strong>Compare the first and last 8 characters</strong> with the ones you wrote down.
               </p>
-              <p class="muted small">This page looks again every 15 seconds.</p>
-              <button type="button" class="secondary" onClick={() => read(safe)}>
+              <p class="t-muted t-small">This page looks again every 15 seconds.</p>
+              <button type="button" class="btn btn--secondary" onClick={() => read(safe)}>
                 Look again now
               </button>
             </Panel>
           )}
           {state.kind === 'removed' && (
-            <Panel title="This browser’s key isn’t in its slot" tone="warn">
+            <Panel title="This browser’s key isn’t in its slot" tone="danger">
               <p>
                 On {chain.name}, slot {dev.slot} no longer holds this browser’s key. {wallet ? 'It can’t be set up for your wallet there.' : 'It can’t join Safes there.'}
               </p>
@@ -134,7 +134,7 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
           {state.kind === 'ready' && (
             <Panel title={wallet ? 'This browser has no key tree for your wallet yet' : 'Your owner is an owner of this Safe'}>
               <p>This browser makes a key tree for {it}: one-time keys for its next 512 transactions. The relayer then sets up your owner on {chain.name} and enrols the tree.</p>
-              <p class="muted small" data-testid="join-cost">
+              <p class="t-muted t-small" data-testid="join-cost">
                 {offer?.freeSetups
                   ? `On ${chain.name} setups are free: the relayer pays for them, and ${it} pays nothing back and needs no ETH for one.${
                       offer.grantUsdc
@@ -148,7 +148,7 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
                     : 'The relayer pays for this first setup. The Safe pays it back with its next transaction through the relayer. The Safe needs at least 0.001 ETH for that.'}{' '}
                 Relayer: <code>{relayer}</code>
               </p>
-              <button type="button" data-testid="join-ask" disabled={act.busy} onClick={ask}>
+              <button class="btn btn--primary" type="button" data-testid="join-ask" disabled={act.busy} onClick={ask}>
                 Set up this browser for {it}
               </button>
             </Panel>
@@ -179,9 +179,9 @@ function SetupPanel(props: { state: Extract<JoinState, { kind: 'setup' }>; explo
   const s = props.state.setup
   if (s.status === 'refused')
     return (
-      <Panel title="The relayer didn’t set it up" tone="warn">
+      <Panel title="The relayer didn’t set it up" tone="danger">
         <p data-testid="setup-reason">{s.reason}</p>
-        <button type="button" data-testid="join-ask" disabled={props.busy} onClick={props.onAgain}>
+        <button class="btn btn--primary" type="button" data-testid="join-ask" disabled={props.busy} onClick={props.onAgain}>
           Ask again
         </button>
       </Panel>

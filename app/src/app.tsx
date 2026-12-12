@@ -138,7 +138,7 @@ export function App() {
   if (!env || adminDevice === undefined)
     return (
       <Screen title="Winterlock">
-        <p class="muted">Opening…</p>
+        <p class="t-muted">Opening…</p>
       </Screen>
     )
 
@@ -213,7 +213,7 @@ function Home() {
   if (chosen === undefined)
     return (
       <Screen title="Winterlock">
-        <p class="muted">Opening…</p>
+        <p class="t-muted">Opening…</p>
       </Screen>
     )
   return chosen ? <SafeHome chain={chosen.chain} safe={chosen.safe} /> : <AdminHome />

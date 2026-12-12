@@ -25,19 +25,19 @@ export function OwnerSlots(props: { dev: AdminDeviceRecord; slots: SlotView[] | 
   const { dev, slots } = props
   return (
     <Panel title="Your owner’s slots" testid="owner-slots">
-      <p class="muted small">Your owner signs with the keys in its three slots: one for each browser you paired. Take out the key of a browser you lost or no longer use, and it signs nothing more.</p>
-      {!slots && <p class="muted">Reading…</p>}
+      <p class="t-muted t-small">Your owner signs with the keys in its three slots: one for each browser you paired. Take out the key of a browser you lost or no longer use, and it signs nothing more.</p>
+      {!slots && <p class="t-muted">Reading…</p>}
       {slots?.map((s) => {
         const holds = isMine(dev, s) ? 'this' : s.key ? 'other' : 'empty'
         return (
           <div key={s.slot} data-testid={`slot-${s.slot}`} data-holds={holds} data-applied={s.applied ? 'yes' : 'no'}>
-            <p class="small">
+            <p class="t-small">
               <strong>Slot {s.slot}:</strong> {holds === 'this' ? 'this browser’s key' : holds === 'other' ? 'another browser’s key' : 'empty'}
               {s.setting ? `, by operation ${s.setting}` : ''}
               {s.applied ? '.' : props.onChain ? '. Not yet on every chain where your owner is.' : '. Your owner is on no chain yet.'}
             </p>
             {holds === 'other' && (
-              <button type="button" class="secondary" data-testid={`empty-slot-${s.slot}`} onClick={() => go(`/slot/${s.slot}/${s.key!.key}`)}>
+              <button type="button" class="btn btn--secondary" data-testid={`empty-slot-${s.slot}`} onClick={() => go(`/slot/${s.slot}/${s.key!.key}`)}>
                 Take this key out
               </button>
             )}
@@ -195,13 +195,13 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
       <Progress step={act.step} started={act.started} />
       <ErrorLine error={act.error} />
       {unread && !answered && (
-        <p class="muted small" data-testid="relayer-unread">
+        <p class="t-muted t-small" data-testid="relayer-unread">
           The relayer’s list of your admin operations wasn’t read: {unread} The relayer sends this operation only once it can read and take it.
         </p>
       )}
       {op && !answered && !clash && (
         <>
-          <Panel tone="warn" testid="empty-warning">
+          <Panel tone="danger" testid="empty-warning">
             <p>
               Operation {op.number} empties slot {props.slot} of your owner
               {held && (
@@ -241,7 +241,7 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
       {clash && (
         <Panel title="Sign it again" testid="empty-clash">
           <p>{clash}</p>
-          <button type="button" data-testid="empty-again" onClick={() => start()}>
+          <button class="btn btn--primary" type="button" data-testid="empty-again" onClick={() => start()}>
             Sign it again
           </button>
         </Panel>
@@ -254,7 +254,7 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
           <Progress step={send.step} started={send.started} />
           <ErrorLine error={send.error} />
           {!send.busy && !done && (
-            <button type="button" class="secondary" data-testid="empty-retry" onClick={() => handInAndApply(answered)}>
+            <button type="button" class="btn btn--secondary" data-testid="empty-retry" onClick={() => handInAndApply(answered)}>
               Ask the relayer again
             </button>
           )}
@@ -273,7 +273,7 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
 export function ApplyRow(props: { chain: ChainConfig; state?: ApplyState }) {
   const { chain: c, state: s } = props
   return (
-    <p class="small" data-testid={`apply-${c.id}`} data-status={s?.kind ?? 'asking'}>
+    <p class="t-small" data-testid={`apply-${c.id}`} data-status={s?.kind ?? 'asking'}>
       <strong>{c.name}:</strong>{' '}
       {!s && 'asking the relayer…'}
       {s?.kind === 'not-created' && 'your owner isn’t here yet. Its first setup here applies this operation with the others.'}

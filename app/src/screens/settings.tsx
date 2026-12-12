@@ -58,12 +58,12 @@ export function Settings() {
           <div key={c.id} class="kv" data-testid={`rpc-${c.id}`}>
             <dt>{c.name}</dt>
             <dd>
-              {c.enabled ? <span class="tag green">on</span> : <span class="tag">off for now</span>}{' '}
-              <span class="small">
+              {c.enabled ? <span class="state-mark state-mark--chip state-mark--protected">on</span> : <span class="state-mark state-mark--chip">off for now</span>}{' '}
+              <span class="t-small">
                 RPC <code data-testid={`rpc-host-${c.id}`}>{urls[c.id] ? safeUrl(urls[c.id]) : '…'}</code>
               </span>{' '}
               {editing === c.id ? null : (
-                <button type="button" class="link" data-testid={`rpc-edit-${c.id}`} onClick={() => setEditing(c.id)}>
+                <button type="button" class="btn btn--quiet" data-testid={`rpc-edit-${c.id}`} onClick={() => setEditing(c.id)}>
                   Change
                 </button>
               )}
@@ -75,12 +75,12 @@ export function Settings() {
                     save(c.id, draft)
                   }}
                 >
-                  <input type="url" data-testid={`rpc-input-${c.id}`} autocomplete="off" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} placeholder="https://…" />
+                  <input class="input" type="url" data-testid={`rpc-input-${c.id}`} autocomplete="off" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} placeholder="https://…" />
                   <div class="actions row">
-                    <button type="submit" data-testid={`rpc-save-${c.id}`}>
+                    <button class="btn btn--primary" type="submit" data-testid={`rpc-save-${c.id}`}>
                       Save
                     </button>
-                    <button type="button" class="secondary" onClick={() => save(c.id, null)}>
+                    <button type="button" class="btn btn--secondary" onClick={() => save(c.id, null)}>
                       Use the public default
                     </button>
                   </div>
@@ -89,7 +89,7 @@ export function Settings() {
             </dd>
           </div>
         ))}
-        <p class="muted small">An RPC URL may hold an API key: the app shows only its host.</p>
+        <p class="t-muted t-small">An RPC URL may hold an API key: the app shows only its host.</p>
         <ErrorLine error={act.error} />
         <Progress step={act.step} />
       </Panel>
@@ -99,7 +99,7 @@ export function Settings() {
       <AddressBookSetting />
       <WarningListsSetting />
       <Panel title="This browser">
-        <p class="small">
+        <p class="t-small">
           Storage: {stored === true ? 'kept (persistent)' : stored === false ? 'not marked persistent: the browser may delete it under pressure' : 'unknown'}
         </p>
       </Panel>
@@ -137,15 +137,15 @@ function RelayerSetting() {
   }
   return (
     <Panel title="Relayer" testid="relayer-panel">
-      <p class="small">
+      <p class="t-small">
         It sets up your owner on a chain and sends transactions; the Safe pays it back. It also keeps your admin operations, which a browser reads before it pairs. <code data-testid="relayer-url">{url}</code>{' '}
         {!editing && (
-          <button type="button" class="link" data-testid="relayer-edit" onClick={() => (setDraft(url), setEditing(true))}>
+          <button type="button" class="btn btn--quiet" data-testid="relayer-edit" onClick={() => (setDraft(url), setEditing(true))}>
             Change
           </button>
         )}
       </p>
-      <p class="small" data-testid="queue-hosts">
+      <p class="t-small" data-testid="queue-hosts">
         Proposals and confirmations go to two queues: first the relayer’s, at <code>{host(url)}/queue/…</code>, which must record each signature before this browser gives it out; then a copy to Safe’s Transaction Service,
         at <code>api.safe.global</code>, for co-owners who use Safe’s app. Before it signs, this browser reads both and the chain for signatures it doesn’t know of.
       </p>
@@ -157,12 +157,12 @@ function RelayerSetting() {
             save(draft)
           }}
         >
-          <input type="url" data-testid="relayer-input" autocomplete="off" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} />
+          <input class="input" type="url" data-testid="relayer-input" autocomplete="off" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} />
           <div class="actions row">
-            <button type="submit" data-testid="relayer-save">
+            <button class="btn btn--primary" type="submit" data-testid="relayer-save">
               Save
             </button>
-            <button type="button" class="secondary" onClick={() => save(null)}>
+            <button type="button" class="btn btn--secondary" onClick={() => save(null)}>
               Use the default
             </button>
           </div>
@@ -197,7 +197,7 @@ function OutsideServices() {
   }
   return (
     <Panel title="Outside services" testid="services-panel">
-      <p class="small">
+      <p class="t-small">
         These are all the services outside this browser that Winterlock sends anything to. Besides them, a site you connect gets what you approve for it, and your board or phone gets requests over USB or QR codes. Links to a block explorer or to Safe’s app open only when you click them.
       </p>
       {SERVICES.map((s) => (
@@ -205,18 +205,18 @@ function OutsideServices() {
           <p>
             <strong>{s.name}</strong>
             {s.switchable && on[s.id] !== undefined && (
-              <label class="small row-label">
+              <label class="t-small row-label">
                 {' '}
                 <input type="checkbox" data-testid={`service-switch-${s.id}`} checked={on[s.id]} onChange={(e) => flip(s, (e.target as HTMLInputElement).checked)} /> {on[s.id] ? 'on' : 'off'}
               </label>
             )}
           </p>
-          <p class="small">
+          <p class="t-small">
             It learns {s.learns} {s.when}
           </p>
-          {!s.switchable && s.instead && <p class="small muted">{s.instead}</p>}
+          {!s.switchable && s.instead && <p class="t-small t-muted">{s.instead}</p>}
           {s.switchable && on[s.id] === false && s.whenOff && (
-            <p class="small" data-testid={`service-off-${s.id}`}>
+            <p class="t-small" data-testid={`service-off-${s.id}`}>
               While it is off: {s.whenOff}
             </p>
           )}

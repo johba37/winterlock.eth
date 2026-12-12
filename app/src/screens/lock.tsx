@@ -82,7 +82,7 @@ export function VaultGate(props: { path: string; children: ComponentChildren }) 
   if (shown !== v.status)
     return (
       <Screen title="Winterlock">
-        <p class="muted">Opening…</p>
+        <p class="t-muted">Opening…</p>
       </Screen>
     )
   return (
@@ -125,20 +125,20 @@ function AutoLock() {
 export function Forgotten() {
   return (
     <>
-      <p class="small">No one can open the keys in this browser without your password, not even with your 12 words.</p>
-      <p class="small">
+      <p class="t-small">No one can open the keys in this browser without your password, not even with your 12 words.</p>
+      <p class="t-small">
         Your 12 words give back your admin key, and with it your owner. They don’t give back this browser’s own key or its one-time keys: this browser made those at random, and they exist only
         here.
       </p>
-      <p class="small">
+      <p class="t-small">
         So without the password you start again. Delete Winterlock’s keys in this browser (the list of your Safes and the settings go with them), then set it up with your admin key: your 12 words here, or your phone or board. Your admin key puts a
         new key for this browser into a slot of your owner. Then take the old key out of its slot, and join your Safes again.
       </p>
-      <p class="small">
+      <p class="t-small">
         The record of what your keys signed stays in this browser, so that your admin key, brought back from your 12 words, doesn’t sign another operation under a number it used already.
         Removing the extension deletes this record too.
       </p>
-      <p class="small">Your Safes and their funds don’t change. If you have neither your password nor your admin key, nobody can give your owner a new key, you included: a Safe that needs this owner’s signature then stays locked.</p>
+      <p class="t-small">Your Safes and their funds don’t change. If you have neither your password nor your admin key, nobody can give your owner a new key, you included: a Safe that needs this owner’s signature then stays locked.</p>
     </>
   )
 }
@@ -169,25 +169,25 @@ export function CreatePassword(props: { migrate: boolean }) {
             <strong>First, a password for this browser.</strong> Winterlock encrypts the keys it keeps here with it: this browser’s key, its one-time keys and, if you keep it here, your admin key.
           </p>
         )}
-        <p class="small">
+        <p class="t-small">
           Someone with a copy of this browser’s files then needs your password to get your keys. The copy still shows your Safes, the sites you connected and what you signed. The password doesn’t stop malware on this computer, or anyone using this browser while Winterlock is unlocked.
         </p>
-        <p class="muted small">You type it after the browser restarts or the extension updates, and after an hour in which you didn’t use Winterlock. You can change the hour in Settings.</p>
+        <p class="t-muted t-small">You type it after the browser restarts or the extension updates, and after an hour in which you didn’t use Winterlock. You can change the hour in Settings.</p>
       </Panel>
       <form class="panel" onSubmit={submit}>
         <label>
           Password
-          <input type="password" data-testid="password-new" autocomplete="new-password" value={a} onInput={(e) => setA((e.target as HTMLInputElement).value)} />
+          <input class="input" type="password" data-testid="password-new" autocomplete="new-password" value={a} onInput={(e) => setA((e.target as HTMLInputElement).value)} />
         </label>
         <label>
           The same again
-          <input type="password" data-testid="password-again" autocomplete="new-password" value={b} onInput={(e) => setB((e.target as HTMLInputElement).value)} />
+          <input class="input" type="password" data-testid="password-again" autocomplete="new-password" value={b} onInput={(e) => setB((e.target as HTMLInputElement).value)} />
         </label>
-        <p class="muted small">At least 8 characters. A copy of this browser’s files can be tried against it without limit, so a longer one is better.</p>
+        <p class="t-muted t-small">At least 8 characters. A copy of this browser’s files can be tried against it without limit, so a longer one is better.</p>
         <ErrorLine error={act.error} />
         <Progress step={act.step} started={act.started} />
         <div class="actions">
-          <button type="submit" data-testid="password-set" disabled={act.busy}>
+          <button class="btn btn--primary" type="submit" data-testid="password-set" disabled={act.busy}>
             {props.migrate ? 'Encrypt my keys' : 'Set the password'}
           </button>
         </div>
@@ -226,16 +226,16 @@ export function Unlock() {
       <form class="panel" onSubmit={submit}>
         <label>
           Your password
-          <input type="password" data-testid="password" autocomplete="current-password" autofocus value={pw} onInput={(e) => setPw((e.target as HTMLInputElement).value)} />
+          <input class="input" type="password" data-testid="password" autocomplete="current-password" autofocus value={pw} onInput={(e) => setPw((e.target as HTMLInputElement).value)} />
         </label>
         <ErrorLine error={act.error} />
         <Progress step={act.step} started={act.started} />
         <div class="actions">
-          <button type="submit" data-testid="unlock" disabled={act.busy || !pw}>
+          <button class="btn btn--primary" type="submit" data-testid="unlock" disabled={act.busy || !pw}>
             Unlock
           </button>
         </div>
-        <p class="muted small">Nothing signs while Winterlock is locked.</p>
+        <p class="t-muted t-small">Nothing signs while Winterlock is locked.</p>
       </form>
       <details class="panel" data-testid="forgot">
         <summary>Forgot your password?</summary>
@@ -287,12 +287,12 @@ export function LockSettings() {
   }
   return (
     <Panel title="Password and lock" testid="lock-panel">
-      <p class="small">
+      <p class="t-small">
         The keys Winterlock keeps in this browser are encrypted with your password. While it is unlocked, malware on this computer or anything that takes over this browser can use them.
       </p>
       <label>
         Lock
-        <select data-testid="auto-lock" value={String(m)} onChange={(e) => choose(Number((e.target as HTMLSelectElement).value))}>
+        <select class="input" data-testid="auto-lock" value={String(m)} onChange={(e) => choose(Number((e.target as HTMLSelectElement).value))}>
           {AUTO_LOCK_CHOICES.map((n) => (
             <option key={n} value={String(n)}>
               {LOCK_LABELS[n]}
@@ -302,7 +302,7 @@ export function LockSettings() {
       </label>
       <ErrorLine error={error} />
       <div class="actions row">
-        <button type="button" class="secondary" data-testid="lock-now" onClick={() => lock(db)}>
+        <button type="button" class="btn btn--secondary" data-testid="lock-now" onClick={() => lock(db)}>
           Lock now
         </button>
       </div>
@@ -311,28 +311,28 @@ export function LockSettings() {
         <form onSubmit={change}>
           <label>
             Your password
-            <input type="password" data-testid="password-current" autocomplete="current-password" value={cur} onInput={(e) => setCur((e.target as HTMLInputElement).value)} />
+            <input class="input" type="password" data-testid="password-current" autocomplete="current-password" value={cur} onInput={(e) => setCur((e.target as HTMLInputElement).value)} />
           </label>
           <label>
             A new password
-            <input type="password" data-testid="password-next" autocomplete="new-password" value={next} onInput={(e) => setNext((e.target as HTMLInputElement).value)} />
+            <input class="input" type="password" data-testid="password-next" autocomplete="new-password" value={next} onInput={(e) => setNext((e.target as HTMLInputElement).value)} />
           </label>
           <label>
             The new one again
-            <input type="password" data-testid="password-next-again" autocomplete="new-password" value={again} onInput={(e) => setAgain((e.target as HTMLInputElement).value)} />
+            <input class="input" type="password" data-testid="password-next-again" autocomplete="new-password" value={again} onInput={(e) => setAgain((e.target as HTMLInputElement).value)} />
           </label>
           <ErrorLine error={act.error} />
           <Progress step={act.step} started={act.started} />
           {changed && (
-            <p class="small" data-testid="password-changed">
+            <p class="t-small" data-testid="password-changed">
               Your password is changed.
             </p>
           )}
-          <p class="muted small">
+          <p class="t-muted t-small">
             A new password protects the same keys. If someone may have a copy of this browser’s files and your old password, replace this browser’s key from your admin key instead.
           </p>
           <div class="actions">
-            <button type="submit" class="secondary" data-testid="password-change-submit" disabled={act.busy}>
+            <button type="submit" class="btn btn--secondary" data-testid="password-change-submit" disabled={act.busy}>
               Change it
             </button>
           </div>

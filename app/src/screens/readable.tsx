@@ -102,18 +102,18 @@ export function Readable(props: { chain: number; safe: Address; tx?: SafeTx; typ
         </div>
       )}
       {typed && 'why' in typed && typed.why === 'no-fit' && (
-        <p class="small" data-testid="readable-why">
+        <p class="t-small" data-testid="readable-why">
           The registry describes this contract’s messages, but its description doesn’t fit this one ({typed.detail}).
         </p>
       )}
       {readings && (
-        <p class="muted small" data-testid="readable-source">
+        <p class="t-muted t-small" data-testid="readable-source">
           From the ERC-7730 registry that comes with this version of Winterlock: what the call or message is meant to do, in the words of its description. It doesn’t show that the contract does that.
         </p>
       )}
       {named.length > 0 && (
-        <div class="small" data-testid="readable-names">
-          <p class="muted">Names of the addresses:</p>
+        <div class="t-small" data-testid="readable-names">
+          <p class="t-muted">Names of the addresses:</p>
           <ul>
             {named.map(({ a, ens, r }) => (
               <li key={a} data-testid="readable-name" data-address={a}>
@@ -152,28 +152,28 @@ function PartView(props: { p: Part; ctx: Ctx; looked?: Guess[] | string }) {
   const sel = selectorOf(p.data)
   return (
     <div class="readable-part" data-testid="readable-part" data-read={'reading' in p.result ? 'yes' : 'no'}>
-      {p.where && <p class="small mono">{p.where}</p>}
+      {p.where && <p class="t-small mono">{p.where}</p>}
       {'reading' in p.result ? (
         <ReadingView r={p.result.reading} ctx={ctx} />
       ) : (
         <>
-          <p class="small" data-testid="readable-why">
+          <p class="t-small" data-testid="readable-why">
             {p.operation === 1 ? 'A delegatecall: the contract’s code runs as the Safe itself, so a description of calls to it doesn’t apply.' : notReadWhy(p.result)}
           </p>
           {p.guesses.length > 0 && <GuessView guesses={p.guesses} from="the list that comes with Winterlock" />}
           {Array.isArray(props.looked) && props.looked.length > 0 && <GuessView guesses={props.looked} from="4byte.directory, where anyone can add a name" />}
           {Array.isArray(props.looked) && props.looked.length === 0 && (
-            <p class="small muted" data-testid="readable-lookup-none">
+            <p class="t-small t-muted" data-testid="readable-lookup-none">
               4byte.directory has no name for <code>{sel}</code> that fits this call.
             </p>
           )}
           {typeof props.looked === 'string' && (
-            <p class="small error" data-testid="readable-lookup-error">
+            <p class="t-small error" data-testid="readable-lookup-error">
               {props.looked}
             </p>
           )}
           {!p.guesses.length && props.looked === undefined && sel && (
-            <p class="small muted" data-testid="readable-unnamed">
+            <p class="t-small t-muted" data-testid="readable-unnamed">
               No list that comes with Winterlock names the function <code>{sel}</code>.
             </p>
           )}
@@ -185,9 +185,9 @@ function PartView(props: { p: Part; ctx: Ctx; looked?: Guess[] | string }) {
 
 function GuessView(props: { guesses: Guess[]; from: string }) {
   return (
-    <div class="small" data-testid="readable-guess">
+    <div class="t-small" data-testid="readable-guess">
       <p>
-        <span class="tag amber">guess</span> {props.guesses.length === 1 ? 'Its selector fits' : 'Its selector fits each of'}{' '}
+        <span class="state-mark state-mark--chip state-mark--pending">guess</span> {props.guesses.length === 1 ? 'Its selector fits' : 'Its selector fits each of'}{' '}
         {props.guesses.map((g, i) => (
           <Fragment key={g.signature}>
             {i > 0 && ', '}
@@ -217,18 +217,18 @@ function ReadingView(props: { r: Reading; ctx: Ctx }) {
   return (
     <div data-testid="readable-reading">
       <p>
-        <span class="tag">ERC-7730</span> <strong data-testid="readable-intent">{r.intent || 'No intent given'}</strong>, {r.who ? <strong>{r.who}</strong> : 'the contract'} at{' '}
+        <span class="state-mark state-mark--chip">ERC-7730</span> <strong data-testid="readable-intent">{r.intent || 'No intent given'}</strong>, {r.who ? <strong>{r.who}</strong> : 'the contract'} at{' '}
         <code>{short(r.to)}</code>
       </p>
       {r.lines.length > 0 && (
-        <dl class="kv small">
+        <dl class="kv t-small">
           {r.lines.map((l, i) => (
             <LineView key={i} l={l} ctx={ctx} />
           ))}
         </dl>
       )}
       {r.warnings.length > 0 && (
-        <ul class="warnings small">
+        <ul class="warnings t-small">
           {r.warnings.map((w) => (
             <li key={w}>{w}</li>
           ))}
@@ -299,14 +299,14 @@ function ShownView(props: { s: Shown; ctx: Ctx }) {
       }
       if (s.token && known === undefined)
         return (
-          <span class="muted">
+          <span class="t-muted">
             {s.over ?? formatUnits(s.amount, 0)} units of <code>{s.token}</code>, reading the token…
           </span>
         )
       return (
         <span data-testid="readable-unknown-token">
           {s.over ?? formatUnits(s.amount, 0)} {s.token ? <>units of the token <code>{s.token}</code></> : 'units of a token the description doesn’t name'}{' '}
-          <span class="tag red">unknown token</span>
+          <span class="state-mark state-mark--chip state-mark--danger">unknown token</span>
         </span>
       )
     }
@@ -320,7 +320,7 @@ function ShownView(props: { s: Shown; ctx: Ctx }) {
         </>
       ) : (
         <>
-          <code>{s.token}</code> <span class="tag red">unknown token</span>
+          <code>{s.token}</code> <span class="state-mark state-mark--chip state-mark--danger">unknown token</span>
         </>
       )
     }
@@ -337,7 +337,7 @@ function ShownView(props: { s: Shown; ctx: Ctx }) {
             Calls {s.to ? <code>{short(s.to)}</code> : 'a contract'}, function <code>{selectorOf(s.data) ?? 'none'}</code>: not read
           </summary>
           <p>{s.why}</p>
-          <code class="small wrap">{s.data}</code>
+          <code class="t-small wrap">{s.data}</code>
         </details>
       )
   }

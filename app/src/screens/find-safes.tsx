@@ -55,38 +55,38 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
   const short = `${props.owner.slice(0, 10)}…${props.owner.slice(-8)}`
   return (
     <Panel title="Find your Safes" testid="find-safes">
-      <p class="small">Look for the Safes that list your owner as an owner, to add them here. Nothing is asked until you click one of these.</p>
+      <p class="t-small">Look for the Safes that list your owner as an owner, to add them here. Nothing is asked until you click one of these.</p>
       <div class="actions">
-        <p class="small" data-testid="find-relayer-says">
+        <p class="t-small" data-testid="find-relayer-says">
           The relayer ({relayerHost}) gets your owner address <code>{short}</code> for {names}, with your IP address, and lists the Safes it knows with that owner: Safes it set up an owner in, or
           queued or sent a transaction for. Each Safe it lists is then checked on the chain through your RPC endpoint.
         </p>
-        <button type="button" class="secondary" data-testid="find-relayer" disabled={act.busy || !relayerHost} onClick={() => run('relayer')}>
+        <button type="button" class="btn btn--secondary" data-testid="find-relayer" disabled={act.busy || !relayerHost} onClick={() => run('relayer')}>
           Ask the relayer
         </button>
       </div>
       {service === false ? (
-        <p class="small muted" data-testid="find-service-off">
+        <p class="t-small t-muted" data-testid="find-service-off">
           Safe’s Transaction Service is switched off in Settings, so it isn’t asked.
         </p>
       ) : (
         <div class="actions">
-          <p class="small" data-testid="find-service-says">
+          <p class="t-small" data-testid="find-service-says">
             Safe’s Transaction Service gets your owner address <code>{short}</code> for {names}, with your IP address, and lists the Safes it knows with that owner. Each Safe it lists is then checked on the
             chain through your RPC endpoint.
           </p>
-          <button type="button" class="secondary" data-testid="find-service" disabled={act.busy || service === null} onClick={() => run('service')}>
+          <button type="button" class="btn btn--secondary" data-testid="find-service" disabled={act.busy || service === null} onClick={() => run('service')}>
             Ask Safe’s service
           </button>
         </div>
       )}
       <div class="actions">
-        <p class="small" data-testid="find-chain-says">
+        <p class="t-small" data-testid="find-chain-says">
           Your RPC endpoint ({rpcHosts.join('; ')}) gets your owner address <code>{short}</code> in searches of past blocks, with your IP address. It finds the Safes your owner has keys enrolled for and,
           where the endpoint searches all contracts, the Safes that added your owner. It doesn’t find a Safe created with your owner among its first owners, or a Safe of version 1.3.0, unless your
           owner enrolled keys there.
         </p>
-        <button type="button" class="secondary" data-testid="find-chain" disabled={act.busy} onClick={() => run('chain')}>
+        <button type="button" class="btn btn--secondary" data-testid="find-chain" disabled={act.busy} onClick={() => run('chain')}>
           Search the chain
         </button>
       </div>
@@ -95,32 +95,32 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
       {results && (
         <div data-testid="find-results" data-way={results.way}>
           {results.chains.some((r) => r.found.some((f) => !f.have && !added.includes(`${r.chain.id}:${f.safe.toLowerCase()}`))) && (
-            <p class="small" data-testid="find-anyone-adds">
+            <p class="t-small" data-testid="find-anyone-adds">
               Anyone can add your owner to a Safe of theirs without asking you. Add only a Safe you know.
             </p>
           )}
           {results.chains.map((r) => (
             <div key={r.chain.id} data-testid={`find-chain-${r.chain.id}`}>
-              <p class="small">
+              <p class="t-small">
                 <strong>{r.chain.name}</strong>
               </p>
-              {r.error && <p class="small error">{r.error}</p>}
-              {!r.error && r.found.length === 0 && <p class="small muted">{results.way === 'chain' ? 'No Safe found in the blocks searched.' : 'No Safe found.'}</p>}
+              {r.error && <p class="t-small error">{r.error}</p>}
+              {!r.error && r.found.length === 0 && <p class="t-small t-muted">{results.way === 'chain' ? 'No Safe found in the blocks searched.' : 'No Safe found.'}</p>}
               {r.found.map((f) => {
                 const have = f.have || added.includes(`${r.chain.id}:${f.safe.toLowerCase()}`)
                 return (
-                  <p key={f.safe} class="small" data-testid="found-safe" data-safe={f.safe} data-listed={String(f.listed)} data-have={String(have)}>
-                    <code>{`${f.safe.slice(0, 10)}…${f.safe.slice(-8)}`}</code> <span class="muted">({f.how.map((h) => HOW[h]).join('; ')})</span>{' '}
+                  <p key={f.safe} class="t-small" data-testid="found-safe" data-safe={f.safe} data-listed={String(f.listed)} data-have={String(have)}>
+                    <code>{`${f.safe.slice(0, 10)}…${f.safe.slice(-8)}`}</code> <span class="t-muted">({f.how.map((h) => HOW[h]).join('; ')})</span>{' '}
                     {have ? (
                       <a href={`#/safe/${r.chain.id}/${f.safe}`} data-testid="found-open">
                         In your Safes: open it
                       </a>
                     ) : f.listed ? (
-                      <button type="button" class="secondary" data-testid="found-add" disabled={act.busy} onClick={() => addOne(r.chain.id, f)}>
+                      <button type="button" class="btn btn--secondary" data-testid="found-add" disabled={act.busy} onClick={() => addOne(r.chain.id, f)}>
                         Add
                       </button>
                     ) : (
-                      <span class="muted" data-testid="found-not-offered">
+                      <span class="t-muted" data-testid="found-not-offered">
                         Not offered: {f.problem}
                       </span>
                     )}
@@ -142,12 +142,12 @@ function SearchLine(props: { what: string; s: Searched; testid: string }) {
   const { s } = props
   if (s.refused)
     return (
-      <p class="small muted" data-testid={props.testid} data-refused="true">
+      <p class="t-small t-muted" data-testid={props.testid} data-refused="true">
         {props.what}: your endpoint refused the search ({s.stopped}). An endpoint of your own (Settings, Networks) may take it.
       </p>
     )
   return (
-    <p class="small muted" data-testid={props.testid} data-from={s.from.toString()} data-complete={String(s.complete)}>
+    <p class="t-small t-muted" data-testid={props.testid} data-from={s.from.toString()} data-complete={String(s.complete)}>
       {props.what}: searched blocks {s.from.toString()} to {s.to.toString()}.
       {!s.complete &&
         (s.capped

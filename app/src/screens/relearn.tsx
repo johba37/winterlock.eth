@@ -40,7 +40,7 @@ const fromSigned = (f: Finding) => f.chains.some((c) => c.kind === 'signed')
 /** The chains, one line each, for a finding that isn't one number. */
 function ChainLines(props: { finding: Finding }) {
   return (
-    <ul class="small" data-testid="relearn-chains">
+    <ul class="t-small" data-testid="relearn-chains">
       {props.finding.chains.map((c) => (
         <li key={c.chain} data-testid="relearn-chain" data-chain={c.chain} data-kind={c.kind} data-number={c.kind === 'found' || c.kind === 'signed' ? c.number : undefined}>
           {c.chain}:{' '}
@@ -72,7 +72,7 @@ function NotFound(props: { finding: Finding; device: Device; deviceKey: KeyRef; 
           On no chain is your owner’s admin key the {props.device === 'board' ? 'board’s' : 'phone’s'} key, {shortKey(props.deviceKey)}: there is nothing for it to relearn. Once a chain has applied the move of your admin key to it, try again.
         </p>
         <ChainLines finding={f} />
-        <button type="button" class="secondary" data-testid="relearn-again" disabled={props.busy} onClick={props.onAgain}>
+        <button type="button" class="btn btn--secondary" data-testid="relearn-again" disabled={props.busy} onClick={props.onAgain}>
           Read the chains again
         </button>
       </Panel>
@@ -93,7 +93,7 @@ function NotFound(props: { finding: Finding; device: Device; deviceKey: KeyRef; 
       <Panel tone="warn" testid="relearn-more">
         <p>The search hasn’t found the update that made this key your admin key yet. Winterlock doesn’t guess its number: look further back.</p>
         <ChainLines finding={f} />
-        <button type="button" data-testid="relearn-further" disabled={props.busy} onClick={props.onFurther}>
+        <button class="btn btn--primary" type="button" data-testid="relearn-further" disabled={props.busy} onClick={props.onFurther}>
           Look further back
         </button>
       </Panel>
@@ -102,7 +102,7 @@ function NotFound(props: { finding: Finding; device: Device; deviceKey: KeyRef; 
     <Panel tone="warn" testid="relearn-unsure">
       <p>A chain can’t say under which number your admin key became this key, so Winterlock doesn’t ask the {props.device} yet.</p>
       <ChainLines finding={f} />
-      <button type="button" data-testid="relearn-again" disabled={props.busy} onClick={props.onAgain}>
+      <button class="btn btn--primary" type="button" data-testid="relearn-again" disabled={props.busy} onClick={props.onAgain}>
         Read the chains again
       </button>
     </Panel>
@@ -168,7 +168,7 @@ function SignedForOwn(props: { device: Device; deviceKey: KeyRef }) {
     act.busy ? (
       <Progress step={act.step} started={act.started} />
     ) : (
-      <button type="button" class="secondary" data-testid="refused-check" onClick={check}>
+      <button type="button" class="btn btn--secondary" data-testid="refused-check" onClick={check}>
         {label}
       </button>
     )
@@ -179,7 +179,7 @@ function SignedForOwn(props: { device: Device; deviceKey: KeyRef }) {
       <OwnerAddress address={own} testid="refused-own-owner" />
       {!safes && (
         <>
-          <p class="small" data-testid="refused-check-says">
+          <p class="t-small" data-testid="refused-check-says">
             Before anything is erased, check that no Safe lists this owner. The relayer, then Safe’s Transaction Service, get this address, with your IP address, and list the Safes they know with it. Each Safe they list is then checked on the
             chain through your RPC endpoint.
           </p>
@@ -213,7 +213,7 @@ function SignedForOwn(props: { device: Device; deviceKey: KeyRef }) {
         <>
           <div data-testid="refused-safes" data-outcome="failed">
             <p>Winterlock couldn’t check every Safe of this owner:</p>
-            <ul class="small" data-testid="refused-safes-why">
+            <ul class="t-small" data-testid="refused-safes-why">
               {safes.why.map((w) => (
                 <li key={w}>{w}</li>
               ))}
@@ -309,7 +309,7 @@ export function BoardRelearn(props: { owner: Address; boardKey: KeyRef; finding?
           {sign.busy ? (
             <Progress step={sign.step} started={sign.started} onCancel={sign.cancel} />
           ) : (
-            <button type="button" data-testid="relearn-board-go" onClick={relearn}>
+            <button class="btn btn--primary" type="button" data-testid="relearn-board-go" onClick={relearn}>
               Relearn it on the board
             </button>
           )}
@@ -364,7 +364,7 @@ export function PhoneRelearn(props: { owner: Address; signer: KeyRef; back: stri
 
   const back = (
     <p>
-      <button type="button" class="secondary" data-testid="relearn-back" onClick={props.onBack}>
+      <button type="button" class="btn btn--secondary" data-testid="relearn-back" onClick={props.onBack}>
         {props.back}
       </button>
     </p>
@@ -391,10 +391,10 @@ export function PhoneRelearn(props: { owner: Address; signer: KeyRef; back: stri
             {fromSigned(finding) && <ChainLines finding={finding} />}
             <p>Open “Sign a request” in the admin app and scan this code. Check that it shows operation {finding.number} and your owner.</p>
             <div class="qr-box" data-testid="relearn-request-qr" data-value={request}>
-              <Qr text={request} size={260} />
+              <Qr text={request} />
             </div>
-            <p class="muted small">Then sign on the phone. It shows an animated code: read it here.</p>
-            <button type="button" class="secondary" data-testid="relearn-phone-refused" onClick={() => setRefused(true)}>
+            <p class="t-muted t-small">Then sign on the phone. It shows an animated code: read it here.</p>
+            <button type="button" class="btn btn--secondary" data-testid="relearn-phone-refused" onClick={() => setRefused(true)}>
               The admin app refused it
             </button>
           </Panel>
@@ -432,7 +432,7 @@ export function MovedHere(props: { device: Device; deviceKey: KeyRef; ownOwner: 
 
   const back = (
     <p>
-      <button type="button" class="secondary" data-testid="moved-back" onClick={props.onBack}>
+      <button type="button" class="btn btn--secondary" data-testid="moved-back" onClick={props.onBack}>
         Back
       </button>
     </p>
@@ -455,14 +455,14 @@ export function MovedHere(props: { device: Device; deviceKey: KeyRef; ownOwner: 
         </p>
         <label>
           Your owner’s address
-          <input data-testid="moved-owner-input" autocomplete="off" autocapitalize="none" spellcheck={false} placeholder="0x…" value={text} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
+          <input class="input" data-testid="moved-owner-input" autocomplete="off" autocapitalize="none" spellcheck={false} placeholder="0x…" value={text} onInput={(e) => setText((e.target as HTMLInputElement).value)} />
         </label>
         <ErrorLine error={act.error} />
         {act.busy ? (
           <Progress step={act.step} started={act.started} />
         ) : (
           <div class="actions row">
-            <button type="submit" data-testid="moved-owner-submit" disabled={!text.trim()}>
+            <button class="btn btn--primary" type="submit" data-testid="moved-owner-submit" disabled={!text.trim()}>
               Find the move
             </button>
           </div>

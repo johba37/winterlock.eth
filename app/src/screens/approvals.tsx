@@ -31,7 +31,7 @@ function amountText(amount: bigint, token: Address, tokens: Tokens): string {
 
 function TokenNote(props: { token: Address }) {
   return (
-    <span class="muted small">
+    <span class="t-muted t-small">
       {' '}
       (token <code>{props.token}</code>)
     </span>
@@ -114,7 +114,7 @@ export function ApprovalEdit(props: { call: Call; original: Call; tokens: Tokens
   return (
     <div data-testid="approval-edit" data-changed={changed ? 'yes' : 'no'}>
       {changed && editable(asked) && (
-        <p class="small" data-testid="approval-changed">
+        <p class="t-small" data-testid="approval-changed">
           You changed the amount. The {isUnlimited(asked.amount) ? 'request asked for an unlimited amount' : `request asked for ${amountText(asked.amount, asked.token, props.tokens)}`}.
         </p>
       )}
@@ -122,35 +122,35 @@ export function ApprovalEdit(props: { call: Call; original: Call; tokens: Tokens
         <form class="actions" onSubmit={apply}>
           <label>
             The amount {t ? `in ${t.symbol}` : 'in the token’s smallest units'}
-            <input data-testid="approval-amount-input" inputMode="decimal" autocomplete="off" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} placeholder="0" />
+            <input class="input" data-testid="approval-amount-input" inputMode="decimal" autocomplete="off" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} placeholder="0" />
           </label>
           {error && (
-            <p class="error small" data-testid="approval-edit-error">
+            <p class="error t-small" data-testid="approval-edit-error">
               {error}
             </p>
           )}
           <div class="actions row">
-            <button type="submit" data-testid="approval-apply" disabled={props.disabled}>
+            <button class="btn btn--primary" type="submit" data-testid="approval-apply" disabled={props.disabled}>
               Use this amount
             </button>
-            <button type="button" class="secondary" onClick={() => setOpen(false)}>
+            <button type="button" class="btn btn--secondary" onClick={() => setOpen(false)}>
               Cancel
             </button>
           </div>
         </form>
       ) : (
         <div class="actions row">
-          <button type="button" class="secondary" data-testid="approval-change" disabled={props.disabled} onClick={() => setOpen(true)}>
+          <button type="button" class="btn btn--secondary" data-testid="approval-change" disabled={props.disabled} onClick={() => setOpen(true)}>
             Change the amount
           </button>
           {changed && (
-            <button type="button" class="secondary" data-testid="approval-reset" disabled={props.disabled} onClick={() => props.onEdit(props.original)}>
+            <button type="button" class="btn btn--secondary" data-testid="approval-reset" disabled={props.disabled} onClick={() => props.onEdit(props.original)}>
               Use the requested amount
             </button>
           )}
         </div>
       )}
-      <p class="muted small">A new amount changes only the call’s amount, here in this browser. With a lower amount the site’s next step may fail, or it asks again. The relayer then quotes the transaction again before you sign.</p>
+      <p class="t-muted t-small">A new amount changes only the call’s amount, here in this browser. With a lower amount the site’s next step may fail, or it asks again. The relayer then quotes the transaction again before you sign.</p>
     </div>
   )
 }
@@ -215,7 +215,7 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
           <p>
             <strong>A permit for Permit2.</strong> It allows <Who a={p.spender} /> to take from the Safe through Permit2:
           </p>
-          <ul class="small">
+          <ul class="t-small">
             {p.details.map((d, i) => (
               <li key={i}>
                 <strong>{amountText(d.amount, d.token, tokens)}</strong>, {d.expiration === 0n ? 'only within the block that sets it (expiration 0)' : `until ${when(d.expiration)}`}
@@ -223,7 +223,7 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
               </li>
             ))}
           </ul>
-          <p class="small">The signature can be used until {when(p.sigDeadline)}.</p>
+          <p class="t-small">The signature can be used until {when(p.sigDeadline)}.</p>
         </div>
       )}
       {p.kind === 'permit2-transfer' && (
@@ -231,7 +231,7 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
           <p>
             <strong>A transfer permit for Permit2.</strong> It allows <Who a={p.spender} /> to take from the Safe once, until {when(p.deadline)}:
           </p>
-          <ul class="small">
+          <ul class="t-small">
             {p.permitted.map((x, i) => (
               <li key={i}>
                 up to <strong>{amountText(x.amount, x.token, tokens)}</strong>
@@ -239,15 +239,15 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
               </li>
             ))}
           </ul>
-          {p.witness && <p class="small">With more data ({p.witness}), which the spender’s contract checks: it is in the typed data below.</p>}
+          {p.witness && <p class="t-small">With more data ({p.witness}), which the spender’s contract checks: it is in the typed data below.</p>}
         </div>
       )}
       {warnings.map((w) => (
-        <p key={w} class="error small" data-testid="permit-warning">
+        <p key={w} class="error t-small" data-testid="permit-warning">
           {w}
         </p>
       ))}
-      <p class="muted small">
+      <p class="t-muted t-small">
         A permit is a signature, not a transaction: once signed, it can be used until its deadline without asking you again, and no queue shows it.
         {(p.kind === 'eip2612' || p.kind === 'dai') && ' Many tokens take a permit only from an ordinary account’s key and refuse a Safe’s signature.'}
       </p>

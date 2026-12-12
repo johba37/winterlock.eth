@@ -22,7 +22,7 @@ const PAGE = `<!doctype html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="color-scheme" content="light dark">
+<meta name="color-scheme" content="light">
 <title>Winterlock play</title>
 <link rel="icon" href="/icons/icon.svg" type="image/svg+xml">
 </head>

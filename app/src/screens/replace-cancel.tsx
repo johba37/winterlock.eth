@@ -55,7 +55,7 @@ export function KeysLine(props: { keys: NonceKeys; nonce: number; wallet?: boole
   const n = props.nonce
   if (props.keys.state === 'error')
     return (
-      <p class="small muted" data-testid="nonce-keys-error">
+      <p class="t-small t-muted" data-testid="nonce-keys-error">
         This browser’s keys for nonce {n} can’t be read now, so it offers no replacement or cancel: {props.keys.error}
       </p>
     )
@@ -63,12 +63,12 @@ export function KeysLine(props: { keys: NonceKeys; nonce: number; wallet?: boole
   const left = props.keys.option.left
   if (left === null)
     return (
-      <p class="small muted" data-testid="nonce-keys" data-left="">
+      <p class="t-small t-muted" data-testid="nonce-keys" data-left="">
         Nonce {n} is outside this browser’s key tree for {props.wallet ? 'your wallet' : 'the Safe'}: it can’t sign there.
       </p>
     )
   return (
-    <p class="small" data-testid="nonce-keys" data-left={left}>
+    <p class="t-small" data-testid="nonce-keys" data-left={left}>
       This browser has {keysWord(left)} left for nonce {n}
       {left >= 2 && '. Each new transaction it signs at this nonce (a confirmation, a replacement or a cancel) uses one.'}
       {left === 1 && ': it can sign one more transaction there, and no other after that.'}
@@ -82,10 +82,10 @@ export function KeysLine(props: { keys: NonceKeys; nonce: number; wallet?: boole
 export function KeysNotice(props: { nonce: number; left: number }) {
   const n = props.nonce
   return (
-    <p class={props.left >= 2 ? 'small' : undefined} data-testid="keys-notice" data-left={props.left}>
+    <p class={props.left >= 2 ? 't-small' : undefined} data-testid="keys-notice" data-left={props.left}>
       {props.left === 1 && (
         <>
-          <span class="tag amber">last change</span>{' '}
+          <span class="state-mark state-mark--chip state-mark--pending">last change</span>{' '}
         </>
       )}
       This browser has {keysWord(props.left)} left for nonce {n}
@@ -103,12 +103,12 @@ export function ReplaceAction(props: { chain: number; safe: Address; nonce: numb
   if (k.state !== 'ready' || !k.option || !k.option.left) return null
   if (k.option.room)
     return (
-      <p class="muted small" data-testid="replace-room">
+      <p class="t-muted t-small" data-testid="replace-room">
         No replacement from here. {k.option.room}
       </p>
     )
   return (
-    <button type="button" class="secondary" data-testid="replace" onClick={() => go(`/safe/${props.chain}/${props.safe}/send/${props.nonce}`)}>
+    <button type="button" class="btn btn--secondary" data-testid="replace" onClick={() => go(`/safe/${props.chain}/${props.safe}/send/${props.nonce}`)}>
       Replace…
     </button>
   )
@@ -140,7 +140,7 @@ export function NonceChoice(props: { chain: number; safe: Address; value: number
     <>
       <label>
         Nonce
-        <select
+        <select class="input"
           data-testid="nonce-choice"
           value={String(chosen)}
           onChange={(e) => {
@@ -167,7 +167,7 @@ export function NonceChoice(props: { chain: number; safe: Address; value: number
       ) : (
         props.value !== null &&
         props.value !== c.next && (
-          <p class="small muted" data-testid="nonce-replaces">
+          <p class="t-small t-muted" data-testid="nonce-replaces">
             Whichever transaction at nonce {props.value} is executed first uses it up, and the others there can’t execute any more.
           </p>
         )

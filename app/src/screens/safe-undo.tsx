@@ -19,7 +19,7 @@ import { SentResult } from './safe'
 /** Why removing a guard is held to sign. */
 export function GuardLine(props: { module?: boolean }) {
   return (
-    <p class="small" data-testid="guard-line">
+    <p class="t-small" data-testid="guard-line">
       {props.module ? 'A module guard can restrict what the Safe’s modules do' : 'A guard can restrict what the Safe does'}, for example with limits or a delay. Removing it lifts whatever
       it enforced.
     </p>
@@ -71,7 +71,7 @@ function Names(props: { address: Address; chain?: number }) {
 export function SelfCall(props: { d: { what: string; to: Address; value: bigint; data: Hex } }) {
   const d = props.d
   const s = settingCall(d, d.to)
-  const tag = <span class="tag red">Safe settings</span>
+  const tag = <span class="state-mark state-mark--chip state-mark--danger">Safe settings</span>
   if (!s)
     return (
       <p data-testid="tx-summary">
@@ -139,7 +139,7 @@ export function UndoButton(props: { ask: UndoAsk; onAsk: (a: UndoAsk) => void })
       {' '}
       <button
         type="button"
-        class="secondary small"
+        class="btn btn--secondary"
         data-testid={`undo-${props.ask.kind}`}
         data-address={props.ask.kind === 'module' ? props.ask.module : undefined}
         onClick={() => props.onAsk(props.ask)}
@@ -244,9 +244,9 @@ export function UndoPanel(props: { chain: number; safe: Address; ask: UndoAsk; o
       )}
       {quoted &&
         (solo ? (
-          <p class="muted small">This browser signs with a one-time key and hands it to the relayer, which sends it at once: the Safe needs no other signature.</p>
+          <p class="t-muted t-small">This browser signs with a one-time key and hands it to the relayer, which sends it at once: the Safe needs no other signature.</p>
         ) : (
-          <p class="muted small">This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing changes until enough owners confirm it and it is handed to the relayer.</p>
+          <p class="t-muted t-small">This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing changes until enough owners confirm it and it is handed to the relayer.</p>
         ))}
       <ErrorLine error={act.error} />
       {sent ? (
@@ -257,10 +257,10 @@ export function UndoPanel(props: { chain: number; safe: Address; ask: UndoAsk; o
             {done.text}
           </p>
           <div class="actions row">
-            <button type="button" onClick={() => go(`/safe/${props.chain}/${props.safe}/tx/${done.hash}`)}>
+            <button class="btn btn--primary" type="button" onClick={() => go(`/safe/${props.chain}/${props.safe}/tx/${done.hash}`)}>
               See it
             </button>
-            <button type="button" class="secondary" data-testid="undo-back" onClick={props.onClose}>
+            <button type="button" class="btn btn--secondary" data-testid="undo-back" onClick={props.onClose}>
               Back to the Safe
             </button>
           </div>
@@ -270,7 +270,7 @@ export function UndoPanel(props: { chain: number; safe: Address; ask: UndoAsk; o
       ) : (
         <div class="actions row">
           {plan && !plan.fails && !quoted && (
-            <button type="button" data-testid="quote-again" onClick={() => quote(plan)}>
+            <button class="btn btn--primary" type="button" data-testid="quote-again" onClick={() => quote(plan)}>
               Ask for the quote again
             </button>
           )}
@@ -278,11 +278,11 @@ export function UndoPanel(props: { chain: number; safe: Address; ask: UndoAsk; o
             (held ? (
               <HoldButton label={solo ? 'Hold to sign and send' : 'Hold to sign and propose'} onDone={sign} testid="undo-hold" tone="danger" />
             ) : (
-              <button type="button" data-testid="undo-sign" onClick={sign}>
+              <button class="btn btn--primary" type="button" data-testid="undo-sign" onClick={sign}>
                 {solo ? 'Sign and send' : 'Sign and propose'}
               </button>
             ))}
-          <button type="button" class="secondary" data-testid="undo-cancel" onClick={props.onClose}>
+          <button type="button" class="btn btn--secondary" data-testid="undo-cancel" onClick={props.onClose}>
             Keep it
           </button>
         </div>

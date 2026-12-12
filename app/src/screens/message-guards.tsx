@@ -23,13 +23,13 @@ export function MessageNotes(props: { a: Ask }) {
   return (
     <>
       {w.check?.hashLike && (
-        <p class="error small" data-testid="dapp-hash-like">
+        <p class="error t-small" data-testid="dapp-hash-like">
           This message is 32 bytes long, the length of a hash. A {who} can have you sign the hash of something it doesn’t show you, such as an order or a transaction, and the signature may
           approve it. Sign it only if you know what it is the hash of.
         </p>
       )}
       {listed && (
-        <p class="error small" data-testid="dapp-no-1271">
+        <p class="error t-small" data-testid="dapp-no-1271">
           {listed.name} is on Winterlock’s list of dapps that don’t take a Safe’s signature (EIP-1271): {listed.note} (last checked {listed.lastChecked},{' '}
           <a href={listed.source} target="_blank" rel="noreferrer noopener">
             source
@@ -48,7 +48,7 @@ export function MessageButtons(props: { a: Ask; onSign: () => void }) {
   if (refused)
     return (
       <div class="actions row">
-        <button type="button" class="secondary" data-testid="dapp-close" onClick={() => (w.check?.privately ? reject(props.a) : closeRefused(props.a, refused))}>
+        <button type="button" class="btn btn--secondary" data-testid="dapp-close" onClick={() => (w.check?.privately ? reject(props.a) : closeRefused(props.a, refused))}>
           Close
         </button>
       </div>
@@ -58,11 +58,11 @@ export function MessageButtons(props: { a: Ask; onSign: () => void }) {
       {w.check?.hashLike ? (
         <HoldButton label="Hold to sign anyway" testid="dapp-sign-hold" onDone={props.onSign} />
       ) : (
-        <button type="button" data-testid="dapp-sign" onClick={props.onSign}>
+        <button class="btn btn--primary" type="button" data-testid="dapp-sign" onClick={props.onSign}>
           Sign
         </button>
       )}
-      <button type="button" class="secondary" data-testid="dapp-reject" onClick={() => reject(props.a)}>
+      <button type="button" class="btn btn--secondary" data-testid="dapp-reject" onClick={() => reject(props.a)}>
         Reject
       </button>
     </div>

@@ -94,26 +94,26 @@ export function ChooseAdminDevice() {
         <p>
           <strong>Your 12 words give one admin key.</strong> It only manages keys: it puts this browser’s key into your owner and can take it out again. It never signs for your wallet or your Safes.
         </p>
-        <p class="muted small">Keep it on a device that stays offline: then it can take this browser’s key out again if this browser is lost or taken over. With a phone or the board, this browser makes its own key and never sees your words.</p>
+        <p class="t-muted t-small">Keep it on a device that stays offline: then it can take this browser’s key out again if this browser is lost or taken over. With a phone or the board, this browser makes its own key and never sees your words.</p>
       </Panel>
       <div class="actions">
-        <button type="button" data-testid="admin-browser" onClick={() => choose('browser')}>
+        <button class="btn btn--primary" type="button" data-testid="admin-browser" onClick={() => choose('browser')}>
           In this browser, to try Winterlock
         </button>
-        <button type="button" class="secondary" data-testid="admin-phone" onClick={() => choose('phone')}>
+        <button type="button" class="btn btn--secondary" data-testid="admin-phone" onClick={() => choose('phone')}>
           An old phone with the Winterlock admin app
         </button>
-        <button type="button" class="secondary" data-testid="admin-board" onClick={() => choose('board')}>
+        <button type="button" class="btn btn--secondary" data-testid="admin-board" onClick={() => choose('board')}>
           The Winterlock board, over USB
         </button>
       </div>
-      <p class="small" data-testid="admin-move-later">
+      <p class="t-small" data-testid="admin-move-later">
         You can start in this browser and move your admin key to a phone or the board later: the device makes new words for it.
       </p>
-      <p class="muted small">
+      <p class="t-muted t-small">
         The phone and this browser talk through QR codes: one code to the phone, an animated code back. The board talks over its USB cable and needs firmware 0.4.0 or newer. It keeps nothing but your 12 words, and shows each operation before it signs.
       </p>
-      <p class="muted small" data-testid="admin-browser-note">
+      <p class="t-muted t-small" data-testid="admin-browser-note">
         In this browser, your admin key and this browser’s key are in one place. Anything that takes over this browser can spend from your wallet and your Safes, and can also replace your admin key, which locks your words out. Your password encrypts both in this browser’s files; it doesn’t stop malware on this computer or anything that takes over this browser. Your 12 words are the way back if this browser’s data is lost.
       </p>
     </Screen>
@@ -208,10 +208,10 @@ export function ReadAdminKey() {
           </p>
           <OwnerAddress address={read!.owner} testid="moved-own-owner" />
           <div class="actions">
-            <button type="button" data-testid="moved-yes" onClick={() => setMovedHere(true)}>
+            <button class="btn btn--primary" type="button" data-testid="moved-yes" onClick={() => setMovedHere(true)}>
               My admin key moved to these words
             </button>
-            <button type="button" class="secondary" data-testid="moved-no" onClick={() => setOwnOwner(true)}>
+            <button type="button" class="btn btn--secondary" data-testid="moved-no" onClick={() => setOwnOwner(true)}>
               No: set up the owner these words make
             </button>
           </div>
@@ -249,7 +249,7 @@ export function ReadAdminKey() {
             {device === 'browser' && !read.wordsMovedIn ? (
               // the trial path: no other owners yet, so the comparison waits behind a click
               <details data-testid="owner-compare">
-                <summary class="small">For joining a team’s Safe later</summary>
+                <summary class="t-small">For joining a team’s Safe later</summary>
                 <p>When the owners of a team’s Safe add your owner, compare the first 8 and the last 8 characters, in bold above, with the address their wallet shows.</p>
               </details>
             ) : (
@@ -257,27 +257,27 @@ export function ReadAdminKey() {
                 <strong>Write down the first 8 and the last 8 characters</strong> in bold.{device === 'browser' || (device === 'phone' && read.moved !== undefined) ? '' : ` The ${device === 'board' ? 'board' : 'phone'} shows the same.`} When your Safe’s other owners add your owner, compare these 16 characters with the address their wallet shows.
               </p>
             )}
-            <p class="small" data-testid="owner-what">
+            <p class="t-small" data-testid="owner-what">
               Your owner is the address that signs with your keys: the only owner of your Winterlock Wallet, and the owner a team adds to its Safe.
             </p>
-            <p class="muted small">
+            <p class="t-muted t-small">
               {read.moved !== undefined
                 ? `The same address on every chain: it follows from your owner’s first admin key, not from the ${deviceName}’s words.`
                 : 'The same address on every chain: it follows from your words alone.'}
             </p>
           </Panel>
           <div class="actions">
-            <button type="button" data-testid="key-next" onClick={next}>
+            <button class="btn btn--primary" type="button" data-testid="key-next" onClick={next}>
               {/* the trial path folds the 16 characters away: nothing to have written down */}
               {device === 'browser' && !read.wordsMovedIn ? 'Continue' : 'I wrote them down'}
             </button>
             {mayHaveMoved && (
-              <button type="button" class="secondary" data-testid="moved-yes" onClick={() => setMovedHere(true)}>
+              <button type="button" class="btn btn--secondary" data-testid="moved-yes" onClick={() => setMovedHere(true)}>
                 My admin key moved to these words
               </button>
             )}
             {device === 'phone' && (
-              <button type="button" class="secondary" data-testid="key-read-again" onClick={() => setRead(null)}>
+              <button type="button" class="btn btn--secondary" data-testid="key-read-again" onClick={() => setRead(null)}>
                 Read another code
               </button>
             )}
@@ -383,14 +383,19 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
       <>
         <Panel tone="warn">
           <p>Write these 12 words down, in order, on paper. You’ll need three of them in a moment. They are the only way back to your owner if this browser’s data is lost.</p>
-          <ol class="words" data-testid="admin-words" data-value={words.join(' ')}>
-            {words.map((w, i) => (
-              <li key={i}>{w}</li>
-            ))}
-          </ol>
+          <div class="word-grid">
+            <ol class="word-grid__list" data-testid="admin-words" data-value={words.join(' ')}>
+              {words.map((w, i) => (
+                <li key={i} class="word-grid__item">
+                  <span class="word-grid__num">{String(i + 1).padStart(2, '0')}</span>
+                  <span class="word-grid__word">{w}</span>
+                </li>
+              ))}
+            </ol>
+          </div>
         </Panel>
         <div class="actions">
-          <button type="button" data-testid="admin-words-written" onClick={hide}>
+          <button class="btn btn--primary" type="button" data-testid="admin-words-written" onClick={hide}>
             I wrote them down: hide them
           </button>
         </div>
@@ -403,7 +408,7 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
         {positions.map((p, i) => (
           <label key={p}>
             Word {p}
-            <input
+            <input class="input"
               data-testid={`check-word-${i}`}
               data-position={p}
               autocomplete="off"
@@ -420,11 +425,11 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
         ))}
         <ErrorLine error={wrong ?? act.error} />
         <div class="actions row">
-          <button type="submit" data-testid="check-submit">
+          <button class="btn btn--primary" type="submit" data-testid="check-submit">
             Check
           </button>
           {wrong && (
-            <button type="button" class="secondary" onClick={() => setStage('show')}>
+            <button type="button" class="btn btn--secondary" onClick={() => setStage('show')}>
               Show the words again
             </button>
           )}
@@ -437,19 +442,19 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
         <p>Only if no other place holds these words: the browser that held them lost its data, or Winterlock was removed from it.</p>
         <label>
           Your 12 words
-          <textarea data-testid="admin-phrase-input" rows={3} autocomplete="off" autocapitalize="none" spellcheck={false} value={text} onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} />
+          <textarea class="input" data-testid="admin-phrase-input" rows={3} autocomplete="off" autocapitalize="none" spellcheck={false} value={text} onInput={(e) => setText((e.target as HTMLTextAreaElement).value)} />
         </label>
         <label class="check">
           <input type="checkbox" data-testid="admin-words-nowhere-else" checked={nowhereElse} onChange={(e) => setNowhereElse((e.target as HTMLInputElement).checked)} />
           These words are in no other browser, and on no phone or board.
         </label>
-        <p class="muted small">The same words in two places can sign two different operations under one number, and then your chains can differ.</p>
+        <p class="t-muted t-small">The same words in two places can sign two different operations under one number, and then your chains can differ.</p>
         <ErrorLine error={wrong ?? act.error} />
         <div class="actions row">
-          <button type="submit" data-testid="admin-phrase-submit" disabled={!text.trim() || !nowhereElse}>
+          <button class="btn btn--primary" type="submit" data-testid="admin-phrase-submit" disabled={!text.trim() || !nowhereElse}>
             Move them here
           </button>
-          <button type="button" class="secondary" onClick={() => setStage('choose')}>
+          <button type="button" class="btn btn--secondary" onClick={() => setStage('choose')}>
             Back
           </button>
         </div>
@@ -462,10 +467,10 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
       </Panel>
       <ErrorLine error={act.error} />
       <div class="actions">
-        <button type="button" data-testid="browser-new" onClick={makeWords}>
+        <button class="btn btn--primary" type="button" data-testid="browser-new" onClick={makeWords}>
           Make my 12 words
         </button>
-        <button type="button" class="secondary" data-testid="browser-have" onClick={() => setStage('enter')}>
+        <button type="button" class="btn btn--secondary" data-testid="browser-have" onClick={() => setStage('enter')}>
           Move my 12 words to this browser
         </button>
       </div>
@@ -537,14 +542,14 @@ export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean })
           <p>Connect the board by its USB cable, in an up-to-date Chrome, Edge or Brave on a computer.</p>
         </Panel>
         <div class="actions">
-          <button type="button" data-testid="connect-usb" disabled={!serialSupported() || act.busy} onClick={() => connectTo('serial')}>
+          <button class="btn btn--primary" type="button" data-testid="connect-usb" disabled={!serialSupported() || act.busy} onClick={() => connectTo('serial')}>
             Connect the board
           </button>
-          <label class="small row-label">
+          <label class="t-small row-label">
             <input type="checkbox" checked={all} onChange={(e) => setAll((e.target as HTMLInputElement).checked)} /> Show all serial ports (if your board’s USB chip isn’t listed)
           </label>
           {__VIRTUAL_BOARD__ && (
-            <button type="button" class="secondary" data-testid="connect-virtual" disabled={act.busy} onClick={() => connectTo('virtual')}>
+            <button type="button" class="btn btn--secondary" data-testid="connect-virtual" disabled={act.busy} onClick={() => connectTo('virtual')}>
               Use the virtual board (development)
             </button>
           )}
@@ -552,7 +557,7 @@ export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean })
         <ErrorLine error={act.error} />
       </>
     )
-  if (!st) return <p class="muted">Reading the board…</p>
+  if (!st) return <p class="t-muted">Reading the board…</p>
   // below level 5 a board computes another owner's address and refuses this version's slot requests
   const old = st.protocol < SLOT_EXPECT_LEVEL
   return (
@@ -589,18 +594,18 @@ export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean })
         <div class="actions">
           {!old && st.state === 'blank' && (
             <>
-              <button type="button" data-testid="board-setup" onClick={() => begin('setup')}>
+              <button class="btn btn--primary" type="button" data-testid="board-setup" onClick={() => begin('setup')}>
                 Set it up as my admin device
               </button>
               {!props.fresh && (
-                <button type="button" class="secondary" data-testid="board-recover" onClick={() => begin('recover')}>
+                <button type="button" class="btn btn--secondary" data-testid="board-recover" onClick={() => begin('recover')}>
                   Recover my 12 words on it
                 </button>
               )}
             </>
           )}
           {!old && st.state === 'unlocked' && st.admin && act.error && (
-            <button type="button" onClick={readKey}>
+            <button class="btn btn--primary" type="button" onClick={readKey}>
               Read it again
             </button>
           )}
@@ -842,7 +847,7 @@ export function PairDevice() {
           <StopsSigning />
           <div class="actions">
             {full.map((s) => (
-              <button type="button" class="secondary" key={s.slot} data-testid={`replace-slot-${s.slot}`} onClick={() => start(s)}>
+              <button type="button" class="btn btn--secondary" key={s.slot} data-testid={`replace-slot-${s.slot}`} onClick={() => start(s)}>
                 Replace the key in slot {s.slot}
                 {s.setting ? ` (operation ${s.setting})` : ''}
               </button>
@@ -855,10 +860,10 @@ export function PairDevice() {
           <p>
             Your admin key signed operation {waiting.number}: it puts this browser’s key into slot {p.slot}. This browser is paired once the relayer holds the operation, where your owner’s other browsers read it before they pick a number.
           </p>
-          <p class="muted small" data-testid="pair-waiting-why">
+          <p class="t-muted t-small" data-testid="pair-waiting-why">
             {waiting.why}
           </p>
-          <button type="button" data-testid="pair-ask-again" onClick={() => act.run((step) => handInThenRecord(p, waiting.number, waiting.rec, step))}>
+          <button class="btn btn--primary" type="button" data-testid="pair-ask-again" onClick={() => act.run((step) => handInThenRecord(p, waiting.number, waiting.rec, step))}>
             Ask the relayer again
           </button>
         </Panel>
@@ -882,7 +887,7 @@ export function PairDevice() {
               <>
                 <p>Your admin key in this browser signs this operation, and nothing else: it puts this browser’s key into slot {p.slot} of your owner:</p>
                 <OwnerAddress address={p.owner!} testid="browser-sign-owner" />
-                <p class="muted small">An admin operation counts on every chain where your owner is; this one has number {op.number}.</p>
+                <p class="t-muted t-small">An admin operation counts on every chain where your owner is; this one has number {op.number}.</p>
               </>
             )
           }
@@ -908,7 +913,7 @@ export function PairDevice() {
       {clash && (
         <Panel title="Pair this browser again" testid="pair-clash">
           <p>{clash}</p>
-          <button type="button" data-testid="pair-again" onClick={() => start()}>
+          <button class="btn btn--primary" type="button" data-testid="pair-again" onClick={() => start()}>
             Pair again
           </button>
         </Panel>
@@ -916,12 +921,12 @@ export function PairDevice() {
       {p && op && !clash && !waiting && (
         <>
           {unread && (
-            <p class="muted small" data-testid="relayer-unread">
+            <p class="t-muted t-small" data-testid="relayer-unread">
               The relayer’s list of your admin operations wasn’t read: {unread} This number counts only this browser’s operations and your owner on each chain, so pair no other browser until this one has joined a Safe.
             </p>
           )}
           {!auto && (
-            <p class="muted small" data-testid="pair-one-at-a-time">
+            <p class="t-muted t-small" data-testid="pair-one-at-a-time">
               Pair one browser at a time, and join a Safe with this one before you pair the next: two browsers that pair at the same moment ask your admin key for the same number.
             </p>
           )}

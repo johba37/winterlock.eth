@@ -1,665 +1,447 @@
-/* Winterlock's look (docs/brand/README.md): plain reading surfaces, amber only for a point
-   revealed once, numbers in mono. Mobile first. */
+/* The app on Alpenglow, Winterlock's design system (design/README.md, "In the extension"): its
+   tokens, base styles and components, then what the app's own markup needs on top of them. Values
+   come from tokens.css only. Light only. Designed for Chrome's 320 px side panel first; the web
+   app's column is up to 640 px. */
 
-@font-face {
-  font-family: 'Atkinson Next';
-  src: url('../../fonts/atkinson-next.woff2') format('woff2-variations'), url('../../fonts/atkinson-next.woff2') format('woff2');
-  font-weight: 200 800;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Atkinson Mono';
-  src: url('../../fonts/atkinson-mono.woff2') format('woff2-variations'), url('../../fonts/atkinson-mono.woff2') format('woff2');
-  font-weight: 200 800;
-  font-display: swap;
-}
+@import '../../design/tokens.css';
+@import '../../design/base.css';
+@import '../../design/components.css';
 
 :root {
-  --bg: #e3e5e4;
-  --surface: #f0f1ef;
-  --ink: #131517;
-  --slate: #4e5458;
-  --frost: #b4bab9;
-  --glacier: #19566e;
-  --lamp: #b36f05;
-  --lamp-ink: #864c00;
-  --breach: #a62c1b;
-  --ok: #2d6a3e;
-  --on-ink: #e3e5e4;
-  --sans: 'Atkinson Next', 'Atkinson Hyperlegible', system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --mono: 'Atkinson Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
-  color-scheme: light dark;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #111315;
-    --surface: #1b1e21;
-    --ink: #efeae0;
-    --slate: #a6a196;
-    --frost: #34383c;
-    --glacier: #86c0d4;
-    --lamp: #f2a73c;
-    --lamp-ink: #f2a73c;
-    --breach: #ff8266;
-    --ok: #8fd19e;
-    --on-ink: #111315;
-  }
+  color-scheme: light;
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
-}
-html {
-  -webkit-text-size-adjust: 100%;
-}
-body {
-  margin: 0;
-  background: var(--bg);
-  color: var(--ink);
-  font-family: var(--sans);
-  font-size: 1.0625rem;
-  line-height: 1.5;
-  font-variant-numeric: tabular-nums;
-}
-a {
-  color: var(--glacier);
-  text-underline-offset: 0.18em;
-}
-:focus-visible {
-  outline: 3px solid var(--lamp);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
-code,
-.mono {
-  font-family: var(--mono);
-  font-size: 0.95em;
-  overflow-wrap: anywhere;
-}
-/* a site's message to sign, as it is: its lines kept, long ones wrapped, scrolled when long */
-pre.message {
-  font-family: var(--mono);
-  font-size: 0.85em;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 40vh;
-  overflow: auto;
-  margin: 0.5rem 0;
-  padding: 0.6rem;
-  border: 1px solid var(--frost);
-  background: var(--bg);
-  border-radius: 6px;
-}
-h1,
-h2,
-h3,
-p {
-  margin: 0;
-}
+/* ---- A screen: the screen bar, then the body ------------------------------------------------- */
 
 .screen {
-  max-width: 40rem;
-  margin: 0 auto;
+  container-type: inline-size;
+  max-width: var(--panel-wide);
   min-height: 100vh;
   min-height: 100dvh;
-  padding-bottom: calc(2rem + env(safe-area-inset-bottom));
+  margin-inline: auto;
+  padding-bottom: calc(var(--space-8) + env(safe-area-inset-bottom));
 }
-.top {
-  border-bottom: 1px solid var(--frost);
-  position: sticky;
-  top: 0;
-  background: var(--bg);
-  z-index: 2;
+
+.screen-bar__row {
+  padding-top: calc(var(--space-1) + env(safe-area-inset-top));
 }
-.bar {
-  display: flex;
-  align-items: center;
-  gap: 0.75rem;
-  padding: calc(0.75rem + env(safe-area-inset-top)) 1rem 0.75rem;
-}
-/* the Safe switcher (screens/switcher.tsx), under the title */
-.safeswitch {
-  position: relative;
-  padding: 0 1rem 0.7rem;
-}
-button.safechip {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  width: 100%;
-  padding: 0.45rem 0.65rem;
-  border: 1px solid var(--frost);
-  border-radius: 0.5rem;
-  background: var(--surface);
-  color: var(--ink);
-  font: inherit;
-  font-weight: 400;
-  text-align: left;
-  cursor: pointer;
-}
-.safechip .blk,
-.safemenu .blk {
-  border-radius: 50%;
-  flex: none;
-}
-.safechip .who,
-.safemenu .who {
+
+.body {
   display: flex;
   flex-direction: column;
-  min-width: 0;
-  flex: 1;
-}
-.safechip .who strong,
-.safemenu .who strong {
-  font-size: 0.95rem;
-}
-.safechip .who code,
-.safemenu .who code {
-  font-size: 0.8rem;
-  color: var(--slate);
-}
-.safechip .dim,
-.safemenu .dim {
-  color: var(--slate);
-  font-weight: 400;
-}
-.safechip .caret {
-  color: var(--slate);
-}
-.safemenu {
-  position: absolute;
-  left: 1rem;
-  right: 1rem;
-  top: calc(100% - 0.4rem);
-  background: var(--surface);
-  border: 1px solid var(--frost);
-  border-radius: 0.5rem;
-  box-shadow: 0 8px 24px rgb(0 0 0 / 18%);
-  padding: 0.35rem;
-  z-index: 20;
-}
-.safemenu .label {
-  margin: 0;
-  padding: 0.35rem 0.5rem 0.2rem;
-  font-size: 0.8rem;
-  color: var(--slate);
-}
-.safemenu .opt {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  padding: 0.5rem;
-  border-radius: 0.35rem;
-  color: var(--ink);
-  text-decoration: none;
-}
-.safemenu .opt:hover,
-.safemenu .opt[aria-current='true'] {
-  background: var(--bg);
-}
-.safemenu hr {
-  border: 0;
-  border-top: 1px solid var(--frost);
-  margin: 0.35rem 0;
-}
-.bar h1 {
-  font-size: 1.15rem;
-  font-weight: 700;
-}
-.bar .back {
-  font-size: 1.8rem;
-  line-height: 1;
-  text-decoration: none;
-  padding: 0 0.35rem;
-}
-.bar .mark {
-  width: 1.6rem;
-  height: 1.6rem;
-  flex: none;
-}
-.mark .ink {
-  fill: var(--ink);
-}
-.mark .lamp {
-  fill: var(--lamp);
-}
-.body {
-  padding: 1rem;
-  display: grid;
-  gap: 1rem;
+  gap: var(--space-5);
+  padding: var(--space-4) var(--space-3);
 }
 
+@container (min-width: 28rem) {
+  .body {
+    padding-inline: var(--space-5);
+  }
+}
+
+/* A part of a screen: a ruled section with a heading at the panel's size. A caution, a failure or
+   a success is a note (components.css, "Notes"), with no rule above. */
 .panel {
-  background: var(--surface);
-  border: 1px solid var(--frost);
-  border-radius: 10px;
-  padding: 1rem;
-  display: grid;
-  gap: 0.6rem;
-}
-.panel h2 {
-  font-size: 1rem;
-  font-weight: 700;
-}
-.panel.warn {
-  border-color: var(--breach);
-}
-.panel.warn h2 {
-  color: var(--breach);
-}
-.panel.ok {
-  border-color: var(--ok);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: var(--rule-w) solid var(--rule);
 }
 
-.muted {
-  color: var(--slate);
+.panel.note {
+  max-width: none;
+  padding-top: 0;
+  border-top: 0;
 }
-.small {
-  font-size: 0.875rem;
+
+.panel__title {
+  font-family: var(--font-display);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-h3);
+  letter-spacing: var(--tracking-h3);
+  color: var(--heading-color);
 }
+
+.note--danger > .panel__title {
+  color: var(--text-danger);
+}
+
+.body h3 {
+  font-size: var(--text-body);
+}
+
+/* ---- Lines of text --------------------------------------------------------------------------- */
+
 .error {
-  color: var(--breach);
-  font-weight: 600;
+  font-weight: var(--weight-semibold);
+  color: var(--text-danger);
   overflow-wrap: anywhere;
 }
+
+/* A step that worked: the light's colour. */
 .okline {
-  color: var(--ok);
-  font-weight: 600;
-}
-.tag {
-  display: inline-block;
-  font-family: var(--mono);
-  font-size: 0.78rem;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  padding: 0.05rem 0.45rem;
-  border: 1px solid currentColor;
-  border-radius: 4px;
-}
-.tag.amber {
-  color: var(--lamp-ink);
-}
-.tag.red {
-  color: var(--breach);
-}
-.tag.green {
-  color: var(--ok);
+  font-weight: var(--weight-semibold);
+  color: var(--text-amber);
 }
 
-button,
-.button {
-  font: inherit;
-  font-weight: 650;
-  border-radius: 8px;
-  border: 1px solid var(--ink);
-  background: var(--ink);
-  color: var(--on-ink);
-  padding: 0.75rem 1rem;
-  min-height: 2.9rem;
-  cursor: pointer;
-  text-align: center;
-  text-decoration: none;
-  display: inline-block;
+.warnings {
+  padding-inline-start: var(--space-5);
+  color: var(--text-danger);
 }
-button.secondary,
-.button.secondary {
-  background: transparent;
-  color: var(--ink);
+
+ol.calls {
+  margin-block: var(--space-1) var(--space-2);
+  padding-inline-start: var(--space-5);
 }
-button.hold {
-  position: relative;
-  overflow: hidden;
+
+ol.calls li {
+  margin-block: var(--space-2);
 }
-button.hold .hold-fill {
+
+.dim {
+  color: var(--text-muted);
+}
+
+/* ---- Actions --------------------------------------------------------------------------------- */
+
+.actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+@container (min-width: 28rem) {
+  .actions.row {
+    flex-direction: row;
+  }
+}
+
+/* Hold to continue (ui.tsx, HoldButton): the light fills the button while it is held. */
+.hold-fill {
   position: absolute;
   inset: 0 auto 0 0;
-  background: currentColor;
-  opacity: 0.25;
+  z-index: -1;
+  background: var(--light-pass);
   pointer-events: none;
 }
-button.hold .hold-label {
-  position: relative;
+
+.btn--primary .hold-fill {
+  background: var(--light-pass-primary);
 }
-button.danger {
-  background: var(--breach);
-  border-color: var(--breach);
-  color: #fff;
-}
-button.link {
-  background: none;
-  border: 0;
-  color: var(--glacier);
-  padding: 0 0.25rem;
-  min-height: 0;
-  font-weight: 600;
-}
-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-.actions {
-  display: grid;
-  gap: 0.6rem;
-}
-@media (min-width: 30rem) {
-  .actions.row {
-    grid-auto-flow: column;
-    justify-content: start;
-  }
-}
+
+/* ---- Fields: a label above its input (components.css, "Input fields") ------------------------ */
 
 label {
-  display: grid;
-  gap: 0.3rem;
-  font-weight: 600;
-}
-input,
-textarea,
-select {
-  font: inherit;
-  font-weight: 400;
-  color: var(--ink);
-  background: var(--bg);
-  border: 1px solid var(--slate);
-  border-radius: 8px;
-  padding: 0.65rem 0.75rem;
-  width: 100%;
-}
-textarea {
-  min-height: 8rem;
-  font-family: var(--mono);
-}
-
-.addr {
   display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0.25rem 0.5rem;
-}
-.addr .label {
-  color: var(--slate);
-  font-size: 0.9rem;
-  width: 100%;
-}
-.addr code.full {
-  font-size: 0.9rem;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
+  color: var(--text-main);
 }
 
-.words {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 0.35rem 1rem;
-  counter-reset: w;
+label > .input {
+  font-weight: var(--weight-regular);
 }
-@media (min-width: 30rem) {
-  .words {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
+
+/* A checkbox or a radio button with its words beside it. */
+label.check,
+label.row-label {
+  flex-direction: row;
+  align-items: baseline;
+  gap: var(--space-2);
+  font-size: var(--text-body);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-body);
 }
-.words li {
-  font-family: var(--mono);
-  font-size: 1.05rem;
-  counter-increment: w;
-  padding: 0.2rem 0;
-  border-bottom: 1px solid var(--frost);
+
+label.row-label.t-small {
+  font-size: var(--text-small);
 }
-.words li::before {
-  content: counter(w, decimal-leading-zero) ' ';
-  color: var(--slate);
-  font-size: 0.85rem;
+
+input[type='checkbox'],
+input[type='radio'] {
+  flex: none;
+  accent-color: var(--state-violet);
 }
+
+textarea.input {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono);
+}
+
+/* A section that opens in place, where it isn't yet a disclosure (components.css, "Disclosure"). */
+details:not(.disclosure) > summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--target);
+  cursor: pointer;
+}
+
+/* ---- The bars above a screen: a site's request, a batch, a quieted site ---------------------- */
+
+.alerts > .note {
+  margin: var(--space-3);
+}
+
+/* Pairs written as <dt> and <dd> with no row around them: ruled as the rows of a .kv are. */
+.kv > dt {
+  padding-top: var(--space-2);
+}
+
+.kv > dd {
+  padding-bottom: var(--space-2);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+/* ---- The Safe switcher (screens/switcher.tsx): in the screen bar, or a row under its title ---- */
+
+.safeswitch {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.screen-bar > .safeswitch {
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.safeswitch__chip {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--target);
+  padding: var(--space-1) var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-main);
+  text-align: start;
+  cursor: pointer;
+  transition: background-color var(--duration) var(--ease);
+}
+
+.screen-bar > .safeswitch .safeswitch__chip {
+  padding-inline: var(--space-3);
+}
+
+.safeswitch__chip:is(:hover, .is-hover) {
+  background: var(--tint-hover);
+}
+
+.safeswitch__chip[aria-expanded='true'] .list-row__chevron {
+  transform: rotate(90deg);
+}
+
+.safeswitch__who {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.safeswitch__name {
+  font-family: var(--font-display);
+  font-size: var(--text-body);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  color: var(--heading-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.safeswitch__meta {
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+.blk {
+  flex: none;
+}
+
+/* The menu opens under the screen bar, over the screen, as rows. */
+.safemenu {
+  position: absolute;
+  inset-inline: 0;
+  top: 100%;
+  max-height: calc(100dvh - var(--screen-bar-h) * 2);
+  overflow-y: auto;
+  border-block: var(--rule-w) solid var(--rule);
+  background: var(--surface);
+}
+
+.safemenu__label {
+  padding: var(--space-2) var(--space-3) 0;
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+.safemenu .list {
+  border-top: 0;
+}
+
+.safemenu .list-row:last-child {
+  border-bottom: 0;
+}
+
+.safemenu .list-row--link {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  padding-inline: var(--space-3);
+}
+
+.safemenu .safemenu__safe {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+
+/* ---- QR codes, the owner's address and the camera -------------------------------------------- */
+
+.qr-box {
+  display: flex;
+  justify-content: center;
+}
+
+.owner-address code {
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  word-break: break-all;
+}
+
+.owner-address .dim {
+  color: var(--text-muted);
+}
+
+.reader-video {
+  width: 100%;
+  max-height: var(--panel-narrow);
+  background: var(--ink);
+  border-radius: var(--radius);
+}
+
+.reader textarea {
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+}
+
+/* ---- Progress (ui.tsx): the signer bands and the words beside them --------------------------- */
 
 .progress {
-  display: grid;
-  gap: 0.35rem;
-}
-.track {
-  height: 0.5rem;
-  border-radius: 999px;
-  background: var(--frost);
-  overflow: hidden;
-}
-.track .fill {
-  height: 100%;
-  background: var(--glacier);
-  transition: width 0.2s;
-}
-.track.busy .fill {
-  width: 30%;
-  animation: slide 1.2s ease-in-out infinite;
-}
-@keyframes slide {
-  0% {
-    transform: translateX(-100%);
-  }
-  100% {
-    transform: translateX(340%);
-  }
-}
-
-.list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 0.5rem;
-}
-.list a.item,
-.list .item {
-  display: grid;
-  gap: 0.2rem;
-  padding: 0.75rem;
-  border: 1px solid var(--frost);
-  border-radius: 8px;
-  background: var(--bg);
-  color: var(--ink);
-  text-decoration: none;
-}
-.kv {
-  display: grid;
-  grid-template-columns: auto 1fr;
-  gap: 0.25rem 0.75rem;
-  align-items: baseline;
-}
-.kv dt {
-  color: var(--slate);
-  font-size: 0.9rem;
-}
-.kv dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-.nav {
   display: flex;
-  gap: 1rem;
-  flex-wrap: wrap;
-}
-.qr {
-  display: block;
-  max-width: 100%;
-  height: auto;
-  border-radius: 6px;
-}
-ol.steps {
-  margin: 0;
-  padding-left: 1.25rem;
-  display: grid;
-  gap: 0.35rem;
-}
-.warnings {
-  margin: 0;
-  padding-left: 1.1rem;
-  color: var(--breach);
+  flex-direction: column;
+  gap: var(--space-2);
 }
 
-/* the board: its bar on every screen, and the virtual board's screen and buttons */
+.progress__line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+/* ---- The board: its bar on every screen, and the virtual board ------------------------------- */
+
 .dock {
   position: fixed;
-  left: 0;
-  right: 0;
+  inset-inline: 0;
   bottom: 0;
   z-index: 3;
-  background: var(--surface);
-  border-top: 1px solid var(--frost);
-  padding: 0.5rem 1rem calc(0.5rem + env(safe-area-inset-bottom));
   display: grid;
-  gap: 0.4rem;
   justify-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4) calc(var(--space-2) + env(safe-area-inset-bottom));
+  background: var(--surface);
+  border-top: var(--rule-w-strong) solid var(--rule);
 }
+
 .dock-bar {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.25rem 0.75rem;
   align-items: baseline;
   justify-content: center;
-  font-size: 0.9rem;
+  gap: var(--space-1) var(--space-3);
+  font-size: var(--text-label);
+  line-height: var(--leading-label);
   text-align: center;
 }
+
 .dock-bar.warn span {
-  color: var(--lamp-ink);
-  font-weight: 650;
+  font-weight: var(--weight-semibold);
+  color: var(--text-violet);
 }
+
 .dock-bar.ok span {
-  color: var(--ok);
+  color: var(--text-amber);
 }
+
 .with-dock .screen {
-  padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(var(--space-10) + env(safe-area-inset-bottom));
 }
+
 .with-dock:has(.dock.with-board:not(.closed)) .screen {
-  padding-bottom: calc(19rem + env(safe-area-inset-bottom));
+  padding-bottom: calc(var(--board-bar-dock) + env(safe-area-inset-bottom));
 }
-@media (min-width: 72rem) {
-  /* beside the page on a wide screen */
+
+/* Beside the page on a wide screen. */
+@media (min-width: 84rem) {
   .dock.with-board:not(.closed) {
-    left: auto;
-    top: 5rem;
+    inset-inline-start: auto;
+    inset-inline-end: var(--space-6);
+    top: var(--space-10);
     bottom: auto;
-    right: 1.5rem;
-    width: 19rem;
-    border: 1px solid var(--frost);
-    border-radius: 10px;
+    width: var(--board-bar-dock);
+    border: var(--rule-w) solid var(--rule);
+    border-radius: var(--radius);
   }
+
   .with-dock:has(.dock.with-board:not(.closed)) .screen {
-    padding-bottom: calc(5rem + env(safe-area-inset-bottom));
+    padding-bottom: calc(var(--space-10) + env(safe-area-inset-bottom));
   }
 }
+
 .vboard {
   display: grid;
-  gap: 0.45rem;
   justify-items: center;
-  max-width: 19rem;
+  gap: var(--space-2);
+  max-width: var(--board-bar-dock);
 }
+
 .vboard-label {
-  font-size: 0.85rem;
+  font-size: var(--text-small);
   text-align: center;
-  color: var(--lamp-ink);
+  color: var(--text-violet);
 }
+
+/* The virtual board's screen: a physical object drawn in the UI. Its pixels are fixed by the
+   board's display, 128 × 64, drawn twice over. */
 canvas.oled {
   width: 256px;
   height: 128px;
   image-rendering: pixelated;
-  background: #06080a;
-  border: 6px solid #1d2a33;
-  border-radius: 6px;
+  background: var(--ink);
+  border: var(--space-1) solid var(--ink-muted);
+  border-radius: var(--radius-object);
 }
+
 .vboard-buttons {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
-  gap: 0.4rem;
+  gap: var(--space-2);
   width: 100%;
 }
-.vboard-buttons button {
-  padding: 0.4rem 0.5rem;
-  min-height: 2.4rem;
-}
-.row-label {
-  display: flex;
-  gap: 0.5rem;
-  align-items: baseline;
-}
-.row-label input[type='radio'],
-.row-label input[type='checkbox'] {
-  width: auto;
-  flex: none;
-}
 
-/* WalletConnect: the bar that says a dapp waits, and a batch's calls */
-.dappbar {
-  display: block;
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  padding: 0.6rem 1rem;
-  background: var(--lamp);
-  color: var(--on-ink);
-  font-weight: 650;
-  text-align: center;
-  text-decoration: none;
-}
-ol.calls {
-  margin: 0.25rem 0 0.5rem;
-  padding-left: 1.4rem;
-}
-ol.calls li {
-  margin: 0.35rem 0;
-}
-ol.calls li p {
-  margin: 0;
-}
-
-/* AdminOwner setup (screens/setup.tsx, reader.tsx) */
-.owner-address code {
-  font-size: 1.05em;
-  word-break: break-all;
-  line-height: 1.6;
-}
-.owner-address .dim {
-  opacity: 0.5;
-}
-.check-code {
-  font-size: 1.2em;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-.qr-box {
-  display: flex;
-  justify-content: center;
-  margin: 8px 0;
-}
-.reader-video {
-  width: 100%;
-  max-height: 320px;
-  background: #000;
-  border-radius: 8px;
-}
-.reader textarea {
-  width: 100%;
-  font-family: ui-monospace, monospace;
-  font-size: 12px;
-}
-
-/* A Safe's batch of dapp calls (screens/batch.tsx): its bar, and a site quieted after rejections */
-.batchbar {
-  display: block;
-  padding: 0.5rem 1rem;
-  background: var(--glacier);
-  color: var(--on-ink);
-  font-weight: 650;
-  text-align: center;
-  text-decoration: none;
-}
-.batchbar.quiet {
-  margin: 0;
-  background: var(--surface);
-  color: var(--ink);
-  font-weight: 400;
-  border-bottom: 1px solid var(--frost);
-}
 .batch-add {
-  margin-top: 0.75rem;
+  margin-top: var(--space-3);
 }

@@ -19,7 +19,7 @@ import { refusePaymentToOwner } from '../lib/flows'
 import { type Call, decode, safeTx, tokensOf } from '../lib/safe'
 import { refuseTakeover } from '../lib/takeover'
 import { isSoloSafe, soloSafe } from '../lib/solo'
-import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
+import { Chevron, ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
 import { ApprovalEdit, PermitView } from './approvals'
 import { BalanceChanges } from './balance-changes'
 import { LastKeyGate } from './last-key'
@@ -52,8 +52,9 @@ export function AskBar() {
   const list = useAsks()
   if (!list.length || location.hash === '#/dapp') return null
   return (
-    <a class="dappbar" href="#/dapp" data-testid="dapp-bar">
-      {list.length === 1 ? `A ${list[0].via ? 'dapp' : 'site'} is waiting for you` : `${list.length} requests are waiting for you`}
+    <a class="screen-bar__alert" href="#/dapp" data-testid="dapp-bar">
+      <span>{list.length === 1 ? `A ${list[0].via ? 'dapp' : 'site'} is waiting for you` : `${list.length} requests are waiting for you`}</span>
+      <Chevron class="screen-bar__icon" />
     </a>
   )
 }
@@ -66,7 +67,7 @@ export function DappAskScreen() {
   if (!a || !dev)
     return (
       <Screen title="Requests from sites" back="/" testid="dapp-ask">
-        <p class="muted">Nothing is waiting.</p>
+        <p class="t-muted">Nothing is waiting.</p>
       </Screen>
     )
   const who = a.via ? 'A dapp' : 'A site'
@@ -87,11 +88,11 @@ export function DappAskScreen() {
               From <strong data-testid="dapp-origin">{a.via.name}</strong> through WalletConnect
             </p>
             {a.via.url && (
-              <p class="small">
+              <p class="t-small">
                 <code data-testid="dapp-url">{a.via.url}</code>
               </p>
             )}
-            <p class="muted small" data-testid="dapp-claim">
+            <p class="t-muted t-small" data-testid="dapp-claim">
               Its name and address are what it says of itself: nothing checks them.
             </p>
           </>
@@ -100,7 +101,7 @@ export function DappAskScreen() {
             From <strong data-testid="dapp-origin">{a.origin}</strong>
           </p>
         )}
-        {list.length > 1 && <p class="muted small">{list.length - 1} more waiting after this one.</p>}
+        {list.length > 1 && <p class="t-muted t-small">{list.length - 1} more waiting after this one.</p>}
       </Panel>
       <AskListGate key={a.id} a={a}>
         {a.want.kind === 'connect' ? (
@@ -150,7 +151,7 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   return (
     <Panel title="Connect it to">
       {list === null ? (
-        <p class="muted">Reading your Safes…</p>
+        <p class="t-muted">Reading your Safes…</p>
       ) : (
         <div data-testid="dapp-safes">
           {list.map((s) => (
@@ -163,17 +164,17 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           ))}
         </div>
       )}
-      <p class="muted small">
+      <p class="t-muted t-small">
         {props.a.via
           ? `The dapp sees this Safe’s address on ${chainById(DAPP_CHAIN).name}. It can ask for transactions and signatures; each one waits here for you, while Winterlock is open in this browser. Disconnect it on the home screen.`
           : `The site sees this Safe’s address on ${chainById(DAPP_CHAIN).name}. It can ask for transactions and signatures; each one waits here for you. Disconnect it on the home screen.`}
       </p>
       <ErrorLine error={act.error} />
       <div class="actions row">
-        <button type="button" data-testid="dapp-connect" disabled={!pick || act.busy} onClick={connect}>
+        <button class="btn btn--primary" type="button" data-testid="dapp-connect" disabled={!pick || act.busy} onClick={connect}>
           Connect
         </button>
-        <button type="button" class="secondary" data-testid="dapp-reject" onClick={() => reject(props.a)}>
+        <button type="button" class="btn btn--secondary" data-testid="dapp-reject" onClick={() => reject(props.a)}>
           Reject
         </button>
       </div>
@@ -199,11 +200,11 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
 
   return (
     <Panel title={`Sign as ${safeLabel(site.safe, getAddress(dev.owner))}`}>
-      <p class="small">
+      <p class="t-small">
         <code>{site.safe}</code> on {chainById(site.chain).name}
       </p>
       {w.view.text !== undefined && (
-        <pre class="message" data-testid="dapp-message">
+        <pre class="sign-msg__body" data-testid="dapp-message">
           {w.view.text}
         </pre>
       )}
@@ -215,23 +216,23 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       {w.view.typed && (
         <div data-testid="dapp-message">
           {w.view.typed.permit && <PermitView permit={w.view.typed.permit} chain={site.chain} safe={site.safe} />}
-          <p class="small">
+          <p class="t-small">
             Typed data (EIP-712), <strong>{w.view.typed.primaryType}</strong>
           </p>
-          <ul class="small">
+          <ul class="t-small">
             {w.view.typed.domain.map(([k, v]) => (
               <li key={k}>
                 {k}: <code>{v}</code>
               </li>
             ))}
           </ul>
-          <pre class="message">{w.view.typed.message}</pre>
+          <pre class="sign-msg__body">{w.view.typed.message}</pre>
         </div>
       )}
       {w.view.typed?.data && <Readable chain={site.chain} safe={site.safe} typed={w.view.typed.data} />}
       <MessageNotes a={a} />
       {!w.check?.refused && (
-        <p class="muted small">
+        <p class="t-muted t-small">
           The {a.via ? 'dapp' : 'site'} gets your Safe’s signature (EIP-1271): anyone it shows it to takes this message as signed by the Safe. This browser’s key signs it; your Safe checks the
           signature before the {a.via ? 'dapp' : 'site'} gets it.
         </p>
@@ -344,19 +345,19 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
     : null
   return (
     <Panel title={`From ${safeLabel(site.safe, owner)}`}>
-      <p class="small">
+      <p class="t-small">
         <code>{site.safe}</code> on {chainById(site.chain).name}
       </p>
       <Describe d={decoding.decoded} tokens={tokens} safe={site.safe} />
       <Readable chain={site.chain} safe={site.safe} tx={safeTx({ ...call, nonce: 0n })} />
       {!sent && <ApprovalEdit call={call} original={asked} tokens={tokens} disabled={act.busy} onEdit={edit} />}
       {decoding.warnings.map((w) => (
-        <p key={w} class="error small">
+        <p key={w} class="error t-small">
           {w}
         </p>
       ))}
       {call.value > 0n && decoding.decoded.kind !== 'eth' && (
-        <p class="small" data-testid="dapp-value">
+        <p class="t-small" data-testid="dapp-value">
           With <strong>{formatUnits(call.value, 18)} ETH</strong>.
         </p>
       )}
@@ -380,7 +381,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         </p>
       )}
       {quoted && (
-        <p class="muted small">
+        <p class="t-muted t-small">
           {solo
             ? `This browser signs with a one-time key and hands it to the relayer, which sends it at once; the ${a.via ? 'dapp' : 'site'} gets its transaction hash.`
             : `This browser signs with a one-time key and proposes it at Safe’s Transaction Service; the ${a.via ? 'dapp' : 'site'} gets its SafeTx hash. Nothing moves until enough owners confirm it.`}
@@ -396,37 +397,37 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         <Progress step={act.step} started={act.started} />
       ) : sent ? (
         <div class="actions row">
-          <button type="button" data-testid="hand-in-again" onClick={handInAgain}>
+          <button class="btn btn--primary" type="button" data-testid="hand-in-again" onClick={handInAgain}>
             Hand it in again
           </button>
-          <button type="button" class="secondary" data-testid="dapp-give-up" onClick={() => a.fail(new RpcFail(CODE.failed, problem ?? 'not sent'))}>
+          <button type="button" class="btn btn--secondary" data-testid="dapp-give-up" onClick={() => a.fail(new RpcFail(CODE.failed, problem ?? 'not sent'))}>
             Tell the {a.via ? 'dapp' : 'site'} it failed
           </button>
         </div>
       ) : (
         <div class="actions row">
           {av?.toCreate && !quoted ? (
-            <button type="button" data-testid="create-safe" disabled={!!av.problem} onClick={create}>
+            <button class="btn btn--primary" type="button" data-testid="create-safe" disabled={!!av.problem} onClick={create}>
               Create it, then quote
             </button>
           ) : quoted ? (
             <LastKeyGate chain={site.chain} safe={site.safe} nonce={Number(quoted.tx.nonce)} hash={quoted.quote.safeTxHash} label={solo ? 'Hold to sign and send' : 'Hold to sign and propose'} onDone={solo ? signSend : propose}>
             {solo ? (
-              <button type="button" data-testid="sign-send" onClick={signSend}>
+              <button class="btn btn--primary" type="button" data-testid="sign-send" onClick={signSend}>
                 Sign and send
               </button>
             ) : (
-              <button type="button" data-testid="sign-propose" onClick={propose}>
+              <button class="btn btn--primary" type="button" data-testid="sign-propose" onClick={propose}>
                 Sign and propose
               </button>
             )}
             </LastKeyGate>
           ) : (
-            <button type="button" class="secondary" onClick={prepare}>
+            <button type="button" class="btn btn--secondary" onClick={prepare}>
               Try again
             </button>
           )}
-          <button type="button" class="secondary" data-testid="dapp-reject" onClick={() => reject(a)}>
+          <button type="button" class="btn btn--secondary" data-testid="dapp-reject" onClick={() => reject(a)}>
             Reject
           </button>
         </div>
@@ -452,12 +453,12 @@ export function ConnectedSites(props: { here?: { chain: number; safe: Address } 
   return (
     <Panel title="Connected sites">
       {list.length === 0 ? (
-        <p class="muted small" data-testid="dapp-sites-none">
+        <p class="t-muted t-small" data-testid="dapp-sites-none">
           None. A site connects through Winterlock in its list of wallets, and asks here first.
         </p>
       ) : (
         list.map((s) => (
-          <p key={s.origin} class="small row" data-testid="dapp-site" data-origin={s.origin}>
+          <p key={s.origin} class="t-small row" data-testid="dapp-site" data-origin={s.origin}>
             <span>
               <strong>{s.origin}</strong>
               <ListedNote site={s.origin} />{' '}
@@ -472,7 +473,7 @@ export function ConnectedSites(props: { here?: { chain: number; safe: Address } 
             {props.here && !(s.chain === props.here.chain && s.safe.toLowerCase() === props.here.safe.toLowerCase()) && (
               <button
                 type="button"
-                class="secondary"
+                class="btn btn--secondary"
                 data-testid="dapp-move"
                 onClick={async () => {
                   await moveSite(app.env.db, s.origin, props.here!.chain, props.here!.safe)
@@ -484,7 +485,7 @@ export function ConnectedSites(props: { here?: { chain: number; safe: Address } 
             )}{' '}
             <button
               type="button"
-              class="secondary"
+              class="btn btn--secondary"
               data-testid="dapp-disconnect"
               onClick={async () => {
                 await disconnect(app.env.db, s.origin)

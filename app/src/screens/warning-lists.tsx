@@ -36,7 +36,7 @@ export function ListWarning(props: { hits: Hit[]; onAllowed: (h: Hit) => void })
     <div data-testid="listed-warnings">
       {props.hits.map((h) => (
         <div key={`${h.kind}${h.value}${h.entry}${h.list.name}`} data-testid="listed" data-kind={h.kind} data-value={h.value}>
-          <p class="error small">
+          <p class="error t-small">
             The {h.kind === 'site' ? 'site' : 'address'} <code>{h.value}</code> is on the {h.list.name} warning list
             {h.entry !== h.value && (
               <>
@@ -45,7 +45,7 @@ export function ListWarning(props: { hits: Hit[]; onAllowed: (h: Hit) => void })
             )}{' '}
             (this copy of the list is from {h.list.date}). Winterlock hasn’t checked this listing itself.
           </p>
-          <p class="small" data-testid="listed-report">
+          <p class="t-small" data-testid="listed-report">
             Listed by mistake? Only the list’s publisher can take it off: report it to{' '}
             {h.list.dispute ? (
               <a href={h.list.dispute} target="_blank" rel="noreferrer noopener">
@@ -71,7 +71,7 @@ export function ListWarning(props: { hits: Hit[]; onAllowed: (h: Hit) => void })
                   .catch(() => {})
               }}
             />
-            <span class="muted small">Settings turns them on again.</span>
+            <span class="t-muted t-small">Settings turns them on again.</span>
           </div>
         </div>
       ))}
@@ -88,12 +88,12 @@ function ListGate(props: { site: string | null; addresses: string[]; onReject: (
   if (!hits.length) return <>{props.children}</>
   return (
     <>
-      <Panel title="On a warning list" tone="warn" testid="listed-panel">
+      <Panel title="On a warning list" tone="danger" testid="listed-panel">
         <ListWarning hits={hits} onAllowed={refresh} />
         {!passed && (
           <div class="actions row">
             <HoldButton label="Hold to see the request anyway" tone="danger" testid="listed-continue" onDone={() => setPassed(true)} />
-            <button type="button" class="secondary" data-testid="dapp-reject" onClick={props.onReject}>
+            <button type="button" class="btn btn--secondary" data-testid="dapp-reject" onClick={props.onReject}>
               Reject
             </button>
           </div>
@@ -142,7 +142,7 @@ export function ListedNote(props: { site: string }) {
   const { hits } = useListHits(props.site, [])
   if (!hits?.length) return null
   return (
-    <span class="error small" data-testid="listed-note">
+    <span class="error t-small" data-testid="listed-note">
       {' '}
       On the {hits[0].list.name} warning list (this copy of the list is from {hits[0].list.date}).
     </span>
@@ -164,17 +164,17 @@ export function WarningListsSetting() {
   return (
     <Panel title="Warning lists" testid="warning-lists">
       {lists?.length === 0 && (
-        <p class="small" data-testid="warning-lists-none">
+        <p class="t-small" data-testid="warning-lists-none">
           This version carries no warning list yet and downloads none, so nothing is checked against one.
         </p>
       )}
-      <p class={lists?.length === 0 ? 'muted small' : 'small'}>
+      <p class={lists?.length === 0 ? 't-muted t-small' : 't-small'}>
         {lists?.length === 0 ? 'Once it carries one, a' : 'A'} site that connects, the address you send to, and the addresses a site’s request or a queued transaction calls are checked
         against the warning lists Winterlock carries. The check runs in this browser: nothing is sent anywhere for it. A warning names its list; Winterlock hasn’t checked the listings itself.
         {lists?.length ? ' No warning doesn’t mean a site or address is safe.' : ''}
       </p>
       {lists?.map((l, i) => (
-        <p key={l.name + l.date} class="small" data-testid="warning-list">
+        <p key={l.name + l.date} class="t-small" data-testid="warning-list">
           <strong>{l.name}</strong>, this copy from {l.date}: {l.domainCount.toLocaleString('en-US')} {l.domainCount === 1 ? 'site' : 'sites'} and {l.addressCount.toLocaleString('en-US')} {l.addressCount === 1 ? 'address' : 'addresses'}
           {l.license ? `, ${l.license}` : ''}
           {l.source && (
@@ -192,13 +192,13 @@ export function WarningListsSetting() {
       ))}
       {allowed.length > 0 && (
         <>
-          <p class="small">Not warned about in this browser:</p>
+          <p class="t-small">Not warned about in this browser:</p>
           {allowed.map((x) => (
-            <p key={x.kind + x.value} class="small row" data-testid="allowed" data-value={x.value}>
+            <p key={x.kind + x.value} class="t-small row" data-testid="allowed" data-value={x.value}>
               <code>{x.value}</code>{' '}
               <button
                 type="button"
-                class="secondary"
+                class="btn btn--secondary"
                 data-testid="unallow"
                 onClick={async () => {
                   await unallow(app.env.db, x.kind, x.value)

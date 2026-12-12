@@ -87,11 +87,11 @@ export function AdminHome(props: { back?: string }) {
   }
   const makeOwnOffer = !haveOwn && !earlierOwner && (
     <>
-      <p class="small" data-testid="make-own-text" data-free={offer === undefined ? undefined : offer?.freeSetups ? 'yes' : 'no'}>
+      <p class="t-small" data-testid="make-own-text" data-free={offer === undefined ? undefined : offer?.freeSetups ? 'yes' : 'no'}>
         Make a Winterlock Wallet: your own wallet, which you use from here. Your owner is its only owner.
         {offer === undefined ? '' : offer?.freeSetups ? ` On ${chain.name}, creating it is free.` : ' Its address is known at once, so it can receive funds before it exists. Your first transfer creates it.'}
       </p>
-      <button type="button" data-testid="make-own" onClick={makeOwn}>
+      <button class="btn btn--primary" type="button" data-testid="make-own" onClick={makeOwn}>
         Make my Winterlock Wallet
       </button>
     </>
@@ -103,15 +103,15 @@ export function AdminHome(props: { back?: string }) {
       {first && <Panel testid="make-own-first">{makeOwnOffer}</Panel>}
       <Panel title="Your owner">
         <OwnerAddress address={dev.owner} />
-        <p class="muted small">
+        <p class="t-muted t-small">
           This browser’s key is in slot {dev.slot}, put there by operation {dev.setting}. Your admin key is {dev.adminDevice === 'browser' ? 'in this browser too' : `on your ${dev.adminDevice === 'phone' ? 'phone' : 'board'}`}. The app keeps {answered} signed admin operation{answered === 1 ? '' : 's'}.
         </p>
         {dev.adminDevice !== 'browser' && (
-          <p class="small">
+          <p class="t-small">
             <a href="#/admin-key/move" data-testid="go-move-admin">
               Move your admin key to new words
             </a>{' '}
-            <span class="muted">(recommended after the phone’s app data was cleared, or a board was set up again from its words)</span>
+            <span class="t-muted">(recommended after the phone’s app data was cleared, or a board was set up again from its words)</span>
           </p>
         )}
       </Panel>
@@ -138,9 +138,9 @@ export function AdminHome(props: { back?: string }) {
         <ChainStatus key={r.chain.id} row={r} dev={dev} list={list} reread={() => readChain(r.chain)} />
       ))}
       <Panel title="Your wallet and Safes">
-        {safes?.length === 0 && <p class="muted small">None yet.</p>}
+        {safes?.length === 0 && <p class="t-muted t-small">None yet.</p>}
         {safes?.map((s) => (
-          <p key={`${s.chain}:${s.safe}`} class="small" data-testid="joined-safe" data-solo={s.solo ? 'yes' : 'no'}>
+          <p key={`${s.chain}:${s.safe}`} class="t-small" data-testid="joined-safe" data-solo={s.solo ? 'yes' : 'no'}>
             <a href={`#/safe/${s.chain}/${s.safe}`}>
               {s.solo && 'Winterlock Wallet '}
               <code>{`${s.safe.slice(0, 10)}…${s.safe.slice(-8)}`}</code>
@@ -159,7 +159,7 @@ export function AdminHome(props: { back?: string }) {
       {!earlierOwner && <FindSafes owner={getAddress(dev.owner)} onAdded={() => joinedSafes(env.db).then(setSafes)} />}
       <ConnectedSites />
       <WalletConnectPanel />
-      <p class="small">
+      <p class="t-small">
         <a href="#/settings">Settings</a>
       </p>
     </Screen>
@@ -174,14 +174,14 @@ function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRec
   const offer = useChainOffer(chain.id)
   if (error)
     return (
-      <Panel title={chain.name} tone="warn" testid={`chain-${chain.id}`}>
+      <Panel title={chain.name} tone="danger" testid={`chain-${chain.id}`}>
         <p class="error">{error}</p>
       </Panel>
     )
   if (!state)
     return (
       <Panel title={chain.name} testid={`chain-${chain.id}`}>
-        <p class="muted">Reading…</p>
+        <p class="t-muted">Reading…</p>
       </Panel>
     )
   const status = slotStatus(props.dev, state)
@@ -206,7 +206,7 @@ function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRec
         {status === 'removed' && `Slot ${props.dev.slot} doesn’t hold this browser’s key here: it doesn’t sign for your wallet or your Safes on ${chain.name}.`}
       </p>
       {state.exists && (
-        <p class="muted small" data-testid={`chain-${chain.id}-counter`}>
+        <p class="t-muted t-small" data-testid={`chain-${chain.id}-counter`}>
           {state.counter} admin operation{state.counter === 1 ? '' : 's'} applied
           {behind > 0 ? `; ${behind} more signed, not sent here yet` : ''}.
         </p>
@@ -218,7 +218,7 @@ function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRec
           {apply.busy ? (
             <Progress step={apply.step} started={apply.started} onCancel={apply.cancel} />
           ) : earlierOwner ? null : (
-            <button type="button" class="secondary" data-testid={`apply-now-${chain.id}`} onClick={sendNow}>
+            <button type="button" class="btn btn--secondary" data-testid={`apply-now-${chain.id}`} onClick={sendNow}>
               Send them now
             </button>
           )}
