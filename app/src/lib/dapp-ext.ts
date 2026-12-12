@@ -286,10 +286,9 @@ export function enqueue(from: From, site: Site | null, want: Want): Promise<unkn
     }
     queue = [...queue, a]
     notify()
-    // the panel goes to the request from the home (where a panel opened for a site starts) and from
-    // any screen where the member isn't in the middle of something (#90: the wallet's screen an
-    // answer led to, say); that screen is kept for afterwards (app.tsx). Else the bar says a site waits
-    if (typeof location !== 'undefined' && location.hash !== '#/dapp' && (HOME.has(location.hash) || !busy())) {
+    // On any busy screen, including the home while a WalletConnect link is being typed,
+    // the bar says a site waits. Otherwise the request opens by itself (#90).
+    if (typeof location !== 'undefined' && location.hash !== '#/dapp' && !busy()) {
       back = location.hash || '#/'
       location.hash = '#/dapp'
     }

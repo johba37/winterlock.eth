@@ -212,20 +212,19 @@ describe('the bar for a waiting request (#76, point 5)', () => {
     expect(asksFor({ kind: 'calls', calls: [{ to: OTHER, value: 0n, data: '0x' }, { to: SAFE, value: 0n, data: '0x' }] })).toBe('asks for 2 calls in one transaction')
   })
 
-  it('opened from a screen, the panel goes back to that screen once the requests are answered', () => {
-    const loc = { protocol: 'chrome-extension:', hash: '#/safe/11155111/0x7e3a/send' }
+  it.each(['#/safe/11155111/0x7e3a/send', '#/'])('a request waits while the member fills a form on %s and returns there after the answer', async (hash) => {
+    const loc = { protocol: 'chrome-extension:', hash }
     ;(globalThis as any).location = loc
-    // the member is filling the Send screen's form
     setBusyCheck(() => true)
     try {
       const one = enqueue({ origin: SITE, tabId: null }, null, { kind: 'connect' }).catch(() => {})
       // on a busy screen the panel stays: the bar says a site waits
-      expect(loc.hash).toBe('#/safe/11155111/0x7e3a/send')
+      expect(loc.hash).toBe(hash)
       openFrom(loc.hash)
       loc.hash = '#/dapp'
       asks()[0].fail(new RpcFail(CODE.rejected, 'no'))
-      expect(loc.hash).toBe('#/safe/11155111/0x7e3a/send')
-      return one
+      expect(loc.hash).toBe(hash)
+      await one
     } finally {
       setBusyCheck(() => false)
     }
