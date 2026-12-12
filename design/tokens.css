@@ -229,6 +229,7 @@
   --duration-light: 400ms; /* a button's light pass (V-34); 720 ms read as slow (10 Dec) */
   --duration-fill: 600ms; /* a band fills when its signer signs (V-39) */
   --duration-flat: 700ms; /* the bands go flat on a failure (V-38) */
+  --duration-hold: 1500ms; /* how long a hold-to-confirm button is held before it acts (.btn--hold); its script waits as long */
   --band-step: var(--duration); /* the light moves one band on (V-36) */
   --loop: 6s; /* the shortest loop anything may run */
 }
