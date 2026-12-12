@@ -40,8 +40,8 @@
 //
 // Once the member's answer to a transaction or a signature is out, the panel says what it did (sent,
 // with the hash; proposed; signed; put in the batch) until the member leaves it, rather than going
-// back at once (noteAnswer, #79): then back where the request took it from, or, from the home, to
-// the Safe the request was for.
+// back at once (noteAnswer, #79): then back where the request took it from, or, from the home or
+// from another Safe's screen, to the Safe the request was for (#87).
 //
 // A connected site's request for a transaction or a signature that is refused here, before it can
 // wait for the member (a call to the Safe itself, say), is kept for the member to see: which site,
@@ -356,10 +356,21 @@ export function noteAnswer(a: Ask, outcome: Outcome) {
   answered = { id: a.id, origin: a.origin, via: a.via?.name, chain: a.site.chain, safe: getAddress(a.site.safe), outcome }
 }
 
+/** The Safe a screen of the panel is about (`#/safe/{chain}/{safe}…`), if it is one of a Safe's. */
+function safeOfScreen(hash: string): { chain: number; safe: Address } | null {
+  const m = /^#\/safe\/(\d+)\/(0x[0-9a-fA-F]{40})(?:[/?]|$)/.exec(hash)
+  return m ? { chain: Number(m[1]), safe: getAddress(m[2]) } : null
+}
+
 /** Where the panel goes from the answer's screen: back to the screen the request took it from, or,
- * from the home, to the Safe the request was for (#78: not the Safe the switcher shows). */
+ * from the home, to the Safe the request was for (#78: not the Safe the switcher shows). A screen of
+ * another Safe than the one that answered isn't where its transaction is: then to the one that
+ * answered too (#87). */
 export function answerExit(x: Answered): string {
-  return back && !HOME.has(back) ? back : `#/safe/${x.chain}/${x.safe}`
+  const to = `#/safe/${x.chain}/${x.safe}`
+  if (!back || HOME.has(back)) return to
+  const on = safeOfScreen(back)
+  return on && (on.chain !== x.chain || !isAddressEqual(on.safe, x.safe)) ? to : back
 }
 
 /** The member leaves the answer's screen: the word goes, and the panel goes on (answerExit) unless

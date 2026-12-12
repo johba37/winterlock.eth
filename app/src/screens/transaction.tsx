@@ -23,7 +23,7 @@ import { OwnerChangeChecks } from './owners'
 import { KeysLine, KeysNotice, ReplaceAction, canCancel, leftAt, useNonceKeys } from './replace-cancel'
 import { type QuotedAt, cancelAt, quoteResign, sendResign } from '../lib/replace'
 import { ReadableBlock, useReadable } from './readable'
-import { undescribed } from '../lib/readable'
+import { notOfCalls, undescribed } from '../lib/readable'
 import { HoldGate } from './recipients'
 import { ListWarning, useListHits } from './warning-lists'
 import { LastKeyGate, useKeysAt } from './last-key'
@@ -333,12 +333,13 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               </>
             )}
             {hashOk === true && <FieldsDiffer other={rec.otherFields} />}
-            {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} reads={reads} />}
+            {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} reads={reads} warnings />}
             {hashOk === true && <ReadableBlock reads={reads} />}
             {hashOk === true && decoding.decoded.kind === 'owners' && !rec.isExecuted && <OwnerChangeChecks chain={props.chain} safe={props.safe} change={decoding.decoded.change} />}
-            {hashOk === true && undescribed(decoding, names).length > 0 && (
+            {/* a batch's calls say their own under each call (#87) */}
+            {hashOk === true && notOfCalls(decoding, undescribed(decoding, names)).length > 0 && (
               <ul class="warnings small">
-                {undescribed(decoding, names).map((w) => (
+                {notOfCalls(decoding, undescribed(decoding, names)).map((w) => (
                   <li key={w} data-testid="decode-warning" data-not-decoded={w.endsWith(NOT_DECODED) ? 'yes' : undefined}>
                     {w}
                   </li>

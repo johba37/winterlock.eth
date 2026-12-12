@@ -3,6 +3,7 @@
 // batch's screen, where the member removes calls and signs them as one transaction. Also the bar
 // for sites quieted after the member rejected their requests (lib/quiet.ts).
 
+import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
@@ -36,14 +37,13 @@ import type { AdminDeviceRecord, Hex } from '../lib/db'
 import { refusePaymentToOwner } from '../lib/flows'
 import { QUIET, allowAgain, quietSites, watchQuiet } from '../lib/quiet'
 import { chainRefusals, dismissChainRefusal, watchChainRefusals } from '../lib/site-chains'
-import { type Call, NOT_DECODED, decode, safeTx } from '../lib/safe'
-import { undescribed } from '../lib/readable'
+import { type Call, decode, safeTx } from '../lib/safe'
 import { isSoloSafe } from '../lib/solo'
-import { Amount, ErrorLine, Explorer, HoldButton, Panel, Progress, Screen, go, useAction } from '../ui'
+import { Amount, ErrorLine, Explorer, HoldButton, Panel, Progress, Screen, ShortAddr, go, useAction } from '../ui'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
 import { LastKeyGate } from './last-key'
-import { BatchHow, Describe, TEXTS as SHARED, TxDetails, useChainOffer, useTokens } from './safe-shared'
+import { BatchHow, DecodeWarnings, Describe, TEXTS as SHARED, TxDetails, useChainOffer, useTokens } from './safe-shared'
 import { ReadableBlock, type Reads, useReadable } from './readable'
 import { relayedLine } from './send'
 
@@ -89,11 +89,7 @@ function CallView(props: { call: Call; safe: Address; tokens: Record<string, { s
           .
         </p>
       )}
-      {undescribed(d, props.reads?.names ?? new Map()).map((w) => (
-        <p key={w} class="error small" data-testid="decode-warning" data-not-decoded={w.endsWith(NOT_DECODED) ? 'yes' : undefined}>
-          {w}
-        </p>
-      ))}
+      <DecodeWarnings d={d} reads={props.reads} />
     </>
   )
 }
@@ -108,13 +104,15 @@ export const TEXTS = {
    * with the batch empty, or holding calls already (data-count) */
   orThis: (it: string) => `Or put it in a batch for ${it}, and sign it later with other calls as one transaction.`,
   orThisHolds: (it: string, calls: string) => `Or add it to the batch for ${it}, which holds ${calls} not signed yet, and sign them later as one transaction.`,
-  these: (it: string) => `They go in a batch for ${it}, which you sign as one transaction.`,
-  theseHolds: (it: string, calls: string) => `They go in the batch for ${it}, which holds ${calls} not signed yet: you sign them all as one transaction.`,
+  these: (it: string) => `They go in a batch for ${it}, which you sign on the batch’s screen as one transaction.`,
+  theseHolds: (it: string, calls: string) => `They go in the batch for ${it}, which holds ${calls} not signed yet: you sign them all on the batch’s screen as one transaction.`,
+  /** the fold under that sentence on a site's calls (data-testid="batch-more", #87) */
+  more: 'More',
   /** a site's calls (data-testid="calls-summary"): one, or more (safe-shared.tsx's allOrNone) */
   oneCall: 'One call:',
-  /** data-testid="calls-sign-later" */
-  signLater: (who: string) => `You sign them on the batch’s screen. The ${who} gets its answer once the batch is sent.`,
-  /** a site's calls, estimated without the relayer's fee (data-testid="calls-fee-later") */
+  /** in that fold (data-testid="calls-site-waits") */
+  siteWaits: (who: string) => `The ${who} gets its answer once the batch is sent.`,
+  /** in that fold: a site's calls, estimated without the relayer's fee (data-testid="calls-fee-later") */
   feeLater: 'The relayer’s fee is quoted on the batch’s screen, with the whole batch.',
   /** a site's calls for the member's wallet before it is created (data-testid="calls-estimate-later") */
   estimateLater: (chain: string) => `Your wallet isn’t on ${chain} yet: what the batch moves is estimated on the batch’s screen, once the relayer has created your wallet.`,
@@ -183,8 +181,9 @@ export function useAddToBatch(a: Ask, calls: Call[]) {
 
 type AddState = NonNullable<ReturnType<typeof useAddToBatch>>
 
-/** What "Add to batch" does, above the request's buttons: kept once the batch holds calls (#79). */
-export function BatchNote(props: { s: AddState | null; primary?: boolean }) {
+/** What "Add to batch" does, above the request's buttons: kept once the batch holds calls (#79).
+ * `more`: the rest, folded under its one sentence (#87). */
+export function BatchNote(props: { s: AddState | null; primary?: boolean; more?: ComponentChildren }) {
   const s = props.s
   if (!s) return null
   const many = s.calls.length > 1
@@ -194,6 +193,12 @@ export function BatchNote(props: { s: AddState | null; primary?: boolean }) {
       <p class="muted small" data-testid="batch-state">
         {many ? (s.k ? TEXTS.theseHolds(s.it, holds) : TEXTS.these(s.it)) : s.k ? TEXTS.orThisHolds(s.it, holds) : TEXTS.orThis(s.it)}
       </p>
+      {props.more && (
+        <details class="small" data-testid="batch-more">
+          <summary class="muted">{TEXTS.more}</summary>
+          {props.more}
+        </details>
+      )}
       {s.full ? (
         <p class={props.primary ? 'error small' : 'muted small'} data-testid="batch-full">
           {s.full}
@@ -251,8 +256,8 @@ export function CallsAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   }, [])
   return (
     <Panel title={`From ${wallet ? TEXTS.wallet : 'the Safe'}`}>
-      <p class="small">
-        <code>{site.safe}</code> on {chainById(site.chain).name}
+      <p class="small" data-testid="dapp-account">
+        <ShortAddr value={site.safe} /> on {chainById(site.chain).name}
       </p>
       <p data-testid="calls-summary">{calls.length === 1 ? TEXTS.oneCall : SHARED.allOrNone(calls.length)}</p>
       {calls.length > 1 && <BatchHow wallet={wallet} />}
@@ -264,23 +269,29 @@ export function CallsAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         ))}
       </ol>
       <ReadableBlock reads={reads} />
-      {typeof nonce === 'bigint' && (
-        <>
-          <BalanceChanges chain={site.chain} safe={site.safe} tx={safeTx({ ...batch, nonce })} wallet={wallet} />
-          <p class="muted small" data-testid="calls-fee-later">
-            {TEXTS.feeLater}
-          </p>
-        </>
-      )}
+      {typeof nonce === 'bigint' && <BalanceChanges chain={site.chain} safe={site.safe} tx={safeTx({ ...batch, nonce })} wallet={wallet} />}
       {nonce === null && (
         <p class="muted small" data-testid="calls-estimate-later">
           {TEXTS.estimateLater(chainById(site.chain).name)}
         </p>
       )}
-      <p class="muted small" data-testid="calls-sign-later">
-        {TEXTS.signLater(a.via ? 'dapp' : 'site')}
-      </p>
-      <BatchNote s={adding} primary />
+      {/* one sentence before the button, the rest folded (#87) */}
+      <BatchNote
+        s={adding}
+        primary
+        more={
+          <>
+            {typeof nonce === 'bigint' && (
+              <p class="muted" data-testid="calls-fee-later">
+                {TEXTS.feeLater}
+              </p>
+            )}
+            <p class="muted" data-testid="calls-site-waits">
+              {TEXTS.siteWaits(a.via ? 'dapp' : 'site')}
+            </p>
+          </>
+        }
+      />
       <div class="actions row">
         <BatchButton s={adding} primary />
         <button type="button" class="secondary" data-testid="dapp-reject" onClick={() => reject(a)}>

@@ -174,7 +174,8 @@ export function ReadableBlock(props: { reads: Reads | null }) {
     return ens || n ? [{ a, ens, r: n, owner: registryOwner(ctx.reg, ctx.chain, a) }] : []
   })
   const typed = found.typed
-  const described = found.parts.length > 0 || (typed && 'reading' in typed)
+  // the note on descriptions only where the screen shows one (#87)
+  const described = found.parts.some((p) => 'reading' in p.result) || (typed && 'reading' in typed)
   if (!described && !(typed && 'why' in typed && typed.why === 'no-fit') && !named.length) return null
   return (
     <div class="readable" data-testid="readable">

@@ -273,6 +273,29 @@ describe('the answer, said in the panel (#79)', () => {
     expect(loc.hash).toBe('#/settings')
   })
 
+  it('opened from another Safe’s screen: to the Safe that answered; from its own Safe’s screen, back there (#87)', async () => {
+    const elsewhere = `#/safe/11155111/${OTHER}/tx/0x${'ab'.repeat(32)}`
+    const own = `#/safe/11155111/${SAFE.toLowerCase()}/tx/0x${'cd'.repeat(32)}`
+    for (const [from, exit] of [
+      [elsewhere, `#/safe/11155111/${SAFE}`],
+      [`#/safe/1/${SAFE}`, `#/safe/11155111/${SAFE}`],
+      [own, own],
+    ]) {
+      const loc = { protocol: 'chrome-extension:', hash: from }
+      ;(globalThis as any).location = loc
+      const one = enqueue({ origin: SITE, tabId: null }, site, { kind: 'tx', call })
+      openFrom(loc.hash)
+      loc.hash = '#/dapp'
+      const a = asks()[0]
+      noteAnswer(a, { kind: 'signed' })
+      a.done('0x03')
+      await one
+      expect(answerExit(lastAnswer()!)).toBe(exit)
+      leaveAnswer()
+      expect(loc.hash).toBe(exit)
+    }
+  })
+
   it('kept over the next request; gone once the member answers or rejects that one, not when its site goes', async () => {
     const loc = { protocol: 'chrome-extension:', hash: '#/' }
     ;(globalThis as any).location = loc
