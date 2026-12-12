@@ -17,7 +17,7 @@ import { shortAddress } from '../lib/wallet-view'
 import { ApprovalLine } from './approvals'
 import { exactUnits } from '../lib/safe'
 import type { Held } from '../lib/held-tokens'
-import { Amount } from '../ui'
+import { Amount, ShortAddr } from '../ui'
 import { type CallName, callKey } from '../lib/readable'
 import { OwnerAddress } from './setup'
 import { SelfCall } from './safe-undo'
@@ -99,7 +99,7 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
         {t && (
           <span class="muted small">
             {' '}
-            (token <code>{d.token}</code>)
+            (token <ShortAddr value={d.token} />)
           </span>
         )}
       </p>
@@ -253,12 +253,13 @@ export function FieldsDiffer(props: { other?: Source[] }) {
   )
 }
 
-/** What a Safe holds, for reading: its ETH, the relayer's USDC where there is one, and the other
- * tokens it is known to hold (lib/held-tokens.ts), each rounded down and exact in its title. */
+/** What a Safe holds, for reading: its ETH, always, the relayer's USDC where there is one and it
+ * holds some, and the other tokens it is known to hold (lib/held-tokens.ts), each rounded down and
+ * exact in its title. A token it holds none of isn't named (#83). */
 export function Holdings(props: { eth: bigint; usdc: bigint | null; held: Held[] }) {
   const items = [
     <Amount key="eth" value={props.eth} decimals={18} unit="ETH" round="down" testid="held-eth" />,
-    ...(props.usdc !== null ? [<Amount key="usdc" value={props.usdc} decimals={6} unit="USDC" round="down" testid="held-usdc" />] : []),
+    ...(props.usdc ? [<Amount key="usdc" value={props.usdc} decimals={6} unit="USDC" round="down" testid="held-usdc" />] : []),
     ...props.held.map((h) => (
       <span key={h.token} data-testid="held-token" data-token={h.token}>
         <Amount value={h.balance} decimals={h.decimals} unit={h.symbol} round="down" title={TEXTS.heldTitle(exactUnits(h.balance, h.decimals), h.symbol, h.token)} />

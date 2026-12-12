@@ -3,8 +3,9 @@
 // transaction runs once per quote (per set of its fields) at the chain's configured RPC, and nothing
 // else is asked (lib/balance-changes.ts). It only warns: nothing here stops the member from signing.
 // The changes and warnings come first, the relayer's fee among the changes; how they were
-// estimated is one click away. Where the RPC can't run it, the box says so and points to
-// Settings, and the screen's signing button says it signs without an estimate (onState).
+// estimated is one click away. Where the RPC can't run it, the box says so and links to Settings'
+// Networks, which says whether an endpoint can, and the screen's signing button says it signs
+// without an estimate (onState).
 
 import { useEffect, useState } from 'preact/hooks'
 import type { Address } from 'viem'
@@ -67,7 +68,7 @@ const shortAddress = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`
 
 /** An amount as the list shows it, rounded for reading (lib/amounts.ts), exact in its title and
  * data-value: ETH and ERC-20 tokens whose decimals are known; the rest as amountText says. */
-function AmountOf(props: { a: Asset; amount: bigint; tokens: Record<string, TokenInfo>; round: 'up' | 'down' }) {
+function AmountOf(props: { a: Asset; amount: bigint; tokens: Record<string, TokenInfo>; round: 'up' | 'down' | 'fee' }) {
   const { a, amount } = props
   if (a.kind === 'eth') return <Amount value={amount} decimals={18} unit="ETH" round={props.round} />
   const t = props.tokens[a.token.toLowerCase()] ?? {}
@@ -135,11 +136,12 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
   useEffect(() => props.onState?.(state), [state])
   // what the endpoint answered, in the fold: the methods tried, or its error
   const answered = tried.length > 0 ? tried : error ? [error] : []
-  // the endpoint can't run it, or didn't answer: another one can (Settings, Networks)
+  // the endpoint can't run it, or didn't answer: another one can (Settings, Networks, which says
+  // whether the endpoint in use can)
   const endpoint = s?.kind === 'checked' || (s?.kind === 'not-run' && !!s.endpoint)
   const chainName = chainById(props.chain).name
   const toSettings = (
-    <a href="#/settings" data-testid="balance-changes-settings">
+    <a href="#/settings/networks" data-testid="balance-changes-settings">
       {TEXTS.settings}
     </a>
   )
@@ -235,7 +237,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
           {refund && (
             <li data-testid="balance-change-fee" data-dir="out" data-asset={assetKey(refund.asset)} data-amount={refund.amount.toString()} data-to={props.relayer ? 'relayer' : 'refund'}>
               <strong class="mono">
-                −<AmountOf a={refund.asset} amount={refund.amount} tokens={est!.tokens} round="up" />
+                −<AmountOf a={refund.asset} amount={refund.amount} tokens={est!.tokens} round="fee" />
               </strong>{' '}
               {props.relayer ? (
                 TEXTS.feeToRelayer

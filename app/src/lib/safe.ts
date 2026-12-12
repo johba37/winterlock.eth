@@ -3,7 +3,7 @@
 // transaction does. The SafeTx hash itself is always the core's.
 
 import { type Address, decodeFunctionData, encodeFunctionData, getAddress, hexToBytes, isAddress, numberToHex, padHex, parseAbi, size, toFunctionSelector, toHex, zeroAddress } from 'viem'
-import { exactUnits, outUnits, roundUnits } from './amounts'
+import { exactUnits, feeUnits, outUnits, roundUnits } from './amounts'
 import { type Approval, approvalOf, approvalWarnings, isUnlimited } from './approvals'
 import type { Hex } from './db'
 import { type OwnerChange, decodeOwnerChange } from './owner-calls'
@@ -467,14 +467,20 @@ export function decode(t: SafeTx, safe: Address, executed = false): Decoding {
 }
 
 /** An amount for reading (lib/amounts.ts): about six significant digits, to the nearest. The
- * exact amount is exactUnits'; a fee and a balance have their own rounding (fmtFee, fmtBalance). */
+ * exact amount is exactUnits'; a fee, what leaves and a balance have their own rounding (fmtFee,
+ * fmtOut, fmtBalance). */
 export function formatUnits(v: bigint, decimals: number): string {
   return roundUnits(v, decimals, 'near')
 }
 
-/** What leaves, for reading: a fee, an "at most", a transfer out, rounded up (never less than it can
- * be), and "less than 0.000001" below that (lib/amounts.ts, outUnits). */
-export const fmtFee = (v: bigint, decimals: number): string => outUnits(v, decimals)
+/** A fee, or the most a transaction pays for its sending, for reading: three significant digits,
+ * rounded up (never less than it can be), and "less than 0.000001" below that (lib/amounts.ts,
+ * feeUnits). */
+export const fmtFee = (v: bigint, decimals: number): string => feeUnits(v, decimals)
+
+/** Any other amount that leaves, for reading (an allowance, a transfer out): six significant
+ * digits, rounded up, and "less than 0.000001" below that (lib/amounts.ts, outUnits). */
+export const fmtOut = (v: bigint, decimals: number): string => outUnits(v, decimals)
 
 /** A balance for reading, rounded down: never more than there is. */
 export const fmtBalance = (v: bigint, decimals: number): string => roundUnits(v, decimals, 'down')

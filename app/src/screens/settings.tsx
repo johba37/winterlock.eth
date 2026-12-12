@@ -3,6 +3,7 @@
 
 import { useEffect, useState } from 'preact/hooks'
 import { useApp } from '../app'
+import { type RunsAhead, runsAhead } from '../lib/balance-changes'
 import { ctxFor, forgetContexts, rpcUrlFor, short } from '../lib/chain'
 import { CHAINS, chainOn, enabledChains, safeUrl } from '../lib/chains'
 import { putSetting } from '../lib/db'
@@ -16,12 +17,35 @@ import { BrowserStorage } from './browser-storage'
 import { AddressBookSetting } from './recipients'
 import { WarningListsSetting } from './warning-lists'
 
+/** The sentences #83 added, in one place (wl-market reads them). */
+export const TEXTS = {
+  /** under a chain's RPC, while its endpoint is tested (data-testid="rpc-runs-<chain>", data-runs="checking") */
+  runsChecking: 'Testing whether it can run a transaction ahead of time…',
+  /** data-runs="eth_simulateV1" or "debug_traceCall" */
+  runsYes: 'It can run a transaction ahead of time.',
+  /** data-runs="no" */
+  runsNo: 'It can’t run a transaction ahead of time.',
+  /** data-runs="unknown": it didn't answer the test */
+  runsUnknown: 'It didn’t answer the test, so whether it can run a transaction ahead of time isn’t known.',
+  /** under the chains (data-testid="rpc-runs-means") */
+  runsMeans:
+    'Running a transaction ahead of time lets the app show the balance changes it would make before you sign it. Without it, the app can only check that its call doesn’t fail. An endpoint that answers eth_simulateV1 or debug_traceCall can.',
+}
+
+/** Whether a chain's endpoint can run a transaction ahead of time, as Networks says it (runsAhead). */
+function runsText(r: RunsAhead | 'checking'): string {
+  return r === 'checking' ? TEXTS.runsChecking : r === 'no' ? TEXTS.runsNo : r === 'unknown' ? TEXTS.runsUnknown : TEXTS.runsYes
+}
+
 /** `at`: the part of Settings a link names (#/settings/networks, #/settings/safe-service), shown
  * once the page is laid out. */
 export function Settings(props: { at?: string }) {
   const app = useApp()
   const [k, setK] = useState(0)
   const [urls, setUrls] = useState<Record<number, string>>({})
+  // whether each chain's endpoint can run a transaction ahead of time: one test as Networks opens,
+  // and again once an endpoint is changed (lib/balance-changes.ts, runsAhead)
+  const [runs, setRuns] = useState<Record<number, RunsAhead | 'checking'>>({})
   const [editing, setEditing] = useState<number | null>(null)
   const [draft, setDraft] = useState('')
   const [stored, setStored] = useState<boolean | undefined>()
@@ -34,6 +58,20 @@ export function Settings(props: { at?: string }) {
       setUrls(u)
       setStored(await persisted())
     })()
+  }, [k])
+
+  useEffect(() => {
+    let live = true
+    const chains = enabledChains()
+    setRuns(Object.fromEntries(chains.map((c) => [c.id, 'checking' as const])))
+    for (const c of chains)
+      ctxFor(app.env.db, c.id)
+        .then(runsAhead)
+        .catch((): RunsAhead => 'unknown')
+        .then((r) => live && setRuns((x) => ({ ...x, [c.id]: r })))
+    return () => {
+      live = false
+    }
   }, [k])
 
   async function save(chainId: number, value: string | null) {
@@ -90,9 +128,17 @@ export function Settings(props: { at?: string }) {
                   </div>
                 </form>
               )}
+              {runs[c.id] && (
+                <p class="small" data-testid={`rpc-runs-${c.id}`} data-runs={runs[c.id]}>
+                  {runsText(runs[c.id])}
+                </p>
+              )}
             </dd>
           </div>
         ))}
+        <p class="muted small" data-testid="rpc-runs-means">
+          {TEXTS.runsMeans}
+        </p>
         <p class="muted small">An RPC URL may hold an API key: the app shows only its host.</p>
         <ErrorLine error={act.error} />
         <Progress step={act.step} />

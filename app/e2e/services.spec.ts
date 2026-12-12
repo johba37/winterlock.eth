@@ -1,8 +1,9 @@
 // The outside services in Settings: every service the app talks to, what it learns, and the
 // switch for Safe's Transaction Service, kept across a reload. And around them: the privacy
-// page's link, the labelled switches, the links to other parts of Settings, and Networks.
+// page's link, the labelled switches, the links to other parts of Settings, and Networks, which
+// tests whether each endpoint can run a transaction ahead of time (#83).
 
-import { expect, test } from './fixtures'
+import { type Page, expect, test } from './fixtures'
 import { tid } from './admin'
 
 const PRIVACY_PAGE = 'https://winterlock.eth.limo/extension/privacy/'
@@ -138,4 +139,66 @@ test('another relayer: Settings says whose the kept-data lines are; the joined-b
   await expect(tid(page, 'service-off-safe-service')).toContainText(
     'If this browser joined a Safe before 10 December 2026 (Winterlock 0.2.1 or older), it signs nothing for that Safe while the service is off',
   )
+})
+
+/** Sepolia's default endpoint, played here: it answers `methods` (eth_simulateV1, debug_traceCall)
+ * as a node that has them, and refuses the others as one without them; `down`, it doesn't answer.
+ * The methods it was asked, in order, besides the chain's id and head. */
+async function playDefaultRpc(page: Page, methods: string[], down = false): Promise<string[]> {
+  const asked: string[] = []
+  // the chain's id and its head, which every read asks first (lib/chain.ts), aren't listed
+  const reads = ['eth_chainId', 'eth_blockNumber']
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' }
+  await page.route(
+    (u) => u.host === 'ethereum-sepolia-rpc.publicnode.com',
+    async (r) => {
+      if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors })
+      if (down) return r.abort('connectionrefused')
+      const body = r.request().postDataJSON()
+      if (!reads.includes(body.method)) asked.push(body.method)
+      const reply = (x: object) => r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ jsonrpc: '2.0', id: body.id, ...x }) })
+      if (body.method === 'eth_chainId') return reply({ result: '0xaa36a7' })
+      if (body.method === 'eth_blockNumber') return reply({ result: '0x10' })
+      if (methods.includes(body.method) && body.method === 'eth_simulateV1') return reply({ result: [{ calls: [{ status: '0x1', returnData: '0x', gasUsed: '0x0', logs: [] }] }] })
+      if (methods.includes(body.method) && body.method === 'debug_traceCall') return reply({ result: { type: 'CALL', from: body.params[0].from, to: body.params[0].to, input: '0x', output: '0x', gas: '0x0', gasUsed: '0x0' } })
+      return reply({ error: { code: -32601, message: `the method ${body.method} does not exist/is not available` } })
+    },
+  )
+  return asked
+}
+
+test('Networks says whether the endpoint in use can run a transaction ahead of time, from one test as it opens (#83)', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 360, height: 640 })
+  // it answers eth_simulateV1: asked once, as the estimate asks it, with nothing of the member's
+  let asked = await playDefaultRpc(page, ['eth_simulateV1'])
+  await page.goto(`${baseURL}/#/settings`)
+  const runs = tid(page, 'rpc-runs-11155111')
+  await expect(runs).toHaveAttribute('data-runs', 'eth_simulateV1', { timeout: 30_000 })
+  await expect(runs).toHaveText('It can run a transaction ahead of time.')
+  await expect(tid(page, 'rpc-runs-means')).toContainText('Running a transaction ahead of time lets the app show the balance changes')
+  expect(asked).toEqual(['eth_simulateV1'])
+  if (process.env.E2E_DIR) await page.screenshot({ path: `${process.env.E2E_DIR}/shots/services-networks-runs.png`, fullPage: true })
+
+  // only debug_traceCall: tried after eth_simulateV1, as the estimate does
+  await page.unrouteAll()
+  asked = await playDefaultRpc(page, ['debug_traceCall'])
+  await page.reload()
+  await expect(runs).toHaveAttribute('data-runs', 'debug_traceCall', { timeout: 30_000 })
+  expect(asked).toEqual(['eth_simulateV1', 'debug_traceCall'])
+
+  // neither: it can't; the no-estimate box's link lands here
+  await page.unrouteAll()
+  await playDefaultRpc(page, [])
+  await page.goto(`${baseURL}/#/`)
+  await page.goto(`${baseURL}/#/settings/networks`)
+  await expect(runs).toHaveAttribute('data-runs', 'no', { timeout: 30_000 })
+  await expect(runs).toHaveText('It can’t run a transaction ahead of time.')
+  await expect(runs).toBeInViewport()
+
+  // no answer: not known
+  await page.unrouteAll()
+  await playDefaultRpc(page, [], true)
+  await page.reload()
+  await expect(runs).toHaveAttribute('data-runs', 'unknown', { timeout: 60_000 })
+  await expect(runs).toHaveText('It didn’t answer the test, so whether it can run a transaction ahead of time isn’t known.')
 })

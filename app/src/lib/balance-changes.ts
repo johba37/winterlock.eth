@@ -35,6 +35,7 @@
 import { type Address, decodeAbiParameters, getAddress, hexToBigInt, isAddress, pad, parseAbi, size, toEventSelector, toHex, zeroAddress } from 'viem'
 import { type Ctx, safeState, short } from './chain'
 import type { Hex } from './db'
+import { fromEndpoint, rpcReason } from './rpc-errors'
 import { ERC20_ABI, type SafeTx, execCalldata, mostPaid } from './safe'
 
 /** Safe's storage slots (Safe v1.3.0 to v1.5.0): OwnerManager's threshold, and Safe's nonce. */
@@ -425,6 +426,34 @@ async function runAt(ctx: Ctx, safe: Address, tx: SafeTx, st: Awaited<ReturnType
     }
   }
   return viaCall(ctx, safe, call, stateDiff, tried)
+}
+
+/** Whether an endpoint can run a transaction ahead of time (runsAhead): the method it answers, or
+ * 'no', or 'unknown' where it didn't answer. */
+export type RunsAhead = Method | 'no' | 'unknown'
+
+/**
+ * Whether the endpoint can run a transaction ahead of time, as simulate() does (#83, for Settings →
+ * Networks): one test run, with eth_simulateV1, then with debug_traceCall if it refuses that, as the
+ * run does. The test runs nothing: a call from and to the zero address without data, with the run's
+ * storage override there. No address of the member's is in it. 'unknown': it didn't answer, or limits
+ * requests, so whether it can isn't known.
+ */
+export async function runsAhead(ctx: Ctx): Promise<RunsAhead> {
+  const call = { from: zeroAddress, to: zeroAddress, data: '0x' as Hex }
+  let away = false
+  for (const [method, run] of [
+    ['eth_simulateV1', viaSimulate],
+    ['debug_traceCall', viaTrace],
+  ] as const) {
+    try {
+      await run(ctx, zeroAddress, call, runOverride(0n))
+      return method
+    } catch (e) {
+      if (fromEndpoint(e) && ['unreachable', 'rate-limited'].includes(rpcReason(e))) away = true
+    }
+  }
+  return away ? 'unknown' : 'no'
 }
 
 // --- what the screens show ---

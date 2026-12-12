@@ -1,26 +1,41 @@
 // Amounts for reading (lib/amounts.ts, and its variants in lib/safe.ts): about six
-// significant digits, fees and "at most" amounts rounded up, balances down, the exact amount kept
-// for the title and data-value.
+// significant digits, what leaves rounded up, balances down, fees and "at most" amounts three
+// significant digits rounded up (#83), the exact amount kept for the title and data-value.
 
 import { describe, expect, it } from 'vitest'
-import { SIGNIFICANT, amountAttrs, exactUnits, outUnits, roundUnits } from '../src/lib/amounts'
-import { fmtBalance, fmtFee, formatUnits } from '../src/lib/safe'
+import { FEE_SIGNIFICANT, SIGNIFICANT, amountAttrs, exactUnits, feeUnits, outUnits, roundUnits } from '../src/lib/amounts'
+import { fmtBalance, fmtFee, fmtOut, formatUnits } from '../src/lib/safe'
 
 const ETH = 10n ** 18n
 
 describe('rounding an amount for reading', () => {
-  it(`keeps ${SIGNIFICANT} significant digits: a fee up, a balance down, anything else to the nearest`, () => {
+  it(`keeps ${SIGNIFICANT} significant digits: what leaves up, a balance down, anything else to the nearest`, () => {
     // the relayer's fee from the recording of #76
     const fee = 1_056_737_889_883_562n
     expect(roundUnits(fee, 18, 'up')).toBe('0.00105674')
     expect(roundUnits(fee, 18, 'down')).toBe('0.00105673')
     expect(roundUnits(fee, 18, 'near')).toBe('0.00105674')
-    expect(fmtFee(fee, 18)).toBe('0.00105674')
+    expect(fmtOut(fee, 18)).toBe('0.00105674')
     expect(fmtBalance(fee, 18)).toBe('0.00105673')
     expect(formatUnits(fee, 18)).toBe('0.00105674')
     // to the nearest: half away from zero
     expect(roundUnits(1_234_565n, 6, 'near')).toBe('1.23457')
     expect(roundUnits(1_234_564n, 6, 'near')).toBe('1.23456')
+  })
+
+  it(`shows a fee and an “at most” with ${FEE_SIGNIFICANT} significant digits, rounded up (#83)`, () => {
+    expect(fmtFee(1_056_737_889_883_562n, 18)).toBe('0.00106')
+    // the relayer's fees from the recording of #83, close quotes for the same kind of transfer
+    expect(feeUnits(878_715_000_000_000n, 18)).toBe('0.000879')
+    expect(feeUnits(878_295_000_000_000n, 18)).toBe('0.000879')
+    expect(feeUnits(878_000_000_000_000n, 18)).toBe('0.000878')
+    expect(feeUnits(878_000_000_000_001n, 18)).toBe('0.000879')
+    // in USDC; the whole part keeps its digits; below 0.000001, "less than"
+    expect(fmtFee(620_001n, 6)).toBe('0.621')
+    expect(fmtFee(1_234_500_000n, 6)).toBe('1,235')
+    expect(fmtFee(1_000_000n, 6)).toBe('1')
+    expect(fmtFee(999_999_999_999n, 18)).toBe('less than 0.000001')
+    expect(fmtFee(0n, 18)).toBe('0')
   })
 
   it('leaves an amount that has no more digits as it is, whichever the rounding', () => {

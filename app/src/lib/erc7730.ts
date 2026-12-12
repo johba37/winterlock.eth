@@ -84,6 +84,28 @@ export function registryName(reg: Registry, chain: number, address: Address): st
   return name ? printable(name, 80) : undefined
 }
 
+/** The selectors of an ERC-20 token's own functions: transfer, approve, transferFrom,
+ * approveAndCall and permit (EIP-2612). */
+const TOKEN_SELECTORS = new Set<string>(
+  ['transfer(address,uint256)', 'approve(address,uint256)', 'transferFrom(address,address,uint256)', 'approveAndCall(address,uint256,bytes)', 'permit(address,address,uint256,uint256,uint8,bytes32,bytes32)'].map((f) =>
+    toFunctionSelector(f),
+  ),
+)
+
+/** The contracts on `chain` that the registry describes as tokens: its descriptor names a token
+ * (metadata.token), or one of its formats is an ERC-20 token's function (TOKEN_SELECTORS). An
+ * NFT's approve has the same selector: what answers no decimals isn't a token to the callers. */
+export function registryTokens(reg: Registry, chain: number): Address[] {
+  const out: Address[] = []
+  for (const [key, i] of Object.entries(reg.calldata)) {
+    const [c, address] = key.split(':')
+    if (Number(c) !== chain || !isAddress(address, { strict: false })) continue
+    const d = reg.descriptors[i]
+    if (d.metadata.token || [...formatsBySelector(d).keys()].some((sel) => TOKEN_SELECTORS.has(sel))) out.push(getAddress(address))
+  }
+  return out
+}
+
 // --- what a reading shows ---
 
 export interface TokenMeta {
