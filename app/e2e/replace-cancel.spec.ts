@@ -146,6 +146,7 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     // before signing: it competes with the transfer pending there; the last key, and a hold in
     // place of the button (the line once)
     await expect(tid(a, 'review-competes')).toHaveAttribute('data-pending', '1')
+    await expect(tid(a, 'review-competes')).toContainText('and the other can’t execute any more')
     await expect(tid(a, 'keys-notice')).toHaveAttribute('data-left', '1')
     await expect(tid(a, 'keys-notice')).toContainText('last key at this nonce')
     await expect(tid(a, 'keys-notice')).toContainText('After this, this browser can sign no other transaction at nonce 0.')
@@ -231,6 +232,7 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await expect(tid(b, 'first-time')).toBeVisible()
     await expect(tid(b, 'recipient-pending')).toHaveAttribute('data-n', '3')
     await expect(tid(b, 'recipient-pending')).toHaveAttribute('data-nonces', '0')
+    await expect(tid(b, 'recipient-pending')).toContainText('each signed by an owner')
     await txPage(b, baseURL!, safe, ho)
     await expect(tid(b, 'nonce-keys')).toHaveAttribute('data-left', '2', { timeout: 60_000 })
     // the relayer's queue holds the owner's two proposals at nonce 0: no third
@@ -240,6 +242,8 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await expect(tid(b, 'confirm')).toBeVisible({ timeout: 60_000 })
     await tid(b, 'reject').click()
     await expect(tid(b, 'reject-panel')).toBeVisible()
+    // a 2-of-2: until the cancel is executed, what it cancels can still be
+    await expect(tid(b, 'reject-what')).toContainText('The cancel needs the signatures of 2 owners like any transaction: until it is executed, the pending one can still be.')
     await expect(tid(b, 'confirm')).toHaveCount(0)
     await expect(tid(b, 'keys-notice')).toHaveAttribute('data-left', '2')
     await expect(tid(b, 'keys-notice')).toContainText('Signing this uses one and leaves one.')

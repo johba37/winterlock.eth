@@ -70,8 +70,9 @@ function Names(props: { address: Address; chain?: number }) {
 }
 
 /** A call to the Safe itself (decode's kind 'self'), in words where it is one of the settings. Its
- * tag is red unless the call only puts a setting back (lib/safe.ts's putsBack): undoing isn't
- * taking over (#75). */
+ * tag is red unless the call only puts a setting back (lib/safe.ts's putsBack), in the shape the
+ * takeover rule passes: undoing isn't taking over (#75). Safe's other 1.3.0 handler is named as
+ * one, but the rule refuses it, so its tag stays red. */
 export function SelfCall(props: { d: { what: string; to: Address; value: bigint; data: Hex } }) {
   const d = props.d
   const s = settingCall(d, d.to)
@@ -116,7 +117,7 @@ export function SelfCall(props: { d: { what: string; to: Address; value: bigint;
   const release = handlerRelease(s.handler) ?? defaultHandler(s.handler)
   if (release)
     return (
-      <p data-testid="tx-summary" data-undo="handler">
+      <p data-testid="tx-summary" data-undo={back ? 'handler' : undefined}>
         {tag} Sets the Safe’s fallback handler to Safe’s CompatibilityFallbackHandler {release}, <code>{s.handler}</code>.
       </p>
     )

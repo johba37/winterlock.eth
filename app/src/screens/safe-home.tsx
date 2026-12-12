@@ -33,7 +33,7 @@ const TEXTS = {
   readyTag: 'ready',
   ready: {
     send: 'Fully signed: open it to send it through the relayer.',
-    later: (nonce: number) => `Fully signed: it can be sent once nonce ${nonce} is used.`,
+    later: (nonce: number) => `Fully signed: it can be sent once the nonces before ${nonce} are used.`,
     'no-relayer': 'Fully signed, but it pays the relayer nothing: open it to see how it can be executed.',
   },
   /** #75: before the entries at a nonce where more than one counts (data-testid="queue-competing") */
@@ -367,7 +367,7 @@ function Ready(props: { item: QueueItem; nonce: number; feeAccount: Address }) {
           <span class="tag green">{TEXTS.readyTag}</span>{' '}
         </>
       )}
-      {state === 'later' ? TEXTS.ready.later(props.nonce) : TEXTS.ready[state]}
+      {state === 'later' ? TEXTS.ready.later(n) : TEXTS.ready[state]}
     </span>
   )
 }

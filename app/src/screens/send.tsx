@@ -37,7 +37,7 @@ const TEXTS = {
   prefilled: 'Filled in from the transaction it replaces: change what you need.',
   /** data-testid="review-competes": before signing a transfer at an open nonce */
   competes: (pending: number, nonce: number) =>
-    `It competes with ${pending === 1 ? 'the transaction' : `the ${pending} transactions`} pending at nonce ${nonce}: whichever is executed first uses the nonce up, and the others can’t execute any more.`,
+    `It competes with ${pending === 1 ? 'the transaction' : `the ${pending} transactions`} pending at nonce ${nonce}: whichever is executed first uses the nonce up, and the ${pending === 1 ? 'other' : 'others'} can’t execute any more.`,
 }
 
 /** A new transfer; at `nonce`, an open one, it replaces what is pending there, and `replaces`, the

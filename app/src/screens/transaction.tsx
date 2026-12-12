@@ -66,6 +66,9 @@ const TEXTS = {
     service: 'It pays the relayer nothing, so the relayer won’t send it. Anyone with an account that holds ETH can execute it, for example in Safe’s app: another owner, or you.',
     relayerOnly:
       'It pays the relayer nothing, so the relayer won’t send it, and it is only in the relayer’s queue, which Safe’s app doesn’t show. Replace it with a transaction that pays the relayer.',
+    /** a Safe whose one owner is this browser's, with no key left at the nonce for a copy (#75) */
+    noKey: (nonce: number) =>
+      `It pays the relayer nothing, so the relayer won’t send it, and this browser has no one-time key left for nonce ${nonce} to sign a copy that pays the relayer. Anyone with an account that holds ETH can execute it, for example in Safe’s app: that can be an account of your own.`,
   },
   safeAppQueue: 'The Safe’s queue in Safe’s app',
   /** fields that don't hash to the hash the entry is listed under */
@@ -84,18 +87,21 @@ const TEXTS = {
         : `${n} of the signatures the queue lists for it aren’t valid. They may be forged, or made with keys that were replaced since.`,
   forgedKeys: (nonce: number) => `Confirming uses one of this browser’s two one-time keys for nonce ${nonce}. Check what it does before you confirm.`,
   /** #70: the reject panel, before the cancel is signed (data-testid="reject-panel") */
-  reject: (nonce: number) => `Reject signs a cancel at nonce ${nonce}: a transaction that moves nothing and only uses the nonce up, so that what is pending there can’t execute any more. Its only cost is the fee for executing it.`,
+  reject: (nonce: number, threshold: number) =>
+    `Reject signs a cancel at nonce ${nonce}: a transaction that moves nothing and only uses the nonce up, so that what is pending there can’t execute any more. Its only cost is the fee for executing it.${
+      threshold > 1 ? ` The cancel needs the signatures of ${threshold} owners like any transaction: until it is executed, the pending one can still be.` : ''
+    }`,
   /** #70: under a cancel's fee (data-testid="cancel-cost") */
   cancelCost: 'A cancel moves nothing else: this is its only cost.',
   /** #70: no key left at the nonce, and this browser signed other transactions there, not this one
    * (data-testid="signed-at-nonce"); the links to them go between the two parts */
   signedAt: (n: number, nonce: number) => `This browser signed ${n === 1 ? 'another transaction' : `${n} other transactions`} at nonce ${nonce}: `,
   signedAtNext: (nonce: number) => `. Whichever transaction at nonce ${nonce} is executed first uses it up, and the others there can’t execute any more.`,
-  /** #75: a 1-of-1 Safe's entry that pays the relayer nothing, offered signed again so that it does
+  /** #75: a 1-of-1 Safe's entry that pays the relayer nothing, offered as a copy that does
    * (data-testid="resign-offer"); `signed`: the Safe's one signature is there already */
   resignOffer: (signed: boolean, nonce: number, wallet: boolean) =>
-    `${signed ? 'It is fully signed, but it' : 'It'} pays the relayer nothing, so the relayer won’t send it. ${wallet ? 'Your wallet' : 'This Safe'} needs one signature: sign the same change ${signed ? 'again ' : ''}as a transaction that pays the relayer, at the same nonce, ${nonce}, and the relayer sends it at once.`,
-  resignButton: 'Sign it to pay the relayer…',
+    `${signed ? 'It is fully signed, but it' : 'It'} pays the relayer nothing, so the relayer won’t send it. ${wallet ? 'Your wallet' : 'This Safe'} needs one signature: sign a copy of it that pays the relayer, at the same nonce, ${nonce}, and the relayer sends it at once.`,
+  resignButton: 'Sign a copy that pays the relayer…',
   /** in the panel before it is signed (data-testid="resign-panel") */
   resignCost: (wallet: boolean, most: string) => `${wallet ? 'Your wallet' : 'The Safe'} pays the relayer at most ${most} for sending it.`,
   resignKey: (left: number, nonce: number) =>
@@ -106,7 +112,7 @@ const TEXTS = {
   resignHold: 'Hold to sign and send',
   /** #75: before a second signature at a nonce, where this browser signed another transaction there
    * (data-testid="competes"); the links to them go between the two parts */
-  competesTitle: 'Only one transaction per nonce runs',
+  competesTitle: 'Only one transaction per nonce is executed',
   competes: (n: number, nonce: number) => `This browser signed ${n === 1 ? 'another transaction' : `${n} other transactions`} at nonce ${nonce} already: `,
   competesNext: (nonce: number) =>
     `. Only one transaction at a nonce is executed, and then the others there can’t be. Signing this one too uses this browser’s last one-time key for nonce ${nonce}, on a transaction that competes with the one it signed.`,
@@ -276,6 +282,9 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
     !keys.option.next &&
     !!keys.option.left &&
     listed.hits !== null
+  // #75: a Safe whose one owner is this browser's: no other owner to execute what the relayer won't
+  // send, and no line about it while a copy can still be signed (resign)
+  const oneOwner = !!col && col.owners.length === 1
   // #75: this browser's last key at the nonce, its other key spent on another transaction there
   const competes = !!t && !rec?.isExecuted && hashOk === true && !refused && keysAt?.left === 1 && !signedThis && signedOther.length > 0 && (!mineValid || resign)
   return (
@@ -463,7 +472,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                   {done.text} {done.tx && <Explorer base={c.explorer} tx={done.tx} />}
                 </p>
               )}
-              {col && Number(t.nonce) >= col.nonce && <KeysLine keys={keys} nonce={Number(t.nonce)} wallet={wallet} />}
+              {col && Number(t.nonce) >= col.nonce && !resigning && <KeysLine keys={keys} nonce={Number(t.nonce)} wallet={wallet} />}
               {/* no key left here, all of them used on other transactions at this nonce: which, and what comes next (#70) */}
               {col && Number(t.nonce) >= col.nonce && keysAt?.left === 0 && !signedThis && signedOther.length > 0 && (
                 <p class="small" data-testid="signed-at-nonce" data-hashes={signedOther.join(' ')}>
@@ -501,9 +510,16 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                       </button>
                     </div>
                   )}
-                  {ready && feeAccount && !relayable && !resign && !resent && (
-                    <p class="muted small" data-testid="not-relayable" data-where={atService ? 'service' : 'relayer'}>
-                      {atService ? (
+                  {ready && feeAccount && !relayable && !resign && !resent && (!oneOwner || keysAt?.left === 0) && (
+                    <p class="muted small" data-testid="not-relayable" data-where={atService ? 'service' : 'relayer'} data-owners={oneOwner ? 'one' : 'more'}>
+                      {atService && oneOwner ? (
+                        <>
+                          {TEXTS.notRelayable.noKey(Number(t.nonce))}{' '}
+                          <a href={`${c.safeApp}/transactions/queue?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener" data-testid="safe-app-queue">
+                            {TEXTS.safeAppQueue}
+                          </a>
+                        </>
+                      ) : atService ? (
                         <>
                           {TEXTS.notRelayable.service}{' '}
                           <a href={`${c.safeApp}/transactions/queue?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener" data-testid="safe-app-queue">
@@ -566,7 +582,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               {rejecting && !act.busy && (
                 <div data-testid="reject-panel">
                   <p class="small" data-testid="reject-what">
-                    {TEXTS.reject(Number(t.nonce))}
+                    {TEXTS.reject(Number(t.nonce), col?.threshold ?? 1)}
                   </p>
                   {leftAt(keys) !== null && <KeysNotice nonce={Number(t.nonce)} left={leftAt(keys)!} />}
                   <div class="actions row">

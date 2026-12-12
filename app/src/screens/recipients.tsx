@@ -13,10 +13,11 @@ import { ErrorLine, HoldButton, Panel } from '../ui'
 const TEXTS = {
   /** data-testid="recipient-pending": next to a first transfer's notice, the pending transactions
    * with an owner's valid signature that pay the same address */
-  pendingTo: (nonces: number[]) => {
+  pendingTo: (nonces: number[], wallet: boolean) => {
     const at = [...new Set(nonces)]
     const where = at.length === 1 ? `nonce ${at[0]}` : `nonces ${at.slice(0, -1).join(', ')} and ${at[at.length - 1]}`
-    return nonces.length === 1 ? `The transaction pending at ${where}, signed by an owner, also pays this address.` : `${nonces.length} transactions pending at ${where}, each signed by an owner, also pay this address.`
+    const owner = wallet ? 'your owner' : 'an owner'
+    return nonces.length === 1 ? `The transaction pending at ${where}, signed by ${owner}, also pays this address.` : `${nonces.length} transactions pending at ${where}, each signed by ${owner}, also pay this address.`
   },
 }
 
@@ -126,7 +127,7 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
             </p>
             {!!props.pending?.length && (
               <p class="small" data-testid="recipient-pending" data-n={props.pending.length} data-nonces={[...new Set(props.pending)].join(' ')}>
-                {TEXTS.pendingTo(props.pending)}
+                {TEXTS.pendingTo(props.pending, !!props.wallet)}
               </p>
             )}
             {c.lookAlikes.length === 0 && (

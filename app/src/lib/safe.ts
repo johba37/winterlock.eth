@@ -6,7 +6,7 @@ import { type Address, decodeFunctionData, encodeFunctionData, getAddress, hexTo
 import { type Approval, approvalOf, approvalWarnings, isUnlimited } from './approvals'
 import type { Hex } from './db'
 import { type OwnerChange, decodeOwnerChange } from './owner-calls'
-import { defaultHandler } from './safe-settings'
+import { handlerRelease } from './safe-settings'
 
 export interface SafeTx {
   to: Address
@@ -389,9 +389,11 @@ export function controlsSafe(c: { to: Address; data: Hex }, safe: Address): bool
 }
 
 /** Whether a call of the Safe to itself only puts a setting back (#75): a module removed, a guard
- * or module guard set to zero, or a fallback handler set to Safe's own default handler, in its
- * exact encoding. That takes a way in away rather than adding one, so it isn't flagged as a
- * change of control. Whether Winterlock signs it is takeover.ts's and safe-undo.ts's question. */
+ * or module guard set to zero, or a fallback handler set to Safe's own default handler at its
+ * canonical address (safe-settings.ts, DEFAULT_HANDLER), in its exact encoding: the shape the
+ * takeover rule passes (safe-undo.ts, undoOf). That takes a way in away rather than adding one, so
+ * it isn't flagged as a change of control. The rule's reads of the chain (the Safe's version, the
+ * handler's code) are checkUndos'. */
 export function putsBack(c: { to: Address; value: bigint; data: Hex; operation?: number }, safe: Address): boolean {
   if (c.to.toLowerCase() !== safe.toLowerCase() || c.value !== 0n || (c.operation ?? 0) !== 0) return false
   let d
@@ -409,7 +411,7 @@ export function putsBack(c: { to: Address; value: bigint; data: Hex; operation?:
     case 'setModuleGuard':
       return BigInt(a) === 0n
     case 'setFallbackHandler':
-      return !!defaultHandler(a)
+      return !!handlerRelease(a)
     default:
       return false
   }

@@ -429,12 +429,16 @@ describe('the words for them on the queue and the transaction’s screen (#75)',
       expect(putsBack(tx({ data }), SAFE)).toBe(true)
       expect(decode(tx({ data }), SAFE).warnings).toEqual([])
     }
-    // Safe's other 1.3.0 handler, which the settings line knows as a default too
-    expect(putsBack(tx({ data: call('setFallbackHandler', H130_EIP155) }), SAFE)).toBe(true)
-    for (const data of [enableModule, call('setGuard', STRANGER), call('setModuleGuard', STRANGER), call('setFallbackHandler', STRANGER), call('setFallbackHandler', zeroAddress)]) {
+    // Safe's other 1.3.0 handler: the settings line knows it as a default, the takeover rule refuses it
+    for (const data of [enableModule, call('setGuard', STRANGER), call('setModuleGuard', STRANGER), call('setFallbackHandler', STRANGER), call('setFallbackHandler', zeroAddress), call('setFallbackHandler', H130_EIP155)]) {
       expect(putsBack(tx({ data }), SAFE)).toBe(false)
       expect(decode(tx({ data }), SAFE).warnings).toEqual([CONTROL])
     }
+  })
+
+  it('plain where the takeover rule passes the call’s shape, and only there', () => {
+    const calls = [...Object.values(ALLOWED), enableModule, call('setGuard', STRANGER), call('setModuleGuard', STRANGER), call('setFallbackHandler', STRANGER), call('setFallbackHandler', zeroAddress), call('setFallbackHandler', H130_EIP155)]
+    for (const data of calls) expect(putsBack(tx({ data }), SAFE)).toBe(undoOf(tx({ data }), SAFE) !== null)
   })
 
   it('only to the Safe itself, with no ETH, as a call, in Solidity’s exact encoding', () => {
