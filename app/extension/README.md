@@ -156,9 +156,14 @@ A connected site's request for a transaction or a signature that is refused befo
 the site and what it asked, with why in a fold, until the member dismisses it or the panel closes
 (`src/screens/dapp-refused.tsx`). The site's answer is the same, and nothing is signed.
 
-A request arriving while the panel shows the home goes straight to its screen; on any other screen
-a bar says a site is waiting, so nothing the member is doing is cut off. A page that closes or
-navigates drops its requests the member hasn't approved.
+A request opens automatically unless the member is filling in a form or an action is running.
+In that case a bar names the site and what it wants. The member can open the request from the bar.
+When a request opens automatically, buttons such as Connect and Sign ignore clicks for the first
+second and presses that began on the previous screen. Reject and Close work immediately.
+
+The panel shows the result of an answer. If another request is waiting, the result folds into
+one line above it. Closing a refusal goes straight to the next request or back to the previous
+screen. A page that closes or navigates drops its requests the member hasn't approved.
 
 ## Dapps through WalletConnect
 

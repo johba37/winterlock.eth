@@ -77,8 +77,9 @@ export function RecipientAddress(props: { address: string; testid?: string }) {
   )
 }
 
-/** Two addresses one under the other, grouped, in lower case, their differences marked. */
-function Compare(props: { a: string; aLabel: string; b: string; bLabel: string }) {
+/** Two addresses one under the other, grouped, in lower case, their differences marked (a spender's
+ * look-alike too, screens/approvals.tsx). */
+export function Compare(props: { a: string; aLabel: string; b: string; bLabel: string }) {
   return (
     <div class="small" data-testid="look-alike-compare">
       {/* where the case changes from the address under the field: said first (#98) */}

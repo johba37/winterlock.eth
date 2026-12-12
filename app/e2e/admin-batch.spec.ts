@@ -16,7 +16,8 @@
 // relayer's build. Spends nothing: nothing is sent to Sepolia itself.
 
 import { type Page, expect, test } from './fixtures'
-import { type Address, type Hex, decodeFunctionData, getAddress, keccak256, parseAbi, parseEther, toHex } from 'viem'
+import { type Address, type Hex, decodeFunctionData, encodeFunctionData, getAddress, keccak256, parseAbi, parseEther, toHex } from 'viem'
+import { PERMIT2 } from '../src/lib/approvals'
 import { MULTISEND, SAFE_ABI } from '../src/lib/safe'
 import { soloSafe } from '../src/lib/solo'
 import { newWords, pairHere, tid, useRelayer } from './admin'
@@ -116,10 +117,29 @@ test.describe('a Safe’s batch of dapp calls', () => {
     await expect(tid(page, 'dapp-open-batch')).toBeVisible()
     await snap(page, '1-batched')
     expect(await asked(page, 'a1')).toEqual({ state: 'waiting' })
+    // "Go to your wallet": there, where nothing is being filled in, the next request opens by itself (#90)
+    await expect(tid(page, 'dapp-leave')).toHaveAttribute('data-to', 'safe')
+    await tid(page, 'dapp-leave').click()
+    await expect(tid(page, 'safe')).toBeVisible()
+    expect(page.url()).toContain(`#/safe/11155111/${safe}`)
     await ask(page, 'a2', ONE, safe, 'eth_sendTransaction', [transfer(BOB, '0.002')])
-    // the note still says what the button does, and what the batch holds (#79)
+    await expect(tid(page, 'dapp-origin')).toHaveText(ONE)
+    expect(page.url()).toMatch(/#\/dapp$/)
+    // the note still says what the button does, and what the batch holds (#79), and that the batch
+    // is quoted once (#90)
     await expect(tid(page, 'batch-add-panel')).toHaveAttribute('data-count', '1')
-    await expect(tid(page, 'dapp-answered-last')).toBeVisible()
+    // it came up by itself, maybe under the pointer: a click at once does nothing, Reject alone
+    // isn't greyed; a moment later the button acts (lib/click-guard.ts, #90)
+    await expect(tid(page, 'dapp-guard')).toHaveAttribute('data-guard', 'on')
+    await expect(tid(page, 'batch-add')).toHaveCSS('opacity', '0.5')
+    await expect(tid(page, 'dapp-reject')).toHaveCSS('opacity', '1')
+    await tid(page, 'batch-add').click({ force: true })
+    await page.keyboard.press('Enter')
+    await expect(tid(page, 'dapp-done')).toHaveCount(0)
+    expect(await asked(page, 'a2')).toEqual({ state: 'waiting' })
+    await expect(tid(page, 'dapp-guard')).toHaveAttribute('data-guard', 'off')
+    await expect(tid(page, 'batch-add')).toHaveCSS('opacity', '1')
+    await expect(tid(page, 'dapp-done')).toHaveCount(0)
     await tid(page, 'batch-add').click()
     await expect(tid(page, 'dapp-done')).toHaveAttribute('data-calls', '2')
 
@@ -131,6 +151,10 @@ test.describe('a Safe’s batch of dapp calls', () => {
     ])
     await expect(tid(page, 'dapp-ask')).toContainText('A site asks for 2 calls in one transaction')
     await expect(tid(page, 'ask-call')).toHaveCount(2)
+    // the last answer in one line above it, the rest folded (#90, #92, #94)
+    await expect(tid(page, 'dapp-answered-last')).toHaveAttribute('data-kind', 'batched')
+    await expect(tid(page, 'dapp-answered-last').locator('summary')).toBeVisible()
+    await expect(tid(page, 'dapp-answered-last').getByTestId('dapp-done')).toBeHidden()
     await snap(page, '2-calls')
     await tid(page, 'batch-add').click()
     await expect(tid(page, 'dapp-done')).toHaveAttribute('data-calls', '4')
@@ -152,6 +176,10 @@ test.describe('a Safe’s batch of dapp calls', () => {
       await expect(tid(page, 'dapp-origin')).toHaveText(THREE)
       await tid(page, 'dapp-reject').click()
       await expect.poll(() => asked(page, `c${i}`)).toMatchObject({ state: 'failed', error: { code: 4001 } })
+      // the panel says it was rejected, and what the site was told (#92)
+      await expect(tid(page, 'dapp-answered')).toHaveAttribute('data-kind', 'rejected')
+      await expect(tid(page, 'dapp-done')).toHaveAttribute('data-kind', 'rejected')
+      if (i === 0) await snap(page, '3b-rejected')
     }
     await ask(page, 'c3', THREE, safe, 'eth_sendTransaction', [transfer(BOB, '0.004')])
     await expect.poll(() => asked(page, 'c3')).toMatchObject({ state: 'failed', error: { code: 4001, message: expect.stringContaining('refuses its requests') } })
@@ -160,6 +188,8 @@ test.describe('a Safe’s batch of dapp calls', () => {
     await snap(page, '4-quiet')
     await tid(page, 'quiet-allow').click()
     await expect(tid(page, 'quiet-bar')).toHaveCount(0)
+    // from the last rejection's screen to the wallet, where the batch's bar is
+    await tid(page, 'dapp-leave').click()
 
     // the batch: the requests grouped by site (#79); the other site's call removed, and that site told no
     await tid(page, 'batch-bar').click()
@@ -184,6 +214,13 @@ test.describe('a Safe’s batch of dapp calls', () => {
     await expect(tid(page, 'create-first')).toBeVisible({ timeout: 60_000 })
     await tid(page, 'create-safe').click()
     await expect(tid(page, 'batch-cost')).toHaveAttribute('data-nonce', '0', { timeout: 300_000 })
+    // the cost and Sign in view without scrolling, at the foot, at the side panel's size (#90)
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await expect(tid(page, 'batch-foot')).toBeInViewport()
+    await expect(tid(page, 'batch-sign-send')).toBeInViewport()
+    await expect(tid(page, 'batch-cost')).toBeInViewport()
+    // what the member sees, the panel's height only (snap takes the whole page)
+    if (process.env.E2E_DIR) await page.screenshot({ path: `${process.env.E2E_DIR}/shots/batch-6-quoted-view.png` })
     // the nonce in Details, folded (#79)
     await expect(tid(page, 'tx-nonce')).toHaveText('0')
     await expect(tid(page, 'tx-nonce')).toBeHidden()
@@ -234,5 +271,37 @@ test.describe('a Safe’s batch of dapp calls', () => {
     await tid(page, 'batch-discard').click()
     await expect(tid(page, 'batch-bar')).toHaveCount(0)
     expect(problems).toEqual([])
+  })
+
+  test('a Permit2 allowance above the token supply is flagged in the request and in the saved batch', async ({ page, baseURL }) => {
+    const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
+    await svc.install(page)
+    await useLocalRpc(page, baseURL!, chain.url)
+    await useRelayer(page, baseURL!, relayer.url)
+    const { owner } = await newWords(page, baseURL!)
+    await pairHere(page, 1)
+    const safe = soloSafe(owner)
+    await page.goto(`${baseURL}/#/`)
+    const usdc = getAddress('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238')
+    const data = encodeFunctionData({
+      abi: parseAbi(['function approve(address token, address spender, uint160 amount, uint48 expiration)']),
+      functionName: 'approve',
+      args: [usdc, BOB, 10n ** 40n, 1_893_456_000],
+    })
+    await ask(page, 'permit', ONE, safe, 'wallet_sendCalls', [
+      { version: '2.0.0', chainId: '0xaa36a7', from: safe, atomicRequired: true, calls: [{ to: PERMIT2, data }] },
+    ])
+    const check = async (id: string) => {
+      const row = tid(page, id)
+      await expect(row.locator('[data-approval="permit2"]')).toHaveAttribute('data-unlimited-by', 'supply')
+      await expect(row.getByTestId('decode-warning')).toHaveCount(1)
+    }
+    await check('ask-call')
+    await tid(page, 'batch-add').click()
+    await expect(tid(page, 'dapp-done')).toHaveAttribute('data-kind', 'batched')
+    await page.reload()
+    await tid(page, 'batch-bar').click()
+    await check('batch-call')
+    await tid(page, 'batch-discard').click()
   })
 })

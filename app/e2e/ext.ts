@@ -78,8 +78,12 @@ export class Raw {
     await expect.poll(async () => await this.eval(expression).catch(() => false), { timeout, message: `the side panel: ${what}` }).toBeTruthy()
   }
 
-  click(testid: string) {
-    return this.eval(`document.querySelector('[data-testid="${testid}"]').click()`, true)
+  /** Clicks an element once it is enabled, as Playwright waits for: a request's buttons wait a
+   * moment after it appears by itself (lib/click-guard.ts, #90). */
+  async click(testid: string) {
+    const el = `document.querySelector('[data-testid="${testid}"]')`
+    await this.until(`${el} && !${el}.disabled && !${el}.closest('[aria-disabled="true"]')`, `${testid}, enabled`)
+    return this.eval(`${el}.click()`, true)
   }
 
   async screenshot(file: string) {

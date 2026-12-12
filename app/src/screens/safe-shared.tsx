@@ -12,14 +12,14 @@ import { chainById } from '../lib/chains'
 import { tokenInfo } from '../lib/flows'
 import type { Away } from '../lib/queues'
 import { type SignatureView, countingOnlyAtRelayer } from '../lib/queue-view'
-import type { Decoded } from '../lib/safe'
+import { type Decoded, type Decoding, NOT_DECODED } from '../lib/safe'
 import type { Source } from '../lib/service'
 import { shortAddress } from '../lib/wallet-view'
-import { ApprovalLine } from './approvals'
+import { ApprovalLine, type Tokens } from './approvals'
 import { exactUnits } from '../lib/safe'
 import type { Held } from '../lib/held-tokens'
 import { Amount, Panel, ShortAddr } from '../ui'
-import { callKey } from '../lib/readable'
+import { callKey, undescribed } from '../lib/readable'
 import { isSoloSafe } from '../lib/solo'
 import { CallReading, type Reads } from './readable'
 import { OwnerAddress } from './setup'
@@ -51,6 +51,8 @@ export const TEXTS = {
   rawCall: 'The call as it is',
   /** the fold under a raw call: its data */
   rawData: (bytes: number) => `Raw data (${bytes} bytes)`,
+  /** in the fold under a described call, before its data (data-testid="raw-call-data") */
+  callData: (bytes: number) => `Data (${bytes} bytes):`,
   /** a batch's calls (data-testid="batch-kind"), here, on a site's request and on the batch's screen */
   allOrNone: (n: number) => `${n} calls, made in this order: all of them or none.`,
   /** behind a fold under it (data-testid="batch-how"): `it` is "your wallet" or "the Safe" */
@@ -65,7 +67,7 @@ export const TEXTS = {
 
 export function useTokens(chain: number) {
   const app = useApp()
-  const [tokens, setTokens] = useState<Record<string, { symbol: string; decimals: number }>>({})
+  const [tokens, setTokens] = useState<Tokens>({})
   async function want(token: Address) {
     const k = token.toLowerCase()
     if (tokens[k]) return
@@ -135,11 +137,30 @@ export function BatchHow(props: { wallet: boolean }) {
   )
 }
 
+/** A call's warnings from the decoder, under the call (data-testid="decode-warning"): its "Not
+ * decoded" gone where the screen's reading describes it (lib/readable.ts, undescribed; #78). */
+export function DecodeWarnings(props: { d: Decoding; reads?: Reads | null; keep?: (w: string) => boolean }) {
+  const keep = props.keep ?? (() => true)
+  return (
+    <>
+      {undescribed(props.d, props.reads?.names ?? new Map())
+        .filter(keep)
+        .map((w) => (
+          <p key={w} class="error small" data-testid="decode-warning" data-not-decoded={w.endsWith(NOT_DECODED) ? 'yes' : undefined}>
+            {w}
+          </p>
+        ))}
+    </>
+  )
+}
+
 /** What a transaction does, as decode reads it. `reads`: what the screen read of its raw calls
  * (screens/readable.tsx, useReadable): each call's description or guess goes with the call, and a
  * call it describes or names by a guess isn't called unreadable here (#76, #78). `wallet`: the Safe
- * is the member's own, "your wallet" (#76, #80); where it isn't given, it is worked out here. */
-export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: string; decimals: number }>; safe: Address; reads?: Reads | null; wallet?: boolean }) {
+ * is the member's own, "your wallet" (#76, #80); where it isn't given, it is worked out here.
+ * `warnings`: a batch's calls each say their own warnings under them, as a site's batch does; the
+ * screen lists the rest (lib/readable.ts, notOfCalls; #87). */
+export function Describe(props: { d: Decoded; tokens: Tokens; safe: Address; reads?: Reads | null; wallet?: boolean; warnings?: boolean }) {
   const app = useApp()
   const d = props.d
   // the member's own Safe is "your wallet" (#76)
@@ -176,8 +197,10 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
         transaction before it signs.
       </p>
     )
-  if (d.kind === 'allowance') return <ApprovalLine approval={{ kind: 'erc20', how: 'approve', token: d.token, spender: d.spender, amount: d.amount }} tokens={props.tokens} wallet={wallet} />
-  if (d.kind === 'approval') return <ApprovalLine approval={d.approval} tokens={props.tokens} wallet={wallet} />
+  // the spender checked and named where the screen read the transaction (#92, #87)
+  if (d.kind === 'allowance')
+    return <ApprovalLine approval={{ kind: 'erc20', how: 'approve', token: d.token, spender: d.spender, amount: d.amount }} tokens={props.tokens} wallet={wallet} chain={props.reads?.ctx.chain} safe={props.safe} />
+  if (d.kind === 'approval') return <ApprovalLine approval={d.approval} tokens={props.tokens} wallet={wallet} chain={props.reads?.ctx.chain} safe={props.safe} />
   if (d.kind === 'batch')
     return (
       <div data-testid="tx-summary">
@@ -189,6 +212,7 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
           {d.calls.map((c, i) => (
             <li key={i} data-testid="batch-call">
               <Describe d={c.decoding.decoded} tokens={props.tokens} safe={props.safe} reads={props.reads} wallet={wallet} />
+              {props.warnings && <DecodeWarnings d={c.decoding} reads={props.reads} />}
             </li>
           ))}
         </ol>
@@ -257,7 +281,12 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
           <details data-testid="raw-call">
             <summary class="small">{TEXTS.rawCall}</summary>
             <p class="small muted">{call}</p>
-            <code class="small">{d.data}</code>
+            {/* its data where it is more than the function's selector, said above (#87) */}
+            {d.data.length > d.selector.length && (
+              <p class="small" data-testid="raw-call-data">
+                <span class="muted">{TEXTS.callData((d.data.length - 2) / 2)}</span> <code>{d.data}</code>
+              </p>
+            )}
           </details>
         </>
       ) : (

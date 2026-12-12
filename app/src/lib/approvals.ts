@@ -7,9 +7,11 @@
 //                Permit, and Permit2's PermitSingle, PermitBatch and transfer permits. Shown as the
 //                approvals they are, none refused
 //
-// An amount of 2^256 - 1 or 2^160 - 1 (Permit2's largest) shows as unlimited. The member may change
-// the amount of an approve, an increaseAllowance or a Permit2 approve before signing: the call's data
-// is encoded again here, with the new amount and nothing else changed.
+// An amount of 2^256 - 1 or 2^160 - 1 (Permit2's largest) shows as unlimited; so does one larger than
+// the token's totalSupply(), where it was read: more than exists, unlimited in practice (#89,
+// unlimitedBy). An amount larger than what the Safe holds now gets a line, and no more (moreThanHeld).
+// The member may change the amount of an approve, an increaseAllowance or a Permit2 approve before
+// signing: the call's data is encoded again here, with the new amount and nothing else changed.
 
 import { type Address, type Hex, decodeFunctionData, encodeFunctionData, getAddress, isAddress, isAddressEqual, parseAbi } from 'viem'
 
@@ -34,8 +36,51 @@ export type Approval =
   | { kind: 'all'; collection: Address; operator: Address; approved: boolean }
   | { kind: 'permit2'; token: Address; spender: Address; amount: bigint; expiration: bigint }
 
-/** Whether an amount reads as unlimited: 2^256 - 1, or 2^160 - 1. */
-export const isUnlimited = (amount: bigint): boolean => amount === MAX_UINT256 || amount === MAX_UINT160
+/** An approval's amount kind (unlimitedBy). */
+export const amountKind = (a: Extract<Approval, { kind: 'erc20' | 'permit2' }>): AmountKind => (a.kind === 'permit2' ? 'permit2' : a.how === 'decrease' ? 'decrease' : 'token')
+
+/** Whether an approval call's amount is unlimited, and how (unlimitedBy); a collection's has none. */
+export const approvalUnlimited = (a: Approval, supplyOf?: SupplyOf): 'max' | 'supply' | undefined =>
+  a.kind === 'all' ? undefined : unlimitedBy(a.amount, amountKind(a), supplyOf?.(a.token))
+
+/** What an amount is: an ERC-20 allowance, an EIP-2612 permit's value or a Permit2 transfer's
+ * amount ('token', a uint256); a Permit2 allowance ('permit2', a uint160); a decreaseAllowance
+ * ('decrease'), which only lowers one. */
+export type AmountKind = 'token' | 'permit2' | 'decrease'
+
+/** A token's totalSupply() by its address, where it was read; undefined where it wasn't, or the read
+ * failed or returned nothing. */
+export type SupplyOf = (token: Address) => bigint | undefined
+
+/** The supplies a screen's token record holds, by address in lower case. */
+export const suppliesIn =
+  (tokens: Record<string, { supply?: bigint } | undefined>): SupplyOf =>
+  (token) =>
+    tokens[token.toLowerCase()]?.supply
+
+/**
+ * Whether an allowance's amount is unlimited, and how (#80, #89). Every screen decides it here: the
+ * warnings, a permit's hold, the transaction screens and the balance box's list.
+ *   'max'     the largest number its kind carries: 2^256 - 1, or 2^160 - 1 (Permit2's, which sites
+ *             use for ERC-20 allowances too)
+ *   'supply'  more than the token's totalSupply(): more than all of it that exists, so unlimited in
+ *             practice. No honest request asks for more than exists
+ *   undefined limited; or a decreaseAllowance, which only lowers one
+ * `supply`: undefined where it wasn't read or the read failed: then the exact test alone.
+ */
+export function unlimitedBy(amount: bigint, kind: AmountKind, supply?: bigint): 'max' | 'supply' | undefined {
+  if (kind === 'decrease') return undefined
+  if (amount === MAX_UINT160 || (kind === 'token' && amount === MAX_UINT256)) return 'max'
+  if (supply !== undefined && amount > supply) return 'supply'
+  return undefined
+}
+
+/** Whether an amount is more than the Safe holds of the token now (`held`, where it was read), and
+ * not unlimited already: one line says the spender may also take what it receives later (#89). No
+ * hold. */
+export function moreThanHeld(amount: bigint, kind: AmountKind, held?: bigint, supply?: bigint): boolean {
+  return held !== undefined && kind !== 'decrease' && !unlimitedBy(amount, kind, supply) && amount > held
+}
 
 /** The approval a call makes, if it is one: one of the calls above in Solidity's own encoding,
  * nothing after it, and no ETH sent with it. Permit2's approve only at Permit2's address. */
@@ -70,14 +115,18 @@ export const TEXTS = {
   unlimitedTransfer: (it: string) => `Unlimited amount: the spender may take, in one transfer, all of this token ${it} lets Permit2 move`,
   /** `holder`: the address the permit names; `self`: "this Safe" or "your wallet" */
   holder: (holder: string, self: string) => `It names ${holder} as the holder of the tokens, not ${self}`,
+  /** an amount above what the Safe holds now (#89; data-testid="permit-above-held",
+   * "balance-change-above-held") */
+  aboveHeld: (it: string) => `More than ${it} holds now: the spender may also take what it receives later, up to this amount.`,
 }
 
-/** The warnings an approval gets: an unlimited amount, or a whole collection. `it`: the Safe as the
- * screen names it (TEXTS); decode (safe.ts) words them for "the Safe". */
-export function approvalWarnings(a: Approval, it = 'the Safe'): string[] {
-  if (a.kind === 'erc20') return a.how !== 'decrease' && isUnlimited(a.amount) ? [TEXTS.unlimited(it)] : []
-  if (a.kind === 'permit2') return isUnlimited(a.amount) ? [TEXTS.unlimitedPermit2(it)] : []
-  return a.approved ? [TEXTS.collection(it)] : []
+/** The warnings an approval gets: an unlimited amount (unlimitedBy, with the token's supply where
+ * `supplyOf` knows it), or a whole collection. `it`: the Safe as the screen names it (TEXTS); decode
+ * (safe.ts) words them for "the Safe". */
+export function approvalWarnings(a: Approval, it = 'the Safe', supplyOf?: SupplyOf): string[] {
+  if (a.kind === 'all') return a.approved ? [TEXTS.collection(it)] : []
+  if (!approvalUnlimited(a, supplyOf)) return []
+  return [a.kind === 'permit2' ? TEXTS.unlimitedPermit2(it) : TEXTS.unlimited(it)]
 }
 
 /** Whether the member may change the amount: approve, increaseAllowance and Permit2's approve. */
@@ -222,25 +271,33 @@ export function permitTokens(p: Permit): Address[] {
   return p.permitted.map((x) => x.token)
 }
 
-/** The warnings a permit gets: an unlimited amount, and a holder that isn't this Safe. `wallet`:
- * the site's Safe is the member's own, "your wallet" (#80). */
-export function permitWarnings(p: Permit, safe: Address, wallet = false): string[] {
+/** A permit's amounts, each with its token and kind (unlimitedBy); DAI's has none: it allows all or
+ * nothing. */
+export function permitAmounts(p: Permit): { token: Address; amount: bigint; kind: AmountKind }[] {
+  if (p.kind === 'eip2612') return [{ token: p.token, amount: p.value, kind: 'token' }]
+  if (p.kind === 'dai') return []
+  if (p.kind === 'permit2') return p.details.map((d) => ({ token: d.token, amount: d.amount, kind: 'permit2' as const }))
+  return p.permitted.map((x) => ({ token: x.token, amount: x.amount, kind: 'token' as const }))
+}
+
+/** The warnings a permit gets: an unlimited amount (unlimitedBy, with the tokens' supplies where
+ * `supplyOf` knows them), and a holder that isn't this Safe. `wallet`: the site's Safe is the
+ * member's own, "your wallet" (#80). */
+export function permitWarnings(p: Permit, safe: Address, wallet = false, supplyOf?: SupplyOf): string[] {
   const out: string[] = []
   const it = wallet ? 'your wallet' : 'the Safe'
   const holder = p.kind === 'eip2612' ? p.owner : p.kind === 'dai' ? p.holder : undefined
   if (holder && !isAddressEqual(holder, safe)) out.push(TEXTS.holder(holder, wallet ? 'your wallet' : 'this Safe'))
-  if ((p.kind === 'eip2612' && isUnlimited(p.value)) || (p.kind === 'dai' && p.allowed)) out.push(TEXTS.unlimited(it))
-  if (p.kind === 'permit2' && p.details.some((d) => isUnlimited(d.amount))) out.push(TEXTS.unlimitedPermit2(it))
-  if (p.kind === 'permit2-transfer' && p.permitted.some((x) => isUnlimited(x.amount))) out.push(TEXTS.unlimitedTransfer(it))
+  if (!permitUnlimited(p, supplyOf)) return out
+  out.push(p.kind === 'permit2' ? TEXTS.unlimitedPermit2(it) : p.kind === 'permit2-transfer' ? TEXTS.unlimitedTransfer(it) : TEXTS.unlimited(it))
   return out
 }
 
-/** Whether a permit allows an unlimited amount (or DAI's all-or-nothing allowance): signing it is
- * held, and Sign is not the screen's first button (#80, #81). The site submits the values it asked
- * for, so the amount can't be changed here as an approval's can. */
-export function permitUnlimited(p: Permit): boolean {
-  if (p.kind === 'eip2612') return isUnlimited(p.value)
+/** Whether a permit allows an unlimited amount (unlimitedBy, with the tokens' supplies where
+ * `supplyOf` knows them), or is DAI's all-or-nothing allowance: signing it is held, and Sign is not
+ * the screen's first button (#80, #81, #89). The site submits the values it asked for, so the
+ * amount can't be changed here as an approval's can. */
+export function permitUnlimited(p: Permit, supplyOf?: SupplyOf): boolean {
   if (p.kind === 'dai') return p.allowed
-  if (p.kind === 'permit2') return p.details.some((d) => isUnlimited(d.amount))
-  return p.permitted.some((x) => isUnlimited(x.amount))
+  return permitAmounts(p).some((x) => !!unlimitedBy(x.amount, x.kind, supplyOf?.(x.token)))
 }

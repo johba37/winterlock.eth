@@ -4,7 +4,7 @@
 
 import { type Address, type Hex, concat, encodeFunctionData, hashTypedData, parseAbi } from 'viem'
 import { describe, expect, it } from 'vitest'
-import { MAX_UINT160, PERMIT2, approvalOf, approvalWarnings, editable, isUnlimited, permitOf, permitUnlimited, permitWarnings, when, withAmount } from '../src/lib/approvals'
+import { MAX_UINT160, PERMIT2, approvalOf, approvalUnlimited, approvalWarnings, editable, moreThanHeld, permitOf, permitUnlimited, permitWarnings, suppliesIn, unlimitedBy, when, withAmount } from '../src/lib/approvals'
 import { typedMessage } from '../src/lib/dapp-ext'
 import { MAX_UINT256, decode, safeTx, tokensOf } from '../src/lib/safe'
 
@@ -49,16 +49,64 @@ describe('approval calls', () => {
   })
 
   it('an amount of 2^256 - 1 or 2^160 - 1 is unlimited, and warned about; a decrease and a withdrawal aren’t', () => {
-    expect(isUnlimited(MAX_UINT256)).toBe(true)
-    expect(isUnlimited(MAX_UINT160)).toBe(true)
-    expect(isUnlimited(MAX_UINT160 - 1n)).toBe(false)
-    expect(isUnlimited(10n ** 30n)).toBe(false)
+    expect(unlimitedBy(MAX_UINT256, 'token')).toBe('max')
+    expect(unlimitedBy(MAX_UINT160, 'token')).toBe('max')
+    expect(unlimitedBy(MAX_UINT160, 'permit2')).toBe('max')
+    expect(unlimitedBy(MAX_UINT160 - 1n, 'token')).toBeUndefined()
+    expect(unlimitedBy(10n ** 30n, 'token')).toBeUndefined()
+    expect(unlimitedBy(MAX_UINT256, 'decrease')).toBeUndefined()
     expect(approvalWarnings(approvalOf(call(TOKEN, increase(MAX_UINT256)))!)).toEqual(['Unlimited allowance: the spender may take all of this token the Safe holds now or receives later, until the allowance is changed'])
     expect(approvalWarnings(approvalOf(call(TOKEN, decrease(MAX_UINT256)))!)).toEqual([])
     expect(approvalWarnings(approvalOf(call(TOKEN, increase(5n)))!)).toEqual([])
     expect(approvalWarnings(approvalOf(call(PERMIT2, p2approve(MAX_UINT160)))!)[0]).toMatch(/^Unlimited allowance through Permit2/)
     expect(approvalWarnings(approvalOf(call(NFT, forAll(true)))!)).toEqual(['The operator may transfer every item of this collection the Safe holds now or receives later, until the approval is withdrawn'])
     expect(approvalWarnings(approvalOf(call(NFT, forAll(false)))!)).toEqual([])
+  })
+
+  it('an amount above the token’s total supply is unlimited in practice; where the supply isn’t known, only the largest numbers are (#89)', () => {
+    const SUPPLY = 10n ** 15n
+    // the exact largest number: unlimited, the supply or not
+    expect(unlimitedBy(MAX_UINT256, 'token', SUPPLY)).toBe('max')
+    expect(unlimitedBy(MAX_UINT160, 'permit2', SUPPLY)).toBe('max')
+    // one less: unlimited in practice where the supply is known, limited where it isn't
+    expect(unlimitedBy(MAX_UINT256 - 1n, 'token', SUPPLY)).toBe('supply')
+    expect(unlimitedBy(MAX_UINT256 - 1n, 'token')).toBeUndefined()
+    expect(unlimitedBy(MAX_UINT160 - 1n, 'permit2', SUPPLY)).toBe('supply')
+    // 10^40 of a token with a small supply
+    expect(unlimitedBy(10n ** 40n, 'token', SUPPLY)).toBe('supply')
+    expect(unlimitedBy(10n ** 40n, 'permit2', SUPPLY)).toBe('supply')
+    // all of it that exists, exactly: not more than exists, so limited
+    expect(unlimitedBy(SUPPLY, 'token', SUPPLY)).toBeUndefined()
+    expect(unlimitedBy(SUPPLY + 1n, 'token', SUPPLY)).toBe('supply')
+    // no supply known (the read failed or returned nothing): the exact test alone
+    expect(unlimitedBy(10n ** 40n, 'token', undefined)).toBeUndefined()
+    // a decrease only lowers an allowance
+    expect(unlimitedBy(10n ** 40n, 'decrease', SUPPLY)).toBeUndefined()
+    // the calls: their warnings and the decoder's, with the supplies the screen read
+    const supplyOf = suppliesIn({ [TOKEN.toLowerCase()]: { supply: SUPPLY } })
+    const big = approvalOf(call(TOKEN, approve(MAX_UINT256 - 1n)))!
+    expect(approvalUnlimited(big, supplyOf)).toBe('supply')
+    expect(approvalUnlimited(big)).toBeUndefined()
+    expect(approvalWarnings(big, 'your wallet', supplyOf)).toEqual(['Unlimited allowance: the spender may take all of this token your wallet holds now or receives later, until the allowance is changed'])
+    expect(approvalWarnings(big)).toEqual([])
+    expect(approvalWarnings(approvalOf(call(TOKEN, decrease(10n ** 40n)))!, 'the Safe', supplyOf)).toEqual([])
+    expect(approvalWarnings(approvalOf(call(PERMIT2, p2approve(10n ** 40n)))!, 'the Safe', supplyOf)[0]).toMatch(/^Unlimited allowance through Permit2/)
+    expect(decode(safeTx({ to: TOKEN, data: approve(MAX_UINT256 - 1n), nonce: 0n }), SAFE, false, supplyOf).warnings).toEqual(approvalWarnings(big, 'the Safe', supplyOf))
+    expect(decode(safeTx({ to: TOKEN, data: approve(MAX_UINT256 - 1n), nonce: 0n }), SAFE).warnings).toEqual([])
+    // another token's supply doesn't count
+    expect(approvalUnlimited(approvalOf(call(NFT, approve(10n ** 40n)))!, supplyOf)).toBeUndefined()
+  })
+
+  it('more than the Safe holds now: one line, where what it holds was read; not for an unlimited amount (#89)', () => {
+    expect(moreThanHeld(6n, 'token', 5n)).toBe(true)
+    expect(moreThanHeld(5n, 'token', 5n)).toBe(false)
+    expect(moreThanHeld(6n, 'token', undefined)).toBe(false)
+    expect(moreThanHeld(6n, 'decrease', 5n)).toBe(false)
+    expect(moreThanHeld(6n, 'permit2', 0n)).toBe(true)
+    // unlimited already: its warning says so
+    expect(moreThanHeld(MAX_UINT256, 'token', 5n)).toBe(false)
+    expect(moreThanHeld(10n ** 40n, 'token', 5n, 10n ** 15n)).toBe(false)
+    expect(moreThanHeld(10n ** 40n, 'token', 5n)).toBe(true)
   })
 
   it('the decoder shows them: approve as an allowance (unlimited at 2^160 - 1 too), the others as approvals', () => {
@@ -272,6 +320,25 @@ describe('permits', () => {
     expect(permitUnlimited(permitOf({ ...DAI, message: { ...DAI.message, allowed: false } })!)).toBe(false)
     expect(permitUnlimited(permitOf(BATCH)!)).toBe(false)
     expect(permitUnlimited(permitOf(TRANSFER)!)).toBe(false)
+  })
+
+  it('a permit for more than the token’s total supply is unlimited in practice: warned of and held (#89)', () => {
+    const supplyOf = suppliesIn({ [TOKEN.toLowerCase()]: { supply: 10n ** 15n } })
+    const almost = permitOf({ ...EIP2612, message: { ...EIP2612.message, value: (MAX_UINT256 - 1n).toString() } })!
+    expect(permitUnlimited(almost, supplyOf)).toBe(true)
+    expect(permitUnlimited(almost)).toBe(false)
+    expect(permitWarnings(almost, SAFE, true, supplyOf)).toEqual(['Unlimited allowance: the spender may take all of this token your wallet holds now or receives later, until the allowance is changed'])
+    expect(permitWarnings(almost, SAFE)).toEqual([])
+    // Permit2's batch: one amount above its token's supply is enough; the other token's isn't known
+    const batch = permitOf({ ...BATCH, message: { ...BATCH.message, details: [{ ...BATCH.message.details[0], amount: (10n ** 40n).toString() }, BATCH.message.details[1]] } })!
+    expect(permitUnlimited(batch, supplyOf)).toBe(true)
+    expect(permitWarnings(batch, SAFE, false, supplyOf)[0]).toMatch(/^Unlimited allowance through Permit2/)
+    // a transfer permit's amount, and the amount equal to the supply
+    const transfer = permitOf({ ...TRANSFER, message: { ...TRANSFER.message, permitted: { ...TRANSFER.message.permitted, amount: (10n ** 15n + 1n).toString() } } })!
+    expect(permitWarnings(transfer, SAFE, false, supplyOf)).toEqual(['Unlimited amount: the spender may take, in one transfer, all of this token the Safe lets Permit2 move'])
+    expect(permitUnlimited(permitOf({ ...EIP2612, message: { ...EIP2612.message, value: (10n ** 15n).toString() } })!, supplyOf)).toBe(false)
+    // DAI's stays as it is: all or nothing
+    expect(permitUnlimited(permitOf({ ...DAI, message: { ...DAI.message, allowed: false } })!, supplyOf)).toBe(false)
   })
 
   it('anything else isn’t read as a permit', () => {

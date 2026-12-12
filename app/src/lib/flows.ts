@@ -13,6 +13,7 @@ import { cancelToConfirm, nextFree } from './queue-trust'
 import { type SignatureView, signatureView } from './queue-view'
 import { type Decoded, ERC20_ABI, MULTISEND, type SafeTx, cancelTx, decode, encodeForCore, fromService, parseSignature, stripMetadata } from './safe'
 import { SAFE_SERVICE, Service, type ServiceTx, type Source } from './service'
+import { tokenSupply } from './balance-changes'
 import type { Profile } from './profiles'
 
 export interface Env {
@@ -289,11 +290,13 @@ export function isOwnerOf(owners: readonly string[], owner: string): boolean {
   return owners.some((o) => o.toLowerCase() === owner.toLowerCase())
 }
 
-/** A token's symbol and decimals, for showing amounts. */
-export async function tokenInfo(ctx: Ctx, token: Address): Promise<{ symbol: string; decimals: number }> {
-  const [symbol, decimals] = await Promise.all([
+/** A token's symbol and decimals, for showing amounts; its totalSupply() where it answers one, for
+ * an allowance unlimited in practice (#89, lib/approvals.ts unlimitedBy). */
+export async function tokenInfo(ctx: Ctx, token: Address): Promise<{ symbol: string; decimals: number; supply?: bigint }> {
+  const [symbol, decimals, supply] = await Promise.all([
     ctx.client.readContract({ address: token, abi: ERC20_ABI, functionName: 'symbol' }).catch(() => 'tokens'),
     ctx.client.readContract({ address: token, abi: ERC20_ABI, functionName: 'decimals' }),
+    tokenSupply(ctx, token),
   ])
-  return { symbol, decimals: Number(decimals) }
+  return { symbol, decimals: Number(decimals), ...(supply !== undefined ? { supply } : {}) }
 }

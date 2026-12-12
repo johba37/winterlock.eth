@@ -7,6 +7,11 @@
 //     new amount
 //   - a site's EIP-2612 permit and Permit2 permit show as the approvals they are, their two dates
 //     labelled and the typed data folded; the unlimited one is held to sign; rejected here (#80)
+//   - the spender is named as a transfer's recipient is (#92, #87): no name and no code; a
+//     look-alike of an address book entry; then its own entry's name
+//   - another site asks to approve 2^256 - 2, as a call and as a permit: more than the token's total
+//     supply, so unlimited in practice: the same warning, and the permit is held to sign (#89); a
+//     permit for more than the wallet holds gets a line and no hold
 //   - the Safe's screen and the join screen: its modules, guard and fallback handler, the defaults,
 //     then a guard written into its storage
 //   - from the queue: a call that enables a module and a refund to a stranger are refused with their
@@ -31,6 +36,9 @@ const SEPOLIA = 11155111
 const USDC = getAddress('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238')
 const PERMIT2 = getAddress('0x000000000022D473030F116dDEE9F6B43aC78BA3')
 const SPENDER = getAddress('0x1fd721fe2c564ffcf6ef60ac7514fca1fea056a2')
+/** the spender's ends, another middle: a look-alike of it */
+const LOOKALIKE = getAddress('0x1fd7210000000000000000000000000000a056a2')
+const HOLD = 2_000
 const STRANGER = getAddress('0x5555555555555555555555555555555555555555')
 const GUARD_SLOT = '0x4a204f620c8c5ccdca3fd54d003badd85ba500436a431f0cbda4f558c93c34c8'
 const MAX = 2n ** 256n - 1n
@@ -46,11 +54,11 @@ const snap = async (p: Page, name: string) => {
 
 /** A site's request in the panel's queue, as the extension's content script puts it there; its
  * answer is kept in the page under `key`. `want` is built in the page from `spec`. */
-async function ask(p: Page, safe: Address, key: string, spec: { tx?: { to: Address; data: Hex }; typed?: unknown }) {
+async function ask(p: Page, safe: Address, key: string, spec: { tx?: { to: Address; data: Hex }; typed?: unknown }, origin = 'https://dapp.test') {
   await p.evaluate(
-    async ({ safe, key, spec }) => {
+    async ({ safe, key, spec, origin }) => {
       const m = await import('/src/lib/dapp-ext.ts' as string)
-      const site = { origin: 'https://dapp.test', chain: 11155111, safe, at: Date.now() }
+      const site = { origin, chain: 11155111, safe, at: Date.now() }
       const want = spec.tx
         ? { kind: 'tx', call: { to: spec.tx.to, value: 0n, data: spec.tx.data } }
         : { kind: 'message', method: 'eth_signTypedData_v4', ...m.typedMessage([safe, JSON.stringify(spec.typed)], safe, 11155111) }
@@ -61,7 +69,7 @@ async function ask(p: Page, safe: Address, key: string, spec: { tx?: { to: Addre
         (e: any) => (w.answers[key] = { error: { code: e.code, message: e.message } }),
       )
     },
-    { safe, key, spec },
+    { safe, key, spec, origin },
   )
   // the queue lives in the page: a hash change, not a reload
   await p.evaluate(() => (location.hash = '#/dapp'))
@@ -69,6 +77,29 @@ async function ask(p: Page, safe: Address, key: string, spec: { tx?: { to: Addre
 }
 
 const answerOf = (p: Page, key: string) => p.evaluate((k) => (window as any).answers?.[k] ?? null, key)
+
+/** Presses the hold button `id` for `ms` milliseconds. */
+async function press(p: Page, id: string, ms: number) {
+  const b = tid(p, id)
+  await b.scrollIntoViewIfNeeded()
+  const box = (await b.boundingBox())!
+  await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await p.mouse.down()
+  await p.waitForTimeout(ms)
+  await p.mouse.up()
+}
+
+/** An entry in the address book, through Settings: the queue lives in the page, so a hash change.
+ * `hold`: the entry looks like another, and is added with the hold. */
+async function addToBook(p: Page, address: Address, name: string, hold = false) {
+  await p.evaluate(() => (location.hash = '#/settings'))
+  const before = await tid(p, 'book-entry').count()
+  await tid(p, 'book-address-input').fill(address)
+  await tid(p, 'book-name-input').fill(name)
+  await tid(p, 'book-save').click()
+  if (hold) await press(p, 'book-save-anyway', HOLD)
+  await expect(tid(p, 'book-entry')).toHaveCount(before + 1)
+}
 
 test.describe('Approvals and what can take a Safe over', () => {
   const chain = new LocalChain()
@@ -107,13 +138,26 @@ test.describe('Approvals and what can take a Safe over', () => {
     const summary = tid(page, 'dapp-ask').getByTestId('tx-summary')
     await expect(summary).toHaveAttribute('data-unlimited', 'yes')
     await expect(summary).toContainText('an unlimited amount of USDC', { timeout: 30_000 })
-    await expect(summary).toContainText(SPENDER)
+    // the spender, short, the whole address on hover; under the summary, what Winterlock knows of
+    // it, as of a transfer's recipient: no name, and no code (#92, point 1)
+    await expect(summary.locator(`[data-address="${SPENDER}"]`)).toHaveText('0x1FD721…A056A2')
+    const spender = tid(page, 'dapp-ask').getByTestId('spender')
+    await expect(spender).toHaveAttribute('data-source', 'none', { timeout: 30_000 })
+    await expect(spender).toHaveAttribute('data-code', 'account')
+    await expect(spender).toHaveText(
+      'Winterlock knows no name for the spender: it isn’t in your address book or the registry, and it has no ENS name. It has no code: an ordinary account, so whoever holds its key can use the allowance.',
+    )
+    await expect(tid(page, 'spender-name')).toHaveCount(0)
     // the member's own wallet is "your wallet" (#80, point 10)
     await expect(summary).toContainText('from your wallet')
     // the warning comes before the button that answers it (#80, point 3)
     const warning = tid(page, 'approval-warning')
     await expect(warning).toHaveText('Unlimited allowance: the spender may take all of this token your wallet holds now or receives later, until the allowance is changed')
     expect(await warning.evaluate((w) => !!(w.compareDocumentPosition(document.querySelector('[data-testid="approval-change"]')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true)
+    // under "Change the amount", the amount in the member's words, not "the call's" (#92, point 4)
+    await expect(tid(page, 'approval-edit-note')).toHaveText(
+      'A new amount replaces only the amount the site asked for, here in this browser. With a lower amount the site’s next step may fail, or it asks again. The relayer then quotes the transaction again before you sign.',
+    )
     await expect(tid(page, 'decode-warning')).toHaveCount(0)
     await expect(tid(page, 'create-first')).toBeVisible({ timeout: 60_000 })
     await tid(page, 'create-safe').click()
@@ -146,6 +190,62 @@ test.describe('Approvals and what can take a Safe over', () => {
     expect((await answerOf(page, 'approve')).result).toMatch(/^0x[0-9a-f]{64}$/)
     await expect.poll(() => chain.client().readContract({ address: USDC, abi: TOKEN, functionName: 'allowance', args: [safe, SPENDER] }), { timeout: 60_000 }).toBe(1_500_000n)
 
+    // another site asks to approve 2^256 - 2: not the largest number, but more than all USDC that
+    // exists, so unlimited in practice, with the same warning (#89). Another site's, as this one's
+    // rejections count towards holding the site back (lib/quiet.ts)
+    const OTHER = 'https://other.test'
+    const ALMOST = MAX - 1n
+    await ask(page, safe, 'approve-supply', { tx: { to: USDC, data: encodeFunctionData({ abi: TOKEN, functionName: 'approve', args: [SPENDER, ALMOST] }) } }, OTHER)
+    await expect(summary).toHaveAttribute('data-unlimited-by', 'supply', { timeout: 30_000 })
+    await expect(summary).toHaveAttribute('data-unlimited', 'yes')
+    // the request's own lines: the panel may also show the last answer's transaction (#79)
+    const asked = tid(page, 'dapp-ask')
+    await expect(asked.getByTestId('approval-amount')).toHaveText('a practically unlimited amount of USDC (more than all of this token that exists)')
+    await expect(asked.getByTestId('approval-warning')).toHaveText('Unlimited allowance: the spender may take all of this token your wallet holds now or receives later, until the allowance is changed')
+    await expect(asked.getByTestId('decode-warning')).toHaveCount(0)
+    // the balance box lists it as unlimited in practice, with no line for what the wallet holds
+    const supplyLine = asked.getByTestId('balance-change-allowance')
+    await expect(supplyLine).toHaveAttribute('data-unlimited-by', 'supply', { timeout: 300_000 })
+    await expect(supplyLine).toContainText('to take: practically unlimited USDC (more than all of this token that exists)')
+    await expect(asked.getByTestId('balance-change-above-held')).toHaveCount(0)
+    await snap(page, '2b-supply')
+    await tid(page, 'dapp-reject').click()
+    await expect.poll(() => answerOf(page, 'approve-supply')).toEqual({ error: { code: 4001, message: 'The user rejected the request.' } })
+    // the same as a permit: held to sign, Reject first, as an unlimited permit is
+    const almostPermit = {
+      types: {
+        EIP712Domain: [
+          { name: 'name', type: 'string' },
+          { name: 'version', type: 'string' },
+          { name: 'chainId', type: 'uint256' },
+          { name: 'verifyingContract', type: 'address' },
+        ],
+        Permit: [
+          { name: 'owner', type: 'address' },
+          { name: 'spender', type: 'address' },
+          { name: 'value', type: 'uint256' },
+          { name: 'nonce', type: 'uint256' },
+          { name: 'deadline', type: 'uint256' },
+        ],
+      },
+      primaryType: 'Permit',
+      domain: { name: 'USDC', version: '2', chainId: SEPOLIA, verifyingContract: USDC },
+      message: { owner: safe, spender: SPENDER, value: ALMOST.toString(), nonce: '0', deadline: '1893456000' },
+    }
+    await ask(page, safe, 'permit-supply', { typed: almostPermit }, OTHER)
+    await expect(tid(page, 'permit')).toHaveAttribute('data-unlimited-by', 'supply', { timeout: 30_000 })
+    await expect(tid(page, 'permit')).toContainText('a practically unlimited amount of USDC (more than all of this token that exists)')
+    await expect(tid(page, 'permit-warning')).toHaveText('Unlimited allowance: the spender may take all of this token your wallet holds now or receives later, until the allowance is changed')
+    await expect(tid(page, 'dapp-buttons')).toHaveAttribute('data-hold', 'unlimited')
+    await expect(tid(page, 'dapp-sign')).toHaveCount(0)
+    await expect(tid(page, 'dapp-sign-hold')).toHaveClass(/secondary/)
+    await expect(tid(page, 'dapp-reject')).not.toHaveClass(/secondary/)
+    await expect(tid(page, 'permit-no-change')).toBeVisible()
+    await expect(tid(page, 'permit-above-held')).toHaveCount(0)
+    await snap(page, '2c-permit-supply')
+    await tid(page, 'dapp-reject').click()
+    await expect.poll(() => answerOf(page, 'permit-supply')).toEqual({ error: { code: 4001, message: 'The user rejected the request.' } })
+
     // a site's permits: shown as approvals, nothing refused; the member rejects them here
     const permit = {
       types: {
@@ -167,7 +267,16 @@ test.describe('Approvals and what can take a Safe over', () => {
       domain: { name: 'USDC', version: '2', chainId: SEPOLIA, verifyingContract: USDC },
       message: { owner: safe, spender: SPENDER, value: MAX.toString(), nonce: '0', deadline: '1893456000' },
     }
+    // an address book entry the spender only looks like: the recipients' look-alike warning (#92)
+    await addToBook(page, LOOKALIKE, 'Dex')
     await ask(page, safe, 'permit', { typed: permit })
+    const alike = tid(page, 'spender-look-alike')
+    await expect(alike).toHaveAttribute('data-address', LOOKALIKE, { timeout: 30_000 })
+    await expect(alike.locator('p').first()).toHaveText(
+      'The spender only looks like “Dex” in your address book: it starts with the same 6 characters after 0x and ends with the same 6, but it is another address: the marked characters differ. An address can be made to look like one you know. Compare every character before you sign.',
+    )
+    await expect(alike.getByTestId('look-alike-compare').locator('mark').first()).toBeVisible()
+    await expect(tid(page, 'spender')).toHaveAttribute('data-source', 'none')
     await expect(tid(page, 'permit')).toHaveAttribute('data-kind', 'eip2612')
     await expect(tid(page, 'permit')).toHaveAttribute('data-unlimited', 'yes')
     await expect(tid(page, 'permit')).toContainText('an unlimited amount of USDC', { timeout: 30_000 })
@@ -212,10 +321,27 @@ test.describe('Approvals and what can take a Safe over', () => {
       domain: { name: 'Permit2', chainId: SEPOLIA, verifyingContract: PERMIT2 },
       message: { details: { token: USDC, amount: '2500000', expiration: '1900000000', nonce: '0' }, spender: SPENDER, sigDeadline: '1893456000' },
     }
+    // the spender's own entry: its name in the summary, and where the name comes from (#92, #87)
+    await addToBook(page, SPENDER, 'Swap', true)
     await ask(page, safe, 'permit2', { typed: single })
+    await expect(tid(page, 'spender-name')).toHaveText('“Swap”', { timeout: 30_000 })
+    await expect(tid(page, 'spender')).toHaveAttribute('data-source', 'book')
+    await expect(tid(page, 'spender')).toHaveText('The spender is “Swap” in your address book. It has no code: an ordinary account, so whoever holds its key can use the allowance.')
+    await expect(tid(page, 'spender-look-alike')).toHaveCount(0)
     await expect(tid(page, 'permit')).toHaveAttribute('data-kind', 'permit2')
     await expect(tid(page, 'permit')).toHaveAttribute('data-unlimited', 'no')
     await expect(tid(page, 'permit')).toContainText('2.5 USDC', { timeout: 30_000 })
+    // more than the wallet holds now: one line, and Sign as usual, no hold (#89)
+    await expect(tid(page, 'permit-above-held')).toHaveText('More than your wallet holds now: the spender may also take what it receives later, up to this amount.')
+    await expect(tid(page, 'permit-above-held')).toHaveAttribute('data-token', USDC)
+    await expect(tid(page, 'dapp-sign')).toBeEnabled()
+    await expect(tid(page, 'dapp-buttons')).not.toHaveAttribute('data-hold', /./)
+    // one line before Sign; the rest folded with the EIP-1271 note (#92, point 3)
+    await expect(tid(page, 'permit-line')).toHaveText('A permit is a signature, not a transaction: once signed, it can be used until its deadline without asking you again.')
+    await expect(tid(page, 'permit-no-change')).toHaveCount(0)
+    await expect(tid(page, 'permit-facts')).toBeHidden()
+    await expect(tid(page, 'permit-facts')).toHaveText('No queue shows it, since it isn’t a transaction.')
+    await expect(tid(page, 'dapp-signature-note')).not.toHaveAttribute('open')
     // one summary, both dates labelled; the typed data and the registry's reading folded (#80, point 5)
     await expect(tid(page, 'permit-allowance-ends')).toHaveText('2030-03-17 17:46 UTC')
     await expect(tid(page, 'permit-signature-until')).toHaveText('until 2030-01-01 00:00 UTC')

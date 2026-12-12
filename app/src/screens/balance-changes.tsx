@@ -1,9 +1,9 @@
-// "Estimated balance changes (current state)" on each screen that shows a SafeTx before it is
+// "Balance changes, estimated on the chain as it is now" on each screen that shows a SafeTx before it is
 // signed or confirmed: a dapp's request, a new transfer, a transaction waiting for signatures. The
 // transaction runs once per quote (per set of its fields) at the chain's configured RPC, and nothing
 // else is asked (lib/balance-changes.ts). It only warns: nothing here stops the member from signing.
-// The changes and warnings come first, the relayer's fee among the changes; how they were
-// estimated is one click away. Where the RPC can't run it, the box says so and links to Settings'
+// The changes and warnings come first, the relayer's fee among the changes; what is listed is one
+// click away, and how it was estimated two. Where the RPC can't run it, the box says so and links to Settings'
 // Networks, which says whether an endpoint can, and the screen's signing button says it signs
 // without an estimate (onState).
 
@@ -11,14 +11,15 @@ import { useEffect, useState } from 'preact/hooks'
 import type { Address } from 'viem'
 import { useApp } from '../app'
 import { type Asset, type EstimateState, type Estimate, type TokenInfo, approvalsIn, assetKey, estimate, hostOf, refundOf, tokensMoved, txKey, withoutEstimate } from '../lib/balance-changes'
-import { type Approval, isUnlimited, when } from '../lib/approvals'
+import { type Approval, TEXTS as APPROVAL_TEXTS, amountKind, approvalUnlimited, moreThanHeld, suppliesIn, when } from '../lib/approvals'
 import { ctxFor, short } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { noteTokens } from '../lib/held-tokens'
 import { type SafeTx, formatUnits } from '../lib/safe'
 import { Amount, ShortAddr } from '../ui'
 
-export const BALANCE_CHANGES_TITLE = 'Estimated balance changes (current state)'
+/** the box's title (#90: "(current state)" said nothing to the member) */
+export const BALANCE_CHANGES_TITLE = 'Balance changes, estimated on the chain as it is now'
 
 /** The panel's sentences that #76 changed, in one place (wl-market reads them). `it`: "your
  * wallet" or "the Safe". */
@@ -38,10 +39,14 @@ export const TEXTS = {
   feeToRefund: 'at most, as the gas refund to',
   token: 'token',
   how: 'How this was estimated',
-  howChain: 'An estimate on the chain’s current state: the chain can change before the transaction executes.',
-  howBehind: ' The transactions queued before it are not run first.',
+  /** the fold's first lines, what is listed and what isn't (data-testid="balance-changes-listed", #96) */
   howListed:
-    ' Listed: ETH and token transfers, the allowances the transaction’s own calls set, and the most the transaction pays for its sending. The allowances are read from the calls, not from the run, so one that a contract sets further in isn’t listed. Not listed: owner changes, and tokens that change balances without a Transfer event (wrapping and unwrapping WETH are listed).',
+    'Listed: ETH and token transfers, the allowances the transaction’s own calls set, and the most the transaction pays for its sending. Not listed: owner changes, and tokens that change balances without a Transfer event (wrapping and unwrapping WETH are listed).',
+  howBehind: ' The transactions queued before it are not run first.',
+  /** the rest, in a fold of its own (data-testid="balance-changes-run", #96) */
+  howMore: 'More on the estimate',
+  howChain: 'An estimate on the chain’s current state: the chain can change before the transaction executes.',
+  howAllowances: ' The allowances are read from the calls, not from the run, so one that a contract sets further in isn’t listed.',
   /** an allowance the transaction's calls set (data-testid="balance-change-allowance", #80): each
    * pair is the words before and after the spender's short address, then the amount, e.g.
    * "Allows 0x1FD721…A056A2 to take: unlimited USDC" */
@@ -53,6 +58,8 @@ export const TEXTS = {
   allowsAll: ['Allows', 'to transfer: every item of the collection'],
   withdrawsAll: ['Withdraws the approval of', 'for every item of the collection'],
   unlimited: (symbol: string) => `unlimited ${symbol}`,
+  /** more than the token's totalSupply() (#89; data-unlimited-by="supply") */
+  practically: (symbol: string) => `practically unlimited ${symbol} (more than all of this token that exists)`,
   until: (date: string) => `, until ${date}`,
   howNames: ' Token names are the tokens’ own: check the address of one you don’t know.',
   /** after a signing button's label where there is no estimate (signLabel): "Sign and send without an estimate" */
@@ -98,8 +105,10 @@ export function amountText(a: Asset, amount: bigint, tokens: Record<string, Toke
   return `${amount} of token #${a.id}`
 }
 
-/** An allowance the transaction's own calls set, as a line of the list (#80): who may take what. */
-function AllowanceLine(props: { a: Approval; tokens: Record<string, TokenInfo> }) {
+/** An allowance the transaction's own calls set, as a line of the list (#80): who may take what;
+ * unlimited at the largest numbers or above the token's total supply, and a line where it is more
+ * than the Safe holds now (`held`, #89). `it`: "your wallet" or "the Safe". */
+function AllowanceLine(props: { a: Approval; tokens: Record<string, TokenInfo>; held: Record<string, bigint>; it: string }) {
   const { a } = props
   if (a.kind === 'all') {
     const [before, after] = a.approved ? TEXTS.allowsAll : TEXTS.withdrawsAll
@@ -111,9 +120,13 @@ function AllowanceLine(props: { a: Approval; tokens: Record<string, TokenInfo> }
   }
   const t = props.tokens[a.token.toLowerCase()] ?? {}
   const symbol = t.symbol ?? 'tokens'
-  const unlimited = !(a.kind === 'erc20' && a.how === 'decrease') && isUnlimited(a.amount)
-  const amount = unlimited ? (
+  const by = approvalUnlimited(a, suppliesIn(props.tokens))
+  const unlimited = !!by
+  const above = moreThanHeld(a.amount, amountKind(a), props.held[a.token.toLowerCase()], t.supply)
+  const amount = by === 'max' ? (
     TEXTS.unlimited(symbol)
+  ) : by === 'supply' ? (
+    TEXTS.practically(symbol)
   ) : t.decimals !== undefined ? (
     <Amount value={a.amount} decimals={t.decimals} unit={symbol} round="up" />
   ) : (
@@ -122,12 +135,17 @@ function AllowanceLine(props: { a: Approval; tokens: Record<string, TokenInfo> }
   const [before, after] =
     a.kind === 'permit2' ? TEXTS.allowsPermit2 : a.how === 'decrease' ? TEXTS.lowers : a.how === 'increase' ? TEXTS.allowsMore : a.amount === 0n ? TEXTS.revokes : TEXTS.allows
   return (
-    <li data-testid="balance-change-allowance" data-spender={a.spender} data-token={a.token} data-amount={a.amount.toString()} data-unlimited={unlimited ? 'yes' : 'no'}>
+    <li data-testid="balance-change-allowance" data-spender={a.spender} data-token={a.token} data-amount={a.amount.toString()} data-unlimited={unlimited ? 'yes' : 'no'} data-unlimited-by={by}>
       {before} <ShortAddr value={a.spender} /> {after} <strong>{a.kind !== 'permit2' && a.how === 'approve' && a.amount === 0n ? symbol : amount}</strong>
       {a.kind === 'permit2' && TEXTS.until(a.expiration === 0n ? 'the end of the block that sets it' : when(a.expiration))}{' '}
       <span class="muted">
         ({TEXTS.token} <ShortAddr value={a.token} />)
       </span>
+      {above && (
+        <span style={{ display: 'block' }} data-testid="balance-change-above-held">
+          {APPROVAL_TEXTS.aboveHeld(props.it)}
+        </span>
+      )}
     </li>
   )
 }
@@ -307,7 +325,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
       {allowances.length > 0 && (
         <ul class="small" data-testid="balance-changes-allowances" style={{ margin: 0, paddingLeft: '1.1rem' }}>
           {allowances.map((a, i) => (
-            <AllowanceLine key={i} a={a} tokens={est!.tokens} />
+            <AllowanceLine key={i} a={a} tokens={est!.tokens} held={est!.held} it={it} />
           ))}
         </ul>
       )}
@@ -341,13 +359,20 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
       {s?.kind === 'ran' && (
         <details data-testid="balance-changes-how">
           <summary class="small muted">{TEXTS.how}</summary>
-          <p class="muted small">
-            {TEXTS.howChain}
-            {s.behind ? TEXTS.howBehind : ''}
+          {/* what is listed and what isn't; the rest one more click away (#96) */}
+          <p class="muted small" data-testid="balance-changes-listed">
             {TEXTS.howListed}
-            {TEXTS.howNames}
-            {TEXTS.howRun(it, s.method, est!.host)}
+            {s.behind ? TEXTS.howBehind : ''}
           </p>
+          <details data-testid="balance-changes-run">
+            <summary class="small muted">{TEXTS.howMore}</summary>
+            <p class="muted small">
+              {TEXTS.howChain}
+              {TEXTS.howAllowances}
+              {TEXTS.howNames}
+              {TEXTS.howRun(it, s.method, est!.host)}
+            </p>
+          </details>
         </details>
       )}
     </div>

@@ -7,7 +7,8 @@
 //     member's RPC only; then 4byte.directory switched on in Settings: asked with two bytes of the
 //     selector, its name shown as a guess;
 //   - the requests of a site: a call the registry reads, and Permit2's typed message, the token's
-//     symbol read from the chain, in the fold under the permit's summary.
+//     symbol read from the chain, in the fold under the permit's summary; the spender by its ENS
+//     name in the summary (#87).
 // Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
@@ -142,6 +143,12 @@ test.describe('readable calls', () => {
     await expect(calls.nth(1).getByTestId('tx-summary')).toHaveAttribute('data-named', 'guess')
     await expect(calls.nth(2).getByTestId('tx-summary')).not.toHaveAttribute('data-named', /./)
     await expect(p.locator('[data-testid="decode-warning"][data-not-decoded="yes"]')).toHaveCount(2)
+    // each under its own call, as on a site's batch (#87)
+    for (const [i, n] of [[0, 0], [1, 1], [2, 1], [3, 0]]) await expect(calls.nth(i).locator('[data-testid="decode-warning"][data-not-decoded="yes"]')).toHaveCount(n)
+    // the described deposit's fold: its data is only the selector, said on the call's line already (#87)
+    await calls.nth(0).getByTestId('raw-call').locator('summary').click()
+    await expect(calls.nth(0).getByTestId('raw-call')).toContainText('function 0xd0e30db0.')
+    await expect(calls.nth(0).getByTestId('raw-call-data')).toHaveCount(0)
     // the recipient's ENS name, over the member's RPC; and the registry's name for WETH
     await expect(block.locator(`[data-testid="readable-name"][data-address="${BOB}"]`)).toContainText('alice.eth')
     await expect(block.locator(`[data-testid="readable-name"][data-address="${WETH}"]`)).toContainText('WETH')
@@ -178,6 +185,22 @@ test.describe('readable calls', () => {
     await expect(tid(p, 'dapp-ask')).toBeVisible()
     await expect(tid(p, 'tx-summary').getByTestId('readable-intent')).toHaveText('Wrap', { timeout: 30_000 })
     await expect(tid(p, 'tx-summary')).toHaveAttribute('data-named', 'described')
+    await expect(tid(p, 'readable-source')).toHaveCount(1)
+    await tid(p, 'dapp-reject').click()
+
+    // a call nothing describes: no note on where descriptions come from (#87); from another site, as
+    // three rejections within two minutes would quiet this one (lib/quiet.ts)
+    await p.evaluate(
+      async ({ safe, to, data }) => {
+        const { enqueue } = await import('/src/lib/dapp-ext.ts' as string)
+        const site = { origin: 'https://other.example', chain: 11155111, safe, at: Date.now() }
+        enqueue({ origin: site.origin, tabId: null }, site, { kind: 'tx', call: { to, value: 0n, data } }).catch(() => {})
+        location.hash = '#/dapp'
+      },
+      { safe, to: NOBODY, data: poke },
+    )
+    await expect(tid(p, 'readable-why')).toHaveAttribute('data-why', 'none', { timeout: 30_000 })
+    await expect(tid(p, 'readable-source')).toHaveCount(0)
     await tid(p, 'dapp-reject').click()
 
     // the same four calls as a site's wallet_sendCalls: each described or guessed with its call, and
@@ -201,7 +224,14 @@ test.describe('readable calls', () => {
     await expect(asked.nth(1).locator('[data-testid="decode-warning"][data-not-decoded="yes"]')).toHaveCount(1)
     await expect(tid(p, 'readable-source')).toHaveCount(1)
     await expect(tid(p, 'balance-changes')).toBeVisible({ timeout: 30_000 })
+    // the Safe short, whole in its title, as on a single request (#87)
+    await expect(tid(p, 'dapp-account').locator('code')).toHaveAttribute('title', safe)
+    // one sentence before "Add to batch", the fee and the site's answer folded under it (#87)
+    await expect(tid(p, 'batch-state')).toBeVisible()
+    await expect(tid(p, 'calls-fee-later')).toBeHidden()
+    await tid(p, 'batch-more').locator('summary').click()
     await expect(tid(p, 'calls-fee-later')).toBeVisible()
+    await expect(tid(p, 'calls-site-waits')).toBeVisible()
     if (process.env.E2E_DIR) await shot(p, `${process.env.E2E_DIR}/shots`, 'readable-site-batch')
     await tid(p, 'dapp-reject').click()
 
@@ -238,6 +268,12 @@ test.describe('readable calls', () => {
       },
       { safe, json: JSON.stringify(typed) },
     )
+    // the spender by its ENS name, in the permit's summary with its short address, and where the
+    // name comes from under it (#87, point 1)
+    await expect(tid(p, 'permit').getByTestId('spender-name')).toHaveText('alice.eth', { timeout: 30_000 })
+    await expect(tid(p, 'permit').locator(`[data-address="${BOB}"]`).first()).toHaveText('0x000000…00b0b0')
+    await expect(tid(p, 'spender')).toHaveAttribute('data-source', 'ens')
+    await expect(tid(p, 'spender')).toContainText('The spender’s ENS name is alice.eth, which whoever controls the address chooses.')
     // the registry's reading is in the fold under the permit's summary (#80)
     await expect(tid(p, 'typed-raw')).toHaveAttribute('data-read', 'yes', { timeout: 30_000 })
     await tid(p, 'typed-raw').locator('summary').click()

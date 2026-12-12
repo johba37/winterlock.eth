@@ -11,7 +11,7 @@ import { readTyped, registry, registryName } from '../lib/erc7730'
 import type { MessageView } from '../lib/dapp-ext'
 import { MAX_ROWS, type Row, type Value, cut, domainRows, messageRows } from '../lib/typed-view'
 import { ShortAddr } from '../ui'
-import { PermitView } from './approvals'
+import { type PermitReads, PermitView } from './approvals'
 import { Readable } from './readable'
 
 type Typed = NonNullable<MessageView['typed']>
@@ -135,7 +135,7 @@ export function TypedFields(props: { typed: Typed; safe: Address; wallet: boolea
  * and the fold with the typed data in full and the registry's reading. `open`: everything shown,
  * nothing folded (a refused request's data, itself in a fold).
  */
-export function TypedMessage(props: { typed: Typed; chain: number; safe: Address; wallet: boolean; who: 'site' | 'dapp'; open?: boolean }) {
+export function TypedMessage(props: { typed: Typed; chain: number; safe: Address; wallet: boolean; who: 'site' | 'dapp'; reads: PermitReads; open?: boolean }) {
   const t = props.typed
   // the registry: names of contracts in the fields, and whether it reads this message (the fold says so)
   const [reg, setReg] = useState<Awaited<ReturnType<typeof registry>> | null>(null)
@@ -172,7 +172,7 @@ export function TypedMessage(props: { typed: Typed; chain: number; safe: Address
   return (
     <>
       {t.permit ? (
-        <PermitView permit={t.permit} chain={props.chain} safe={props.safe} wallet={props.wallet} who={props.who} />
+        <PermitView permit={t.permit} chain={props.chain} safe={props.safe} reads={props.reads} wallet={props.wallet} who={props.who} />
       ) : (
         <>
           {kind}
