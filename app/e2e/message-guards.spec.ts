@@ -3,8 +3,8 @@
 // Sepolia's chain id, so the owner and its Safe are on no chain; no relayer (a stand-in for its list
 // takes the pairing). A site's requests reach the panel's queue through the app's own module
 // (lib/dapp-ext.ts, answerSite), as the extension's listener passes them:
-//   - 32 bytes: the warning and no Sign button; a click signs nothing, and the button says how long
-//     to hold; holding signs (which then stops at the chain: the member's Safe isn't there yet), and
+//   - 32 bytes: the warning and no Sign button, Reject the first (#94); a click signs nothing, and
+//     the button says how long to hold; holding signs (which then stops at the chain: the member's Safe isn't there yet), and
 //     the member rejects it: the site hears EIP-1193's words;
 //   - a SafeTx as typed data: it opens as a refusal, the reason and Close in view at the panel's
 //     size, the request folded under them, the title and the bar saying it won't be signed (#94);
@@ -113,6 +113,10 @@ test.describe('the message screen’s guards', () => {
     await signatureNote.locator('summary').click()
     const hold = tid(page, 'dapp-sign-hold')
     await expect(hold).toHaveText('Hold to sign anyway')
+    // Reject is the black button, the hold the outlined one, as on an unlimited permit (#94, point 5)
+    await expect(tid(page, 'dapp-buttons')).toHaveAttribute('data-hold', 'hash')
+    await expect(hold).toHaveClass(/secondary/)
+    await expect(tid(page, 'dapp-reject')).not.toHaveClass(/secondary/)
     // a click is too short: nothing starts, and the button says how long to hold (#81)
     await hold.click()
     await page.waitForTimeout(500)

@@ -2,7 +2,8 @@
 // refused message with its reason, a warning on 32 bytes, a dapp on Winterlock's list of those that
 // don't take a Safe's signature, and the buttons each leaves the member. A refused request opens as
 // a refusal: its heading, reason and Close first, the request's data folded under them (#81). An
-// unlimited permit is held to sign, as 32 bytes are, and Sign isn't its first button (#80, #81).
+// unlimited permit is held to sign, as 32 bytes are, and on both Reject is the first button (#80,
+// #81, #94).
 
 import type { ComponentChildren } from 'preact'
 import { permitUnlimited, suppliesIn } from '../lib/approvals'
@@ -106,8 +107,8 @@ export function RefusedMessage(props: { a: Ask; account: ComponentChildren; chil
 }
 
 /** The buttons of a message Winterlock signs: hold to sign on 32 bytes and on an unlimited permit
- * (the largest numbers, or more than the token's total supply: #89), whose hold is a secondary
- * button beside a first Reject; otherwise Sign. A permit's Sign waits, disabled, until its tokens'
+ * (the largest numbers, or more than the token's total supply: #89), the hold a secondary button
+ * beside a first Reject on both (#94 point 5); otherwise Sign. A permit's Sign waits, disabled, until its tokens'
  * supplies are read (`reads`): whether it is unlimited in practice isn't known before. */
 export function MessageButtons(props: { a: Ask; reads: PermitReads; onSign: () => void }) {
   const w = props.a.want as MessageWant
@@ -118,14 +119,14 @@ export function MessageButtons(props: { a: Ask; reads: PermitReads; onSign: () =
   return (
     <div class="actions row" data-testid="dapp-buttons" data-hold={hold} data-waiting={waiting ? 'supply' : undefined}>
       {hold ? (
-        <HoldButton label={TEXTS.hold} testid="dapp-sign-hold" tone={hold === 'unlimited' ? 'secondary' : undefined} onDone={props.onSign} />
+        <HoldButton label={TEXTS.hold} testid="dapp-sign-hold" tone="secondary" onDone={props.onSign} />
       ) : (
         <button type="button" data-testid="dapp-sign" disabled={waiting} onClick={props.onSign}>
           Sign
         </button>
       )}
-      {/* past an unlimited permit's warning, Reject is the first button */}
-      <button type="button" class={hold === 'unlimited' ? undefined : 'secondary'} data-testid="dapp-reject" onClick={() => reject(props.a)}>
+      {/* past the warning of 32 bytes or an unlimited permit, Reject is the first button */}
+      <button type="button" class={hold ? undefined : 'secondary'} data-testid="dapp-reject" onClick={() => reject(props.a)}>
         Reject
       </button>
     </div>
