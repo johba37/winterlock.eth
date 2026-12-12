@@ -6,7 +6,6 @@
 
 import { enabledChains } from './chains'
 import { putSetting, setting } from './db'
-import { DEFAULT_RELAYER } from './relayer'
 
 /** The extension's privacy page, as the store listings name it (extension/store/README.md). */
 export const PRIVACY_PAGE = 'https://winterlock.eth.limo/extension/privacy/'
@@ -19,7 +18,8 @@ export interface OutsideService {
   gets: string
   /** a switchable service: the sentence shown first while it is off, in place of `gets` */
   getsOff?: string
-  /** the rest, behind a fold: each fact in a sentence or two, with its subject */
+  /** the rest, behind a fold: each fact in a sentence or two, with its subject (the relayer's:
+   * what it does, under its heading) */
   more: string[]
   /** whether the member can switch it off here; if not, `instead` says so */
   switchable: boolean
@@ -34,8 +34,8 @@ export interface OutsideService {
   /** Safe's service: what being off means for a key tree made before the relayer-first rule, said
    * after `whenOff` only while this browser holds one (holdsTreeBeforeRule, stale.ts) */
   whenOffBeforeRule?: string
-  /** the relayer: what the default relayer keeps, and for how long, after the rest of `more`;
-   * Settings says above them when the member has named another relayer */
+  /** the relayer: what the default relayer keeps, and for how long, under its own heading after
+   * `more`; Settings says at the top of the fold when the member has named another relayer */
   defaultKeeps?: string[]
 }
 
@@ -75,7 +75,6 @@ export const SERVICES: OutsideService[] = [
     name: 'The relayer',
     gets: 'Gets each transaction and admin operation as you sign it, with its signatures; most of its queue can be read by anyone.',
     more: [
-      `By default it is ${host(DEFAULT_RELAYER)}.`,
       'It sets your owner up in your Safes, quotes its fee, and sends your Safes’ transactions to the chain.',
       'For that it gets your Safes’ and your owner’s addresses, your owner’s admin operations, and the transactions you approve with their signatures, and keeps them in its queue, so that co-owners can confirm, no one-time key signs twice, and a browser of yours can read your admin operations before it pairs.',
       'The app also asks it for your Safes’ pending transactions when it reads their queues.',
@@ -127,11 +126,10 @@ export const SERVICES: OutsideService[] = [
   {
     id: SELECTOR_SERVICE_ID,
     name: '4byte.directory',
-    gets: 'Gets the first two bytes of a function’s selector when a transaction or a site’s request calls a function that nothing coming with the app names.',
+    gets: 'A public list of function names, where anyone can add one. When a transaction or a site’s request calls a function that nothing coming with the app names, it gets the first two of the four bytes that name the function (its selector).',
     getsOff:
-      'Off until you switch it on. Then it gets the first two bytes of a function’s selector when a transaction or a site’s request calls a function that nothing coming with the app names.',
+      'Off until you switch it on. It is a public list of function names, where anyone can add one. Switched on, it gets the first two of the four bytes that name a function (its selector) when a transaction or a site’s request calls a function that nothing coming with the app names.',
     more: [
-      'It is a public list of function names, where anyone can add one.',
       'It doesn’t get the whole selector: it answers with the names whose selectors start with those bytes, and the app picks the call’s own.',
       'This browser keeps an answer for 30 days.',
     ],
@@ -145,7 +143,7 @@ export const SERVICES: OutsideService[] = [
 export const CONNECTED_SITES: OutsideService = {
   id: 'sites',
   name: 'Sites you connect',
-  gets: 'Get the address of the Safe you choose for them and the chain, and the signatures and transaction hashes you approve.',
+  gets: 'Each site gets the address of the Safe you choose for it and the chain, the signatures you approve, and for each transaction you approve an ID to follow it by.',
   more: ['In the extension, every https site can see that a wallet named Winterlock is installed, as with other wallets (EIP-6963), but learns no address until you connect it.'],
   switchable: false,
   defaultOn: true,

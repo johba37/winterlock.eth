@@ -20,11 +20,27 @@ test('Settings lists the outside services; Safe’s service switched off stays o
   await expect(tid(page, 'service-switch-selector-names')).not.toBeChecked()
   await expect(tid(page, 'service-selector-names')).toContainText('Off until you switch it on.')
   await expect(tid(page, 'service-switch-safe-service')).toBeChecked()
+  // the Relayer panel's queues: two while Safe's service is on (#85)
+  const queues = tid(page, 'queue-hosts')
+  await expect(queues).toHaveAttribute('data-queues', 'two')
+  await expect(queues).toContainText('then a copy to Safe’s Transaction Service, at api.safe.global')
   await tid(page, 'service-switch-safe-service').uncheck()
   await expect(tid(page, 'service-off-safe-service')).toContainText('co-owners who use Safe’s app don’t see your proposals')
+  // switched off: the relayer's queue only, and Safe's service isn't mentioned there
+  await expect(queues).toHaveAttribute('data-queues', 'one')
+  await expect(queues).toContainText('Proposals and confirmations go to one queue, the relayer’s')
+  await expect(queues).not.toContainText(/Safe’s|safe\.global|Transaction Service/)
   await page.reload()
   await expect(tid(page, 'service-switch-safe-service')).not.toBeChecked()
   await expect(tid(page, 'service-off-safe-service')).toBeVisible()
+  await expect(queues).toHaveAttribute('data-queues', 'one')
+  await expect(queues).not.toContainText(/Safe’s|safe\.global|Transaction Service/)
+  await tid(page, 'service-switch-safe-service').check()
+  await expect(queues).toHaveAttribute('data-queues', 'two')
+  // the sites: what each gets, said of them (#85)
+  await expect(tid(page, 'service-gets-sites')).toHaveText(
+    'Each site gets the address of the Safe you choose for it and the chain, the signatures you approve, and for each transaction you approve an ID to follow it by.',
+  )
 })
 
 test('the privacy page is linked from Outside services and from the welcome screen, in a new tab', async ({ page, baseURL }) => {
@@ -50,13 +66,16 @@ test('labelled switches say “Saved”; 4byte.directory’s text follows its sw
   await expect(tid(page, 'service-selector-names')).toHaveAttribute('data-on', 'false')
   await expect(tid(page, 'service-gets-selector-names')).toContainText('Off until you switch it on.')
   await expect(tid(page, 'service-saved-selector-names')).toHaveText('')
+  await expect(tid(page, 'service-gets-selector-names')).toContainText('It is a public list of function names, where anyone can add one.')
 
   await fourByte.check()
   await expect(fourByte).toHaveAttribute('data-on', 'true')
   await expect(tid(page, 'service-selector-names')).toHaveAttribute('data-on', 'true')
   await expect(tid(page, 'service-saved-selector-names')).toHaveText('Saved')
   await expect(tid(page, 'service-gets-selector-names')).not.toContainText('Off until')
-  await expect(tid(page, 'service-gets-selector-names')).toContainText('Gets the first two bytes of a function’s selector')
+  // what it is, in view, then what it gets (#85)
+  await expect(tid(page, 'service-gets-selector-names')).toContainText('A public list of function names, where anyone can add one. When a transaction')
+  await expect(tid(page, 'service-gets-selector-names')).toContainText('it gets the first two of the four bytes that name the function (its selector)')
   await expect(tid(page, 'service-off-selector-names')).toHaveCount(0)
   // the "Saved" goes after a moment
   await expect(tid(page, 'service-saved-selector-names')).toHaveText('', { timeout: 5_000 })
@@ -99,6 +118,12 @@ test('another relayer: Settings says whose the kept-data lines are; the joined-b
   await more.locator('summary').click()
   await expect(more).toContainText('When the relayer or its node fails on a request')
   await expect(tid(page, 'service-other-relayer')).toHaveCount(0)
+  // the fold in two parts, what it does and what the default one keeps, each a list (#85)
+  await expect(tid(page, 'service-does-relayer')).toHaveText('What it does')
+  // (the default relayer is this test run's: relayer.offbearin.gs in a release)
+  await expect(tid(page, 'service-keeps-relayer')).toHaveText(/^What the default relayer \([^)]+\) keeps$/)
+  await expect(more.locator('li')).toHaveCount(7)
+  await expect(tid(page, 'service-keeps-relayer').locator('+ ul')).toContainText('its backups keep a copy for 14 days')
   // named in Relayer, above: said once the fold opens again
   await tid(page, 'relayer-edit').click()
   await tid(page, 'relayer-input').fill('https://relayer.example')
@@ -109,6 +134,12 @@ test('another relayer: Settings says whose the kept-data lines are; the joined-b
   await expect(tid(page, 'service-other-relayer')).toHaveText(
     'You chose another relayer (relayer.example). What it keeps, and for how long, is its operator’s to say: the lines below describe the default relayer.',
   )
+  // at the top of the fold, above what it does (#85)
+  await expect(more.locator('summary + p')).toHaveAttribute('data-testid', 'service-other-relayer')
+  if (process.env.E2E_DIR) {
+    await page.setViewportSize({ width: 360, height: 640 })
+    await more.screenshot({ path: `${process.env.E2E_DIR}/shots/services-relayer-more.png` })
+  }
   await tid(page, 'relayer-edit').click()
   await page.getByRole('button', { name: 'Use the default' }).click()
   await more.locator('summary').click()

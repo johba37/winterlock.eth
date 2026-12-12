@@ -1,6 +1,7 @@
 // Settings: the RPC per chain, the relayer, the outside services this browser talks to, and
 // this browser's storage.
 
+import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { useApp } from '../app'
 import { type RunsAhead, runsAhead } from '../lib/balance-changes'
@@ -9,7 +10,7 @@ import { CHAINS, chainOn, enabledChains, safeUrl } from '../lib/chains'
 import { putSetting } from '../lib/db'
 import { persisted } from '../lib/platform'
 import { DEFAULT_RELAYER, putRelayerUrl, relayerUrl } from '../lib/relayer'
-import { CONNECTED_SITES, type OutsideService, PRIVACY_PAGE, SERVICES, serviceOn, setServiceOn } from '../lib/services'
+import { CONNECTED_SITES, type OutsideService, PRIVACY_PAGE, SAFE_SERVICE_ID, SERVICES, serviceOn, setServiceOn } from '../lib/services'
 import { holdsTreeBeforeRule } from '../lib/stale'
 import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
 import { LockSettings } from './lock'
@@ -17,8 +18,26 @@ import { BrowserStorage } from './browser-storage'
 import { AddressBookSetting } from './recipients'
 import { WarningListsSetting } from './warning-lists'
 
-/** The sentences #83 added, in one place (wl-market reads them). */
+/** The sentences #83 and #85 added, in one place (wl-market reads them). */
 export const TEXTS = {
+  /** the Relayer panel's queues (data-testid="queue-hosts", data-queues="two"): Safe's service on,
+   * and run on each chain; `on`, the chains it runs on where it doesn't run on all */
+  queuesTwo: (queue: string, service: string, on?: string) =>
+    `Proposals and confirmations go to two queues: first the relayer’s, at ${queue}, which must record each signature before this browser gives it out; then a copy to Safe’s Transaction Service, at ${service}${on ? ` (on ${on})` : ''}, for co-owners who use Safe’s app. Before it signs, this browser reads both and the chain for signatures it doesn’t know of.`,
+  /** after queuesTwo: the chains Safe's service doesn't run on (data-queues="two") */
+  queuesNoServiceOn: (chains: string) => `On ${chains}, Safe runs no Transaction Service: there the relayer’s queue is the only one.`,
+  /** data-queues="one": Safe's service switched off (nothing more is said of it), or run on none
+   * of the chains (queuesNoService follows) */
+  queuesOne: (queue: string) =>
+    `Proposals and confirmations go to one queue, the relayer’s, at ${queue}, which must record each signature before this browser gives it out. Before it signs, this browser reads that queue and the chain for signatures it doesn’t know of.`,
+  /** after queuesOne where Safe's service is on but runs on none of the chains */
+  queuesNoService: (chains: string) => `Safe runs no Transaction Service on ${chains}.`,
+  /** the relayer's fold, at its top, where the member named another relayer (data-testid="service-other-relayer") */
+  otherRelayer: (host: string) => `You chose another relayer (${host}). What it keeps, and for how long, is its operator’s to say: the lines below describe the default relayer.`,
+  /** the relayer's fold: the heading of what any relayer does (data-testid="service-does-relayer") */
+  relayerDoes: 'What it does',
+  /** the heading of what the default relayer keeps (data-testid="service-keeps-relayer") */
+  relayerKeeps: (host: string) => `What the default relayer (${host}) keeps`,
   /** under a chain's RPC, while its endpoint is tested (data-testid="rpc-runs-<chain>", data-runs="checking") */
   runsChecking: 'Testing whether it can run a transaction ahead of time…',
   /** data-runs="eth_simulateV1" or "debug_traceCall" */
@@ -46,6 +65,11 @@ export function Settings(props: { at?: string }) {
   // whether each chain's endpoint can run a transaction ahead of time: one test as Networks opens,
   // and again once an endpoint is changed (lib/balance-changes.ts, runsAhead)
   const [runs, setRuns] = useState<Record<number, RunsAhead | 'checking'>>({})
+  // Safe's service switched on or off (Outside services, below), which the Relayer panel's queues follow
+  const [safeOn, setSafeOn] = useState<boolean | undefined>()
+  useEffect(() => {
+    serviceOn(app.env.db, SAFE_SERVICE_ID).then(setSafeOn, () => {})
+  }, [])
   const [editing, setEditing] = useState<number | null>(null)
   const [draft, setDraft] = useState('')
   const [stored, setStored] = useState<boolean | undefined>()
@@ -143,8 +167,8 @@ export function Settings(props: { at?: string }) {
         <ErrorLine error={act.error} />
         <Progress step={act.step} />
       </Panel>
-      <RelayerSetting />
-      <OutsideServices at={props.at} ready={Object.keys(urls).length > 0} />
+      <RelayerSetting safeService={safeOn} />
+      <OutsideServices at={props.at} ready={Object.keys(urls).length > 0} onFlip={(id, on) => id === SAFE_SERVICE_ID && setSafeOn(on)} />
       <LockSettings />
       <AddressBookSetting />
       <WarningListsSetting />
@@ -168,9 +192,44 @@ const origin = (u: string) => {
   }
 }
 
+/** `text` with each of `codes` in it set as code: a host in the queues' sentences. */
+function withCode(text: string, codes: string[]) {
+  const parts: ComponentChildren[] = []
+  let rest = text
+  for (;;) {
+    const at = codes.map((c) => ({ c, i: c ? rest.indexOf(c) : -1 })).filter((x) => x.i >= 0).sort((a, b) => a.i - b.i)[0]
+    if (!at) break
+    parts.push(rest.slice(0, at.i), <code key={parts.length}>{at.c}</code>)
+    rest = rest.slice(at.i + at.c.length)
+  }
+  parts.push(rest)
+  return parts
+}
+
+/** Where proposals and confirmations go, as the queues do it (lib/queues.ts): the relayer's queue,
+ * and Safe's Transaction Service while it is switched on (`safeService`), on the chains it runs on. */
+function QueueHosts(props: { relayer: string; safeService: boolean | undefined }) {
+  const chains = enabledChains()
+  const served = chains.filter((c) => c.service)
+  const unserved = chains.filter((c) => !c.service)
+  const names = (cs: typeof chains) => cs.map((c) => c.name).join(' and ')
+  const queue = `${host(props.relayer)}/queue/…`
+  const service = [...new Set(served.map((c) => host(c.service!)))].join(', ')
+  // read while the switch is: Safe's service is on until switched off
+  const two = props.safeService !== false && served.length > 0
+  const text = two
+    ? TEXTS.queuesTwo(queue, service, unserved.length ? names(served) : undefined) + (unserved.length ? ` ${TEXTS.queuesNoServiceOn(names(unserved))}` : '')
+    : TEXTS.queuesOne(queue) + (props.safeService !== false ? ` ${TEXTS.queuesNoService(names(unserved))}` : '')
+  return (
+    <p class="small" data-testid="queue-hosts" data-queues={two ? 'two' : 'one'}>
+      {withCode(text, [queue, service])}
+    </p>
+  )
+}
+
 /** The relayer that sets up the owner on a chain (lib/relayer.ts), and keeps the queue that
- * signatures reach first (lib/queues.ts). */
-function RelayerSetting() {
+ * signatures reach first (lib/queues.ts). `safeService`: whether Safe's service is switched on. */
+function RelayerSetting(props: { safeService: boolean | undefined }) {
   const app = useApp()
   const [url, setUrl] = useState('')
   const [draft, setDraft] = useState('')
@@ -198,10 +257,7 @@ function RelayerSetting() {
           </button>
         )}
       </p>
-      <p class="small" data-testid="queue-hosts">
-        Proposals and confirmations go to two queues: first the relayer’s, at <code>{host(url)}/queue/…</code>, which must record each signature before this browser gives it out; then a copy to Safe’s Transaction Service,
-        at <code>api.safe.global</code>, for co-owners who use Safe’s app. Before it signs, this browser reads both and the chain for signatures it doesn’t know of.
-      </p>
+      {url && <QueueHosts relayer={url} safeService={props.safeService} />}
       {editing && (
         <form
           class="actions"
@@ -242,7 +298,7 @@ function reveal(at: string) {
 /** Every service outside this browser that the app talks to (lib/services.ts), in the privacy
  * page's order: what it gets and when, the rest behind a fold, and a switch where the member may
  * turn it off. Once it and the panels above it are `ready`, it scrolls to the part `at` names. */
-function OutsideServices(props: { at?: string; ready: boolean }) {
+function OutsideServices(props: { at?: string; ready: boolean; onFlip?: (id: string, on: boolean) => void }) {
   const app = useApp()
   const [on, setOn] = useState<Record<string, boolean>>({})
   const [saved, setSaved] = useState<string | null>(null)
@@ -274,6 +330,7 @@ function OutsideServices(props: { at?: string; ready: boolean }) {
     try {
       await setServiceOn(app.env.db, s.id, value)
       setOn((o) => ({ ...o, [s.id]: value }))
+      props.onFlip?.(s.id, value)
       setSaved(s.id)
       setError(null)
     } catch (e) {
@@ -320,17 +377,27 @@ function OutsideServices(props: { at?: string; ready: boolean }) {
         )}
         <details class="small" data-testid={`service-more-${s.id}`} onToggle={s.defaultKeeps ? readRelayer : undefined}>
           <summary aria-label={`More about ${s.name}`}>More</summary>
-          {s.more.map((m) => (
-            <p key={m}>{m}</p>
-          ))}
-          {s.defaultKeeps && otherRelayer && (
-            <p data-testid="service-other-relayer">
-              You chose another relayer ({host(relayer!)}). What it keeps, and for how long, is its operator’s to say: the lines below describe the default relayer.
-            </p>
+          {s.defaultKeeps ? (
+            // the relayer's: what it does, then what the default one keeps, each a list; another
+            // relayer named in Settings is said first
+            <>
+              {otherRelayer && <p data-testid="service-other-relayer">{TEXTS.otherRelayer(host(relayer!))}</p>}
+              <h4 data-testid={`service-does-${s.id}`}>{TEXTS.relayerDoes}</h4>
+              <ul>
+                {s.more.map((m) => (
+                  <li key={m}>{m}</li>
+                ))}
+              </ul>
+              <h4 data-testid={`service-keeps-${s.id}`}>{TEXTS.relayerKeeps(host(DEFAULT_RELAYER))}</h4>
+              <ul>
+                {s.defaultKeeps.map((m) => (
+                  <li key={m}>{m}</li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            s.more.map((m) => <p key={m}>{m}</p>)
           )}
-          {s.defaultKeeps?.map((m) => (
-            <p key={m}>{m}</p>
-          ))}
           {s.switchable && isOn && s.whenOff && <p>While it is off: {whenOff(s)}</p>}
         </details>
       </div>
