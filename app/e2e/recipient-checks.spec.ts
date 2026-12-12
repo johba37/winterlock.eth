@@ -225,6 +225,8 @@ test.describe('recipient checks before a transfer', () => {
     await expect(compare.locator('.group')).toHaveCount(20)
     await expect(compare.locator('code')).toHaveText([compared(fake), compared(BOB)])
     await expect(compare.locator('code').first()).toHaveAttribute('data-case', 'lower')
+    // exact words: why the two are in lower case
+    await expect(compare.getByTestId('case-note')).toHaveText('Shown in lower case: upper and lower case don’t change an address.')
     await expect(compare.locator('code').first().locator('mark').first()).toBeVisible()
     expect(await compare.locator('code').nth(1).locator('.group').last().locator('mark').count()).toBe(0)
     // the red warning says enough: no first-transfer notice, no offer to add it
@@ -277,7 +279,7 @@ test.describe('recipient checks before a transfer', () => {
     await review(page, safe, token, '0.001')
     // exact words: the refusal of ETH to a token's contract
     await expect(tid(page, 'error')).toHaveText(
-      'That address is the contract of a token that calls itself TST, not a wallet, and it doesn’t take ETH. The button below puts that token under “What” and keeps the amount. Then put the recipient’s address under “To”.',
+      'That address is the contract of a token that calls itself TST, not a wallet, and it doesn’t take ETH. The button below puts that token under “What”. The amount stays as typed, now in that token: check it. Then put the recipient’s address under “To”.',
       { timeout: 60_000 },
     )
     await expect(tid(page, 'error')).not.toContainText('reverted')
@@ -347,6 +349,7 @@ test.describe('recipient checks before a transfer', () => {
     const warned = (await tid(page, 'book-look-alike').boundingBox())!
     expect(warned.y + warned.height).toBeLessThanOrEqual((await tid(page, 'book-save-anyway').boundingBox())!.y)
     await expect(tid(page, 'book-look-alike').getByTestId('look-alike-compare').locator('mark').first()).toBeVisible()
+    await expect(tid(page, 'book-look-alike').getByTestId('case-note')).toBeVisible()
     await expect(tid(page, 'book-entry')).toHaveCount(1)
     await press(page, 'book-save-anyway', HOLD)
     await expect(tid(page, 'book-entry')).toHaveCount(2)

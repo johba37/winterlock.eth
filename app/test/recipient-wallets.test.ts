@@ -265,7 +265,7 @@ describe('ETH that the recipient doesn’t take', () => {
     expect(e).toBeInstanceOf(TokenRefused)
     expect(e.token).toBe(tst)
     expect(e.message).toBe(
-      'That address is the contract of a token that calls itself TST, not a wallet, and it doesn’t take ETH. The button below puts that token under “What” and keeps the amount. Then put the recipient’s address under “To”.',
+      'That address is the contract of a token that calls itself TST, not a wallet, and it doesn’t take ETH. The button below puts that token under “What”. The amount stays as typed, now in that token: check it. Then put the recipient’s address under “To”.',
     )
     expect(e.message).not.toMatch(/reverted|\.\)/)
     // the button names the token by its symbol only if the app knows its address

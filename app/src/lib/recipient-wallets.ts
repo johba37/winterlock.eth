@@ -70,7 +70,7 @@ export const TEXTS = {
   /** ETH refused by a token's contract, before the review */
   ethToToken: (t: TokenAt) => `That address is the contract of ${tokenName(t)}, not a wallet, and it doesn’t take ETH.`,
   /** after it, for a token to suggest: the button (sendInstead) that switches the form to it */
-  tokenInstead: 'The button below puts that token under “What” and keeps the amount. Then put the recipient’s address under “To”.',
+  tokenInstead: 'The button below puts that token under “What”. The amount stays as typed, now in that token: check it. Then put the recipient’s address under “To”.',
   /** the button: the token by its symbol only if the app knows its address */
   sendInstead: (t: TokenAt) => (t.appKnows && t.symbol ? `Send ${t.symbol} instead` : 'Send that token instead'),
   /** ETH refused by another contract, before the review */
