@@ -39,7 +39,7 @@ test('Settings lists the outside services; Safe’s service switched off stays o
   await expect(queues).toHaveAttribute('data-queues', 'two')
   // the sites: what each gets, said of them (#85)
   await expect(tid(page, 'service-gets-sites')).toHaveText(
-    'Each site gets the address of the Safe you choose for it and the chain, the signatures you approve, and for each transaction you approve an ID to follow it by.',
+    'Each site gets the address of the Safe you choose for it and the chain, the signatures you approve, and for each transaction you approve its hash or an ID to follow it by.',
   )
 })
 
@@ -174,11 +174,12 @@ test('another relayer: Settings says whose the kept-data lines are; the joined-b
 
 /** Sepolia's default endpoint, played here: it answers `methods` (eth_simulateV1, debug_traceCall)
  * as a node that has them, and refuses the others as one without them; `down`, it doesn't answer.
- * The methods it was asked, in order, besides the chain's id and head. */
+ * The test's methods it was asked, in order. */
 async function playDefaultRpc(page: Page, methods: string[], down = false): Promise<string[]> {
   const asked: string[] = []
-  // the chain's id and its head, which every read asks first (lib/chain.ts), aren't listed
-  const reads = ['eth_chainId', 'eth_blockNumber']
+  // only the test's methods are listed: not the chain's id and head, which every read asks first
+  // (lib/chain.ts), nor what the screen's header reads
+  const tests = ['eth_simulateV1', 'debug_traceCall']
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' }
   await page.route(
     (u) => u.host === 'ethereum-sepolia-rpc.publicnode.com',
@@ -186,7 +187,7 @@ async function playDefaultRpc(page: Page, methods: string[], down = false): Prom
       if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors })
       if (down) return r.abort('connectionrefused')
       const body = r.request().postDataJSON()
-      if (!reads.includes(body.method)) asked.push(body.method)
+      if (tests.includes(body.method)) asked.push(body.method)
       const reply = (x: object) => r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ jsonrpc: '2.0', id: body.id, ...x }) })
       if (body.method === 'eth_chainId') return reply({ result: '0xaa36a7' })
       if (body.method === 'eth_blockNumber') return reply({ result: '0x10' })
@@ -198,18 +199,38 @@ async function playDefaultRpc(page: Page, methods: string[], down = false): Prom
   return asked
 }
 
-test('Networks says whether the endpoint in use can run a transaction ahead of time, from one test as it opens (#83)', async ({ page, baseURL }) => {
+test('Networks tests the endpoints of the chains this browser uses as Settings opens, another chain’s only when asked (#83)', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 360, height: 640 })
-  // it answers eth_simulateV1: asked once, as the estimate asks it, with nothing of the member's
+  // no Safe in this browser yet: nothing is tested until the member asks on the chain's line
   let asked = await playDefaultRpc(page, ['eth_simulateV1'])
   await page.goto(`${baseURL}/#/settings`)
   const runs = tid(page, 'rpc-runs-11155111')
+  await expect(tid(page, 'rpc-test-11155111')).toHaveText('Test whether it can run a transaction ahead of time')
+  await expect(runs).toHaveCount(0)
+  expect(asked).toEqual([])
+  // asked: it answers eth_simulateV1, asked once, as the estimate asks it
+  await tid(page, 'rpc-test-11155111').click()
   await expect(runs).toHaveAttribute('data-runs', 'eth_simulateV1', { timeout: 30_000 })
   await expect(runs).toHaveText('It can run a transaction ahead of time.')
+  await expect(tid(page, 'rpc-test-11155111')).toHaveCount(0)
   await expect(tid(page, 'rpc-runs-means')).toContainText('Running a transaction ahead of time lets the app show the balance changes')
   expect(asked).toEqual(['eth_simulateV1'])
   if (process.env.E2E_DIR) await page.screenshot({ path: `${process.env.E2E_DIR}/shots/services-networks-runs.png`, fullPage: true })
 
+  // a Safe on Sepolia in this browser: Sepolia's endpoint is tested as Settings opens
+  await page.evaluate(
+    () =>
+      new Promise<void>((done, fail) => {
+        const open = indexedDB.open('winterlock')
+        open.onerror = () => fail(open.error)
+        open.onsuccess = () => {
+          const t = open.result.transaction('settings', 'readwrite')
+          t.objectStore('settings').put({ key: 'adminSafes', value: [{ chain: 11155111, safe: '0x00000000000000000000000000000000000000aA', at: 0 }] })
+          t.oncomplete = () => (open.result.close(), done())
+          t.onerror = () => fail(t.error)
+        }
+      }),
+  )
   // only debug_traceCall: tried after eth_simulateV1, as the estimate does
   await page.unrouteAll()
   asked = await playDefaultRpc(page, ['debug_traceCall'])

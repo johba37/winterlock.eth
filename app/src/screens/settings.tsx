@@ -2,8 +2,9 @@
 // this browser's storage.
 
 import type { ComponentChildren } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { useApp } from '../app'
+import { chainsInUse } from '../lib/admin-join'
 import { type RunsAhead, runsAhead } from '../lib/balance-changes'
 import { ctxFor, forgetContexts, rpcUrlFor, short } from '../lib/chain'
 import { CHAINS, chainOn, enabledChains, safeUrl } from '../lib/chains'
@@ -36,6 +37,8 @@ export const TEXTS = {
   runsNo: 'It can’t run a transaction ahead of time.',
   /** data-runs="unknown": it didn't answer the test */
   runsUnknown: 'It didn’t answer the test, so whether it can run a transaction ahead of time isn’t known.',
+  /** a link under a chain's RPC that this browser doesn't use yet, which tests its endpoint (data-testid="rpc-test-<chain>") */
+  runsTest: 'Test whether it can run a transaction ahead of time',
   /** under the chains (data-testid="rpc-runs-means") */
   runsMeans:
     'Running a transaction ahead of time lets the app show the balance changes it would make before you sign it. Without it, the app can only check that its call doesn’t fail. An endpoint that answers eth_simulateV1 or debug_traceCall can.',
@@ -52,9 +55,34 @@ export function Settings(props: { at?: string }) {
   const app = useApp()
   const [k, setK] = useState(0)
   const [urls, setUrls] = useState<Record<number, string>>({})
-  // whether each chain's endpoint can run a transaction ahead of time: one test as Networks opens,
-  // and again once an endpoint is changed (lib/balance-changes.ts, runsAhead)
+  // whether each chain's endpoint can run a transaction ahead of time (lib/balance-changes.ts,
+  // runsAhead): one test as Settings opens for the chains this browser uses (chainsInUse), and for
+  // another chain only when the member asks on its line; again once an endpoint is changed
   const [runs, setRuns] = useState<Record<number, RunsAhead | 'checking'>>({})
+  const [inUse, setInUse] = useState<Set<number> | null>(null)
+  const shown = useRef(true)
+  useEffect(
+    () => () => {
+      shown.current = false
+    },
+    [],
+  )
+  function testEndpoint(chainId: number) {
+    setRuns((x) => ({ ...x, [chainId]: 'checking' }))
+    ctxFor(app.env.db, chainId)
+      .then(runsAhead)
+      .catch((): RunsAhead => 'unknown')
+      .then((r) => shown.current && setRuns((x) => ({ ...x, [chainId]: r })))
+  }
+  useEffect(() => {
+    chainsInUse(app.env.db)
+      .catch(() => new Set<number>())
+      .then((used) => {
+        if (!shown.current) return
+        setInUse(used)
+        for (const c of enabledChains()) if (used.has(c.id)) testEndpoint(c.id)
+      })
+  }, [])
   // Safe's service switched on or off (Outside services, below), which the Relayer panel's queues follow
   const [safeOn, setSafeOn] = useState<boolean | undefined>()
   useEffect(() => {
@@ -74,20 +102,6 @@ export function Settings(props: { at?: string }) {
     })()
   }, [k])
 
-  useEffect(() => {
-    let live = true
-    const chains = enabledChains()
-    setRuns(Object.fromEntries(chains.map((c) => [c.id, 'checking' as const])))
-    for (const c of chains)
-      ctxFor(app.env.db, c.id)
-        .then(runsAhead)
-        .catch((): RunsAhead => 'unknown')
-        .then((r) => live && setRuns((x) => ({ ...x, [c.id]: r })))
-    return () => {
-      live = false
-    }
-  }, [k])
-
   async function save(chainId: number, value: string | null) {
     const r = await act.run(async (step) => {
       if (value !== null) {
@@ -104,6 +118,8 @@ export function Settings(props: { at?: string }) {
       setEditing(null)
       setDraft('')
       setK(k + 1)
+      // the endpoint now in use there, tested again
+      testEndpoint(chainId)
     }
   }
 
@@ -142,10 +158,18 @@ export function Settings(props: { at?: string }) {
                   </div>
                 </form>
               )}
-              {runs[c.id] && (
+              {runs[c.id] ? (
                 <p class="small" data-testid={`rpc-runs-${c.id}`} data-runs={runs[c.id]}>
                   {runsText(runs[c.id])}
                 </p>
+              ) : (
+                inUse && (
+                  <p class="small">
+                    <button type="button" class="link" data-testid={`rpc-test-${c.id}`} onClick={() => testEndpoint(c.id)}>
+                      {TEXTS.runsTest}
+                    </button>
+                  </p>
+                )
               )}
             </dd>
           </div>
