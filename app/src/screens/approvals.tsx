@@ -55,17 +55,21 @@ export function ApprovalLine(props: { approval: Approval; tokens: Tokens }) {
         )}
       </p>
     )
-  const amount = <strong data-testid="approval-amount">{amountText(a.amount, a.token, props.tokens)}</strong>
+  const amount = (
+    <strong data-testid="approval-amount" data-amount={String(a.amount)} data-symbol={props.tokens[a.token.toLowerCase()]?.symbol}>
+      {amountText(a.amount, a.token, props.tokens)}
+    </strong>
+  )
   const unlimited = isUnlimited(a.amount) ? 'yes' : 'no'
   if (a.kind === 'permit2')
     return (
-      <p data-testid="tx-summary" data-approval="permit2" data-unlimited={unlimited}>
+      <p data-testid="tx-summary" data-approval="permit2" data-unlimited={unlimited} data-spender={a.spender}>
         Allow <Who a={a.spender} /> to take {amount} from the Safe through Permit2, {a.expiration === 0n ? 'only within the block that sets it (expiration 0)' : `until ${when(a.expiration)}`} (Permit2’s approve)
         <TokenNote token={a.token} />
       </p>
     )
   return (
-    <p data-testid="tx-summary" data-approval={a.how} data-unlimited={a.how === 'decrease' ? 'no' : unlimited}>
+    <p data-testid="tx-summary" data-approval={a.how} data-unlimited={a.how === 'decrease' ? 'no' : unlimited} data-spender={a.spender}>
       {a.how === 'approve' && (a.amount === 0n ? <>Set the allowance of <Who a={a.spender} /> to 0: it may take none of the token</> : <>Allow <Who a={a.spender} /> to take {amount} from the Safe</>)}
       {a.how === 'increase' && (
         <>
@@ -114,7 +118,7 @@ export function ApprovalEdit(props: { call: Call; original: Call; tokens: Tokens
   return (
     <div data-testid="approval-edit" data-changed={changed ? 'yes' : 'no'}>
       {changed && editable(asked) && (
-        <p class="small" data-testid="approval-changed">
+        <p class="small" data-testid="approval-changed" data-asked={isUnlimited(asked.amount) ? 'unlimited' : String(asked.amount)}>
           You changed the amount. The {isUnlimited(asked.amount) ? 'request asked for an unlimited amount' : `request asked for ${amountText(asked.amount, asked.token, props.tokens)}`}.
         </p>
       )}
@@ -186,10 +190,14 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
   const warnings = permitWarnings(p, props.safe)
   const unlimited = warnings.some((w) => w.startsWith('Unlimited')) ? 'yes' : 'no'
   return (
-    <div data-testid="permit" data-kind={p.kind} data-unlimited={unlimited}>
+    <div data-testid="permit" data-kind={p.kind} data-unlimited={unlimited} data-spender={p.spender}>
       {p.kind === 'eip2612' && (
         <p>
-          <strong>A permit (EIP-2612).</strong> It allows <Who a={p.spender} /> to take <strong>{amountText(p.value, p.token, tokens)}</strong> from the Safe. The signature can be used until {when(p.deadline)}; the allowance it sets stays until it is changed.
+          <strong>A permit (EIP-2612).</strong> It allows <Who a={p.spender} /> to take{' '}
+          <strong data-testid="permit-amount" data-amount={String(p.value)} data-symbol={tokens[p.token.toLowerCase()]?.symbol}>
+            {amountText(p.value, p.token, tokens)}
+          </strong>{' '}
+          from the Safe. The signature can be used until <span data-testid="permit-deadline" data-value={String(p.deadline)}>{when(p.deadline)}</span>; the allowance it sets stays until it is changed.
           <TokenNote token={p.token} />
         </p>
       )}
@@ -218,7 +226,10 @@ export function PermitView(props: { permit: Permit; chain: number; safe: Address
           <ul class="small">
             {p.details.map((d, i) => (
               <li key={i}>
-                <strong>{amountText(d.amount, d.token, tokens)}</strong>, {d.expiration === 0n ? 'only within the block that sets it (expiration 0)' : `until ${when(d.expiration)}`}
+                <strong data-testid="permit-amount" data-amount={String(d.amount)} data-symbol={tokens[d.token.toLowerCase()]?.symbol}>
+                  {amountText(d.amount, d.token, tokens)}
+                </strong>
+                , {d.expiration === 0n ? 'only within the block that sets it (expiration 0)' : `until ${when(d.expiration)}`}
                 <TokenNote token={d.token} />
               </li>
             ))}

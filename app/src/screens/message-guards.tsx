@@ -29,7 +29,7 @@ export function MessageNotes(props: { a: Ask }) {
         </p>
       )}
       {listed && (
-        <p class="error small" data-testid="dapp-no-1271">
+        <p class="error small" data-testid="dapp-no-1271" data-name={listed.name} data-checked={listed.lastChecked}>
           {listed.name} is on Winterlock’s list of dapps that don’t take a Safe’s signature (EIP-1271): {listed.note} (last checked {listed.lastChecked},{' '}
           <a href={listed.source} target="_blank" rel="noreferrer noopener">
             source

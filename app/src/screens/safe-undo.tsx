@@ -49,7 +49,7 @@ function Names(props: { address: Address; chain?: number }) {
   }, [props.address, props.chain])
   if (!book && !reg) return null
   return (
-    <span data-testid="undo-names">
+    <span data-testid="undo-names" data-book={book} data-registry={reg}>
       {' ('}
       {book && (
         <>
@@ -81,7 +81,7 @@ export function SelfCall(props: { d: { what: string; to: Address; value: bigint;
   const zero = (a: Address) => BigInt(a) === 0n
   if (s.fn === 'disableModule')
     return (
-      <p data-testid="tx-summary" data-undo="module">
+      <p data-testid="tx-summary" data-undo="module" data-address={s.module}>
         {tag} Removes the module <code>{s.module}</code>
         <Names address={s.module} />: once it is executed, the module can no longer make the Safe’s transactions.
       </p>
@@ -155,7 +155,7 @@ function UndoWhat(props: { plan: UndoPlan; chain: number }) {
   const u = props.plan.undo
   if (u.kind === 'module')
     return (
-      <p data-testid="undo-what">
+      <p data-testid="undo-what" data-kind={u.kind} data-address={u.module}>
         Removes the module <code>{u.module}</code>
         <Names address={u.module} chain={props.chain} /> from the Safe. Once it is executed, the module can no longer make the Safe’s transactions.
       </p>
@@ -163,14 +163,14 @@ function UndoWhat(props: { plan: UndoPlan; chain: number }) {
   if (u.kind === 'guard' || u.kind === 'module-guard')
     return (
       <>
-        <p data-testid="undo-what">
+        <p data-testid="undo-what" data-kind={u.kind}>
           {u.kind === 'guard' ? 'Removes the Safe’s guard: the Safe then no longer asks it about the owners’ transactions.' : 'Removes the Safe’s module guard: the Safe then no longer asks it about the transactions its modules make.'}
         </p>
         <GuardLine module={u.kind === 'module-guard'} />
       </>
     )
   return (
-    <p data-testid="undo-what">
+    <p data-testid="undo-what" data-kind={u.kind} data-address={u.handler} data-release={handlerRelease(u.handler)}>
       Makes <code>{u.handler}</code> the Safe’s fallback handler: Safe’s CompatibilityFallbackHandler {handlerRelease(u.handler)}, the default for a Safe of this version (v{props.plan.version}).
       The code at that address has that release’s hash.
     </p>

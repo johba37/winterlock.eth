@@ -114,18 +114,20 @@ test.describe('Putting a Safe’s settings back', () => {
     await expect(tid(page, 'safe-settings')).toHaveAttribute('data-state', 'other', { timeout: 30_000 })
     await expect(tid(page, 'safe-module')).toHaveCount(2)
     await expect(tid(page, 'undo-module')).toHaveCount(2)
+    // exact words: the rule of what Winterlock signs to a Safe's settings, and what it refuses
     await expect(tid(page, 'undo-rule')).toContainText('Winterlock signs only these changes to them, from the Safe’s screen or the queue: removing a module or a guard, and putting back Safe’s default fallback handler.')
     await snap(page, '1-modules')
 
     // the named one removed: its name in the check, then signed and sent
     await page.locator(`[data-testid="undo-module"][data-address="${NAMED}"]`).click()
-    await expect(tid(page, 'undo-what')).toContainText(`Removes the module ${NAMED}`, { timeout: 30_000 })
-    await expect(tid(page, 'undo-names')).toContainText('Ekubo Protocol: Ekubo DCA Orders in the registry')
+    await expect(tid(page, 'undo-what')).toHaveAttribute('data-kind', 'module', { timeout: 30_000 })
+    await expect(tid(page, 'undo-what')).toHaveAttribute('data-address', NAMED)
+    await expect(tid(page, 'undo-names')).toHaveAttribute('data-registry', 'Ekubo Protocol: Ekubo DCA Orders')
     await expect(tid(page, 'relayer-cost')).toBeVisible({ timeout: 120_000 })
     await expect(tid(page, 'undo-hold')).toHaveCount(0)
     await snap(page, '2-module-check')
     await tid(page, 'undo-sign').click()
-    await expect(tid(page, 'done')).toContainText('The relayer sent it: executed.', { timeout: 300_000 })
+    await expect(tid(page, 'done')).toHaveAttribute('data-state', 'executed', { timeout: 300_000 })
     expect(await modulesOf(safe)).toEqual([PLAIN])
     await page.getByRole('button', { name: 'Back to the Safe' }).click()
     await expect(tid(page, 'safe-module')).toHaveCount(1, { timeout: 30_000 })
@@ -135,9 +137,10 @@ test.describe('Putting a Safe’s settings back', () => {
     await chain.client().request({ method: 'anvil_setCode' as any, params: [GUARD, '0x00'] as any })
     await chain.client().request({ method: 'anvil_setStorageAt' as any, params: [safe, GUARD_SLOT, pad(GUARD, { size: 32 })] as any })
     await page.reload()
-    await expect(tid(page, 'safe-guard')).toContainText(GUARD, { timeout: 30_000 })
+    await expect(tid(page, 'safe-guard')).toHaveAttribute('data-address', GUARD, { timeout: 30_000 })
     await tid(page, 'undo-guard').click()
-    await expect(tid(page, 'undo-what')).toContainText('Removes the Safe’s guard', { timeout: 30_000 })
+    await expect(tid(page, 'undo-what')).toHaveAttribute('data-kind', 'guard', { timeout: 30_000 })
+    // exact words: the warning before a guard is removed
     await expect(tid(page, 'guard-line')).toHaveText('A guard can restrict what the Safe does, for example with limits or a delay. Removing it lifts whatever it enforced.')
     await expect(tid(page, 'undo-hold')).toHaveText('Hold to sign and send', { timeout: 120_000 })
     await expect(tid(page, 'undo-sign')).toHaveCount(0)
@@ -148,7 +151,7 @@ test.describe('Putting a Safe’s settings back', () => {
     await expect(tid(page, 'done')).toHaveCount(0)
     expect(await slot(safe, GUARD_SLOT)).toBe(GUARD)
     await press(page, 'undo-hold', 2_000)
-    await expect(tid(page, 'done')).toContainText('The relayer sent it: executed.', { timeout: 300_000 })
+    await expect(tid(page, 'done')).toHaveAttribute('data-state', 'executed', { timeout: 300_000 })
     expect(await slot(safe, GUARD_SLOT)).toBe(zeroAddress)
     await page.getByRole('button', { name: 'Back to the Safe' }).click()
     await expect(tid(page, 'safe-guard')).toHaveCount(0, { timeout: 30_000 })
@@ -156,13 +159,15 @@ test.describe('Putting a Safe’s settings back', () => {
     // another fallback handler: Safe's own put back
     await chain.client().request({ method: 'anvil_setStorageAt' as any, params: [safe, HANDLER_SLOT, pad(STRANGER, { size: 32 })] as any })
     await page.reload()
-    await expect(tid(page, 'safe-handler')).toContainText(STRANGER, { timeout: 30_000 })
+    await expect(tid(page, 'safe-handler')).toHaveAttribute('data-address', STRANGER, { timeout: 30_000 })
     await tid(page, 'undo-handler').click()
-    await expect(tid(page, 'undo-what')).toContainText(`Makes ${HANDLER_141} the Safe’s fallback handler: Safe’s CompatibilityFallbackHandler 1.4.1`, { timeout: 30_000 })
+    await expect(tid(page, 'undo-what')).toHaveAttribute('data-kind', 'handler', { timeout: 30_000 })
+    await expect(tid(page, 'undo-what')).toHaveAttribute('data-address', HANDLER_141)
+    await expect(tid(page, 'undo-what')).toHaveAttribute('data-release', '1.4.1')
     await expect(tid(page, 'relayer-cost')).toBeVisible({ timeout: 120_000 })
     await snap(page, '4-handler-check')
     await tid(page, 'undo-sign').click()
-    await expect(tid(page, 'done')).toContainText('The relayer sent it: executed.', { timeout: 300_000 })
+    await expect(tid(page, 'done')).toHaveAttribute('data-state', 'executed', { timeout: 300_000 })
     expect(await slot(safe, HANDLER_SLOT)).toBe(HANDLER_141)
     await page.getByRole('button', { name: 'Back to the Safe' }).click()
     await expect(tid(page, 'safe-handler')).toHaveCount(0, { timeout: 30_000 })
@@ -186,11 +191,13 @@ test.describe('Putting a Safe’s settings back', () => {
     const setHandler = await queued(encodeFunctionData({ abi: SETTINGS, functionName: 'setFallbackHandler', args: [STRANGER] }))
 
     await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${removeModule}`)
-    await expect(tid(page, 'tx-summary')).toContainText(`Removes the module ${PLAIN}`, { timeout: 30_000 })
+    await expect(tid(page, 'tx-summary')).toHaveAttribute('data-undo', 'module', { timeout: 30_000 })
+    await expect(tid(page, 'tx-summary')).toHaveAttribute('data-address', PLAIN)
     await expect(tid(page, 'sig-count')).toBeVisible({ timeout: 30_000 })
     await expect(tid(page, 'takeover-refused')).toHaveCount(0)
     await tid(page, 'confirm').click()
-    await expect(tid(page, 'done')).toContainText('Confirmed with your first one-time key', { timeout: 120_000 })
+    await expect(tid(page, 'done')).toHaveAttribute('data-state', 'confirmed', { timeout: 120_000 })
+    await expect(tid(page, 'done')).toHaveAttribute('data-key', 'first')
 
     await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${removeGuard}`)
     await expect(tid(page, 'guard-line')).toBeVisible({ timeout: 30_000 })
@@ -203,6 +210,7 @@ test.describe('Putting a Safe’s settings back', () => {
     await snap(page, '5-queue-guard-hold')
 
     await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${setGuard}`)
+    // exact words: the refusal to sign a call that changes the Safe's settings
     await expect(tid(page, 'takeover-refused')).toContainText(`Winterlock doesn’t sign this. It calls the Safe itself (setGuard to ${STRANGER}).`, { timeout: 30_000 })
     await expect(tid(page, 'sig-count')).toBeVisible()
     await expect(tid(page, 'confirm')).toHaveCount(0)
@@ -210,6 +218,7 @@ test.describe('Putting a Safe’s settings back', () => {
     await snap(page, '6-queue-guard-refused')
 
     await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${setHandler}`)
+    // exact words: as above, for the fallback handler
     await expect(tid(page, 'takeover-refused')).toContainText(`It calls the Safe itself (setFallbackHandler to ${STRANGER}).`, { timeout: 30_000 })
     await expect(tid(page, 'confirm')).toHaveCount(0)
 
@@ -228,6 +237,7 @@ test.describe('Putting a Safe’s settings back', () => {
     )
     await page.evaluate(() => (location.hash = '#/dapp'))
     await expect(tid(page, 'dapp-ask')).toBeVisible()
+    // exact words: the refusal of a settings call a site asks for
     await expect(tid(page, 'error')).toContainText('Winterlock doesn’t sign this. It calls the Safe itself (disableModule).', { timeout: 30_000 })
     await expect(tid(page, 'error')).toContainText('Winterlock signs no such call for a dapp')
     await snap(page, '7-site-refused')

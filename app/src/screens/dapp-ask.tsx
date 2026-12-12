@@ -231,7 +231,7 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       {w.view.typed?.data && <Readable chain={site.chain} safe={site.safe} typed={w.view.typed.data} />}
       <MessageNotes a={a} />
       {!w.check?.refused && (
-        <p class="muted small">
+        <p class="muted small" data-testid="dapp-gets-signature">
           The {a.via ? 'dapp' : 'site'} gets your Safe’s signature (EIP-1271): anyone it shows it to takes this message as signed by the Safe. This browser’s key signs it; your Safe checks the
           signature before the {a.via ? 'dapp' : 'site'} gets it.
         </p>

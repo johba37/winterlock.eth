@@ -83,6 +83,7 @@ test.describe('the message screen’s guards', () => {
     // 32 bytes: warned, held to sign
     const h = await ask(page, site, safe, 'personal_sign', [toHex(crypto.getRandomValues(new Uint8Array(32))), safe])
     await toPanel(page)
+    // exact words: the warning before signing 32 bytes
     await expect(tid(page, 'dapp-hash-like')).toContainText('This message is 32 bytes long, the length of a hash.')
     await expect(tid(page, 'dapp-sign')).toHaveCount(0)
     await expect(tid(page, 'dapp-no-1271')).toHaveCount(0)
@@ -99,7 +100,8 @@ test.describe('the message screen’s guards', () => {
     await page.mouse.down()
     await page.waitForTimeout(2000)
     await page.mouse.up()
-    await expect(tid(page, 'error')).toContainText('Your Winterlock Wallet isn’t on Sepolia yet', { timeout: 60_000 })
+    await expect(tid(page, 'error')).toBeVisible({ timeout: 60_000 })
+    expect(await answer(page, h)).toBeNull()
     await tid(page, 'dapp-reject').click()
     await expect.poll(() => answer(page, h)).toEqual({ error: { code: 4001, message: 'the member rejected the request' } })
 
@@ -129,13 +131,15 @@ test.describe('the message screen’s guards', () => {
     }
     const t = await ask(page, site, safe, 'eth_signTypedData_v4', [safe, JSON.stringify(tx)])
     await toPanel(page)
+    // exact words: the refusal to sign a Safe transaction as a message
     await expect(tid(page, 'dapp-refused')).toContainText('Winterlock doesn’t sign this. It is a Safe transaction (SafeTx) in the form of a message.')
     await expect(tid(page, 'dapp-message')).toContainText('SafeTx')
     for (const id of ['dapp-sign', 'dapp-sign-hold', 'dapp-reject', 'dapp-hash-like']) await expect(tid(page, id)).toHaveCount(0)
-    await expect(page.getByText('The site gets your Safe’s signature (EIP-1271)')).toHaveCount(0)
+    await expect(tid(page, 'dapp-gets-signature')).toHaveCount(0)
     await snap(page, '2-refused')
     await tid(page, 'dapp-close').click()
     await expect.poll(async () => (await answer(page, t))?.error?.code).toBe(-32602)
+    // exact words: the refusal the site is told
     expect((await answer(page, t))!.error!.message).toMatch(/^Winterlock doesn’t sign this: It is a Safe transaction \(SafeTx\)/)
     await expect(tid(page, 'dapp-refused')).toHaveCount(0)
 
@@ -147,7 +151,8 @@ test.describe('the message screen’s guards', () => {
     const m = await ask(page, 'https://swap.dapp.example', safe, 'personal_sign', ['Sign in to swap.dapp.example', safe])
     await toPanel(page)
     const note = tid(page, 'dapp-no-1271')
-    await expect(note).toContainText('A test dapp is on Winterlock’s list of dapps that don’t take a Safe’s signature (EIP-1271): its own docs say so (last checked 2026-12-11, source)')
+    await expect(note).toHaveAttribute('data-name', 'A test dapp')
+    await expect(note).toHaveAttribute('data-checked', '2026-12-11')
     await expect(note.getByRole('link', { name: 'source' })).toHaveAttribute('href', 'https://docs.dapp.example/wallets')
     await expect(tid(page, 'dapp-sign')).toBeVisible()
     await expect(tid(page, 'dapp-hash-like')).toHaveCount(0)

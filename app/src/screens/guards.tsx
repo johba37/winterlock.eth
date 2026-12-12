@@ -69,7 +69,7 @@ function SettingsLines(props: { s: SafeSettings; onUndo?: (a: UndoAsk) => void }
       ))}
       {s.moreModules && <li>More modules than the first {MODULES_PAGE} listed here.</li>}
       {s.guard && (
-        <li data-testid="safe-guard">
+        <li data-testid="safe-guard" data-address={s.guard}>
           Guard <code>{s.guard}</code>: the Safe asks it about each transaction of the owners, and it can stop any of them.
           {undo({ kind: 'guard' })}
         </li>
@@ -87,7 +87,7 @@ function SettingsLines(props: { s: SafeSettings; onUndo?: (a: UndoAsk) => void }
         </li>
       )}
       {s.fallbackHandler && !handler && (
-        <li data-testid="safe-handler">
+        <li data-testid="safe-handler" data-address={s.fallbackHandler}>
           Fallback handler <code>{s.fallbackHandler}</code>, not Safe’s CompatibilityFallbackHandler: it answers the calls the Safe doesn’t answer itself, message checks (EIP-1271) among them, so it decides what counts as signed by the Safe.
           {undo({ kind: 'handler' })}
         </li>
@@ -159,7 +159,7 @@ export function SafeSettingsView(props: { chain: number; safe: Address; read: Se
       {wallet ? 'Your wallet’s' : 'The Safe’s'} modules, guard and fallback handler couldn’t be read: {error}
     </p>
   ) : allDefault(s!) ? (
-    <p class="small muted" data-testid="safe-settings" data-state="default">
+    <p class="small muted" data-testid="safe-settings" data-state="default" data-release={defaultHandler(s!.fallbackHandler)}>
       No modules and no guard. Fallback handler: Safe’s CompatibilityFallbackHandler {defaultHandler(s!.fallbackHandler)}.
     </p>
   ) : (
