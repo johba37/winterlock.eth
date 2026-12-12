@@ -117,7 +117,7 @@ export const TEXTS = {
   /** a site's calls, estimated without the relayer's fee (data-testid="calls-fee-later") */
   feeLater: 'The relayer’s fee is quoted on the batch’s screen, with the whole batch.',
   /** a site's calls for the member's wallet before it is created (data-testid="calls-estimate-later") */
-  estimateLater: (chain: string) => `Your wallet isn’t on ${chain} yet: what the batch moves is estimated on the batch’s screen, once the relayer has created it.`,
+  estimateLater: (chain: string) => `Your wallet isn’t on ${chain} yet: what the batch moves is estimated on the batch’s screen, once the relayer has created your wallet.`,
   /** the batch's screen (data-testid="batch-summary"): one call, or more (allOrNone) */
   oneOrdinary: (it: string) => `One call, as an ordinary transaction of ${it}.`,
   most: (n: number) => `A batch takes at most ${n}.`,

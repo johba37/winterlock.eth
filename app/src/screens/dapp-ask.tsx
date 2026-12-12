@@ -112,7 +112,7 @@ export const TEXTS = {
   /** what the site got (data-testid="dapp-site-got") */
   siteGot: {
     sent: (who: string) => `The ${who} got the transaction’s hash.`,
-    proposed: (who: string) => `The ${who} got its SafeTx hash.`,
+    proposed: (who: string) => `The ${who} got its SafeTx hash, not a transaction’s: until the owners confirm it, the ${who} may show it as pending or not found.`,
     signed: (who: string, it: string) => `The ${who} got ${it}’s signature.`,
     batched: (who: string) => `The ${who} gets its answer once the batch is sent.`,
   },
