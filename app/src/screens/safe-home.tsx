@@ -20,12 +20,13 @@ import { ERC20_ABI, fmtBalance, tokensOf } from '../lib/safe'
 import { Addr, ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { SafeSettingsView, useSafeSettings } from './guards'
 import { plainWallet, safeName, showQueue } from '../lib/wallet-view'
-import { type ListedCounts, countingAt, listedCounts } from '../lib/queue-view'
+import { type ListedCounts, countingAt, hideable, listedCounts, listedHash, splitHidden } from '../lib/queue-view'
+import { hiddenHashes, hideEntry, unhideEntry } from '../lib/queue-hidden'
 import { Describe, FieldsDiffer, NotAtService, QueuesAway, useChainOffer, useSafeService, useTokens } from './safe-shared'
 import { cachedTerms, relayerUrl } from '../lib/relayer'
 import { L2Long, L2Short, NoSafeApp } from './l2'
 
-/** The sentences this file adds or changes (#69, #70), in one place for the wording read. */
+/** The sentences this file adds or changes (#69, #70, #75, #88), in one place for the wording read. */
 const TEXTS = {
   /** the address label above the Safe's address */
   addressLabel: (name: string, chain: string, wallet: boolean) => `${wallet ? `Your ${name}` : name} on ${chain}`,
@@ -49,6 +50,14 @@ const TEXTS = {
   /** the listed signatures that don't count, by kind */
   invalid: (n: number) => (n === 1 ? 'The queue lists a signature for it that isn’t valid.' : `The queue lists ${n} signatures for it that aren’t valid.`),
   duplicate: (n: number) => (n === 1 ? 'It lists a valid signature twice: it counts once.' : `It lists ${n} extra copies of valid signatures: a signature counts once.`),
+  /** #88: under an entry the app judged broken or forged (data-testid="queue-hide"), its title, and
+   * under one hidden and shown again (data-testid="queue-unhide") */
+  hide: 'Hide',
+  hideTitle: 'Hides it in this browser only. It shows again if it gets a valid signature.',
+  unhide: 'Unhide',
+  /** #88: after the queue, while entries are hidden (data-testid="queue-show-hidden", data-n) */
+  showHidden: (n: number) => `Show ${n} hidden`,
+  hideAgain: (n: number) => (n === 1 ? 'Hide it again' : `Hide the ${n} again`),
 }
 
 /** A Safe's screen, at the top of the app: the home shows the chosen Safe here, and opening a Safe
@@ -61,9 +70,27 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
   }, [])
   const [aview, setAview] = useState<AdminSafeView | null>(null)
   const [items, setItems] = useState<QueueItem[] | null>(null)
+  // #88: the entries this browser hides (lib/queue-hidden.ts), and whether they are shown for now
+  const [hidden, setHidden] = useState<Set<string> | null>(null)
+  const [showHidden, setShowHidden] = useState(false)
   const [away, setAway] = useState<Away[]>([])
   const [loadError, setLoadError] = useState<string | null>(null)
   const [k, setK] = useState(0)
+  useEffect(() => {
+    hiddenHashes(app.env.db, props.chain, props.safe)
+      .then(setHidden)
+      .catch(() => setHidden(new Set()))
+  }, [k])
+  /** #88: hides an entry the app judged broken or forged, in this browser only, or shows it again */
+  async function hide(it: QueueItem, on: boolean) {
+    try {
+      if (on) await hideEntry(app.env.db, props.chain, props.safe, it)
+      else await unhideEntry(app.env.db, props.chain, props.safe, listedHash(it))
+      setHidden(await hiddenHashes(app.env.db, props.chain, props.safe))
+    } catch (e) {
+      setLoadError(short(e))
+    }
+  }
   const { tokens, want } = useTokens(props.chain)
   const c = chainById(props.chain)
   // the relayer's offer on this chain (its USDC, free setups, a first balance), and the Safe's USDC
@@ -211,6 +238,10 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
     </div>
   )
   const relayerAway = away.some((a) => a.source === 'relayer')
+  // #88: the entries this browser hides, while the app still judges them broken or forged; the list
+  // waits for the kept hashes, so that a hidden entry doesn't flash up
+  const split = items && hidden ? splitHidden(items, hidden) : null
+  const listed = items && split ? (showHidden ? items : split.shown) : null
   return (
     <Screen title={safeName(wallet, props.safe)} testid="safe">
       <Panel>
@@ -321,17 +352,17 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
           <QueuesAway away={away} shared={(state?.threshold ?? 1) > 1} />
           {items?.length === 0 && <p class="muted">Nothing pending.</p>}
           <ul class="list">
-            {items?.map((it, i) => (
+            {listed?.map((it, i) => (
               <Fragment key={it.hash}>
                 {/* the entries at one nonce compete: said once, before the first of them (#75) */}
-                {state && (i === 0 || items[i - 1].tx.nonce !== it.tx.nonce) && <Competing n={countingAt(state.nonce, items, Number(it.tx.nonce)).length} nonce={Number(it.tx.nonce)} />}
-                <li>
+                {state && items && (i === 0 || listed[i - 1].tx.nonce !== it.tx.nonce) && <Competing n={countingAt(state.nonce, items, Number(it.tx.nonce)).length} nonce={Number(it.tx.nonce)} />}
+                <li class="entry">
                   <a class="item" href={`#/safe/${props.chain}/${props.safe}/tx/${it.hashOk ? it.hash : it.service.safeTxHash}`} data-testid="queue-item" data-hash={it.hash}>
                     <span class="small mono">NONCE {String(it.tx.nonce).padStart(3, '0')}</span>
                     {it.hashOk ? (
                       <Describe d={it.decoding.decoded} tokens={tokens} safe={props.safe} />
                     ) : (
-                      <HashDiffers valid={state ? countingAt(state.nonce, items, Number(it.tx.nonce)).length : 0} />
+                      <HashDiffers valid={state && items ? countingAt(state.nonce, items, Number(it.tx.nonce)).length : 0} />
                     )}
                     {it.hashOk && <FieldsDiffer other={it.service.otherFields} />}
                     <span class="small" data-testid="queue-count" data-valid={it.confirmations}>
@@ -341,10 +372,27 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
                     {it.hashOk && <NotCounted n={it.notCounted} counts={listedCounts(it.signatures)} />}
                     {(state?.threshold ?? 1) > 1 && !!c.service && <NotAtService held={it.held} signatures={it.signatures} service={service} />}
                   </a>
+                  {/* #88: only on an entry the app judged broken or forged (lib/queue-view.ts's hideable) */}
+                  {split?.hidden.includes(it) ? (
+                    <button type="button" class="link" data-testid="queue-unhide" onClick={() => hide(it, false)}>
+                      {TEXTS.unhide}
+                    </button>
+                  ) : (
+                    hideable(it) && (
+                      <button type="button" class="link" data-testid="queue-hide" title={TEXTS.hideTitle} onClick={() => hide(it, true)}>
+                        {TEXTS.hide}
+                      </button>
+                    )
+                  )}
                 </li>
               </Fragment>
             ))}
           </ul>
+          {!!split?.hidden.length && (
+            <button type="button" class="link" data-testid="queue-show-hidden" data-n={split.hidden.length} data-shown={String(showHidden)} onClick={() => setShowHidden(!showHidden)}>
+              {showHidden ? TEXTS.hideAgain(split.hidden.length) : TEXTS.showHidden(split.hidden.length)}
+            </button>
+          )}
           {!plain && actions}
         </Panel>
       )}

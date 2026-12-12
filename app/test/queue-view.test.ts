@@ -7,7 +7,9 @@ import { getAddress, toHex } from 'viem'
 import { describe, expect, it } from 'vitest'
 import type { CheckedConfirmation } from '../src/lib/confirmations'
 import type { Checked } from '../src/lib/queue-trust'
-import { countingAt, countingOnlyAtRelayer, invalidListed, listedCounts, notRelayableCase, signatureView } from '../src/lib/queue-view'
+import { type HideableEntry, countingAt, countingOnlyAtRelayer, hideable, invalidListed, listedCounts, listedHash, notRelayableCase, signatureView, splitHidden } from '../src/lib/queue-view'
+import { hiddenHashes, hideEntry, unhideEntry } from '../src/lib/queue-hidden'
+import { freshDb } from './helpers'
 import { safeTx } from '../src/lib/safe'
 import { safeName, shortAddress } from '../src/lib/wallet-view'
 
@@ -136,5 +138,62 @@ describe('which line a fully signed transaction that pays the relayer nothing ge
 
   it('none while a copy that pays the relayer can be signed: its offer says it', () => {
     for (const [service, one] of [[true, true], [false, true], [true, false], [false, false]] as const) expect(at(service, one, 1, true)).toBeNull()
+  })
+})
+
+describe('hiding a queue entry: only one the app judged broken or forged, never a valid one (#88)', () => {
+  const SAFE = getAddress('0x458bf69f636d9b38d61a79444132cd040569d771')
+  const h = (n: number) => toHex(n, { size: 32 })
+  const entry = (n: number, e: Partial<HideableEntry> = {}): HideableEntry => ({ hashOk: true, hash: h(n), service: { safeTxHash: h(n) }, confirmations: 0, signatures: [], ...e })
+  const counts = view({ owner: alice, signer: alice, kind: 'ecdsa', counts: true })
+  const copy = view({ owner: alice, signer: alice, kind: 'ecdsa', why: 'duplicate' })
+  const forgedSig = view({ owner: alice, signer: stranger, kind: 'ecdsa', why: 'invalid' })
+  const strangers = view({ owner: stranger, signer: stranger, kind: 'ecdsa', why: 'not-owner' })
+  // valid entries: fields that hash, and a valid signature or none listed
+  const valid = [
+    entry(1),
+    entry(2, { confirmations: 1, signatures: [counts] }),
+    entry(3, { confirmations: 1, signatures: [counts, forgedSig, copy] }),
+    entry(4, { confirmations: 1, signatures: [forgedSig, counts] }),
+  ]
+  // broken (fields under another hash) and forged (only signatures that aren't valid)
+  const judged = [
+    entry(5, { hashOk: false, hash: h(55), service: { safeTxHash: h(5) } }),
+    entry(6, { signatures: [forgedSig] }),
+    entry(7, { signatures: [forgedSig, strangers] }),
+  ]
+
+  it('offered on a broken or forged entry only', () => {
+    for (const e of valid) expect(hideable(e)).toBe(false)
+    for (const e of judged) expect(hideable(e)).toBe(true)
+  })
+
+  it('a broken entry is kept under the hash it is listed under', () => {
+    expect(listedHash(judged[0])).toBe(h(5))
+  })
+
+  it('a valid entry is shown even where its hash is kept as hidden', () => {
+    const all = [...valid, ...judged]
+    const kept = new Set(all.map(listedHash))
+    const { shown, hidden } = splitHidden(all, kept)
+    expect(shown).toEqual(valid)
+    expect(hidden).toEqual(judged)
+    // a forged entry that gets a valid signature shows again
+    const signedSince = { ...judged[1], confirmations: 1, signatures: [forgedSig, counts] }
+    expect(splitHidden([signedSince], kept).shown).toEqual([signedSince])
+  })
+
+  it('the store refuses a valid entry, keeps a judged one by chain and Safe, and shows it again', async () => {
+    const { db } = await freshDb()
+    for (const e of valid) await expect(hideEntry(db, 11155111, SAFE, e)).rejects.toThrow('Only an entry that is broken or forged can be hidden.')
+    expect([...(await hiddenHashes(db, 11155111, SAFE))]).toEqual([])
+    await hideEntry(db, 11155111, SAFE, judged[0])
+    await hideEntry(db, 11155111, SAFE, judged[1])
+    expect([...(await hiddenHashes(db, 11155111, SAFE))].sort()).toEqual([h(5), h(6)].sort())
+    // another chain, another Safe: nothing hidden there
+    expect((await hiddenHashes(db, 421614, SAFE)).size).toBe(0)
+    expect((await hiddenHashes(db, 11155111, alice)).size).toBe(0)
+    await unhideEntry(db, 11155111, SAFE, h(5).toUpperCase().replace('0X', '0x'))
+    expect([...(await hiddenHashes(db, 11155111, SAFE))]).toEqual([h(6)])
   })
 })

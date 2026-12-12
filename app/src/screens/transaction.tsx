@@ -33,32 +33,37 @@ import { Describe, FieldsDiffer, NotAtService, QueuesAway, useSafeService, useTo
 import { SentResult, relayedLine } from './send'
 import { shortAddress } from '../lib/wallet-view'
 
-/** The sentences this file adds or changes (#69, #70, #75), in one place for the wording read. */
+/** The sentences this file adds or changes (#69, #70, #75, #88), in one place for the wording read. */
 const TEXTS = {
   /** a signature's tag: short, so that it fits on one line in the 360 px panel */
   tag: { counts: 'counts', duplicate: 'duplicate', 'not-valid': 'not valid', 'not-checked': 'not checked' },
-  /** what a signature's line says its address is (queue-view.ts's Who); `wallet`: the member's own
-   * Safe, "your wallet" */
+  /** what a signature's line says its address is (queue-view.ts's Who, in data-who); `wallet`: the
+   * member's own Safe, "your wallet". Plain words (#88): the model's terms (owner contract, slot)
+   * stay in data-who, data-slot and the line's title */
   who: (wallet: boolean): Record<Who, string> => ({
     you: 'you',
     owner: 'another owner',
     other: wallet ? 'not an owner of your wallet' : 'not an owner of this Safe',
     named: 'only the queue names it',
-    'your-owner-address': 'your owner’s address',
-    'owner-address': 'another owner’s address',
+    'your-owner-address': 'listed as you',
+    'owner-address': 'listed as another owner',
   }),
+  /** after "you" on a signature that counts: which of the member's devices made it (its slot in the
+   * line's title) */
+  youFrom: (here: boolean) => (here ? ', from this browser' : ', from another of your devices'),
+  slotTitle: (slot: number) => `Signed with the key in slot ${slot} of your owner`,
   /** the queue lists it under an owner, and it isn't that owner's valid signature */
-  claim: (yours: boolean, owner: string) => (yours ? 'The queue lists it as your owner’s signature, but it doesn’t count: ' : `The queue lists it as the signature of another owner, ${owner}, but it doesn’t count: `),
+  claim: (yours: boolean, owner: string) => (yours ? 'Listed as your signature, but not made by this wallet: ' : `Listed as the signature of another owner, ${owner}, but not made by that owner: `),
   /** why it doesn't count: after the claim (lower case), or alone */
   reason: (wallet: boolean): Record<Reason, string> => ({
     duplicate: 'this owner’s signature is listed again, and it counts once.',
     'wrong-hash': 'not checked, since the fields don’t match the hash.',
     unreadable: 'the Safe can’t read it as a signature.',
     'not-owner': `it is from the address above, which isn’t an owner of ${wallet ? 'your wallet' : 'this Safe'}.`,
-    'no-code': 'there is no owner contract at this address.',
+    'no-code': 'nothing on the chain at this address can sign for the Safe yet.',
     'not-approved': 'this owner hasn’t approved this transaction on chain.',
-    'contract-refuses': 'this owner’s contract doesn’t accept it as a signature of this transaction.',
-    'other-signer': 'it is from the address above, not from that owner.',
+    'contract-refuses': 'checked on the chain, it isn’t a valid signature of this transaction.',
+    'other-signer': 'it is from the address above.',
     'no-signer': 'no signing address can be read from it.',
   }),
   /** a fully signed transaction that doesn't pay the relayer: Safe's service has it, or only the
@@ -84,15 +89,13 @@ const TEXTS = {
   /** on such an entry: transactions that count are pending at its nonce */
   validPending: (n: number, nonce: number) => (n === 1 ? `A valid transaction is pending at nonce ${nonce}: ` : `${n} valid transactions are pending at nonce ${nonce}: `),
   validPendingLink: (n: number) => (n === 1 ? 'see it' : 'see the queue'),
-  /** before Confirm, where the queue lists signatures for it that aren't valid */
-  forgedTitle: 'Check what it does first',
-  forged: (n: number, all: boolean) =>
-    all
-      ? 'None of the signatures the queue lists for it is valid. They may be forged, or made with keys that were replaced since.'
-      : n === 1
-        ? 'One of the signatures the queue lists for it isn’t valid. It may be forged, or made with a key that was replaced since.'
-        : `${n} of the signatures the queue lists for it aren’t valid. They may be forged, or made with keys that were replaced since.`,
-  forgedKeys: (nonce: number) => `Confirming uses one of this browser’s two one-time keys for nonce ${nonce}. Check what it does before you confirm.`,
+  /** before Confirm, where the queue lists signatures for it that aren't valid: what is wrong first,
+   * then what it means (#88) */
+  forgedTitle: (n: number, all: boolean) =>
+    all ? 'None of the signatures listed for it is valid' : n === 1 ? 'A signature listed for it isn’t valid' : `${n} signatures listed for it aren’t valid`,
+  forged: (n: number) =>
+    `${n === 1 ? 'It may be forged, or made with a key' : 'They may be forged, or made with keys'} that ${n === 1 ? 'was' : 'were'} replaced since. A queue that lists a forged signature may be trying to get this transaction signed: don’t go by the queue, and confirm only if you want what it does, shown above.`,
+  forgedKeys: (nonce: number) => `Confirming uses one of this browser’s two one-time keys for nonce ${nonce}.`,
   /** #70: the reject panel, before the cancel is signed (data-testid="reject-panel") */
   reject: (nonce: number, threshold: number) =>
     `Reject signs a cancel at nonce ${nonce}: a transaction that moves nothing and only uses the nonce up, so that what is pending there can’t execute any more. Its only cost is the fee for executing it.${
@@ -316,6 +319,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
       )}
       {rec && t && decoding && (
         <>
+          {hashOk === true && <FieldsDiffer other={rec.otherFields} panel />}
           <Panel>
             <p class="small mono">NONCE {String(t.nonce).padStart(3, '0')}</p>
             {hashOk === false && (
@@ -332,7 +336,6 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 )}
               </>
             )}
-            {hashOk === true && <FieldsDiffer other={rec.otherFields} />}
             {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} reads={reads} />}
             {hashOk === true && <ReadableBlock reads={reads} />}
             {hashOk === true && decoding.decoded.kind === 'owners' && !rec.isExecuted && <OwnerChangeChecks chain={props.chain} safe={props.safe} change={decoding.decoded.change} />}
@@ -440,11 +443,13 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                     data-listed-as={v?.listedAs ?? undefined}
                     data-listed-role={v?.listedRole ?? undefined}
                     data-held={v?.held ?? undefined}
+                    data-slot={dev_}
+                    title={dev_ !== undefined && you ? TEXTS.slotTitle(dev_) : undefined}
                   >
                     <code>{cf.owner}</code>
                     <span>
                       {v ? TEXTS.who(wallet)[v.who] : you ? 'you' : 'another owner'}
-                      {dev_ !== undefined && you ? `, slot ${dev_}` : ''}
+                      {dev_ !== undefined && you ? TEXTS.youFrom(dev_ === admin.slot) : ''}
                       {cf.held ? ', kept on this device (the service kept an earlier one)' : ''}{' '}
                       {v ? <span class={`tag ${TAG_TONE[v.verdict]}`}>{TEXTS.tag[v.verdict]}</span> : '…'}
                     </span>
@@ -474,14 +479,15 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
           )}
           {/* where Confirm is offered: a warning, not a block */}
           {!rec.isExecuted && hashOk === true && !mineValid && !refused && forged && (
-            <Panel title={TEXTS.forgedTitle} tone="warn" testid="forged-warning">
+            <Panel title={TEXTS.forgedTitle(forged.n, forged.all)} tone="warn" testid="forged-warning">
               <p data-n={forged.n} data-all={String(forged.all)} data-testid="forged-warning-line">
-                {TEXTS.forged(forged.n, forged.all)}
+                {TEXTS.forged(forged.n)}
               </p>
               <p class="small">{TEXTS.forgedKeys(Number(t.nonce))}</p>
             </Panel>
           )}
-          {!rec.isExecuted && (
+          {/* nothing can be signed on an entry whose fields don't hash to its hash: no keys, no actions (#88) */}
+          {!rec.isExecuted && hashOk !== false && (
             <Panel>
               <ErrorLine error={act.error} />
               {done && (
