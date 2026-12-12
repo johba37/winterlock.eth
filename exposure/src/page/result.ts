@@ -12,7 +12,8 @@ import type { AccountReport, AddressReport, OwnerFacts, OwnerReport, SafeReport 
 import { h } from './dom'
 import { SIGNAL_OF_CLASS, SIGNAL_OF_VERDICT, type Signal, blockieEl, keyGlyph, signalEl } from './draw'
 
-/** Where to get in contact: the home page's contact section, a call or Safe's forum. */
+/** Where to get in contact: the contact in the home page's footer, a call or Safe's forum. Not this
+ * page's own footer: #contact here would replace the result's hash route. */
 const CONTACT = '../#contact'
 /** The finding pages, beside this page. */
 // a finding page gets the result's route, for its way back
