@@ -4078,13 +4078,19 @@ select.input:focus {
    30. Wallet home (extension): an account's home read at a glance, as a wallet's is. The hero
    shows one figure big: the main asset's amount in DM Mono, its unit beside it smaller, and one
    muted line under it (the network today; the value in dollars once there is a price source; a
-   price is never fetched to fill it). Under the figure, round actions (.wallet-actions): a disc
-   with its icon from icons.svg (action-send, action-receive) over its word; the whole cell is one
-   target and a link or a button; B-1's light pass crosses the disc on hover and focus. One primary
-   (amber) a view; a disabled action is faded. Then each asset the account holds in a row of a
-   .list (.token-row): its mark (the symbol's first letter on a disc; the token's own logo is never
-   fetched), the symbol with a short line under it, and on the right the amount in DM Mono and,
-   where one exists, its value. Name the hero for screen readers (aria-label="Balance").
+   price is never fetched to fill it). Where there is a price history (the shots' sample data, 12
+   Dec), the value's line also says the month's change (.wallet-hero__change, "+4.2 % this
+   month"), and a line of the balance's value over the last 30 days stands under it
+   (.wallet-trend): no axes, no grid, no figure on it, its end a dot. Under the figure, round actions
+   (.wallet-actions): a disc with its icon from icons.svg (action-send, action-receive) over its
+   word; the whole cell is one target and a link or a button; B-1's light pass crosses the disc on
+   hover and focus. One primary (amber) a view; a disabled action is faded. Then each asset the
+   account holds in a row of a .list (.token-row): its mark, the symbol with a short line under it,
+   and on the right the amount in DM Mono and, where one exists, its value. The mark is the token's
+   logo from token-logos/ (an <img class="token-row__logo" alt="">, picked by chain and contract
+   address, never by symbol; never fetched from another server), or for a token without one the
+   symbol's first letter on a disc (.token-row__mark). Name the hero for screen readers
+   (aria-label="Balance").
    <section class="wallet-hero" aria-label="Balance">
      <p class="wallet-hero__figure"><span class="wallet-hero__amount">1.42</span> <span class="wallet-hero__unit">ETH</span></p>
      <p class="wallet-hero__sub">Sepolia test network</p>
@@ -4094,10 +4100,21 @@ select.input:focus {
      </div>
    </section>
    <ul class="list">
-     <li class="list-row token-row"><span class="token-row__mark" aria-hidden="true">U</span>
+     <li class="list-row token-row"><img class="token-row__logo" src="token-logos/1-0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.svg" width="48" height="48" alt="">
        <span class="list-row__main"><span class="list-row__title">USDC</span><span class="list-row__meta">USD Coin</span></span>
        <span class="token-row__side"><span class="token-row__amount">250 USDC</span><span class="token-row__value">$250.00</span></span></li>
+     <li class="list-row token-row"><span class="token-row__mark" aria-hidden="true">G</span>…</li>
    </ul>
+   The month's change and the balance's line, under the figure (the line is aria-hidden: its words
+   are the change beside the value, and the hero's name says the rest). The SVG is 296 × 40 units;
+   the line runs from x 2 to 290 and between y 6 and 26, so its end dot keeps its ring inside the
+   box and the area under it is at least 14 units deep at its foot:
+   <p class="wallet-hero__sub">$3,613.99 · <span class="wallet-hero__change">+4.2 % this month</span></p>
+   <svg class="wallet-trend" viewBox="0 0 296 40" aria-hidden="true" focusable="false">
+     <path class="wallet-trend__area" d="M2 16.2 L… L290 7.2 L290 40 L2 40Z"/>
+     <path class="wallet-trend__line" d="M2 16.2 L… L290 7.2"/>
+     <circle class="wallet-trend__ring" cx="290" cy="7.2" r="6"/><circle class="wallet-trend__end" cx="290" cy="7.2" r="4"/>
+   </svg>
    ============================================================================================= */
 
 .wallet-hero {
@@ -4262,6 +4279,71 @@ select.input:focus {
   font-size: var(--text-body);
   font-weight: var(--weight-semibold);
   line-height: var(--leading-tight);
+}
+
+/* A token's logo: drawn on a 24-unit grid with the coin 18 units across, so its box is a third
+   larger than the letter disc and overhangs it by a sixth on each side, and the coin is the disc's
+   size. Brand colours, as published (token-logos/NOTICE). */
+.token-row__logo {
+  display: block;
+  width: var(--space-9);
+  height: var(--space-9);
+  margin: calc((var(--space-8) - var(--space-9)) / 2);
+}
+
+/* The balance's line over 30 days, under the figure's muted line. One series, so no legend; the
+   line 2 px with round joins, the area under it a flat alpenglow ground (--trend-area), its end a
+   dot ringed in the surface. With data-shot-play="draw" in the shot stack it draws in from the
+   left (.is-undrawn, then .is-drawing over --duration-trend); without the script, with reduced
+   motion and once drawn, it stands whole. */
+.wallet-hero__change {
+  font-weight: var(--weight-semibold);
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+.wallet-trend {
+  display: block;
+  width: 100%;
+  max-width: var(--trend-w);
+  height: auto;
+  margin-top: var(--space-2);
+  clip-path: inset(0 0 0 0);
+}
+
+.wallet-trend.is-undrawn {
+  clip-path: inset(0 100% 0 0);
+}
+
+.wallet-trend.is-drawing {
+  transition: clip-path var(--duration-trend) var(--ease-light);
+}
+
+.wallet-trend__area {
+  fill: var(--trend-area);
+}
+
+.wallet-trend__line {
+  fill: none;
+  stroke: var(--heading-color);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.wallet-trend__ring {
+  fill: var(--surface);
+}
+
+.wallet-trend__end {
+  fill: var(--heading-color);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wallet-trend.is-undrawn {
+    clip-path: none;
+  }
 }
 
 .token-row__side {
@@ -4478,8 +4560,10 @@ select.input:focus {
    data-shot-play="count" counts up from 0 in four steps a beat (0.34 s) apart, once a page; an
    .addr-blocks with data-shot-play="light" lights its blocks in amber one after another, each for
    a beat; a .btn--hold with data-shot-play="hold" fills as a hold does, then shows its done label
-   (data-s="done") for 1.6 s. Nothing plays by itself again, no character changes more than 3
-   times a second, and with reduced motion nothing plays.
+   (data-s="done") for 1.6 s; the wallet home's balance line (.wallet-trend, section 30) with
+   data-shot-play="draw" draws in from the left while the figure counts, once a page. Nothing plays
+   by itself again, no character changes more than 3 times a second, and with reduced motion
+   nothing plays.
    ============================================================================================= */
 
 .shot-stack {
@@ -4682,4 +4766,66 @@ select.input:focus {
 .side-shot .addr-blocks__group.is-lit .addr-blocks__prefix {
   background: var(--state-amber);
   color: var(--state-amber-ink);
+}
+
+/* ---- Small touches in characters (12 Dec, to pick from) ------------------------------------------
+   Three small pictures in DM Mono inside the shots. Each is one element or one attribute, so each
+   comes out by deleting it, and the shot stands as it did:
+   - The turning mark in the side panel's bar: <span class="side-shot__turn" data-v="V-42"
+     data-turn-char="2.2"></span> just before .side-shot__mark, with visuals/kit.js and turn.js
+     loaded. V-42 at a tiny size, in a --space-7 box over the mark's place; once it has mounted,
+     the still mark beside it hides. It turns as V-42 does: 12 s a turn, at most 20 frames a
+     second, paused off screen, one still frame with reduced motion.
+   - Hex along the foot of the balance's line: <text class="wallet-trend__ground" x="2" y="38"
+     textLength="288" lengthAdjust="spacing">…</text> in .wallet-trend, right after its area,
+     so the line draws over it: the hashes under the balance, a deeper dusk on its ground
+     (--trend-ground). Still.
+   - Frost on the Receive screen's QR stage: data-frost="…" on .qr-frame__stage, its characters in
+     one row along the stage's top edge, outside the code's quiet zone, in the snow's shade
+     (--scene-snow-shade). Still.
+   ---------------------------------------------------------------------------------------------- */
+
+.side-shot__turn {
+  display: block;
+  flex: none;
+  width: var(--space-7);
+  height: var(--space-7);
+  margin-inline: calc((var(--space-4) - var(--space-7)) / 2);
+}
+
+/* kit.js sizes a canvas from its box's on-screen rectangle, which the stack's turn and the row's
+   zoom change; the tiny mark's canvas fills its box whatever that read. */
+.side-shot__turn canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.side-shot__turn[data-mounted]:not([data-failed]) + .side-shot__mark {
+  display: none;
+}
+
+.wallet-trend__ground {
+  fill: var(--trend-ground);
+  font-family: var(--font-mono);
+  font-size: var(--text-glyph);
+}
+
+.side-shot [data-frost] {
+  position: relative;
+}
+
+.side-shot [data-frost]::before {
+  content: attr(data-frost);
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--text-glyph);
+  line-height: var(--leading-tight);
+  white-space: pre;
+  text-align: center;
+  color: var(--scene-snow-shade);
+  pointer-events: none;
 }

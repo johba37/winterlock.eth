@@ -100,6 +100,8 @@
   --qr-bg: var(--field); /* white quiet-zone backing for QR codes so a camera always reads them */
   --qr-fg: var(--ink); /* dark ink QR modules: 15.1:1 on --qr-bg */
   --shot-shade: color-mix(in srgb, var(--state-violet) 18%, var(--stratum-snow)); /* the flat, hard-edged shade a screen of the shot stack casts on snow */
+  --trend-area: var(--scene-ground); /* under the wallet home's balance line (.wallet-trend): a flat alpenglow ground */
+  --trend-ground: var(--rule-dusk); /* the hex characters along that line's foot (.wallet-trend__ground), a deeper dusk on its ground */
 
   /* Materials: frosted resin (the exposure slab's case). */
   --resin: color-mix(in srgb, var(--stratum-snow) 86%, var(--stratum-sky));
@@ -165,6 +167,7 @@
   --measure: 62ch;
   --tip-max: 34ch; /* the widest a term's tip grows */
   --underline-offset: 0.2em;
+  --text-glyph: 0.5625rem; /* 9 px: characters drawn as a small picture with CSS or SVG (the shot stack's touches), as the crossroads' road */
 
   /* ---- Space: a 4 px base ---- */
   --space-1: 4px;
@@ -199,6 +202,7 @@
   --screen-bar-h: 52px; /* compact sticky extension screen bar */
   --qr-size: 240px; /* QR code stage target size */
   --shot-h: 36rem; /* a side-panel screen in the shot stack (components.css, 33): the panel cropped to this height */
+  --trend-w: 18.5rem; /* the widest the wallet home's balance line gets: 296 px, the side panel's 320 less its padding */
   --shot-zoom-narrow: 0.82; /* the shot stack's screens in its swipe row, on a phone: smaller, so the next one shows */
   --stack-step: 104px; /* how far each screen of the shot stack stands to the right of the one before it, at most: a third of the panel */
   --stack-depth: 120px; /* how far back each place in the shot stack stands */
@@ -242,6 +246,7 @@
   --band-step: var(--duration); /* the light moves one band on (V-36) */
   --loop: 6s; /* the shortest loop anything may run */
   --duration-stack: 700ms; /* a screen of the shot stack coming forward, the others going back */
+  --duration-trend: 1360ms; /* the wallet home's balance line drawing in: as long as the figure's count, four beats of 0.34 s */
 }
 
 /* ---- Contexts. A stratum sets the inks, rules, field edge and focus ring that sit on it;

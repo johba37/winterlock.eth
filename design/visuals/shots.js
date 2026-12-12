@@ -13,13 +13,16 @@
 // A screen's light, played when the screen comes forward while it is on screen, and in the row
 // when it scrolls into view; never again by itself, and not at all with reduced motion:
 //   data-shot-play="count"  a figure counts up from 0 in STEPS steps a BEAT apart, once a page;
+//   data-shot-play="draw"   a .wallet-trend (an <svg>) draws in from the left over --duration-trend
+//                           (as long as a count), once a page: .is-undrawn, then .is-drawing;
 //   data-shot-play="light"  an .addr-blocks lights its blocks (.is-lit) one after another, STAGGER
 //                           apart, each for a BEAT;
 //   data-shot-play="hold"   a .btn--hold fills as a hold does (.is-holding, --duration-hold), then
 //                           shows its done label (.is-done) for DONE seconds.
 // A play doesn't start again while it runs. In the stack it starts once the screen has come
 // forward (--duration-stack). No character changes more than 3 times a second: a step or a light
-// lasts a BEAT (0.34 s), and a hold's label changes twice in 3.1 s.
+// lasts a BEAT (0.34 s), and a hold's label changes twice in 3.1 s; a line drawing in changes no
+// character.
 // It adds .is-live to the stack. Stacks rendered later: WLV.shots(root).
 (function () {
   "use strict";
@@ -61,6 +64,14 @@
       });
       later(Math.max(0, blocks.length - 1) * STAGGER + BEAT, done);
     },
+    draw(el, done) {
+      el.classList.remove("is-drawing");
+      el.classList.add("is-undrawn");
+      void el.getBoundingClientRect(); // the start is laid out before the transition runs
+      el.classList.add("is-drawing");
+      el.classList.remove("is-undrawn");
+      later(seconds(el, "--duration-trend", STEPS * BEAT), () => { el.classList.remove("is-drawing"); done(); });
+    },
     hold(el, done) {
       const hold = seconds(el, "--duration-hold", 1.5);
       el.classList.add("is-holding");
@@ -84,13 +95,14 @@
     let front = -1;
     const seen = items.map(() => false);
     const running = new Set(), counted = new Set();
+    const ONCE = new Set(["count", "draw"]); // the plays that run once a page
 
     const play = (i) => {
       if (reduced() || !seen[i]) return;
       items[i].querySelectorAll("[data-shot-play]").forEach((el) => {
         const kind = el.dataset.shotPlay, run = PLAYS[kind];
-        if (!run || running.has(el) || (kind === "count" && counted.has(el))) return;
-        if (kind === "count") counted.add(el);
+        if (!run || running.has(el) || (ONCE.has(kind) && counted.has(el))) return;
+        if (ONCE.has(kind)) counted.add(el);
         running.add(el);
         run(el, () => running.delete(el));
       });
@@ -117,14 +129,16 @@
     });
     stage.addEventListener("pointerleave", (e) => { if (e.pointerType !== "touch") show(pinned); });
 
-    // A count starts at 0 if its screen is in view already, so it doesn't show its end first.
-    if (!reduced()) {
+    // A count starts at 0, and a line undrawn, if its screen is in view already, so neither shows
+    // its end first.
+    if (!reduced() && "IntersectionObserver" in window) {
       const r = items[pinned].getBoundingClientRect();
       const inView = r.height > 0 && Math.min(r.bottom, innerHeight) - Math.max(r.top, 0) >= SEEN * r.height;
       if (inView) items[pinned].querySelectorAll('[data-shot-play="count"]').forEach((el) => {
         el.dataset.shotFinal = el.textContent;
         el.textContent = countAt(el.textContent, 0);
       });
+      if (inView) items[pinned].querySelectorAll('[data-shot-play="draw"]').forEach((el) => el.classList.add("is-undrawn"));
     }
 
     if ("IntersectionObserver" in window) {

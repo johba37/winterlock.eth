@@ -12,7 +12,10 @@
 // hidden tab it pauses, and picks up where it left off. With reduced motion it is one still frame,
 // drawn again only when the box changes size. The mark fills about three quarters of its box; the
 // characters are DM Mono at a 48th of the box's width, 8 to 12 px, times SIZE, so a phone's smaller
-// box draws the mark in fewer, smaller characters. Decoration only: kit.js sets aria-hidden.
+// box draws the mark in fewer, smaller characters. A box may set its characters' size in px with
+// data-turn-char, for a tiny mark: the shot stack's bar takes 2.2 (components.css, 33), where the
+// mark is a picture of the # turning more than characters to read. Decoration only: kit.js sets
+// aria-hidden.
 // A plain script: load kit.js first. Mount: <div class="hero-mark" data-v="V-42"></div>, or
 // <div class="visual visual--square" data-v="V-42"></div>: a square box whose width the layout gives.
 (function () {
@@ -64,7 +67,8 @@
 
     // The grid for a box w × h, its buffers, the inks and the light.
     const layout = (w, h) => {
-      const fs = SIZE * Math.max(8, Math.min(12, w / 48)), cw = fs * ADVANCE, ch = fs * LINE;
+      const fs = parseFloat(el.dataset.turnChar) || SIZE * Math.max(8, Math.min(12, w / 48));
+      const cw = fs * ADVANCE, ch = fs * LINE;
       const cols = Math.floor(w / cw), rows = Math.floor(h / ch), n = cols * rows;
       const pal = WLV.palette(el), sl = (WLV.slantDeg() * Math.PI) / 180;
       // From the left, up at the slant, and a little in front: toward the camera is -z.
