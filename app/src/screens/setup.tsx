@@ -24,7 +24,7 @@ import { type MemberSession, memberSession } from '../core/client'
 import { choosePort, serialSupported } from '../board/serial'
 import { link, useLink } from '../board/link'
 import { type AnswerCall, addressParts, readAdminKey, requestText } from '../lib/admin'
-import { type Outcome, type PairingPlan, type SlotView, SlotsFull, outcomeOn, ownerSlots, planPairing, readOwner, unchangedText, walkTo, withRelayerOps } from '../lib/admin-chain'
+import { type Outcome, type PairingPlan, type SlotView, SlotsFull, outcomeOn, ownerSlots, planPairing, readOwner, shortKey, slotMarks, unchangedText, walkTo, withRelayerOps } from '../lib/admin-chain'
 import { Stopped, UsedUp, applyEverywhere, firstAdminOf, handInUnsent, keepEarlier, ownerNow, whoseNumber } from '../lib/admin-apply'
 import { ctxFor, short } from '../lib/chain'
 import { persist } from '../lib/platform'
@@ -35,6 +35,7 @@ import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { CodeReader } from './reader'
 import { SignOperation, StopsSigning } from './admin-sign'
 import { MovedHere } from './relearn'
+import { SlotTwice } from './slots'
 
 const PENDING = 'adminSetup'
 
@@ -842,10 +843,13 @@ export function PairDevice() {
           <StopsSigning />
           <div class="actions">
             {full.map((s) => (
-              <button type="button" class="secondary" key={s.slot} data-testid={`replace-slot-${s.slot}`} onClick={() => start(s)}>
-                Replace the key in slot {s.slot}
-                {s.setting ? ` (operation ${s.setting})` : ''}
-              </button>
+              <div class="actions" key={s.slot}>
+                <button type="button" class="secondary" data-testid={`replace-slot-${s.slot}`} data-key={s.key?.key} onClick={() => start(s)}>
+                  Replace the key in slot {s.slot}
+                  {s.key || s.setting ? ` (${[s.key ? shortKey(s.key) : '', s.setting ? `operation ${s.setting}` : ''].filter(Boolean).join(', ')})` : ''}
+                </button>
+                <SlotTwice slot={s.slot} marks={slotMarks(full)} />
+              </div>
             ))}
           </div>
         </Panel>
