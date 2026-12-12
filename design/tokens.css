@@ -205,6 +205,7 @@
   /* ---- Geometry ---- */
   --radius: 2px;
   --radius-object: 12px; /* physical objects drawn in the UI, such as the slab's resin case */
+  --radius-round: 50%; /* round controls only: the wallet home's action discs and token marks (components.css, 30) */
   --rule-w: 1.5px;
   --rule-w-strong: 3px;
   --slant: -18.3deg; /* the one diagonal: light and progress, nothing else */
