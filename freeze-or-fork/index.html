@@ -221,8 +221,8 @@
 
           <div class="chooser__tabs" role="tablist" aria-labelledby="chooser-title">
             <button type="button" class="chooser__tab" role="tab" id="tab-eoa" aria-selected="true" aria-controls="panel-eoa" tabindex="0">Ordinary account</button>
-            <button type="button" class="chooser__tab" role="tab" id="tab-safe" aria-selected="false" aria-controls="panel-safe" tabindex="-1">Safe with key owners</button>
-            <button type="button" class="chooser__tab" role="tab" id="tab-pq" aria-selected="false" aria-controls="panel-pq" tabindex="-1">Safe with hash-based owners</button>
+            <button type="button" class="chooser__tab" role="tab" id="tab-safe" aria-selected="false" aria-controls="panel-safe" tabindex="-1">Safe with key signers</button>
+            <button type="button" class="chooser__tab" role="tab" id="tab-pq" aria-selected="false" aria-controls="panel-pq" tabindex="-1">Safe with hash-based signers</button>
           </div>
 
           <div class="chooser__panel" role="tabpanel" id="panel-eoa" aria-labelledby="tab-eoa" tabindex="0">
@@ -255,7 +255,7 @@
                   <h4 class="t-h3">The fork</h4>
                 </div>
                 <ol class="step-list">
-                  <li><span><b>Upgrade.</b> <span class="term"><button type="button" class="term__label" aria-describedby="term-hegota">Hegotá</button><span class="term__tip" id="term-hegota">The Ethereum upgrade after Glamsterdam, set to include frame transactions. The Ethereum Foundation backs targeting Q1 2027; no date is confirmed. <span class="term__links"><a href="https://ethereum.org/roadmap/hegota/" rel="noopener noreferrer">Hegotá on ethereum.org</a></span></span></span> (<span class="nb"><span class="term"><button type="button" class="term__label" aria-describedby="term-frame-transactions">EIP-8141</button><span class="term__tip" id="term-frame-transactions">Frame transactions (EIP-8141, a draft) let an account choose what counts as its signature, a hash-based one included. Scheduled for Hegotá. <span class="term__links"><a href="https://eips.ethereum.org/EIPS/eip-8141" rel="noopener noreferrer">Read the draft</a></span></span></span></span>) lets accounts verify hash-based signatures.</span></li>
+                  <li><span><b>Upgrade.</b> <span class="term"><button type="button" class="term__label" aria-describedby="term-hegota">Hegotá</button><span class="term__tip" id="term-hegota">The Ethereum upgrade after Glamsterdam, set to include frame transactions. The Ethereum Foundation targets Q1 2027. <span class="term__links"><a href="https://ethereum.org/roadmap/hegota/" rel="noopener noreferrer">Hegotá on ethereum.org</a></span></span></span> (<span class="nb"><span class="term"><button type="button" class="term__label" aria-describedby="term-frame-transactions">EIP-8141</button><span class="term__tip" id="term-frame-transactions">Frame transactions (EIP-8141, a draft) let an account choose what counts as its signature, a hash-based one included. Scheduled for Hegotá. <span class="term__links"><a href="https://eips.ethereum.org/EIPS/eip-8141" rel="noopener noreferrer">Read the draft</a></span></span></span></span>) lets accounts verify hash-based signatures.</span></li>
                   <li><span><b>Migration.</b> Adopts wallet code at its own address (<span class="nb"><span class="term"><button type="button" class="term__label" aria-describedby="term-eip-8298">EIP-8298</button><span class="term__tip" id="term-eip-8298">A draft that lets an ordinary account adopt wallet code, keeping its address, balances and approvals. It can’t be undone; the old key retires. <span class="term__links"><a href="https://eips.ethereum.org/EIPS/eip-8298" rel="noopener noreferrer">Read the draft</a></span></span></span></span> draft); old key retires.</span></li>
                   <li><span><b>If unmoved.</b> Keeps signing with its elliptic-curve key and stays open if elliptic curves broke.</span></li>
                 </ol>
@@ -264,48 +264,48 @@
           </div>
 
           <div class="chooser__panel" role="tabpanel" id="panel-safe" aria-labelledby="tab-safe" tabindex="0" hidden>
-            <h3 class="chooser__panel-title sr-only t-h3">Safe with key owners</h3>
+            <h3 class="chooser__panel-title sr-only t-h3">Safe with key signers</h3>
             <p class="chooser__today">
               <span class="t-label">Today</span>
-              <span>Signs with its owners’ elliptic-curve keys up to its threshold; every owner who has signed has a known public key.</span>
+              <span>Signs with its signers’ elliptic-curve keys up to its threshold; every signer who has signed has a known public key.</span>
             </p>
             <div class="chooser__cols">
               <div class="chooser__col">
                 <div class="chooser__col-head">
                   <span class="state-mark state-mark--danger">
                     <svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>
-                    <span>Locked until owners recover</span>
+                    <span>Locked until signers recover</span>
                   </span>
                   <h4 class="t-h3">The freeze</h4>
                 </div>
                 <ol class="step-list">
-                  <li><span><b>Before freeze.</b> Exposed once enough owners’ keys to meet the threshold can be computed.</span></li>
-                  <li><span><b>At freeze.</b> Locked — Safe checks key owners with <code>ecRecover</code>, which the freeze removes (tested).</span></li>
-                  <li><span><b>After freeze.</b> Back once enough owners recover their addresses via proofs and act from them (tested on Safe).</span></li>
+                  <li><span><b>Before freeze.</b> Exposed once enough signers’ keys to meet the threshold can be computed.</span></li>
+                  <li><span><b>At freeze.</b> Locked — Safe checks key signers with <code>ecRecover</code>, which the freeze removes (tested).</span></li>
+                  <li><span><b>After freeze.</b> Back once enough signers recover their addresses via proofs and act from them (tested on Safe).</span></li>
                 </ol>
               </div>
               <div class="chooser__col">
                 <div class="chooser__col-head">
                   <span class="state-mark state-mark--pending">
                     <svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>
-                    <span>Planned · swap owners</span>
+                    <span>Planned · replace signers</span>
                   </span>
                   <h4 class="t-h3">The fork</h4>
                 </div>
                 <ol class="step-list">
                   <li><span><b>Upgrade.</b> Hegotá adds in-protocol hash-based verification (<span class="nb">EIP-8141</span>).</span></li>
-                  <li><span><b>Migration.</b> Swaps its owners to hash-based owners at the same Safe address.</span></li>
-                  <li><span><b>If unmoved.</b> Elliptic-curve owners stay open if elliptic curves broke, until swapped.</span></li>
+                  <li><span><b>Migration.</b> Replaces its signers with hash-based signers at the same Safe address.</span></li>
+                  <li><span><b>If unmoved.</b> Elliptic-curve signers stay open if elliptic curves broke, until replaced.</span></li>
                 </ol>
               </div>
             </div>
           </div>
 
           <div class="chooser__panel" role="tabpanel" id="panel-pq" aria-labelledby="tab-pq" tabindex="0" hidden>
-            <h3 class="chooser__panel-title sr-only t-h3">Safe with hash-based owners</h3>
+            <h3 class="chooser__panel-title sr-only t-h3">Safe with hash-based signers</h3>
             <p class="chooser__today">
               <span class="t-label">Today</span>
-              <span>Each owner verifies a hash-based signature alone. Works for one person (single owner) or a team.</span>
+              <span>Each signer verifies a hash-based signature alone. Works for one person (single signer) or a team.</span>
             </p>
             <div class="chooser__cols">
               <div class="chooser__col">
@@ -318,7 +318,7 @@
                 </div>
                 <ol class="step-list">
                   <li><span><b>Before freeze.</b> Breaking elliptic curves gives nothing to sign with.</span></li>
-                  <li><span><b>At freeze.</b> Keeps working — no <code>ecRecover</code> in its owners’ checks (tested on Safe v1.4.1 and v1.5.0).</span></li>
+                  <li><span><b>At freeze.</b> Keeps working — no <code>ecRecover</code> in its signers’ checks (tested on Safe v1.4.1 and v1.5.0).</span></li>
                   <li><span><b>After freeze.</b> No queue, no proof needed.</span></li>
                 </ol>
               </div>
@@ -332,8 +332,8 @@
                 </div>
                 <ol class="step-list">
                   <li><span><b>Upgrade.</b> Already off elliptic curves before the fork lands.</span></li>
-                  <li><span><b>Migration.</b> Switches in place to the protocol’s check at the same owner address.</span></li>
-                  <li><span><b>After fork.</b> Same Safe address, same place in the Safe (tested on Sepolia with a stand-in check).</span></li>
+                  <li><span><b>Migration.</b> Planned: switches in place to the protocol’s own check at the same signer address.</span></li>
+                  <li><span><b>After fork.</b> Same Safe address, same place in the Safe (shown on Sepolia with an earlier version of the signer and a stand-in check).</span></li>
                 </ol>
               </div>
             </div>
@@ -354,7 +354,7 @@
         </div>
 
         <div class="note note--protected">
-          <p><b>A Safe with hash-based owners keeps working.</b> Their checks don’t use <span class="term"><button type="button" class="term__label" aria-describedby="term-ecrecover"><code>ecRecover</code></button><span class="term__tip" role="tooltip" id="term-ecrecover">The EVM’s built-in function that finds the signer’s address from an elliptic-curve signature. Safe uses it to check owners that are keys.</span></span>, which the freeze removes. Tested.</p>
+          <p><b>A Safe with hash-based signers keeps working.</b> Their checks don’t use <span class="term"><button type="button" class="term__label" aria-describedby="term-ecrecover"><code>ecRecover</code></button><span class="term__tip" role="tooltip" id="term-ecrecover">The EVM’s built-in function that finds the signer’s address from an elliptic-curve signature. Safe uses it to check signers that are keys.</span></span>, which the freeze removes. Tested.</p>
         </div>
 
         <div class="cluster">
@@ -386,7 +386,7 @@
         </div>
 
         <div class="note note--protected">
-          <p><b>A Safe with hash-based owners is already there.</b> Its owners switch in place to the protocol’s check (tested on Sepolia with a stand-in).</p>
+          <p><b>A Safe with hash-based signers is already there.</b> At the fork, Winterlock signers switch in place to the protocol’s own check. That switch is planned, <a href="https://github.com/winterlock-eth/winterlock/issues/66" rel="noopener noreferrer">on our roadmap</a>, and was shown on Sepolia with an earlier version of the signer and a stand-in for the protocol’s check.</p>
         </div>
 
         <div class="cluster">
@@ -397,8 +397,8 @@
           <summary class="disclosure__summary">How the fork unfolds (Hegotá and EIP-8141)</summary>
           <div class="disclosure__body prose">
             <ol class="step-list">
-              <li><span><b>The upgrade.</b> Hegotá, the upgrade after Glamsterdam, is set to include frame transactions (<span class="nb">EIP-8141</span>): an account decides for itself what counts as its signature, a hash-based one included. Planned: on 8 December 2026 the Ethereum Foundation backed targeting mainnet in Q1 2027, but no date is confirmed yet.</span></li>
-              <li><span><b>Each account moves.</b> The fork adds a new kind of key; it doesn’t take the old one away. An ordinary account can adopt wallet code at its own address (<span class="nb">EIP-8298</span>, a draft), and a Safe changes its owners. ethereum.org expects wallets to handle much of this.</span></li>
+              <li><span><b>The upgrade.</b> Hegotá, the upgrade after Glamsterdam, is set to include frame transactions (<span class="nb">EIP-8141</span>): an account decides for itself what counts as its signature, a hash-based one included. Planned: the Ethereum Foundation targets Q1 2027 (its post of 8 December 2026).</span></li>
+              <li><span><b>Each account moves.</b> The fork adds a new kind of key; it doesn’t take the old one away. An ordinary account can adopt wallet code at its own address (<span class="nb">EIP-8298</span>, a draft), and a Safe replaces its signers. ethereum.org expects wallets to handle much of this.</span></li>
               <li><span><b>The ones that don’t.</b> An account that hasn’t moved keeps signing with its elliptic-curve key, and so would anyone who computed that key. Whether such accounts are ever switched off is undecided: that is the freeze.</span></li>
             </ol>
           </div>
@@ -415,26 +415,26 @@
             <svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>
             <span>Where both lines end</span>
           </span>
-          <h2 id="dest-title" class="t-h1">A Safe with hash-based owners</h2>
-          <p class="t-lead">A Safe whose hash-based owners can meet its threshold on their own. Hash-based signatures rest on hash functions alone, so breaking elliptic curves gives nothing to sign with — for a single owner or a team.</p>
+          <h2 id="dest-title" class="t-h1">A Safe with hash-based signers</h2>
+          <p class="t-lead">A Safe whose hash-based signers can meet its threshold on their own. Hash-based signatures rest on hash functions alone, so breaking elliptic curves gives nothing to sign with — for a single signer or a team.</p>
         </div>
 
         <div class="note note--protected">
-          <p><b>Winterlock builds these owners for Safe as it is:</b> a browser extension for signing and a 12-word admin key on an offline phone or USB board.</p>
+          <p><b>Winterlock builds these signers for Safe as it is:</b> a browser extension for signing and a 12-word admin key on an offline phone or USB board.</p>
           <p class="t-small t-muted">Audit under way — not audited yet, on Sepolia only. Don’t move funds to them yet.</p>
         </div>
 
         <details class="disclosure">
-          <summary class="disclosure__summary">How these owners were tested</summary>
+          <summary class="disclosure__summary">What’s tested, and what’s planned</summary>
           <div class="disclosure__body">
             <div class="columns">
               <div class="stack stack--sm">
                 <h3>After the freeze</h3>
-                <p>It keeps working. Its owners’ checks don’t use <code>ecRecover</code>, the elliptic-curve check the freeze removes. Tested on Safe v1.4.1 and v1.5.0.</p>
+                <p>It keeps working. Its signers’ checks don’t use <code>ecRecover</code>, the elliptic-curve check the freeze removes. Tested on Safe v1.4.1 and v1.5.0.</p>
               </div>
               <div class="stack stack--sm">
                 <h3>After the fork</h3>
-                <p>It switches over in place. Tested on Sepolia with the combined owner: each owner’s main key moves to the protocol’s key type and names the protocol’s check — same owner address, same 24 words, same place in the Safe. No network runs the protocol’s check yet, so a stand-in answered for it in the tests.</p>
+                <p>It switches over in place: planned, <a href="https://github.com/winterlock-eth/winterlock/issues/66" rel="noopener noreferrer">on our roadmap</a>. The switch was shown on Sepolia with an earlier version of the signer, <code>CombinedOwner</code>: each signer’s main key moved to the protocol’s key type and named the protocol’s check — same signer address, same 24 words, same place in the Safe. No network runs the protocol’s check yet, so a stand-in answered for it. The current signer, <code>AdminOwner</code>, has no such switch yet.</p>
               </div>
             </div>
           </div>
@@ -523,7 +523,7 @@
               <li><a href="https://eips.ethereum.org/EIPS/eip-8141" rel="noopener noreferrer">EIP-8141, “Frame Transaction”</a>, a draft created 29 January 2026 (Vitalik Buterin, lightclient, Felix Lange, Yoav Weiss and others): proof frames, the <code>HASCLAIM</code> instruction, and a protocol verifier for leanSPHINCS, a hash-based scheme, at a provisional address. The secp256k1 verifier stays alongside it.</li>
               <li><a href="https://eips.ethereum.org/EIPS/eip-8298" rel="noopener noreferrer">EIP-8298, “SETCODEFROM Code Reuse Instruction”</a>, a draft created 11 June 2026 (Liyi Guo, Ben Adams, Carlos Perez, Nicolas Consigny): an account adopts wallet code through an EIP-7702 delegation and “keeps its address, and with it its balances, approvals and positions”. The adoption can’t be undone, and the account’s key retires.</li>
               <li><a href="https://eips.ethereum.org/EIPS/eip-8425" rel="noopener noreferrer">EIP-8425, “Quantum Freeze and Account Recovery”</a>, a draft created 27 September 2026 (Liyi Guo), as it stood on 6 December: “Whether to activate this response, when to do so, or whether to choose another course remains a separate decision.” Its <a href="https://ethereum-magicians.org/t/eip-8425-quantum-freeze-and-account-recovery/29770" rel="noopener noreferrer">discussion</a> (41 posts, the latest on 6 December) includes a proposal to exempt accounts that never opt in. Vitalik Buterin’s <a href="https://ethresear.ch/t/how-to-hard-fork-to-save-most-users-funds-in-a-quantum-emergency/18901" rel="noopener noreferrer">2024 post</a> began with a rollback; the draft has none. The freeze’s steps, the queue’s arithmetic and their sources are on <a href="../freeze/">the freeze page</a>.</li>
-              <li>Winterlock’s tests: Safe v1.4.1 and v1.5.0 with hash-based owners and ecRecover removed (<a href="https://github.com/johba37/winterlock.eth/blob/main/contracts/test/integration/SafeWinterlockOwner.t.sol" rel="noopener noreferrer">SafeWinterlockOwner.t.sol</a> and <a href="https://github.com/johba37/winterlock.eth/blob/main/contracts/test/integration/SafeCombinedOwner.t.sol" rel="noopener noreferrer">SafeCombinedOwner.t.sol</a>, “the freeze”). An owner’s main key moved from leanSphincs-f to the protocol’s key type on Sepolia on 6 December 2026, and its switch to the protocol’s check is tested with a stand-in checker (<a href="https://github.com/johba37/winterlock.eth/blob/main/docs/notes/combined-owner.md" rel="noopener noreferrer">the combined owner’s design note</a>).</li>
+              <li>Winterlock’s tests: Safe v1.4.1 and v1.5.0 with hash-based signers and ecRecover removed (<code>test_freeze</code> in <a href="https://github.com/winterlock-eth/winterlock/blob/main/contracts/test/integration/SafeAdminOwner.t.sol" rel="noopener noreferrer">SafeAdminOwner.t.sol</a>). The switch at the fork is planned (<a href="https://github.com/winterlock-eth/winterlock/issues/66" rel="noopener noreferrer">issue #66</a>). It was shown with an earlier version of the signer, <code>CombinedOwner</code>: its main key moved from leanSphincs-f to the protocol’s key type on Sepolia on 6 December 2026, and its switch to the protocol’s check was tested with a stand-in checker (<a href="https://github.com/winterlock-eth/winterlock/blob/pre-cleanup-2026-12/contracts/test/integration/SafeCombinedOwner.t.sol" rel="noopener noreferrer">SafeCombinedOwner.t.sol</a> and <a href="https://github.com/winterlock-eth/winterlock/blob/pre-cleanup-2026-12/docs/notes/combined-owner.md" rel="noopener noreferrer">its design note</a>, at the tag <code>pre-cleanup-2026-12</code>).</li>
               <li>Our estimates: which keys go first after a break.</li>
             </ol>
           </div>

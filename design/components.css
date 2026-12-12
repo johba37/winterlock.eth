@@ -3108,10 +3108,11 @@ select.input:focus {
      <pre class="code"><code>…</code></pre></figure>
    A run's output, an excerpt line by line: .code--lines with one <samp class="code__line"> a line,
    in the muted ink; the line that gives the result in the main ink (.code__line--result); PASS in
-   amber (.code__pass), FAIL in red (.code__fail); the lines left out counted in the text face, so
-   they never read as output (<p class="code__gap">). A line not printed yet in a replay keeps its
-   place (.is-waiting).
-   <div class="code code--lines"><p class="code__gap">11 PASS lines left out</p>
+   amber (.code__pass), FAIL in red (.code__fail). Where lines are left out, a row in the block's
+   own face marks that more lines follow there: a vertical ellipsis, then how many
+   (<p class="code__line code__line--more">). A line not printed yet in a replay keeps its place
+   (.is-waiting).
+   <div class="code code--lines"><p class="code__line code__line--more">11 more PASS lines</p>
      <samp class="code__line"><span class="code__pass">PASS</span>  …</samp> …</div>
    ============================================================================================= */
 
@@ -3188,12 +3189,12 @@ select.input:focus {
   color: var(--text-danger);
 }
 
-.code__gap {
-  font-family: var(--font-sans);
-  font-size: var(--text-small);
-  font-variant-numeric: normal;
-  line-height: var(--leading-small);
-  color: var(--text-muted);
+/* The ellipsis is drawn, so a screen reader reads only the count. */
+.code__line--more::before {
+  content: "⋮";
+  content: "⋮" / "";
+  display: inline-block;
+  width: 2ch;
 }
 
 /* =============================================================================================

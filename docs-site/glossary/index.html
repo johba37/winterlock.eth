@@ -174,7 +174,7 @@
             <div class="gloss__item" id="fork">
               <dt class="gloss__term">The fork</dt>
               <dd class="gloss__def">
-                <p>Hegotá: a network upgrade the Ethereum Foundation is targeting for Q1 2027, letting accounts sign without elliptic curves.</p>
+                <p>Hegotá: a network upgrade the Ethereum Foundation targets for Q1 2027, letting accounts sign without elliptic curves.</p>
                 <p class="gloss__links">
                   <a href="https://blog.ethereum.org/2026/12/08/pqai-2" rel="noopener noreferrer">The Foundation’s post</a>
                   <a href="../../freeze-or-fork/">Freeze or fork</a>
@@ -184,13 +184,13 @@
             <div class="gloss__item" id="pqai">
               <dt class="gloss__term">PQAI</dt>
               <dd class="gloss__def">
-                <p>PQAI is the Ethereum Foundation’s term for post-quantum and post-AI security. Winterlock’s owners sign with hash-based keys, not elliptic-curve ones.</p>
+                <p>PQAI is the Ethereum Foundation’s term for post-quantum and post-AI security. Winterlock signers use hash-based keys, not elliptic-curve ones.</p>
               </dd>
             </div>
             <div class="gloss__item" id="hegota">
               <dt class="gloss__term">Hegotá</dt>
               <dd class="gloss__def">
-                <p>The Ethereum upgrade after Glamsterdam, set to include frame transactions. The Ethereum Foundation backs targeting Q1 2027; no date is confirmed.</p>
+                <p>The Ethereum upgrade after Glamsterdam, set to include frame transactions. The Ethereum Foundation targets Q1 2027.</p>
                 <p class="gloss__links">
                   <a href="https://ethereum.org/roadmap/hegota/" rel="noopener noreferrer">Hegotá on ethereum.org</a>
                 </p>
@@ -252,13 +252,13 @@
             <div class="gloss__item" id="ecrecover">
               <dt class="gloss__term"><code>ecRecover</code></dt>
               <dd class="gloss__def">
-                <p>The EVM’s built-in function that finds the signer’s address from an elliptic-curve signature. Safe uses it to check owners that are keys.</p>
+                <p>The EVM’s built-in function that finds the signer’s address from an elliptic-curve signature. Safe uses it to check signers that are keys.</p>
               </dd>
             </div>
             <div class="gloss__item" id="hash-based">
               <dt class="gloss__term">
                 Hash-based
-                <span class="gloss__alias">Also: hash-based keys, signatures, owners</span>
+                <span class="gloss__alias">Also: hash-based keys, signatures, signers</span>
               </dt>
               <dd class="gloss__def">
                 <p>Built on a hash function alone, with no elliptic curve, so breaking elliptic curves gives nothing to sign with. Winterlock’s keys use keccak.</p>
@@ -279,7 +279,7 @@
                 <span class="gloss__alias">Also: Merkle path, Merkle levels, tree of one-time keys</span>
               </dt>
               <dd class="gloss__def">
-                <p>A tree of hashes whose root stands for many keys. A signature carries its key’s path to the root, so Winterlock’s owner stores only the root.</p>
+                <p>A tree of hashes whose root stands for many keys. A signature carries its key’s path to the root, so a Winterlock signer stores only the root.</p>
               </dd>
             </div>
             <div class="gloss__item" id="leansphincs">
@@ -332,7 +332,13 @@
             <div class="gloss__item" id="safe">
               <dt class="gloss__term">Safe</dt>
               <dd class="gloss__def">
-                <p>Safe is a smart-contract account whose owners approve its transactions; teams and DAOs use it for treasuries. Your Winterlock wallet is a Safe too.</p>
+                <p>Safe is a smart-contract account whose signers approve its transactions; teams and DAOs use it for treasuries. Your Winterlock Wallet is a Safe too.</p>
+              </dd>
+            </div>
+            <div class="gloss__item" id="signer">
+              <dt class="gloss__term">Signer</dt>
+              <dd class="gloss__def">
+                <p>A seat in a Safe that approves its transactions; Safe’s contracts call the same seat an owner. A Winterlock signer checks hash-based signatures.</p>
               </dd>
             </div>
             <div class="gloss__item" id="erc-1271">
@@ -341,7 +347,7 @@
                 <span class="gloss__alias">Also: <code>isValidSignature</code></span>
               </dt>
               <dd class="gloss__def">
-                <p>ERC-1271 lets a contract say whether a signature is valid for it, through isValidSignature. Safe asks contract owners, like Winterlock’s, this way.</p>
+                <p>ERC-1271 lets a contract say whether a signature is valid for it, through isValidSignature. Safe asks contract signers, like Winterlock’s, this way.</p>
               </dd>
             </div>
             <div class="gloss__item" id="transaction-service">
@@ -350,7 +356,7 @@
                 <span class="gloss__alias">Also: the Transaction Service</span>
               </dt>
               <dd class="gloss__def">
-                <p>Safe’s off-chain service that gathers owners’ signatures before a transaction runs. It stores signatures up to 5,000 bytes, a limit Safe can change.</p>
+                <p>Safe’s off-chain service that collects signatures before a transaction runs. Winterlock’s transaction signatures fit it and its coming Queue Service.</p>
               </dd>
             </div>
             <div class="gloss__item" id="relayer">
@@ -362,7 +368,7 @@
             <div class="gloss__item" id="adminowner">
               <dt class="gloss__term"><code>AdminOwner</code></dt>
               <dd class="gloss__def">
-                <p>Winterlock’s current Safe owner: a contract whose 12-word admin key only manages three device slots. Browsers in the slots sign with one-time keys.</p>
+                <p>Winterlock’s current Safe signer: a contract whose 12-word admin key only manages three device slots. Browsers in the slots sign with one-time keys.</p>
               </dd>
             </div>
             <div class="gloss__item" id="lean">

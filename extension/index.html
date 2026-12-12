@@ -119,7 +119,7 @@
           <ul class="ruled-list">
             <li><b>Chrome, Edge or Brave, on a computer.</b> The tests run in Chromium.</li>
             <li><b>An admin device</b> for the admin key's 12 words, which signs each change of keys: the board with firmware 0.4.0 (<a href="../board/">put it on your board</a>), or the <a href="https://github.com/winterlock-eth/winterlock/releases/tag/android-v0.3.0" rel="noopener noreferrer">Android admin app</a> on a phone kept offline. To try Winterlock first, the admin key can start in the browser: the extension then moves it to the board or the phone, with new words, when you're ready.</li>
-            <li><b>A Safe on Sepolia</b> whose owners add your owner address to it, or none: the extension makes you a Winterlock Wallet, a Safe of your own. The relayer sends its transactions, and the Safe pays it back from its balance; before you sign, the extension shows the most the relayer can be paid. On Sepolia the relayer sets up your owner for free, and gives a new Safe 2 test USDC to start, while it has some: no faucet needed.</li>
+            <li><b>A Safe on Sepolia</b> whose signers add your signer address to it, or none: the extension makes you a Winterlock Wallet, a Safe of your own. The relayer sends its transactions, and the Safe pays it back from its balance; before you sign, the extension shows the most the relayer can be paid. On Sepolia the relayer sets up your signer for free, and gives a new Safe 2 test USDC to start, while it has some: no faucet needed.</li>
           </ul>
         </div>
         <div class="stack">
@@ -154,7 +154,7 @@ cat release-extension/SHA256SUMS</code></pre>
         <h2 id="h-caveats" class="sr-only">Caveats</h2>
         <div class="columns">
           <div class="note note--pending">
-            <p><b>For testnets.</b> The owner contract is on Sepolia only, and neither the extension nor the contract is audited.</p>
+            <p><b>For testnets.</b> The signer contract is on Sepolia only, and neither the extension nor the contract is audited.</p>
           </div>
           <div class="note">
             <p>The extension isn't in the Chrome Web Store: you load it by hand, and Chrome doesn't update it. This page names the newest build.</p>

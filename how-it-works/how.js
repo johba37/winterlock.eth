@@ -132,7 +132,7 @@
     };
 
     const owner = (ctx, k, L, x, y, n, lit) => {
-      y = head(ctx, k, L, x, y, "Winterlock owner", "Its key tree’s root, certified in advance", root);
+      y = head(ctx, k, L, x, y, "Winterlock signer", "Its key tree’s root, certified in advance", root);
       text(ctx, "One-time keys, two per nonce", x, y, L.pw, k.small, 400, k.sans, k.cMuted);
       y += L.line(k.small);
       const cw = L.mono * L.adv;

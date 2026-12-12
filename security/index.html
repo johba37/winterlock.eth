@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Security: don’t trust, verify · Winterlock</title>
-  <meta name="description" content="Winterlock’s Safe owner comes with machine-checked proofs: 7 of 8 parts proved in Lean, about the exact bytes on Sepolia. What a proof shows, what it doesn’t, and how to run the check yourself.">
+  <meta name="description" content="Winterlock’s Safe signer comes with machine-checked proofs: 7 of 8 parts proved in Lean, about the exact bytes on Sepolia. What a proof shows, what it doesn’t, and how to run the check yourself.">
   <meta property="og:title" content="Don’t trust. Verify.">
-  <meta property="og:description" content="7 of 8 parts of Winterlock’s Safe owner proved in Lean, and one command to check it yourself. Audit under way, not audited yet.">
+  <meta property="og:description" content="7 of 8 parts of Winterlock’s Safe signer proved in Lean, and one command to check it yourself. Audit under way, not audited yet.">
   <meta name="color-scheme" content="light">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
   <link rel="stylesheet" href="../design/tokens.css">
@@ -50,7 +50,7 @@
       <div class="wrap stack">
         <p class="t-label">Security</p>
         <h1 id="h-title" class="t-display">Don’t trust. Verify.</h1>
-        <p class="t-lead">You don’t have to take our word for how Winterlock’s owner contract behaves: a machine has checked proofs about its code, and you can run that check yourself.</p>
+        <p class="t-lead">You don’t have to take our word for how Winterlock’s signer contract behaves: a machine has checked proofs about its code, and you can run that check yourself.</p>
       </div>
     </section>
 
@@ -69,7 +69,7 @@
       <div class="wrap stack stack--lg">
         <div class="stack stack--sm">
           <h2 id="h-proved">What’s proved: 7 of 8 parts</h2>
-          <p class="prose">The proofs are about the code behind Winterlock’s current <span class="term"><button type="button" class="term__label" aria-describedby="term-safe">Safe</button><span class="term__tip" role="tooltip" id="term-safe">Safe is a smart-contract account whose owners approve its transactions; teams and DAOs use it for treasuries. Your Winterlock wallet is a Safe too.</span></span> owner, byte for byte as it runs on Sepolia, a test network: <span class="term"><button type="button" class="term__label" aria-describedby="term-adminowner">AdminOwner</button><span class="term__tip" role="tooltip" id="term-adminowner">Winterlock’s current Safe owner: a contract whose 12-word admin key only manages three device slots. Browsers in the slots sign with one-time keys.</span></span>, in its second version of 2,877 bytes at <code>0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8</code> (as of 11 December 2026), and the two contracts that check its signatures.</p>
+          <p class="prose">The proofs are about the code behind Winterlock’s current <span class="term"><button type="button" class="term__label" aria-describedby="term-safe">Safe</button><span class="term__tip" role="tooltip" id="term-safe">Safe is a smart-contract account whose signers approve its transactions; teams and DAOs use it for treasuries. Your Winterlock Wallet is a Safe too.</span></span> signer, byte for byte as it runs on Sepolia, a test network: <span class="term"><button type="button" class="term__label" aria-describedby="term-adminowner">AdminOwner</button><span class="term__tip" role="tooltip" id="term-adminowner">Winterlock’s current Safe signer: a contract whose 12-word admin key only manages three device slots. Browsers in the slots sign with one-time keys.</span></span>, in its second version of 2,877 bytes at <code>0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8</code> (as of 11 December 2026), and the two contracts that check its signatures.</p>
         </div>
 
         <!-- With security.js: the eight parts as bands; each opens its sentence, read from the list below, which steps aside. -->
@@ -103,7 +103,7 @@
               </button>
             </div>
             <div class="sec-group sec-group--3">
-              <p class="sec-group__name" id="sec-g-owner">Owner</p>
+              <p class="sec-group__name" id="sec-g-owner">Signer</p>
               <button type="button" class="sec-tile reveal__trigger" id="sec-t-model" data-part="part-model" aria-labelledby="sec-g-owner sec-t-model" aria-expanded="false" aria-controls="sec-panel">
                 <span class="sec-band" data-state="proved" aria-hidden="true"></span>
                 <span class="sec-tile__name">Its rules</span>
@@ -159,19 +159,19 @@
           </li>
           <li id="part-model">
             <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
-            <p><strong>The owner’s rules.</strong> A model in Lean, with eight properties proved, such as: only the admin key changes keys.</p>
+            <p><strong>The signer’s rules.</strong> A model in Lean, with eight properties proved, such as: only the admin key changes keys.</p>
           </li>
           <li id="part-admin">
             <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
-            <p><strong>The owner’s code: the admin key.</strong> Every successful call that changes a device slot or the admin key is a step those rules allow.</p>
+            <p><strong>The signer’s code: the admin key.</strong> Every successful call that changes a device slot or the admin key is a step those rules allow.</p>
           </li>
           <li id="part-devices">
             <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
-            <p><strong>The owner’s code: Safe’s questions.</strong> Asked whether a transaction or message is signed, the owner says yes only for what those rules count, and changes nothing.</p>
+            <p><strong>The signer’s code: Safe’s questions.</strong> Asked whether a transaction or message is signed, the signer says yes only for what those rules count, and changes nothing.</p>
           </li>
           <li id="part-proxy">
             <p class="state-mark state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Not proved yet</p>
-            <p><strong>The proxy at each owner’s address.</strong> Each person’s owner is a 45-byte proxy that hands every call to AdminOwner’s code. That hand-over is tested, not proved yet.</p>
+            <p><strong>The proxy at each signer’s address.</strong> Each person’s signer is a 45-byte proxy that hands every call to AdminOwner’s code. That hand-over is tested, not proved yet.</p>
           </li>
         </ol>
 
@@ -181,7 +181,7 @@
         </div>
 
         <div class="note">
-          <p class="note__title">The only post-quantum Safe owner in our comparison with machine-checked proofs (as of December 2026)</p>
+          <p class="note__title">The only post-quantum Safe signer in our comparison with machine-checked proofs (as of December 2026)</p>
           <p><a class="more-link" href="../compare/">See the comparison</a></p>
         </div>
       </div>
@@ -197,12 +197,12 @@ cd winterlock
         <figure class="stack stack--sm prose">
           <figcaption class="t-small t-muted"><a href="https://github.com/winterlock-eth/winterlock/actions/runs/48820113368" rel="noopener noreferrer">The same check on GitHub</a> at commit <code>cf46e76</code>, 11 December 2026, in an excerpt: 32 of its 37 lines are left out, as are GitHub’s timestamps. <a href="https://github.com/winterlock-eth/winterlock/actions/workflows/check-proofs.yml" rel="noopener noreferrer">Every run of the check</a></figcaption>
           <div class="code code--lines" id="sec-run-out">
-            <p class="code__gap">11 PASS lines left out</p>
+            <p class="code__line code__line--more">11 more PASS lines</p>
             <samp class="code__line"><span class="code__pass">PASS</span>  deployed AdminOwner: Sepolia 0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8: SHA-256 229d08f69520868a14bb190640bdf8ea4f1bbebfba7eb760f3b77035878a1851</samp>
-            <p class="code__gap">11 PASS lines left out</p>
+            <p class="code__line code__line--more">11 more PASS lines</p>
             <samp class="code__line"><span class="code__pass">PASS</span>  proof owner-evm: lake build: 408 s</samp>
             <samp class="code__line"><span class="code__pass">PASS</span>  proof owner-evm: axioms: 23 theorems, standard axioms only</samp>
-            <p class="code__gap">10 PASS lines left out</p>
+            <p class="code__line code__line--more">10 more PASS lines</p>
             <samp class="code__line"></samp>
             <samp class="code__line code__line--result">35 passed, 0 failed, in 2033 s; logs in /tmp/check-proofs-93h1t_hx</samp>
           </div>

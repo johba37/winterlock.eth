@@ -130,7 +130,7 @@
       <div class="wrap hero">
         <div class="stack hero__text">
           <h1 id="hero-title" class="t-display">A post-quantum wallet, built on Safe.</h1>
-          <p class="hero__sub">Be ready before <span class="term"><button type="button" class="term__label" aria-describedby="term-fork">the fork</button><span class="term__tip" id="term-fork">Hegotá: a network upgrade the Ethereum Foundation is targeting for Q1 2027, letting accounts sign without elliptic curves. <span class="term__links"><a href="https://blog.ethereum.org/2026/12/08/pqai-2" rel="noopener noreferrer">The Foundation’s post</a> · <a href="freeze-or-fork/">Freeze or fork</a></span></span></span>. Run a personal <span class="term"><button type="button" class="term__label" aria-describedby="term-pqai">PQAI</button><span class="term__tip" role="tooltip" id="term-pqai">PQAI is the Ethereum Foundation’s term for post-quantum and post-AI security. Winterlock’s owners sign with hash-based keys, not elliptic-curve ones.</span></span> wallet, or protect a shared <span class="term"><button type="button" class="term__label" aria-describedby="term-safe">Safe</button><span class="term__tip" role="tooltip" id="term-safe">Safe is a smart-contract account whose owners approve its transactions; teams and DAOs use it for treasuries. Your Winterlock wallet is a Safe too.</span></span> — signed with hash functions.</p>
+          <p class="hero__sub">Be ready before <span class="term"><button type="button" class="term__label" aria-describedby="term-fork">the fork</button><span class="term__tip" id="term-fork">Hegotá: a network upgrade the Ethereum Foundation targets for Q1 2027, letting accounts sign without elliptic curves. <span class="term__links"><a href="https://blog.ethereum.org/2026/12/08/pqai-2" rel="noopener noreferrer">The Foundation’s post</a> · <a href="freeze-or-fork/">Freeze or fork</a></span></span></span>. Run a personal <span class="term"><button type="button" class="term__label" aria-describedby="term-pqai">PQAI</button><span class="term__tip" role="tooltip" id="term-pqai">PQAI is the Ethereum Foundation’s term for post-quantum and post-AI security. Winterlock signers use hash-based keys, not elliptic-curve ones.</span></span> wallet, or protect a shared <span class="term"><button type="button" class="term__label" aria-describedby="term-safe">Safe</button><span class="term__tip" role="tooltip" id="term-safe">Safe is a smart-contract account whose signers approve its transactions; teams and DAOs use it for treasuries. Your Winterlock Wallet is a Safe too.</span></span> — signed with hash functions.</p>
           <div class="cluster">
             <a class="btn btn--primary" href="extension/">
               <!-- Google Chrome logo: Simple Icons, CC0. Alternative: a white logo, style="fill: var(--field)" in place of fill="currentColor". -->
@@ -172,7 +172,7 @@
         <div class="cluster">
           <span class="t-label">Or see a result first:</span>
           <a class="more-link" href="check/#/sep:0x8db6B632D743aef641146DC943acb64957155388">a wallet that has signed</a>
-          <a class="more-link" href="check/#/sep:0x6FB63f45566e8154Ae94a0b442474f01109A36F1">a test Safe with hash-based owners</a>
+          <a class="more-link" href="check/#/sep:0x6FB63f45566e8154Ae94a0b442474f01109A36F1">a test Safe with hash-based signers</a>
         </div>
       </div>
     </section>
@@ -180,7 +180,7 @@
     <section class="stratum stratum--snow stratum--grain stratum--compact" aria-labelledby="fork-title">
       <div class="wrap">
         <div class="crossroads" data-reveal>
-          <h2 id="fork-title" class="crossroads__title">Freeze or fork: both roads end at your Winterlock wallet</h2>
+          <h2 id="fork-title" class="crossroads__title">Freeze or fork: both roads end at your Winterlock Wallet</h2>
           <div class="crossroads__map">
             <div class="crossroads__art" data-v="V-40" aria-hidden="true"></div>
             <span class="crossroads__loop" aria-hidden="true"></span>
@@ -193,7 +193,7 @@
                 <path class="mark__light" d="M17.33 13.8H21.53L20.07 18.2H15.87Z"/>
               </svg>
             </div>
-            <button type="button" class="btn crossroads__sign crossroads__sign--wallet" data-road="wallet" aria-expanded="true" aria-controls="crossroads-wallet">Your Winterlock wallet</button>
+            <button type="button" class="btn crossroads__sign crossroads__sign--wallet" data-road="wallet" aria-expanded="true" aria-controls="crossroads-wallet">Your Winterlock Wallet</button>
           </div>
           <div class="crossroads__panels">
             <div class="note crossroads__panel" id="crossroads-today">
@@ -203,17 +203,17 @@
             </div>
             <div class="note note--pending crossroads__panel" id="crossroads-freeze">
               <h3 class="note__title">The freeze, the bad case</h3>
-              <p>An emergency fork would stop elliptic-curve signatures (EIP-8425, a disputed draft). Winterlock’s owners keep signing: tested with <code>ecRecover</code> removed.</p>
+              <p>An emergency fork would stop elliptic-curve signatures (EIP-8425, a disputed draft). Winterlock signers keep signing: tested with <code>ecRecover</code> removed.</p>
               <div class="cluster"><a class="more-link" href="freeze-or-fork/">Freeze or fork, in detail<span aria-hidden="true"> →</span></a><button type="button" class="btn btn--quiet" data-reveal-close hidden>Close</button></div>
             </div>
             <div class="note note--pending crossroads__panel" id="crossroads-fork">
               <h3 class="note__title">The fork, the best case</h3>
-              <p>Hegotá, a planned upgrade with no confirmed date, would let accounts sign without elliptic curves (EIP-8141, a draft). Winterlock’s owners switch in place: tested on Sepolia with a stand-in.</p>
+              <p>Hegotá, an upgrade the Ethereum Foundation targets for Q1 2027, would let accounts sign without elliptic curves (EIP-8141, a draft). Your Winterlock signers switch in place to the protocol’s own check: <a href="https://github.com/winterlock-eth/winterlock/issues/66" rel="noopener noreferrer">planned</a>, and shown on Sepolia with an earlier version of the signer and a stand-in for that check.</p>
               <div class="cluster"><a class="more-link" href="freeze-or-fork/">Freeze or fork, in detail<span aria-hidden="true"> →</span></a><button type="button" class="btn btn--quiet" data-reveal-close hidden>Close</button></div>
             </div>
             <div class="note note--protected crossroads__panel" id="crossroads-wallet">
-              <h3 class="note__title">Your Winterlock wallet</h3>
-              <p>A Safe whose owners sign with hash-based keys, so there’s no elliptic-curve key of yours to expose. Sepolia only; audit under way, not audited yet.</p>
+              <h3 class="note__title">Your Winterlock Wallet</h3>
+              <p>A Safe whose signers use hash-based keys, so there’s no elliptic-curve key of yours to expose. Sepolia only; audit under way, not audited yet.</p>
               <div class="cluster"><a class="more-link" href="freeze-or-fork/">Freeze or fork, in detail<span aria-hidden="true"> →</span></a><button type="button" class="btn btn--quiet" data-reveal-close hidden>Close</button></div>
             </div>
           </div>
@@ -236,7 +236,7 @@
             <li class="questions__item">
               <h3 class="questions__q">Does my Safe have to move?</h3>
               <div class="questions__a">
-                <p><strong>No.</strong> It keeps its address and balances; only its owners change.</p>
+                <p><strong>No.</strong> It keeps its address and balances; only its signers change.</p>
                 <a class="more-link" href="wallet/#h-ways">Two ways in<span aria-hidden="true"> →</span></a>
               </div>
             </li>
@@ -272,7 +272,7 @@
             <tbody>
               <tr class="table__ref">
                 <th scope="row">A normal Safe, one ordinary key</th>
-                <td><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="66312" height="1"/></svg><span class="table-figure"><span class="term"><button type="button" class="term__label" aria-describedby="tip-safe-send">66k</button><span class="term__tip" role="tooltip" id="tip-safe-send">66,312 gas; its owner sends it.</span></span></span></td>
+                <td><svg class="table-bar" viewBox="0 0 1432607 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="66312" height="1"/></svg><span class="table-figure"><span class="term"><button type="button" class="term__label" aria-describedby="tip-safe-send">66k</button><span class="term__tip" role="tooltip" id="tip-safe-send">66,312 gas; its signer sends it.</span></span></span></td>
                 <td>Not a post-quantum option</td>
               </tr>
               <tr>

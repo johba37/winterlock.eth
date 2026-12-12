@@ -185,7 +185,7 @@
           <h2 id="h-keeps">What an update keeps</h2>
           <p class="prose">The firmware fills the first 316 KB of the board's flash. What the board stores begins after the first megabyte, and writing the firmware doesn't touch it. Whether the board still signs after the update depends on the version it had:</p>
           <ul class="ruled-list">
-            <li><b>Set up with 0.3.0 or 0.2.0, as an admin device:</b> it keeps its 12 words, PIN and record, but 0.4.0 serves owners of AdminOwner's second version only, so it no longer signs for the owner it was set up for. Erase it on the board, which also clears its record of signed operations, then set it up again in extension 0.3.0 with new words: that makes a new owner. The earlier owner's Safes keep it as their owner.</li>
+            <li><b>Set up with 0.3.0 or 0.2.0, as an admin device:</b> it keeps its 12 words, PIN and record, but 0.4.0 serves signers on AdminOwner's second version only, so it no longer signs for the signer it was set up for. Erase it on the board, which also clears its record of signed operations, then set it up again in extension 0.3.0 with new words: that makes a new signer. The earlier signer's Safes keep it as their signer.</li>
             <li><b>Set up as a member's signer</b> (24 words, 0.2.0 or older): after the update the board shows "Earlier setup" and signs nothing, since the owner it signed for is retired. Erase it on the board, then set it up in the extension as an admin device, with 12 words.</li>
             <li><b>A blank board:</b> set it up in the extension.</li>
             <li><b>New in 0.4.0:</b> for AdminOwner's second version, a slot's operation names the key it expects in the slot, and the board shows it before the new key: "Slot 2: empty now", or "Slot 2: REPLACES" or "Slot 2: REMOVES" with that key's check code. If the slot holds anything else, nothing changes and the operation's number is used up. Before the board signs a move of the admin key to another device, it asks whether that device's 12 words are written down.</li>
@@ -250,7 +250,7 @@ cat ../board-images/SHA256SUMS</code></pre>
         <h2 id="h-caveats" class="sr-only">Caveats</h2>
         <div class="columns">
           <div class="note note--pending">
-            <p><b>For testnets.</b> The owner contracts the board signs for are on Sepolia only, and neither the firmware nor the contracts are audited.</p>
+            <p><b>For testnets.</b> The signer contracts the board signs for are on Sepolia only, and neither the firmware nor the contracts are audited.</p>
           </div>
           <div class="note">
             <p>Writing the firmware keeps what the board stores: its keys, its PIN and its record of what it signed.</p>
