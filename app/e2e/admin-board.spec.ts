@@ -69,7 +69,8 @@ test.describe('AdminOwner setup with the board', () => {
     expect(pages[0]).toMatch(/^Admin operation/)
     await expect(tid(page, 'admin-home')).toBeVisible({ timeout: 60_000 })
     await vb.dismiss('Signed')
-    await expect(page.getByText('This browser’s key is in slot 1, put there by operation 1')).toBeVisible()
+    await expect(tid(page, 'owner-device')).toHaveAttribute('data-slot', '1')
+    await expect(tid(page, 'owner-device')).toHaveAttribute('data-setting', '1')
     await expect(tid(page, 'chain-11155111-status')).toHaveAttribute('data-status', 'not-created')
     expect(code.split(/\s+/)).toHaveLength(5)
 
@@ -154,7 +155,8 @@ test.describe('AdminOwner setup with the board', () => {
     await vb.confirm()
     await expect(tid(page, 'admin-home')).toBeVisible({ timeout: 60_000 })
     await vb.dismiss('Signed')
-    await expect(page.getByText('This browser’s key is in slot 1, put there by operation 2')).toBeVisible()
+    await expect(tid(page, 'owner-device')).toHaveAttribute('data-slot', '1')
+    await expect(tid(page, 'owner-device')).toHaveAttribute('data-setting', '2')
     // the relayer's list holds 1, so the pairing's hand-in carries 2 alone
     expect(handedIn.map((h) => h.map((o) => o.number))).toEqual([[1], [2]])
     const list = await page.evaluate(

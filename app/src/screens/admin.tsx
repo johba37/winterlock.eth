@@ -24,6 +24,26 @@ import { ChainPicker } from './l2'
 import { Blockie } from './switcher'
 import { useChainOffer } from './safe-shared'
 
+/** The owner panel's sentences on this browser, in one place (wl-market reads them). */
+const TEXTS = {
+  /** owner-device: data-slot, data-setting, data-admin and data-kept hold the numbers */
+  thisBrowser: 'This browser signs for your owner, with a key of its own.',
+  adminKey: {
+    browser: 'Your admin key, which adds and takes out your browsers’ keys, is in this browser too.',
+    phone: 'Your admin key, which adds and takes out your browsers’ keys, is on your phone.',
+    board: 'Your admin key, which adds and takes out your browsers’ keys, is on your board.',
+  } satisfies Record<AdminDeviceRecord['adminDevice'], string>,
+  /** the fold under it (owner-device-details) */
+  details: 'Details',
+  slot: (slot: number, setting: number) => `This browser’s key is in your owner’s slot ${slot}, put there by admin operation ${setting}.`,
+  kept: (n: number) =>
+    n === 0
+      ? 'This browser keeps no signed admin operation.'
+      : n === 1
+        ? 'This browser keeps 1 signed admin operation, to send it to a chain that hasn’t applied it yet.'
+        : `This browser keeps ${n} signed admin operations, to send them to a chain that hasn’t applied them yet.`,
+}
+
 export function useAdminDevice(): AdminDeviceRecord {
   const d = useApp().adminDevice
   if (!d) throw new Error('no admin device')
@@ -144,9 +164,15 @@ export function AdminHome(props: { back?: string }) {
       {lead && safesPanel}
       <Panel title="Your owner">
         <OwnerAddress address={dev.owner} />
-        <p class="muted small">
-          This browser’s key is in slot {dev.slot}, put there by operation {dev.setting}. Your admin key is {dev.adminDevice === 'browser' ? 'in this browser too' : `on your ${dev.adminDevice === 'phone' ? 'phone' : 'board'}`}. The app keeps {answered} signed admin operation{answered === 1 ? '' : 's'}.
+        <p class="small" data-testid="owner-device" data-slot={dev.slot} data-setting={dev.setting} data-admin={dev.adminDevice} data-kept={answered}>
+          {TEXTS.thisBrowser} {TEXTS.adminKey[dev.adminDevice]}
         </p>
+        <details data-testid="owner-device-details">
+          <summary class="small muted">{TEXTS.details}</summary>
+          <p class="muted small">
+            {TEXTS.slot(dev.slot, dev.setting)} {TEXTS.kept(answered)}
+          </p>
+        </details>
         {dev.adminDevice !== 'browser' && (
           <p class="small">
             <a href="#/admin-key/move" data-testid="go-move-admin">
