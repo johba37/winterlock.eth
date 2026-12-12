@@ -12,6 +12,7 @@ import type { AdminDevice } from '../lib/db'
 import {
   AUTO_LOCK_CHOICES,
   type LockedBy,
+  MIN_LENGTH,
   type PasswordProblem,
   type VaultStatus,
   autoLockOf,
@@ -43,10 +44,11 @@ const TEXTS = {
   createKeys: 'These keys are this browser’s own key, its one-time keys and, if you keep it here, your admin key.',
   createCopy:
     'Someone with a copy of this browser’s files then needs your password to get your keys. The copy still shows your Safes, the sites you connected and what you signed. The password doesn’t stop malware on this computer, or anyone using this browser while Winterlock is unlocked.',
-  createWhen: 'You type it after the browser restarts or the extension updates, and after an hour in which you didn’t use Winterlock. You can change the time in Settings → Password and lock.',
-  problem: { short: 'That password is too short.', differ: 'The two passwords differ.' } satisfies Record<PasswordProblem, string>,
-  // a forgotten password (Forgotten)
-  forgotLead: 'You can set this browser up again from your 12 words. Your Safes and their funds stay where they are.',
+  createWhen: 'You type it after the browser restarts or the extension updates, and after an hour without use. You can change the time in Settings → Password and lock.',
+  problem: { short: `That password is too short: use at least ${MIN_LENGTH} characters.`, differ: 'The two passwords differ.' } satisfies Record<PasswordProblem, string>,
+  // a forgotten password (Forgotten): `d` where the record says where the admin key is
+  forgotLead: (d: AdminDevice | null) =>
+    `Nobody can recover the password. To go on, delete Winterlock’s keys here, then set this browser up again with your admin key: ${d === 'browser' ? 'your 12 words' : d ? `your ${deviceName(d)}` : 'your 12 words, or the phone or board that holds it'}. Make sure you have ${d === 'browser' ? 'them' : 'it'} before you delete. Your Safes and their funds stay where they are.`,
   forgotMore: 'What is lost, and why',
   forgotDetails: [
     'No one can open the keys in this browser without your password, not even with your 12 words.',
@@ -64,7 +66,8 @@ const TEXTS = {
         : 'It locked when the browser restarted or Winterlock was updated.',
   // after the hold-to-delete (KeysDeleted)
   deletedTitle: 'Keys deleted',
-  deletedWhat: 'The keys Winterlock kept in this browser are deleted, with the list of your Safes and the settings.',
+  deletedWhat:
+    'The keys Winterlock kept in this browser are deleted, with the list of your Safes and the settings. The record of what your admin key signed stays, so that the key signs no second operation under a number it used.',
   deletedNeed: (d: AdminDevice | null) => (d === 'phone' || d === 'board' ? `What you need now: your ${deviceName(d)}, which holds your admin key.` : 'What you need now: your 12 words.'),
   deletedSlot: (slot: number | null) =>
     slot
@@ -173,12 +176,15 @@ function AutoLock() {
   return null
 }
 
-/** What a forgotten password means, and what the 12 words give back: the practical answer, then
- * the details behind a fold. */
+/** What a forgotten password means, and what the 12 words give back: the practical answer, with
+ * the admin key this browser's record names (if there is one), then the details behind a fold. */
 export function Forgotten() {
+  const admin = useApp().adminDevice?.adminDevice ?? null
   return (
     <>
-      <p data-testid="forgot-lead">{TEXTS.forgotLead}</p>
+      <p data-testid="forgot-lead" data-admin={admin ?? ''}>
+        {TEXTS.forgotLead(admin)}
+      </p>
       <details data-testid="forgot-details">
         <summary class="small">{TEXTS.forgotMore}</summary>
         <div class="spaced">

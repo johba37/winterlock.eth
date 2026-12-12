@@ -170,6 +170,8 @@ test('a password before the setup; a reload locks; a wrong password; lock now; s
   await expect(t(page, 'vault-unlock')).toBeVisible()
   await t(page, 'forgot').locator(':scope > summary').click()
   await expect(t(page, 'forgot-lead')).toBeVisible()
+  // no record says where the admin key is yet: the lead names the words, the phone and the board
+  await expect(t(page, 'forgot-lead')).toHaveAttribute('data-admin', '')
   await t(page, 'forgot-details').locator('summary').click()
   await expect(t(page, 'forgot-details')).toHaveAttribute('open')
   const hold = t(page, 'forget-all')
@@ -259,8 +261,9 @@ test('a browser set up before keys were encrypted: its keys are sealed once it h
   await expect(t(page, 'vault-unlock')).toBeVisible()
   await expect(t(page, 'lock-reason')).toHaveAttribute('data-reason', 'now')
 
-  // forgotten, for a browser that was set up: the next screen names its slot
+  // forgotten, for a browser that was set up: the lead names its admin key, the next screen its slot
   await t(page, 'forgot').locator(':scope > summary').click()
+  await expect(t(page, 'forgot-lead')).toHaveAttribute('data-admin', 'browser')
   await t(page, 'forget-all').hover()
   await page.mouse.down()
   await page.waitForTimeout(1_900)

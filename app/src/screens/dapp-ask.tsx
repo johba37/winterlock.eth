@@ -66,7 +66,7 @@ export const TEXTS = {
    * it asks for has the relayer create the wallet first (TxAsk's "Create it, then quote"); a message
    * signature is refused until then (adminSignMessage) */
   notMade: (who: 'site' | 'dapp', chain: string) =>
-    `Your Winterlock Wallet isn’t made on ${chain} yet. The ${who} sees its address now. When it asks for a transaction, the relayer creates the wallet first, then you sign. It can’t have a message signed until the wallet is made. ${who === 'dapp' ? 'Its requests wait here while Winterlock is open in this browser. ' : ''}Disconnect it on the home screen.`,
+    `Your wallet isn’t on ${chain} yet. The ${who} sees its address already. When the ${who} asks for a transaction, the relayer creates the wallet first, and then you sign. The ${who} can’t get a message signed until then. ${who === 'dapp' ? 'Its requests wait here while Winterlock is open in this browser. ' : ''}You can disconnect the ${who} on the home screen.`,
   yourWallet: 'Your wallet',
   /** the request's panel title ("From your wallet", "Sign as your wallet"), and the connected sites ("sees your wallet") */
   wallet: 'your wallet',
