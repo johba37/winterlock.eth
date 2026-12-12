@@ -933,3 +933,13 @@ code.grouped .dim {
   display: grid;
   gap: 0.4rem;
 }
+
+/* a site's request that appeared by itself: its acting buttons greyed for a moment, Reject and
+   Close not (screens/dapp-ask.tsx, AskGuard; #90); the wrapper lays nothing out itself */
+.ask-guard {
+  display: contents;
+}
+.ask-guard[aria-disabled='true'] button:not(.hold):not([data-testid='dapp-reject']):not([data-testid='dapp-close']) {
+  opacity: 0.5;
+  cursor: default;
+}

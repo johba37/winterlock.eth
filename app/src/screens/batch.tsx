@@ -105,6 +105,9 @@ export const TEXTS = {
   orThis: (it: string) => `Or put it in a batch for ${it}, and sign it later with other calls as one transaction, quoted once for all of them.`,
   orThisHolds: (it: string, calls: string) => `Or add it to the batch for ${it}, which holds ${calls} not signed yet, and sign them later as one transaction, quoted once for all of them.`,
   these: (it: string) => `They go in a batch for ${it}, which you sign on the batch’s screen as one transaction.`,
+  /** a site's calls of one call, where "Add to batch" is the only way: no "Or" (data-testid="batch-state" data-only="yes") */
+  itGoes: (it: string) => `It goes in a batch for ${it}, which you sign on the batch’s screen as one transaction.`,
+  itGoesHolds: (it: string, calls: string) => `It goes in the batch for ${it}, which holds ${calls} not signed yet: you sign them all on the batch’s screen as one transaction.`,
   theseHolds: (it: string, calls: string) => `They go in the batch for ${it}, which holds ${calls} not signed yet: you sign them all on the batch’s screen as one transaction.`,
   /** the fold under that sentence on a site's calls (data-testid="batch-more", #87) */
   more: 'More',
@@ -188,16 +191,27 @@ export function useAddToBatch(a: Ask, calls: Call[]) {
 type AddState = NonNullable<ReturnType<typeof useAddToBatch>>
 
 /** What "Add to batch" does, above the request's buttons: kept once the batch holds calls (#79).
- * `more`: the rest, folded under its one sentence (#87). */
-export function BatchNote(props: { s: AddState | null; primary?: boolean; more?: ComponentChildren }) {
+ * `more`: the rest, folded under its one sentence (#87). `only`: it is the request's only way, a
+ * site's calls, not one way among others. */
+export function BatchNote(props: { s: AddState | null; primary?: boolean; more?: ComponentChildren; only?: boolean }) {
   const s = props.s
   if (!s) return null
   const many = s.calls.length > 1
   const holds = plural(s.k, 'call')
   return (
     <div class="batch-add" data-testid="batch-add-panel" data-count={s.k}>
-      <p class="muted small" data-testid="batch-state">
-        {many ? (s.k ? TEXTS.theseHolds(s.it, holds) : TEXTS.these(s.it)) : s.k ? TEXTS.orThisHolds(s.it, holds) : TEXTS.orThis(s.it)}
+      <p class="muted small" data-testid="batch-state" data-only={props.only ? 'yes' : undefined}>
+        {many
+          ? s.k
+            ? TEXTS.theseHolds(s.it, holds)
+            : TEXTS.these(s.it)
+          : props.only
+            ? s.k
+              ? TEXTS.itGoesHolds(s.it, holds)
+              : TEXTS.itGoes(s.it)
+            : s.k
+              ? TEXTS.orThisHolds(s.it, holds)
+              : TEXTS.orThis(s.it)}
       </p>
       {props.more && (
         <details class="small" data-testid="batch-more">
@@ -285,6 +299,7 @@ export function CallsAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       <BatchNote
         s={adding}
         primary
+        only
         more={
           <>
             {typeof nonce === 'bigint' && (

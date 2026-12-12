@@ -309,7 +309,15 @@ export function setBusyCheck(f: () => boolean) {
  * once none is left, the panel goes back there, as from the home. */
 export function openFrom(hash: string) {
   if (hash !== '#/dapp') back = hash || '#/'
+  byBar = queue[0]?.id ?? null
 }
+
+/** the request the member opened from the bar: it didn't appear by itself */
+let byBar: number | null = null
+
+/** Whether the member opened request `id` from the bar; any other appears by itself, under the
+ * pointer maybe, and its buttons wait a moment (lib/click-guard.ts, #90). */
+export const openedFromBar = (id: number): boolean => byBar === id
 
 /** What a request asks for, after its sender's name: its screen's title and the bar say it. */
 export function asksFor(w: Want): string {

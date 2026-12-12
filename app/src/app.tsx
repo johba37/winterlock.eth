@@ -17,6 +17,7 @@ import { RefusedBar } from './screens/dapp-refused'
 import { BatchBar, BatchScreen } from './screens/batch'
 import { WalletConnectPanel } from './screens/walletconnect'
 import { setBusyCheck, startDapps } from './lib/dapp-ext'
+import { watchPointerDowns } from './lib/click-guard'
 import { resumeWc } from './lib/wc-state'
 import { SafeScreen } from './screens/safe-home'
 import { TxScreen } from './screens/transaction'
@@ -69,8 +70,10 @@ export function App() {
   const adminNow = useRef<AdminDeviceRecord | null>(null)
   adminNow.current = adminDevice ?? null
 
-  // a site's request opens by itself unless the member is in the middle of something (#90)
+  // a site's request opens by itself unless the member is in the middle of something (#90); the
+  // presses before it appears are noted, so that they don't act on it (lib/click-guard.ts)
   useEffect(() => setBusyCheck(panelBusy), [])
+  useEffect(() => watchPointerDowns(), [])
 
   // in the extension's side panel: pages ask it through the content scripts
   useEffect(() => {

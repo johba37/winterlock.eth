@@ -127,6 +127,18 @@ test.describe('a Safe’s batch of dapp calls', () => {
     // the note still says what the button does, and what the batch holds (#79), and that the batch
     // is quoted once (#90)
     await expect(tid(page, 'batch-add-panel')).toHaveAttribute('data-count', '1')
+    // it came up by itself, maybe under the pointer: a click at once does nothing, Reject alone
+    // isn't greyed; a moment later the button acts (lib/click-guard.ts, #90)
+    await expect(tid(page, 'dapp-guard')).toHaveAttribute('data-guard', 'on')
+    await expect(tid(page, 'batch-add')).toHaveCSS('opacity', '0.5')
+    await expect(tid(page, 'dapp-reject')).toHaveCSS('opacity', '1')
+    await tid(page, 'batch-add').click({ force: true })
+    await page.keyboard.press('Enter')
+    await expect(tid(page, 'dapp-done')).toHaveCount(0)
+    expect(await asked(page, 'a2')).toEqual({ state: 'waiting' })
+    await expect(tid(page, 'dapp-guard')).toHaveAttribute('data-guard', 'off')
+    await expect(tid(page, 'batch-add')).toHaveCSS('opacity', '1')
+    await expect(tid(page, 'dapp-done')).toHaveCount(0)
     await tid(page, 'batch-add').click()
     await expect(tid(page, 'dapp-done')).toHaveAttribute('data-calls', '2')
 

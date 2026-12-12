@@ -3,6 +3,7 @@
 // arrives and goes back once none is left. Plus the list of connected sites, on the home. A dapp
 // through WalletConnect (lib/walletconnect.ts) asks the same way; its name and URL are its own word.
 
+import type { ComponentChildren } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
@@ -28,11 +29,13 @@ import {
   moveSite,
   noteAnswer,
   openFrom,
+  openedFromBar,
   reject,
   sites,
   watchAsks,
 } from '../lib/dapp-ext'
 import type { AdminDeviceRecord } from '../lib/db'
+import { GUARD_MS, ignored, lastPointerDown } from '../lib/click-guard'
 import { ext } from '../lib/extension'
 import { refusePaymentToOwner } from '../lib/flows'
 import { type Call, NOT_DECODED, decode, safeTx, tokensOf } from '../lib/safe'
@@ -207,18 +210,53 @@ export function DappAskScreen() {
         )}
         {list.length > 1 && <p class="muted small">{list.length - 1} more waiting after this one.</p>}
       </Panel>
-      <AskListGate key={a.id} a={a}>
-        {a.want.kind === 'connect' ? (
-          <ConnectAsk key={a.id} a={a} dev={dev} />
-        ) : a.want.kind === 'tx' ? (
-          <TxAsk key={a.id} a={a} dev={dev} />
-        ) : a.want.kind === 'calls' ? (
-          <CallsAsk key={a.id} a={a} dev={dev} />
-        ) : (
-          <MessageAsk key={a.id} a={a} dev={dev} />
-        )}
-      </AskListGate>
+      <AskGuard key={a.id} id={a.id}>
+        <AskListGate key={a.id} a={a}>
+          {a.want.kind === 'connect' ? (
+            <ConnectAsk key={a.id} a={a} dev={dev} />
+          ) : a.want.kind === 'tx' ? (
+            <TxAsk key={a.id} a={a} dev={dev} />
+          ) : a.want.kind === 'calls' ? (
+            <CallsAsk key={a.id} a={a} dev={dev} />
+          ) : (
+            <MessageAsk key={a.id} a={a} dev={dev} />
+          )}
+        </AskListGate>
+      </AskGuard>
     </Screen>
+  )
+}
+
+/** the buttons that work at once on a request that appeared by itself: they only say no */
+const AT_ONCE = new Set(['dapp-reject', 'dapp-close'])
+
+/** Around a request's own screen (#90). A request that appeared by itself, not opened from the bar,
+ * may have come up under the member's pointer: for GUARD_MS its acting buttons are greyed and
+ * ignore a press, and a press begun before it appeared is ignored (lib/click-guard.ts). Reject,
+ * Close and folds work at once; hold buttons act on their own press only. Nothing new is said. */
+function AskGuard(props: { id: number; children: ComponentChildren }) {
+  const [guarded] = useState(() => !openedFromBar(props.id))
+  const [shownAt] = useState(() => performance.now())
+  const [on, setOn] = useState(guarded)
+  useEffect(() => {
+    if (!guarded) return
+    const t = setTimeout(() => setOn(false), Math.max(0, GUARD_MS - (performance.now() - shownAt)))
+    return () => clearTimeout(t)
+  }, [])
+  function onClickCapture(e: MouseEvent) {
+    if (!guarded) return
+    const b = (e.target as Element | null)?.closest?.('button')
+    if (!b || AT_ONCE.has(b.dataset.testid ?? '')) return
+    // a press from the keyboard has no pointerdown of its own (detail 0)
+    if (ignored(performance.now(), shownAt, e.detail > 0 ? lastPointerDown() : null)) {
+      e.preventDefault()
+      e.stopPropagation()
+    }
+  }
+  return (
+    <div class="ask-guard" data-testid="dapp-guard" data-guard={on ? 'on' : 'off'} aria-disabled={on ? 'true' : undefined} onClickCapture={onClickCapture}>
+      {props.children}
+    </div>
   )
 }
 
