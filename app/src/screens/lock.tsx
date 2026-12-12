@@ -33,7 +33,7 @@ import {
   watchVault,
 } from '../lib/vault'
 import { ErrorLine, HeaderAlerts, HeaderExtra, HoldButton, Panel, Progress, Screen, Term, go, useAction } from '../ui'
-import { passwordRoute } from './setup'
+import { passwordSteps } from './setup'
 
 const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 const span = (m: number) => (m % 60 ? `${m} minutes` : m === 60 ? '1 hour' : `${m / 60} hours`)
@@ -235,7 +235,7 @@ export function Forgotten(props: { later?: boolean } = {}) {
 /** The first password: before the setup, or for the keys a browser holds from before encryption.
  * One sentence first, the rest behind a fold. A problem with what is typed shows on "Set the
  * password", and goes as soon as it no longer holds. `path`: where the setup opens, which gives the
- * setup's route (E-3) its stops. */
+ * setup's step bar its steps. */
 export function CreatePassword(props: { migrate: boolean; path?: string }) {
   const db = useApp().env.db
   const [a, setA] = useState('')
@@ -258,7 +258,7 @@ export function CreatePassword(props: { migrate: boolean; path?: string }) {
     })
   }
   return (
-    <Screen title="Choose a password" back={props.migrate ? undefined : '/'} testid="vault-create" route={!props.migrate && props.path?.startsWith('/setup') ? passwordRoute(props.path) : null}>
+    <Screen title="Choose a password" back={props.migrate ? undefined : '/'} testid="vault-create" steps={!props.migrate && props.path?.startsWith('/setup') ? passwordSteps(props.path) : null}>
       <Panel>
         {props.migrate ? (
           <p>

@@ -7,7 +7,7 @@ import { useApp } from '../app'
 import { chainById } from '../lib/chains'
 import { isSoloSafe } from '../lib/solo'
 import { Addr, Qr, Screen, Term, go } from '../ui'
-import { setupRoute } from './setup'
+import { setupSteps } from './setup'
 
 export function Receive(props: { chain: number; safe: Address; move?: boolean }) {
   const app = useApp()
@@ -22,7 +22,7 @@ export function Receive(props: { chain: number; safe: Address; move?: boolean })
       title={move ? 'Move your funds in' : 'Receive'}
       back={home}
       testid="receive"
-      route={move ? setupRoute('last', { intent: 'wallet', newWords: dev?.adminDevice === 'browser' && !dev.wordsMovedIn }) : null}
+      steps={move ? setupSteps('last', { intent: 'wallet', newWords: dev?.adminDevice === 'browser' && !dev.wordsMovedIn }) : null}
     >
       {move && (
         <p data-testid="receive-move">

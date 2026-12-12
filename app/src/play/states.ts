@@ -138,6 +138,12 @@ async function newWords(db: IDBDatabase) {
   await putSetting(db, 'adminSetup', { adminDevice: 'browser', intent: 'create' })
 }
 
+/** One of the welcome's More options chosen: the phone holds the admin key. */
+async function withPhone(db: IDBDatabase) {
+  await password(db)
+  await putSetting(db, 'adminSetup', { adminDevice: 'phone' })
+}
+
 /** A site asks once the home shows (the panel listens for sites by then); its answer is logged. */
 const ask = (origin: string, method: string, params: unknown[] = []) => async () => {
   await shown('[data-testid="safe"]')
@@ -149,9 +155,11 @@ const ask = (origin: string, method: string, params: unknown[] = []) => async ()
 
 export const STATES: State[] = [
   { id: 'first-open', label: 'Welcome: three choices, nothing set up', route: '/' },
+  { id: 'password', label: 'Setup, step 1: choose a password', route: '/setup/start/create' },
   { id: 'words', label: 'The 12 words, to write down', route: '/setup/key', seed: newWords },
   { id: 'words-check', label: 'The backup check: each word from four', route: '/setup/key', seed: newWords, then: () => click('[data-testid="admin-words-written"]') },
   { id: 'more-options', label: 'More options: a phone, the board, this browser', route: '/setup', seed: password },
+  { id: 'read-key', label: 'Setup with the phone: read its setup code', route: '/setup/key', seed: withPhone },
   { id: 'slots', label: 'Your signer and its three slots', route: '/owner', seed: home },
   { id: 'home', label: 'Home: a team Safe, ETH, USDC and WETH, 2 waiting', route: '/', seed: home },
   { id: 'waiting', label: 'Waiting: the team Safe’s two transfers to sign', route: `/safe/${CHAIN}/${SAFE}/waiting`, seed: home },
@@ -171,6 +179,7 @@ export const STATES: State[] = [
   { id: 'receive', label: 'Receive: the Winterlock Wallet’s address', route: `/safe/${CHAIN}/${WALLET}/receive`, seed: wallet },
   { id: 'move-in', label: 'I have a wallet: move your funds in', route: `/safe/${CHAIN}/${WALLET}/receive/move`, seed: wallet },
   { id: 'owners', label: 'Signers and threshold: the team Safe’s three', route: `/safe/${CHAIN}/${SAFE}/owners`, seed: home },
+  { id: 'join-first', label: 'I have a Safe: the setup’s last step, join it', route: '/join/first', seed: home },
   { id: 'join-wallet', label: 'Keys for your wallet: this browser joins the Winterlock Wallet', route: `/join/${WALLET}/${CHAIN}`, seed: wallet },
   { id: 'move-admin', label: 'Move your admin key: from the phone to new words', route: '/admin-key/move', seed: home },
   {

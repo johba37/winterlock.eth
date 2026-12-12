@@ -41,58 +41,53 @@ export function Chevron(props: { back?: boolean; class?: string }) {
   )
 }
 
-/** A stop of a route: its label, and a line where the step needs one. */
-export interface Stop {
+/** Where a flow of three or more screens stands (design/components.css, "Step bar"): its name for
+ * screen readers, its steps' names, and the step at hand, `at` (the steps before it are done; `at`
+ * past the last step: all done). */
+export interface StepSpec {
   label: string
-  text?: ComponentChildren
-}
-
-/** A flow's route (design/components.css, "Route"): its stops, and the step at hand, `at` (the
- * stops before it are done; `at` past the last stop: all done). */
-export interface RouteSpec {
-  label: string
-  stops: Stop[]
+  steps: string[]
   at: number
 }
 
-/** A route whose stops keep their line only at the step at hand, `at`. */
-export function routeAt(label: string, stops: Stop[], at: number): RouteSpec {
-  return { label, at, stops: stops.map((s, i) => (i === at ? s : { label: s.label })) }
-}
-
-/** The route on sky under the screen bar: the steps of the flow, the one at hand marked. */
-export function Route(props: RouteSpec) {
+/** The step bar, first in the screen's body: a band a step, done amber, the step at hand violet
+ * with an amber outline, to come violet; under the bands only the step at hand's count and name.
+ * Every step's name is in the list for screen readers. */
+export function StepBar(props: StepSpec) {
+  const n = props.steps.length
+  const now = Math.min(props.at, n - 1)
   return (
-    <div class="stratum stratum--sky stratum--panel stratum--flush stratum--grain" data-testid="route" data-at={props.at}>
-      <ol class="route" aria-label={props.label}>
-        {props.stops.map((s, i) => {
+    <div class="step-bar" data-testid="step-bar" data-at={props.at}>
+      <ol class="step-bar__bands" aria-label={props.label}>
+        {props.steps.map((s, i) => {
           const state = i < props.at ? 'done' : i === props.at ? 'now' : 'next'
           return (
-            <li key={i} class="route__stop" data-state={state} aria-current={state === 'now' ? 'step' : undefined}>
-              <span class="route__mark" aria-hidden="true" />
-              <span class="route__body">
-                <span class="route__label">
-                  {state === 'done' && <span class="sr-only">Done: </span>}
-                  {state === 'next' && <span class="sr-only">Next: </span>}
-                  {s.label}
-                </span>
-                {s.text && <span class="route__text">{s.text}</span>}
+            <li key={i} class="step-bar__band" data-state={state} aria-current={state === 'now' ? 'step' : undefined}>
+              <span class="sr-only">
+                {state === 'done' ? 'Done: ' : state === 'next' ? 'Next: ' : ''}
+                {s}
               </span>
             </li>
           )
         })}
       </ol>
+      <p class="step-bar__title" aria-hidden="true">
+        <span class="step-bar__count">
+          {now + 1} of {n} ·
+        </span>{' '}
+        {props.steps[now]}
+      </p>
     </div>
   )
 }
 
-/** Where a screen's route comes from when a part inside it decides the stops (useRoute). */
-const RouteSlot = createContext<((r: RouteSpec | null) => void) | null>(null)
+/** Where a screen's step bar comes from when a part inside it decides the steps (useSteps). */
+const StepSlot = createContext<((s: StepSpec | null) => void) | null>(null)
 
-/** The route of the screen this part is in, set from the part: for a step whose stops depend on
+/** The step bar of the screen this part is in, set from the part: for a step whose steps depend on
  * what it has read. Gone when the part goes. */
-export function useRoute(spec: RouteSpec | null, deps: unknown[]) {
-  const set = useContext(RouteSlot)
+export function useSteps(spec: StepSpec | null, deps: unknown[]) {
+  const set = useContext(StepSlot)
   useEffect(() => {
     set?.(spec)
   }, deps)
@@ -110,18 +105,18 @@ export function ScreenFoot(props: { children: ComponentChildren; testid?: string
 }
 
 /** A screen: the sticky screen bar on sky (the mark or a back control, the title) with the
- * switcher under it, the route of a flow, then the body. `switcher`: the switcher takes the title's place in
- * the bar, as on the home; the title is still there for screen readers. `data`: data-* attributes
- * for the screen's element, as tests read them. */
-export function Screen(props: { title: string; back?: string; children: ComponentChildren; testid?: string; switcher?: boolean; route?: RouteSpec | null; data?: Record<string, string> }) {
+ * switcher under it, then the body, with the step bar of a flow first in it. `switcher`: the
+ * switcher takes the title's place in the bar, as on the home; the title is still there for screen
+ * readers. `data`: data-* attributes for the screen's element, as tests read them. */
+export function Screen(props: { title: string; back?: string; children: ComponentChildren; testid?: string; switcher?: boolean; steps?: StepSpec | null; data?: Record<string, string> }) {
   const extra = useContext(HeaderExtra)
   const alerts = useContext(HeaderAlerts)
   const inBar = !!props.switcher && !!extra
-  const [nested, setNested] = useState<RouteSpec | null>(null)
-  const route = props.route ?? nested
+  const [nested, setNested] = useState<StepSpec | null>(null)
+  const steps = props.steps ?? nested
   const data = Object.fromEntries(Object.entries(props.data ?? {}).map(([k, v]) => [`data-${k}`, v]))
   return (
-    <RouteSlot.Provider value={setNested}>
+    <StepSlot.Provider value={setNested}>
     <main class="screen" data-testid={props.testid} {...data}>
       <div class="screen-bar screen-bar--sticky stratum--sky">
         <header class="screen-bar__row">
@@ -146,10 +141,12 @@ export function Screen(props: { title: string; back?: string; children: Componen
         {alerts}
         {!inBar && extra}
       </div>
-      {route && <Route {...route} />}
-      <div class="body">{props.children}</div>
+      <div class="body">
+        {steps && <StepBar {...steps} />}
+        {props.children}
+      </div>
     </main>
-    </RouteSlot.Provider>
+    </StepSlot.Provider>
   )
 }
 

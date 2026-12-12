@@ -27,7 +27,7 @@ import { enabledChains } from '../lib/chains'
 import { type AdminDeviceRecord, type Basis, type KeyRef, type OpRecord, getAdminDevice, ops, putOp, writeStrict } from '../lib/db'
 import { RelayerError } from '../lib/relayer'
 import { type Finding, findAdoption } from '../lib/relearn'
-import { ErrorLine, Panel, Progress, Qr, Screen, Term, useAction } from '../ui'
+import { ErrorLine, Panel, Progress, Qr, Screen, type StepSpec, Term, useAction } from '../ui'
 import { useAdminDevice } from './admin'
 import { SignOperation } from './admin-sign'
 import { CodeReader } from './reader'
@@ -76,6 +76,36 @@ type Stage =
   /** under the move's number the admin device had signed another operation, now kept and handed
    * on: the move starts again, under the next number */
   | { kind: 'again'; text: string }
+
+/** The move's step bar: to another device, its key read, both keys sign, then sent; or new words on
+ * the device that holds the admin key, then sent (and finished on a board that made them). None
+ * while this browser reads where the move stands. */
+function moveSteps(stage: Stage): StepSpec | null {
+  const label = 'Moving your admin key'
+  const toDevice = ['Where it goes', 'The new device', 'Sign the move', 'Send it']
+  const newWords = ['Where it goes', 'New words', 'Send it']
+  switch (stage.kind) {
+    case 'reading':
+      return null
+    case 'choose':
+    case 'again':
+      return { label, steps: toDevice, at: 0 }
+    case 'key':
+      return { label, steps: toDevice, at: 1 }
+    case 'sign':
+    case 'current':
+      return { label, steps: toDevice, at: 2 }
+    case 'board-pending':
+      return { label, steps: newWords, at: stage.decide === 'finish' ? 2 : 1 }
+    case 'words':
+    case 'board-words':
+    case 'board-relearn':
+    case 'written':
+      return { label, steps: newWords, at: 1 }
+    case 'send':
+      return stage.rec.ownWords ? { label, steps: newWords, at: 2 } : { label, steps: toDevice, at: 3 }
+  }
+}
 
 export function MoveAdminKey() {
   const { env, reload } = useApp()
@@ -314,7 +344,7 @@ export function MoveAdminKey() {
   }
 
   return (
-    <Screen title="Move your admin key" back="/" testid="move-admin">
+    <Screen title="Move your admin key" back="/" testid="move-admin" steps={moveSteps(stage)}>
       <Progress step={act.step} started={act.started} />
       <ErrorLine error={act.error} />
       {stage.kind === 'choose' && stage.note && (

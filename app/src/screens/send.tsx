@@ -13,7 +13,7 @@ import { isSoloSafe } from '../lib/solo'
 import type { Hex } from '../lib/db'
 import { parseAddress, refusePaymentToOwner, tokenInfo } from '../lib/flows'
 import { ERC20_ABI, parseUnits, safeTx } from '../lib/safe'
-import { AddrBlocks, Amount, ErrorLine, Explorer, Panel, Progress, Screen, ScreenFoot, Term, go, routeAt, summaryClass, useAction } from '../ui'
+import { AddrBlocks, Amount, ErrorLine, Explorer, Panel, Progress, Screen, ScreenFoot, Term, go, summaryClass, useAction } from '../ui'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
 import { type Held, knownHoldings, noteTokens } from '../lib/held-tokens'
@@ -305,20 +305,8 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
 
   // signed and handed in, or proposed: what happened leads the screen
   const result = !!sent || !!done
-  // where the transfer stands (E-3): one signature sends it, else the other signers confirm
-  const sendsAlone = av ? solo : wallet
-  const route = routeAt(
-    'Where this transfer stands',
-    [
-      { label: 'Review', text: 'What, to whom, how much.' },
-      { label: 'Check before you sign', text: 'The relayer quotes its fee first.' },
-      { label: sendsAlone ? 'Sign and send' : 'Sign and propose', text: 'This browser signs with a one-time key.' },
-      sendsAlone ? { label: 'Executed', text: 'The relayer sends it at once.' } : { label: 'Signers confirm', text: 'Nothing moves until enough signers confirm it.' },
-    ],
-    !review ? 0 : !result ? 1 : sent?.relay?.status === 'included' ? 4 : 3,
-  )
   return (
-    <Screen title={chosen !== null ? TEXTS.replaceTitle(chosen) : 'New transfer'} back={`/safe/${props.chain}/${props.safe}`} testid="send" route={route}>
+    <Screen title={chosen !== null ? TEXTS.replaceTitle(chosen) : 'New transfer'} back={`/safe/${props.chain}/${props.safe}`} testid="send">
       {!review ? (
         <form class="panel" onSubmit={next}>
           {balance !== null && (

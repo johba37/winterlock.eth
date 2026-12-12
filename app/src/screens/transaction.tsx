@@ -18,7 +18,7 @@ import { type Reason, type SignatureView, type Who, invalidListed, notRelayableC
 import { NOT_DECODED, type SafeTx, decode, formatUnits, fromService, parseSignature, signatureDevice, tokensOf } from '../lib/safe'
 import { suppliesIn } from '../lib/approvals'
 import type { ServiceTx } from '../lib/service'
-import { Amount, ErrorLine, Explorer, Panel, Progress, type RouteSpec, Screen, ScreenFoot, ShortAddr, Term, go, routeAt, useAction } from '../ui'
+import { Amount, ErrorLine, Explorer, Panel, Progress, Screen, ScreenFoot, ShortAddr, type StepSpec, Term, go, useAction } from '../ui'
 import { BalanceChanges } from './balance-changes'
 import { TakeoverCheck } from './guards'
 import { OwnerChangeChecks } from './owners'
@@ -396,7 +396,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   // only while Confirm (or the copy) is offered: not with Reject open, which says what applies to the cancel (#93)
   const competes = !!t && !rec?.isExecuted && hashOk === true && !refused && !rejecting && !resent && keysAt?.left === 1 && !signedThis && signedOther.length > 0 && (!mineValid || resign)
   return (
-    <Screen title="Transaction" back={`/safe/${props.chain}/${props.safe}`} testid="tx" route={rec && t ? txRoute(rec.isExecuted, col, !!ready) : null}>
+    <Screen title="Transaction" back={`/safe/${props.chain}/${props.safe}`} testid="tx" steps={rec && t ? txSteps(rec.isExecuted, !!ready) : null}>
       {loadError && <p class="error">{loadError}</p>}
       {rec?.dataDropped && (
         <Panel>
@@ -758,32 +758,8 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   )
 }
 
-/** Where a waiting transaction stands (E-3): proposed, its signatures (the signer bands and their
- * count), the relayer, executed. */
-function txRoute(executed: boolean, col: Collected | null, ready: boolean): RouteSpec {
-  const n = col?.sigs.length ?? 0
-  return routeAt(
-    'Where this transaction stands',
-    [
-      { label: 'Proposed' },
-      {
-        label: 'Signatures',
-        text: col ? (
-          <>
-            <span class="bands bands--small bands--fill" aria-hidden="true">
-              {Array.from({ length: col.threshold }, (_, i) => (
-                <span key={i} class="band" data-state={i < n ? 'signed' : undefined} />
-              ))}
-            </span>{' '}
-            {Math.min(n, col.threshold)} of {col.threshold} needed
-          </>
-        ) : (
-          'Reading the signatures…'
-        ),
-      },
-      { label: 'Through the relayer', text: 'It sends the transaction once enough signers confirm.' },
-      { label: 'Executed' },
-    ],
-    executed ? 4 : ready ? 2 : 1,
-  )
+/** Where a team's signing stands, its step bar: proposed, its signatures (their count is in the
+ * screen's Signatures), the relayer, executed. */
+function txSteps(executed: boolean, ready: boolean): StepSpec {
+  return { label: 'Where this transaction stands', steps: ['Proposed', 'Signatures', 'Through the relayer', 'Executed'], at: executed ? 4 : ready ? 2 : 1 }
 }

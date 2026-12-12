@@ -26,7 +26,7 @@ import { Blockie } from './switcher'
 import { useAdminDevice } from './admin'
 import { SafeSettingsCheck } from './guards'
 import { ChainPicker, NoSafeApp } from './l2'
-import { OwnerAddress, setupRoute } from './setup'
+import { OwnerAddress, setupSteps } from './setup'
 
 const POLL_MS = { listed: 15_000, setup: 5_000 }
 
@@ -73,7 +73,7 @@ const TEXTS = {
 }
 
 /** `first`: the first screen after a setup that came from the welcome's "I have a Safe": the
- * setup's route, its last step at hand. */
+ * setup's step bar, its last step at hand. */
 export function AdminJoin(props: { safe?: string; chain?: string; first?: boolean }) {
   const [picked, setPicked] = useState<number | null>(null)
   const chain = props.chain === undefined ? (enabledChains().find((c) => c.id === picked) ?? enabledChains()[0]) : enabledChains().find((c) => String(c.id) === props.chain)
@@ -190,7 +190,7 @@ function JoinOn(props: { safe?: string; chain: ChainConfig; pick?: (id: number) 
       title={TEXTS.title[wallet ? 'wallet' : 'safe'][stage]}
       back="/"
       testid="admin-join"
-      route={props.first ? setupRoute('last', { intent: 'safe', newWords: dev.adminDevice === 'browser' && !dev.wordsMovedIn }) : null}
+      steps={props.first ? setupSteps('last', { intent: 'safe', newWords: dev.adminDevice === 'browser' && !dev.wordsMovedIn }) : null}
     >
       {props.pick && <ChainPicker chains={enabledChains()} value={chain.id} onChange={props.pick} whose={wallet ? 'wallet' : 'safe'} />}
       {named ? (

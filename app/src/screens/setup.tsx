@@ -48,7 +48,7 @@ import { addOwnSafe } from '../lib/admin-join'
 import { type WordQuestion, wordCheck } from '../lib/word-check'
 import { againNote, clearAgain } from '../lib/again'
 import { shortAddress } from '../lib/wallet-view'
-import { ErrorLine, Panel, Progress, type RouteSpec, Screen, type Stop, Term, go, useAction, useRoute } from '../ui'
+import { ErrorLine, Panel, Progress, Screen, type StepSpec, Term, go, useAction, useSteps } from '../ui'
 import { CodeReader } from './reader'
 import { SignOperation, StopsSigning } from './admin-sign'
 import { MovedHere } from './relearn'
@@ -114,30 +114,29 @@ async function restartPending(db: IDBDatabase, fresh: PendingSetup): Promise<voi
  * (only for words made here), the pairing, and what follows it. */
 type SetupAt = 'password' | 'key' | 'check' | 'pair' | 'last'
 
-const LAST: Record<Intent | 'none', Stop> = {
-  create: { label: 'Your Winterlock Wallet', text: 'Your Winterlock signer is its only signer.' },
-  wallet: { label: 'Move your funds in', text: 'Send them to your Winterlock Wallet’s address.' },
-  safe: { label: 'Join your Safe', text: 'Same address, one more signer: your Winterlock signer.' },
-  none: { label: 'Your wallet or a team’s Safe', text: 'Make your Winterlock Wallet, or join a Safe.' },
+const LAST: Record<Intent | 'none', string> = {
+  create: 'Your Winterlock Wallet',
+  wallet: 'Move your funds in',
+  safe: 'Join your Safe',
+  none: 'Your wallet or a team’s Safe',
 }
 
-/** The setup's route (E-3), its step at hand `at`; the line under the step at hand only. */
-export function setupRoute(at: SetupAt, o: { intent?: Intent; newWords: boolean }): RouteSpec {
-  const steps: [SetupAt, Stop][] = [
-    ['password', { label: 'Choose a password', text: 'Winterlock encrypts the keys it keeps here with it.' }],
-    ['key', o.newWords ? { label: 'Your 12 words', text: 'Write them down, with their numbers.' } : { label: 'Your admin key', text: 'It only manages keys: it never signs for your wallet or your Safes.' }],
-    ...(o.newWords ? [['check', { label: 'Check your words', text: 'Pick each one from four of your words.' }] as [SetupAt, Stop]] : []),
-    ['pair', { label: 'Pair this browser', text: 'Your admin key puts this browser’s key into your Winterlock signer.' }],
+/** The setup's step bar, its step at hand `at`. */
+export function setupSteps(at: SetupAt, o: { intent?: Intent; newWords: boolean }): StepSpec {
+  const steps: [SetupAt, string][] = [
+    ['password', 'Choose a password'],
+    ['key', o.newWords ? 'Your 12 words' : 'Your admin key'],
+    ...(o.newWords ? [['check', 'Check your words'] as [SetupAt, string]] : []),
+    ['pair', 'Pair this browser'],
     ['last', LAST[o.intent ?? 'none']],
   ]
-  const n = steps.findIndex(([k]) => k === at)
-  return { label: 'Setting up this browser', at: n, stops: steps.map(([, st], i) => (i === n ? st : { label: st.label })) }
+  return { label: 'Setting up this browser', at: steps.findIndex(([k]) => k === at), steps: steps.map(([, name]) => name) }
 }
 
-/** The route for the password, before a setup: from the path the welcome chose. */
-export function passwordRoute(path: string): RouteSpec {
+/** The step bar for the password, before a setup: from the path the welcome chose. */
+export function passwordSteps(path: string): StepSpec {
   const intent = path.split('/')[3]
-  return setupRoute('password', isIntent(intent) ? { intent, newWords: true } : { newWords: false })
+  return setupSteps('password', isIntent(intent) ? { intent, newWords: true } : { newWords: false })
 }
 
 /** The welcome's choice (#/setup/start/{intent}): the admin key in this browser, from 12 new words,
@@ -179,7 +178,7 @@ export function ChooseAdminDevice(props: { again?: Again } = {}) {
     go(props.again ? `/setup/key/again${againPath(props.again)}` : '/setup/key')
   }
   return (
-    <Screen title="More options" back="/" testid="setup-choose" route={setupRoute('key', { newWords: false })}>
+    <Screen title="More options" back="/" testid="setup-choose" steps={setupSteps('key', { newWords: false })}>
       <Panel>
         <p>
           Where does your{' '}
@@ -337,19 +336,19 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
       )
     ))
 
-  // the route: the pairing comes next once the signer is read; before, the admin device's own step
-  // (in this browser, BrowserKey's stage decides)
-  const route = read
-    ? setupRoute('pair', { intent, newWords: device === 'browser' && !read.wordsMovedIn })
+  // the step bar: the pairing comes next once the signer is read; before, the admin device's own
+  // step (in this browser, BrowserKey's stage decides)
+  const steps = read
+    ? setupSteps('pair', { intent, newWords: device === 'browser' && !read.wordsMovedIn })
     : device && device !== 'browser'
-      ? setupRoute('key', { intent, newWords: false })
+      ? setupSteps('key', { intent, newWords: false })
       : null
   return (
     <Screen
       title={device === 'browser' ? 'Your admin key' : 'Read your admin key'}
       back={again ? (props.words ? `/keys-deleted/browser${againPath(again)}` : `/setup/again${againPath(again)}`) : intent ? '/' : '/setup'}
       testid="setup-key"
-      route={route}
+      steps={steps}
     >
       {moved}
       {!read && device === 'board' && (
@@ -451,7 +450,7 @@ function BrowserKey(props: { intent?: Intent; onRead(r: { firstAdmin: KeyRef; ow
   useEffect(() => {
     if (props.intent) void makeWords()
   }, [])
-  useRoute(setupRoute(stage === 'check' ? 'check' : 'key', { intent: props.intent, newWords: stage === 'show' || stage === 'check' || !!props.intent }), [stage])
+  useSteps(setupSteps(stage === 'check' ? 'check' : 'key', { intent: props.intent, newWords: stage === 'show' || stage === 'check' || !!props.intent }), [stage])
 
   function fresh() {
     session.current?.end()
@@ -813,11 +812,11 @@ export function PairDevice(props: { again?: number } = {}) {
    * at once, by the same code as its button, the first time only: once this browser's list holds
    * an operation of this owner, it goes as on the other paths */
   const [auto, setAuto] = useState(false)
-  /** the setup's route: the pairing is the step at hand */
-  const [route, setRoute] = useState<RouteSpec | null>(null)
+  /** the setup's step bar: the pairing is the step at hand */
+  const [steps, setSteps] = useState<StepSpec | null>(null)
 
   useEffect(() => {
-    pending(env.db).then((cur) => cur && setRoute(setupRoute('pair', { intent: cur.intent, newWords: cur.adminDevice === 'browser' && !cur.wordsMovedIn })))
+    pending(env.db).then((cur) => cur && setSteps(setupSteps('pair', { intent: cur.intent, newWords: cur.adminDevice === 'browser' && !cur.wordsMovedIn })))
     start()
   }, [])
 
@@ -1006,7 +1005,7 @@ export function PairDevice(props: { again?: number } = {}) {
   }
 
   return (
-    <Screen title="Pair this browser" back="/setup/key" testid="setup-pair" route={route}>
+    <Screen title="Pair this browser" back="/setup/key" testid="setup-pair" steps={steps}>
       <Progress step={act.step} started={act.started} />
       <ErrorLine error={act.error} />
       {full && (

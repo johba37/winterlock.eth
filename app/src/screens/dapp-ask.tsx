@@ -41,7 +41,7 @@ import { type Call, NOT_DECODED, decode, safeTx, tokensOf } from '../lib/safe'
 import { suppliesIn } from '../lib/approvals'
 import { refuseTakeover } from '../lib/takeover'
 import { isMade, isSoloSafe, soloSafe } from '../lib/solo'
-import { Chevron, ErrorLine, Explorer, Panel, Progress, type RouteSpec, Screen, ScreenFoot, ShortAddr, type Stop, Term, go, routeAt, useAction, useRoute } from '../ui'
+import { Chevron, ErrorLine, Explorer, Panel, Progress, Screen, ScreenFoot, ShortAddr, Term, go, useAction } from '../ui'
 import { ApprovalEdit, ApprovalWarnings, PermitFacts, notApproval, usePermitReads } from './approvals'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
@@ -71,22 +71,6 @@ export function useAsks(): Ask[] {
 
 function safeLabel(safe: Address, owner: Address): string {
   return isSoloSafe(safe, owner) ? TEXTS.wallet : 'the Safe'
-}
-
-/** Who asks, as the route names it: the dapp's own name, or the site's host. */
-function asker(a: Ask): string {
-  if (a.via) return a.via.name
-  try {
-    return new URL(a.origin).host
-  } catch {
-    return a.origin
-  }
-}
-
-/** Where a request stands (E-3): from whom, the step at hand, and what follows. A transaction's
- * route waits for the Safe's threshold (TxAsk). */
-function askRoute(a: Ask, then: Stop[]): RouteSpec {
-  return routeAt('Where this request stands', [{ label: `From ${asker(a)}` }, ...then], 1)
 }
 
 /** The texts of the bar and the connect screen that #76 changed, in one place (wl-market reads them). */
@@ -194,17 +178,8 @@ export function DappAskScreen() {
     )
   const who = a.via ? 'A dapp' : 'A site'
   const title = `${who} ${asksOrRefused(a)}`
-  const it = a.via ? 'dapp' : 'site'
-  const route =
-    a.want.kind === 'connect'
-      ? askRoute(a, [{ label: 'Connect', text: `The ${it} sees the address of the Safe you pick.` }, { label: 'Its requests wait here' }])
-      : a.want.kind === 'calls'
-        ? askRoute(a, [{ label: 'Add to the batch', text: 'You sign them on the batch’s screen.' }, { label: 'Sign the batch' }, { label: `The ${it} gets its answer` }])
-        : a.want.kind === 'message'
-          ? askRoute(a, [{ label: 'Check before you sign', text: 'The message, as it is.' }, { label: 'Sign' }, { label: `The ${it} gets your Safe’s signature` }])
-          : undefined
   return (
-    <Screen title={title} testid="dapp-ask" route={route}>
+    <Screen title={title} testid="dapp-ask">
       {/* the last answer in one line, the rest folded: the request below is the screen's (#90) */}
       {done && (
         <details class="t-small answered-last" data-testid="dapp-answered-last" data-kind={done.outcome.kind}>
@@ -649,18 +624,6 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   }
 
   const solo = av?.state.threshold === 1
-  const it = a.via ? 'dapp' : 'site'
-  // the route once the Safe is read: one signature sends it, or its signers confirm it
-  useRoute(
-    av
-      ? askRoute(a, [
-          { label: 'Check before you sign', text: 'The relayer quotes its fee first.' },
-          { label: solo ? 'Sign and send' : 'Sign and propose' },
-          { label: solo ? `The ${it} gets its transaction hash` : 'Signers confirm' },
-        ])
-      : null,
-    [!!av, solo],
-  )
   const problem = sent
     ? sent.handInError
       ? `The relayer didn’t take it: ${sent.handInError}`
