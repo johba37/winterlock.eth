@@ -2,7 +2,7 @@
 // on its own screen (transaction.tsx), and so are a new transfer (send.tsx) and the Safe's owners and
 // threshold (owners.tsx).
 
-import type { ComponentChildren } from 'preact'
+import { type ComponentChildren, Fragment } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, getAddress } from 'viem'
 import { chooseSafe } from '../lib/current'
@@ -36,6 +36,8 @@ const TEXTS = {
     later: (nonce: number) => `Fully signed: it can be sent once nonce ${nonce} is used.`,
     'no-relayer': 'Fully signed, but it pays the relayer nothing: open it to see how it can be executed.',
   },
+  /** #75: before the entries at a nonce where more than one counts (data-testid="queue-competing") */
+  competing: (n: number, nonce: number) => `${n} transactions wait at nonce ${nonce}: only one of them can be executed, and then the others can’t be.`,
   /** a queue entry whose fields don't hash to the hash it is listed under */
   hashDiffers: 'A broken or forged entry: you can ignore it.',
   hashDiffersDetail: 'Its fields don’t match the SafeTx hash it is listed under, so what it does isn’t shown, and this browser won’t sign it.',
@@ -297,24 +299,28 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
           <QueuesAway away={away} shared={(state?.threshold ?? 1) > 1} />
           {items?.length === 0 && <p class="muted">Nothing pending.</p>}
           <ul class="list">
-            {items?.map((it) => (
-              <li key={it.hash}>
-                <a class="item" href={`#/safe/${props.chain}/${props.safe}/tx/${it.hashOk ? it.hash : it.service.safeTxHash}`} data-testid="queue-item" data-hash={it.hash}>
-                  <span class="small mono">NONCE {String(it.tx.nonce).padStart(3, '0')}</span>
-                  {it.hashOk ? (
-                    <Describe d={it.decoding.decoded} tokens={tokens} safe={props.safe} />
-                  ) : (
-                    <HashDiffers valid={state ? countingAt(state.nonce, items, Number(it.tx.nonce)).length : 0} />
-                  )}
-                  {it.hashOk && <FieldsDiffer other={it.service.otherFields} />}
-                  <span class="small" data-testid="queue-count" data-valid={it.confirmations}>
-                    {it.confirmations} of {state?.threshold ?? '?'} signatures{it.mine ? ', including yours' : ''}
-                  </span>
-                  {it.hashOk && state && feeAccount && it.confirmations >= state.threshold && <Ready item={it} nonce={state.nonce} feeAccount={feeAccount} />}
-                  {it.hashOk && <NotCounted n={it.notCounted} counts={listedCounts(it.signatures)} />}
-                  {(state?.threshold ?? 1) > 1 && <NotAtService held={it.held} signatures={it.signatures} service={service} />}
-                </a>
-              </li>
+            {items?.map((it, i) => (
+              <Fragment key={it.hash}>
+                {/* the entries at one nonce compete: said once, before the first of them (#75) */}
+                {state && (i === 0 || items[i - 1].tx.nonce !== it.tx.nonce) && <Competing n={countingAt(state.nonce, items, Number(it.tx.nonce)).length} nonce={Number(it.tx.nonce)} />}
+                <li>
+                  <a class="item" href={`#/safe/${props.chain}/${props.safe}/tx/${it.hashOk ? it.hash : it.service.safeTxHash}`} data-testid="queue-item" data-hash={it.hash}>
+                    <span class="small mono">NONCE {String(it.tx.nonce).padStart(3, '0')}</span>
+                    {it.hashOk ? (
+                      <Describe d={it.decoding.decoded} tokens={tokens} safe={props.safe} />
+                    ) : (
+                      <HashDiffers valid={state ? countingAt(state.nonce, items, Number(it.tx.nonce)).length : 0} />
+                    )}
+                    {it.hashOk && <FieldsDiffer other={it.service.otherFields} />}
+                    <span class="small" data-testid="queue-count" data-valid={it.confirmations}>
+                      {it.confirmations} of {state?.threshold ?? '?'} signatures{it.mine ? ', including yours' : ''}
+                    </span>
+                    {it.hashOk && state && feeAccount && it.confirmations >= state.threshold && <Ready item={it} nonce={state.nonce} feeAccount={feeAccount} />}
+                    {it.hashOk && <NotCounted n={it.notCounted} counts={listedCounts(it.signatures)} />}
+                    {(state?.threshold ?? 1) > 1 && <NotAtService held={it.held} signatures={it.signatures} service={service} />}
+                  </a>
+                </li>
+              </Fragment>
             ))}
           </ul>
           {!plain && actions}
@@ -336,6 +342,16 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
         ))}
       {props.children}
     </Screen>
+  )
+}
+
+/** The line before the queue's entries at a nonce where more than one counts (#75). */
+function Competing(props: { n: number; nonce: number }) {
+  if (props.n < 2) return null
+  return (
+    <li class="small muted" data-testid="queue-competing" data-nonce={props.nonce} data-n={props.n}>
+      {TEXTS.competing(props.n, props.nonce)}
+    </li>
   )
 }
 

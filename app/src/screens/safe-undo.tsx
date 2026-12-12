@@ -14,6 +14,8 @@ import { registry, registryName } from '../lib/erc7730'
 import { type UndoAsk, handlerRelease, settingCall } from '../lib/safe-undo'
 import { type UndoPlan, bookNameOf, planUndo, quoteUndo, signUndo } from '../lib/safe-undo-flows'
 import { ErrorLine, HoldButton, Progress, go, useAction } from '../ui'
+import { putsBack } from '../lib/safe'
+import { defaultHandler } from '../lib/safe-settings'
 import { SentResult } from './send'
 
 /** Why removing a guard is held to sign. */
@@ -67,11 +69,18 @@ function Names(props: { address: Address; chain?: number }) {
   )
 }
 
-/** A call to the Safe itself (decode's kind 'self'), in words where it is one of the settings. */
+/** A call to the Safe itself (decode's kind 'self'), in words where it is one of the settings. Its
+ * tag is red unless the call only puts a setting back (lib/safe.ts's putsBack): undoing isn't
+ * taking over (#75). */
 export function SelfCall(props: { d: { what: string; to: Address; value: bigint; data: Hex } }) {
   const d = props.d
   const s = settingCall(d, d.to)
-  const tag = <span class="tag red">Safe settings</span>
+  const back = putsBack(d, d.to)
+  const tag = (
+    <span class={back ? 'tag' : 'tag red'} data-testid="self-tag" data-tone={back ? 'plain' : 'red'}>
+      Safe settings
+    </span>
+  )
   if (!s)
     return (
       <p data-testid="tx-summary">
@@ -104,7 +113,7 @@ export function SelfCall(props: { d: { what: string; to: Address; value: bigint;
       </p>
     )
   }
-  const release = handlerRelease(s.handler)
+  const release = handlerRelease(s.handler) ?? defaultHandler(s.handler)
   if (release)
     return (
       <p data-testid="tx-summary" data-undo="handler">

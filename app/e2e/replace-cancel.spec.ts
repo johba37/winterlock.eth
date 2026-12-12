@@ -15,7 +15,8 @@
 //     BOB says that three signed transactions pending at nonce 0 pay BOB too. The relayer's queue
 //     holds the owner's two proposals there, its most for one owner, so B gets no Replace; while
 //     B's Reject panel is open, Confirm is hidden; B's cancel is proposed with its first key; its
-//     Confirm of the other owner's transfer is then a hold, and after it, no Confirm is left there;
+//     Confirm of the other owner's transfer is then a hold, with the warning that it competes with
+//     that cancel, and after it, no Confirm is left there;
 //   - with B's signatures at nonce 0 in the queue, A still has none left there, and signs at nonce
 //     1; the cancel already counts the owner, so A has nothing to confirm;
 //   - the ordinary key confirms the cancel: the queue marks it ready, and the other owner's transfer
@@ -252,6 +253,8 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await txPage(b, baseURL!, safe, ho)
     await expect(tid(b, 'nonce-keys')).toHaveAttribute('data-left', '1', { timeout: 60_000 })
     await expect(tid(b, 'nonce-keys')).toContainText('it can sign one more transaction there, and no other after that.')
+    // it competes with the cancel B signed there (#75)
+    await expect(tid(b, 'competes-line')).toHaveAttribute('data-hashes', hc.toLowerCase(), { timeout: 60_000 })
     await expect(tid(b, 'last-key-hold')).toHaveText('Hold to confirm')
     await expect(tid(b, 'confirm')).toHaveCount(0)
     await press(b, 'last-key-hold', 300)

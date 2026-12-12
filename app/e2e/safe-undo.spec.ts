@@ -8,8 +8,13 @@
 //     says what a guard can do and is held to sign; a short press sends nothing; on the chain the
 //     guard is gone
 //   - a fallback handler that isn't Safe's: Safe's CompatibilityFallbackHandler 1.4.1 put back
-//   - from the queue: a module's removal passes and is confirmed, a guard's removal is held to
-//     confirm; a guard set to a stranger and another fallback handler are refused with their reasons
+//   - from the queue, four entries at the Safe's next nonce, none paying the relayer: the queue says
+//     only one of them can be executed, and tags the two removals plainly, the two takeovers in red.
+//     The wallet needs one signature, so each removal is offered signed again to pay the relayer in
+//     place of Confirm (#75): the guard's is held to sign, and the member keeps it unsigned. Reject
+//     signs a cancel there with the first key; the module's removal then warns that it competes
+//     with that cancel, and signed again with the second key, as a hold, it is executed. A guard
+//     set to a stranger and another fallback handler are refused with their reasons
 //   - a site asking to remove a module: refused
 // Spends nothing: nothing is sent to Sepolia itself.
 //
@@ -185,29 +190,72 @@ test.describe('Putting a Safe’s settings back', () => {
     const setGuard = await queued(encodeFunctionData({ abi: SETTINGS, functionName: 'setGuard', args: [STRANGER] }))
     const setHandler = await queued(encodeFunctionData({ abi: SETTINGS, functionName: 'setFallbackHandler', args: [STRANGER] }))
 
-    await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${removeModule}`)
-    await expect(tid(page, 'tx-summary')).toContainText(`Removes the module ${PLAIN}`, { timeout: 30_000 })
-    await expect(tid(page, 'sig-count')).toBeVisible({ timeout: 30_000 })
-    await expect(tid(page, 'takeover-refused')).toHaveCount(0)
-    await tid(page, 'confirm').click()
-    await expect(tid(page, 'done')).toContainText('Confirmed with your first one-time key', { timeout: 120_000 })
+    // the queue: four entries at one nonce, only one of which can be executed; the removals' tags
+    // aren't red, the takeovers' are
+    // the Safe's screen is open already: read again
+    await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await page.reload()
+    await expect(tid(page, 'queue-competing')).toHaveAttribute('data-n', '4', { timeout: 60_000 })
+    await expect(tid(page, 'queue-competing')).toHaveAttribute('data-nonce', String(nonce))
+    const entry = (h: Hex) => page.locator(`[data-testid="queue-item"][data-hash="${h}" i]`)
+    await expect(entry(removeModule).getByTestId('self-tag')).toHaveAttribute('data-tone', 'plain')
+    await expect(entry(removeGuard).getByTestId('self-tag')).toHaveAttribute('data-tone', 'plain')
+    await expect(entry(setGuard).getByTestId('self-tag')).toHaveAttribute('data-tone', 'red')
+    await expect(entry(setHandler).getByTestId('self-tag')).toHaveAttribute('data-tone', 'red')
+    await snap(page, '5-queue')
 
+    // the guard's removal pays the relayer nothing: no Confirm, but the same change offered signed
+    // to pay the relayer, as a hold (a guard); kept unsigned
     await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${removeGuard}`)
     await expect(tid(page, 'guard-line')).toBeVisible({ timeout: 30_000 })
-    // a hold either way: the guard's, or the last-key gate's where this browser has one key left at
-    // the nonce (it used the first to confirm the module's removal there)
-    const hold = page.locator('[data-testid="hold-confirm"], [data-testid="last-key-hold"]')
-    await expect(hold).toHaveText('Hold to confirm', { timeout: 30_000 })
+    await expect(page.getByText('This changes who or what controls the Safe')).toHaveCount(0)
+    await expect(tid(page, 'resign-offer')).toHaveAttribute('data-signed', 'false', { timeout: 60_000 })
     await expect(tid(page, 'confirm')).toHaveCount(0)
+    await expect(page.locator('[data-testid="hold-confirm"], [data-testid="last-key-hold"]')).toHaveCount(0)
     await expect(tid(page, 'takeover-refused')).toHaveCount(0)
-    await snap(page, '5-queue-guard-hold')
+    await tid(page, 'resign').click()
+    await expect(tid(page, 'resign-keys')).toHaveAttribute('data-left', '2', { timeout: 120_000 })
+    await expect(tid(page, 'resign-panel')).toHaveAttribute('data-nonce', String(nonce))
+    await expect(tid(page, 'hold-resign')).toHaveText('Hold to sign and send')
+    await expect(tid(page, 'resign-sign')).toHaveCount(0)
+    await expect(tid(page, 'reject')).toHaveCount(0)
+    await tid(page, 'resign-keep').click()
+    // Reject: a cancel at the nonce, proposed with the first key there
+    await tid(page, 'reject').click()
+    await tid(page, 'reject-sign').click()
+    await expect(tid(page, 'rejected')).toContainText(`Proposed a cancel at nonce ${nonce}, signed with your first one-time key`, { timeout: 120_000 })
+    const cancel = (await tid(page, 'rejected').getAttribute('data-hash')) as Hex
+
+    // the module's removal: it competes with the cancel this browser signed, and signed again to
+    // pay the relayer it uses the second and last key there, as a hold; then it is executed
+    await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${removeModule}`)
+    await expect(tid(page, 'tx-summary')).toContainText(`Removes the module ${PLAIN}`, { timeout: 30_000 })
+    await expect(tid(page, 'self-tag')).toHaveAttribute('data-tone', 'plain')
+    await expect(tid(page, 'competes-line')).toHaveAttribute('data-hashes', cancel.toLowerCase(), { timeout: 60_000 })
+    await expect(tid(page, 'resign-offer')).toHaveAttribute('data-signed', 'false')
+    await expect(tid(page, 'confirm')).toHaveCount(0)
+    await tid(page, 'resign').click()
+    await expect(tid(page, 'resign-keys')).toHaveAttribute('data-left', '1', { timeout: 120_000 })
+    await expect(tid(page, 'resign-keys')).toContainText(`second and last one-time key for nonce ${nonce}`)
+    await expect(tid(page, 'last-key-hold')).toHaveText('Hold to sign and send')
+    await expect(tid(page, 'resign-sign')).toHaveCount(0)
+    await snap(page, '6-queue-resign')
+    await press(page, 'last-key-hold', 300)
+    await page.waitForTimeout(1_000)
+    await expect(tid(page, 'done')).toHaveCount(0)
+    await press(page, 'last-key-hold', 2_000)
+    await expect(tid(page, 'done')).toContainText('The relayer sent it: executed.', { timeout: 300_000 })
+    expect(await modulesOf(safe)).toEqual([])
+    expect(await chain.nonceOf(safe)).toBe(nonce + 1)
+    await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${cancel}`)
+    await expect(tid(page, 'nonce-used')).toBeVisible({ timeout: 60_000 })
 
     await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${setGuard}`)
     await expect(tid(page, 'takeover-refused')).toContainText(`Winterlock doesn’t sign this. It calls the Safe itself (setGuard to ${STRANGER}).`, { timeout: 30_000 })
     await expect(tid(page, 'sig-count')).toBeVisible()
     await expect(tid(page, 'confirm')).toHaveCount(0)
     await expect(page.locator('[data-testid="hold-confirm"], [data-testid="last-key-hold"]')).toHaveCount(0)
-    await snap(page, '6-queue-guard-refused')
+    await snap(page, '7-queue-guard-refused')
 
     await page.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${setHandler}`)
     await expect(tid(page, 'takeover-refused')).toContainText(`It calls the Safe itself (setFallbackHandler to ${STRANGER}).`, { timeout: 30_000 })
@@ -230,9 +278,9 @@ test.describe('Putting a Safe’s settings back', () => {
     await expect(tid(page, 'dapp-ask')).toBeVisible()
     await expect(tid(page, 'error')).toContainText('Winterlock doesn’t sign this. It calls the Safe itself (disableModule).', { timeout: 30_000 })
     await expect(tid(page, 'error')).toContainText('Winterlock signs no such call for a dapp')
-    await snap(page, '7-site-refused')
+    await snap(page, '8-site-refused')
     await tid(page, 'dapp-reject').click()
     await expect.poll(() => page.evaluate(() => (window as any).answer ?? null)).toEqual({ error: { code: 4001, message: 'the member rejected the request' } })
-    expect(await modulesOf(safe)).toEqual([PLAIN])
+    expect(await modulesOf(safe)).toEqual([])
   })
 })
