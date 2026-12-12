@@ -7,7 +7,7 @@ import { getAddress } from 'viem'
 import { useApp } from '../app'
 import { short } from '../lib/chain'
 import { parseAddress } from '../lib/flows'
-import { TEXTS as WALLET_TEXTS, suggestToken } from '../lib/recipient-wallets'
+import { type TokenAt, TEXTS as WALLET_TEXTS, suggestToken } from '../lib/recipient-wallets'
 import { type BookEntry, NAME_MAX, type RecipientCheck, TEXTS as CHECK_TEXTS, addressBook, addressGroups, bookLookAlikes, howAlike, putBookEntry, removeBookEntry } from '../lib/recipients'
 import { ErrorLine, HoldButton, Panel } from '../ui'
 
@@ -21,6 +21,9 @@ export const TEXTS = {
   contractTokens: 'A contract can’t refuse tokens: if it can’t send them on, they stay there forever.',
   kindsSummary: 'Which wallets Winterlock recognises',
   kinds: 'A Safe, an ERC-4337 account and an EIP-7702 account (an ordinary account with delegated code). This contract answers as none of them. It may still be a wallet of another kind, or a contract made to pass funds on: Winterlock can’t tell.',
+  /** the address-book offer for such a contract, folded under the warning */
+  bookContractSummary: 'Add this contract to your address book',
+  bookContract: 'A name in your address book doesn’t make it a wallet: Winterlock still warns that it is a contract.',
 }
 
 /** `children` (an action's button), or while `need`, a hold button that does the same. */
@@ -30,14 +33,15 @@ export function HoldGate(props: { need: boolean; label: string; onDone: () => vo
 }
 
 /** An address in groups of 4 hex digits, the first and last 8 in bold (lib/recipients.ts,
- * addressGroups); a line breaks only between groups. With `other`, the characters where it differs
- * from that address (case aside) are marked, and the middle isn't dimmed. */
+ * addressGroups); a line breaks only between groups. With `other`, it is compared with that address:
+ * in lower case, as the check compares them (the checksum's capitals would look like differences),
+ * the characters where they differ marked, and the middle isn't dimmed. */
 export function GroupedAddress(props: { address: string; other?: string }) {
   const o = props.other ? getAddress(props.other).slice(2).toLowerCase() : null
   return (
-    <code class="grouped">
+    <code class="grouped" data-case={o ? 'lower' : 'checksum'}>
       {addressGroups(props.address).map((g, n) => {
-        const chars = [...g.text].map((ch, i) => (o && ch.toLowerCase() !== o[g.at + i] ? <mark key={i}>{ch}</mark> : ch))
+        const chars = [...(o ? g.text.toLowerCase() : g.text)].map((ch, i) => (o && ch !== o[g.at + i] ? <mark key={i}>{ch}</mark> : ch))
         return (
           <Fragment key={g.at}>
             {n > 0 && ' '}
@@ -61,7 +65,7 @@ export function RecipientAddress(props: { address: string; testid?: string }) {
   )
 }
 
-/** Two addresses one under the other, grouped, their differences marked. */
+/** Two addresses one under the other, grouped, in lower case, their differences marked. */
 function Compare(props: { a: string; aLabel: string; b: string; bLabel: string }) {
   return (
     <div class="small" data-testid="look-alike-compare">
@@ -107,6 +111,14 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
   const red = c.lookAlikes.length > 0 || !!props.listed || c.unrecognised
   const offerBook = c.lookAlikes.length === 0 && !props.listed && !c.token
   const contractCase = props.what === 'tokens' ? 'tokens' : props.ethTaken ? 'eth-taken' : 'eth'
+  const bookOffer = (
+    <div class="actions row" data-testid="book-offer">
+      <input data-testid="book-name" autocomplete="off" maxLength={NAME_MAX} value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder="Name (optional)" />
+      <button type="button" class="secondary" data-testid="book-add" onClick={add}>
+        Add to address book
+      </button>
+    </div>
+  )
 
   return (
     <div data-testid="recipient-checks">
@@ -161,18 +173,33 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
                 {TEXTS.firstTime}
               </p>
             )}
-            {offerBook && (
-              <div class="actions row" data-testid="book-offer">
-                <input data-testid="book-name" autocomplete="off" maxLength={NAME_MAX} value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder="Name (optional)" />
-                <button type="button" class="secondary" data-testid="book-add" onClick={add}>
-                  Add to address book
-                </button>
-              </div>
-            )}
+            {offerBook &&
+              (c.unrecognised ? (
+                // a contract: folded, so the offer doesn't read as vouching for it under its warning
+                <details data-testid="book-offer-fold">
+                  <summary class="small">{TEXTS.bookContractSummary}</summary>
+                  <div class="spaced">
+                    <p class="small">{TEXTS.bookContract}</p>
+                    {bookOffer}
+                  </div>
+                </details>
+              ) : (
+                bookOffer
+              ))}
             <ErrorLine error={error} />
           </>
         ))}
     </div>
+  )
+}
+
+/** Under the form's refusal of ETH to a token's contract (lib/recipient-wallets.ts, TokenRefused):
+ * a button that switches the form to that token. */
+export function TokenInstead(props: { token: TokenAt; onSwitch: () => void }) {
+  return (
+    <button type="button" class="secondary" data-testid="send-token-instead" data-token={props.token.address} data-app-knows={String(props.token.appKnows)} onClick={props.onSwitch}>
+      {WALLET_TEXTS.sendInstead(props.token)}
+    </button>
   )
 }
 

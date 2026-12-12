@@ -28,7 +28,8 @@
 //   - a token's contract: a contract none of the above fits is asked whether it answers as an
 //     ERC-20 token (decimals() and balanceOf(the Safe)): the member may have put the token's address
 //     where the recipient's goes. If the Safe holds some of it, or the app knows the token (the
-//     relayer's USDC), the screens say so and suggest choosing the token under "What" (tokenAt).
+//     relayer's USDC), the screens say so and suggest choosing the token under "What" (tokenAt);
+//     ETH refused by it comes with a button that switches the form to the token (TokenRefused).
 //     A token's symbol is its contract's own word, and anyone can send the Safe a token: only a
 //     token the app knows by its address is named as "the {symbol} token"; any other is "a token
 //     that calls itself {symbol}".
@@ -60,13 +61,18 @@ export const suggestToken = (t: TokenAt) => t.appKnows || t.held > 0n
 export const TEXTS = {
   /** a token's contract, in the review: not a wallet */
   tokenContract: (t: TokenAt) => `This address is the contract of ${tokenName(t)}, not a wallet.`,
-  /** what to do instead (suggestToken): a token the app knows, or one the Safe holds */
+  /** what to do instead, in the review of tokens sent to a token's contract (suggestToken): a token
+   * the app knows, or one the Safe holds */
   chooseToken: (t: TokenAt) =>
     t.appKnows
       ? `To send ${t.symbol ?? 'that token'}, choose it under “What” (if it isn’t there, choose “An ERC-20 token” and give this address), and put the recipient’s address under “To”.`
       : 'To send that token, choose “An ERC-20 token” under “What” and give this address, and put the recipient’s address under “To”.',
   /** ETH refused by a token's contract, before the review */
   ethToToken: (t: TokenAt) => `That address is the contract of ${tokenName(t)}, not a wallet, and it doesn’t take ETH.`,
+  /** after it, for a token to suggest: the button (sendInstead) that switches the form to it */
+  tokenInstead: 'The button below puts that token under “What” and keeps the amount. Then put the recipient’s address under “To”.',
+  /** the button: the token by its symbol only if the app knows its address */
+  sendInstead: (t: TokenAt) => (t.appKnows && t.symbol ? `Send ${t.symbol} instead` : 'Send that token instead'),
   /** ETH refused by another contract, before the review */
   ethNotTaken: (contract: boolean) =>
     `${contract ? 'The recipient is a contract that' : 'The recipient’s delegated code'} doesn’t take this ETH: sent now, the transfer would fail.`,
@@ -123,9 +129,10 @@ export async function recogniseWallet(ctx: Ctx, to: Address, code: string): Prom
   return safe ? 'safe' : erc4337 ? 'erc4337' : null
 }
 
-/** A recipient contract that answers as an ERC-20 token: its symbol as it gives it (if a plain
- * one), its decimals, the Safe's balance in it, and whether the app knows its address. */
+/** A recipient contract that answers as an ERC-20 token: its address, its symbol as it gives it (if
+ * a plain one), its decimals, the Safe's balance in it, and whether the app knows its address. */
 export interface TokenAt {
+  address: Address
   symbol?: string
   decimals: number
   held: bigint
@@ -147,6 +154,7 @@ export async function tokenAt(ctx: Ctx, to: Address, safe: Address, known: reado
     ])
     if (typeof held !== 'bigint') return null
     return {
+      address: getAddress(to),
       ...(typeof symbol === 'string' && PLAIN_SYMBOL.test(symbol) ? { symbol } : {}),
       decimals: Number(decimals),
       held,
@@ -154,6 +162,17 @@ export async function tokenAt(ctx: Ctx, to: Address, safe: Address, known: reado
     }
   } catch {
     return null
+  }
+}
+
+/** ETH refused by the contract of a token to suggest (suggestToken): the screen offers to send the
+ * token instead (TEXTS.sendInstead). */
+export class TokenRefused extends Refused {
+  constructor(
+    message: string,
+    readonly token: TokenAt,
+  ) {
+    super(message)
   }
 }
 
@@ -174,6 +193,7 @@ export async function refuseEthNotTaken(ctx: Ctx, safe: Address, amount: bigint,
   // the recipient's refusal, or another reason (the endpoint, the balance): said as it is
   const reason = chainErrorReason(fails)
   if (reason === 'endpoint' || reason === 'funds') throw new Refused(TEXTS.ethRunFailed[reason])
-  if (r.token) throw new Refused(`${TEXTS.ethToToken(r.token)} ${suggestToken(r.token) ? TEXTS.chooseToken(r.token) : TEXTS.checkAddress}`)
+  if (r.token && suggestToken(r.token)) throw new TokenRefused(`${TEXTS.ethToToken(r.token)} ${TEXTS.tokenInstead}`, r.token)
+  if (r.token) throw new Refused(`${TEXTS.ethToToken(r.token)} ${TEXTS.checkAddress}`)
   throw new Refused(`${TEXTS.ethNotTaken(r.contract)} ${TEXTS.checkAddress}`)
 }
