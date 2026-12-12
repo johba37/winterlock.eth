@@ -15,9 +15,8 @@
   <style>
     /* The home page's layout. Values come from tokens.css; the components from components.css. */
 
-    /* Hero: one V-15 box (.hero-mark), above the headline on narrow screens and in the right
-       column from 900 px, placed by grid areas. V-15 draws an overlay over the [data-v-area]
-       section, so the text sits on a higher layer. */
+    /* Hero: one box (.hero-mark) for the turning mark (V-42), above the headline on narrow
+       screens and in the right column from 900 px, placed by grid areas. */
     .hero {
       display: grid;
       grid-template-areas: "mark" "text";
@@ -27,8 +26,6 @@
 
     .hero__text {
       grid-area: text;
-      position: relative;
-      z-index: 2;
     }
 
     .hero__sub {
@@ -89,7 +86,7 @@
       .hero-mark {
         justify-self: end;
         width: 100%;
-        max-width: calc(var(--space-4) * 26.25);
+        max-width: calc(var(--space-4) * 30);
       }
     }
   </style>
@@ -126,7 +123,7 @@
   </header>
 
   <main>
-    <section class="stratum stratum--snow stratum--flush stratum--grain home-hero" data-v-area aria-labelledby="hero-title">
+    <section class="stratum stratum--snow stratum--flush stratum--grain home-hero" aria-labelledby="hero-title">
       <div class="wrap hero">
         <div class="stack hero__text" id="try">
           <h1 id="hero-title" class="t-display">A post-quantum wallet, built on Safe.</h1>
@@ -141,7 +138,7 @@
           </div>
           <p class="t-small t-muted">Research prototype: audit under way, not audited yet, on Sepolia only.</p>
         </div>
-        <div class="hero-mark" data-v="V-15" aria-hidden="true"></div>
+        <div class="hero-mark" data-v="V-42" aria-hidden="true"></div>
       </div>
     </section>
 
@@ -356,7 +353,7 @@
   </footer>
 
   <script src="design/visuals/kit.js"></script>
-  <script src="design/visuals/mark.js"></script>
+  <script src="design/visuals/turn.js"></script>
   <script src="design/visuals/birches.js"></script>
   <script src="design/visuals/mountain.js"></script>
   <script src="design/visuals/reveal.js"></script>

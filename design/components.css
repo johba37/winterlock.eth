@@ -1859,7 +1859,8 @@ select.input:focus {
    bigger box makes a bigger mark. While the mark assembles, its characters fly in from a circle
    around the box (radius 1.6 times its side, clipped to the area), on a canvas that visuals/mark.js
    lays over the area at z-index -1, behind the area's text, and removes once the mark is whole. So
-   the area is a stacking context. */
+   the area is a stacking context. The same box holds the turning mark (V-42), which draws only
+   inside it and needs no area: <div class="hero-mark" data-v="V-42"></div>. */
 .hero-mark {
   position: relative;
   aspect-ratio: 1;
