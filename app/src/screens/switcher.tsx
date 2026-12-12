@@ -12,8 +12,8 @@ import { chainById } from '../lib/chains'
 import { type Chosen, currentSafe, watchChosen } from '../lib/current'
 import { isSoloSafe } from '../lib/solo'
 import { lock, vaultView } from '../lib/vault'
-import { safeName, shortAddress } from '../lib/wallet-view'
-import { Chevron, Glyph, go } from '../ui'
+import { safeName } from '../lib/wallet-view'
+import { Chevron, Glyph, ShortAddr, go } from '../ui'
 
 const TEXTS = {
   /** the menu's entry that locks Winterlock, as Settings' "Lock now" does */
@@ -75,7 +75,15 @@ export function SafeSwitch() {
   if (!owner || list === null || hash === '#/dapp') return null
   // a team Safe's name carries its short address (#69): its line under the name would repeat it
   const own = (s: { safe: Address }) => isSoloSafe(s.safe, owner)
-  const name = (s: { safe: Address }) => safeName(own(s), getAddress(s.safe))
+  // a team Safe's name is its address cut short, both ends stressed (lib/wallet-view.ts, safeName)
+  const name = (s: { safe: Address }) =>
+    own(s) ? (
+      safeName(true, s.safe)
+    ) : (
+      <>
+        Safe <ShortAddr value={getAddress(s.safe)} />
+      </>
+    )
   const haveOwn = list.some((s) => isSoloSafe(s.safe, owner))
   /** The member's own Safe, as the home's "Make my Winterlock Wallet" makes it: its screen next. */
   async function makeOwn(e: Event) {
@@ -96,7 +104,7 @@ export function SafeSwitch() {
                 {own(chosen) && (
                   <>
                     {' · '}
-                    <span class="mono">{shortAddress(chosen.safe)}</span>
+                    <ShortAddr value={getAddress(chosen.safe)} />
                   </>
                 )}
               </span>
@@ -128,7 +136,7 @@ export function SafeSwitch() {
                         {own(s) && (
                           <>
                             {' · '}
-                            <span class="mono">{shortAddress(getAddress(s.safe))}</span>
+                            <ShortAddr value={getAddress(s.safe)} />
                           </>
                         )}
                       </span>

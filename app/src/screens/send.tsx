@@ -13,7 +13,7 @@ import { isSoloSafe } from '../lib/solo'
 import type { Hex } from '../lib/db'
 import { parseAddress, refusePaymentToOwner, tokenInfo } from '../lib/flows'
 import { ERC20_ABI, parseUnits, safeTx } from '../lib/safe'
-import { Amount, ErrorLine, Explorer, Panel, Progress, Screen, ScreenFoot, go, routeAt, useAction } from '../ui'
+import { AddrBlocks, Amount, ErrorLine, Explorer, Panel, Progress, Screen, ScreenFoot, Term, go, routeAt, useAction } from '../ui'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
 import { type Held, knownHoldings, noteTokens } from '../lib/held-tokens'
@@ -56,6 +56,8 @@ const TEXTS = {
   replaceTitle: (nonce: number) => `Replace at nonce ${nonce}`,
   /** data-testid="send-prefilled": the form filled in from the transaction it replaces */
   prefilled: 'Filled in from the transaction it replaces: change what you need.',
+  /** data-testid="review-how", on a Safe with more than one signer */
+  team: 'This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing moves until enough signers confirm and it is handed to the relayer.',
   /** data-testid="review-competes": before signing a transfer at an open nonce */
   competes: (pending: number, nonce: number) =>
     `It competes with ${pending === 1 ? 'the transaction' : `the ${pending} transactions`} pending at nonce ${nonce}: whichever is executed first uses the nonce up, and the ${pending === 1 ? 'other' : 'others'} can’t execute any more.`,
@@ -415,18 +417,22 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
               What you signed:
             </p>
           )}
-          <p data-testid="review-summary">
-            Send{' '}
-            <strong>{review.token && info ? <Amount value={review.amount} decimals={info.decimals} unit={info.symbol} round="exact" /> : <Amount value={review.amount} decimals={18} unit="ETH" round="exact" />}</strong> from{' '}
-            {TEXTS.from(wallet)} to <code>{review.to}</code>
-          </p>
+          <div class="spaced" data-testid="review-summary">
+            <p>
+              Send{' '}
+              <strong>{review.token && info ? <Amount value={review.amount} decimals={info.decimals} unit={info.symbol} round="exact" /> : <Amount value={review.amount} decimals={18} unit="ETH" round="exact" />}</strong> from{' '}
+              {TEXTS.from(wallet)} to
+            </p>
+            <AddrBlocks value={review.to} />
+          </div>
           {/* a listing's warning first, then the recipient checks */}
           {!result && <ListWarning hits={listed} onAllowed={(h) => setListed((l) => l.filter((x) => x !== h))} />}
           {!result && <RecipientNotes check={checks} away={checksAway} what={review.token ? 'tokens' : 'ETH'} ethTaken={!fails} wallet={wallet} listed={listed.length > 0} pending={pendingTo} />}
           {quoted && (
             <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)} data-debt={!quoted.debt ? 'none' : wallet && created ? 'create' : 'setup'}>
-              {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong {...quoted.mostAttrs}>{quoted.most}</strong> for sending it
-              {quoted.debt ? `, ${wallet && created ? TEXTS.createIncluded : TEXTS.setupIncluded(wallet)}` : ''}.
+              <Term tip={`${wallet ? 'It' : 'The Safe'} pays the relayer at most ${quoted.most} for sending it${quoted.debt ? `, ${wallet && created ? TEXTS.createIncluded : TEXTS.setupIncluded(wallet)}` : ''}.`}>Fee</Term>: at most{' '}
+              <strong {...quoted.mostAttrs}>{quoted.most}</strong>
+              {quoted.debt ? (wallet && created ? ', with your wallet’s creation' : ', with the first set-up') : ''}
             </p>
           )}
           {/* the nonce and the setup's gas under Details, as on the other quotes (#79, #93) */}
@@ -443,31 +449,26 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
           {!result && quoted && <BalanceChanges chain={props.chain} safe={props.safe} tx={quoted.tx} relayer wallet={wallet} onState={setEstimated} />}
           {!result && av?.toCreate && !quoted && (
             <p data-testid="create-first">
-              {TEXTS.notYet(chainById(props.chain).name)}
-              {offer?.freeSetups ? '' : ', which pays that back'}, and you sign.
+              <Term tip={`${TEXTS.notYet(chainById(props.chain).name)}${offer?.freeSetups ? '' : ', which pays that back'}, and you sign.`}>Your wallet isn’t on {chainById(props.chain).name} yet</Term>: the relayer creates it first.
             </p>
           )}
           {!result && fails && (
             <p class="error" data-testid="call-fails" data-reason={failsWhy ?? ''}>
-              Sent now, {wallet ? 'your wallet’s' : 'the Safe’s'} call would fail ({failsWhy ? CHAIN_TEXTS[failsWhy] : ''}). Signed as it is, the transaction can’t execute until that changes, and it uses one of the nonce’s two one-time keys.
+              Sent now, {wallet ? 'your wallet’s' : 'the Safe’s'} call would fail ({failsWhy ? CHAIN_TEXTS[failsWhy] : ''}).{' '}
+              <Term tip="Signed as it is, the transaction can’t execute until that changes, and it uses one of the nonce’s two one-time keys.">Signed anyway?</Term>
             </p>
           )}
           {/* what decides, next to the button: the transactions it competes with, and the keys left */}
           {!result && !!quoted?.pending && (
             <p class="t-small" data-testid="review-competes" data-pending={quoted.pending}>
-              {TEXTS.competes(quoted.pending, Number(quoted.tx.nonce))}
+              <Term tip={TEXTS.competes(quoted.pending, Number(quoted.tx.nonce))}>Competes at nonce {Number(quoted.tx.nonce)}</Term>
             </p>
           )}
           {!result && quoted?.left !== undefined && <KeysNotice nonce={Number(quoted.tx.nonce)} left={quoted.left} />}
           {/* how it goes on from here, after what decides and before the pinned button: not needed to decide (#93) */}
-          {result ? null : solo ? (
+          {result ? null : (
             <p class="t-muted t-small" data-testid="review-how">
-              {TEXTS.solo(wallet)}
-            </p>
-          ) : (
-            <p class="t-muted t-small" data-testid="review-how">
-              This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing moves until enough signers confirm and it is handed to the
-              relayer.
+              <Term tip={solo ? TEXTS.solo(wallet) : TEXTS.team}>How it’s sent</Term>
             </p>
           )}
           <ErrorLine error={act.error} />

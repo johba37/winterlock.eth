@@ -9,6 +9,11 @@ import { joinedSafes } from '../src/lib/admin-join'
 import { readOwner } from '../src/lib/admin-chain'
 import { adminSafeView, quoteCall } from '../src/lib/admin-flows'
 import { ctxFor } from '../src/lib/chain'
+import { sendCallsWant } from '../src/lib/batch'
+import { ensName } from '../src/lib/ens'
+import { knownHoldings } from '../src/lib/held-tokens'
+import { chainOffer } from '../src/lib/relayer'
+import { ERC20_ABI } from '../src/lib/safe'
 import { currentSafe } from '../src/lib/current'
 import { answer, asks, reject } from '../src/lib/dapp-ext'
 import { getAdminDevice, openDb, setting } from '../src/lib/db'
@@ -16,8 +21,8 @@ import { collect, queue } from '../src/lib/flows'
 import { wordCheck } from '../src/lib/word-check'
 import { sortedHosts } from '../src/lib/warnlist-bundled'
 import { standInOps } from '../src/play/core'
-import { STATES } from '../src/play/states'
-import { CHAIN, PAYEE, SAFE, SITE, WAITING_HASH, WALLET, network, standIns } from '../src/play/world'
+import { PAY_BOB_AND_CAROL, STATES } from '../src/play/states'
+import { BOB, CAROL, CHAIN, PAYEE, SAFE, SITE, USDC, WAITING_HASH, WAITING_USDC_HASH, WALLET, WETH, network, standIns } from '../src/play/world'
 import { slotStatus } from '../src/screens/admin'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -36,7 +41,7 @@ describe('play states', () => {
     expect(new Set(STATES.map((s) => s.id)).size).toBe(STATES.length)
   })
 
-  it('home: the team Safe signs here, with the transfer waiting', async () => {
+  it('home: the team Safe signs here, with its two transfers waiting', async () => {
     const { env, dev } = await seeded('home')
     // the app's check that the owner follows from its first admin key (app.tsx)
     const owner = await env.core.call<Uint8Array>('adminOwnerAddress', { verifier: hexToBytes(dev.firstAdmin.verifier), key: hexToBytes(dev.firstAdmin.key) })
@@ -44,7 +49,10 @@ describe('play states', () => {
     const v = await adminSafeView(env, dev, CHAIN, SAFE)
     expect({ owner: v.isOwner, problem: v.problem, tree: !!v.tree, nonce: v.state.nonce }).toEqual({ owner: true, problem: null, tree: true, nonce: 3 })
     const q = await queue(env, dev, CHAIN, SAFE, v.state.nonce)
-    expect(q.items.map((i) => [i.hash, i.confirmations, i.hashOk])).toEqual([[WAITING_HASH, 1, true]])
+    expect(q.items.map((i) => [i.hash, i.confirmations, i.hashOk])).toEqual([
+      [WAITING_HASH, 1, true],
+      [WAITING_USDC_HASH, 1, true],
+    ])
   })
 
   it('slots: this browser’s key active in slot 1, another in slot 2', async () => {
@@ -52,6 +60,26 @@ describe('play states', () => {
     const st = await readOwner(await ctxFor(env.db, CHAIN), env.core, dev.owner)
     expect(slotStatus(dev, st)).toBe('active')
     expect(st.slots.map((s) => s?.setting ?? null)).toEqual([null, 1, 2, null])
+  })
+
+  it('home: the team Safe holds USDC and WETH beside its ETH; Bob and Carol have ENS names', async () => {
+    const { env } = await seeded('home')
+    const ctx = await ctxFor(env.db, CHAIN)
+    expect((await chainOffer(env.db, CHAIN)).usdc).toBe(USDC)
+    const usdc = await ctx.client.readContract({ address: USDC, abi: ERC20_ABI, functionName: 'balanceOf', args: [SAFE] })
+    expect(usdc).toBe(2480_000000n)
+    const held = await knownHoldings(env.db, ctx, SAFE, [USDC])
+    expect(held.map((h) => [h.token, h.symbol, h.balance])).toEqual([[WETH, 'WETH', parseEther('0.75')]])
+    expect([await ensName(ctx, BOB), await ensName(ctx, CAROL), await ensName(ctx, SAFE)]).toEqual(['bob.eth', 'carol.eth', null])
+  })
+
+  it('batch: the site’s calls to pay Bob and Carol together are taken for its batch', async () => {
+    const { env } = await seeded('batch')
+    const want = await sendCallsWant(env.db, SITE, { chain: CHAIN, safe: SAFE }, [PAY_BOB_AND_CAROL])
+    expect(want.calls.map((c) => [c.to, c.value])).toEqual([
+      [BOB, parseEther('0.001')],
+      [CAROL, parseEther('0.002')],
+    ])
   })
 
   it('wallet: the Winterlock Wallet, funded, to be created', async () => {
@@ -111,8 +139,8 @@ describe('play states', () => {
     answer(env, dev, SITE, 7, 'eth_sendTransaction', [{ from: SAFE, to: PAYEE, value: toHex(call.value) }]).catch(() => {})
     await vi.waitFor(() => expect(asks().map((a) => a.want.kind)).toEqual(['tx']))
     reject(asks()[0])
-    // the next nonce after the transfer waiting at 3
-    expect((await quoteCall(env, CHAIN, SAFE, call)).tx.nonce).toBe(4n)
+    // the next nonce after the transfers waiting at 3 and 4
+    expect((await quoteCall(env, CHAIN, SAFE, call)).tx.nonce).toBe(5n)
   })
 
   it('phishing: the bundled list names the site', () => {

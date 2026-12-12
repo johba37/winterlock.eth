@@ -4,6 +4,8 @@ import { CAMERA_ROUTE, CHOOSE_ROUTE, inExtension as inExtensionPage } from './li
 import { AllowCamera } from './screens/allow-camera'
 import { ChoosePort } from './screens/choose-port'
 import './styles.css'
+// the design system's helpers: the terms' tips (ui.tsx, Term) are placed and closed by it
+import '../../design/visuals/kit.js'
 
 // the extension's chooser and camera windows show only their button (lib/extension.ts)
 const inExtension = inExtensionPage()

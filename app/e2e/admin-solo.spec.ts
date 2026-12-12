@@ -247,7 +247,8 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     // it holds no USDC: only its ETH is named (#83)
     await expect(tid(page, 'safe-balance').getByTestId('held-eth')).toBeVisible()
     await expect(tid(page, 'safe-balance').getByTestId('held-usdc')).toHaveCount(0)
-    await expect(tid(page, 'safe-balance')).toHaveText('0 ETH')
+    await expect(tid(page, 'safe-balance').locator('.token-row')).toHaveCount(1)
+    await expect(tid(page, 'held-eth')).toHaveText('0 ETH')
     await snap(page, 'free-1-to-create')
 
     // created now, with nothing in it: the relayer's setup creates it and gives it 10 USDC

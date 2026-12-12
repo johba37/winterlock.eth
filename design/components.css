@@ -32,6 +32,9 @@
     27. Switcher: the account at hand and its menu (extension)
     28. The screen's foot: the last call kept in view (extension)
     29. Route: the steps of a flow (extension)
+    30. Wallet home: the balance hero, round actions, token rows (extension)
+    31. Addresses, whole in blocks and short with both ends (extension)
+    32. Switch: a setting on or off (extension)
 
    One format per use case: design/README.md says which component serves which use, and what never
    to use for it. State marks (5) take their glyphs from icons.svg. */
@@ -423,16 +426,27 @@
   font-weight: var(--weight-semibold);
 }
 
-/* The best answer in its column: lit. Among the rows being compared (never a reference row), the
-   cell with the best answer takes a wash of the light (--tint-best) and a small tab of light at its
-   top corner, at the slant, and says so in words to a screen reader. Ties share it; no cell is lit
-   when the best answer is a no or not known. Write each column's order of answers down beside the
-   table. One line under the table says what it means, with the same mark (.table-best-key).
+/* The best answer in its column: lit, in amber. Among the rows being compared (never a reference
+   row), the cell with the best answer shows it in the light: its state chip filled with amber as a
+   yes chip is, or its figure's bar in amber; the cell itself takes no wash. A small tab of light
+   marks the cell's top corner, at the slant, and it says so in words to a screen reader. Ties share
+   it; no cell is lit when the best answer is a no or not known. Write each column's order of
+   answers down beside the table. One line under the table says what it means, with the same mark
+   (.table-best-key).
    <td class="table__best">…the answer…<span class="sr-only"> Best in this column</span></td>
    <p class="table-best-legend"><span class="table-best-key" aria-hidden="true"></span>Best answer in its column</p> */
 .table td.table__best {
   position: relative;
-  background: var(--tint-best);
+}
+
+.table td.table__best .state-mark--chip {
+  border-color: var(--state-amber);
+  background: var(--state-amber);
+  color: var(--state-amber-ink);
+}
+
+.table td.table__best .table-bar rect {
+  fill: var(--state-amber);
 }
 
 .table td.table__best::after,
@@ -461,7 +475,8 @@
   flex: none;
   width: var(--space-8);
   height: var(--space-6);
-  background: var(--tint-best);
+  border-radius: var(--radius);
+  background: var(--state-amber);
 }
 
 /* Figures in one of two units, as a transaction's cost in gas or in dollars: a switch in the
@@ -1847,7 +1862,8 @@ select.input:focus {
    bigger box makes a bigger mark. While the mark assembles, its characters fly in from a circle
    around the box (radius 1.6 times its side, clipped to the area), on a canvas that visuals/mark.js
    lays over the area at z-index -1, behind the area's text, and removes once the mark is whole. So
-   the area is a stacking context. */
+   the area is a stacking context. The same box holds the turning mark (V-42), which draws only
+   inside it and needs no area: <div class="hero-mark" data-v="V-42"></div>. */
 .hero-mark {
   position: relative;
   aspect-ratio: 1;
@@ -4045,5 +4061,371 @@ select.input:focus {
 
   .route__stop[data-state="now"] {
     border-top-color: var(--text-violet);
+  }
+}
+
+/* =============================================================================================
+   30. Wallet home (extension): an account's home read at a glance, as a wallet's is. The hero
+   shows one figure big: the main asset's amount in DM Mono, its unit beside it smaller, and one
+   muted line under it (the network today; the value in dollars once there is a price source; a
+   price is never fetched to fill it). Under the figure, round actions (.wallet-actions): a disc
+   with its icon from icons.svg (action-send, action-receive) over its word; the whole cell is one
+   target and a link or a button; B-1's light pass crosses the disc on hover and focus. One primary
+   (amber) a view; a disabled action is faded. Then each asset the account holds in a row of a
+   .list (.token-row): its mark (the symbol's first letter on a disc; the token's own logo is never
+   fetched), the symbol with a short line under it, and on the right the amount in DM Mono and,
+   where one exists, its value. Name the hero for screen readers (aria-label="Balance").
+   <section class="wallet-hero" aria-label="Balance">
+     <p class="wallet-hero__figure"><span class="wallet-hero__amount">1.42</span> <span class="wallet-hero__unit">ETH</span></p>
+     <p class="wallet-hero__sub">Sepolia test network</p>
+     <div class="wallet-actions">
+       <a class="wallet-action wallet-action--primary" href="#send"><span class="wallet-action__disc"><svg class="wallet-action__icon" aria-hidden="true" focusable="false"><use href="icons.svg#action-send"/></svg></span>Send</a>
+       <a class="wallet-action" href="#receive"><span class="wallet-action__disc"><svg class="wallet-action__icon" aria-hidden="true" focusable="false"><use href="icons.svg#action-receive"/></svg></span>Receive</a>
+     </div>
+   </section>
+   <ul class="list">
+     <li class="list-row token-row"><span class="token-row__mark" aria-hidden="true">U</span>
+       <span class="list-row__main"><span class="list-row__title">USDC</span><span class="list-row__meta">USD Coin</span></span>
+       <span class="token-row__side"><span class="token-row__amount">250 USDC</span><span class="token-row__value">$250.00</span></span></li>
+   </ul>
+   ============================================================================================= */
+
+.wallet-hero {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  padding-block: var(--space-4) var(--space-2);
+  text-align: center;
+}
+
+.wallet-hero__figure {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-h1);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-h1);
+  letter-spacing: var(--tracking-h1);
+  font-variant-numeric: tabular-nums;
+  color: var(--heading-color);
+  overflow-wrap: anywhere;
+}
+
+.wallet-hero__unit {
+  font-size: var(--text-h3);
+  letter-spacing: normal;
+  color: var(--text-muted);
+}
+
+.wallet-hero__sub {
+  margin: 0;
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+.wallet-hero__loading {
+  margin: 0;
+  min-height: calc(var(--text-h1) * var(--leading-h1));
+  color: var(--text-muted);
+}
+
+.wallet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2) var(--space-7);
+  margin-top: var(--space-4);
+}
+
+.wallet-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: var(--target);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-main);
+  font-family: var(--font-sans);
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.wallet-action:hover {
+  color: var(--text-main);
+}
+
+.wallet-action__disc {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  width: var(--space-9);
+  height: var(--space-9);
+  border: var(--rule-w) solid currentColor;
+  border-radius: var(--radius-round);
+  background: transparent;
+  color: var(--text-main);
+  transition: background-color var(--duration) var(--ease), border-color var(--duration) var(--ease);
+}
+
+.wallet-action--primary .wallet-action__disc {
+  border-color: var(--state-amber);
+  background: var(--state-amber);
+  color: var(--state-amber-ink);
+}
+
+.wallet-action:is(:hover, :active, .is-hover) .wallet-action__disc {
+  background: var(--tint-hover);
+}
+
+.wallet-action--primary:is(:hover, :active, .is-hover) .wallet-action__disc {
+  border-color: var(--state-amber-hover);
+  background: var(--state-amber-hover);
+}
+
+.wallet-action__icon {
+  width: var(--space-6);
+  height: var(--space-6);
+}
+
+/* B-1's light pass, in the disc. */
+.wallet-action__disc::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: -1;
+  width: 38%;
+  background: var(--light-pass);
+  transform: translateX(-160%) skewX(var(--slant));
+  pointer-events: none;
+}
+
+.wallet-action--primary .wallet-action__disc::before {
+  background: var(--light-pass-primary);
+}
+
+.wallet-action:not(:disabled, [aria-disabled="true"]):is(:hover, :focus-visible, .is-hover, .is-focus) .wallet-action__disc::before {
+  animation: light-pass var(--duration-light) var(--ease-light) 1 both;
+}
+
+.wallet-action:is(:disabled, [aria-disabled="true"]) {
+  opacity: var(--disabled-opacity);
+  pointer-events: none;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wallet-action__disc,
+  .wallet-action__disc::before {
+    transition: none;
+    animation: none !important;
+  }
+}
+
+.list-row.token-row {
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+}
+
+.token-row__mark {
+  display: grid;
+  place-items: center;
+  width: var(--space-8);
+  height: var(--space-8);
+  border: var(--rule-w) solid var(--rule);
+  border-radius: var(--radius-round);
+  background: var(--tint-surface);
+  color: var(--heading-color);
+  font-family: var(--font-display);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+}
+
+.token-row__side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--space-1);
+  text-align: end;
+}
+
+.token-row__amount {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-label);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+.token-row__value {
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+/* =============================================================================================
+   31. Addresses, whole and short (extension). An address is never cut to its first and last four
+   characters: address poisoning makes look-alikes with the same four at each end. Where the person
+   acts on it (Receive, a transfer's recipient, the "to" of what they sign), it shows whole,
+   .addr-blocks: DM Mono in blocks of four, five blocks a line, so it falls into two lines; the
+   first and last eight characters after 0x (two blocks at each end) in the main ink and medium
+   weight, the rest muted, 0x muted before the first block. Everywhere else it may be cut short,
+   .addr-short: 0x, at least the first six and the last six characters, both ends in the main ink
+   and medium weight, an ellipsis between them, on one line, whole in its title. A name (an ENS
+   name, an address book's) stands over its address, never in its place: .named.
+   <p class="addr-blocks" data-address="0x7d87…"><span class="addr-blocks__group addr-blocks__group--end"><span class="addr-blocks__prefix">0x</span>7d87</span>
+     <span class="addr-blocks__group addr-blocks__group--end">9910</span> <span class="addr-blocks__group">0D63</span> …</p>
+   <code class="addr-short" title="0x7b71987E…"><span class="addr-short__end">0x7b7198</span>…<span class="addr-short__end">2A37cC</span></code>
+   <span class="named"><span class="named__name">bob.eth</span><code class="addr-short named__addr">…</code></span>
+   ============================================================================================= */
+
+.addr-blocks {
+  display: grid;
+  grid-template-columns: repeat(5, max-content);
+  gap: var(--space-1) var(--space-2);
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-body);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-label);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.addr-blocks__group {
+  white-space: nowrap;
+}
+
+.addr-blocks__group--end {
+  font-weight: var(--weight-medium);
+  color: var(--text-main);
+}
+
+.addr-blocks__prefix {
+  font-weight: var(--weight-regular);
+  color: var(--text-muted);
+}
+
+.addr-short {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono);
+  font-weight: var(--weight-regular);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.addr-short__end {
+  font-weight: var(--weight-medium);
+  color: var(--text-main);
+}
+
+.named {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 0;
+  min-width: 0;
+  vertical-align: top;
+}
+
+.named__name {
+  font-weight: var(--weight-semibold);
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+.named__addr {
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+}
+
+/* =============================================================================================
+   32. Switch (extension): a setting that is on or off and takes effect at once, as Settings'
+   outside services. A native checkbox with role="switch", drawn as a flat track with a square
+   thumb: off, the field with its edge and the thumb in the muted ink at the start; on, amber with
+   the thumb in ink at the end. Its words stand beside it in the same label, which is the target.
+   A change that is saved says so in a polite status beside it. A choice that waits for a button
+   is a checkbox or radio choices (section 4), never a switch.
+   <label class="switch"><input class="switch__input" type="checkbox" role="switch" checked> Use Safe's Transaction Service</label>
+   ============================================================================================= */
+
+.switch {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--target);
+  font-size: var(--text-body);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-label);
+  color: var(--text-main);
+  cursor: pointer;
+}
+
+.switch__input {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: var(--target);
+  height: var(--space-6);
+  margin: 0;
+  border: var(--rule-w) solid var(--field-edge);
+  border-radius: var(--radius);
+  background: var(--field);
+  cursor: pointer;
+  transition: background-color var(--duration) var(--ease), border-color var(--duration) var(--ease);
+}
+
+.switch__input::before {
+  content: "";
+  position: absolute;
+  top: calc(var(--space-1) - var(--rule-w));
+  left: calc(var(--space-1) - var(--rule-w));
+  width: var(--space-4);
+  height: var(--space-4);
+  border-radius: var(--radius);
+  background: var(--text-muted);
+  transition: transform var(--duration) var(--ease), background-color var(--duration) var(--ease);
+}
+
+.switch__input:checked {
+  border-color: var(--state-amber);
+  background: var(--state-amber);
+}
+
+.switch__input:checked::before {
+  background: var(--state-amber-ink);
+  transform: translateX(calc(var(--target) - var(--space-4) - 2 * var(--space-1)));
+}
+
+.switch__input:focus-visible {
+  outline: var(--focus-w) solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.switch:has(.switch__input:disabled) {
+  opacity: var(--disabled-opacity);
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .switch__input,
+  .switch__input::before {
+    transition: none;
   }
 }

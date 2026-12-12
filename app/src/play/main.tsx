@@ -9,6 +9,8 @@ import { openDb } from '../lib/db'
 import { installPanel } from './chrome'
 import { SCREENS, STATES } from './states'
 import { network, standIns } from './world'
+// the design system's helpers, as the app's entry loads them (src/main.tsx): the terms' tips
+import '../../../design/visuals/kit.js'
 
 async function frame(id: string) {
   const state = STATES.find((s) => s.id === id) ?? STATES[0]

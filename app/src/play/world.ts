@@ -1,14 +1,19 @@
 // The play page's sample data: one owner whose admin key is on a phone, this browser's key in slot 1
-// and another browser's in slot 2, a team Safe (2 of 3) with a transfer waiting, and the member's
-// own Winterlock Wallet, not created yet. The chain, the relayer and Safe's service are the unit
-// tests' stand-ins (#62), in this page's memory; every other address on the network is refused.
+// and another browser's in slot 2, a team Safe (2 of 3) holding ETH, USDC and WETH with two transfers
+// waiting (ETH to bob.eth, USDC to carol.eth), and the member's own Winterlock Wallet, funded, not
+// created yet. Bob and Carol have ENS names and are in the address book. The chain, the relayer and
+// Safe's service are the unit tests' stand-ins (#62), in this page's memory, with USDC, WETH and
+// ENS's resolver as contracts on the chain; every other address on the network is refused.
 // Everything is fixed, so each visit to a state looks the same.
 
-import { type Address, type Hex, concat, getAddress, keccak256, padHex, parseEther, slice, toBytes } from 'viem'
+import { type Address, type Hex, concat, decodeFunctionData, encodeFunctionData, encodeFunctionResult, getAddress, keccak256, padHex, parseAbi, parseEther, parseUnits, slice, toBytes } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
-import { ChainStandIn, type Endpoint, safeTxHashOf, stubNetwork } from '../../test/chain-stand-in'
+import { type CallHandler, ChainStandIn, type Endpoint, revert, safeTxHashOf, stubNetwork } from '../../test/chain-stand-in'
 import { QueueStandIn, RelayerStandIn } from '../../test/queue-stand-in'
 import { addSafe } from '../lib/admin-join'
+import { WETH as WETHS } from '../lib/balance-changes'
+import { ENS_RESOLVER } from '../lib/ens'
+import { putBookEntry } from '../lib/recipients'
 import { chainById } from '../lib/chains'
 import { chooseSafe } from '../lib/current'
 import { ADMIN_KEYS, type AdminDeviceRecord, type KeyRef, putOp, putSetting, putTree, treeId, writeStrict } from '../lib/db'
@@ -34,16 +39,76 @@ export const PROPOSER = privateKeyToAccount(fixed('proposer'))
 export const THIRD_OWNER = address('third owner')
 export const SAFE = address('team safe')
 export const WALLET = soloSafe(OWNER)
-export const RECIPIENT = address('recipient')
+/** The people the sample data pays, each with an ENS name, and in the address book. */
+export const BOB = address('bob')
+export const CAROL = address('carol')
+const NAMES: Record<string, string> = { [BOB.toLowerCase()]: 'bob.eth', [CAROL.toLowerCase()]: 'carol.eth' }
+/** Sepolia's USDC (Circle's) and WETH. */
+export const USDC: Address = '0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238'
+export const WETH = WETHS[CHAIN]
 /** Who a site's transaction pays. */
 export const PAYEE: Address = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed'
 /** The sample site: `site` connects it to the team Safe. */
 export const SITE = 'https://app.example.org'
 const ROOT = fixed('key tree root')
 
-/** The transfer waiting in the team Safe's queue, at its next nonce. */
-export const WAITING: SafeTx = safeTx({ to: RECIPIENT, value: parseEther('0.25'), nonce: 3n })
+const ERC20 = parseAbi([
+  'function balanceOf(address owner) view returns (uint256)',
+  'function decimals() view returns (uint8)',
+  'function symbol() view returns (string)',
+  'function name() view returns (string)',
+  'function totalSupply() view returns (uint256)',
+  'function allowance(address owner, address spender) view returns (uint256)',
+  'function transfer(address to, uint256 amount) returns (bool)',
+])
+
+/** The transfers waiting in the team Safe's queue, at its next two nonces: 0.25 ETH to Bob, then
+ * 500 USDC to Carol. */
+export const WAITING: SafeTx = safeTx({ to: BOB, value: parseEther('0.25'), nonce: 3n })
 export const WAITING_HASH = safeTxHashOf(CHAIN, SAFE, WAITING)
+export const WAITING_USDC: SafeTx = safeTx({ to: USDC, value: 0n, data: encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: [CAROL, parseUnits('500', 6)] }), nonce: 4n })
+export const WAITING_USDC_HASH = safeTxHashOf(CHAIN, SAFE, WAITING_USDC)
+
+/** An ERC-20 token's reads, with fixed balances; a transfer answers true and moves nothing. */
+function token(symbol: string, name: string, decimals: number, balances: [Address, bigint][]): CallHandler {
+  const held = new Map(balances.map(([a, b]) => [a.toLowerCase(), b]))
+  return (data) => {
+    let d
+    try {
+      d = decodeFunctionData({ abi: ERC20, data })
+    } catch {
+      throw revert()
+    }
+    const result = (
+      {
+        balanceOf: () => held.get(String(d.args?.[0]).toLowerCase()) ?? 0n,
+        decimals: () => decimals,
+        symbol: () => symbol,
+        name: () => name,
+        totalSupply: () => 10n ** 15n,
+        allowance: () => 0n,
+        transfer: () => true,
+      } as Record<string, () => unknown>
+    )[d.functionName]()
+    return encodeFunctionResult({ abi: ERC20, functionName: d.functionName, result } as never)
+  }
+}
+
+const REVERSE = parseAbi(['function reverse(bytes lookupAddress, uint256 coinType) view returns (string primary, address resolver, address reverseResolver)'])
+
+/** ENS's Universal Resolver: the primary names of Bob and Carol; any other address has none. */
+const ens: CallHandler = (data) => {
+  let d
+  try {
+    d = decodeFunctionData({ abi: REVERSE, data })
+  } catch {
+    throw revert()
+  }
+  const name = NAMES[String(d.args[0]).toLowerCase()]
+  if (!name) throw revert()
+  const resolver = getAddress(ENS_RESOLVER[CHAIN])
+  return encodeFunctionResult({ abi: REVERSE, functionName: 'reverse', result: [name, resolver, resolver] })
+}
 
 export type World = ReturnType<typeof standIns>
 
@@ -51,10 +116,13 @@ export type World = ReturnType<typeof standIns>
 export function standIns() {
   const core = standInCore()
   const chain = new ChainStandIn({ core })
-  const relayer = new RelayerStandIn({ chain })
+  const relayer = new RelayerStandIn({ chain, currencies: { ETH: null, USDC } })
   const service = new QueueStandIn({ kind: 'service', base: chainById(CHAIN).service!, chain })
   chain.addSafe({ address: SAFE, owners: [OWNER, PROPOSER.address, THIRD_OWNER], threshold: 2, nonce: 3, balance: parseEther('1.42') })
   chain.setBalance(WALLET, parseEther('0.3'))
+  chain.setContract(USDC, token('USDC', 'USDC', 6, [[SAFE, parseUnits('2480', 6)], [WALLET, parseUnits('120', 6)]]))
+  chain.setContract(WETH, token('WETH', 'Wrapped Ether', 18, [[SAFE, parseEther('0.75')], [WALLET, parseEther('0.05')]]))
+  chain.setContract(ENS_RESOLVER[CHAIN], ens)
   chain.addAdminOwner({
     address: OWNER,
     admin: FIRST_ADMIN,
@@ -129,10 +197,19 @@ export async function safes(db: IDBDatabase, first: Address = SAFE) {
   await chooseSafe(db, CHAIN, first)
 }
 
-/** The transfer proposed at the relayer, with the proposer's signature: one of the two it needs. */
+/** The two transfers proposed at the relayer, each with the proposer's signature: one of the two
+ * each needs. */
 export async function waiting(w: World) {
-  const a = await w.relayer.queue.propose(SAFE, { ...toService(WAITING), contractTransactionHash: WAITING_HASH, sender: PROPOSER.address, signature: await PROPOSER.sign({ hash: WAITING_HASH }) })
-  if (a.status >= 300) throw new Error(`the relayer’s stand-in refused the proposal: ${JSON.stringify(a.body)}`)
+  for (const [tx, hash] of [[WAITING, WAITING_HASH], [WAITING_USDC, WAITING_USDC_HASH]] as const) {
+    const a = await w.relayer.queue.propose(SAFE, { ...toService(tx), contractTransactionHash: hash, sender: PROPOSER.address, signature: await PROPOSER.sign({ hash }) })
+    if (a.status >= 300) throw new Error(`the relayer’s stand-in refused the proposal: ${JSON.stringify(a.body)}`)
+  }
+}
+
+/** Bob and Carol in the address book. */
+export async function book(db: IDBDatabase) {
+  await putBookEntry(db, BOB, 'Bob')
+  await putBookEntry(db, CAROL, 'Carol')
 }
 
 /** `origin` connected to the team Safe. */

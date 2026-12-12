@@ -50,7 +50,7 @@ const TEXTS = {
   dismiss: 'Dismiss',
 }
 
-const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
+const short = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`
 
 const OLD_TYPED = ['eth_signTypedData', 'eth_signTypedData_v1', 'eth_signTypedData_v3']
 

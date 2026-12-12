@@ -6,7 +6,7 @@
 import { encodeFunctionData, parseAbi, parseEther, toHex } from 'viem'
 import { putSetting } from '../lib/db'
 import { siteAsks } from './chrome'
-import { CHAIN, PAYEE, SAFE, SITE, WAITING_HASH, WALLET, type World, paired, password, safes, settings, site, waiting } from './world'
+import { BOB, CAROL, CHAIN, PAYEE, SAFE, SITE, WAITING_HASH, WALLET, type World, book, paired, password, safes, settings, site, waiting } from './world'
 
 export interface State {
   id: string
@@ -44,6 +44,18 @@ const MAIL = {
   },
 }
 
+/** A site's calls asked for together (EIP-5792): 0.001 ETH to Bob and 0.002 ETH to Carol. */
+export const PAY_BOB_AND_CAROL = {
+  version: '2.0.0',
+  chainId: toHex(CHAIN),
+  from: SAFE,
+  atomicRequired: true,
+  calls: [
+    { to: BOB, value: toHex(parseEther('0.001')) },
+    { to: CAROL, value: toHex(parseEther('0.002')) },
+  ],
+}
+
 /** A site the phishing list (src/data/phishdestroy.txt) names. */
 const LISTED = 'https://aave-claim.io'
 
@@ -62,13 +74,34 @@ async function shown(selector: string): Promise<HTMLElement> {
   throw new Error(`play: ${selector} never showed`)
 }
 
-/** The member's Safes listed, with the team Safe's transfer waiting. */
+/** Types `value` into the field `selector` finds, as a person does. */
+async function type(selector: string, value: string) {
+  const el = (await shown(selector)) as HTMLInputElement
+  el.value = value
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+}
+
+/** The member's Safes listed, with the team Safe's two transfers waiting; Bob and Carol in the
+ * address book. */
 async function home(db: IDBDatabase, w: World) {
   await password(db)
   await settings(db, w)
   await paired(db)
   await safes(db)
   await waiting(w)
+  await book(db)
+}
+
+/** The same, with the sample site connected to the team Safe. */
+async function withSite(db: IDBDatabase, w: World) {
+  await home(db, w)
+  await site(db)
+}
+
+/** The new transfer's form filled in: 0.001 ETH to Bob. */
+async function sendToBob() {
+  await type('[data-testid="to-input"]', BOB)
+  await type('[data-testid="amount-input"]', '0.001')
 }
 
 /** The same, with the member's own Winterlock Wallet chosen: funded, not created yet. */
@@ -98,9 +131,20 @@ export const STATES: State[] = [
   { id: 'words-check', label: 'The backup check: each word from four', route: '/setup/key', seed: newWords, then: () => click('[data-testid="admin-words-written"]') },
   { id: 'more-options', label: 'More options: a phone, the board, this browser', route: '/setup', seed: password },
   { id: 'slots', label: 'Your signer and its three slots', route: '/owner', seed: home },
-  { id: 'home', label: 'Home: a team Safe, 1 waiting', route: '/', seed: home },
-  { id: 'waiting', label: 'Waiting: the team Safe’s transfer to sign', route: `/safe/${CHAIN}/${SAFE}/waiting`, seed: home },
-  { id: 'sign', label: 'Team signing: the transfer, Confirm pinned', route: `/safe/${CHAIN}/${SAFE}/tx/${WAITING_HASH}`, seed: home },
+  { id: 'home', label: 'Home: a team Safe, ETH, USDC and WETH, 2 waiting', route: '/', seed: home },
+  { id: 'waiting', label: 'Waiting: the team Safe’s two transfers to sign', route: `/safe/${CHAIN}/${SAFE}/waiting`, seed: home },
+  { id: 'sign', label: 'Team signing: 0.25 ETH to bob.eth, Confirm pinned', route: `/safe/${CHAIN}/${SAFE}/tx/${WAITING_HASH}`, seed: home },
+  { id: 'send', label: 'Send: 0.001 ETH to Bob, filled in', route: `/safe/${CHAIN}/${SAFE}/send`, seed: home, then: sendToBob },
+  {
+    id: 'send-review',
+    label: 'Send: checked before signing, Bob’s address in full',
+    route: `/safe/${CHAIN}/${SAFE}/send`,
+    seed: home,
+    then: async () => {
+      await sendToBob()
+      await click('[data-testid="review"]')
+    },
+  },
   { id: 'wallet', label: 'Home: Winterlock Wallet, not created yet', route: '/', seed: wallet },
   { id: 'receive', label: 'Receive: the Winterlock Wallet’s address', route: `/safe/${CHAIN}/${WALLET}/receive`, seed: wallet },
   { id: 'move-in', label: 'I have a wallet: move your funds in', route: `/safe/${CHAIN}/${WALLET}/receive/move`, seed: wallet },
@@ -110,30 +154,28 @@ export const STATES: State[] = [
     id: 'check',
     label: 'Check before signing: a site’s transaction, pinned',
     route: '/',
-    seed: async (db, w) => {
-      await home(db, w)
-      await site(db)
-    },
+    seed: withSite,
     then: ask(SITE, 'eth_sendTransaction', [{ from: SAFE, to: PAYEE, value: toHex(parseEther('0.05')) }]),
+  },
+  {
+    id: 'batch',
+    label: 'A site pays Bob and Carol together (wallet_sendCalls)',
+    route: '/',
+    seed: withSite,
+    then: ask(SITE, 'wallet_sendCalls', [PAY_BOB_AND_CAROL]),
   },
   {
     id: 'typed',
     label: 'A site asks to sign typed data (EIP-712)',
     route: '/',
-    seed: async (db, w) => {
-      await home(db, w)
-      await site(db)
-    },
+    seed: withSite,
     then: ask(SITE, 'eth_signTypedData_v4', [SAFE, JSON.stringify(MAIL)]),
   },
   {
     id: 'refused',
     label: 'A site’s request refused: a call to the Safe itself',
     route: '/',
-    seed: async (db, w) => {
-      await home(db, w)
-      await site(db)
-    },
+    seed: withSite,
     then: ask(SITE, 'eth_sendTransaction', [{ from: SAFE, to: SAFE, data: encodeFunctionData({ abi: parseAbi(['function enableModule(address module)']), functionName: 'enableModule', args: [PAYEE] }) }]),
   },
 ]

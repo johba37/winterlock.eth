@@ -37,8 +37,9 @@ export function keysLow(left: number, capacity: number): boolean {
   return left <= Math.max(16, Math.floor(capacity / 10))
 }
 
-/** An address in short, as the switcher shows it: 0x53fB…01e8. */
-export const shortAddress = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
+/** An address in short, as the switcher shows it: 0x53fB19…E701e8. Six characters at each end at
+ * least: address poisoning makes look-alikes with the same four. */
+export const shortAddress = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`
 
 /** A Safe's name in the title, the switcher and the address label: the member's own Safe is their
  * Winterlock Wallet; a team Safe is "Safe" with its short address, so that several of them don't

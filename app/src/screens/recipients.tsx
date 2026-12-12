@@ -9,7 +9,7 @@ import { short } from '../lib/chain'
 import { parseAddress } from '../lib/flows'
 import { type TokenAt, TEXTS as WALLET_TEXTS, suggestToken } from '../lib/recipient-wallets'
 import { type BookEntry, NAME_MAX, type RecipientCheck, TEXTS as CHECK_TEXTS, addressBook, addressGroups, bookLookAlikes, howAlike, putBookEntry, removeBookEntry } from '../lib/recipients'
-import { ErrorLine, HoldButton, Panel } from '../ui'
+import { AddrBlocks, ErrorLine, HoldButton, Panel } from '../ui'
 
 export const TEXTS = {
   /** a first transfer, when no red warning is shown */
@@ -70,11 +70,7 @@ export function GroupedAddress(props: { address: string; other?: string }) {
 
 /** A transfer's recipient under the address field: grouped as the look-alike warning speaks of it. */
 export function RecipientAddress(props: { address: string; testid?: string }) {
-  return (
-    <p class="owner-address" data-testid={props.testid} data-value={getAddress(props.address)}>
-      <GroupedAddress address={props.address} />
-    </p>
-  )
+  return <AddrBlocks value={getAddress(props.address)} testid={props.testid} />
 }
 
 /** Two addresses one under the other, grouped, in lower case, their differences marked. */

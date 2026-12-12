@@ -6,7 +6,7 @@ import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
 import { chainById } from '../lib/chains'
 import { isSoloSafe } from '../lib/solo'
-import { Addr, Qr, Screen, go } from '../ui'
+import { Addr, Qr, Screen, Term, go } from '../ui'
 import { setupRoute } from './setup'
 
 export function Receive(props: { chain: number; safe: Address; move?: boolean }) {
@@ -26,7 +26,10 @@ export function Receive(props: { chain: number; safe: Address; move?: boolean })
     >
       {move && (
         <p data-testid="receive-move">
-          <strong>Send your funds from your other wallet to this address.</strong> Your Winterlock Wallet’s address is fixed already, so it can receive them on {c.name} now, before it exists.
+          <strong>
+            Send your funds from your other wallet to{' '}
+            <Term tip={`Your Winterlock Wallet’s address is fixed already, so it can receive them on ${c.name} now, before it exists.`}>this address</Term>.
+          </strong>
         </p>
       )}
       <Qr text={props.safe} label={`${name}’s address as a QR code`} />

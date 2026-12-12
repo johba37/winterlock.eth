@@ -347,7 +347,7 @@ export function FieldsDiffer(props: { other?: Source[]; panel?: boolean }) {
 /** What a Safe holds, for reading: its ETH, always, the relayer's USDC where there is one and it
  * holds some, and the other tokens it is known to hold (lib/held-tokens.ts), each rounded down and
  * exact in its title. A token it holds none of isn't named (#83). */
-export function Holdings(props: { eth: bigint; usdc: bigint | null; held: Held[]; figure?: boolean }) {
+export function Holdings(props: { eth: bigint; usdc: bigint | null; held: Held[] }) {
   const items = [
     <Amount key="eth" value={props.eth} decimals={18} unit="ETH" round="down" testid="held-eth" />,
     ...(props.usdc ? [<Amount key="usdc" value={props.usdc} decimals={6} unit="USDC" round="down" testid="held-usdc" />] : []),
@@ -357,17 +357,6 @@ export function Holdings(props: { eth: bigint; usdc: bigint | null; held: Held[]
       </span>
     )),
   ]
-  // `figure`: each amount on its own, as the home's balance shows them (design/components.css, "Balance")
-  if (props.figure)
-    return (
-      <>
-        {items.map((x, i) => (
-          <span key={i} class="balance__amount">
-            {x}
-          </span>
-        ))}
-      </>
-    )
   return (
     <>
       {items.map((x, i) => (
@@ -377,5 +366,46 @@ export function Holdings(props: { eth: bigint; usdc: bigint | null; held: Held[]
         </Fragment>
       ))}
     </>
+  )
+}
+
+/** What a Safe holds, a row for each asset as a wallet lists them (design/components.css, "Wallet
+ * home"): ETH, the relayer's USDC where it holds some, then the other tokens it is known to hold,
+ * each token with its contract's address cut short under its symbol, as a token's symbol is its
+ * own to choose. No value: the app has no price source. */
+export function TokenList(props: { eth: bigint; usdc: bigint | null; usdcToken: Address | null; held: Held[] }) {
+  return (
+    <ul class="list" aria-label="Tokens" data-testid="safe-balance" data-wei={props.eth.toString()} data-usdc={props.usdc?.toString()}>
+      <TokenRow symbol="ETH" meta="Ether">
+        <Amount value={props.eth} decimals={18} unit="ETH" round="down" testid="held-eth" />
+      </TokenRow>
+      {!!props.usdc && props.usdcToken && (
+        <TokenRow symbol="USDC" meta={<ShortAddr value={props.usdcToken} />}>
+          <Amount value={props.usdc} decimals={6} unit="USDC" round="down" testid="held-usdc" />
+        </TokenRow>
+      )}
+      {props.held.map((h) => (
+        <TokenRow key={h.token} symbol={h.symbol} meta={<ShortAddr value={h.token} />} testid="held-token" token={h.token}>
+          <Amount value={h.balance} decimals={h.decimals} unit={h.symbol} round="down" title={TEXTS.heldTitle(exactUnits(h.balance, h.decimals), h.symbol, h.token)} />
+        </TokenRow>
+      ))}
+    </ul>
+  )
+}
+
+function TokenRow(props: { symbol: string; meta: ComponentChildren; children: ComponentChildren; testid?: string; token?: Address }) {
+  return (
+    <li class="list-row token-row" data-testid={props.testid} data-token={props.token}>
+      <span class="token-row__mark" aria-hidden="true">
+        {[...props.symbol][0] ?? '?'}
+      </span>
+      <span class="list-row__main">
+        <span class="list-row__title">{props.symbol}</span>
+        <span class="list-row__meta">{props.meta}</span>
+      </span>
+      <span class="token-row__side">
+        <span class="token-row__amount">{props.children}</span>
+      </span>
+    </li>
   )
 }

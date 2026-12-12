@@ -1,10 +1,11 @@
 // Small shared pieces of the screens.
 
 import { type ComponentChildren, createContext } from 'preact'
-import { useContext, useEffect, useRef, useState } from 'preact/hooks'
+import { useContext, useEffect, useId, useRef, useState } from 'preact/hooks'
 import qrcode from 'qrcode-generator'
 import { type Rounding, amountAttrs, exactUnits, feeUnits, outUnits, roundUnits } from './lib/amounts'
 import { short } from './lib/chain'
+import { addressGroups } from './lib/recipients'
 import icons from '../../design/icons.svg'
 
 export function go(path: string) {
@@ -205,31 +206,105 @@ export function CopyButton(props: { text: string; testid?: string; label?: strin
   )
 }
 
-/** An address in DM Mono, its first and last characters stressed, with a Copy button. */
-export function Addr(props: { value: string; label?: string; testid?: string; full?: boolean }) {
+/** An address with a Copy button: `full`, whole in blocks of four (AddrBlocks), where the member
+ * acts on it; else cut short with both ends (ShortAddr). */
+export function Addr(props: { value: string; label?: ComponentChildren; testid?: string; full?: boolean }) {
   const v = props.value
   return (
     <div class="addr">
       {props.label && <span class="addr__label">{props.label}</span>}
       <div class="addr__row">
-        <span class="addr__value" data-testid={props.testid} data-value={v}>
-          {props.full ? (
-            <>
-              <span class="addr__head">{v.slice(0, 6)}</span>
-              <span class="addr__mid">{v.slice(6, -4)}</span>
-              <span class="addr__tail">{v.slice(-4)}</span>
-            </>
-          ) : (
-            <>
-              <span class="addr__head">{v.slice(0, 8)}</span>
-              <span class="addr__mid">…</span>
-              <span class="addr__tail">{v.slice(-6)}</span>
-            </>
-          )}
-        </span>
+        {props.full ? (
+          <AddrBlocks value={v} testid={props.testid} />
+        ) : (
+          <span class="addr__value" data-testid={props.testid} data-value={v}>
+            <ShortAddr value={v} />
+          </span>
+        )}
         <CopyButton text={v} />
       </div>
     </div>
+  )
+}
+
+/** An address whole, where the member acts on it (design/components.css, "Addresses"): DM Mono in
+ * blocks of four, five a line, the first and last eight characters after 0x stressed. Its text is
+ * the address itself. */
+export function AddrBlocks(props: { value: string; testid?: string }) {
+  const groups = addressGroups(props.value)
+  return (
+    <p class="addr-blocks" data-testid={props.testid} data-value={props.value}>
+      {groups.map((g, i) => (
+        <span key={g.at} class={g.bold ? 'addr-blocks__group addr-blocks__group--end' : 'addr-blocks__group'}>
+          {i === 0 && <span class="addr-blocks__prefix">0x</span>}
+          {g.text}
+        </span>
+      ))}
+    </p>
+  )
+}
+
+/** A name over its address, never in its place: an ENS name or the address book's. */
+export function Named(props: { name: string; address: string; testid?: string }) {
+  return (
+    <span class="named" data-testid={props.testid} data-address={props.address}>
+      <span class="named__name">{props.name}</span>
+      <span class="named__addr">
+        <ShortAddr value={props.address} />
+      </span>
+    </span>
+  )
+}
+
+/** A word with its explanation in a tip (design/components.css, "Terms"; visuals/kit.js places it in
+ * the panel): a dotted underline that opens one or two sentences on hover, focus or a tap, closed by
+ * Escape. Its label is a button: never inside a link, a button or a summary. */
+export function Term(props: { tip: ComponentChildren; children: ComponentChildren; testid?: string }) {
+  const id = useId()
+  return (
+    <span class="term" data-testid={props.testid}>
+      <button type="button" class="term__label" aria-describedby={id}>
+        {props.children}
+      </button>
+      <span class="term__tip" role="tooltip" id={id}>
+        {props.tip}
+      </span>
+    </span>
+  )
+}
+
+/** A round action of an account's home (design/components.css, "Wallet home"): its disc and icon
+ * over its word. A link with `href`, else a button. */
+export function RoundAction(props: { icon: 'action-send' | 'action-receive'; label: string; href?: string; onClick?: () => void; primary?: boolean; disabled?: boolean; testid?: string }) {
+  const cls = `wallet-action${props.primary ? ' wallet-action--primary' : ''}`
+  const inner = (
+    <>
+      <span class="wallet-action__disc">
+        <svg class="wallet-action__icon" aria-hidden="true" focusable="false">
+          <use href={icon(props.icon)} />
+        </svg>
+      </span>
+      {props.label}
+    </>
+  )
+  return props.href && !props.disabled ? (
+    <a class={cls} href={props.href} data-testid={props.testid}>
+      {inner}
+    </a>
+  ) : (
+    <button type="button" class={cls} data-testid={props.testid} disabled={props.disabled} onClick={props.onClick}>
+      {inner}
+    </button>
+  )
+}
+
+/** A setting on or off that takes effect at once (design/components.css, "Switch"). */
+export function Switch(props: { checked: boolean; onChange: (on: boolean) => void; children: ComponentChildren; testid?: string }) {
+  return (
+    <label class="switch">
+      <input class="switch__input" type="checkbox" role="switch" data-testid={props.testid} data-on={String(props.checked)} checked={props.checked} onChange={(e) => props.onChange((e.target as HTMLInputElement).checked)} />
+      {props.children}
+    </label>
   )
 }
 
@@ -444,11 +519,12 @@ export function Amount(props: { value: bigint; decimals: number; unit: string; r
   )
 }
 
-/** An address cut short, whole in its title: "0x47550C…308cEb", kept on one line (#82). */
+/** An address cut short, whole in its title: "0x47550C…308cEb", both ends stressed, kept on one
+ * line (#82; design/components.css, "Addresses"). Never fewer than six characters at each end. */
 export function ShortAddr(props: { value: string }) {
   return (
-    <code class="nowrap" title={props.value} data-address={props.value}>
-      {props.value.slice(0, 8)}…{props.value.slice(-6)}
+    <code class="addr-short" title={props.value} data-address={props.value}>
+      <span class="addr-short__end">{props.value.slice(0, 8)}</span>…<span class="addr-short__end">{props.value.slice(-6)}</span>
     </code>
   )
 }

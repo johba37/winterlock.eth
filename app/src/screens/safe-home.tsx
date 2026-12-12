@@ -11,13 +11,14 @@ import { useApp } from '../app'
 import { type AdminSafeView, createSolo, adminSafeView, paysRelayer } from '../lib/admin-flows'
 import { ctxFor } from '../lib/chain'
 import { type Held, knownHoldings, noteTokens } from '../lib/held-tokens'
-import { Holdings } from './safe-shared'
+import { TokenList } from './safe-shared'
 import { chainById } from '../lib/chains'
 import { isSoloSafe } from '../lib/solo'
 import { type QueueItem, queue } from '../lib/flows'
 import type { Away } from '../lib/queues'
 import { ERC20_ABI, fmtBalance, tokensOf } from '../lib/safe'
-import { Addr, Chevron, ErrorLine, Glyph, Panel, Progress, Screen, go, useAction } from '../ui'
+import { Addr, Chevron, ErrorLine, Glyph, Panel, Progress, RoundAction, Screen, Term, go, useAction } from '../ui'
+import { amountAttrs, roundUnits } from '../lib/amounts'
 import { SafeSettingsView, useSafeSettings } from './guards'
 import { keysLow, plainWallet, safeName, showWaiting } from '../lib/wallet-view'
 import { type ListedCounts, countingAt, hideable, listedCounts, listedHash, splitHidden } from '../lib/queue-view'
@@ -30,6 +31,21 @@ import { L2Long, L2Short, NoSafeApp } from './l2'
 const TEXTS = {
   /** the address label above the Safe's address */
   addressLabel: (name: string, chain: string, wallet: boolean) => `${wallet ? `Your ${name}` : name} on ${chain}`,
+  /** the line under the balance on a test network, in its name's tip */
+  testnet: 'A test network: its ETH and tokens have no value, so no value in dollars shows.',
+  /** the panel of the member's own Safe before it is created (data-testid="to-create"), its title
+   * and the tips of its line */
+  toCreate: (chain: string) => `Your wallet isn’t on ${chain} yet`,
+  receivesNow: (chain: string) => `Its address is fixed already, so it can receive ETH and tokens on ${chain} now. Your Winterlock signer is its only signer.`,
+  createFree: (chain: string, grant: string | null) =>
+    `On ${chain} the relayer creates your wallet, your Winterlock signer on it and this browser’s keys, in one transaction at its own cost, which your wallet never pays back.${grant ? ` It also gives your wallet ${grant} test USDC to start, once for each signer, while its supply lasts: enough for a few transactions and their fees.` : ''}`,
+  createsOnFirst:
+    'The relayer creates your wallet, sets up your Winterlock signer on it and enrols this browser’s keys, in one transaction at its own cost. That first transfer pays it back. It needs at least 0.001 ETH for that.',
+  /** data-testid="not-owner": how a signer of the Safe adds the member's Winterlock signer */
+  addHow: (safeApp: boolean) =>
+    `One of its current signers adds your Winterlock signer’s address: in their Winterlock extension, under the Safe’s Signers and threshold${safeApp ? ', or in Safe’s app under Settings, Setup, choosing the threshold the team agrees on' : ''}. The signers sign and execute that change as usual.`,
+  /** the tip of "key tree" where this browser has none for the Safe */
+  keyTreeTip: 'The one-time keys this browser signs with here, one pair for each nonce. Joining the Safe makes it.',
   /** the key tree's line, under Details: the nonces it has left, from the Safe's nonce on (#70) */
   keyTree: (left: number, capacity: number, from: number, to: number, wallet: boolean) =>
     `Key tree: ${left} of ${capacity} nonces left for this browser on ${wallet ? 'your wallet' : 'this Safe'}${left > 0 ? ` (nonces ${from} to ${to})` : ''}.`,
@@ -292,27 +308,26 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
       </Screen>
     )
 
-  // the home: the balance, Send and Receive, what waits, then rows that open
+  // the home, as a wallet's: the balance and its two actions, the tokens, what waits, what needs
+  // doing, then rows that open; the Safe's address, threshold and modules under Details
   return (
     <Screen title={safeName(wallet, props.safe)} testid="safe" switcher>
-      <section class="stack stack--sm" aria-label="Balance">
+      <section class="wallet-hero" aria-label="Balance">
         {aview ? (
-          <p class="balance" data-testid="safe-balance" data-wei={aview.balance.toString()} data-usdc={usdc?.toString()}>
-            <Holdings eth={aview.balance} usdc={usdc} held={held} figure />
+          <p class="wallet-hero__figure" data-testid="balance-figure" {...amountAttrs(aview.balance, 18, 'ETH')}>
+            <span class="wallet-hero__amount">{roundUnits(aview.balance, 18, 'down')}</span> <span class="wallet-hero__unit">ETH</span>
           </p>
         ) : (
-          !loadError && <p class="t-muted">Reading…</p>
+          !loadError && <p class="wallet-hero__loading">Reading…</p>
         )}
-        <div class="send-receive">
-          <button type="button" class={`btn ${createFirst ? 'btn--secondary' : 'btn--primary'}`} data-testid="new-transfer" disabled={!canSign} onClick={() => go(`${here}/send`)}>
-            Send
-          </button>
-          <a class="btn btn--secondary" href={`#${here}/receive`} data-testid="go-receive">
-            Receive
-          </a>
+        <p class="wallet-hero__sub">{testnet(c.name) ? <Term tip={TEXTS.testnet}>{c.name}</Term> : c.name}</p>
+        <div class="wallet-actions">
+          <RoundAction icon="action-send" label="Send" primary={!createFirst} disabled={!canSign} onClick={() => go(`${here}/send`)} testid="new-transfer" />
+          <RoundAction icon="action-receive" label="Receive" href={`#${here}/receive`} testid="go-receive" />
         </div>
       </section>
       {loadError && <p class="error">{loadError}</p>}
+      {aview && <TokenList eth={aview.balance} usdc={usdc} usdcToken={offer?.usdc ?? null} held={held} />}
       {showWaiting(pending, relayerAway) && (
         <ul class="list">
           <li>
@@ -341,56 +356,45 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
       {aview && !aview.toCreate && <SafeSettingsView chain={props.chain} safe={props.safe} read={settings} undo={!!aview.tree && !aview.problem} part="rest" />}
       {!plain && <L2Long chain={c} whose={wallet ? 'wallet' : 'safe'} />}
       {aview?.toCreate && (
-        <Panel title={`Your Winterlock Wallet, not on ${c.name} yet`} tone={aview.problem ? 'danger' : 'plain'} testid="to-create">
+        <Panel title={TEXTS.toCreate(c.name)} tone={aview.problem ? 'danger' : 'plain'} testid="to-create">
           {aview.problem ? (
             <p class="error" data-testid="chain-problem">
               {aview.problem}
             </p>
-          ) : (
+          ) : offer?.freeSetups ? (
             <>
-              <p>Its address is fixed already, so it can receive ETH and tokens on {c.name} now. Your Winterlock signer is its only signer.</p>
-              {offer?.freeSetups ? (
-                <>
-                  <p data-testid="create-free">
-                    On {c.name} the relayer creates it for free: your wallet, your Winterlock signer on it and this browser’s keys, in one transaction at its own cost, which your wallet never pays back.
-                    {offer.grantUsdc ? ` The relayer also gives your wallet ${fmtBalance(offer.grantUsdc, 6)} test USDC to start, once for each signer, while its supply lasts: enough for a few transactions and their fees.` : ''}
-                  </p>
-                  <ErrorLine error={create.error} />
-                  {create.busy ? (
-                    <Progress step={create.step} started={create.started} />
-                  ) : (
-                    <button class="btn btn--primary" type="button" data-testid="create-now" onClick={createNow}>
-                      Create it now
-                    </button>
-                  )}
-                </>
+              <p data-testid="create-free">
+                <Term tip={TEXTS.receivesNow(c.name)}>It can receive now.</Term> The relayer creates it{' '}
+                <Term tip={TEXTS.createFree(c.name, offer.grantUsdc ? fmtBalance(offer.grantUsdc, 6) : null)}>for free</Term>.
+              </p>
+              <ErrorLine error={create.error} />
+              {create.busy ? (
+                <Progress step={create.step} started={create.started} />
               ) : (
-                <p>
-                  Your first transfer creates it: the relayer creates your wallet, sets up your Winterlock signer on it and enrols this browser’s keys, in one transaction at its own cost. That first transfer pays it back. It needs at least 0.001 ETH for that.
-                </p>
+                <button class="btn btn--primary" type="button" data-testid="create-now" onClick={createNow}>
+                  Create it now
+                </button>
               )}
             </>
+          ) : (
+            <p>
+              <Term tip={TEXTS.receivesNow(c.name)}>It can receive now.</Term> <Term tip={TEXTS.createsOnFirst}>Your first transfer creates it.</Term>
+            </p>
           )}
           <L2Short chain={c} whose="wallet" />
         </Panel>
       )}
       {state && !isOwner && (
         <Panel title="Ask your team to add you" tone="warn" testid="not-owner">
-          <p>Your Winterlock signer’s address isn’t a signer of this Safe yet. One of its current signers adds it: in their Winterlock extension, under the Safe’s Signers and threshold{c.safeApp ? ', or in Safe’s app:' : '.'}</p>
-          {c.safeApp && (
-            <ol class="step-list">
-              <li>
-                Open the Safe in Safe’s app:{' '}
-                <a href={`${c.safeApp}/settings/setup?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener">
-                  Settings, Setup
-                </a>
-                .
-              </li>
-              <li>Add a new signer: paste your Winterlock signer’s address, below, and choose the threshold the team agrees on.</li>
-              <li>The Safe’s signers sign and execute that change as usual.</li>
-            </ol>
-          )}
+          <p>
+            Your Winterlock signer isn’t <Term tip={TEXTS.addHow(!!c.safeApp)}>a signer of this Safe</Term> yet. Send its address to one of its signers.
+          </p>
           <Addr value={admin.owner} full />
+          {c.safeApp && (
+            <a class="more-link" href={`${c.safeApp}/settings/setup?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener">
+              Its Settings, Setup in Safe’s app
+            </a>
+          )}
           <button type="button" class="btn btn--secondary" data-testid="check-again" onClick={() => setK(k + 1)}>
             Check again
           </button>
@@ -410,15 +414,18 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
         </Panel>
       )}
       {treeLow && (
-        <Panel title="Key tree" tone="warn" testid="tree-panel">
+        <Panel title={aview.tree ? 'Few one-time keys left' : 'No one-time keys here yet'} tone="warn" testid="tree-panel">
           {aview.tree ? (
             <p data-testid="tree-state" data-left={aview.left}>
-              {treeText}
+              <Term tip={treeText}>
+                {aview.left} of {aview.capacity} left
+              </Term>{' '}
+              for this browser on {wallet ? 'your wallet' : 'this Safe'}.
             </p>
           ) : (
             <>
               <p data-testid="tree-state" data-left="0">
-                This browser has no key tree for {wallet ? 'your wallet' : 'this Safe'} yet.
+                This browser has no <Term tip={TEXTS.keyTreeTip}>key tree</Term> for {wallet ? 'your wallet' : 'this Safe'} yet.
               </p>
               <a href={`#/join/${props.safe}`} data-testid="go-join-safe">
                 {wallet ? 'Set up this browser for your wallet' : 'Join the Safe'}
@@ -462,7 +469,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
           )}
         </ul>
         <details class="disclosure" data-testid={plain ? 'wallet-details' : 'safe-details'}>
-          <summary class="disclosure__summary">{wallet ? 'Wallet details' : 'Safe details'}</summary>
+          <summary class="disclosure__summary">Details</summary>
           <div class="disclosure__body">
             <Addr label={TEXTS.addressLabel(safeName(wallet, props.safe), c.name, wallet)} value={props.safe} testid="safe-address" full />
             {stateLine}
@@ -480,6 +487,9 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
     </Screen>
   )
 }
+
+/** A test network's name: its ETH and tokens have no value, so the home shows no value in dollars. */
+const testnet = (name: string) => /sepolia/i.test(name)
 
 /** The line before the queue's entries at a nonce where more than one counts (#75). */
 function Competing(props: { n: number; nonce: number }) {
