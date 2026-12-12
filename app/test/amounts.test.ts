@@ -1,10 +1,9 @@
-// Amounts for reading (lib/amounts.ts, and its variants in lib/safe.ts and lib/chain.ts): about six
+// Amounts for reading (lib/amounts.ts, and its variants in lib/safe.ts): about six
 // significant digits, fees and "at most" amounts rounded up, balances down, the exact amount kept
 // for the title and data-value.
 
 import { describe, expect, it } from 'vitest'
 import { SIGNIFICANT, amountAttrs, exactUnits, roundUnits } from '../src/lib/amounts'
-import { fmtEth } from '../src/lib/chain'
 import { fmtBalance, fmtFee, formatUnits } from '../src/lib/safe'
 
 const ETH = 10n ** 18n
@@ -34,7 +33,7 @@ describe('rounding an amount for reading', () => {
 
   it('shows 0 as 0', () => {
     for (const how of ['up', 'down', 'near'] as const) expect(roundUnits(0n, 18, how)).toBe('0')
-    expect(fmtEth(0n)).toBe('0')
+    expect(fmtBalance(0n, 18)).toBe('0')
   })
 
   it('never shows a tiny amount as 0: its first digits stay', () => {
@@ -42,7 +41,7 @@ describe('rounding an amount for reading', () => {
     expect(roundUnits(1n, 18, 'up')).toBe('0.000000000000000001')
     expect(roundUnits(1_234_567_891n, 18, 'down')).toBe('0.00000000123456')
     expect(roundUnits(1_234_567_891n, 18, 'up')).toBe('0.00000000123457')
-    expect(fmtEth(999_999_999n)).toBe('0.000000000999999')
+    expect(fmtBalance(999_999_999n, 18)).toBe('0.000000000999999')
   })
 
   it('keeps every digit of a large amount’s whole part, and rounds its fraction away', () => {
@@ -50,7 +49,7 @@ describe('rounding an amount for reading', () => {
     expect(roundUnits(big, 18, 'down')).toBe('1,234,567')
     expect(roundUnits(big, 18, 'up')).toBe('1,234,568')
     expect(roundUnits(big, 18, 'near')).toBe('1,234,568')
-    expect(fmtEth(123_456n * ETH + ETH / 2n)).toBe('123,456')
+    expect(fmtBalance(123_456n * ETH + ETH / 2n, 18)).toBe('123,456')
     // the whole part rounds up into a new digit
     expect(roundUnits(999_999_999n, 3, 'up')).toBe('1,000,000')
     expect(roundUnits(9_999_995n, 6, 'near')).toBe('10')
@@ -64,8 +63,8 @@ describe('rounding an amount for reading', () => {
   })
 
   it('balances in ETH round down', () => {
-    expect(fmtEth(49_999_999_999_999_999n)).toBe('0.0499999')
-    expect(fmtEth(5n * 10n ** 16n)).toBe('0.05')
+    expect(fmtBalance(49_999_999_999_999_999n, 18)).toBe('0.0499999')
+    expect(fmtBalance(5n * 10n ** 16n, 18)).toBe('0.05')
   })
 
   it('keeps the exact amount for the title and data-value', () => {
