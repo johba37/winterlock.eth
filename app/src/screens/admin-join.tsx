@@ -2,10 +2,12 @@
 // add the member's owner; then this browser makes a key tree for the Safe, and the relayer sets the
 // owner up on the chain and enrols the tree, paid back by the Safe's next transaction through it.
 // #/join/{safe}/{chain} names the chain (Find your Safes does); #/join/{safe} is on the first
-// enabled chain, or on the one the member picks where more than one is on. Once the Safe is read,
-// setting up this browser is the main action and "Check" a secondary one; once joined, opening the
-// Safe is, and the Safe is the chosen one (lib/current.ts), so the switcher names it at once. The
-// chain's errors are shown as known reasons (lib/rpc-errors.ts), never in the endpoint's own words.
+// enabled chain, or on the one the member picks where more than one is on. Once a Safe is named
+// and read, the screen leads with it (its picture, chain and address), the address field and
+// "Check" folded away under it; setting up this browser is the main action; once joined, opening
+// the Safe is, and the Safe is the chosen one (lib/current.ts), so the switcher names it at once.
+// The title follows: joining, then joined. The chain's errors are shown as known reasons
+// (lib/rpc-errors.ts), never in the endpoint's own words.
 
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, getAddress, isAddress } from 'viem'
@@ -20,6 +22,7 @@ import { chainTrouble, plainErrors } from '../lib/rpc-errors'
 import { isSoloSafe } from '../lib/solo'
 import { fmtBalance } from '../lib/safe'
 import { ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
+import { Blockie } from './switcher'
 import { useAdminDevice } from './admin'
 import { SafeSettingsCheck } from './guards'
 import { ChainPicker, NoSafeApp } from './l2'
@@ -43,6 +46,16 @@ const TEXTS = {
   /** under Details once joined */
   joinedDetail: (whose: string, from: number, to: number) => `Its key tree covers ${whose} nonces ${from} to ${to}.`,
   details: 'Details',
+  /** the screen's title, by where the join is (a team's Safe, or the member's own wallet) */
+  title: {
+    safe: { join: 'Join a Safe', joining: 'Joining the Safe', joined: 'Safe joined' },
+    wallet: { join: 'Keys for your wallet', joining: 'Making keys for your wallet', joined: 'Your wallet’s keys are made' },
+  },
+  /** the Safe named, at the top once read (join-target) */
+  safeName: 'Safe',
+  walletName: 'Your wallet',
+  /** the fold over the address field once a Safe is read (join-another) */
+  another: { safe: 'Check another Safe', wallet: 'Check another address' },
 }
 
 export function AdminJoin(props: { safe?: string; chain?: string }) {
@@ -140,18 +153,44 @@ function JoinOn(props: { safe?: string; chain: ChainConfig; pick?: (id: number) 
   const it = wallet ? 'your wallet' : 'the Safe'
   const whose = wallet ? 'your wallet’s' : 'this Safe’s'
 
+  // where the join is, for the title: joining once the relayer has it, joined once the chain says so
+  const stage = state?.kind === 'joined' ? 'joined' : state?.kind === 'setup' ? 'joining' : 'join'
+  // a Safe named and not refused: the screen leads with it, the field folded away under it
+  const named = !!safe && !readError
+  const form = (
+    <form class="actions" onSubmit={check}>
+      <label class="small" for="join-safe">
+        {wallet ? 'Your wallet’s' : 'The Safe’s'} address on {chain.name}
+      </label>
+      <input id="join-safe" data-testid="join-safe-input" autocomplete="off" placeholder="0x…" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} />
+      <button type="submit" class={safe ? 'secondary' : undefined} data-testid="join-check">
+        Check
+      </button>
+    </form>
+  )
+
   return (
-    <Screen title={wallet ? 'Keys for your wallet' : 'Join a Safe'} back="/" testid="admin-join">
+    <Screen title={TEXTS.title[wallet ? 'wallet' : 'safe'][stage]} back="/" testid="admin-join">
       {props.pick && <ChainPicker chains={enabledChains()} value={chain.id} onChange={props.pick} whose={wallet ? 'wallet' : 'safe'} />}
-      <form class="actions" onSubmit={check}>
-        <label class="small" for="join-safe">
-          {wallet ? 'Your wallet’s' : 'The Safe’s'} address on {chain.name}
-        </label>
-        <input id="join-safe" data-testid="join-safe-input" autocomplete="off" placeholder="0x…" value={draft} onInput={(e) => setDraft((e.target as HTMLInputElement).value)} />
-        <button type="submit" class={safe ? 'secondary' : undefined} data-testid="join-check">
-          Check
-        </button>
-      </form>
+      {named ? (
+        <div class="actions">
+          <div class="entry" data-testid="join-target" data-safe={safe} data-chain={chain.id}>
+            <Blockie address={safe} />
+            <span class="who">
+              <strong>
+                {wallet ? TEXTS.walletName : TEXTS.safeName} <span class="dim">· {chain.name}</span>
+              </strong>
+              <code>{`${safe.slice(0, 10)}…${safe.slice(-8)}`}</code>
+            </span>
+          </div>
+          <details data-testid="join-another">
+            <summary class="small muted">{TEXTS.another[wallet ? 'wallet' : 'safe']}</summary>
+            {form}
+          </details>
+        </div>
+      ) : (
+        form
+      )}
       {!wallet && <NoSafeApp chain={chain} />}
       <ErrorLine error={readError} />
       {safe && !state && !readError && <p class="muted">Reading {it}…</p>}
