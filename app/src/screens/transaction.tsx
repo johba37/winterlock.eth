@@ -13,7 +13,7 @@ import type { Hex } from '../lib/db'
 import { type Collected, collect, listingHash, type Rejected, safeTxHash } from '../lib/flows'
 import { type Away, queuesFor, transaction } from '../lib/queues'
 import { type Reason, type SignatureView, type Who, invalidListed, signatureView } from '../lib/queue-view'
-import { decode, formatUnits, fromService, parseSignature, signatureDevice, tokensOf } from '../lib/safe'
+import { NOT_DECODED, decode, fmtFee, fromService, parseSignature, signatureDevice, tokensOf } from '../lib/safe'
 import type { ServiceTx } from '../lib/service'
 import { ErrorLine, Explorer, Panel, Progress, Screen, useAction } from '../ui'
 import { BalanceChanges } from './balance-changes'
@@ -22,6 +22,7 @@ import { OwnerChangeChecks } from './owners'
 import { KeysLine, KeysNotice, ReplaceAction, canCancel, leftAt, useNonceKeys } from './replace-cancel'
 import { cancelAt } from '../lib/replace'
 import { Readable } from './readable'
+import { type CallName, undescribed } from '../lib/readable'
 import { HoldGate } from './recipients'
 import { ListWarning, useListHits } from './warning-lists'
 import { LastKeyGate } from './last-key'
@@ -107,6 +108,8 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   // the relayer's fee account, and its view of this transaction if handed in
   const [feeAccount, setFeeAccount] = useState<Address | null>(null)
   const [relay, setRelay] = useState<RelayedView | null>(null)
+  // what the ERC-7730 block says of the raw calls: a description or a guess wins over "can't say" (#76, #78)
+  const [names, setNames] = useState<Map<string, CallName>>(new Map())
   const act = useAction()
   const { tokens, want } = useTokens(props.chain)
   const c = chainById(props.chain)
@@ -207,13 +210,15 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               </>
             )}
             {hashOk === true && <FieldsDiffer other={rec.otherFields} />}
-            {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} />}
-            {hashOk === true && <Readable chain={props.chain} safe={props.safe} tx={t} />}
+            {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} names={names} />}
+            {hashOk === true && <Readable chain={props.chain} safe={props.safe} tx={t} onNames={setNames} />}
             {hashOk === true && decoding.decoded.kind === 'owners' && !rec.isExecuted && <OwnerChangeChecks chain={props.chain} safe={props.safe} change={decoding.decoded.change} />}
-            {hashOk === true && decoding.warnings.length > 0 && (
+            {hashOk === true && undescribed(decoding, names).length > 0 && (
               <ul class="warnings small">
-                {decoding.warnings.map((w) => (
-                  <li key={w}>{w}</li>
+                {undescribed(decoding, names).map((w) => (
+                  <li key={w} data-testid="decode-warning" data-not-decoded={w.endsWith(NOT_DECODED) ? 'yes' : undefined}>
+                    {w}
+                  </li>
                 ))}
               </ul>
             )}
@@ -224,9 +229,9 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               <p class="small" data-testid="tx-refund">
                 {relayable ? `${wallet ? 'Your wallet' : 'The Safe'} pays the relayer` : <>{wallet ? 'Your wallet' : 'The Safe'} repays <code>{t.refundReceiver}</code></>} at most{' '}
                 {!BigInt(t.gasToken)
-                  ? `${formatUnits(mostPaid(t), 18)} ETH`
+                  ? `${fmtFee(mostPaid(t), 18)} ETH`
                   : tokens[t.gasToken.toLowerCase()]
-                    ? `${formatUnits(mostPaid(t), tokens[t.gasToken.toLowerCase()].decimals)} ${tokens[t.gasToken.toLowerCase()].symbol}`
+                    ? `${fmtFee(mostPaid(t), tokens[t.gasToken.toLowerCase()].decimals)} ${tokens[t.gasToken.toLowerCase()].symbol}`
                     : `${mostPaid(t)} units of the token ${t.gasToken}`}{' '}
                 for executing it.
               </p>

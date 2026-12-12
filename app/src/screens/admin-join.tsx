@@ -8,16 +8,17 @@
 // (lib/rpc-errors.ts), never in the endpoint's own words.
 
 import { useEffect, useState } from 'preact/hooks'
-import { type Address, formatUnits, getAddress, isAddress } from 'viem'
+import { type Address, getAddress, isAddress } from 'viem'
 import { useApp } from '../app'
 import { type JoinState, addSafe, askToJoin, joinState } from '../lib/admin-join'
-import { ctxFor, fmtEth } from '../lib/chain'
+import { ctxFor } from '../lib/chain'
 import { type ChainConfig, chainById, enabledChains } from '../lib/chains'
 import { chooseSafe } from '../lib/current'
 import { TREE_HEIGHT } from '../lib/flows'
 import { type ChainOffer, chainOffer, relayerUrl } from '../lib/relayer'
 import { chainTrouble, plainErrors } from '../lib/rpc-errors'
 import { isSoloSafe } from '../lib/solo'
+import { fmtBalance } from '../lib/safe'
 import { ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { useAdminDevice } from './admin'
 import { SafeSettingsCheck } from './guards'
@@ -180,14 +181,14 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
                   ? `On ${chain.name} setups are free: the relayer pays for them, and ${it} pays nothing back and needs no ETH for one.${
                       offer.grantUsdc
                         ? wallet
-                          ? ` Your wallet’s first setup also gives it ${formatUnits(offer.grantUsdc, 6)} test USDC, once for each owner, while the relayer’s supply lasts.`
-                          : ` A Safe’s first setup also gives it ${formatUnits(offer.grantUsdc, 6)} test USDC, once for each Safe and owner, while the relayer has some.`
+                          ? ` Your wallet’s first setup also gives it ${fmtBalance(offer.grantUsdc, 6)} test USDC, once for each owner, while the relayer’s supply lasts.`
+                          : ` A Safe’s first setup also gives it ${fmtBalance(offer.grantUsdc, 6)} test USDC, once for each Safe and owner, while the relayer has some.`
                         : ''
                     }`
                   : wallet
                     ? 'The relayer pays for this first setup. Your wallet pays it back with its next transaction through the relayer. Your wallet needs at least 0.001 ETH for that.'
                     : 'The relayer pays for this first setup. The Safe pays it back with its next transaction through the relayer. The Safe needs at least 0.001 ETH for that.'}
-                {!offer?.freeSetups && balance !== null && ` ${TEXTS.holds(fmtEth(balance))}`}
+                {!offer?.freeSetups && balance !== null && ` ${TEXTS.holds(fmtBalance(balance, 18))}`}
               </p>
               <button type="button" data-testid="join-ask" disabled={act.busy} onClick={ask}>
                 Set up this browser for {it}

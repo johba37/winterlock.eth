@@ -168,7 +168,7 @@ test('a site connects, sends a transaction and has messages signed, through the 
     await p.until(`${testid('create-safe')}`, 'the transaction, to create the wallet first', 60_000)
     await p.screenshot(join(OUT, '2-tx-create-first.png'))
     await p.click('create-safe')
-    await p.until(`${testid('relayer-cost')}?.textContent.includes('creating your Winterlock Wallet') && ${testid('sign-send')}`, 'the quote', 300_000)
+    await p.until(`${testid('relayer-cost')}?.dataset.debt === 'create' && ${testid('sign-send')}`, 'the quote', 300_000)
     await p.screenshot(join(OUT, '3-tx-quoted.png'))
     await p.click('sign-send')
     const sent = await sending
@@ -212,14 +212,21 @@ test('a site connects, sends a transaction and has messages signed, through the 
     // the member rejects one, which arrives while the panel shows a Safe: the bar says so, the screen stays
     await p.eval(`location.hash = '#/safe/11155111/${wallet}'`)
     await p.until(`${testid('safe-balance')}`, 'the wallet’s screen')
+    // a mark on the screen, to see it kept while the request is answered (#76)
+    await p.eval(`${testid('safe')}.dataset.mark = 'kept'`)
     const refused = req('personal_sign', [toHex('Do not sign this'), wallet])
     await p.until(`${testid('dapp-bar')}`, 'the bar for the waiting site')
     expect(await p.eval('location.hash')).toBe(`#/safe/11155111/${wallet}`)
+    // the bar names the site, under the screen's title and back arrow, not over them (#76)
+    expect(await p.eval(`${testid('dapp-bar')}.dataset.origin`)).toBe(site)
+    expect(await p.eval(`!!document.querySelector('.top [data-testid="dapp-bar"]') && !!document.querySelector('.top h1')`)).toBe(true)
     await p.screenshot(join(OUT, '6-bar.png'))
     await p.click('dapp-bar')
     await p.until(`${testid('dapp-reject')} && ${testid('dapp-message')}?.textContent === 'Do not sign this'`, 'the message to reject', 60_000)
     await p.click('dapp-reject')
     expect(await refused).toEqual({ error: { code: 4001, message: 'the member rejected the request' } })
+    // answered: back on the screen it came from, the same screen as it was
+    await p.until(`location.hash === '#/safe/11155111/${wallet}' && ${testid('safe')}?.dataset.mark === 'kept'`, 'the wallet’s screen again, kept')
 
     // the member disconnects the site on the home: the page hears it
     await p.eval(`location.hash = '#/'`)

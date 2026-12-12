@@ -103,10 +103,19 @@ export function App() {
     if (env && haveAdmin) resumeWc(env).catch(() => {})
   }, [env, haveAdmin])
 
+  // the screen the member left for a site's request (#/dapp), and how far down it was: kept,
+  // hidden, while the request is open, so that it is as it was when the panel comes back
+  const left = useRef<{ path: string; y: number } | null>(null)
   useEffect(() => {
+    let prev = route()
     const on = () => {
-      setPath(route())
+      const next = route()
+      if (next === '/dapp' && prev !== '/dapp') left.current = keptUnder(prev) ? { path: prev, y: window.scrollY } : null
+      const back = prev === '/dapp' && left.current?.path === next ? left.current.y : 0
+      prev = next
+      setPath(next)
       window.scrollTo(0, 0)
+      if (back) setTimeout(() => window.scrollTo(0, back))
     }
     addEventListener('hashchange', on)
     return () => removeEventListener('hashchange', on)
@@ -162,21 +171,41 @@ export function App() {
     )
   // the board's bar while a board is connected (the board as the admin device, during setup)
   const dock = linkState.phase !== 'none'
+  // the screen kept under a site's request, if the member left one for it
+  const kept = path === '/dapp' && adminDevice && left.current ? left.current.path : null
   return (
     <AppContext.Provider value={state}>
-      <HeaderExtra.Provider value={adminDevice ? <SafeSwitch /> : null}>
+      <HeaderExtra.Provider
+        value={
+          adminDevice ? (
+            <>
+              <AskBar />
+              <SafeSwitch />
+            </>
+          ) : null
+        }
+      >
         <div class={dock ? 'with-dock' : ''}>
           <VaultGate path={path}>
-            {adminDevice && <AskBar />}
             {adminDevice && <BatchBar />}
             {earlierOwner && (path === '/' || path === '/owner') && <EarlierOwnerNotice />}
-            {page(path, adminDevice, earlierOwner)}
+            {/* a site's request over the screen the member left for it (keptUnder), first in the page */}
+            {kept && page(path, adminDevice, earlierOwner)}
+            <div class="kept" hidden={!!kept}>
+              {page(kept ?? path, adminDevice, earlierOwner)}
+            </div>
           </VaultGate>
           {dock && <BoardDock />}
         </div>
       </HeaderExtra.Provider>
     </AppContext.Provider>
   )
+}
+
+/** Whether a screen stays, hidden, while the member answers a site's request: not the home, which
+ * reads everything again anyway, nor the request's own screen. */
+function keptUnder(path: string): boolean {
+  return path !== '/' && path !== '/dapp' && path !== ''
 }
 
 function page(path: string, adminDevice: AdminDeviceRecord | null, earlierOwner = false) {

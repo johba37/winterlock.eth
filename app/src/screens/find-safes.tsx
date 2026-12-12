@@ -14,7 +14,8 @@ import { useEffect, useState } from 'preact/hooks'
 import { type Address, isAddressEqual } from 'viem'
 import { useApp } from '../app'
 import { addSafe } from '../lib/admin-join'
-import { fmtEth, rpcUrlFor } from '../lib/chain'
+import { rpcUrlFor } from '../lib/chain'
+import { fmtBalance } from '../lib/safe'
 import { type ChainConfig, enabledChains, safeUrl } from '../lib/chains'
 import { type ChainResult, type Found, type How, type Searched, addChoice, findByRelayer, findByService, findOnChain, joinPath } from '../lib/find-safes'
 import { type BookEntry, addressBook } from '../lib/recipients'
@@ -341,7 +342,7 @@ function FoundSafe(props: { row: Row; have: boolean; busy: boolean; nameOf: (o: 
       )}
       {f.listed && f.balance !== undefined && (
         <p class="small" data-testid="found-balance">
-          {TEXTS.holds(fmtEth(f.balance))}
+          {TEXTS.holds(fmtBalance(f.balance, 18))}
         </p>
       )}
       {have && (

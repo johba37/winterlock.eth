@@ -389,11 +389,11 @@ function date(v: bigint, encoding: unknown): string {
 
 function unit(v: bigint, params: Record<string, any>): string {
   const base = printable(params.base ?? '', 20)
-  const exact = formatUnits(v, Number(params.decimals ?? 0))
-  if (!params.prefix) return `${exact}${base ? ` ${base}` : ''}`
-  const n = Number(exact.replace(/,/g, ''))
+  const rounded = formatUnits(v, Number(params.decimals ?? 0))
+  if (!params.prefix) return `${rounded}${base ? ` ${base}` : ''}`
+  const n = Number(rounded.replace(/,/g, ''))
   const p = SI.find(([at]) => Math.abs(n) >= at)
-  return p ? `${(n / p[0]).toLocaleString('en-US', { maximumFractionDigits: 3 })} ${p[1]}${base}` : `${exact} ${base}`
+  return p ? `${(n / p[0]).toLocaleString('en-US', { maximumFractionDigits: 3 })} ${p[1]}${base}` : `${rounded} ${base}`
 }
 
 /** One value in its field's format. */

@@ -186,9 +186,3 @@ export async function safeState(ctx: Ctx, safe: Address, blockNumber?: bigint): 
   ])
   return { nonce: Number(nonce), threshold: Number(threshold), owners: owners.map((o) => getAddress(o)), version }
 }
-
-export function fmtEth(wei: bigint): string {
-  const whole = wei / 10n ** 18n
-  const frac = (wei % 10n ** 18n).toString().padStart(18, '0').replace(/0+$/, '')
-  return `${whole}${frac ? '.' + frac : ''}`
-}
