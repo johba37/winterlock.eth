@@ -15,7 +15,7 @@ describe('the member’s own Safe', () => {
     expect(keccak256(PROXY_CREATION_CODE)).toBe('0x1856e0ee08399d74e0ea0b03adca210aeade6f748969ac023cdcb4dd62dcaf5f')
   })
 
-  it('is the 1-of-1 SafeL2 of the owner, at its pinned address', () => {
+  it('is the 1-of-1 SafeL2 of the signer, at its pinned address', () => {
     const c = soloCreation(OWNER)
     expect(c).toEqual({ singleton: SAFE_141.singletonL2, owners: [OWNER], threshold: 1, fallbackHandler: SAFE_141.fallbackHandler, saltNonce: SOLO_SALT_NONCE.toString() })
     const own = soloSafe(OWNER)

@@ -136,12 +136,12 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
     return (
       <div data-testid="tx-summary" data-change={ch.kind}>
         <p>
-          <span class="state-mark state-mark--chip state-mark--danger">owners</span> {ch.kind === 'add' && <>Adds an owner, and sets the threshold to <strong>{ch.threshold}</strong>:</>}
-          {ch.kind === 'remove' && <>Removes an owner, and sets the threshold to <strong>{ch.threshold}</strong>:</>}
-          {ch.kind === 'swap' && <>Replaces an owner with another:</>}
+          <span class="state-mark state-mark--chip state-mark--danger">signers</span> {ch.kind === 'add' && <>Adds a signer, and sets the threshold to <strong>{ch.threshold}</strong>:</>}
+          {ch.kind === 'remove' && <>Removes a signer, and sets the threshold to <strong>{ch.threshold}</strong>:</>}
+          {ch.kind === 'swap' && <>Replaces a signer with another:</>}
           {ch.kind === 'threshold' && (
             <>
-              Sets the threshold to <strong>{ch.threshold}</strong>: that many owners must sign each transaction.
+              Sets the threshold to <strong>{ch.threshold}</strong>: that many signers must sign each transaction.
             </>
           )}
         </p>
@@ -270,7 +270,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
   const here = `/safe/${props.chain}/${props.safe}`
   const stateLine = state && !aview?.toCreate && (
     <p class="t-small" data-testid="safe-state">
-      {state.threshold} of {state.owners.length} owners, next nonce <code>{state.nonce}</code>, Safe v{state.version}
+      {state.threshold} of {state.owners.length} signers, next nonce <code>{state.nonce}</code>, Safe v{state.version}
     </p>
   )
   const relayerAway = away.some((a) => a.source === 'relayer')
@@ -380,12 +380,12 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
             </p>
           ) : (
             <>
-              <p>Its address is fixed already, so it can receive ETH and tokens on {c.name} now. Your owner is its only owner.</p>
+              <p>Its address is fixed already, so it can receive ETH and tokens on {c.name} now. Your Winterlock signer is its only signer.</p>
               {offer?.freeSetups ? (
                 <>
                   <p data-testid="create-free">
-                    On {c.name} the relayer creates it for free: your wallet, your owner on it and this browser’s keys, in one transaction at its own cost, which your wallet never pays back.
-                    {offer.grantUsdc ? ` The relayer also gives your wallet ${formatUnits(offer.grantUsdc, 6)} test USDC to start, once for each owner, while its supply lasts: enough for a few transactions and their fees.` : ''}
+                    On {c.name} the relayer creates it for free: your wallet, your Winterlock signer on it and this browser’s keys, in one transaction at its own cost, which your wallet never pays back.
+                    {offer.grantUsdc ? ` The relayer also gives your wallet ${formatUnits(offer.grantUsdc, 6)} test USDC to start, once for each signer, while its supply lasts: enough for a few transactions and their fees.` : ''}
                   </p>
                   <ErrorLine error={create.error} />
                   {create.busy ? (
@@ -398,7 +398,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
                 </>
               ) : (
                 <p>
-                  Your first transfer creates it: the relayer creates your wallet, sets up your owner on it and enrols this browser’s keys, in one transaction at its own cost. That first transfer pays it back. It needs at least 0.001 ETH for that.
+                  Your first transfer creates it: the relayer creates your wallet, sets up your Winterlock signer on it and enrols this browser’s keys, in one transaction at its own cost. That first transfer pays it back. It needs at least 0.001 ETH for that.
                 </p>
               )}
             </>
@@ -407,7 +407,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
       )}
       {state && !isOwner && (
         <Panel title="Ask your team to add you" tone="warn" testid="not-owner">
-          <p>Your owner address isn’t an owner of this Safe yet. One of its current owners adds it: in their Winterlock extension, under the Safe’s Owners and threshold, or in Safe’s app:</p>
+          <p>Your Winterlock signer’s address isn’t a signer of this Safe yet. One of its current signers adds it: in their Winterlock extension, under the Safe’s Signers and threshold, or in Safe’s app:</p>
           <ol class="step-list">
             <li>
               Open the Safe in Safe’s app:{' '}
@@ -416,8 +416,8 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
               </a>
               .
             </li>
-            <li>Add a new owner (Safe’s app calls owners signers): paste your owner address, below, and choose the threshold the team agrees on.</li>
-            <li>The Safe’s owners sign and execute that change as usual.</li>
+            <li>Add a new signer: paste your Winterlock signer’s address, below, and choose the threshold the team agrees on.</li>
+            <li>The Safe’s signers sign and execute that change as usual.</li>
           </ol>
           <Addr value={admin.owner} full />
           <button type="button" class="btn btn--secondary" data-testid="check-again" onClick={() => setK(k + 1)}>
@@ -462,7 +462,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
             <li>
               <a class="list-row list-row--link" href={`#${here}/owners`} data-testid="go-owners">
                 <span class="list-row__main">
-                  <span class="list-row__title">Owners and threshold</span>
+                  <span class="list-row__title">Signers and threshold</span>
                   <span class="list-row__meta">
                     {state.threshold} of {state.owners.length} must sign
                   </span>
@@ -473,7 +473,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
           )}
           <li>
             <a class="list-row list-row--link" href="#/owner" data-testid="go-owner">
-              <span class="list-row__title">Your owner and keys</span>
+              <span class="list-row__title">Your Winterlock signer and keys</span>
               <Chevron />
             </a>
           </li>
@@ -536,7 +536,7 @@ function NotAtService(props: { held: string[]; onlyRelayer: number }) {
   if (!props.held.includes('service'))
     return (
       <span class="t-small t-muted" data-testid="not-at-service">
-        Only in the relayer’s queue: co-owners who use Safe’s app don’t see it.
+        Only in the relayer’s queue: co-signers who use Safe’s app don’t see it.
       </span>
     )
   if (props.onlyRelayer > 0)
@@ -563,10 +563,10 @@ const NOT_COUNTED: Record<Refusal, string> = {
   'wrong-hash': 'not checked: the fields don’t match the hash',
   unreadable: 'not a signature the Safe takes',
   'not-owner': 'doesn’t count',
-  'no-code': 'no owner contract at this address',
+  'no-code': 'no signer contract at this address',
   invalid: 'not a valid signature of this transaction',
   'not-approved': 'not approved on chain',
-  duplicate: 'this owner’s signature counts once',
+  duplicate: 'this signer’s signature counts once',
 }
 
 export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
@@ -760,7 +760,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                   <li key={`${i}${cf.owner}${cf.held}`} class="list-row t-small" data-testid="signature" data-counts={cf.check ? String(cf.check.counts) : undefined} data-why={cf.check?.why}>
                     <code>{cf.owner}</code>
                     <span>
-                      {named ? 'named by the queue only' : you ? 'you' : owner ? 'another owner' : 'not an owner of this Safe'}
+                      {named ? 'named by the queue only' : you ? 'you' : owner ? 'another signer' : 'not a signer of this Safe'}
                       {dev_ !== undefined && you ? `, slot ${dev_}` : ''}
                       {cf.held ? ', kept on this device (the service kept an earlier one)' : ''}{' '}
                       {cf.check ? cf.check.counts ? <span class="state-mark state-mark--chip state-mark--protected">counts</span> : <span class="state-mark state-mark--chip state-mark--danger">{NOT_COUNTED[cf.check.why!]}</span> : '…'}
@@ -806,7 +806,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                   )}
                   {ready && feeAccount && !relayable && (
                     <p class="t-muted t-small" data-testid="not-relayable">
-                      It pays the relayer nothing, so the relayer can’t send it: another owner executes it, in Safe’s app say.
+                      It pays the relayer nothing, so the relayer can’t send it: another signer executes it, in Safe’s app say.
                     </p>
                   )}
                   {col && !ready && Number(t.nonce) > col.nonce && <p class="t-muted t-small">{wallet ? 'Your wallet' : 'The Safe'} executes nonce {col.nonce} first.</p>}
@@ -826,7 +826,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               {rejecting && !act.busy && (
                 <div data-testid="reject-panel">
                   <p class="t-small">
-                    Reject proposes a cancel at nonce {String(t.nonce)}: a transaction that does nothing (0 ETH from {wallet ? 'your wallet' : 'the Safe'} to itself), as Safe’s app’s Reject does. If another owner proposed that cancel
+                    Reject proposes a cancel at nonce {String(t.nonce)}: a transaction that does nothing (0 ETH from {wallet ? 'your wallet' : 'the Safe'} to itself), as Safe’s app’s Reject does. If another signer proposed that cancel
                     already, this confirms it. Whichever transaction at this nonce is executed first uses the nonce up, and the other can’t execute any more. Signing the cancel uses one of the
                     nonce’s two one-time keys.
                   </p>
@@ -1025,7 +1025,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
     const q = quoted!
     const r = await act.run((step) => (q.left !== undefined ? proposeAt(app.env, admin, props.chain, props.safe, q as QuotedAt, step) : adminProposeTx(app.env, admin, props.chain, props.safe, q.tx, step)))
     if (r) recordRecipient(app.env.db, props.chain, props.safe, review!.to).catch(() => {})
-    if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.note ?? 'The other owners confirm it in Safe’s app or this app.'}${r.refund ? ` ${r.refund}` : ''}`, hash: r.hash })
+    if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.note ?? 'The other signers confirm it in Safe’s app or this app.'}${r.refund ? ` ${r.refund}` : ''}`, hash: r.hash })
   }
 
   // signed and handed in, or proposed: what happened leads the screen
@@ -1116,7 +1116,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
           {quoted && (
             <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
               {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.most}</strong> for sending it
-              {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? 'creating your Winterlock Wallet and setting up your owner on it' : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}` : ''}.
+              {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? 'creating your Winterlock Wallet and setting up your Winterlock signer on it' : `setting up your Winterlock signer on ${wallet ? 'it' : 'this Safe'}`}` : ''}.
               {!plain && (
                 <>
                   {' '}
@@ -1137,7 +1137,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
           {!result && quoted && <BalanceChanges chain={props.chain} safe={props.safe} tx={quoted.tx} relayer wallet={wallet} />}
           {!result && av?.toCreate && !quoted && (
             <p data-testid="create-first">
-              Your Winterlock Wallet isn’t on {chainById(props.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transfer
+              Your Winterlock Wallet isn’t on {chainById(props.chain).name} yet. First the relayer creates it and sets up your Winterlock signer on it, at its own cost. Then it quotes this transfer
               {offer?.freeSetups ? '' : ', which pays that back'}, and you sign.
             </p>
           )}
@@ -1150,7 +1150,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
             <p class="t-muted t-small">This browser signs with a one-time key and hands it to the relayer, which sends it at once: {wallet ? 'your Winterlock Wallet' : 'this Safe'} needs no other signature.</p>
           ) : (
             <p class="t-muted t-small">
-              This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing moves until enough owners confirm and it is handed to the
+              This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing moves until enough signers confirm and it is handed to the
               relayer.
             </p>
           )}

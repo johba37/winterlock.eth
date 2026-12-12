@@ -138,7 +138,7 @@ describe('the checks on a recipient', () => {
     const c3 = await checkRecipient(env, fakeCtx({}), { chain: SEPOLIA, safe, owner, to: change(soloSafe(owner), middle(3, 37)) })
     expect(c3.lookAlikes.map((k) => k.label)).toEqual(['your Winterlock Wallet'])
     const c4 = await checkRecipient(env, fakeCtx({}), { chain: SEPOLIA, safe, owner, to: change(owner, [20]) })
-    expect(c4.lookAlikes.map((k) => k.label)).toEqual(['your owner contract'])
+    expect(c4.lookAlikes.map((k) => k.label)).toEqual(['your Winterlock signer contract'])
 
     const paid = randAddress()
     await recordRecipient(db, SEPOLIA, safe, paid)

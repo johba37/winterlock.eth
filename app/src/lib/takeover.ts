@@ -114,7 +114,7 @@ export function refundPasses(tx: SafeTx, terms: RefundTerms | null): boolean {
 
 export type Refusal = { rule: 'self' | 'batch-self' | 'delegatecall' | 'refund'; text: string }
 
-const SELF_WHY = 'A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner.'
+const SELF_WHY = 'A call to the Safe itself can enable a module, set a guard or a fallback handler, or add a signer.'
 /** What the queue and the Safe's screen may change by a call to the Safe, beyond a cancel. */
 const UNDO_TOO = 'removing a module or a guard, and putting back Safe’s default fallback handler'
 
@@ -149,8 +149,8 @@ export function takeoverRefusal(tx: SafeTx, safe: Address, origin: Origin, terms
         rule: 'self',
         text:
           origin === 'dapp'
-            ? `It calls the Safe itself (${what}). ${SELF_WHY} Winterlock signs no such call for a dapp: owners and threshold change on the Safe’s Owners screen, and modules, guards and the fallback handler are put back on the Safe’s screen.`
-            : `It calls the Safe itself (${what}).${selfNote(tx.data)} ${SELF_WHY} Winterlock signs no such call, apart from a cancel, a change of owners or threshold, ${UNDO_TOO}.`,
+            ? `It calls the Safe itself (${what}). ${SELF_WHY} Winterlock signs no such call for a dapp: signers and threshold change on the Safe’s Signers screen, and modules, guards and the fallback handler are put back on the Safe’s screen.`
+            : `It calls the Safe itself (${what}).${selfNote(tx.data)} ${SELF_WHY} Winterlock signs no such call, apart from a cancel, a change of signers or threshold, ${UNDO_TOO}.`,
       }
   }
   if (!refundPasses(tx, terms)) {

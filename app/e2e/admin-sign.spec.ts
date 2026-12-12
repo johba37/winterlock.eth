@@ -82,7 +82,7 @@ test.describe('AdminOwner: transactions through the relayer', () => {
     await tid(page, 'to-input').fill(BOB)
     await tid(page, 'amount-input').fill('0.01')
     await tid(page, 'review').click()
-    await expect(tid(page, 'relayer-cost')).toContainText('for setting up your owner on this Safe', { timeout: 60_000 })
+    await expect(tid(page, 'relayer-cost')).toContainText('for setting up your Winterlock signer on this Safe', { timeout: 60_000 })
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '0')
     await tid(page, 'sign-propose').click()
     await expect(tid(page, 'done')).toBeVisible({ timeout: 120_000 })

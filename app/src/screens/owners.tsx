@@ -32,7 +32,7 @@ export function OwnerChangeFacts(props: { view: OwnerChangeView }) {
       {v.after && (
         <>
           <p data-testid="owner-change-after" data-threshold={v.after.threshold} data-owners={v.after.owners.length}>
-            After it, <strong>{v.after.threshold}</strong> of {v.after.owners.length} owner{v.after.owners.length === 1 ? '' : 's'} must sign each transaction:
+            After it, <strong>{v.after.threshold}</strong> of {v.after.owners.length} signer{v.after.owners.length === 1 ? '' : 's'} must sign each transaction:
           </p>
           <ul class="list t-small">
             {v.after.owners.map((o) => (
@@ -74,7 +74,7 @@ export function OwnerChangeChecks(props: { chain: number; safe: Address; change:
     })()
   }, [])
   if (error) return <p class="error t-small">{error}</p>
-  return view ? <OwnerChangeFacts view={view} /> : <p class="t-muted t-small">Reading the Safe’s owners…</p>
+  return view ? <OwnerChangeFacts view={view} /> : <p class="t-muted t-small">Reading the Safe’s signers…</p>
 }
 
 type Form = { kind: 'add' } | { kind: 'remove'; owner: Address } | { kind: 'threshold' }
@@ -181,7 +181,7 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
   }
   async function propose() {
     const r = await act.run((step) => adminProposeTx(app.env, admin, props.chain, props.safe, quoted!.tx, step))
-    if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.note ?? 'The other owners confirm it in this app or in Safe’s app.'}`, hash: r.hash })
+    if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.note ?? 'The other signers confirm it in this app or in Safe’s app.'}`, hash: r.hash })
   }
   function back() {
     setForm(null)
@@ -206,15 +206,15 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
               <a href={`#/safe/${props.chain}/${props.safe}`} data-testid="go-create">
                 its screen
               </a>
-              , for free. Add owners after that.
+              , for free. Add signers after that.
             </p>
           ) : (
-            <p>Your Winterlock Wallet isn’t on {c.name} yet: your first transfer creates it. Add owners after that.</p>
+            <p>Your Winterlock Wallet isn’t on {c.name} yet: your first transfer creates it. Add signers after that.</p>
           )}
         </Panel>
       )}
       {st && kinds && !av?.toCreate && !review && (
-        <Panel title={`${st.threshold} of ${n} owner${n === 1 ? '' : 's'} must sign`} testid="owners-list">
+        <Panel title={`${st.threshold} of ${n} signer${n === 1 ? '' : 's'} must sign`} testid="owners-list">
           <ul class="list t-small">
             {st.owners.map((o, i) => (
               <li key={o} class="list-row" data-testid={`owner-${i}`} data-kind={kinds.get(o.toLowerCase())}>
@@ -235,13 +235,13 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
           </ul>
           {!canSign && av && (
             <p class="t-muted t-small" data-testid="owners-cant-sign">
-              {av.problem ?? (av.isOwner ? 'This browser has no key tree for this Safe yet: join it first.' : 'Your owner isn’t an owner of this Safe.')} Changes need this browser’s signature.
+              {av.problem ?? (av.isOwner ? 'This browser has no key tree for this Safe yet: join it first.' : 'Your Winterlock signer isn’t a signer of this Safe.')} Changes need this browser’s signature.
             </p>
           )}
           {canSign && !form && (
             <div class="actions row">
               <button class="btn btn--primary" type="button" data-testid="add-owner" onClick={() => open({ kind: 'add' })}>
-                Add an owner
+                Add a signer
               </button>
               {n > 1 && (
                 <button type="button" class="btn btn--secondary" data-testid="change-threshold" onClick={() => open({ kind: 'threshold' })}>
@@ -257,7 +257,7 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
           {form.kind === 'add' && (
             <>
               <label>
-                The new owner’s address: their Winterlock owner, which their setup showed them
+                The new signer’s address: their Winterlock signer, which their setup showed them
                 <input class="input" data-testid="owner-input" autocomplete="off" spellcheck={false} value={address} onInput={(e) => setAddress((e.target as HTMLInputElement).value)} placeholder="0x…" />
               </label>
               {parsed && (
@@ -265,7 +265,7 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
                   <OwnerAddress address={parsed} testid="new-owner-address" />
                   <label class="check">
                     <input type="checkbox" data-testid="owner-compared" checked={compared} onChange={(e) => setCompared((e.target as HTMLInputElement).checked)} />
-                    The new owner read me the first and last 8 characters their setup showed them, and they are the bold ones above.
+                    The new signer read me the first and last 8 characters their setup showed them, and they are the bold ones above.
                   </label>
                 </>
               )}
@@ -273,12 +273,12 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
           )}
           {form.kind === 'remove' && (
             <>
-              <p>Remove this owner:</p>
+              <p>Remove this signer:</p>
               <OwnerAddress address={form.owner} testid="remove-owner-address" />
             </>
           )}
           <label>
-            Owners who must sign each transaction, {form.kind === 'threshold' ? 'from now on' : 'after it'}
+            Signers who must sign each transaction, {form.kind === 'threshold' ? 'from now on' : 'after it'}
             <select class="input" data-testid="threshold-input" value={threshold} onChange={(e) => setThreshold(Number((e.target as HTMLSelectElement).value))}>
               {options(1, form.kind === 'add' ? n + 1 : form.kind === 'remove' ? n - 1 : n).map((t) => (
                 <option key={t} value={t}>
@@ -325,7 +325,7 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
             (solo ? (
               <p class="t-muted t-small">This browser signs with a one-time key and hands it to the relayer, which sends it at once: the Safe needs no other signature.</p>
             ) : (
-              <p class="t-muted t-small">This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing changes until enough owners confirm it and it is handed to the relayer.</p>
+              <p class="t-muted t-small">This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing changes until enough signers confirm it and it is handed to the relayer.</p>
             ))}
           <ErrorLine error={act.error} />
           {sent ? (
@@ -369,7 +369,7 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
           {(sent || done) && (
             <p>
               <button type="button" class="btn btn--secondary" data-testid="owners-back" onClick={back}>
-                Back to the owners
+                Back to the signers
               </button>
             </p>
           )}

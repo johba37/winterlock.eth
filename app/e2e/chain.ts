@@ -116,5 +116,5 @@ export async function waitIndexed(safe: Address, want: Address[], tries = 45) {
     }
     await new Promise((res) => setTimeout(res, 20_000))
   }
-  throw new Error('the service never indexed the Safe with its owners')
+  throw new Error('the service never indexed the Safe with its signers')
 }

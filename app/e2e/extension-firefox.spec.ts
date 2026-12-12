@@ -123,10 +123,10 @@ test.describe('the extension in Firefox', () => {
            await wl.fill('check-word-' + i, words[at - 1])
          }
          await wl.click('check-submit')
-         const owner = await wl.attr('owner-address', 'data-value', 60000)
+         const signer = await wl.attr('signer-address', 'data-value', 60000)
          await wl.click('key-next')
          await wl.el('admin-in-browser', 120000)
-         return owner`,
+         return signer`,
         PASSWORD,
       )
       expect(getAddress(owner)).toBe(owner)

@@ -83,14 +83,14 @@ export function EarlierSetup(props: { earlier: Earlier }) {
           longer supports that setup: it is set up with an admin key instead.
         </p>
         <p>
-          Your Safes keep that owner, which works on-chain as before: nothing here changes them.{' '}
+          Your Safes keep that signer, which works on-chain as before: nothing here changes them.{' '}
           {e.kind === 'board' ? 'Your board still signs' : 'Your 24 words still sign'} for it in the last release with the earlier setup,{' '}
           <a href={EARLIER_RELEASE} target="_blank" rel="noopener noreferrer" data-testid="earlier-release">
             extension 0.1.0
           </a>
-          , for example to add your new owner to a Safe or to move test funds out.
+          , for example to add your new signer to a Safe or to move test funds out.
         </p>
-        <Addr label="Earlier owner" value={e.owner} testid="earlier-owner" />
+        <Addr label="Earlier signer" value={e.owner} testid="earlier-owner" />
       </Panel>
       <Panel title="Start again with this version" tone="danger">
         <p class="t-small">

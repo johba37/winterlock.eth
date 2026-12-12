@@ -299,7 +299,7 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
       step('Reading the Safe')
       const v = await adminSafeView(app.env, dev, chain, safe)
       setAv(v)
-      if (!v.isOwner) throw new Error(`Your owner isn’t an owner of ${safe}.`)
+      if (!v.isOwner) throw new Error(`Your Winterlock signer isn’t a signer of ${safe}.`)
       if (v.problem) throw new Error(v.problem)
       const ctx = await ctxFor(app.env.db, chain)
       const c = batchCall(callsOf(now.items))
@@ -399,7 +399,7 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
           ) : (
             <p class="okline" data-testid="batch-done" data-hash={out.hash}>
               Proposed at nonce {out.nonce} and signed with your {out.proposed!.slot === 0 ? 'first' : 'second'} one-time key for it.{' '}
-              {out.proposed!.note ?? 'The other owners confirm it in Safe’s app or this app.'}
+              {out.proposed!.note ?? 'The other signers confirm it in Safe’s app or this app.'}
             </p>
           )}
           {!problem && <p class="t-muted t-small">Each site that was still waiting got its answer.</p>}
@@ -495,7 +495,7 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
           <p data-testid="batch-cost" data-nonce={String(quoted.q.tx.nonce)}>
             {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.q.most}</strong> for sending it
             {quoted.q.debt
-              ? `, including ${quoted.q.debt} for ${wallet && created ? 'creating your Winterlock Wallet and setting up your owner on it' : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}`
+              ? `, including ${quoted.q.debt} for ${wallet && created ? 'creating your Winterlock Wallet and setting up your Winterlock signer on it' : `setting up your Winterlock signer on ${wallet ? 'it' : 'this Safe'}`}`
               : ''}
             . Nonce <code>{String(quoted.q.tx.nonce)}</code>.
           </p>
@@ -503,7 +503,7 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
         {quoted && <BalanceChanges chain={chain} safe={safe} tx={quoted.q.tx} relayer wallet={wallet} />}
         {av?.toCreate && !quoted && (
           <p data-testid="create-first">
-            Your Winterlock Wallet isn’t on {chainById(chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this batch
+            Your Winterlock Wallet isn’t on {chainById(chain).name} yet. First the relayer creates it and sets up your Winterlock signer on it, at its own cost. Then it quotes this batch
             {offer?.freeSetups ? '' : ', which pays that back'}, and you sign.
           </p>
         )}
@@ -511,7 +511,7 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
           <p class="t-muted t-small">
             {solo
               ? 'This browser signs it with a single one-time key and hands it to the relayer, which sends it at once; then each waiting site gets its answer.'
-              : 'This browser signs it with a single one-time key and proposes it at Safe’s Transaction Service; then each waiting site gets its answer. Nothing moves until enough owners confirm it.'}
+              : 'This browser signs it with a single one-time key and proposes it at Safe’s Transaction Service; then each waiting site gets its answer. Nothing moves until enough signers confirm it.'}
           </p>
         )}
         <ErrorLine error={act.error} />

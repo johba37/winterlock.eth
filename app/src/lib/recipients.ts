@@ -218,7 +218,7 @@ export async function knownAddresses(env: Env, ctx: Ctx, p: { chain: number; saf
   }
   const own = soloSafe(p.owner)
   add({ address: own, kind: 'own', label: 'your Winterlock Wallet' })
-  add({ address: getAddress(p.owner), kind: 'own', label: 'your owner contract' })
+  add({ address: getAddress(p.owner), kind: 'own', label: 'your Winterlock signer contract' })
   for (const s of await joinedSafes(env.db)) add({ address: getAddress(s.safe), kind: 'own', label: s.safe.toLowerCase() === own.toLowerCase() ? 'your Winterlock Wallet' : 'one of your Safes' })
   for (const e of await addressBook(env.db)) add({ address: e.address, kind: 'book', label: e.name ? `“${e.name}” in your address book` : 'an address in your address book' })
   for (const r of await sentTo(env.db)) add({ address: r.address, kind: 'sent', label: 'an earlier recipient' })

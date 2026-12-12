@@ -75,7 +75,7 @@ test('a Safe of one’s own, live on Sepolia', async ({ baseURL }) => {
       s.owner = r.owner
       save(s)
       await pairHere(page, 1)
-      log(`owner ${s.owner}`)
+      log(`signer ${s.owner}`)
     })
 
     await step('own', async () => {
@@ -105,9 +105,9 @@ test('a Safe of one’s own, live on Sepolia', async ({ baseURL }) => {
       await expect(tid(page, 'create-first').or(tid(page, 'relayer-cost')).first()).toBeVisible({ timeout: 120_000 })
       if (await tid(page, 'create-first').isVisible()) {
         await tid(page, 'create-safe').click()
-        await expect(tid(page, 'relayer-cost')).toContainText('for creating your Winterlock Wallet and setting up your owner', { timeout: 600_000 })
+        await expect(tid(page, 'relayer-cost')).toContainText('for creating your Winterlock Wallet and setting up your Winterlock signer', { timeout: 600_000 })
       } else log('the Safe exists already (an earlier run created it): quoted at once')
-      await expect(tid(page, 'relayer-cost')).toContainText('setting up your owner')
+      await expect(tid(page, 'relayer-cost')).toContainText('setting up your Winterlock signer')
       log(`relayer cost: ${await tid(page, 'relayer-cost').innerText()}`)
       const abi = parseAbi(['function getOwners() view returns (address[])', 'function getThreshold() view returns (uint256)'])
       expect(await chain.client().readContract({ address: s.safe!, abi, functionName: 'getOwners' })).toEqual([s.owner])
@@ -133,7 +133,7 @@ test('a Safe of one’s own, live on Sepolia', async ({ baseURL }) => {
       )
       const v = await (await fetch(`${relayer}/setup/${setup.id}`)).json()
       log(`setup ${setup.id}: ${v.status}, paid ${v.paid}, gas cost ${v.gasCost}, transaction ${v.txHash}`)
-      if (v.txHash) s.txs.push({ step: 'first', what: 'the relayer’s setup (Safe, owner, slot 1, tree)', hash: v.txHash })
+      if (v.txHash) s.txs.push({ step: 'first', what: 'the relayer’s setup (Safe, signer, slot 1, tree)', hash: v.txHash })
     })
   } finally {
     await app.close(d)

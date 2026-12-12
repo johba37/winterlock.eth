@@ -66,8 +66,8 @@ export interface SignOperationProps {
 export function StopsSigning() {
   return (
     <p data-testid="stops-signing">
-      <strong>That key stops signing for every Safe your owner is in, on every chain,</strong> once each chain has applied the operation: the relayer sends it right away. Transactions it signed that nobody has sent yet stop counting too, so the
-      other owners sign those again.
+      <strong>That key stops signing for every Safe your Winterlock signer is in, on every chain,</strong> once each chain has applied the operation: the relayer sends it right away. Transactions it signed that nobody has sent yet stop counting too, so the
+      other signers sign those again.
     </p>
   )
 }
@@ -136,11 +136,11 @@ export function SignOperation(props: SignOperationProps) {
     const otherOp = adminDevice === 'phone' && got.read.owner.toLowerCase() === props.owner.toLowerCase() && got.read.number === String(op.number) && got.read.signature.valid
     if (wrong && !otherOp) throw new Error(wrong)
     if (!wrong && props.onHalf) {
-      if (!sameKey(got.read.signer, props.signer)) throw new Error('This answer is signed by another admin key than your owner’s: other words?')
+      if (!sameKey(got.read.signer, props.signer)) throw new Error('This answer is signed by another admin key than your Winterlock signer’s: other words?')
       return props.onHalf(got.bytes, step)
     }
     const call = got.call()
-    if (!sameKey(call.signer, props.signer)) throw new Error('This answer is signed by another admin key than your owner’s: other words?')
+    if (!sameKey(call.signer, props.signer)) throw new Error('This answer is signed by another admin key than your Winterlock signer’s: other words?')
     if (wrong) return otherAnswer({ read: got.read, call }, step)
     await props.onSigned!(call, step)
   }
@@ -153,11 +153,11 @@ export function SignOperation(props: SignOperationProps) {
     if (before) return props.onEarlier({ ...before, signer: got.call.signer, call: got.call.call, at: Date.now() }, step, 'phone')
     const other = opOfCall(got.call.call)
     if (!other) throw new Error('This answer’s operation doesn’t read.')
-    step('Reading your owner as it is now')
+    step('Reading your Winterlock signer as it is now')
     const basis = await ownerBelow(env, getAddress(props.owner), props.firstAdmin, op.number)
     if (!basis)
       throw new Error(
-        `Your owner below number ${op.number} can’t be read here as it is now, or a chain has passed number ${op.number}: this answer can’t be confirmed, so it isn’t kept. The phone keeps it: read it again later.`,
+        `Your Winterlock signer below number ${op.number} can’t be read here as it is now, or a chain has passed number ${op.number}: this answer can’t be confirmed, so it isn’t kept. The phone keeps it: read it again later.`,
       )
     setScanned({
       rec: { owner: props.owner, number: op.number, op: other, request: await requestText(props.owner as Hex, op.number, other), basis, signer: got.call.signer, call: got.call.call, at: Date.now() },
@@ -219,7 +219,7 @@ export function SignOperation(props: SignOperationProps) {
     if (st.state !== 'unlocked' || !st.owner || st.adopted || st.owner.toLowerCase() === props.owner.toLowerCase()) return false
     const k = await readAdminKey(await c.adminInfo())
     const key = { verifier: k.verifier, key: k.key }
-    step('The board serves another owner. Reading your owner on each chain, and the update that made the board’s key its admin key')
+    step('The board serves another signer. Reading your Winterlock signer on each chain, and the update that made the board’s key its admin key')
     const finding = await findAdoption(env, getAddress(props.owner), key)
     if (finding.kind === 'not-admin') return false
     setBoardRelearn({ key, finding })
@@ -290,7 +290,7 @@ export function SignOperation(props: SignOperationProps) {
       const got = await boardAnswer(cbor)
       const wrong = answers(got.read, props.owner, e.rec.number, e.rec.op)
       if (wrong) throw new Error(wrong)
-      if (!sameKey(got.call.signer, props.signer)) throw new Error('This answer is signed by another admin key than your owner’s: other words?')
+      if (!sameKey(got.call.signer, props.signer)) throw new Error('This answer is signed by another admin key than your Winterlock signer’s: other words?')
       await props.onEarlier({ ...e.rec, signer: got.call.signer, call: got.call.call, at: Date.now() }, step, 'board')
     })
   }
@@ -303,7 +303,7 @@ export function SignOperation(props: SignOperationProps) {
 
   const relearnedLine = relearned && (
     <p class="okline" data-testid="relearn-done">
-      The {adminDevice === 'board' ? 'board' : 'admin app'} serves your owner again.
+      The {adminDevice === 'board' ? 'board' : 'admin app'} serves your Winterlock signer again.
     </p>
   )
 
@@ -382,7 +382,7 @@ export function SignOperation(props: SignOperationProps) {
     return (
       <Panel title={`Operation ${op.number}: an answer this browser didn’t ask for`} tone="danger" testid="phone-other">
         <p data-testid="phone-other-what">
-          Under number {op.number} your admin key signed an operation that this browser didn’t ask for: another browser of yours may have. On your owner as it is now, it <strong>{scanned.effect}</strong>.
+          Under number {op.number} your admin key signed an operation that this browser didn’t ask for: another browser of yours may have. On your Winterlock signer as it is now, it <strong>{scanned.effect}</strong>.
         </p>
         <p>Hand it in only if you meant it. Then this browser’s own operation gets the next number.</p>
         {scanned.newWords && (
@@ -409,7 +409,7 @@ export function SignOperation(props: SignOperationProps) {
             </button>
           </>
         )}
-        {!keep.busy && <p class="t-muted t-small">Not this one: the phone signs no other operation under number {op.number}, so this browser goes on only once your owner has an operation {op.number}.</p>}
+        {!keep.busy && <p class="t-muted t-small">Not this one: the phone signs no other operation under number {op.number}, so this browser goes on only once your Winterlock signer has an operation {op.number}.</p>}
       </Panel>
     )
 
@@ -434,14 +434,14 @@ export function SignOperation(props: SignOperationProps) {
   const asked = earlierOps(op)
   const toRelearn = props.relearn !== false && (
     <button type="button" class="btn btn--secondary" data-testid="relearn-phone" onClick={() => setPhoneRelearn(true)}>
-      My admin app says these words sign for one owner
+      My admin app says these words sign for one signer
     </button>
   )
   return (
     <>
       {props.relearn === 'first' && !relearned && (
         <Panel testid="relearn-first">
-          <p>Was your phone’s app data cleared, or the admin app set up again from your words? Then it serves the owner its words make, and refuses this request until it has relearned your owner.</p>
+          <p>Was your phone’s app data cleared, or the admin app set up again from your words? Then it serves the signer its words make, and refuses this request until it has relearned your Winterlock signer.</p>
           {toRelearn}
         </Panel>
       )}

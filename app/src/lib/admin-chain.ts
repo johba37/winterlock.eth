@@ -299,7 +299,7 @@ export function ownerSlots(list: OpRecord[], chains: OwnerState[]): SlotView[] {
 /** Pairing refused: every slot holds a key. The member may replace one (`planPairing`'s `replace`). */
 export class SlotsFull extends Error {
   constructor() {
-    super('All three of your owner’s slots hold keys. Take out the key of a device you no longer use, or replace it with this browser’s.')
+    super('All three of your Winterlock signer’s slots hold keys. Take out the key of a device you no longer use, or replace it with this browser’s.')
   }
 }
 
@@ -368,7 +368,7 @@ export function planUpdate(list: OpRecord[], key: KeyRef, firstAdmin: KeyRef, ch
   const { counter, number, signer, basis } = furthest(chains, firstAdmin, list)
   const answered = list.find((o) => o.number > counter && o.call && o.op.kind === 'update' && sameKey(o.op.key, key))
   if (answered) return { answered }
-  if (sameKey(signer, key)) throw new Error('That device’s key already is your owner’s admin key.')
+  if (sameKey(signer, key)) throw new Error('That device’s key already is your Winterlock signer’s admin key.')
   return { number, signer: signer!, basis: basis! }
 }
 

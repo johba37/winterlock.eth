@@ -63,14 +63,14 @@ function SettingsLines(props: { s: SafeSettings; onUndo?: (a: UndoAsk) => void }
     <ul class="warnings t-small">
       {s.modules.map((m) => (
         <li key={m} data-testid="safe-module" data-address={m}>
-          Module <code>{m}</code>: it can make the Safe’s transactions without the owners’ signatures.
+          Module <code>{m}</code>: it can make the Safe’s transactions without the signers’ signatures.
           {undo({ kind: 'module', module: m })}
         </li>
       ))}
       {s.moreModules && <li>More modules than the first {MODULES_PAGE} listed here.</li>}
       {s.guard && (
         <li data-testid="safe-guard">
-          Guard <code>{s.guard}</code>: the Safe asks it about each transaction of the owners, and it can stop any of them.
+          Guard <code>{s.guard}</code>: the Safe asks it about each transaction of the signers, and it can stop any of them.
           {undo({ kind: 'guard' })}
         </li>
       )}

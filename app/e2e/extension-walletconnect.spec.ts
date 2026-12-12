@@ -115,7 +115,7 @@ test('a dapp connects through WalletConnect, sends a transaction and has message
     const { owner } = await newWords(t, base)
     await pairHere(t, 1)
     const wallet = soloSafe(owner)
-    log(`owner ${owner}, Winterlock Wallet ${wallet}`)
+    log(`signer ${owner}, Winterlock Wallet ${wallet}`)
     const wcHosts = () => [...hosts].filter((h) => /(^|\.)(walletconnect\.(org|com)|reown\.com)$/.test(h))
     expect(wcHosts(), 'no WalletConnect before a dapp’s link').toEqual([])
 

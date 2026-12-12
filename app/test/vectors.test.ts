@@ -52,7 +52,7 @@ describe('vectors', () => {
 })
 
 describe('Safe formats', () => {
-  it('contract signatures, the blob, and finding an owner in it', () => {
+  it('contract signatures, the blob, and finding a signer in it', () => {
     const a = getAddress('0x00000000000000000000000000000000000000aa')
     const b = getAddress('0x00000000000000000000000000000000000000bb')
     const da = Uint8Array.from([1, 2, 3])

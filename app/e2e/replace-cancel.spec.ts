@@ -100,7 +100,7 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
 
   const txPage = (p: Page, baseURL: string, safe: Address, h: Hex) => p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${h}`)
 
-  test('a replacement uses the last key; a copy’s cancel is refused; the same owner’s second browser cancels with its own', async ({ browser, baseURL }) => {
+  test('a replacement uses the last key; a copy’s cancel is refused; the same signer’s second browser cancels with its own', async ({ browser, baseURL }) => {
     test.setTimeout(900_000)
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
     const ctxA = await browser.newContext()

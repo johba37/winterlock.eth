@@ -92,7 +92,7 @@ export function ChooseAdminDevice() {
     <Screen title="Your admin key" back="/" testid="setup-choose">
       <Panel>
         <p>
-          <strong>Your 12 words give one admin key.</strong> It only manages keys: it puts this browser’s key into your owner and can take it out again. It never signs for your wallet or your Safes.
+          <strong>Your 12 words give one admin key.</strong> It only manages keys: it puts this browser’s key into your Winterlock signer and can take it out again. It never signs for your wallet or your Safes.
         </p>
         <p class="t-muted t-small">Keep it on a device that stays offline: then it can take this browser’s key out again if this browser is lost or taken over. With a phone or the board, this browser makes its own key and never sees your words.</p>
       </Panel>
@@ -155,7 +155,7 @@ export function ReadAdminKey() {
     setBusy(true)
     readAdminKey(text)
       .then((r) => {
-        if (!r.ownerMatches) throw new Error('The owner in this setup code doesn’t follow from its admin key: don’t use it.')
+        if (!r.ownerMatches) throw new Error('The signer in this setup code doesn’t follow from its admin key: don’t use it.')
         const key = { verifier: r.verifier, key: r.key }
         setMovedHere(false)
         setRead({ firstAdmin: key, owner: getAddress(r.owner), deviceKey: key })
@@ -203,7 +203,7 @@ export function ReadAdminKey() {
       !ownOwner && (
         <Panel title="Did your admin key move to these words?" tone="warn" testid="moved-offer">
           <p data-testid="moved-offer-says">
-            This board was recovered from its 12 words. Did your owner’s admin key move to these words before, to this board or to another device? Then the board learns that owner again first. If not, these words make an owner of their own,
+            This board was recovered from its 12 words. Did your Winterlock signer’s admin key move to these words before, to this board or to another device? Then the board learns that signer again first. If not, these words make a signer of their own,
             this one:
           </p>
           <OwnerAddress address={read!.owner} testid="moved-own-owner" />
@@ -212,7 +212,7 @@ export function ReadAdminKey() {
               My admin key moved to these words
             </button>
             <button type="button" class="btn btn--secondary" data-testid="moved-no" onClick={() => setOwnOwner(true)}>
-              No: set up the owner these words make
+              No: set up the signer these words make
             </button>
           </div>
         </Panel>
@@ -239,30 +239,30 @@ export function ReadAdminKey() {
         </>
       ) : !read || moved ? null : (
         <>
-          <Panel title="Your owner" tone="ok" testid="owner-read">
+          <Panel title="Your Winterlock signer" tone="ok" testid="owner-read">
             <OwnerAddress address={read.owner} />
             {read.moved !== undefined && (
               <p data-testid="owner-moved">
-                The {device === 'phone' ? 'admin app' : 'board'} became this owner’s admin key with operation {read.moved}: it signs for this owner only.
+                The {device === 'phone' ? 'admin app' : 'board'} became this signer’s admin key with operation {read.moved}: it signs for this signer only.
               </p>
             )}
             {device === 'browser' && !read.wordsMovedIn ? (
               // the trial path: no other owners yet, so the comparison waits behind a click
               <details data-testid="owner-compare">
                 <summary class="t-small">For joining a team’s Safe later</summary>
-                <p>When the owners of a team’s Safe add your owner, compare the first 8 and the last 8 characters, in bold above, with the address their wallet shows.</p>
+                <p>When the signers of a team’s Safe add your Winterlock signer, compare the first 8 and the last 8 characters, in bold above, with the address their wallet shows.</p>
               </details>
             ) : (
               <p>
-                <strong>Write down the first 8 and the last 8 characters</strong> in bold.{device === 'browser' || (device === 'phone' && read.moved !== undefined) ? '' : ` The ${device === 'board' ? 'board' : 'phone'} shows the same.`} When your Safe’s other owners add your owner, compare these 16 characters with the address their wallet shows.
+                <strong>Write down the first 8 and the last 8 characters</strong> in bold.{device === 'browser' || (device === 'phone' && read.moved !== undefined) ? '' : ` The ${device === 'board' ? 'board' : 'phone'} shows the same.`} When your Safe’s other signers add your Winterlock signer, compare these 16 characters with the address their wallet shows.
               </p>
             )}
             <p class="t-small" data-testid="owner-what">
-              Your owner is the address that signs with your keys: the only owner of your Winterlock Wallet, and the owner a team adds to its Safe.
+              Your Winterlock signer is the address that signs with your keys: the only signer of your Winterlock Wallet, and the signer a team adds to its Safe.
             </p>
             <p class="t-muted t-small">
               {read.moved !== undefined
-                ? `The same address on every chain: it follows from your owner’s first admin key, not from the ${deviceName}’s words.`
+                ? `The same address on every chain: it follows from your Winterlock signer’s first admin key, not from the ${deviceName}’s words.`
                 : 'The same address on every chain: it follows from your words alone.'}
             </p>
           </Panel>
@@ -341,7 +341,7 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
       const s = session.current!
       step('Making your admin key from your words')
       const k = await readAdminKey(await s.call<Uint8Array>('adminInfo'))
-      if (!k.ownerMatches) throw new Error('The owner doesn’t follow from this admin key: don’t use it.')
+      if (!k.ownerMatches) throw new Error('The signer doesn’t follow from this admin key: don’t use it.')
       const seed = bytesToHex(await s.call<Uint8Array>('adminSeed')) as Hex
       return { firstAdmin: { verifier: k.verifier, key: k.key }, owner: getAddress(k.owner) as Hex, adminSeed: seed, ...(wordsMovedIn ? { wordsMovedIn } : {}) }
     })
@@ -382,7 +382,7 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
     return (
       <>
         <Panel tone="warn">
-          <p>Write these 12 words down, in order, on paper. You’ll need three of them in a moment. They are the only way back to your owner if this browser’s data is lost.</p>
+          <p>Write these 12 words down, in order, on paper. You’ll need three of them in a moment. They are the only way back to your Winterlock signer if this browser’s data is lost.</p>
           <div class="word-grid">
             <ol class="word-grid__list" data-testid="admin-words" data-value={words.join(' ')}>
               {words.map((w, i) => (
@@ -463,7 +463,7 @@ function BrowserKey(props: { onRead(r: { firstAdmin: KeyRef; owner: Hex; adminSe
   return (
     <>
       <Panel>
-        <p>Your admin key comes from 12 words. Make new ones, or move the 12 words of an owner you have to this browser: then this browser pairs as one more of its devices.</p>
+        <p>Your admin key comes from 12 words. Make new ones, or move the 12 words of a signer you have to this browser: then this browser pairs as one more of its devices.</p>
       </Panel>
       <ErrorLine error={act.error} />
       <div class="actions">
@@ -509,7 +509,7 @@ export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean })
     const r = await act.run(async () => {
       const c = link.need()
       const k = await readAdminKey(await c.adminInfo())
-      if (!k.ownerMatches) throw new Error('The owner the board names doesn’t follow from its admin key: don’t use it.')
+      if (!k.ownerMatches) throw new Error('The signer the board names doesn’t follow from its admin key: don’t use it.')
       const st = await c.status()
       return { firstAdmin: { verifier: k.verifier, key: k.key }, owner: getAddress(k.owner) as Hex, adopted: st.adopted, recovered: st.recovered }
     })
@@ -581,7 +581,7 @@ export function BoardKey(props: { onRead(r: BoardRead): void; fresh?: boolean })
         </p>
       )}
       {!old && st.state === 'damaged' && (st.admin || !st.key) && (
-        <p>It signs nothing: its storage is damaged, or it holds an earlier owner’s admin key. Erase it from its menu (hold both buttons), then recover your 12 words on it.</p>
+        <p>It signs nothing: its storage is damaged, or it holds an earlier signer’s admin key. Erase it from its menu (hold both buttons), then recover your 12 words on it.</p>
       )}
       {!old && st.state === 'unlocked' && !st.admin && (
         <p data-testid="board-member">This board is set up as a member’s board, with 24 words. To use it as your admin device, erase it from its menu (hold both buttons), then set it up again here.</p>
@@ -685,7 +685,7 @@ export function PairDevice() {
         seed.fill(0)
       }
       await putSetting(env.db, PENDING, cur)
-      step('Reading your owner on each chain, and its operations at the relayer')
+      step('Reading your Winterlock signer on each chain, and its operations at the relayer')
       const planned = await plan(env, cur)
       if ('full' in planned) {
         setFull(planned.full)
@@ -760,7 +760,7 @@ export function PairDevice() {
         whose = await whoseNumber(env, chain, owner, rec, p.firstAdmin!)
       } catch (e) {
         if (e instanceof Stopped) {
-          setClash(e.carried ? e.message : `${e.message} Pair again: it is planned on your owner as it is now.`)
+          setClash(e.carried ? e.message : `${e.message} Pair again: it is planned on your Winterlock signer as it is now.`)
           return
         }
         if (e instanceof UsedUp) {
@@ -777,8 +777,8 @@ export function PairDevice() {
       if (whose.kind === 'other') {
         setClash(
           whose.unsure
-            ? `Number ${number} of your owner is used up, and operation ${number} didn’t do this. This browser is not paired. Pair it again: it gets the next number.`
-            : `Operation ${number} of your owner is another operation. This browser’s operation ${number} is never used. Pair it again: it gets the next number.`,
+            ? `Number ${number} of your Winterlock signer is used up, and operation ${number} didn’t do this. This browser is not paired. Pair it again: it gets the next number.`
+            : `Operation ${number} of your Winterlock signer is another operation. This browser’s operation ${number} is never used. Pair it again: it gets the next number.`,
         )
         return
       }
@@ -789,7 +789,7 @@ export function PairDevice() {
       // the operation under its number is this one; it puts this browser's key in only if the slot
       // holds what it expects when it applies (`outcome`), and the record stands only once the walk
       // shows the key there
-      step('Reading your owner on each chain, and its operations at the relayer')
+      step('Reading your Winterlock signer on each chain, and its operations at the relayer')
       const now = await ownerNow(env, owner)
       const out = outcomeOn(now.remote, now.states, rec, p.firstAdmin!)
       const again = 'This browser is not paired. Pair again: it takes the next number and a slot that is empty now.'
@@ -800,7 +800,7 @@ export function PairDevice() {
       const mineIn = ownerSlots(now.list, now.states).some((s) => s.key?.key.toLowerCase() === p.device!.publicKey.toLowerCase())
       if (!mineIn) {
         if (!walkTo(now.states, p.firstAdmin!, now.list, number).reaches) {
-          setWaiting({ number, rec, why: `Your owner’s operations below number ${number} can’t all be read yet.` })
+          setWaiting({ number, rec, why: `Your Winterlock signer’s operations below number ${number} can’t all be read yet.` })
           return
         }
         setClash(`Slot ${p.slot} doesn’t hold this browser’s key. ${again}`)
@@ -810,7 +810,7 @@ export function PairDevice() {
     // a key replaced (#39): it stops signing only once each chain has applied this operation, so
     // the relayer sends it now on every chain where the owner is; the home screen shows how far
     if (p.replaces && rec?.call) {
-      step('The relayer sends it on each chain where your owner is')
+      step('The relayer sends it on each chain where your Winterlock signer is')
       await applyEverywhere(env, getAddress(p.owner!), number).catch(() => {})
     }
     const dev: AdminDeviceRecord = {
@@ -842,7 +842,7 @@ export function PairDevice() {
       {full && (
         <Panel title="All three slots hold keys" tone="warn" testid="slots-full">
           <p>
-            Your owner has three slots for browsers’ keys, and each holds one. If one of them is a browser you lost or no longer use, this browser’s key can take its place. Each browser of yours shows its slot on its home screen.
+            Your Winterlock signer has three slots for browsers’ keys, and each holds one. If one of them is a browser you lost or no longer use, this browser’s key can take its place. Each browser of yours shows its slot on its home screen.
           </p>
           <StopsSigning />
           <div class="actions">
@@ -858,7 +858,7 @@ export function PairDevice() {
       {waiting && p && !clash && (
         <Panel title={`Operation ${waiting.number}: signed, and waiting for the relayer`} tone="warn" testid="pair-waiting">
           <p>
-            Your admin key signed operation {waiting.number}: it puts this browser’s key into slot {p.slot}. This browser is paired once the relayer holds the operation, where your owner’s other browsers read it before they pick a number.
+            Your admin key signed operation {waiting.number}: it puts this browser’s key into slot {p.slot}. This browser is paired once the relayer holds the operation, where your Winterlock signer’s other browsers read it before they pick a number.
           </p>
           <p class="t-muted t-small" data-testid="pair-waiting-why">
             {waiting.why}
@@ -881,13 +881,13 @@ export function PairDevice() {
           what={
             auto ? (
               <p data-testid="pair-auto" data-number={op.number} data-slot={p.slot}>
-                Your admin key is in this browser, so it signs at once: it puts this browser’s key into slot {p.slot} of your owner.
+                Your admin key is in this browser, so it signs at once: it puts this browser’s key into slot {p.slot} of your Winterlock signer.
               </p>
             ) : (
               <>
-                <p>Your admin key in this browser signs this operation, and nothing else: it puts this browser’s key into slot {p.slot} of your owner:</p>
+                <p>Your admin key in this browser signs this operation, and nothing else: it puts this browser’s key into slot {p.slot} of your Winterlock signer:</p>
                 <OwnerAddress address={p.owner!} testid="browser-sign-owner" />
-                <p class="t-muted t-small">An admin operation counts on every chain where your owner is; this one has number {op.number}.</p>
+                <p class="t-muted t-small">An admin operation counts on every chain where your Winterlock signer is; this one has number {op.number}.</p>
               </>
             )
           }
@@ -922,7 +922,7 @@ export function PairDevice() {
         <>
           {unread && (
             <p class="t-muted t-small" data-testid="relayer-unread">
-              The relayer’s list of your admin operations wasn’t read: {unread} This number counts only this browser’s operations and your owner on each chain, so pair no other browser until this one has joined a Safe.
+              The relayer’s list of your admin operations wasn’t read: {unread} This number counts only this browser’s operations and your Winterlock signer on each chain, so pair no other browser until this one has joined a Safe.
             </p>
           )}
           {!auto && (

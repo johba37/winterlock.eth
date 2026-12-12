@@ -379,7 +379,7 @@ export async function ops(db: IDBDatabase, owner: string): Promise<OpRecord[]> {
  * answers under one number one is kept and the other refused (formal/keylog/Keylog/Admin.lean,
  * `answered_one`, its key being the owner and the number). */
 export async function putOp(db: IDBDatabase, rec: OpRecord): Promise<void> {
-  if (!/^0x[0-9a-f]{40}$/i.test(rec.owner)) throw new Error('an admin operation is kept with its owner')
+  if (!/^0x[0-9a-f]{40}$/i.test(rec.owner)) throw new Error('an admin operation is kept with its signer')
   rec = { ...rec, owner: rec.owner.toLowerCase() }
   const t = db.transaction('ops', 'readwrite', STRICT)
   const s = t.objectStore('ops')

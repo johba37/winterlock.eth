@@ -263,13 +263,13 @@ async function toRelayer(write: () => Promise<void>, step: (label: string) => vo
 /** A copy for Safe's service: its refusal or silence is a note, not an error. Switched off, it gets
  * none. */
 async function mirror(q: Queues, write: (w: ServiceWriter) => Promise<void>): Promise<string | undefined> {
-  if (!q.service) return `${SAFE_SERVICE} is switched off in Settings: it got no copy, and co-owners who use Safe’s app don’t see it there. The relayer’s queue holds it.`
+  if (!q.service) return `${SAFE_SERVICE} is switched off in Settings: it got no copy, and co-signers who use Safe’s app don’t see it there. The relayer’s queue holds it.`
   const w = q.service.write
   try {
     await write(w)
     return undefined
   } catch (e) {
-    return `${SAFE_SERVICE} didn’t take it (${why(e)}). The relayer’s queue holds it; co-owners who use Safe’s app don’t see it there.`
+    return `${SAFE_SERVICE} didn’t take it (${why(e)}). The relayer’s queue holds it; co-signers who use Safe’s app don’t see it there.`
   }
 }
 
@@ -336,5 +336,5 @@ export async function roomAt(q: Queues, safe: Address, tx: SafeTx, hash: Hex, ow
     throw new Refused(`The relayer’s queue holds ${counted.length} transactions at nonce ${nonce}, its most for one nonce. Confirm one of them, or reject them all${L.cancelsApart ? ': a rejection still has room' : ''}.`)
   const yours = counted.filter(mine).length
   if (L.perOwnerPerNonce !== undefined && yours >= L.perOwnerPerNonce)
-    throw new Refused(`The relayer’s queue holds ${yours} proposals of yours at nonce ${nonce}, its most for one owner. Propose at the next nonce, or reject them${L.cancelsApart ? ': a rejection still has room' : ''}.`)
+    throw new Refused(`The relayer’s queue holds ${yours} proposals of yours at nonce ${nonce}, its most for one signer. Propose at the next nonce, or reject them${L.cancelsApart ? ': a rejection still has room' : ''}.`)
 }

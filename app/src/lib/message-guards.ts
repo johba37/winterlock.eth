@@ -53,15 +53,15 @@ export const OWNER_DOMAINS: Hex[] = [
 
 /** Typed data with these primary types is refused, whatever contract it names. */
 const SAFE_TYPES: { [primaryType: string]: string } = {
-  SafeTx: 'It is a Safe transaction (SafeTx) in the form of a message. Signed, it could count as your Safe’s approval of that transaction in a Safe that has your Safe as an owner. Winterlock signs transactions only as transactions.',
-  SafeMessage: 'It is a Safe’s own message type (SafeMessage). Signed, it could count as your Safe’s signature of a message of another Safe that has your Safe as an owner.',
-  SafeOp: 'It is an operation of Safe’s 4337 module (SafeOp) in the form of a message. Signed, it could count as your Safe’s approval of that operation in a Safe that has your Safe as an owner.',
+  SafeTx: 'It is a Safe transaction (SafeTx) in the form of a message. Signed, it could count as your Safe’s approval of that transaction in a Safe that has your Safe as a signer. Winterlock signs transactions only as transactions.',
+  SafeMessage: 'It is a Safe’s own message type (SafeMessage). Signed, it could count as your Safe’s signature of a message of another Safe that has your Safe as a signer.',
+  SafeOp: 'It is an operation of Safe’s 4337 module (SafeOp) in the form of a message. Signed, it could count as your Safe’s approval of that operation in a Safe that has your Safe as a signer.',
 }
 
 const OWN_ACCOUNT = 'Winterlock signs for your own accounts only on its own screens.'
 const HASH_SIGNED = 'These 32 bytes are the hash of a transaction this browser signed or holds for one of your Safes. Winterlock doesn’t sign such a hash as a message.'
-const DIGEST_SIGNED = 'These 32 bytes are a hash this browser’s key signed for your owner contract. Winterlock doesn’t sign such a hash as a message.'
-const OWNER_FORM = 'These bytes have the form of your owner contract’s own messages (a change of keys, a key tree or a Safe message). Winterlock signs those only on its own screens.'
+const DIGEST_SIGNED = 'These 32 bytes are a hash this browser’s key signed for your Winterlock signer contract. Winterlock doesn’t sign such a hash as a message.'
+const OWNER_FORM = 'These bytes have the form of your Winterlock signer contract’s own messages (a change of keys, a key tree or a Safe message). Winterlock signs those only on its own screens.'
 
 /** The member's own accounts, each with the words that name it: the site's Safe, the owner
  * contract, the member's own Safe and the Safes they joined (on any chain: the addresses are the
@@ -70,7 +70,7 @@ async function ownAccounts(db: IDBDatabase, safe: Address): Promise<[Address, st
   const out: [Address, string][] = [[getAddress(safe), 'the Safe you sign for']]
   const dev = await getAdminDevice(db)
   if (dev) {
-    out.push([getAddress(dev.owner), 'your owner contract'])
+    out.push([getAddress(dev.owner), 'your Winterlock signer contract'])
     out.push([soloSafe(getAddress(dev.owner)), 'your Winterlock Wallet'])
   }
   for (const s of await joinedSafes(db)) out.push([getAddress(s.safe), 'one of your Safes'])

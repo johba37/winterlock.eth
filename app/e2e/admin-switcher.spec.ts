@@ -104,7 +104,7 @@ test.describe('the Safe switcher', () => {
     await tid(p, 'safe-switch').click()
     await tid(p, 'menu-owner').click()
     await expect(tid(p, 'admin-home')).toBeVisible()
-    await expect(p.locator('.screen-bar__title')).toHaveText('Your owner and keys')
+    await expect(p.locator('.screen-bar__title')).toHaveText('Your Winterlock signer and keys')
     await expect(tid(p, 'joined-safe')).toHaveCount(2)
     await shot(p, '4-owner')
     await ctx.close()

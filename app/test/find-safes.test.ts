@@ -92,10 +92,10 @@ beforeEach(() => forgetContexts())
 afterEach(() => vi.unstubAllGlobals())
 const step = () => {}
 
-describe('Safe’s service: owners → Safes', () => {
+describe('Safe’s service: signers → Safes', () => {
   const list = (addresses: string[], next: string | null = null) => new Response(JSON.stringify({ count: addresses.length, next, previous: null, results: addresses.map((address) => ({ address, owners: [], threshold: 1, nonce: 0 })) }), { status: 200 })
 
-  it('asks its v2 list for the owner, follows its pages on its own URL only, and offers what getOwners confirms', async () => {
+  it('asks its v2 list for the signer, follows its pages on its own URL only, and offers what getOwners confirms', async () => {
     const base = `${CHAIN.service}/v2/owners/${OWNER}/safes/`
     const { chain, env } = await setup({}, (url) =>
       url === `${base}?limit=100`
@@ -110,7 +110,7 @@ describe('Safe’s service: owners → Safes', () => {
     const by = Object.fromEntries(r.found.map((f) => [f.safe, f]))
     expect(by[TEAM]).toMatchObject({ listed: true, how: ['service'], have: false })
     // listed by the service, but its owners on chain don't include the owner: not offered
-    expect(by[LEFT]).toMatchObject({ listed: false, problem: 'It doesn’t list your owner now.' })
+    expect(by[LEFT]).toMatchObject({ listed: false, problem: 'It doesn’t list your Winterlock signer now.' })
     expect(by[NOT_SAFE].listed).toBe(false)
     expect(r.found.filter((f) => f.listed)).toHaveLength(1)
   })
@@ -131,7 +131,7 @@ describe('Safe’s service: owners → Safes', () => {
   })
 })
 
-describe('the relayer: owners → Safes, under its queue’s base', () => {
+describe('the relayer: signers → Safes, under its queue’s base', () => {
   // a relayer URL of its own for each test: the app keeps a relayer's terms for ten minutes
   let n = 0
   let RELAYER = ''
@@ -153,7 +153,7 @@ describe('the relayer: owners → Safes, under its queue’s base', () => {
     return s
   }
 
-  it('asks its list for the owner under its queue’s base, follows its pages there only, and offers what getOwners confirms; Safe’s service switched off doesn’t stop it', async () => {
+  it('asks its list for the signer under its queue’s base, follows its pages there only, and offers what getOwners confirms; Safe’s service switched off doesn’t stop it', async () => {
     const base = `${QUEUE}/v2/owners/${OWNER}/safes/`
     const { chain, env } = await withRelayer((url) =>
       url === `${base}?limit=100`
@@ -168,7 +168,7 @@ describe('the relayer: owners → Safes, under its queue’s base', () => {
     expect(chain.fetched.filter((u) => u !== `${RPC}/`)).toEqual([`${RELAYER}/`, `${base}?limit=100`, `${base}?limit=100&offset=2`])
     const by = Object.fromEntries(r.found.map((f) => [f.safe, f]))
     expect(by[TEAM]).toMatchObject({ listed: true, how: ['relayer'], have: false })
-    expect(by[LEFT]).toMatchObject({ listed: false, problem: 'It doesn’t list your owner now.' })
+    expect(by[LEFT]).toMatchObject({ listed: false, problem: 'It doesn’t list your Winterlock signer now.' })
     expect(by[NOT_SAFE].listed).toBe(false)
     expect(chain.fetched.some((u) => u.startsWith(CHAIN.service))).toBe(false)
   })
@@ -195,7 +195,7 @@ describe('the relayer: owners → Safes, under its queue’s base', () => {
     expect(chain.fetched).toEqual([`${svc}?limit=100`, `${RELAYER}/`, `${rel}?limit=100`, `${rel}?limit=100&offset=1`])
   })
 
-  it('an unknown owner: an empty list, no error', async () => {
+  it('an unknown signer: an empty list, no error', async () => {
     const { env } = await withRelayer(() => list([]))
     const [r] = await findByRelayer(env, OWNER, step)
     expect(r.found).toEqual([])
@@ -203,7 +203,7 @@ describe('the relayer: owners → Safes, under its queue’s base', () => {
   })
 
   it.each([
-    [404, 'This relayer doesn’t list Safes by owner.'],
+    [404, 'This relayer doesn’t list Safes by signer.'],
     [429, 'The relayer is busy: try again later.'],
     [400, 'The relayer doesn’t serve Sepolia.'],
     [500, 'The relayer answered HTTP 500.'],
@@ -244,7 +244,7 @@ describe('the chain: Enrolled and AddedOwner events, searched back from the late
   const enrolled = (safe: Address, block: bigint) => ({ address: OWNER, topics: [ENROLLED, topic(safe), topic(randAddress())], block })
   const addedTo = (safe: Address, block: bigint) => ({ address: safe, topics: [ADDED_OWNER, topic(OWNER)], block })
 
-  it('finds the Safes the owner enrolled keys for, those that added it, and its own Safe; offers those that list it now', async () => {
+  it('finds the Safes the signer enrolled keys for, those that added it, and its own Safe; offers those that list it now', async () => {
     const { chain, env } = await setup({ logs: [enrolled(JOINED, 100n), addedTo(TEAM, 90_000n), addedTo(LEFT, 5n), addedTo(JOINED, 99n), { address: randAddress(), topics: [ADDED_OWNER, topic(randAddress())], block: 7n }] })
     await addSafe(env.db, CHAIN.id, JOINED)
     const [r] = await findOnChain(env, OWNER, step)
@@ -339,13 +339,13 @@ describe('“Add”: added where this browser’s keys are enrolled, the join fl
     expect(asked).toEqual([])
   })
 
-  it('a tree made, but the owner holds none for the Safe (a setup not sent, or refused): the join flow', async () => {
+  it('a tree made, but the signer holds none for the Safe (a setup not sent, or refused): the join flow', async () => {
     const { env, device, tree } = await browser()
     await chainWith(device.owner, tree.safe, device.slot, null)
     expect(await addChoice(env, device, CHAIN.id, tree.safe)).toBe('join')
   })
 
-  it('the owner holds another tree for this slot, or one under an earlier setting: the join flow', async () => {
+  it('the signer holds another tree for this slot, or one under an earlier setting: the join flow', async () => {
     const { env, device, tree } = await browser()
     await chainWith(device.owner, tree.safe, device.slot, treeWord({ root: toHex(crypto.getRandomValues(new Uint8Array(32))), setting: device.setting, start: tree.start, height: tree.height }))
     expect(await addChoice(env, device, CHAIN.id, tree.safe)).toBe('join')
@@ -354,7 +354,7 @@ describe('“Add”: added where this browser’s keys are enrolled, the join fl
     expect(await addChoice(env, device, CHAIN.id, tree.safe)).toBe('join')
   })
 
-  it('only this browser’s trees count: one of another slot or setting, or another owner, is no tree here', async () => {
+  it('only this browser’s trees count: one of another slot or setting, or another signer, is no tree here', async () => {
     const { env, device, tree } = await browser()
     const safe = randAddress()
     const asked = await chainWith(device.owner, safe, device.slot, null)
@@ -403,7 +403,7 @@ describe('“Add”: added where this browser’s keys are enrolled, the join fl
   })
 })
 
-describe('the Safes that list the owner a device’s words make, before the advice to erase it: the relayer’s list, then Safe’s service’s', () => {
+describe('the Safes that list the signer a device’s words make, before the advice to erase it: the relayer’s list, then Safe’s service’s', () => {
   const RELAYER = 'http://relayer-owner-safes.test'
   const QUEUE = `${RELAYER}/queue/${CHAIN.id}/api`
   const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })

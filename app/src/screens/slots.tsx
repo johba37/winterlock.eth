@@ -24,8 +24,8 @@ const isMine = (dev: AdminDeviceRecord, s: SlotView) => !!s.key && s.setting ===
 export function OwnerSlots(props: { dev: AdminDeviceRecord; slots: SlotView[] | null; onChain: boolean }) {
   const { dev, slots } = props
   return (
-    <Panel title="Your owner’s slots" testid="owner-slots">
-      <p class="t-muted t-small">Your owner signs with the keys in its three slots: one for each browser you paired. Take out the key of a browser you lost or no longer use, and it signs nothing more.</p>
+    <Panel title="Your Winterlock signer’s slots" testid="owner-slots">
+      <p class="t-muted t-small">Your Winterlock signer signs with the keys in its three slots: one for each browser you paired. Take out the key of a browser you lost or no longer use, and it signs nothing more.</p>
       {!slots && <p class="t-muted">Reading…</p>}
       {slots?.map((s) => {
         const holds = isMine(dev, s) ? 'this' : s.key ? 'other' : 'empty'
@@ -34,7 +34,7 @@ export function OwnerSlots(props: { dev: AdminDeviceRecord; slots: SlotView[] | 
             <p class="t-small">
               <strong>Slot {s.slot}:</strong> {holds === 'this' ? 'this browser’s key' : holds === 'other' ? 'another browser’s key' : 'empty'}
               {s.setting ? `, by operation ${s.setting}` : ''}
-              {s.applied ? '.' : props.onChain ? '. Not yet on every chain where your owner is.' : '. Your owner is on no chain yet.'}
+              {s.applied ? '.' : props.onChain ? '. Not yet on every chain where your Winterlock signer is.' : '. Your Winterlock signer is on no chain yet.'}
             </p>
             {holds === 'other' && (
               <button type="button" class="btn btn--secondary" data-testid={`empty-slot-${s.slot}`} onClick={() => go(`/slot/${s.slot}/${s.key!.key}`)}>
@@ -80,7 +80,7 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
     setAnswered(null)
     setRows({})
     act.run(async (step) => {
-      step('Reading your owner on each chain, and its operations at the relayer')
+      step('Reading your Winterlock signer on each chain, and its operations at the relayer')
       const { list, states, unread: why } = await ownerNow(env, owner)
       setUnread(why ?? null)
       const t = ownerSlots(list, states)[props.slot - 1]
@@ -93,7 +93,7 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
           void handInAndApply(done)
           return
         }
-        throw new Error(`Slot ${props.slot} is empty${t.applied ? ' on every chain where your owner is' : ''}.`)
+        throw new Error(`Slot ${props.slot} is empty${t.applied ? ' on every chain where your Winterlock signer is' : ''}.`)
       }
       if (isMine(dev, t)) throw new Error(`Slot ${props.slot} holds this browser’s own key. Take it out from another browser of yours.`)
       const pl = planEmpty(list, props.slot, dev.firstAdmin, states)
@@ -152,7 +152,7 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
         await handInUnsent(env, owner, dev.firstAdmin, enabledChains()[0], { mine: rec })
       } catch (e) {
         if (e instanceof Stopped) {
-          setClash(e.carried ? e.message : `${e.message} Sign it again: it is planned on your owner as it is now.`)
+          setClash(e.carried ? e.message : `${e.message} Sign it again: it is planned on your Winterlock signer as it is now.`)
           return
         }
         if (e instanceof UsedUp) {
@@ -171,7 +171,7 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
       const now = await ownerNow(env, owner)
       const out = outcomeOn(now.remote, now.states, rec, dev.firstAdmin)
       if (out.kind === 'unchanged') setClash(`${unchangedText(rec.number, rec.op, out.held)} ${keeps}`)
-      step('The relayer sends it on each chain where your owner is')
+      step('The relayer sends it on each chain where your Winterlock signer is')
       const got = await Promise.all(enabledChains().map((c) => applyOn(env, c, owner, dev.firstAdmin, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })), undefined, rec)))
       // done only for this operation: another one under its number, and this one is never used
       const other = got.find((s) => s.kind === 'other')
@@ -203,7 +203,7 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
         <>
           <Panel tone="danger" testid="empty-warning">
             <p>
-              Operation {op.number} empties slot {props.slot} of your owner
+              Operation {op.number} empties slot {props.slot} of your Winterlock signer
               {held && (
                 <span data-testid="empty-held">
                   , which holds key {shortKey(held.key)} (put there by operation {held.setting})
@@ -214,7 +214,7 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
             <StopsSigning />
             <p data-testid="empty-admin-key">
               If that browser also held your admin key (set up with the admin key in the browser), taking its key out isn’t enough: whoever has that browser can sign a key into a slot again, or move your admin key themselves. Move your admin key
-              to an offline device at once, from a browser with your 12 words; if someone may have that browser, also move your funds to Safes of a new owner.
+              to an offline device at once, from a browser with your 12 words; if someone may have that browser, also move your funds to Safes of a new signer.
             </p>
           </Panel>
           <SignOperation
@@ -228,7 +228,7 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
             title={`Operation ${op.number}: slot ${props.slot} is emptied`}
             what={
               <>
-                <p>Your admin key in this browser signs this operation, and nothing else: it empties slot {props.slot} of your owner:</p>
+                <p>Your admin key in this browser signs this operation, and nothing else: it empties slot {props.slot} of your Winterlock signer:</p>
                 <OwnerAddress address={dev.owner} testid="browser-sign-owner" />
               </>
             }
@@ -260,7 +260,7 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
           )}
           {done && (
             <p data-testid="empty-done">
-              Slot {props.slot} is empty on every chain where your owner is: its key signs nothing more. <a href="#/">Back</a>
+              Slot {props.slot} is empty on every chain where your Winterlock signer is: its key signs nothing more. <a href="#/">Back</a>
             </p>
           )}
         </Panel>
@@ -276,7 +276,7 @@ export function ApplyRow(props: { chain: ChainConfig; state?: ApplyState }) {
     <p class="t-small" data-testid={`apply-${c.id}`} data-status={s?.kind ?? 'asking'}>
       <strong>{c.name}:</strong>{' '}
       {!s && 'asking the relayer…'}
-      {s?.kind === 'not-created' && 'your owner isn’t here yet. Its first setup here applies this operation with the others.'}
+      {s?.kind === 'not-created' && 'your Winterlock signer isn’t here yet. Its first setup here applies this operation with the others.'}
       {s?.kind === 'applied' && 'applied.'}
       {s?.kind === 'unchanged' && 'applied: this operation changed nothing here.'}
       {s?.kind === 'sending' && (s.setup.status === 'sent' ? 'the relayer sent it: waiting for a block.' : 'the relayer sends it shortly.')}

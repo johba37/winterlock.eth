@@ -138,7 +138,7 @@ function RelayerSetting() {
   return (
     <Panel title="Relayer" testid="relayer-panel">
       <p class="t-small">
-        It sets up your owner on a chain and sends transactions; the Safe pays it back. It also keeps your admin operations, which a browser reads before it pairs. <code data-testid="relayer-url">{url}</code>{' '}
+        It sets up your Winterlock signer on a chain and sends transactions; the Safe pays it back. It also keeps your admin operations, which a browser reads before it pairs. <code data-testid="relayer-url">{url}</code>{' '}
         {!editing && (
           <button type="button" class="btn btn--quiet" data-testid="relayer-edit" onClick={() => (setDraft(url), setEditing(true))}>
             Change
@@ -147,7 +147,7 @@ function RelayerSetting() {
       </p>
       <p class="t-small" data-testid="queue-hosts">
         Proposals and confirmations go to two queues: first the relayer’s, at <code>{host(url)}/queue/…</code>, which must record each signature before this browser gives it out; then a copy to Safe’s Transaction Service,
-        at <code>api.safe.global</code>, for co-owners who use Safe’s app. Before it signs, this browser reads both and the chain for signatures it doesn’t know of.
+        at <code>api.safe.global</code>, for co-signers who use Safe’s app. Before it signs, this browser reads both and the chain for signatures it doesn’t know of.
       </p>
       {editing && (
         <form

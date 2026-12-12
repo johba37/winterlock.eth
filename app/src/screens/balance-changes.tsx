@@ -176,7 +176,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
           <p class="t-muted t-small">
             Run with {s.method} at {est!.host} on the chain’s current state: the Safe’s own execTransaction, as if the transaction were signed (for this run only, the threshold is 1 and the nonce
             is this transaction’s). The chain can change before the transaction executes.{s.behind ? ' The transactions queued before it are not run first.' : ''} Only ETH and token transfers
-            are listed: not allowances, not owner changes, not tokens that change balances without a Transfer event (wrapping ETH to WETH shows only the ETH leaving). Token names are the tokens’
+            are listed: not allowances, not signer changes, not tokens that change balances without a Transfer event (wrapping ETH to WETH shows only the ETH leaving). Token names are the tokens’
             own: check the address of one you don’t know.
             {props.tx.gasPrice > 0n && <span data-testid="balance-changes-fee-note"> {props.relayer ? 'The relayer’s fee' : 'The gas refund'} isn’t in the list.</span>}
           </p>

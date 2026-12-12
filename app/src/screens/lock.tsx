@@ -127,18 +127,18 @@ export function Forgotten() {
     <>
       <p class="t-small">No one can open the keys in this browser without your password, not even with your 12 words.</p>
       <p class="t-small">
-        Your 12 words give back your admin key, and with it your owner. They don’t give back this browser’s own key or its one-time keys: this browser made those at random, and they exist only
+        Your 12 words give back your admin key, and with it your Winterlock signer. They don’t give back this browser’s own key or its one-time keys: this browser made those at random, and they exist only
         here.
       </p>
       <p class="t-small">
         So without the password you start again. Delete Winterlock’s keys in this browser (the list of your Safes and the settings go with them), then set it up with your admin key: your 12 words here, or your phone or board. Your admin key puts a
-        new key for this browser into a slot of your owner. Then take the old key out of its slot, and join your Safes again.
+        new key for this browser into a slot of your Winterlock signer. Then take the old key out of its slot, and join your Safes again.
       </p>
       <p class="t-small">
         The record of what your keys signed stays in this browser, so that your admin key, brought back from your 12 words, doesn’t sign another operation under a number it used already.
         Removing the extension deletes this record too.
       </p>
-      <p class="t-small">Your Safes and their funds don’t change. If you have neither your password nor your admin key, nobody can give your owner a new key, you included: a Safe that needs this owner’s signature then stays locked.</p>
+      <p class="t-small">Your Safes and their funds don’t change. If you have neither your password nor your admin key, nobody can give your Winterlock signer a new key, you included: a Safe that needs this signer’s signature then stays locked.</p>
     </>
   )
 }

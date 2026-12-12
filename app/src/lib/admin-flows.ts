@@ -56,7 +56,7 @@ export async function chainProblem(env: Env, dev: AdminDeviceRecord, ctx: Ctx, b
 async function chainCheck(env: Env, dev: AdminDeviceRecord, ctx: Ctx, block?: bigint): Promise<{ problem: string | null; behind: boolean }> {
   const st = await readOwner(ctx, env.core, getAddress(dev.owner), block)
   const name = ctx.chain.name
-  if (!st.exists) return { problem: `Your owner isn’t on ${name} yet: join a Safe there first.`, behind: true }
+  if (!st.exists) return { problem: `Your Winterlock signer isn’t on ${name} yet: join a Safe there first.`, behind: true }
   const known = Math.max(dev.setting, ...(await ops(env.db, dev.owner)).filter((o) => o.call).map((o) => o.number))
   if (st.counter < known)
     return {
@@ -65,7 +65,7 @@ async function chainCheck(env: Env, dev: AdminDeviceRecord, ctx: Ctx, block?: bi
     }
   const slot = st.slots[dev.slot]
   if (!slot || slot.setting !== dev.setting || slot.key.key.toLowerCase() !== dev.publicKey.toLowerCase())
-    return { problem: `Slot ${dev.slot} of your owner no longer holds this browser’s key on ${name}: an admin operation took it out. This browser signs nothing more there.`, behind: false }
+    return { problem: `Slot ${dev.slot} of your Winterlock signer no longer holds this browser’s key on ${name}: an admin operation took it out. This browser signs nothing more there.`, behind: false }
   return { problem: null, behind: false }
 }
 
@@ -128,12 +128,12 @@ interface Prepared {
  * the chain in place of a device's, then the stale-log check. */
 async function adminPrepare(env: Env, dev: AdminDeviceRecord, chainId: number, safe: Address, tx: SafeTx, step: Step, expect?: Hex): Promise<Prepared> {
   const where = txDeviceOf(dev)
-  if (where !== 'browser') throw new Refused(`This owner’s transaction key is on its ${where}: this version of the extension signs only with a key in the browser.`)
+  if (where !== 'browser') throw new Refused(`This signer’s transaction key is on its ${where}: this version of the extension signs only with a key in the browser.`)
   const ctx = await ctxFor(env.db, chainId)
   step('Checking the Safe and this browser’s key')
   const block = await ctx.client.getBlockNumber({ cacheTime: 0 })
   const state = await safeState(ctx, safe, block)
-  if (!isOwnerOf(state.owners, dev.owner)) throw new Refused(`Your owner ${dev.owner} isn’t an owner of this Safe.`)
+  if (!isOwnerOf(state.owners, dev.owner)) throw new Refused(`Your Winterlock signer ${dev.owner} isn’t a signer of this Safe.`)
   if (tx.nonce < BigInt(state.nonce)) throw new Refused(`Nonce ${tx.nonce} is used already (the Safe is at nonce ${state.nonce}).`)
   const hash = await safeTxHash(env.core, chainId, safe, tx)
   if (expect && hash.toLowerCase() !== expect.toLowerCase()) throw new Refused(`The fields hash to ${hash}, not ${expect}: refusing.`)
@@ -168,8 +168,8 @@ async function adminPrepare(env: Env, dev: AdminDeviceRecord, chainId: number, s
 async function adminSign(env: Env, dev: AdminDeviceRecord, p: Prepared, tx: SafeTx, step: Step): Promise<{ data: Uint8Array; slot: number; signature: Hex }> {
   step('Recording the one-time key’s use, then signing')
   const s = await recordThenSign(env.db, env.core, dev, p.tree, encodeForCore(tx), Number(tx.nonce), p.hash)
-  step('Your owner contract checks the signature')
-  if (!(await isValidSignature(p.ctx, getAddress(dev.owner), p.hash, s.data))) throw new Error('Your owner contract refuses the signature (isValidSignature): not sending it.')
+  step('Your Winterlock signer contract checks the signature')
+  if (!(await isValidSignature(p.ctx, getAddress(dev.owner), p.hash, s.data))) throw new Error('Your Winterlock signer contract refuses the signature (isValidSignature): not sending it.')
   return { ...s, signature: contractSignature(getAddress(dev.owner), s.data) }
 }
 
@@ -217,7 +217,7 @@ export async function adminQuote(env: Env, chainId: number, safe: Address, call:
   const { url, terms } = await relayerOf(env)
   if (!terms.chains.some((c) => c.chainId === chainId)) throw new Refused(`The relayer at ${url} doesn’t serve ${chainById(chainId).name}.`)
   // a quote now would leave out the setup's gas, and the relayer would refuse the signed transaction
-  if (await setupUnderWay(env, chainId, safe)) throw new Refused('The relayer is still setting up your owner on this Safe. Ask again once its setup is included: the quote then counts it.')
+  if (await setupUnderWay(env, chainId, safe)) throw new Refused('The relayer is still setting up your Winterlock signer on this Safe. Ask again once its setup is included: the quote then counts it.')
   const quote = await askQuote(url, { chainId, safe, to: call.to, value: call.value.toString(), data: call.data, operation: call.operation, nonce: String(nonce) })
   const tx = fromService(quote.safeTx)
   if (!isAddressEqual(tx.to, call.to) || tx.value !== call.value || tx.data.toLowerCase() !== call.data.toLowerCase() || tx.operation !== call.operation || tx.nonce !== BigInt(nonce))
@@ -297,7 +297,7 @@ export async function adminConfirm(env: Env, dev: AdminDeviceRecord, chainId: nu
     }
     if (p.contract && p.owner && isAddressEqual(p.owner, owner) && (await isValidSignature(ctx, owner, hash, p.data))) {
       const d = signatureDevice(p.data)
-      return { note: d === dev.slot ? 'You already confirmed it from this browser.' : `Your owner already confirmed it with the key in slot ${d}: the Safe counts each owner once.` }
+      return { note: d === dev.slot ? 'You already confirmed it from this browser.' : `Your Winterlock signer already confirmed it with the key in slot ${d}: the Safe counts each signer once.` }
     }
   }
   // a transaction from the queue may be built elsewhere: what could take the Safe over is refused
@@ -372,8 +372,8 @@ export async function adminRelay(env: Env, chainId: number, safe: Address, hash:
   if ((await safeTxHash(env.core, chainId, safe, tx)).toLowerCase() !== hash.toLowerCase()) throw new Refused('The proposal’s fields don’t hash to its SafeTx hash: refusing.')
   const { url, terms } = await relayerOf(env)
   if (!paysRelayer(tx, terms.feeAccount))
-    throw new Refused('This transaction pays the relayer nothing (its refund goes elsewhere, or there is none): another owner executes it, in Safe’s app say.')
-  step('Checking each signature with its owner contract')
+    throw new Refused('This transaction pays the relayer nothing (its refund goes elsewhere, or there is none): another signer executes it, in Safe’s app say.')
+  step('Checking each signature with its signer contract')
   const c = await collect(env, chainId, safe, hash, rec)
   if (c.sigs.length < c.threshold) throw new Error(`${c.sigs.length} valid signature${c.sigs.length === 1 ? '' : 's'} of ${c.threshold} needed.`)
   const blob = pack(c.sigs.sort((a, b) => (BigInt(a.owner) < BigInt(b.owner) ? -1 : 1)).slice(0, c.threshold))
@@ -417,7 +417,7 @@ export interface Sent {
 /** Signs a quoted transaction of a 1-of-1 Safe and hands it to the relayer, then follows it. */
 export async function adminSendTx(env: Env, dev: AdminDeviceRecord, chainId: number, safe: Address, tx: SafeTx, step: Step, signal?: AbortSignal): Promise<Sent> {
   const p = await adminPrepare(env, dev, chainId, safe, tx, step)
-  if (p.state.threshold !== 1) throw new Refused(`This Safe needs ${p.state.threshold} owners’ signatures: propose it, and the other owners confirm it.`)
+  if (p.state.threshold !== 1) throw new Refused(`This Safe needs ${p.state.threshold} signers’ signatures: propose it, and the other signers confirm it.`)
   const { terms } = await relayerOf(env)
   if (!paysRelayer(tx, terms.feeAccount)) throw new Refused('This transaction pays the relayer nothing: it wouldn’t send it.')
   const s = await adminSign(env, dev, p, tx, step)
@@ -481,8 +481,8 @@ export async function adminSignMessage(env: Env, dev: AdminDeviceRecord, chainId
     )
   }
   const state = await safeState(ctx, safe, block)
-  if (!isOwnerOf(state.owners, dev.owner)) throw new Refused(`Your owner ${dev.owner} isn’t an owner of this Safe.`)
-  if (state.threshold !== 1) throw new Refused(`This Safe needs ${state.threshold} owners’ signatures for a message: Winterlock signs messages for 1-of-1 Safes only, for now.`)
+  if (!isOwnerOf(state.owners, dev.owner)) throw new Refused(`Your Winterlock signer ${dev.owner} isn’t a signer of this Safe.`)
+  if (state.threshold !== 1) throw new Refused(`This Safe needs ${state.threshold} signers’ signatures for a message: Winterlock signs messages for 1-of-1 Safes only, for now.`)
   const problem = await chainProblem(env, dev, ctx, block)
   if (problem) throw new Refused(problem)
   step('Recording the signature, then signing')

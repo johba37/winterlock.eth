@@ -178,7 +178,7 @@ test('the app in the extension’s side panel', async () => {
       await vb.until('Owner address')
       expect((await vb.lines()).slice(1, 4).join('').replace(/ /g, '')).toBe(owner)
       screen('05-window-board-ready')
-      log(`owner ${owner}`)
+      log(`signer ${owner}`)
     })
 
     await test.step('the panel stays the same page across tabs, and starts the board from the extension’s storage', async () => {

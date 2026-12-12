@@ -24,7 +24,7 @@ export type OwnerChange =
 /** The owner before `owner` in Safe's list (getOwners' order), or the sentinel for the first. */
 export function prevOwnerOf(owners: Address[], owner: Address): Address {
   const i = owners.findIndex((o) => isAddressEqual(o, owner))
-  if (i < 0) throw new Error(`${owner} isn’t an owner of this Safe.`)
+  if (i < 0) throw new Error(`${owner} isn’t a signer of this Safe.`)
   return i === 0 ? SENTINEL : owners[i - 1]
 }
 
@@ -74,23 +74,23 @@ export function afterChange(safe: Address, owners: Address[], threshold: number,
   const has = (a: Address) => owners.some((o) => isAddressEqual(o, a))
   const usable = (a: Address) => !isAddressEqual(a, zeroAddress) && !isAddressEqual(a, SENTINEL) && !isAddressEqual(a, safe)
   const linked = (prev: Address, owner: Address) => has(owner) && isAddressEqual(prevOwnerOf(owners, owner), prev)
-  const thresholdOk = (t: number, count: number) => (t > count ? `a threshold of ${t} is more than the ${count} owners (GS201)` : t < 1 ? 'a threshold of 0 (GS202)' : null)
+  const thresholdOk = (t: number, count: number) => (t > count ? `a threshold of ${t} is more than the ${count} signers (GS201)` : t < 1 ? 'a threshold of 0 (GS202)' : null)
   switch (c.kind) {
     case 'add': {
-      if (!usable(c.owner)) return { fails: `${c.owner} can’t be an owner (GS203)` }
-      if (has(c.owner)) return { fails: `${c.owner} is an owner already (GS204)` }
+      if (!usable(c.owner)) return { fails: `${c.owner} can’t be a signer (GS203)` }
+      if (has(c.owner)) return { fails: `${c.owner} is a signer already (GS204)` }
       const bad = thresholdOk(c.threshold, owners.length + 1)
       return bad ? { fails: bad } : { owners: [getAddress(c.owner), ...owners], threshold: c.threshold }
     }
     case 'remove': {
-      if (!linked(c.prevOwner, c.owner)) return { fails: `${c.owner} isn’t an owner, or ${c.prevOwner} isn’t the one before it (GS205)` }
+      if (!linked(c.prevOwner, c.owner)) return { fails: `${c.owner} isn’t a signer, or ${c.prevOwner} isn’t the one before it (GS205)` }
       const bad = thresholdOk(c.threshold, owners.length - 1)
       return bad ? { fails: bad } : { owners: owners.filter((o) => !isAddressEqual(o, c.owner)), threshold: c.threshold }
     }
     case 'swap': {
-      if (!usable(c.newOwner)) return { fails: `${c.newOwner} can’t be an owner (GS203)` }
-      if (has(c.newOwner)) return { fails: `${c.newOwner} is an owner already (GS204)` }
-      if (!linked(c.prevOwner, c.oldOwner)) return { fails: `${c.oldOwner} isn’t an owner, or ${c.prevOwner} isn’t the one before it (GS205)` }
+      if (!usable(c.newOwner)) return { fails: `${c.newOwner} can’t be a signer (GS203)` }
+      if (has(c.newOwner)) return { fails: `${c.newOwner} is a signer already (GS204)` }
+      if (!linked(c.prevOwner, c.oldOwner)) return { fails: `${c.oldOwner} isn’t a signer, or ${c.prevOwner} isn’t the one before it (GS205)` }
       return { owners: owners.map((o) => (isAddressEqual(o, c.oldOwner) ? getAddress(c.newOwner) : o)), threshold }
     }
     case 'threshold': {

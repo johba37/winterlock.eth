@@ -386,7 +386,7 @@ function switchChain(ps: unknown[], chain: number): null {
     /* below */
   }
   if (want === BigInt(chain)) return null
-  throw new RpcFail(CODE.unknownChain, `Winterlock serves Sepolia (${DAPP_CHAIN}) only while its owner contract is unaudited`)
+  throw new RpcFail(CODE.unknownChain, `Winterlock serves Sepolia (${DAPP_CHAIN}) only while its signer contract is unaudited`)
 }
 
 /** The answer to one request of `origin`'s page in tab `tabId`, or RpcFail. */

@@ -72,8 +72,8 @@ export class Stopped extends Error {
   ) {
     super(
       carried
-        ? `This browser handed operation ${number} to the relayer before, and it can no longer apply: your owner below it isn’t the one it was planned on any more. This browser hands in nothing past it until another device of yours uses number ${number}. Or set Winterlock up in another browser profile, where it starts afresh.`
-        : `Your owner below operation ${number} changed after this browser planned it, so its answer is never used.`,
+        ? `This browser handed operation ${number} to the relayer before, and it can no longer apply: your Winterlock signer below it isn’t the one it was planned on any more. This browser hands in nothing past it until another device of yours uses number ${number}. Or set Winterlock up in another browser profile, where it starts afresh.`
+        : `Your Winterlock signer below operation ${number} changed after this browser planned it, so its answer is never used.`,
     )
   }
 }
@@ -83,7 +83,7 @@ export class Stopped extends Error {
  * nothing (`outcome`, 'other' and `unsure`). Said as the relayer says another operation: a 409. */
 export class UsedUp extends RelayerError {
   constructor(number: number, chain: string) {
-    super(`Number ${number} of your owner is used up on ${chain}, and operation ${number} didn’t do this there.`, 409)
+    super(`Number ${number} of your Winterlock signer is used up on ${chain}, and operation ${number} didn’t do this there.`, 409)
   }
 }
 
@@ -116,7 +116,7 @@ export async function carryFor(env: Env, owner: Address, firstAdmin: KeyRef, cha
     const upTo = opts.upTo ?? mine?.number
     const v = mine ? outcome(remote, st, mine, firstAdmin) : undefined
     if (mine && v?.kind === 'other' && v.unsure) throw new UsedUp(mine.number, chain.name)
-    if (mine && v?.kind === 'other') throw new RelayerError(`Operation ${mine.number} of your owner is another operation ${held.has(mine.number) ? 'at the relayer' : `on ${chain.name}`}.`, 409)
+    if (mine && v?.kind === 'other') throw new RelayerError(`Operation ${mine.number} of your Winterlock signer is another operation ${held.has(mine.number) ? 'at the relayer' : `on ${chain.name}`}.`, 409)
     const w = walkFrom(st, firstAdmin, list, held, upTo)
     let stopped: Stopped | undefined
     if (w.stopped) {
@@ -192,8 +192,8 @@ export async function keepEarlier(env: Env, firstAdmin: KeyRef, rec: OpRecord, h
     if (e instanceof Stopped)
       throw new Error(
         how === 'scanned'
-          ? `Your owner below number ${rec.number} changed after you confirmed what the phone’s answer does: it isn’t handed in. Read the answer again to see what it does to your owner now.`
-          : `The ${device} signed operation ${rec.number} when it was planned on your owner as it was then, and your owner below number ${rec.number} has changed since: it can’t apply, so it isn’t handed in. The ${device} signs no other operation under number ${rec.number}.`,
+          ? `Your Winterlock signer below number ${rec.number} changed after you confirmed what the phone’s answer does: it isn’t handed in. Read the answer again to see what it does to your Winterlock signer now.`
+          : `The ${device} signed operation ${rec.number} when it was planned on your Winterlock signer as it was then, and your Winterlock signer below number ${rec.number} has changed since: it can’t apply, so it isn’t handed in. The ${device} signs no other operation under number ${rec.number}.`,
       )
     throw e
   }
@@ -279,8 +279,8 @@ export async function applyOn(env: Env, chain: ChainConfig, owner: Address, firs
     const o = outcome(remote, s.state, mine, firstAdmin)
     if (o.kind === 'other')
       s = o.unsure
-        ? { kind: 'other', unsure: true, reason: `Number ${mine.number} of your owner is used up on ${chain.name}, and operation ${mine.number} didn’t do this there.` }
-        : { kind: 'other', reason: `Operation ${mine.number} of your owner is another operation on ${chain.name}.` }
+        ? { kind: 'other', unsure: true, reason: `Number ${mine.number} of your Winterlock signer is used up on ${chain.name}, and operation ${mine.number} didn’t do this there.` }
+        : { kind: 'other', reason: `Operation ${mine.number} of your Winterlock signer is another operation on ${chain.name}.` }
     else if (o.kind === 'unchanged') s = { kind: 'unchanged', state: s.state, reason: unchangedText(mine.number, mine.op, o.held) }
   }
   s = stop(s)
@@ -310,7 +310,7 @@ export async function firstAdminOf(db: IDBDatabase, owner: Address): Promise<Key
   const fa = (await relayerOps(await relayerUrl(db), owner)).firstAdmin
   if (!fa) throw new Error(`The relayer doesn’t know the first admin key of ${owner}, which its address follows from. The browser that moved the admin key hands it in with the move: open the app there once more.`)
   const first = { verifier: getAddress(fa.verifier) as Hex, key: fa.key.toLowerCase() as Hex }
-  if ((await ownerOf(first)).toLowerCase() !== owner.toLowerCase()) throw new Error('The relayer named a first admin key that doesn’t give your owner’s address: don’t go on with this relayer.')
+  if ((await ownerOf(first)).toLowerCase() !== owner.toLowerCase()) throw new Error('The relayer named a first admin key that doesn’t give your Winterlock signer’s address: don’t go on with this relayer.')
   return first
 }
 

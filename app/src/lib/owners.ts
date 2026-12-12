@@ -28,10 +28,10 @@ export async function ownerKinds(ctx: Ctx, core: Core, addresses: Address[], me:
 }
 
 export const kindText: Record<OwnerKind, string> = {
-  you: 'your owner',
-  winterlock: 'a Winterlock owner',
-  'no-code': 'no code on this chain: an ordinary account, or a Winterlock owner not created here yet',
-  contract: 'a contract that isn’t a Winterlock owner',
+  you: 'your Winterlock signer',
+  winterlock: 'a Winterlock signer',
+  'no-code': 'no code on this chain: an ordinary account, or a Winterlock signer not created here yet',
+  contract: 'a contract that isn’t a Winterlock signer',
 }
 
 /** A change explained: the owners and threshold after it, what each owner is, and what to look
@@ -55,17 +55,17 @@ export async function explainOwnerChange(ctx: Ctx, core: Core, safe: Address, be
     const k = kinds.get(a.toLowerCase())
     if (k === 'no-code')
       warnings.push(
-        `${a} has no code on ${chain}. A Winterlock owner is created on a chain when its member joins a Safe there, so this may be one. Compare its first and last 8 characters with what its member’s setup showed them: a wrong address can’t sign.`,
+        `${a} has no code on ${chain}. A Winterlock signer is created on a chain when its member joins a Safe there, so this may be one. Compare its first and last 8 characters with what its member’s setup showed them: a wrong address can’t sign.`,
       )
-    if (k === 'contract') warnings.push(`${a} is a contract, but not a Winterlock owner: it signs only as its own code allows.`)
+    if (k === 'contract') warnings.push(`${a} is a contract, but not a Winterlock signer: it signs only as its own code allows.`)
   }
   const leaving = change.kind === 'remove' ? change.owner : change.kind === 'swap' ? change.oldOwner : null
-  if (leaving && isAddressEqual(leaving, me)) warnings.push('Your own owner leaves this Safe: this browser signs nothing more for it.')
+  if (leaving && isAddressEqual(leaving, me)) warnings.push('Your own signer leaves this Safe: this browser signs nothing more for it.')
   if ('fails' in res) return { change, before, fails: res.fails, kinds, warnings }
   const after = res
-  if (after.owners.length > 1 && after.threshold === after.owners.length) warnings.push(`Every owner must sign from now on (${after.threshold} of ${after.owners.length}): if one of them loses their keys, the Safe is stuck.`)
-  if (after.owners.length > 1 && after.threshold === 1) warnings.push('Any one owner alone can move everything the Safe holds from now on.')
+  if (after.owners.length > 1 && after.threshold === after.owners.length) warnings.push(`Every signer must sign from now on (${after.threshold} of ${after.owners.length}): if one of them loses their keys, the Safe is stuck.`)
+  if (after.owners.length > 1 && after.threshold === 1) warnings.push('Any one signer alone can move everything the Safe holds from now on.')
   const count = (ks: OwnerKind[]) => after.owners.filter((o) => ks.includes(kinds.get(o.toLowerCase())!)).length
-  if (count(['you', 'winterlock', 'no-code']) === 0) warnings.push('No Winterlock owner is left: the relayer won’t send this Safe’s transactions, and this browser can’t sign for it.')
+  if (count(['you', 'winterlock', 'no-code']) === 0) warnings.push('No Winterlock signer is left: the relayer won’t send this Safe’s transactions, and this browser can’t sign for it.')
   return { change, before, after, kinds, warnings }
 }

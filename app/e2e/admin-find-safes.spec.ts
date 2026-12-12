@@ -124,7 +124,7 @@ test.describe('AdminOwner: find your Safes', () => {
     await tid(p, 'find-relayer').click()
     await expect(tid(p, 'find-results')).toHaveAttribute('data-way', 'relayer', { timeout: 60_000 })
     expect(listed).toEqual([`${relayer.url}${OWNERS_LIST}${owner}/safes/?limit=100`])
-    await expect(tid(p, 'find-chain-11155111')).toContainText(lists ? 'No Safe found.' : 'This relayer doesn’t list Safes by owner.')
+    await expect(tid(p, 'find-chain-11155111')).toContainText(lists ? 'No Safe found.' : 'This relayer doesn’t list Safes by signer.')
     await expect(tid(p, 'found-safe')).toHaveCount(0)
     expect(asked).toEqual([])
 
@@ -139,10 +139,10 @@ test.describe('AdminOwner: find your Safes', () => {
     await expect(tid(p, 'find-results')).toHaveAttribute('data-way', 'service', { timeout: 60_000 })
     expect(asked).toEqual([`${SERVICE}/v2/owners/${owner}/safes/?limit=100`])
     await expect(p.locator(`[data-testid="found-safe"][data-safe="${other}"]`)).toHaveAttribute('data-listed', 'false')
-    await expect(p.locator(`[data-testid="found-safe"][data-safe="${other}"]`).getByTestId('found-not-offered')).toContainText('doesn’t list your owner now')
+    await expect(p.locator(`[data-testid="found-safe"][data-safe="${other}"]`).getByTestId('found-not-offered')).toContainText('doesn’t list your Winterlock signer now')
     const found = p.locator(`[data-testid="found-safe"][data-safe="${team}"]`)
     await expect(found).toHaveAttribute('data-listed', 'true')
-    await expect(tid(p, 'find-anyone-adds')).toHaveText('Anyone can add your owner to a Safe of theirs without asking you. Add only a Safe you know.')
+    await expect(tid(p, 'find-anyone-adds')).toHaveText('Anyone can add your Winterlock signer to a Safe of theirs without asking you. Add only a Safe you know.')
     const before = await tid(p, 'joined-safe').count()
 
     // "Add", no keys of this browser there: the join flow for it, on its chain, nothing asked yet
@@ -163,8 +163,8 @@ test.describe('AdminOwner: find your Safes', () => {
     await tid(p, 'find-chain').click()
     await expect(tid(p, 'find-results')).toHaveAttribute('data-way', 'chain', { timeout: 300_000 })
     const onChain = p.locator(`[data-testid="found-safe"][data-safe="${team}"]`)
-    await expect(onChain).toContainText('it added your owner')
-    await expect(onChain).toContainText('your owner has keys enrolled there')
+    await expect(onChain).toContainText('it added your Winterlock signer')
+    await expect(onChain).toContainText('your Winterlock signer has keys enrolled there')
     await expect(onChain).toHaveAttribute('data-have', 'true')
     await expect(tid(p, 'searched-added')).toBeVisible()
     await expect(tid(p, 'searched-enrolled')).toBeVisible()
@@ -195,8 +195,8 @@ test.describe('AdminOwner: find your Safes', () => {
     expect(listed).toHaveLength(1)
   })
 
-  test('“Ask the relayer”: the Safes it served with the owner, each checked on chain; Add as before', async ({ browser, baseURL }) => {
-    test.skip(!lists, 'needs a relayer build that lists Safes by owner')
+  test('“Ask the relayer”: the Safes it served with the signer, each checked on chain; Add as before', async ({ browser, baseURL }) => {
+    test.skip(!lists, 'needs a relayer build that lists Safes by signer')
     test.setTimeout(600_000)
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
     const p = await (await browser.newContext()).newPage()

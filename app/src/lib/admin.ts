@@ -101,7 +101,7 @@ export async function asNewKeyRequest(owner: Hex, number: number, reset: boolean
  * to `key`, signed by that key itself. */
 export async function newKeyHalf(half: Uint8Array, owner: Hex, number: number, key: KeyRef, reset: boolean): Promise<void> {
   const read: AnswerRead = JSON.parse((await adminWasm()).describeAnswer(half))
-  if (read.owner.toLowerCase() !== owner.toLowerCase()) throw new Error('The device signed an update of another owner.')
+  if (read.owner.toLowerCase() !== owner.toLowerCase()) throw new Error('The device signed an update of another signer.')
   if (read.number !== String(number)) throw new Error(`The device signed operation ${read.number}, not ${number}.`)
   const sameKey = read.op.key?.toLowerCase() === key.key.toLowerCase() && read.op.verifier?.toLowerCase() === key.verifier.toLowerCase()
   if (read.op.kind !== 'update' || !sameKey || read.op.reset !== reset) throw new Error('The device signed another operation than the move of your admin key to it.')
@@ -129,7 +129,7 @@ export async function ownerOf(first: KeyRef): Promise<Hex> {
  * words is answered by an update to any key but the signer's, with the same reset, signed by the
  * current admin key and by the new key, both over this owner's and number's update. */
 export function answers(read: AnswerRead, owner: Hex, number: number, op: OpRecord['op']): string | null {
-  if (read.owner.toLowerCase() !== owner.toLowerCase()) return 'This answer is for another owner.'
+  if (read.owner.toLowerCase() !== owner.toLowerCase()) return 'This answer is for another signer.'
   if (read.number !== String(number)) return `This answer is for operation ${read.number}, not ${number}.`
   if (!read.signature.valid) return 'The admin key’s signature in this answer doesn’t hold.'
   if (op.kind === 'new-words') {

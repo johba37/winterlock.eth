@@ -100,7 +100,7 @@ export function SelfCall(props: { d: { what: string; to: Address; value: bigint;
     return (
       <p data-testid="tx-summary">
         {tag} Sets the Safe’s {module ? 'module guard' : 'guard'} to <code>{s.guard}</code>: the Safe would ask it about each transaction{' '}
-        {module ? 'a module makes' : 'of the owners'}, and it could stop any of them.
+        {module ? 'a module makes' : 'of the signers'}, and it could stop any of them.
       </p>
     )
   }
@@ -164,7 +164,7 @@ function UndoWhat(props: { plan: UndoPlan; chain: number }) {
     return (
       <>
         <p data-testid="undo-what">
-          {u.kind === 'guard' ? 'Removes the Safe’s guard: the Safe then no longer asks it about the owners’ transactions.' : 'Removes the Safe’s module guard: the Safe then no longer asks it about the transactions its modules make.'}
+          {u.kind === 'guard' ? 'Removes the Safe’s guard: the Safe then no longer asks it about the signers’ transactions.' : 'Removes the Safe’s module guard: the Safe then no longer asks it about the transactions its modules make.'}
         </p>
         <GuardLine module={u.kind === 'module-guard'} />
       </>
@@ -214,7 +214,7 @@ export function UndoPanel(props: { chain: number; safe: Address; ask: UndoAsk; o
     if (r?.sent) setSent(r.sent)
     if (r?.proposed)
       setDone({
-        text: `Proposed at nonce ${r.proposed.nonce} and signed with your ${r.proposed.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.proposed.note ?? 'The other owners confirm it in this app or in Safe’s app.'}`,
+        text: `Proposed at nonce ${r.proposed.nonce} and signed with your ${r.proposed.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.proposed.note ?? 'The other signers confirm it in this app or in Safe’s app.'}`,
         hash: r.proposed.hash,
       })
   }
@@ -246,7 +246,7 @@ export function UndoPanel(props: { chain: number; safe: Address; ask: UndoAsk; o
         (solo ? (
           <p class="t-muted t-small">This browser signs with a one-time key and hands it to the relayer, which sends it at once: the Safe needs no other signature.</p>
         ) : (
-          <p class="t-muted t-small">This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing changes until enough owners confirm it and it is handed to the relayer.</p>
+          <p class="t-muted t-small">This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing changes until enough signers confirm it and it is handed to the relayer.</p>
         ))}
       <ErrorLine error={act.error} />
       {sent ? (

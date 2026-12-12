@@ -79,7 +79,7 @@ describe('the chain stand-in', () => {
     expect(b.timestamp - (await ctx.client.getBlock({ blockNumber: 50n })).timestamp).toBe(12n)
   })
 
-  it('the owner’s signature check: a signature of its tree for its hash only, while the slot’s setting is the tree’s', async () => {
+  it('the signer’s signature check: a signature of its tree for its hash only, while the slot’s setting is the tree’s', async () => {
     const { db } = await freshDb()
     const { device, tree } = await deviceWithTree(db, core)
     const chain = new ChainStandIn({ core })
@@ -139,7 +139,7 @@ describe('the queue stand-ins', () => {
     return { chain, s, q, propose }
   }
 
-  it('the relayer’s: the hash of the fields, the sender, the owners, the nonce window and the limits at a nonce', async () => {
+  it('the relayer’s: the hash of the fields, the sender, the signers, the nonce window and the limits at a nonce', async () => {
     const { s, q, propose } = setup('relayer')
     const t = (n: bigint, v = 1n) => safeTx({ to: randAddress(), value: v, nonce: n })
     expect((await propose(alice, t(4n), alice.address, `0x${'00'.repeat(32)}`)).status).toBe(422)
@@ -165,7 +165,7 @@ describe('the queue stand-ins', () => {
     expect((await q.confirm(`0x${'22'.repeat(32)}`, { signature: await bob.sign({ hash: first.safeTxHash }) })).status).toBe(404)
   })
 
-  it('Safe’s service: an owner’s first confirmation kept, a later one dropped', async () => {
+  it('Safe’s service: a signer’s first confirmation kept, a later one dropped', async () => {
     const { chain, s, q, propose } = setup('service')
     const tx = safeTx({ to: randAddress(), value: 1n, nonce: 4n })
     const h = safeTxHashOf(chain.id, s.address, tx)

@@ -31,8 +31,8 @@ export const SERVICES: OutsideService[] = [
   {
     id: 'rpc',
     name: 'The RPC endpoint of each chain',
-    learns: 'the addresses this browser reads (your owner, your Safes, tokens), the transactions it checks, the addresses whose ENS names it looks up and what a connected site asks to read, with your IP address.',
-    when: 'Asked whenever the app reads a chain. On a chain with ENS, also for the names of the addresses a transaction or message shows. When you click “Search the chain” under Find your Safes, it also searches past blocks for your owner’s address.',
+    learns: 'the addresses this browser reads (your Winterlock signer, your Safes, tokens), the transactions it checks, the addresses whose ENS names it looks up and what a connected site asks to read, with your IP address.',
+    when: 'Asked whenever the app reads a chain. On a chain with ENS, also for the names of the addresses a transaction or message shows. When you click “Search the chain” under Find your Safes, it also searches past blocks for your Winterlock signer’s address.',
     switchable: false,
     defaultOn: true,
     instead: 'It can’t be switched off. Choose your own endpoint under Networks.',
@@ -41,8 +41,8 @@ export const SERVICES: OutsideService[] = [
     id: 'relayer',
     name: 'The relayer',
     learns:
-      'your owner’s admin operations, your Safes’ addresses and transactions and their signatures, with your IP address. It sends them and keeps them in its queue, most of which anyone can read. When you click “Ask the relayer” under Find your Safes, it gets your owner’s address and answers with the Safes it knows for it.',
-    when: 'Asked when you set up your owner on a chain, when you propose, confirm or send a transaction, when the app reads the queue, and when you click “Ask the relayer” under Find your Safes.',
+      'your Winterlock signer’s admin operations, your Safes’ addresses and transactions and their signatures, with your IP address. It sends them and keeps them in its queue, most of which anyone can read. When you click “Ask the relayer” under Find your Safes, it gets your Winterlock signer’s address and answers with the Safes it knows for it.',
+    when: 'Asked when you set up your Winterlock signer on a chain, when you propose, confirm or send a transaction, when the app reads the queue, and when you click “Ask the relayer” under Find your Safes.',
     switchable: false,
     defaultOn: true,
     instead: 'It can’t be switched off. Choose another relayer under Relayer.',
@@ -51,12 +51,12 @@ export const SERVICES: OutsideService[] = [
     id: SAFE_SERVICE_ID,
     name: 'Safe’s Transaction Service',
     learns:
-      'your Safes’ addresses, and the transactions you propose and confirm with their signatures (a copy of what the relayer’s queue gets), with your IP address. What it keeps is public. When you click “Ask Safe’s service” under Find your Safes, it is asked which Safes have your owner as an owner, so it gets your owner’s address even if you sent it no proposal or confirmation.',
-    when: 'Asked when the app reads a Safe’s queue, after you propose or confirm a transaction in a Safe that needs more than one owner’s signature, and when you click “Ask Safe’s service” under Find your Safes.',
+      'your Safes’ addresses, and the transactions you propose and confirm with their signatures (a copy of what the relayer’s queue gets), with your IP address. What it keeps is public. When you click “Ask Safe’s service” under Find your Safes, it is asked which Safes have your Winterlock signer as a signer, so it gets your Winterlock signer’s address even if you sent it no proposal or confirmation.',
+    when: 'Asked when the app reads a Safe’s queue, after you propose or confirm a transaction in a Safe that needs more than one signer’s signature, and when you click “Ask Safe’s service” under Find your Safes.',
     switchable: true,
     defaultOn: true,
     whenOff:
-      'co-owners who use Safe’s app don’t see your proposals and confirmations, and you don’t see theirs. A key tree from before the relayer kept a queue signs nothing while it is off, because some of its earlier signatures may be only at Safe’s service.',
+      'co-signers who use Safe’s app don’t see your proposals and confirmations, and you don’t see theirs. A key tree from before the relayer kept a queue signs nothing while it is off, because some of its earlier signatures may be only at Safe’s service.',
   },
   {
     id: 'walletconnect',

@@ -88,7 +88,7 @@ export function AdminHome(props: { back?: string }) {
   const makeOwnOffer = !haveOwn && !earlierOwner && (
     <>
       <p class="t-small" data-testid="make-own-text" data-free={offer === undefined ? undefined : offer?.freeSetups ? 'yes' : 'no'}>
-        Make a Winterlock Wallet: your own wallet, which you use from here. Your owner is its only owner.
+        Make a Winterlock Wallet: your own wallet, which you use from here. Your Winterlock signer is its only signer.
         {offer === undefined ? '' : offer?.freeSetups ? ` On ${chain.name}, creating it is free.` : ' Its address is known at once, so it can receive funds before it exists. Your first transfer creates it.'}
       </p>
       <button class="btn btn--primary" type="button" data-testid="make-own" onClick={makeOwn}>
@@ -99,9 +99,9 @@ export function AdminHome(props: { back?: string }) {
   // no Safe yet: making the member's own is the next step, at the top
   const first = safes?.length === 0 && !earlierOwner
   return (
-    <Screen title={props.back !== undefined ? 'Your owner and keys' : 'Winterlock'} back={props.back} testid="admin-home">
+    <Screen title={props.back !== undefined ? 'Your Winterlock signer and keys' : 'Winterlock'} back={props.back} testid="admin-home">
       {first && <Panel testid="make-own-first">{makeOwnOffer}</Panel>}
-      <Panel title="Your owner">
+      <Panel title="Your Winterlock signer">
         <OwnerAddress address={dev.owner} />
         <p class="t-muted t-small">
           This browser’s key is in slot {dev.slot}, put there by operation {dev.setting}. Your admin key is {dev.adminDevice === 'browser' ? 'in this browser too' : `on your ${dev.adminDevice === 'phone' ? 'phone' : 'board'}`}. The app keeps {answered} signed admin operation{answered === 1 ? '' : 's'}.
@@ -117,7 +117,7 @@ export function AdminHome(props: { back?: string }) {
       </Panel>
       {dev.adminDevice === 'browser' && (
         <Panel tone="warn" testid="admin-in-browser">
-          <p>Your admin key and this browser’s key are in one place: anything that takes over this browser controls your owner. Your 12 words are the way back; removing the extension deletes both keys.</p>
+          <p>Your admin key and this browser’s key are in one place: anything that takes over this browser controls your Winterlock signer. Your 12 words are the way back; removing the extension deletes both keys.</p>
           <p data-testid="admin-one-place">
             Keep these words in this browser only, and don’t copy or restore this browser’s profile elsewhere. To add another browser, move the admin key to a phone or the board first.
           </p>
@@ -199,9 +199,9 @@ function ChainStatus(props: { row: ChainRow; dev: AdminDeviceRecord; list: OpRec
       <p data-testid={`chain-${chain.id}-status`} data-status={status}>
         {status === 'not-created' &&
           (free
-            ? 'Your owner isn’t on this chain yet. The relayer sets it up, for free here, when you create your Winterlock Wallet or first join a Safe.'
-            : 'Your owner isn’t on this chain yet. It is created when you first join a Safe here, or send from your Winterlock Wallet.')}
-        {status === 'waiting' && `Your owner is here, but hasn’t applied operation ${props.dev.setting} yet, which puts this browser in its slot. It is sent when you next use this chain.`}
+            ? 'Your Winterlock signer isn’t on this chain yet. The relayer sets it up, for free here, when you create your Winterlock Wallet or first join a Safe.'
+            : 'Your Winterlock signer isn’t on this chain yet. It is created when you first join a Safe here, or send from your Winterlock Wallet.')}
+        {status === 'waiting' && `Your Winterlock signer is here, but hasn’t applied operation ${props.dev.setting} yet, which puts this browser in its slot. It is sent when you next use this chain.`}
         {status === 'active' && `This browser signs here: slot ${props.dev.slot} holds its key.`}
         {status === 'removed' && `Slot ${props.dev.slot} doesn’t hold this browser’s key here: it doesn’t sign for your wallet or your Safes on ${chain.name}.`}
       </p>

@@ -279,7 +279,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       step('Reading the Safe')
       const v = await adminSafeView(app.env, dev, site.chain, site.safe)
       setAv(v)
-      if (!v.isOwner) throw new Error(`Your owner isn’t an owner of ${site.safe}.`)
+      if (!v.isOwner) throw new Error(`Your Winterlock signer isn’t a signer of ${site.safe}.`)
       if (v.problem) throw new Error(v.problem)
       const ctx = await ctxFor(app.env.db, site.chain)
       await refuseTakeover(ctx, site.safe, safeTx({ ...call, nonce: 0n }), 'dapp')
@@ -364,14 +364,14 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       {quoted && (
         <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
           {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.most}</strong> for sending it
-          {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? 'creating your Winterlock Wallet and setting up your owner on it' : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}` : ''}. Nonce{' '}
+          {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? 'creating your Winterlock Wallet and setting up your Winterlock signer on it' : `setting up your Winterlock signer on ${wallet ? 'it' : 'this Safe'}`}` : ''}. Nonce{' '}
           <code>{String(quoted.tx.nonce)}</code>.
         </p>
       )}
       {quoted && <BalanceChanges chain={site.chain} safe={site.safe} tx={quoted.tx} relayer wallet={wallet} />}
       {av?.toCreate && !quoted && (
         <p data-testid="create-first">
-          Your Winterlock Wallet isn’t on {chainById(site.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transaction
+          Your Winterlock Wallet isn’t on {chainById(site.chain).name} yet. First the relayer creates it and sets up your Winterlock signer on it, at its own cost. Then it quotes this transaction
           {offer?.freeSetups ? '' : ', which pays that back'}, and you sign.
         </p>
       )}
@@ -384,7 +384,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         <p class="t-muted t-small">
           {solo
             ? `This browser signs with a one-time key and hands it to the relayer, which sends it at once; the ${a.via ? 'dapp' : 'site'} gets its transaction hash.`
-            : `This browser signs with a one-time key and proposes it at Safe’s Transaction Service; the ${a.via ? 'dapp' : 'site'} gets its SafeTx hash. Nothing moves until enough owners confirm it.`}
+            : `This browser signs with a one-time key and proposes it at Safe’s Transaction Service; the ${a.via ? 'dapp' : 'site'} gets its SafeTx hash. Nothing moves until enough signers confirm it.`}
         </p>
       )}
       <ErrorLine error={act.error} />

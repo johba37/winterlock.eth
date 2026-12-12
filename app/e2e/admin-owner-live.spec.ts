@@ -152,7 +152,7 @@ test.describe.serial('AdminOwner on Sepolia', () => {
       expect(getAddress(bytesToHex(core.admin_owner_address(b(read.verifier), b(read.key))))).toBe(getAddress(read.owner))
       s.adminKey = { verifier: read.verifier, key: read.key }
       s.owner = getAddress(read.owner)
-      log(`owner ${s.owner}`)
+      log(`signer ${s.owner}`)
     })
   })
 

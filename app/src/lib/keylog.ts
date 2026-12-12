@@ -145,7 +145,7 @@ export async function recordStatelessThen<T>(
     }
     if (step === 0)
       throw new Refused(
-        `This browser’s device key has given the 20,000 signatures it is rated for. It signs no more Safe messages and joins no more Safes; transactions of the Safes it has joined go on while their one-time keys last. For a new device key, pair a new browser profile (“Pair this browser” there; your admin key signs it), then take this browser’s key out of slot ${device.slot} under “Your owner’s slots”.`,
+        `This browser’s device key has given the 20,000 signatures it is rated for. It signs no more Safe messages and joins no more Safes; transactions of the Safes it has joined go on while their one-time keys last. For a new device key, pair a new browser profile (“Pair this browser” there; your admin key signs it), then take this browser’s key out of slot ${device.slot} under “Your Winterlock signer’s slots”.`,
       )
     if (step !== 1 && step !== 2) throw new Refused(`the core answered step ${step} for this signature, which this app doesn’t know. Nothing was signed.`)
     if (step === 1) {

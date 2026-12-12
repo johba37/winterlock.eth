@@ -102,7 +102,7 @@ describe('typed data', () => {
     expect(await typedRefusal(db, SAFE, mail(SAFE.toLowerCase() as Address))).toBe(
       `It names the Safe you sign for as the contract that checks it (verifyingContract, ${SAFE}). Winterlock signs for your own accounts only on its own screens.`,
     )
-    expect(await typedRefusal(db, SAFE, mail(OWNER))).toMatch(/^It names your owner contract /)
+    expect(await typedRefusal(db, SAFE, mail(OWNER))).toMatch(/^It names your Winterlock signer contract /)
     expect(await typedRefusal(db, SAFE, mail(soloSafe(OWNER)))).toMatch(/^It names your Winterlock Wallet /)
     expect(await typedRefusal(db, SAFE, mail(OTHER))).toMatch(/^It names one of your Safes /)
     // a browser not set up knows only the site's Safe
@@ -155,23 +155,23 @@ describe('personal_sign', () => {
     expect(await bytesRefusal(db, toBytes(held))).toMatch(tx)
     expect(await bytesRefusal(db, toBytes(dapp))).toMatch(tx)
     expect(await bytesRefusal(db, toBytes(direct))).toMatch(tx)
-    expect(await bytesRefusal(db, toBytes(digest))).toMatch(/a hash this browser’s key signed for your owner contract/)
+    expect(await bytesRefusal(db, toBytes(digest))).toMatch(/a hash this browser’s key signed for your Winterlock signer contract/)
     // upper-case hex from a site is the same bytes
     expect(await messageCheck(db, site, 'personal_sign', [`0x${used.slice(2).toUpperCase()}`, SAFE])).toEqual({ refused: expect.stringMatching(tx), privately: true, hashLike: true })
     expect(await bytesRefusal(db, rand(32))).toBeNull()
   })
 
-  it('bytes that start like the owner contract’s own messages are refused', async () => {
+  it('bytes that start like the signer contract’s own messages are refused', async () => {
     const db = await member()
     for (const d of OWNER_DOMAINS) {
       const words = new Uint8Array([...toBytes(d), ...rand(32 * 6)])
-      expect(await bytesRefusal(db, words)).toMatch(/form of your owner contract’s own messages/)
-      expect(await bytesRefusal(db, toBytes(d))).toMatch(/form of your owner contract’s own messages/)
+      expect(await bytesRefusal(db, words)).toMatch(/form of your Winterlock signer contract’s own messages/)
+      expect(await bytesRefusal(db, toBytes(d))).toMatch(/form of your Winterlock signer contract’s own messages/)
     }
     expect(await bytesRefusal(db, new Uint8Array([0, ...toBytes(OWNER_DOMAINS[0])]))).toBeNull()
   })
 
-  it('the owner’s domain words are the core’s', () => {
+  it('the signer’s domain words are the core’s', () => {
     // core/src/admin.rs and core/src/admin_owner.rs pin the same words
     expect(OWNER_DOMAINS).toEqual(['Winterlock.owner.slot.v2', 'Winterlock.owner.update.v1', 'Winterlock.owner.tree.v1', 'Winterlock.owner.message.v1'].map((s) => keccak256(toBytes(s))))
   })

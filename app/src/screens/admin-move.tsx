@@ -89,7 +89,7 @@ export function MoveAdminKey() {
   function read(note?: string) {
     setStage({ kind: 'reading' })
     return act.run(async (step) => {
-      step('Reading your owner on each chain, and its operations at the relayer')
+      step('Reading your Winterlock signer on each chain, and its operations at the relayer')
       const n = await ownerNow(env, owner)
       setNow(n)
       const local = await ops(env.db, owner)
@@ -124,9 +124,9 @@ export function MoveAdminKey() {
       if ('answered' in plan) return setStage({ kind: 'send', device, rec: plan.answered })
       if (adopted && (adopted.owner.toLowerCase() !== owner.toLowerCase() || adopted.number !== plan.number))
         throw new Error(
-          `This board already became the admin key of ${adopted.owner.toLowerCase() === owner.toLowerCase() ? 'your owner' : 'another owner'} with operation ${adopted.number}, and a board does that once. Erase it from its menu (hold both buttons), then set it up again here.`,
+          `This board already became the admin key of ${adopted.owner.toLowerCase() === owner.toLowerCase() ? 'your Winterlock signer' : 'another signer'} with operation ${adopted.number}, and a board does that once. Erase it from its menu (hold both buttons), then set it up again here.`,
         )
-      if (source === 'browser' && !sameKey(plan.signer, await browserKey())) throw new Error('Your owner’s admin key isn’t the one in this browser any more: another device holds it.')
+      if (source === 'browser' && !sameKey(plan.signer, await browserKey())) throw new Error('Your Winterlock signer’s admin key isn’t the one in this browser any more: another device holds it.')
       setStage({ kind: 'sign', device, key, number: plan.number, signer: plan.signer, basis: plan.basis, request: await asNewKeyRequest(owner, plan.number, false) })
     })
   }
@@ -178,7 +178,7 @@ export function MoveAdminKey() {
     const got = await joinHalves(current, half)
     const wrong = answers(got.read, owner, rec.number, rec.op)
     if (wrong) throw new Error(wrong)
-    if (!sameKey(got.call.signer, signer)) throw new Error('The update is signed by another admin key than your owner’s.')
+    if (!sameKey(got.call.signer, signer)) throw new Error('The update is signed by another admin key than your Winterlock signer’s.')
     const { half: _half, ...answered } = rec
     await keepAnswered({ ...answered, signer: got.call.signer, call: got.call.call, at: Date.now(), device })
   }
@@ -189,7 +189,7 @@ export function MoveAdminKey() {
     await putOp(env.db, done).catch((e) => {
       throw /already another operation/.test(String(e))
         ? new Error(
-            `Another tab of yours kept another operation under number ${done.number} first: this move is never used, and your admin key stays ${whereNow(source)}. A board that signed it becomes no other owner’s admin key: erase it from its menu, set it up again, and start the move again.`,
+            `Another tab of yours kept another operation under number ${done.number} first: this move is never used, and your admin key stays ${whereNow(source)}. A board that signed it becomes no other signer’s admin key: erase it from its menu, set it up again, and start the move again.`,
           )
         : e
     })
@@ -206,7 +206,7 @@ export function MoveAdminKey() {
    * the move to new words under the walk's number. */
   async function newWords(number?: number) {
     const plan = planNewWords(now!.list, dev.firstAdmin, now!.states)
-    if (number !== undefined && plan.number !== number) throw new Error(`Operation ${number} isn’t the next one of your owner any more. Start the move again.`)
+    if (number !== undefined && plan.number !== number) throw new Error(`Operation ${number} isn’t the next one of your Winterlock signer any more. Start the move again.`)
     const rec: OpRecord = { owner: owner.toLowerCase(), number: plan.number, op: NEW_WORDS, request: await requestText(owner, plan.number, NEW_WORDS), basis: plan.basis, at: Date.now(), from: source }
     await putOp(env.db, rec).catch((e) => {
       throw /already another operation/.test(String(e)) ? new Error(`Another tab took operation ${plan.number}. Start the move again.`) : e
@@ -226,14 +226,14 @@ export function MoveAdminKey() {
         // set up again from words that had become your admin key: it relearns your owner first, if a
         // chain holds its key as your owner's admin key
         if (!r.adopted) {
-          step('The board serves another owner. Reading your owner on each chain, and the update that made the board’s key its admin key')
+          step('The board serves another signer. Reading your Winterlock signer on each chain, and the update that made the board’s key its admin key')
           const finding = await findAdoption(env, owner, r.firstAdmin)
           if (finding.kind !== 'not-admin') return setStage({ kind: 'board-relearn', read: r, finding })
         }
-        throw new Error('This board serves another owner: connect the one that holds your owner’s admin key.')
+        throw new Error('This board serves another signer: connect the one that holds your Winterlock signer’s admin key.')
       }
       if (st.moving) return boardPending({ number: st.moving.number, key: { verifier: r.firstAdmin.verifier, key: st.moving.key }, reset: st.moving.reset }, r.firstAdmin, step)
-      if (!sameKey(planNewWords(now!.list, dev.firstAdmin, now!.states).signer, r.firstAdmin)) throw new Error('This board doesn’t hold your owner’s admin key: connect the one that does.')
+      if (!sameKey(planNewWords(now!.list, dev.firstAdmin, now!.states).signer, r.firstAdmin)) throw new Error('This board doesn’t hold your Winterlock signer’s admin key: connect the one that does.')
       await newWords()
     })
   }
@@ -245,7 +245,7 @@ export function MoveAdminKey() {
    * with the move: from its answer, kept here; else the board signs the same request again (the same
    * bytes, no new words), if the number is still the walk's next one. */
   async function boardPending(m: { number: number; key: KeyRef; reset: boolean }, boardKey: KeyRef, step: (what: string) => void) {
-    step('Reading your owner on each chain, and its operations at the relayer')
+    step('Reading your Winterlock signer on each chain, and its operations at the relayer')
     const n = await ownerNow(env, owner)
     setNow(n)
     const move: OpRecord = { owner: owner.toLowerCase(), number: m.number, op: { kind: 'update', key: m.key, reset: m.reset }, request: '', at: Date.now() }
@@ -402,7 +402,7 @@ export function MoveAdminKey() {
             adminDevice={source}
             title={`Operation ${stage.rec.number}: your admin key to the ${deviceName(stage.device)}`}
             what={null}
-            boardCheck={`Check on the board: operation ${stage.rec.number}, a new admin key for the owner below; the slots stay. Then hold both buttons`}
+            boardCheck={`Check on the board: operation ${stage.rec.number}, a new admin key for the signer below; the slots stay. Then hold both buttons`}
             onHalf={withCurrent}
             onEarlier={earlier}
           />
@@ -418,7 +418,7 @@ export function MoveAdminKey() {
         <>
           <Panel testid="move-words">
             <p>
-              Operation {stage.rec.number}: your {deviceName(source as Device)} makes <strong>12 new words</strong>, and the key they give becomes your admin key on every chain where your owner is, once that chain has applied the move. Write the new words down
+              Operation {stage.rec.number}: your {deviceName(source as Device)} makes <strong>12 new words</strong>, and the key they give becomes your admin key on every chain where your Winterlock signer is, once that chain has applied the move. Write the new words down
               and check them on the {deviceName(source as Device)} before it signs: from then on they are your admin key’s backup. Keep the paper with the words it holds now as well: until a chain has applied the move, they are still its admin key’s words. The
               slots stay as they are: your devices go on signing.
             </p>
@@ -438,7 +438,7 @@ export function MoveAdminKey() {
             adminDevice={source as Device}
             title={`Operation ${stage.rec.number}: new words for your admin key`}
             what={null}
-            boardCheck={`Follow the board: check operation ${stage.rec.number} and your owner, write down the 12 new words it shows and pick the three it asks for. It then makes their key, and asks “Sign it?”: hold both buttons. (A board that signed this move before shows no words: it signs the same move again, to the words it showed then.)`}
+            boardCheck={`Follow the board: check operation ${stage.rec.number} and your Winterlock signer, write down the 12 new words it shows and pick the three it asks for. It then makes their key, and asks “Sign it?”: hold both buttons. (A board that signed this move before shows no words: it signs the same move again, to the words it showed then.)`}
             onSigned={withWords}
             onEarlier={earlier}
             relearn={source === 'phone' ? 'first' : undefined}
@@ -463,9 +463,9 @@ function Choose(props: { onChoose(d: Device): void }) {
   return (
     <>
       <Panel tone="warn" testid="move-why">
-        <p>Your admin key is in this browser now: anything that takes over this browser controls your owner. Move it to an offline device, and this browser keeps only its own key, in its slot.</p>
+        <p>Your admin key is in this browser now: anything that takes over this browser controls your Winterlock signer. Move it to an offline device, and this browser keeps only its own key, in its slot.</p>
         <p>
-          The device makes <strong>12 new words</strong>, and the key they give becomes your admin key on every chain where your owner is. There the words this browser holds then control nothing, and this browser deletes them. The slots stay as they are:
+          The device makes <strong>12 new words</strong>, and the key they give becomes your admin key on every chain where your Winterlock signer is. There the words this browser holds then control nothing, and this browser deletes them. The slots stay as they are:
           this browser and your other devices go on signing.
         </p>
       </Panel>
@@ -489,7 +489,7 @@ function ChooseFromDevice(props: { source: Device; busy: boolean; onChoose(d: De
     <>
       <Panel testid="move-why">
         <p>
-          Your admin key is on your {deviceName(props.source)}. Move it to <strong>12 new words</strong>, and the key they give becomes your admin key on every chain where your owner is; there the words your {deviceName(props.source)} holds now then control nothing. The slots stay as
+          Your admin key is on your {deviceName(props.source)}. Move it to <strong>12 new words</strong>, and the key they give becomes your admin key on every chain where your Winterlock signer is; there the words your {deviceName(props.source)} holds now then control nothing. The slots stay as
           they are: your devices go on signing.
         </p>
         <p>
@@ -561,7 +561,7 @@ function CurrentBoard(props: { signer: KeyRef; onReady(): void }) {
       <Panel testid="move-current-board">
         <p>Connect the board that holds your admin key now, and unlock it. If the new board is still connected, connect the other one in its place.</p>
       </Panel>
-      <BoardKey onRead={(r) => (sameKey(r.firstAdmin, props.signer) ? props.onReady() : setWrong('This board doesn’t hold your owner’s admin key: connect the one that does.'))} />
+      <BoardKey onRead={(r) => (sameKey(r.firstAdmin, props.signer) ? props.onReady() : setWrong('This board doesn’t hold your Winterlock signer’s admin key: connect the one that does.'))} />
       {wrong && (
         <>
           <ErrorLine error={wrong} />
@@ -589,7 +589,7 @@ function BoardForMove(props: { onRead(r: BoardRead): void }) {
     const st = await link.need().status()
     // below level 5 it could take the admin key over and then not sign this version's slot operations
     if (st.protocol < SLOT_EXPECT_LEVEL)
-      return setOld(`This board runs firmware ${st.version}, which can’t become your owner’s admin key. Update it to firmware 0.4.0 or later at winterlock.eth.limo/board/, then connect it again.`)
+      return setOld(`This board runs firmware ${st.version}, which can’t become your Winterlock signer’s admin key. Update it to firmware 0.4.0 or later at winterlock.eth.limo/board/, then connect it again.`)
     props.onRead(r)
   }
   return (
@@ -611,7 +611,7 @@ function PhoneForMove(props: { onRead(k: KeyRef): void }) {
     setError(null)
     readAdminKey(text)
       .then((r) => {
-        if (!r.ownerMatches) throw new Error('The owner in this setup code doesn’t follow from its admin key: don’t use it.')
+        if (!r.ownerMatches) throw new Error('The signer in this setup code doesn’t follow from its admin key: don’t use it.')
         props.onRead({ verifier: r.verifier, key: r.key })
       })
       .catch((e) => setError(short(e)))
@@ -674,7 +674,7 @@ function BoardFinish(props: { number: number; newKey: KeyRef; where: string[]; o
       </p>
       {others.length > 0 && (
         <p data-testid="move-finish-others">
-          On {others.join(' and ')} operation {props.number} is another operation, so the move doesn’t apply there: your owner is no longer the same on {others.join(' and ')} as on {props.where.join(' and ')}. Once the move is finished, an operation
+          On {others.join(' and ')} operation {props.number} is another operation, so the move doesn’t apply there: your Winterlock signer is no longer the same on {others.join(' and ')} as on {props.where.join(' and ')}. Once the move is finished, an operation
           the board signs applies only where the new words’ key is your admin key, as on {props.where.join(' and ')}. If the old words’ key is still your admin key on {others.join(' and ')}, only the paper with the old words signs for it: keep it.
           Winterlock can’t bring the chains back in step yet.
         </p>
@@ -708,7 +708,7 @@ function BoardAbandon(props: { number: number; where: string[]; onAbandoned(): v
   return (
     <Panel title="Abandon the board’s move" tone="warn" testid="move-abandon">
       <p>
-        Your board signed a move of your admin key to new words under number {props.number}, but on {props.where.join(' and ')} your owner’s operation {props.number} is another operation: the move can’t apply there. Abandon it on the board: the board
+        Your board signed a move of your admin key to new words under number {props.number}, but on {props.where.join(' and ')} your Winterlock signer’s operation {props.number} is another operation: the move can’t apply there. Abandon it on the board: the board
         keeps its key and signs again.
       </p>
       <BoardReady>
@@ -737,7 +737,7 @@ function DeviceSigns(props: { stage: Extract<Stage, { kind: 'sign' }>; source: S
 
   async function onBoard() {
     const half = await board.run(async (step, signal) => {
-      step(`Check on the board: new admin key, operation ${st.number}, for the owner below; this board becomes its admin key; the slots stay. Then hold both buttons`)
+      step(`Check on the board: new admin key, operation ${st.number}, for the signer below; this board becomes its admin key; the slots stay. Then hold both buttons`)
       return link.need().adminNewKey(await requestCbor(st.request), { signal })
     })
     if (half) props.onHalf(half)
@@ -758,7 +758,7 @@ function DeviceSigns(props: { stage: Extract<Stage, { kind: 'sign' }>; source: S
         <span data-testid="move-number" data-value={st.number}>
           Operation {st.number}
         </span>{' '}
-        makes the {deviceName(st.device)}’s key your owner’s admin key. Check that the {deviceName(st.device)} shows operation {st.number} and this owner:
+        makes the {deviceName(st.device)}’s key your Winterlock signer’s admin key. Check that the {deviceName(st.device)} shows operation {st.number} and this signer:
       </p>
       <OwnerAddress address={props.owner} testid="move-owner" />
       <p class="t-muted t-small">
@@ -822,14 +822,14 @@ function SendMove(props: { rec: OpRecord; device: Device; source: Source; owner:
         await handInUnsent(env, getAddress(props.owner), props.dev.firstAdmin, enabledChains()[0], { mine: rec })
       } catch (e) {
         if (e instanceof Stopped) {
-          setClash(e.carried ? `${e.message} Your admin key stays ${whereNow(props.source)}.` : `${e.message} Your admin key stays ${whereNow(props.source)}. Start the move again: it is planned on your owner as it is now.`)
+          setClash(e.carried ? `${e.message} Your admin key stays ${whereNow(props.source)}.` : `${e.message} Your admin key stays ${whereNow(props.source)}. Start the move again: it is planned on your Winterlock signer as it is now.`)
           return
         }
         if (e instanceof RelayerError && e.status === 409) {
           // never used: the relayer's operation under this number comes first in the list, so the
           // walk's admin key isn't this move's, and the next visit starts a new move
           setClash(
-            `Another browser of yours handed in operation ${rec.number} just before this one: this move is never used, and your admin key stays ${whereNow(props.source)}. A board that signed it becomes no other owner’s admin key: erase it from its menu, set it up again, and start the move again.`,
+            `Another browser of yours handed in operation ${rec.number} just before this one: this move is never used, and your admin key stays ${whereNow(props.source)}. A board that signed it becomes no other signer’s admin key: erase it from its menu, set it up again, and start the move again.`,
           )
           return
         }
@@ -839,7 +839,7 @@ function SendMove(props: { rec: OpRecord; device: Device; source: Source; owner:
       // ignores one under a number a chain has passed, which its list read before couldn't show
       const whose = (await whoseNumber(env, enabledChains()[0], getAddress(props.owner), rec, props.dev.firstAdmin)).kind
       if (whose === 'other') {
-        setClash(`Operation ${rec.number} of your owner is another operation: this move is never used, and your admin key stays ${whereNow(props.source)}. A board that signed it becomes no other owner’s admin key: erase it from its menu, set it up again, and start the move again.`)
+        setClash(`Operation ${rec.number} of your Winterlock signer is another operation: this move is never used, and your admin key stays ${whereNow(props.source)}. A board that signed it becomes no other signer’s admin key: erase it from its menu, set it up again, and start the move again.`)
         return
       }
       if (whose === 'open') throw new Error('The relayer doesn’t list the move yet. Try again.')
@@ -852,7 +852,7 @@ function SendMove(props: { rec: OpRecord; device: Device; source: Source; owner:
       }
       setMoved(true)
       await props.onMoved()
-      step('The relayer sends it on each chain where your owner is')
+      step('The relayer sends it on each chain where your Winterlock signer is')
       await Promise.all(enabledChains().map((c) => applyOn(env, c, props.owner, props.dev.firstAdmin, rec.number, (s) => setRows((r) => ({ ...r, [c.id]: s })), undefined, rec)))
     })
   }
@@ -886,8 +886,8 @@ function SendMove(props: { rec: OpRecord; device: Device; source: Source; owner:
           </p>
           <p>
             <strong>The old 12 words control nothing</strong> on {created.length === chains.length ? 'any chain' : 'a chain'} once it has applied operation {rec.number}
-            {done && created.length > 0 ? `, as ${created.map((c) => c.name).join(' and ')} ${created.length === 1 ? 'has' : 'have'}` : ''}. On a chain where your owner isn’t yet, a setup from here applies the move first. Until then the old words still count there: whoever
-            holds them could set your owner up on that chain with another operation. Keep the paper with the old words as safe as the new one, or destroy it.
+            {done && created.length > 0 ? `, as ${created.map((c) => c.name).join(' and ')} ${created.length === 1 ? 'has' : 'have'}` : ''}. On a chain where your Winterlock signer isn’t yet, a setup from here applies the move first. Until then the old words still count there: whoever
+            holds them could set your Winterlock signer up on that chain with another operation. Keep the paper with the old words as safe as the new one, or destroy it.
           </p>
           {/* the old board holds the old words' key until erased; not before the move has applied: until then it holds the only device copy of the admin key. Not for the board's own new words: it holds the new key too */}
           {done && created.length > 0 && rec.from === 'board' && !own && (
@@ -897,7 +897,7 @@ function SendMove(props: { rec: OpRecord; device: Device; source: Source; owner:
           )}
           {own && done && created.length > 0 && rec.op.kind === 'update' && <BoardFinish number={rec.number} newKey={rec.op.key} where={created.map((c) => c.name)} />}
           {own && done && created.length === 0 && (
-            <p data-testid="move-finish-later">Your owner isn’t on any chain yet. Once a setup has applied operation {rec.number} on a chain, come back to “Move your admin key” and choose “New words on this board”: you finish the move on the board then.</p>
+            <p data-testid="move-finish-later">Your Winterlock signer isn’t on any chain yet. Once a setup has applied operation {rec.number} on a chain, come back to “Move your admin key” and choose “New words on this board”: you finish the move on the board then.</p>
           )}
           {done && !(own && created.length > 0) && (
             <p>

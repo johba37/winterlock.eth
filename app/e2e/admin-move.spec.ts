@@ -644,7 +644,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await expect(tid(a, 'move-current')).toHaveCount(0)
     expect((await adminOf(owner)).counter).toBe(2)
   })
-  test('the board erased and recovered from its words: it serves the owner its words make, relearns this owner, then signs as its admin key', async ({ browser, baseURL }) => {
+  test('the board erased and recovered from its words: it serves the signer its words make, relearns this signer, then signs as its admin key', async ({ browser, baseURL }) => {
     test.skip(!havePhone(), 'needs the phone stand-in (cargo build --release -p winterlock-admin-tool --example phone)')
     test.setTimeout(900_000)
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
@@ -702,7 +702,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     expect(await adminOf(owner)).toEqual({ key: phoneKey, counter: 3 })
   })
 
-  test('a board recovered from its words that signed for the owner they make: offered the relearn, it refuses, and the screen says why', async ({ browser, baseURL }) => {
+  test('a board recovered from its words that signed for the signer they make: offered the relearn, it refuses, and the screen says why', async ({ browser, baseURL }) => {
     test.setTimeout(900_000)
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
     const a = await browserFor(browser, baseURL!, svc)
@@ -789,7 +789,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await snap(a, 'relearn-refused-3-listed')
   })
 
-  test('setup with a board recovered from words the admin key had moved to: asked first, it relearns the owner, and the browser pairs for that owner', async ({ browser, baseURL }) => {
+  test('setup with a board recovered from words the admin key had moved to: asked first, it relearns the signer, and the browser pairs for that signer', async ({ browser, baseURL }) => {
     test.setTimeout(900_000)
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
     const a = await browserFor(browser, baseURL!, svc)
@@ -868,7 +868,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await expect.poll(async () => (await adminOf(owner)).key).toBe(boardKey)
   })
 
-  test('setup with the phone (its stand-in) whose data was cleared: words that never were the admin key find nothing; the moved words relearn the owner, and the browser pairs for it', async ({ browser, baseURL }) => {
+  test('setup with the phone (its stand-in) whose data was cleared: words that never were the admin key find nothing; the moved words relearn the signer, and the browser pairs for it', async ({ browser, baseURL }) => {
     test.skip(!havePhone(), 'needs the phone stand-in (cargo build --release -p winterlock-admin-tool --example phone)')
     test.setTimeout(600_000)
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())

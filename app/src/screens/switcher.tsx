@@ -142,7 +142,7 @@ export function SafeSwitch() {
             </li>
             <li>
               <a class="list-row list-row--link" href="#/owner" data-testid="menu-owner">
-                <span class="list-row__title">Your owner and keys</span>
+                <span class="list-row__title">Your Winterlock signer and keys</span>
                 <Chevron />
               </a>
             </li>

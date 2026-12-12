@@ -113,10 +113,10 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
       {safe && state && (
         <div data-testid="join-state" data-state={state.kind === 'setup' ? `setup-${state.setup.status}` : state.kind}>
           {state.kind === 'not-listed' && (
-            <Panel title="Your Safe’s owners add your owner first">
+            <Panel title="Your Safe’s signers add your Winterlock signer first">
               <OwnerAddress address={dev.owner} />
               <p>
-                In their wallet, one of the Safe’s owners adds this address as an owner (in Safe{'{'}Wallet{'}'}: Settings, then Setup, then Add new signer), and as many owners as the Safe needs sign that. <strong>Compare the first and last 8 characters</strong> with the ones you wrote down.
+                In their wallet, one of the Safe’s signers adds this address as a signer (in Safe{'{'}Wallet{'}'}: Settings, then Setup, then Add new signer), and as many signers as the Safe needs sign that. <strong>Compare the first and last 8 characters</strong> with the ones you wrote down.
               </p>
               <p class="t-muted t-small">This page looks again every 15 seconds.</p>
               <button type="button" class="btn btn--secondary" onClick={() => read(safe)}>
@@ -132,15 +132,15 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
             </Panel>
           )}
           {state.kind === 'ready' && (
-            <Panel title={wallet ? 'This browser has no key tree for your wallet yet' : 'Your owner is an owner of this Safe'}>
-              <p>This browser makes a key tree for {it}: one-time keys for its next 512 transactions. The relayer then sets up your owner on {chain.name} and enrols the tree.</p>
+            <Panel title={wallet ? 'This browser has no key tree for your wallet yet' : 'Your Winterlock signer is a signer of this Safe'}>
+              <p>This browser makes a key tree for {it}: one-time keys for its next 512 transactions. The relayer then sets up your Winterlock signer on {chain.name} and enrols the tree.</p>
               <p class="t-muted t-small" data-testid="join-cost">
                 {offer?.freeSetups
                   ? `On ${chain.name} setups are free: the relayer pays for them, and ${it} pays nothing back and needs no ETH for one.${
                       offer.grantUsdc
                         ? wallet
-                          ? ` Your wallet’s first setup also gives it ${formatUnits(offer.grantUsdc, 6)} test USDC, once for each owner, while the relayer’s supply lasts.`
-                          : ` A Safe’s first setup also gives it ${formatUnits(offer.grantUsdc, 6)} test USDC, once for each Safe and owner, while the relayer has some.`
+                          ? ` Your wallet’s first setup also gives it ${formatUnits(offer.grantUsdc, 6)} test USDC, once for each signer, while the relayer’s supply lasts.`
+                          : ` A Safe’s first setup also gives it ${formatUnits(offer.grantUsdc, 6)} test USDC, once for each Safe and signer, while the relayer has some.`
                         : ''
                     }`
                   : wallet
@@ -187,7 +187,7 @@ function SetupPanel(props: { state: Extract<JoinState, { kind: 'setup' }>; explo
       </Panel>
     )
   return (
-    <Panel title={s.status === 'included' ? 'Set up: reading the chain' : 'The relayer is setting up your owner'}>
+    <Panel title={s.status === 'included' ? 'Set up: reading the chain' : 'The relayer is setting up your Winterlock signer'}>
       <p>
         {s.status === 'waiting' && 'It sends the transaction shortly.'}
         {s.status === 'sent' && 'Its transaction is waiting to be included.'}

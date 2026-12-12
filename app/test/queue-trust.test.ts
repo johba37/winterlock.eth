@@ -233,7 +233,7 @@ describe('the flows, from two queues that lie', () => {
     expect(Math.max(4, ...relayer.map((t) => Number(t.nonce) + 1))).toBe(10)
   })
 
-  it('a queued cancel: one whose fields don’t hash to its hash, or that no owner’s confirmation backs, isn’t confirmed', async () => {
+  it('a queued cancel: one whose fields don’t hash to its hash, or that no signer’s confirmation backs, isn’t confirmed', async () => {
     const plain = cancelTx(SAFE, 4n)
     const hp = await hash(plain)
     const withRefund = safeTx({ to: SAFE, nonce: 4n, gasPrice: 1n, baseGas: 50_000n, refundReceiver: alice.address })

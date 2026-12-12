@@ -164,7 +164,7 @@ export class QueueStandIn implements Endpoint {
     if (!chain) return c
     const s = chain.safeNow(safe)
     if (!s) return this.refuse(404, `${safe} is not a Safe on ${chainById(this.chainId).name}`)
-    if (!s.owners.some((o) => isAddressEqual(o, c.owner))) return this.refuse(422, `${c.owner} is not an owner of the Safe`)
+    if (!s.owners.some((o) => isAddressEqual(o, c.owner))) return this.refuse(422, `${c.owner} is not a signer of the Safe`)
     if (c.kind === 'contract') {
       const o = chain.ownerNow(c.owner)
       if (!o || !(await chain.accepts(o, hash, c.data))) return this.refuse(422, 'the signature doesn’t count')
@@ -190,14 +190,14 @@ export class QueueStandIn implements Endpoint {
     const cancel = (t: { to: string; value: string | bigint; data: string | null; operation: number }) => L.cancelsApart && isCancel(safe, t)
     if (cancel(tx)) {
       const mine = at.filter((t) => cancel(t) && lower(t.proposer) === lower(owner)).length
-      if (mine >= (L.cancelsPerOwnerPerNonce ?? 1)) return this.refuse(409, `the queue holds ${mine} cancel of ${owner} at nonce ${tx.nonce}, as many as it keeps of one owner (queueCancelsPerOwnerPerNonce): confirm that one`)
+      if (mine >= (L.cancelsPerOwnerPerNonce ?? 1)) return this.refuse(409, `the queue holds ${mine} cancel of ${owner} at nonce ${tx.nonce}, as many as it keeps of one signer (queueCancelsPerOwnerPerNonce): confirm that one`)
       return null
     }
     const others = at.filter((t) => !cancel(t))
     if (others.length >= L.perNonce) return this.refuse(409, `the queue holds ${others.length} transactions of this Safe at nonce ${tx.nonce}, as many as it keeps (queuePerNonce); a cancel still has room`)
     const mine = others.filter((t) => lower(t.proposer) === lower(owner)).length
     if (L.perOwnerPerNonce !== undefined && mine >= L.perOwnerPerNonce)
-      return this.refuse(409, `the queue holds ${mine} proposals of ${owner} at nonce ${tx.nonce}, as many as it keeps of one owner (queuePerOwnerPerNonce); a cancel still has room`)
+      return this.refuse(409, `the queue holds ${mine} proposals of ${owner} at nonce ${tx.nonce}, as many as it keeps of one signer (queuePerOwnerPerNonce); a cancel still has room`)
     return null
   }
 

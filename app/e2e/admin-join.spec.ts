@@ -38,7 +38,7 @@ test.describe('AdminOwner: joining a Safe', () => {
     chain.stop()
   })
 
-  test('waits for the owners, then the relayer sets it up', async ({ page, baseURL }) => {
+  test('waits for the signers, then the relayer sets it up', async ({ page, baseURL }) => {
     await useLocalRpc(page, baseURL!, chain.url)
     // the relayer: this run's, on the fork; before the pairing, which it must hold
     await page.goto(`${baseURL}/#/settings`)

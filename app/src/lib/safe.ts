@@ -148,7 +148,7 @@ export function pack(sigs: { owner: Address; data: Uint8Array; contract: boolean
   let dynLen = 0
   for (const s of sorted) {
     const o = s.owner.toLowerCase()
-    if (seen.has(o)) throw new Error('an owner signs twice')
+    if (seen.has(o)) throw new Error('a signer signs twice')
     seen.add(o)
     if (s.contract) {
       const head = new Uint8Array(65)

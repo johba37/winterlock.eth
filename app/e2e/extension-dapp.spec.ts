@@ -117,7 +117,7 @@ test('a site connects, sends a transaction and has messages signed, through the 
     const { owner } = await newWords(tab, base)
     await pairHere(tab, 1)
     const wallet = soloSafe(owner)
-    log(`owner ${owner}, Winterlock Wallet ${wallet}`)
+    log(`signer ${owner}, Winterlock Wallet ${wallet}`)
 
     // the site, with no side panel open
     const page = await ctx.newPage()

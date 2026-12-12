@@ -119,14 +119,14 @@ describe('room at a nonce, with the limits the relayer’s terms name', () => {
   const cancel = safeTx({ to: safe, nonce: 4n })
   const fresh = toHex(new Uint8Array(32).fill(99))
 
-  it('two of one owner fill its share; the others still have room, and a cancel too', async () => {
+  it('two of one signer fill its share; the others still have room, and a cancel too', async () => {
     const there = [at(me, 1), at(me, 2)]
     await expect(roomAt(queues(there, LIMITS), safe, proposal, fresh, me)).rejects.toThrow(/2 proposals of yours at nonce 4.*a rejection still has room/)
     await roomAt(queues(there, LIMITS), safe, proposal, fresh, other)
     await roomAt(queues(there, LIMITS), safe, cancel, fresh, me)
   })
 
-  it('five at the nonce fill it, cancels apart; one cancel of each owner', async () => {
+  it('five at the nonce fill it, cancels apart; one cancel of each signer', async () => {
     const there = [at(other, 1), at(other, 2), at(randAddress(), 3), at(randAddress(), 4), at(randAddress(), 5), cancelAt(other, 6)]
     await expect(roomAt(queues(there, LIMITS), safe, proposal, fresh, me)).rejects.toThrow(/holds 5 transactions at nonce 4.*a rejection still has room/)
     await roomAt(queues(there, LIMITS), safe, cancel, fresh, me)

@@ -95,7 +95,7 @@ for (const [kind, rec] of Object.entries(EARLIER)) {
 // from its first admin key under the second version's code. The home says so, and the admin screens
 // show that in place of their forms. Nothing is read from a chain for it. Its record holds its seed in
 // the clear, so the app asks for a password first (screens/lock.tsx), which the helper sets.
-test('an owner of the first version (set up with 0.2): the home says this version doesn’t handle it, and the admin screens show that in place of their forms', async ({ page, baseURL }) => {
+test('a signer of the first version (set up with 0.2): the home says this version doesn’t handle it, and the admin screens show that in place of their forms', async ({ page, baseURL }) => {
   await unlockWhenAsked(page)
   await page.setViewportSize({ width: 430, height: 690 })
   await page.goto(`${baseURL}/#/`)
@@ -116,7 +116,7 @@ test('an owner of the first version (set up with 0.2): the home says this versio
     createdAt: 0,
   })
   await page.reload()
-  await expect(t(page, 'first-version-owner')).toContainText('An owner from an earlier version', { timeout: 30_000 })
+  await expect(t(page, 'first-version-owner')).toContainText('A signer from an earlier version', { timeout: 30_000 })
   await expect(t(page, 'first-version-owner')).toContainText('set Winterlock up again with new words in a new browser profile')
   await snap(page, 'first-version-owner')
   // the owner's home offers nothing that ends at the relayer's refusal: no Winterlock Wallet, no join

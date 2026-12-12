@@ -101,7 +101,7 @@ describe('a queue’s lies', () => {
     expect(calls).toEqual([])
   })
 
-  it('a forged confirmation: an ECDSA signature that recovers to no owner, a contract signature its owner refuses', async () => {
+  it('a forged confirmation: an ECDSA signature that recovers to no signer, a contract signature its signer refuses', async () => {
     const { ctx } = chain()
     const c = await check(ctx, [await ecdsa(stranger, HASH, alice.address), contractConf(CONTRACT, keccak256('0x01')), await ecdsa(alice, keccak256('0x02'))])
     expect(c.list.map((x) => [x.counts, x.why])).toEqual([
@@ -114,7 +114,7 @@ describe('a queue’s lies', () => {
     expect(c.sigs).toEqual([])
   })
 
-  it('a removed owner: a valid signature by a key the Safe no longer lists doesn’t count', async () => {
+  it('a removed signer: a valid signature by a key the Safe no longer lists doesn’t count', async () => {
     const { ctx } = chain()
     const c = await check(ctx, [await ecdsa(removed), contractConf(getAddress('0x00000000000000000000000000000000000000c3'), goodData(HASH)), await ecdsa(alice)])
     expect(c.list.map((x) => [x.counts, x.why])).toEqual([
@@ -125,7 +125,7 @@ describe('a queue’s lies', () => {
     expect(c.sigs.map((s) => s.owner)).toEqual([alice.address])
   })
 
-  it('a duplicate: the same confirmation twice, or two of one owner, count once', async () => {
+  it('a duplicate: the same confirmation twice, or two of one signer, count once', async () => {
     const { ctx } = chain()
     const a = await ecdsa(alice)
     const c = await check(ctx, [a, { ...a, held: ['service'] }, await ethSign(alice), contractConf(CONTRACT, goodData(HASH)), contractConf(CONTRACT, goodData(HASH))])
@@ -142,7 +142,7 @@ describe('a queue’s lies', () => {
 })
 
 describe('each signature by its type', () => {
-  it('a contract signature: the owner must have code, and answers as the Safe’s version asks it', async () => {
+  it('a contract signature: the signer must have code, and answers as the Safe’s version asks it', async () => {
     const { ctx, calls } = chain()
     const c = await check(ctx, [contractConf(NO_CODE, goodData(HASH)), contractConf(CONTRACT, goodData(HASH))])
     expect(c.list.map((x) => [x.counts, x.why, x.kind])).toEqual([
@@ -174,7 +174,7 @@ describe('each signature by its type', () => {
     ])
   })
 
-  it('the signatures that count make a blob in the owners’ order, ECDSA as is, contract data at its offset', async () => {
+  it('the signatures that count make a blob in the signers’ order, ECDSA as is, contract data at its offset', async () => {
     const { ctx } = chain()
     const c = await check(ctx, [await ecdsa(bob), contractConf(CONTRACT, goodData(HASH)), await ecdsa(alice)])
     const owners = c.sigs.map((s) => s.owner)
