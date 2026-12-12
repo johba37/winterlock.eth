@@ -2,10 +2,10 @@
 // signed or confirmed: a dapp's request, a new transfer, a transaction waiting for signatures. The
 // transaction runs once per quote (per set of its fields) at the chain's configured RPC, and nothing
 // else is asked (lib/balance-changes.ts). It only warns: nothing here stops the member from signing.
-// The changes and warnings come first, the relayer's fee among the changes; what is listed is one
-// click away, and how it was estimated two. Where the RPC can't run it, the box says so and links to Settings'
-// Networks, which says whether an endpoint can, and the screen's signing button says it signs
-// without an estimate (onState).
+// The changes and warnings come first, the relayer's fee among the changes; how it was estimated
+// and what is listed are in the title's tip (#96). Where the RPC can't run it, the box says so and
+// links to Settings' Networks, which says whether an endpoint can, and the screen's signing button
+// says it signs without an estimate (onState).
 
 import { useEffect, useState } from 'preact/hooks'
 import type { Address } from 'viem'
@@ -29,8 +29,12 @@ export const TEXTS = {
   /** the words before the link to Settings, beside "no estimate" */
   endpointShort: 'Your RPC endpoint can’t run it ahead of time',
   chooseAnother: ': choose another under ',
-  /** the tip of the panel's title */
+  /** the tip of the panel's title: how it is estimated, then what is listed and what isn't
+   * (data-testid="balance-changes-listed", #96) */
   titleTip: 'Estimated on the chain as it is now: the chain can change before the transaction executes.',
+  howBehind: ' The transactions queued before it are not run first.',
+  howListed:
+    'Listed: ETH and token transfers, the allowances the transaction’s own calls set, and the most the transaction pays for its sending. Not listed: owner changes, and tokens that change balances without a Transfer event (wrapping and unwrapping WETH are listed).',
   /** the estimate threw (data-state="error") */
   endpointDown: (chain: string, host: string) => `The RPC endpoint this app uses for ${chain} (${host}) didn’t answer, so what this would move isn’t known. Try again, or choose another endpoint under `,
   settings: 'Settings → Networks',
@@ -211,7 +215,18 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
     >
       <p>
         <strong>
-          <Term tip={TEXTS.titleTip}>{BALANCE_CHANGES_TITLE}</Term>
+          <Term
+            testid="balance-changes-how"
+            tip={
+              <>
+                {TEXTS.titleTip}
+                {s?.kind === 'ran' && s.behind ? TEXTS.howBehind : ''}{' '}
+                <span data-testid="balance-changes-listed">{TEXTS.howListed}</span>
+              </>
+            }
+          >
+            {BALANCE_CHANGES_TITLE}
+          </Term>
         </strong>
       </p>
       {state === 'running' && <p class="t-muted t-small">Running it on the chain’s current state…</p>}
