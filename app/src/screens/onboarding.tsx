@@ -2,29 +2,46 @@
 // that holds a key of the earlier setup (a 24-word recovery phrase, or a board as the member key),
 // which this version no longer supports.
 
-import { useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { useApp } from '../app'
 import { type Earlier, wipe } from '../lib/db'
-import { networksLine } from '../lib/l2'
+import { networksLine, prototypeLine } from '../lib/l2'
 import { isIOS, mayHoldKeys } from '../lib/platform'
 import { PRIVACY_PAGE } from '../lib/services'
-import { Addr, Panel, Screen, Term, go } from '../ui'
+import { Addr, Panel, Screen, Term, go, lean, rich } from '../ui'
 
 /** The last release with the earlier setup. */
 export const EARLIER_RELEASE = 'https://github.com/winterlock-eth/winterlock/releases/tag/extension-v0.1.0'
 
 export function Welcome() {
   const can = mayHoldKeys()
+  const intro = (
+    <>
+      <p data-testid="welcome-what">
+        <strong>Sign with keys designed to resist quantum computers.</strong>
+      </p>
+      <p class="t-muted t-small" data-testid="welcome-networks">
+        {lean() ? (
+          <>
+            Audit under way, not audited yet: <Term tip={prototypeLine()}>use test funds only</Term>.
+          </>
+        ) : (
+          networksLine()
+        )}
+      </p>
+    </>
+  )
   return (
     <Screen title="Winterlock" testid="welcome">
-      <Panel>
-        <p data-testid="welcome-what">
-          <strong>Sign with keys designed to resist quantum computers.</strong>
-        </p>
-        <p class="t-muted t-small" data-testid="welcome-networks">
-          {networksLine()}
-        </p>
-      </Panel>
+      {/* rich: the turning # mark over the claim, on sky (src/looks.css) */}
+      {rich() ? (
+        <div class="welcome-band stratum stratum--sky stratum--panel stratum--flush stratum--grain">
+          <TurningMark />
+          {intro}
+        </div>
+      ) : (
+        <Panel>{intro}</Panel>
+      )}
       {!can && <InstallFirst />}
       <div class="stack" data-testid="welcome-choices">
         <Choice testid="welcome-create" primary disabled={!can} to="/setup/start/create" label="Create a new wallet" line="A Winterlock Wallet of your own, from 12 new words." />
@@ -35,9 +52,11 @@ export function Welcome() {
         <a class="more-link" href="#/setup" data-testid="go-setup">
           More options<span aria-hidden="true"> →</span>
         </a>
-        <p class="t-muted t-small" data-testid="welcome-admin-key">
-          Keep your admin key on an old phone or the Winterlock board, or bring your 12 words to this browser.
-        </p>
+        {!lean() && (
+          <p class="t-muted t-small" data-testid="welcome-admin-key">
+            Keep your admin key on an old phone or the Winterlock board, or bring your 12 words to this browser.
+          </p>
+        )}
       </div>
       <p class="t-small">
         <a href="#/settings">Settings</a> ·{' '}
@@ -49,16 +68,27 @@ export function Welcome() {
   )
 }
 
-/** One of the welcome's choices: its button, and one small line under it. */
+/** One of the welcome's choices: its button, and one small line under it (none in the lean look). */
 function Choice(props: { label: string; line: string; to: string; testid: string; primary?: boolean; disabled?: boolean }) {
   return (
     <div class="welcome-choice">
       <button class={`btn ${props.primary ? 'btn--primary' : 'btn--secondary'}`} type="button" data-testid={props.testid} disabled={props.disabled} onClick={() => go(props.to)}>
         {props.label}
       </button>
-      <p class="t-muted t-small">{props.line}</p>
+      {!lean() && <p class="t-muted t-small">{props.line}</p>}
     </div>
   )
+}
+
+/** The turning # mark (V-42, design/visuals/turn.js), which the play page loads for the rich look. */
+function TurningMark() {
+  const ref = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const wlv = (window as unknown as { WLV?: { mountAll(root: Element): void } }).WLV
+    const box = ref.current?.parentElement
+    if (wlv && box) wlv.mountAll(box)
+  }, [])
+  return <div class="hero-mark" data-v="V-42" ref={ref} />
 }
 
 function InstallFirst() {

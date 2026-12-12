@@ -38,7 +38,7 @@ import { refusePaymentToOwner } from '../lib/flows'
 import { type Call, NOT_DECODED, decode, safeTx, tokensOf } from '../lib/safe'
 import { refuseTakeover } from '../lib/takeover'
 import { isMade, isSoloSafe, soloSafe } from '../lib/solo'
-import { Chevron, ErrorLine, Explorer, Panel, Progress, type RouteSpec, Screen, ScreenFoot, ShortAddr, type Stop, Term, go, routeAt, useAction, useRoute } from '../ui'
+import { Chevron, ErrorLine, Explorer, Panel, Progress, type RouteSpec, Screen, ScreenFoot, ShortAddr, type Stop, Term, go, lean, routeAt, useAction, useRoute } from '../ui'
 import { ApprovalEdit, ApprovalWarnings, notApproval } from './approvals'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
@@ -319,7 +319,7 @@ interface Choice {
 
 function Means(props: { c: Choice }) {
   const c = props.c
-  if (!c.means) return null
+  if (!c.means || lean()) return null
   return (
     <span class="t-muted t-small" style={{ display: 'block' }} data-testid="dapp-means" data-means={c.means}>
       {c.means === 'wallet' ? TEXTS.meansWallet : c.means === 'alone' ? TEXTS.meansAlone : TEXTS.meansShared(c.threshold!, c.owners!)}
@@ -370,6 +370,10 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
 
   // the member's own wallet is "your wallet" (#76)
   const pickedWallet = !!pick && isSoloSafe(pick, owner)
+  const sees = (pickedWallet ? TEXTS.seesWallet : TEXTS.seesSafe)(props.a.via ? 'dapp' : 'site', chainById(DAPP_CHAIN).name)
+  const canAsk = props.a.via
+    ? 'It can ask for transactions and signatures; each one waits here for you, while Winterlock is open in this browser. Disconnect it on the home screen.'
+    : 'It can ask for transactions and signatures; each one waits here for you. Disconnect it on the home screen.'
 
   async function connect() {
     if (!pick) return
@@ -410,16 +414,9 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         </p>
       ) : (
         <p class="t-muted t-small" data-testid="dapp-sees" data-wallet={pickedWallet ? 'yes' : 'no'}>
-          {(pickedWallet ? TEXTS.seesWallet : TEXTS.seesSafe)(props.a.via ? 'dapp' : 'site', chainById(DAPP_CHAIN).name)}{' '}
-          <Term
-            tip={
-              props.a.via
-                ? 'It can ask for transactions and signatures; each one waits here for you, while Winterlock is open in this browser. Disconnect it on the home screen.'
-                : 'It can ask for transactions and signatures; each one waits here for you. Disconnect it on the home screen.'
-            }
-          >
-            What it can ask
-          </Term>
+          {/* lean: what it sees goes into the tip too */}
+          {!lean() && <>{sees} </>}
+          <Term tip={lean() ? `${sees} ${canAsk}` : canAsk}>{lean() ? 'What it sees and can ask' : 'What it can ask'}</Term>
         </p>
       )}
       <ErrorLine error={act.error} />
@@ -689,7 +686,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           {TEXTS.fails(wallet, fails)}
         </p>
       )}
-      {quoted && (
+      {quoted && !lean() && (
         <p class="t-muted t-small">
           <Term
             tip={
@@ -772,7 +769,7 @@ export function ConnectedSites(props: { here?: { chain: number; safe: Address } 
     <Panel title="Connected sites">
       {list.length === 0 ? (
         <p class="t-muted t-small" data-testid="dapp-sites-none">
-          None. A site connects through Winterlock in its list of wallets, and asks here first.
+          {lean() ? <Term tip="A site connects through Winterlock in its list of wallets, and asks here first.">None yet</Term> : 'None. A site connects through Winterlock in its list of wallets, and asks here first.'}
         </p>
       ) : (
         list.map((s) => (

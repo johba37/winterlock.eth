@@ -39,7 +39,7 @@ import { chainRefusals, dismissChainRefusal, watchChainRefusals } from '../lib/s
 import { type Call, NOT_DECODED, decode, safeTx } from '../lib/safe'
 import { undescribed } from '../lib/readable'
 import { isSoloSafe } from '../lib/solo'
-import { Amount, Chevron, ErrorLine, Explorer, HoldButton, Panel, Progress, Screen, ScreenFoot, ShortAddr, Term, go, useAction } from '../ui'
+import { Amount, Chevron, ErrorLine, Explorer, HoldButton, Panel, Progress, Screen, ScreenFoot, ShortAddr, Term, go, lean, useAction } from '../ui'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
 import { LastKeyGate } from './last-key'
@@ -205,12 +205,15 @@ export function BatchNote(props: { s: AddState | null; primary?: boolean }) {
   const holds = plural(s.k, 'call')
   return (
     <div class="batch-add" data-testid="batch-add-panel" data-count={s.k}>
-      <p class="t-muted t-small" data-testid="batch-state">
-        <Term tip={many ? (s.k ? TEXTS.theseHolds(s.it, holds) : TEXTS.these(s.it)) : s.k ? TEXTS.orThisHolds(s.it, holds) : TEXTS.orThis(s.it)}>
-          {many ? 'They go in a batch' : 'Or add it to a batch'}
-        </Term>
-        {s.k ? `, with ${holds} in it` : ''}
-      </p>
+      {/* lean: a single call's batch is the foot's Add to batch alone */}
+      {(many || !lean()) && (
+        <p class="t-muted t-small" data-testid="batch-state">
+          <Term tip={many ? (s.k ? TEXTS.theseHolds(s.it, holds) : TEXTS.these(s.it)) : s.k ? TEXTS.orThisHolds(s.it, holds) : TEXTS.orThis(s.it)}>
+            {many ? 'They go in a batch' : 'Or add it to a batch'}
+          </Term>
+          {s.k ? `, with ${holds} in it` : ''}
+        </p>
+      )}
       {s.full ? (
         <p class={props.primary ? 'error t-small' : 't-muted t-small'} data-testid="batch-full">
           {s.full}

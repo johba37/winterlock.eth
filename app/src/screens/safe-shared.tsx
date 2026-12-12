@@ -18,7 +18,7 @@ import { shortAddress } from '../lib/wallet-view'
 import { ApprovalLine } from './approvals'
 import { exactUnits } from '../lib/safe'
 import type { Held } from '../lib/held-tokens'
-import { AddrBlocks, Amount, Panel, ShortAddr, Term } from '../ui'
+import { AddrBlocks, Amount, Panel, ShortAddr, Term, lean } from '../ui'
 import { callKey } from '../lib/readable'
 import { isSoloSafe } from '../lib/solo'
 import { CallReading, type Reads } from './readable'
@@ -316,7 +316,8 @@ export function NotAtService(props: { held: string[]; signatures: SignatureView[
   if (!props.held.includes('service'))
     return (
       <span class="t-small t-muted" data-testid="not-at-service" data-what="transaction">
-        Only in the relayer’s queue: co-signers who use Safe’s app don’t see it.
+        {/* lean: no tip, as the queue's entries show it inside their link */}
+        {lean() ? 'Only in the relayer’s queue.' : 'Only in the relayer’s queue: co-signers who use Safe’s app don’t see it.'}
       </span>
     )
   const only = countingOnlyAtRelayer(props.signatures)
@@ -410,7 +411,7 @@ export function Holdings(props: { eth: bigint; usdc: bigint | null; held: Held[]
 export function TokenList(props: { eth: bigint; usdc: bigint | null; usdcToken: Address | null; held: Held[] }) {
   return (
     <ul class="list" aria-label="Tokens" data-testid="safe-balance" data-wei={props.eth.toString()} data-usdc={props.usdc?.toString()}>
-      <TokenRow symbol="ETH" meta="Ether">
+      <TokenRow symbol="ETH" meta={lean() ? null : 'Ether'}>
         <Amount value={props.eth} decimals={18} unit="ETH" round="down" testid="held-eth" />
       </TokenRow>
       {!!props.usdc && props.usdcToken && (
@@ -427,15 +428,18 @@ export function TokenList(props: { eth: bigint; usdc: bigint | null; usdcToken: 
   )
 }
 
+/** A token's row. `meta`: the line under its symbol; lean, a token's address goes into its
+ * symbol's tip, and ETH has none. */
 function TokenRow(props: { symbol: string; meta: ComponentChildren; children: ComponentChildren; testid?: string; token?: Address }) {
+  const tip = lean() && !!props.meta
   return (
     <li class="list-row token-row" data-testid={props.testid} data-token={props.token}>
       <span class="token-row__mark" aria-hidden="true">
         {[...props.symbol][0] ?? '?'}
       </span>
       <span class="list-row__main">
-        <span class="list-row__title">{props.symbol}</span>
-        <span class="list-row__meta">{props.meta}</span>
+        <span class="list-row__title">{tip ? <Term tip={<>The token at {props.meta}, by its own symbol.</>}>{props.symbol}</Term> : props.symbol}</span>
+        {!lean() && props.meta && <span class="list-row__meta">{props.meta}</span>}
       </span>
       <span class="token-row__side">
         <span class="token-row__amount">{props.children}</span>

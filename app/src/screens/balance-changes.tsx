@@ -16,7 +16,7 @@ import { ctxFor, short } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { noteTokens } from '../lib/held-tokens'
 import { type SafeTx, formatUnits } from '../lib/safe'
-import { Amount, ShortAddr, Term } from '../ui'
+import { Amount, ShortAddr, Term, lean } from '../ui'
 
 export const BALANCE_CHANGES_TITLE = 'Balance changes'
 
@@ -247,7 +247,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
           )}
         </p>
       )}
-      {answered.length > 0 && (
+      {answered.length > 0 && !lean() && (
         <details data-testid="balance-changes-answered">
           <summary class="t-small t-muted">{TEXTS.answered}</summary>
           <ul class="t-small t-muted">
@@ -344,7 +344,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
                 : `Large outflow: it sends out ${o.share!.percent === 100 ? 'all' : `${o.share!.percent}%`} of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`}
           </p>
         ))}
-      {s?.kind === 'ran' && (
+      {s?.kind === 'ran' && !lean() && (
         <details data-testid="balance-changes-how">
           <summary class="t-small t-muted">{TEXTS.how}</summary>
           <p class="t-muted t-small">

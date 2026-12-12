@@ -20,6 +20,22 @@ export const HeaderExtra = createContext<ComponentChildren>(null)
  * place. */
 export const HeaderAlerts = createContext<ComponentChildren>(null)
 
+/** The screens' looks. The app has one, `current`; the play page (src/play/main.tsx) sets
+ * data-look="lean" or "rich" on the root element to compare two more: `lean` with even less text,
+ * `rich` with more of the design system's styles (src/looks.css). */
+export const LOOKS = ['current', 'lean', 'rich'] as const
+export type Look = (typeof LOOKS)[number]
+
+/** A look by its name: an unknown name, or none, is `current`. */
+export function lookOf(name: string | null | undefined): Look {
+  return LOOKS.find((l) => l === name) ?? 'current'
+}
+
+/** The look the screens show: `current`, unless the play page chose another. */
+export const look = (): Look => lookOf(typeof document === 'undefined' ? null : document.documentElement.dataset.look)
+export const lean = () => look() === 'lean'
+export const rich = () => look() === 'rich'
+
 /** The sprite of the design system's icons (design/icons.svg): `<use href={icon('state-yes')}>`. */
 export const icon = (id: string) => `${icons}#${id}`
 
@@ -63,7 +79,7 @@ export function routeAt(label: string, stops: Stop[], at: number): RouteSpec {
 /** The route on sky under the screen bar: the steps of the flow, the one at hand marked. */
 export function Route(props: RouteSpec) {
   return (
-    <div class="stratum stratum--sky stratum--panel stratum--flush" data-testid="route" data-at={props.at}>
+    <div class={`stratum stratum--sky stratum--panel stratum--flush${rich() ? ' stratum--grain' : ''}`} data-testid="route" data-at={props.at}>
       <ol class="route" aria-label={props.label}>
         {props.stops.map((s, i) => {
           const state = i < props.at ? 'done' : i === props.at ? 'now' : 'next'
@@ -103,7 +119,7 @@ export function useRoute(spec: RouteSpec | null, deps: unknown[]) {
  * (design/components.css, "The screen's foot"). Only there. */
 export function ScreenFoot(props: { children: ComponentChildren; testid?: string }) {
   return (
-    <div class="screen-foot stratum--conifer" data-testid={props.testid}>
+    <div class={`screen-foot stratum--conifer${rich() ? ' stratum--grain' : ''}`} data-testid={props.testid}>
       {props.children}
     </div>
   )
@@ -117,11 +133,12 @@ export function Screen(props: { title: string; back?: string; children: Componen
   const alerts = useContext(HeaderAlerts)
   const inBar = !!props.switcher && !!extra
   const [nested, setNested] = useState<RouteSpec | null>(null)
-  const route = props.route ?? nested
+  // lean: the title says where the member is, without the route
+  const route = lean() ? null : (props.route ?? nested)
   return (
     <RouteSlot.Provider value={setNested}>
     <main class="screen" data-testid={props.testid}>
-      <div class="screen-bar screen-bar--sticky">
+      <div class={`screen-bar screen-bar--sticky${rich() ? ' stratum--sky' : ''}`}>
         <header class="screen-bar__row">
           {props.back !== undefined ? (
             <a class="screen-bar__back" href={`#${props.back}`} aria-label="Back">

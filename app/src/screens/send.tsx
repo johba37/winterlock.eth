@@ -13,7 +13,7 @@ import { isSoloSafe } from '../lib/solo'
 import type { Hex } from '../lib/db'
 import { parseAddress, refusePaymentToOwner, tokenInfo } from '../lib/flows'
 import { ERC20_ABI, parseUnits, safeTx } from '../lib/safe'
-import { AddrBlocks, Amount, ErrorLine, Explorer, Panel, Progress, Screen, ScreenFoot, Term, go, routeAt, useAction } from '../ui'
+import { AddrBlocks, Amount, ErrorLine, Explorer, Panel, Progress, Screen, ScreenFoot, Term, go, lean, routeAt, useAction } from '../ui'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
 import { type Held, knownHoldings, noteTokens } from '../lib/held-tokens'
@@ -420,8 +420,8 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
           <div class="spaced" data-testid="review-summary">
             <p>
               Send{' '}
-              <strong>{review.token && info ? <Amount value={review.amount} decimals={info.decimals} unit={info.symbol} round="exact" /> : <Amount value={review.amount} decimals={18} unit="ETH" round="exact" />}</strong> from{' '}
-              {TEXTS.from(wallet)} to
+              <strong>{review.token && info ? <Amount value={review.amount} decimals={info.decimals} unit={info.symbol} round="exact" /> : <Amount value={review.amount} decimals={18} unit="ETH" round="exact" />}</strong>
+              {lean() ? ' ' : <> from{' '}{TEXTS.from(wallet)} </>}to
             </p>
             <AddrBlocks value={review.to} />
           </div>
@@ -466,7 +466,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
           )}
           {!result && quoted?.left !== undefined && <KeysNotice nonce={Number(quoted.tx.nonce)} left={quoted.left} />}
           {/* how it goes on from here, after what decides and before the pinned button: not needed to decide (#93) */}
-          {result ? null : (
+          {result || lean() ? null : (
             <p class="t-muted t-small" data-testid="review-how">
               <Term tip={solo ? TEXTS.solo(wallet) : TEXTS.team}>How it’s sent</Term>
             </p>

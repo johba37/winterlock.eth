@@ -24,6 +24,7 @@ import { standInOps } from '../src/play/core'
 import { PAY_BOB_AND_CAROL, STATES } from '../src/play/states'
 import { BOB, CAROL, CHAIN, PAYEE, SAFE, SITE, USDC, WAITING_HASH, WAITING_USDC_HASH, WALLET, WETH, network, standIns } from '../src/play/world'
 import { slotStatus } from '../src/screens/admin'
+import { LOOKS, look, lookOf } from '../src/ui'
 
 afterEach(() => vi.unstubAllGlobals())
 
@@ -39,6 +40,13 @@ async function seeded(id: string) {
 describe('play states', () => {
   it('every state has its own id', () => {
     expect(new Set(STATES.map((s) => s.id)).size).toBe(STATES.length)
+  })
+
+  it('looks: ?look= names one of three, anything else is the current look, which the app always shows', () => {
+    expect(LOOKS.map((l) => lookOf(l))).toEqual(['current', 'lean', 'rich'])
+    expect([lookOf(null), lookOf(''), lookOf('Rich'), lookOf('dark')]).toEqual(['current', 'current', 'current', 'current'])
+    // nothing outside the play page sets data-look
+    expect(look()).toBe('current')
   })
 
   it('home: the team Safe signs here, with its two transfers waiting', async () => {

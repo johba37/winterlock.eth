@@ -17,7 +17,7 @@ import { isSoloSafe } from '../lib/solo'
 import { type QueueItem, queue } from '../lib/flows'
 import type { Away } from '../lib/queues'
 import { ERC20_ABI, fmtBalance, tokensOf } from '../lib/safe'
-import { Addr, Chevron, ErrorLine, Glyph, Panel, Progress, RoundAction, Screen, Term, go, useAction } from '../ui'
+import { Addr, Chevron, ErrorLine, Glyph, Panel, Progress, RoundAction, Screen, Term, go, lean, rich, useAction } from '../ui'
 import { amountAttrs, roundUnits } from '../lib/amounts'
 import { SafeSettingsView, useSafeSettings } from './guards'
 import { keysLow, plainWallet, safeName, showWaiting } from '../lib/wallet-view'
@@ -312,7 +312,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
   // doing, then rows that open; the Safe's address, threshold and modules under Details
   return (
     <Screen title={safeName(wallet, props.safe)} testid="safe" switcher>
-      <section class="wallet-hero" aria-label="Balance">
+      <section class={`wallet-hero${rich() ? ' stratum stratum--sky stratum--panel stratum--flush stratum--grain' : ''}`} aria-label="Balance">
         {aview ? (
           <p class="wallet-hero__figure" data-testid="balance-figure" {...amountAttrs(aview.balance, 18, 'ETH')}>
             <span class="wallet-hero__amount">{roundUnits(aview.balance, 18, 'down')}</span> <span class="wallet-hero__unit">ETH</span>
@@ -335,7 +335,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
               <span class="list-row__main">
                 <span class="list-row__title">
                   {pending > 0 ? (
-                    <span class="state-mark state-mark--pending">
+                    <span class={`state-mark state-mark--pending${rich() ? ' state-mark--chip' : ''}`}>
                       <Glyph id="state-part" />
                       {pending} waiting
                     </span>
@@ -442,9 +442,11 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
               <a class="list-row list-row--link" href={`#${here}/owners`} data-testid="go-owners">
                 <span class="list-row__main">
                   <span class="list-row__title">Signers and threshold</span>
-                  <span class="list-row__meta">
-                    {state.threshold} of {state.owners.length} must sign
-                  </span>
+                  {!lean() && (
+                    <span class="list-row__meta">
+                      {state.threshold} of {state.owners.length} must sign
+                    </span>
+                  )}
                 </span>
                 <Chevron />
               </a>
@@ -461,7 +463,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
               <a class="list-row list-row--link" href={`${c.safeApp}/home?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener" data-testid="wallet-is-safe">
                 <span class="list-row__main">
                   <span class="list-row__title">Activity and all balances</span>
-                  <span class="list-row__meta">{wallet ? 'In Safe’s app: your wallet is a Safe contract' : 'In Safe’s app'}</span>
+                  {!lean() && <span class="list-row__meta">{wallet ? 'In Safe’s app: your wallet is a Safe contract' : 'In Safe’s app'}</span>}
                 </span>
                 <Chevron />
               </a>

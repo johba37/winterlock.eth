@@ -1,0 +1,219 @@
+/* The play page's two other looks, to compare with the app's own (src/play/main.tsx sets
+   data-look on the root element; ui.tsx, LOOKS). Only the play page loads this file: the app and the
+   extension never do, so they look as styles.css alone makes them. Values come from tokens.css only.
+
+   lean: even less text. The screens leave words out by themselves (ui.tsx, lean()); nothing here.
+
+   rich: more of the design system's styles. The screens put parts on a stratum (ui.tsx, rich()):
+   the screen bar on sky; the wallet home's balance, the welcome's opening and Receive's address on
+   sky with grain; grain on the route and the screen's foot. This file runs those bands from edge to
+   edge of the screen and sets the type and colour on them, and puts what a transaction does on
+   dusk itself. */
+
+/* ---- Rich: a band on a stratum runs from edge to edge of the body, as the screen's foot does,
+   and the first one meets the screen bar ------------------------------------------------------- */
+
+[data-look='rich'] .body .stratum--panel {
+  margin-inline: calc(-1 * var(--space-3));
+}
+
+[data-look='rich'] .body > .stratum--panel:first-child {
+  margin-top: calc(-1 * var(--space-4));
+}
+
+@container (min-width: 28rem) {
+  [data-look='rich'] .body .stratum--panel {
+    margin-inline: calc(-1 * var(--space-5));
+    padding-inline: var(--space-5);
+  }
+}
+
+/* ---- Rich: the screen bar on sky (ui.tsx, Screen): what stands in it, a site's request or a note,
+   in sky's inks -------------------------------------------------------------------------------- */
+
+[data-look='rich'] .screen-bar {
+  color: var(--text-main);
+}
+
+/* ---- Rich: headings at the panel's size are a step larger ------------------------------------ */
+
+[data-look='rich'] .panel__title {
+  font-size: var(--text-h3);
+  font-weight: var(--weight-bold);
+}
+
+/* ---- Rich: the wallet home (components.css, 30) on sky -------------------------------------- */
+
+[data-look='rich'] .wallet-hero {
+  padding-block: var(--space-6) var(--space-7);
+}
+
+/* The figure in the display face, at the display size. */
+[data-look='rich'] .wallet-hero__figure {
+  font-family: var(--font-display);
+  font-size: var(--text-display);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-display);
+  letter-spacing: var(--tracking-display);
+}
+
+[data-look='rich'] .wallet-hero__unit {
+  font-family: var(--font-display);
+  font-weight: var(--weight-semibold);
+}
+
+/* Receive's disc filled with snow on sky, as Send's is with amber. */
+[data-look='rich'] .wallet-action:not(.wallet-action--primary) .wallet-action__disc {
+  border-color: var(--stratum-snow);
+  background: var(--stratum-snow);
+  color: var(--ink);
+}
+
+[data-look='rich'] .wallet-action:not(.wallet-action--primary):is(:hover, :active, .is-hover) .wallet-action__disc {
+  border-color: var(--stratum-snow-alt);
+  background: var(--stratum-snow-alt);
+}
+
+/* Token marks filled with the strata in turn, their letter in the display face. Strata never
+   mean a state, so the colours say nothing about a token. */
+[data-look='rich'] .token-row__mark {
+  border: 0;
+  font-weight: var(--weight-bold);
+}
+
+[data-look='rich'] .token-row:nth-child(3n + 1) .token-row__mark {
+  background: var(--stratum-sky);
+  color: var(--ink-on-dark);
+}
+
+[data-look='rich'] .token-row:nth-child(3n + 2) .token-row__mark {
+  background: var(--stratum-dusk);
+  color: var(--ink);
+}
+
+[data-look='rich'] .token-row:nth-child(3n) .token-row__mark {
+  background: var(--stratum-conifer);
+  color: var(--ink-on-dark);
+}
+
+[data-look='rich'] .token-row__amount {
+  font-size: var(--text-body);
+}
+
+/* ---- Rich: the welcome's opening on sky: the turning mark (V-42) over the claim -------------- */
+
+[data-look='rich'] .welcome-band {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding-block: var(--space-5) var(--space-7);
+  text-align: center;
+}
+
+[data-look='rich'] .welcome-band > .hero-mark {
+  width: 50%;
+}
+
+[data-look='rich'] .welcome-band [data-testid='welcome-what'] {
+  font-family: var(--font-display);
+  font-size: var(--text-h2);
+  line-height: var(--leading-h2);
+  letter-spacing: var(--tracking-h2);
+  color: var(--heading-color);
+  text-wrap: balance;
+}
+
+[data-look='rich'] .welcome-band [data-testid='welcome-what'] strong {
+  font-weight: var(--weight-bold);
+}
+
+/* ---- Rich: Receive's address on sky, whole and a step larger --------------------------------- */
+
+[data-look='rich'] .receive-band {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding-block: var(--space-6);
+}
+
+[data-look='rich'] .receive-band .addr-blocks {
+  font-size: var(--text-lead);
+}
+
+/* ---- Rich: what a transaction does, and to whom, on dusk ------------------------------------- */
+
+/* Its summary at the top of a signing screen's panel, never one nested in a batch's list: the dusk
+   stratum's context (tokens.css, "Contexts"), as .stratum--dusk sets it, and a panel's padding. */
+[data-look='rich'] .body > .panel > :is([data-testid='tx-summary'], [data-testid='review-summary']) {
+  --surface: var(--stratum-dusk);
+  --rule: var(--rule-dusk);
+  --field-edge: var(--rule-field-dusk);
+  --text-main: var(--ink);
+  --text-muted: var(--ink-muted-dusk);
+  --heading-color: var(--ink-headline-dusk);
+  --text-amber: var(--state-amber-text-dusk);
+  --text-violet: var(--state-violet-text-dusk);
+  --text-danger: var(--state-danger-text-dusk);
+  --focus-ring: var(--state-violet-text-dusk);
+  gap: var(--space-3);
+  margin-inline: calc(-1 * var(--space-3));
+  padding: var(--space-5) var(--space-3);
+  background: var(--surface);
+  color: var(--text-main);
+}
+
+@container (min-width: 28rem) {
+  [data-look='rich'] .body > .panel > :is([data-testid='tx-summary'], [data-testid='review-summary']) {
+    margin-inline: calc(-1 * var(--space-5));
+    padding-inline: var(--space-5);
+  }
+}
+
+/* The amount in the display face, a heading's size. */
+[data-look='rich'] .body > .panel > :is([data-testid='tx-summary'], [data-testid='review-summary']) > p:first-child strong {
+  font-family: var(--font-display);
+  font-size: var(--text-h2);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-h2);
+  letter-spacing: var(--tracking-h2);
+  color: var(--heading-color);
+}
+
+[data-look='rich'] .body > .panel > :is([data-testid='tx-summary'], [data-testid='review-summary']) .addr-blocks {
+  font-size: var(--text-lead);
+}
+
+[data-look='rich'] .body > .panel > :is([data-testid='tx-summary'], [data-testid='review-summary']) .named__name {
+  font-family: var(--font-display);
+  font-size: var(--text-h3);
+}
+
+/* ---- Rich: the figures and words that decide, a step larger --------------------------------- */
+
+/* The amount typed in a transfer, in DM Mono at a heading's size. */
+[data-look='rich'] [data-testid='amount-input'] {
+  font-family: var(--font-mono);
+  font-size: var(--text-h2);
+}
+
+/* What a transaction moves, as the list of balance changes says it. */
+[data-look='rich'] .moves {
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+}
+
+/* The site that asks, in the display face. */
+[data-look='rich'] [data-testid='dapp-origin'] {
+  font-family: var(--font-display);
+  font-size: var(--text-h3);
+  line-height: var(--leading-h3);
+  color: var(--heading-color);
+  overflow-wrap: anywhere;
+}
+
+/* A warning list's warning at the body's size. */
+[data-look='rich'] [data-testid='listed'] > p.error {
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+}
