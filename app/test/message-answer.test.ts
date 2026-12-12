@@ -60,7 +60,10 @@ describe('a message’s signature, checked with the Safe before it is given out'
     const { env, device, safe } = await setup()
     const hash = keccak256(toHex('a site’s message'))
     answers = [async () => MAGIC]
-    const sig = await adminSignMessage(env, device, CHAIN, safe, hash, 'https://app.example personal_sign', () => {})
+    const steps: string[] = []
+    const sig = await adminSignMessage(env, device, CHAIN, safe, hash, 'https://app.example personal_sign', (s) => steps.push(s))
+    // a team's Safe here: "This Safe"; the member's own, "Your wallet"
+    expect(steps.at(-1)).toBe('This Safe checks the signature (EIP-1271)')
     expect(asked).toHaveLength(1)
     expect(asked[0]).toMatchObject({ address: safe, functionName: 'isValidSignature', args: [hash, sig] })
     // the owner's contract signature, as Safe reads one: the owner, then its data
@@ -75,7 +78,7 @@ describe('a message’s signature, checked with the Safe before it is given out'
     const hash = keccak256(toHex('another message'))
     // a fallback handler that answers another word (changed, say), then one that reverts
     answers = [async () => '0xffffffff']
-    await expect(adminSignMessage(env, device, CHAIN, safe, hash, 'test', () => {})).rejects.toThrow('Your Safe doesn’t accept the signature (isValidSignature): not giving it out.')
+    await expect(adminSignMessage(env, device, CHAIN, safe, hash, 'test', () => {})).rejects.toThrow('This Safe doesn’t accept the signature (isValidSignature): not giving it out.')
     answers = [
       async () => {
         throw new Error('execution reverted')
