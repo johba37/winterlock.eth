@@ -67,7 +67,11 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
       </div>
       {service === false ? (
         <p class="small muted" data-testid="find-service-off">
-          Safe’s Transaction Service is switched off in Settings, so it isn’t asked.
+          Safe’s Transaction Service is{' '}
+          <a href={`#/settings/${SAFE_SERVICE_ID}`} data-testid="find-service-switch">
+            switched off in Settings
+          </a>
+          , so it isn’t asked.
         </p>
       ) : (
         <div class="actions">
