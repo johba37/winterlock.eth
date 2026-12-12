@@ -77,7 +77,7 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
         </div>
       ))}
       {c.known && c.known.kind !== 'sent' && (
-        <p class="small" data-testid="recipient-known">
+        <p class="small" data-testid="recipient-known" data-kind={c.known.kind}>
           This address is {c.known.label}.
         </p>
       )}
@@ -103,7 +103,7 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
       )}
       {c.firstTime &&
         (added ? (
-          <p class="small" data-testid="book-added">
+          <p class="small" data-testid="book-added" data-name={added.name}>
             Added to your address book{added.name ? ` as “${added.name}”` : ''}.
           </p>
         ) : (

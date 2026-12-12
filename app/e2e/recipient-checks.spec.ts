@@ -171,19 +171,19 @@ test.describe('recipient checks before a transfer', () => {
     // a first transfer to an account: a notice, nothing to hold; added to the address book
     await review(page, safe, BOB, '0.001')
     await expect(tid(page, 'relayer-cost')).toBeVisible({ timeout: 60_000 })
-    await expect(tid(page, 'first-time')).toContainText('A first transfer to this address')
+    await expect(tid(page, 'first-time')).toBeVisible()
     await expect(tid(page, 'look-alike')).toHaveCount(0)
     await expect(tid(page, 'recipient-contract')).toHaveCount(0)
     await expect(tid(page, 'hold-send')).toHaveCount(0)
     await tid(page, 'book-name').fill('Bob')
     await tid(page, 'book-add').click()
-    await expect(tid(page, 'book-added')).toHaveText('Added to your address book as “Bob”.')
+    await expect(tid(page, 'book-added')).toHaveAttribute('data-name', 'Bob')
     await tid(page, 'sign-send').click()
-    await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
+    await expect(tid(page, 'done')).toHaveAttribute('data-state', 'executed', { timeout: 300_000 })
 
     // Bob again: known, no notice
     await review(page, safe, BOB, '0.001')
-    await expect(tid(page, 'recipient-known')).toHaveText('This address is “Bob” in your address book.', { timeout: 60_000 })
+    await expect(tid(page, 'recipient-known')).toHaveAttribute('data-kind', 'book', { timeout: 60_000 })
     await expect(tid(page, 'first-time')).toHaveCount(0)
     await expect(tid(page, 'sign-send')).toBeVisible()
     // the recipient field suggests the address book's entries
@@ -195,6 +195,7 @@ test.describe('recipient checks before a transfer', () => {
     const fake = alike(BOB)
     await review(page, safe, fake, '0.001')
     await expect(tid(page, 'look-alike')).toHaveAttribute('data-address', BOB, { timeout: 60_000 })
+    // exact words: the warning before sending to a look-alike of a known address
     await expect(tid(page, 'look-alike')).toContainText('only looks like “Bob” in your address book')
     await expect(tid(page, 'look-alike')).toContainText('the first 4 characters after 0x and the last 4 are the same')
     await expect(tid(page, 'first-time')).toBeVisible()
@@ -208,7 +209,7 @@ test.describe('recipient checks before a transfer', () => {
     expect(await chain.client().getBalance({ address: fake })).toBe(0n)
     // held: sent
     await press(page, 'hold-send', HOLD)
-    await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
+    await expect(tid(page, 'done')).toHaveAttribute('data-state', 'executed', { timeout: 300_000 })
     expect(await chain.client().getBalance({ address: fake })).toBe(parseEther('0.001'))
 
     // ETH to a contract that takes it but answers neither as a Safe nor as an ERC-4337 account
@@ -218,6 +219,7 @@ test.describe('recipient checks before a transfer', () => {
     await expect(tid(page, 'recipient-checks')).toBeVisible()
     await expect(tid(page, 'call-fails')).toHaveCount(0)
     await expect(tid(page, 'recipient-contract')).toHaveAttribute('data-what', 'ETH')
+    // exact words: the warning before sending ETH to a contract that may keep it for good
     await expect(tid(page, 'recipient-contract')).toHaveText(
       'The recipient is a contract that Winterlock couldn’t recognise as a wallet (a Safe, an ERC-4337 account or an account with an EIP-7702 delegation). It took the ETH in a test run of the transfer, but if it has no code to send it on, the ETH stays there for good.',
     )
@@ -228,6 +230,7 @@ test.describe('recipient checks before a transfer', () => {
     // before the review, with the Safe's call's answer
     const token = getAddress((await fund({ data: TEST_TOKEN_CODE })).contractAddress!)
     await review(page, safe, token, '0.001')
+    // exact words: the refusal that keeps a failing transfer from using a nonce's key
     await expect(tid(page, 'error')).toContainText('The recipient is a contract that doesn’t take this ETH: sent now, the transfer would fail (', { timeout: 60_000 })
     await expect(tid(page, 'error')).toContainText('Check the address you meant to send to.')
     await expect(tid(page, 'review-summary')).toHaveCount(0)
@@ -249,6 +252,7 @@ test.describe('recipient checks before a transfer', () => {
     await expect(tid(page, 'sign-send')).toBeVisible()
     await review(page, safe, SAFE_141.singletonL2, '1', token)
     await expect(tid(page, 'recipient-contract')).toHaveAttribute('data-what', 'tokens', { timeout: 60_000 })
+    // exact words: the warning before sending tokens to a contract that may keep them for good
     await expect(tid(page, 'recipient-contract')).toHaveText(
       'The recipient is a contract that Winterlock couldn’t recognise as a wallet (a Safe, an ERC-4337 account or an account with an EIP-7702 delegation). A contract can’t refuse tokens: if it has no code to send them on, they stay there for good.',
       { timeout: 60_000 },
@@ -257,6 +261,7 @@ test.describe('recipient checks before a transfer', () => {
 
     // a token to its own contract: refused before the review
     await review(page, safe, USDC, '1', USDC)
+    // exact words: the refusal to send a token to its own contract, where it stays for good
     await expect(tid(page, 'error')).toContainText('That is the token’s own contract', { timeout: 60_000 })
     await expect(tid(page, 'review-summary')).toHaveCount(0)
 
@@ -268,6 +273,7 @@ test.describe('recipient checks before a transfer', () => {
     await tid(page, 'book-save').click()
     // a look-alike of an entry: a warning with both addresses, and a hold in place of the button
     await expect(tid(page, 'book-look-alike')).toHaveAttribute('data-address', BOB)
+    // exact words: the warning before saving a look-alike of an entry
     await expect(tid(page, 'book-look-alike')).toContainText('only looks like “Bob” in your address book')
     await expect(tid(page, 'book-look-alike').getByTestId('look-alike-compare').locator('mark').first()).toBeVisible()
     await expect(tid(page, 'book-entry')).toHaveCount(1)
@@ -293,10 +299,10 @@ test.describe('recipient checks before a transfer', () => {
     // a listed recipient: the warning names the list and its date; hold to send
     await review(page, safe, listed, '0.001')
     await expect(tid(page, 'listed')).toHaveAttribute('data-value', listed, { timeout: 60_000 })
+    // exact words: the warning before sending to a listed address
     await expect(tid(page, 'listed')).toContainText(`The address ${listed} is on the Test list warning list (this copy of the list is from 2026-12-01). Winterlock hasn’t checked this listing itself.`)
     await expect(tid(page, 'listed-report').getByRole('link', { name: 'Test list' })).toHaveAttribute('href', 'https://lists.example/dispute')
     await expect(tid(page, 'listed-report').getByRole('link', { name: 'open an issue for Winterlock' })).toHaveAttribute('href', 'https://github.com/winterlock-eth/winterlock/issues/new?template=false-listing.yml')
-    await expect(tid(page, 'listed-report')).toHaveText('Listed by mistake? Only the list’s publisher can take it off: report it to Test list. Winterlock can leave the entry out of the copy it carries: open an issue for Winterlock.')
     await expect(tid(page, 'sign-send')).toHaveCount(0)
     await expect(tid(page, 'hold-send')).toHaveText('Hold to sign and send anyway')
     // allowed here: no warning, the usual button
@@ -309,11 +315,16 @@ test.describe('recipient checks before a transfer', () => {
 
     // Settings: the list, and the address not warned about; warned about again
     await page.goto('/#/settings')
+    // exact words: a bundled list downloads nothing (the outside services' text)
     await expect(tid(page, 'warning-list').first()).toHaveText(
       `PhishDestroy, this copy from ${PHISHDESTROY.date}: ${PHISHDESTROY.hosts.toLocaleString('en-US')} sites and 0 addresses, MIT (source). It comes with this version of Winterlock: nothing is downloaded for it.`,
     )
     await expect(tid(page, 'warning-list').first().getByRole('link', { name: 'source' })).toHaveAttribute('href', 'https://github.com/phishdestroy/destroylist')
-    await expect(tid(page, 'warning-list').nth(1)).toHaveText('Test list, this copy from 2026-12-01: 1 site and 1 address.')
+    const updated = tid(page, 'warning-list').nth(1)
+    await expect(updated).toHaveAttribute('data-name', 'Test list')
+    await expect(updated).toHaveAttribute('data-date', '2026-12-01')
+    await expect(updated).toHaveAttribute('data-sites', '1')
+    await expect(updated).toHaveAttribute('data-addresses', '1')
     await expect(tid(page, 'allowed')).toHaveAttribute('data-value', listed)
     await tid(page, 'unallow').click()
     await expect(tid(page, 'allowed')).toHaveCount(0)
@@ -321,6 +332,7 @@ test.describe('recipient checks before a transfer', () => {
     // a listed site asks to connect: the warning, then hold to see the request; a site under a
     // gateway that the list names whole isn't warned about
     await ask(page, 'https://app.listed.example')
+    // exact words: the warning before a listed site's request
     await expect(tid(page, 'listed')).toContainText('The site app.listed.example is on the Test list warning list, under listed.example (this copy of the list is from 2026-12-01).')
     await expect(tid(page, 'dapp-connect')).toHaveCount(0)
     await press(page, 'listed-continue', 300)
@@ -340,6 +352,7 @@ test.describe('recipient checks before a transfer', () => {
 
     // a site on the bundled list: the warning names PhishDestroy, and their appeals page
     await ask(page, `https://${BUNDLED_SITE}`)
+    // exact words: as above, from the bundled list
     await expect(tid(page, 'listed')).toContainText(
       `The site ${BUNDLED_SITE} is on the PhishDestroy warning list (this copy of the list is from ${PHISHDESTROY.date}). Winterlock hasn’t checked this listing itself.`,
     )

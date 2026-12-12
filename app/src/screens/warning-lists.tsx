@@ -174,7 +174,7 @@ export function WarningListsSetting() {
         {lists?.length ? ' No warning doesn’t mean a site or address is safe.' : ''}
       </p>
       {lists?.map((l, i) => (
-        <p key={l.name + l.date} class="small" data-testid="warning-list">
+        <p key={l.name + l.date} class="small" data-testid="warning-list" data-name={l.name} data-date={l.date} data-sites={l.domainCount} data-addresses={l.addressCount}>
           <strong>{l.name}</strong>, this copy from {l.date}: {l.domainCount.toLocaleString('en-US')} {l.domainCount === 1 ? 'site' : 'sites'} and {l.addressCount.toLocaleString('en-US')} {l.addressCount === 1 ? 'address' : 'addresses'}
           {l.license ? `, ${l.license}` : ''}
           {l.source && (
