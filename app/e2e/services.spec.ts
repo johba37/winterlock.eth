@@ -1,8 +1,11 @@
 // The outside services in Settings: every service the app talks to, what it learns, and the
-// switch for Safe's Transaction Service, kept across a reload.
+// switch for Safe's Transaction Service, kept across a reload. And around them: the privacy
+// page's link, the labelled switches, the links to other parts of Settings, and Networks.
 
 import { expect, test } from '@playwright/test'
 import { tid } from './admin'
+
+const PRIVACY_PAGE = 'https://winterlock.eth.limo/extension/privacy/'
 
 test('Settings lists the outside services; Safe’s service switched off stays off', async ({ page, baseURL }) => {
   await page.goto(`${baseURL}/#/settings`)
@@ -21,4 +24,70 @@ test('Settings lists the outside services; Safe’s service switched off stays o
   await page.reload()
   await expect(tid(page, 'service-switch-safe-service')).not.toBeChecked()
   await expect(tid(page, 'service-off-safe-service')).toBeVisible()
+})
+
+test('the privacy page is linked from Outside services and from the welcome screen, in a new tab', async ({ page, baseURL }) => {
+  await page.goto(`${baseURL}/#/settings`)
+  const link = tid(page, 'services-panel').getByTestId('privacy-link')
+  await expect(link).toHaveAttribute('href', PRIVACY_PAGE)
+  await expect(link).toHaveAttribute('target', '_blank')
+  // at the panel's top: before the first service
+  const [linkY, firstY] = await Promise.all([link.boundingBox(), tid(page, 'service-rpc').boundingBox()])
+  expect(linkY!.y).toBeLessThan(firstY!.y)
+
+  await page.goto(`${baseURL}/#/`)
+  await expect(tid(page, 'welcome')).toBeVisible()
+  await expect(tid(page, 'welcome-privacy')).toHaveAttribute('href', PRIVACY_PAGE)
+  await expect(tid(page, 'welcome-privacy')).toHaveAttribute('target', '_blank')
+})
+
+test('labelled switches say “Saved”; 4byte.directory’s text follows its switch', async ({ page, baseURL }) => {
+  await page.goto(`${baseURL}/#/settings`)
+  const fourByte = page.getByRole('switch', { name: 'Use 4byte.directory' })
+  await expect(fourByte).toHaveAttribute('data-testid', 'service-switch-selector-names')
+  await expect(page.getByRole('switch', { name: 'Use Safe’s Transaction Service' })).toHaveAttribute('data-on', 'true')
+  await expect(tid(page, 'service-selector-names')).toHaveAttribute('data-on', 'false')
+  await expect(tid(page, 'service-gets-selector-names')).toContainText('Off until you switch it on.')
+  await expect(tid(page, 'service-saved-selector-names')).toHaveText('')
+
+  await fourByte.check()
+  await expect(fourByte).toHaveAttribute('data-on', 'true')
+  await expect(tid(page, 'service-selector-names')).toHaveAttribute('data-on', 'true')
+  await expect(tid(page, 'service-saved-selector-names')).toHaveText('Saved')
+  await expect(tid(page, 'service-gets-selector-names')).not.toContainText('Off until')
+  await expect(tid(page, 'service-gets-selector-names')).toContainText('Gets the first two bytes of a function’s selector')
+  await expect(tid(page, 'service-off-selector-names')).toHaveCount(0)
+  // the "Saved" goes after a moment
+  await expect(tid(page, 'service-saved-selector-names')).toHaveText('', { timeout: 5_000 })
+
+  await fourByte.uncheck()
+  await expect(tid(page, 'service-saved-selector-names')).toHaveText('Saved')
+  await expect(tid(page, 'service-gets-selector-names')).toContainText('Off until you switch it on.')
+  await expect(tid(page, 'service-off-selector-names')).toContainText('shows only its selector')
+  await page.reload()
+  await expect(fourByte).not.toBeChecked()
+  await expect(fourByte).toHaveAttribute('data-on', 'false')
+})
+
+test('links to the parts of Settings scroll there; Networks lists only the chains the app can use', async ({ page, baseURL }) => {
+  await page.setViewportSize({ width: 360, height: 640 })
+  await page.goto(`${baseURL}/#/settings`)
+  // Networks: Sepolia, not Arbitrum One, which is off
+  await expect(tid(page, 'rpc-11155111')).toBeVisible()
+  await expect(tid(page, 'rpc-42161')).toHaveCount(0)
+
+  // "Choose your own endpoint" and "Choose another relayer", from far down the page
+  await tid(page, 'service-walletconnect').scrollIntoViewIfNeeded()
+  await expect(tid(page, 'networks-panel')).not.toBeInViewport()
+  await tid(page, 'service-to-networks').click()
+  await expect(tid(page, 'rpc-11155111')).toBeInViewport()
+  await tid(page, 'service-walletconnect').scrollIntoViewIfNeeded()
+  await tid(page, 'service-to-relayer').click()
+  await expect(tid(page, 'relayer-edit')).toBeInViewport()
+
+  // a link from elsewhere to a switch (Find your Safes' "switched off in Settings")
+  await page.goto(`${baseURL}/#/`)
+  await page.goto(`${baseURL}/#/settings/safe-service`)
+  await expect(tid(page, 'service-switch-safe-service')).toBeInViewport()
+  await expect(tid(page, 'service-switch-safe-service')).toBeFocused()
 })
