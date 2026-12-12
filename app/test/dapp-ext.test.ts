@@ -9,6 +9,8 @@ import { CHANGED, DAPP, answer, asks, connectSite, disconnect, dismissRefused, p
 import type { AdminDeviceRecord } from '../src/lib/db'
 import type { Env } from '../src/lib/flows'
 import { freshDb } from './helpers'
+// the bar for a waiting request and the way back (#76): imported apart, to keep the line above as it was
+import { asksFor, enqueue, openFrom } from '../src/lib/dapp-ext'
 
 const SAFE = '0x7e3ad4Cd7d0f546c22aA19635066cfA859fD12c1' as Address
 const OTHER = '0x1FD721fE2C564fFcf6Ef60ac7514fca1FeA056A2' as Address
@@ -195,6 +197,38 @@ describe('a site’s requests', () => {
     expect(await failure(answer(e, DEV, SITE, 1, 'eth_call', [{ to: OTHER, data: '0x' }, 'latest']))).toEqual({ code: 3, message: 'execution reverted', data: '0x08c379a0' })
     expect(sent.map((q) => q.method)).toEqual(['eth_blockNumber', 'eth_call'])
     expect(sent[1].params).toEqual([{ to: OTHER, data: '0x' }, 'latest'])
+  })
+})
+
+describe('the bar for a waiting request (#76, point 5)', () => {
+  it('says what a request asks for', () => {
+    expect(asksFor({ kind: 'connect' })).toBe('asks to connect')
+    expect(asksFor({ kind: 'tx', call: { to: OTHER, value: 0n, data: '0x' } })).toBe('asks for a transaction')
+    expect(asksFor({ kind: 'calls', calls: [{ to: OTHER, value: 0n, data: '0x' }] })).toBe('asks for a transaction')
+    expect(asksFor({ kind: 'calls', calls: [{ to: OTHER, value: 0n, data: '0x' }, { to: SAFE, value: 0n, data: '0x' }] })).toBe('asks for 2 calls in one transaction')
+  })
+
+  it('opened from a screen, the panel goes back to that screen once the requests are answered', () => {
+    const loc = { protocol: 'chrome-extension:', hash: '#/safe/11155111/0x7e3a/send' }
+    ;(globalThis as any).location = loc
+    const one = enqueue({ origin: SITE, tabId: null }, null, { kind: 'connect' }).catch(() => {})
+    // on a screen other than the home the panel stays: the bar says a site waits
+    expect(loc.hash).toBe('#/safe/11155111/0x7e3a/send')
+    openFrom(loc.hash)
+    loc.hash = '#/dapp'
+    asks()[0].fail(new RpcFail(CODE.rejected, 'no'))
+    expect(loc.hash).toBe('#/safe/11155111/0x7e3a/send')
+    return one
+  })
+
+  it('opened by the request from the home, it goes back home', () => {
+    const loc = { protocol: 'chrome-extension:', hash: '#/' }
+    ;(globalThis as any).location = loc
+    const one = enqueue({ origin: SITE, tabId: null }, null, { kind: 'connect' }).catch(() => {})
+    expect(loc.hash).toBe('#/dapp')
+    asks()[0].fail(new RpcFail(CODE.rejected, 'no'))
+    expect(loc.hash).toBe('#/')
+    return one
   })
 })
 

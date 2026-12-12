@@ -4,7 +4,7 @@
 // for sites quieted after the member rejected their requests (lib/quiet.ts).
 
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { type Address, formatUnits, getAddress } from 'viem'
+import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
 import { type AdminSafeView, type Quoted, type Sent, adminProposeTx, adminSafeView, adminSendTx, createSolo, handInDirect } from '../lib/admin-flows'
 import {
@@ -37,8 +37,9 @@ import { refusePaymentToOwner } from '../lib/flows'
 import { QUIET, allowAgain, quietSites, watchQuiet } from '../lib/quiet'
 import { type Call, decode, safeTx } from '../lib/safe'
 import { isSoloSafe } from '../lib/solo'
-import { ErrorLine, Explorer, HoldButton, Panel, Progress, Screen, go, useAction } from '../ui'
-import { BalanceChanges } from './balance-changes'
+import { Amount, ErrorLine, Explorer, HoldButton, Panel, Progress, Screen, go, useAction } from '../ui'
+import { BalanceChanges, signLabel } from './balance-changes'
+import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
 import { LastKeyGate } from './last-key'
 import { Describe, useChainOffer, useTokens } from './safe-shared'
 
@@ -75,7 +76,11 @@ function CallView(props: { call: Call; safe: Address; tokens: Record<string, { s
       <Describe d={d.decoded} tokens={props.tokens} safe={safe} />
       {call.value > 0n && d.decoded.kind !== 'eth' && (
         <p class="small">
-          With <strong>{formatUnits(call.value, 18)} ETH</strong>.
+          With{' '}
+          <strong>
+            <Amount value={call.value} decimals={18} unit="ETH" round="up" />
+          </strong>
+          .
         </p>
       )}
       {d.warnings.map((w) => (
@@ -88,6 +93,20 @@ function CallView(props: { call: Call; safe: Address; tokens: Record<string, { s
 }
 
 const callsOfAsk = (a: Ask): Call[] => (a.want.kind === 'tx' ? [a.want.call] : a.want.kind === 'calls' ? a.want.calls : [])
+
+/** The sentences #76 changed here, in one place (wl-market reads them). `it`: "your wallet" (the
+ * member's own) or "this Safe". */
+const TEXTS = {
+  wallet: 'your wallet',
+  /** data-testid="batch-state" */
+  holds: (it: string, calls: string) => `The batch for ${it} holds ${calls}, not signed yet.`,
+  these: (it: string) => `They go in a batch for ${it}, which you sign as one transaction.`,
+  orThis: (it: string) => `Or put it in a batch for ${it}, and sign it later with other calls as one transaction.`,
+  /** data-testid="batch-cost" with a debt */
+  creating: 'creating your wallet and setting up your owner on it',
+  /** data-testid="create-first" */
+  notYet: (chain: string) => `Your wallet isn’t on ${chain} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this batch`,
+}
 
 /**
  * "Add to batch" on a site's request: its calls go in the Safe's batch, and the site waits for the
@@ -110,6 +129,8 @@ export function AddToBatch(props: { a: Ask; primary?: boolean; calls?: Call[] })
   const full = noRoom(b.items, calls)
   const k = callsOf(b.items).length
   const many = calls.length > 1
+  // the member's own wallet is "your wallet" (#76)
+  const it = app.adminDevice && isSoloSafe(site.safe, getAddress(app.adminDevice.owner)) ? TEXTS.wallet : 'this Safe'
 
   async function add() {
     await act.run(async () => {
@@ -139,10 +160,10 @@ export function AddToBatch(props: { a: Ask; primary?: boolean; calls?: Call[] })
     <div class="batch-add" data-testid="batch-add-panel" data-count={k}>
       <p class="muted small" data-testid="batch-state">
         {k
-          ? `The batch for this Safe holds ${plural(k, 'call')}, not signed yet.`
+          ? TEXTS.holds(it, plural(k, 'call'))
           : many
-            ? 'They go in a batch for this Safe, which you sign as one transaction.'
-            : 'Or put it in a batch for this Safe, and sign it later with other calls as one transaction.'}
+            ? TEXTS.these(it)
+            : TEXTS.orThis(it)}
       </p>
       {full ? (
         <p class={props.primary ? 'error small' : 'muted small'} data-testid="batch-full">
@@ -174,7 +195,7 @@ export function CallsAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const tokens = useCallTokens(site.chain, site.safe, calls)
   const wallet = isSoloSafe(site.safe, getAddress(dev.owner))
   return (
-    <Panel title={`From ${wallet ? 'your Winterlock Wallet' : 'the Safe'}`}>
+    <Panel title={`From ${wallet ? TEXTS.wallet : 'the Safe'}`}>
       <p class="small">
         <code>{site.safe}</code> on {chainById(site.chain).name}
       </p>
@@ -224,7 +245,7 @@ export function BatchBar() {
         const n = callsOf(b.items).length
         return (
           <a key={`${b.chain}:${b.safe}`} class="batchbar" href={`#${batchPath(b.chain, b.safe)}`} data-testid="batch-bar" data-count={n}>
-            Batch for {owner && isSoloSafe(b.safe, owner) ? 'your Winterlock Wallet' : `the Safe ${short(b.safe)}`}: {plural(n, 'call')}, not signed yet
+            Batch for {owner && isSoloSafe(b.safe, owner) ? TEXTS.wallet : `the Safe ${short(b.safe)}`}: {plural(n, 'call')}, not signed yet
           </a>
         )
       })}
@@ -270,6 +291,8 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
   const [av, setAv] = useState<AdminSafeView | null>(null)
   // the quote, for the items it was asked for
   const [quoted, setQuoted] = useState<{ ids: string; q: Quoted } | null>(null)
+  // where the estimate of its balance changes stands: the button says when there is none
+  const [estimated, setEstimated] = useState<EstimateState>('running')
   const [created, setCreated] = useState(false)
   const [out, setOut] = useState<Out | null>(null)
   // while signing, calls another screen adds meanwhile wait for the next quote
@@ -366,7 +389,7 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
 
   const back = `/safe/${chain}/${safe}`
   const explorer = chainById(chain).explorer
-  const title = `Batch for ${wallet ? 'your Winterlock Wallet' : 'the Safe'}`
+  const title = `Batch for ${wallet ? TEXTS.wallet : 'the Safe'}`
 
   if (out) {
     const s = out.sent
@@ -492,15 +515,15 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
           <p data-testid="batch-cost" data-nonce={String(quoted.q.tx.nonce)}>
             {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.q.most}</strong> for sending it
             {quoted.q.debt
-              ? `, including ${quoted.q.debt} for ${wallet && created ? 'creating your Winterlock Wallet and setting up your owner on it' : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}`
+              ? `, including ${quoted.q.debt} for ${wallet && created ? TEXTS.creating : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}`
               : ''}
             . Nonce <code>{String(quoted.q.tx.nonce)}</code>.
           </p>
         )}
-        {quoted && <BalanceChanges chain={chain} safe={safe} tx={quoted.q.tx} relayer wallet={wallet} />}
+        {quoted && <BalanceChanges chain={chain} safe={safe} tx={quoted.q.tx} relayer wallet={wallet} onState={setEstimated} />}
         {av?.toCreate && !quoted && (
           <p data-testid="create-first">
-            Your Winterlock Wallet isn’t on {chainById(chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this batch
+            {TEXTS.notYet(chainById(chain).name)}
             {offer?.freeSetups ? '' : ', which pays that back'}, and you sign.
           </p>
         )}
@@ -523,12 +546,12 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
             ) : quoted && quoted.ids === ids ? (
               <LastKeyGate chain={chain} safe={safe} nonce={Number(quoted.q.tx.nonce)} hash={quoted.q.quote.safeTxHash} label={solo ? 'Hold to sign and send' : 'Hold to sign and propose'} onDone={solo ? signSend : propose}>
               {solo ? (
-                <button type="button" data-testid="batch-sign-send" onClick={signSend}>
-                  Sign and send
+                <button type="button" data-testid="batch-sign-send" data-estimate={withoutEstimate(estimated) ? 'none' : undefined} onClick={signSend}>
+                  {signLabel('Sign and send', estimated)}
                 </button>
               ) : (
-                <button type="button" data-testid="batch-sign-propose" onClick={propose}>
-                  Sign and propose
+                <button type="button" data-testid="batch-sign-propose" data-estimate={withoutEstimate(estimated) ? 'none' : undefined} onClick={propose}>
+                  {signLabel('Sign and propose', estimated)}
                 </button>
               )}
               </LastKeyGate>

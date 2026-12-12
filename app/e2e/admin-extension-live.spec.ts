@@ -15,7 +15,7 @@
 // live.spec.ts), RELAYER_URL (the live relayer) and the phone:
 //   cargo build --release -p winterlock-admin-tool --example phone
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Address, type Hex, getAddress, parseEther } from 'viem'

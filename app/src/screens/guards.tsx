@@ -6,9 +6,10 @@
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
-import { ctxFor, short } from '../lib/chain'
+import { ctxFor } from '../lib/chain'
 import { Refused } from '../lib/keylog'
 import { relayerTerms, relayerUrl } from '../lib/relayer'
+import { chainTrouble } from '../lib/rpc-errors'
 import type { SafeTx } from '../lib/safe'
 import { type SafeSettings, MODULES_PAGE, allDefault, defaultHandler, readSafeSettings } from '../lib/safe-settings'
 import type { UndoAsk } from '../lib/safe-undo'
@@ -18,6 +19,10 @@ import { Panel } from '../ui'
 import { Names, UndoButton, UndoPanel } from './safe-undo'
 
 const TEXTS = {
+  /** before the reason a read of them failed (rpc-errors.ts: a sentence of its own) */
+  unread: (whose: string) => `${whose} modules, guard and fallback handler couldn’t be read.`,
+  /** in the join screen's box, above the default settings' line (safe-settings-means) */
+  meansDefault: (wallet: boolean) => (wallet ? 'Nothing but your owner can move your wallet’s funds or block its transactions.' : 'Nothing but its owners can move this Safe’s funds or block its transactions.'),
   /** the heading over what isn't the default, a sentence for each kind there is: `it` is "your
    * wallet" or "this Safe" */
   heading: {
@@ -147,7 +152,7 @@ export function useSafeSettings(chain: number, safe: Address, again = 0): Settin
         setS(r)
         setError(null)
       } catch (e) {
-        if (live) setError(short(e))
+        if (live) setError(chainTrouble(e))
       }
     })()
     return () => {
@@ -185,7 +190,7 @@ export function SafeSettingsView(props: { chain: number; safe: Address; read: Se
   if ((props.part === 'default' && !isDefault) || (props.part === 'rest' && isDefault)) return null
   const body = error ? (
     <p class="small muted" data-testid="safe-settings" data-state="unread">
-      {wallet ? 'Your wallet’s' : 'The Safe’s'} modules, guard and fallback handler couldn’t be read: {error}
+      {TEXTS.unread(wallet ? 'Your wallet’s' : 'The Safe’s')} {error}
     </p>
   ) : allDefault(s!) ? (
     <p class="small muted" data-testid="safe-settings" data-state="default">
@@ -223,6 +228,7 @@ export function SafeSettingsView(props: { chain: number; safe: Address; read: Se
   if (!props.framed) return body
   return (
     <Panel title="Modules, guard and fallback handler" tone={!error && s && !allDefault(s) ? 'warn' : 'plain'}>
+      {isDefault && <p data-testid="safe-settings-means">{TEXTS.meansDefault(wallet)}</p>}
       {body}
     </Panel>
   )
