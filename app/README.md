@@ -38,7 +38,7 @@ The core's bindings are in `core-wasm/`, a separate crate, so `core/` stays `no_
 
 ## Play: the screens in named states
 
-For design work: the app as the extension's side panel, in a normal tab, next to a bar that picks a named state (first open, the 12 words, the owner's three slots, the home with a transfer waiting and the key tree, the Winterlock Wallet before it exists, a site asking to connect, a phishing warning, a site's transaction to check) or jumps to a screen.
+For design work: the app as the extension's side panel, in a normal tab, next to a bar that picks a named state (first open, the 12 words, your signer's three slots, the home with a transfer waiting, that transfer on the screen of what waits, the Winterlock Wallet before it exists and its Receive screen, a site asking to connect, a phishing warning, a site's transaction to check) or jumps to a screen.
 
 ```sh
 cd app

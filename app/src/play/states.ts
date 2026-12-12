@@ -43,6 +43,12 @@ async function home(db: IDBDatabase, w: World) {
   await waiting(w)
 }
 
+/** The same, with the member's own Winterlock Wallet chosen: funded, not created yet. */
+async function wallet(db: IDBDatabase, w: World) {
+  await home(db, w)
+  await safes(db, WALLET)
+}
+
 /** A site asks once the home shows (the panel listens for sites by then); its answer is logged. */
 const ask = (origin: string, method: string, params: unknown[] = []) => async () => {
   await shown('[data-testid="safe"]')
@@ -65,17 +71,11 @@ export const STATES: State[] = [
     },
     then: () => click('[data-testid="browser-new"]'),
   },
-  { id: 'slots', label: 'Your owner and its three slots', route: '/owner', seed: home },
-  { id: 'home', label: 'Home: a team Safe, a transfer waiting', route: '/', seed: home },
-  {
-    id: 'wallet',
-    label: 'Home: Winterlock Wallet, not created yet',
-    route: '/',
-    seed: async (db, w) => {
-      await home(db, w)
-      await safes(db, WALLET)
-    },
-  },
+  { id: 'slots', label: 'Your signer and its three slots', route: '/owner', seed: home },
+  { id: 'home', label: 'Home: a team Safe, 1 waiting', route: '/', seed: home },
+  { id: 'waiting', label: 'Waiting: the team Safe’s transfer to sign', route: `/safe/${CHAIN}/${SAFE}/waiting`, seed: home },
+  { id: 'wallet', label: 'Home: Winterlock Wallet, not created yet', route: '/', seed: wallet },
+  { id: 'receive', label: 'Receive: the Winterlock Wallet’s address', route: `/safe/${CHAIN}/${WALLET}/receive`, seed: wallet },
   { id: 'site-connect', label: 'A site asks to connect', route: '/', seed: home, then: ask(SITE, 'eth_requestAccounts') },
   { id: 'phishing', label: 'Phishing warning: a listed site', route: '/', seed: home, then: ask(LISTED, 'eth_requestAccounts') },
   {
@@ -95,12 +95,14 @@ const safe = `/safe/${CHAIN}/${SAFE}`
 /** The app's routes (app.tsx), with the sample data's Safe and transfer. */
 export const SCREENS: [string, string][] = [
   ['Home', '/'],
-  ['Your owner and keys', '/owner'],
+  ['Your signer and keys', '/owner'],
   ['Slot 2: take its key out', '/slot/2'],
   ['Team Safe', safe],
+  ['Waiting for signatures', `${safe}/waiting`],
   ['The waiting transfer', `${safe}/tx/${WAITING_HASH}`],
   ['New transfer', `${safe}/send`],
-  ['Owners and threshold', `${safe}/owners`],
+  ['Receive', `${safe}/receive`],
+  ['Signers and threshold', `${safe}/owners`],
   ['Batch', `${safe}/batch`],
   ['Winterlock Wallet', `/safe/${CHAIN}/${WALLET}`],
   ['Join a Safe', '/join'],

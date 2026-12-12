@@ -5,9 +5,11 @@ import { IDBFactory } from 'fake-indexeddb'
 import { readFileSync } from 'node:fs'
 import { bytesToHex, hexToBytes, parseEther, toHex } from 'viem'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { joinedSafes } from '../src/lib/admin-join'
 import { readOwner } from '../src/lib/admin-chain'
 import { adminSafeView, quoteCall } from '../src/lib/admin-flows'
 import { ctxFor } from '../src/lib/chain'
+import { currentSafe } from '../src/lib/current'
 import { answer, asks, reject } from '../src/lib/dapp-ext'
 import { getAdminDevice, openDb } from '../src/lib/db'
 import { queue } from '../src/lib/flows'
@@ -55,6 +57,16 @@ describe('play states', () => {
     const { env, dev } = await seeded('wallet')
     const v = await adminSafeView(env, dev, CHAIN, WALLET)
     expect({ toCreate: v.toCreate, balance: v.balance }).toEqual({ toCreate: true, balance: parseEther('0.3') })
+  })
+
+  it('waiting and receive: the screens of Safes the member has, the first chosen as the home’s', async () => {
+    for (const [id, safe] of [['waiting', SAFE], ['receive', WALLET]] as const) {
+      const { env } = await seeded(id)
+      const route = STATES.find((s) => s.id === id)!.route
+      expect(route.startsWith(`/safe/${CHAIN}/${safe}/`)).toBe(true)
+      const chosen = await currentSafe(env.db, await joinedSafes(env.db))
+      expect(chosen?.safe.toLowerCase()).toBe(safe.toLowerCase())
+    }
   })
 
   it('words: the member session’s 12 words, and their check', async () => {
