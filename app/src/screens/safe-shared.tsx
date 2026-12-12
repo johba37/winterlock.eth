@@ -36,6 +36,10 @@ export const TEXTS = {
   fieldsDiffer: (names: string[]) => `${names.join(' and ')} ${names.length === 1 ? 'lists' : 'list'} other fields under this SafeTx hash. Shown here are the fields that match it.`,
   /** a raw call nothing describes or names (no data-named) */
   cantSay: 'The app can’t say what it does.',
+  /** the fold under a described call: its address, ETH, selector and data (data-testid="raw-call") */
+  rawCall: 'The call as it is',
+  /** the fold under a raw call: its data */
+  rawData: (bytes: number) => `Raw data (${bytes} bytes)`,
   /** a batch's calls (data-testid="batch-kind"), here, on a site's request and on the batch's screen */
   allOrNone: (n: number) => `${n} calls, made in this order: all of them or none.`,
   /** behind a fold under it (data-testid="batch-how"): `it` is "your wallet" or "the Safe" */
@@ -201,14 +205,18 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
       , function <code>{d.selector}</code>.
     </>
   )
-  // a description leads, the call under it; else the raw call, with why there is none and any
-  // guess at its function's name under it (#78)
+  // a description leads, and the raw call goes in a fold under it (#78, #83); else the raw call,
+  // with why there is none and any guess at its function's name under it
   return (
     <div data-testid="tx-summary" data-named={name?.described ? 'described' : name?.guesses.length ? 'guess' : undefined}>
       {name?.described ? (
         <>
           <CallReading reads={props.reads} k={k} />
-          <p class="small muted">{call}</p>
+          <details data-testid="raw-call">
+            <summary class="small">{TEXTS.rawCall}</summary>
+            <p class="small muted">{call}</p>
+            <code class="small">{d.data}</code>
+          </details>
         </>
       ) : (
         <>
@@ -217,12 +225,12 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
             {name?.guesses.length ? '' : ` ${TEXTS.cantSay}`}
           </p>
           <CallReading reads={props.reads} k={k} />
+          <details data-testid="raw-call">
+            <summary class="small">{TEXTS.rawData((d.data.length - 2) / 2)}</summary>
+            <code class="small">{d.data}</code>
+          </details>
         </>
       )}
-      <details>
-        <summary class="small">Raw data ({(d.data.length - 2) / 2} bytes)</summary>
-        <code class="small">{d.data}</code>
-      </details>
     </div>
   )
 }

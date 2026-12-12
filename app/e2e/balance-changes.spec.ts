@@ -234,6 +234,10 @@ test.describe('Estimated balance changes before signing', () => {
       // the ERC-7730 description wins: no "can't say what it does", no "Not decoded"
       await expect(tid(p, 'tx-summary')).toHaveAttribute('data-named', 'described', { timeout: 30_000 })
       await expect(p.locator('[data-testid="decode-warning"][data-not-decoded="yes"]')).toHaveCount(0)
+      // the description leads; the raw call, with its ETH, is in a fold; no line of its own for the ETH (#83)
+      await expect(tid(p, 'tx-summary').locator('> :first-child')).toHaveAttribute('data-testid', 'readable-part')
+      await expect(tid(p, 'tx-summary').getByTestId('raw-call').locator('p')).toBeHidden()
+      await expect(tid(p, 'dapp-value')).toHaveCount(0)
       await snap(p, 'dapp-wrap')
       await tid(p, 'dapp-reject').click()
     })

@@ -288,8 +288,9 @@ describe('the answer, said in the panel (#79)', () => {
     c.fail(new RpcFail(4900, 'the tab closed'))
     await three
     expect(lastAnswer()?.id).toBe(a.id)
-    // the member rejects the second: the word goes, and with none waiting the panel goes home
-    reject(b)
+    // the member rejects the second (as reject does, without counting it against the site, which
+    // would quiet it for the tests after this one): the word goes, and with none waiting the panel goes home
+    b.fail(new RpcFail(CODE.rejected, 'the member rejected the request'))
     await two
     expect(lastAnswer()).toBeNull()
     expect(loc.hash).toBe('#/')
