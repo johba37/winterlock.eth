@@ -119,7 +119,9 @@ ol.calls li {
 
 /* The screen's foot (ui.tsx, ScreenFoot) runs from edge to edge of the screen, out of the body's
    padding, and the screen ends with it. A part that wraps its buttons (a hold gate with its notice)
-   lays them out in the foot's own row. */
+   lays them out in the foot's own row. While the board's dock holds the bottom of the window, the
+   foot isn't pinned, where the dock would cover it: it sits in its place at the end, and the screen
+   keeps its room for the dock under it (.with-dock .screen, below). */
 .body .screen-foot {
   margin-inline: calc(-1 * var(--space-3));
 }
@@ -130,9 +132,13 @@ ol.calls li {
   }
 }
 
-.screen:has(.screen-foot:not(:empty)),
+.screen:has(.screen-foot:not(:empty)):not(.with-dock *),
 .screen:has(.screen-foot:not(:empty)) .body {
   padding-bottom: 0;
+}
+
+.with-dock .screen-foot {
+  position: static;
 }
 
 .screen-foot .actions {
