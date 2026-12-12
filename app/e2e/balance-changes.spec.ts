@@ -12,7 +12,8 @@
 //     signs without an estimate (#76);
 //   - a 2-of-2 Safe's proposal, waiting for the second signature: the transaction's screen runs it
 //     with eth_simulateV1; with the RPC refusing that, with debug_traceCall; refusing both, it says
-//     it couldn't simulate and only checks whether the call fails.
+//     it couldn't simulate and only checks whether the call fails; once the Safe holds too little
+//     for it, the call fails and the fee's line stays: executed, it would still pay it (#75).
 // Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
@@ -283,6 +284,18 @@ test.describe('Estimated balance changes before signing', () => {
       await quote(p, baseURL!, safe, '0.01')
       await ran(p)
       await expect(tid(p, 'sign-send')).not.toHaveAttribute('data-estimate', /./)
+
+      // the 2-of-2 Safe now holds less than the 0.1 ETH it sends: its call fails, and executed like
+      // this, execTransaction doesn't revert, so the fee is still paid and the nonce used (#75)
+      await chain.setBalance(shared, 5n * 10n ** 16n)
+      await p.goto(`${baseURL}/#/`)
+      await p.goto(txUrl)
+      panel = await ran(p, 'fails')
+      await expect(panel.getByTestId('balance-changes-fails')).toHaveAttribute('data-fee', /^(relayer|refund)$/)
+      await expect(panel.getByTestId('balance-change-fee')).toHaveCount(1)
+      await expect(panel.getByTestId('balance-change')).toHaveCount(0)
+      await expect(panel.getByTestId('balance-changes-none')).toHaveCount(0)
+      await snap(p, 'tx-fails')
     })
 
     await test.step('a batch that wraps 0.01 ETH, then pays 0.005 WETH: the WETH comes in on balance, no warning for it (#78)', async () => {
