@@ -1,23 +1,52 @@
 // What a transaction's calls or a typed message are meant to do, beyond the app's own decoder
 // (safe.ts, Describe): the bundled ERC-7730 registry's description where one binds the contract
 // (lib/erc7730.ts), else names for the function's selector (lib/selectors.ts), and the names of
-// the addresses it shows (lib/ens.ts over the member's RPC, and the registry). One block, under
-// the decoded transaction on the transaction screen and on a site's request
-// (screens/transaction.tsx, screens/dapp-ask.tsx). It says nothing where it has nothing to add.
+// the addresses it shows (lib/ens.ts over the member's RPC, and the registry). Read once per screen
+// (useReadable): each call's description or guess goes with the call in the decoded list
+// (CallReading, from Describe), and one block under the list says once where descriptions come
+// from, with the names of the addresses and a typed message's description (ReadableBlock). It says
+// nothing where it has nothing to add.
 
 import { Fragment } from 'preact'
-import { useEffect, useState } from 'preact/hooks'
-import type { Address } from 'viem'
+import { useEffect, useMemo, useState } from 'preact/hooks'
+import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
 import { ctxFor, short } from '../lib/chain'
 import { ENS_RESOLVER, ensName } from '../lib/ens'
-import { type Line, type Reading, type Registry, type Result, type Shown, type TokenMeta, type TypedData, notReadWhy, readTyped, registry, registryName } from '../lib/erc7730'
+import { type Line, type NotRead, type Reading, type Registry, type Result, type Shown, type TokenMeta, type TypedData, readTyped, registry, registryName, registryOwner } from '../lib/erc7730'
 import { printable } from '../lib/dapp'
 import { tokenInfo } from '../lib/flows'
-import { type Part, addressesIn, addressesOfTx, parts, selectorOf, tokensIn } from '../lib/readable'
+import { type CallName, type Part, addressesIn, addressesOfTx, callKey, callNames, parts, selectorOf, tokensIn } from '../lib/readable'
 import { type Guess, bundledSelectors, guesses, lookUpNames } from '../lib/selectors'
 import { type SafeTx, formatUnits } from '../lib/safe'
 import { SELECTOR_SERVICE_ID, serviceOn } from '../lib/services'
+import { isSoloSafe } from '../lib/solo'
+
+/** The sentences #78 and #80 changed here, in one place (wl-market reads them). */
+export const TEXTS = {
+  /** the tag before a description's intent (data-testid="readable-reading"), explained by `source` */
+  tag: 'description',
+  /** once per screen, under the calls (data-testid="readable-source") */
+  source:
+    'A “description” comes from the contract descriptions that ship with this version of Winterlock (the ERC-7730 registry): what a call or message is meant to do, in the words of whoever described the contract. It doesn’t show that the contract does that.',
+  /** why a call has no description (data-testid="readable-why", data-why) */
+  none: 'No description of this contract comes with Winterlock.',
+  noFormat: 'The description of this contract doesn’t cover this function.',
+  noFit: (detail: string) => `The description of this contract doesn’t fit this call (${detail}).`,
+  delegatecall: (it: string) => `A delegatecall: the contract’s code runs as ${it} itself, so a description of calls to it doesn’t apply.`,
+  /** after a registry's name for an address (data-testid="readable-name"): the contract's name
+   * only, its owner in words beside it (#80) */
+  inRegistry: (owner?: string) => (owner ? ` (in the registry, which names ${owner} as its owner)` : ' (in the registry)'),
+  /** an address that is the Safe the screen is about: "your wallet" for the member's own (#76) */
+  self: (wallet: boolean) => (wallet ? ' (your wallet)' : ' (this Safe)'),
+  /** a guess at the function's name (data-testid="readable-guess"), before and after its signatures */
+  guessFits: (n: number) => (n === 1 ? 'The call’s first four bytes, the function’s selector, fit' : 'The call’s first four bytes, the function’s selector, fit each of'),
+  guessFrom: (from: string) => `, from ${from}. Other functions can have the same selector, and a function of this name can do anything: this is a guess at the function’s name, not what the contract does.`,
+  /** a guessed function's values (data-testid="guess-value"): "Value 1: 3 (a number, uint256)" */
+  value: (i: number) => `Value ${i}`,
+  kind: (type: string) =>
+    /^u?int\d*$/.test(type) ? `a number, ${type}` : type === 'address' ? 'an address' : type === 'bool' ? 'true or false' : type === 'string' ? 'text' : /^bytes\d*$/.test(type) ? `bytes, ${type}` : type,
+}
 
 interface Found {
   parts: Part[]
@@ -28,8 +57,33 @@ interface Found {
   tokens: Address[]
 }
 
-/** The block for a Safe transaction (`tx`) or a typed message (`typed`) of `safe` on `chain`. */
-export function Readable(props: { chain: number; safe: Address; tx?: SafeTx; typed?: TypedData }) {
+interface Ctx {
+  safe: Address
+  /** the Safe is the member's own wallet */
+  wallet: boolean
+  chain: number
+  reg: Registry
+  tokens: Record<string, TokenMeta | null>
+  names: Record<string, string>
+}
+
+/** What a screen read of a transaction or a typed message: for the calls in its list and the block
+ * under it. */
+export interface Reads {
+  found: Found
+  ctx: Ctx
+  /** the lookups' answers by the call's data (4byte.directory, once switched on) */
+  looked: Record<string, Guess[] | string>
+  /** what it says of each raw call, by callKey (lib/readable.ts): a description or a guess wins
+   * over "can't say what it does" in the list, and a description drops "Not decoded" (#76, #78) */
+  names: Map<string, CallName>
+  /** each raw call's part, by callKey */
+  byKey: Map<string, Part>
+}
+
+/** Reads a Safe transaction (`tx`) or a typed message (`typed`) of `safe` on `chain`, once per
+ * screen: null until the registry is loaded. */
+export function useReadable(chain: number, safe: Address, tx?: SafeTx, typed?: TypedData): Reads | null {
   const app = useApp()
   const [reg, setReg] = useState<Registry | null>(null)
   const [found, setFound] = useState<Found | null>(null)
@@ -37,33 +91,34 @@ export function Readable(props: { chain: number; safe: Address; tx?: SafeTx; typ
   const [names, setNames] = useState<Record<string, string>>({})
   const [looked, setLooked] = useState<Record<string, Guess[] | string>>({})
   // the screens make a new object on each render: the effect follows the content
-  const txKey = props.tx ? `${props.tx.to} ${props.tx.value} ${props.tx.operation} ${props.tx.data}` : ''
+  const txKey = tx ? `${tx.to} ${tx.value} ${tx.operation} ${tx.data}` : ''
 
   useEffect(() => {
     let live = true
+    setFound(null)
     ;(async () => {
       const [r, list] = await Promise.all([registry(), bundledSelectors()])
-      const ps = props.tx ? parts(r, list, props.chain, props.safe, props.tx) : []
-      const typed = props.typed ? readTyped(r, props.chain, props.safe, props.typed) : null
-      const readings = [...ps.map((p) => p.result), ...(typed ? [typed] : [])].flatMap((x) => ('reading' in x ? [x.reading] : []))
-      const addresses = new Set<Address>([...(props.tx ? addressesOfTx(props.tx, props.safe) : []), ...ps.map((p) => p.to), ...readings.flatMap(addressesIn)])
-      const f: Found = { parts: ps, typed, addresses: [...addresses].filter((a) => a.toLowerCase() !== props.safe.toLowerCase()), tokens: [...new Set(readings.flatMap(tokensIn))] }
+      const ps = tx ? parts(r, list, chain, safe, tx) : []
+      const t = typed ? readTyped(r, chain, safe, typed) : null
+      const readings = [...ps.map((p) => p.result), ...(t ? [t] : [])].flatMap((x) => ('reading' in x ? [x.reading] : []))
+      const addresses = new Set<Address>([...(tx ? addressesOfTx(tx, safe) : []), ...ps.map((p) => p.to), ...readings.flatMap(addressesIn)])
+      const f: Found = { parts: ps, typed: t, addresses: [...addresses].filter((a) => a.toLowerCase() !== safe.toLowerCase()), tokens: [...new Set(readings.flatMap(tokensIn))] }
       if (!live) return
       setReg(r)
       setFound(f)
       // tokens and ENS names over the member's RPC; a failure leaves the value unnamed
-      const ctx = await ctxFor(app.env.db, props.chain).catch(() => null)
-      if (!ctx && live) setTokens(Object.fromEntries(f.tokens.map((t) => [t.toLowerCase(), null])))
+      const ctx = await ctxFor(app.env.db, chain).catch(() => null)
+      if (!ctx && live) setTokens(Object.fromEntries(f.tokens.map((x) => [x.toLowerCase(), null])))
       if (ctx) {
-        for (const t of f.tokens)
-          tokenInfo(ctx, t).then(
-            (m) => live && setTokens((x) => ({ ...x, [t.toLowerCase()]: m })),
-            () => live && setTokens((x) => ({ ...x, [t.toLowerCase()]: null })),
+        for (const x of f.tokens)
+          tokenInfo(ctx, x).then(
+            (m) => live && setTokens((y) => ({ ...y, [x.toLowerCase()]: m })),
+            () => live && setTokens((y) => ({ ...y, [x.toLowerCase()]: null })),
           )
-        if (ENS_RESOLVER[props.chain])
+        if (ENS_RESOLVER[chain])
           for (const a of f.addresses)
             ensName(ctx, a).then((n) => {
-              if (live && n) setNames((x) => ({ ...x, [a.toLowerCase()]: n }))
+              if (live && n) setNames((y) => ({ ...y, [a.toLowerCase()]: n }))
             })
       }
       // names for selectors nothing bundled names, once the member has switched the lookup on
@@ -71,31 +126,58 @@ export function Readable(props: { chain: number; safe: Address; tx?: SafeTx; typ
       if (unnamed.length && (await serviceOn(app.env.db, SELECTOR_SERVICE_ID))) {
         for (const p of unnamed)
           lookUpNames(app.env.db, p.data).then(
-            (list) => live && setLooked((x) => ({ ...x, [p.data]: guesses(list, p.data) })),
-            (e) => live && setLooked((x) => ({ ...x, [p.data]: e instanceof Error ? e.message : String(e) })),
+            (list) => live && setLooked((y) => ({ ...y, [p.data]: guesses(list, p.data) })),
+            (e) => live && setLooked((y) => ({ ...y, [p.data]: e instanceof Error ? e.message : String(e) })),
           )
       }
     })()
     return () => {
       live = false
     }
-  }, [props.chain, props.safe, txKey, props.typed])
+  }, [chain, safe, txKey, typed])
 
-  if (!found || !reg) return null
+  return useMemo(() => {
+    if (!found || !reg) return null
+    return {
+      found,
+      ctx: { safe, wallet: !!app.adminDevice && isSoloSafe(safe, getAddress(app.adminDevice.owner)), tokens, names, reg, chain },
+      looked,
+      names: callNames(found.parts, looked),
+      byKey: new Map(found.parts.map((p) => [callKey(p.to, p.value, p.data), p])),
+    }
+  }, [found, reg, tokens, names, looked])
+}
+
+/** A typed message's block, read here (screens/dapp-ask.tsx's MessageAsk). */
+export function Readable(props: { chain: number; safe: Address; typed: TypedData }) {
+  return <ReadableBlock reads={useReadable(props.chain, props.safe, undefined, props.typed)} />
+}
+
+/** What the screen read says of one raw call (`k`, its callKey), shown with the call: its
+ * description, or why there is none and a guess at its function's name. */
+export function CallReading(props: { reads?: Reads | null; k: string }) {
+  const r = props.reads
+  const p = r?.byKey.get(props.k)
+  if (!r || !p) return null
+  return <PartView p={p} ctx={r.ctx} looked={r.looked[p.data]} />
+}
+
+/** Under the list of calls, once per screen: where descriptions come from, a typed message's
+ * description, and the names of the addresses shown. */
+export function ReadableBlock(props: { reads: Reads | null }) {
+  const r = props.reads
+  if (!r) return null
+  const { found, ctx } = r
   const named = found.addresses.flatMap((a) => {
-    const ens = names[a.toLowerCase()]
-    const r = registryName(reg, props.chain, a)
-    return ens || r ? [{ a, ens, r }] : []
+    const ens = ctx.names[a.toLowerCase()]
+    const n = registryName(ctx.reg, ctx.chain, a)
+    return ens || n ? [{ a, ens, r: n, owner: registryOwner(ctx.reg, ctx.chain, a) }] : []
   })
   const typed = found.typed
-  const readings = found.parts.some((p) => 'reading' in p.result) || (typed && 'reading' in typed)
-  if (!found.parts.length && !(typed && ('reading' in typed || typed.why === 'no-fit')) && !named.length) return null
-  const ctx: Ctx = { safe: props.safe, tokens, names, reg, chain: props.chain }
+  const described = found.parts.length > 0 || (typed && 'reading' in typed)
+  if (!described && !(typed && 'why' in typed && typed.why === 'no-fit') && !named.length) return null
   return (
     <div class="readable" data-testid="readable">
-      {found.parts.map((p, i) => (
-        <PartView key={i} p={p} ctx={ctx} looked={looked[p.data]} />
-      ))}
       {typed && 'reading' in typed && (
         <div data-testid="readable-message">
           <ReadingView r={typed.reading} ctx={ctx} />
@@ -106,16 +188,16 @@ export function Readable(props: { chain: number; safe: Address; tx?: SafeTx; typ
           The registry describes this contract’s messages, but its description doesn’t fit this one ({typed.detail}).
         </p>
       )}
-      {readings && (
+      {described && (
         <p class="muted small" data-testid="readable-source">
-          From the ERC-7730 registry that comes with this version of Winterlock: what the call or message is meant to do, in the words of its description. It doesn’t show that the contract does that.
+          {TEXTS.source}
         </p>
       )}
       {named.length > 0 && (
         <div class="small" data-testid="readable-names">
           <p class="muted">Names of the addresses:</p>
           <ul>
-            {named.map(({ a, ens, r }) => (
+            {named.map(({ a, ens, r, owner }) => (
               <li key={a} data-testid="readable-name" data-address={a}>
                 <code>{a}</code>
                 {ens && (
@@ -127,7 +209,8 @@ export function Readable(props: { chain: number; safe: Address; tx?: SafeTx; typ
                 {r && (
                   <>
                     {' '}
-                    <strong>{r}</strong> (in the registry)
+                    <strong>{r}</strong>
+                    <span class="muted">{TEXTS.inRegistry(owner)}</span>
                   </>
                 )}
               </li>
@@ -139,12 +222,11 @@ export function Readable(props: { chain: number; safe: Address; tx?: SafeTx; typ
   )
 }
 
-interface Ctx {
-  safe: Address
-  chain: number
-  reg: Registry
-  tokens: Record<string, TokenMeta | null>
-  names: Record<string, string>
+/** Why a call has no description, in the member's words (TEXTS). */
+function whyNot(r: NotRead): string {
+  if (r.why === 'none') return TEXTS.none
+  if (r.why === 'no-format') return TEXTS.noFormat
+  return TEXTS.noFit(r.detail ?? 'unknown')
 }
 
 function PartView(props: { p: Part; ctx: Ctx; looked?: Guess[] | string }) {
@@ -152,13 +234,12 @@ function PartView(props: { p: Part; ctx: Ctx; looked?: Guess[] | string }) {
   const sel = selectorOf(p.data)
   return (
     <div class="readable-part" data-testid="readable-part" data-read={'reading' in p.result ? 'yes' : 'no'}>
-      {p.where && <p class="small mono">{p.where}</p>}
       {'reading' in p.result ? (
         <ReadingView r={p.result.reading} ctx={ctx} />
       ) : (
         <>
-          <p class="small" data-testid="readable-why">
-            {p.operation === 1 ? 'A delegatecall: the contract’s code runs as the Safe itself, so a description of calls to it doesn’t apply.' : notReadWhy(p.result)}
+          <p class="small" data-testid="readable-why" data-why={p.operation === 1 ? 'delegatecall' : p.result.why}>
+            {p.operation === 1 ? TEXTS.delegatecall(ctx.wallet ? 'your wallet' : 'the Safe') : whyNot(p.result)}
           </p>
           {p.guesses.length > 0 && <GuessView guesses={p.guesses} from="the list that comes with Winterlock" />}
           {Array.isArray(props.looked) && props.looked.length > 0 && <GuessView guesses={props.looked} from="4byte.directory, where anyone can add a name" />}
@@ -187,22 +268,22 @@ function GuessView(props: { guesses: Guess[]; from: string }) {
   return (
     <div class="small" data-testid="readable-guess">
       <p>
-        <span class="tag amber">guess</span> {props.guesses.length === 1 ? 'Its selector fits' : 'Its selector fits each of'}{' '}
+        <span class="tag amber">guess</span> {TEXTS.guessFits(props.guesses.length)}{' '}
         {props.guesses.map((g, i) => (
           <Fragment key={g.signature}>
             {i > 0 && ', '}
             <code>{g.signature}</code>
           </Fragment>
         ))}
-        , from {props.from}. A different function can have the same selector, and a function of this name can do anything: this is a guess at the function’s name, not what the contract does.
+        {TEXTS.guessFrom(props.from)}
       </p>
       {props.guesses.length === 1 && props.guesses[0].args.length > 0 && (
         <dl class="kv">
           {props.guesses[0].args.map((a, i) => (
             <Fragment key={i}>
-              <dt>{a.type}</dt>
-              <dd>
-                <code>{a.value}</code>
+              <dt>{TEXTS.value(i + 1)}</dt>
+              <dd data-testid="guess-value" data-type={a.type}>
+                <code>{a.value}</code> <span class="muted">({TEXTS.kind(a.type)})</span>
               </dd>
             </Fragment>
           ))}
@@ -217,7 +298,7 @@ function ReadingView(props: { r: Reading; ctx: Ctx }) {
   return (
     <div data-testid="readable-reading">
       <p>
-        <span class="tag">ERC-7730</span> <strong data-testid="readable-intent">{r.intent || 'No intent given'}</strong>, {r.who ? <strong>{r.who}</strong> : 'the contract'} at{' '}
+        <span class="tag">{TEXTS.tag}</span> <strong data-testid="readable-intent">{r.intent || 'No intent given'}</strong>, {r.who ? <strong>{r.who}</strong> : 'the contract'} at{' '}
         <code>{short(r.to)}</code>
       </p>
       {r.lines.length > 0 && (
@@ -273,7 +354,7 @@ function ShownView(props: { s: Shown; ctx: Ctx }) {
         <>
           <code>{s.address}</code>
           {self ? (
-            ' (this Safe)'
+            TEXTS.self(ctx.wallet)
           ) : (
             <>
               {ens && <> (ENS: {ens})</>}

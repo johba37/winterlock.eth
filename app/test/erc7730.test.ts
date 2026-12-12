@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 import { type AbiFunction, type AbiParameter, type Hex, encodeFunctionData, getAddress, hashTypedData, parseAbi, parseAbiItem, parseEther, toFunctionSelector } from 'viem'
 import { describe, expect, it } from 'vitest'
 import { enabledChains } from '../src/lib/chains'
-import { type Descriptor, type Reading, type Registry, type TypedData, MAX_DEPTH, encodeType, readCall, readTyped, registry, registryName, tidy, typedNode } from '../src/lib/erc7730'
+import { type Descriptor, type Reading, type Registry, type TypedData, MAX_DEPTH, encodeType, readCall, readTyped, registry, registryName, registryOwner, tidy, typedNode } from '../src/lib/erc7730'
 import { randAddress } from './helpers'
 
 const SEPOLIA = 11155111
@@ -24,13 +24,15 @@ const read = (r: ReturnType<typeof readCall>): Reading => {
 const line = (r: Reading, label: string) => r.lines.find((l) => l.label === label)?.shown
 
 describe('the bundled registry', () => {
-  it('names its source, commit and license, and covers exactly the enabled chains', async () => {
+  it('names its source, commit and license, and covers every enabled chain (and the L2 test networks while they are off)', async () => {
     const reg = await registry()
     expect(reg.source).toBe('https://github.com/ethereum/clear-signing-erc7730-registry')
     expect(reg.commit).toMatch(/^[0-9a-f]{40}$/)
     expect(reg.license).toBe('CC0-1.0')
-    // a chain switched on in chains.ts needs scripts/erc7730-extract.mjs run again
-    expect(reg.chains).toEqual(enabledChains().map((c) => c.id))
+    // a chain switched on in chains.ts needs scripts/erc7730-extract.mjs run again, unless it is one
+    // of these: Sepolia, Arbitrum Sepolia and OP Sepolia (the script's default chains)
+    expect(reg.chains).toEqual([SEPOLIA, 421614, 11155420])
+    for (const c of enabledChains()) expect(reg.chains).toContain(c.id)
     for (const k of [...Object.keys(reg.calldata), ...Object.keys(reg.eip712)]) expect(reg.chains).toContain(Number(k.split(':')[0]))
     for (const i of [...Object.values(reg.calldata), ...Object.values(reg.eip712).flat()]) expect(reg.descriptors[i]).toBeDefined()
     const sel = JSON.parse(readFileSync(new URL('../src/data/selectors.json', import.meta.url), 'utf8'))
@@ -54,11 +56,12 @@ describe('the bundled registry', () => {
     let read = 0
     let total = 0
     for (const [key, i] of Object.entries(reg.calldata)) {
+      const chain = Number(key.split(':')[0])
       const to = getAddress(key.split(':')[1])
       for (const sig of Object.keys(reg.descriptors[i].display.formats)) {
         const fn = parseAbiItem(`function ${tidy(sig)}`) as AbiFunction
         const data = encodeFunctionData({ abi: [fn], functionName: fn.name, args: fn.inputs.map(fill) } as never)
-        const r = readCall(reg, SEPOLIA, { from: SAFE, to, value: 1n, data })
+        const r = readCall(reg, chain, { from: SAFE, to, value: 1n, data })
         total++
         if ('reading' in r) read++
         // made-up arguments may not fit (an empty slice, arrays of other lengths); a path never fails
@@ -73,7 +76,10 @@ describe('the bundled registry', () => {
   it('names the contracts it describes', async () => {
     const reg = await registry()
     expect(registryName(reg, SEPOLIA, WETH)).toBe('WETH')
-    expect(registryName(reg, SEPOLIA, PERMIT2)).toMatch(/Uniswap/)
+    // the contract's own name, never its owner's in its place (#80): the owner is a detail beside it
+    expect(registryName(reg, SEPOLIA, PERMIT2)).toBe('Permit2')
+    expect(registryOwner(reg, SEPOLIA, PERMIT2)).toMatch(/Uniswap/)
+    expect(registryOwner(reg, SEPOLIA, WETH)).toBeUndefined()
     expect(registryName(reg, SEPOLIA, randAddress())).toBeUndefined()
     expect(registryName(reg, 1, WETH)).toBeUndefined()
   })
@@ -170,13 +176,13 @@ describe('the format', () => {
     )
     const r = read(readCall(reg, SEPOLIA, { from: SAFE, to: C, value: 0n, data: place(2) }))
     expect(r.intent).toBe('Action: Place, Kind: Order')
-    expect(r.who).toBe('Test: Thing')
+    expect(r.who).toBe('Thing')
     expect(r.lines.map((l) => l.label)).toEqual(['Amount', 'Kind', 'Out', 'Tail', 'Deadline', 'Wait', 'Fee', 'From'])
     expect(line(r, 'Amount')).toEqual({ kind: 'amount', amount: 7n, token: T1, meta: undefined, over: undefined })
     expect(line(r, 'Kind')).toEqual({ kind: 'text', text: 'Market (2)' })
     expect(line(r, 'Out')).toEqual({ kind: 'address', address: T2 })
     expect(line(r, 'Tail')).toEqual({ kind: 'text', text: '0x00ff' })
-    expect(line(r, 'Deadline')).toEqual({ kind: 'text', text: '2023-11-14T22:13:20Z' })
+    expect(line(r, 'Deadline')).toEqual({ kind: 'text', text: '2023-11-14 22:13 UTC' })
     expect(line(r, 'Wait')).toEqual({ kind: 'text', text: '02:17:30' })
     expect(line(r, 'Fee')).toEqual({ kind: 'text', text: '12.34 %' })
     expect(line(r, 'From')).toEqual({ kind: 'address', address: SAFE })
@@ -339,7 +345,7 @@ describe('a typed message', () => {
     expect(r.lines.map((l) => l.label)).toEqual(['Spender', 'Amount allowance', 'Approval expires'])
     expect(line(r, 'Spender')).toEqual({ kind: 'address', address: SAFE })
     expect(line(r, 'Amount allowance')).toMatchObject({ kind: 'amount', amount: 1000000n, token: WETH, over: undefined })
-    expect(line(r, 'Approval expires')).toEqual({ kind: 'text', text: '2023-11-14T22:13:20Z' })
+    expect(line(r, 'Approval expires')).toEqual({ kind: 'text', text: '2023-11-14 22:13 UTC' })
     const all = read(readTyped(reg, SEPOLIA, SAFE, permit({}, (2n ** 160n - 1n).toString())))
     expect(line(all, 'Amount allowance')).toMatchObject({ over: 'Unlimited' })
   })

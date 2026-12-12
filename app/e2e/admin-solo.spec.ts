@@ -93,8 +93,13 @@ test.describe('AdminOwner: a Safe of one’s own', () => {
     await expect(tid(page, 'create-first')).toBeVisible({ timeout: 60_000 })
     await snap(page, '3-create-first')
     await tid(page, 'create-safe').click()
-    await expect(tid(page, 'relayer-cost')).toContainText('for creating your Winterlock Wallet and setting up your owner on it', { timeout: 300_000 })
+    await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-debt', 'create', { timeout: 300_000 })
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '0')
+    // exact words: what the fee includes; its amount and the nonce under Details
+    await expect(tid(page, 'relayer-cost')).toContainText('for sending it, including the creation of your wallet and the first set-up of your owner on it.')
+    await expect(tid(page, 'relayer-cost')).not.toContainText('Nonce')
+    await expect(tid(page, 'tx-setup-gas')).toBeHidden()
+    await expect(tid(page, 'tx-setup-gas')).toHaveText(/ ETH of gas$/)
     expect(await chain.client().readContract({ address: safe, abi: SAFE_ABI, functionName: 'getOwners' })).toEqual([owner])
     expect(await chain.client().readContract({ address: safe, abi: SAFE_ABI, functionName: 'getThreshold' })).toBe(1n)
     // the owner as deployed is what the app recognizes an AdminOwner by: a payment to it is refused
@@ -115,7 +120,8 @@ test.describe('AdminOwner: a Safe of one’s own', () => {
     await expect(tid(page, 'tree-state')).toHaveAttribute('data-left', '511', { timeout: 30_000 })
     await send(page, '0.002')
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '1', { timeout: 60_000 })
-    await expect(tid(page, 'relayer-cost')).not.toContainText('setting up')
+    await expect(tid(page, 'relayer-cost')).not.toContainText('set-up')
+    await expect(tid(page, 'tx-setup-gas')).toHaveCount(0)
     await tid(page, 'sign-send').click()
     await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
     expect(await chain.client().getBalance({ address: BOB })).toBe(before + parseEther('0.012'))
@@ -237,6 +243,10 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     const safe = getAddress((await tid(page, 'safe-address').getAttribute('data-value'))!)
     await expect(tid(page, 'create-free')).toContainText('10 test USDC', { timeout: 30_000 })
     await expect(tid(page, 'safe-balance')).toHaveAttribute('data-usdc', '0')
+    // it holds no USDC: only its ETH is named (#83)
+    await expect(tid(page, 'safe-balance').getByTestId('held-eth')).toBeVisible()
+    await expect(tid(page, 'safe-balance').getByTestId('held-usdc')).toHaveCount(0)
+    await expect(tid(page, 'safe-balance')).toHaveText('It holds 0 ETH.')
     await snap(page, 'free-1-to-create')
 
     // created now, with nothing in it: the relayer's setup creates it and gives it 10 USDC
@@ -244,6 +254,7 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     await expect(tid(page, 'to-create')).toHaveCount(0, { timeout: 300_000 })
     await expect(tid(page, 'safe-balance')).toHaveAttribute('data-usdc', '10000000', { timeout: 60_000 })
     await expect(tid(page, 'safe-balance')).toHaveAttribute('data-wei', '0')
+    await expect(tid(page, 'safe-balance').getByTestId('held-usdc')).toHaveAttribute('data-value', '10000000')
     expect(await usdcOf(safe)).toBe(10_000_000n)
     // the wallet's screen: address, balances and Send first; version, nonce, settings and key tree
     // under Details; no empty "Waiting for signatures"
@@ -273,9 +284,10 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     await tid(page, 'review').click()
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '0', { timeout: 60_000 })
     await expect(tid(page, 'relayer-cost')).toContainText('USDC')
-    await expect(tid(page, 'relayer-cost')).not.toContainText('setting up')
+    await expect(tid(page, 'relayer-cost')).not.toContainText('set-up')
     // a 1-of-1 wallet: the nonce under Details
-    await expect(tid(page, 'review-nonce')).toBeHidden()
+    await expect(tid(page, 'tx-nonce')).toBeHidden()
+    await expect(tid(page, 'tx-nonce')).toHaveText('0')
     // 4 of 10 USDC is 40%: with the relayer's fee at its most, in USDC too, up to more than half
     const panel = tid(page, 'balance-changes')
     await expect(panel).toHaveAttribute('data-state', 'ran', { timeout: 60_000 })

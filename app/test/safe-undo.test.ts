@@ -22,11 +22,11 @@ import { type AdminDeviceRecord, putSetting } from '../src/lib/db'
 import type { Env } from '../src/lib/flows'
 import { Refused } from '../src/lib/keylog'
 import { SENTINEL } from '../src/lib/owner-calls'
-import { ERC20_ABI, MULTISEND, type SafeTx, batchTx, safeTx } from '../src/lib/safe'
+import { ERC20_ABI, MULTISEND, type SafeTx, batchTx, decode, putsBack, safeTx } from '../src/lib/safe'
 import { DEFAULT_HANDLERS } from '../src/lib/safe-settings'
 import { DEFAULT_HANDLER, UNDO_ABI, checkUndos, removesGuard, settingCall, undoCalls, undoOf } from '../src/lib/safe-undo'
 import { planUndo, signUndo } from '../src/lib/safe-undo-flows'
-import { type Origin, refuseTakeover, selfCallRefusal, takeoverRefusal } from '../src/lib/takeover'
+import { type Origin, SIGNED_SELF_CALLS, refuseTakeover, selfCallRefusal, takeoverRefusal } from '../src/lib/takeover'
 import { directCore, freshDb } from './helpers'
 
 const H = vi.hoisted(() => ({
@@ -117,7 +117,7 @@ describe('the takeover rule: a site, the queue, the Safe’s screen', () => {
     for (const [name, data] of Object.entries(ALLOWED)) {
       const r = takeoverRefusal(tx({ data }), SAFE, 'dapp', null)
       expect(r?.rule, name).toBe('self')
-      expect(r?.text).toMatch(/for a dapp: owners and threshold change on the Safe’s Owners screen, and modules, guards and the fallback handler are put back on the Safe’s screen\.$/)
+      expect(r?.text).toMatch(/for a site or dapp: owners and threshold change on the Safe’s Owners screen, and modules, guards and the fallback handler are put back on the Safe’s screen\.$/)
       expect(takeoverRefusal(batchTx([{ to: OTHER, value: 1n, data: '0x' }, { to: SAFE, value: 0n, data }], 3n), SAFE, 'dapp', null)?.rule, name).toBe('batch-self')
       expect(selfCallRefusal({ to: SAFE, value: 0n, data }, SAFE, false)).not.toBeNull()
     }
@@ -155,7 +155,7 @@ describe('the takeover rule: a site, the queue, the Safe’s screen', () => {
 
     it(`from the ${origin}: anything else to the Safe itself is refused, with what it sets`, () => {
       const text = (data: Hex) => takeoverRefusal(tx({ data }), SAFE, origin, null)?.text
-      const tail = 'Winterlock signs no such call, apart from a cancel, a change of owners or threshold, removing a module or a guard, and putting back Safe’s default fallback handler.'
+      const tail = SIGNED_SELF_CALLS
       expect(text(enableModule)).toBe(`It calls the Safe itself (enableModule). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. ${tail}`)
       expect(text(call('setGuard', STRANGER))).toMatch(new RegExp(`^It calls the Safe itself \\(setGuard to ${STRANGER}\\)\\.`))
       expect(text(call('setModuleGuard', STRANGER))).toMatch(new RegExp(`^It calls the Safe itself \\(setModuleGuard to ${STRANGER}\\)\\.`))
@@ -169,7 +169,7 @@ describe('the takeover rule: a site, the queue, the Safe’s screen', () => {
       const batch = takeoverRefusal(batchTx([{ to: SAFE, value: 0n, data: disable }, { to: SAFE, value: 0n, data: call('setFallbackHandler', STRANGER) }], 3n), SAFE, origin, null)
       expect(batch?.rule).toBe('batch-self')
       expect(batch?.text).toBe(
-        `Call 2 of the batch calls the Safe itself (setFallbackHandler to ${STRANGER}). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. Winterlock signs no such call in a batch, apart from a cancel, removing a module or a guard, and putting back Safe’s default fallback handler.`,
+        `Call 2 of the batch calls the Safe itself (setFallbackHandler to ${STRANGER}). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. ${tail}`,
       )
       expect(takeoverRefusal(batchTx([{ to: SAFE, value: 0n, data: enableModule }], 3n), SAFE, origin, null)?.rule).toBe('batch-self')
     })
@@ -419,5 +419,38 @@ describe('the Safe’s screen', () => {
       await expect(signUndo(env, dev, 11155111, SAFE, tx({ data, gasPrice: 5n, refundReceiver: FEE }), step)).rejects.toThrow(`Your owner ${OWNER} isn’t an owner of this Safe.`)
       expect(asked).toContain('https://relayer.test/')
     }
+  })
+})
+
+describe('the words for them on the queue and the transaction’s screen (#75)', () => {
+  const CONTROL = 'This changes who or what controls the Safe'
+  it('a setting put back isn’t flagged as a change of control; anything else that calls the Safe is', () => {
+    for (const data of Object.values(ALLOWED)) {
+      expect(putsBack(tx({ data }), SAFE)).toBe(true)
+      expect(decode(tx({ data }), SAFE).warnings).toEqual([])
+    }
+    // Safe's other 1.3.0 handler: the settings line knows it as a default, the takeover rule refuses it
+    for (const data of [enableModule, call('setGuard', STRANGER), call('setModuleGuard', STRANGER), call('setFallbackHandler', STRANGER), call('setFallbackHandler', zeroAddress), call('setFallbackHandler', H130_EIP155)]) {
+      expect(putsBack(tx({ data }), SAFE)).toBe(false)
+      expect(decode(tx({ data }), SAFE).warnings).toEqual([CONTROL])
+    }
+  })
+
+  it('plain where the takeover rule passes the call’s shape, and only there', () => {
+    const calls = [...Object.values(ALLOWED), enableModule, call('setGuard', STRANGER), call('setModuleGuard', STRANGER), call('setFallbackHandler', STRANGER), call('setFallbackHandler', zeroAddress), call('setFallbackHandler', H130_EIP155)]
+    for (const data of calls) expect(putsBack(tx({ data }), SAFE)).toBe(undoOf(tx({ data }), SAFE) !== null)
+  })
+
+  it('only to the Safe itself, with no ETH, as a call, in Solidity’s exact encoding', () => {
+    expect(putsBack(tx({ data: disable, value: 1n }), SAFE)).toBe(false)
+    expect(putsBack(tx({ data: disable, operation: 1 }), SAFE)).toBe(false)
+    expect(putsBack(tx({ to: OTHER, data: disable }), SAFE)).toBe(false)
+    expect(putsBack(tx({ data: `${disable}00` as Hex }), SAFE)).toBe(false)
+    expect(decode(tx({ data: `${disable}00` as Hex }), SAFE).warnings).toEqual([CONTROL])
+  })
+
+  it('in a batch, each call as alone', () => {
+    const batch = batchTx([{ to: SAFE, value: 0n, data: disable }, { to: SAFE, value: 0n, data: enableModule }], 3n)
+    expect(decode(batch, SAFE).warnings).toEqual([`Call 2: ${CONTROL}`])
   })
 })

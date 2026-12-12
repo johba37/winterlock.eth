@@ -8,7 +8,8 @@
 //   eth_accounts                  the site's Safe once it is connected, none before
 //   eth_requestAccounts           the site's Safe; a site not connected yet asks the member once,
 //                                 who picks one of their Safes on the chain
-//   wallet_switchEthereumChain    Sepolia only (4902 for any other chain)
+//   wallet_switchEthereumChain    Sepolia only (4902 for any other chain; for an L2 the app knows,
+//                                 with why, which the side panel shows too: lib/site-chains.ts)
 //   eth_sendTransaction           a SafeTx the member reviews in the panel. A 1-of-1 Safe's is
 //                                 signed and handed to the relayer, and the answer is the relayer's
 //                                 transaction hash; with more owners it is proposed at Safe's
@@ -37,6 +38,16 @@
 // A site that floods the member is held back (lib/quiet.ts): a few of its requests wait at once,
 // and once the member has rejected several of them, its next ones are refused for a while.
 //
+// Once the member's answer to a transaction or a signature is out, the panel says what it did (sent,
+// with the hash; proposed; signed; put in the batch) until the member leaves it, rather than going
+// back at once (noteAnswer, #79): then back where the request took it from, or, from the home, to
+// the Safe the request was for.
+//
+// A connected site's request for a transaction or a signature that is refused here, before it can
+// wait for the member (a call to the Safe itself, say), is kept for the member to see: which site,
+// what it asked and why (refusedAsks; screens/dapp-refused.tsx), until dismissed or the panel closes.
+// The refusal itself is the same, and nothing is signed.
+//
 // A dapp in another browser or on a phone connects through WalletConnect (lib/walletconnect.ts): its
 // session is its site, and its requests wait in the same queue (an Ask with `via`). Its name and
 // URL are its own word: nothing checks them.
@@ -44,7 +55,7 @@
 import { type Address, getAddress, hashMessage, hashTypedData, hexToBytes, isAddress, isAddressEqual, isHex, toHex } from 'viem'
 import { type Permit, permitOf } from './approvals'
 import { type AdminDeviceRecord, type Hex, putSetting, setting } from './db'
-import { CODE, READ_METHODS, RpcFail, plan, printable } from './dapp'
+import { CODE, READ_METHODS, RpcFail, SelfCallFail, USER_REJECTED, plan, printable } from './dapp'
 import { ext, inPanel } from './extension'
 import type { Env } from './flows'
 import { Refused } from './keylog'
@@ -53,8 +64,10 @@ import { rpcUrlFor } from './chain'
 import { safeUrl } from './chains'
 import type { TypedData } from './erc7730'
 import type { Call } from './safe'
+import type { RelayedView } from './relayer'
 import { callsStatusOf, capabilities, forgetTab, sendCallsWant } from './batch'
 import { noteRejected, quietRefusal } from './quiet'
+import { siteL2Refusal } from './site-chains'
 
 /** A page's request, from the content script. */
 export const DAPP = 'winterlock:dapp'
@@ -284,19 +297,144 @@ export function enqueue(from: From, site: Site | null, want: Want): Promise<unkn
 
 const HOME = new Set(['', '#', '#/'])
 
+/** The member opens the waiting requests from the screen at `hash` (the bar, screens/dapp-ask.tsx):
+ * once none is left, the panel goes back there, as from the home. */
+export function openFrom(hash: string) {
+  if (hash !== '#/dapp') back = hash || '#/'
+}
+
+/** What a request asks for, after its sender's name: its screen's title and the bar say it. */
+export function asksFor(w: Want): string {
+  if (w.kind === 'connect') return 'asks to connect'
+  if (w.kind === 'tx' || (w.kind === 'calls' && w.calls.length === 1)) return 'asks for a transaction'
+  if (w.kind === 'calls') return `asks for ${w.calls.length} calls in one transaction`
+  return 'asks for a signature'
+}
+
 function finish(a: Ask) {
   if (!queue.includes(a)) return
+  // the request the panel shows: answered or rejected by the member, unless its site went
+  const shown = queue[0] === a
   queue = queue.filter((x) => x !== a)
+  // the member answered another request than the one the panel says it did: that word goes
+  if (answered && answered.id !== a.id && shown) answered = null
   notify()
-  if (!queue.length && typeof location !== 'undefined' && location.hash === '#/dapp') {
+  if (!queue.length && !answered && typeof location !== 'undefined' && location.hash === '#/dapp') {
     location.hash = back ?? '#/'
   }
+  if (!queue.length && !answered) back = null
+}
+
+/** What the member's answer did (#79). `sent`: handed to the relayer and sent, `hash` its SafeTx
+ * hash; `proposed`: at Safe's service, with this browser's one-time key in `slot`; `signed`: a
+ * message; `batched`: put in the Safe's batch, which now holds `calls` calls. */
+export type Outcome =
+  | { kind: 'sent'; hash: Hex; nonce: number; relay: RelayedView }
+  | { kind: 'proposed'; hash: Hex; nonce: number; slot: number; note?: string }
+  | { kind: 'signed' }
+  | { kind: 'batched'; calls: number }
+
+/** The member's last answer, while the panel says it. */
+export interface Answered {
+  id: number
+  origin: string
+  /** a dapp through WalletConnect: its name, its own word */
+  via?: string
+  chain: number
+  safe: Address
+  outcome: Outcome
+}
+
+let answered: Answered | null = null
+
+export const lastAnswer = (): Answered | null => answered
+
+/** The member's answer to `a` is out, with `outcome`: called before the site gets it (a.done) or the
+ * request is set aside, so that the panel stays to say so (screens/dapp-ask.tsx). */
+export function noteAnswer(a: Ask, outcome: Outcome) {
+  if (!a.site) return
+  answered = { id: a.id, origin: a.origin, via: a.via?.name, chain: a.site.chain, safe: getAddress(a.site.safe), outcome }
+}
+
+/** Where the panel goes from the answer's screen: back to the screen the request took it from, or,
+ * from the home, to the Safe the request was for (#78: not the Safe the switcher shows). */
+export function answerExit(x: Answered): string {
+  return back && !HOME.has(back) ? back : `#/safe/${x.chain}/${x.safe}`
+}
+
+/** The member leaves the answer's screen: the word goes, and the panel goes on (answerExit) unless
+ * `stay` (it is somewhere else already). */
+export function leaveAnswer(stay = false) {
+  const x = answered
+  if (!x) return
+  answered = null
+  notify()
+  if (!queue.length && !stay && typeof location !== 'undefined' && location.hash === '#/dapp') location.hash = answerExit(x)
   if (!queue.length) back = null
+}
+
+// --- requests refused before they wait ---
+
+/** The methods that ask the member for a transaction or a signature: a refusal of one before it
+ * waits in the queue is kept for the member to see. */
+const ASKED = new Set(['eth_sendTransaction', 'wallet_sendCalls', 'personal_sign', 'eth_signTypedData_v4', 'eth_signTransaction', ...OLD_MESSAGES])
+/** at most this many kept; the same refusal again counts up */
+const REFUSED_KEPT = 5
+
+/** A connected site's request refused before it waited for the member. */
+export interface RefusedAsk {
+  id: number
+  origin: string
+  /** a dapp through WalletConnect: its name, its own word */
+  via?: string
+  chain: number
+  safe: Address
+  method: string
+  /** a call to the Safe itself (lib/dapp.ts, SelfCallFail): the request's call and the function */
+  self?: { where: string; what: string }
+  /** what the site was told */
+  code: number
+  message: string
+  /** how many times the same request was refused */
+  count: number
+  /** the last time */
+  at: number
+}
+
+let refused: RefusedAsk[] = []
+
+export const refusedAsks = (): RefusedAsk[] => refused
+
+/** The member has read it: it goes. */
+export function dismissRefused(id: number) {
+  refused = refused.filter((r) => r.id !== id)
+  notify()
+}
+
+/** Keeps a refusal of a request that would have asked the member (ASKED), for the member to see. */
+function noteRefused(from: From, site: Site, method: string, e: RpcFail) {
+  if (!ASKED.has(method)) return
+  const self = e instanceof SelfCallFail ? { where: e.where, what: e.what } : undefined
+  const same = (r: RefusedAsk) => r.origin === from.origin && r.via === from.via?.name && r.method === method && r.code === e.code && r.message === e.message && isAddressEqual(r.safe, site.safe)
+  const before = refused.find(same)
+  const r: RefusedAsk = { id: before?.id ?? nextId++, origin: from.origin, via: from.via?.name, chain: site.chain, safe: site.safe, method, self, code: e.code, message: e.message, count: (before?.count ?? 0) + 1, at: Date.now() }
+  refused = [...refused.filter((x) => !same(x)), r].slice(-REFUSED_KEPT)
+  notify()
+}
+
+/** `f`'s request for the member, built and checked; a refusal is kept for the member (noteRefused). */
+async function checked<T>(from: From, site: Site, method: string, f: () => T | Promise<T>): Promise<T> {
+  try {
+    return await f()
+  } catch (e) {
+    if (e instanceof RpcFail) noteRefused(from, site, method, e)
+    throw e
+  }
 }
 
 /** The member says no. */
 export function reject(a: Ask) {
-  a.fail(new RpcFail(CODE.rejected, 'the member rejected the request'))
+  a.fail(new RpcFail(CODE.rejected, USER_REJECTED))
   noteRejected(a.origin)
 }
 
@@ -376,8 +514,9 @@ export function rpcError(e: unknown): { code: number; message: string; data?: un
 
 const asList = (params: unknown): unknown[] => (Array.isArray(params) ? params : params === undefined || params === null ? [] : [params])
 
-/** wallet_switchEthereumChain and wallet_addEthereumChain: to `chain`, or 4902. */
-function switchChain(ps: unknown[], chain: number): null {
+/** wallet_switchEthereumChain and wallet_addEthereumChain of `origin`: to `chain`, or 4902; to an L2
+ * the app knows, 4902 with why, noted for the side panel. */
+function switchChain(origin: string, ps: unknown[], chain: number): null {
   const p = ps[0] as { chainId?: unknown } | undefined
   let want: bigint | null = null
   try {
@@ -386,6 +525,8 @@ function switchChain(ps: unknown[], chain: number): null {
     /* below */
   }
   if (want === BigInt(chain)) return null
+  const l2 = want === null ? null : siteL2Refusal(origin, want)
+  if (l2) throw l2
   throw new RpcFail(CODE.unknownChain, `Winterlock serves Sepolia (${DAPP_CHAIN}) only while its owner contract is unaudited`)
 }
 
@@ -402,7 +543,7 @@ export async function answer(env: Env, dev: AdminDeviceRecord | null, origin: st
     if (site) return [site.safe]
     return enqueue({ origin, tabId }, null, { kind: 'connect' })
   }
-  if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') return switchChain(ps, chain)
+  if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') return switchChain(origin, ps, chain)
   if (READS.has(method)) return rpc(env.db, chain, method, ps)
   if (!dev) throw new RpcFail(4100, NOT_SET_UP)
   if (!site) throw new RpcFail(4100, `${origin} isn’t connected: ask for accounts first (eth_requestAccounts)`)
@@ -416,18 +557,23 @@ export async function answerSite(env: Env, from: From, site: Site, method: strin
   if (method === 'eth_chainId') return toHex(site.chain)
   if (method === 'net_version') return String(site.chain)
   if (method === 'eth_accounts' || method === 'eth_requestAccounts') return [site.safe]
-  if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') return switchChain(ps, site.chain)
+  if (method === 'wallet_switchEthereumChain' || method === 'wallet_addEthereumChain') return switchChain(from.origin, ps, site.chain)
   if (READS.has(method)) return rpc(env.db, site.chain, method, ps)
-  if (method === 'personal_sign') return enqueue(from, site, { kind: 'message', method, ...personalMessage(ps, site.safe), check: await messageCheck(env.db, site, method, ps) })
-  if (method === 'eth_signTypedData_v4') return enqueue(from, site, { kind: 'message', method, ...typedMessage(ps, site.safe, site.chain), check: await messageCheck(env.db, site, method, ps) })
-  if (OLD_MESSAGES.has(method)) throw new RpcFail(CODE.unsupported, `${method} isn’t supported: use personal_sign or eth_signTypedData_v4`)
+  if (method === 'personal_sign')
+    return enqueue(from, site, await checked(from, site, method, async () => ({ kind: 'message', method, ...personalMessage(ps, site.safe), check: await messageCheck(env.db, site, method, ps) })))
+  if (method === 'eth_signTypedData_v4')
+    return enqueue(from, site, await checked(from, site, method, async () => ({ kind: 'message', method, ...typedMessage(ps, site.safe, site.chain), check: await messageCheck(env.db, site, method, ps) })))
+  if (OLD_MESSAGES.has(method))
+    return checked(from, site, method, () => {
+      throw new RpcFail(CODE.unsupported, `${method} isn’t supported: use personal_sign or eth_signTypedData_v4`)
+    })
   if (method === 'wallet_sendCalls' || method === 'wallet_getCallsStatus' || method === 'wallet_getCapabilities') {
     if (from.via) throw new RpcFail(CODE.unsupported, `${method} isn’t supported yet: use eth_sendTransaction`)
     if (method === 'wallet_getCapabilities') return capabilities(site, ps)
     if (method === 'wallet_getCallsStatus') return callsStatusOf(env, from.origin, site, ps)
-    return enqueue(from, site, await sendCallsWant(env.db, from.origin, site, ps))
+    return enqueue(from, site, await checked(from, site, method, () => sendCallsWant(env.db, from.origin, site, ps)))
   }
-  const p = plan(method, ps, undefined, { chain: site.chain, safe: site.safe, batches: false })
+  const p = await checked(from, site, method, () => plan(method, ps, undefined, { chain: site.chain, safe: site.safe, batches: false }))
   if (p.kind === 'answer') return p.result
   if (p.kind === 'rpc' || p.kind === 'lookup') return rpc(env.db, site.chain, p.method, p.params)
   if (p.kind === 'tx') return enqueue(from, site, { kind: 'tx', call: p.calls[0] })

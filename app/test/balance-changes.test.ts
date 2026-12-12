@@ -12,6 +12,7 @@ import {
   createPublicClient,
   custom,
   decodeFunctionData,
+  encodeFunctionData,
   encodeAbiParameters,
   encodeErrorResult,
   encodeFunctionResult,
@@ -31,6 +32,8 @@ import {
   type Log,
   NONCE_SLOT,
   THRESHOLD_SLOT,
+  WETH,
+  approvalsIn,
   estimate,
   ethLogAddress,
   ethOfFrames,
@@ -42,9 +45,12 @@ import {
   revertText,
   runCall,
   runOverride,
+  runsAhead,
   simulate,
   transfersOf,
+  tokensMoved,
   txKey,
+  withoutEstimate,
 } from '../src/lib/balance-changes'
 import type { Ctx } from '../src/lib/chain'
 import { chainById } from '../src/lib/chains'
@@ -73,6 +79,12 @@ const single = (token: Address, from: Address, to: Address, id: bigint, value: b
   topics: [SINGLE, topic(OWNER), topic(from), topic(to)],
   data: encodeAbiParameters([{ type: 'uint256' }, { type: 'uint256' }], [id, value]),
 })
+const DEPOSIT = toEventSelector('Deposit(address,uint256)')
+const WITHDRAWAL = toEventSelector('Withdrawal(address,uint256)')
+// Sepolia's WETH: the stand-in RPC below is Sepolia's
+const SEPOLIA_WETH = WETH[11155111]
+const deposit = (weth: Address, dst: Address, wad: bigint): Log => ({ address: weth, topics: [DEPOSIT, topic(dst)], data: word(wad) })
+const withdrawal = (weth: Address, src: Address, wad: bigint): Log => ({ address: weth, topics: [WITHDRAWAL, topic(src)], data: word(wad) })
 const batch = (token: Address, from: Address, to: Address, ids: bigint[], values: bigint[]): Log => ({
   address: token,
   topics: [BATCH, topic(OWNER), topic(from), topic(to)],
@@ -115,6 +127,20 @@ describe('reading what moved', () => {
       { address: 'not an address', topics: [TRANSFER, topic(SAFE), topic(BOB)], data: word(1n) },
     ]
     expect(transfersOf(logs, null)).toEqual([])
+  })
+
+  it('counts WETH’s Deposit and Withdrawal at the chain’s WETH only, and once where a Transfer says the same (#76)', () => {
+    const weth = { kind: 'erc20', token: SEPOLIA_WETH }
+    expect(transfersOf([deposit(SEPOLIA_WETH, SAFE, 10n), withdrawal(SEPOLIA_WETH, SAFE, 4n)], null, SEPOLIA_WETH)).toEqual([
+      { asset: weth, from: zeroAddress, to: SAFE.toLowerCase(), amount: 10n },
+      { asset: weth, from: SAFE.toLowerCase(), to: zeroAddress, amount: 4n },
+    ])
+    // another contract's events of those names, or no WETH known on the chain: not read
+    expect(transfersOf([deposit(TOKEN, SAFE, 10n), withdrawal(TOKEN, SAFE, 4n)], null, SEPOLIA_WETH)).toEqual([])
+    expect(transfersOf([deposit(SEPOLIA_WETH, SAFE, 10n)], null, null)).toEqual([])
+    // a WETH that logs its mint as a Transfer from the zero address too: counted once
+    expect(transfersOf([deposit(SEPOLIA_WETH, SAFE, 10n), erc20(SEPOLIA_WETH, zeroAddress, SAFE, 10n)], null, SEPOLIA_WETH)).toEqual([{ asset: weth, from: zeroAddress, to: SAFE.toLowerCase(), amount: 10n }])
+    expect(movesOf(SAFE, transfersOf([deposit(SEPOLIA_WETH, SAFE, 10n), withdrawal(SEPOLIA_WETH, SAFE, 4n)], null, SEPOLIA_WETH))).toEqual([{ asset: weth, out: 4n, in: 10n }])
   })
 
   it('takes the chain’s own EIP-7708 logs for ETH when it has them, else eth_simulateV1’s', () => {
@@ -194,6 +220,28 @@ describe('the large outflow', () => {
     expect(outflowShare(150n, 100n)).toEqual({ percent: 100, large: true })
     expect(outflowShare(1n, 0n)).toEqual({ percent: 100, large: true })
     expect(outflowShare(1n, null)).toBeNull()
+  })
+})
+
+describe('the large outflow of a batch that wraps ETH, then pays with the WETH (#78, point 1)', () => {
+  const ETH = 10n ** 18n
+  // wrap 0.01 ETH (WETH's deposit: ETH out, WETH minted to the Safe), then send 0.005 WETH
+  const logs = [eth(ETH_LOG_SIMULATE, SAFE, SEPOLIA_WETH, ETH / 100n), deposit(SEPOLIA_WETH, SAFE, ETH / 100n), erc20(SEPOLIA_WETH, SAFE, BOB, ETH / 200n)]
+
+  it('lists the WETH coming in and going out, and counts no WETH outflow: on balance it comes in', () => {
+    const moves = movesOf(SAFE, transfersOf(logs, ETH_LOG_SIMULATE, SEPOLIA_WETH))
+    expect(moves).toEqual([
+      { asset: { kind: 'eth' }, out: ETH / 100n, in: 0n },
+      { asset: { kind: 'erc20', token: SEPOLIA_WETH }, out: ETH / 200n, in: ETH / 100n },
+    ])
+    expect([...netOutflows(moves).keys()]).toEqual(['eth'])
+  })
+
+  it('warns of no WETH, which the Safe didn’t hold before, at a stand-in RPC: only the ETH, 1% of what it holds', async () => {
+    const s = stand(base({ eth: ETH, tokens: { [SEPOLIA_WETH.toLowerCase()]: { symbol: 'WETH', decimals: 18, balance: 0n } }, simulate: () => ok(logs) }))
+    const e = await estimate(s.ctx, SAFE, safeTx({ to: getAddress('0x9641d764fc13c8B624c04430C7356C1C7C8102e2'), data: '0x8d80ff0a', operation: 1, nonce: 6n }))
+    expect(e.outflows.map((o) => [o.key, o.amount, o.share])).toEqual([['eth', ETH / 100n, { percent: 1, large: false }]])
+    expect(tokensMoved(e)).toEqual([SEPOLIA_WETH])
   })
 })
 
@@ -401,6 +449,36 @@ const base = (over: Partial<Chain> = {}): Chain => ({
 const TX = safeTx({ to: TOKEN, data: '0xa9059cbb', nonce: 6n, safeTxGas: 50_000n, gasPrice: 3n, refundReceiver: OTHER_OWNER })
 const ok = (logs: Log[], returnData: Hex = word(1n)) => [{ calls: [{ status: '0x1', returnData, logs }] }]
 
+describe('the allowances a transaction sets (#80)', () => {
+  const APPROVE = parseAbi(['function approve(address spender, uint256 amount) returns (bool)'])
+  const approve = (amount: bigint) => encodeFunctionData({ abi: APPROVE, functionName: 'approve', args: [BOB, amount] })
+  it('are read from its own calls: the call itself, or each call of a batch', () => {
+    const max = 2n ** 256n - 1n
+    expect(approvalsIn(safeTx({ to: TOKEN, data: approve(max), nonce: 0n }))).toEqual([{ kind: 'erc20', how: 'approve', token: TOKEN, spender: BOB, amount: max }])
+    expect(
+      approvalsIn(
+        batchTx(
+          [
+            { to: TOKEN, value: 0n, data: approve(5n) },
+            { to: BOB, value: 1n, data: '0x' },
+          ],
+          0n,
+        ),
+      ),
+    ).toEqual([{ kind: 'erc20', how: 'approve', token: TOKEN, spender: BOB, amount: 5n }])
+    // a transfer sets none; a delegatecall's isn't the Safe's own call to the token
+    expect(approvalsIn(safeTx({ to: TOKEN, data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [BOB, 5n] }), nonce: 0n }))).toEqual([])
+    expect(approvalsIn(safeTx({ to: TOKEN, data: approve(5n), operation: 1, nonce: 0n }))).toEqual([])
+  })
+})
+
+describe('where the estimate stands', () => {
+  it('signs without an estimate only where the RPC ran nothing: not while it runs, not where the call fails', () => {
+    expect(['running', 'ran', 'fails', 'used'].map((x) => withoutEstimate(x as any))).toEqual([false, false, false, false])
+    expect(['error', 'not-run', 'checked'].map((x) => withoutEstimate(x as any))).toEqual([true, true, true])
+  })
+})
+
 describe('simulate, against a stand-in RPC', () => {
   it('runs eth_simulateV1 first, with the override, from the first owner, and reads the moves', async () => {
     const s = stand(
@@ -515,7 +593,9 @@ describe('simulate, against a stand-in RPC', () => {
     // no state override either: nothing ran
     const none = stand(base())
     const n = await simulate(none.ctx, SAFE, TX)
-    expect(n).toMatchObject({ kind: 'not-run', reason: 'the RPC answers none of eth_simulateV1, debug_traceCall and eth_call with a state override' })
+    // the endpoint's: another endpoint would run it (Settings, Networks)
+    expect(n).toMatchObject({ kind: 'not-run', reason: 'the RPC answers none of eth_simulateV1, debug_traceCall and eth_call with a state override', endpoint: true })
+    expect((await simulate(refused.ctx, SAFE, TX) as any).endpoint).toBeUndefined()
     expect((n as any).tried).toHaveLength(3)
     // the RPC's URL path, which may hold a key, isn't in what it says
     expect(JSON.stringify(n)).not.toContain('key-in-path')
@@ -590,5 +670,43 @@ describe('simulate, against a stand-in RPC', () => {
     ])
     // the token is named though the run doesn't move it
     expect(e.tokens[TOKEN.toLowerCase()]).toEqual({ symbol: 'USDC', decimals: 6 })
+  })
+})
+
+describe('whether an endpoint can run a transaction ahead of time (Settings → Networks, #83)', () => {
+  it('tests eth_simulateV1, then debug_traceCall, as the run does, with a run of nothing: no address of the member’s', async () => {
+    let s = stand(base({ simulate: () => ok([], '0x') }))
+    expect(await runsAhead(s.ctx)).toBe('eth_simulateV1')
+    expect(s.asked.map((a) => a.method)).toEqual(['eth_simulateV1'])
+    expect(s.asked[0].params[0].blockStateCalls[0].calls).toEqual([{ from: zeroAddress, to: zeroAddress, data: '0x' }])
+    for (const a of [SAFE, OWNER, OTHER_OWNER]) expect(JSON.stringify(s.asked).toLowerCase()).not.toContain(a.slice(2).toLowerCase())
+
+    s = stand(base({ trace: (p) => ({ type: 'CALL', from: p[0].from, to: p[0].to, input: '0x', output: '0x' }) }))
+    expect(await runsAhead(s.ctx)).toBe('debug_traceCall')
+    expect(s.asked.map((a) => a.method)).toEqual(['eth_simulateV1', 'debug_traceCall'])
+
+    // neither: it can't; an answer that isn't a run's doesn't count
+    expect(await runsAhead(stand(base()).ctx)).toBe('no')
+    expect(await runsAhead(stand(base({ simulate: () => [], trace: () => ({}) })).ctx)).toBe('no')
+  })
+
+  it('says it isn’t known where the endpoint doesn’t answer or limits requests', async () => {
+    const failing = (e: () => Error): Ctx => ({
+      chain: chainById(11155111),
+      rpcUrl: 'https://rpc.example',
+      client: createPublicClient({
+        transport: custom(
+          {
+            request: async () => {
+              throw e()
+            },
+          },
+          { retryCount: 0 },
+        ),
+      }) as PublicClient,
+    })
+    expect(await runsAhead(failing(() => new Error('fetch failed')))).toBe('unknown')
+    expect(await runsAhead(failing(() => rpcError(-32005, 'rate limit exceeded')))).toBe('unknown')
+    expect(await runsAhead(failing(() => methodMissing('eth_simulateV1')))).toBe('no')
   })
 })

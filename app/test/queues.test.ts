@@ -77,6 +77,53 @@ describe('the merge of two queues', () => {
   })
 })
 
+describe('the merge, as the checked-queues recording found it (#69)', () => {
+  const safe = randAddress()
+  const a = randAddress()
+  const me = randAddress()
+  const h1 = toHex(new Uint8Array(32).fill(1))
+  const h2 = toHex(new Uint8Array(32).fill(2))
+  const at = (min: number) => new Date(Date.UTC(2026, 11, 12, 0, min)).toISOString()
+  const conf = (owner: Address, signature: Hex, min: number) => ({ owner, signature, submissionDate: at(min) })
+  // Safe's service: a's signature, a stranger's under a's name, a's again; another hash at the same nonce, later
+  const service = [qtx(safe, 0, h1, [conf(a, '0xaa', 1), conf(a, '0x55', 2), conf(a, '0xaa', 3)], { submissionDate: at(1) }), qtx(safe, 0, h2, [], { submissionDate: at(5) })]
+
+  it('a signature a queue lists twice, listed the same by the other queue: each copy held by both, none only by the relayer', () => {
+    const [t] = merge([
+      { source: 'relayer', txs: [service[0]] },
+      { source: 'service', txs: [service[0]] },
+    ])
+    expect(t.confirmations!.map((c) => [c.signature, c.held])).toEqual([
+      ['0xaa', ['relayer', 'service']],
+      ['0x55', ['relayer', 'service']],
+      ['0xaa', ['relayer', 'service']],
+    ])
+  })
+
+  it('after a confirm: the list and the queue’s order as before, the new signature last; the copy stays', () => {
+    const before = merge([
+      { source: 'relayer', txs: [service[0]] },
+      { source: 'service', txs: service },
+    ])
+    // the relayer's queue holds the transaction itself now, from the confirm (later), with this browser's signature only
+    const mine = conf(me, '0xee', 9)
+    const after = merge([
+      { source: 'relayer', txs: [qtx(safe, 0, h1, [mine], { submissionDate: at(9) })] },
+      { source: 'service', txs: [{ ...service[0], confirmations: [...service[0].confirmations!, mine] }, service[1]] },
+    ])
+    expect(before.map((t) => t.safeTxHash)).toEqual([h1, h2])
+    expect(after.map((t) => t.safeTxHash)).toEqual([h1, h2])
+    expect(after[0].submissionDate).toBe(at(1))
+    expect(before[0].confirmations!.map((c) => c.signature)).toEqual(['0xaa', '0x55', '0xaa'])
+    expect(after[0].confirmations!.map((c) => [c.signature, c.held])).toEqual([
+      ['0xaa', ['service']],
+      ['0x55', ['service']],
+      ['0xaa', ['service']],
+      ['0xee', ['relayer', 'service']],
+    ])
+  })
+})
+
 describe('lists, page after page', () => {
   afterEach(() => vi.unstubAllGlobals())
   it('the pending list follows `next`, also when a page holds fewer rows than its limit', async () => {

@@ -9,7 +9,7 @@ import { useApp } from '../app'
 import type { AnswerCall } from '../lib/admin'
 import { requestText } from '../lib/admin'
 import { type ApplyState, type Other, Stopped, UsedUp, applyOn, handInUnsent, keepEarlier, ownerNow } from '../lib/admin-apply'
-import { type SlotView, outcomeOn, ownerSlots, planEmpty, sameKey, shortKey, unchangedText } from '../lib/admin-chain'
+import { type SlotMark, type SlotView, outcomeOn, ownerSlots, planEmpty, sameKey, shortKey, slotMarks, slotsWith, unchangedText } from '../lib/admin-chain'
 import { type ChainConfig, enabledChains } from '../lib/chains'
 import { type AdminDeviceRecord, type KeyRef, type OpRecord, ops, putOp } from '../lib/db'
 import { RelayerError } from '../lib/relayer'
@@ -17,26 +17,77 @@ import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { SignOperation, StopsSigning } from './admin-sign'
 import { OwnerAddress } from './setup'
 
+/** "slot 3", "slots 1 and 3", "slots 1, 2 and 3" */
+const slotList = (ns: number[]) => (ns.length === 1 ? `slot ${ns[0]}` : `slots ${ns.slice(0, -1).join(', ')} and ${ns[ns.length - 1]}`)
+
+/** The texts about one key in two or more slots (#67), each with the test id it shows under. */
+export const TWICE_TEXT = {
+  /** slot-{slot}, after the key: a slot holding this browser's key, put there by another operation
+   * than its pairing, while other slots hold that key too */
+  thisAlso: (also: number[]) => `, also in ${slotList(also)}`,
+  /** slot-twice-{slot}: a key in this slot and in the slots `also` */
+  twice: (also: number[]) => `This key is also in ${slotList(also)}. Whoever holds it can sign through ${also.length === 1 ? 'either slot' : 'any of them'}: to take it out, empty ${also.length === 1 ? 'both' : 'all three'}.`,
+  /** slot-twice-{slot}, in the browser whose key it is while the slot of its pairing holds it:
+   * `extra`, the other slots that hold it */
+  twiceThis: (pairing: number, extra: number[]) =>
+    `This browser’s key is in ${slotList([pairing, ...extra].sort((a, b) => a - b))}. It can sign through each of them, but this browser was paired into slot ${pairing} only: take its key out of ${slotList(extra)}.`,
+  /** empty-also: the key the operation takes out is also in the slots `others` */
+  emptyAlso: (others: number[]) => `Its key is also in ${slotList(others)}: it can still sign through ${others.length === 1 ? 'that slot until you empty it' : 'those slots until you empty them'} too.`,
+  /** empty-also: the key the operation takes out is this browser's, whose pairing put it in `pairing` */
+  emptyAlsoThis: (pairing: number) => `It is this browser’s key, which stays in slot ${pairing}, where this browser was paired: this browser goes on signing through that slot.`,
+  /** empty-done, the slot emptied and its key still in the slots `others` */
+  doneStill: (slot: number, others: number[]) =>
+    `Slot ${slot} is empty on every chain where your owner is. Its key is still in ${slotList(others)}: empty ${others.length === 1 ? 'that one' : 'those'} too.`,
+  /** empty-done, the slot emptied and its key, this browser's, still in `pairing` */
+  doneThis: (slot: number, pairing: number) => `Slot ${slot} is empty on every chain where your owner is. This browser’s key stays in slot ${pairing}, where this browser was paired.`,
+  /** empty-done, both of the above: after doneStill */
+  doneThisToo: (pairing: number) => `This browser’s key also stays in slot ${pairing}, where this browser was paired.`,
+  /** empty-next-{slot}: the button that opens the emptying of the next slot holding the key */
+  next: (slot: number) => `Take the key out of slot ${slot}`,
+}
+
 /** Whether a slot holds this browser's key, at the setting that put it there. */
 const isMine = (dev: AdminDeviceRecord, s: SlotView) => !!s.key && s.setting === dev.setting && s.key.key.toLowerCase() === dev.publicKey.toLowerCase()
+
+/** The warning under a slot whose key other slots hold too (#67); `marks` every slot's. */
+export function SlotTwice(props: { slot: number; marks: SlotMark[] }) {
+  const m = props.marks[props.slot - 1]
+  if (!m.also.length) return null
+  // this browser's key, and its pairing's slot holds it: the other slots are the ones to empty
+  const pairing = m.holds === 'this' ? props.slot : m.holds === 'same' ? m.also.find((n) => props.marks[n - 1].holds === 'this') : undefined
+  return (
+    <p class="small error" data-testid={`slot-twice-${props.slot}`} data-also={m.also.join(',')}>
+      {pairing ? TWICE_TEXT.twiceThis(pairing, [props.slot, ...m.also].filter((n) => n !== pairing)) : TWICE_TEXT.twice(m.also)}
+    </p>
+  )
+}
 
 /** The home screen's list of the three slots; `slots` null while the chains are read. */
 export function OwnerSlots(props: { dev: AdminDeviceRecord; slots: SlotView[] | null; onChain: boolean }) {
   const { dev, slots } = props
+  const marks = slots && slotMarks(slots, dev)
   return (
     <Panel title="Your owner’s slots" testid="owner-slots">
-      <p class="muted small">Your owner signs with the keys in its three slots: one for each browser you paired. Take out the key of a browser you lost or no longer use, and it signs nothing more.</p>
+      <p class="muted small">Your owner signs with the keys in its three slots: one for each browser you paired. Take out the key of a browser you lost or no longer use: once no slot holds it, it signs nothing more.</p>
       {!slots && <p class="muted">Reading…</p>}
       {slots?.map((s) => {
-        const holds = isMine(dev, s) ? 'this' : s.key ? 'other' : 'empty'
+        const { holds, also } = marks![s.slot - 1]
         return (
-          <div key={s.slot} data-testid={`slot-${s.slot}`} data-holds={holds} data-applied={s.applied ? 'yes' : 'no'}>
+          <div key={s.slot} data-testid={`slot-${s.slot}`} data-holds={holds} data-applied={s.applied ? 'yes' : 'no'} data-key={s.key?.key}>
             <p class="small">
-              <strong>Slot {s.slot}:</strong> {holds === 'this' ? 'this browser’s key' : holds === 'other' ? 'another browser’s key' : 'empty'}
+              <strong>Slot {s.slot}:</strong> {holds === 'this' || holds === 'same' ? 'this browser’s key' : holds === 'other' ? 'another browser’s key' : 'empty'}
+              {s.key && (
+                <>
+                  {' '}
+                  <code data-testid={`slot-key-${s.slot}`}>{shortKey(s.key)}</code>
+                </>
+              )}
+              {holds === 'same' && also.length ? TWICE_TEXT.thisAlso(also) : ''}
               {s.setting ? `, by operation ${s.setting}` : ''}
               {s.applied ? '.' : props.onChain ? '. Not yet on every chain where your owner is.' : '. Your owner is on no chain yet.'}
             </p>
-            {holds === 'other' && (
+            <SlotTwice slot={s.slot} marks={marks!} />
+            {(holds === 'other' || holds === 'same') && (
               <button type="button" class="secondary" data-testid={`empty-slot-${s.slot}`} onClick={() => go(`/slot/${s.slot}/${s.key!.key}`)}>
                 Take this key out
               </button>
@@ -46,6 +97,14 @@ export function OwnerSlots(props: { dev: AdminDeviceRecord; slots: SlotView[] | 
       })}
     </Panel>
   )
+}
+
+/** Where else the key a slot's emptying takes out is (#67): `pairing`, the slot this browser's
+ * pairing put it in, if it is this browser's key; `others`, the rest. */
+interface Elsewhere {
+  key: Hex
+  pairing?: number
+  others: number[]
 }
 
 /** `chosen`: the key the member chose to take out on the list of slots (its 32 bytes), if they came
@@ -62,6 +121,8 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
   const [answered, setAnswered] = useState<OpRecord | null>(null)
   /** what the slot holds as the operation is planned: the key it takes out */
   const [held, setHeld] = useState<{ key: KeyRef; setting: number } | null>(null)
+  /** the other slots that hold that key */
+  const [elsewhere, setElsewhere] = useState<Elsewhere | null>(null)
   const [clash, setClash] = useState<string | null>(null)
   const [unread, setUnread] = useState<string | null>(null)
   const [rows, setRows] = useState<{ [chain: number]: ApplyState }>({})
@@ -76,6 +137,7 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
   function start(chosen?: Hex) {
     setClash(null)
     setHeld(null)
+    setElsewhere(null)
     setOp(null)
     setAnswered(null)
     setRows({})
@@ -83,12 +145,21 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
       step('Reading your owner on each chain, and its operations at the relayer')
       const { list, states, unread: why } = await ownerNow(env, owner)
       setUnread(why ?? null)
-      const t = ownerSlots(list, states)[props.slot - 1]
+      const all = ownerSlots(list, states)
+      const t = all[props.slot - 1]
       if (!t) throw new Error('A slot is 1, 2 or 3.')
+      /** the other slots holding `key`, as the walk gives them */
+      const elsewhereOf = (key: Hex): Elsewhere => {
+        const marks = slotMarks(all, dev)
+        const also = slotsWith(all, key, props.slot)
+        const pairing = also.find((n) => marks[n - 1].holds === 'this')
+        return { key, pairing, others: also.filter((n) => n !== pairing) }
+      }
       if (!t.key) {
         // emptied already, but not on every chain: the answered operation is sent, not signed again
         const done = t.setting ? list.find((o) => o.number === t.setting && o.call) : undefined
         if (done && !t.applied) {
+          if (done.op.kind === 'empty' && done.op.was) setElsewhere(elsewhereOf(done.op.was.key))
           setAnswered(done)
           void handInAndApply(done)
           return
@@ -103,6 +174,7 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
       if (!pl.was || !sameKey(pl.was, t.key) || (chosen && chosen.toLowerCase() !== pl.was.key.toLowerCase()))
         throw new Error(`Slot ${props.slot} now holds another key than the one you chose. Look at your slots again: nothing was signed.`)
       setHeld({ key: pl.was, setting: t.setting })
+      setElsewhere(elsewhereOf(pl.was.key))
       const o: OpRecord['op'] = { kind: 'empty', slot: props.slot, was: pl.was }
       // an earlier try at this same operation keeps its record (its request may be on a phone), with
       // the owner it is planned on now; an unanswered one of another operation is replaced (putOp)
@@ -209,8 +281,15 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
                   , which holds key {shortKey(held.key)} (put there by operation {held.setting})
                 </span>
               )}
-              . Use it for a browser you lost or no longer use.
+              . Use it for a browser you lost or no longer use, or to take a key out of a slot that holds it a second time.
             </p>
+            {elsewhere && (elsewhere.pairing || elsewhere.others.length > 0) && (
+              <p data-testid="empty-also" data-also={[...(elsewhere.pairing ? [elsewhere.pairing] : []), ...elsewhere.others].sort((a, b) => a - b).join(',')}>
+                {elsewhere.pairing ? TWICE_TEXT.emptyAlsoThis(elsewhere.pairing) : ''}
+                {elsewhere.pairing && elsewhere.others.length ? ' ' : ''}
+                {elsewhere.others.length ? TWICE_TEXT.emptyAlso(elsewhere.others) : ''}
+              </p>
+            )}
             <StopsSigning />
             <p data-testid="empty-admin-key">
               If that browser also held your admin key (set up with the admin key in the browser), taking its key out isn’t enough: whoever has that browser can sign a key into a slot again, or move your admin key themselves. Move your admin key
@@ -258,10 +337,27 @@ export function EmptySlot(props: { slot: number; chosen?: Hex }) {
               Ask the relayer again
             </button>
           )}
-          {done && (
+          {done && !elsewhere?.pairing && !elsewhere?.others.length && (
             <p data-testid="empty-done">
               Slot {props.slot} is empty on every chain where your owner is: its key signs nothing more. <a href="#/">Back</a>
             </p>
+          )}
+          {done && elsewhere && (elsewhere.pairing || elsewhere.others.length > 0) && (
+            <>
+              <p data-testid="empty-done" data-still={elsewhere.others.join(',')}>
+                {elsewhere.others.length ? TWICE_TEXT.doneStill(props.slot, elsewhere.others) : TWICE_TEXT.doneThis(props.slot, elsewhere.pairing!)}
+                {elsewhere.others.length && elsewhere.pairing ? ` ${TWICE_TEXT.doneThisToo(elsewhere.pairing)}` : ''} <a href="#/">Back</a>
+              </p>
+              {elsewhere.others.length > 0 && (
+                <div class="actions">
+                  {elsewhere.others.map((n) => (
+                    <button type="button" key={n} data-testid={`empty-next-${n}`} onClick={() => go(`/slot/${n}/${elsewhere.key}`)}>
+                      {TWICE_TEXT.next(n)}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </Panel>
       )}

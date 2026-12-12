@@ -1,23 +1,93 @@
 // Settings: the RPC per chain, the relayer, the outside services this browser talks to, and
 // this browser's storage.
 
-import { useEffect, useState } from 'preact/hooks'
+import type { ComponentChildren } from 'preact'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { useApp } from '../app'
+import { chainsInUse } from '../lib/admin-join'
+import { type RunsAhead, runsAhead } from '../lib/balance-changes'
 import { ctxFor, forgetContexts, rpcUrlFor, short } from '../lib/chain'
-import { CHAINS, safeUrl } from '../lib/chains'
+import { CHAINS, chainOn, enabledChains, safeUrl } from '../lib/chains'
 import { putSetting } from '../lib/db'
 import { persisted } from '../lib/platform'
-import { putRelayerUrl, relayerUrl } from '../lib/relayer'
-import { type OutsideService, SERVICES, serviceOn, setServiceOn } from '../lib/services'
+import { queueHosts } from '../lib/queues'
+import { DEFAULT_RELAYER, putRelayerUrl, relayerUrl } from '../lib/relayer'
+import { CONNECTED_SITES, type OutsideService, PRIVACY_PAGE, SAFE_SERVICE_ID, SERVICES, serviceOn, setServiceOn } from '../lib/services'
+import { holdsTreeBeforeRule } from '../lib/stale'
 import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
 import { LockSettings } from './lock'
+import { BrowserStorage } from './browser-storage'
 import { AddressBookSetting } from './recipients'
 import { WarningListsSetting } from './warning-lists'
 
-export function Settings() {
+/** The sentences #83 and #85 added, in one place (wl-market reads them); the Relayer panel's
+ * queues are lib/queues.ts's QUEUE_TEXTS. */
+export const TEXTS = {
+  /** the relayer's fold, at its top, where the member named another relayer (data-testid="service-other-relayer") */
+  otherRelayer: (host: string) => `You chose another relayer (${host}). What it keeps, and for how long, is its operator’s to say: the lines below describe the default relayer.`,
+  /** the relayer's fold: the heading of what any relayer does (data-testid="service-does-relayer") */
+  relayerDoes: 'What it does',
+  /** the heading of what the default relayer keeps (data-testid="service-keeps-relayer") */
+  relayerKeeps: (host: string) => `What the default relayer (${host}) keeps`,
+  /** under a chain's RPC, while its endpoint is tested (data-testid="rpc-runs-<chain>", data-runs="checking") */
+  runsChecking: 'Testing whether it can run a transaction ahead of time…',
+  /** data-runs="eth_simulateV1" or "debug_traceCall" */
+  runsYes: 'It can run a transaction ahead of time.',
+  /** data-runs="no" */
+  runsNo: 'It can’t run a transaction ahead of time.',
+  /** data-runs="unknown": it didn't answer the test */
+  runsUnknown: 'It didn’t answer the test, so whether it can run a transaction ahead of time isn’t known.',
+  /** a link under a chain's RPC that this browser doesn't use yet, which tests its endpoint (data-testid="rpc-test-<chain>") */
+  runsTest: 'Test whether it can run a transaction ahead of time',
+  /** under the chains (data-testid="rpc-runs-means") */
+  runsMeans:
+    'Running a transaction ahead of time lets the app show the balance changes it would make before you sign it. Without it, the app can only check that its call doesn’t fail. An endpoint that answers eth_simulateV1 or debug_traceCall can.',
+}
+
+/** Whether a chain's endpoint can run a transaction ahead of time, as Networks says it (runsAhead). */
+function runsText(r: RunsAhead | 'checking'): string {
+  return r === 'checking' ? TEXTS.runsChecking : r === 'no' ? TEXTS.runsNo : r === 'unknown' ? TEXTS.runsUnknown : TEXTS.runsYes
+}
+
+/** `at`: the part of Settings a link names (#/settings/networks, #/settings/safe-service), shown
+ * once the page is laid out. */
+export function Settings(props: { at?: string }) {
   const app = useApp()
   const [k, setK] = useState(0)
   const [urls, setUrls] = useState<Record<number, string>>({})
+  // whether each chain's endpoint can run a transaction ahead of time (lib/balance-changes.ts,
+  // runsAhead): one test as Settings opens for the chains this browser uses (chainsInUse), and for
+  // another chain only when the member asks on its line; again once an endpoint is changed
+  const [runs, setRuns] = useState<Record<number, RunsAhead | 'checking'>>({})
+  const [inUse, setInUse] = useState<Set<number> | null>(null)
+  const shown = useRef(true)
+  useEffect(
+    () => () => {
+      shown.current = false
+    },
+    [],
+  )
+  function testEndpoint(chainId: number) {
+    setRuns((x) => ({ ...x, [chainId]: 'checking' }))
+    ctxFor(app.env.db, chainId)
+      .then(runsAhead)
+      .catch((): RunsAhead => 'unknown')
+      .then((r) => shown.current && setRuns((x) => ({ ...x, [chainId]: r })))
+  }
+  useEffect(() => {
+    chainsInUse(app.env.db)
+      .catch(() => new Set<number>())
+      .then((used) => {
+        if (!shown.current) return
+        setInUse(used)
+        for (const c of enabledChains()) if (used.has(c.id)) testEndpoint(c.id)
+      })
+  }, [])
+  // Safe's service switched on or off (Outside services, below), which the Relayer panel's queues follow
+  const [safeOn, setSafeOn] = useState<boolean | undefined>()
+  useEffect(() => {
+    serviceOn(app.env.db, SAFE_SERVICE_ID).then(setSafeOn, () => {})
+  }, [])
   const [editing, setEditing] = useState<number | null>(null)
   const [draft, setDraft] = useState('')
   const [stored, setStored] = useState<boolean | undefined>()
@@ -48,17 +118,19 @@ export function Settings() {
       setEditing(null)
       setDraft('')
       setK(k + 1)
+      // the endpoint now in use there, tested again
+      testEndpoint(chainId)
     }
   }
 
   return (
     <Screen title="Settings" back="/" testid="settings">
-      <Panel title="Networks">
-        {CHAINS.map((c) => (
+      <Panel title="Networks" testid="networks-panel">
+        {enabledChains().map((c) => (
           <div key={c.id} class="kv" data-testid={`rpc-${c.id}`}>
             <dt>{c.name}</dt>
             <dd>
-              {c.enabled ? <span class="tag green">on</span> : <span class="tag">off for now</span>}{' '}
+              {chainOn(c) ? <span class="tag green">on</span> : <span class="tag">off for now</span>}{' '}
               <span class="small">
                 RPC <code data-testid={`rpc-host-${c.id}`}>{urls[c.id] ? safeUrl(urls[c.id]) : '…'}</code>
               </span>{' '}
@@ -86,23 +158,35 @@ export function Settings() {
                   </div>
                 </form>
               )}
+              {runs[c.id] ? (
+                <p class="small" data-testid={`rpc-runs-${c.id}`} data-runs={runs[c.id]}>
+                  {runsText(runs[c.id])}
+                </p>
+              ) : (
+                inUse && (
+                  <p class="small">
+                    <button type="button" class="link" data-testid={`rpc-test-${c.id}`} onClick={() => testEndpoint(c.id)}>
+                      {TEXTS.runsTest}
+                    </button>
+                  </p>
+                )
+              )}
             </dd>
           </div>
         ))}
+        <p class="muted small" data-testid="rpc-runs-means">
+          {TEXTS.runsMeans}
+        </p>
         <p class="muted small">An RPC URL may hold an API key: the app shows only its host.</p>
         <ErrorLine error={act.error} />
         <Progress step={act.step} />
       </Panel>
-      <RelayerSetting />
-      <OutsideServices />
+      <RelayerSetting safeService={safeOn} />
+      <OutsideServices at={props.at} ready={Object.keys(urls).length > 0} onFlip={(id, on) => id === SAFE_SERVICE_ID && setSafeOn(on)} />
       <LockSettings />
       <AddressBookSetting />
       <WarningListsSetting />
-      <Panel title="This browser">
-        <p class="small">
-          Storage: {stored === true ? 'kept (persistent)' : stored === false ? 'not marked persistent: the browser may delete it under pressure' : 'unknown'}
-        </p>
-      </Panel>
+      <BrowserStorage stored={stored} />
     </Screen>
   )
 }
@@ -114,10 +198,43 @@ const host = (u: string) => {
     return u
   }
 }
+const origin = (u: string) => {
+  try {
+    return new URL(u).origin
+  } catch {
+    return u
+  }
+}
+
+/** `text` with each of `codes` in it set as code: a host in the queues' sentences. */
+function withCode(text: string, codes: string[]) {
+  const parts: ComponentChildren[] = []
+  let rest = text
+  for (;;) {
+    const at = codes.map((c) => ({ c, i: c ? rest.indexOf(c) : -1 })).filter((x) => x.i >= 0).sort((a, b) => a.i - b.i)[0]
+    if (!at) break
+    parts.push(rest.slice(0, at.i), <code key={parts.length}>{at.c}</code>)
+    rest = rest.slice(at.i + at.c.length)
+  }
+  parts.push(rest)
+  return parts
+}
+
+/** Where proposals and confirmations go, as the queues do it (lib/queues.ts, queueHosts): the
+ * relayer's queue, and Safe's Transaction Service while it is switched on (`safeService`), on the
+ * chains it runs on. */
+function QueueHosts(props: { relayer: string; safeService: boolean | undefined }) {
+  const q = queueHosts(enabledChains(), props.relayer, props.safeService)
+  return (
+    <p class="small" data-testid="queue-hosts" data-queues={q.two ? 'two' : 'one'}>
+      {withCode(q.text, q.codes)}
+    </p>
+  )
+}
 
 /** The relayer that sets up the owner on a chain (lib/relayer.ts), and keeps the queue that
- * signatures reach first (lib/queues.ts). */
-function RelayerSetting() {
+ * signatures reach first (lib/queues.ts). `safeService`: whether Safe's service is switched on. */
+function RelayerSetting(props: { safeService: boolean | undefined }) {
   const app = useApp()
   const [url, setUrl] = useState('')
   const [draft, setDraft] = useState('')
@@ -145,10 +262,7 @@ function RelayerSetting() {
           </button>
         )}
       </p>
-      <p class="small" data-testid="queue-hosts">
-        Proposals and confirmations go to two queues: first the relayer’s, at <code>{host(url)}/queue/…</code>, which must record each signature before this browser gives it out; then a copy to Safe’s Transaction Service,
-        at <code>api.safe.global</code>, for co-owners who use Safe’s app. Before it signs, this browser reads both and the chain for signatures it doesn’t know of.
-      </p>
+      {url && <QueueHosts relayer={url} safeService={props.safeService} />}
       {editing && (
         <form
           class="actions"
@@ -173,55 +287,144 @@ function RelayerSetting() {
   )
 }
 
-/** Every service outside this browser that the app talks to (lib/services.ts): what it learns, when,
- * and a switch where the member may turn it off. */
-function OutsideServices() {
+/** Scrolls to a part of Settings, `networks`, `relayer` or an outside service's id, and marks it for
+ * a moment; a service's switch takes the focus. */
+function reveal(at: string) {
+  const el = document.querySelector<HTMLElement>(`[data-testid="${at === 'networks' || at === 'relayer' ? `${at}-panel` : `service-${at}`}"]`)
+  if (!el) return
+  el.scrollIntoView({ block: 'center' })
+  el.querySelector<HTMLElement>('[role="switch"]')?.focus({ preventScroll: true })
+  el.removeAttribute('data-shown')
+  void el.offsetWidth
+  el.setAttribute('data-shown', '')
+  setTimeout(() => el.removeAttribute('data-shown'), 2000)
+}
+
+/** Every service outside this browser that the app talks to (lib/services.ts), in the privacy
+ * page's order: what it gets and when, the rest behind a fold, and a switch where the member may
+ * turn it off. Once it and the panels above it are `ready`, it scrolls to the part `at` names. */
+function OutsideServices(props: { at?: string; ready: boolean; onFlip?: (id: string, on: boolean) => void }) {
   const app = useApp()
   const [on, setOn] = useState<Record<string, boolean>>({})
+  const [saved, setSaved] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // the relayer this browser uses, read again when a fold opens (Relayer, above, can change it)
+  const [relayer, setRelayer] = useState<string | null>(null)
+  const [beforeRule, setBeforeRule] = useState(false)
+  const readRelayer = () => relayerUrl(app.env.db).then(setRelayer, () => {})
   useEffect(() => {
     ;(async () => {
       const o: Record<string, boolean> = {}
       for (const s of SERVICES) o[s.id] = await serviceOn(app.env.db, s.id)
       setOn(o)
     })()
+    readRelayer()
+    holdsTreeBeforeRule(app.env.db).then(setBeforeRule, () => {})
   }, [])
+  const otherRelayer = relayer !== null && origin(relayer) !== origin(DEFAULT_RELAYER)
+  const loaded = Object.keys(on).length > 0
+  useEffect(() => {
+    if (props.at && props.ready && loaded) reveal(props.at)
+  }, [props.at, props.ready, loaded])
+  useEffect(() => {
+    if (!saved) return
+    const t = setTimeout(() => setSaved(null), 2500)
+    return () => clearTimeout(t)
+  }, [saved, on])
   async function flip(s: OutsideService, value: boolean) {
     try {
       await setServiceOn(app.env.db, s.id, value)
       setOn((o) => ({ ...o, [s.id]: value }))
+      props.onFlip?.(s.id, value)
+      setSaved(s.id)
       setError(null)
     } catch (e) {
       setError(short(e))
     }
   }
-  return (
-    <Panel title="Outside services" testid="services-panel">
-      <p class="small">
-        These are all the services outside this browser that Winterlock sends anything to. Besides them, a site you connect gets what you approve for it, and your board or phone gets requests over USB or QR codes. Links to a block explorer or to Safe’s app open only when you click them.
-      </p>
-      {SERVICES.map((s) => (
-        <div key={s.id} class="service" data-testid={`service-${s.id}`}>
-          <p>
-            <strong>{s.name}</strong>
-            {s.switchable && on[s.id] !== undefined && (
-              <label class="small row-label">
+  const whenOff = (s: OutsideService) => (beforeRule && s.whenOffBeforeRule ? `${s.whenOff} ${s.whenOffBeforeRule}` : s.whenOff)
+  const entry = (s: OutsideService) => {
+    const isOn = on[s.id] ?? s.defaultOn
+    return (
+      <div key={s.id} class="service" data-testid={`service-${s.id}`} data-on={String(isOn)}>
+        <h3>{s.name}</h3>
+        <p class="small" data-testid={`service-gets-${s.id}`}>
+          {s.switchable && !isOn && s.getsOff ? s.getsOff : s.gets}
+        </p>
+        {s.switchable && on[s.id] !== undefined && (
+          <div class="switch-row">
+            <label class="switch">
+              <input type="checkbox" role="switch" data-testid={`service-switch-${s.id}`} data-on={String(isOn)} checked={isOn} onChange={(e) => flip(s, (e.target as HTMLInputElement).checked)} />
+              Use {s.name}
+            </label>
+            <span class="saved small" role="status" data-testid={`service-saved-${s.id}`}>
+              {saved === s.id ? 'Saved' : ''}
+            </span>
+          </div>
+        )}
+        {s.instead && (
+          <p class="small muted">
+            {s.instead}
+            {s.chosenAt && (
+              <>
                 {' '}
-                <input type="checkbox" data-testid={`service-switch-${s.id}`} checked={on[s.id]} onChange={(e) => flip(s, (e.target as HTMLInputElement).checked)} /> {on[s.id] ? 'on' : 'off'}
-              </label>
+                <button type="button" class="link" data-testid={`service-to-${s.chosenAt.at}`} onClick={() => reveal(s.chosenAt!.at)}>
+                  {s.chosenAt.label}
+                </button>
+              </>
             )}
           </p>
-          <p class="small">
-            It learns {s.learns} {s.when}
+        )}
+        {s.switchable && !isOn && s.whenOff && (
+          <p class="small" data-testid={`service-off-${s.id}`}>
+            While it is off: {whenOff(s)}
           </p>
-          {!s.switchable && s.instead && <p class="small muted">{s.instead}</p>}
-          {s.switchable && on[s.id] === false && s.whenOff && (
-            <p class="small" data-testid={`service-off-${s.id}`}>
-              While it is off: {s.whenOff}
-            </p>
+        )}
+        <details class="small" data-testid={`service-more-${s.id}`} onToggle={s.defaultKeeps ? readRelayer : undefined}>
+          <summary aria-label={`More about ${s.name}`}>More</summary>
+          {s.defaultKeeps ? (
+            // the relayer's: what it does, then what the default one keeps, each a list; another
+            // relayer named in Settings is said first
+            <>
+              {otherRelayer && <p data-testid="service-other-relayer">{TEXTS.otherRelayer(host(relayer!))}</p>}
+              <h4 data-testid={`service-does-${s.id}`}>{TEXTS.relayerDoes}</h4>
+              <ul>
+                {s.more.map((m) => (
+                  <li key={m}>{m}</li>
+                ))}
+              </ul>
+              <h4 data-testid={`service-keeps-${s.id}`}>{TEXTS.relayerKeeps(host(DEFAULT_RELAYER))}</h4>
+              <ul>
+                {s.defaultKeeps.map((m) => (
+                  <li key={m}>{m}</li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            s.more.map((m) => <p key={m}>{m}</p>)
           )}
-        </div>
-      ))}
+          {s.switchable && isOn && s.whenOff && <p>While it is off: {whenOff(s)}</p>}
+        </details>
+      </div>
+    )
+  }
+  return (
+    <Panel title="Outside services" testid="services-panel">
+      <p class="small" data-testid="services-intro">
+        These are all the services outside this browser that Winterlock sends anything to, and what the sites you connect get. Each service sees your IP address when it is asked.
+      </p>
+      <p class="small" data-testid="services-privacy">
+        This list, and what stays in this browser, is also on the{' '}
+        <a href={PRIVACY_PAGE} target="_blank" rel="noopener noreferrer" data-testid="privacy-link">
+          privacy page
+        </a>
+        .
+      </p>
+      {SERVICES.map(entry)}
+      {entry(CONNECTED_SITES)}
+      <p class="small muted" data-testid="services-besides">
+        Besides them, your board or phone gets requests over USB or QR codes, not over the internet, and links to a block explorer or to Safe’s app open only when you click them.
+      </p>
       <ErrorLine error={error} />
     </Panel>
   )

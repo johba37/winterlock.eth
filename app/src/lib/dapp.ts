@@ -72,7 +72,9 @@ export const CODE = {
 }
 
 export const MESSAGES_LATER = "messages aren't supported yet"
-export const MEMBER_REFUSED = 'the member rejected the transaction'
+/** What a site or dapp hears when the member rejects its request: EIP-1193's own words for 4001
+ * (#81). "Member" is Winterlock's word, not the site's. */
+export const USER_REJECTED = 'The user rejected the request.'
 
 /** An error for the dapp; `data` as an RPC gave it (a revert's data, say). */
 export class RpcFail extends Error {
@@ -82,6 +84,18 @@ export class RpcFail extends Error {
     readonly data?: unknown,
   ) {
     super(message)
+  }
+}
+
+/** A dapp's call to the Safe itself, refused (parseCall, takeover.ts): `where` is the request's call
+ * ("the transaction", "call 2"), `what` the function it names. The dapp gets 4001 and the message. */
+export class SelfCallFail extends RpcFail {
+  constructor(
+    message: string,
+    readonly where: string,
+    readonly what: string,
+  ) {
+    super(CODE.rejected, message)
   }
 }
 
@@ -237,7 +251,7 @@ export function parseCall(tx: unknown, where: string, ctx: Ctx, checkFrom = true
   // a call to the Safe itself, but a cancel, is refused to a dapp (takeover.ts)
   const self = selfCallRefusal(call, ctx.safe, false)
   if (self) {
-    throw new RpcFail(CODE.rejected, `${where} calls the Safe itself (${self}). A call to the Safe itself can change its owners, threshold, modules, guard or fallback handler: refused to a dapp`)
+    throw new SelfCallFail(`${where} calls the Safe itself (${self}). A call to the Safe itself can change its owners, threshold, modules, guard or fallback handler: refused to a site or dapp`, where, self)
   }
   return call
 }

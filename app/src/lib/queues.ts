@@ -8,7 +8,8 @@
 // when Safe's service doesn't answer.
 //
 // Safe's service can be switched off (Settings, services.ts): the queues are then the relayer's
-// alone, and nothing is read from or copied to Safe's service.
+// alone, and nothing is read from or copied to Safe's service. So on a chain it doesn't serve
+// (chains.ts: service null, the L2 test networks): there the relayer's queue is the only queue.
 //
 // Reads ask both and merge them by SafeTx hash, with the union of the confirmations; each
 // transaction and confirmation says where it is held. A queue that doesn't answer is reported
@@ -17,7 +18,8 @@
 // the reads that are given the core's hash (FieldsHash) keep the fields that hash to it.
 
 import type { Address } from 'viem'
-import { chainById } from './chains'
+import { type ChainConfig, chainById } from './chains'
+import { noSafeAppLine } from './l2'
 import type { Hex } from './db'
 import { Refused } from './keylog'
 import { type QueueLimits, cachedTerms, relayerUrl } from './relayer'
@@ -27,6 +29,56 @@ import { DirectWriter, SAFE_SERVICE, Service, ServiceError, type ServiceTx, type
 
 export const RELAYER_QUEUE = 'The relayer’s queue'
 
+/** Settings' Relayer panel on where proposals and confirmations go (#85), in one place (wl-market
+ * reads them). */
+export const QUEUE_TEXTS = {
+  /** the Relayer panel's queues (data-testid="queue-hosts", data-queues="two"): Safe's service on,
+   * and run on each chain; `on`, the chains it runs on where it doesn't run on all */
+  queuesTwo: (queue: string, service: string, on?: string) =>
+    `Proposals and confirmations go to two queues: first the relayer’s, at ${queue}, which must record each signature before this browser gives it out; then a copy to Safe’s Transaction Service, at ${service}${on ? ` (on ${on})` : ''}, for co-owners who use Safe’s app. Before it signs, this browser reads both and the chain for signatures it doesn’t know of.`,
+  /** after queuesTwo: the chains Safe's service doesn't run on (data-queues="two") */
+  queuesNoServiceOn: (chains: string) => `On ${chains}, Safe runs no Transaction Service: there the relayer’s queue is the only one.`,
+  /** data-queues="one": Safe's service switched off (nothing more is said of it), or run on none
+   * of the chains (queuesNoService follows) */
+  queuesOne: (queue: string) =>
+    `Proposals and confirmations go to one queue, the relayer’s, at ${queue}, which must record each signature before this browser gives it out. Before it signs, this browser reads that queue and the chain for signatures it doesn’t know of.`,
+  /** after queuesOne where Safe's service is on but runs on none of the chains */
+  queuesNoService: (chains: string) => `Safe runs no Transaction Service on ${chains}.`,
+}
+
+const hostOf = (u: string) => {
+  try {
+    return new URL(u).host
+  } catch {
+    return u
+  }
+}
+
+/** "A", "A and B", "A, B and C". */
+const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
+
+/**
+ * Where proposals and confirmations go, as queuesAt does it, said for Settings' Relayer panel: the
+ * relayer's queue at `relayer`, and a copy to Safe's service while it is switched on (`safeService`;
+ * on until read) on those of `chains` it runs on. Switched off, the sentence doesn't mention it.
+ * `two`: two queues on some chain; `codes`: the hosts in the text, which the panel sets as code.
+ */
+export function queueHosts(chains: ChainConfig[], relayer: string, safeService: boolean | undefined): { text: string; two: boolean; codes: string[] } {
+  const served = chains.filter((c) => c.service)
+  const unserved = chains.filter((c) => !c.service)
+  const names = (cs: ChainConfig[]) => listed(cs.map((c) => c.name))
+  const queue = `${hostOf(relayer)}/queue/…`
+  const service = [...new Set(served.map((c) => hostOf(c.service!)))].join(', ')
+  const on = safeService !== false
+  if (on && served.length > 0)
+    return {
+      text: QUEUE_TEXTS.queuesTwo(queue, service, unserved.length ? names(served) : undefined) + (unserved.length ? ` ${QUEUE_TEXTS.queuesNoServiceOn(names(unserved))}` : ''),
+      two: true,
+      codes: [queue, service],
+    }
+  return { text: QUEUE_TEXTS.queuesOne(queue) + (on && unserved.length ? ` ${QUEUE_TEXTS.queuesNoService(names(unserved))}` : ''), two: false, codes: [queue] }
+}
+
 export interface Queues {
   chainId: number
   relayerUrl: string
@@ -34,12 +86,14 @@ export interface Queues {
   relayer: { read: Service; write: ServiceWriter } | null
   /** its limits, as its terms name them (null if they don't) */
   limits?: QueueLimits | null
-  /** Safe's service on the chain, or null while the member has it switched off */
+  /** Safe's service on the chain, or null while the member has it switched off or where it runs
+   * none */
   service: { read: Service; write: ServiceWriter } | null
 }
 
 /** The queues on a chain, with the relayer at `relayerUrl`. Its terms name its queue's path; if
- * they can't be read, the usual path is taken, and its reads then say it doesn't answer. */
+ * they can't be read, the usual path is taken, and its reads then say it doesn't answer. Safe's
+ * service is one of them where `safeService` and the chain has one. */
 export async function queuesAt(relayerUrl: string, chainId: number, safeService = true): Promise<Queues> {
   let base: string | null = `${relayerUrl}/queue/${chainId}/api`
   let limits: QueueLimits | null = null
@@ -57,7 +111,7 @@ export async function queuesAt(relayerUrl: string, chainId: number, safeService 
     relayerUrl,
     relayer: base ? { read: new Service(base, RELAYER_QUEUE), write: new DirectWriter(base, RELAYER_QUEUE) } : null,
     limits,
-    service: safeService ? { read: new Service(svc), write: writerFor(svc) } : null,
+    service: safeService && svc ? { read: new Service(svc), write: writerFor(svc) } : null,
   }
 }
 
@@ -97,7 +151,10 @@ async function ask<T>(q: Queues, f: (s: Service) => Promise<T>): Promise<{ got: 
 const lower = (s: string | null | undefined) => (s ?? '').toLowerCase()
 
 /** The transactions of several queues as one list, by SafeTx hash: each with the queues that hold
- * it, its confirmations the union of theirs (one per owner and signature), in nonce order. The
+ * it, its confirmations the union of theirs, in nonce order. A confirmation listed by both queues is
+ * one entry held by both; one a queue lists twice stays listed twice (the checks count it once).
+ * The confirmations are in the order they were submitted, and a transaction's submission is the
+ * earliest either queue gives: a queue that learns of it later moves nothing in the lists. The
  * fields are the first queue's (mergeChecked keeps those that hash to the hash); the app checks
  * them against the hash as before. */
 export function merge(lists: { source: Source; txs: ServiceTx[] }[]): ServiceTx[] {
@@ -117,9 +174,12 @@ export function merge(lists: { source: Source; txs: ServiceTx[] }[]): ServiceTx[
         delete have.dataDropped
       }
       for (const c of confs) {
-        const same = have.confirmations!.find((x) => lower(x.owner) === lower(c.owner) && lower(x.signature) === lower(c.signature))
+        // the same owner and signature, not matched to this queue yet: a copy this queue lists
+        // twice is matched to a second copy, not to the first one again
+        const same = have.confirmations!.find((x) => lower(x.owner) === lower(c.owner) && lower(x.signature) === lower(c.signature) && !x.held!.includes(source))
         if (same) {
-          if (!same.held!.includes(source)) same.held!.push(source)
+          same.held!.push(source)
+          same.submissionDate = earliest(same.submissionDate, c.submissionDate)
         } else have.confirmations!.push(c)
       }
       // an execution either one saw
@@ -128,15 +188,32 @@ export function merge(lists: { source: Source; txs: ServiceTx[] }[]): ServiceTx[
       have.isSuccessful ??= t.isSuccessful
       have.executionDate ??= t.executionDate
       have.proposer ??= t.proposer
+      have.submissionDate = earliest(have.submissionDate, t.submissionDate)
       // Safe's service's index of an execution's signatures (stale.ts reads them)
       const indexed = (t as { signatures?: Hex | null }).signatures
       if (indexed && !(have as { signatures?: Hex | null }).signatures) (have as { signatures?: Hex | null }).signatures = indexed
     }
   }
-  return [...byHash.values()].sort(inOrder)
+  const out = [...byHash.values()]
+  // stable: those without a date keep their place after those with one
+  for (const t of out) t.confirmations = [...t.confirmations!].sort((a, b) => byDate(a.submissionDate, b.submissionDate))
+  return out.sort(inOrder)
 }
 
-const inOrder = (a: ServiceTx, b: ServiceTx) => Number(a.nonce) - Number(b.nonce) || (a.submissionDate ?? '').localeCompare(b.submissionDate ?? '')
+/** A date a queue gives, in ms; none (or unreadable) after every other. */
+const when = (s: string | null | undefined) => {
+  const n = Date.parse(s ?? '')
+  return Number.isNaN(n) ? Infinity : n
+}
+const byDate = (a: string | null | undefined, b: string | null | undefined) => {
+  const x = when(a)
+  const y = when(b)
+  return x === y ? 0 : x < y ? -1 : 1
+}
+/** The earlier of two dates a queue gives, the one there is if only one is. */
+const earliest = (a: string | undefined, b: string | undefined) => (byDate(a, b) <= 0 ? (a ?? b) : b)
+
+const inOrder = (a: ServiceTx, b: ServiceTx) => Number(a.nonce) - Number(b.nonce) || byDate(a.submissionDate, b.submissionDate)
 
 /** The core's SafeTx hash of a listing's fields (flows.ts's listingHash), or null where they don't
  * make a SafeTx. */
@@ -152,17 +229,19 @@ const fieldsKey = (t: ServiceTx) => FIELDS.map((f) => lower(String(t[f] ?? (f ==
  * the other's data where the first let it go), then each queue's own listing in turn. Where none
  * does, the merged fields stay, and the app shows them as differing and signs nothing. A queue that
  * lies about an honest transaction's fields then can't hide it while the other queue lists it
- * right. The confirmations are the union either way: they count only through the checks against
- * the hash (confirmations.ts).
+ * right. Either way the transaction names the queues whose listing differs from the fields kept
+ * (`otherFields`), for the screens to say so. The confirmations are the union either way: they
+ * count only through the checks against the hash (confirmations.ts).
  */
 export async function mergeChecked(lists: { source: Source; txs: ServiceTx[] }[], hashOf: FieldsHash): Promise<ServiceTx[]> {
   const merged = merge(lists)
-  const listings = new Map<string, ServiceTx[]>()
-  for (const { txs } of lists) for (const t of txs) if (!t.dataDropped) listings.set(lower(t.safeTxHash), [...(listings.get(lower(t.safeTxHash)) ?? []), t])
+  const listings = new Map<string, { source: Source; t: ServiceTx }[]>()
+  for (const { source, txs } of lists) for (const t of txs) if (!t.dataDropped) listings.set(lower(t.safeTxHash), [...(listings.get(lower(t.safeTxHash)) ?? []), { source, t }])
   await Promise.all(
     merged.map(async (m) => {
+      const own = listings.get(lower(m.safeTxHash)) ?? []
       const seen = new Set<string>()
-      const candidates = [m, ...(listings.get(lower(m.safeTxHash)) ?? [])].filter((c) => !seen.has(fieldsKey(c)) && seen.add(fieldsKey(c)))
+      const candidates = [m, ...own.map((l) => l.t)].filter((c) => !seen.has(fieldsKey(c)) && seen.add(fieldsKey(c)))
       // one set of fields: nothing to choose
       if (candidates.length < 2) return
       for (const c of candidates) {
@@ -172,8 +251,11 @@ export async function mergeChecked(lists: { source: Source; txs: ServiceTx[] }[]
           for (const f of FIELDS) (m as unknown as Record<string, unknown>)[f] = c[f]
           delete m.dataDropped
         }
-        return
+        break
       }
+      const kept = fieldsKey(m)
+      const other = [...new Set(own.filter((l) => fieldsKey(l.t) !== kept).map((l) => l.source))]
+      if (other.length) m.otherFields = other
     }),
   )
   return merged.sort(inOrder)
@@ -260,9 +342,10 @@ async function toRelayer(write: () => Promise<void>, step: (label: string) => vo
   }
 }
 
-/** A copy for Safe's service: its refusal or silence is a note, not an error. Switched off, it gets
- * none. */
+/** A copy for Safe's service: its refusal or silence is a note, not an error. Switched off, or on a
+ * chain it doesn't serve, it gets none. */
 async function mirror(q: Queues, write: (w: ServiceWriter) => Promise<void>): Promise<string | undefined> {
+  if (!chainById(q.chainId).service) return noSafeAppLine(chainById(q.chainId).name)
   if (!q.service) return `${SAFE_SERVICE} is switched off in Settings: it got no copy, and co-owners who use Safe’s app don’t see it there. The relayer’s queue holds it.`
   const w = q.service.write
   try {

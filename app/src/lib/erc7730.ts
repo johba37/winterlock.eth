@@ -20,6 +20,7 @@ import { type AbiFunction, type AbiParameter, type Address, type Hex, decodeFunc
 import { CHAINS } from './chains'
 import { printable } from './dapp'
 import { formatUnits } from './safe'
+import { when } from './approvals'
 
 // --- the bundled registry ---
 
@@ -74,14 +75,49 @@ export function registry(): Promise<Registry> {
   return (loading ??= import('../data/erc7730.json').then((m) => m.default as unknown as Registry))
 }
 
-/** The registry's name for a contract on a chain ("Owner: contract"), if it describes it. */
-export function registryName(reg: Registry, chain: number, address: Address): string | undefined {
+/** The registry's descriptor for a contract on a chain, if it describes it. */
+function described(reg: Registry, chain: number, address: Address): Descriptor['metadata'] | undefined {
   const key = `${chain}:${address.toLowerCase()}`
   const i = reg.calldata[key] ?? reg.eip712[key]?.[0]
-  if (i === undefined) return undefined
-  const { owner, contractName } = reg.descriptors[i].metadata
-  const name = owner && contractName && !contractName.includes(owner) ? `${owner}: ${contractName}` : (contractName ?? owner)
+  return i === undefined ? undefined : reg.descriptors[i].metadata
+}
+
+/** The registry's name for a contract on a chain ("Permit2"), if it describes it: the contract's
+ * own name, or its owner's where it gives no name. The owner, a company's name often, isn't shown
+ * as the contract's name: on another site it reads as that site's name, or as an endorsement (#80). */
+export function registryName(reg: Registry, chain: number, address: Address): string | undefined {
+  const m = described(reg, chain, address)
+  const name = m?.contractName || m?.owner
   return name ? printable(name, 80) : undefined
+}
+
+/** The selectors of an ERC-20 token's own functions: transfer, approve, transferFrom,
+ * approveAndCall and permit (EIP-2612). */
+const TOKEN_SELECTORS = new Set<string>(
+  ['transfer(address,uint256)', 'approve(address,uint256)', 'transferFrom(address,address,uint256)', 'approveAndCall(address,uint256,bytes)', 'permit(address,address,uint256,uint256,uint8,bytes32,bytes32)'].map((f) =>
+    toFunctionSelector(f),
+  ),
+)
+
+/** The contracts on `chain` that the registry describes as tokens: its descriptor names a token
+ * (metadata.token), or one of its formats is an ERC-20 token's function (TOKEN_SELECTORS). An
+ * NFT's approve has the same selector: what answers no decimals isn't a token to the callers. */
+export function registryTokens(reg: Registry, chain: number): Address[] {
+  const out: Address[] = []
+  for (const [key, i] of Object.entries(reg.calldata)) {
+    const [c, address] = key.split(':')
+    if (Number(c) !== chain || !isAddress(address, { strict: false })) continue
+    const d = reg.descriptors[i]
+    if (d.metadata.token || [...formatsBySelector(d).keys()].some((sel) => TOKEN_SELECTORS.has(sel))) out.push(getAddress(address))
+  }
+  return out
+}
+
+/** Who the registry names as a contract's owner, where it names the contract too: a detail beside
+ * the name (registryName). */
+export function registryOwner(reg: Registry, chain: number, address: Address): string | undefined {
+  const m = described(reg, chain, address)
+  return m?.owner && m.contractName && !m.contractName.includes(m.owner) ? printable(m.owner, 60) : undefined
 }
 
 // --- what a reading shows ---
@@ -384,16 +420,17 @@ function duration(v: bigint): string {
 function date(v: bigint, encoding: unknown): string {
   if (encoding === 'blockheight') return `block ${v}`
   if (v > 8_640_000_000_000n) return formatUnits(v, 0)
-  return new Date(Number(v) * 1000).toISOString().replace('.000Z', 'Z')
+  // as the app's own approvals show a time (approvals.ts), so that one screen has one format (#78)
+  return when(v)
 }
 
 function unit(v: bigint, params: Record<string, any>): string {
   const base = printable(params.base ?? '', 20)
-  const exact = formatUnits(v, Number(params.decimals ?? 0))
-  if (!params.prefix) return `${exact}${base ? ` ${base}` : ''}`
-  const n = Number(exact.replace(/,/g, ''))
+  const rounded = formatUnits(v, Number(params.decimals ?? 0))
+  if (!params.prefix) return `${rounded}${base ? ` ${base}` : ''}`
+  const n = Number(rounded.replace(/,/g, ''))
   const p = SI.find(([at]) => Math.abs(n) >= at)
-  return p ? `${(n / p[0]).toLocaleString('en-US', { maximumFractionDigits: 3 })} ${p[1]}${base}` : `${exact} ${base}`
+  return p ? `${(n / p[0]).toLocaleString('en-US', { maximumFractionDigits: 3 })} ${p[1]}${base}` : `${rounded} ${base}`
 }
 
 /** One value in its field's format. */

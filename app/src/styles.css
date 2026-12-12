@@ -92,6 +92,20 @@ pre.message {
   background: var(--bg);
   border-radius: 6px;
 }
+/* the same, whole, in a fold of its own: no scroll box inside the scrolling panel (#81) */
+pre.message.whole {
+  max-height: none;
+  overflow: visible;
+}
+/* what a fold holds, spaced as a panel's lines */
+.fold {
+  display: grid;
+  gap: 0.6rem;
+  margin-top: 0.6rem;
+}
+details > summary {
+  cursor: pointer;
+}
 h1,
 h2,
 h3,
@@ -199,10 +213,102 @@ button.safechip {
 .safemenu .opt[aria-current='true'] {
   background: var(--bg);
 }
+.safemenu button.opt {
+  width: 100%;
+  min-height: 0;
+  border: 0;
+  font-weight: 400;
+  text-align: left;
+}
+.safemenu button.opt:not(:hover) {
+  background: none;
+}
 .safemenu hr {
   border: 0;
   border-top: 1px solid var(--frost);
   margin: 0.35rem 0;
+}
+/* Safes as entries: the owner's screen (screens/admin.tsx), and a Safe found in Find your Safes
+   (screens/find-safes.tsx), its Add at the right */
+.entries {
+  display: grid;
+  gap: 0.5rem;
+}
+.entry,
+.found-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.entry {
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--frost);
+  border-radius: 0.5rem;
+  color: var(--ink);
+  text-decoration: none;
+}
+.entry .blk,
+.found-head .blk {
+  border-radius: 50%;
+  flex: none;
+}
+.entry .who,
+.found-head .who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.entry .who code {
+  font-size: 0.8rem;
+  color: var(--slate);
+}
+.entry .dim {
+  color: var(--slate);
+  font-weight: 400;
+}
+/* a found Safe, and a way's answer beyond its Safes: no wider than the panel, at 320 px too (a
+   grid or flex item is at least as wide as its content unless its minimum width is 0) */
+.found-list,
+.found,
+.found-head,
+.answer {
+  min-width: 0;
+}
+.found,
+.answer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.25rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--frost);
+}
+/* one of the member's own Safes, first in the list */
+.found.mine {
+  border-left: 3px solid var(--ok);
+  padding-left: 0.6rem;
+}
+/* a found Safe's row: its picture and short address, whole and on one line, never cut (#97); the
+   button beside them, or under them where there is no room */
+.found-head {
+  flex-wrap: wrap;
+}
+.found-head .who {
+  flex: 1 1 auto;
+  min-width: auto;
+}
+.found-head .who code {
+  white-space: nowrap;
+}
+.found-head button,
+.found-head .button {
+  flex: none;
+  min-height: 2.4rem;
+  padding: 0.4rem 0.9rem;
+}
+/* a short address or a name kept on one line */
+.nowrap {
+  white-space: nowrap;
 }
 .bar h1 {
   font-size: 1.15rem;
@@ -255,6 +361,15 @@ button.safechip {
 
 .muted {
   color: var(--slate);
+}
+/* paragraphs one after another, spaced, where no grid spaces them: inside a fold (a details
+   element lays its content out as blocks, also in a .panel) */
+.spaced {
+  display: grid;
+  gap: 0.6rem;
+}
+details > .spaced {
+  margin-top: 0.6rem;
 }
 .small {
   font-size: 0.875rem;
@@ -449,6 +564,15 @@ textarea {
   display: grid;
   gap: 0.5rem;
 }
+/* a queue entry, with its Hide or Unhide under it (#88) */
+.list li.entry {
+  display: grid;
+  gap: 0.2rem;
+}
+.list li.entry > button.link {
+  justify-self: end;
+  font-size: 0.9rem;
+}
 .list a.item,
 .list .item {
   display: grid;
@@ -587,19 +711,138 @@ canvas.oled {
   width: auto;
   flex: none;
 }
+/* a box to tick with its sentence beside it, in a form whose labels stack */
+label.check {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  font-weight: 400;
+}
+label.check input[type='checkbox'] {
+  width: 1.1rem;
+  height: 1.1rem;
+  flex: none;
+  margin: 0.2rem 0 0;
+}
+
+/* Settings, Outside services: each service an entry of the panel, its title smaller than the
+   panel's; a labelled on/off switch; a part of Settings a link scrolled to, marked for a moment */
+.service {
+  display: grid;
+  gap: 0.35rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--frost);
+}
+.service h3 {
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+.service details p {
+  margin-top: 0.35rem;
+}
+.service details h4 {
+  margin: 0.6rem 0 0;
+  font-size: inherit;
+  font-weight: 650;
+}
+.service details ul {
+  margin: 0.2rem 0 0;
+  padding-left: 1.1rem;
+}
+.service details li + li {
+  margin-top: 0.25rem;
+}
+.service summary {
+  cursor: pointer;
+  color: var(--glacier);
+  font-weight: 600;
+}
+.service button.link {
+  display: inline;
+  padding: 0;
+  text-align: left;
+}
+.switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.75rem;
+}
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.switch input[role='switch'] {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 2.5rem;
+  height: 1.4rem;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--slate);
+  border-radius: 999px;
+  background: var(--frost);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.switch input[role='switch']::before {
+  content: '';
+  position: absolute;
+  top: 0.15rem;
+  left: 0.15rem;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--slate);
+  transition: transform 0.15s;
+}
+.switch input[role='switch']:checked {
+  background: var(--glacier);
+  border-color: var(--glacier);
+}
+.switch input[role='switch']:checked::before {
+  transform: translateX(1.1rem);
+  box-shadow: none;
+}
+.saved {
+  color: var(--ok);
+  font-weight: 600;
+}
+[data-shown] {
+  animation: shown 2s ease-out;
+}
+@keyframes shown {
+  from {
+    box-shadow: 0 0 0 3px var(--lamp);
+  }
+  to {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
 
 /* WalletConnect: the bar that says a dapp waits, and a batch's calls */
+/* under the screen's title, in its sticky top (app.tsx): the title and back arrow stay */
 .dappbar {
-  display: block;
-  position: sticky;
-  top: 0;
-  z-index: 10;
+  display: flex;
+  gap: 0.75rem;
+  justify-content: space-between;
+  align-items: baseline;
   padding: 0.6rem 1rem;
   background: var(--lamp);
   color: var(--on-ink);
   font-weight: 650;
-  text-align: center;
   text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.dappbar-open {
+  flex: none;
+  text-decoration: underline;
 }
 ol.calls {
   margin: 0.25rem 0 0.5rem;
@@ -611,6 +854,23 @@ ol.calls li {
 ol.calls li p {
   margin: 0;
 }
+/* a call's description or a guess at its function, with the call (screens/readable.tsx, #78) */
+.readable-part {
+  margin: 0.3rem 0;
+  display: grid;
+  gap: 0.3rem;
+}
+.readable-part p {
+  margin: 0;
+}
+/* the batch's screen: a site's requests, each with a small Remove (screens/batch.tsx, #79) */
+.batch-item + .batch-item {
+  border-top: 1px solid var(--frost);
+  padding-top: 0.4rem;
+}
+.batch-item button.link {
+  font-size: 0.9rem;
+}
 
 /* AdminOwner setup (screens/setup.tsx, reader.tsx) */
 .owner-address code {
@@ -620,6 +880,32 @@ ol.calls li p {
 }
 .owner-address .dim {
   opacity: 0.5;
+}
+/* an address in groups of 4, a line breaking only between groups (screens/recipients.tsx) */
+code.grouped {
+  word-break: normal;
+  overflow-wrap: normal;
+  font-weight: 400;
+}
+code.grouped strong {
+  font-weight: 700;
+}
+code.grouped .group {
+  white-space: nowrap;
+}
+code.grouped .dim {
+  opacity: 0.5;
+}
+/* an address book entry: the name and address, "Remove" at the right */
+.book-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.5rem 0;
+}
+.book-entry p {
+  margin: 0;
 }
 .check-code {
   font-size: 1.2em;

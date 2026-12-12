@@ -3,6 +3,7 @@
 import { type ComponentChildren, createContext } from 'preact'
 import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import qrcode from 'qrcode-generator'
+import { type Rounding, amountAttrs, exactUnits, feeUnits, outUnits, roundUnits } from './lib/amounts'
 import { short } from './lib/chain'
 
 export function go(path: string) {
@@ -180,21 +181,35 @@ export function Explorer(props: { base: string; tx?: string; address?: string })
 /** How long "hold to continue" is held, in milliseconds. */
 export const HOLD_MS = 1500
 
+/** The sentences #81 added here, in one place (wl-market reads them). */
+export const TEXTS = {
+  /** a hold button let go too early, a click say: its label until it is pressed again
+   * (data-testid of the button, data-hint="yes") */
+  holdHint: (seconds: string) => `Keep it pressed for ${seconds} seconds`,
+}
+
 /**
  * A button that acts only after it is held down for HOLD_MS: for going on past a warning, where a
- * single click is too easy. Pointer or keyboard (Space or Enter held); letting go early cancels.
- * Its label says what it does ("Hold to send anyway"); `data-testid` is on the button.
+ * single click is too easy. Pointer or keyboard (Space or Enter held); letting go early cancels,
+ * and the label then says how long to hold (#81). Its label says what it does ("Hold to send
+ * anyway"); `data-testid` is on the button.
  */
 export function HoldButton(props: { label: string; onDone: () => void; disabled?: boolean; testid?: string; tone?: 'danger' | 'secondary' }) {
   const [p, setP] = useState(0)
+  // let go before the hold was done: the label says how long to hold, until the next press
+  const [hint, setHint] = useState(false)
   const t = useRef<{ start: number; raf: number } | null>(null)
   const stop = () => {
-    if (t.current) cancelAnimationFrame(t.current.raf)
+    if (t.current) {
+      cancelAnimationFrame(t.current.raf)
+      setHint(true)
+    }
     t.current = null
     setP(0)
   }
   const start = () => {
     if (props.disabled || t.current) return
+    setHint(false)
     const begin = performance.now()
     const tick = () => {
       if (!t.current) return
@@ -216,6 +231,7 @@ export function HoldButton(props: { label: string; onDone: () => void; disabled?
       type="button"
       class={`hold ${props.tone ?? ''}`}
       data-testid={props.testid}
+      data-hint={hint ? 'yes' : undefined}
       disabled={props.disabled}
       aria-label={`${props.label} (press and hold)`}
       onPointerDown={start}
@@ -232,7 +248,41 @@ export function HoldButton(props: { label: string; onDone: () => void; disabled?
       onClick={(e) => e.preventDefault()}
     >
       <span class="hold-fill" style={{ width: `${p * 100}%` }} />
-      <span class="hold-label">{props.label}</span>
+      <span class="hold-label" aria-live="polite">
+        {hint ? TEXTS.holdHint(String(HOLD_MS / 1000)) : props.label}
+      </span>
     </button>
+  )
+}
+
+/** An amount rounded for reading (lib/amounts.ts), exact in its title, shown on hover, and in
+ * data-value, in the smallest unit. `round`: 'up' for what leaves (a transfer out; "less than
+ * 0.000001" below that), 'fee' for a fee and the most a transaction pays for its sending (three
+ * significant digits, up), 'down' for what comes in or is held, 'exact' for an
+ * amount the member typed. `unit`: "ETH", a token's symbol; `title`: the title in place of the
+ * exact amount alone. */
+export function Amount(props: { value: bigint; decimals: number; unit: string; round?: Rounding | 'exact' | 'fee'; testid?: string; title?: string }) {
+  const a = amountAttrs(props.value, props.decimals, props.unit)
+  const r = props.round ?? 'near'
+  return (
+    <span data-testid={props.testid} {...a} title={props.title ?? a.title}>
+      {r === 'exact'
+        ? exactUnits(props.value, props.decimals)
+        : r === 'fee'
+          ? feeUnits(props.value, props.decimals)
+          : r === 'up'
+            ? outUnits(props.value, props.decimals)
+            : roundUnits(props.value, props.decimals, r)}
+      {props.unit ? ` ${props.unit}` : ''}
+    </span>
+  )
+}
+
+/** An address cut short, whole in its title: "0x47550C…308cEb", kept on one line (#82). */
+export function ShortAddr(props: { value: string }) {
+  return (
+    <code class="nowrap" title={props.value} data-address={props.value}>
+      {props.value.slice(0, 8)}…{props.value.slice(-6)}
+    </code>
   )
 }
