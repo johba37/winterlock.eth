@@ -12,6 +12,7 @@ import { CONNECTED_SITES, type OutsideService, PRIVACY_PAGE, SERVICES, serviceOn
 import { holdsTreeBeforeRule } from '../lib/stale'
 import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
 import { LockSettings } from './lock'
+import { BrowserStorage } from './browser-storage'
 import { AddressBookSetting } from './recipients'
 import { WarningListsSetting } from './warning-lists'
 
@@ -101,11 +102,7 @@ export function Settings(props: { at?: string }) {
       <LockSettings />
       <AddressBookSetting />
       <WarningListsSetting />
-      <Panel title="This browser">
-        <p class="small">
-          Storage: {stored === true ? 'kept (persistent)' : stored === false ? 'not marked persistent: the browser may delete it under pressure' : 'unknown'}
-        </p>
-      </Panel>
+      <BrowserStorage stored={stored} />
     </Screen>
   )
 }
