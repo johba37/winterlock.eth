@@ -231,13 +231,19 @@ export async function haveWords(p: Page, baseURL: string, words: string[]): Prom
   return getAddress((await tid(p, 'owner-address').getAttribute('data-value'))!)
 }
 
-/** The pairing, signed by the admin key in this browser. */
+/** The pairing, signed by the admin key in this browser: at once with 12 words made here (the trial
+ * path, the first time), with its button with words moved here. */
 export async function pairHere(p: Page, slot: number, snap: Snap = noSnap) {
   await tid(p, 'key-next').click()
-  await expect(tid(p, 'browser-sign-panel')).toBeVisible({ timeout: 120_000 })
-  await expect(tid(p, 'browser-sign-panel')).toContainText(`slot ${slot} holds this browser’s key`)
-  await snap(p, `6-sign-slot-${slot}`)
-  await tid(p, 'browser-sign').click()
+  // the button never shows while the automatic signature is under way: one of the two decides
+  const auto = tid(p, 'pair-auto')
+  const button = tid(p, 'browser-sign')
+  await expect(auto.or(button).or(tid(p, 'admin-home')).first()).toBeVisible({ timeout: 120_000 })
+  if (await button.isVisible()) {
+    await expect(tid(p, 'browser-sign-panel')).toContainText(`slot ${slot} holds this browser’s key`)
+    await snap(p, `6-sign-slot-${slot}`)
+    await button.click()
+  }
   await expect(tid(p, 'admin-home')).toBeVisible({ timeout: 120_000 })
   await expect(tid(p, 'admin-in-browser')).toBeVisible()
   await snap(p, `7-home-slot-${slot}`)

@@ -2,6 +2,7 @@
 // signed or confirmed: a dapp's request, a new transfer, a transaction waiting for signatures. The
 // transaction runs once per quote (per set of its fields) at the chain's configured RPC, and nothing
 // else is asked (lib/balance-changes.ts). It only warns: nothing here stops the member from signing.
+// The changes and warnings come first; how they were estimated is one click away.
 
 import { useEffect, useState } from 'preact/hooks'
 import type { Address } from 'viem'
@@ -32,7 +33,9 @@ export function holdingName(a: Asset, tokens: Record<string, TokenInfo>): string
   return `token #${a.id} of ${t.symbol ?? shortAddress(a.token)}`
 }
 
-export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx }) {
+/** `relayer`: the transaction's gas refund pays the relayer (its fee), which the warning names so.
+ * `wallet`: the member's own Safe, their Winterlock Wallet, which the lines call "your wallet". */
+export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx; relayer?: boolean; wallet?: boolean }) {
   const app = useApp()
   const key = txKey(props.chain, props.safe, props.tx)
   const [est, setEst] = useState<Estimate | null>(null)
@@ -57,6 +60,8 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
   }, [key])
 
   const s = est?.simulation
+  const it = props.wallet ? 'your wallet' : 'the Safe'
+  const fee = props.relayer ? 'the relayer’s fee' : 'the gas refund'
   const amber = !!error || s?.kind === 'not-run' || s?.kind === 'checked'
   const state = error ? 'error' : !s ? 'running' : s.kind === 'ran' ? (s.success ? 'ran' : 'fails') : s.kind
   const tried = s?.kind === 'not-run' || s?.kind === 'checked' ? (s.tried ?? []) : []
@@ -84,7 +89,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
       )}
       {s?.kind === 'checked' && (
         <p class="small" data-testid="balance-changes-not-run">
-          <span class="tag amber">couldn’t simulate</span> The RPC at {est!.host} answers neither eth_simulateV1 nor debug_traceCall, so what it would move isn’t known. Only whether the Safe’s call
+          <span class="tag amber">couldn’t simulate</span> The RPC at {est!.host} answers neither eth_simulateV1 nor debug_traceCall, so what it would move isn’t known. Only whether {it}’s call
           fails now was checked:{' '}
           {s.success ? 'it doesn’t.' : <strong class="error" data-testid="balance-changes-fails">it fails{s.reason ? ` (${s.reason})` : ''}.</strong>}
           {s.behind ? ' The transactions queued before it were not run first.' : ''}
@@ -102,12 +107,12 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
       )}
       {s?.kind === 'ran' && !s.success && (
         <p class="error small" data-testid="balance-changes-fails">
-          In this run the Safe’s call fails{s.reason ? ` (${s.reason})` : ''}, so there are no balance changes to list.
+          In this run {it}’s call fails{s.reason ? ` (${s.reason})` : ''}, so there are no balance changes to list.
         </p>
       )}
       {s?.kind === 'ran' && s.success && s.moves.length === 0 && (
         <p class="small" data-testid="balance-changes-none">
-          No ETH or tokens leave or enter the Safe in this run.
+          No ETH or tokens leave or enter {it} in this run.
         </p>
       )}
       {s?.kind === 'ran' && s.success && s.moves.length > 0 && (
@@ -126,7 +131,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
                     {dir === 'out' ? '−' : '+'}
                     {amountText(m.asset, v, est!.tokens)}
                   </strong>{' '}
-                  {dir === 'out' ? 'leaves the Safe' : 'enters the Safe'}
+                  {dir === 'out' ? `leaves ${it}` : `enters ${it}`}
                   {m.asset.kind !== 'eth' && (
                     <span class="muted">
                       {' '}
@@ -141,17 +146,41 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
       {est?.outflows
         .filter((o) => o.share?.large)
         .map((o) => (
-          <p key={o.key} class="error small" data-testid="large-outflow" data-asset={o.key} data-percent={o.share!.percent}>
-            Large outflow: it sends out {o.share!.percent === 100 ? 'all' : `${o.share!.percent}%`} of the {holdingName(o.asset, est.tokens)} the Safe holds now.
+          <p
+            key={o.key}
+            class="error small"
+            data-testid="large-outflow"
+            data-asset={o.key}
+            data-percent={o.share!.percent}
+            data-refund={o.refund?.toString()}
+            data-fee-only={o.feeOnly ? 'yes' : undefined}
+          >
+            {o.feeOnly
+              ? props.relayer
+                ? o.share!.percent === 100
+                  ? `Large fee: the relayer’s fee can take all of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
+                  : `Large fee: the relayer’s fee is up to ${o.share!.percent}% of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
+                : o.share!.percent === 100
+                  ? `Large gas refund: it can take all of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
+                  : `Large gas refund: it is up to ${o.share!.percent}% of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
+              : o.refund
+                ? o.share!.percent === 100
+                  ? `Large outflow: with ${fee}, it can send out all of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
+                  : `Large outflow: with ${fee}, it sends out up to ${o.share!.percent}% of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`
+                : `Large outflow: it sends out ${o.share!.percent === 100 ? 'all' : `${o.share!.percent}%`} of the ${holdingName(o.asset, est.tokens)} ${it} holds now.`}
           </p>
         ))}
       {s?.kind === 'ran' && (
-        <p class="muted small">
-          Run with {s.method} at {est!.host} on the chain’s current state: the Safe’s own execTransaction, as if the transaction were signed (for this run only, the threshold is 1 and the nonce
-          is this transaction’s). The chain can change before the transaction executes.{s.behind ? ' The transactions queued before it are not run first.' : ''} Only ETH and token transfers
-          are listed: not allowances, not owner changes, not tokens that change balances without a Transfer event (wrapping ETH to WETH shows only the ETH leaving). Token names are the tokens’
-          own: check the address of one you don’t know.{props.tx.gasPrice > 0n ? ' The gas refund isn’t included.' : ''}
-        </p>
+        <details data-testid="balance-changes-how">
+          <summary class="small muted">How this was estimated</summary>
+          <p class="muted small">
+            Run with {s.method} at {est!.host} on the chain’s current state: the Safe’s own execTransaction, as if the transaction were signed (for this run only, the threshold is 1 and the nonce
+            is this transaction’s). The chain can change before the transaction executes.{s.behind ? ' The transactions queued before it are not run first.' : ''} Only ETH and token transfers
+            are listed: not allowances, not owner changes, not tokens that change balances without a Transfer event (wrapping ETH to WETH shows only the ETH leaving). Token names are the tokens’
+            own: check the address of one you don’t know.
+            {props.tx.gasPrice > 0n && <span data-testid="balance-changes-fee-note"> {props.relayer ? 'The relayer’s fee' : 'The gas refund'} isn’t in the list.</span>}
+          </p>
+        </details>
       )}
     </div>
   )

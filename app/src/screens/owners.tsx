@@ -9,12 +9,14 @@ import { useApp } from '../app'
 import { type AdminSafeView, type Quoted, type Sent, adminProposeTx, adminSafeView, adminSendTx, handInDirect, quoteCall } from '../lib/admin-flows'
 import { ctxFor, safeCallFails, safeState, short } from '../lib/chain'
 import { chainById } from '../lib/chains'
+import { isSoloSafe } from '../lib/solo'
 import { parseAddress } from '../lib/flows'
 import { type OwnerChange, decodeOwnerChange, ownerChangeData } from '../lib/owner-calls'
 import { type OwnerChangeView, type OwnerKind, explainOwnerChange, kindText, ownerKinds } from '../lib/owners'
 import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { LastKeyGate } from './last-key'
-import { Describe, SentResult } from './safe'
+import { Describe, useChainOffer } from './safe-shared'
+import { SentResult } from './send'
 import { OwnerAddress } from './setup'
 
 /** A change's owners and threshold after it, what each owner is, and what to look out for. */
@@ -83,6 +85,7 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
   const admin = app.adminDevice!
   const me = getAddress(admin.owner)
   const c = chainById(props.chain)
+  const offer = useChainOffer(props.chain)
   const [av, setAv] = useState<AdminSafeView | null>(null)
   const [kinds, setKinds] = useState<Map<string, OwnerKind> | null>(null)
   const [loadError, setLoadError] = useState<string | null>(null)
@@ -198,7 +201,17 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
       {!av && !loadError && <p class="muted">Reading the Safe…</p>}
       {av?.toCreate && (
         <Panel tone="warn" testid="owners-to-create">
-          <p>Your Winterlock Wallet isn’t on {c.name} yet: your first transfer creates it. Add owners after that.</p>
+          {offer?.freeSetups ? (
+            <p data-testid="owners-create-free">
+              Your Winterlock Wallet isn’t on {c.name} yet: create it on{' '}
+              <a href={`#/safe/${props.chain}/${props.safe}`} data-testid="go-create">
+                its screen
+              </a>
+              , for free. Add owners after that.
+            </p>
+          ) : (
+            <p>Your Winterlock Wallet isn’t on {c.name} yet: your first transfer creates it. Add owners after that.</p>
+          )}
         </Panel>
       )}
       {st && kinds && !av?.toCreate && !review && (
@@ -317,7 +330,7 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
             ))}
           <ErrorLine error={act.error} />
           {sent ? (
-            <SentResult sent={sent} explorer={c.explorer} busy={act.busy} onAgain={handInAgain} back={back} />
+            <SentResult sent={sent} explorer={c.explorer} busy={act.busy} onAgain={handInAgain} back={back} wallet={isSoloSafe(props.safe, me)} />
           ) : done ? (
             <>
               <p class="okline" data-testid="done" data-hash={done.hash}>

@@ -108,7 +108,8 @@ test.describe('the extension in Firefox', () => {
         relayer.url,
       )
 
-      // setup: 12 new words, the owner, this browser's key paired into slot 1
+      // setup: 12 new words, the owner, this browser's key paired into slot 1 (at once: the words
+      // were made here)
       await ff.go('#/')
       const owner = await ff.run<string>(
         `await wl.click('go-setup')
@@ -124,8 +125,6 @@ test.describe('the extension in Firefox', () => {
          await wl.click('check-submit')
          const owner = await wl.attr('owner-address', 'data-value', 60000)
          await wl.click('key-next')
-         await wl.el('browser-sign-panel', 120000)
-         await wl.click('browser-sign')
          await wl.el('admin-in-browser', 120000)
          return owner`,
         PASSWORD,

@@ -13,21 +13,22 @@ export const EARLIER_RELEASE = 'https://github.com/winterlock-eth/winterlock/rel
 
 export function Welcome() {
   return (
-    <Screen title="Winterlock signer" testid="welcome">
+    <Screen title="Winterlock" testid="welcome">
       <Panel>
-        <p>
-          <strong>Sign for your Safe with keys a quantum computer can’t break.</strong> You have an owner in the Safe, managed by your admin key; this
-          browser holds a key of its own for it.
+        <p data-testid="welcome-what">
+          <strong>Sign with keys designed to resist quantum computers.</strong> Set up this browser, then make your Winterlock Wallet or join a team’s Safe.
         </p>
         <p class="muted small">Research prototype on the Sepolia test network. The contracts are not audited: use test funds only.</p>
       </Panel>
       {!mayHoldKeys() && <InstallFirst />}
       <div class="actions">
         <button type="button" data-testid="go-setup" disabled={!mayHoldKeys()} onClick={() => go('/setup')}>
-          Set up this browser with your admin key
+          Set up this browser
         </button>
       </div>
-      <p class="muted small">Your admin key lives in this browser at first, or on an offline device: a phone or the board.</p>
+      <p class="muted small" data-testid="welcome-admin-key">
+        Setup makes your admin key from 12 words. Keep it in this browser to try Winterlock, or on an offline device: an old phone or the Winterlock board.
+      </p>
       <p class="small">
         <a href="#/settings">Settings</a>
       </p>

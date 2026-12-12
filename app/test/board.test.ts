@@ -44,7 +44,7 @@ describe('the virtual board as an admin device, through the board client', () =>
     const { t, c, booted } = await connected(store)
     expect(booted).toEqual(['blank'])
     const s0 = await c.status()
-    expect([s0.state, s0.testHooks, s0.version, s0.storageSize, s0.protocol, s0.adopted]).toEqual(['blank', false, '0.5.0 virtual', 0x2f0000, 6, null])
+    expect([s0.state, s0.testHooks, s0.version, s0.storageSize, s0.protocol, s0.adopted]).toEqual(['blank', false, '0.5.1 virtual', 0x2f0000, 6, null])
 
     // --- setup: 12 words on the board, three asked back, a PIN twice ---
     const pending = c.setup(crypto.getRandomValues(new Uint8Array(32)))

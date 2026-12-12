@@ -15,11 +15,12 @@ import { type Address, bytesToHex, getAddress, hexToBytes, isAddressEqual } from
 import { readAdminTree, readOwner, sameKey } from './admin-chain'
 import { carryFor } from './admin-apply'
 import { type Ctx, ownerCodeOf, safeState } from './chain'
+import { enabledChains } from './chains'
 import { type AdminDeviceRecord, type Hex, type TreeRecord, putSetting, putTree, setting, treeId, treesFor } from './db'
 import { TREE_HEIGHT, type Step } from './flows'
 import { type Core, recordStatelessThen } from './keylog'
 import { type SetupView, askSetup, setupStatus } from './relayer'
-import { factoryProblem, isSoloSafe, soloCreation } from './solo'
+import { factoryProblem, isSoloSafe, soloCreation, soloSafe } from './solo'
 
 interface Env {
   db: IDBDatabase
@@ -50,6 +51,15 @@ export async function joinedSafes(db: IDBDatabase): Promise<JoinedSafe[]> {
 export async function addSafe(db: IDBDatabase, chain: number, safe: Address, solo = false) {
   const list = await joinedSafes(db)
   if (!list.some((s) => s.chain === chain && isAddressEqual(s.safe, safe))) await putSetting(db, 'adminSafes', [...list, { chain, safe: getAddress(safe), at: Date.now(), ...(solo ? { solo: true } : {}) }])
+}
+
+/** The member's own Safe (lib/solo.ts) in their list, on the first chain this app serves: its
+ * address is known before it exists, and its screen is where it is created. */
+export async function addOwnSafe(db: IDBDatabase, owner: Address): Promise<{ chain: number; safe: Address }> {
+  const chain = enabledChains()[0].id
+  const safe = soloSafe(owner)
+  await addSafe(db, chain, safe, true)
+  return { chain, safe }
 }
 
 /** Whether the Safe is deployed on the chain. */

@@ -1,8 +1,8 @@
 // The Safe switcher (screens/switcher.tsx, lib/current.ts), on a local fork of Sepolia with the
 // relayer's build running against it and Safe's service played by fake-service.ts: a member makes
-// their Winterlock Wallet and joins a team's Safe; the switcher at the top names the chosen Safe and
-// lists both; the home shows the one chosen, also after a reload; the owner's screen is one step
-// away. Spends nothing: nothing is sent to Sepolia itself.
+// their Winterlock Wallet from the switcher's menu and joins a team's Safe; the switcher at the top
+// names the chosen Safe and lists both; the home shows the one chosen, also after a reload; the
+// owner's screen is one step away. Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
 // relayer's build. E2E_SHOTS=<dir> keeps pictures of the switcher.
@@ -53,17 +53,18 @@ test.describe('the Safe switcher', () => {
     const { owner } = await newWords(p, baseURL!)
     await pairHere(p, 1)
 
-    // no Safe yet: the home is the owner's screen, and the switcher says so
+    // no Safe yet: the home is the owner's screen, led by making the Winterlock Wallet, and the
+    // switcher says so and offers the same
     await p.goto(`${baseURL}/#/`)
     await expect(tid(p, 'admin-home')).toBeVisible()
-    await expect(tid(p, 'safe-switch')).toContainText('No Safe yet')
+    await expect(tid(p, 'make-own-first').getByTestId('make-own')).toBeVisible()
+    await expect(tid(p, 'safe-switch')).toHaveAttribute('data-safe', '')
     await tid(p, 'safe-switch').click()
     await expect(tid(p, 'menu-make-own')).toBeVisible()
     await shot(p, '1-no-safe-menu')
     await tid(p, 'menu-make-own').click()
 
-    // the Winterlock Wallet, made: it is the chosen Safe
-    await tid(p, 'make-own').click()
+    // the Winterlock Wallet, made from the menu as the home's button makes it: it is the chosen Safe
     await expect(tid(p, 'safe')).toBeVisible({ timeout: 60_000 })
     const own = getAddress((await tid(p, 'safe-address').getAttribute('data-value'))!)
     await expect(tid(p, 'safe-switch')).toHaveAttribute('data-safe', own)
