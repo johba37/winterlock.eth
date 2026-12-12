@@ -90,9 +90,22 @@ afterEach(() => {
 describe('typed data', () => {
   it('a Safe’s own types are refused, whatever contract they name', async () => {
     const db = await member()
-    for (const vc of [SAFE, randAddress()]) expect(await typedRefusal(db, SAFE, safeTx(vc))).toMatch(/^It is a Safe transaction \(SafeTx\)/)
+    for (const vc of [SAFE, randAddress()]) expect(await typedRefusal(db, SAFE, safeTx(vc))).toMatch(/^It is a Safe transaction in the form of a message \(SafeTx\)/)
     expect(await typedRefusal(db, SAFE, { ...mail(), primaryType: 'SafeMessage' })).toMatch(/SafeMessage/)
-    expect(await typedRefusal(db, SAFE, { ...mail(), primaryType: 'SafeOp' })).toMatch(/Safe’s 4337 module \(SafeOp\)/)
+    expect(await typedRefusal(db, SAFE, { ...mail(), primaryType: 'SafeOp' })).toMatch(/Safe’s 4337 module in the form of a message \(SafeOp\)/)
+    // in plain words, the site's Safe as the member knows it: a team's "this Safe", their own "your wallet" (#94)
+    expect(await typedRefusal(db, SAFE, safeTx(randAddress()))).toBe(
+      'It is a Safe transaction in the form of a message (SafeTx). If this Safe is an owner of another Safe, this signature could approve a transaction of that Safe. Winterlock signs transactions only as transactions.',
+    )
+    expect(await typedRefusal(db, soloSafe(OWNER), safeTx(randAddress()))).toBe(
+      'It is a Safe transaction in the form of a message (SafeTx). If your wallet is an owner of another Safe, this signature could approve a transaction of that Safe. Winterlock signs transactions only as transactions.',
+    )
+    expect(await typedRefusal(db, soloSafe(OWNER), { ...mail(), primaryType: 'SafeMessage' })).toBe(
+      'It is a Safe’s own kind of message (SafeMessage). If your wallet is an owner of another Safe, this signature could count as that Safe’s signature of a message.',
+    )
+    expect(await typedRefusal(db, soloSafe(OWNER), { ...mail(), primaryType: 'SafeOp' })).toBe(
+      'It is an operation of Safe’s 4337 module in the form of a message (SafeOp). If your wallet is an owner of another Safe, this signature could approve an operation of that Safe.',
+    )
     // only the exact type names; a dapp's own type passes
     expect(await typedRefusal(db, SAFE, mail(randAddress()))).toBeNull()
     expect(await typedRefusal(db, SAFE, { ...mail(), primaryType: 'toString' })).toBeNull()
@@ -216,7 +229,7 @@ describe('through the panel’s queue', () => {
     closeRefused(a, (a.want as any).check)
     const f = await failure(p)
     expect(f.code).toBe(CODE.params)
-    expect(f.message).toMatch(/^Winterlock doesn’t sign this: It is a Safe transaction \(SafeTx\)/)
+    expect(f.message).toMatch(/^Winterlock doesn’t sign this: It is a Safe transaction in the form of a message \(SafeTx\)/)
     expect(asks()).toHaveLength(0)
   })
 

@@ -162,7 +162,10 @@ test.describe('the message screen’s guards', () => {
     // a refusal from the start: its heading, reason and Close in view, the request folded (#81)
     const refusal = tid(page, 'dapp-refusal')
     await expect(refusal.locator('h2')).toHaveText('Winterlock doesn’t sign this')
-    await expect(tid(page, 'dapp-refusal-reason')).toContainText('It is a Safe transaction (SafeTx) in the form of a message.')
+    // in plain words, with "your wallet" (#94, point 2)
+    await expect(tid(page, 'dapp-refusal-reason')).toHaveText(
+      'It is a Safe transaction in the form of a message (SafeTx). If your wallet is an owner of another Safe, this signature could approve a transaction of that Safe. Winterlock signs transactions only as transactions.',
+    )
     await expect(tid(page, 'dapp-refusal-next')).toHaveAttribute('data-told', 'yes')
     await expect(tid(page, 'dapp-refusal-next')).toContainText('Nothing was signed. Close it, and the site is told why.')
     await expect(tid(page, 'dapp-close')).toBeInViewport()
@@ -184,7 +187,7 @@ test.describe('the message screen’s guards', () => {
     await snap(page, '2-refused-open')
     await tid(page, 'dapp-close').click()
     await expect.poll(async () => (await answer(page, t))?.error?.code).toBe(-32602)
-    expect((await answer(page, t))!.error!.message).toMatch(/^Winterlock doesn’t sign this: It is a Safe transaction \(SafeTx\)/)
+    expect((await answer(page, t))!.error!.message).toMatch(/^Winterlock doesn’t sign this: It is a Safe transaction in the form of a message \(SafeTx\)/)
     await expect(tid(page, 'dapp-refusal')).toHaveCount(0)
     // refused in the panel, not before it: the bar of requests refused without asking stays empty
     await expect(tid(page, 'dapp-refused')).toHaveCount(0)
