@@ -77,8 +77,9 @@ export function useChainOffer(chain: number): ChainOffer | null | undefined {
 
 /** What a transaction does, as decode reads it. `names`: what the block under it says of its raw
  * calls (screens/readable.tsx, onNames): a call it describes or names by a guess isn't called
- * unreadable here (#76, #78). */
-export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: string; decimals: number }>; safe: Address; names?: Map<string, CallName> }) {
+ * unreadable here (#76, #78). `wallet`: the Safe is the member's own, which an approval's line calls
+ * "your wallet" (#80). */
+export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: string; decimals: number }>; safe: Address; names?: Map<string, CallName>; wallet?: boolean }) {
   const d = props.d
   if (d.kind === 'cancel') return <p>Cancel: an empty transaction that only uses up this nonce.</p>
   if (d.kind === 'eth')
@@ -112,8 +113,8 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
         transaction before it signs.
       </p>
     )
-  if (d.kind === 'allowance') return <ApprovalLine approval={{ kind: 'erc20', how: 'approve', token: d.token, spender: d.spender, amount: d.amount }} tokens={props.tokens} />
-  if (d.kind === 'approval') return <ApprovalLine approval={d.approval} tokens={props.tokens} />
+  if (d.kind === 'allowance') return <ApprovalLine approval={{ kind: 'erc20', how: 'approve', token: d.token, spender: d.spender, amount: d.amount }} tokens={props.tokens} wallet={props.wallet} />
+  if (d.kind === 'approval') return <ApprovalLine approval={d.approval} tokens={props.tokens} wallet={props.wallet} />
   if (d.kind === 'batch')
     return (
       <div data-testid="tx-summary">
@@ -123,7 +124,7 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
         <ol class="calls">
           {d.calls.map((c, i) => (
             <li key={i} data-testid="batch-call">
-              <Describe d={c.decoding.decoded} tokens={props.tokens} safe={props.safe} names={props.names} />
+              <Describe d={c.decoding.decoded} tokens={props.tokens} safe={props.safe} names={props.names} wallet={props.wallet} />
             </li>
           ))}
         </ol>

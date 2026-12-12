@@ -1,25 +1,44 @@
 // The message screen's guards (lib/message-guards.ts, lib/no-1271.ts), on screens/dapp-ask.tsx: a
 // refused message with its reason, a warning on 32 bytes, a dapp on Winterlock's list of those that
-// don't take a Safe's signature, and the buttons each leaves the member.
+// don't take a Safe's signature, and the buttons each leaves the member. A refused request opens as
+// a refusal: its heading, reason and Close first, the request's data folded under them (#81). An
+// unlimited permit is held to sign, as 32 bytes are, and Sign isn't its first button (#80, #81).
 
+import type { ComponentChildren } from 'preact'
+import { permitUnlimited } from '../lib/approvals'
 import { type Ask, reject } from '../lib/dapp-ext'
 import { closeRefused } from '../lib/message-guards'
 import { no1271For } from '../lib/no-1271'
-import { HoldButton } from '../ui'
+import { HoldButton, Panel } from '../ui'
 
 type MessageWant = Extract<Ask['want'], { kind: 'message' }>
 
-/** What the checks found, above the buttons. */
+/** The sentences #81 added or changed here, in one place (wl-market reads them). `who`: "site" or
+ * "dapp". */
+export const TEXTS = {
+  /** a refused request's heading (data-testid="dapp-refusal") */
+  refusedTitle: 'Winterlock doesn’t sign this',
+  /** under the reason, where the site hears it (data-testid="dapp-refused-next", data-told="yes") */
+  nextTold: (who: string) => `Nothing was signed. Close it, and the ${who} is told why. If you expected this request, the ${who} needs another way: Winterlock won’t sign this one.`,
+  /** where the reason is about the member's own accounts (data-testid="dapp-refused-next", data-told="no") */
+  nextPrivate: (who: string) =>
+    `Nothing was signed. Close it, and the ${who} is told only that you rejected it: the reason is about your own accounts, and stays here. If you expected this request, the ${who} needs another way: Winterlock won’t sign this one.`,
+  close: 'Close',
+  /** the fold with the request's data (data-testid="dapp-refused-request") */
+  whatAsked: (who: string) => `What the ${who} asked to sign`,
+  /** in that fold: the account it was asked of */
+  askedOf: (it: string) => `Asked of ${it}`,
+  /** the hold that signs past a warning: 32 bytes, an unlimited permit (data-testid="dapp-sign-hold") */
+  hold: 'Hold to sign anyway',
+}
+
+/** What the checks found, above the buttons: 32 bytes, a dapp on the list. A refused request is
+ * RefusedMessage's. */
 export function MessageNotes(props: { a: Ask }) {
   const w = props.a.want as MessageWant
   const who = props.a.via ? 'dapp' : 'site'
   const listed = no1271For(props.a.origin)
-  if (w.check?.refused)
-    return (
-      <p class="error" data-testid="dapp-refused">
-        Winterlock doesn’t sign this. {w.check.refused}
-      </p>
-    )
+  if (w.check?.refused) return null
   return (
     <>
       {w.check?.hashLike && (
@@ -41,28 +60,59 @@ export function MessageNotes(props: { a: Ask }) {
   )
 }
 
-/** The buttons: only Close for a refused message; hold to sign on 32 bytes; otherwise Sign. */
-export function MessageButtons(props: { a: Ask; onSign: () => void }) {
+/**
+ * A refused message, as a refusal (#81): the heading and reason first, Close at hand, and what the
+ * site asked folded under them (`children`, with `account`, the account it was asked of). Closed,
+ * the site hears the reason with -32602 (closeRefused); one refused for what this browser knows
+ * (`privately`) is answered as a rejection, 4001, so that the site doesn't learn it.
+ */
+export function RefusedMessage(props: { a: Ask; account: ComponentChildren; children: ComponentChildren }) {
   const w = props.a.want as MessageWant
-  const refused = w.check?.refused
-  if (refused)
-    return (
+  const refused = w.check!.refused!
+  const who = props.a.via ? 'dapp' : 'site'
+  const told = !w.check?.privately
+  return (
+    <Panel title={TEXTS.refusedTitle} tone="warn" testid="dapp-refusal">
+      <p class="error" data-testid="dapp-refused">
+        {refused}
+      </p>
+      <p class="small" data-testid="dapp-refused-next" data-told={told ? 'yes' : 'no'}>
+        {told ? TEXTS.nextTold(who) : TEXTS.nextPrivate(who)}
+      </p>
       <div class="actions row">
-        <button type="button" class="secondary" data-testid="dapp-close" onClick={() => (w.check?.privately ? reject(props.a) : closeRefused(props.a, refused))}>
-          Close
+        <button type="button" data-testid="dapp-close" onClick={() => (told ? closeRefused(props.a, refused) : reject(props.a))}>
+          {TEXTS.close}
         </button>
       </div>
-    )
+      <details data-testid="dapp-refused-request">
+        <summary class="small">{TEXTS.whatAsked(who)}</summary>
+        <div class="fold">
+          {props.account}
+          {props.children}
+        </div>
+      </details>
+    </Panel>
+  )
+}
+
+/** The buttons of a message Winterlock signs: hold to sign on 32 bytes and on an unlimited permit,
+ * whose hold is a secondary button beside a first Reject; otherwise Sign. */
+export function MessageButtons(props: { a: Ask; onSign: () => void }) {
+  const w = props.a.want as MessageWant
+  if (w.check?.refused) return null
+  const permit = w.view.typed?.permit
+  const hold = w.check?.hashLike ? 'hash' : permit && permitUnlimited(permit) ? 'unlimited' : undefined
   return (
-    <div class="actions row">
-      {w.check?.hashLike ? (
-        <HoldButton label="Hold to sign anyway" testid="dapp-sign-hold" onDone={props.onSign} />
+    <div class="actions row" data-testid="dapp-buttons" data-hold={hold}>
+      {hold ? (
+        <HoldButton label={TEXTS.hold} testid="dapp-sign-hold" tone={hold === 'unlimited' ? 'secondary' : undefined} onDone={props.onSign} />
       ) : (
         <button type="button" data-testid="dapp-sign" onClick={props.onSign}>
           Sign
         </button>
       )}
-      <button type="button" class="secondary" data-testid="dapp-reject" onClick={() => reject(props.a)}>
+      {/* past an unlimited permit's warning, Reject is the first button */}
+      <button type="button" class={hold === 'unlimited' ? undefined : 'secondary'} data-testid="dapp-reject" onClick={() => reject(props.a)}>
         Reject
       </button>
     </div>
