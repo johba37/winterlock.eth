@@ -18,7 +18,7 @@ import { type Away, queuesFor, transaction } from '../lib/queues'
 import type { Refusal } from '../lib/confirmations'
 import { type Decoded, ERC20_ABI, decode, formatUnits, fromService, parseSignature, parseUnits, safeTx, signatureDevice, tokensOf } from '../lib/safe'
 import type { ServiceTx } from '../lib/service'
-import { Addr, Chevron, ErrorLine, Explorer, Glyph, Panel, Progress, Screen, go, useAction } from '../ui'
+import { Addr, Chevron, ErrorLine, Explorer, Glyph, Panel, Progress, type RouteSpec, Screen, ScreenFoot, go, routeAt, useAction } from '../ui'
 import { ApprovalLine } from './approvals'
 import { BalanceChanges } from './balance-changes'
 import { SafeSettingsView, TakeoverCheck, useSafeSettings } from './guards'
@@ -650,7 +650,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   // the member's own Safe, their Winterlock Wallet: "your wallet" in its lines
   const wallet = isSoloSafe(props.safe, getAddress(admin.owner))
   return (
-    <Screen title="Transaction" back={`/safe/${props.chain}/${props.safe}`} testid="tx">
+    <Screen title="Transaction" back={`/safe/${props.chain}/${props.safe}`} testid="tx" route={rec && t ? txRoute(rec.isExecuted, col, !!ready) : null}>
       {loadError && <p class="error">{loadError}</p>}
       {rec?.dataDropped && (
         <Panel>
@@ -784,44 +784,16 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 </p>
               )}
               {col && Number(t.nonce) >= col.nonce && <KeysLine keys={keys} nonce={Number(t.nonce)} wallet={wallet} />}
-              {act.busy ? (
-                <Progress step={act.step} started={act.started} />
-              ) : (
-                <div class="actions">
-                  {!mineValid && hashOk && !refused && listed.hits !== null && (
-                    <LastKeyGate chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} hash={props.hash} refresh={k} noted={leftAt(keys) !== null} label={listed.hits.length > 0 ? 'Hold to confirm anyway' : 'Hold to confirm'} onDone={doConfirm}>
-                    <HoldGate need={listed.hits.length > 0 || removesGuard(t, props.safe)} label={listed.hits.length > 0 ? 'Hold to confirm anyway' : 'Hold to confirm'} onDone={doConfirm} testid="hold-confirm">
-                      <button class="btn btn--primary" type="button" data-testid="confirm" onClick={doConfirm}>
-                        Confirm with this browser
-                      </button>
-                    </HoldGate>
-                    </LastKeyGate>
-                  )}
-                  {ready && relayable && !handedIn && listed.hits !== null && (
-                    <HoldGate need={listed.hits.length > 0} label="Hold to send anyway" onDone={doRelay} testid="hold-execute">
-                      <button class="btn btn--primary" type="button" data-testid="execute" onClick={doRelay}>
-                        Send through the relayer
-                      </button>
-                    </HoldGate>
-                  )}
-                  {ready && feeAccount && !relayable && (
-                    <p class="t-muted t-small" data-testid="not-relayable">
-                      It pays the relayer nothing, so the relayer can’t send it: another signer executes it, in Safe’s app say.
-                    </p>
-                  )}
-                  {col && !ready && Number(t.nonce) > col.nonce && <p class="t-muted t-small">{wallet ? 'Your wallet' : 'The Safe'} executes nonce {col.nonce} first.</p>}
-                  {col && Number(t.nonce) < col.nonce && (
-                    <p class="t-muted t-small" data-testid="nonce-used">
-                      Nonce {String(t.nonce)} is used up: another transaction at it was executed, so this one can’t execute any more.
-                    </p>
-                  )}
-                  {!rejecting && !rejected && decoding.decoded.kind !== 'cancel' && col && Number(t.nonce) >= col.nonce && canCancel(keys) && (
-                    <button type="button" class="btn btn--secondary" data-testid="reject" onClick={() => setRejecting(true)}>
-                      Reject…
-                    </button>
-                  )}
-                  {!rejecting && !rejected && col && Number(t.nonce) >= col.nonce && <ReplaceAction chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} keys={keys} />}
-                </div>
+              {!act.busy && ready && feeAccount && !relayable && (
+                <p class="t-muted t-small" data-testid="not-relayable">
+                  It pays the relayer nothing, so the relayer can’t send it: another signer executes it, in Safe’s app say.
+                </p>
+              )}
+              {!act.busy && col && !ready && Number(t.nonce) > col.nonce && <p class="t-muted t-small">{wallet ? 'Your wallet' : 'The Safe'} executes nonce {col.nonce} first.</p>}
+              {!act.busy && col && Number(t.nonce) < col.nonce && (
+                <p class="t-muted t-small" data-testid="nonce-used">
+                  Nonce {String(t.nonce)} is used up: another transaction at it was executed, so this one can’t execute any more.
+                </p>
               )}
               {rejecting && !act.busy && (
                 <div data-testid="reject-panel">
@@ -831,16 +803,6 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                     nonce’s two one-time keys.
                   </p>
                   {leftAt(keys) !== null && <KeysNotice nonce={Number(t.nonce)} left={leftAt(keys)!} />}
-                  <div class="actions row">
-                    <LastKeyGate chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} refresh={k} noted={leftAt(keys) !== null} label="Hold to sign the cancel" onDone={doReject}>
-                    <button class="btn btn--primary" type="button" data-testid="reject-sign" onClick={doReject}>
-                      Sign the cancel
-                    </button>
-                    </LastKeyGate>
-                    <button type="button" class="btn btn--secondary" onClick={() => setRejecting(false)}>
-                      Keep it
-                    </button>
-                  </div>
                 </div>
               )}
               {rejected && (
@@ -854,6 +816,50 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 </p>
               )}
             </Panel>
+          )}
+          {/* the decision at hand, pinned: confirm, send, reject or replace; or the cancel to sign */}
+          {!rec.isExecuted && (
+            <ScreenFoot testid="tx-foot">
+              {act.busy ? (
+                <Progress step={act.step} started={act.started} />
+              ) : rejecting ? (
+                <>
+                  <LastKeyGate chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} refresh={k} noted={leftAt(keys) !== null} label="Hold to sign the cancel" onDone={doReject}>
+                    <button class="btn btn--primary" type="button" data-testid="reject-sign" onClick={doReject}>
+                      Sign the cancel
+                    </button>
+                  </LastKeyGate>
+                  <button type="button" class="btn btn--secondary" onClick={() => setRejecting(false)}>
+                    Keep it
+                  </button>
+                </>
+              ) : (
+                <>
+                  {!mineValid && hashOk && !refused && listed.hits !== null && (
+                    <LastKeyGate chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} hash={props.hash} refresh={k} noted={leftAt(keys) !== null} label={listed.hits.length > 0 ? 'Hold to confirm anyway' : 'Hold to confirm'} onDone={doConfirm}>
+                      <HoldGate need={listed.hits.length > 0 || removesGuard(t, props.safe)} label={listed.hits.length > 0 ? 'Hold to confirm anyway' : 'Hold to confirm'} onDone={doConfirm} testid="hold-confirm">
+                        <button class="btn btn--primary" type="button" data-testid="confirm" onClick={doConfirm}>
+                          Confirm with this browser
+                        </button>
+                      </HoldGate>
+                    </LastKeyGate>
+                  )}
+                  {ready && relayable && !handedIn && listed.hits !== null && (
+                    <HoldGate need={listed.hits.length > 0} label="Hold to send anyway" onDone={doRelay} testid="hold-execute">
+                      <button class="btn btn--primary" type="button" data-testid="execute" onClick={doRelay}>
+                        Send through the relayer
+                      </button>
+                    </HoldGate>
+                  )}
+                  {!rejected && decoding.decoded.kind !== 'cancel' && col && Number(t.nonce) >= col.nonce && canCancel(keys) && (
+                    <button type="button" class="btn btn--secondary" data-testid="reject" onClick={() => setRejecting(true)}>
+                      Reject…
+                    </button>
+                  )}
+                  {!rejected && col && Number(t.nonce) >= col.nonce && <ReplaceAction chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} keys={keys} />}
+                </>
+              )}
+            </ScreenFoot>
           )}
           {rec.isExecuted && done?.tx && (
             <p class="okline" data-testid="done" data-tx={done.tx}>
@@ -1030,8 +1036,20 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
 
   // signed and handed in, or proposed: what happened leads the screen
   const result = !!sent || !!done
+  // where the transfer stands (E-3): one signature sends it, else the other signers confirm
+  const sendsAlone = av ? solo : wallet
+  const route = routeAt(
+    'Where this transfer stands',
+    [
+      { label: 'Review', text: 'What, to whom, how much.' },
+      { label: 'Check before you sign', text: 'The relayer quotes its fee first.' },
+      { label: sendsAlone ? 'Sign and send' : 'Sign and propose', text: 'This browser signs with a one-time key.' },
+      sendsAlone ? { label: 'Executed', text: 'The relayer sends it at once.' } : { label: 'Signers confirm', text: 'Nothing moves until enough signers confirm it.' },
+    ],
+    !review ? 0 : !result ? 1 : sent?.relay?.status === 'included' ? 4 : 3,
+  )
   return (
-    <Screen title="New transfer" back={`/safe/${props.chain}/${props.safe}`} testid="send">
+    <Screen title="New transfer" back={`/safe/${props.chain}/${props.safe}`} testid="send" route={route}>
       {!review ? (
         <form class="panel" onSubmit={next}>
           {balance !== null && (
@@ -1156,18 +1174,20 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
           )}
           <ErrorLine error={act.error} />
           {result ? null : act.busy ? (
-            <Progress step={act.step} started={act.started} />
+            <ScreenFoot testid="send-foot">
+              <Progress step={act.step} started={act.started} />
+            </ScreenFoot>
           ) : av?.toCreate && !quoted ? (
-            <div class="actions row">
+            <ScreenFoot testid="send-foot">
               <button class="btn btn--primary" type="button" data-testid="create-safe" onClick={createThenQuote}>
                 Create it, then quote
               </button>
               <button type="button" class="btn btn--secondary" onClick={() => setReview(null)}>
                 Change
               </button>
-            </div>
+            </ScreenFoot>
           ) : (
-            <div class="actions row">
+            <ScreenFoot testid="send-foot">
               <LastKeyGate chain={props.chain} safe={props.safe} nonce={quoted ? Number(quoted.tx.nonce) : null} hash={quoted?.quote.safeTxHash} noted={quoted?.left !== undefined} label={`${solo ? 'Hold to sign and send' : 'Hold to sign and propose'}${checks?.lookAlikes.length || listed.length > 0 ? ' anyway' : ''}`} onDone={solo ? signAndSend : sign}>
               <HoldGate need={!!checks?.lookAlikes.length || listed.length > 0} label={solo ? 'Hold to sign and send anyway' : 'Hold to sign and propose anyway'} onDone={solo ? signAndSend : sign} testid="hold-send">
                 {solo ? (
@@ -1184,11 +1204,41 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
               <button type="button" class="btn btn--secondary" onClick={() => setReview(null)}>
                 Change
               </button>
-            </div>
+            </ScreenFoot>
           )}
         </Panel>
       )}
     </Screen>
+  )
+}
+
+/** Where a waiting transaction stands (E-3): proposed, its signatures (the signer bands and their
+ * count), the relayer, executed. */
+function txRoute(executed: boolean, col: Collected | null, ready: boolean): RouteSpec {
+  const n = col?.sigs.length ?? 0
+  return routeAt(
+    'Where this transaction stands',
+    [
+      { label: 'Proposed' },
+      {
+        label: 'Signatures',
+        text: col ? (
+          <>
+            <span class="bands bands--small bands--fill" aria-hidden="true">
+              {Array.from({ length: col.threshold }, (_, i) => (
+                <span key={i} class="band" data-state={i < n ? 'signed' : undefined} />
+              ))}
+            </span>{' '}
+            {Math.min(n, col.threshold)} of {col.threshold} needed
+          </>
+        ) : (
+          'Reading the signatures…'
+        ),
+      },
+      { label: 'Through the relayer', text: 'It sends the transaction once enough signers confirm.' },
+      { label: 'Executed' },
+    ],
+    executed ? 4 : ready ? 2 : 1,
   )
 }
 

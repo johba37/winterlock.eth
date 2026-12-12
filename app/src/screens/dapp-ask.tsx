@@ -19,7 +19,7 @@ import { refusePaymentToOwner } from '../lib/flows'
 import { type Call, decode, safeTx, tokensOf } from '../lib/safe'
 import { refuseTakeover } from '../lib/takeover'
 import { isSoloSafe, soloSafe } from '../lib/solo'
-import { Chevron, ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
+import { Chevron, ErrorLine, Panel, Progress, type RouteSpec, Screen, ScreenFoot, type Stop, routeAt, useAction, useRoute } from '../ui'
 import { ApprovalEdit, PermitView } from './approvals'
 import { BalanceChanges } from './balance-changes'
 import { LastKeyGate } from './last-key'
@@ -45,6 +45,22 @@ const short = (a: string) => `${a.slice(0, 10)}…${a.slice(-8)}`
 
 function safeLabel(safe: Address, owner: Address): string {
   return isSoloSafe(safe, owner) ? 'your Winterlock Wallet' : 'the Safe'
+}
+
+/** Who asks, as the route names it: the dapp's own name, or the site's host. */
+function asker(a: Ask): string {
+  if (a.via) return a.via.name
+  try {
+    return new URL(a.origin).host
+  } catch {
+    return a.origin
+  }
+}
+
+/** Where a request stands (E-3): from whom, the step at hand, and what follows. A transaction's
+ * route waits for the Safe's threshold (TxAsk). */
+function askRoute(a: Ask, then: Stop[]): RouteSpec {
+  return routeAt('Where this request stands', [{ label: `From ${asker(a)}` }, ...then], 1)
 }
 
 /** A bar on every other screen while a site waits. */
@@ -79,8 +95,17 @@ export function DappAskScreen() {
         : a.want.kind === 'calls'
           ? `${who} asks for ${a.want.calls.length} calls in one transaction`
           : `${who} asks for a signature`
+  const it = a.via ? 'dapp' : 'site'
+  const route =
+    a.want.kind === 'connect'
+      ? askRoute(a, [{ label: 'Connect', text: `The ${it} sees the address of the Safe you pick.` }, { label: 'Its requests wait here' }])
+      : a.want.kind === 'calls'
+        ? askRoute(a, [{ label: 'Add to the batch', text: 'You sign them on the batch’s screen.' }, { label: 'Sign the batch' }, { label: `The ${it} gets its answer` }])
+        : a.want.kind === 'message'
+          ? askRoute(a, [{ label: 'Check before you sign', text: 'The message, as it is.' }, { label: 'Sign' }, { label: `The ${it} gets your Safe’s signature` }])
+          : undefined
   return (
-    <Screen title={title} testid="dapp-ask">
+    <Screen title={title} testid="dapp-ask" route={route}>
       <Panel>
         {a.via ? (
           <>
@@ -170,14 +195,14 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           : `The site sees this Safe’s address on ${chainById(DAPP_CHAIN).name}. It can ask for transactions and signatures; each one waits here for you. Disconnect it on the home screen.`}
       </p>
       <ErrorLine error={act.error} />
-      <div class="actions row">
+      <ScreenFoot testid="dapp-foot">
         <button class="btn btn--primary" type="button" data-testid="dapp-connect" disabled={!pick || act.busy} onClick={connect}>
           Connect
         </button>
         <button type="button" class="btn btn--secondary" data-testid="dapp-reject" onClick={() => reject(props.a)}>
           Reject
         </button>
-      </div>
+      </ScreenFoot>
     </Panel>
   )
 }
@@ -238,7 +263,7 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         </p>
       )}
       <ErrorLine error={act.error} />
-      {act.busy ? <Progress step={act.step} started={act.started} /> : <MessageButtons a={a} onSign={sign} />}
+      <ScreenFoot testid="dapp-foot">{act.busy ? <Progress step={act.step} started={act.started} /> : <MessageButtons a={a} onSign={sign} />}</ScreenFoot>
     </Panel>
   )
 }
@@ -334,6 +359,18 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   }
 
   const solo = av?.state.threshold === 1
+  const it = a.via ? 'dapp' : 'site'
+  // the route once the Safe is read: one signature sends it, or its signers confirm it
+  useRoute(
+    av
+      ? askRoute(a, [
+          { label: 'Check before you sign', text: 'The relayer quotes its fee first.' },
+          { label: solo ? 'Sign and send' : 'Sign and propose' },
+          { label: solo ? `The ${it} gets its transaction hash` : 'Signers confirm' },
+        ])
+      : null,
+    [!!av, solo],
+  )
   const problem = sent
     ? sent.handInError
       ? `The relayer didn’t take it: ${sent.handInError}`
@@ -393,46 +430,48 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           {problem} It is signed with your one-time key for nonce {sent!.nonce}, and this browser keeps it: hand it in again, it isn’t signed again.
         </p>
       )}
-      {act.busy ? (
-        <Progress step={act.step} started={act.started} />
-      ) : sent ? (
-        <div class="actions row">
-          <button class="btn btn--primary" type="button" data-testid="hand-in-again" onClick={handInAgain}>
-            Hand it in again
-          </button>
-          <button type="button" class="btn btn--secondary" data-testid="dapp-give-up" onClick={() => a.fail(new RpcFail(CODE.failed, problem ?? 'not sent'))}>
-            Tell the {a.via ? 'dapp' : 'site'} it failed
-          </button>
-        </div>
-      ) : (
-        <div class="actions row">
-          {av?.toCreate && !quoted ? (
-            <button class="btn btn--primary" type="button" data-testid="create-safe" disabled={!!av.problem} onClick={create}>
-              Create it, then quote
+      {!act.busy && !sent && <AddToBatch a={a} calls={[call]} />}
+      <ScreenFoot testid="dapp-foot">
+        {act.busy ? (
+          <Progress step={act.step} started={act.started} />
+        ) : sent ? (
+          <>
+            <button class="btn btn--primary" type="button" data-testid="hand-in-again" onClick={handInAgain}>
+              Hand it in again
             </button>
-          ) : quoted ? (
-            <LastKeyGate chain={site.chain} safe={site.safe} nonce={Number(quoted.tx.nonce)} hash={quoted.quote.safeTxHash} label={solo ? 'Hold to sign and send' : 'Hold to sign and propose'} onDone={solo ? signSend : propose}>
-            {solo ? (
-              <button class="btn btn--primary" type="button" data-testid="sign-send" onClick={signSend}>
-                Sign and send
+            <button type="button" class="btn btn--secondary" data-testid="dapp-give-up" onClick={() => a.fail(new RpcFail(CODE.failed, problem ?? 'not sent'))}>
+              Tell the {a.via ? 'dapp' : 'site'} it failed
+            </button>
+          </>
+        ) : (
+          <>
+            {av?.toCreate && !quoted ? (
+              <button class="btn btn--primary" type="button" data-testid="create-safe" disabled={!!av.problem} onClick={create}>
+                Create it, then quote
               </button>
+            ) : quoted ? (
+              <LastKeyGate chain={site.chain} safe={site.safe} nonce={Number(quoted.tx.nonce)} hash={quoted.quote.safeTxHash} label={solo ? 'Hold to sign and send' : 'Hold to sign and propose'} onDone={solo ? signSend : propose}>
+              {solo ? (
+                <button class="btn btn--primary" type="button" data-testid="sign-send" onClick={signSend}>
+                  Sign and send
+                </button>
+              ) : (
+                <button class="btn btn--primary" type="button" data-testid="sign-propose" onClick={propose}>
+                  Sign and propose
+                </button>
+              )}
+              </LastKeyGate>
             ) : (
-              <button class="btn btn--primary" type="button" data-testid="sign-propose" onClick={propose}>
-                Sign and propose
+              <button type="button" class="btn btn--secondary" onClick={prepare}>
+                Try again
               </button>
             )}
-            </LastKeyGate>
-          ) : (
-            <button type="button" class="btn btn--secondary" onClick={prepare}>
-              Try again
+            <button type="button" class="btn btn--secondary" data-testid="dapp-reject" onClick={() => reject(a)}>
+              Reject
             </button>
-          )}
-          <button type="button" class="btn btn--secondary" data-testid="dapp-reject" onClick={() => reject(a)}>
-            Reject
-          </button>
-        </div>
-      )}
-      {!act.busy && !sent && <AddToBatch a={a} calls={[call]} />}
+          </>
+        )}
+      </ScreenFoot>
     </Panel>
   )
 }

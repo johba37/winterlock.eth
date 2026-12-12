@@ -48,6 +48,11 @@ export interface RouteSpec {
   at: number
 }
 
+/** A route whose stops keep their line only at the step at hand, `at`. */
+export function routeAt(label: string, stops: Stop[], at: number): RouteSpec {
+  return { label, at, stops: stops.map((s, i) => (i === at ? s : { label: s.label })) }
+}
+
 /** The route on sky under the screen bar: the steps of the flow, the one at hand marked. */
 export function Route(props: RouteSpec) {
   return (
