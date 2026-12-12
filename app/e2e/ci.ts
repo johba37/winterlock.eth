@@ -41,10 +41,10 @@ const SMOKE = [
 ]
 const NOT_IN_CI = ['store-shots']
 
-/** The spec files of a tier, as paths from app/. */
-export function specs(tier: string): string[] {
+/** The spec files of a tier, as paths from app/; `ignore`: the `local` project's testIgnore. */
+export function specs(tier: string, ignore: RegExp[]): string[] {
   const all = readdirSync(here)
-    .filter((f) => f.endsWith('.spec.ts'))
+    .filter((f) => f.endsWith('.spec.ts') && !ignore.some((r) => r.test(f)))
     .map((f) => f.slice(0, -'.spec.ts'.length))
     .filter((f) => !NOT_IN_CI.includes(f))
   const names = tier === 'smoke' ? SMOKE : all
@@ -135,10 +135,13 @@ export function summary(tier: string, files: string[], res: Map<string, FileResu
   return { markdown: lines.join('\n') + '\n', notice }
 }
 
-function main() {
+async function main() {
   const [tier, ...rest] = process.argv.slice(2)
   if (tier !== 'smoke' && tier !== 'full') throw new Error('usage: node e2e/ci.ts smoke|full [playwright arguments]')
-  const files = specs(tier)
+  // the files the `local` project leaves out (the extension's and the live runs) aren't counted
+  const config = (await import(pathToFileURL(join(app, 'playwright.config.ts')).href)).default
+  const ignore = config.projects.find((p: { name: string }) => p.name === 'local')?.testIgnore ?? []
+  const files = specs(tier, [ignore].flat())
   const json = join(app, 'test-results', 'ci-report.json')
   const run = spawnSync('npx', ['--no-install', 'playwright', 'test', '--project=local', '--reporter=list,html,json', ...rest, ...files], {
     cwd: app,
@@ -158,4 +161,4 @@ function main() {
   process.exit(run.status ?? 1)
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) main()
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) await main()
