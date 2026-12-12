@@ -11,6 +11,7 @@ import { blockie } from '../lib/blockie'
 import { chainById } from '../lib/chains'
 import { type Chosen, currentSafe, watchChosen } from '../lib/current'
 import { isSoloSafe } from '../lib/solo'
+import { safeName, shortAddress } from '../lib/wallet-view'
 import { go } from '../ui'
 
 /** An address's blockie, as Etherscan and Safe's app draw it. */
@@ -27,8 +28,6 @@ export function Blockie(props: { address: string; size?: number }) {
     </svg>
   )
 }
-
-const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 
 export function SafeSwitch() {
   const app = useApp()
@@ -68,7 +67,9 @@ export function SafeSwitch() {
   }, [open])
 
   if (!owner || list === null || hash === '#/dapp') return null
-  const name = (s: { safe: Address }) => (isSoloSafe(s.safe, owner) ? 'Winterlock Wallet' : 'Safe')
+  // a team Safe's name carries its short address (#69): its line under the name would repeat it
+  const own = (s: { safe: Address }) => isSoloSafe(s.safe, owner)
+  const name = (s: { safe: Address }) => safeName(own(s), getAddress(s.safe))
   const haveOwn = list.some((s) => isSoloSafe(s.safe, owner))
   /** The member's own Safe, as the home's "Make my Winterlock Wallet" makes it: its screen next. */
   async function makeOwn(e: Event) {
@@ -86,7 +87,7 @@ export function SafeSwitch() {
               <strong>
                 {name(chosen)} <span class="dim">· {chainById(chosen.chain).name}</span>
               </strong>
-              <code>{short(chosen.safe)}</code>
+              {own(chosen) && <code>{shortAddress(chosen.safe)}</code>}
             </span>
           </>
         ) : (
@@ -112,7 +113,7 @@ export function SafeSwitch() {
                   <strong>
                     {name(s)} <span class="dim">· {chainById(s.chain).name}</span>
                   </strong>
-                  <code>{short(s.safe)}</code>
+                  {own(s) && <code>{shortAddress(getAddress(s.safe))}</code>}
                 </span>
                 {here && <span aria-label="chosen">✓</span>}
               </a>
