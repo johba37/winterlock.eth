@@ -41,8 +41,8 @@ Before AdminOwner came owner v2 (`WinterlockOwner`) and the combined owner (`Com
 | `formal/` | Machine-checked proofs in Lean, one project each: `wots` and `wots-evm` (the one-time keys' verifier), `lsf` and `lsf-evm` (the admin keys' verifier), `owner` and `owner-evm` (AdminOwner), `keylog` (key logs), `joint` (the proofs joined), `device` (the devices' rules, from their Rust code); and `system`, a model of the whole system searched up to a bound, not proved |
 | `exposure/` | The exposure check: a TypeScript library on viem and the page at winterlock.eth/check; `exposure/README.md` |
 | `signer/` | The Python reference and the tools that write the shared test vectors; `signer/README.md` |
-| `docs/` | `claims.md`, `decisions.md`, `findings.md`, `overview.md` (one page), `notes/` (longer design notes) and `brand/` (mark, lockups, colours) |
-| `index.html`, `img/`, `fonts/`, `freeze/`, `freeze-or-fork/`, `proof/`, `board/`, `extension/` | The site at winterlock.eth: the landing page, the freeze scenario, freeze or fork, the proofs, the board's flash page and the extension's page |
+| `docs/` | `claims.md`, `decisions.md`, `findings.md`, `overview.md` (one page), `notes/` (longer design notes), `brand/` (mark, lockups, colours) and `gas/` (our gas measurement for the comparison: the method, its scripts and the raw data) |
+| `index.html`, `fonts/`, `design/`, `wallet/`, `security/`, `compare/`, `how-it-works/`, `docs-site/`, `freeze/`, `freeze-or-fork/`, `proof/`, `board/`, `extension/` | The site at winterlock.eth: the home page, its fonts, the design system's copy the pages load, the wallet, security and comparison pages, how it works, the docs overview and glossary (served at `/docs/`), the freeze scenario, freeze or fork, the proofs, the board's flash page and the extension's page |
 | `build-site.sh` | Assembles the site to publish |
 | `Cargo.toml` | The Rust workspace: `core/`, `core-wasm/`, the board's `logic/` and `wasm/`, and `android/`'s crates, with one `Cargo.lock` and `target/` |
 
@@ -68,7 +68,7 @@ On chains with Glamsterdam's pricing of new state (Sepolia since October 2026), 
 
 ## The site
 
-`build-site.sh` assembles the site in an empty folder, so nothing else in the repository is published: the landing page with its fonts and images, `freeze/`, `freeze-or-fork/`, `proof/`, `board/` with the firmware images that `board/release.json` names (from `BOARD_IMAGES`, or else from the GitHub release, checked against their SHA-256), `extension/`, and the exposure check, built, in `check/`. The extension's zip stays on its GitHub release, because eth.limo serves no `.zip` files; the build checks it there.
+`build-site.sh` assembles the site in an empty folder, so nothing else in the repository is published: the home page with its fonts, `design/`, `wallet/`, `security/`, `compare/`, `how-it-works/`, `docs-site/` (as `docs/`), `freeze/`, `freeze-or-fork/`, `proof/`, `board/` with the firmware images that `board/release.json` names (from `BOARD_IMAGES`, or else from the GitHub release, checked against their SHA-256), `extension/`, and the exposure check, built, in `check/`. The extension's zip stays on its GitHub release, because eth.limo serves no `.zip` files; the build checks it there.
 
 ```sh
 ./build-site.sh && (cd site-dist && python3 -m http.server 8000)   # then open http://localhost:8000

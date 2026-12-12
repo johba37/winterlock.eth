@@ -4,9 +4,9 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Proofs: Winterlock's core, piece by piece · Winterlock</title>
-  <meta name="description" content="Which parts of Winterlock's next contract core have a machine-checked proof, and what each proof states. Seven of eight pieces have one: the two signature verifiers' bytecode, and the next owner contract's bytecode against its rules in Lean. The owner contract is on a testnet only.">
+  <meta name="description" content="Which parts of Winterlock's contract core have a machine-checked proof, and what each proof states. Seven of eight pieces have one: the two signature verifiers' bytecode, and AdminOwner's bytecode against its rules in Lean. AdminOwner, the current signer's contract, is on a testnet only.">
   <meta property="og:title" content="Proving Winterlock's core, piece by piece">
-  <meta property="og:description" content="Seven of eight pieces are proved in Lean: the two verifiers compute their specifications, and every successful call of the next owner contract, on a testnet only so far, follows its rules under the EVM's rules from Prague to BPO2.">
+  <meta property="og:description" content="Seven of eight pieces are proved in Lean: the two verifiers compute their specifications, and every successful call of AdminOwner, the current signer's contract, on a testnet only so far, follows its rules under the EVM's rules from Prague to BPO2.">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
   <script>document.documentElement.classList.add("js")</script>
   <link rel="stylesheet" href="../design/tokens.css">
@@ -438,7 +438,7 @@
         </header>
 
         <div class="note note--protected">
-          <p><b>Testnet only, not audited yet.</b> The proofs are about <span class="term"><button type="button" class="term__label" aria-describedby="term-adminowner">AdminOwner</button><span class="term__tip" role="tooltip" id="term-adminowner">Winterlock’s current Safe signer: a contract whose 12-word admin key only manages three device slots. Browsers in the slots sign with one-time keys.</span></span>, the next owner contract, which the browser extension sets up on Sepolia; it is not on mainnet. They cover the EVM's rules from Prague to BPO2, not yet Amsterdam, which Sepolia already runs.</p>
+          <p><b>Testnet only, not audited yet.</b> The proofs are about <span class="term"><button type="button" class="term__label" aria-describedby="term-adminowner">AdminOwner</button><span class="term__tip" role="tooltip" id="term-adminowner">Winterlock’s current Safe signer: a contract whose 12-word admin key only manages three device slots. Browsers in the slots sign with one-time keys.</span></span>, the current signer's contract, which the browser extension sets up on Sepolia; it is not on mainnet. They cover the EVM's rules from Prague to BPO2, not yet Amsterdam, which Sepolia already runs.</p>
           <p>A proved piece is about exact bytes: when the code changes, the piece goes back to unproved until the proof is redone.</p>
         </div>
 
@@ -708,7 +708,7 @@ SHARE_LAKE_PACKAGES=1 ./check-proofs.py</code></pre>
           </li>
           <li class="ledger__row">
             <time class="ledger__date" datetime="2026-12-08">8 December 2026</time>
-            <p class="ledger__text"><b>Key verifier &amp; AdminOwner — 4 pieces.</b> 1,284-byte <code>LeanSphincsFVerifier</code>, the owner's Lean model with eight proved properties, and the 2,767-byte <code>AdminOwner</code> bytecode.</p>
+            <p class="ledger__text"><b>Key verifier &amp; AdminOwner — 4 pieces.</b> 1,284-byte <code>LeanSphincsFVerifier</code>, the owner's Lean model with eight proved properties, and the bytecode of <code>AdminOwner</code>'s first version.</p>
           </li>
           <li class="ledger__row">
             <time class="ledger__date" datetime="2026-12-09">9 December 2026</time>

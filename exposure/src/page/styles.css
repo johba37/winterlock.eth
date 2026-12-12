@@ -1306,70 +1306,8 @@ body.showing .lookup .settings {
 }
 
 /* =============================================================================================
-   8. Finding pages (findings/*.html), styled in Alpenglow without changing their markup
+   8. Finding pages (findings/*.html)
    ============================================================================================= */
-
-.masthead {
-  --lamp: var(--state-amber);
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--space-3) var(--space-5);
-  min-height: var(--header-min);
-  padding-block: var(--space-3);
-  border-bottom: var(--rule-w) solid var(--rule);
-}
-
-.wordmark {
-  display: inline-flex;
-  align-items: flex-end;
-  gap: var(--space-2);
-  min-height: var(--target);
-  color: var(--heading-color);
-  text-decoration: none;
-}
-
-.wm-mark {
-  width: var(--mark-size);
-  height: var(--mark-size);
-  flex: none;
-  align-self: center;
-}
-
-.wm-word {
-  height: 1.05rem;
-  width: auto;
-}
-
-.wm-eth {
-  height: 0.55rem;
-  width: auto;
-  color: var(--text-amber);
-  margin-inline-start: calc(-1 * var(--space-1) / 2);
-}
-
-.masthead nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 var(--space-2);
-  font-size: var(--text-ui);
-  font-weight: var(--weight-medium);
-}
-
-.masthead nav a {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target);
-  padding-inline: var(--space-2);
-  color: var(--text-main);
-  text-decoration: none;
-}
-
-.masthead nav a:hover {
-  color: var(--heading-color);
-  text-decoration: underline;
-}
 
 .finding {
   padding-block: var(--space-8) var(--space-10);

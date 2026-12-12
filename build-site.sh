@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Assembles the landing site as it is published at winterlock.eth:
-#   index.html, fonts/, img/   the landing page
+#   index.html, fonts/         the landing page
 #   design/                    the design system the pages load (Alpenglow, a copy of the private
 #                              repository's), without its README.md and its reference page index.html
 #   check/                     the exposure check (exposure/), built
@@ -35,7 +35,6 @@ cp "$here/index.html" "$out/"
 cp -r "$here/fonts" "$out/fonts"
 cp -r "$here/design" "$out/design"
 rm -f "$out/design/README.md"
-cp -r "$here/img" "$out/img"
 if [ -d "$here/wallet" ]; then cp -r "$here/wallet" "$out/wallet"; fi
 if [ -d "$here/security" ]; then cp -r "$here/security" "$out/security"; fi
 cp -r "$here/docs-site" "$out/docs"

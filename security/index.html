@@ -207,7 +207,7 @@ cd winterlock
             <samp class="code__line code__line--result">35 passed, 0 failed, in 2033 s; logs in /tmp/check-proofs-93h1t_hx</samp>
           </div>
         </figure>
-        <p class="prose">Each check prints PASS or FAIL; at the end, “0 failed” means every check passed. GitHub runs the same check on <a href="https://github.com/winterlock-eth/winterlock/actions/workflows/check-proofs.yml" rel="noopener noreferrer">every change to the main branch</a>.</p>
+        <p class="prose">Each check prints PASS or FAIL; at the end, “0 failed” means every check passed. GitHub runs the same check on <a href="https://github.com/winterlock-eth/winterlock/actions/workflows/check-proofs.yml" rel="noopener noreferrer">every change to the main branch</a> that touches what it checks.</p>
         <p class="prose t-small t-muted">It needs Lean, Foundry and Rust installed, and a network connection: the top of <a href="https://github.com/winterlock-eth/winterlock/blob/main/check-proofs.py" rel="noopener noreferrer">check-proofs.py</a> lists them. It’s in the README’s <a href="https://github.com/winterlock-eth/winterlock#build-and-test" rel="noopener noreferrer">Build and test</a>.</p>
       </div>
     </section>

@@ -192,7 +192,6 @@
     }
 
     .flow__panel-title {
-      font-variant-numeric: tabular-nums;
       color: var(--ink-headline);
     }
 
@@ -440,25 +439,25 @@
 
           <div class="flow__panels">
             <div class="flow__panel tabs__panel" role="tabpanel" id="step-panel-1" aria-labelledby="step-tab-1" tabindex="0">
-              <h3 class="flow__panel-title">01. Fill a slot</h3>
+              <h3 class="flow__panel-title">Fill a slot</h3>
               <p class="flow__panel-body">The browser creates a device key from a random seed. Your admin key signs <code>setSlot</code> to place it into Slot 1 on <span class="term"><button type="button" class="term__label" aria-describedby="term-adminowner"><code>AdminOwner</code></button><span class="term__tip" role="tooltip" id="term-adminowner">Winterlock’s current Safe signer: a contract whose 12-word admin key only manages three device slots. Browsers in the slots sign with one-time keys.</span></span>.</p>
               <p class="flow__panel-meta">Signed by: Admin key (leanSphincs-f, 4,660 B)</p>
             </div>
 
             <div class="flow__panel tabs__panel" role="tabpanel" id="step-panel-2" aria-labelledby="step-tab-2" tabindex="0" hidden>
-              <h3 class="flow__panel-title">02. Certify a tree</h3>
+              <h3 class="flow__panel-title">Certify a tree</h3>
               <p class="flow__panel-body">The browser builds a tree of 1,024 one-time keys—two for each of the Safe’s next 512 nonces—and its device key certifies that tree under Slot 1.</p>
               <p class="flow__panel-meta">Signed by: Browser device key (leanSphincs-f, 4,660 B) · Admin key stays offline</p>
             </div>
 
             <div class="flow__panel tabs__panel" role="tabpanel" id="step-panel-3" aria-labelledby="step-tab-3" tabindex="0" hidden>
-              <h3 class="flow__panel-title">03. Sign a Safe transaction</h3>
+              <h3 class="flow__panel-title">Sign a Safe transaction</h3>
               <p class="flow__panel-body">Only the browser signs Safe transactions. It uses one fresh one-time key (WOTS), logs it locally first, and Slot 1 verifies it when Safe asks <code>AdminOwner</code> via ERC-1271.</p>
               <p class="flow__panel-meta">Signed by: One-time key (WOTS, 1,832 B) · Relayer pays gas; Safe refunds in USDC or ETH</p>
             </div>
 
             <div class="flow__panel tabs__panel" role="tabpanel" id="step-panel-4" aria-labelledby="step-tab-4" tabindex="0" hidden>
-              <h3 class="flow__panel-title">04. Revoke a device</h3>
+              <h3 class="flow__panel-title">Revoke a device</h3>
               <p class="flow__panel-body">If a browser is lost, the admin key signs <code>setSlot</code> to empty Slot 1. Every tree that device key certified stops counting immediately; the admin key can also replace itself.</p>
               <p class="flow__panel-meta">Signed by: Admin key (leanSphincs-f, 4,660 B) · Lost device locked out</p>
             </div>

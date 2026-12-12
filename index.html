@@ -6,7 +6,7 @@
   <title>Winterlock: a post-quantum wallet, built on Safe</title>
   <meta name="description" content="A post-quantum wallet, built on Safe: the keys that sign for your Safe rest on hash functions, not elliptic curves. Check whether a wallet or Safe is exposed, and try Winterlock on Sepolia with the browser extension.">
   <meta property="og:title" content="Winterlock: a post-quantum wallet, built on Safe">
-  <meta property="og:description" content="The keys that sign for your Safe rest on hash functions, not elliptic curves. Same address, same signers, same threshold.">
+  <meta property="og:description" content="The keys that sign for your Safe rest on hash functions, not elliptic curves. Same address, same balances.">
   <meta name="color-scheme" content="light">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
   <link rel="stylesheet" href="design/tokens.css">
@@ -128,7 +128,7 @@
   <main>
     <section class="stratum stratum--snow stratum--flush stratum--grain home-hero" data-v-area aria-labelledby="hero-title">
       <div class="wrap hero">
-        <div class="stack hero__text">
+        <div class="stack hero__text" id="try">
           <h1 id="hero-title" class="t-display">A post-quantum wallet, built on Safe.</h1>
           <p class="hero__sub">Be ready before <span class="term"><button type="button" class="term__label" aria-describedby="term-fork">the fork</button><span class="term__tip" id="term-fork">Hegotá: a network upgrade the Ethereum Foundation targets for Q1 2027, letting accounts sign without elliptic curves. <span class="term__links"><a href="https://blog.ethereum.org/2026/12/08/pqai-2" rel="noopener noreferrer">The Foundation’s post</a> · <a href="freeze-or-fork/">Freeze or fork</a></span></span></span>. Run a personal <span class="term"><button type="button" class="term__label" aria-describedby="term-pqai">PQAI</button><span class="term__tip" role="tooltip" id="term-pqai">PQAI is the Ethereum Foundation’s term for post-quantum and post-AI security. Winterlock signers use hash-based keys, not elliptic-curve ones.</span></span> wallet, or protect a shared <span class="term"><button type="button" class="term__label" aria-describedby="term-safe">Safe</button><span class="term__tip" role="tooltip" id="term-safe">Safe is a smart-contract account whose signers approve its transactions; teams and DAOs use it for treasuries. Your Winterlock Wallet is a Safe too.</span></span> — signed with hash functions.</p>
           <div class="cluster">
@@ -137,7 +137,7 @@
               <svg class="btn-logo" viewBox="0 0 24 24" aria-hidden="true" focusable="false" fill="currentColor"><path d="M12 0C8.21 0 4.831 1.757 2.632 4.501l3.953 6.848A5.454 5.454 0 0 1 12 6.545h10.691A12 12 0 0 0 12 0zM1.931 5.47A11.943 11.943 0 0 0 0 12c0 6.012 4.42 10.991 10.189 11.864l3.953-6.847a5.45 5.45 0 0 1-6.865-2.29zm13.342 2.166a5.446 5.446 0 0 1 1.45 7.09l.002.001h-.002l-5.344 9.257c.206.01.413.016.621.016 6.627 0 12-5.373 12-12 0-1.54-.29-3.011-.818-4.364zM12 16.364a4.364 4.364 0 1 1 0-8.728 4.364 4.364 0 0 1 0 8.728Z"/></svg>
               Get the extension
             </a>
-            <a class="btn btn--secondary" href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Join Telegram</a>
+            <a class="btn btn--secondary" href="https://t.me/+GKAAp6racJ85ZDIy" rel="noopener noreferrer">Follow on Telegram</a>
           </div>
           <p class="t-small t-muted">Research prototype: audit under way, not audited yet, on Sepolia only.</p>
         </div>
@@ -260,7 +260,7 @@
       <div class="wrap stack">
         <div class="stack stack--sm">
           <h2 id="compare-title">How Winterlock compares</h2>
-          <p id="compare-note">Gas to send 0.01 ETH from a one-signer account, measured by us the same way for each, on 11 December 2026.</p>
+          <p id="compare-note">Gas to send 0.01 ETH from a one-signer account, measured by us the same way for each, on 11 December 2026. <a href="https://github.com/winterlock-eth/winterlock/tree/main/docs/gas" rel="noopener noreferrer">How we measured</a>.</p>
         </div>
         <div class="table-wrap table-wrap--peek" role="region" aria-labelledby="compare-title" aria-describedby="compare-note" tabindex="0">
           <table class="table" aria-labelledby="compare-title">
@@ -317,6 +317,19 @@
         </div>
         <p class="table-best-legend"><span class="table-best-key" aria-hidden="true"></span>Best answer in its column, among the post-quantum options; none where the best is a no or not known.</p>
         <a class="more-link" href="compare/">See the full comparison<span aria-hidden="true"> →</span></a>
+      </div>
+    </section>
+
+    <section id="contact" class="stratum stratum--sky stratum--grain stratum--compact" aria-labelledby="contact-title">
+      <div class="wrap stack">
+        <div class="stack stack--sm">
+          <h2 id="contact-title">Talk to an expert</h2>
+          <p class="prose">Planning ahead for a treasury or a DAO? We help read a result, weigh the options and try a migration on a testnet. Nobody will ask you to move funds.</p>
+        </div>
+        <div class="cluster">
+          <a class="btn btn--secondary" href="https://cal.com/winterlock/30min" rel="noopener noreferrer">Book a 30-minute call</a>
+          <a class="btn btn--quiet" href="https://forum.safefoundation.org/t/post-quantum-owners-for-safe-hash-based-signers-winterlock/7165" rel="noopener noreferrer">Discuss on the Safe forum</a>
+        </div>
       </div>
     </section>
   </main>
