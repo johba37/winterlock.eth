@@ -12,6 +12,7 @@ import {
   createPublicClient,
   custom,
   decodeFunctionData,
+  encodeFunctionData,
   encodeAbiParameters,
   encodeErrorResult,
   encodeFunctionResult,
@@ -32,6 +33,7 @@ import {
   NONCE_SLOT,
   THRESHOLD_SLOT,
   WETH,
+  approvalsIn,
   estimate,
   ethLogAddress,
   ethOfFrames,
@@ -445,6 +447,29 @@ const base = (over: Partial<Chain> = {}): Chain => ({
 })
 const TX = safeTx({ to: TOKEN, data: '0xa9059cbb', nonce: 6n, safeTxGas: 50_000n, gasPrice: 3n, refundReceiver: OTHER_OWNER })
 const ok = (logs: Log[], returnData: Hex = word(1n)) => [{ calls: [{ status: '0x1', returnData, logs }] }]
+
+describe('the allowances a transaction sets (#80)', () => {
+  const APPROVE = parseAbi(['function approve(address spender, uint256 amount) returns (bool)'])
+  const approve = (amount: bigint) => encodeFunctionData({ abi: APPROVE, functionName: 'approve', args: [BOB, amount] })
+  it('are read from its own calls: the call itself, or each call of a batch', () => {
+    const max = 2n ** 256n - 1n
+    expect(approvalsIn(safeTx({ to: TOKEN, data: approve(max), nonce: 0n }))).toEqual([{ kind: 'erc20', how: 'approve', token: TOKEN, spender: BOB, amount: max }])
+    expect(
+      approvalsIn(
+        batchTx(
+          [
+            { to: TOKEN, value: 0n, data: approve(5n) },
+            { to: BOB, value: 1n, data: '0x' },
+          ],
+          0n,
+        ),
+      ),
+    ).toEqual([{ kind: 'erc20', how: 'approve', token: TOKEN, spender: BOB, amount: 5n }])
+    // a transfer sets none; a delegatecall's isn't the Safe's own call to the token
+    expect(approvalsIn(safeTx({ to: TOKEN, data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [BOB, 5n] }), nonce: 0n }))).toEqual([])
+    expect(approvalsIn(safeTx({ to: TOKEN, data: approve(5n), operation: 1, nonce: 0n }))).toEqual([])
+  })
+})
 
 describe('where the estimate stands', () => {
   it('signs without an estimate only where the RPC ran nothing: not while it runs, not where the call fails', () => {

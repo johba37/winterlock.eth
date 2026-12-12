@@ -181,21 +181,35 @@ export function Explorer(props: { base: string; tx?: string; address?: string })
 /** How long "hold to continue" is held, in milliseconds. */
 export const HOLD_MS = 1500
 
+/** The sentences #81 added here, in one place (wl-market reads them). */
+export const TEXTS = {
+  /** a hold button let go too early, a click say: its label until it is pressed again
+   * (data-testid of the button, data-hint="yes") */
+  holdHint: (seconds: string) => `Keep it pressed for ${seconds} seconds`,
+}
+
 /**
  * A button that acts only after it is held down for HOLD_MS: for going on past a warning, where a
- * single click is too easy. Pointer or keyboard (Space or Enter held); letting go early cancels.
- * Its label says what it does ("Hold to send anyway"); `data-testid` is on the button.
+ * single click is too easy. Pointer or keyboard (Space or Enter held); letting go early cancels,
+ * and the label then says how long to hold (#81). Its label says what it does ("Hold to send
+ * anyway"); `data-testid` is on the button.
  */
 export function HoldButton(props: { label: string; onDone: () => void; disabled?: boolean; testid?: string; tone?: 'danger' | 'secondary' }) {
   const [p, setP] = useState(0)
+  // let go before the hold was done: the label says how long to hold, until the next press
+  const [hint, setHint] = useState(false)
   const t = useRef<{ start: number; raf: number } | null>(null)
   const stop = () => {
-    if (t.current) cancelAnimationFrame(t.current.raf)
+    if (t.current) {
+      cancelAnimationFrame(t.current.raf)
+      setHint(true)
+    }
     t.current = null
     setP(0)
   }
   const start = () => {
     if (props.disabled || t.current) return
+    setHint(false)
     const begin = performance.now()
     const tick = () => {
       if (!t.current) return
@@ -217,6 +231,7 @@ export function HoldButton(props: { label: string; onDone: () => void; disabled?
       type="button"
       class={`hold ${props.tone ?? ''}`}
       data-testid={props.testid}
+      data-hint={hint ? 'yes' : undefined}
       disabled={props.disabled}
       aria-label={`${props.label} (press and hold)`}
       onPointerDown={start}
@@ -233,7 +248,9 @@ export function HoldButton(props: { label: string; onDone: () => void; disabled?
       onClick={(e) => e.preventDefault()}
     >
       <span class="hold-fill" style={{ width: `${p * 100}%` }} />
-      <span class="hold-label">{props.label}</span>
+      <span class="hold-label" aria-live="polite">
+        {hint ? TEXTS.holdHint(String(HOLD_MS / 1000)) : props.label}
+      </span>
     </button>
   )
 }

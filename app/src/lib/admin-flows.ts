@@ -44,10 +44,15 @@ import { factoryProblem, isSoloSafe } from './solo'
 import { sources, staleLogCheck } from './stale'
 import { refuseTakeover } from './takeover'
 
-/** The sentences this file changes (#69), in one place for the wording read. */
+/** The sentences this file changes (#69, #81), in one place for the wording read. */
 const TEXTS = {
   notRelayable:
     'This transaction pays the relayer nothing (its refund goes elsewhere, or there is none), so the relayer won’t send it. It can be executed from any account that holds ETH.',
+  /** a message's signature, checked before it is given out (data-testid="progress"); `it`: "Your
+   * wallet" for the member's own Safe, else "This Safe" */
+  checksSignature: (it: string) => `${it} checks the signature (EIP-1271)`,
+  /** it doesn't accept it (data-testid="error") */
+  refusesSignature: (it: string) => `${it} doesn’t accept the signature (isValidSignature): not giving it out.`,
 }
 
 // --- this browser's key on a chain ---
@@ -504,7 +509,8 @@ export async function adminSignMessage(env: Env, dev: AdminDeviceRecord, chainId
     (records) => env.core.call<Uint8Array>('adminSignMessage', { seed: hexToBytes(dev.seed), keptLeaves: hexToBytes(dev.keptLeaves), publicKey: hexToBytes(dev.publicKey), ...at, records }),
   )
   const signature = pack([{ owner: getAddress(dev.owner), data, contract: true }])
-  step('Your Safe checks the signature (EIP-1271)')
-  if (!(await safeAccepts(ctx, safe, hash, signature))) throw new Error('Your Safe doesn’t accept the signature (isValidSignature): not giving it out.')
+  const it = isSoloSafe(safe, getAddress(dev.owner)) ? 'Your wallet' : 'This Safe'
+  step(TEXTS.checksSignature(it))
+  if (!(await safeAccepts(ctx, safe, hash, signature))) throw new Error(TEXTS.refusesSignature(it))
   return signature
 }

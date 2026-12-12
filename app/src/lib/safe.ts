@@ -4,7 +4,7 @@
 
 import { type Address, decodeFunctionData, encodeFunctionData, getAddress, hexToBytes, isAddress, numberToHex, padHex, parseAbi, size, toFunctionSelector, toHex, zeroAddress } from 'viem'
 import { exactUnits, outUnits, roundUnits } from './amounts'
-import { type Approval, approvalOf, approvalWarnings, isUnlimited } from './approvals'
+import { type Approval, TEXTS as APPROVAL_TEXTS, approvalOf, approvalWarnings, isUnlimited } from './approvals'
 import type { Hex } from './db'
 import { type OwnerChange, decodeOwnerChange } from './owner-calls'
 import { handlerRelease } from './safe-settings'
@@ -458,7 +458,7 @@ export function decode(t: SafeTx, safe: Address, executed = false): Decoding {
       }
       if (exact('approve')) {
         const amount = d.args[1] as bigint
-        if (isUnlimited(amount)) warnings.push('Unlimited allowance: the spender may take all of this token the Safe holds now or receives later, until the allowance is changed')
+        if (isUnlimited(amount)) warnings.push(APPROVAL_TEXTS.unlimited('the Safe'))
         return { decoded: { kind: 'allowance', token: t.to, spender: getAddress(d.args[0] as Address), amount }, warnings }
       }
     } catch {

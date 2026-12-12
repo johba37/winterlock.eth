@@ -19,14 +19,15 @@ import { refusePaymentToOwner } from '../lib/flows'
 import { type Call, NOT_DECODED, decode, safeTx, tokensOf } from '../lib/safe'
 import { refuseTakeover } from '../lib/takeover'
 import { isMade, isSoloSafe, soloSafe } from '../lib/solo'
-import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
-import { ApprovalEdit, PermitView } from './approvals'
+import { ErrorLine, Panel, Progress, Screen, ShortAddr, useAction } from '../ui'
+import { ApprovalEdit, ApprovalWarnings, notApproval } from './approvals'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
 import { noteTokens } from '../lib/held-tokens'
 import { Amount } from '../ui'
 import { LastKeyGate } from './last-key'
-import { MessageButtons, MessageNotes } from './message-guards'
+import { MessageButtons, MessageNotes, RefusedMessage, TEXTS as GUARD_TEXTS } from './message-guards'
+import { TypedMessage } from './typed-message'
 import { Readable } from './readable'
 import { type CallName, undescribed } from '../lib/readable'
 import { Describe, useChainOffer, useTokens } from './safe-shared'
@@ -70,11 +71,11 @@ export const TEXTS = {
   yourWallet: 'Your wallet',
   /** the request's panel title ("From your wallet", "Sign as your wallet"), and the connected sites ("sees your wallet") */
   wallet: 'your wallet',
-  /** a message's note (EIP-1271) */
+  /** a message's note (EIP-1271; data-testid="dapp-signature-note") */
   signature: (who: 'site' | 'dapp', wallet: boolean) =>
     wallet
-      ? `The ${who} gets your wallet’s signature (EIP-1271): anyone the ${who} shows it to can check that your wallet signed this message. This browser’s key signs it; your wallet checks the signature before the ${who} gets it.`
-      : `The ${who} gets this Safe’s signature (EIP-1271): anyone the ${who} shows it to can check that this Safe signed this message. This browser’s key signs it; the Safe checks the signature before the ${who} gets it.`,
+      ? `The ${who} gets your wallet’s signature (EIP-1271): anyone the ${who} shows it to can check that your wallet signed this message. This browser’s key signs it. Before the ${who} gets it, Winterlock asks your wallet’s contract whether the signature holds: a read that costs nothing and sends no transaction.`
+      : `The ${who} gets this Safe’s signature (EIP-1271): anyone the ${who} shows it to can check that this Safe signed this message. This browser’s key signs it. Before the ${who} gets it, Winterlock asks the Safe’s contract whether the signature holds: a read that costs nothing and sends no transaction.`,
   /** data-testid="relayer-cost" with data-debt="create" */
   creating: 'creating your wallet and setting up your owner on it',
   /** data-testid="create-first" */
@@ -253,11 +254,15 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
     if (sig) a.done(sig)
   }
 
-  return (
-    <Panel title={`Sign as ${safeLabel(site.safe, getAddress(dev.owner))}`}>
-      <p class="small">
-        <code>{site.safe}</code> on {chainById(site.chain).name}
-      </p>
+  // the account, short (#81): its whole address on hover
+  const account = (
+    <p class="small" data-testid="dapp-account">
+      <ShortAddr value={site.safe} /> on {chainById(site.chain).name}
+    </p>
+  )
+  // what the site asks to sign; `open`: a refused request's, itself in a fold, has no fold of its own
+  const message = (open: boolean) => (
+    <>
       {w.view.text !== undefined && (
         <pre class="message" data-testid="dapp-message">
           {w.view.text}
@@ -270,27 +275,35 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       )}
       {w.view.typed && (
         <div data-testid="dapp-message">
-          {w.view.typed.permit && <PermitView permit={w.view.typed.permit} chain={site.chain} safe={site.safe} />}
-          <p class="small">
-            Typed data (EIP-712), <strong>{w.view.typed.primaryType}</strong>
-          </p>
-          <ul class="small">
-            {w.view.typed.domain.map(([k, v]) => (
-              <li key={k}>
-                {k}: <code>{v}</code>
-              </li>
-            ))}
-          </ul>
-          <pre class="message">{w.view.typed.message}</pre>
+          <TypedMessage typed={w.view.typed} chain={site.chain} safe={site.safe} wallet={wallet} who={a.via ? 'dapp' : 'site'} open={open} />
         </div>
       )}
-      {w.view.typed?.data && <Readable chain={site.chain} safe={site.safe} typed={w.view.typed.data} />}
+    </>
+  )
+
+  // a refused request opens as a refusal: the reason and Close first, the request folded (#81)
+  if (w.check?.refused)
+    return (
+      <RefusedMessage
+        a={a}
+        account={
+          <p class="small" data-testid="dapp-account">
+            {GUARD_TEXTS.askedOf(safeLabel(site.safe, getAddress(dev.owner)))} <ShortAddr value={site.safe} /> on {chainById(site.chain).name}
+          </p>
+        }
+      >
+        {message(true)}
+      </RefusedMessage>
+    )
+
+  return (
+    <Panel title={`Sign as ${safeLabel(site.safe, getAddress(dev.owner))}`}>
+      {account}
+      {message(false)}
       <MessageNotes a={a} />
-      {!w.check?.refused && (
-        <p class="muted small">
-          {TEXTS.signature(a.via ? 'dapp' : 'site', wallet)}
-        </p>
-      )}
+      <p class="muted small" data-testid="dapp-signature-note">
+        {TEXTS.signature(a.via ? 'dapp' : 'site', wallet)}
+      </p>
       <ErrorLine error={act.error} />
       {act.busy ? <Progress step={act.step} started={act.started} /> : <MessageButtons a={a} onSign={sign} />}
     </Panel>
@@ -406,13 +419,15 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
     : null
   return (
     <Panel title={`From ${safeLabel(site.safe, owner)}`}>
-      <p class="small">
-        <code>{site.safe}</code> on {chainById(site.chain).name}
+      <p class="small" data-testid="dapp-account">
+        <ShortAddr value={site.safe} /> on {chainById(site.chain).name}
       </p>
-      <Describe d={decoding.decoded} tokens={tokens} safe={site.safe} names={names} />
+      <Describe d={decoding.decoded} tokens={tokens} safe={site.safe} names={names} wallet={wallet} />
+      {/* an approval's warning first, before the button that changes its amount (#80) */}
+      <ApprovalWarnings call={call} wallet={wallet} />
       <Readable chain={site.chain} safe={site.safe} tx={safeTx({ ...call, nonce: 0n })} onNames={setNames} />
       {!sent && <ApprovalEdit call={call} original={asked} tokens={tokens} disabled={act.busy} onEdit={edit} />}
-      {undescribed(decoding, names).map((w) => (
+      {undescribed(decoding, names).filter(notApproval(call)).map((w) => (
         <p key={w} class="error small" data-testid="decode-warning" data-not-decoded={w.endsWith(NOT_DECODED) ? 'yes' : undefined}>
           {w}
         </p>
