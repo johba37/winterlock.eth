@@ -588,6 +588,95 @@ canvas.oled {
   flex: none;
 }
 
+/* Settings, Outside services: each service an entry of the panel, its title smaller than the
+   panel's; a labelled on/off switch; a part of Settings a link scrolled to, marked for a moment */
+.service {
+  display: grid;
+  gap: 0.35rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--frost);
+}
+.service h3 {
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+.service details p {
+  margin-top: 0.35rem;
+}
+.service summary {
+  cursor: pointer;
+  color: var(--glacier);
+  font-weight: 600;
+}
+.service button.link {
+  display: inline;
+  padding: 0;
+  text-align: left;
+}
+.switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.75rem;
+}
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.switch input[role='switch'] {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 2.5rem;
+  height: 1.4rem;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--slate);
+  border-radius: 999px;
+  background: var(--frost);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.switch input[role='switch']::before {
+  content: '';
+  position: absolute;
+  top: 0.15rem;
+  left: 0.15rem;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--slate);
+  transition: transform 0.15s;
+}
+.switch input[role='switch']:checked {
+  background: var(--glacier);
+  border-color: var(--glacier);
+}
+.switch input[role='switch']:checked::before {
+  transform: translateX(1.1rem);
+  box-shadow: none;
+}
+.saved {
+  color: var(--ok);
+  font-weight: 600;
+}
+[data-shown] {
+  animation: shown 2s ease-out;
+}
+@keyframes shown {
+  from {
+    box-shadow: 0 0 0 3px var(--lamp);
+  }
+  to {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+
 /* WalletConnect: the bar that says a dapp waits, and a batch's calls */
 .dappbar {
   display: block;

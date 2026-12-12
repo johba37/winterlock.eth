@@ -182,7 +182,7 @@ export function App() {
 function page(path: string, adminDevice: AdminDeviceRecord | null, earlierOwner = false) {
   const p = path.split('/').filter(Boolean)
   if (p[0] === 'install') return <Install />
-  if (p[0] === 'settings') return <Settings />
+  if (p[0] === 'settings') return <Settings at={p[1]} />
   if (adminDevice) {
     // an owner this version can't manage: its admin screens say so in place of their forms
     if (earlierOwner && p[0] === 'join') return <EarlierOwnerScreen title="Join a Safe" />

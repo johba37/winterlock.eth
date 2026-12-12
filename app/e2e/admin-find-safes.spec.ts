@@ -193,6 +193,9 @@ test.describe('AdminOwner: find your Safes', () => {
     await expect(tid(p, 'find-service')).toHaveCount(0)
     expect(asked).toHaveLength(2)
     expect(listed).toHaveLength(1)
+    // "switched off in Settings" leads to the switch
+    await tid(p, 'find-service-switch').click()
+    await expect(tid(p, 'service-switch-safe-service')).toBeInViewport()
   })
 
   test('“Ask the relayer”: the Safes it served with the owner, each checked on chain; Add as before', async ({ browser, baseURL }) => {

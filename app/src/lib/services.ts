@@ -1,83 +1,156 @@
-// Every service outside this browser that Winterlock talks to, with what it learns and whether the
+// Every service outside this browser that Winterlock talks to, with what it gets and whether the
 // member can switch it off (Settings, "Outside services"). A feature that talks to a new service
 // adds it here first, with a switch, and asks `serviceOn` before each request: nothing reaches a
-// service the list doesn't name. The extension's page and its privacy page (extension/) name the
-// same services.
+// service the list doesn't name. The extension's privacy page (extension/privacy/) names the same
+// services with the same facts, in the same order: a change here changes it there too.
 
+import { enabledChains } from './chains'
 import { putSetting, setting } from './db'
+import { DEFAULT_RELAYER } from './relayer'
+
+/** The extension's privacy page, as the store listings name it (extension/store/README.md). */
+export const PRIVACY_PAGE = 'https://winterlock.eth.limo/extension/privacy/'
 
 export interface OutsideService {
   id: string
+  /** its title in the list: the service's own name */
   name: string
-  /** what it learns from this browser, in the member's words: starts lower-case, after "It learns" */
-  learns: string
-  /** when this browser asks it: a sentence of its own */
-  when: string
-  /** whether the member can switch it off here; if not, `instead` says where it is chosen */
+  /** one sentence, shown first: what it gets from this browser, and when */
+  gets: string
+  /** a switchable service: the sentence shown first while it is off, in place of `gets` */
+  getsOff?: string
+  /** the rest, behind a fold: each fact in a sentence or two, with its subject */
+  more: string[]
+  /** whether the member can switch it off here; if not, `instead` says so */
   switchable: boolean
   /** a switchable service is on until switched off (true), or off until switched on (false) */
   defaultOn: boolean
-  /** a service that can't be switched off: says so, and where it is chosen instead */
+  /** a service that can't be switched off: says so, and what the member can do instead */
   instead?: string
+  /** the part of Settings where it is chosen instead, and the words of the link there */
+  chosenAt?: { at: 'networks' | 'relayer'; label: string }
   /** what stops working while it is off: starts lower-case, after "While it is off:" */
   whenOff?: string
+  /** Safe's service: what being off means for a key tree made before the relayer-first rule, said
+   * after `whenOff` only while this browser holds one (holdsTreeBeforeRule, stale.ts) */
+  whenOffBeforeRule?: string
+  /** the relayer: what the default relayer keeps, and for how long, after the rest of `more`;
+   * Settings says above them when the member has named another relayer */
+  defaultKeeps?: string[]
 }
 
 export const SAFE_SERVICE_ID = 'safe-service'
 /** 4byte.directory, for names of functions no bundled list names (lib/selectors.ts) */
 export const SELECTOR_SERVICE_ID = 'selector-names'
 
+const host = (u: string) => {
+  try {
+    return new URL(u).host
+  } catch {
+    return u
+  }
+}
+
 export const SERVICES: OutsideService[] = [
   {
     id: 'rpc',
-    name: 'The RPC endpoint of each chain',
-    learns: 'the addresses this browser reads (your owner, your Safes, tokens), the transactions it checks, the addresses whose ENS names it looks up and what a connected site asks to read, with your IP address.',
-    when: 'Asked whenever the app reads a chain. On a chain with ENS, also for the names of the addresses a transaction or message shows. When you click “Search the chain” under Find your Safes, it also searches past blocks for your owner’s address.',
+    name: 'Ethereum node (RPC)',
+    gets: 'Gets the addresses the app reads and each transaction before you sign it, whenever the app reads the chain.',
+    more: [
+      'The app reads your owner and your Safes through it: addresses, balances, nonces, events, the tokens they hold, and what a site you connect asks to read.',
+      'On a chain with ENS, the app looks up through it, and through it only, the names of the addresses a transaction or message shows, so the node learns those addresses before you sign, also when you then don’t.',
+      'Before you sign or confirm a transaction, the app has the node run it on the chain’s current state, to list the balance changes it would make, so the node sees that transaction before you sign it, also when you then don’t.',
+      'When you click “Search the chain” under Find your Safes, the app searches past blocks through it for your owner’s address.',
+      `By default it is a public node: ${enabledChains()
+        .map((c) => `${host(c.defaultRpc)} on ${c.name}`)
+        .join('; ')}.`,
+    ],
     switchable: false,
     defaultOn: true,
-    instead: 'It can’t be switched off. Choose your own endpoint under Networks.',
+    instead: 'It can’t be switched off.',
+    chosenAt: { at: 'networks', label: 'Choose your own endpoint' },
   },
   {
     id: 'relayer',
     name: 'The relayer',
-    learns:
-      'your owner’s admin operations, your Safes’ addresses and transactions and their signatures, with your IP address. It sends them and keeps them in its queue, most of which anyone can read. When you click “Ask the relayer” under Find your Safes, it gets your owner’s address and answers with the Safes it knows for it.',
-    when: 'Asked when you set up your owner on a chain, when you propose, confirm or send a transaction, when the app reads the queue, and when you click “Ask the relayer” under Find your Safes.',
+    gets: 'Gets each transaction and admin operation as you sign it, with its signatures; most of its queue can be read by anyone.',
+    more: [
+      `By default it is ${host(DEFAULT_RELAYER)}.`,
+      'It sets your owner up in your Safes, quotes its fee, and sends your Safes’ transactions to the chain.',
+      'For that it gets your Safes’ and your owner’s addresses, your owner’s admin operations, and the transactions you approve with their signatures, and keeps them in its queue, so that co-owners can confirm, no one-time key signs twice, and a browser of yours can read your admin operations before it pairs.',
+      'The app also asks it for your Safes’ pending transactions when it reads their queues.',
+      'When you click “Ask the relayer” under Find your Safes, it gets your owner’s address and answers with the Safes it knows for it.',
+    ],
+    defaultKeeps: [
+      'It keeps these records while the service runs, and its backups keep a copy for 14 days; most of its queue can be read by anyone, and what it sends is public on the chain.',
+      'It uses your IP address only to limit how often one address may call it, in memory, and doesn’t store it; the web server in front of it keeps no logs.',
+      'When the relayer or its node fails on a request, the relayer’s log can hold the request’s URL (which can name a Safe, an owner or a transaction), for about eight weeks. When the relayer itself fails, its operator gets an alert through Telegram, which can include the same URL.',
+    ],
     switchable: false,
     defaultOn: true,
-    instead: 'It can’t be switched off. Choose another relayer under Relayer.',
+    instead: 'It can’t be switched off.',
+    chosenAt: { at: 'relayer', label: 'Choose another relayer' },
   },
   {
     id: SAFE_SERVICE_ID,
     name: 'Safe’s Transaction Service',
-    learns:
-      'your Safes’ addresses, and the transactions you propose and confirm with their signatures (a copy of what the relayer’s queue gets), with your IP address. What it keeps is public. When you click “Ask Safe’s service” under Find your Safes, it is asked which Safes have your owner as an owner, so it gets your owner’s address even if you sent it no proposal or confirmation.',
-    when: 'Asked when the app reads a Safe’s queue, after you propose or confirm a transaction in a Safe that needs more than one owner’s signature, and when you click “Ask Safe’s service” under Find your Safes.',
+    gets: 'Gets your Safes’ addresses when the app reads their queues, and a copy of each proposal and confirmation you sign in a Safe that needs more than one owner’s signature.',
+    getsOff: 'Off: this browser sends it nothing until you switch it on again.',
+    more: [
+      'It is run by Safe, at api.safe.global.',
+      'The app asks it for a Safe’s pending transactions when it reads the Safe’s queue.',
+      'For a Safe that needs more than one owner’s signature, it keeps a copy of your proposals and confirmations, with their signatures (the relayer’s queue gets them first), for co-owners who use Safe’s app.',
+      'When you click “Ask Safe’s service” under Find your Safes, it is asked which Safes have your owner as an owner, so it gets your owner’s address even if you sent it no proposal or confirmation.',
+      'What it keeps is public.',
+    ],
     switchable: true,
     defaultOn: true,
-    whenOff:
-      'co-owners who use Safe’s app don’t see your proposals and confirmations, and you don’t see theirs. A key tree from before the relayer kept a queue signs nothing while it is off, because some of its earlier signatures may be only at Safe’s service.',
+    whenOff: 'co-owners who use Safe’s app don’t see your proposals and confirmations, and you don’t see theirs.',
+    // a key tree without relayerFirst (stale.ts), made before the relayer-first rule of 2026-12-10,
+    // which extension 0.2.2 was the first to ship
+    whenOffBeforeRule:
+      'If this browser joined a Safe before 10 December 2026 (Winterlock 0.2.1 or older), it signs nothing for that Safe while the service is off, because some of its signatures from then may be only at Safe’s service.',
   },
   {
     id: 'walletconnect',
     name: 'WalletConnect’s relay',
-    learns: 'that this browser is connected to a site, with your IP address. It carries the requests between the two, encrypted so that it can’t read them. Its telemetry and its Verify service are off.',
-    when: 'Used only while a site is connected over WalletConnect.',
+    gets: 'Gets the messages between this browser and a site you connect with WalletConnect, encrypted so that it can’t read them, while the site is connected.',
+    more: [
+      'It is relay.walletconnect.org, run by Reown, and is used only when you connect a site with a WalletConnect code.',
+      'It learns that this browser is connected to a site, and carries the messages between the two, encrypted end to end, under a random ID.',
+      'The app turns WalletConnect’s telemetry and its Verify service off.',
+    ],
     switchable: false,
     defaultOn: true,
-    instead: 'It has no switch: it is used only when you connect a site with a WalletConnect code. Disconnect the site to stop it.',
+    instead: 'It has no switch: disconnect the site to stop it.',
   },
   {
     id: SELECTOR_SERVICE_ID,
-    name: '4byte.directory, a public list of function names where anyone can add one',
-    learns:
-      'the first two bytes of a function’s selector, when nothing that comes with the app names the function, with your IP address. Not the whole selector: it answers with the names whose selectors start with those bytes, and the app picks the call’s own.',
-    when: 'Off until you switch it on. Then asked when a transaction or a site’s request calls such a function; this browser keeps an answer for 30 days.',
+    name: '4byte.directory',
+    gets: 'Gets the first two bytes of a function’s selector when a transaction or a site’s request calls a function that nothing coming with the app names.',
+    getsOff:
+      'Off until you switch it on. Then it gets the first two bytes of a function’s selector when a transaction or a site’s request calls a function that nothing coming with the app names.',
+    more: [
+      'It is a public list of function names, where anyone can add one.',
+      'It doesn’t get the whole selector: it answers with the names whose selectors start with those bytes, and the app picks the call’s own.',
+      'This browser keeps an answer for 30 days.',
+    ],
     switchable: true,
     defaultOn: false,
     whenOff: 'a function that nothing coming with the app names shows only its selector.',
   },
 ]
+
+/** Not a service: what the sites you connect get, listed after the services, as on the privacy page. */
+export const CONNECTED_SITES: OutsideService = {
+  id: 'sites',
+  name: 'Sites you connect',
+  gets: 'Get the address of the Safe you choose for them and the chain, and the signatures and transaction hashes you approve.',
+  more: ['In the extension, every https site can see that a wallet named Winterlock is installed, as with other wallets (EIP-6963), but learns no address until you connect it.'],
+  switchable: false,
+  defaultOn: true,
+  instead: 'You disconnect a site on the home screen.',
+}
 
 const key = (id: string) => `service:${id}`
 
