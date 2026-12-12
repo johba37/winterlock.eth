@@ -177,7 +177,15 @@ test.describe('Estimated balance changes before signing', () => {
       await expect(atMost).toHaveText(await feeLine.locator('[data-value]').innerText())
       // how it was estimated: folded
       const how = panel.getByTestId('balance-changes-how')
-      await expect(how.locator('p')).toBeHidden()
+      await expect(how.getByTestId('balance-changes-listed')).toBeHidden()
+      // opened: what is listed and what isn't; the rest in a fold of its own (#96)
+      await how.locator('summary').first().click()
+      await expect(how.getByTestId('balance-changes-listed')).toHaveText(/^Listed: ETH and token transfers.*Not listed: owner changes.*\(wrapping and unwrapping WETH are listed\)\.$/)
+      await expect(how.getByTestId('balance-changes-run').locator('p')).toBeHidden()
+      await snap(p, 'send-eth-how')
+      await how.getByTestId('balance-changes-run').locator('summary').click()
+      await expect(how.getByTestId('balance-changes-run').locator('p')).toContainText('How: the Safe’s own execTransaction, run with eth_simulateV1')
+      await how.locator('summary').first().click()
       // exact words: the panel never says a transaction is safe
       await expect(panel).not.toContainText(/\bsafe to\b|is safe/i)
       await snap(p, 'send-eth')
@@ -293,12 +301,24 @@ test.describe('Estimated balance changes before signing', () => {
       await expect(panel.getByTestId('balance-changes-fails')).toHaveCount(0)
       await expect(panel.getByTestId('balance-change')).toHaveCount(0)
       await snap(p, 'tx-checked')
-      // the link goes to Networks, which says the endpoint in use can't run it ahead of time (#83)
+      // the link goes to Networks, which says the endpoint in use can't run it ahead of time (#83),
+      // and whether the public default can, played here as one that can: no request leaves (#96)
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' }
+      const atDefault = (u: URL) => u.host === 'ethereum-sepolia-rpc.publicnode.com'
+      await p.route(atDefault, async (r) => {
+        if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors })
+        const body = r.request().postDataJSON()
+        const result = { eth_chainId: '0xaa36a7', eth_blockNumber: '0x10', eth_simulateV1: [{ calls: [{ status: '0x1', returnData: '0x', logs: [] }] }] }[body.method as string]
+        await r.fulfill({ status: 200, contentType: 'application/json', headers: cors, body: JSON.stringify({ jsonrpc: '2.0', id: body.id, ...(result ? { result } : { error: { code: -32601, message: 'no' } }) }) })
+      })
       await notRun.getByTestId('balance-changes-settings').click()
       await expect(tid(p, 'rpc-runs-11155111')).toHaveAttribute('data-runs', 'no', { timeout: 30_000 })
       await expect(tid(p, 'rpc-runs-11155111')).toBeInViewport()
       await expect(tid(p, 'rpc-runs-means')).toBeVisible()
+      await expect(tid(p, 'rpc-default-11155111')).toHaveAttribute('data-runs', 'eth_simulateV1', { timeout: 30_000 })
+      await expect(tid(p, 'rpc-use-default-11155111')).toBeVisible()
       await snap(p, 'settings-networks')
+      await p.unroute(atDefault)
 
       // a new transfer the RPC can't run: the button says it signs without an estimate
       await quote(p, baseURL!, safe, '0.01')

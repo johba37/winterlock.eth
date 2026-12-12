@@ -172,17 +172,19 @@ test('another relayer: Settings says whose the kept-data lines are; the joined-b
   )
 })
 
-/** Sepolia's default endpoint, played here: it answers `methods` (eth_simulateV1, debug_traceCall)
- * as a node that has them, and refuses the others as one without them; `down`, it doesn't answer.
- * The test's methods it was asked, in order. */
-async function playDefaultRpc(page: Page, methods: string[], down = false): Promise<string[]> {
+const DEFAULT_HOST = 'ethereum-sepolia-rpc.publicnode.com'
+
+/** A Sepolia endpoint at `host` (by default the public default), played here: it answers `methods`
+ * (eth_simulateV1, debug_traceCall) as a node that has them, and refuses the others as one without
+ * them; `down`, it doesn't answer. The test's methods it was asked, in order. */
+async function playRpc(page: Page, methods: string[], down = false, host = DEFAULT_HOST): Promise<string[]> {
   const asked: string[] = []
   // only the test's methods are listed: not the chain's id and head, which every read asks first
   // (lib/chain.ts), nor what the screen's header reads
   const tests = ['eth_simulateV1', 'debug_traceCall']
   const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, OPTIONS', 'access-control-allow-headers': 'content-type' }
   await page.route(
-    (u) => u.host === 'ethereum-sepolia-rpc.publicnode.com',
+    (u) => u.host === host,
     async (r) => {
       if (r.request().method() === 'OPTIONS') return r.fulfill({ status: 204, headers: cors })
       if (down) return r.abort('connectionrefused')
@@ -202,7 +204,7 @@ async function playDefaultRpc(page: Page, methods: string[], down = false): Prom
 test('Networks tests the endpoints of the chains this browser uses as Settings opens, another chain’s only when asked (#83)', async ({ page, baseURL }) => {
   await page.setViewportSize({ width: 360, height: 640 })
   // no Safe in this browser yet: nothing is tested until the member asks on the chain's line
-  let asked = await playDefaultRpc(page, ['eth_simulateV1'])
+  let asked = await playRpc(page, ['eth_simulateV1'])
   await page.goto(`${baseURL}/#/settings`)
   const runs = tid(page, 'rpc-runs-11155111')
   await expect(tid(page, 'rpc-test-11155111')).toHaveText('Test whether it can run a transaction ahead of time')
@@ -233,14 +235,14 @@ test('Networks tests the endpoints of the chains this browser uses as Settings o
   )
   // only debug_traceCall: tried after eth_simulateV1, as the estimate does
   await page.unrouteAll()
-  asked = await playDefaultRpc(page, ['debug_traceCall'])
+  asked = await playRpc(page, ['debug_traceCall'])
   await page.reload()
   await expect(runs).toHaveAttribute('data-runs', 'debug_traceCall', { timeout: 30_000 })
   expect(asked).toEqual(['eth_simulateV1', 'debug_traceCall'])
 
   // neither: it can't; the no-estimate box's link lands here
   await page.unrouteAll()
-  await playDefaultRpc(page, [])
+  await playRpc(page, [])
   await page.goto(`${baseURL}/#/`)
   await page.goto(`${baseURL}/#/settings/networks`)
   await expect(runs).toHaveAttribute('data-runs', 'no', { timeout: 30_000 })
@@ -249,8 +251,55 @@ test('Networks tests the endpoints of the chains this browser uses as Settings o
 
   // no answer: not known
   await page.unrouteAll()
-  await playDefaultRpc(page, [], true)
+  await playRpc(page, [], true)
   await page.reload()
   await expect(runs).toHaveAttribute('data-runs', 'unknown', { timeout: 60_000 })
   await expect(runs).toHaveText('It didn’t answer the test, so whether it can run a transaction ahead of time isn’t known.')
+  // the public default itself: not tested a second time
+  await expect(tid(page, 'rpc-default-11155111')).toHaveCount(0)
+
+  // an endpoint of the member's own that can't run ahead, on a chain in use: the public default is
+  // tested too, and offered right there; one that can't either is said so, without the offer (#96)
+  await page.unrouteAll()
+  const MINE = 'rpc.example.test'
+  let mine = await playRpc(page, [], false, MINE)
+  let dflt = await playRpc(page, ['eth_simulateV1'])
+  await page.reload()
+  await tid(page, 'rpc-edit-11155111').click()
+  await tid(page, 'rpc-input-11155111').fill(`https://${MINE}/a-key`)
+  await tid(page, 'rpc-save-11155111').click()
+  await expect(tid(page, 'rpc-host-11155111')).toHaveText(`https://${MINE}`)
+  await expect(runs).toHaveAttribute('data-runs', 'no', { timeout: 30_000 })
+  const dfl = tid(page, 'rpc-default-11155111')
+  await expect(dfl).toHaveAttribute('data-runs', 'eth_simulateV1', { timeout: 30_000 })
+  await expect(dfl).toHaveText(`The public default, ${DEFAULT_HOST}, can. Use the public default`)
+  await expect(tid(page, 'rpc-use-default-11155111')).toBeVisible()
+  expect(mine).toEqual(['eth_simulateV1', 'debug_traceCall'])
+  // the default's test, after the one as Settings opened (when it was the endpoint in use)
+  expect(dflt).toEqual(['eth_simulateV1', 'eth_simulateV1'])
+  // Change beside the URL, the results under them, at 360 px
+  const [url, change, result] = await Promise.all([tid(page, 'rpc-host-11155111').boundingBox(), tid(page, 'rpc-edit-11155111').boundingBox(), runs.boundingBox()])
+  expect(change!.y).toBeLessThan(url!.y + url!.height)
+  expect(change!.x).toBeGreaterThan(url!.x)
+  expect(result!.y).toBeGreaterThanOrEqual(Math.max(url!.y + url!.height, change!.y + change!.height) - 1)
+  if (process.env.E2E_DIR) await tid(page, 'networks-panel').screenshot({ path: `${process.env.E2E_DIR}/shots/services-networks-default-can.png` })
+
+  await page.unrouteAll()
+  mine = await playRpc(page, [], false, MINE)
+  dflt = await playRpc(page, [])
+  await page.reload()
+  await expect(dfl).toHaveAttribute('data-runs', 'no', { timeout: 30_000 })
+  await expect(dfl).toHaveText(`The public default, ${DEFAULT_HOST}, can’t either.`)
+  await expect(tid(page, 'rpc-use-default-11155111')).toHaveCount(0)
+  if (process.env.E2E_DIR) await tid(page, 'networks-panel').screenshot({ path: `${process.env.E2E_DIR}/shots/services-networks-default-cant.png` })
+
+  // offered and taken: the default is the endpoint in use, and is tested as such
+  await page.unrouteAll()
+  await playRpc(page, [], false, MINE)
+  await playRpc(page, ['eth_simulateV1'])
+  await page.reload()
+  await tid(page, 'rpc-use-default-11155111').click()
+  await expect(tid(page, 'rpc-host-11155111')).toHaveText(`https://${DEFAULT_HOST}`)
+  await expect(runs).toHaveAttribute('data-runs', 'eth_simulateV1', { timeout: 30_000 })
+  await expect(dfl).toHaveCount(0)
 })

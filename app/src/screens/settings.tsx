@@ -6,8 +6,8 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { useApp } from '../app'
 import { chainsInUse } from '../lib/admin-join'
 import { type RunsAhead, runsAhead } from '../lib/balance-changes'
-import { ctxFor, forgetContexts, rpcUrlFor, short } from '../lib/chain'
-import { CHAINS, chainOn, enabledChains, safeUrl } from '../lib/chains'
+import { ctxFor, forgetContexts, monotonicClient, rpcUrlFor, short } from '../lib/chain'
+import { CHAINS, type ChainConfig, chainById, chainOn, enabledChains, safeUrl } from '../lib/chains'
 import { putSetting } from '../lib/db'
 import { persisted } from '../lib/platform'
 import { queueHosts } from '../lib/queues'
@@ -39,6 +39,16 @@ export const TEXTS = {
   runsUnknown: 'It didn’t answer the test, so whether it can run a transaction ahead of time isn’t known.',
   /** a link under a chain's RPC that this browser doesn't use yet, which tests its endpoint (data-testid="rpc-test-<chain>") */
   runsTest: 'Test whether it can run a transaction ahead of time',
+  /** under a chain's result where its endpoint can't run ahead (or didn't answer), it is in use and
+   * isn't the public default: the default's own test (data-testid="rpc-default-<chain>", data-runs,
+   * #96). `host`: the default's host */
+  defaultChecking: (host: string) => `Testing the public default, ${host}…`,
+  defaultCan: (host: string) => `The public default, ${host}, can.`,
+  /** `either`: the endpoint in use can't either (not: it didn't answer) */
+  defaultCant: (host: string, either: boolean) => `The public default, ${host}, can’t${either ? ' either' : ''}.`,
+  defaultUnknown: (host: string) => `The public default, ${host}, didn’t answer the test.`,
+  /** the button beside defaultCan (data-testid="rpc-use-default-<chain>"), and in the Change form */
+  useDefault: 'Use the public default',
   /** under the chains (data-testid="rpc-runs-means") */
   runsMeans:
     'Running a transaction ahead of time lets the app show the balance changes it would make before you sign it. Without it, the app can only check that its call doesn’t fail. An endpoint that answers eth_simulateV1 or debug_traceCall can.',
@@ -48,6 +58,14 @@ export const TEXTS = {
 function runsText(r: RunsAhead | 'checking'): string {
   return r === 'checking' ? TEXTS.runsChecking : r === 'no' ? TEXTS.runsNo : r === 'unknown' ? TEXTS.runsUnknown : TEXTS.runsYes
 }
+
+/** What the public default's test found, as Networks says it under the endpoint's (#96). */
+function defaultText(r: RunsAhead | 'checking', host: string, either: boolean): string {
+  return r === 'checking' ? TEXTS.defaultChecking(host) : r === 'no' ? TEXTS.defaultCant(host, either) : r === 'unknown' ? TEXTS.defaultUnknown(host) : TEXTS.defaultCan(host)
+}
+
+/** Whether two endpoint URLs are the same, a trailing slash aside. */
+const sameEndpoint = (a: string, b: string) => a.trim().replace(/\/+$/, '') === b.trim().replace(/\/+$/, '')
 
 /** `at`: the part of Settings a link names (#/settings/networks, #/settings/safe-service), shown
  * once the page is laid out. */
@@ -59,6 +77,8 @@ export function Settings(props: { at?: string }) {
   // runsAhead): one test as Settings opens for the chains this browser uses (chainsInUse), and for
   // another chain only when the member asks on its line; again once an endpoint is changed
   const [runs, setRuns] = useState<Record<number, RunsAhead | 'checking'>>({})
+  // the public default's, where the endpoint in use on a chain in use can't and isn't it (#96)
+  const [defaults, setDefaults] = useState<Record<number, RunsAhead | 'checking'>>({})
   const [inUse, setInUse] = useState<Set<number> | null>(null)
   const shown = useRef(true)
   useEffect(
@@ -67,12 +87,32 @@ export function Settings(props: { at?: string }) {
     },
     [],
   )
-  function testEndpoint(chainId: number) {
+  /** Tests the endpoint in use on `chainId`; where it can't run ahead or doesn't answer, on a chain
+   * in use (`used`), and it isn't the public default, the default too. */
+  function testEndpoint(chainId: number, used = inUse) {
     setRuns((x) => ({ ...x, [chainId]: 'checking' }))
-    ctxFor(app.env.db, chainId)
-      .then(runsAhead)
+    setDefaults((x) => {
+      const y = { ...x }
+      delete y[chainId]
+      return y
+    })
+    ;(async () => {
+      const url = await rpcUrlFor(app.env.db, chainId).catch(() => null)
+      const r = await ctxFor(app.env.db, chainId)
+        .then(runsAhead)
+        .catch((): RunsAhead => 'unknown')
+      if (!shown.current) return
+      setRuns((x) => ({ ...x, [chainId]: r }))
+      const c = chainById(chainId)
+      if ((r === 'no' || r === 'unknown') && used?.has(chainId) && url !== null && !sameEndpoint(url, c.defaultRpc)) testDefault(c)
+    })()
+  }
+  /** Tests the chain's public default, at its own client (not the endpoint in use). */
+  function testDefault(c: ChainConfig) {
+    setDefaults((x) => ({ ...x, [c.id]: 'checking' }))
+    runsAhead({ chain: c, rpcUrl: c.defaultRpc, client: monotonicClient(c.defaultRpc) })
       .catch((): RunsAhead => 'unknown')
-      .then((r) => shown.current && setRuns((x) => ({ ...x, [chainId]: r })))
+      .then((r) => shown.current && setDefaults((x) => ({ ...x, [c.id]: r })))
   }
   useEffect(() => {
     chainsInUse(app.env.db)
@@ -80,7 +120,7 @@ export function Settings(props: { at?: string }) {
       .then((used) => {
         if (!shown.current) return
         setInUse(used)
-        for (const c of enabledChains()) if (used.has(c.id)) testEndpoint(c.id)
+        for (const c of enabledChains()) if (used.has(c.id)) testEndpoint(c.id, used)
       })
   }, [])
   // Safe's service switched on or off (Outside services, below), which the Relayer panel's queues follow
@@ -130,15 +170,18 @@ export function Settings(props: { at?: string }) {
           <div key={c.id} class="kv" data-testid={`rpc-${c.id}`}>
             <dt>{c.name}</dt>
             <dd>
-              {chainOn(c) ? <span class="tag green">on</span> : <span class="tag">off for now</span>}{' '}
-              <span class="small">
-                RPC <code data-testid={`rpc-host-${c.id}`}>{urls[c.id] ? safeUrl(urls[c.id]) : '…'}</code>
-              </span>{' '}
-              {editing === c.id ? null : (
-                <button type="button" class="link" data-testid={`rpc-edit-${c.id}`} onClick={() => setEditing(c.id)}>
-                  Change
-                </button>
-              )}
+              {/* the endpoint with Change beside it; what its test found under them (#96) */}
+              <div class="rpc-line">
+                <span class="small">
+                  {chainOn(c) ? <span class="tag green">on</span> : <span class="tag">off for now</span>} RPC{' '}
+                  <code data-testid={`rpc-host-${c.id}`}>{urls[c.id] ? safeUrl(urls[c.id]) : '…'}</code>
+                </span>
+                {editing === c.id ? null : (
+                  <button type="button" class="link" data-testid={`rpc-edit-${c.id}`} onClick={() => setEditing(c.id)}>
+                    Change
+                  </button>
+                )}
+              </div>
               {editing === c.id && (
                 <form
                   class="actions"
@@ -153,13 +196,13 @@ export function Settings(props: { at?: string }) {
                       Save
                     </button>
                     <button type="button" class="secondary" onClick={() => save(c.id, null)}>
-                      Use the public default
+                      {TEXTS.useDefault}
                     </button>
                   </div>
                 </form>
               )}
               {runs[c.id] ? (
-                <p class="small" data-testid={`rpc-runs-${c.id}`} data-runs={runs[c.id]}>
+                <p class="small rpc-result" data-testid={`rpc-runs-${c.id}`} data-runs={runs[c.id]}>
                   {runsText(runs[c.id])}
                 </p>
               ) : (
@@ -170,6 +213,19 @@ export function Settings(props: { at?: string }) {
                     </button>
                   </p>
                 )
+              )}
+              {defaults[c.id] && (runs[c.id] === 'no' || runs[c.id] === 'unknown') && (
+                <p class="small" data-testid={`rpc-default-${c.id}`} data-runs={defaults[c.id]}>
+                  {defaultText(defaults[c.id], host(c.defaultRpc), runs[c.id] === 'no')}
+                  {defaults[c.id] !== 'checking' && defaults[c.id] !== 'no' && defaults[c.id] !== 'unknown' && editing !== c.id && (
+                    <>
+                      {' '}
+                      <button type="button" class="link" data-testid={`rpc-use-default-${c.id}`} onClick={() => save(c.id, null)} disabled={act.busy}>
+                        {TEXTS.useDefault}
+                      </button>
+                    </>
+                  )}
+                </p>
               )}
             </dd>
           </div>
