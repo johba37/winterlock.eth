@@ -22,7 +22,7 @@
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join as joinPath } from 'node:path'
-import { type Browser, type Page, expect, test } from '@playwright/test'
+import { type Browser, type Page, expect, test } from './fixtures'
 import { type Address, type Hex, getAddress, hexToBytes, parseEther, toHex } from 'viem'
 import * as admin from '../src/wasm/admin.js'
 import * as core from '../src/wasm/core.js'
@@ -211,7 +211,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     expect(rec.adminSeed).toBeUndefined()
     await a.goto(`${baseURL}/#/owner`)
     await expect(tid(a, 'admin-in-browser')).toHaveCount(0)
-    await expect(a.getByText('Your admin key is on your board')).toBeVisible()
+    await expect(tid(a, 'owner-device')).toHaveAttribute('data-admin', 'board')
     await expect(tid(a, `chain-${SEPOLIA}-status`)).toHaveAttribute('data-status', 'active', { timeout: 60_000 })
 
     // the same board in a second browser: set up for the moved owner, the pairing signed on it
@@ -235,7 +235,8 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await vb2.confirm()
     await expect(tid(b, 'admin-home')).toBeVisible({ timeout: 60_000 })
     await vb2.dismiss('Signed')
-    await expect(b.getByText('This browser’s key is in slot 2, put there by operation 3')).toBeVisible()
+    await expect(tid(b, 'owner-device')).toHaveAttribute('data-slot', '2')
+    await expect(tid(b, 'owner-device')).toHaveAttribute('data-setting', '3')
 
     // it joins the Safe, and sends from it
     await join(b, baseURL!, safe)
@@ -913,6 +914,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await tid(b, 'moved-owner-input').fill(owner)
     await tid(b, 'moved-owner-submit').click()
     await expect(tid(b, 'relearn-phone-why')).toHaveAttribute('data-number', '2', { timeout: 120_000 })
+    await expect(tid(b, 'relearn-phone-owner')).toHaveAttribute('data-value', owner)
     const relearn = (await tid(b, 'relearn-request-qr').getAttribute('data-value'))!
     expect(relearn).toBe(request)
     const readopted = phoneWithLog(seed, log, ['sign'], relearn)

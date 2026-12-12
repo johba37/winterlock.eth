@@ -7,7 +7,7 @@
 import { type Address, type Hex, getAddress, size } from 'viem'
 import { type Line, type Reading, type Registry, type Result, type Shown, readCall } from './erc7730'
 import { type Guess, bundledGuesses } from './selectors'
-import { type SafeTx, batchCalls, decode, safeTx, splitExec } from './safe'
+import { type Decoded, type Decoding, NOT_DECODED, type SafeTx, batchCalls, decode, safeTx, splitExec } from './safe'
 import { settingCall } from './safe-undo'
 
 /** A call the app's decoder doesn't read, and what the bundled data says of it. */
@@ -46,6 +46,45 @@ export function parts(reg: Registry, list: Record<string, string[]>, chain: numb
   }
   walk(t, getAddress(safe), '', false)
   return out
+}
+
+/** A call's key in `described`: its target, value and data. */
+export const callKey = (to: Address, value: bigint, data: Hex): string => `${to.toLowerCase()} ${value} ${data.toLowerCase()}`
+
+/** What the block under a transaction says of one of its raw calls: the registry describes it
+ * (ERC-7730), or `guesses` name its function (the bundled list's, or a lookup the member switched on). */
+export interface CallName {
+  described: boolean
+  guesses: string[]
+}
+
+/** What the block says of each of `ps`, by callKey, with `looked`, the lookups' answers by the
+ * call's data: the list of calls above the block says the same (#76, #78), and a described call
+ * loses decode's "Not decoded" (undescribed). */
+export function callNames(ps: Part[], looked: Record<string, Guess[] | string> = {}): Map<string, CallName> {
+  const out = new Map<string, CallName>()
+  for (const p of ps) {
+    const described = 'reading' in p.result
+    const l = looked[p.data]
+    const guesses = described ? [] : (p.guesses.length ? p.guesses : Array.isArray(l) ? l : []).map((g) => g.signature)
+    out.set(callKey(p.to, p.value, p.data), { described, guesses })
+  }
+  return out
+}
+
+/** decode's warnings, less "Not decoded" for each raw call `names` says is described: at the top,
+ * in a batch ("Call 2: …") and in the transaction another Safe's execTransaction runs, as decode
+ * words them. A guess at a function's name isn't a description: its warning stays. */
+export function undescribed(d: Decoding, names: Map<string, CallName>): string[] {
+  if (!names.size) return d.warnings
+  const drop = new Set<string>()
+  const walk = (x: Decoded, prefix: string) => {
+    if (x.kind === 'raw' && names.get(callKey(x.to, x.value, x.data))?.described) drop.add(`${prefix}${NOT_DECODED}`)
+    if (x.kind === 'batch') x.calls.forEach((c, i) => walk(c.decoding.decoded, `${prefix}Call ${i + 1}: `))
+    if (x.kind === 'exec') walk(x.inner.decoded, `${prefix}The executed transaction: `)
+  }
+  walk(d.decoded, '')
+  return d.warnings.filter((w) => !drop.has(w))
 }
 
 /** The lines of a reading and of the readings embedded in it. */

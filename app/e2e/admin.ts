@@ -2,7 +2,7 @@
 // (cargo build --release -p winterlock-admin-tool --example phone) with a throwaway admin seed, and
 // this browser set up under the phone's admin key (screens/setup.tsx).
 
-import { type Page, expect } from '@playwright/test'
+import { type Locator, type Page, expect } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -38,6 +38,8 @@ export function phoneWithLog(seed: string, log: string, args: string[], input = 
 export const PASSWORD = 'an e2e password'
 
 const handled = new WeakSet<Page>()
+/** the password's screens each page's handler fills in (unlockWhenAsked), for stopUnlocking */
+const screens = new WeakMap<Page, Locator>()
 
 /** Fills in the password's screens whenever they show on `p`: the first password before a setup,
  * and the locked screen after a reload (the web app keeps the unlocked key in page memory only,
@@ -48,7 +50,8 @@ const handled = new WeakSet<Page>()
 export async function unlockWhenAsked(p: Page) {
   if (handled.has(p)) return
   handled.add(p)
-  await p.addLocatorHandler(p.getByTestId('vault-create').or(p.getByTestId('vault-unlock')), async () => {
+  screens.set(p, p.getByTestId('vault-create').or(p.getByTestId('vault-unlock')))
+  await p.addLocatorHandler(screens.get(p)!, async () => {
     if (await p.getByTestId('vault-create').isVisible()) {
       await p.getByTestId('password-new').fill(PASSWORD)
       await p.getByTestId('password-again').fill(PASSWORD)
@@ -71,6 +74,13 @@ export async function unlockWhenAsked(p: Page) {
     if (!(await p.evaluate(() => !!(window as any).__e2eSameDocument).catch(() => false))) await unlockAfterLoad(p)
     return r
   }
+}
+
+/** No more filling in of the password's screens on `p` as they show (unlockWhenAsked), for a test
+ * of those screens. A reload, or a `goto` that loads the page anew, still unlocks. */
+export async function stopUnlocking(p: Page) {
+  const l = screens.get(p)
+  if (l) await p.removeLocatorHandler(l)
 }
 
 /** A page loaded anew in a browser with a password shows the locked screen: unlocked here. */

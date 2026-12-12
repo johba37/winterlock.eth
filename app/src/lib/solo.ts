@@ -53,6 +53,13 @@ export const soloSafe = (owner: Address): Address => creationAddress(soloCreatio
 
 export const isSoloSafe = (safe: Address, owner: Address): boolean => isAddressEqual(safe, soloSafe(owner))
 
+/** Whether the Safe is made on this chain: its code is there. The member's own Safe has an address
+ * before it is made, so a site can connect to it then. */
+export async function isMade(ctx: Ctx, safe: Address): Promise<boolean> {
+  const code = await ctx.client.getCode({ address: safe })
+  return !!code && code !== '0x'
+}
+
 /** Why the Safe can't be created at its address on this chain, or null: Safe's v1.4.1 factory must be
  * there and give the proxy this app computes the address with. Funds sent to the address on a chain
  * without it would wait there until it is. */

@@ -19,7 +19,7 @@
 // RPC key, as live.spec.ts), the app's wasm (npm run wasm) and the phone:
 //   cargo build --release -p winterlock-admin-tool --example phone
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

@@ -14,7 +14,7 @@
 //   - a 1-of-1 Safe's message (a dapp's, lib/dapp-ext.ts) is signed by the slot's key and checked
 //     with the Safe itself (EIP-1271) before it is given out (adminSignMessage).
 
-import { type Address, encodeFunctionData, formatUnits, getAddress, hexToBytes, isAddressEqual, parseAbi, zeroAddress } from 'viem'
+import { type Address, encodeFunctionData, getAddress, hexToBytes, isAddressEqual, parseAbi, zeroAddress } from 'viem'
 import { readAdminTree, readOwner } from './admin-chain'
 import { type Ctx, type SafeState, ctxFor, isValidSignature, safeState } from './chain'
 import { type AdminDeviceRecord, type Hex, type TreeRecord, ops, putSetting, setting, treesFor, txDeviceOf } from './db'
@@ -36,13 +36,25 @@ import {
 } from './flows'
 import { Refused, recordStatelessThen, recordThenSign } from './keylog'
 import { type Quote, type RelayedView, type RelayerTerms, type SafeTxJson, askQuote, chainOffer, handIn, relayedStatus, relayerTerms, relayerUrl } from './relayer'
-import { ERC20_ABI, SAFE_ABI, type SafeTx, batchCalls, contractSignature, encodeForCore, fromService, mostPaid, pack, parseSignature, signatureDevice } from './safe'
+import { amountAttrs } from './amounts'
+import { ERC20_ABI, SAFE_ABI, type SafeTx, batchCalls, contractSignature, encodeForCore, fmtFee, fromService, mostPaid, pack, parseSignature, signatureDevice } from './safe'
 import { postConfirmation, postProposal, type Queues, queuesFor, roomAt, transaction, withData } from './queues'
 import { chainById } from './chains'
 import { askToJoin, setupUnderWay, untilJoined } from './admin-join'
 import { factoryProblem, isSoloSafe } from './solo'
 import { sources, staleLogCheck } from './stale'
 import { refuseTakeover } from './takeover'
+
+/** The sentences this file changes (#69, #81), in one place for the wording read. */
+const TEXTS = {
+  notRelayable:
+    'This transaction pays the relayer nothing (its refund goes elsewhere, or there is none), so the relayer won’t send it. It can be executed from any account that holds ETH.',
+  /** a message's signature, checked before it is given out (data-testid="progress"); `it`: "Your
+   * wallet" for the member's own Safe, else "This Safe" */
+  checksSignature: (it: string) => `${it} checks the signature (EIP-1271)`,
+  /** it doesn't accept it (data-testid="error") */
+  refusesSignature: (it: string) => `${it} doesn’t accept the signature (isValidSignature): not giving it out.`,
+}
 
 // --- this browser's key on a chain ---
 
@@ -202,8 +214,10 @@ export const paysRelayer = (t: SafeTx, feeAccount: Address): boolean => t.gasPri
 export interface Quoted {
   tx: SafeTx
   quote: Quote
-  /** the most the Safe pays the relayer, as text: "0.62 USDC" */
+  /** the most the Safe pays the relayer, as text: "0.62 USDC", three significant digits, rounded up */
   most: string
+  /** the same, exactly, for the element that shows `most`: its title and data-value (lib/amounts.ts) */
+  mostAttrs: { title: string; 'data-value': string }
   /** the part of it that pays back this Safe's setups, as text, if any */
   debt?: string
 }
@@ -227,9 +241,10 @@ export async function adminQuote(env: Env, chainId: number, safe: Address, call:
   if (!token || !isAddressEqual(tx.gasToken, token)) throw new Refused(`The relayer’s quote pays in another token than ${quote.currency}: refusing it.`)
   const hash = await safeTxHash(env.core, chainId, safe, tx)
   if (hash.toLowerCase() !== quote.safeTxHash.toLowerCase()) throw new Refused('The relayer’s SafeTx hash isn’t the one its fields give: refusing it.')
-  const most = `${formatUnits(mostPaid(tx), quote.decimals)} ${quote.currency}`
-  const debt = BigInt(quote.debt) > 0n ? `${formatUnits(BigInt(quote.debt), 18)} ETH of gas` : undefined
-  return { tx, quote, most, debt }
+  // at most: rounded up (lib/amounts.ts)
+  const most = `${fmtFee(mostPaid(tx), quote.decimals)} ${quote.currency}`
+  const debt = BigInt(quote.debt) > 0n ? `${fmtFee(BigInt(quote.debt), 18)} ETH of gas` : undefined
+  return { tx, quote, most, mostAttrs: amountAttrs(mostPaid(tx), quote.decimals, quote.currency), debt }
 }
 
 /** A transfer's call. */
@@ -372,7 +387,7 @@ export async function adminRelay(env: Env, chainId: number, safe: Address, hash:
   if ((await safeTxHash(env.core, chainId, safe, tx)).toLowerCase() !== hash.toLowerCase()) throw new Refused('The proposal’s fields don’t hash to its SafeTx hash: refusing.')
   const { url, terms } = await relayerOf(env)
   if (!paysRelayer(tx, terms.feeAccount))
-    throw new Refused('This transaction pays the relayer nothing (its refund goes elsewhere, or there is none): another signer executes it, in Safe’s app say.')
+    throw new Refused(TEXTS.notRelayable)
   step('Checking each signature with its signer contract')
   const c = await collect(env, chainId, safe, hash, rec)
   if (c.sigs.length < c.threshold) throw new Error(`${c.sigs.length} valid signature${c.sigs.length === 1 ? '' : 's'} of ${c.threshold} needed.`)
@@ -497,7 +512,8 @@ export async function adminSignMessage(env: Env, dev: AdminDeviceRecord, chainId
     (records) => env.core.call<Uint8Array>('adminSignMessage', { seed: hexToBytes(dev.seed), keptLeaves: hexToBytes(dev.keptLeaves), publicKey: hexToBytes(dev.publicKey), ...at, records }),
   )
   const signature = pack([{ owner: getAddress(dev.owner), data, contract: true }])
-  step('Your Safe checks the signature (EIP-1271)')
-  if (!(await safeAccepts(ctx, safe, hash, signature))) throw new Error('Your Safe doesn’t accept the signature (isValidSignature): not giving it out.')
+  const it = isSoloSafe(safe, getAddress(dev.owner)) ? 'Your wallet' : 'This Safe'
+  step(TEXTS.checksSignature(it))
+  if (!(await safeAccepts(ctx, safe, hash, signature))) throw new Error(TEXTS.refusesSignature(it))
   return signature
 }

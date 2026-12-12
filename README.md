@@ -38,7 +38,7 @@ Before AdminOwner came owner v2 (`WinterlockOwner`) and the combined owner (`Com
 | `android/` | The admin app for an offline Android phone (Kotlin, the core over UniFFI); `android/README.md` |
 | `hardware/board-signer/` | The board: ESP32 firmware, its logic as a library, and a virtual board in WebAssembly; its README |
 | `core/`, `core-wasm/` | The keys' cryptography and rules in `no_std` Rust, for the browser, the board and the phone, and its WebAssembly bindings |
-| `formal/` | Machine-checked proofs in Lean, one project each: `wots` and `wots-evm` (the one-time keys' verifier), `lsf` and `lsf-evm` (the admin keys' verifier), `owner` and `owner-evm` (AdminOwner), `keylog` (key logs) |
+| `formal/` | Machine-checked proofs in Lean, one project each: `wots` and `wots-evm` (the one-time keys' verifier), `lsf` and `lsf-evm` (the admin keys' verifier), `owner` and `owner-evm` (AdminOwner), `keylog` (key logs), `joint` (the proofs joined), `device` (the devices' rules, from their Rust code); and `system`, a model of the whole system searched up to a bound, not proved |
 | `exposure/` | The exposure check: a TypeScript library on viem and the page at winterlock.eth/check; `exposure/README.md` |
 | `signer/` | The Python reference and the tools that write the shared test vectors; `signer/README.md` |
 | `docs/` | `claims.md`, `decisions.md`, `findings.md`, `overview.md` (one page), `notes/` (longer design notes) and `brand/` (mark, lockups, colours) |
@@ -57,7 +57,7 @@ cargo test -p winterlock-core                     # the core; core/check.sh buil
 (cd hardware/board-signer/logic && cargo test)    # the board's flows; firmware/build-release.sh builds the release images
 (cd android && ./gradlew assembleDebug testDebugUnitTest)
 (cd formal/owner-evm && lake exe cache get && lake build)   # the projects on Mathlib (wots, wots-evm, lsf-evm, owner-evm); the others need only lake build
-./check-proofs.py                                 # every proof and its axioms, the proved bytes, and the code on Sepolia; CI runs it on every push to main
+./check-proofs.py                                 # every proof and its axioms, the proved bytes, and the code on Sepolia; CI runs it when a push to main changes what it checks
 python3 docs/check-claims.py                      # every file, theorem and test docs/claims.md cites exists; CI runs it and every line here but android's and formal/'s (.github/workflows/tests.yml)
 (cd signer && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/python -m unittest discover -s tests -t .)
 ```

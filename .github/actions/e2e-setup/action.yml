@@ -1,0 +1,79 @@
+# What the browser specs need, after the checkout (issue #59): the app's dependencies and its WebAssembly, anvil,
+# Playwright's Chromium and the phone's stand-in. The relayer's build is not here: it comes from a private repository,
+# and only e2e.yml, which pull requests don't start, builds it.
+# Reads the caller's RUST_TOOLCHAIN, WASM_BINDGEN and NODE_VERSION (tests.yml's env).
+# Not needed since the specs run on the saved local chain state (#57): the Python reference and Safe's release build
+# (contracts/setup.sh), which only LocalChain.start (local_chain.py) uses, and no spec calls it.
+name: Browser specs' setup
+description: The app with its WebAssembly, anvil, Chromium and the phone's stand-in, for app/e2e/ci.ts
+runs:
+  using: composite
+  steps:
+    # the app job's cache (tests.yml), restored only: that job saves it. The same paths, or the cache's version
+    # differs and nothing is restored.
+    - name: Restore the app job's cargo cache (the WebAssembly build)
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/.cargo/registry/index/
+          ~/.cargo/registry/cache/
+          ~/.cargo/git/db/
+          ~/.cargo/bin/wasm-bindgen
+          ~/.cargo/bin/wasm-bindgen-test-runner
+          ~/.cargo/bin/wasm2es6js
+          target/
+        key: cargo-app-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ env.WASM_BINDGEN }}-${{ hashFiles('Cargo.lock') }}
+        restore-keys: cargo-app-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ env.WASM_BINDGEN }}-
+    - name: Rust, the WebAssembly target and wasm-bindgen-cli
+      shell: bash
+      run: |
+        rustup toolchain install "$RUST_TOOLCHAIN" --profile minimal --target wasm32-unknown-unknown
+        rustup default "$RUST_TOOLCHAIN"
+        if [ "$(wasm-bindgen --version 2>/dev/null | awk '{print $2}')" != "$WASM_BINDGEN" ]; then
+          cargo install wasm-bindgen-cli --version "$WASM_BINDGEN" --locked --force
+        fi
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ env.NODE_VERSION }}
+    - name: Restore the app job's npm cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.npm
+        key: npm-app-${{ runner.os }}-node${{ env.NODE_VERSION }}-${{ hashFiles('app/package-lock.json') }}
+        restore-keys: npm-app-${{ runner.os }}-node${{ env.NODE_VERSION }}-
+    # into ~/.foundry/bin, where the specs look for anvil (ANVIL); its own cache holds RPC responses, which the
+    # saved state doesn't need. The download takes seconds.
+    - name: Foundry, for anvil
+      uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+      with:
+        version: v1.9.0
+        cache: false
+    - name: The app's dependencies and its WebAssembly
+      id: app
+      shell: bash
+      working-directory: app
+      run: |
+        npm ci --no-audit --no-fund
+        npm run wasm
+        echo "playwright=$(node -p "require('@playwright/test/package.json').version")" >> "$GITHUB_OUTPUT"
+    - name: Cache Playwright's Chromium
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ steps.app.outputs.playwright }}-chromium-shell
+    # the headless shell is what the specs' headless Chromium runs; its system libraries come from apt each time
+    - name: Playwright's Chromium and its system libraries
+      shell: bash
+      working-directory: app
+      run: npx --no-install playwright install --with-deps --only-shell chromium
+    # android/testtool's `phone` example, a native build: kept as a binary, under a key of what it's built from
+    - name: Cache the phone's stand-in
+      id: phone
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: target/release/examples/phone
+        key: phone-${{ runner.os }}-${{ env.RUST_TOOLCHAIN }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'core/**', 'device/**', 'android/rust/**', 'android/testtool/**') }}
+    - name: The phone's stand-in
+      if: steps.phone.outputs.cache-hit != 'true'
+      shell: bash
+      run: cargo build --release -p winterlock-admin-tool --example phone

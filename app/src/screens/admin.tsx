@@ -10,17 +10,39 @@ import { useApp } from '../app'
 import { type ApplyState, applyOn, ownerList } from '../lib/admin-apply'
 import { type OwnerState, catchUp, ownerSlots, readOwner, sameKey } from '../lib/admin-chain'
 import { ctxFor, short } from '../lib/chain'
-import { type ChainConfig, enabledChains } from '../lib/chains'
+import { type ChainConfig, chainById, enabledChains } from '../lib/chains'
 import { type JoinedSafe, addOwnSafe, joinedSafes } from '../lib/admin-join'
 import { soloSafe } from '../lib/solo'
 import type { AdminDeviceRecord, OpRecord } from '../lib/db'
-import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
+import { Chevron, ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { OwnerAddress } from './setup'
 import { ConnectedSites } from './dapp-ask'
 import { WalletConnectPanel } from './walletconnect'
 import { ApplyRow, OwnerSlots } from './slots'
 import { FindSafes } from './find-safes'
-import { useChainOffer } from './safe'
+import { ChainPicker } from './l2'
+import { Blockie } from './switcher'
+import { useChainOffer } from './safe-shared'
+
+/** The owner panel's sentences on this browser, in one place (wl-market reads them). */
+const TEXTS = {
+  /** owner-device: data-slot, data-setting, data-admin and data-kept hold the numbers */
+  thisBrowser: 'This browser signs for your Winterlock signer, with a key of its own.',
+  adminKey: {
+    browser: 'Your admin key, which adds and takes out your browsers’ keys, is in this browser too.',
+    phone: 'Your admin key, which adds and takes out your browsers’ keys, is on your phone.',
+    board: 'Your admin key, which adds and takes out your browsers’ keys, is on your board.',
+  } satisfies Record<AdminDeviceRecord['adminDevice'], string>,
+  /** the fold under it (owner-device-details) */
+  details: 'Details',
+  slot: (slot: number, setting: number) => `This browser’s key is in your Winterlock signer’s slot ${slot}, put there by admin operation ${setting}.`,
+  kept: (n: number) =>
+    n === 0
+      ? 'This browser keeps no signed admin operation.'
+      : n === 1
+        ? 'This browser keeps 1 signed admin operation, to send it to a chain that hasn’t applied it yet.'
+        : `This browser keeps ${n} signed admin operations, to send them to a chain that hasn’t applied them yet.`,
+}
 
 export function useAdminDevice(): AdminDeviceRecord {
   const d = useApp().adminDevice
@@ -50,7 +72,8 @@ interface ChainRow {
 
 /** The owner's screen: its address, slots and chains, the Safes it joined. The home while it has no
  * Safe, with making the member's own Safe at its top; after that one step away (#/owner, the
- * switcher's "Your owner and keys"). */
+ * switcher's "Your Winterlock signer and keys"), led by the member's Safes, each an entry as in the switcher,
+ * and making their own Winterlock Wallet only a secondary step. */
 export function AdminHome(props: { back?: string }) {
   const { env, earlierOwner } = useApp()
   const dev = useAdminDevice()
@@ -76,36 +99,85 @@ export function AdminHome(props: { back?: string }) {
   const answered = list.filter((o) => o.call).length
   const read = rows.every((r) => r.state || r.error)
   const slots = read ? ownerSlots(list, rows.flatMap((r) => (r.state ? [r.state] : []))) : null
-  const chain = enabledChains()[0]
   const own = soloSafe(dev.owner)
-  const haveOwn = !!safes?.some((s) => s.chain === chain.id && s.safe.toLowerCase() === own.toLowerCase())
+  // the chains whose list lacks the member's own Safe: the first of them, unless the member picks
+  // another where more than one chain is on (the chain picker)
+  const missing = enabledChains().filter((c) => !safes?.some((s) => s.chain === c.id && s.safe.toLowerCase() === own.toLowerCase()))
+  const [picked, setPicked] = useState<number | null>(null)
+  const chain = missing.find((c) => c.id === picked) ?? missing[0] ?? enabledChains()[0]
+  const haveOwn = missing.length === 0
   const offer = useChainOffer(chain.id)
   /** The member's own Safe: its address is known before it exists, the same on every chain. */
   async function makeOwn() {
-    const o = await addOwnSafe(env.db, dev.owner)
+    const o = await addOwnSafe(env.db, dev.owner, chain.id)
     go(`/safe/${o.chain}/${o.safe}`)
   }
   const makeOwnOffer = !haveOwn && !earlierOwner && (
     <>
       <p class="t-small" data-testid="make-own-text" data-free={offer === undefined ? undefined : offer?.freeSetups ? 'yes' : 'no'}>
-        Make a Winterlock Wallet: your own wallet, which you use from here. Your Winterlock signer is its only signer.
+        {missing.length < enabledChains().length
+          ? 'Your Winterlock Wallet has the same address on every network: add it on another one too. Your Winterlock signer is its only signer there as well.'
+          : 'Make a Winterlock Wallet: your own wallet, which you use from here. Your Winterlock signer is its only signer.'}
         {offer === undefined ? '' : offer?.freeSetups ? ` On ${chain.name}, creating it is free.` : ' Its address is known at once, so it can receive funds before it exists. Your first transfer creates it.'}
       </p>
-      <button class="btn btn--primary" type="button" data-testid="make-own" onClick={makeOwn}>
+      <ChainPicker chains={missing} value={chain.id} onChange={setPicked} whose="wallet" />
+      <button type="button" class={`btn ${safes?.length ? 'btn--secondary' : 'btn--primary'}`} data-testid="make-own" onClick={makeOwn}>
         Make my Winterlock Wallet
       </button>
     </>
   )
   // no Safe yet: making the member's own is the next step, at the top
   const first = safes?.length === 0 && !earlierOwner
+  // the member's Safes, at the top once there is one
+  const safesPanel = (
+    <Panel title="Your wallet and Safes" testid="your-safes">
+      {safes?.length === 0 && <p class="t-muted t-small">None yet.</p>}
+      {!!safes?.length && (
+        <ul class="list">
+          {safes.map((s) => (
+            <li key={`${s.chain}:${s.safe}`}>
+              <a class="list-row list-row--link" href={`#/safe/${s.chain}/${getAddress(s.safe)}`} data-testid="joined-safe" data-solo={s.solo ? 'yes' : 'no'} data-safe={getAddress(s.safe)} data-chain={s.chain}>
+                <Blockie address={s.safe} size={20} />
+                <span class="list-row__main">
+                  <span class="list-row__title">{s.solo ? 'Winterlock Wallet' : 'Safe'}</span>
+                  <span class="list-row__meta">
+                    {chainById(s.chain).name} · <span class="mono">{`${s.safe.slice(0, 10)}…${s.safe.slice(-8)}`}</span>
+                  </span>
+                </span>
+                <Chevron />
+              </a>
+            </li>
+          ))}
+        </ul>
+      )}
+      {safes && !first && makeOwnOffer}
+      {!earlierOwner && (
+        <p>
+          <a href="#/join" data-testid="go-join">
+            Join a team’s Safe
+          </a>
+        </p>
+      )}
+    </Panel>
+  )
+  const lead = !!safes?.length
   return (
     <Screen title={props.back !== undefined ? 'Your Winterlock signer and keys' : 'Winterlock'} back={props.back} testid="admin-home">
       {first && <Panel testid="make-own-first">{makeOwnOffer}</Panel>}
+      {lead && safesPanel}
       <Panel title="Your Winterlock signer">
         <OwnerAddress address={dev.owner} />
-        <p class="t-muted t-small">
-          This browser’s key is in slot {dev.slot}, put there by operation {dev.setting}. Your admin key is {dev.adminDevice === 'browser' ? 'in this browser too' : `on your ${dev.adminDevice === 'phone' ? 'phone' : 'board'}`}. The app keeps {answered} signed admin operation{answered === 1 ? '' : 's'}.
+        <p class="t-small" data-testid="owner-device" data-slot={dev.slot} data-setting={dev.setting} data-admin={dev.adminDevice} data-kept={answered}>
+          {TEXTS.thisBrowser} {TEXTS.adminKey[dev.adminDevice]}
         </p>
+        <details data-testid="owner-device-details">
+          <summary class="t-small t-muted">{TEXTS.details}</summary>
+          <div class="fold">
+            <p class="t-muted t-small">
+              {TEXTS.slot(dev.slot, dev.setting)} {TEXTS.kept(answered)}
+            </p>
+          </div>
+        </details>
         {dev.adminDevice !== 'browser' && (
           <p class="t-small">
             <a href="#/admin-key/move" data-testid="go-move-admin">
@@ -137,25 +209,7 @@ export function AdminHome(props: { back?: string }) {
       {rows.map((r) => (
         <ChainStatus key={r.chain.id} row={r} dev={dev} list={list} reread={() => readChain(r.chain)} />
       ))}
-      <Panel title="Your wallet and Safes">
-        {safes?.length === 0 && <p class="t-muted t-small">None yet.</p>}
-        {safes?.map((s) => (
-          <p key={`${s.chain}:${s.safe}`} class="t-small" data-testid="joined-safe" data-solo={s.solo ? 'yes' : 'no'}>
-            <a href={`#/safe/${s.chain}/${s.safe}`}>
-              {s.solo && 'Winterlock Wallet '}
-              <code>{`${s.safe.slice(0, 10)}…${s.safe.slice(-8)}`}</code>
-            </a>
-          </p>
-        ))}
-        {safes && !first && makeOwnOffer}
-        {!earlierOwner && (
-          <p>
-            <a href="#/join" data-testid="go-join">
-              Join a team’s Safe
-            </a>
-          </p>
-        )}
-      </Panel>
+      {!lead && safesPanel}
       {!earlierOwner && <FindSafes owner={getAddress(dev.owner)} onAdded={() => joinedSafes(env.db).then(setSafes)} />}
       <ConnectedSites />
       <WalletConnectPanel />

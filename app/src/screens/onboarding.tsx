@@ -5,7 +5,9 @@
 import { useState } from 'preact/hooks'
 import { useApp } from '../app'
 import { type Earlier, wipe } from '../lib/db'
+import { networksLine } from '../lib/l2'
 import { isIOS, mayHoldKeys } from '../lib/platform'
+import { PRIVACY_PAGE } from '../lib/services'
 import { Addr, Panel, Screen, go } from '../ui'
 
 /** The last release with the earlier setup. */
@@ -17,9 +19,11 @@ export function Welcome() {
     <Screen title="Winterlock" testid="welcome">
       <Panel>
         <p data-testid="welcome-what">
-          <strong>Sign with keys a quantum computer can’t break.</strong>
+          <strong>Sign with keys designed to resist quantum computers.</strong>
         </p>
-        <p class="t-muted t-small">Research prototype on the Sepolia test network. The contracts are not audited: use test funds only.</p>
+        <p class="t-muted t-small" data-testid="welcome-networks">
+          {networksLine()}
+        </p>
       </Panel>
       {!can && <InstallFirst />}
       <div class="stack" data-testid="welcome-choices">
@@ -36,7 +40,10 @@ export function Welcome() {
         </p>
       </div>
       <p class="t-small">
-        <a href="#/settings">Settings</a>
+        <a href="#/settings">Settings</a> ·{' '}
+        <a href={PRIVACY_PAGE} target="_blank" rel="noopener noreferrer" data-testid="welcome-privacy">
+          Privacy
+        </a>
       </p>
     </Screen>
   )

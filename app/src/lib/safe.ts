@@ -3,9 +3,11 @@
 // transaction does. The SafeTx hash itself is always the core's.
 
 import { type Address, decodeFunctionData, encodeFunctionData, getAddress, hexToBytes, isAddress, numberToHex, padHex, parseAbi, size, toFunctionSelector, toHex, zeroAddress } from 'viem'
-import { type Approval, approvalOf, approvalWarnings, isUnlimited } from './approvals'
+import { exactUnits, feeUnits, outUnits, roundUnits } from './amounts'
+import { type Approval, TEXTS as APPROVAL_TEXTS, approvalOf, approvalWarnings, isUnlimited } from './approvals'
 import type { Hex } from './db'
 import { type OwnerChange, decodeOwnerChange } from './owner-calls'
+import { handlerRelease } from './safe-settings'
 
 export interface SafeTx {
   to: Address
@@ -387,10 +389,45 @@ export function controlsSafe(c: { to: Address; data: Hex }, safe: Address): bool
   return SAFE_SELF.some((f) => toFunctionSelector(f) === sel)
 }
 
+/** Whether a call of the Safe to itself only puts a setting back (#75): a module removed, a guard
+ * or module guard set to zero, or a fallback handler set to Safe's own default handler at its
+ * canonical address (safe-settings.ts, DEFAULT_HANDLER), in its exact encoding: the shape the
+ * takeover rule passes (safe-undo.ts, undoOf). That takes a way in away rather than adding one, so
+ * it isn't flagged as a change of control. The rule's reads of the chain (the Safe's version, the
+ * handler's code) are checkUndos', and this doesn't make them: a call of that shape the rule then
+ * refuses, such as another release's default handler (1.3.0's on a v1.4.1 Safe) or setModuleGuard(0)
+ * on a Safe before v1.5.0, is still plain here. The refusal shows on the transaction's screen. */
+export function putsBack(c: { to: Address; value: bigint; data: Hex; operation?: number }, safe: Address): boolean {
+  if (c.to.toLowerCase() !== safe.toLowerCase() || c.value !== 0n || (c.operation ?? 0) !== 0) return false
+  let d
+  try {
+    d = decodeFunctionData({ abi: SAFE_SELF, data: c.data })
+  } catch {
+    return false
+  }
+  if ((encodeFunctionData({ abi: SAFE_SELF, functionName: d.functionName, args: d.args } as never) as Hex).toLowerCase() !== c.data.toLowerCase()) return false
+  const a = d.args?.[0] as Address
+  switch (d.functionName) {
+    case 'disableModule':
+      return true
+    case 'setGuard':
+    case 'setModuleGuard':
+      return BigInt(a) === 0n
+    case 'setFallbackHandler':
+      return !!handlerRelease(a)
+    default:
+      return false
+  }
+}
+
 export interface Decoding {
   decoded: Decoded
   warnings: string[]
 }
+
+/** decode's warning for a call it leaves raw: a screen that shows the call's ERC-7730 description
+ * drops it (lib/readable.ts, undescribed). */
+export const NOT_DECODED = 'Not decoded: check the raw call before signing'
 
 /** What a transaction does, decoded here rather than taken from a service (safe.py's decode).
  * `executed` is for the transaction another Safe's execTransaction runs: its own approveHash or
@@ -421,7 +458,7 @@ export function decode(t: SafeTx, safe: Address, executed = false): Decoding {
       }
       if (exact('approve')) {
         const amount = d.args[1] as bigint
-        if (isUnlimited(amount)) warnings.push('Unlimited allowance: the spender may take all of this token the Safe holds now or receives later, until the allowance is changed')
+        if (isUnlimited(amount)) warnings.push(APPROVAL_TEXTS.unlimited('the Safe'))
         return { decoded: { kind: 'allowance', token: t.to, spender: getAddress(d.args[0] as Address), amount }, warnings }
       }
     } catch {
@@ -451,25 +488,36 @@ export function decode(t: SafeTx, safe: Address, executed = false): Decoding {
     }
     try {
       const d = decodeFunctionData({ abi: SAFE_SELF, data: t.data })
-      warnings.push('This changes who or what controls the Safe')
+      if (!putsBack(t, safe)) warnings.push('This changes who or what controls the Safe')
       return { decoded: { kind: 'self', what: d.functionName, to: t.to, value: t.value, data: t.data }, warnings }
     } catch {
       /* raw below */
     }
   }
-  warnings.push('Not decoded: check the raw call before signing')
+  warnings.push(NOT_DECODED)
   return { decoded: { kind: 'raw', to: t.to, value: t.value, data: t.data, selector: t.data.slice(0, 10) as Hex }, warnings }
 }
 
-/** Wei as ETH, exactly (safe.py's fmt_eth, without the wei). */
+/** An amount for reading (lib/amounts.ts): about six significant digits, to the nearest. The
+ * exact amount is exactUnits'; a fee, what leaves and a balance have their own rounding (fmtFee,
+ * fmtOut, fmtBalance). */
 export function formatUnits(v: bigint, decimals: number): string {
-  const neg = v < 0n
-  const a = neg ? -v : v
-  const base = 10n ** BigInt(decimals)
-  const whole = a / base
-  const frac = (a % base).toString().padStart(decimals, '0').replace(/0+$/, '')
-  return `${neg ? '-' : ''}${whole.toLocaleString('en-US')}${frac ? '.' + frac : ''}`
+  return roundUnits(v, decimals, 'near')
 }
+
+/** A fee, or the most a transaction pays for its sending, for reading: three significant digits,
+ * rounded up (never less than it can be), and "less than 0.000001" below that (lib/amounts.ts,
+ * feeUnits). */
+export const fmtFee = (v: bigint, decimals: number): string => feeUnits(v, decimals)
+
+/** Any other amount that leaves, for reading (an allowance, a transfer out): six significant
+ * digits, rounded up, and "less than 0.000001" below that (lib/amounts.ts, outUnits). */
+export const fmtOut = (v: bigint, decimals: number): string => outUnits(v, decimals)
+
+/** A balance for reading, rounded down: never more than there is. */
+export const fmtBalance = (v: bigint, decimals: number): string => roundUnits(v, decimals, 'down')
+
+export { exactUnits }
 
 /** "0.01" in units of `decimals` as an integer; refuses more decimals than the token has. */
 export function parseUnits(s: string, decimals: number): bigint {

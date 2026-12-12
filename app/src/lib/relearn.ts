@@ -188,16 +188,16 @@ export async function signedUpdates(ctx: Ctx, owner: Address, key: KeyRef, count
     }
     const below = recs.firstAdmin && basisBelow([], recs.firstAdmin, merged, c.number)
     if (!below) {
-      why.push(`${name}: the records don’t hold every operation below it, so the admin key that had to sign it isn’t known.`)
+      why.push(`${name}: the records don’t hold every operation before it, so the admin key that had to sign it isn’t known.`)
       continue
     }
     const digest = updateDigest(owner, c.number, key, op.reset)
     if (!(await holds(ctx, key, digest, sigs[1], block))) {
-      why.push(`${name}: its signature by this key doesn’t hold.`)
+      why.push(`${name}: its signature by this key isn’t valid.`)
       continue
     }
     if (!(await holds(ctx, below.admin, digest, sigs[0], block))) {
-      why.push(`${name}: its signature by the admin key below it doesn’t hold.`)
+      why.push(`${name}: its signature by the admin key before it isn’t valid.`)
       continue
     }
     held.push({ number: c.number, reset: op.reset, from: [c.from] })
@@ -309,6 +309,14 @@ export async function lookOn(src: Source, core: Core, owner: Address, key: KeyRe
   } catch (e) {
     return { chain, kind: 'unsure', why: short(e) }
   }
+}
+
+/** Where a found update comes from, as the texts end "the move of your admin key to its key, …":
+ * the chains whose logs show it applied (kind 'found' only); with none of those, the number came
+ * from a signed update alone (kind 'signed'), which the chain lines below the text show. */
+export function moveSource(f: Extract<Finding, { kind: 'found' }>): string {
+  const applied = f.chains.filter((c) => c.kind === 'found').map((c) => c.chain)
+  return applied.length ? `which ${applied.join(' and ')} applied` : 'as the signed update below shows'
 }
 
 /** What the chains say together. */

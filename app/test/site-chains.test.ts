@@ -1,0 +1,83 @@
+// A site that asks for an L2 (lib/site-chains.ts, #64): sites connect on Sepolia only this round, so
+// wallet_switchEthereumChain, wallet_addEthereumChain and EIP-5792's wallet_sendCalls for an L2 are
+// refused with why, and the side panel is told once per site and chain. Any other chain is refused as
+// before. No network.
+
+import { type Address, toHex } from 'viem'
+import { afterEach, describe, expect, it } from 'vitest'
+import { sendCallsWant } from '../src/lib/batch'
+import { CHAINS, chainById } from '../src/lib/chains'
+import { CODE, type RpcFail } from '../src/lib/dapp'
+import { answer } from '../src/lib/dapp-ext'
+import type { AdminDeviceRecord } from '../src/lib/db'
+import type { Env } from '../src/lib/flows'
+import { chainRefusals, dismissChainRefusal, siteL2Refusal, siteL2Why } from '../src/lib/site-chains'
+import { freshDb, randAddress } from './helpers'
+
+const SEP = 11155111
+const ARB = 421614
+const OP = 11155420
+const SITE = 'https://app.example'
+const DEV = { owner: '0x4896d2dA92365388A0f9FA553c23dD50361d986a' } as unknown as AdminDeviceRecord
+
+/** Switches chains on for one test, as CHAINS_ON does for a build. */
+function switchOn(...ids: number[]) {
+  for (const id of ids) chainById(id).enabled = true
+}
+const defaults = new Map(CHAINS.map((c) => [c.id, c.enabled]))
+
+afterEach(() => {
+  for (const c of CHAINS) c.enabled = defaults.get(c.id)!
+  for (const r of chainRefusals()) dismissChainRefusal(r)
+})
+
+async function failure(p: Promise<unknown> | (() => unknown)): Promise<RpcFail> {
+  try {
+    await (typeof p === 'function' ? p() : p)
+  } catch (e) {
+    return e as RpcFail
+  }
+  throw new Error('it didn’t fail')
+}
+
+describe('a site that asks for an L2', () => {
+  async function env(): Promise<Env> {
+    return { db: (await freshDb()).db } as unknown as Env
+  }
+  const why = (id: number) => siteL2Why(chainById(id))
+
+  it('wallet_switchEthereumChain and wallet_addEthereumChain to an L2: 4902 with why, and the side panel says so once per site and chain', async () => {
+    const e = await env()
+    expect(await failure(answer(e, DEV, SITE, 1, 'wallet_switchEthereumChain', [{ chainId: toHex(ARB) }]))).toMatchObject({ code: CODE.unknownChain, message: why(ARB) })
+    expect(await failure(answer(e, DEV, SITE, 1, 'wallet_addEthereumChain', [{ chainId: toHex(ARB), chainName: 'Arbitrum Sepolia' }]))).toMatchObject({ code: CODE.unknownChain, message: why(ARB) })
+    expect(await failure(answer(e, null, 'https://other.example', 1, 'wallet_switchEthereumChain', [{ chainId: toHex(OP) }]))).toMatchObject({ code: CODE.unknownChain, message: why(OP) })
+    expect(chainRefusals().map((r) => [r.origin, r.chain, r.why])).toEqual([
+      [SITE, 'Arbitrum Sepolia', why(ARB)],
+      ['https://other.example', 'OP Sepolia', why(OP)],
+    ])
+    dismissChainRefusal(chainRefusals()[0])
+    expect(chainRefusals().map((r) => r.origin)).toEqual(['https://other.example'])
+    // Sepolia itself is fine; any other chain is refused as before, and the panel isn't told
+    expect(await answer(e, DEV, SITE, 1, 'wallet_switchEthereumChain', [{ chainId: toHex(SEP) }])).toBeNull()
+    expect(await failure(answer(e, DEV, SITE, 1, 'wallet_switchEthereumChain', [{ chainId: '0x1' }]))).toMatchObject({ code: CODE.unknownChain, message: expect.stringContaining('only while its signer contract is unaudited') })
+    expect(chainRefusals()).toHaveLength(1)
+  })
+
+  it('says why by whether the L2 is on: not built for sites yet, or not served yet', () => {
+    expect(why(ARB)).toBe('Winterlock connects sites on Sepolia only: it doesn’t serve Arbitrum Sepolia yet.')
+    switchOn(ARB)
+    expect(why(ARB)).toBe('Winterlock connects sites on Sepolia only: connecting them on Arbitrum Sepolia isn’t built yet. Your wallet and Safes there work from Winterlock’s own screens.')
+    expect(why(42161)).toBe('Winterlock connects sites on Sepolia only: it doesn’t serve Arbitrum One yet.')
+  })
+
+  it('EIP-5792’s wallet_sendCalls for an L2: 5710 with why, the panel told; another chain as before', async () => {
+    const { db } = await env()
+    const S = { chain: SEP, safe: randAddress() as Address }
+    const calls = [{ to: randAddress(), value: '0x1' }]
+    expect(await failure(sendCallsWant(db, SITE, S, [{ version: '2.0.0', chainId: toHex(OP), atomicRequired: true, calls }]))).toMatchObject({ code: 5710, message: why(OP) })
+    expect(chainRefusals().map((r) => r.chain)).toEqual(['OP Sepolia'])
+    expect(await failure(sendCallsWant(db, SITE, S, [{ version: '2.0.0', chainId: '0x1', atomicRequired: true, calls }]))).toMatchObject({ code: 5710, message: expect.stringContaining('this site’s Safe is on 11155111') })
+    expect(siteL2Refusal(SITE, 1n)).toBeNull()
+    expect(siteL2Refusal(SITE, BigInt(SEP))).toBeNull()
+  })
+})

@@ -676,7 +676,7 @@ function BoardFinish(props: { number: number; newKey: KeyRef; where: string[]; o
         <p data-testid="move-finish-others">
           On {others.join(' and ')} operation {props.number} is another operation, so the move doesn’t apply there: your Winterlock signer is no longer the same on {others.join(' and ')} as on {props.where.join(' and ')}. Once the move is finished, an operation
           the board signs applies only where the new words’ key is your admin key, as on {props.where.join(' and ')}. If the old words’ key is still your admin key on {others.join(' and ')}, only the paper with the old words signs for it: keep it.
-          Winterlock can’t bring the chains back in step yet.
+          Winterlock can’t make the chains agree again yet.
         </p>
       )}
       <BoardReady>

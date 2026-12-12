@@ -1,7 +1,7 @@
 // The Safe switcher at the top of every screen, once the browser has an owner: it names the chosen
 // Safe (lib/current.ts) and opens a menu of the member's Safes, with making their own Winterlock
-// Wallet (as the home does) and joining one, the owner's screen and the settings. Not while a
-// site's request is open (#/dapp): it decides for one Safe.
+// Wallet (as the home does) and joining one, the owner's screen, the settings and the lock (what
+// Settings' "Lock now" does). Not while a site's request is open (#/dapp): it decides for one Safe.
 
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, getAddress } from 'viem'
@@ -11,7 +11,14 @@ import { blockie } from '../lib/blockie'
 import { chainById } from '../lib/chains'
 import { type Chosen, currentSafe, watchChosen } from '../lib/current'
 import { isSoloSafe } from '../lib/solo'
+import { lock, vaultView } from '../lib/vault'
+import { safeName, shortAddress } from '../lib/wallet-view'
 import { Chevron, Glyph, go } from '../ui'
+
+const TEXTS = {
+  /** the menu's entry that locks Winterlock, as Settings' "Lock now" does */
+  lock: 'Lock',
+}
 
 /** An address's blockie, as Etherscan and Safe's app draw it. */
 export function Blockie(props: { address: string; size?: number }) {
@@ -27,8 +34,6 @@ export function Blockie(props: { address: string; size?: number }) {
     </svg>
   )
 }
-
-const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
 
 export function SafeSwitch() {
   const app = useApp()
@@ -68,7 +73,9 @@ export function SafeSwitch() {
   }, [open])
 
   if (!owner || list === null || hash === '#/dapp') return null
-  const name = (s: { safe: Address }) => (isSoloSafe(s.safe, owner) ? 'Winterlock Wallet' : 'Safe')
+  // a team Safe's name carries its short address (#69): its line under the name would repeat it
+  const own = (s: { safe: Address }) => isSoloSafe(s.safe, owner)
+  const name = (s: { safe: Address }) => safeName(own(s), getAddress(s.safe))
   const haveOwn = list.some((s) => isSoloSafe(s.safe, owner))
   /** The member's own Safe, as the home's "Make my Winterlock Wallet" makes it: its screen next. */
   async function makeOwn(e: Event) {
@@ -85,7 +92,13 @@ export function SafeSwitch() {
             <span class="switcher__who">
               <span class="switcher__name">{name(chosen)}</span>
               <span class="switcher__meta">
-                {chainById(chosen.chain).name} · <span class="mono">{short(chosen.safe)}</span>
+                {chainById(chosen.chain).name}
+                {own(chosen) && (
+                  <>
+                    {' · '}
+                    <span class="mono">{shortAddress(chosen.safe)}</span>
+                  </>
+                )}
               </span>
             </span>
           </>
@@ -111,7 +124,13 @@ export function SafeSwitch() {
                     <span class="list-row__main">
                       <span class="list-row__title">{name(s)}</span>
                       <span class="list-row__meta">
-                        {chainById(s.chain).name} · <span class="mono">{short(s.safe)}</span>
+                        {chainById(s.chain).name}
+                        {own(s) && (
+                          <>
+                            {' · '}
+                            <span class="mono">{shortAddress(getAddress(s.safe))}</span>
+                          </>
+                        )}
                       </span>
                     </span>
                     {here ? (
@@ -152,6 +171,13 @@ export function SafeSwitch() {
                 <Chevron />
               </a>
             </li>
+            {vaultView(app.env.db).status === 'unlocked' && (
+              <li>
+                <button type="button" class="list-row list-row--link" data-testid="menu-lock" onClick={() => lock(app.env.db)}>
+                  <span class="list-row__title">{TEXTS.lock}</span>
+                </button>
+              </li>
+            )}
           </ul>
         </div>
       )}

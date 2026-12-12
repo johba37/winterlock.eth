@@ -15,7 +15,8 @@ import { type OwnerChange, decodeOwnerChange, ownerChangeData } from '../lib/own
 import { type OwnerChangeView, type OwnerKind, explainOwnerChange, kindText, ownerKinds } from '../lib/owners'
 import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { LastKeyGate } from './last-key'
-import { Describe, SentResult, useChainOffer } from './safe'
+import { Describe, TxDetails, useChainOffer } from './safe-shared'
+import { SentResult } from './send'
 import { OwnerAddress } from './setup'
 
 /** A change's owners and threshold after it, what each owner is, and what to look out for. */
@@ -317,10 +318,11 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
           )}
           {quoted && (
             <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
-              The Safe pays the relayer at most <strong>{quoted.most}</strong> for sending it{quoted.debt ? `, including ${quoted.debt} for setups it paid for` : ''}. Nonce{' '}
-              <code>{String(quoted.tx.nonce)}</code>.
+              The Safe pays the relayer at most <strong {...quoted.mostAttrs}>{quoted.most}</strong> for sending it{quoted.debt ? `, including ${quoted.debt} for setups it paid for` : ''}.
             </p>
           )}
+          {/* the nonce in Details, as on a site's request (#79) */}
+          {quoted && <TxDetails nonce={quoted.tx.nonce} />}
           {quoted &&
             (solo ? (
               <p class="t-muted t-small">This browser signs with a one-time key and hands it to the relayer, which sends it at once: the Safe needs no other signature.</p>

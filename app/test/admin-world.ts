@@ -101,7 +101,7 @@ export async function adminWorld(o: WorldOptions = {}) {
     trees: [{ safe: safe.address, slot: dev.slot, root: tree.root, setting: dev.setting, start: tree.start, height: tree.height }],
   })
   const relayer = new RelayerStandIn({ chain, limits: o.limits })
-  const service = new QueueStandIn({ kind: 'service', base: chainById(chain.id).service, chain })
+  const service = new QueueStandIn({ kind: 'service', base: chainById(chain.id).service!, chain })
 
   await putSetting(db, `rpc:${chain.id}`, chain.rpcUrl)
   await putSetting(db, 'relayer', relayer.url)

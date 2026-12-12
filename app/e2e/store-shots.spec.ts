@@ -10,7 +10,7 @@
 
 import { mkdirSync } from 'node:fs'
 import { join as joinPath } from 'node:path'
-import { type Page, expect, test } from '@playwright/test'
+import { type Page, expect, test } from './fixtures'
 import { type Address, getAddress, parseEther } from 'viem'
 import { newWords, pairHere, settingOf, tid, useRelayer } from './admin'
 import { FakeService } from './fake-service'

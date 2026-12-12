@@ -115,6 +115,9 @@ h3 + .notlist { margin-top: 0.75rem; }
 .notlist li { padding: 0.75rem 0; border-top: 1px solid var(--frost); }
 .notlist li:first-child { border-top: 0; padding-top: 0; }
 .notlist b { display: block; }
+.notlist .sub { display: block; font-weight: 600; margin-top: 0.6rem; }
+.notlist li ul { list-style: disc; margin: 0.3rem 0 0; padding-left: 1.25rem; }
+.notlist li li { padding: 0.2rem 0; border-top: 0; }
 
 /* The tool */
 .tool { background: var(--surface); padding: 1.5rem; border-left: 4px solid var(--lamp); }
@@ -205,7 +208,7 @@ ol.steps li { padding: 0.35rem 0; }
       <p class="lede">The Winterlock extension has no accounts, no analytics and no ads. Your keys stay in your browser. This page lists what the extension sends, to whom, and why.</p>
     </div>
     <div class="caveats">
-      <p class="app"><b>For the extension from version 0.2.2,</b> from the Chrome Web Store or as a download from this site. Last changed on 11 December 2026.</p>
+      <p class="app"><b>For the extension from version 0.2.2,</b> from the Chrome Web Store or as a download from this site. Last changed on 12 December 2026.</p>
     </div>
   </header>
 
@@ -213,7 +216,7 @@ ol.steps li { padding: 0.35rem 0; }
     <h2 id="h-stays">What stays in your browser</h2>
     <div class="cols">
       <ul class="notlist">
-        <li><b>Your keys.</b> This browser's key for your owner, its one-time keys for each Safe, and your admin key if you keep it in the browser (made from your 12 words). They are kept in the extension's own storage and are never sent anywhere. Only their signatures leave the browser, when you approve one.</li>
+        <li><b>Your keys.</b> This browser's key for your owner, its one-time keys for each Safe, and your admin key if you keep it in the browser (made from your 12 words). They are kept in the extension's own storage and are never sent anywhere. Only their signatures leave the browser, when you approve one. The password you choose in the extension encrypts the keys it keeps, and never leaves this browser.</li>
         <li><b>What you set up.</b> The Safes you joined, the Safe you chose, a record of what each one-time key signed, your settings, and the sites you connected.</li>
       </ul>
       <ul class="notlist">
@@ -226,14 +229,29 @@ ol.steps li { padding: 0.35rem 0; }
 
   <section aria-labelledby="h-leaves">
     <h2 id="h-leaves">What leaves it, and to whom</h2>
-    <p class="note" style="margin-bottom:1.25rem">Each of these sees your IP address when the extension calls it. The extension lists them in Settings under “Outside services”, with a switch for each one that can be turned off.</p>
+    <p class="note" style="margin-bottom:1.25rem">Each of these sees your IP address when the extension calls it. The extension lists them in Settings under “Outside services”, in the same order, with a switch for each one that can be turned off. Links to a block explorer or to Safe's app open only when you click them.</p>
     <ul class="notlist">
-      <li><b>An Ethereum node (RPC).</b> To read your Safes and your owner on the chain: addresses, balances, nonces, events. It also looks up the ENS names of the addresses a transaction or message shows, on a chain where ENS is deployed, through that node only, so the node learns those addresses before you sign, also when you then don't. Before you sign or confirm a transaction, the extension also has the node run it on the chain's current state, to list the balance changes it would make, so the node sees that transaction before you sign it, also when you then don't. When you click "Search the chain" under Find your Safes, it searches past blocks for your owner's address. By default a public node (ethereum-sepolia-rpc.publicnode.com); Settings can name your own.</li>
-      <li><b>Safe's Transaction Service</b> (api.safe.global, run by Safe). To read a Safe's pending transactions and, for a Safe that needs more than one owner's signature, to keep a copy of your proposals and confirmations, with their signatures, for co-owners who use Safe's app. When you click "Ask Safe's service" under Find your Safes, it is asked which Safes have your owner as an owner, so it gets your owner's address even if you sent it no proposal or confirmation. What it holds is public. You can switch it off in Settings: co-owners who use Safe's app then don't see your proposals and confirmations.</li>
-      <li><b>The relayer</b> (by default relayer.offbearin.gs; Settings can name another). It sets your owner up in your Safes, quotes its fee, and sends your Safe's transactions to the chain. For that it receives your Safe and owner addresses, the transactions you approve and their signatures, and it keeps them in its queue so that co-owners can confirm and no one-time key signs twice. It keeps these records while the service runs, and its backups keep a copy for 14 days; most of its queue can be read by anyone, and what it sends is public on the chain. When you click "Ask the relayer" under Find your Safes, it gets your owner's address and answers with the Safes it knows for it. The relayer uses your IP address only to limit how often one address may call it, in memory, and doesn't store it; the web server in front of it keeps no logs. When a request fails, the relayer's log can hold the request's address on the relayer (which can name a Safe, an owner or a transaction), for about eight weeks, and the operator's alert chat may receive it.</li>
-      <li><b>WalletConnect's relay</b> (relay.walletconnect.org, run by Reown), only when you connect a site with WalletConnect. It carries the messages between the extension and that site, encrypted end to end, under a random ID. The extension turns WalletConnect's telemetry and its Verify service off.</li>
-      <li><b>4byte.directory</b>, only if you switch it on in Settings: it is off until you do. When a transaction or a site's request calls a function that nothing coming with the extension names, the extension sends it the first two bytes of that function's selector, not the whole selector, and picks the call's own name from its answer. Your browser keeps an answer for 30 days.</li>
-      <li><b>The sites you connect.</b> A site you connect sees the address of the Safe you choose for it and the chain, and gets the signatures and transaction hashes you approve. Every https site can see that a wallet named Winterlock is installed, as with other wallets (EIP-6963), but learns no address until you connect it. You disconnect a site on the home screen.</li>
+      <li><b>An Ethereum node (RPC).</b> To read your Safes and your owner on the chain: addresses, balances, nonces, events, and what a site you connect asks to read. It also looks up the ENS names of the addresses a transaction or message shows, on a chain where ENS is deployed, through that node only, so the node learns those addresses before you sign, also when you then don't. Before you sign or confirm a transaction, the extension also has the node run it on the chain's current state, to list the balance changes it would make, so the node sees that transaction before you sign it, also when you then don't. When Settings opens, the endpoints of the chains you use also get one test call that carries nothing of yours, to see whether it can run a transaction ahead of time. When you click "Search the chain" under Find your Safes, it searches past blocks for your owner's address. By default a public node (ethereum-sepolia-rpc.publicnode.com); Settings can name your own.</li>
+      <li><b>The relayer</b> (by default relayer.offbearin.gs; Settings can name another).
+        <span class="sub">What it does</span>
+        <ul>
+          <li>It sets your owner up in your Safes, quotes its fee, and sends your Safe's transactions to the chain.</li>
+          <li>For that it receives your Safe and owner addresses, your owner's admin operations, the transactions you approve and their signatures, and it keeps them in its queue so that co-owners can confirm, no one-time key signs twice, and a browser of yours can read your admin operations before it pairs.</li>
+          <li>The extension also asks it for your Safes' pending transactions when it reads their queues.</li>
+          <li>When you click "Ask the relayer" under Find your Safes, it gets your owner's address and answers with the Safes it knows for it.</li>
+        </ul>
+        <span class="sub">What it keeps</span>
+        What is kept, and for how long, is said here for the default relayer; another relayer's operator decides that for theirs.
+        <ul>
+          <li>It keeps these records while the service runs, and its backups keep a copy for 14 days; most of its queue can be read by anyone, and what it sends is public on the chain.</li>
+          <li>The relayer uses your IP address only to limit how often one address may call it, in memory, and doesn't store it; the web server in front of it keeps no logs.</li>
+          <li>When the relayer or its node fails on a request, the relayer's log can hold the request's URL (which can name a Safe, an owner or a transaction), for about eight weeks. When the relayer itself fails, its operator gets an alert through Telegram, which can include the same URL.</li>
+        </ul>
+      </li>
+      <li><b>Safe's Transaction Service</b> (api.safe.global, run by Safe). To read a Safe's pending transactions and, for a Safe that needs more than one owner's signature, to keep a copy of your proposals and confirmations, with their signatures (the relayer's queue gets them first), for co-owners who use Safe's app. When you click "Ask Safe's service" under Find your Safes, it is asked which Safes have your owner as an owner, so it gets your owner's address even if you sent it no proposal or confirmation. What it holds is public. You can switch it off in Settings: co-owners who use Safe's app then don't see your proposals and confirmations, and you don't see theirs.</li>
+      <li><b>WalletConnect's relay</b> (relay.walletconnect.org, run by Reown), only when you connect a site with WalletConnect. It learns that the extension is connected to a site, and carries the messages between the two, encrypted end to end so that it can't read them, under a random ID. The extension turns WalletConnect's telemetry and its Verify service off. Disconnect the site to stop it.</li>
+      <li><b>4byte.directory</b> A public list of function names where anyone can add one, asked only if you switch it on in Settings: it is off until you do. A call names its function only by its selector, four bytes made from the function's name and the types of its values. When a transaction or a site's request calls a function that nothing coming with the extension names, the extension sends it the first two bytes of that function's selector, not the whole selector, and picks the call's own name from its answer. Your browser keeps an answer for 30 days. While it is off, such a function shows only its selector.</li>
+      <li><b>The sites you connect.</b> Each site you connect gets the address of the Safe you choose for it and the chain, the signatures you approve, and for each transaction you approve its hash or an ID to follow it by. Every https site can see that a wallet named Winterlock is installed, as with other wallets (EIP-6963), but learns no address until you connect it. You disconnect a site on the home screen.</li>
     </ul>
   </section>
 
@@ -246,7 +264,7 @@ ol.steps li { padding: 0.35rem 0; }
       </ul>
       <ul class="notlist">
         <li><b>No other use.</b> We don't use or pass on what the extension handles for anything but signing and sending your Safe's transactions: not for advertising, and not to judge creditworthiness or for lending.</li>
-        <li><b>No account.</b> There is no sign-up, no email address and no password.</li>
+        <li><b>No account.</b> There is no sign-up, no email address and no account password.</li>
       </ul>
     </div>
   </section>

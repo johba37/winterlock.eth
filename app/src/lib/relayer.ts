@@ -115,6 +115,8 @@ export interface RelayerTerms {
     /** its queue of proposals and confirmations on the chain, in Safe's service's shapes: a path
      * under the relayer's URL (queues.ts) */
     queue?: string
+    /** its queue is the only one on the chain: Safe's app doesn't serve it */
+    onlyQueue?: boolean
   }[]
   feeAccount: Address
   feeUsd: string
@@ -149,6 +151,8 @@ export interface ChainOffer {
   usdc: Address | null
   freeSetups: boolean
   grantUsdc: bigint | null
+  /** the relayer's queue is the only one on the chain (its terms' onlyQueue) */
+  onlyQueue: boolean
 }
 
 const termsRead = new Map<string, { at: number; terms: Promise<RelayerTerms> }>()
@@ -168,7 +172,7 @@ export function cachedTerms(url: string): Promise<RelayerTerms> {
 export async function chainOffer(db: IDBDatabase, chainId: number): Promise<ChainOffer> {
   const url = await relayerUrl(db)
   const c = (await cachedTerms(url)).chains.find((x) => x.chainId === chainId)
-  return { usdc: c?.currencies.USDC ? getAddress(c.currencies.USDC) : null, freeSetups: !!c?.freeSetups, grantUsdc: c?.grant ? BigInt(c.grant.usdc) : null }
+  return { usdc: c?.currencies.USDC ? getAddress(c.currencies.USDC) : null, freeSetups: !!c?.freeSetups, grantUsdc: c?.grant ? BigInt(c.grant.usdc) : null, onlyQueue: !!c?.onlyQueue }
 }
 
 /** A SafeTx as JSON, numbers as decimal strings (the relayer's parse.ts). */

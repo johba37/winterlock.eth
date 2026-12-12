@@ -7,12 +7,16 @@
 //     other one doesn't count;
 //   - a transaction whose fields don't hash to the hash it is listed under: what it does isn't
 //     shown, and this browser offers nothing to sign.
+// The screens (#69): each signature says who the queue lists it as and whether that claim is false
+// (never "you" for a forged one under this browser's owner), a warning sits before Confirm, the
+// entry under another hash says a valid transaction is pending at its nonce, the team Safe is named
+// with its short address, and the key tree, missing here, stays a panel with its Join link.
 // Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
 // relayer's build.
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 import { type Address, type Hex, parseEther, toHex } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { contractSignature } from '../src/lib/safe'
@@ -73,14 +77,27 @@ test.describe('AdminOwner: a queue’s confirmations, checked here', () => {
     await expect(one.getByTestId('queue-count')).toHaveAttribute('data-valid', '1', { timeout: 60_000 })
     await expect(one.getByTestId('queue-count')).toContainText('1 of 2 signatures')
     await expect(one.getByTestId('not-counted')).toHaveAttribute('data-n', '3')
+    // by kind: two not valid, both listed under an owner, and a copy (#69)
+    await expect(one.getByTestId('not-counted')).toHaveAttribute('data-invalid', '2')
+    await expect(one.getByTestId('not-counted')).toHaveAttribute('data-forged', '2')
+    await expect(one.getByTestId('not-counted')).toHaveAttribute('data-duplicate', '1')
     const two = p.locator('[data-testid="queue-item"]').filter({ has: p.getByTestId('queue-hash-differs') })
     await expect(two).toHaveCount(1)
     await expect(two).not.toContainText('0.02')
     await expect(two.getByTestId('queue-count')).toHaveAttribute('data-valid', '0')
     // its link opens the hash the queue listed it under
     await expect(two).toHaveAttribute('href', `#/safe/${SEPOLIA}/${safe}/tx/${h2}`)
+    // the transfer that counts at its nonce, named on it
+    await expect(two.getByTestId('queue-valid-pending')).toHaveAttribute('data-n', '1')
+    // a team Safe's home: named with its short address; no key tree here, so its panel with the Join
+    // link, and no key tree line under its details
+    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await expect(p.locator('.screen-bar h1')).toHaveText(`Safe ${safe.slice(0, 6)}…${safe.slice(-4)}`)
+    await expect(tid(p, 'tree-panel').getByTestId('go-join-safe')).toBeVisible()
+    await expect(tid(p, 'safe-details').getByTestId('tree-state')).toHaveCount(0)
 
     // the transaction: each signature with what the checks found
+    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/waiting`)
     await one.click()
     await expect(tid(p, 'sig-count')).toHaveAttribute('data-valid', '1', { timeout: 60_000 })
     await expect(tid(p, 'sig-count')).toHaveAttribute('data-threshold', '2')
@@ -93,14 +110,52 @@ test.describe('AdminOwner: a queue’s confirmations, checked here', () => {
       ['false', 'duplicate'],
     ])
     await expect(sigs.nth(2)).toContainText(stranger.address)
+    // who the queue listed each as, and whether that claim is false; the forged one under this
+    // browser's owner isn't "you" (#69)
+    const attrs = (name: string) => sigs.evaluateAll((l, n) => l.map((e) => e.getAttribute(n)), name)
+    expect(await attrs('data-valid')).toEqual(['true', 'false', 'false', 'true'])
+    expect(await attrs('data-forged')).toEqual(['false', 'true', 'true', 'false'])
+    expect(await attrs('data-who')).toEqual(['owner', 'your-owner-address', 'other', 'owner'])
+    expect(await attrs('data-listed-role')).toEqual(['owner', 'you', 'owner', 'owner'])
+    expect(await attrs('data-listed-as')).toEqual([alice.address, owner, alice.address, alice.address])
+    expect(await attrs('data-signer')).toEqual([alice.address, owner, stranger.address, alice.address])
+    await expect(sigs.nth(1).getByTestId('signature-detail')).toBeVisible()
+    await expect(sigs.nth(0).getByTestId('signature-detail')).toHaveCount(0)
+    // a warning before Confirm, which stays
+    await expect(tid(p, 'forged-warning-line')).toHaveAttribute('data-n', '2')
+    await expect(tid(p, 'forged-warning-line')).toHaveAttribute('data-all', 'false')
+    await expect(tid(p, 'confirm')).toBeVisible()
     await expect(tid(p, 'execute')).toHaveCount(0)
 
     // the one under another hash: not shown, nothing to sign
-    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/waiting`)
     await two.click()
     await expect(tid(p, 'hash-differs')).toBeVisible({ timeout: 60_000 })
     await expect(tid(p, 'tx')).not.toContainText('0.02')
     await expect(tid(p, 'confirm')).toHaveCount(0)
     await expect(tid(p, 'execute')).toHaveCount(0)
+    // no Reject, no Replace, and the valid transfer pending at its nonce named, with its link
+    await expect(tid(p, 'valid-pending')).toHaveAttribute('data-hash', h1, { timeout: 60_000 })
+    await expect(tid(p, 'reject')).toHaveCount(0)
+    await expect(tid(p, 'replace')).toHaveCount(0)
+    await expect(tid(p, 'forged-warning')).toHaveCount(0)
+
+    // Hide (#88): only on the entry the app judged broken, kept in this browser, shown again on asking
+    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/waiting`)
+    const entry = (h: string) => p.locator('li.entry').filter({ has: p.locator(`[data-testid="queue-item"][href$="/tx/${h}"]`) })
+    await expect(one.getByTestId('queue-count')).toHaveAttribute('data-valid', '1', { timeout: 60_000 })
+    await expect(entry(h1).getByTestId('queue-hide')).toHaveCount(0)
+    await expect(tid(p, 'queue-show-hidden')).toHaveCount(0)
+    await entry(h2).getByTestId('queue-hide').click()
+    await expect(two).toHaveCount(0)
+    await expect(tid(p, 'queue-show-hidden')).toHaveAttribute('data-n', '1')
+    await p.reload()
+    await expect(one.getByTestId('queue-count')).toHaveAttribute('data-valid', '1', { timeout: 60_000 })
+    await expect(two).toHaveCount(0)
+    await tid(p, 'queue-show-hidden').click()
+    await expect(two).toHaveCount(1)
+    await entry(h2).getByTestId('queue-unhide').click()
+    await expect(tid(p, 'queue-show-hidden')).toHaveCount(0)
+    await expect(entry(h2).getByTestId('queue-hide')).toBeVisible()
   })
 })

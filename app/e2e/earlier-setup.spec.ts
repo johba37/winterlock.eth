@@ -3,7 +3,7 @@
 // setup, on every route, names the earlier owner and the last release that signs for it, and only
 // starts again once asked twice. No chain: spends nothing.
 
-import { type Page, expect, test } from '@playwright/test'
+import { type Page, expect, test } from './fixtures'
 import { unlockWhenAsked } from './admin'
 import { shot } from './local'
 // the admin device record's keys (lib/db.ts ADMIN_KEYS)

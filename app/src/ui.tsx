@@ -3,6 +3,7 @@
 import { type ComponentChildren, createContext } from 'preact'
 import { useContext, useEffect, useRef, useState } from 'preact/hooks'
 import qrcode from 'qrcode-generator'
+import { type Rounding, amountAttrs, exactUnits, feeUnits, outUnits, roundUnits } from './lib/amounts'
 import { short } from './lib/chain'
 import icons from '../../design/icons.svg'
 
@@ -12,6 +13,11 @@ export function go(path: string) {
 
 /** What the app puts under each screen's title: the Safe switcher once the browser has an owner. */
 export const HeaderExtra = createContext<ComponentChildren>(null)
+
+/** What the app puts in each screen's bar, under its row and over the switcher: a site's request
+ * waiting, and the requests refused. Never in the row, also where the switcher takes the title's
+ * place. */
+export const HeaderAlerts = createContext<ComponentChildren>(null)
 
 /** The sprite of the design system's icons (design/icons.svg): `<use href={icon('state-yes')}>`. */
 export const icon = (id: string) => `${icons}#${id}`
@@ -107,6 +113,7 @@ export function ScreenFoot(props: { children: ComponentChildren; testid?: string
  * the bar, as on the home; the title is still there for screen readers. */
 export function Screen(props: { title: string; back?: string; children: ComponentChildren; testid?: string; switcher?: boolean; route?: RouteSpec | null }) {
   const extra = useContext(HeaderExtra)
+  const alerts = useContext(HeaderAlerts)
   const inBar = !!props.switcher && !!extra
   const [nested, setNested] = useState<RouteSpec | null>(null)
   const route = props.route ?? nested
@@ -133,6 +140,7 @@ export function Screen(props: { title: string; back?: string; children: Componen
             </div>
           )}
         </header>
+        {alerts}
         {!inBar && extra}
       </div>
       {route && <Route {...route} />}
@@ -344,22 +352,36 @@ export function Explorer(props: { base: string; tx?: string; address?: string })
  * the fill takes (design/tokens.css). */
 export const HOLD_MS = 1500
 
+/** The sentences #81 added here, in one place (wl-market reads them). */
+export const TEXTS = {
+  /** a hold button let go too early, a click say: its label until it is pressed again
+   * (data-testid of the button, data-hint="yes") */
+  holdHint: (seconds: string) => `Keep it pressed for ${seconds} seconds`,
+}
+
 /**
  * A button that acts only after it is held down for HOLD_MS: for going on past a warning, where a
- * single click is too easy. Pointer or keyboard (Space or Enter held); letting go early cancels.
- * While held it carries .is-holding, and the light fills it (design/components.css, "Hold to
- * confirm"). Its label says what it does ("Hold to send anyway"); `data-testid` is on the button.
+ * single click is too easy. Pointer or keyboard (Space or Enter held); letting go early cancels,
+ * and the label then says how long to hold (#81). While held it carries .is-holding, and the light
+ * fills it (design/components.css, "Hold to confirm"). Its label says what it does ("Hold to send
+ * anyway"); `data-testid` is on the button.
  */
 export function HoldButton(props: { label: string; onDone: () => void; disabled?: boolean; testid?: string; tone?: 'danger' | 'secondary' }) {
   const [holding, setHolding] = useState(false)
+  // let go before the hold was done: the label says how long to hold, until the next press
+  const [hint, setHint] = useState(false)
   const t = useRef<ReturnType<typeof setTimeout> | null>(null)
   const stop = () => {
-    if (t.current) clearTimeout(t.current)
+    if (t.current) {
+      clearTimeout(t.current)
+      setHint(true)
+    }
     t.current = null
     setHolding(false)
   }
   const start = () => {
     if (props.disabled || t.current) return
+    setHint(false)
     setHolding(true)
     t.current = setTimeout(() => {
       t.current = null
@@ -373,6 +395,7 @@ export function HoldButton(props: { label: string; onDone: () => void; disabled?
       type="button"
       class={`btn ${props.tone === 'danger' ? 'btn--danger' : props.tone === 'secondary' ? 'btn--secondary' : 'btn--primary'} btn--hold${holding ? ' is-holding' : ''}`}
       data-testid={props.testid}
+      data-hint={hint ? 'yes' : undefined}
       disabled={props.disabled}
       aria-label={`${props.label} (press and hold)`}
       onPointerDown={start}
@@ -389,9 +412,43 @@ export function HoldButton(props: { label: string; onDone: () => void; disabled?
       onClick={(e) => e.preventDefault()}
     >
       <span class="btn__labels">
-        <span data-s="rest">{props.label}</span>
+        <span data-s="rest" aria-live="polite">
+          {hint ? TEXTS.holdHint(String(HOLD_MS / 1000)) : props.label}
+        </span>
         <span data-s="hold">Keep holding</span>
       </span>
     </button>
+  )
+}
+
+/** An amount rounded for reading (lib/amounts.ts), exact in its title, shown on hover, and in
+ * data-value, in the smallest unit. `round`: 'up' for what leaves (a transfer out; "less than
+ * 0.000001" below that), 'fee' for a fee and the most a transaction pays for its sending (three
+ * significant digits, up), 'down' for what comes in or is held, 'exact' for an
+ * amount the member typed. `unit`: "ETH", a token's symbol; `title`: the title in place of the
+ * exact amount alone. */
+export function Amount(props: { value: bigint; decimals: number; unit: string; round?: Rounding | 'exact' | 'fee'; testid?: string; title?: string }) {
+  const a = amountAttrs(props.value, props.decimals, props.unit)
+  const r = props.round ?? 'near'
+  return (
+    <span data-testid={props.testid} {...a} title={props.title ?? a.title}>
+      {r === 'exact'
+        ? exactUnits(props.value, props.decimals)
+        : r === 'fee'
+          ? feeUnits(props.value, props.decimals)
+          : r === 'up'
+            ? outUnits(props.value, props.decimals)
+            : roundUnits(props.value, props.decimals, r)}
+      {props.unit ? ` ${props.unit}` : ''}
+    </span>
+  )
+}
+
+/** An address cut short, whole in its title: "0x47550C…308cEb", kept on one line (#82). */
+export function ShortAddr(props: { value: string }) {
+  return (
+    <code class="nowrap" title={props.value} data-address={props.value}>
+      {props.value.slice(0, 8)}…{props.value.slice(-6)}
+    </code>
   )
 }

@@ -5,14 +5,16 @@
 //   - a 1-of-1 Safe of the owner joined through the relayer, and a transfer sent through it
 //   - the words moved to a fresh browser once the first is gone: the same owner, that browser paired
 //     as slot 2, and its home recommends moving the admin key to a phone or board
+//   - a forgotten password: the keys deleted, the same words in the same browser give the same
+//     owner, this browser pairs as slot 2, and the old key's slot 1 is next
 // Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
 // relayer's build.
 
-import { type Page, expect, test } from '@playwright/test'
+import { type Page, expect, test } from './fixtures'
 import { type Address, getAddress, parseEther } from 'viem'
-import { deviceRecord, haveWords, newWords, pairHere, settingOf, tid, useRelayer } from './admin'
+import { PASSWORD, deviceRecord, haveWords, newWords, pairHere, settingOf, stopUnlocking, tid, useRelayer } from './admin'
 import { FakeService } from './fake-service'
 import { BOB, LocalChain, shot, useLocalRpc } from './local'
 import { TestRelayer, haveRelayerBuild } from './relayer'
@@ -109,5 +111,55 @@ test.describe('AdminOwner: the admin key in this browser', () => {
     expect(dev2.wordsMovedIn).toBe(true)
     await expect(tid(p2, 'admin-moved-in')).toBeVisible()
     await ctx2.close()
+  })
+
+  test('a forgotten password: the same words set this browser up again, and the old key’s slot is next', async ({ page, baseURL }) => {
+    test.setTimeout(600_000)
+    await page.setViewportSize({ width: 430, height: 690 })
+    await useLocalRpc(page, baseURL!, chain.url)
+    await useRelayer(page, baseURL!, relayer.url)
+    const { words, owner } = await newWords(page, baseURL!)
+    await pairHere(page, 1)
+    const dev = await deviceRecord(page)
+
+    // locked, and the password forgotten: the hold deletes the keys. The password's screens are
+    // filled in here from now on
+    await stopUnlocking(page)
+    await page.goto(`${baseURL}/#/settings`)
+    await tid(page, 'lock-now').click()
+    await tid(page, 'forgot').locator(':scope > summary').click()
+    await tid(page, 'forget-all').hover()
+    await page.mouse.down()
+    await page.waitForTimeout(1_900)
+    await page.mouse.up()
+    const to = `/setup/words/again/1/${dev.owner}`
+    await expect(tid(page, 'keys-deleted-restore')).toHaveAttribute('data-to', to, { timeout: 30_000 })
+    await tid(page, 'keys-deleted-restore').click()
+    await tid(page, 'password-new').fill(PASSWORD)
+    await tid(page, 'password-again').fill(PASSWORD)
+    await tid(page, 'password-set').click()
+    await expect(tid(page, 'admin-words-again')).toBeVisible({ timeout: 30_000 })
+    // the chain's and the relayer's addresses went with the settings: set again, then back
+    await useLocalRpc(page, baseURL!, chain.url)
+    await useRelayer(page, baseURL!, relayer.url)
+    await page.goto(`${baseURL}/#${to}`)
+    await tid(page, 'admin-phrase-input').fill(words.join(' '))
+    await tid(page, 'admin-words-nowhere-else').check()
+    await tid(page, 'admin-phrase-submit').click()
+    await expect(tid(page, 'owner-again')).toHaveAttribute('data-same', 'yes', { timeout: 60_000 })
+
+    // slot 1 still holds the old key: this browser pairs as slot 2, signed by its button (the words
+    // came back in, as words moved here do), and the old key's slot is next
+    await tid(page, 'key-next').click()
+    await expect(tid(page, 'browser-sign-panel')).toContainText('slot 2 holds this browser’s key', { timeout: 120_000 })
+    await tid(page, 'browser-sign').click()
+    await expect(tid(page, 'again-slot')).toHaveAttribute('data-slot', '1', { timeout: 120_000 })
+    const dev2 = await deviceRecord(page)
+    expect(dev2.slot).toBe(2)
+    expect(getAddress(dev2.owner)).toBe(owner)
+    expect(dev2.publicKey).not.toBe(dev.publicKey)
+    // its link: slot 1's screen, which names the key it takes out
+    await tid(page, 'again-take-out').click()
+    await expect(tid(page, 'empty-held')).toBeVisible({ timeout: 60_000 })
   })
 })

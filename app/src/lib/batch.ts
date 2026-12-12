@@ -49,6 +49,7 @@ import { atNonce, queuesFor, transaction } from './queues'
 import type { RelayedView } from './relayer'
 import { type Call, SAFE_ABI } from './safe'
 import { ServiceError } from './service'
+import { siteL2Refusal } from './site-chains'
 
 export const MAX_BATCH_CALLS = 10
 export const MAX_BATCH_BYTES = 32_768
@@ -325,7 +326,10 @@ export async function sendCallsWant(db: IDBDatabase, origin: string, site: Pick<
     } catch {
       throw new RpcFail(CODE.params, 'the chainId is not a number')
     }
-    if (c !== BigInt(site.chain)) throw new RpcFail(CODE_5792.unsupportedChain, `the calls are for chain ${printable(b.chainId, 30)}; this site’s Safe is on ${site.chain}`)
+    if (c !== BigInt(site.chain)) {
+      // an L2 this app knows: sites connect on Sepolia only this round, which the refusal says
+      throw siteL2Refusal(origin, c, CODE_5792.unsupportedChain) ?? new RpcFail(CODE_5792.unsupportedChain, `the calls are for chain ${printable(b.chainId, 30)}; this site’s Safe is on ${site.chain}`)
+    }
   }
   // none is supported: a capability counts as required unless it says it is optional
   const required = (caps: unknown, where: string) => {

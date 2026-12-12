@@ -16,7 +16,7 @@ import { readAdminTree, readOwner, sameKey } from './admin-chain'
 import { carryFor } from './admin-apply'
 import { type Ctx, ownerCodeOf, safeState } from './chain'
 import { enabledChains } from './chains'
-import { type AdminDeviceRecord, type Hex, type TreeRecord, putSetting, putTree, setting, treeId, treesFor } from './db'
+import { type AdminDeviceRecord, type Hex, type TreeRecord, all, putSetting, putTree, setting, treeId, treesFor } from './db'
 import { TREE_HEIGHT, type Step } from './flows'
 import { type Core, recordStatelessThen } from './keylog'
 import { type SetupView, askSetup, setupStatus } from './relayer'
@@ -48,15 +48,23 @@ export async function joinedSafes(db: IDBDatabase): Promise<JoinedSafe[]> {
   return (await setting<JoinedSafe[] | null>(db, 'adminSafes')) ?? []
 }
 
+/** The chains this browser uses: those of its Safes and its wallet (joinedSafes), and of its key
+ * trees. Settings tests their endpoints as it opens; another chain's only when asked. */
+export async function chainsInUse(db: IDBDatabase): Promise<Set<number>> {
+  const [safes, trees] = await Promise.all([joinedSafes(db), all<TreeRecord>(db, 'trees')])
+  return new Set([...safes.map((s) => s.chain), ...trees.map((t) => t.chain)])
+}
+
 export async function addSafe(db: IDBDatabase, chain: number, safe: Address, solo = false) {
   const list = await joinedSafes(db)
   if (!list.some((s) => s.chain === chain && isAddressEqual(s.safe, safe))) await putSetting(db, 'adminSafes', [...list, { chain, safe: getAddress(safe), at: Date.now(), ...(solo ? { solo: true } : {}) }])
 }
 
-/** The member's own Safe (lib/solo.ts) in their list, on the first chain this app serves: its
- * address is known before it exists, and its screen is where it is created. */
-export async function addOwnSafe(db: IDBDatabase, owner: Address): Promise<{ chain: number; safe: Address }> {
-  const chain = enabledChains()[0].id
+/** The member's own Safe (lib/solo.ts) in their list, on `chain` (the first chain this app serves
+ * unless the member picked another): its address is known before it exists, the same on every
+ * chain, and its screen is where it is created. */
+export async function addOwnSafe(db: IDBDatabase, owner: Address, chain: number = enabledChains()[0].id): Promise<{ chain: number; safe: Address }> {
+  if (!enabledChains().some((c) => c.id === chain)) throw new Error(`This app doesn’t use chain ${chain}.`)
   const safe = soloSafe(owner)
   await addSafe(db, chain, safe, true)
   return { chain, safe }

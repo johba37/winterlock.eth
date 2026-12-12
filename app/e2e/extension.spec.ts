@@ -90,6 +90,15 @@ test('the app in the extension’s side panel', async () => {
       expect(await tab.evaluate(async () => ({ serial: 'serial' in navigator, ports: (await navigator.serial!.getPorts()).length }))).toEqual({ serial: true, ports: 0 })
     })
 
+    await test.step('Settings in the extension: its storage in one text, with no button to ask the browser to keep it', async () => {
+      await tab.goto(`${app}#/settings`)
+      await expect(t(tab, 'storage-state')).toHaveAttribute('data-state', 'extension', { timeout: 30_000 })
+      await expect(t(tab, 'storage-state')).toContainText('because Winterlock is an extension')
+      await expect(t(tab, 'storage-ask')).toHaveCount(0)
+      await tab.goto(`${app}#/`)
+      await expect(t(tab, 'go-setup')).toBeVisible({ timeout: 30_000 })
+    })
+
     await test.step('a click opens the side panel, with the app in it', async () => {
       const tabTarget = (await (await ctx.newCDPSession(tab)).send('Target.getTargetInfo')).targetInfo.targetId
       // the toolbar button can't be clicked from a test: a button in the tab does what it does, on a click

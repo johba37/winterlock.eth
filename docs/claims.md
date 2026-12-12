@@ -16,6 +16,11 @@ where this page and a README differ, the README is right and this page is wrong.
 - **Tested:** the code run on cases: unit tests, fuzzing, power-cut sweeps, end-to-end runs on a local chain or a
   fork, and live runs on Sepolia.
 - **Reading:** an argument from the code, written down, not checked by a machine.
+- **Checked (bounded search):** every run of a model of the whole system, up to a size bound, searched for one that
+  breaks a property (`formal/system`). The model holds the devices, the extension's rules, two chains, the relayer
+  and an attacker. This is not a proof: a result holds for the model at the sizes searched, and the model is written
+  from the code by reading it. The search keeps a fingerprint of each state, so it can skip a state and miss a run.
+  `formal/system/RESULTS.md` lists every search, and the shortest run that breaks a property where one does.
 
 ## What is in scope
 
@@ -124,7 +129,8 @@ that verifies for the wrong Safe, chain, nonce or message".)
   - the specifications are the schemes intended: for the one-time verifier this rests on reading, and on its
     agreement with the Python signer and the earlier deployed verifier on generated cases (`formal/wots/README.md`,
     "Running it"); for the key verifier, also on its agreement with the Rust core on 2,304 cases
-    (`formal/lsf/README.md`, "Tests"). `./check-proofs.py` reruns both on every push to main (its "spec" check);
+    (`formal/lsf/README.md`, "Tests"). `./check-proofs.py` reruns both on every push to main that changes what it
+    checks (its "spec" check);
   - the code at the addresses is the proved bytes (claim 8).
 - **Not covered:**
   - Amsterdam, which Sepolia runs;
@@ -234,9 +240,20 @@ signer signing something it didn't show or didn't compute itself".)
   `app/test/stale.test.ts`, `app/test/queues.test.ts`, `app/e2e/admin-queues.spec.ts`. Its header lists what it
   can't see: signatures never posted, an execution that reverted and never reached the relayer, a copy that signs
   after the check, a queue that withholds data.
+- **Checked (bounded search),** in `formal/system` (`SysModel/Tx.lean`): the paired browser's one-time keys over two
+  nonces, with crashes, rollbacks, a copied profile, and requests that the relayer refuses or that are lost on their
+  way. Each signature is a run of the one-time rules' run model (`pick_runs`). The property: no key's signatures of
+  two hashes have both left the browser. It holds to the bound after a rollback when every request that left was kept
+  by the relayer or Safe's service, and when nobody reads a request that wasn't kept. It breaks, in six steps, after a
+  rollback when a request the relayer refused, or one lost on its way, was read by someone: the relayer's operator,
+  or whoever recorded the connection and can read it later. It breaks in five steps for a copied profile. Without
+  the stale-log check it breaks too, as it should.
 - **Reading:** a tree's secrets come from a random salt kept only in that device's log. A device that lost its log
   can't remake its trees, and must enrol new ones.
 - **Not covered:**
+  - a request that left the browser and that the relayer didn't record, refused or lost on its way, followed by a
+    rollback or by signing from a copy: the stale-log check can't see it, and whoever read the request holds two
+    signatures of one key once the browser signs another hash with it (the bounded search above);
   - a chain that hasn't applied the removal yet: an admin operation counts on a chain only once it is applied there
     (`formal/owner/README.md`, "A chain can be behind"; [#17](https://github.com/winterlock-eth/winterlock/issues/17)).
 
@@ -333,6 +350,36 @@ that owner state as what it was planned on, only once the member confirms it.
     admin numbers. The run model takes the board's restart as reading back what was written; `Flash.restart_finds`
     proves that of the board's flash log, in a model of its scan, for a board that writes nothing after a failed
     write until it restarts (`Keylog/Flash.lean`).
+- **Checked (bounded search),** in `formal/system`: two browsers pairing their keys through the phone or the board
+  that holds the admin key, and the moves of the admin key. The search covers crashes, a second relayer, RPC nodes
+  that lag or lie, a compromised browser, someone filming the phone, hand-ins lost on their way after someone
+  recorded them, a second chain, and devices set up again from their words. In the model the phone and the board
+  sign only through `machine` (by reading `signerSteps`); `machine_runs` proves each such signing is a run of
+  `formal/device`'s run model. Results, up to the bound:
+  - every operation applied is one the member meant, and no device key is replaced, in every row;
+  - where the admin words are in two places (a browser set up again from them; below) and a hand-in is lost after
+    someone recorded it, two chains can apply different operations under one number, a key can land in two slots,
+    and a browser can hand on two operations under one number. In every other row none of the three happens,
+    except that a device key can end up in two slots after a compromised browser's request or an RPC node that lies
+    about the slots; taking that key out later needs both slots emptied
+    ([#67](https://github.com/winterlock-eth/winterlock/issues/67));
+  - honest steps alone finish every pairing and move, except in these cases:
+    - a board signed under a number for a browser that then never hands the answer in. The board doesn't give the
+      answer back (the phone does), so the other browsers can't use that number;
+    - a phone or board set up again from the admin words serves no owner until the relearn step. With it (the
+      `--relearn` rows), the reset rows settle. But a phone set up again while browsers still hold operations it
+      signed can sign another operation under one of their numbers (the gap of a phone whose data was cleared,
+      below), and then some states settle neither way (`--relearn --setup-again=2 after-move-phone`);
+    - a device that holds words the admin key needs is erased (the admin device itself, or the new device in a move
+      to its key) and isn't set up again from those words. Where the words were kept, setting the device up again
+      lets every state settle; signing for the owner then needs the relearn step;
+    - a move to another device's key, when the new device is erased before the move applies and its words were not
+      kept. Once the admin device has signed its half, the browser can join the halves, and handing that update in
+      would make the admin key one nobody holds. The extension's "give this move up" works only before the browser
+      holds the admin device's half; before the admin device signs, the extension asks the member to go on only if
+      the new device still holds its key or its words are written down (`app/src/screens/admin-move.tsx`). After
+      the member gives the move up, the admin device stays on its signed half until it is set up again from its
+      words.
 - **Tested:**
   - `app/test/admin-ops.test.ts`, and `app/test/board-gap.test.ts` and `app/e2e/admin-board.spec.ts` (the board
     refuses a replaced request's number and signs the earlier request again);
@@ -356,6 +403,12 @@ that owner state as what it was planned on, only once the member confirms it.
     fails with the power on: the fix in GHSA-hjvr-3764-ppgv);
   - QEMU (`hardware/board-signer/README.md`, "What was verified, and how").
 - **Not covered:**
+  - a move to another device's key whose new device is erased, its words not kept, after the admin device signed its
+    half: the browser can still join the halves and make the admin key one nobody holds (the bounded search above).
+    Warnings guard it, no rule does;
+  - a board that signed under a number for a browser that never hands the answer in. The board doesn't show that
+    answer again, so another browser can't use the number until that browser hands it in (the extension says so);
+    the phone shows its answer again ("What this phone signed");
   - the board's use of its rules: that its store reads every admin record through them and writes only the records
     they name, and that the board signs only when they say so, the digest they compared, is read and tested
     (`tests/admin.rs`, `power_cut.rs`), not proved. Nor are the translation from Rust (Charon, Aeneas; the sources'
@@ -444,7 +497,7 @@ that owner state as what it was planned on, only once the member confirms it.
   - `formal/wots/test/WotsVerifierD6.runtime.hex`;
   - `formal/lsf/LeanSphincsFVerifier.runtime.hex`;
   - `formal/owner-evm/AdminOwner.runtime.hex`.
-- **Checked by `./check-proofs.py`,** which CI runs on every push to main
+- **Checked by `./check-proofs.py`,** which CI runs on every push to main that changes what it checks
   (`.github/workflows/check-proofs.yml`), for each of the three:
   - the hex file has the SHA-256 that `scripts/lift.sh` pins;
   - the proof's certificate, the bytes Lean checks, holds exactly the hex file's bytes;
@@ -487,6 +540,7 @@ The relayer sends Safe transactions and is paid by Safe's gas refund.
 | That Jaune's EVM matches the Ethereum clients: not proved; measured gas agrees with both proved figures | |
 | The security of WOTS, leanSphincs-f and keccak256: outside these proofs | |
 | The earlier verifiers: tested, no proofs | |
+| The system model is a bounded search of a model written from the code by reading; the board's own move to new words is not in it, and the relearn step is modelled from its design, not from the extension's code | `formal/system/README.md` |
 | Sending after a freeze: the relayer and the gas accounts are elliptic-curve accounts, whose transactions a freeze refuses | needs a post-quantum sending account (EIP-8141 frame transactions) |
 
 ## Known issues
@@ -498,6 +552,10 @@ Already found:
   board's flash log after a failed write). The board's fix ships in board firmware 0.3.0 (board-v0.3.0).
 - Fixed: [#19](https://github.com/winterlock-eth/winterlock/issues/19) (an erase cut after its first sector left the
   earlier log readable), main 64b140c; ships in board firmware 0.3.0 (board-v0.3.0).
+- Open: [#67](https://github.com/winterlock-eth/winterlock/issues/67): a compromised browser, or an RPC node that
+  lies about the owner's slots, can get the admin device to put one of the member's device keys into a second slot.
+  In the search, up to its bound, no key the member didn't mean gets in and none is replaced; a slot is used up, and
+  taking that key out later needs both slots emptied (claim 6).
 - Narrowed, not closed: [#28](https://github.com/winterlock-eth/winterlock/issues/28) (two browsers, one admin key;
   claim 6, "Not covered"), main a1b450a.
 - Fixed: [#27](https://github.com/winterlock-eth/winterlock/issues/27) (going back during pairing left an operation
@@ -519,14 +577,17 @@ Already found:
   that its main theorems use Lean's three standard axioms at most (no `sorry`), runs the owner's vector check, runs
   both specifications on generated cases (the Rust core's for the key verifier, through both its contracts too;
   the Python signer's and the earlier deployed verifier's for the one-time verifier), and checks the bytes and the
-  code on Sepolia (claim 8). It prints a pass or a fail for each check; CI runs it on every
-  push to main. Each folder's README under `formal/` says how to build that project alone.
+  code on Sepolia (claim 8). For `formal/system` it runs one small search and checks that `RESULTS.md` was made from
+  the model's Lean files and those they import, as they are (one SHA-256; no row is run again);
+  `formal/system/results.py` runs the whole table (about an hour). It prints a pass or a fail for each check; CI runs
+  it on every push to main that changes what it checks. Each folder's README under `formal/` says how to build that
+  project alone.
 - **The tests:**
   - `forge test` in `contracts/`;
   - `cargo test` for `core/`, `device/` and `hardware/board-signer/logic/`;
   - `npm test` in `app/` and `exposure/` (the relayer's in its own repository);
   - `python -m unittest` in `signer/` (`signer/README.md`).
 
-  CI runs them on every push to main (`.github/workflows/tests.yml`), together with `docs/check-claims.py`, which
-  checks that every file, theorem and test this page cites exists. Not in CI: the Android app (`android/`) and the
-  core's build for the ESP32 (`core/check.sh`).
+  CI runs them on every push and pull request, each when a file it reads changes (`.github/workflows/tests.yml`),
+  and `docs/check-claims.py` every time, which checks that every file, theorem and test this page cites exists. Not
+  in CI: the Android app (`android/`) and the core's build for the ESP32 (`core/check.sh`).

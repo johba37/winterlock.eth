@@ -280,7 +280,7 @@ footer a { color: var(--slate); }
       <li><b>The security of the schemes.</b> The proofs say what the code computes. That the hash-based signatures and keccak256 are secure, so that only a key's holder can sign, is assumed.</li>
       <li><b>Whether our specifications are the right ones.</b> The specifications and models are ours; that they say what we intend rests on reading them. Tests also compare each specification with code written apart from it, on generated cases.</li>
       <li><b>The real EVM.</b> The proofs use Jaune's model of the EVM in Lean, which is not proved to match Ethereum's clients, for the rules from Prague to BPO2.</li>
-      <li><b>Everything around the core.</b> Not the proxy at each owner's address (the grey piece), Safe's contracts, the devices' hardware, storage and screens, or the app. Each contract proof is about one call; that the calls add up over time is not proved, and needs the proxy first.</li>
+      <li><b>Everything around the core.</b> Not the proxy at each owner's address (the grey piece), Safe's contracts, the devices' hardware, storage and screens, or the app. Each contract proof is about one call; that the calls add up over time is not proved, and needs the proxy first. A model of the devices, the app and the chains together is searched up to a bound, not proved (<code>formal/system</code>).</li>
       <li><b>Not audited.</b> A research prototype on a testnet. The claims page says what each claim leaves out and lists the known issues.</li>
     </ul>
   </section>
@@ -299,6 +299,7 @@ footer a { color: var(--slate); }
           <tr><td>The join</td><td><code>joint</code></td><td><code>Joint.tx_valid</code>, <code>Joint.refines</code>, <code>Joint.admin_valid</code>, <code>Joint.keys_valid</code></td></tr>
           <tr><td>The devices' rules</td><td><code>device</code></td><td><code>Device.safe</code>, <code>Device.OneTime.safe</code>, <code>Device.AdminChains.devices_agree</code>, <code>Device.TxCounts.counted_signed</code></td></tr>
           <tr><td>Key logs</td><td><code>keylog</code></td><td><code>Built.oneHash</code>, <code>app_safe</code>, <code>carried_one</code></td></tr>
+          <tr><td>The whole system, searched up to a bound, not proved</td><td><code>system</code></td><td><code>machine_runs</code>, <code>pick_runs</code>; the searches' results in <code>RESULTS.md</code></td></tr>
         </tbody>
       </table>
     </div>
@@ -311,7 +312,7 @@ footer a { color: var(--slate); }
       </div>
       <div>
         <h3>The proofs</h3>
-        <p class="note">One script builds every Lean project in <code>formal</code>, prints the axioms of each main theorem (none beyond Lean's three standard ones), checks that the contracts compile to the proved bytes, that the Rust sources of the devices' rules have the SHA-256 recorded when they were translated, and that the Sepolia code is those bytes. It needs elan, Foundry and Python 3 (the script's header lists what single checks need besides: a Sepolia node, cargo), about 7 GiB of memory, and about 20 minutes from scratch, and it runs on every change to the main branch (<a href="https://github.com/winterlock-eth/winterlock/actions/workflows/check-proofs.yml">the runs</a>). What rests on reading, the statements, specifications and models, no script checks.</p>
+        <p class="note">One script builds every Lean project in <code>formal</code>, prints the axioms of each main theorem (none beyond Lean's three standard ones), runs one small search of the system model, checks that the contracts compile to the proved bytes, that the Rust sources of the devices' rules have the SHA-256 recorded when they were translated, and that the Sepolia code is those bytes. It needs elan, Foundry and Python 3 (the script's header lists what single checks need besides: a Sepolia node, cargo), about 7 GiB of memory, and about 20 minutes from scratch, and it runs on every change to the main branch that touches what it checks (<a href="https://github.com/winterlock-eth/winterlock/actions/workflows/check-proofs.yml">the runs</a>). What rests on reading, the statements, specifications and models, no script checks.</p>
         <pre id="c2"><code>git clone https://github.com/winterlock-eth/winterlock
 cd winterlock
 SHARE_LAKE_PACKAGES=1 ./check-proofs.py</code></pre>

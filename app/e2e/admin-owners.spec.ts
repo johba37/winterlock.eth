@@ -12,7 +12,7 @@
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
 // relayer's build.
 
-import { type Browser, type Page, expect, test } from '@playwright/test'
+import { type Browser, type Page, expect, test } from './fixtures'
 import { type Address, type Hex, getAddress, parseAbi, parseEther } from 'viem'
 import { newWords, pairHere, tid, useRelayer } from './admin'
 import { FakeService } from './fake-service'

@@ -16,6 +16,8 @@ import {
   moveUnderWay,
   opOfCall,
   ownerSlots,
+  slotMarks,
+  slotsWith,
   planEmpty as planEmptyWith,
   planPairing as planPairingWith,
   planUpdate as planUpdateWith,
@@ -248,6 +250,86 @@ describe('the slots, and emptying one (#39)', () => {
     expect(planEmpty([tried], 2, first, [at(3, [1, 2])])).toMatchObject({ number: 4 })
     // the owner on no chain: signed by the first admin key
     expect(planEmpty([answered(1, { kind: 'set', slot: 1, was: null, key: key(0xa) })], 1, first, [none])).toEqual({ number: 2, slot: 1, was: key(0xa), signer: first })
+  })
+})
+
+describe('one key in two slots (#67)', () => {
+  const none: OwnerState = { exists: false, counter: 0, slots: [null, null, null, null] }
+  const ans = (number: number, op: OpRecord['op']): OpRecord => ({ owner: OWNER, number, op, request: '', call: '0x12', at: 0 })
+  const setIn = (number: number, slot: number, k: number) => ans(number, { kind: 'set', slot, was: null, key: key(k) })
+  // 1 pairs 0xa into slot 1, 2 pairs 0xb into slot 2, 3 puts 0xa into slot 3 too (a compromised
+  // browser's request, or a pairing planned on a node that showed slot 1 empty)
+  const list = [setIn(1, 1, 0xa), setIn(2, 2, 0xb), setIn(3, 3, 0xa)]
+
+  it('two slots with the same key under different operations: each names the other', () => {
+    const slots = ownerSlots(list, [none])
+    expect(slots.map((s) => s.setting)).toEqual([1, 2, 3])
+    expect(slotsWith(slots, key(0xa).key, 1)).toEqual([3])
+    expect(slotsWith(slots, key(0xa).key, 3)).toEqual([1])
+    expect(slotsWith(slots, key(0xa).key)).toEqual([1, 3])
+    expect(slotsWith(slots, key(0xb).key, 2)).toEqual([])
+    // in a browser whose key is in none of them: all another browser's, the two marked
+    expect(slotMarks(slots)).toEqual([
+      { holds: 'other', also: [3] },
+      { holds: 'other', also: [] },
+      { holds: 'other', also: [1] },
+    ])
+    expect(slotMarks(slots, { publicKey: key(0xb).key, setting: 2 })).toEqual([
+      { holds: 'other', also: [3] },
+      { holds: 'this', also: [] },
+      { holds: 'other', also: [1] },
+    ])
+    // on a chain as well as in the list: the chain's slots count the same
+    const on: OwnerState = { exists: true, admin: key(0xad), counter: 3, slots: [null, { key: key(0xa), setting: 1 }, { key: key(0xb), setting: 2 }, { key: key(0xa), setting: 3 }] }
+    expect(slotMarks(ownerSlots([], [on])).map((m) => m.also)).toEqual([[3], [], [1]])
+  })
+
+  it('compared by the key’s bytes: case and verifier aside', () => {
+    const other = { verifier: '0x00000000000000000000000000000000000000f2' as Hex, key: key(0xa).key.toUpperCase().replace('0X', '0x') as Hex }
+    const slots = ownerSlots([setIn(1, 1, 0xa), ans(2, { kind: 'set', slot: 2, was: null, key: other })], [none])
+    expect(slotMarks(slots).map((m) => m.also)).toEqual([[2], [1], []])
+  })
+
+  it('this browser’s own key in two slots: its pairing’s slot is this browser’s, the other the same key', () => {
+    const slots = ownerSlots(list, [none])
+    expect(slotMarks(slots, { publicKey: key(0xa).key, setting: 1 })).toEqual([
+      { holds: 'this', also: [3] },
+      { holds: 'other', also: [] },
+      { holds: 'same', also: [1] },
+    ])
+    // its pairing's slot emptied since: the key still in slot 3, by another operation, alone
+    const emptied = ownerSlots([...list, ans(4, { kind: 'empty', slot: 1, was: key(0xa) })], [none])
+    expect(slotMarks(emptied, { publicKey: key(0xa).key, setting: 1 })).toEqual([
+      { holds: 'empty', also: [] },
+      { holds: 'other', also: [] },
+      { holds: 'same', also: [] },
+    ])
+    // once slot 3 is emptied as well, no slot holds it
+    const both = ownerSlots([...list, ans(4, { kind: 'empty', slot: 1, was: key(0xa) }), ans(5, { kind: 'empty', slot: 3, was: key(0xa) })], [none])
+    expect(slotsWith(both, key(0xa).key)).toEqual([])
+  })
+
+  it('three slots with one key: each names the two others', () => {
+    const three = [setIn(1, 1, 0xa), setIn(2, 2, 0xa), setIn(3, 3, 0xa)]
+    const slots = ownerSlots(three, [none])
+    expect(slotMarks(slots).map((m) => m.also)).toEqual([
+      [2, 3],
+      [1, 3],
+      [1, 2],
+    ])
+    expect(slotMarks(slots, { publicKey: key(0xa).key, setting: 2 }).map((m) => m.holds)).toEqual(['same', 'this', 'same'])
+    // one emptied: the other two still name each other
+    const left = ownerSlots([...three, ans(4, { kind: 'empty', slot: 2, was: key(0xa) })], [none])
+    expect(slotsWith(left, key(0xa).key, 2)).toEqual([1, 3])
+    expect(slotMarks(left).map((m) => m.also)).toEqual([[3], [], [1]])
+  })
+
+  it('empty slots name nothing', () => {
+    expect(slotMarks(ownerSlots([], [none]), { publicKey: key(0xa).key, setting: 1 })).toEqual([
+      { holds: 'empty', also: [] },
+      { holds: 'empty', also: [] },
+      { holds: 'empty', also: [] },
+    ])
   })
 })
 

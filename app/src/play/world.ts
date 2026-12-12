@@ -52,7 +52,7 @@ export function standIns() {
   const core = standInCore()
   const chain = new ChainStandIn({ core })
   const relayer = new RelayerStandIn({ chain })
-  const service = new QueueStandIn({ kind: 'service', base: chainById(CHAIN).service, chain })
+  const service = new QueueStandIn({ kind: 'service', base: chainById(CHAIN).service!, chain })
   chain.addSafe({ address: SAFE, owners: [OWNER, PROPOSER.address, THIRD_OWNER], threshold: 2, nonce: 3, balance: parseEther('1.42') })
   chain.setBalance(WALLET, parseEther('0.3'))
   chain.addAdminOwner({

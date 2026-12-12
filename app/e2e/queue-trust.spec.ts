@@ -11,14 +11,23 @@
 //     no cancel;
 //   - at Safe's service, a cancel at nonce 0 that nobody signed: Reject proposes this browser's own
 //     cancel rather than confirming that one, with a hold (its last key at nonce 0).
+// The screens (#69), as the checked-queues recording found them: the transfer also lists a
+// stranger's signature under the ordinary key's name and the ordinary key's again, and an entry
+// under another hash sits at nonce 0. The screens say that the relayer's queue listed other fields,
+// no signature is "only in the relayer's queue", the list and the queue's order stay as they were
+// after the confirm (with this browser's signature added), a warning sits before Confirm where a
+// listed signature isn't valid, the entry under another hash offers no Reject or Replace and names
+// the valid transfer pending at its nonce, the fully signed transfer says who can execute it, the
+// team Safe is named with its short address, and its key tree is under Details.
 // Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
 // relayer's build.
 
-import { type Page, expect, test } from '@playwright/test'
+import { type Page, expect, test } from './fixtures'
 import { type Address, type Hex, parseEther, toHex } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
+import { contractSignature } from '../src/lib/safe'
 import { newWords, pairHere, settingOf, tid, useRelayer } from './admin'
 import { FakeService } from './fake-service'
 import { BOB, LocalChain, useLocalRpc } from './local'
@@ -100,7 +109,12 @@ test.describe('Two queues that disagree, and the lists the app chooses from', ()
     const fields = { to: BOB, value: String(parseEther('0.01')), data: null, operation: 0, safeTxGas: '0', baseGas: '0', gasPrice: '0', gasToken: ZERO, refundReceiver: ZERO, nonce: 0 }
     const h1 = (await chain.hashOf(safe, BOB, parseEther('0.01'), '0x', 0, 0)) as Hex
     const t1 = svc.add(safe, fields, h1)
-    t1.confirmations.push({ owner: alice.address, signature: await alice.sign({ hash: h1 }), signatureType: 'EOA', submissionDate: new Date().toISOString() })
+    const good = await alice.sign({ hash: h1 })
+    // the recording's three: the ordinary key's, a stranger's under its name, the ordinary key's again
+    for (const signature of [good, await stranger.sign({ hash: h1 }), good]) t1.confirmations.push({ owner: alice.address, signature, signatureType: 'EOA', submissionDate: new Date().toISOString() })
+    // the same fields as a transfer of 0.02 at nonce 0, under a hash they don't give
+    const h0 = toHex(crypto.getRandomValues(new Uint8Array(32)))
+    svc.add(safe, { ...fields, value: String(parseEther('0.02')) }, h0)
     await relayerLies(p, relayer.url, { ...structuredClone(t1), value: String(parseEther('0.02')) })
 
     // the queue: the fields that hash, 1 of 2
@@ -110,27 +124,119 @@ test.describe('Two queues that disagree, and the lists the app chooses from', ()
     await expect(one.getByTestId('queue-hash-differs')).toHaveCount(0)
     await expect(one).toContainText('0.01')
     await expect(one).not.toContainText('0.02')
+    // the relayer's queue listed other fields; every listed signature is at Safe's service too;
+    // the forged one and the copy counted by kind (#69)
+    await expect(one.getByTestId('fields-differ')).toHaveAttribute('data-source', 'relayer')
+    await expect(one.getByTestId('not-at-service')).toHaveCount(0)
+    await expect(one.getByTestId('not-counted')).toHaveAttribute('data-invalid', '1')
+    await expect(one.getByTestId('not-counted')).toHaveAttribute('data-duplicate', '1')
+    // each entry by the hash it links to: the hash it is listed under
+    const order = () => tid(p, 'queue-item').evaluateAll((l) => l.map((e) => e.getAttribute('href')!.split('/tx/')[1]))
+    const orderBefore = await order()
+    expect(orderBefore).toEqual([h1, h0])
+    // the entry under another hash names the valid transfer at its nonce
+    const zero = p.locator(`[data-testid="queue-item"][href$="/tx/${h0}"]`)
+    await expect(zero.getByTestId('queue-hash-differs')).toBeVisible()
+    await expect(zero.getByTestId('queue-valid-pending')).toHaveAttribute('data-n', '1')
+    // a team Safe's home: named with its short address; its key tree under Details, folded
+    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+    await expect(p.locator('.screen-bar h1')).toHaveText(`Safe ${safe.slice(0, 6)}…${safe.slice(-4)}`)
+    await expect(tid(p, 'safe-details').getByTestId('tree-state')).toHaveAttribute('data-left', '512')
+    await expect(tid(p, 'tree-state')).toBeHidden()
+    await expect(tid(p, 'tree-panel')).toHaveCount(0)
 
     // its screen: shown, counted, and this browser confirms it
+    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/waiting`)
     await one.click()
     await expect(tid(p, 'sig-count')).toHaveAttribute('data-valid', '1', { timeout: 60_000 })
     await expect(tid(p, 'hash-differs')).toHaveCount(0)
     await expect(tid(p, 'tx')).not.toContainText('0.02')
+    await expect(tid(p, 'fields-differ')).toHaveAttribute('data-source', 'relayer')
+    // a warning box of its own (#88)
+    await expect(tid(p, 'fields-wrong')).toContainText('The relayer’s queue lists wrong details for this transaction')
+    await expect(tid(p, 'not-at-service')).toHaveCount(0)
+    const sigs = tid(p, 'signature')
+    const attrs = (name: string) => sigs.evaluateAll((l, n) => l.map((e) => e.getAttribute(n)), name)
+    await expect(sigs).toHaveCount(3)
+    const signersBefore = await attrs('data-signer')
+    expect(signersBefore).toEqual([alice.address, stranger.address, alice.address])
+    expect(await attrs('data-why')).toEqual([null, 'invalid', 'duplicate'])
+    expect(await attrs('data-forged')).toEqual(['false', 'true', 'false'])
+    expect(await attrs('data-listed-as')).toEqual([alice.address, alice.address, alice.address])
+    // the stranger's: a warning before Confirm, which stays a click
+    await expect(tid(p, 'forged-warning-line')).toHaveAttribute('data-all', 'false')
+    await expect(tid(p, 'forged-warning-line')).toHaveAttribute('data-n', '1')
     await tid(p, 'confirm').click()
     await expect(tid(p, 'done')).toContainText('Confirmed with your first one-time key', { timeout: 120_000 })
     await expect(tid(p, 'sig-count')).toHaveAttribute('data-valid', '2', { timeout: 60_000 })
+    // the same list, this browser's signature added at the end; fully signed, and paying the relayer
+    // nothing: the line on who can execute it, with Safe's app's queue
+    await expect(sigs).toHaveCount(4)
+    expect(await attrs('data-signer')).toEqual([...signersBefore, owner])
+    expect(await attrs('data-who')).toEqual(['owner', 'other', 'owner', 'you'])
+    // in plain words, its slot in the title (#88)
+    await expect(sigs.nth(3)).toContainText('you, from this browser')
+    await expect(sigs.nth(3)).toHaveAttribute('data-slot', '1')
+    await expect(sigs.nth(3)).toHaveAttribute('title', 'Signed with the key in slot 1 of your Winterlock signer')
+    await expect(tid(p, 'not-relayable').getByTestId('safe-app-queue')).toHaveAttribute('href', new RegExp(`/transactions/queue\\?safe=sep:${safe}$`))
+    await expect(tid(p, 'not-relayable')).toHaveAttribute('data-where', 'service')
+    await expect(tid(p, 'not-relayable')).toHaveAttribute('data-case', 'service')
+    await expect(tid(p, 'forged-warning')).toHaveCount(0)
+    await expect(tid(p, 'not-at-service')).toHaveCount(0)
+
+    // the queue after the confirm: the same order, the same signatures that don't count
+    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/waiting`)
+    await expect(one.getByTestId('queue-count')).toHaveAttribute('data-valid', '2', { timeout: 60_000 })
+    expect(await order()).toEqual(orderBefore)
+    await expect(one.getByTestId('not-counted')).toHaveAttribute('data-n', '2')
+    await expect(one.getByTestId('not-counted')).toHaveAttribute('data-duplicate', '1')
+    await expect(one.getByTestId('not-at-service')).toHaveCount(0)
+
+    // the entry under another hash at nonce 0: no Reject, no Replace; the valid transfer named
+    await zero.click()
+    await expect(tid(p, 'hash-differs')).toBeVisible({ timeout: 60_000 })
+    await expect(tid(p, 'valid-pending')).toHaveAttribute('data-hash', h1, { timeout: 60_000 })
+    // nothing can be signed there: no keys line (#88)
+    await expect(tid(p, 'nonce-keys')).toHaveCount(0)
+    await expect(tid(p, 'reject')).toHaveCount(0)
+    await expect(tid(p, 'replace')).toHaveCount(0)
 
     // made up at Safe's service: nonce 5 with a stranger's signature under the ordinary key's name,
     // and fields under another hash at nonce 1
     const h5 = (await chain.hashOf(safe, BOB, parseEther('0.005'), '0x', 0, 5)) as Hex
     const t5 = svc.add(safe, { ...fields, value: String(parseEther('0.005')), nonce: 5 }, h5)
     t5.confirmations.push({ owner: alice.address, signature: await stranger.sign({ hash: h5 }), signatureType: 'EOA', submissionDate: new Date().toISOString() })
+    // and a forged contract signature under this browser's own owner, as in the recording
+    t5.confirmations.push({ owner, signature: contractSignature(owner, crypto.getRandomValues(new Uint8Array(64))), signatureType: 'CONTRACT_SIGNATURE', submissionDate: new Date().toISOString() })
     const hx = toHex(crypto.getRandomValues(new Uint8Array(32)))
     svc.add(safe, { ...fields, value: String(parseEther('0.003')), nonce: 1 }, hx)
 
     // a new transfer: nonce 0 (open) or 1 (the next free one), nothing at 5 or 6
     await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/waiting`)
-    await expect(p.locator(`[data-testid="queue-item"][data-hash="${h5}"]`).getByTestId('queue-count')).toHaveAttribute('data-valid', '0', { timeout: 60_000 })
+    const five = p.locator(`[data-testid="queue-item"][data-hash="${h5}"]`)
+    await expect(five.getByTestId('queue-count')).toHaveAttribute('data-valid', '0', { timeout: 60_000 })
+    await expect(five.getByTestId('not-counted')).toHaveAttribute('data-forged', '2')
+    // Hide only on what the app judged broken or forged (#88): the made-up one and the one under
+    // another hash, never the valid transfer
+    const entry = (h: string) => p.locator('li.entry').filter({ has: p.locator(`[data-testid="queue-item"][href$="/tx/${h}"]`) })
+    await expect(entry(h5).getByTestId('queue-hide')).toBeVisible()
+    await expect(entry(h0).getByTestId('queue-hide')).toBeVisible()
+    await expect(entry(h1).getByTestId('queue-hide')).toHaveCount(0)
+
+    // the made-up one at nonce 5: both listed signatures forged; the one under this browser's owner
+    // isn't "you"; a warning before Confirm, which is still offered (nothing is clicked)
+    await five.click()
+    await expect(tid(p, 'forged-warning-line')).toHaveAttribute('data-all', 'true', { timeout: 60_000 })
+    await expect(tid(p, 'forged-warning-line')).toHaveAttribute('data-n', '2')
+    expect(await attrs('data-forged')).toEqual(['true', 'true'])
+    expect(await attrs('data-who')).toEqual(['other', 'your-owner-address'])
+    await expect(sigs.nth(1)).toContainText('listed as you')
+    await expect(sigs.nth(1).getByTestId('signature-detail')).toContainText('Listed as your signature, but not made by this wallet: ')
+    expect(await attrs('data-listed-role')).toEqual(['owner', 'you'])
+    expect(await attrs('data-why')).toEqual(['invalid', 'invalid'])
+    await expect(tid(p, 'confirm')).toBeVisible()
+    await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/waiting`)
+    await expect(five.getByTestId('queue-count')).toHaveAttribute('data-valid', '0', { timeout: 60_000 })
     await tid(p, 'new-transfer').click()
     await expect(tid(p, 'nonce-choice')).toHaveValue('1', { timeout: 60_000 })
     expect(await tid(p, 'nonce-choice').locator('option').evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value))).toEqual(['0', '1'])
@@ -142,8 +248,11 @@ test.describe('Two queues that disagree, and the lists the app chooses from', ()
     // the one under another hash: nothing that counts is pending at nonce 1, so no cancel there
     await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${hx}`)
     await expect(tid(p, 'hash-differs')).toBeVisible({ timeout: 60_000 })
-    await expect(tid(p, 'nonce-keys')).toHaveAttribute('data-left', '2', { timeout: 60_000 })
+    // nothing can be signed there: no keys line (#88)
+    await expect(tid(p, 'nonce-keys')).toHaveCount(0)
     await expect(tid(p, 'reject')).toHaveCount(0)
+    await expect(tid(p, 'replace')).toHaveCount(0)
+    await expect(tid(p, 'valid-pending')).toHaveCount(0)
 
     // a cancel at nonce 0 that nobody signed, at Safe's service: Reject proposes this browser's own
     const hp = (await chain.hashOf(safe, safe, 0n, '0x', 0, 0)) as Hex
@@ -155,7 +264,7 @@ test.describe('Two queues that disagree, and the lists the app chooses from', ()
     // its last key at nonce 0: a hold in place of the button
     await expect(tid(p, 'reject-sign')).toHaveCount(0)
     const hold = tid(p, 'last-key-hold')
-    await expect(hold).toHaveText('Hold to sign the cancel')
+    await expect(hold.locator('[data-s="rest"]')).toHaveText('Hold to sign the cancel')
     await hold.scrollIntoViewIfNeeded()
     const box = (await hold.boundingBox())!
     await p.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
