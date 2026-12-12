@@ -131,6 +131,7 @@ export const SERVICES: OutsideService[] = [
     getsOff:
       'Off until you switch it on. Then it gets the first two bytes of a function’s selector when a transaction or a site’s request calls a function that nothing coming with the app names.',
     more: [
+      'A call names its function only by its selector: four bytes made from the function’s name and the types of its values, which the app turns back into the name with a list.',
       'It is a public list of function names, where anyone can add one.',
       'It doesn’t get the whole selector: it answers with the names whose selectors start with those bytes, and the app picks the call’s own.',
       'This browser keeps an answer for 30 days.',
