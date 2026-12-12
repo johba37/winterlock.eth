@@ -222,6 +222,18 @@ describe('the nonces offered', () => {
     recheck(c, 12, 2, 'replace')
     expect(() => recheck(c, 12, 1, 'replace')).toThrow(/changed since the screen showed them: 2 left now/)
   })
+
+  it('a 1-of-1 Safe’s transaction signed again to pay the relayer (#75): at an open nonce with a key left, no room needed', () => {
+    const c = choicesFrom(6, [6, 8, 12], tree, [{ keyIndex: 2 }, { keyIndex: 3 }])
+    c.options.find((o) => o.nonce === 8)!.room = 'The relayer’s queue holds 2 proposals of yours at nonce 8, its most for one owner.'
+    // handed to the relayer at once: its queue's room doesn't matter
+    expect(refusal(c, 8, 'resign')).toBeNull()
+    expect(refusal(c, 12, 'resign')).toBeNull()
+    expect(refusal(c, 13, 'resign')).toBe('Nothing is pending at nonce 13: there is nothing to sign again.')
+    expect(refusal(c, 6, 'resign')).toMatch(/used both its one-time keys for nonce 6/)
+    expect(refusal(c, 5, 'resign')).toBe('Nonce 5 is used already (the Safe is at nonce 6).')
+    expect(() => recheck(c, 12, 1, 'resign')).toThrow(/changed since the screen showed them: 2 left now/)
+  })
 })
 
 describe('room in the relayer’s queue for another proposal', () => {
