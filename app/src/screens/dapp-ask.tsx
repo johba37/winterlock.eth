@@ -18,7 +18,7 @@ import { ext } from '../lib/extension'
 import { refusePaymentToOwner } from '../lib/flows'
 import { type Call, decode, safeTx, tokensOf } from '../lib/safe'
 import { refuseTakeover } from '../lib/takeover'
-import { isSoloSafe, soloSafe } from '../lib/solo'
+import { isMade, isSoloSafe, soloSafe } from '../lib/solo'
 import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
 import { ApprovalEdit, PermitView } from './approvals'
 import { BalanceChanges } from './balance-changes'
@@ -28,6 +28,14 @@ import { Readable } from './readable'
 import { Describe, useChainOffer, useTokens } from './safe-shared'
 import { AddToBatch, CallsAsk } from './batch'
 import { AskListGate, ListedNote } from './warning-lists'
+
+const TEXTS = {
+  /** the connect screen, for the member's Winterlock Wallet before it is made on the site's chain: what
+   * the site gets now; a transaction it asks for has the relayer create the wallet first (TxAsk's
+   * "Create it, then quote"); a message signature is refused until then (adminSignMessage) */
+  notMade: (who: 'site' | 'dapp', chain: string) =>
+    `Your Winterlock Wallet isn’t made on ${chain} yet. The ${who} sees its address now. When it asks for a transaction, the relayer creates the wallet first, then you sign. It can’t have a message signed until the wallet is made. ${who === 'dapp' ? 'Its requests wait here while Winterlock is open in this browser. ' : ''}Disconnect it on the home screen.`,
+}
 
 /** The requests waiting for the member, kept current. */
 export function useAsks(): Ask[] {
@@ -122,12 +130,17 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const owner = getAddress(props.dev.owner)
   const [list, setList] = useState<JoinedSafe[] | null>(null)
   const [pick, setPick] = useState<Address | null>(null)
+  // whether the member's Winterlock Wallet is made on the site's chain (null: not known)
+  const [ownMade, setOwnMade] = useState<boolean | null>(null)
   const act = useAction()
 
   useEffect(() => {
     ;(async () => {
       // the member's Safes on the chain, the Winterlock Wallet among them even before it is made
       const own = soloSafe(owner)
+      ctxFor(app.env.db, DAPP_CHAIN)
+        .then((ctx) => isMade(ctx, own))
+        .then(setOwnMade, () => setOwnMade(null))
       const joined = await joinedSafes(app.env.db)
       const on = joined.filter((s) => s.chain === DAPP_CHAIN)
       const all = on.some((s) => s.solo) ? on : [{ chain: DAPP_CHAIN, safe: own, at: 0, solo: true }, ...on]
@@ -163,11 +176,17 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           ))}
         </div>
       )}
-      <p class="muted small">
-        {props.a.via
-          ? `The dapp sees this Safe’s address on ${chainById(DAPP_CHAIN).name}. It can ask for transactions and signatures; each one waits here for you, while Winterlock is open in this browser. Disconnect it on the home screen.`
-          : `The site sees this Safe’s address on ${chainById(DAPP_CHAIN).name}. It can ask for transactions and signatures; each one waits here for you. Disconnect it on the home screen.`}
-      </p>
+      {pick && isSoloSafe(pick, owner) && ownMade === false ? (
+        <p class="small" data-testid="dapp-not-made" data-chain={DAPP_CHAIN}>
+          {TEXTS.notMade(props.a.via ? 'dapp' : 'site', chainById(DAPP_CHAIN).name)}
+        </p>
+      ) : (
+        <p class="muted small">
+          {props.a.via
+            ? `The dapp sees this Safe’s address on ${chainById(DAPP_CHAIN).name}. It can ask for transactions and signatures; each one waits here for you, while Winterlock is open in this browser. Disconnect it on the home screen.`
+            : `The site sees this Safe’s address on ${chainById(DAPP_CHAIN).name}. It can ask for transactions and signatures; each one waits here for you. Disconnect it on the home screen.`}
+        </p>
+      )}
       <ErrorLine error={act.error} />
       <div class="actions row">
         <button type="button" data-testid="dapp-connect" disabled={!pick || act.busy} onClick={connect}>
