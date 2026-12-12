@@ -4,8 +4,9 @@
 //
 // Which screen stands in front: hovering a screen with a mouse or pen brings it forward while the
 // pointer is over the stack; a click, a tap or keyboard focus brings it forward to stay. Each
-// item's data-depth is its distance from the one in front (0, 1, 2), and CSS stands it back that
-// far; each keeps its place across, so a screen never moves out from under the pointer. The item
+// item's data-depth is 0 for the screen in front and 1, 2 for the others, in their written order,
+// so a screen behind keeps its place when one in front of it comes forward; CSS stands each back
+// that far. Each keeps its place across, so a screen never moves out from under the pointer. The item
 // written data-depth="0" stands in front first. In the row (a phone, a narrow column, reduced
 // motion) CSS ignores the depths.
 //
@@ -103,7 +104,8 @@
     const show = (i) => {
       if (i === front) return;
       front = i;
-      items.forEach((it, j) => { it.dataset.depth = String(Math.min(2, Math.abs(j - i))); });
+      let d = 0;
+      items.forEach((it, j) => { it.dataset.depth = String(j === i ? 0 : Math.min(2, ++d)); });
       playSoon(i);
     };
 

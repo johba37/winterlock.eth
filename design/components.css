@@ -326,7 +326,10 @@
   border-spacing: 0;
 }
 
+/* The caption, what the table compares and when it was read, sits under the table, before the
+   legend line and any note; it stays the table's caption, so a screen reader names the table by it. */
 .table caption {
+  caption-side: bottom;
   padding-block: var(--space-3);
   text-align: start;
   font-size: var(--text-small);
@@ -355,7 +358,8 @@
   border-bottom-color: var(--text-main);
 }
 
-.table tbody tr:last-child > * {
+/* The wrap's rule closes the table; a caption under it keeps the last row's rule above it. */
+.table:not(:has(> caption)) tbody tr:last-child > * {
   border-bottom: 0;
 }
 
@@ -383,6 +387,27 @@
   position: static;
   background: none;
   border-inline-end: 0;
+}
+
+/* A group's units switch (.table-switch, below) goes in a header row of its own, under the group's
+   columns: one <td> spanning them (.table__units), so the switch is never read as a header, and the
+   other headers span this row too (rowspan="3"). The headers above the switch take no rule; while
+   the switch shows, the other headers keep their words on the line of the headers above it.
+   <tr><td colspan="2" class="table__units"><span class="table-switch" …>…</span></td></tr> */
+.table thead .table__units {
+  padding-block: 0;
+  border-bottom-color: var(--text-main);
+}
+
+.table thead tr:has(+ tr > .table__units) > th {
+  vertical-align: bottom;
+  border-bottom: 0;
+}
+
+.table thead:has(.table__units .table-switch:not([hidden])) th[rowspan]::after {
+  content: "";
+  display: block;
+  height: var(--target);
 }
 
 /* Tips in a table: a header's tip asks the column's question and says what each answer means; a
@@ -426,19 +451,14 @@
   font-weight: var(--weight-semibold);
 }
 
-/* The best answer in its column: lit, in amber. Among the rows being compared (never a reference
-   row), the cell with the best answer shows it in the light: its state chip filled with amber as a
-   yes chip is, or its figure's bar in amber; the cell itself takes no wash. A small tab of light
-   marks the cell's top corner, at the slant, and it says so in words to a screen reader. Ties share
-   it; no cell is lit when the best answer is a no or not known. Write each column's order of
-   answers down beside the table. One line under the table says what it means, with the same mark
-   (.table-best-key).
+/* The best answer in its column: lit, in amber alone. Among the rows being compared (never a
+   reference row), the cell with the best answer shows it in the light: its state chip filled with
+   amber as a yes chip is, or its figure's bar in amber; the cell itself takes no wash and no mark,
+   and it says so in words to a screen reader. Ties share it; no cell is lit when the best answer is
+   a no or not known. Write each column's order of answers down beside the table. One line under the
+   table says what the amber means, its key a small amber chip with no words (.table-best-key).
    <td class="table__best">…the answer…<span class="sr-only"> Best in this column</span></td>
    <p class="table-best-legend"><span class="table-best-key" aria-hidden="true"></span>Best answer in its column</p> */
-.table td.table__best {
-  position: relative;
-}
-
 .table td.table__best .state-mark--chip {
   border-color: var(--state-amber);
   background: var(--state-amber);
@@ -447,18 +467,6 @@
 
 .table td.table__best .table-bar rect {
   fill: var(--state-amber);
-}
-
-.table td.table__best::after,
-.table-best-key::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: var(--space-2);
-  width: var(--space-3);
-  height: var(--space-2);
-  background: var(--text-amber);
-  transform: skewX(var(--slant));
 }
 
 .table-best-legend {
@@ -471,23 +479,23 @@
 }
 
 .table-best-key {
-  position: relative;
   flex: none;
-  width: var(--space-8);
-  height: var(--space-6);
+  width: var(--space-6);
+  height: var(--space-4);
   border-radius: var(--radius);
   background: var(--state-amber);
 }
 
-/* Figures in one of two units, as a transaction's cost in gas or in dollars: a switch in the
-   group's header, two buttons of which the one shown is pressed, lit as an open reveal is. The
-   page's script flips aria-pressed and the figures; write the switch hidden, and show it once the
-   script has what the second unit needs. The choice lasts for the page view. It changes only how
-   the table shows its figures; a choice an action follows is .choice (4), a view .tabs (25).
+/* Figures in one of two units, as a transaction's cost in gas or in dollars: a small switch under
+   the group's columns (.table__units, above), two buttons of which the one shown is pressed, lit as
+   an open reveal is. Each button is still a whole 44 px target; what shows of it is --space-7 high,
+   in the small size, its borders above and below clear and its fill kept inside them. The page's
+   script flips aria-pressed and the figures; write the switch hidden, and show it once the script
+   has what the second unit needs. The choice lasts for the page view. It changes only how the table
+   shows its figures; a choice an action follows is .choice (4), a view .tabs (25).
    <span class="table-switch" role="group" aria-label="Show the cost in" hidden><button type="button" class="btn btn--quiet" aria-pressed="true">Gas</button><button type="button" class="btn btn--quiet" aria-pressed="false">$<span class="sr-only"> (dollars)</span></button></span> */
 .table-switch {
   display: flex;
-  margin-top: var(--space-1);
 }
 
 .table-switch[hidden] {
@@ -496,8 +504,10 @@
 
 .table-switch .btn {
   min-width: var(--target);
-  padding-inline: var(--space-2);
-  font-size: var(--text-label);
+  padding: 0 var(--space-2);
+  border-block-width: calc((var(--target) - var(--space-7)) / 2);
+  background-clip: padding-box;
+  font-size: var(--text-small);
   color: var(--text-muted);
 }
 
