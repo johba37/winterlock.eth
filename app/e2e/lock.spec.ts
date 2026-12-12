@@ -140,11 +140,11 @@ test('a password before the setup; a reload locks; a wrong password; lock now; s
   // one sentence first; what the password protects and doesn't (the malware), behind a fold
   await expect(t(page, 'password-lead')).toBeVisible()
   await expect(t(page, 'password-what')).not.toHaveAttribute('open')
-  await t(page, 'password-what').locator('summary').click()
+  await t(page, 'password-what').locator(':scope > summary').click()
   await expect(t(page, 'password-what')).toHaveAttribute('open')
-  // if you forget it: before this browser holds keys, what forgetting it would mean later; the
-  // details behind a fold of their own
-  await t(page, 'password-forget-note').locator(':scope > summary').click()
+  // if you forget it, in the same fold: before this browser holds keys, what forgetting it would
+  // mean later; the details behind a fold of their own
+  await expect(t(page, 'password-forget-note')).toBeVisible()
   await expect(t(page, 'forgot-later')).toBeVisible()
   await expect(t(page, 'forgot-lead')).toHaveCount(0)
   await expect(t(page, 'forgot-details')).not.toHaveAttribute('open')

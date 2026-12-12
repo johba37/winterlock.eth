@@ -43,7 +43,7 @@ const deviceName = (d: AdminDevice) => (d === 'board' ? 'board' : 'phone')
 const TEXTS = {
   // the first password (CreatePassword)
   createLead: 'Winterlock encrypts the keys it keeps in this browser with this password.',
-  createMore: 'What it protects, and when you type it',
+  createMore: 'What it protects, and if you forget it',
   createKeys: 'These keys are this browser’s own key, its one-time keys and, if you keep it here, your admin key.',
   createCopy:
     'Someone with a copy of this browser’s files then needs your password to get your keys. The copy still shows your Safes, the sites you connected and what you signed. The password doesn’t stop malware on this computer, or anyone using this browser while Winterlock is unlocked.',
@@ -233,9 +233,10 @@ export function Forgotten(props: { later?: boolean } = {}) {
 }
 
 /** The first password: before the setup, or for the keys a browser holds from before encryption.
- * One sentence first, the rest behind a fold. A problem with what is typed shows on "Set the
- * password", and goes as soon as it no longer holds. `path`: where the setup opens, which gives the
- * setup's step bar its steps. */
+ * One sentence first; what it protects, when it is typed and what forgetting it means behind one
+ * fold, so the screen fits a side panel without scrolling. A problem with what is typed shows on
+ * "Set the password", and goes as soon as it no longer holds. `path`: where the setup opens, which
+ * gives the setup's step bar its steps. */
 export function CreatePassword(props: { migrate: boolean; path?: string }) {
   const db = useApp().env.db
   const [a, setA] = useState('')
@@ -273,6 +274,9 @@ export function CreatePassword(props: { migrate: boolean; path?: string }) {
             {!props.migrate && <p class="t-small">{TEXTS.createKeys}</p>}
             <p class="t-small">{TEXTS.createCopy}</p>
             <p class="t-muted t-small">{TEXTS.createWhen}</p>
+            <div class="spaced" data-testid="password-forget-note">
+              <Forgotten later={!props.migrate} />
+            </div>
           </div>
         </details>
       </Panel>
@@ -301,12 +305,6 @@ export function CreatePassword(props: { migrate: boolean; path?: string }) {
           </button>
         </div>
       </form>
-      <details class="panel" data-testid="password-forget-note">
-        <summary>If you forget it</summary>
-        <div class="spaced">
-          <Forgotten later={!props.migrate} />
-        </div>
-      </details>
     </Screen>
   )
 }

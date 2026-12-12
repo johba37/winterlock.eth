@@ -408,16 +408,17 @@ export function ReadAdminKey(props: { words?: boolean; again?: Again } = {}) {
               </p>
             )}
             {!same && (
-              <>
-                <p class="t-small" data-testid="owner-what">
-                  Your Winterlock signer is the address that signs with your keys: the only signer of your Winterlock Wallet, and the signer a team adds to its Safe.
-                </p>
-                <p class="t-muted t-small">
-                  {read.moved !== undefined
-                    ? `The same address on every chain: it follows from your Winterlock signer’s first admin key, not from the ${deviceName}’s words.`
-                    : 'The same address on every chain: it follows from your words alone.'}
-                </p>
-              </>
+              <p class="t-small" data-testid="owner-what">
+                <Term
+                  tip={`Your Winterlock signer is the address that signs with your keys: the only signer of your Winterlock Wallet, and the signer a team adds to its Safe. ${
+                    read.moved !== undefined
+                      ? `The same address on every chain: it follows from your Winterlock signer’s first admin key, not from the ${deviceName}’s words.`
+                      : 'The same address on every chain: it follows from your words alone.'
+                  }`}
+                >
+                  What this address is
+                </Term>
+              </p>
             )}
           </Panel>
           <div class="actions">
@@ -534,7 +535,13 @@ function BrowserKey(props: { intent?: Intent; onRead(r: { firstAdmin: KeyRef; ow
       <>
         <Panel testid="admin-words-card">
           <p>
-            <strong>Write your 12 words down, with their numbers.</strong> They’re your admin key: they decide which browsers can sign.
+            <strong>Write your 12 words down, with their numbers:</strong> they’re your{' '}
+            <Term
+              tip={`They decide which browsers can sign. Try Winterlock with it in this browser, and move it to an old phone or the Winterlock board whenever you like: the device makes new words for it. ${props.intent === 'safe' ? 'Your Safe' : 'Your wallet'}, its address and its funds stay as they are.`}
+            >
+              admin key
+            </Term>
+            .
           </p>
           <div class="word-grid">
             <ol class="word-grid__list" data-testid="admin-words" data-value={words.join(' ')}>
@@ -546,10 +553,6 @@ function BrowserKey(props: { intent?: Intent; onRead(r: { firstAdmin: KeyRef; ow
               ))}
             </ol>
           </div>
-          <p class="t-small">
-            Try Winterlock with your admin key in this browser, and move it to an old phone or the Winterlock board whenever you like: the device makes new words for it.{' '}
-            {props.intent === 'safe' ? 'Your Safe' : 'Your wallet'}, its address and its funds stay as they are.
-          </p>
         </Panel>
         <div class="actions">
           <button class="btn btn--primary" type="button" data-testid="admin-words-written" onClick={hide}>
@@ -561,7 +564,9 @@ function BrowserKey(props: { intent?: Intent; onRead(r: { firstAdmin: KeyRef; ow
   if (stage === 'check')
     return (
       <form class="panel" onSubmit={check} data-testid="admin-words-check">
-        <p>Your words are hidden. Pick each one from your written copy: your 12 words are the way back to your Winterlock signer if this browser’s data is lost.</p>
+        <p>
+          Your words are hidden. <Term tip="Your 12 words are the way back to your Winterlock signer if this browser’s data is lost.">Pick each one from your written copy.</Term>
+        </p>
         {questions.map((q, i) => (
           <fieldset key={q.position} class="choice-group choice-group--across" data-testid={`check-word-${i}`} data-position={q.position} disabled={!!wrong}>
             <legend class="field__label">Word #{q.position}</legend>
@@ -605,7 +610,11 @@ function BrowserKey(props: { intent?: Intent; onRead(r: { firstAdmin: KeyRef; ow
           // this browser's keys were deleted a moment ago: the words come back to it
           <p data-testid="admin-words-again">{TEXTS.wordsAgain}</p>
         ) : (
-          <p>Only if no other place holds these words: the browser that held them lost its data, or Winterlock was removed from it.</p>
+          <p>
+            Only if{' '}
+            <Term tip="The same words in two places can sign two different operations under one number, and then your chains can differ.">no other place holds these words</Term>: the
+            browser that held them lost its data, or Winterlock was removed from it.
+          </p>
         )}
         <label>
           Your 12 words
@@ -615,7 +624,6 @@ function BrowserKey(props: { intent?: Intent; onRead(r: { firstAdmin: KeyRef; ow
           <input type="checkbox" data-testid="admin-words-nowhere-else" checked={nowhereElse} onChange={(e) => setNowhereElse((e.target as HTMLInputElement).checked)} />
           These words are in no other browser, and on no phone or board.
         </label>
-        <p class="t-muted t-small">The same words in two places can sign two different operations under one number, and then your chains can differ.</p>
         <ErrorLine error={wrong ?? act.error} />
         <div class="actions row">
           <button class="btn btn--primary" type="submit" data-testid="admin-phrase-submit" disabled={!text.trim() || !nowhereElse}>
