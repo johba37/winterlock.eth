@@ -26,45 +26,6 @@
       border-top: var(--rule-w) solid var(--rule);
     }
 
-    .chooser__tabs {
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--space-1) var(--space-2);
-      border-bottom: var(--rule-w) solid var(--rule);
-    }
-
-    .chooser__tab {
-      appearance: none;
-      margin: 0 0 calc(-1 * var(--rule-w));
-      padding: var(--space-2) var(--space-3);
-      min-height: var(--target);
-      border: 0;
-      border-bottom: var(--rule-w-strong) solid transparent;
-      background: transparent;
-      color: var(--text-muted);
-      font-family: var(--font-sans);
-      font-size: var(--text-ui);
-      font-weight: var(--weight-semibold);
-      line-height: var(--leading-tight);
-      text-align: start;
-      cursor: pointer;
-      transition: color var(--duration) var(--ease), border-color var(--duration) var(--ease), background-color var(--duration) var(--ease);
-    }
-
-    .chooser__tab:hover {
-      color: var(--heading-color);
-      background: var(--tint-hover);
-    }
-
-    .chooser__tab[aria-selected="true"] {
-      color: var(--heading-color);
-      border-bottom-color: var(--state-amber);
-    }
-
-    .chooser__panel[hidden] {
-      display: none;
-    }
-
     .chooser__today {
       display: grid;
       grid-template-columns: 4rem minmax(0, 1fr);
@@ -101,58 +62,7 @@
         gap: var(--space-6);
       }
     }
-
-    @media (max-width: 40rem) {
-      .chooser__tabs {
-        flex-direction: column;
-        gap: 0;
-        border-top: var(--rule-w) solid var(--rule);
-        border-bottom: 0;
-      }
-
-      .chooser__tab {
-        width: 100%;
-        margin: 0;
-        padding: var(--space-2) var(--space-3);
-        border-bottom: var(--rule-w) solid var(--rule);
-        border-inline-start: var(--rule-w-strong) solid transparent;
-      }
-
-      .chooser__tab[aria-selected="true"] {
-        border-bottom-color: var(--rule);
-        border-inline-start-color: var(--state-amber);
-        background: var(--stratum-snow-alt);
-      }
-    }
   </style>
-  <noscript>
-    <style>
-      .chooser__tabs {
-        display: none;
-      }
-
-      .chooser__panel[hidden] {
-        display: block;
-      }
-
-      .chooser__panel + .chooser__panel {
-        margin-top: var(--space-8);
-        padding-top: var(--space-6);
-        border-top: var(--rule-w-strong) solid var(--rule);
-      }
-
-      .chooser__panel-title.sr-only {
-        position: static;
-        width: auto;
-        height: auto;
-        padding: 0;
-        margin: 0 0 var(--space-2);
-        overflow: visible;
-        clip: auto;
-        white-space: normal;
-      }
-    </style>
-  </noscript>
 </head>
 <body>
   <header class="site-header">
@@ -216,17 +126,17 @@
           <p class="t-lead">Ethereum can leave <span class="term"><button type="button" class="term__label" aria-describedby="term-elliptic-curve">elliptic-curve keys</button><span class="term__tip" role="tooltip" id="term-elliptic-curve">How Ethereum accounts sign today (ECDSA). Each signature reveals its public key; if elliptic curves broke, the private key could be computed from it.</span></span> behind via a planned fork or an emergency freeze. For now, ethereum.org says there is nothing users need to do and wallets will likely handle the move; both end at <span class="term"><button type="button" class="term__label" aria-describedby="term-hash-based">hash-based keys</button><span class="term__tip" role="tooltip" id="term-hash-based">Built on a hash function alone, with no elliptic curve, so breaking elliptic curves gives nothing to sign with. Winterlock’s keys use keccak.</span></span>.</p>
         </header>
 
-        <div id="chooser" class="chooser stack">
+        <div id="chooser" class="chooser tabs" data-tabs>
           <h2 id="chooser-title" class="t-h2">What happens to your account?</h2>
 
-          <div class="chooser__tabs" role="tablist" aria-labelledby="chooser-title">
-            <button type="button" class="chooser__tab" role="tab" id="tab-eoa" aria-selected="true" aria-controls="panel-eoa" tabindex="0">Ordinary account</button>
-            <button type="button" class="chooser__tab" role="tab" id="tab-safe" aria-selected="false" aria-controls="panel-safe" tabindex="-1">Safe with key signers</button>
-            <button type="button" class="chooser__tab" role="tab" id="tab-pq" aria-selected="false" aria-controls="panel-pq" tabindex="-1">Safe with hash-based signers</button>
+          <div class="tabs__list" role="tablist" aria-labelledby="chooser-title">
+            <button type="button" class="btn btn--quiet tabs__tab" role="tab" id="tab-eoa" aria-selected="true" aria-controls="panel-eoa" tabindex="0">Ordinary account</button>
+            <button type="button" class="btn btn--quiet tabs__tab" role="tab" id="tab-safe" aria-selected="false" aria-controls="panel-safe" tabindex="-1">Safe with key signers</button>
+            <button type="button" class="btn btn--quiet tabs__tab" role="tab" id="tab-pq" aria-selected="false" aria-controls="panel-pq" tabindex="-1">Safe with hash-based signers</button>
           </div>
 
-          <div class="chooser__panel" role="tabpanel" id="panel-eoa" aria-labelledby="tab-eoa" tabindex="0">
-            <h3 class="chooser__panel-title sr-only t-h3">Ordinary account</h3>
+          <div class="tabs__panel" role="tabpanel" id="panel-eoa" aria-labelledby="tab-eoa" tabindex="0">
+            <h3 class="tabs__title t-h3">Ordinary account</h3>
             <p class="chooser__today">
               <span class="t-label">Today</span>
               <span>Signs with one elliptic-curve key. Any signature exposes its public key.</span>
@@ -263,8 +173,8 @@
             </div>
           </div>
 
-          <div class="chooser__panel" role="tabpanel" id="panel-safe" aria-labelledby="tab-safe" tabindex="0" hidden>
-            <h3 class="chooser__panel-title sr-only t-h3">Safe with key signers</h3>
+          <div class="tabs__panel" role="tabpanel" id="panel-safe" aria-labelledby="tab-safe" tabindex="0" hidden>
+            <h3 class="tabs__title t-h3">Safe with key signers</h3>
             <p class="chooser__today">
               <span class="t-label">Today</span>
               <span>Signs with its signers’ elliptic-curve keys up to its threshold; every signer who has signed has a known public key.</span>
@@ -301,8 +211,8 @@
             </div>
           </div>
 
-          <div class="chooser__panel" role="tabpanel" id="panel-pq" aria-labelledby="tab-pq" tabindex="0" hidden>
-            <h3 class="chooser__panel-title sr-only t-h3">Safe with hash-based signers</h3>
+          <div class="tabs__panel" role="tabpanel" id="panel-pq" aria-labelledby="tab-pq" tabindex="0" hidden>
+            <h3 class="tabs__title t-h3">Safe with hash-based signers</h3>
             <p class="chooser__today">
               <span class="t-label">Today</span>
               <span>Each signer verifies a hash-based signature alone. Works for one person (single signer) or a team.</span>
@@ -565,6 +475,6 @@
   <script src="../design/visuals/kit.js"></script>
   <script src="../design/visuals/birches.js"></script>
   <script src="../design/visuals/mountain.js"></script>
-  <script src="chooser.js" defer></script>
+  <script src="../design/visuals/tabs.js"></script>
 </body>
 </html>

@@ -1,4 +1,6 @@
-/* Interactive "Who signs what" walkthrough on /how-it-works/.
+/* Interactive "Who signs what" walkthrough on /how-it-works/. Its four steps are tabs
+   (design/visuals/tabs.js shows them); this script keeps the diagram, the counter, Previous and
+   Next in step with the shown tab, and says what changed.
    Plain JS, no libraries, no network calls, no animation loops. */
 (function () {
   'use strict';
@@ -6,10 +8,7 @@
   var root = document.getElementById('signer-flow');
   if (!root) return;
 
-  var tablist = root.querySelector('[role="tablist"]');
-  if (!tablist) return;
-
-  var tabs = Array.prototype.slice.call(tablist.querySelectorAll('[role="tab"]'));
+  var tabs = Array.prototype.slice.call(root.querySelectorAll('[role="tab"]'));
   if (!tabs.length) return;
 
   var prevBtn = root.querySelector('[data-step-prev]');
@@ -126,22 +125,6 @@
     currentStep = n;
     root.setAttribute('data-step', String(n));
 
-    var activeTab = tabs[n - 1];
-    var targetId = activeTab ? activeTab.getAttribute('aria-controls') : '';
-
-    for (var i = 0; i < tabs.length; i++) {
-      var tab = tabs[i];
-      var selected = i === n - 1;
-      tab.setAttribute('aria-selected', selected ? 'true' : 'false');
-      tab.setAttribute('tabindex', selected ? '0' : '-1');
-
-      var panelId = tab.getAttribute('aria-controls');
-      var panel = panelId ? document.getElementById(panelId) : null;
-      if (panel) {
-        panel.hidden = panelId !== targetId;
-      }
-    }
-
     var actorKeys = ['admin', 'slots', 'browser'];
     for (var a = 0; a < actorKeys.length; a++) {
       var key = actorKeys[a];
@@ -181,6 +164,7 @@
       counter.textContent = 'Step ' + n + ' of ' + tabs.length;
     }
 
+    // A button that turns disabled under focus hands focus to the other one.
     var focusedBefore = document.activeElement;
     if (prevBtn) {
       prevBtn.disabled = n === 1;
@@ -188,15 +172,10 @@
     if (nextBtn) {
       nextBtn.disabled = n === tabs.length;
     }
-
-    if (opts.moveFocus && activeTab) {
-      activeTab.focus();
-    } else if (opts.fromControl) {
-      if (focusedBefore === prevBtn && prevBtn.disabled && nextBtn) {
-        nextBtn.focus();
-      } else if (focusedBefore === nextBtn && nextBtn.disabled && prevBtn) {
-        prevBtn.focus();
-      }
+    if (focusedBefore === prevBtn && prevBtn.disabled && nextBtn) {
+      nextBtn.focus();
+    } else if (focusedBefore === nextBtn && nextBtn.disabled && prevBtn) {
+      prevBtn.focus();
     }
 
     if (opts.announce && liveRegion) {
@@ -204,41 +183,16 @@
     }
   }
 
-  tablist.addEventListener('click', function (event) {
-    var tab = event.target && event.target.closest ? event.target.closest('[role="tab"]') : null;
-    if (!tab) return;
-    var index = tabs.indexOf(tab);
+  root.addEventListener('tabs:change', function (event) {
+    var index = tabs.indexOf(event.detail);
     if (index === -1) return;
-    setStep(index + 1, { moveFocus: false, announce: true });
-  });
-
-  tablist.addEventListener('keydown', function (event) {
-    var tab = event.target && event.target.closest ? event.target.closest('[role="tab"]') : null;
-    if (!tab) return;
-    var index = tabs.indexOf(tab);
-    if (index === -1) return;
-
-    var nextIndex = -1;
-    if (event.key === 'ArrowRight') {
-      nextIndex = (index + 1) % tabs.length;
-    } else if (event.key === 'ArrowLeft') {
-      nextIndex = (index - 1 + tabs.length) % tabs.length;
-    } else if (event.key === 'Home') {
-      nextIndex = 0;
-    } else if (event.key === 'End') {
-      nextIndex = tabs.length - 1;
-    } else {
-      return;
-    }
-
-    event.preventDefault();
-    setStep(nextIndex + 1, { moveFocus: true, announce: true });
+    setStep(index + 1, { announce: true });
   });
 
   if (prevBtn) {
     prevBtn.addEventListener('click', function () {
       if (currentStep > 1) {
-        setStep(currentStep - 1, { fromControl: true, announce: true });
+        tabs[currentStep - 2].click();
       }
     });
   }
@@ -246,10 +200,14 @@
   if (nextBtn) {
     nextBtn.addEventListener('click', function () {
       if (currentStep < tabs.length) {
-        setStep(currentStep + 1, { fromControl: true, announce: true });
+        tabs[currentStep].click();
       }
     });
   }
 
-  setStep(1, { moveFocus: false, announce: false });
+  var shown = 0;
+  for (var t = 0; t < tabs.length; t++) {
+    if (tabs[t].getAttribute('aria-selected') === 'true') shown = t;
+  }
+  setStep(shown + 1, { announce: false });
 })();

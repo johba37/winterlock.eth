@@ -1,5 +1,5 @@
 // V-40: the crossroads, freeze or fork. A road drawn in DM Mono characters leaves Today, splits into
-// the freeze and the fork, and both branches run into the # mark, your Winterlock wallet.
+// the freeze and the fork, and both branches run into the # mark, your Winterlock Wallet.
 // A plain script: load kit.js first, and visuals/reveal.js. The markup is in components.css, "The
 // crossroads".
 // 1. The signs are the reveal's (data-reveal on .crossroads): a sign opens its road's panel and

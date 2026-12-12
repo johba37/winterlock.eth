@@ -21,85 +21,9 @@
       white-space: nowrap;
     }
 
-    /* Legend: flat ruled strip above the 6×4 matrix */
-    .legend {
-      list-style: none;
-      margin: 0;
-      padding: var(--space-5) 0 0;
-      border-top: var(--rule-w) solid var(--rule);
-      display: flex;
-      flex-wrap: wrap;
-      gap: var(--space-3) var(--space-6);
-      font-size: var(--text-small);
-      line-height: var(--leading-small);
-      color: var(--text-muted);
-    }
-
-    .legend li {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--space-2);
-    }
-
-    /* Four semantic state treatments using Alpenglow state tokens only */
-    .swatch {
-      display: inline-block;
-      flex: none;
-      width: var(--space-4);
-      height: var(--space-4);
-      border-radius: var(--radius);
-      border-width: var(--rule-w-strong);
-      border-style: solid;
-    }
-
-    .state {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--space-1);
+    /* Each step's state: a state chip (components.css, "State marks") above its words */
+    .cell > .state-mark {
       margin-bottom: var(--space-2);
-      padding: var(--space-1) var(--space-2);
-      border-radius: var(--radius);
-      border-width: var(--rule-w-strong);
-      border-style: solid;
-      font-size: var(--text-small);
-      font-weight: var(--weight-semibold);
-      line-height: var(--leading-tight);
-    }
-
-    .s-keep {
-      background: var(--state-amber);
-      border-color: var(--state-amber);
-      color: var(--state-amber-ink);
-    }
-
-    .s-safe {
-      background: var(--surface);
-      border-color: var(--state-amber);
-      color: var(--text-amber);
-    }
-
-    .s-lock {
-      background: var(--surface);
-      border-color: var(--state-violet);
-      color: var(--text-violet);
-    }
-
-    .s-lock--back {
-      background: var(--state-violet-text);
-      border-color: var(--state-violet-text);
-      color: var(--ink-on-dark);
-    }
-
-    .s-risk {
-      background: var(--surface);
-      border-color: var(--state-danger);
-      color: var(--text-danger);
-    }
-
-    .s-risk--solid {
-      background: var(--state-danger);
-      border-color: var(--state-danger);
-      color: var(--state-danger-ink);
     }
 
     /* 6×4 matrix directly on snow, separated by hairline rules */
@@ -192,13 +116,6 @@
       gap: var(--space-2);
       font-size: var(--text-body);
       line-height: var(--leading-h3);
-    }
-
-    .lane__marks {
-      display: inline-flex;
-      gap: var(--space-1);
-      flex: none;
-      margin-top: var(--space-1);
     }
 
     .lane p {
@@ -444,15 +361,12 @@
         border-inline-start: var(--rule-w-strong) solid var(--text-main);
       }
 
-      .js .row:not(.steps):not(.open) .state {
+      .js .row:not(.steps):not(.open) .state-mark {
         width: 100%;
         justify-content: center;
         text-align: center;
         margin: 0;
         padding: var(--space-1);
-        border-width: var(--rule-w);
-        font-size: var(--text-small);
-        line-height: var(--leading-tight);
       }
 
       .js .row:not(.steps) > .toggle {
@@ -578,13 +492,11 @@
           </div>
         </header>
 
-        <ul class="legend" aria-label="What the marks mean">
-          <li><span class="swatch s-risk" aria-hidden="true"></span>Public key known (exposed)</li>
-          <li><span class="swatch s-risk s-risk--solid" aria-hidden="true"></span>Private key can be computed</li>
-          <li><span class="swatch s-safe" aria-hidden="true"></span>Public key not known</li>
-          <li><span class="swatch s-keep" aria-hidden="true"></span>Hash-based</li>
-          <li><span class="swatch s-lock" aria-hidden="true"></span>Frozen or locked</li>
-          <li><span class="swatch s-lock s-lock--back" aria-hidden="true"></span>Back, with a new kind of key</li>
+        <ul class="state-legend" aria-label="What the marks mean">
+          <li><span class="state-mark state-mark--chip state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Can be taken</span> <span class="t-muted">its public key is known (exposed), so its private key can be computed</span></li>
+          <li><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Not known yet</span> <span class="t-muted">its public key isn’t known: the first signature shows it</span></li>
+          <li><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Frozen</span> <span class="t-muted">or locked, until it’s back after a proof, with a new kind of key</span></li>
+          <li><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Hash-based</span> <span class="t-muted">nothing to compute</span></li>
         </ul>
 
         <div class="board" role="region" aria-label="Six kinds of account through four steps">
@@ -639,73 +551,73 @@
 
           <div class="row">
             <div class="lane">
-              <h3 class="lane__title"><span class="lane__marks" aria-hidden="true"><span class="swatch s-risk"></span></span><span>Key account that has signed</span></h3>
+              <h3 class="lane__title"><span>Key account that has signed</span></h3>
               <p>It has sent a transaction or signed a message, so its public key is known: exposed, in the check’s words. An account upgraded with <span class="nb">EIP-7702</span> belongs here too: its delegation takes no power from the key.</p>
             </div>
-            <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state s-risk s-risk--solid">Can be taken</span><span class="say">Its private key can be computed from the public key.</span></div>
-            <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state s-risk s-risk--solid">Can be taken</span><span class="say">Until the freeze.</span></div>
-            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state s-lock">Frozen</span><span class="say">Its own key can no longer sign: what’s left can’t move, and what was taken stays taken. The exception is an <span class="nb">EIP-7702</span> delegation: it stays callable, so any other key its code accepts keeps working, a thief’s included, until the owner’s proof replaces that code.</span></div>
-            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state s-lock s-lock--back">Back after a proof</span><span class="say">A proof of its recovery phrase puts new wallet code, with a new kind of key, at the same address. With only a private key and no phrase, there is no way back. Nor if a thief put wallet code on the address before the freeze: the draft ends recovery there.</span></div>
+            <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state-mark state-mark--chip state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Can be taken</span><span class="say">Its private key can be computed from the public key.</span></div>
+            <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state-mark state-mark--chip state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Can be taken</span><span class="say">Until the freeze.</span></div>
+            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Frozen</span><span class="say">Its own key can no longer sign: what’s left can’t move, and what was taken stays taken. The exception is an <span class="nb">EIP-7702</span> delegation: it stays callable, so any other key its code accepts keeps working, a thief’s included, until the owner’s proof replaces that code.</span></div>
+            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Back after a proof</span><span class="say">A proof of its recovery phrase puts new wallet code, with a new kind of key, at the same address. With only a private key and no phrase, there is no way back. Nor if a thief put wallet code on the address before the freeze: the draft ends recovery there.</span></div>
             <button class="toggle" type="button" aria-expanded="false" data-more="What happens, step by step" data-less="Show less">What happens, step by step</button>
           </div>
 
           <div class="row">
             <div class="lane">
-              <h3 class="lane__title"><span class="lane__marks" aria-hidden="true"><span class="swatch s-safe"></span></span><span>Key account that has never signed</span></h3>
+              <h3 class="lane__title"><span>Key account that has never signed</span></h3>
               <p>No transaction sent, no message signed: only its address is known, and that is a hash.</p>
             </div>
-            <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state s-safe">Not known</span><span class="say">No public key to compute from.</span></div>
-            <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state s-safe">Not known</span><span class="say">Until it signs anything: the first signature reveals the key.</span></div>
-            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state s-lock">Frozen</span><span class="say">Frozen like every key account, with all it holds.</span></div>
-            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state s-lock s-lock--back">Back after a proof</span><span class="say">The same queue and the same proof. Until then it holds only while it never signs.</span></div>
+            <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Not known yet</span><span class="say">No public key to compute from.</span></div>
+            <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Not known yet</span><span class="say">Until it signs anything: the first signature reveals the key.</span></div>
+            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Frozen</span><span class="say">Frozen like every key account, with all it holds.</span></div>
+            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Back after a proof</span><span class="say">The same queue and the same proof. Until then it holds only while it never signs.</span></div>
             <button class="toggle" type="button" aria-expanded="false" data-more="What happens, step by step" data-less="Show less">What happens, step by step</button>
           </div>
 
           <div class="row">
             <div class="lane">
-              <h3 class="lane__title"><span class="lane__marks" aria-hidden="true"><span class="swatch s-risk"></span></span><span>Smart account with a passkey</span></h3>
+              <h3 class="lane__title"><span>Smart account with a passkey</span></h3>
               <p>A passkey signs for it. A passkey is an elliptic-curve key too, on another curve (<span class="nb">P-256</span>); this row assumes the same method computes it. The account stores the passkey’s public key from the day it’s set up, signed or not.</p>
             </div>
-            <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state s-risk s-risk--solid">Can be taken</span><span class="say">Its private key can be computed from the stored public key.</span></div>
-            <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state s-risk s-risk--solid">Can be taken</span><span class="say">And past the freeze.</span></div>
-            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state s-risk s-risk--solid">Not frozen</span><span class="say">The draft keeps passkey (<span class="nb">P-256</span>) checks, and some of these accounts, Coinbase Smart Wallet among them, can check passkeys in their own code, which removing a precompile doesn’t touch. A computed key keeps signing.</span></div>
-            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state s-risk s-risk--solid">Can still be taken</span><span class="say">The recovery proof is for keys made from a recovery phrase, and a passkey isn’t one. The draft’s answer is a second signature of another kind, required with the passkey’s, and required before the passkey’s key is computed: after that, a thief can change the account’s rules too.</span></div>
+            <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state-mark state-mark--chip state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Can be taken</span><span class="say">Its private key can be computed from the stored public key.</span></div>
+            <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state-mark state-mark--chip state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Can be taken</span><span class="say">And past the freeze.</span></div>
+            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state-mark state-mark--chip state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Not frozen</span><span class="say">The draft keeps passkey (<span class="nb">P-256</span>) checks, and some of these accounts, Coinbase Smart Wallet among them, can check passkeys in their own code, which removing a precompile doesn’t touch. A computed key keeps signing.</span></div>
+            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state-mark state-mark--chip state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Can still be taken</span><span class="say">The recovery proof is for keys made from a recovery phrase, and a passkey isn’t one. The draft’s answer is a second signature of another kind, required with the passkey’s, and required before the passkey’s key is computed: after that, a thief can change the account’s rules too.</span></div>
             <button class="toggle" type="button" aria-expanded="false" data-more="What happens, step by step" data-less="Show less">What happens, step by step</button>
           </div>
 
           <div class="row">
             <div class="lane">
-              <h3 class="lane__title"><span class="lane__marks" aria-hidden="true"><span class="swatch s-risk"></span></span><span>Safe or smart account with key signers</span></h3>
+              <h3 class="lane__title"><span>Safe or smart account with key signers</span></h3>
               <p>Its signers are key accounts. Every signer who has signed for it has a known public key.</p>
             </div>
-            <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state s-risk s-risk--solid">Can be taken</span><span class="say">Once enough signers’ keys to meet the threshold can be computed.</span></div>
-            <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state s-risk s-risk--solid">Can be taken</span><span class="say">Until the freeze.</span></div>
-            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state s-lock">Locked · tested</span><span class="say">It checks its signers with ecRecover, so no signer’s signature counts any more.</span></div>
-            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state s-lock s-lock--back">Back after proofs</span><span class="say">Once enough signers have recovered their own addresses and act from them; that last part is tested. Safe and Kernel allow it; an account that only takes signatures has no way back.</span></div>
+            <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state-mark state-mark--chip state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Can be taken</span><span class="say">Once enough signers’ keys to meet the threshold can be computed.</span></div>
+            <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state-mark state-mark--chip state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Can be taken</span><span class="say">Until the freeze.</span></div>
+            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Locked · tested</span><span class="say">It checks its signers with ecRecover, so no signer’s signature counts any more.</span></div>
+            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Back after proofs</span><span class="say">Once enough signers have recovered their own addresses and act from them; that last part is tested. Safe and Kernel allow it; an account that only takes signatures has no way back.</span></div>
             <button class="toggle" type="button" aria-expanded="false" data-more="What happens, step by step" data-less="Show less">What happens, step by step</button>
           </div>
 
           <div class="row">
             <div class="lane">
-              <h3 class="lane__title"><span class="lane__marks" aria-hidden="true"><span class="swatch s-risk"></span><span class="swatch s-keep"></span></span><span>Safe whose threshold needs a hash-based signer</span></h3>
+              <h3 class="lane__title"><span>Safe whose threshold needs a hash-based signer</span></h3>
               <p>Key signers and at least one hash-based signer; the key signers can’t meet the threshold alone.</p>
             </div>
-            <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state s-keep">Keys alone can’t sign</span><span class="say">Computed keys don’t meet the threshold.</span></div>
-            <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state s-keep">Keys alone can’t sign</span><span class="say">Still, until the freeze.</span></div>
-            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state s-lock">Locked · tested</span><span class="say">Unless the hash-based signers alone meet the threshold.</span></div>
-            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state s-lock s-lock--back">Back after proofs</span><span class="say">Once enough key signers have recovered their addresses and act from them; that last part is tested.</span></div>
+            <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Keys alone can’t sign</span><span class="say">Computed keys don’t meet the threshold.</span></div>
+            <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Keys alone can’t sign</span><span class="say">Still, until the freeze.</span></div>
+            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Locked · tested</span><span class="say">Unless the hash-based signers alone meet the threshold.</span></div>
+            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state-mark state-mark--chip state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Back after proofs</span><span class="say">Once enough key signers have recovered their addresses and act from them; that last part is tested.</span></div>
             <button class="toggle" type="button" aria-expanded="false" data-more="What happens, step by step" data-less="Show less">What happens, step by step</button>
           </div>
 
           <div class="row">
             <div class="lane">
-              <h3 class="lane__title"><span class="lane__marks" aria-hidden="true"><span class="swatch s-keep"></span></span><span>Safe or smart account with hash-based signers only</span></h3>
+              <h3 class="lane__title"><span>Safe or smart account with hash-based signers only</span></h3>
               <p>Every signer checks a hash-based signature. Winterlock signers are this kind: test networks only, audit under way, not audited yet.</p>
             </div>
-            <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state s-keep">Nothing to compute</span><span class="say">Elliptic-curve keys give nothing to sign with.</span></div>
-            <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state s-keep">Nothing to compute</span><span class="say">The same.</span></div>
-            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state s-keep">Keeps working · tested</span><span class="say">No ecRecover in its signers’ checks. Someone with an account on a new kind of key has to send the transaction and pay for it.</span></div>
-            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state s-keep">No proof needed</span><span class="say">Nothing to recover.</span></div>
+            <div class="cell"><span class="at">Step 01 · It starts quietly</span><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Nothing to compute</span><span class="say">Elliptic-curve keys give nothing to sign with.</span></div>
+            <div class="cell"><span class="at">Step 02 · The chain keeps running</span><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Nothing to compute</span><span class="say">The same.</span></div>
+            <div class="cell"><span class="at">Step 03 · The freeze</span><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Keeps working · tested</span><span class="say">No ecRecover in its signers’ checks. Someone with an account on a new kind of key has to send the transaction and pay for it.</span></div>
+            <div class="cell"><span class="at">Step 04 · The queue</span><span class="state-mark state-mark--chip state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>No proof needed</span><span class="say">Nothing to recover.</span></div>
             <button class="toggle" type="button" aria-expanded="false" data-more="What happens, step by step" data-less="Show less">What happens, step by step</button>
           </div>
         </div>

@@ -34,74 +34,16 @@
       overflow-wrap: normal;
     }
 
-    .choice-group {
-      display: flex;
-      flex-direction: column;
-      gap: var(--space-2);
-      margin: 0;
-      padding: 0;
-      border: 0;
-      max-width: var(--measure);
-    }
-
-    .choice-group legend {
-      margin-bottom: var(--space-2);
-      padding: 0;
-    }
-
-    .choice {
-      display: flex;
-      align-items: flex-start;
-      gap: var(--space-3);
-      min-height: var(--target);
-      padding-block: var(--space-2);
-      cursor: pointer;
-    }
-
-    .choice input {
-      flex: none;
-      width: var(--space-5);
-      height: var(--space-5);
-      margin: var(--space-1) 0 0;
-      accent-color: var(--heading-color);
-    }
-
-    .choice small {
-      display: block;
-      font-size: var(--text-small);
-      line-height: var(--leading-small);
-      color: var(--text-muted);
-    }
-
     /* The flasher's words: a line kept free for them; done and failed show as a state mark. */
     .state {
       min-height: calc(var(--leading-body) * 1em);
       max-width: var(--measure);
     }
 
+    /* Writing shows as the signer bands, ten of them, and the share in words (components.css,
+       "Signer bands"). */
     .flash-progress {
-      appearance: none;
-      display: block;
-      width: 100%;
       max-width: var(--measure);
-      height: var(--space-3);
-      border: var(--rule-w) solid var(--rule-field);
-      border-radius: var(--radius);
-      background: var(--field);
-      accent-color: var(--state-amber);
-      overflow: hidden;
-    }
-
-    .flash-progress::-webkit-progress-bar {
-      background: var(--field);
-    }
-
-    .flash-progress::-webkit-progress-value {
-      background: var(--state-amber);
-    }
-
-    .flash-progress::-moz-progress-bar {
-      background: var(--state-amber);
     }
 
     /* The flasher's log keeps its lines whole (.code--scroll) and stays 14rem tall, scrolled to its
@@ -168,7 +110,10 @@
           <button class="btn btn--primary" id="go" type="button" disabled>Connect and write 0.4.0</button>
         </div>
         <p class="state" id="state" aria-live="polite"><svg class="state-mark__glyph" id="state-glyph" aria-hidden="true" focusable="false" hidden><use href="../design/icons.svg#state-yes"/></svg><span id="state-text"></span></p>
-        <progress class="flash-progress" id="bar" max="100" value="0" hidden></progress>
+        <div class="flash-progress stack stack--sm" id="bar" role="progressbar" aria-label="Firmware written" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" aria-valuetext="0&nbsp;% written" hidden>
+          <div class="bands bands--fill" id="bar-bands" aria-hidden="true"><span class="band" data-state="pending"></span><span class="band" data-state="pending"></span><span class="band" data-state="pending"></span><span class="band" data-state="pending"></span><span class="band" data-state="pending"></span><span class="band" data-state="pending"></span><span class="band" data-state="pending"></span><span class="band" data-state="pending"></span><span class="band" data-state="pending"></span><span class="band" data-state="pending"></span></div>
+          <p class="t-small" id="bar-text">0&nbsp;% written</p>
+        </div>
         <details class="disclosure prose">
           <summary class="disclosure__summary">What the flasher said</summary>
           <div class="disclosure__body">
