@@ -249,6 +249,11 @@ button.safechip {
   padding: 0.6rem 0;
   border-top: 1px solid var(--frost);
 }
+.found-head .who code {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 .found-head button {
   flex: none;
   min-height: 2.4rem;

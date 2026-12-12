@@ -196,20 +196,20 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
   const latest = answers.reduce<Answer | null>((a, b) => (!a || b.at > a.at ? b : a), null)
   const nameOf = (o: Address) => (isAddressEqual(o, props.owner) ? TEXTS.you : (book.find((e) => isAddressEqual(e.address, o))?.name ?? `${o.slice(0, 6)}…${o.slice(-4)}`))
 
-  /** The buttons to the other two ways, after the relayer's none or trouble. */
-  const otherWays = (
+  /** The other two ways, after the relayer's none or trouble, while the list is under its button. */
+  const otherWays = pressed === 'relayer' && (
     <div data-testid="other-ways">
       <p class="small">{TEXTS.otherWays}</p>
-      <div class="actions row">
+      <p class="small">
         {serviceAsked && (
-          <button type="button" class="secondary" data-testid="other-way-service" disabled={act.busy} onClick={() => run('service')}>
+          <button type="button" class="link" data-testid="other-way-service" disabled={act.busy} onClick={() => run('service')}>
             Ask Safe’s service
           </button>
-        )}
-        <button type="button" class="secondary" data-testid="other-way-chain" disabled={act.busy} onClick={() => run('chain')}>
+        )}{' '}
+        <button type="button" class="link" data-testid="other-way-chain" disabled={act.busy} onClick={() => run('chain')}>
           Search the chain
         </button>
-      </div>
+      </p>
     </div>
   )
 

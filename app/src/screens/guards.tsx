@@ -19,6 +19,8 @@ import { Panel } from '../ui'
 import { UndoButton, UndoPanel } from './safe-undo'
 
 const TEXTS = {
+  /** before the reason a read of them failed (rpc-errors.ts: a sentence of its own) */
+  unread: (whose: string) => `${whose} modules, guard and fallback handler couldn’t be read.`,
   /** in the join screen's box, above the default settings' line (safe-settings-means) */
   meansDefault: (wallet: boolean) => (wallet ? 'Nothing but your owner can move your wallet’s funds or block its transactions.' : 'Nothing but its owners can move this Safe’s funds or block its transactions.'),
 }
@@ -162,7 +164,7 @@ export function SafeSettingsView(props: { chain: number; safe: Address; read: Se
   if ((props.part === 'default' && !isDefault) || (props.part === 'rest' && isDefault)) return null
   const body = error ? (
     <p class="small muted" data-testid="safe-settings" data-state="unread">
-      {wallet ? 'Your wallet’s' : 'The Safe’s'} modules, guard and fallback handler couldn’t be read: {error}
+      {TEXTS.unread(wallet ? 'Your wallet’s' : 'The Safe’s')} {error}
     </p>
   ) : allDefault(s!) ? (
     <p class="small muted" data-testid="safe-settings" data-state="default">
