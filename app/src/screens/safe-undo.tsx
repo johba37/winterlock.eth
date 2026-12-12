@@ -10,7 +10,7 @@ import type { Address, Hex } from 'viem'
 import { useApp } from '../app'
 import { type Quoted, type Sent, handInDirect } from '../lib/admin-flows'
 import { chainById } from '../lib/chains'
-import { registry, registryName } from '../lib/erc7730'
+import { registry, registryName, registryOwner } from '../lib/erc7730'
 import { type UndoAsk, handlerRelease, settingCall } from '../lib/safe-undo'
 import { type UndoPlan, bookNameOf, planUndo, quoteUndo, signUndo } from '../lib/safe-undo-flows'
 import { ErrorLine, HoldButton, Progress, go, useAction } from '../ui'
@@ -33,6 +33,9 @@ const TEXTS = {
   /** over the hold that removes a guard: the app holds a step that is hard to undo, or spends the last key */
   holdWhy: (module: boolean) =>
     `You hold to sign because removing the ${module ? 'module guard' : 'guard'} ends its checks, and Winterlock can’t put it back: it signs no call that sets a guard.`,
+  /** after a registry's name for a contract, the owner it names, not shown as the contract's name
+   * (#80; data-testid="undo-names" data-owner) */
+  registryOwner: (owner: string) => `, which names ${owner} as its owner`,
 }
 
 /** Why removing a guard is held to sign. */
@@ -50,7 +53,7 @@ export function GuardLine(props: { module?: boolean }) {
 export function Names(props: { address: Address; chain?: number }) {
   const app = useApp()
   const [book, setBook] = useState<string | undefined>()
-  const [reg, setReg] = useState<string | undefined>()
+  const [reg, setReg] = useState<{ name?: string; owner?: string }>({})
   useEffect(() => {
     let live = true
     bookNameOf(app.env.db, props.address).then(
@@ -59,26 +62,26 @@ export function Names(props: { address: Address; chain?: number }) {
     )
     if (props.chain !== undefined)
       registry().then(
-        (r) => live && setReg(registryName(r, props.chain!, props.address)),
+        (r) => live && setReg({ name: registryName(r, props.chain!, props.address), owner: registryOwner(r, props.chain!, props.address) }),
         () => {},
       )
     return () => {
       live = false
     }
   }, [props.address, props.chain])
-  if (!book && !reg) return null
+  if (!book && !reg.name) return null
   return (
-    <span data-testid="undo-names" data-book={book} data-registry={reg}>
+    <span data-testid="undo-names" data-book={book} data-registry={reg.name} data-owner={reg.owner}>
       {' ('}
       {book && (
         <>
           <strong>{book}</strong> in your address book
         </>
       )}
-      {book && reg && '; '}
-      {reg && (
+      {book && reg.name && '; '}
+      {reg.name && (
         <>
-          <strong>{reg}</strong> in the registry
+          <strong>{reg.name}</strong> in the registry{reg.owner && TEXTS.registryOwner(reg.owner)}
         </>
       )}
       {')'}

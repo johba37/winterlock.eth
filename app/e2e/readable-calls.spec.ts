@@ -7,7 +7,7 @@
 //     member's RPC only; then 4byte.directory switched on in Settings: asked with two bytes of the
 //     selector, its name shown as a guess;
 //   - the requests of a site: a call the registry reads, and Permit2's typed message, the token's
-//     symbol read from the chain.
+//     symbol read from the chain, in the fold under the permit's summary.
 // Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
@@ -238,8 +238,15 @@ test.describe('readable calls', () => {
       },
       { safe, json: JSON.stringify(typed) },
     )
+    // the registry's reading is in the fold under the permit's summary (#80)
+    await expect(tid(p, 'typed-raw')).toHaveAttribute('data-read', 'yes', { timeout: 30_000 })
+    await tid(p, 'typed-raw').locator('summary').click()
     const message = tid(p, 'readable').getByTestId('readable-message')
+    await expect(message).toBeVisible()
     await expect(message.getByTestId('readable-intent')).toHaveText('Authorize spending of token', { timeout: 30_000 })
+    // Permit2 by the contract's own name, never its owner's as the name (#80)
+    await expect(message).toContainText('Permit2 at')
+    await expect(message).not.toContainText('Uniswap: Permit2')
     await expect(message).toContainText('0.25 WETH', { timeout: 30_000 })
     // one date format on the screen (#78)
     await expect(message).toContainText('2030-03-17 17:46 UTC')

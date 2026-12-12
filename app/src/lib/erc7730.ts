@@ -75,14 +75,27 @@ export function registry(): Promise<Registry> {
   return (loading ??= import('../data/erc7730.json').then((m) => m.default as unknown as Registry))
 }
 
-/** The registry's name for a contract on a chain ("Owner: contract"), if it describes it. */
-export function registryName(reg: Registry, chain: number, address: Address): string | undefined {
+/** The registry's descriptor for a contract on a chain, if it describes it. */
+function described(reg: Registry, chain: number, address: Address): Descriptor['metadata'] | undefined {
   const key = `${chain}:${address.toLowerCase()}`
   const i = reg.calldata[key] ?? reg.eip712[key]?.[0]
-  if (i === undefined) return undefined
-  const { owner, contractName } = reg.descriptors[i].metadata
-  const name = owner && contractName && !contractName.includes(owner) ? `${owner}: ${contractName}` : (contractName ?? owner)
+  return i === undefined ? undefined : reg.descriptors[i].metadata
+}
+
+/** The registry's name for a contract on a chain ("Permit2"), if it describes it: the contract's
+ * own name, or its owner's where it gives no name. The owner, a company's name often, isn't shown
+ * as the contract's name: on another site it reads as that site's name, or as an endorsement (#80). */
+export function registryName(reg: Registry, chain: number, address: Address): string | undefined {
+  const m = described(reg, chain, address)
+  const name = m?.contractName || m?.owner
   return name ? printable(name, 80) : undefined
+}
+
+/** Who the registry names as a contract's owner, where it names the contract too: a detail beside
+ * the name (registryName). */
+export function registryOwner(reg: Registry, chain: number, address: Address): string | undefined {
+  const m = described(reg, chain, address)
+  return m?.owner && m.contractName && !m.contractName.includes(m.owner) ? printable(m.owner, 60) : undefined
 }
 
 // --- what a reading shows ---

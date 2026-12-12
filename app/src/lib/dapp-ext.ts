@@ -55,7 +55,7 @@
 import { type Address, getAddress, hashMessage, hashTypedData, hexToBytes, isAddress, isAddressEqual, isHex, toHex } from 'viem'
 import { type Permit, permitOf } from './approvals'
 import { type AdminDeviceRecord, type Hex, putSetting, setting } from './db'
-import { CODE, READ_METHODS, RpcFail, SelfCallFail, plan, printable } from './dapp'
+import { CODE, READ_METHODS, RpcFail, SelfCallFail, USER_REJECTED, plan, printable } from './dapp'
 import { ext, inPanel } from './extension'
 import type { Env } from './flows'
 import { Refused } from './keylog'
@@ -434,7 +434,7 @@ async function checked<T>(from: From, site: Site, method: string, f: () => T | P
 
 /** The member says no. */
 export function reject(a: Ask) {
-  a.fail(new RpcFail(CODE.rejected, 'the member rejected the request'))
+  a.fail(new RpcFail(CODE.rejected, USER_REJECTED))
   noteRejected(a.origin)
 }
 

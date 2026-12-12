@@ -126,12 +126,13 @@ export function BatchHow(props: { wallet: boolean }) {
 
 /** What a transaction does, as decode reads it. `reads`: what the screen read of its raw calls
  * (screens/readable.tsx, useReadable): each call's description or guess goes with the call, and a
- * call it describes or names by a guess isn't called unreadable here (#76, #78). */
-export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: string; decimals: number }>; safe: Address; reads?: Reads | null }) {
+ * call it describes or names by a guess isn't called unreadable here (#76, #78). `wallet`: the Safe
+ * is the member's own, "your wallet" (#76, #80); where it isn't given, it is worked out here. */
+export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: string; decimals: number }>; safe: Address; reads?: Reads | null; wallet?: boolean }) {
   const app = useApp()
   const d = props.d
   // the member's own Safe is "your wallet" (#76)
-  const wallet = !!app.adminDevice && isSoloSafe(props.safe, getAddress(app.adminDevice.owner))
+  const wallet = props.wallet ?? (!!app.adminDevice && isSoloSafe(props.safe, getAddress(app.adminDevice.owner)))
   if (d.kind === 'cancel') return <p>Cancel: an empty transaction that only uses up this nonce.</p>
   if (d.kind === 'eth')
     return (
@@ -176,7 +177,7 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
         <ol class="calls">
           {d.calls.map((c, i) => (
             <li key={i} data-testid="batch-call">
-              <Describe d={c.decoding.decoded} tokens={props.tokens} safe={props.safe} reads={props.reads} />
+              <Describe d={c.decoding.decoded} tokens={props.tokens} safe={props.safe} reads={props.reads} wallet={wallet} />
             </li>
           ))}
         </ol>

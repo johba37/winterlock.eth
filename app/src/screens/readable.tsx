@@ -13,7 +13,7 @@ import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
 import { ctxFor, short } from '../lib/chain'
 import { ENS_RESOLVER, ensName } from '../lib/ens'
-import { type Line, type NotRead, type Reading, type Registry, type Result, type Shown, type TokenMeta, type TypedData, readTyped, registry, registryName } from '../lib/erc7730'
+import { type Line, type NotRead, type Reading, type Registry, type Result, type Shown, type TokenMeta, type TypedData, readTyped, registry, registryName, registryOwner } from '../lib/erc7730'
 import { printable } from '../lib/dapp'
 import { tokenInfo } from '../lib/flows'
 import { type CallName, type Part, addressesIn, addressesOfTx, callKey, callNames, parts, selectorOf, tokensIn } from '../lib/readable'
@@ -22,7 +22,7 @@ import { type SafeTx, formatUnits } from '../lib/safe'
 import { SELECTOR_SERVICE_ID, serviceOn } from '../lib/services'
 import { isSoloSafe } from '../lib/solo'
 
-/** The sentences #78 changed here, in one place for the wording read. */
+/** The sentences #78 and #80 changed here, in one place (wl-market reads them). */
 export const TEXTS = {
   /** the tag before a description's intent (data-testid="readable-reading"), explained by `source` */
   tag: 'description',
@@ -34,6 +34,9 @@ export const TEXTS = {
   noFormat: 'The description of this contract doesn’t cover this function.',
   noFit: (detail: string) => `The description of this contract doesn’t fit this call (${detail}).`,
   delegatecall: (it: string) => `A delegatecall: the contract’s code runs as ${it} itself, so a description of calls to it doesn’t apply.`,
+  /** after a registry's name for an address (data-testid="readable-name"): the contract's name
+   * only, its owner in words beside it (#80) */
+  inRegistry: (owner?: string) => (owner ? ` (in the registry, which names ${owner} as its owner)` : ' (in the registry)'),
   /** an address that is the Safe the screen is about: "your wallet" for the member's own (#76) */
   self: (wallet: boolean) => (wallet ? ' (your wallet)' : ' (this Safe)'),
   /** a guess at the function's name (data-testid="readable-guess"), before and after its signatures */
@@ -168,7 +171,7 @@ export function ReadableBlock(props: { reads: Reads | null }) {
   const named = found.addresses.flatMap((a) => {
     const ens = ctx.names[a.toLowerCase()]
     const n = registryName(ctx.reg, ctx.chain, a)
-    return ens || n ? [{ a, ens, r: n }] : []
+    return ens || n ? [{ a, ens, r: n, owner: registryOwner(ctx.reg, ctx.chain, a) }] : []
   })
   const typed = found.typed
   const described = found.parts.length > 0 || (typed && 'reading' in typed)
@@ -194,7 +197,7 @@ export function ReadableBlock(props: { reads: Reads | null }) {
         <div class="small" data-testid="readable-names">
           <p class="muted">Names of the addresses:</p>
           <ul>
-            {named.map(({ a, ens, r }) => (
+            {named.map(({ a, ens, r, owner }) => (
               <li key={a} data-testid="readable-name" data-address={a}>
                 <code>{a}</code>
                 {ens && (
@@ -206,7 +209,8 @@ export function ReadableBlock(props: { reads: Reads | null }) {
                 {r && (
                   <>
                     {' '}
-                    <strong>{r}</strong> (in the registry)
+                    <strong>{r}</strong>
+                    <span class="muted">{TEXTS.inRegistry(owner)}</span>
                   </>
                 )}
               </li>

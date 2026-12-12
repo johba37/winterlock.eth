@@ -1,10 +1,12 @@
 // Approvals and what can take a Safe over (lib/approvals.ts, lib/takeover.ts, lib/safe-settings.ts)
 // on a local fork of Sepolia, with the relayer's build running against it and Safe's service played
 // by fake-service.ts. The member's own Safe (lib/solo.ts):
-//   - a site asks for an unlimited USDC approval: the panel says so in words; the member changes the
-//     amount, the relayer quotes the changed call, and the Safe's allowance on the chain is the new
-//     amount
-//   - a site's EIP-2612 permit and Permit2 permit show as the approvals they are; rejected here
+//   - a site asks for an unlimited USDC approval: the panel says so in words, its warning before the
+//     button that changes the amount, and the balance box lists the allowance; the member changes
+//     the amount, the relayer quotes the changed call, and the Safe's allowance on the chain is the
+//     new amount
+//   - a site's EIP-2612 permit and Permit2 permit show as the approvals they are, their two dates
+//     labelled and the typed data folded; the unlimited one is held to sign; rejected here (#80)
 //   - the Safe's screen and the join screen: its modules, guard and fallback handler, the defaults,
 //     then a guard written into its storage
 //   - from the queue: a call that enables a module and a refund to a stranger are refused with their
@@ -36,7 +38,10 @@ const TOKEN = parseAbi(['function approve(address spender, uint256 amount) retur
 const MODULES = parseAbi(['function enableModule(address module)'])
 
 const snap = async (p: Page, name: string) => {
-  if (process.env.E2E_DIR) await shot(p, `${process.env.E2E_DIR}/shots`, `guards-${name}`)
+  if (!process.env.E2E_DIR) return
+  // from the top: a full-page shot of a scrolled page shows the sticky title in its middle
+  await p.evaluate(() => scrollTo(0, 0))
+  await shot(p, `${process.env.E2E_DIR}/shots`, `guards-${name}`)
 }
 
 /** A site's request in the panel's queue, as the extension's content script puts it there; its
@@ -83,7 +88,8 @@ test.describe('Approvals and what can take a Safe over', () => {
 
   test('an approval changed before signing, permits shown, the Safe’s settings, refusals from the queue', async ({ page, baseURL }) => {
     test.setTimeout(900_000)
-    await page.setViewportSize({ width: 430, height: 820 })
+    // the side panel's own size
+    await page.setViewportSize({ width: 360, height: 864 })
     const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
     await svc.install(page)
     await useLocalRpc(page, baseURL!, chain.url)
@@ -102,10 +108,22 @@ test.describe('Approvals and what can take a Safe over', () => {
     await expect(summary).toHaveAttribute('data-unlimited', 'yes')
     await expect(summary).toContainText('an unlimited amount of USDC', { timeout: 30_000 })
     await expect(summary).toContainText(SPENDER)
-    await expect(tid(page, 'dapp-ask')).toContainText('Unlimited allowance: the spender may take all of this token the Safe holds now or receives later, until the allowance is changed')
+    // the member's own wallet is "your wallet" (#80, point 10)
+    await expect(summary).toContainText('from your wallet')
+    // the warning comes before the button that answers it (#80, point 3)
+    const warning = tid(page, 'approval-warning')
+    await expect(warning).toHaveText('Unlimited allowance: the spender may take all of this token your wallet holds now or receives later, until the allowance is changed')
+    expect(await warning.evaluate((w) => !!(w.compareDocumentPosition(document.querySelector('[data-testid="approval-change"]')!) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true)
+    await expect(tid(page, 'decode-warning')).toHaveCount(0)
     await expect(tid(page, 'create-first')).toBeVisible({ timeout: 60_000 })
     await tid(page, 'create-safe').click()
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '0', { timeout: 300_000 })
+    // the balance box lists the allowance beside the fee (#80, point 1)
+    const allowance = tid(page, 'balance-change-allowance')
+    await expect(allowance).toHaveAttribute('data-unlimited', 'yes', { timeout: 60_000 })
+    await expect(allowance).toHaveAttribute('data-spender', SPENDER)
+    await expect(allowance).toContainText('Allows 0x1FD721…A056A2 to take: unlimited USDC')
+    await expect(tid(page, 'balance-change-fee')).toBeVisible()
     await snap(page, '1-unlimited')
 
     // the member changes the amount: the call is quoted again, with the new amount only
@@ -115,7 +133,13 @@ test.describe('Approvals and what can take a Safe over', () => {
     await expect(summary).toHaveAttribute('data-unlimited', 'no')
     await expect(summary).toContainText('1.5 USDC')
     await expect(tid(page, 'approval-changed')).toContainText('The request asked for an unlimited amount.')
+    await expect(tid(page, 'approval-warning')).toHaveCount(0)
+    // putting the site's amount back is a link, not a button as large as "Change the amount" (#80, point 8)
+    await expect(tid(page, 'approval-reset')).toHaveClass(/link/)
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '0', { timeout: 120_000 })
+    await expect(tid(page, 'balance-change-allowance')).toHaveAttribute('data-unlimited', 'no', { timeout: 60_000 })
+    await expect(tid(page, 'balance-change-allowance')).toHaveAttribute('data-amount', '1500000')
+    await expect(tid(page, 'balance-change-allowance')).toContainText('to take: 1.5 USDC')
     await snap(page, '2-changed')
     await tid(page, 'sign-send').click()
     await expect.poll(() => answerOf(page, 'approve'), { timeout: 300_000 }).not.toBeNull()
@@ -147,11 +171,23 @@ test.describe('Approvals and what can take a Safe over', () => {
     await expect(tid(page, 'permit')).toHaveAttribute('data-kind', 'eip2612')
     await expect(tid(page, 'permit')).toHaveAttribute('data-unlimited', 'yes')
     await expect(tid(page, 'permit')).toContainText('an unlimited amount of USDC', { timeout: 30_000 })
-    await expect(tid(page, 'permit')).toContainText('until 2030-01-01 00:00 UTC')
-    await expect(tid(page, 'dapp-sign')).toBeVisible()
+    await expect(tid(page, 'permit')).toContainText('from your wallet')
+    // its two dates, labelled (#80, point 5)
+    await expect(tid(page, 'permit-signature-until')).toHaveText('until 2030-01-01 00:00 UTC')
+    await expect(tid(page, 'permit-allowance-ends')).toHaveText('never on its own (it stays until it is changed)')
+    // an unlimited permit: held to sign, Sign not the first button, and why its amount can't change (#80, point 2)
+    await expect(tid(page, 'dapp-sign')).toHaveCount(0)
+    await expect(tid(page, 'dapp-buttons')).toHaveAttribute('data-hold', 'unlimited')
+    await expect(tid(page, 'dapp-sign-hold')).toHaveClass(/secondary/)
+    await expect(tid(page, 'permit-no-change')).toBeVisible()
+    // the typed data, with its 78-digit number, is folded; unfolded, the number is "unlimited" (#80, point 7)
+    await expect(tid(page, 'typed-raw')).not.toHaveAttribute('open')
+    await expect(page.getByText('115792089237316195423570985008687907853269984665640564039457584007913129639935')).toBeHidden()
     await snap(page, '3-permit')
+    await tid(page, 'typed-raw').locator('summary').click()
+    await expect(tid(page, 'typed-raw').locator('[data-testid="typed-value"][data-field="value"]')).toHaveAttribute('data-kind', 'unlimited')
     await tid(page, 'dapp-reject').click()
-    await expect.poll(() => answerOf(page, 'permit')).toEqual({ error: { code: 4001, message: 'the member rejected the request' } })
+    await expect.poll(() => answerOf(page, 'permit')).toEqual({ error: { code: 4001, message: 'The user rejected the request.' } })
 
     const single = {
       types: {
@@ -180,7 +216,19 @@ test.describe('Approvals and what can take a Safe over', () => {
     await expect(tid(page, 'permit')).toHaveAttribute('data-kind', 'permit2')
     await expect(tid(page, 'permit')).toHaveAttribute('data-unlimited', 'no')
     await expect(tid(page, 'permit')).toContainText('2.5 USDC', { timeout: 30_000 })
+    // one summary, both dates labelled; the typed data and the registry's reading folded (#80, point 5)
+    await expect(tid(page, 'permit-allowance-ends')).toHaveText('2030-03-17 17:46 UTC')
+    await expect(tid(page, 'permit-signature-until')).toHaveText('until 2030-01-01 00:00 UTC')
+    await expect(tid(page, 'typed-raw')).toHaveAttribute('data-read', 'yes', { timeout: 30_000 })
+    await expect(tid(page, 'readable')).toBeHidden()
+    await expect(tid(page, 'dapp-sign')).toBeInViewport()
     await snap(page, '4-permit2')
+    // unfolded: Permit2 by its own name, the registry's owner as a detail (#80, point 6)
+    await tid(page, 'typed-raw').locator('summary').click()
+    const name = tid(page, 'readable').locator(`[data-testid="readable-name"][data-address="${PERMIT2}"]`)
+    await expect(name.locator('strong')).toHaveText('Permit2')
+    await expect(name).toContainText('which names Uniswap as its owner')
+    await snap(page, '4-permit2-open')
     await tid(page, 'dapp-reject').click()
     await expect.poll(() => answerOf(page, 'permit2')).not.toBeNull()
 
