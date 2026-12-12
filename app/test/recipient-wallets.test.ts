@@ -10,7 +10,8 @@ import { addSafe } from '../src/lib/admin-join'
 import type { Ctx } from '../src/lib/chain'
 import { chainById } from '../src/lib/chains'
 import { Refused } from '../src/lib/keylog'
-import { answersAsErc4337, answersAsSafe, recogniseWallet, refuseEthNotTaken } from '../src/lib/recipient-wallets'
+import { TEXTS as CHAIN_TEXTS, chainErrorReason } from '../src/lib/chain-errors'
+import { TEXTS, answersAsErc4337, answersAsSafe, recogniseWallet, refuseEthNotTaken, tokenAt } from '../src/lib/recipient-wallets'
 import { checkRecipient } from '../src/lib/recipients'
 import { directCore, freshDb, randAddress } from './helpers'
 
@@ -121,9 +122,9 @@ describe('the recipient checks with a recipient that has code', () => {
   const from = randAddress()
   const token = randAddress()
 
-  async function check(ctx: Ctx, to: Address, sent: 'eth' | 'token', db?: IDBDatabase) {
+  async function check(ctx: Ctx, to: Address, sent: 'eth' | 'token', db?: IDBDatabase, tokens?: Address[]) {
     const env = { db: db ?? (await freshDb()).db, core: directCore() }
-    return checkRecipient(env, ctx, { chain: SEPOLIA, safe: from, owner, to, ...(sent === 'token' ? { token } : {}) })
+    return checkRecipient(env, ctx, { chain: SEPOLIA, safe: from, owner, to, ...(sent === 'token' ? { token } : {}), ...(tokens ? { tokens } : {}) })
   }
 
   it('tokens to a Safe, an ERC-4337 account, an EIP-7702 account: no warning; to a plain contract: the warning', async () => {
@@ -194,6 +195,39 @@ describe('the recipient checks with a recipient that has code', () => {
       /^The recipient is a contract that doesn’t take this ETH: sent now, the transfer would fail/,
     )
     expect(await checking).toMatchObject({ code: true, contract: true, unrecognised: true })
+    expect((await checking).token).toBeUndefined()
+  })
+
+  it('a token’s contract as the recipient: named as one; the member is pointed to “What” for a token the wallet holds or the app knows', async () => {
+    const [held, other, usdc, safe] = [randAddress(), randAddress(), randAddress(), randAddress()]
+    const erc20 = (balance: bigint, symbol: unknown = 'TST') => ({
+      code: CONTRACT,
+      answers: { decimals: 6, symbol, balanceOf: ([who]: [Address]) => (lower(who) === lower(from) ? balance : 0n) },
+    })
+    const { ctx } = chain({
+      [lower(held)]: erc20(100_000_000n),
+      [lower(other)]: erc20(0n, 'Claim at evil.example\n'),
+      [lower(usdc)]: erc20(0n, 'USDC'),
+      [lower(safe)]: { code: CONTRACT, answers: { getThreshold: 1n, getOwners: [randAddress()], decimals: 6, balanceOf: 1n } },
+    })
+    // held: a token the wallet holds
+    const c = await check(ctx, held, 'eth')
+    expect(c).toMatchObject({ unrecognised: true, token: { symbol: 'TST', decimals: 6, held: 100_000_000n, known: true } })
+    expect(`${TEXTS.tokenContract(c.token!)} ${TEXTS.chooseToken(c.token!)}`).toBe(
+      'This address is the contract of the TST token, not a wallet. To send TST, choose it under “What” (if it isn’t there, choose “An ERC-20 token” and give this address), and put the recipient’s address under “To”.',
+    )
+    // tokens to it: the same
+    expect(await check(ctx, held, 'token')).toMatchObject({ unrecognised: true, token: { known: true } })
+    // a token neither held nor known: named, its symbol shown only if it is plain, nothing suggested
+    const o = await check(ctx, other, 'eth')
+    expect(o.token).toEqual({ decimals: 6, held: 0n, known: false })
+    expect(TEXTS.tokenContract(o.token!)).toBe('This address is the contract of a token, not a wallet.')
+    // the relayer's USDC: known without a balance
+    expect(await check(ctx, usdc, 'eth', undefined, [usdc])).toMatchObject({ token: { symbol: 'USDC', known: true } })
+    expect(await check(ctx, usdc, 'eth')).toMatchObject({ token: { known: false } })
+    // a wallet is a wallet, whatever else it answers
+    expect((await check(ctx, safe, 'eth')).token).toBeUndefined()
+    expect(await tokenAt(ctx, randAddress(), from)).toBeNull()
   })
 })
 
@@ -203,14 +237,34 @@ describe('ETH that the recipient doesn’t take', () => {
   const contract = { code: true, contract: true }
   const reverted = 'Execution reverted for an unknown reason.'
 
-  it('a recipient with code whose call failed while the Safe holds the amount: refused, with the call’s answer', async () => {
+  it('a recipient with code whose call failed while the Safe holds the amount: refused, without the call’s own words', async () => {
     const { ctx, reads } = chain({}, { [lower(safe)]: amount })
     const e = await refuseEthNotTaken(ctx, safe, amount, reverted, Promise.resolve(contract)).catch((x) => x)
     expect(e).toBeInstanceOf(Refused)
-    expect(e.message).toBe(`The recipient is a contract that doesn’t take this ETH: sent now, the transfer would fail (${reverted}). Check the address you meant to send to.`)
+    expect(e.message).toBe('The recipient is a contract that doesn’t take this ETH: sent now, the transfer would fail. Check the address you meant to send to.')
+    expect(e.message).not.toContain('reverted')
     // the Safe's balance read, and no second call of the transfer
     expect(reads).toEqual([`balance@${lower(safe)}`])
     await expect(refuseEthNotTaken(ctx, safe, amount, reverted, Promise.resolve({ code: true, contract: false }))).rejects.toThrow(/^The recipient’s delegated code doesn’t take this ETH/)
+  })
+
+  it('a token’s contract: said so, and for a token the wallet holds, where to choose it; never the node’s words', async () => {
+    const { ctx } = chain({}, { [lower(safe)]: amount })
+    const tst = { symbol: 'TST', decimals: 6, held: 100n, known: true }
+    const e = await refuseEthNotTaken(ctx, safe, amount, reverted, Promise.resolve({ ...contract, token: tst })).catch((x) => x)
+    expect(e).toBeInstanceOf(Refused)
+    expect(e.message).toBe(`${TEXTS.ethToToken(tst)} ${TEXTS.chooseToken(tst)}`)
+    expect(e.message).toMatch(/^That address is the contract of the TST token, not a wallet, and it doesn’t take ETH\. To send TST, choose it under “What”/)
+    expect(e.message).not.toMatch(/reverted|\.\)/)
+    // a token the wallet doesn't hold: no suggestion
+    const unknown = { decimals: 18, held: 0n, known: false }
+    await expect(refuseEthNotTaken(ctx, safe, amount, reverted, Promise.resolve({ ...contract, token: unknown }))).rejects.toThrow(
+      'That address is the contract of a token, not a wallet, and it doesn’t take ETH. Check the address you meant to send to.',
+    )
+    // the endpoint, not the recipient: still refused, said as it is
+    await expect(refuseEthNotTaken(ctx, safe, amount, 'HTTP request failed. Status: 429', Promise.resolve({ ...contract, token: tst }))).rejects.toThrow(
+      `${TEXTS.ethRunFailed(CHAIN_TEXTS.endpoint)} ${TEXTS.checkAddress}`,
+    )
   })
 
   it('goes on when the failure may be the Safe’s balance, the recipient has no code, the call didn’t fail, or the recipient check failed', async () => {
@@ -226,5 +280,19 @@ describe('ETH that the recipient doesn’t take', () => {
       throw new Error('away')
     }) as any
     await refuseEthNotTaken(away, safe, amount, reverted, Promise.resolve(contract))
+  })
+})
+
+describe('why a call failed, as the screens say it (chainErrorReason)', () => {
+  it('a revert, a balance, the endpoint, anything else; from an error or its text', () => {
+    expect(chainErrorReason('Execution reverted for an unknown reason.')).toBe('reverted')
+    expect(chainErrorReason('Execution reverted with reason: ERC20: transfer amount exceeds balance.')).toBe('reverted')
+    expect(chainErrorReason(new Error('The contract function "transfer" reverted.'))).toBe('reverted')
+    expect(chainErrorReason('The total cost (gas * gas fee + value) of executing this transaction exceeds the balance of the account.')).toBe('funds')
+    expect(chainErrorReason('insufficient funds for gas * price + value')).toBe('funds')
+    expect(chainErrorReason('HTTP request failed.')).toBe('endpoint')
+    expect(chainErrorReason({ shortMessage: 'Request failed', cause: { name: 'TimeoutError', message: 'took too long' } })).toBe('endpoint')
+    expect(chainErrorReason('Please specify an address in your request or, to remove restrictions, order a dedicated full node here: https://www.allnodes.com')).toBe('other')
+    for (const r of ['reverted', 'funds', 'endpoint', 'other'] as const) expect(CHAIN_TEXTS[r]).not.toMatch(/https?:/)
   })
 })

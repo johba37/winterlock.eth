@@ -9,10 +9,14 @@
 //   - a first transfer to an address gets a notice, with a way to add it to the address book
 //   - a recipient with code is judged by whether it can handle what is sent (recipient-wallets.ts):
 //     ETH it doesn't take is refused, and tokens or ETH to a contract the app doesn't recognise as
-//     a wallet get a warning
+//     a wallet get a warning and "hold to send anyway"; a token's contract is named as one
 //
 // Apart from the two refusals, these are warnings only. An address that passes them is not thereby
 // checked in any other way.
+//
+// The screens show an address in groups of 4 hex digits, the first 8 and the last 8 in bold
+// (addressGroups): the parts to compare first. The look-alike warning says how many of those bold
+// characters a look-alike shares (howAlike); the check itself fires from 3 at each end.
 //
 // Storage, in the settings store (each profile has its own database):
 //   addressbook:<address>   an entry of the address book: { address, name, at }
@@ -21,7 +25,7 @@
 import { type Address, getAddress } from 'viem'
 import { joinedSafes } from './admin-join'
 import { type Ctx, safeState } from './chain'
-import { type WalletKind, hasCode, isDelegation, recogniseWallet } from './recipient-wallets'
+import { type TokenAt, type WalletKind, hasCode, isDelegation, recogniseWallet, tokenAt } from './recipient-wallets'
 import { all, putSetting, remove } from './db'
 import { type Env, payees } from './flows'
 import { Refused } from './keylog'
@@ -69,6 +73,47 @@ export function lookAlike(a: string, b: string): LookAlike | null {
   let differ = 0
   for (let i = 0; i < 40; i++) if (x[i] !== y[i]) differ++
   return (lead >= LOOK_ALIKE_ENDS && trail >= LOOK_ALIKE_ENDS) || differ <= LOOK_ALIKE_DIFFER ? { lead, trail, differ } : null
+}
+
+// --- how the screens show an address, and a look-alike ---
+
+/** Hex digits in bold at each end of an address as the screens show it: the parts to compare first. */
+export const ADDRESS_BOLD = 8
+/** Hex digits per group. */
+export const ADDRESS_GROUP = 4
+
+/** An address as the screens show it: checksummed, after "0x" in groups of 4 hex digits, the
+ * first and last ADDRESS_BOLD in bold. `at`: where the group starts among the 40 digits. */
+export function addressGroups(address: string): { text: string; at: number; bold: boolean }[] {
+  const h = getAddress(address).slice(2)
+  const out: { text: string; at: number; bold: boolean }[] = []
+  for (let at = 0; at < 40; at += ADDRESS_GROUP) out.push({ text: h.slice(at, at + ADDRESS_GROUP), at, bold: at < ADDRESS_BOLD || at >= 40 - ADDRESS_BOLD })
+  return out
+}
+
+export const TEXTS = {
+  /** the look-alike warning, before sending; `how` from howAlike */
+  lookAlike: (label: string, how: string) =>
+    `This address only looks like ${label}: ${how} It may be a typing error, or an address someone made so that you copy it by mistake. Compare every character before you send.`,
+  /** the look-alike warning, before adding to the address book */
+  bookLookAlike: (label: string, how: string) =>
+    `This address only looks like ${label}: ${how} It may be a typing error, or an address someone made so that you copy it by mistake. Compare every character before you add it: once it is in your address book, Winterlock no longer warns that it looks like another address.`,
+  /** the same ends: all the bold characters, or some of them */
+  sameBold: 'all the bold characters at both ends are the same, but it is another address.',
+  sameEnds: (start: number, end: number) => `of the bold characters, the first ${start} at the start and the last ${end} at the end are the same, but it is another address.`,
+  /** a few characters different */
+  fewDiffer: (n: number) => `only ${n} of their 40 characters after 0x ${n === 1 ? 'differs' : 'differ'}.`,
+}
+
+/** How a look-alike matches, in the terms the screens show an address in (addressGroups): the bold
+ * characters at its ends, or a few characters. */
+export function howAlike(k: LookAlike): string {
+  if (k.lead >= LOOK_ALIKE_ENDS && k.trail >= LOOK_ALIKE_ENDS) {
+    const start = Math.min(k.lead, ADDRESS_BOLD)
+    const end = Math.min(k.trail, ADDRESS_BOLD)
+    return start === ADDRESS_BOLD && end === ADDRESS_BOLD ? TEXTS.sameBold : TEXTS.sameEnds(start, end)
+  }
+  return TEXTS.fewDiffer(k.differ)
 }
 
 // --- the address book ---
@@ -195,6 +240,14 @@ export interface RecipientCheck {
   historyAway?: string
   /** why the recipient's code wasn't read (so `code`, `contract` and `unrecognised` say nothing), if it wasn't */
   codeAway?: string
+  /** an unrecognised contract that answers as an ERC-20 token: the member may have meant to send it */
+  token?: TokenAt
+}
+
+/** Whether the review's warnings (a look-alike, an unrecognised contract, `listed`: a warning list
+ * names the recipient or the token) need "hold to send anyway". */
+export function needsHold(c: Pick<RecipientCheck, 'lookAlikes' | 'unrecognised'> | null, listed: boolean): boolean {
+  return listed || !!c?.lookAlikes.length || !!c?.unrecognised
 }
 
 /** Refuses a transfer of a token to the token's own contract: most tokens keep it there for good. */
@@ -234,8 +287,9 @@ export async function knownAddresses(env: Env, ctx: Ctx, p: { chain: number; saf
   return { known: [...out.values()], historyAway }
 }
 
-/** The checks on a transfer's recipient `to`, from `safe` (`token`: the token sent, if not ETH). */
-export async function checkRecipient(env: Env, ctx: Ctx, p: { chain: number; safe: Address; owner: Address; to: Address; token?: Address }): Promise<RecipientCheck> {
+/** The checks on a transfer's recipient `to`, from `safe` (`token`: the token sent, if not ETH;
+ * `tokens`: the tokens the app knows on the chain, such as the relayer's USDC). */
+export async function checkRecipient(env: Env, ctx: Ctx, p: { chain: number; safe: Address; owner: Address; to: Address; token?: Address; tokens?: readonly string[] }): Promise<RecipientCheck> {
   refuseTokenToItself(p.to, p.token)
   const to = getAddress(p.to)
   let codeAway: string | undefined
@@ -262,6 +316,8 @@ export async function checkRecipient(env: Env, ctx: Ctx, p: { chain: number; saf
   // that takes ETH may have no code to send it on; the member's own Safes and owner contract are
   // known without asking
   const wallet: WalletKind | null = !hasCode(code) ? null : exact?.kind === 'own' ? 'own' : await recogniseWallet(ctx, to, code)
+  // a contract that isn't a wallet may be a token's: its address where the recipient's goes
+  const token = hasCode(code) && !wallet ? await tokenAt(ctx, to, p.safe, p.tokens) : null
   return {
     to,
     known: exact,
@@ -273,12 +329,13 @@ export async function checkRecipient(env: Env, ctx: Ctx, p: { chain: number; saf
     unrecognised: hasCode(code) && !wallet,
     ...(historyAway ? { historyAway } : {}),
     ...(codeAway ? { codeAway } : {}),
+    ...(token ? { token } : {}),
   }
 }
 
 /** An address about to go into the address book, compared with what the book and this browser
- * already know (the book, the member's Safes, earlier recipients): an entry is never compared again,
- * so a look-alike is caught here or not at all. */
+ * already know (the book, the member's Safes, earlier recipients): an entry is never compared again
+ * (sending to it gives no look-alike warning), so a look-alike is caught here or not at all. */
 export async function bookLookAlikes(db: IDBDatabase, address: string): Promise<(Known & LookAlike)[]> {
   const to = getAddress(address)
   const known: Known[] = [

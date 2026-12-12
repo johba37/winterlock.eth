@@ -7,7 +7,25 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { addSafe } from '../src/lib/admin-join'
 import type { Ctx } from '../src/lib/chain'
 import { Refused } from '../src/lib/keylog'
-import { LOOK_ALIKE_DIFFER, LOOK_ALIKE_ENDS, addressBook, bookLookAlikes, bookName, checkRecipient, lookAlike, putBookEntry, recordRecipient, refuseTokenToItself, removeBookEntry, sentTo } from '../src/lib/recipients'
+import {
+  ADDRESS_BOLD,
+  LOOK_ALIKE_DIFFER,
+  LOOK_ALIKE_ENDS,
+  TEXTS,
+  addressBook,
+  addressGroups,
+  bookLookAlikes,
+  bookName,
+  checkRecipient,
+  howAlike,
+  lookAlike,
+  needsHold,
+  putBookEntry,
+  recordRecipient,
+  refuseTokenToItself,
+  removeBookEntry,
+  sentTo,
+} from '../src/lib/recipients'
 import { putRelayerUrl } from '../src/lib/relayer'
 import { ERC20_ABI } from '../src/lib/safe'
 import { soloSafe } from '../src/lib/solo'
@@ -56,6 +74,50 @@ describe('look-alike addresses', () => {
     let hits = 0
     for (const x of xs) for (const y of ys) if (lookAlike(x, y)) hits++
     expect(hits).toBe(0)
+  })
+})
+
+describe('an address as the screens show it, and the look-alike warning in the same terms', () => {
+  const bob = getAddress('0xf466e050aea1e66ec79b82c2f3e109340287c1ea')
+  // the recording's look-alike: the same first 4 and last 4 hex digits
+  const fake = getAddress('0xf46601010000000000000000000010001000c1ea')
+
+  it('checksummed, in 10 groups of 4 hex digits, the first 8 and the last 8 in bold', () => {
+    const g = addressGroups(bob.toLowerCase())
+    expect(g.map((x) => x.text).join('')).toBe(bob.slice(2))
+    expect(g.map((x) => x.text)).toEqual(['F466', 'E050', 'aEa1', 'e66E', 'c79b', '82C2', 'F3E1', '0934', '0287', 'c1eA'])
+    expect(g.map((x) => x.at)).toEqual([0, 4, 8, 12, 16, 20, 24, 28, 32, 36])
+    expect(g.filter((x) => x.bold).map((x) => x.text)).toEqual(['F466', 'E050', '0287', 'c1eA'])
+    expect(ADDRESS_BOLD).toBe(8)
+  })
+
+  it('the warning counts the bold characters a look-alike shares, which the check fires on from 3 at each end', () => {
+    const k = lookAlike(fake, bob)!
+    expect(k).toMatchObject({ lead: 4, trail: 4 })
+    expect(howAlike(k)).toBe(TEXTS.sameEnds(4, 4))
+    expect(howAlike(k)).toBe('of the bold characters, the first 4 at the start and the last 4 at the end are the same, but it is another address.')
+    // the fewest the check fires on
+    expect(howAlike({ lead: LOOK_ALIKE_ENDS, trail: LOOK_ALIKE_ENDS, differ: 34 })).toBe(TEXTS.sameEnds(3, 3))
+    // more than the bold characters: counted up to them
+    expect(howAlike({ lead: 12, trail: 5, differ: 20 })).toBe(TEXTS.sameEnds(8, 5))
+    expect(howAlike({ lead: 9, trail: 10, differ: 20 })).toBe(TEXTS.sameBold)
+    // a few characters different, wherever they are
+    expect(howAlike({ lead: 0, trail: 0, differ: 1 })).toBe('only 1 of their 40 characters after 0x differs.')
+    expect(howAlike({ lead: 1, trail: 2, differ: 4 })).toBe(TEXTS.fewDiffer(4))
+    expect(TEXTS.lookAlike('“Bob” in your address book', howAlike(k))).toContain('only looks like “Bob” in your address book: of the bold characters')
+    expect(TEXTS.bookLookAlike('“Bob” in your address book', howAlike(k))).toContain('once it is in your address book, Winterlock no longer warns that it looks like another address.')
+  })
+})
+
+describe('which warnings need a hold to send anyway', () => {
+  it('a look-alike, a contract not recognised as a wallet, a listing; nothing else', () => {
+    const none = { lookAlikes: [], unrecognised: false }
+    expect(needsHold(none, false)).toBe(false)
+    expect(needsHold(null, false)).toBe(false)
+    expect(needsHold(none, true)).toBe(true)
+    expect(needsHold(null, true)).toBe(true)
+    expect(needsHold({ ...none, unrecognised: true }, false)).toBe(true)
+    expect(needsHold({ lookAlikes: [{ address: randAddress(), kind: 'book', label: 'x', lead: 4, trail: 4, differ: 32 }], unrecognised: false }, false)).toBe(true)
   })
 })
 

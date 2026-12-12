@@ -7,8 +7,18 @@ import { useEffect, useState } from 'preact/hooks'
 import { useApp } from '../app'
 import { type Ask, reject } from '../lib/dapp-ext'
 import { decode, safeTx } from '../lib/safe'
-import { type Allowed, BUNDLED, type Hit, type ListMeta, FALSE_LISTING_ISSUE, activeLists, allow, allowlist, listHits, targetsOf, unallow } from '../lib/warning-lists'
+import { type Allowed, BUNDLED, type Hit, type ListMeta, FALSE_LISTING_ISSUE, TEXTS as LIST_TEXTS, activeLists, allow, allowlist, coverage, listHits, targetsOf, unallow } from '../lib/warning-lists'
 import { HoldButton, Panel } from '../ui'
+
+export const TEXTS = {
+  /** what such a list is for, and what can happen if the member goes on, before the dispute text */
+  whyAddress: 'Warning lists name addresses that people have reported for phishing, scams or stolen funds. A transfer can’t be undone: what you send to a scammer’s address is gone.',
+  whySite: 'Warning lists name sites that people have reported for phishing, scams or stolen funds. Such a site may ask you to sign something that hands over your funds.',
+  /** the hold that stops the warnings, behind a fold, with where to undo it */
+  silenceSummary: (kind: Hit['kind']) => `Stop the warnings about this ${kind === 'site' ? 'site' : 'address'}`,
+  silence: (kind: Hit['kind']) =>
+    `Holding the button stops every list’s warnings about this ${kind === 'site' ? 'site' : 'address'} in this browser. To be warned again: Settings → Warning lists → “Warn again”.`,
+}
 
 /** The listings of a site and of addresses, read again when they change; null until read. */
 export function useListHits(site: string | null | undefined, addresses: string[]): { hits: Hit[] | null; refresh: () => void } {
@@ -45,6 +55,9 @@ export function ListWarning(props: { hits: Hit[]; onAllowed: (h: Hit) => void })
             )}{' '}
             (this copy of the list is from {h.list.date}). Winterlock hasn’t checked this listing itself.
           </p>
+          <p class="small" data-testid="listed-why">
+            {h.kind === 'site' ? TEXTS.whySite : TEXTS.whyAddress}
+          </p>
           <p class="small" data-testid="listed-report">
             Listed by mistake? Only the list’s publisher can take it off: report it to{' '}
             {h.list.dispute ? (
@@ -60,19 +73,22 @@ export function ListWarning(props: { hits: Hit[]; onAllowed: (h: Hit) => void })
             </a>
             .
           </p>
-          <div class="actions row">
-            <HoldButton
-              label={`Hold to stop all warnings about this ${h.kind === 'site' ? 'site' : 'address'}`}
-              tone="secondary"
-              testid="listed-allow"
-              onDone={() => {
-                allow(app.env.db, h)
-                  .then(() => props.onAllowed(h))
-                  .catch(() => {})
-              }}
-            />
-            <span class="muted small">Settings turns them on again.</span>
-          </div>
+          <details class="small" data-testid="listed-silence">
+            <summary>{TEXTS.silenceSummary(h.kind)}</summary>
+            <p>{TEXTS.silence(h.kind)}</p>
+            <div class="actions row">
+              <HoldButton
+                label={`Hold to stop all warnings about this ${h.kind === 'site' ? 'site' : 'address'}`}
+                tone="secondary"
+                testid="listed-allow"
+                onDone={() => {
+                  allow(app.env.db, h)
+                    .then(() => props.onAllowed(h))
+                    .catch(() => {})
+                }}
+              />
+            </div>
+          </details>
         </div>
       ))}
     </div>
@@ -161,20 +177,24 @@ export function WarningListsSetting() {
       setAllowed(await allowlist(app.env.db))
     })().catch(() => {})
   }, [k])
+  // what is checked, from the lists' contents (a list with addresses changes it by itself): what the
+  // lists check in one paragraph, then what a recipient is compared with, then where the check runs
+  const text = lists ? coverage(lists) : null
+  const cut = text ? text.indexOf(LIST_TEXTS.recipients) : 0
   return (
     <Panel title="Warning lists" testid="warning-lists">
-      {lists?.length === 0 && (
-        <p class="small" data-testid="warning-lists-none">
-          This version carries no warning list yet and downloads none, so nothing is checked against one.
-        </p>
+      {lists && text && (
+        <div data-testid="warning-lists-coverage" data-lists={lists.length} data-sites={String(lists.some((l) => l.domainCount > 0))} data-addresses={String(lists.some((l) => l.addressCount > 0))}>
+          <p class="small">{text.slice(0, cut).join(' ')}</p>
+          {text.slice(cut).map((t) => (
+            <p key={t} class="small">
+              {t}
+            </p>
+          ))}
+        </div>
       )}
-      <p class={lists?.length === 0 ? 'muted small' : 'small'}>
-        {lists?.length === 0 ? 'Once it carries one, a' : 'A'} site that connects, the address you send to, and the addresses a site’s request or a queued transaction calls are checked
-        against the warning lists Winterlock carries. The check runs in this browser: nothing is sent anywhere for it. A warning names its list; Winterlock hasn’t checked the listings itself.
-        {lists?.length ? ' No warning doesn’t mean a site or address is safe.' : ''}
-      </p>
       {lists?.map((l, i) => (
-        <p key={l.name + l.date} class="small" data-testid="warning-list">
+        <p key={l.name + l.date} class="small" data-testid="warning-list" data-name={l.name} data-date={l.date} data-sites={l.domainCount} data-addresses={l.addressCount}>
           <strong>{l.name}</strong>, this copy from {l.date}: {l.domainCount.toLocaleString('en-US')} {l.domainCount === 1 ? 'site' : 'sites'} and {l.addressCount.toLocaleString('en-US')} {l.addressCount === 1 ? 'address' : 'addresses'}
           {l.license ? `, ${l.license}` : ''}
           {l.source && (

@@ -11,6 +11,7 @@ import { putRelayerUrl, relayerUrl } from '../lib/relayer'
 import { type OutsideService, SERVICES, serviceOn, setServiceOn } from '../lib/services'
 import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
 import { LockSettings } from './lock'
+import { BrowserStorage } from './browser-storage'
 import { AddressBookSetting } from './recipients'
 import { WarningListsSetting } from './warning-lists'
 
@@ -98,11 +99,7 @@ export function Settings() {
       <LockSettings />
       <AddressBookSetting />
       <WarningListsSetting />
-      <Panel title="This browser">
-        <p class="small">
-          Storage: {stored === true ? 'kept (persistent)' : stored === false ? 'not marked persistent: the browser may delete it under pressure' : 'unknown'}
-        </p>
-      </Panel>
+      <BrowserStorage stored={stored} />
     </Screen>
   )
 }

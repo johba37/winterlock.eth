@@ -621,6 +621,32 @@ ol.calls li p {
 .owner-address .dim {
   opacity: 0.5;
 }
+/* an address in groups of 4, a line breaking only between groups (screens/recipients.tsx) */
+code.grouped {
+  word-break: normal;
+  overflow-wrap: normal;
+  font-weight: 400;
+}
+code.grouped strong {
+  font-weight: 700;
+}
+code.grouped .group {
+  white-space: nowrap;
+}
+code.grouped .dim {
+  opacity: 0.5;
+}
+/* an address book entry: the name and address, "Remove" at the right */
+.book-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0.5rem 0;
+}
+.book-entry p {
+  margin: 0;
+}
 .check-code {
   font-size: 1.2em;
   font-weight: 600;

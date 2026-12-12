@@ -1,7 +1,7 @@
 // New transfer: the form, the recipient checks, the review and the signature. SentResult, where a
 // 1-of-1 Safe's transaction stands once handed to the relayer, is used by other screens too.
 
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { type Address, encodeFunctionData, getAddress } from 'viem'
 import { short } from '../lib/chain'
 import { useApp } from '../app'
@@ -17,9 +17,9 @@ import { ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../
 import { BalanceChanges } from './balance-changes'
 import { KeysNotice, NonceChoice } from './replace-cancel'
 import { type QuotedAt, proposeAt, quoteTransferAt, sendAt } from '../lib/replace'
-import { OwnerAddress } from './setup'
-import { AddressBookOptions, HoldGate, RecipientNotes } from './recipients'
-import { type RecipientCheck, checkRecipient, recordRecipient, refuseTokenToItself } from '../lib/recipients'
+import { AddressBookOptions, HoldGate, RecipientAddress, RecipientNotes } from './recipients'
+import { type RecipientCheck, checkRecipient, needsHold, recordRecipient, refuseTokenToItself } from '../lib/recipients'
+import { TEXTS as CHAIN_TEXTS, chainErrorReason } from '../lib/chain-errors'
 import { refuseEthNotTaken } from '../lib/recipient-wallets'
 import { ListWarning } from './warning-lists'
 import { LastKeyGate } from './last-key'
@@ -50,6 +50,8 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
   // the recipient's and the token's listings on warning lists (lib/warning-lists.ts)
   const [listed, setListed] = useState<Hit[]>([])
   const [fails, setFails] = useState<string | null>(null)
+  // why the call fails, as the screen says it: never the node's words (lib/chain-errors.ts)
+  const failsWhy = useMemo(() => (fails ? chainErrorReason(fails) : null), [fails])
   const [balance, setBalance] = useState<bigint | null>(null)
   const [done, setDone] = useState<{ text: string; hash: string } | null>(null)
   // the Safe as this browser sees it, whether this screen created it, and a 1-of-1 Safe's
@@ -125,7 +127,9 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
         r = { to: recipient, amount: parseUnits(amount, 18) }
       }
       refuseTokenToItself(r.to, r.token)
-      const checking = ctxFor(app.env.db, props.chain).then((ctx) => checkRecipient(app.env, ctx, { chain: props.chain, safe: props.safe, owner: getAddress(admin.owner), to: r.to, token: r.token }))
+      const checking = ctxFor(app.env.db, props.chain).then((ctx) =>
+        checkRecipient(app.env, ctx, { chain: props.chain, safe: props.safe, owner: getAddress(admin.owner), to: r.to, token: r.token, tokens: offer?.usdc ? [offer.usdc] : [] }),
+      )
       checking.catch(() => {})
       // the Safe's call itself: refused if it pays an owner contract, a warning if it fails now
       const call = r.token
@@ -229,7 +233,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
             To
             <input data-testid="to-input" list="address-book" autocomplete="off" spellcheck={false} value={to} onInput={(e) => setTo((e.target as HTMLInputElement).value)} placeholder="0x…" />
           </label>
-          {toAddress && <OwnerAddress address={toAddress} testid="to-address" />}
+          {toAddress && <RecipientAddress address={toAddress} testid="to-address" />}
           <AddressBookOptions id="address-book" />
           <label>
             Amount{asset === 'eth' ? ' in ETH' : info ? ` in ${info.symbol}` : ''}
@@ -271,8 +275,9 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
             </strong>{' '}
             from {wallet ? 'your Winterlock Wallet' : 'the Safe'} to <code>{review.to}</code>
           </p>
-          {!result && <RecipientNotes check={checks} away={checksAway} what={review.token ? 'tokens' : 'ETH'} ethTaken={!fails} wallet={wallet} />}
+          {/* a listing's warning first, then the recipient checks */}
           {!result && <ListWarning hits={listed} onAllowed={(h) => setListed((l) => l.filter((x) => x !== h))} />}
+          {!result && <RecipientNotes check={checks} away={checksAway} what={review.token ? 'tokens' : 'ETH'} ethTaken={!fails} wallet={wallet} listed={listed.length > 0} />}
           {quoted && (
             <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
               {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.most}</strong> for sending it
@@ -302,8 +307,8 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
             </p>
           )}
           {!result && fails && (
-            <p class="error" data-testid="call-fails">
-              Sent now, {wallet ? 'your wallet’s' : 'the Safe’s'} call would fail ({fails}). Signed as it is, the transaction can’t execute until that changes, and it uses one of the nonce’s two one-time keys.
+            <p class="error" data-testid="call-fails" data-reason={failsWhy ?? ''}>
+              Sent now, {wallet ? 'your wallet’s' : 'the Safe’s'} call would fail ({failsWhy ? CHAIN_TEXTS[failsWhy] : ''}). Signed as it is, the transaction can’t execute until that changes, and it uses one of the nonce’s two one-time keys.
             </p>
           )}
           {result ? null : solo ? (
@@ -328,8 +333,8 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
             </div>
           ) : (
             <div class="actions row">
-              <LastKeyGate chain={props.chain} safe={props.safe} nonce={quoted ? Number(quoted.tx.nonce) : null} hash={quoted?.quote.safeTxHash} noted={quoted?.left !== undefined} label={`${solo ? 'Hold to sign and send' : 'Hold to sign and propose'}${checks?.lookAlikes.length || listed.length > 0 ? ' anyway' : ''}`} onDone={solo ? signAndSend : sign}>
-              <HoldGate need={!!checks?.lookAlikes.length || listed.length > 0} label={solo ? 'Hold to sign and send anyway' : 'Hold to sign and propose anyway'} onDone={solo ? signAndSend : sign} testid="hold-send">
+              <LastKeyGate chain={props.chain} safe={props.safe} nonce={quoted ? Number(quoted.tx.nonce) : null} hash={quoted?.quote.safeTxHash} noted={quoted?.left !== undefined} label={`${solo ? 'Hold to sign and send' : 'Hold to sign and propose'}${needsHold(checks, listed.length > 0) ? ' anyway' : ''}`} onDone={solo ? signAndSend : sign}>
+              <HoldGate need={needsHold(checks, listed.length > 0)} label={solo ? 'Hold to sign and send anyway' : 'Hold to sign and propose anyway'} onDone={solo ? signAndSend : sign} testid="hold-send">
                 {solo ? (
                   <button type="button" data-testid="sign-send" onClick={signAndSend}>
                     Sign and send
