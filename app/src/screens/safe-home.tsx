@@ -9,7 +9,8 @@ import { chooseSafe } from '../lib/current'
 import { short } from '../lib/chain'
 import { useApp } from '../app'
 import { type AdminSafeView, createSolo, adminSafeView } from '../lib/admin-flows'
-import { ctxFor, fmtEth } from '../lib/chain'
+import { ctxFor } from '../lib/chain'
+import { type Held, knownHoldings, noteTokens } from '../lib/held-tokens'
 import { chainById } from '../lib/chains'
 import { isSoloSafe } from '../lib/solo'
 import { type QueueItem, queue } from '../lib/flows'
@@ -18,7 +19,7 @@ import { ERC20_ABI, formatUnits, tokensOf } from '../lib/safe'
 import { Addr, ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { SafeSettingsView, useSafeSettings } from './guards'
 import { plainWallet, showQueue } from '../lib/wallet-view'
-import { Describe, NotAtService, QueuesAway, useChainOffer, useTokens } from './safe-shared'
+import { Describe, Holdings, NotAtService, QueuesAway, useChainOffer, useTokens } from './safe-shared'
 
 /** A Safe's screen, at the top of the app: the home shows the chosen Safe here, and opening a Safe
  * chooses it (lib/current.ts). `children` come last: the sites connected to it (app.tsx). */
@@ -38,6 +39,8 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
   // the relayer's offer on this chain (its USDC, free setups, a first balance), and the Safe's USDC
   const offer = useChainOffer(props.chain)
   const [usdc, setUsdc] = useState<bigint | null>(null)
+  // the other tokens it is known to hold (lib/held-tokens.ts), read again with the rest
+  const [held, setHeld] = useState<Held[]>([])
   const create = useAction()
   // its modules, guard and fallback handler, read again with the rest
   const settings = useSafeSettings(props.chain, props.safe, k)
@@ -50,6 +53,23 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
         const ctx = await ctxFor(app.env.db, props.chain)
         const b = await ctx.client.readContract({ address: offer.usdc!, abi: ERC20_ABI, functionName: 'balanceOf', args: [props.safe] })
         if (live) setUsdc(b)
+      } catch {
+        /* not shown */
+      }
+    })()
+    return () => {
+      live = false
+    }
+  }, [offer, k])
+
+  useEffect(() => {
+    if (offer === undefined) return
+    let live = true
+    ;(async () => {
+      try {
+        const ctx = await ctxFor(app.env.db, props.chain)
+        const h = await knownHoldings(app.env.db, ctx, props.safe, [offer?.usdc])
+        if (live) setHeld(h)
       } catch {
         /* not shown */
       }
@@ -86,6 +106,8 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
         setItems(q.items)
         setAway(q.away)
         for (const it of q.items) for (const tk of tokensOf(it.decoding.decoded)) want(tk)
+        // the tokens its queue deals with (lib/held-tokens.ts)
+        noteTokens(app.env.db, props.chain, props.safe, q.items.flatMap((it) => tokensOf(it.decoding.decoded))).catch(() => {})
       } catch (e) {
         if (live) setLoadError(short(e))
       }
@@ -144,14 +166,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
         {!plain && stateLine}
         {aview && (
           <p class="small" data-testid="safe-balance" data-wei={aview.balance.toString()} data-usdc={usdc?.toString()}>
-            It holds <strong>{fmtEth(aview.balance)} ETH</strong>
-            {usdc !== null && (
-              <>
-                {' '}
-                and <strong>{formatUnits(usdc, 6)} USDC</strong>
-              </>
-            )}
-            .
+            It holds <Holdings eth={aview.balance} usdc={usdc} held={held} />.
           </p>
         )}
         {aview && !aview.toCreate && <SafeSettingsView chain={props.chain} safe={props.safe} read={settings} undo={!!aview.tree && !aview.problem} part={plain ? 'rest' : undefined} />}

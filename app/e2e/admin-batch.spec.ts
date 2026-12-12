@@ -103,7 +103,7 @@ test.describe('a Safe’s batch of dapp calls', () => {
     // the first site's transaction: on its screen, put in the batch; the panel goes back home
     await ask(page, 'a1', ONE, safe, 'eth_sendTransaction', [transfer(BOB, '0.001')])
     await expect(tid(page, 'dapp-origin')).toHaveText(ONE)
-    await expect(tid(page, 'batch-state')).toContainText('Or put it in a batch for this Safe')
+    await expect(tid(page, 'batch-add-panel')).toHaveAttribute('data-count', '0')
     await snap(page, '1-ask')
     await tid(page, 'batch-add').click()
     await expect(tid(page, 'batch-bar')).toHaveAttribute('data-count', '1')

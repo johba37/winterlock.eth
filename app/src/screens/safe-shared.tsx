@@ -2,6 +2,7 @@
 // screens use too: a chain's tokens, the relayer's offer on a chain, what a transaction does, and the
 // lines about the queues.
 
+import { Fragment } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import type { Address } from 'viem'
 import { useApp } from '../app'
@@ -9,10 +10,23 @@ import { type ChainOffer, chainOffer } from '../lib/relayer'
 import { ctxFor } from '../lib/chain'
 import { tokenInfo } from '../lib/flows'
 import type { Away } from '../lib/queues'
-import { type Decoded, formatUnits } from '../lib/safe'
+import { type Decoded, exactUnits, formatUnits } from '../lib/safe'
+import type { Held } from '../lib/held-tokens'
+import { Amount } from '../ui'
+import { type CallName, callKey } from '../lib/readable'
 import { ApprovalLine } from './approvals'
 import { OwnerAddress } from './setup'
 import { SelfCall } from './safe-undo'
+
+/** The sentence #76 added here, in one place (wl-market reads it). */
+export const TEXTS = {
+  /** a raw call the ERC-7730 registry describes (data-described="yes") */
+  described: 'What it is meant to do is in its ERC-7730 description below.',
+  /** a raw call whose function a list names, as a guess (data-named="guess") */
+  guessed: (signatures: string[]) => `Its selector fits ${signatures.join(', ')}: a guess at the function’s name, below.`,
+  /** a token's title in what a Safe holds (data-testid="held-token") */
+  heldTitle: (exact: string, symbol: string, token: string) => `${exact} ${symbol}: the token at ${token}, by its own symbol`,
+}
 
 export function useTokens(chain: number) {
   const app = useApp()
@@ -49,7 +63,10 @@ export function useChainOffer(chain: number): ChainOffer | null | undefined {
   return offer
 }
 
-export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: string; decimals: number }>; safe: Address }) {
+/** What a transaction does, as decode reads it. `names`: what the block under it says of its raw
+ * calls (screens/readable.tsx, onNames): a call it describes or names by a guess isn't called
+ * unreadable here (#76, #78). */
+export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: string; decimals: number }>; safe: Address; names?: Map<string, CallName> }) {
   const d = props.d
   if (d.kind === 'cancel') return <p>Cancel: an empty transaction that only uses up this nonce.</p>
   if (d.kind === 'eth')
@@ -90,7 +107,7 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
         <ol class="calls">
           {d.calls.map((c, i) => (
             <li key={i} data-testid="batch-call">
-              <Describe d={c.decoding.decoded} tokens={props.tokens} safe={props.safe} />
+              <Describe d={c.decoding.decoded} tokens={props.tokens} safe={props.safe} names={props.names} />
             </li>
           ))}
         </ol>
@@ -104,7 +121,7 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
           Safe’s nonce when it runs:
         </p>
         <div data-testid="tx-executed">
-          <Describe d={d.inner.decoded} tokens={props.tokens} safe={d.to} />
+          <Describe d={d.inner.decoded} tokens={props.tokens} safe={d.to} names={props.names} />
         </div>
       </div>
     )
@@ -135,12 +152,21 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
     )
   }
   if (d.kind === 'self') return <SelfCall d={d} />
+  const name = props.names?.get(callKey(d.to, d.value, d.data))
   return (
-    <div data-testid="tx-summary">
-      <p>
-        <span class="tag red">raw call</span> Calls <code>{d.to}</code>
-        {d.value > 0n && <> with {formatUnits(d.value, 18)} ETH</>}, function <code>{d.selector}</code>. The app can’t say what it does.
-      </p>
+    <div data-testid="tx-summary" data-named={name?.described ? 'described' : name?.guesses.length ? 'guess' : undefined}>
+      {name?.described ? (
+        <p>
+          Calls <code>{d.to}</code>
+          {d.value > 0n && <> with {formatUnits(d.value, 18)} ETH</>}, function <code>{d.selector}</code>. {TEXTS.described}
+        </p>
+      ) : (
+        <p>
+          <span class="tag red">raw call</span> Calls <code>{d.to}</code>
+          {d.value > 0n && <> with {formatUnits(d.value, 18)} ETH</>}, function <code>{d.selector}</code>.{' '}
+          {name?.guesses.length ? TEXTS.guessed(name.guesses) : 'The app can’t say what it does.'}
+        </p>
+      )}
       <details>
         <summary class="small">Raw data ({(d.data.length - 2) / 2} bytes)</summary>
         <code class="small">{d.data}</code>
@@ -187,4 +213,28 @@ export function NotAtService(props: { held: string[]; onlyRelayer: number }) {
       </span>
     )
   return null
+}
+
+/** What a Safe holds, for reading: its ETH, the relayer's USDC where there is one, and the other
+ * tokens it is known to hold (lib/held-tokens.ts), each rounded down and exact in its title. */
+export function Holdings(props: { eth: bigint; usdc: bigint | null; held: Held[] }) {
+  const items = [
+    <Amount key="eth" value={props.eth} decimals={18} unit="ETH" round="down" testid="held-eth" />,
+    ...(props.usdc !== null ? [<Amount key="usdc" value={props.usdc} decimals={6} unit="USDC" round="down" testid="held-usdc" />] : []),
+    ...props.held.map((h) => (
+      <span key={h.token} data-testid="held-token" data-token={h.token}>
+        <Amount value={h.balance} decimals={h.decimals} unit={h.symbol} round="down" title={TEXTS.heldTitle(exactUnits(h.balance, h.decimals), h.symbol, h.token)} />
+      </span>
+    )),
+  ]
+  return (
+    <>
+      {items.map((x, i) => (
+        <Fragment key={i}>
+          {i === 0 ? '' : i === items.length - 1 ? ' and ' : ', '}
+          <strong>{x}</strong>
+        </Fragment>
+      ))}
+    </>
+  )
 }

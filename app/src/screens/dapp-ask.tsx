@@ -4,7 +4,7 @@
 // through WalletConnect (lib/walletconnect.ts) asks the same way; its name and URL are its own word.
 
 import { useEffect, useState } from 'preact/hooks'
-import { type Address, formatUnits, getAddress } from 'viem'
+import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
 import { type AdminSafeView, type Quoted, type Sent, adminProposeTx, adminSafeView, adminSendTx, adminSignMessage, createSolo, handInDirect, quoteCall } from '../lib/admin-flows'
 import { type JoinedSafe, addSafe, joinedSafes } from '../lib/admin-join'
@@ -12,19 +12,22 @@ import { ctxFor, safeCallFails } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { CODE, RpcFail } from '../lib/dapp'
 import { currentSafe } from '../lib/current'
-import { type Ask, DAPP_CHAIN, type Site, asks, begin, connectSite, disconnect, moveSite, reject, sites, watchAsks } from '../lib/dapp-ext'
+import { type Ask, DAPP_CHAIN, type Site, asks, asksFor, begin, connectSite, disconnect, moveSite, openFrom, reject, sites, watchAsks } from '../lib/dapp-ext'
 import type { AdminDeviceRecord } from '../lib/db'
 import { ext } from '../lib/extension'
 import { refusePaymentToOwner } from '../lib/flows'
-import { type Call, decode, safeTx, tokensOf } from '../lib/safe'
+import { type Call, NOT_DECODED, decode, safeTx, tokensOf } from '../lib/safe'
 import { refuseTakeover } from '../lib/takeover'
 import { isSoloSafe, soloSafe } from '../lib/solo'
-import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
+import { Amount, ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
 import { ApprovalEdit, PermitView } from './approvals'
-import { BalanceChanges } from './balance-changes'
+import { BalanceChanges, signLabel } from './balance-changes'
+import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
+import { noteTokens } from '../lib/held-tokens'
 import { LastKeyGate } from './last-key'
 import { MessageButtons, MessageNotes } from './message-guards'
 import { Readable } from './readable'
+import { type CallName, undescribed } from '../lib/readable'
 import { Describe, useChainOffer, useTokens } from './safe-shared'
 import { AddToBatch, CallsAsk } from './batch'
 import { AskListGate, ListedNote } from './warning-lists'
@@ -44,16 +47,51 @@ export function useAsks(): Ask[] {
 const short = (a: string) => `${a.slice(0, 10)}…${a.slice(-8)}`
 
 function safeLabel(safe: Address, owner: Address): string {
-  return isSoloSafe(safe, owner) ? 'your Winterlock Wallet' : 'the Safe'
+  return isSoloSafe(safe, owner) ? TEXTS.wallet : 'the Safe'
 }
 
-/** A bar on every other screen while a site waits. */
+/** The texts of the bar and the connect screen that #76 changed, in one place (wl-market reads them). */
+export const TEXTS = {
+  /** the bar (data-testid="dapp-bar"): the first request's sender and what it asks */
+  bar: (who: string, asks: string) => `${who} ${asks}`,
+  barVia: ' through WalletConnect',
+  barMore: (n: number) => (n === 1 ? ', and 1 more request waits' : `, and ${n} more requests wait`),
+  barOpen: 'Open',
+  /** the connect screen's note on what the site sees (data-testid="dapp-sees") */
+  seesWallet: (who: 'site' | 'dapp', chain: string) => `The ${who} sees your wallet’s address on ${chain}.`,
+  seesSafe: (who: 'site' | 'dapp', chain: string) => `The ${who} sees this Safe’s address on ${chain}.`,
+  yourWallet: 'Your wallet',
+  /** the request's panel title ("From your wallet", "Sign as your wallet"), and the connected sites ("sees your wallet") */
+  wallet: 'your wallet',
+  /** a message's note (EIP-1271) */
+  signature: (who: 'site' | 'dapp', wallet: boolean) =>
+    wallet
+      ? `The ${who} gets your wallet’s signature (EIP-1271): anyone it shows it to takes this message as signed by your wallet. This browser’s key signs it; your wallet checks the signature before the ${who} gets it.`
+      : `The ${who} gets your Safe’s signature (EIP-1271): anyone it shows it to takes this message as signed by the Safe. This browser’s key signs it; your Safe checks the signature before the ${who} gets it.`,
+  /** data-testid="relayer-cost" with data-debt="create" */
+  creating: 'creating your wallet and setting up your owner on it',
+  /** data-testid="create-first" */
+  notYet: (chain: string) => `Your wallet isn’t on ${chain} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transaction`,
+  /** data-testid="call-fails" */
+  fails: (wallet: boolean, why: string) =>
+    `Sent now, ${wallet ? 'your wallet’s' : 'the Safe’s'} call would fail (${why}). Signed as it is, the transaction can’t execute until that changes, and it uses one of the nonce’s two one-time keys.`,
+}
+
+/** A bar under every other screen's title while a site waits (app.tsx puts it there): it names the
+ * first request's site and what it asks. Opened from a screen, the panel comes back to that screen
+ * once the requests are answered (lib/dapp-ext.ts, openFrom; app.tsx keeps the screen). */
 export function AskBar() {
   const list = useAsks()
   if (!list.length || location.hash === '#/dapp') return null
+  const a = list[0]
   return (
-    <a class="dappbar" href="#/dapp" data-testid="dapp-bar">
-      {list.length === 1 ? `A ${list[0].via ? 'dapp' : 'site'} is waiting for you` : `${list.length} requests are waiting for you`}
+    <a class="dappbar" href="#/dapp" data-testid="dapp-bar" data-origin={a.origin} data-count={list.length} onClick={() => openFrom(location.hash)}>
+      <span>
+        {TEXTS.bar(a.via ? a.via.name : a.origin, asksFor(a.want))}
+        {a.via ? TEXTS.barVia : ''}
+        {list.length > 1 ? TEXTS.barMore(list.length - 1) : ''}
+      </span>
+      <span class="dappbar-open">{TEXTS.barOpen}</span>
     </a>
   )
 }
@@ -70,14 +108,7 @@ export function DappAskScreen() {
       </Screen>
     )
   const who = a.via ? 'A dapp' : 'A site'
-  const title =
-    a.want.kind === 'connect'
-      ? `${who} asks to connect`
-      : a.want.kind === 'tx' || (a.want.kind === 'calls' && a.want.calls.length === 1)
-        ? `${who} asks for a transaction`
-        : a.want.kind === 'calls'
-          ? `${who} asks for ${a.want.calls.length} calls in one transaction`
-          : `${who} asks for a signature`
+  const title = `${who} ${asksFor(a.want)}`
   return (
     <Screen title={title} testid="dapp-ask">
       <Panel>
@@ -139,6 +170,9 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
     })()
   }, [])
 
+  // the member's own wallet is "your wallet" (#76)
+  const pickedWallet = !!pick && isSoloSafe(pick, owner)
+
   async function connect() {
     if (!pick) return
     await act.run(async () => {
@@ -157,16 +191,17 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
             <label key={s.safe} class="row-label">
               <input type="radio" name="dapp-safe" data-testid="dapp-safe" data-value={s.safe} checked={pick === s.safe} onChange={() => setPick(s.safe)} />{' '}
               <span>
-                {s.solo ? 'Your Winterlock Wallet' : 'Safe'} <code>{short(s.safe)}</code>
+                {s.solo ? TEXTS.yourWallet : 'Safe'} <code>{short(s.safe)}</code>
               </span>
             </label>
           ))}
         </div>
       )}
-      <p class="muted small">
+      <p class="muted small" data-testid="dapp-sees" data-wallet={pickedWallet ? 'yes' : 'no'}>
+        {(pickedWallet ? TEXTS.seesWallet : TEXTS.seesSafe)(props.a.via ? 'dapp' : 'site', chainById(DAPP_CHAIN).name)}
         {props.a.via
-          ? `The dapp sees this Safe’s address on ${chainById(DAPP_CHAIN).name}. It can ask for transactions and signatures; each one waits here for you, while Winterlock is open in this browser. Disconnect it on the home screen.`
-          : `The site sees this Safe’s address on ${chainById(DAPP_CHAIN).name}. It can ask for transactions and signatures; each one waits here for you. Disconnect it on the home screen.`}
+          ? ' It can ask for transactions and signatures; each one waits here for you, while Winterlock is open in this browser. Disconnect it on the home screen.'
+          : ' It can ask for transactions and signatures; each one waits here for you. Disconnect it on the home screen.'}
       </p>
       <ErrorLine error={act.error} />
       <div class="actions row">
@@ -187,6 +222,7 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const site = a.site as Site
   const w = a.want as Extract<Ask['want'], { kind: 'message' }>
   const act = useAction()
+  const wallet = isSoloSafe(site.safe, getAddress(dev.owner))
 
   async function sign() {
     if (w.check?.refused) return
@@ -232,8 +268,7 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       <MessageNotes a={a} />
       {!w.check?.refused && (
         <p class="muted small">
-          The {a.via ? 'dapp' : 'site'} gets your Safe’s signature (EIP-1271): anyone it shows it to takes this message as signed by the Safe. This browser’s key signs it; your Safe checks the
-          signature before the {a.via ? 'dapp' : 'site'} gets it.
+          {TEXTS.signature(a.via ? 'dapp' : 'site', wallet)}
         </p>
       )}
       <ErrorLine error={act.error} />
@@ -260,9 +295,16 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const { tokens, want } = useTokens(site.chain)
   const offer = useChainOffer(site.chain)
   const decoding = decode(safeTx({ ...call, nonce: 0n }), site.safe)
+  // what the ERC-7730 block says of the raw calls: a description or a guess wins over "can't say" (#76)
+  const [names, setNames] = useState<Map<string, CallName>>(new Map())
+  // where the estimate of its balance changes stands: the button says when there is none
+  const [estimated, setEstimated] = useState<EstimateState>('running')
 
   useEffect(() => {
-    for (const t of tokensOf(decoding.decoded)) want(t)
+    const tokens = tokensOf(decoding.decoded)
+    for (const t of tokens) want(t)
+    // a site's request names tokens the Safe deals with (lib/held-tokens.ts)
+    noteTokens(app.env.db, site.chain, site.safe, tokens).catch(() => {})
     prepare()
   }, [call])
 
@@ -347,36 +389,40 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       <p class="small">
         <code>{site.safe}</code> on {chainById(site.chain).name}
       </p>
-      <Describe d={decoding.decoded} tokens={tokens} safe={site.safe} />
-      <Readable chain={site.chain} safe={site.safe} tx={safeTx({ ...call, nonce: 0n })} />
+      <Describe d={decoding.decoded} tokens={tokens} safe={site.safe} names={names} />
+      <Readable chain={site.chain} safe={site.safe} tx={safeTx({ ...call, nonce: 0n })} onNames={setNames} />
       {!sent && <ApprovalEdit call={call} original={asked} tokens={tokens} disabled={act.busy} onEdit={edit} />}
-      {decoding.warnings.map((w) => (
-        <p key={w} class="error small">
+      {undescribed(decoding, names).map((w) => (
+        <p key={w} class="error small" data-testid="decode-warning" data-not-decoded={w.endsWith(NOT_DECODED) ? 'yes' : undefined}>
           {w}
         </p>
       ))}
       {call.value > 0n && decoding.decoded.kind !== 'eth' && (
         <p class="small" data-testid="dapp-value">
-          With <strong>{formatUnits(call.value, 18)} ETH</strong>.
+          With{' '}
+          <strong>
+            <Amount value={call.value} decimals={18} unit="ETH" />
+          </strong>
+          .
         </p>
       )}
       {quoted && (
-        <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
+        <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)} data-debt={!quoted.debt ? 'none' : wallet && created ? 'create' : 'setup'}>
           {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.most}</strong> for sending it
-          {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? 'creating your Winterlock Wallet and setting up your owner on it' : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}` : ''}. Nonce{' '}
+          {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? TEXTS.creating : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}` : ''}. Nonce{' '}
           <code>{String(quoted.tx.nonce)}</code>.
         </p>
       )}
-      {quoted && <BalanceChanges chain={site.chain} safe={site.safe} tx={quoted.tx} relayer wallet={wallet} />}
+      {quoted && <BalanceChanges chain={site.chain} safe={site.safe} tx={quoted.tx} relayer wallet={wallet} onState={setEstimated} />}
       {av?.toCreate && !quoted && (
         <p data-testid="create-first">
-          Your Winterlock Wallet isn’t on {chainById(site.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transaction
+          {TEXTS.notYet(chainById(site.chain).name)}
           {offer?.freeSetups ? '' : ', which pays that back'}, and you sign.
         </p>
       )}
       {fails && (
         <p class="error" data-testid="call-fails">
-          Sent now, the Safe’s call would fail ({fails}). Signed as it is, the transaction can’t execute until that changes, and it uses one of the nonce’s two one-time keys.
+          {TEXTS.fails(wallet, fails)}
         </p>
       )}
       {quoted && (
@@ -412,12 +458,12 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           ) : quoted ? (
             <LastKeyGate chain={site.chain} safe={site.safe} nonce={Number(quoted.tx.nonce)} hash={quoted.quote.safeTxHash} label={solo ? 'Hold to sign and send' : 'Hold to sign and propose'} onDone={solo ? signSend : propose}>
             {solo ? (
-              <button type="button" data-testid="sign-send" onClick={signSend}>
-                Sign and send
+              <button type="button" data-testid="sign-send" data-estimate={withoutEstimate(estimated) ? 'none' : undefined} onClick={signSend}>
+                {signLabel('Sign and send', estimated)}
               </button>
             ) : (
-              <button type="button" data-testid="sign-propose" onClick={propose}>
-                Sign and propose
+              <button type="button" data-testid="sign-propose" data-estimate={withoutEstimate(estimated) ? 'none' : undefined} onClick={propose}>
+                {signLabel('Sign and propose', estimated)}
               </button>
             )}
             </LastKeyGate>
@@ -462,10 +508,10 @@ export function ConnectedSites(props: { here?: { chain: number; safe: Address } 
               <strong>{s.origin}</strong>
               <ListedNote site={s.origin} />{' '}
               {props.here && s.chain === props.here.chain && s.safe.toLowerCase() === props.here.safe.toLowerCase() ? (
-                'sees this Safe'
+                `sees ${owner && isSoloSafe(s.safe, owner) ? TEXTS.wallet : 'this Safe'}`
               ) : (
                 <>
-                  sees {owner && isSoloSafe(s.safe, owner) ? 'your Winterlock Wallet' : 'the Safe'} <code>{short(s.safe)}</code>
+                  sees {owner && isSoloSafe(s.safe, owner) ? TEXTS.wallet : 'the Safe'} <code>{short(s.safe)}</code>
                 </>
               )}
             </span>{' '}
