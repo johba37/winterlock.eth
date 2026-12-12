@@ -502,12 +502,9 @@ export function hostOf(rpcUrl: string): string {
 
 /** Where the estimate stands, as the panel's data-state says it: running, thrown (`error`), run
  * (`ran`, or `fails` where the call fails), only checked, not run, or not needed (`used`). */
+/** Where the panel's estimate stands (its data-state): running, the estimate threw, or the
+ * simulation's kind, a failing run as 'fails'. */
 export type EstimateState = 'running' | 'error' | 'ran' | 'fails' | 'not-run' | 'checked' | 'used'
-
-export function estimateState(est: Estimate | null, error: string | null): EstimateState {
-  const s = est?.simulation
-  return error ? 'error' : !s ? 'running' : s.kind === 'ran' ? (s.success ? 'ran' : 'fails') : s.kind
-}
 
 /** Whether there is no estimate to show before signing: the signing button says it signs without
  * one. A failing call has one (it moves nothing); a used nonce needs none. */

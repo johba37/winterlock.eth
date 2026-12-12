@@ -11,6 +11,7 @@ import { useApp } from '../app'
 import { type AdminSafeView, createSolo, adminSafeView } from '../lib/admin-flows'
 import { ctxFor } from '../lib/chain'
 import { type Held, knownHoldings, noteTokens } from '../lib/held-tokens'
+import { Holdings } from './safe-shared'
 import { chainById } from '../lib/chains'
 import { isSoloSafe } from '../lib/solo'
 import { type QueueItem, queue } from '../lib/flows'
@@ -19,7 +20,7 @@ import { ERC20_ABI, formatUnits, tokensOf } from '../lib/safe'
 import { Addr, ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { SafeSettingsView, useSafeSettings } from './guards'
 import { plainWallet, showQueue } from '../lib/wallet-view'
-import { Describe, Holdings, NotAtService, QueuesAway, useChainOffer, useTokens } from './safe-shared'
+import { Describe, NotAtService, QueuesAway, useChainOffer, useTokens } from './safe-shared'
 
 /** A Safe's screen, at the top of the app: the home shows the chosen Safe here, and opening a Safe
  * chooses it (lib/current.ts). `children` come last: the sites connected to it (app.tsx). */

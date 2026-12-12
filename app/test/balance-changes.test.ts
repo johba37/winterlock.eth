@@ -33,7 +33,6 @@ import {
   THRESHOLD_SLOT,
   WETH,
   estimate,
-  estimateState,
   ethLogAddress,
   ethOfFrames,
   logsOfFrames,
@@ -449,11 +448,6 @@ const ok = (logs: Log[], returnData: Hex = word(1n)) => [{ calls: [{ status: '0x
 
 describe('where the estimate stands', () => {
   it('signs without an estimate only where the RPC ran nothing: not while it runs, not where the call fails', () => {
-    expect(estimateState(null, null)).toBe('running')
-    expect(estimateState(null, 'no answer')).toBe('error')
-    const est = (simulation: any) => ({ simulation, host: 'h', tokens: {}, outflows: [] })
-    expect(estimateState(est({ kind: 'ran', method: 'eth_simulateV1', success: false, moves: [] }), null)).toBe('fails')
-    expect(estimateState(est({ kind: 'checked', success: true, tried: [] }), null)).toBe('checked')
     expect(['running', 'ran', 'fails', 'used'].map((x) => withoutEstimate(x as any))).toEqual([false, false, false, false])
     expect(['error', 'not-run', 'checked'].map((x) => withoutEstimate(x as any))).toEqual([true, true, true])
   })

@@ -9,7 +9,7 @@
 import { useEffect, useState } from 'preact/hooks'
 import type { Address } from 'viem'
 import { useApp } from '../app'
-import { type Asset, type EstimateState, type Estimate, type TokenInfo, assetKey, estimate, estimateState, hostOf, refundOf, tokensMoved, txKey, withoutEstimate } from '../lib/balance-changes'
+import { type Asset, type EstimateState, type Estimate, type TokenInfo, assetKey, estimate, hostOf, refundOf, tokensMoved, txKey, withoutEstimate } from '../lib/balance-changes'
 import { ctxFor, short } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { noteTokens } from '../lib/held-tokens'
@@ -119,9 +119,11 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
   const it = props.wallet ? 'your wallet' : 'the Safe'
   const fee = props.relayer ? 'the relayer’s fee' : 'the gas refund'
   const amber = !!error || s?.kind === 'not-run' || s?.kind === 'checked'
-  const state = estimateState(est, error)
+  const state = error ? 'error' : !s ? 'running' : s.kind === 'ran' ? (s.success ? 'ran' : 'fails') : s.kind
+  const tried = s?.kind === 'not-run' || s?.kind === 'checked' ? (s.tried ?? []) : []
   useEffect(() => props.onState?.(state), [state])
-  const tried = s?.kind === 'not-run' || s?.kind === 'checked' ? (s.tried ?? []) : error ? [error] : []
+  // what the endpoint answered, in the fold: the methods tried, or its error
+  const answered = tried.length > 0 ? tried : error ? [error] : []
   // the endpoint can't run it, or didn't answer: another one can (Settings, Networks)
   const endpoint = s?.kind === 'checked' || (s?.kind === 'not-run' && !!s.endpoint)
   const chainName = chainById(props.chain).name
@@ -169,11 +171,11 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
           )}
         </p>
       )}
-      {tried.length > 0 && (
+      {answered.length > 0 && (
         <details data-testid="balance-changes-answered">
           <summary class="small muted">{TEXTS.answered}</summary>
           <ul class="small muted">
-            {tried.map((t) => (
+            {answered.map((t) => (
               <li key={t}>{t}</li>
             ))}
           </ul>

@@ -5,10 +5,12 @@
 import { type Address, hashMessage, hashTypedData, toHex } from 'viem'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CODE, RpcFail } from '../src/lib/dapp'
-import { CHANGED, DAPP, answer, asks, asksFor, connectSite, disconnect, enqueue, openFrom, personalMessage, reject, rpcError, sites, startDapps, typedMessage } from '../src/lib/dapp-ext'
+import { CHANGED, DAPP, answer, asks, connectSite, disconnect, personalMessage, reject, rpcError, sites, startDapps, typedMessage } from '../src/lib/dapp-ext'
 import type { AdminDeviceRecord } from '../src/lib/db'
 import type { Env } from '../src/lib/flows'
 import { freshDb } from './helpers'
+// the bar for a waiting request and the way back (#76): imported apart, to keep the line above as it was
+import { asksFor, enqueue, openFrom } from '../src/lib/dapp-ext'
 
 const SAFE = '0x7e3ad4Cd7d0f546c22aA19635066cfA859fD12c1' as Address
 const OTHER = '0x1FD721fE2C564fFcf6Ef60ac7514fca1FeA056A2' as Address

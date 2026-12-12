@@ -162,6 +162,7 @@ test.describe('Estimated balance changes before signing', () => {
       // how it was estimated: folded
       const how = panel.getByTestId('balance-changes-how')
       await expect(how.locator('p')).toBeHidden()
+      // exact words: the panel never says a transaction is safe
       await expect(panel).not.toContainText(/\bsafe to\b|is safe/i)
       await snap(p, 'send-eth')
       // signing stays open: the warning doesn't stop it
@@ -269,6 +270,7 @@ test.describe('Estimated balance changes before signing', () => {
       await expect(notRun).toHaveAttribute('data-checked', 'passes')
       await expect(notRun.getByTestId('balance-changes-settings')).toHaveAttribute('href', '#/settings')
       await expect(panel.getByTestId('balance-changes-answered')).toHaveCount(1)
+      await expect(panel.getByTestId('balance-changes-fails')).toHaveCount(0)
       await expect(panel.getByTestId('balance-change')).toHaveCount(0)
       await snap(p, 'tx-checked')
 
