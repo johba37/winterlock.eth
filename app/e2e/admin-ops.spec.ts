@@ -21,7 +21,7 @@
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com) and the relayer's
 // build.
 
-import { type Browser, type Page, expect, test } from '@playwright/test'
+import { type Browser, type Page, expect, test } from './fixtures'
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join as joinPath } from 'node:path'
@@ -71,6 +71,16 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     await expect(tid(p, 'admin-home')).toBeVisible({ timeout: 120_000 })
   }
 
+  /** The trial path, 12 words made in this browser: the pairing is signed at once, the first time,
+   * with one line saying so and no button; then the home. */
+  async function pairedAtOnce(p: Page, number: number, slot: number) {
+    await tid(p, 'key-next').click()
+    await expect(tid(p, 'pair-auto').or(tid(p, 'admin-home')).first()).toBeVisible({ timeout: 120_000 })
+    await expect(tid(p, 'admin-home')).toBeVisible({ timeout: 120_000 })
+    const d = await deviceRecord(p)
+    expect([d.slot, d.setting]).toEqual([slot, number])
+  }
+
   /** Joins `safe`. The relayer sets up one owner and Safe at a time: while the other browser's
    * setup isn't yet included as far as it has seen (it looks every few seconds), the member asks again. */
   async function join(p: Page, baseURL: string, safe: Address) {
@@ -94,8 +104,7 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
   test('a second browser before the first has joined a Safe: operation 2, and it joins', async ({ browser, baseURL }) => {
     const p1 = await fresh(browser, baseURL!)
     const { words, owner } = await newWords(p1, baseURL!)
-    await toPairing(p1, 1, 1)
-    await signHere(p1)
+    await pairedAtOnce(p1, 1, 1)
     expect(await listed(owner)).toEqual([1])
 
     const p2 = await fresh(browser, baseURL!)
@@ -117,10 +126,10 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     const { words, owner } = await newWords(p1, baseURL!)
     const p2 = await fresh(browser, baseURL!)
     expect(await haveWords(p2, baseURL!, words)).toBe(owner)
-    // both read an empty list: both ask for operation 1
-    await toPairing(p1, 1, 1)
+    // both read an empty list: both ask for operation 1. The second's words were moved there, so it
+    // waits for its button; the first, with its words made there, signs at once
     await toPairing(p2, 1, 1)
-    await signHere(p1)
+    await pairedAtOnce(p1, 1, 1)
     await tid(p2, 'browser-sign').click()
     await expect(tid(p2, 'pair-clash')).toContainText('Operation 1 of your owner is another operation at the relayer.')
     await expect(tid(p2, 'pair-clash')).toContainText('This browser’s operation 1 is never used.')
@@ -142,8 +151,7 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     test.setTimeout(600_000)
     const p1 = await fresh(browser, baseURL!)
     const { words, owner } = await newWords(p1, baseURL!)
-    await toPairing(p1, 1, 1)
-    await signHere(p1)
+    await pairedAtOnce(p1, 1, 1)
     const p2 = await fresh(browser, baseURL!)
     expect(await haveWords(p2, baseURL!, words)).toBe(owner)
     await toPairing(p2, 2, 2)
@@ -186,8 +194,7 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     const handIn = `${relayer.url}/admin-operations`
     const p1 = await fresh(browser, baseURL!)
     const { words, owner } = await newWords(p1, baseURL!)
-    await toPairing(p1, 1, 1)
-    await signHere(p1)
+    await pairedAtOnce(p1, 1, 1)
     const others = []
     for (const n of [2, 3]) {
       const p = await fresh(browser, baseURL!)
@@ -247,8 +254,7 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     const handIn = `${relayer.url}/admin-operations`
     const p1 = await fresh(browser, baseURL!)
     const { words, owner } = await newWords(p1, baseURL!)
-    await toPairing(p1, 1, 1)
-    await signHere(p1)
+    await pairedAtOnce(p1, 1, 1)
     // two browsers plan operation 2
     const [a, b] = [await fresh(browser, baseURL!), await fresh(browser, baseURL!)]
     for (const p of [a, b]) {
@@ -290,8 +296,7 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     const handIn = `${relayer.url}/admin-operations`
     const p1 = await fresh(browser, baseURL!)
     const { words, owner } = await newWords(p1, baseURL!)
-    await toPairing(p1, 1, 1)
-    await signHere(p1)
+    await pairedAtOnce(p1, 1, 1)
     const [b, c] = [await fresh(browser, baseURL!), await fresh(browser, baseURL!)]
     for (const [p, n] of [[b, 2], [c, 3]] as const) {
       expect(await haveWords(p, baseURL!, words)).toBe(owner)
@@ -341,8 +346,7 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     test.setTimeout(600_000)
     const p1 = await fresh(browser, baseURL!)
     const { words, owner } = await newWords(p1, baseURL!)
-    await toPairing(p1, 1, 1)
-    await signHere(p1)
+    await pairedAtOnce(p1, 1, 1)
     const safe = await chain.createSafe([owner], 32n)
     await join(p1, baseURL!, safe)
     // three browsers plan operation 2 for their own keys, into slot 2
@@ -373,8 +377,7 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     test.setTimeout(600_000)
     const p1 = await fresh(browser, baseURL!)
     const { words, owner } = await newWords(p1, baseURL!)
-    await toPairing(p1, 1, 1)
-    await signHere(p1)
+    await pairedAtOnce(p1, 1, 1)
     const p2 = await fresh(browser, baseURL!)
     expect(await haveWords(p2, baseURL!, words)).toBe(owner)
     await toPairing(p2, 2, 2)
@@ -476,8 +479,7 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
     test.setTimeout(600_000)
     const p1 = await fresh(browser, baseURL!)
     const { words, owner } = await newWords(p1, baseURL!)
-    await toPairing(p1, 1, 1)
-    await signHere(p1)
+    await pairedAtOnce(p1, 1, 1)
     const [p2, p3] = [await fresh(browser, baseURL!), await fresh(browser, baseURL!)]
     for (const [i, p] of [p2, p3].entries()) {
       expect(await haveWords(p, baseURL!, words)).toBe(owner)

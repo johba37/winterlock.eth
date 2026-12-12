@@ -2,10 +2,11 @@
 // src/lib/queue-trust.ts): of two listings under one SafeTx hash, the fields that hash to it; the
 // next free nonce, the nonces a replacement or a cancel can take, and a queued cancel to confirm,
 // each from transactions whose fields hash to their hash and whose confirmations the checks count
-// (confirmations.ts). The chain is a stand-in that answers the Safe's reads; the owners sign with
-// ECDSA, which the checks recover here. No network.
+// (confirmations.ts). The chain and the queues are stand-ins (chain-stand-in.ts, queue-stand-in.ts)
+// that list what the test puts there as it is; the owners sign with ECDSA, which the checks recover
+// here. No network.
 
-import { type Address, decodeFunctionData, encodeFunctionResult, getAddress, parseAbi, toHex } from 'viem'
+import { type Address, getAddress, toHex } from 'viem'
 import { generatePrivateKey, privateKeyToAccount } from 'viem/accounts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cancelSignable } from '../src/lib/admin-flows'
@@ -19,7 +20,9 @@ import { type Queues, merge, mergeChecked, pending, transaction } from '../src/l
 import { choicesFrom } from '../src/lib/replace'
 import { type SafeTx, cancelTx, safeTx, toService } from '../src/lib/safe'
 import type { ServiceTx, Source } from '../src/lib/service'
+import { ChainStandIn, stubNetwork } from './chain-stand-in'
 import { directCore, freshDb } from './helpers'
+import { QueueStandIn, RelayerStandIn } from './queue-stand-in'
 
 const core = directCore()
 const CHAIN = CHAINS[0].id
@@ -183,49 +186,19 @@ describe('a queued cancel to confirm, from the checked list', () => {
 describe('the flows, from two queues that lie', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  const SAFE_READS = parseAbi(['function nonce() view returns (uint256)', 'function getThreshold() view returns (uint256)', 'function getOwners() view returns (address[])', 'function VERSION() view returns (string)'])
-  const RPC = 'http://rpc.queue-trust.test'
-  const RELAYER = 'https://relayer.queue-trust.test'
-  const QUEUE = `${RELAYER}/queue/${CHAIN}/api`
-  const SERVICE = CHAINS[0].service
-
   /** A 2-of-2 Safe of alice and bob at nonce 4, the relayer's queue listing `relayer` and Safe's
-   * service `service`. */
+   * service `service`, as they are. */
   async function stub(relayer: ServiceTx[], service: ServiceTx[]) {
-    const page = (rows: ServiceTx[], url: URL) => {
-      const from = url.searchParams.get('nonce__gte')
-      const at = url.searchParams.get('nonce')
-      const list = rows.filter((r) => (from === null || Number(r.nonce) >= Number(from)) && (at === null || Number(r.nonce) === Number(at)))
-      return new Response(JSON.stringify({ count: list.length, next: null, previous: null, results: list }), { status: 200 })
-    }
-    const one = (rows: ServiceTx[], url: URL) => {
-      const h = url.pathname.split('/').filter(Boolean).pop()!.toLowerCase()
-      const r = rows.find((x) => x.safeTxHash.toLowerCase() === h)
-      return r ? new Response(JSON.stringify(r), { status: 200 }) : new Response(JSON.stringify({ detail: 'Not found.' }), { status: 404 })
-    }
-    vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
-      const url = String(input)
-      if (url.replace(/\/$/, '') === RPC) {
-        const { id, method, params } = JSON.parse(String(init!.body))
-        const ok = (result: unknown) => new Response(JSON.stringify({ jsonrpc: '2.0', id, result }), { status: 200 })
-        if (method === 'eth_chainId') return ok(toHex(CHAIN))
-        if (method === 'eth_blockNumber') return ok('0x10')
-        if (method === 'eth_getCode') return ok(getAddress(params[0]) === SAFE ? '0x6000' : '0x')
-        const d = decodeFunctionData({ abi: SAFE_READS, data: params[0].data })
-        const result = { nonce: 4n, getThreshold: 2n, getOwners: [alice.address, bob.address], VERSION: '1.4.1' }[d.functionName]
-        return ok(encodeFunctionResult({ abi: SAFE_READS, functionName: d.functionName, result } as never))
-      }
-      if (url === `${RELAYER}/`) return new Response(JSON.stringify({ chains: [{ chainId: CHAIN, name: 'Sepolia', currencies: {}, queue: `/queue/${CHAIN}/api` }], feeAccount: alice.address, feeUsd: '0', usdDecimals: 6 }), { status: 200 })
-      const u = new URL(url)
-      if (url.startsWith(`${QUEUE}/v2/safes/`)) return page(relayer, u)
-      if (url.startsWith(`${QUEUE}/v2/multisig-transactions/`)) return one(relayer, u)
-      if (url.startsWith(`${SERVICE}/v2/safes/`)) return page(service, u)
-      if (url.startsWith(`${SERVICE}/v2/multisig-transactions/`)) return one(service, u)
-      throw new Error(`unexpected fetch ${url}`)
-    })
+    const chain = new ChainStandIn({ chainId: CHAIN })
+    chain.addSafe({ address: SAFE, owners: [alice.address, bob.address], threshold: 2, nonce: 4 })
+    const r = new RelayerStandIn({ chain, feeAccount: alice.address, currencies: {}, limits: null })
+    r.queue.put(...relayer)
+    const s = new QueueStandIn({ kind: 'service', base: CHAINS[0].service, chain })
+    s.put(...service)
+    stubNetwork(chain, r, s)
     const { db } = await freshDb()
-    await putSetting(db, `rpc:${CHAIN}`, RPC)
-    await putSetting(db, 'relayer', RELAYER)
+    await putSetting(db, `rpc:${CHAIN}`, chain.rpcUrl)
+    await putSetting(db, 'relayer', r.url)
     return { db, core }
   }
 

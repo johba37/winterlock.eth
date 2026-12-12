@@ -4,7 +4,7 @@
 // (screens/safe-undo.tsx). Both read the chain from this browser.
 
 import { useEffect, useState } from 'preact/hooks'
-import type { Address } from 'viem'
+import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
 import { ctxFor, short } from '../lib/chain'
 import { Refused } from '../lib/keylog'
@@ -12,6 +12,7 @@ import { relayerTerms, relayerUrl } from '../lib/relayer'
 import type { SafeTx } from '../lib/safe'
 import { type SafeSettings, MODULES_PAGE, allDefault, defaultHandler, readSafeSettings } from '../lib/safe-settings'
 import type { UndoAsk } from '../lib/safe-undo'
+import { isSoloSafe } from '../lib/solo'
 import { refuseTakeover } from '../lib/takeover'
 import { Panel } from '../ui'
 import { UndoButton, UndoPanel } from './safe-undo'
@@ -95,25 +96,27 @@ function SettingsLines(props: { s: SafeSettings; onUndo?: (a: UndoAsk) => void }
   )
 }
 
-/**
- * A Safe's modules, guard and fallback handler, read from the chain: one line when each is the
- * default, each one that isn't said plainly. `framed`: in a panel of its own (the join screen);
- * otherwise inside the Safe's panel. `undo`: a way back to the default beside each that isn't, for
- * a member who can sign here (the Safe's screen). Nothing for a Safe that isn't on the chain yet.
- */
-export function SafeSettingsCheck(props: { chain: number; safe: Address; framed?: boolean; undo?: boolean }) {
+/** A Safe's modules, guard and fallback handler as read from the chain (undefined while reading,
+ * null for a Safe not on the chain yet), read again when `again` changes or with `reread`. */
+export interface SettingsRead {
+  s: SafeSettings | null | undefined
+  error: string | null
+  reread: () => void
+}
+
+export function useSafeSettings(chain: number, safe: Address, again = 0): SettingsRead {
   const app = useApp()
   const [s, setS] = useState<SafeSettings | null | undefined>(undefined)
   const [error, setError] = useState<string | null>(null)
-  // the setting the member asked to put back, and the reads after it
-  const [asked, setAsked] = useState<UndoAsk | null>(null)
   const [reads, setReads] = useState(0)
   useEffect(() => {
     let live = true
     ;(async () => {
       try {
-        const r = await readSafeSettings(await ctxFor(app.env.db, props.chain), props.safe)
-        if (live) setS(r)
+        const r = await readSafeSettings(await ctxFor(app.env.db, chain), safe)
+        if (!live) return
+        setS(r)
+        setError(null)
       } catch (e) {
         if (live) setError(short(e))
       }
@@ -121,11 +124,39 @@ export function SafeSettingsCheck(props: { chain: number; safe: Address; framed?
     return () => {
       live = false
     }
-  }, [props.chain, props.safe, reads])
+  }, [chain, safe, reads, again])
+  return { s, error, reread: () => setReads((n) => n + 1) }
+}
+
+/**
+ * A Safe's modules, guard and fallback handler, read from the chain: one line when each is the
+ * default, each one that isn't said plainly. `framed`: in a panel of its own (the join screen);
+ * otherwise inside the Safe's panel. `undo`: a way back to the default beside each that isn't, for
+ * a member who can sign here (the Safe's screen). Nothing for a Safe that isn't on the chain yet.
+ */
+export function SafeSettingsCheck(props: { chain: number; safe: Address; framed?: boolean; undo?: boolean }) {
+  const read = useSafeSettings(props.chain, props.safe)
+  return <SafeSettingsView {...props} read={read} />
+}
+
+/**
+ * SafeSettingsCheck's lines for settings read elsewhere (useSafeSettings). `part`: only the line
+ * that says each is the default ('default'), or only what isn't the default and a read that failed
+ * ('rest'), for a screen that shows the first under its details and never hides the rest.
+ */
+export function SafeSettingsView(props: { chain: number; safe: Address; read: SettingsRead; framed?: boolean; undo?: boolean; part?: 'default' | 'rest' }) {
+  const { s, error } = props.read
+  // the setting the member asked to put back
+  const [asked, setAsked] = useState<UndoAsk | null>(null)
+  // the member's own Safe, their Winterlock Wallet: "your wallet" in the lines
+  const owner = useApp().adminDevice?.owner
+  const wallet = !!owner && isSoloSafe(props.safe, getAddress(owner))
   if (s === null || (s === undefined && !error)) return null
+  const isDefault = !error && allDefault(s!)
+  if ((props.part === 'default' && !isDefault) || (props.part === 'rest' && isDefault)) return null
   const body = error ? (
     <p class="small muted" data-testid="safe-settings" data-state="unread">
-      The Safe’s modules, guard and fallback handler couldn’t be read: {error}
+      {wallet ? 'Your wallet’s' : 'The Safe’s'} modules, guard and fallback handler couldn’t be read: {error}
     </p>
   ) : allDefault(s!) ? (
     <p class="small muted" data-testid="safe-settings" data-state="default">
@@ -134,7 +165,7 @@ export function SafeSettingsCheck(props: { chain: number; safe: Address; framed?
   ) : (
     <div data-testid="safe-settings" data-state="other">
       <p class="small">
-        <strong>Not the default.</strong> The default is no module, no guard, and Safe’s CompatibilityFallbackHandler. This Safe has:
+        <strong>Not the default.</strong> The default is no module, no guard, and Safe’s CompatibilityFallbackHandler. {wallet ? 'Your wallet, a Safe contract, has:' : 'This Safe has:'}
       </p>
       <SettingsLines s={s!} onUndo={props.undo && !asked ? setAsked : undefined} />
       {asked && (
@@ -144,7 +175,7 @@ export function SafeSettingsCheck(props: { chain: number; safe: Address; framed?
           ask={asked}
           onClose={() => {
             setAsked(null)
-            setReads((n) => n + 1)
+            props.read.reread()
           }}
         />
       )}

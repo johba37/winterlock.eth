@@ -43,8 +43,8 @@ function howAlike(k: { lead: number; trail: number; differ: number }): string {
 
 /** What the checks found about a transfer's recipient, on the review before signing; `away`: why
  * they couldn't run; `ethTaken`: an ETH transfer whose Safe's call went through when it was run
- * before the review. */
-export function RecipientNotes(props: { check: RecipientCheck | null; away?: string | null; what: 'ETH' | 'tokens'; ethTaken?: boolean }) {
+ * before the review; `wallet`: from the member's own Safe, "your wallet" in the lines. */
+export function RecipientNotes(props: { check: RecipientCheck | null; away?: string | null; what: 'ETH' | 'tokens'; ethTaken?: boolean; wallet?: boolean }) {
   const app = useApp()
   const c = props.check
   const [name, setName] = useState('')
@@ -98,7 +98,7 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
       )}
       {c.historyAway && (
         <p class="error small" data-testid="recipient-history-away">
-          This Safe’s executed transfers in the relayer’s queue weren’t read ({c.historyAway}), so the look-alike check compared fewer addresses.
+          {props.wallet ? 'Your wallet’s' : 'This Safe’s'} executed transfers in the relayer’s queue weren’t read ({c.historyAway}), so the look-alike check compared fewer addresses.
         </p>
       )}
       {c.firstTime &&
@@ -110,7 +110,7 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
           <div data-testid="first-time">
             <p class="small">
               A first transfer to this address, as far as this browser knows: it isn’t in your address book, this browser signed no transfer to it
-              {c.historyAway ? '.' : ', and this Safe’s executed transfers at the relayer show none.'}
+              {c.historyAway ? '.' : `, and ${props.wallet ? 'your wallet’s' : 'this Safe’s'} executed transfers at the relayer show none.`}
             </p>
             {c.lookAlikes.length === 0 && (
             <div class="actions row">

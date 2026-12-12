@@ -75,6 +75,59 @@ export class VBoard {
     return words
   }
 
+  /** Recovery on the board (the app asked for it): the 12 words typed on its wheel, letter by
+   * letter, then the PIN twice, then its two pages after (the owner its words make, "Recovered"). */
+  async recover(words: string[], pin = PIN) {
+    await this.until('Recover')
+    await this.press('R')
+    for (const w of words) await this.typeWord(w)
+    await this.until('Choose a PIN')
+    await this.press('R')
+    await this.pin(pin, 'key')
+    expect(await this.title()).toBe('PIN again')
+    await this.pin(pin)
+    await this.until('Owner address')
+    await this.press('R')
+    await this.until('Recovered')
+    await this.press('R')
+    await this.until('Winterlock')
+  }
+
+  /** One word on the recovery wheel: each letter stepped to and taken (both), then the word. */
+  private async typeWord(word: string) {
+    let typed = ''
+    for (let guard = 0; guard < 400; guard++) {
+      const lines = await this.lines()
+      if (lines.at(-1)!.endsWith('both: ok')) {
+        expect(lines[2].trim(), 'the word the board picked').toBe(word)
+        await this.press('B', 'key')
+        return
+      }
+      const shown = lines[2].match(/\[(.*)\]$/)![1]
+      const want = typed === word ? `=${word}` : word[typed.length]
+      if (shown === want) {
+        await this.press('B', 'key')
+        if (want.length === 1) typed += want
+      } else await this.press('R', 'key')
+    }
+    throw new Error(`couldn't type ${word} on the board`)
+  }
+
+  /** Erases the board from its menu (home → menu → "Erase this board" → hold both), back to blank. */
+  async erase() {
+    await this.until('Winterlock')
+    await this.press('R')
+    await this.until('Menu')
+    // the second item
+    await this.press('R')
+    await this.press('B')
+    await this.until('Erase board?')
+    await this.press('B')
+    await this.until('Erased')
+    await this.press('R')
+    await this.until('Winterlock')
+  }
+
   async unlock(pin = PIN) {
     await this.until('Enter PIN')
     await this.pin(pin)

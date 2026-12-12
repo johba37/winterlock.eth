@@ -25,7 +25,7 @@ import { BalanceChanges } from './balance-changes'
 import { LastKeyGate } from './last-key'
 import { MessageButtons, MessageNotes } from './message-guards'
 import { Readable } from './readable'
-import { Describe, useTokens } from './safe'
+import { Describe, useChainOffer, useTokens } from './safe-shared'
 import { AddToBatch, CallsAsk } from './batch'
 import { AskListGate, ListedNote } from './warning-lists'
 
@@ -258,6 +258,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const [created, setCreated] = useState(false)
   const act = useAction()
   const { tokens, want } = useTokens(site.chain)
+  const offer = useChainOffer(site.chain)
   const decoding = decode(safeTx({ ...call, nonce: 0n }), site.safe)
 
   useEffect(() => {
@@ -366,11 +367,11 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           <code>{String(quoted.tx.nonce)}</code>.
         </p>
       )}
-      {quoted && <BalanceChanges chain={site.chain} safe={site.safe} tx={quoted.tx} />}
+      {quoted && <BalanceChanges chain={site.chain} safe={site.safe} tx={quoted.tx} relayer wallet={wallet} />}
       {av?.toCreate && !quoted && (
         <p data-testid="create-first">
-          Your Winterlock Wallet isn’t on {chainById(site.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transaction, which pays that
-          back, and you sign.
+          Your Winterlock Wallet isn’t on {chainById(site.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transaction
+          {offer?.freeSetups ? '' : ', which pays that back'}, and you sign.
         </p>
       )}
       {fails && (

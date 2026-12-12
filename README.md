@@ -15,9 +15,9 @@ Each person's owner is a small proxy in front of **AdminOwner** (`contracts/src/
 - **The extension** (`app/`, Chromium) proposes and confirms through Safe's Transaction Service. It can set up a 1-of-1 Safe for one person (the "Winterlock Wallet"), and sites use it as their wallet through EIP-6963.
 - **The relayer** (in a repository of its own, private for now) sends the transactions, since a Safe with only hash-based owners has no ordinary key to pay gas with. The Safe pays it back through Safe's own gas refund, in USDC or ETH.
 
-An owner's transaction signature is about 1.8 KB, and checking it costs about 71,000 gas, against about 6,000 for an ECDSA owner's (at the extension's tree height of 10: `app/src/lib/refund-gas.ts`, measured in `contracts/test/integration/SafeRefundGas.t.sol`). One contract checks every one-time key, and one every admin key and device key; on Sepolia:
+An owner's transaction signature is about 1.8 KB, and checking it costs about 71,000 gas, against about 6,000 for an ECDSA owner's (at the extension's tree height of 10: `app/src/lib/refund-gas.ts`, measured in `contracts/test/integration/SafeRefundGas.t.sol`). One contract checks every one-time key, and one every admin key and device key; on Sepolia, Arbitrum Sepolia and OP Sepolia, at the same addresses:
 
-| Contract | What it does | Sepolia |
+| Contract | What it does | Address |
 |---|---|---|
 | AdminOwner | the owner's code, behind each person's proxy | `0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8` |
 | WotsVerifierD6 | checks one-time keys' signatures | `0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2` |
@@ -38,7 +38,7 @@ Before AdminOwner came owner v2 (`WinterlockOwner`) and the combined owner (`Com
 | `android/` | The admin app for an offline Android phone (Kotlin, the core over UniFFI); `android/README.md` |
 | `hardware/board-signer/` | The board: ESP32 firmware, its logic as a library, and a virtual board in WebAssembly; its README |
 | `core/`, `core-wasm/` | The keys' cryptography and rules in `no_std` Rust, for the browser, the board and the phone, and its WebAssembly bindings |
-| `formal/` | Machine-checked proofs in Lean, one project each: `wots` and `wots-evm` (the one-time keys' verifier), `lsf` and `lsf-evm` (the admin keys' verifier), `owner` and `owner-evm` (AdminOwner), `keylog` (key logs) |
+| `formal/` | Machine-checked proofs in Lean, one project each: `wots` and `wots-evm` (the one-time keys' verifier), `lsf` and `lsf-evm` (the admin keys' verifier), `owner` and `owner-evm` (AdminOwner), `keylog` (key logs), `joint` (the proofs joined), `device` (the devices' rules, from their Rust code); and `system`, a model of the whole system searched up to a bound, not proved |
 | `exposure/` | The exposure check: a TypeScript library on viem and the page at winterlock.eth/check; `exposure/README.md` |
 | `signer/` | The Python reference and the tools that write the shared test vectors; `signer/README.md` |
 | `docs/` | `claims.md`, `decisions.md`, `findings.md`, `overview.md` (one page), `notes/` (longer design notes) and `brand/` (mark, lockups, colours) |
@@ -57,7 +57,7 @@ cargo test -p winterlock-core                     # the core; core/check.sh buil
 (cd hardware/board-signer/logic && cargo test)    # the board's flows; firmware/build-release.sh builds the release images
 (cd android && ./gradlew assembleDebug testDebugUnitTest)
 (cd formal/owner-evm && lake exe cache get && lake build)   # the projects on Mathlib (wots, wots-evm, lsf-evm, owner-evm); the others need only lake build
-./check-proofs.py                                 # every proof and its axioms, the proved bytes, and the code on Sepolia; CI runs it on every push to main
+./check-proofs.py                                 # every proof and its axioms, the proved bytes, and the code on Sepolia; CI runs it when a push to main changes what it checks
 python3 docs/check-claims.py                      # every file, theorem and test docs/claims.md cites exists; CI runs it and every line here but android's and formal/'s (.github/workflows/tests.yml)
 (cd signer && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt && .venv/bin/python -m unittest discover -s tests -t .)
 ```

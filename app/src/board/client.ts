@@ -93,6 +93,14 @@ export class BoardError extends Error {
 const MOVING = /is moving to new words/
 export const boardMoving = (e: unknown): boolean => e instanceof BoardError && e.code === CODE.REFUSED && MOVING.test(e.text)
 export const numberUsed = (e: unknown): boolean => e instanceof BoardError && e.code === CODE.REFUSED && /already used for a different operation/.test(e.text)
+/** The board's refusal to sign as the new key for another owner (core admin::SIGNED_FOR_OWN,
+ * ADOPTED_ONCE): it has signed for its own owner, or it became another owner's admin key already. */
+export function adoptRefused(e: unknown): 'signed-for-own' | 'adopted-once' | null {
+  if (!(e instanceof BoardError) || e.code !== CODE.REFUSED) return null
+  if (/has signed for its own owner/.test(e.text)) return 'signed-for-own'
+  if (/already became another owner's admin key/.test(e.text)) return 'adopted-once'
+  return null
+}
 
 export type BoardState = 'blank' | 'locked' | 'unlocked' | 'damaged'
 const STATES: BoardState[] = ['blank', 'locked', 'unlocked', 'damaged']
