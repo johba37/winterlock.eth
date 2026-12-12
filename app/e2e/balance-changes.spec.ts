@@ -234,6 +234,10 @@ test.describe('Estimated balance changes before signing', () => {
       // the ERC-7730 description wins: no "can't say what it does", no "Not decoded"
       await expect(tid(p, 'tx-summary')).toHaveAttribute('data-named', 'described', { timeout: 30_000 })
       await expect(p.locator('[data-testid="decode-warning"][data-not-decoded="yes"]')).toHaveCount(0)
+      // the description leads; the raw call, with its ETH, is in a fold; no line of its own for the ETH (#83)
+      await expect(tid(p, 'tx-summary').locator('> :first-child')).toHaveAttribute('data-testid', 'readable-part')
+      await expect(tid(p, 'tx-summary').getByTestId('raw-call').locator('p')).toBeHidden()
+      await expect(tid(p, 'dapp-value')).toHaveCount(0)
       await snap(p, 'dapp-wrap')
       await tid(p, 'dapp-reject').click()
     })
@@ -319,6 +323,26 @@ test.describe('Estimated balance changes before signing', () => {
       // 0.01 of its 1 ETH: no warning at all, and none for the WETH it didn't hold before
       await expect(panel.getByTestId('large-outflow')).toHaveCount(0)
       await snap(p, 'tx-wrap-pay')
+    })
+
+    await test.step('a site asks to connect: what connecting to each one means (#78)', async () => {
+      await p.setViewportSize({ width: 360, height: 900 })
+      await p.goto(`${baseURL}/#/`)
+      await p.evaluate(async () => {
+        const { enqueue } = await import('/src/lib/dapp-ext.ts' as string)
+        ;(window as any).asked = enqueue({ origin: 'https://dapp.example', tabId: null }, null, { kind: 'connect' }).catch((e: Error) => e.message)
+      })
+      await expect(tid(p, 'dapp-connect')).toBeVisible()
+      // the wallet, the 1-of-1 Safe and the two 2-of-2 Safes
+      await expect(tid(p, 'dapp-means')).toHaveCount(4, { timeout: 30_000 })
+      await expect(p.locator('[data-testid="dapp-means"][data-means="wallet"]')).toHaveCount(1)
+      await expect(p.locator('[data-testid="dapp-means"][data-means="alone"]')).toHaveCount(1)
+      await expect(p.locator('[data-testid="dapp-means"][data-means="shared"]')).toHaveCount(2)
+      // the switcher's Safe stays the one picked
+      await expect(p.locator('[data-testid="dapp-safe"][data-picked="yes"]')).toHaveCount(1)
+      await snap(p, 'connect')
+      await tid(p, 'dapp-reject').click()
+      expect(await p.evaluate(() => (window as any).asked)).toContain('rejected')
     })
     await ctx.close()
   })

@@ -38,6 +38,11 @@
 // A site that floods the member is held back (lib/quiet.ts): a few of its requests wait at once,
 // and once the member has rejected several of them, its next ones are refused for a while.
 //
+// Once the member's answer to a transaction or a signature is out, the panel says what it did (sent,
+// with the hash; proposed; signed; put in the batch) until the member leaves it, rather than going
+// back at once (noteAnswer, #79): then back where the request took it from, or, from the home, to
+// the Safe the request was for.
+//
 // A connected site's request for a transaction or a signature that is refused here, before it can
 // wait for the member (a call to the Safe itself, say), is kept for the member to see: which site,
 // what it asked and why (refusedAsks; screens/dapp-refused.tsx), until dismissed or the panel closes.
@@ -59,6 +64,7 @@ import { rpcUrlFor } from './chain'
 import { safeUrl } from './chains'
 import type { TypedData } from './erc7730'
 import type { Call } from './safe'
+import type { RelayedView } from './relayer'
 import { callsStatusOf, capabilities, forgetTab, sendCallsWant } from './batch'
 import { noteRejected, quietRefusal } from './quiet'
 import { siteL2Refusal } from './site-chains'
@@ -307,11 +313,63 @@ export function asksFor(w: Want): string {
 
 function finish(a: Ask) {
   if (!queue.includes(a)) return
+  // the request the panel shows: answered or rejected by the member, unless its site went
+  const shown = queue[0] === a
   queue = queue.filter((x) => x !== a)
+  // the member answered another request than the one the panel says it did: that word goes
+  if (answered && answered.id !== a.id && shown) answered = null
   notify()
-  if (!queue.length && typeof location !== 'undefined' && location.hash === '#/dapp') {
+  if (!queue.length && !answered && typeof location !== 'undefined' && location.hash === '#/dapp') {
     location.hash = back ?? '#/'
   }
+  if (!queue.length && !answered) back = null
+}
+
+/** What the member's answer did (#79). `sent`: handed to the relayer and sent, `hash` its SafeTx
+ * hash; `proposed`: at Safe's service, with this browser's one-time key in `slot`; `signed`: a
+ * message; `batched`: put in the Safe's batch, which now holds `calls` calls. */
+export type Outcome =
+  | { kind: 'sent'; hash: Hex; nonce: number; relay: RelayedView }
+  | { kind: 'proposed'; hash: Hex; nonce: number; slot: number; note?: string }
+  | { kind: 'signed' }
+  | { kind: 'batched'; calls: number }
+
+/** The member's last answer, while the panel says it. */
+export interface Answered {
+  id: number
+  origin: string
+  /** a dapp through WalletConnect: its name, its own word */
+  via?: string
+  chain: number
+  safe: Address
+  outcome: Outcome
+}
+
+let answered: Answered | null = null
+
+export const lastAnswer = (): Answered | null => answered
+
+/** The member's answer to `a` is out, with `outcome`: called before the site gets it (a.done) or the
+ * request is set aside, so that the panel stays to say so (screens/dapp-ask.tsx). */
+export function noteAnswer(a: Ask, outcome: Outcome) {
+  if (!a.site) return
+  answered = { id: a.id, origin: a.origin, via: a.via?.name, chain: a.site.chain, safe: getAddress(a.site.safe), outcome }
+}
+
+/** Where the panel goes from the answer's screen: back to the screen the request took it from, or,
+ * from the home, to the Safe the request was for (#78: not the Safe the switcher shows). */
+export function answerExit(x: Answered): string {
+  return back && !HOME.has(back) ? back : `#/safe/${x.chain}/${x.safe}`
+}
+
+/** The member leaves the answer's screen: the word goes, and the panel goes on (answerExit) unless
+ * `stay` (it is somewhere else already). */
+export function leaveAnswer(stay = false) {
+  const x = answered
+  if (!x) return
+  answered = null
+  notify()
+  if (!queue.length && !stay && typeof location !== 'undefined' && location.hash === '#/dapp') location.hash = answerExit(x)
   if (!queue.length) back = null
 }
 

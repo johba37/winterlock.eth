@@ -17,6 +17,7 @@ import { ErrorLine, HoldButton, Progress, go, useAction } from '../ui'
 import { putsBack } from '../lib/safe'
 import { defaultHandler } from '../lib/safe-settings'
 import { SentResult } from './send'
+import { TxDetails } from './safe-shared'
 
 const TEXTS = {
   /** the check's title: before signing, then once it is signed (sent or proposed), executed, or failed */
@@ -269,10 +270,11 @@ export function UndoPanel(props: { chain: number; safe: Address; ask: UndoAsk; o
       )}
       {quoted && (
         <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
-          The Safe pays the relayer at most <strong>{quoted.most}</strong> for sending it{quoted.debt ? `, including ${quoted.debt} for setups it paid for` : ''}. Nonce{' '}
-          <code>{String(quoted.tx.nonce)}</code>.
+          The Safe pays the relayer at most <strong>{quoted.most}</strong> for sending it{quoted.debt ? `, including ${quoted.debt} for setups it paid for` : ''}.
         </p>
       )}
+      {/* the nonce in Details, as on a site's request (#79) */}
+      {quoted && <TxDetails nonce={quoted.tx.nonce} />}
       {quoted &&
         (solo ? (
           <p class="muted small">This browser signs with a one-time key and hands it to the relayer, which sends it at once: the Safe needs no other signature.</p>
