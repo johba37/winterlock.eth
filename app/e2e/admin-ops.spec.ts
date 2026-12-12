@@ -43,7 +43,8 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
   test.beforeAll(async () => {
     test.skip(!FORK || !haveRelayerBuild(), 'needs E2E_FORK_URL and the relayer’s build')
     await chain.fork(FORK!)
-    await relayer.start(chain)
+    // the file's runs together pay for more setups than the relayer's 20 a day
+    await relayer.start(chain, { RELAYER_SETUPS_PER_DAY: '100' })
   })
 
   test.afterAll(async ({}, info) => {
@@ -578,6 +579,8 @@ test.describe('AdminOwner: two browsers, one admin key', () => {
   })
 
   test('one browser’s key in two slots: both lists mark it, and emptying one says it is still in the other (#67)', async ({ browser, baseURL }) => {
+    // the second slot's operation is signed in the page by the app's own modules
+    test.skip(!!process.env.E2E_PREVIEW, 'needs the development build')
     test.setTimeout(900_000)
     const p1 = await fresh(browser, baseURL!)
     const { words, owner } = await newWords(p1, baseURL!)
