@@ -60,6 +60,7 @@ const ERC20 = parseAbi([
   'function totalSupply() view returns (uint256)',
   'function allowance(address owner, address spender) view returns (uint256)',
   'function transfer(address to, uint256 amount) returns (bool)',
+  'function approve(address spender, uint256 amount) returns (bool)',
 ])
 
 /** The transfers waiting in the team Safe's queue, at its next two nonces: 0.25 ETH to Bob, then
@@ -69,7 +70,7 @@ export const WAITING_HASH = safeTxHashOf(CHAIN, SAFE, WAITING)
 export const WAITING_USDC: SafeTx = safeTx({ to: USDC, value: 0n, data: encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: [CAROL, parseUnits('500', 6)] }), nonce: 4n })
 export const WAITING_USDC_HASH = safeTxHashOf(CHAIN, SAFE, WAITING_USDC)
 
-/** An ERC-20 token's reads, with fixed balances; a transfer answers true and moves nothing. */
+/** An ERC-20 token's reads, with fixed balances; a transfer or an approval answers true and changes nothing. */
 function token(symbol: string, name: string, decimals: number, balances: [Address, bigint][]): CallHandler {
   const held = new Map(balances.map(([a, b]) => [a.toLowerCase(), b]))
   return (data) => {
@@ -88,6 +89,7 @@ function token(symbol: string, name: string, decimals: number, balances: [Addres
         totalSupply: () => 10n ** 15n,
         allowance: () => 0n,
         transfer: () => true,
+        approve: () => true,
       } as Record<string, () => unknown>
     )[d.functionName]()
     return encodeFunctionResult({ abi: ERC20, functionName: d.functionName, result } as never)

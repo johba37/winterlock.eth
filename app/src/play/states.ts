@@ -3,11 +3,11 @@
 // before the app opens at `route`; `then` runs once the app shows, for what only a click or a site
 // reaches. To add one, add an entry: world.ts has the sample data and the seeds.
 
-import { encodeFunctionData, parseAbi, parseEther, toHex } from 'viem'
+import { encodeFunctionData, maxUint256, parseAbi, parseEther, toHex } from 'viem'
 import { putSetting } from '../lib/db'
 import { lock } from '../lib/vault'
 import { siteAsks } from './chrome'
-import { BOB, CAROL, CHAIN, PAYEE, SAFE, SITE, WAITING_HASH, WALLET, type World, book, paired, password, safes, settings, site, waiting } from './world'
+import { BOB, CAROL, CHAIN, PAYEE, SAFE, SITE, USDC, WAITING_HASH, WALLET, type World, book, paired, password, safes, settings, site, waiting } from './world'
 
 export interface State {
   id: string
@@ -45,6 +45,27 @@ const MAIL = {
   },
 }
 
+/** An EIP-2612 permit a site asks to sign: 5,000 USDC for the payee, more than the team Safe holds. */
+const PERMIT = {
+  types: {
+    EIP712Domain: [
+      { name: 'name', type: 'string' },
+      { name: 'version', type: 'string' },
+      { name: 'chainId', type: 'uint256' },
+      { name: 'verifyingContract', type: 'address' },
+    ],
+    Permit: [
+      { name: 'owner', type: 'address' },
+      { name: 'spender', type: 'address' },
+      { name: 'value', type: 'uint256' },
+      { name: 'nonce', type: 'uint256' },
+      { name: 'deadline', type: 'uint256' },
+    ],
+  },
+  primaryType: 'Permit',
+  domain: { name: 'USDC', version: '2', chainId: CHAIN, verifyingContract: USDC },
+  message: { owner: SAFE, spender: PAYEE, value: '5000000000', nonce: '0', deadline: '1893456000' },
+}
 /** A site's calls asked for together (EIP-5792): 0.001 ETH to Bob and 0.002 ETH to Carol. */
 export const PAY_BOB_AND_CAROL = {
   version: '2.0.0',
@@ -185,6 +206,8 @@ export const STATES: State[] = [
     seed: withSite,
     then: async () => {
       await ask(SITE, 'wallet_sendCalls', [PAY_BOB_AND_CAROL])()
+      // a request that opened by itself takes a press only after a moment (dapp-ask.tsx, AskGuard)
+      await shown('[data-testid="dapp-guard"][data-guard="off"]')
       await click('[data-testid="batch-add"]')
       await click('[data-testid="dapp-open-batch"]')
     },
@@ -195,6 +218,20 @@ export const STATES: State[] = [
     route: '/',
     seed: withSite,
     then: ask(SITE, 'eth_signTypedData_v4', [SAFE, JSON.stringify(MAIL)]),
+  },
+  {
+    id: 'approve',
+    label: 'A site asks to approve unlimited USDC',
+    route: '/',
+    seed: withSite,
+    then: ask(SITE, 'eth_sendTransaction', [{ from: SAFE, to: USDC, data: encodeFunctionData({ abi: parseAbi(['function approve(address spender, uint256 amount) returns (bool)']), functionName: 'approve', args: [PAYEE, maxUint256] }) }]),
+  },
+  {
+    id: 'permit',
+    label: 'A site asks to sign a permit: 5,000 USDC, more than the Safe holds',
+    route: '/',
+    seed: withSite,
+    then: ask(SITE, 'eth_signTypedData_v4', [SAFE, JSON.stringify(PERMIT)]),
   },
   {
     id: 'refused',
