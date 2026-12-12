@@ -1,9 +1,11 @@
 // Find your Safes (src/lib/find-safes.ts): the relayer's list asked under its queue's base, its
 // failures said for the chain; Safe's service asked only while it is switched on; each list's pages
 // followed only on its own base; the chain searched back in ranges the endpoint takes, with
-// what it searched reported; each address offered only once getOwners lists the owner. "Add"
-// adds a Safe this browser's keys are enrolled for, and opens the join flow for any other. The RPC,
-// the relayer and Safe's service are stand-ins behind fetch. No network.
+// what it searched reported (its blocks, the time they span, and why it stopped, as a known reason:
+// never the endpoint's own words); each address offered only once getOwners lists the owner, with
+// its owners, threshold and ETH balance as the chain says. "Add" adds a Safe this browser's keys are
+// enrolled for, and opens the join flow for any other. The RPC, the relayer and Safe's service are
+// stand-ins behind fetch. No network.
 
 import { type Address, bytesToHex, concat, decodeFunctionData, encodeFunctionResult, getAddress, numberToHex, pad, parseAbi, toHex } from 'viem'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -17,6 +19,8 @@ import { soloSafe } from '../src/lib/solo'
 import { deviceWithTree, directCore, freshDb, hexBytes, randAddress } from './helpers'
 
 const CHAIN = CHAINS[0]
+/** Sepolia's: Safe's service serves it */
+const SERVICE = CHAIN.service!
 const RPC = 'http://rpc.test'
 const OWNER = randAddress()
 const TEAM = randAddress()
@@ -25,7 +29,15 @@ const JOINED = randAddress()
 const LEFT = randAddress()
 const NOT_SAFE = randAddress()
 const OWN = soloSafe(OWNER)
+/** the other owner of each Safe that lists the owner */
+const SECOND = randAddress()
 const HEAD = 120_000n
+/** seconds a block, in the stand-in's timestamps */
+const BLOCK_SECONDS = 12
+/** what each Safe holds */
+const BALANCE = 10n ** 18n
+/** Sepolia's publicnode.com's answer to a search without an address, on 2026-12-12 */
+const ALLNODES = 'Please specify an address in your request or, to remove restrictions, order a dedicated full node here: https://www.allnodes.com'
 
 const SAFE_READS = parseAbi(['function nonce() view returns (uint256)', 'function getThreshold() view returns (uint256)', 'function getOwners() view returns (address[])', 'function VERSION() view returns (string)'])
 
@@ -57,7 +69,7 @@ function stubFetch(c: Chain, service: (url: string) => Response) {
       const f = params[0]
       const from = BigInt(f.fromBlock)
       const to = BigInt(f.toBlock)
-      if (!f.address && c.needsAddress) return fail('Please specify an address in your request')
+      if (!f.address && c.needsAddress) return fail(ALLNODES)
       if (to - from + 1n > c.maxRange) return fail(`exceed maximum block range: ${c.maxRange}`)
       if (from < c.oldest) return fail('pruned history unavailable')
       return ok(
@@ -66,11 +78,13 @@ function stubFetch(c: Chain, service: (url: string) => Response) {
           .map((l) => ({ address: l.address.toLowerCase(), topics: l.topics, data: '0x', blockNumber: toHex(l.block) })),
       )
     }
+    if (method === 'eth_getBlockByNumber') return ok({ number: params[0], hash: pad(params[0], { size: 32 }), timestamp: toHex(BigInt(params[0]) * BigInt(BLOCK_SECONDS)), transactions: [] })
+    if (method === 'eth_getBalance') return ok(toHex(BALANCE))
     if (method === 'eth_call') {
       const to = getAddress(params[0].to)
       if (to === NOT_SAFE) return fail('execution reverted')
       const d = decodeFunctionData({ abi: SAFE_READS, data: params[0].data })
-      const owners = to === LEFT ? [randAddress()] : [OWNER, randAddress()]
+      const owners = to === LEFT ? [randAddress()] : [OWNER, SECOND]
       const result = { nonce: 3n, getThreshold: 1n, getOwners: owners, VERSION: '1.4.1' }[d.functionName]
       return ok(encodeFunctionResult({ abi: SAFE_READS, functionName: d.functionName, result } as never))
     }
@@ -170,7 +184,7 @@ describe('the relayer: owners → Safes, under its queue’s base', () => {
     expect(by[TEAM]).toMatchObject({ listed: true, how: ['relayer'], have: false })
     expect(by[LEFT]).toMatchObject({ listed: false, problem: 'It doesn’t list your owner now.' })
     expect(by[NOT_SAFE].listed).toBe(false)
-    expect(chain.fetched.some((u) => u.startsWith(CHAIN.service))).toBe(false)
+    expect(chain.fetched.some((u) => u.startsWith(SERVICE))).toBe(false)
   })
 
   it('the same parser for both lists: each base’s own pages, a next link on the other base not followed', async () => {
@@ -254,28 +268,50 @@ describe('the chain: Enrolled and AddedOwner events, searched back from the late
     expect(by[TEAM]).toMatchObject({ how: ['added'], listed: true, have: false })
     expect(by[LEFT]).toMatchObject({ listed: false })
     expect(by[OWN]).toMatchObject({ how: ['own'], solo: true, listed: true })
+    // the whole chain: no time to read
     expect(r.enrolled).toEqual({ from: 0n, to: HEAD, complete: true })
     expect(r.added).toEqual({ from: 0n, to: HEAD, complete: true })
+    expect(chain.asked.filter((a) => a.method === 'eth_getBlockByNumber')).toEqual([])
     // 120,001 blocks in ranges of 50,000: three requests each
     expect(chain.asked.filter((a) => a.method === 'eth_getLogs')).toHaveLength(6)
   })
 
-  it('an endpoint that refuses a search without an address: the Enrolled search still runs, and the result says so', async () => {
+  it('an endpoint that refuses a search without an address: the Enrolled search still runs, and the result says so as a known reason, not in the endpoint’s words', async () => {
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => {})
     const { env } = await setup({ needsAddress: true, logs: [enrolled(JOINED, 100n), addedTo(TEAM, 90_000n)] })
     const [r] = await findOnChain(env, OWNER, step)
     // the member's own Safe has code here: it follows from the owner, no search needed
     expect(r.found.map((f) => f.safe)).toEqual([JOINED, OWN])
-    expect(r.added).toMatchObject({ complete: false, refused: true, stopped: expect.stringMatching(/specify an address/) })
+    expect(r.added).toMatchObject({ complete: false, refused: true, stopped: 'needs-address' })
+    expect(r.added!.seconds).toBeUndefined()
     expect(r.enrolled?.complete).toBe(true)
+    // the advertisement only in the developer log
+    expect(JSON.stringify(r, (_k, v) => (typeof v === 'bigint' ? v.toString() : v))).not.toMatch(/allnodes|dedicated/)
+    expect(debug.mock.calls.flat().join(' ')).toContain('allnodes')
+    debug.mockRestore()
+  })
+
+  it('each Safe offered with its owners, threshold and ETH balance, as the chain says; an address whose reads revert: not a Safe', async () => {
+    const { env } = await setup({ logs: [addedTo(TEAM, 90_000n), addedTo(LEFT, 90_001n), addedTo(NOT_SAFE, 90_002n)] })
+    const [r] = await findOnChain(env, OWNER, step)
+    const by = Object.fromEntries(r.found.map((f) => [f.safe, f]))
+    expect(by[TEAM]).toMatchObject({ listed: true, owners: [OWNER, SECOND], threshold: 1, balance: BALANCE })
+    // read, but not offered: its owners said, its balance not read
+    expect(by[LEFT]).toMatchObject({ listed: false, threshold: 1 })
+    expect(by[LEFT].balance).toBeUndefined()
+    expect(by[NOT_SAFE]).toMatchObject({ listed: false, problem: 'It doesn’t answer as a Safe does.' })
   })
 
   it('narrower ranges when the endpoint refuses wide ones; it stops where the endpoint keeps no older logs, and says where', async () => {
     const { chain, env } = await setup({ maxRange: 10_000n, oldest: 110_001n, logs: [addedTo(TEAM, 115_000n), addedTo(LEFT, 50n)] })
     const [r] = await findOnChain(env, OWNER, step)
     expect(r.found.map((f) => f.safe)).toEqual([TEAM, OWN])
-    expect(r.added).toMatchObject({ to: HEAD, complete: false, stopped: 'pruned history unavailable' })
+    expect(r.added).toMatchObject({ to: HEAD, complete: false, stopped: 'too-old' })
     // as far back as ranges of at least 500 blocks reach
     expect(r.added!.from >= 110_001n && r.added!.from < 110_001n + 500n).toBe(true)
+    // the time it covered, from its first and last block's timestamps
+    expect(r.added!.seconds).toBe(Number(HEAD - r.added!.from) * BLOCK_SECONDS)
+    expect(chain.asked.filter((a) => a.method === 'eth_getBlockByNumber').map((a) => BigInt(a.params[0])).sort()).toEqual([...new Set([r.added!.from, r.enrolled!.from, HEAD])].sort())
     // bounded: no search asks more than 40 times
     expect(chain.asked.filter((a) => a.method === 'eth_getLogs').length).toBeLessThanOrEqual(80)
     expect(r.added!.capped).toBeUndefined()
@@ -423,7 +459,7 @@ describe('the Safes that list the owner a device’s words make, before the advi
       () => list([]),
     )
     expect(await ownerSafes(env, OWNER)).toEqual({ kind: 'listed', safes: [{ chain: CHAIN, safe: TEAM }] })
-    expect(asked(chain, CHAIN.service)).toEqual([])
+    expect(asked(chain, SERVICE)).toEqual([])
   })
 
   it('the relayer knows none, Safe’s service names one that lists it: listed', async () => {
@@ -460,7 +496,7 @@ describe('the Safes that list the owner a device’s words make, before the advi
     await setServiceOn(env.db, SAFE_SERVICE_ID, false)
     const r = await ownerSafes(env, OWNER)
     expect(r).toMatchObject({ kind: 'failed', why: [expect.stringMatching(/switched off in Settings/)] })
-    expect(asked(chain, CHAIN.service)).toEqual([])
+    expect(asked(chain, SERVICE)).toEqual([])
   })
 
   it('failed: a Safe a list names can’t be read on the chain', async () => {

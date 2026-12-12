@@ -27,9 +27,12 @@ export type Step = (label: string, progress?: { done: number; total: number }) =
 export const TREE_HEIGHT = 10
 const hex = (b: Uint8Array) => toHex(b)
 
-/** Safe's Transaction Service on a chain, alone: the flows read both queues (queues.ts). */
+/** Safe's Transaction Service on a chain, alone: the flows read both queues (queues.ts). Throws on
+ * a chain it doesn't serve, where the relayer's queue is the only one. */
 export function service(chainId: number): Service {
-  return new Service(chainById(chainId).service)
+  const url = chainById(chainId).service
+  if (!url) throw new Error(`Safe’s Transaction Service doesn’t serve ${chainById(chainId).name}.`)
+  return new Service(url)
 }
 
 export function parseAddress(s: string): Address {

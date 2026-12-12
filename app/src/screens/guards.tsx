@@ -6,16 +6,47 @@
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
-import { ctxFor, short } from '../lib/chain'
+import { ctxFor } from '../lib/chain'
 import { Refused } from '../lib/keylog'
 import { relayerTerms, relayerUrl } from '../lib/relayer'
+import { chainTrouble } from '../lib/rpc-errors'
 import type { SafeTx } from '../lib/safe'
 import { type SafeSettings, MODULES_PAGE, allDefault, defaultHandler, readSafeSettings } from '../lib/safe-settings'
 import type { UndoAsk } from '../lib/safe-undo'
 import { isSoloSafe } from '../lib/solo'
-import { refuseTakeover } from '../lib/takeover'
+import { SIGNED_SELF_CALLS, refuseTakeover } from '../lib/takeover'
 import { Panel } from '../ui'
-import { UndoButton, UndoPanel } from './safe-undo'
+import { Names, UndoButton, UndoPanel } from './safe-undo'
+
+const TEXTS = {
+  /** before the reason a read of them failed (rpc-errors.ts: a sentence of its own) */
+  unread: (whose: string) => `${whose} modules, guard and fallback handler couldn’t be read.`,
+  /** in the join screen's box, above the default settings' line (safe-settings-means) */
+  meansDefault: (wallet: boolean) => (wallet ? 'Nothing but your owner can move your wallet’s funds or block its transactions.' : 'Nothing but its owners can move this Safe’s funds or block its transactions.'),
+  /** the heading over what isn't the default, a sentence for each kind there is: `wallet`, the
+   * member's own Safe ("your wallet"), or another ("this Safe") */
+  heading: {
+    module: (wallet: boolean) =>
+      wallet ? 'A module can make transactions for your wallet without your owner’s signature.' : 'A module can make transactions for this Safe without its owners’ signatures.',
+    guard: (wallet: boolean) => `A guard checks each of ${wallet ? 'your wallet’s' : 'this Safe’s'} transactions and can block any of them.`,
+    'module-guard': () => 'A module guard checks each transaction a module makes and can block it.',
+    handler: (wallet: boolean) => `A fallback handler that isn’t Safe’s default decides what counts as signed by ${wallet ? 'your wallet' : 'this Safe'}.`,
+    'no-handler': (wallet: boolean) => `Sites can’t check the signatures of ${wallet ? 'your wallet' : 'this Safe'}: it has no fallback handler.`,
+  },
+}
+
+type Kind = keyof typeof TEXTS.heading
+
+/** The kinds of setting that aren't the default, in the list's order. */
+function kindsOf(s: SafeSettings): Kind[] {
+  const k: Kind[] = []
+  if (s.modules.length) k.push('module')
+  if (s.guard) k.push('guard')
+  if (s.moduleGuard) k.push('module-guard')
+  if (!s.fallbackHandler) k.push('no-handler')
+  else if (!defaultHandler(s.fallbackHandler)) k.push('handler')
+  return k
+}
 
 /**
  * A transaction from the queue that Winterlock doesn't sign: the reason, in place of confirming it.
@@ -54,8 +85,9 @@ export function TakeoverCheck(props: { chain: number; safe: Address; tx: SafeTx;
   )
 }
 
-/** The settings that aren't the default; `onUndo`: a button beside each, to put it back. */
-function SettingsLines(props: { s: SafeSettings; onUndo?: (a: UndoAsk) => void }) {
+/** The settings that aren't the default, a module with the names the app knows for it; `onUndo`: a
+ * button under each, to put it back. */
+function SettingsLines(props: { chain: number; s: SafeSettings; onUndo?: (a: UndoAsk) => void }) {
   const s = props.s
   const handler = defaultHandler(s.fallbackHandler)
   const undo = (a: UndoAsk) => props.onUndo && <UndoButton ask={a} onAsk={props.onUndo} />
@@ -63,7 +95,8 @@ function SettingsLines(props: { s: SafeSettings; onUndo?: (a: UndoAsk) => void }
     <ul class="warnings small">
       {s.modules.map((m) => (
         <li key={m} data-testid="safe-module" data-address={m}>
-          Module <code>{m}</code>: it can make the Safe’s transactions without the owners’ signatures.
+          Module <code>{m}</code>
+          <Names address={m} chain={props.chain} />: it can make the Safe’s transactions without the owners’ signatures.
           {undo({ kind: 'module', module: m })}
         </li>
       ))}
@@ -118,7 +151,7 @@ export function useSafeSettings(chain: number, safe: Address, again = 0): Settin
         setS(r)
         setError(null)
       } catch (e) {
-        if (live) setError(short(e))
+        if (live) setError(chainTrouble(e))
       }
     })()
     return () => {
@@ -156,7 +189,7 @@ export function SafeSettingsView(props: { chain: number; safe: Address; read: Se
   if ((props.part === 'default' && !isDefault) || (props.part === 'rest' && isDefault)) return null
   const body = error ? (
     <p class="small muted" data-testid="safe-settings" data-state="unread">
-      {wallet ? 'Your wallet’s' : 'The Safe’s'} modules, guard and fallback handler couldn’t be read: {error}
+      {TEXTS.unread(wallet ? 'Your wallet’s' : 'The Safe’s')} {error}
     </p>
   ) : allDefault(s!) ? (
     <p class="small muted" data-testid="safe-settings" data-state="default">
@@ -165,9 +198,14 @@ export function SafeSettingsView(props: { chain: number; safe: Address; read: Se
   ) : (
     <div data-testid="safe-settings" data-state="other">
       <p class="small">
-        <strong>Not the default.</strong> The default is no module, no guard, and Safe’s CompatibilityFallbackHandler. {wallet ? 'Your wallet, a Safe contract, has:' : 'This Safe has:'}
+        <strong data-testid="settings-heading" data-kinds={kindsOf(s!).join(' ')}>
+          {kindsOf(s!)
+            .map((k) => TEXTS.heading[k](wallet))
+            .join(' ')}
+        </strong>{' '}
+        The default is no module, no guard, and Safe’s CompatibilityFallbackHandler. {wallet ? 'Your wallet, a Safe contract, has:' : 'This Safe has:'}
       </p>
-      <SettingsLines s={s!} onUndo={props.undo && !asked ? setAsked : undefined} />
+      <SettingsLines chain={props.chain} s={s!} onUndo={props.undo && !asked ? setAsked : undefined} />
       {asked && (
         <UndoPanel
           chain={props.chain}
@@ -179,15 +217,17 @@ export function SafeSettingsView(props: { chain: number; safe: Address; read: Se
           }}
         />
       )}
-      <p class="muted small" data-testid="undo-rule">
-        Winterlock signs only these changes to them, from the Safe’s screen or the queue: removing a module or a guard, and putting back Safe’s default fallback handler. It refuses
-        every other change, adding one included, and any change a site or dapp asks for.
-      </p>
+      {!asked && (
+        <p class="muted small" data-testid="undo-rule">
+          {SIGNED_SELF_CALLS}
+        </p>
+      )}
     </div>
   )
   if (!props.framed) return body
   return (
     <Panel title="Modules, guard and fallback handler" tone={!error && s && !allDefault(s) ? 'warn' : 'plain'}>
+      {isDefault && <p data-testid="safe-settings-means">{TEXTS.meansDefault(wallet)}</p>}
       {body}
     </Panel>
   )

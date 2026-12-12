@@ -9,18 +9,21 @@ import { chooseSafe } from '../lib/current'
 import { short } from '../lib/chain'
 import { useApp } from '../app'
 import { type AdminSafeView, createSolo, adminSafeView, paysRelayer } from '../lib/admin-flows'
-import { ctxFor, fmtEth } from '../lib/chain'
+import { ctxFor } from '../lib/chain'
+import { type Held, knownHoldings, noteTokens } from '../lib/held-tokens'
+import { Holdings } from './safe-shared'
 import { chainById } from '../lib/chains'
 import { isSoloSafe } from '../lib/solo'
 import { type QueueItem, queue } from '../lib/flows'
 import type { Away } from '../lib/queues'
-import { ERC20_ABI, formatUnits, tokensOf } from '../lib/safe'
+import { ERC20_ABI, fmtBalance, tokensOf } from '../lib/safe'
 import { Addr, ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { SafeSettingsView, useSafeSettings } from './guards'
 import { plainWallet, safeName, showQueue } from '../lib/wallet-view'
 import { type ListedCounts, countingAt, listedCounts } from '../lib/queue-view'
 import { Describe, FieldsDiffer, NotAtService, QueuesAway, useChainOffer, useSafeService, useTokens } from './safe-shared'
 import { cachedTerms, relayerUrl } from '../lib/relayer'
+import { L2Long, L2Short, NoSafeApp } from './l2'
 
 /** The sentences this file adds or changes (#69, #70), in one place for the wording read. */
 const TEXTS = {
@@ -82,6 +85,8 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
     }
   }, [])
   const [usdc, setUsdc] = useState<bigint | null>(null)
+  // the other tokens it is known to hold (lib/held-tokens.ts), read again with the rest
+  const [held, setHeld] = useState<Held[]>([])
   const create = useAction()
   // its modules, guard and fallback handler, read again with the rest
   const settings = useSafeSettings(props.chain, props.safe, k)
@@ -94,6 +99,23 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
         const ctx = await ctxFor(app.env.db, props.chain)
         const b = await ctx.client.readContract({ address: offer.usdc!, abi: ERC20_ABI, functionName: 'balanceOf', args: [props.safe] })
         if (live) setUsdc(b)
+      } catch {
+        /* not shown */
+      }
+    })()
+    return () => {
+      live = false
+    }
+  }, [offer, k])
+
+  useEffect(() => {
+    if (offer === undefined) return
+    let live = true
+    ;(async () => {
+      try {
+        const ctx = await ctxFor(app.env.db, props.chain)
+        const h = await knownHoldings(app.env.db, ctx, props.safe, [offer?.usdc])
+        if (live) setHeld(h)
       } catch {
         /* not shown */
       }
@@ -130,6 +152,8 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
         setItems(q.items)
         setAway(q.away)
         for (const it of q.items) for (const tk of tokensOf(it.decoding.decoded)) want(tk)
+        // the tokens its queue deals with (lib/held-tokens.ts)
+        noteTokens(app.env.db, props.chain, props.safe, q.items.flatMap((it) => tokensOf(it.decoding.decoded))).catch(() => {})
       } catch (e) {
         if (live) setLoadError(short(e))
       }
@@ -194,17 +218,11 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
         {!plain && stateLine}
         {aview && (
           <p class="small" data-testid="safe-balance" data-wei={aview.balance.toString()} data-usdc={usdc?.toString()}>
-            It holds <strong>{fmtEth(aview.balance)} ETH</strong>
-            {usdc !== null && (
-              <>
-                {' '}
-                and <strong>{formatUnits(usdc, 6)} USDC</strong>
-              </>
-            )}
-            .
+            It holds <Holdings eth={aview.balance} usdc={usdc} held={held} />.
           </p>
         )}
         {aview && !aview.toCreate && <SafeSettingsView chain={props.chain} safe={props.safe} read={settings} undo={!!aview.tree && !aview.problem} part={plain ? 'rest' : undefined} />}
+        {!plain && <L2Long chain={c} whose={wallet ? 'wallet' : 'safe'} />}
         {loadError && <p class="error">{loadError}</p>}
         {plain && actions}
         {/* the wallet's details, and a team Safe's key tree: nothing there to act on */}
@@ -213,6 +231,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
             <summary class="small muted">Details</summary>
             {plain && stateLine}
             {plain && <SafeSettingsView chain={props.chain} safe={props.safe} read={settings} part="default" />}
+            {plain && <L2Long chain={c} whose="wallet" />}
             {treeLine}
           </details>
         )}
@@ -230,7 +249,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
                 <>
                   <p data-testid="create-free">
                     On {c.name} the relayer creates it for free: your wallet, your owner on it and this browser’s keys, in one transaction at its own cost, which your wallet never pays back.
-                    {offer.grantUsdc ? ` The relayer also gives your wallet ${formatUnits(offer.grantUsdc, 6)} test USDC to start, once for each owner, while its supply lasts: enough for a few transactions and their fees.` : ''}
+                    {offer.grantUsdc ? ` The relayer also gives your wallet ${fmtBalance(offer.grantUsdc, 6)} test USDC to start, once for each owner, while its supply lasts: enough for a few transactions and their fees.` : ''}
                   </p>
                   <ErrorLine error={create.error} />
                   {create.busy ? (
@@ -248,22 +267,25 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
               )}
             </>
           )}
+          <L2Short chain={c} whose="wallet" />
         </Panel>
       )}
       {state && !isOwner && (
         <Panel title="Ask your team to add you" tone="warn" testid="not-owner">
-          <p>Your owner address isn’t an owner of this Safe yet. One of its current owners adds it: in their Winterlock extension, under the Safe’s Owners and threshold, or in Safe’s app:</p>
-          <ol class="steps">
-            <li>
-              Open the Safe in Safe’s app:{' '}
-              <a href={`${c.safeApp}/settings/setup?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener">
-                Settings, Setup
-              </a>
-              .
-            </li>
-            <li>Add a new owner (Safe’s app calls owners signers): paste your owner address, below, and choose the threshold the team agrees on.</li>
-            <li>The Safe’s owners sign and execute that change as usual.</li>
-          </ol>
+          <p>Your owner address isn’t an owner of this Safe yet. One of its current owners adds it: in their Winterlock extension, under the Safe’s Owners and threshold{c.safeApp ? ', or in Safe’s app:' : '.'}</p>
+          {c.safeApp && (
+            <ol class="steps">
+              <li>
+                Open the Safe in Safe’s app:{' '}
+                <a href={`${c.safeApp}/settings/setup?safe=${c.shortName}:${props.safe}`} target="_blank" rel="noreferrer noopener">
+                  Settings, Setup
+                </a>
+                .
+              </li>
+              <li>Add a new owner (Safe’s app calls owners signers): paste your owner address, below, and choose the threshold the team agrees on.</li>
+              <li>The Safe’s owners sign and execute that change as usual.</li>
+            </ol>
+          )}
           <Addr value={admin.owner} full />
           <button type="button" class="secondary" data-testid="check-again" onClick={() => setK(k + 1)}>
             Check again
@@ -317,7 +339,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
                     </span>
                     {it.hashOk && state && feeAccount && it.confirmations >= state.threshold && <Ready item={it} nonce={state.nonce} feeAccount={feeAccount} />}
                     {it.hashOk && <NotCounted n={it.notCounted} counts={listedCounts(it.signatures)} />}
-                    {(state?.threshold ?? 1) > 1 && <NotAtService held={it.held} signatures={it.signatures} service={service} />}
+                    {(state?.threshold ?? 1) > 1 && !!c.service && <NotAtService held={it.held} signatures={it.signatures} service={service} />}
                   </a>
                 </li>
               </Fragment>
@@ -326,7 +348,9 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
           {!plain && actions}
         </Panel>
       )}
+      {!aview?.toCreate && !c.safeApp && !wallet && <NoSafeApp chain={c} />}
       {!aview?.toCreate &&
+        !!c.safeApp &&
         (wallet ? (
           <p class="muted small" data-testid="wallet-is-safe">
             Your wallet is a Safe contract:{' '}

@@ -5,11 +5,14 @@
 //
 //   the admin key in an extension tab (12 new words), the fork's RPC and the relayer in Settings;
 //   the page, with no side panel open: Sepolia, no accounts; asking to connect opens the panel,
-//   where the member connects the site to the Winterlock Wallet (not on the chain yet);
+//   where the member connects the site to the Winterlock Wallet (not on the chain yet, which the
+//   screen says);
 //   the wallet funded; the page's eth_sendTransaction: the panel has the relayer create the wallet,
 //   quotes the call, signs it and hands it to the relayer; the page gets the transaction's hash;
 //   the page's personal_sign and eth_signTypedData_v4: the page checks each signature with the
 //   Safe's isValidSignature (EIP-1271), through the provider; one rejected by the member;
+//   the page asks to remove a module from the wallet: refused at once (4001), and the panel says so
+//   on the wallet's screen until the member dismisses it;
 //   the member disconnects the site in the panel: the page hears accountsChanged([]).
 //
 // Needs EXTENSION_DIR (a package, as extension/README.md builds it), E2E_FORK_URL, anvil and the
@@ -155,11 +158,19 @@ test('a site connects, sends a transaction and has messages signed, through the 
     await p.until(`${testid('dapp-connect')} && ${testid('dapp-origin')}.textContent === ${JSON.stringify(site)}`, 'the site asking to connect', 60_000)
     expect(await p.eval(`${testid('dapp-safe')}.dataset.value`)).toBe(wallet)
     expect(await p.eval(`${testid('dapp-safe')}.checked`)).toBe(true)
+    // the wallet isn't made on the chain yet: the screen says so, and what the site can do until then
+    await p.until(`${testid('dapp-not-made')}?.dataset.chain === '11155111'`, 'the note that the wallet isn’t made yet', 30_000)
     await p.screenshot(join(OUT, '1-connect.png'))
     await p.click('dapp-connect')
     expect(await connecting).toEqual({ result: [wallet] })
     expect(await req('eth_accounts')).toEqual({ result: [wallet] })
     expect(await req('wallet_switchEthereumChain', [{ chainId: '0x1' }])).toMatchObject({ error: { code: 4902 } })
+    // an L2 this app knows (Arbitrum Sepolia, off in this build): refused with why, and the side
+    // panel says so until the member clicks OK (#64, lib/site-chains.ts)
+    expect(await req('wallet_switchEthereumChain', [{ chainId: '0x66eee' }])).toMatchObject({ error: { code: 4902, message: 'Winterlock connects sites on Sepolia only: it doesn’t serve Arbitrum Sepolia yet.' } })
+    await p.until(`${testid('site-chain-refused')}?.textContent.includes('asked to use Arbitrum Sepolia, and was refused')`, 'the panel’s word on the refused L2', 20_000)
+    await p.click('site-chain-ok')
+    await p.until(`!${testid('site-chain-refused')}`, 'the word gone once read', 20_000)
 
     // a transaction from the wallet, which isn't on the chain yet: the relayer creates it first
     await chain.setBalance(wallet, parseEther('0.05'))
@@ -168,7 +179,7 @@ test('a site connects, sends a transaction and has messages signed, through the 
     await p.until(`${testid('create-safe')}`, 'the transaction, to create the wallet first', 60_000)
     await p.screenshot(join(OUT, '2-tx-create-first.png'))
     await p.click('create-safe')
-    await p.until(`${testid('relayer-cost')}?.textContent.includes('creating your Winterlock Wallet') && ${testid('sign-send')}`, 'the quote', 300_000)
+    await p.until(`${testid('relayer-cost')}?.dataset.debt === 'create' && ${testid('sign-send')}`, 'the quote', 300_000)
     await p.screenshot(join(OUT, '3-tx-quoted.png'))
     await p.click('sign-send')
     const sent = await sending
@@ -212,14 +223,39 @@ test('a site connects, sends a transaction and has messages signed, through the 
     // the member rejects one, which arrives while the panel shows a Safe: the bar says so, the screen stays
     await p.eval(`location.hash = '#/safe/11155111/${wallet}'`)
     await p.until(`${testid('safe-balance')}`, 'the wallet’s screen')
+    // a mark on the screen, to see it kept while the request is answered (#76)
+    await p.eval(`${testid('safe')}.dataset.mark = 'kept'`)
     const refused = req('personal_sign', [toHex('Do not sign this'), wallet])
     await p.until(`${testid('dapp-bar')}`, 'the bar for the waiting site')
     expect(await p.eval('location.hash')).toBe(`#/safe/11155111/${wallet}`)
+    // the bar names the site, under the screen's title and back arrow, not over them (#76)
+    expect(await p.eval(`${testid('dapp-bar')}.dataset.origin`)).toBe(site)
+    expect(await p.eval(`!!document.querySelector('.top [data-testid="dapp-bar"]') && !!document.querySelector('.top h1')`)).toBe(true)
     await p.screenshot(join(OUT, '6-bar.png'))
     await p.click('dapp-bar')
     await p.until(`${testid('dapp-reject')} && ${testid('dapp-message')}?.textContent === 'Do not sign this'`, 'the message to reject', 60_000)
     await p.click('dapp-reject')
     expect(await refused).toEqual({ error: { code: 4001, message: 'the member rejected the request' } })
+    // answered: back on the screen it came from, the same screen as it was
+    await p.until(`location.hash === '#/safe/11155111/${wallet}' && ${testid('safe')}?.dataset.mark === 'kept'`, 'the wallet’s screen again, kept')
+
+    // a call to the wallet itself, refused before it waits: the panel says so, on the wallet's screen
+    await p.eval(`location.hash = '#/safe/11155111/${wallet}'`)
+    await p.until(`${testid('safe-balance')}`, 'the wallet’s screen')
+    const removal = encodeFunctionData({ abi: parseAbi(['function disableModule(address prevModule, address module)']), functionName: 'disableModule', args: ['0x0000000000000000000000000000000000000001', BOB] })
+    expect(await req('eth_sendTransaction', [{ from: wallet, to: wallet, data: removal }])).toMatchObject({ error: { code: 4001 } })
+    await p.until(`${testid('dapp-refused')}?.dataset.self === 'disableModule' && ${testid('dapp-refused')}.dataset.origin === ${JSON.stringify(site)}`, 'the refused request, in the panel')
+    expect(await p.eval('location.hash')).toBe(`#/safe/11155111/${wallet}`)
+    // the reason is folded, closed at first: the bar stays short in the header
+    expect(await p.eval(`${testid('dapp-refused-fold')}.open`)).toBe(false)
+    const sticky = await p.eval<number[]>(`[document.querySelector('.top').getBoundingClientRect().height, innerWidth, innerHeight].map(Math.round)`)
+    console.log(`the header with one refusal: ${sticky[0]} px of a ${sticky[1]}×${sticky[2]} panel`)
+    await p.screenshot(join(OUT, '6b-refused.png'))
+    await p.eval(`${testid('dapp-refused-fold')}.querySelector('summary').click()`, true)
+    await p.until(`${testid('dapp-refused-fold')}.open && ${testid('dapp-refused-why')}.dataset.why === 'self' && ${testid('dapp-refused-why')}.checkVisibility()`, 'the reason, unfolded')
+    await p.screenshot(join(OUT, '6c-refused-why.png'))
+    await p.click('dapp-refused-dismiss')
+    await p.until(`!${testid('dapp-refused')}`, 'the refusal dismissed')
 
     // the member disconnects the site on the home: the page hears it
     await p.eval(`location.hash = '#/'`)

@@ -73,7 +73,7 @@ describe('a call to the Safe itself', () => {
   it('from the queue: modules, guard, fallback handler and setup refused; a change of owners or threshold passes', () => {
     for (const data of [enableModule, setGuard, setHandler, setup, '0xdeadbeef' as Hex]) expect(takeoverRefusal(tx({ to: SAFE, data }), SAFE, 'queue', null)?.rule).toBe('self')
     expect(takeoverRefusal(tx({ to: SAFE, data: enableModule }), SAFE, 'queue', null)?.text).toBe(
-      'It calls the Safe itself (enableModule). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. Winterlock signs no such call, apart from a cancel, a change of owners or threshold, removing a module or a guard, and putting back Safe’s default fallback handler.',
+      'It calls the Safe itself (enableModule). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. Of the calls a Safe makes to itself, Winterlock signs only these: a cancel (an empty transaction that takes another one’s nonce, so that one can’t execute), a change of owners or threshold, removing a module, a guard or a module guard, and putting back Safe’s default fallback handler. In a batch it signs no change of owners or threshold, and for a site or dapp only a cancel.',
     )
     for (const data of [addOwner, ownerChangeData([OWNER, STRANGER], { kind: 'remove', owner: STRANGER, threshold: 1 }), ownerChangeData([OWNER], { kind: 'threshold', threshold: 1 })]) {
       expect(takeoverRefusal(tx({ to: SAFE, data }), SAFE, 'queue', null)).toBeNull()
@@ -202,7 +202,7 @@ describe('confirming a transaction from the queue', () => {
     const relayer = new RelayerStandIn({ chain, feeAccount: FEE })
     const hash = `0x${'ab'.repeat(32)}` as Hex
     relayer.queue.put(listing(SAFE, t, hash))
-    stubNetwork(chain, relayer, new QueueStandIn({ kind: 'service', base: CHAINS[0].service, chain }))
+    stubNetwork(chain, relayer, new QueueStandIn({ kind: 'service', base: CHAINS[0].service!, chain }))
     await putSetting(db, 'relayer', relayer.url)
     await putSetting(db, `rpc:${chain.id}`, chain.rpcUrl)
     const env = { db, core: directCore() } as Env

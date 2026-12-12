@@ -1,25 +1,28 @@
 // New transfer: the form, the recipient checks, the review and the signature. SentResult, where a
 // 1-of-1 Safe's transaction stands once handed to the relayer, is used by other screens too.
 
-import { useEffect, useRef, useState } from 'preact/hooks'
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks'
 import { type Address, encodeFunctionData, getAddress } from 'viem'
 import { short } from '../lib/chain'
 import { useApp } from '../app'
 import { type AdminSafeView, type Quoted, type Sent, createSolo, adminProposeTx, adminSafeView, adminSendTx, handInDirect, quoteTransfer } from '../lib/admin-flows'
 import { type ChainOffer, type RelayedView, chainOffer } from '../lib/relayer'
-import { ctxFor, fmtEth, safeCallFails } from '../lib/chain'
+import { ctxFor, safeCallFails } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { isSoloSafe } from '../lib/solo'
 import type { Hex } from '../lib/db'
 import { parseAddress, refusePaymentToOwner, tokenInfo } from '../lib/flows'
-import { ERC20_ABI, formatUnits, parseUnits, safeTx } from '../lib/safe'
-import { ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
-import { BalanceChanges } from './balance-changes'
+import { ERC20_ABI, parseUnits, safeTx } from '../lib/safe'
+import { Amount, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
+import { BalanceChanges, signLabel } from './balance-changes'
+import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
+import { type Held, knownHoldings, noteTokens } from '../lib/held-tokens'
+import { Holdings } from './safe-shared'
 import { KeysNotice, NonceChoice } from './replace-cancel'
 import { type QuotedAt, proposeAt, quoteTransferAt, sendAt } from '../lib/replace'
-import { OwnerAddress } from './setup'
-import { AddressBookOptions, HoldGate, RecipientNotes } from './recipients'
-import { type RecipientCheck, checkRecipient, recordRecipient, refuseTokenToItself } from '../lib/recipients'
+import { AddressBookOptions, HoldGate, RecipientAddress, RecipientNotes } from './recipients'
+import { type RecipientCheck, checkRecipient, needsHold, recordRecipient, refuseTokenToItself } from '../lib/recipients'
+import { TEXTS as CHAIN_TEXTS, chainErrorReason } from '../lib/chain-errors'
 import { refuseEthNotTaken } from '../lib/recipient-wallets'
 import { ListWarning } from './warning-lists'
 import { LastKeyGate } from './last-key'
@@ -27,10 +30,24 @@ import { type Hit, listHits } from '../lib/warning-lists'
 import { defaultAsset, plainWallet } from '../lib/wallet-view'
 import { listingHash, payees, queue, safeTxHash } from '../lib/flows'
 import { queuesFor, transaction } from '../lib/queues'
-import { decode, fromService } from '../lib/safe'
+import { decode, exactUnits, fromService } from '../lib/safe'
 
-/** The sentences this file adds or changes (#70), in one place for the wording read. */
+/** The asset select's value for a token the Safe is known to hold: this, then its address. */
+const HELD = 'held:'
+
+/** The sentences #70 and #76 added or changed here, in one place (wl-market reads them). `wallet`:
+ * the member's own Safe, "your wallet". */
 const TEXTS = {
+  /** data-testid="send-holds", before the amounts (ETH, USDC, then data-testid="held-token") */
+  holds: (wallet: boolean) => (wallet ? 'Your wallet holds ' : 'The Safe holds '),
+  /** data-testid="review-summary": "Send 0.03 ETH from your wallet to 0x…" */
+  from: (wallet: boolean) => (wallet ? 'your wallet' : 'the Safe'),
+  /** data-testid="relayer-cost" with data-debt="create" */
+  creating: 'creating your wallet and setting up your owner on it',
+  /** data-testid="create-first" */
+  notYet: (chain: string) => `Your wallet isn’t on ${chain} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transfer`,
+  /** before signing, on a 1-of-1 Safe */
+  solo: (wallet: boolean) => `This browser signs the transfer with a one-time key and hands it to the relayer, which sends it at once: ${wallet ? 'your wallet' : 'this Safe'} needs no other signature.`,
   /** the title while the transfer goes at an open nonce, in place of what is pending there */
   replaceTitle: (nonce: number) => `Replace at nonce ${nonce}`,
   /** data-testid="send-prefilled": the form filled in from the transaction it replaces */
@@ -54,6 +71,10 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
   const [token, setToken] = useState('')
   const [offer, setOffer] = useState<ChainOffer | null>(null)
   const [usdcBalance, setUsdcBalance] = useState<bigint | null>(null)
+  // the other tokens the Safe is known to hold (lib/held-tokens.ts)
+  const [held, setHeld] = useState<Held[]>([])
+  // where the estimate of its balance changes stands: the button says when there is none
+  const [estimated, setEstimated] = useState<EstimateState>('running')
   // the token to send: the relayer's USDC on this chain, or one the member names
   const tokenText = asset === 'usdc' ? (offer?.usdc ?? '') : token
   const [info, setInfo] = useState<{ symbol: string; decimals: number } | null>(null)
@@ -66,6 +87,8 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
   // the recipient's and the token's listings on warning lists (lib/warning-lists.ts)
   const [listed, setListed] = useState<Hit[]>([])
   const [fails, setFails] = useState<string | null>(null)
+  // why the call fails, as the screen says it: never the node's words (lib/chain-errors.ts)
+  const failsWhy = useMemo(() => (fails ? chainErrorReason(fails) : null), [fails])
   const [balance, setBalance] = useState<bigint | null>(null)
   const [done, setDone] = useState<{ text: string; hash: string } | null>(null)
   // the Safe as this browser sees it, whether this screen created it, and a 1-of-1 Safe's
@@ -94,6 +117,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
         const o = await chainOffer(app.env.db, props.chain)
         setOffer(o)
         if (o.usdc) setUsdcBalance((usdc = await ctx.client.readContract({ address: o.usdc, abi: ERC20_ABI, functionName: 'balanceOf', args: [props.safe] })))
+        knownHoldings(app.env.db, ctx, props.safe, [o.usdc]).then(setHeld, () => {})
       } catch {
         /* not shown */
       }
@@ -114,12 +138,13 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
         const t = fromService(got)
         if ((await safeTxHash(app.env.core, props.chain, props.safe, t)).toLowerCase() !== hash.toLowerCase()) return
         const d = decode(t, props.safe).decoded
+        // the exact amount, not one rounded for reading (#76)
         let fill: { asset: 'eth' | 'usdc' | 'token'; token?: Address; to: Address; amount: string }
-        if (d.kind === 'eth') fill = { asset: 'eth', to: d.to, amount: formatUnits(d.value, 18) }
+        if (d.kind === 'eth') fill = { asset: 'eth', to: d.to, amount: exactUnits(d.value, 18) }
         else if (d.kind === 'erc20') {
           const i = await tokenInfo(await ctxFor(app.env.db, props.chain), d.token)
           const o = await chainOffer(app.env.db, props.chain).catch(() => null)
-          fill = { asset: o?.usdc && o.usdc.toLowerCase() === d.token.toLowerCase() ? 'usdc' : 'token', token: d.token, to: d.to, amount: formatUnits(d.amount, i.decimals) }
+          fill = { asset: o?.usdc && o.usdc.toLowerCase() === d.token.toLowerCase() ? 'usdc' : 'token', token: d.token, to: d.to, amount: exactUnits(d.amount, i.decimals) }
         } else return
         if (!chosenAsset.current) {
           chosenAsset.current = true
@@ -153,6 +178,9 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
     })()
   }, [asset, token, offer])
 
+  // the known token the form is on, if the token field holds one (the select shows it by name)
+  const heldPick = asset === 'token' ? held.find((h) => h.token.toLowerCase() === token.trim().toLowerCase()) : undefined
+
   // the recipient in full, once the field holds an address: the field itself cuts it off
   const toAddress = (() => {
     try {
@@ -178,7 +206,9 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
         r = { to: recipient, amount: parseUnits(amount, 18) }
       }
       refuseTokenToItself(r.to, r.token)
-      const checking = ctxFor(app.env.db, props.chain).then((ctx) => checkRecipient(app.env, ctx, { chain: props.chain, safe: props.safe, owner: getAddress(admin.owner), to: r.to, token: r.token }))
+      const checking = ctxFor(app.env.db, props.chain).then((ctx) =>
+        checkRecipient(app.env, ctx, { chain: props.chain, safe: props.safe, owner: getAddress(admin.owner), to: r.to, token: r.token, tokens: offer?.usdc ? [offer.usdc] : [] }),
+      )
       checking.catch(() => {})
       // the Safe's call itself: refused if it pays an owner contract, a warning if it fails now
       const call = r.token
@@ -236,6 +266,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
     const r = await act.run((step, signal) => (q.left !== undefined ? sendAt(app.env, admin, props.chain, props.safe, q as QuotedAt, step, signal) : adminSendTx(app.env, admin, props.chain, props.safe, q.tx, step, signal)))
     if (r) setSent(r)
     if (r) recordRecipient(app.env.db, props.chain, props.safe, review!.to).catch(() => {})
+    if (r && review!.token) noteTokens(app.env.db, props.chain, props.safe, [review!.token]).catch(() => {})
   }
 
   async function handInAgain() {
@@ -246,6 +277,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
   async function sign() {
     const q = quoted!
     const r = await act.run((step) => (q.left !== undefined ? proposeAt(app.env, admin, props.chain, props.safe, q as QuotedAt, step) : adminProposeTx(app.env, admin, props.chain, props.safe, q.tx, step)))
+    if (r && review!.token) noteTokens(app.env.db, props.chain, props.safe, [review!.token]).catch(() => {})
     if (r) recordRecipient(app.env.db, props.chain, props.safe, review!.to).catch(() => {})
     if (r) setDone({ text: `Proposed at nonce ${r.nonce} and signed with your ${r.slot === 0 ? 'first' : 'second'} one-time key for it. ${r.note ?? 'The other owners confirm it in Safe’s app or this app.'}${r.refund ? ` ${r.refund}` : ''}`, hash: r.hash })
   }
@@ -258,21 +290,35 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
         <form class="panel" onSubmit={next}>
           {balance !== null && (
             <p class="small" data-testid="send-holds">
-              {wallet ? 'Your wallet' : 'The Safe'} holds {fmtEth(balance)} ETH{usdcBalance !== null ? ` and ${formatUnits(usdcBalance, 6)} USDC` : ''}.
+              {TEXTS.holds(wallet)}
+              <Holdings eth={balance} usdc={usdcBalance} held={held} />.
             </p>
           )}
           <label>
             What
             <select
               data-testid="asset"
-              value={asset}
+              value={heldPick ? `${HELD}${heldPick.token}` : asset}
               onChange={(e) => {
                 chosenAsset.current = true
-                setAsset((e.target as HTMLSelectElement).value as 'eth' | 'usdc' | 'token')
+                const v = (e.target as HTMLSelectElement).value
+                // a token the Safe is known to hold: the token field holds its address
+                if (v.startsWith(HELD)) {
+                  setAsset('token')
+                  setToken(v.slice(HELD.length))
+                  return
+                }
+                if (v === 'token') setToken('')
+                setAsset(v as 'eth' | 'usdc' | 'token')
               }}
             >
               <option value="eth">ETH</option>
               {offer?.usdc && <option value="usdc">USDC</option>}
+              {held.map((h) => (
+                <option key={h.token} value={`${HELD}${h.token}`} data-testid="asset-held">
+                  {h.symbol}
+                </option>
+              ))}
               <option value="token">An ERC-20 token</option>
             </select>
           </label>
@@ -291,7 +337,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
             To
             <input data-testid="to-input" list="address-book" autocomplete="off" spellcheck={false} value={to} onInput={(e) => setTo((e.target as HTMLInputElement).value)} placeholder="0x…" />
           </label>
-          {toAddress && <OwnerAddress address={toAddress} testid="to-address" />}
+          {toAddress && <RecipientAddress address={toAddress} testid="to-address" />}
           <AddressBookOptions id="address-book" />
           <label>
             Amount{asset === 'eth' ? ' in ETH' : info ? ` in ${info.symbol}` : ''}
@@ -333,17 +379,16 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
           )}
           <p data-testid="review-summary">
             Send{' '}
-            <strong>
-              {review.token && info ? `${formatUnits(review.amount, info.decimals)} ${info.symbol}` : `${formatUnits(review.amount, 18)} ETH`}
-            </strong>{' '}
-            from {wallet ? 'your Winterlock Wallet' : 'the Safe'} to <code>{review.to}</code>
+            <strong>{review.token && info ? <Amount value={review.amount} decimals={info.decimals} unit={info.symbol} round="exact" /> : <Amount value={review.amount} decimals={18} unit="ETH" round="exact" />}</strong> from{' '}
+            {TEXTS.from(wallet)} to <code>{review.to}</code>
           </p>
-          {!result && <RecipientNotes check={checks} away={checksAway} what={review.token ? 'tokens' : 'ETH'} ethTaken={!fails} wallet={wallet} pending={pendingTo} />}
+          {/* a listing's warning first, then the recipient checks */}
           {!result && <ListWarning hits={listed} onAllowed={(h) => setListed((l) => l.filter((x) => x !== h))} />}
+          {!result && <RecipientNotes check={checks} away={checksAway} what={review.token ? 'tokens' : 'ETH'} ethTaken={!fails} wallet={wallet} listed={listed.length > 0} pending={pendingTo} />}
           {quoted && (
-            <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
+            <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)} data-debt={!quoted.debt ? 'none' : wallet && created ? 'create' : 'setup'}>
               {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.most}</strong> for sending it
-              {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? 'creating your Winterlock Wallet and setting up your owner on it' : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}` : ''}.
+              {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? TEXTS.creating : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}` : ''}.
               {!plain && (
                 <>
                   {' '}
@@ -366,20 +411,20 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
             </p>
           )}
           {!result && quoted?.left !== undefined && <KeysNotice nonce={Number(quoted.tx.nonce)} left={quoted.left} />}
-          {!result && quoted && <BalanceChanges chain={props.chain} safe={props.safe} tx={quoted.tx} relayer wallet={wallet} />}
+          {!result && quoted && <BalanceChanges chain={props.chain} safe={props.safe} tx={quoted.tx} relayer wallet={wallet} onState={setEstimated} />}
           {!result && av?.toCreate && !quoted && (
             <p data-testid="create-first">
-              Your Winterlock Wallet isn’t on {chainById(props.chain).name} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transfer
+              {TEXTS.notYet(chainById(props.chain).name)}
               {offer?.freeSetups ? '' : ', which pays that back'}, and you sign.
             </p>
           )}
           {!result && fails && (
-            <p class="error" data-testid="call-fails">
-              Sent now, {wallet ? 'your wallet’s' : 'the Safe’s'} call would fail ({fails}). Signed as it is, the transaction can’t execute until that changes, and it uses one of the nonce’s two one-time keys.
+            <p class="error" data-testid="call-fails" data-reason={failsWhy ?? ''}>
+              Sent now, {wallet ? 'your wallet’s' : 'the Safe’s'} call would fail ({failsWhy ? CHAIN_TEXTS[failsWhy] : ''}). Signed as it is, the transaction can’t execute until that changes, and it uses one of the nonce’s two one-time keys.
             </p>
           )}
           {result ? null : solo ? (
-            <p class="muted small">This browser signs with a one-time key and hands it to the relayer, which sends it at once: {wallet ? 'your Winterlock Wallet' : 'this Safe'} needs no other signature.</p>
+            <p class="muted small">{TEXTS.solo(wallet)}</p>
           ) : (
             <p class="muted small">
               This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing moves until enough owners confirm and it is handed to the
@@ -400,15 +445,15 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
             </div>
           ) : (
             <div class="actions row">
-              <LastKeyGate chain={props.chain} safe={props.safe} nonce={quoted ? Number(quoted.tx.nonce) : null} hash={quoted?.quote.safeTxHash} noted={quoted?.left !== undefined} label={`${solo ? 'Hold to sign and send' : 'Hold to sign and propose'}${checks?.lookAlikes.length || listed.length > 0 ? ' anyway' : ''}`} onDone={solo ? signAndSend : sign}>
-              <HoldGate need={!!checks?.lookAlikes.length || listed.length > 0} label={solo ? 'Hold to sign and send anyway' : 'Hold to sign and propose anyway'} onDone={solo ? signAndSend : sign} testid="hold-send">
+              <LastKeyGate chain={props.chain} safe={props.safe} nonce={quoted ? Number(quoted.tx.nonce) : null} hash={quoted?.quote.safeTxHash} noted={quoted?.left !== undefined} label={`${solo ? 'Hold to sign and send' : 'Hold to sign and propose'}${needsHold(checks, listed.length > 0) ? ' anyway' : ''}`} onDone={solo ? signAndSend : sign}>
+              <HoldGate need={needsHold(checks, listed.length > 0)} label={solo ? 'Hold to sign and send anyway' : 'Hold to sign and propose anyway'} onDone={solo ? signAndSend : sign} testid="hold-send">
                 {solo ? (
-                  <button type="button" data-testid="sign-send" onClick={signAndSend}>
-                    Sign and send
+                  <button type="button" data-testid="sign-send" data-estimate={withoutEstimate(estimated) ? 'none' : undefined} onClick={signAndSend}>
+                    {signLabel('Sign and send', estimated)}
                   </button>
                 ) : (
-                  <button type="button" data-testid="sign-propose" onClick={sign}>
-                    Sign and propose
+                  <button type="button" data-testid="sign-propose" data-estimate={withoutEstimate(estimated) ? 'none' : undefined} onClick={sign}>
+                    {signLabel('Sign and propose', estimated)}
                   </button>
                 )}
               </HoldGate>

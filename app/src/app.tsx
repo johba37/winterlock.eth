@@ -13,6 +13,7 @@ import { BoardDock } from './screens/board'
 import { EarlierSetup, Install, Welcome } from './screens/onboarding'
 import { Settings } from './screens/settings'
 import { AskBar, ConnectedSites, DappAskScreen } from './screens/dapp-ask'
+import { RefusedBar } from './screens/dapp-refused'
 import { BatchBar, BatchScreen } from './screens/batch'
 import { WalletConnectPanel } from './screens/walletconnect'
 import { startDapps } from './lib/dapp-ext'
@@ -32,7 +33,7 @@ import { type Chosen, currentSafe } from './lib/current'
 import { SafeSwitch } from './screens/switcher'
 import { EarlierOwnerNotice, EarlierOwnerScreen } from './screens/earlier-owner'
 import { resumeVault } from './lib/vault'
-import { VaultGate } from './screens/lock'
+import { KeysDeleted, VaultGate } from './screens/lock'
 import { bytesToHex, hexToBytes } from 'viem'
 
 export interface AppState {
@@ -103,10 +104,19 @@ export function App() {
     if (env && haveAdmin) resumeWc(env).catch(() => {})
   }, [env, haveAdmin])
 
+  // the screen the member left for a site's request (#/dapp), and how far down it was: kept,
+  // hidden, while the request is open, so that it is as it was when the panel comes back
+  const left = useRef<{ path: string; y: number } | null>(null)
   useEffect(() => {
+    let prev = route()
     const on = () => {
-      setPath(route())
+      const next = route()
+      if (next === '/dapp' && prev !== '/dapp') left.current = keptUnder(prev) ? { path: prev, y: window.scrollY } : null
+      const back = prev === '/dapp' && left.current?.path === next ? left.current.y : 0
+      prev = next
+      setPath(next)
       window.scrollTo(0, 0)
+      if (back) setTimeout(() => window.scrollTo(0, back))
     }
     addEventListener('hashchange', on)
     return () => removeEventListener('hashchange', on)
@@ -162,15 +172,30 @@ export function App() {
     )
   // the board's bar while a board is connected (the board as the admin device, during setup)
   const dock = linkState.phase !== 'none'
+  // the screen kept under a site's request, if the member left one for it
+  const kept = path === '/dapp' && adminDevice && left.current ? left.current.path : null
   return (
     <AppContext.Provider value={state}>
-      <HeaderExtra.Provider value={adminDevice ? <SafeSwitch /> : null}>
+      <HeaderExtra.Provider
+        value={
+          adminDevice ? (
+            <>
+              <AskBar />
+              <RefusedBar />
+              <SafeSwitch />
+            </>
+          ) : null
+        }
+      >
         <div class={dock ? 'with-dock' : ''}>
           <VaultGate path={path}>
-            {adminDevice && <AskBar />}
             {adminDevice && <BatchBar />}
             {earlierOwner && (path === '/' || path === '/owner') && <EarlierOwnerNotice />}
-            {page(path, adminDevice, earlierOwner)}
+            {/* a site's request over the screen the member left for it (keptUnder), first in the page */}
+            {kept && page(path, adminDevice, earlierOwner)}
+            <div class="kept" hidden={!!kept}>
+              {page(kept ?? path, adminDevice, earlierOwner)}
+            </div>
           </VaultGate>
           {dock && <BoardDock />}
         </div>
@@ -179,10 +204,16 @@ export function App() {
   )
 }
 
+/** Whether a screen stays, hidden, while the member answers a site's request: not the home, which
+ * reads everything again anyway, nor the request's own screen. */
+function keptUnder(path: string): boolean {
+  return path !== '/' && path !== '/dapp' && path !== ''
+}
+
 function page(path: string, adminDevice: AdminDeviceRecord | null, earlierOwner = false) {
   const p = path.split('/').filter(Boolean)
   if (p[0] === 'install') return <Install />
-  if (p[0] === 'settings') return <Settings />
+  if (p[0] === 'settings') return <Settings at={p[1]} />
   if (adminDevice) {
     // an owner this version can't manage: its admin screens say so in place of their forms
     if (earlierOwner && p[0] === 'join') return <EarlierOwnerScreen title="Join a Safe" />
@@ -197,6 +228,9 @@ function page(path: string, adminDevice: AdminDeviceRecord | null, earlierOwner 
     if (p[0] === 'owner') return <AdminHome back="/" />
     return <Home />
   }
+  // after a forgotten password's hold-to-delete (screens/lock.tsx), and the setup from 12 words it leads to
+  if (p[0] === 'keys-deleted') return <KeysDeleted admin={p[1]} slot={Number(p[2]) || undefined} />
+  if (p[0] === 'setup' && p[1] === 'words') return <ReadAdminKey words />
   if (p[0] === 'setup' && p[1] === 'key') return <ReadAdminKey />
   if (p[0] === 'setup' && p[1] === 'pair') return <PairDevice />
   if (p[0] === 'setup') return <ChooseAdminDevice />

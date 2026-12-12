@@ -14,7 +14,7 @@ import type { Hex } from '../lib/db'
 import { type Collected, collect, listingHash, type Rejected, safeTxHash } from '../lib/flows'
 import { type Away, queuesFor, transaction } from '../lib/queues'
 import { type Reason, type SignatureView, type Who, invalidListed, notRelayableCase, signatureView } from '../lib/queue-view'
-import { decode, formatUnits, fromService, parseSignature, signatureDevice, tokensOf } from '../lib/safe'
+import { NOT_DECODED, decode, fmtFee, fromService, parseSignature, signatureDevice, tokensOf } from '../lib/safe'
 import type { ServiceTx } from '../lib/service'
 import { ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { BalanceChanges } from './balance-changes'
@@ -23,6 +23,7 @@ import { OwnerChangeChecks } from './owners'
 import { KeysLine, KeysNotice, ReplaceAction, canCancel, leftAt, useNonceKeys } from './replace-cancel'
 import { type QuotedAt, cancelAt, quoteResign, sendResign } from '../lib/replace'
 import { Readable } from './readable'
+import { type CallName, undescribed } from '../lib/readable'
 import { HoldGate } from './recipients'
 import { ListWarning, useListHits } from './warning-lists'
 import { LastKeyGate, useKeysAt } from './last-key'
@@ -61,7 +62,8 @@ const TEXTS = {
     'no-signer': 'no signing address can be read from it.',
   }),
   /** a fully signed transaction that doesn't pay the relayer: Safe's service has it, or only the
-   * relayer's queue does (also every transaction on a chain without Safe's service) */
+   * relayer's queue does (also every transaction on a chain without Safe's service or Safe's app:
+   * #64, wl-market's read of #69) */
   notRelayable: {
     service: 'It pays the relayer nothing, so the relayer won’t send it. Anyone with an account that holds ETH can execute it, for example in Safe’s app: another owner, or you.',
     relayerOnly:
@@ -172,6 +174,8 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   const [resigning, setResigning] = useState(false)
   const [resignQ, setResignQ] = useState<QuotedAt | null>(null)
   const [resent, setResent] = useState<Sent | null>(null)
+  // what the ERC-7730 block says of the raw calls: a description or a guess wins over "can't say" (#76, #78)
+  const [names, setNames] = useState<Map<string, CallName>>(new Map())
   const act = useAction()
   const { tokens, want } = useTokens(props.chain)
   const c = chainById(props.chain)
@@ -269,7 +273,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   // the member's own Safe, their Winterlock Wallet: "your wallet" in its lines
   const wallet = isSoloSafe(props.safe, getAddress(admin.owner))
   // Safe's service holds it, where Safe's app serves the chain: Safe's app can execute it
-  const atService = service !== false && !!rec?.held?.includes('service')
+  const atService = service !== false && !!c.safeApp && !!rec?.held?.includes('service')
   // #75: a 1-of-1 Safe's entry that pays the relayer nothing, at an open nonce where this browser
   // has a key left: offered signed again to pay the relayer, in place of the last confirmation
   const resign =
@@ -327,13 +331,15 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               </>
             )}
             {hashOk === true && <FieldsDiffer other={rec.otherFields} />}
-            {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} />}
-            {hashOk === true && <Readable chain={props.chain} safe={props.safe} tx={t} />}
+            {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} names={names} />}
+            {hashOk === true && <Readable chain={props.chain} safe={props.safe} tx={t} onNames={setNames} />}
             {hashOk === true && decoding.decoded.kind === 'owners' && !rec.isExecuted && <OwnerChangeChecks chain={props.chain} safe={props.safe} change={decoding.decoded.change} />}
-            {hashOk === true && decoding.warnings.length > 0 && (
+            {hashOk === true && undescribed(decoding, names).length > 0 && (
               <ul class="warnings small">
-                {decoding.warnings.map((w) => (
-                  <li key={w}>{w}</li>
+                {undescribed(decoding, names).map((w) => (
+                  <li key={w} data-testid="decode-warning" data-not-decoded={w.endsWith(NOT_DECODED) ? 'yes' : undefined}>
+                    {w}
+                  </li>
                 ))}
               </ul>
             )}
@@ -344,9 +350,9 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               <p class="small" data-testid="tx-refund">
                 {relayable ? `${wallet ? 'Your wallet' : 'The Safe'} pays the relayer` : <>{wallet ? 'Your wallet' : 'The Safe'} repays <code>{t.refundReceiver}</code></>} at most{' '}
                 {!BigInt(t.gasToken)
-                  ? `${formatUnits(mostPaid(t), 18)} ETH`
+                  ? `${fmtFee(mostPaid(t), 18)} ETH`
                   : tokens[t.gasToken.toLowerCase()]
-                    ? `${formatUnits(mostPaid(t), tokens[t.gasToken.toLowerCase()].decimals)} ${tokens[t.gasToken.toLowerCase()].symbol}`
+                    ? `${fmtFee(mostPaid(t), tokens[t.gasToken.toLowerCase()].decimals)} ${tokens[t.gasToken.toLowerCase()].symbol}`
                     : `${mostPaid(t)} units of the token ${t.gasToken}`}{' '}
                 for executing it.
               </p>
@@ -369,7 +375,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               </p>
             )}
             <QueuesAway away={away} shared={(col?.threshold ?? 1) > 1} />
-            {(col?.threshold ?? 1) > 1 && (
+            {(col?.threshold ?? 1) > 1 && !!c.service && (
               <p>
                 <NotAtService held={rec.held ?? []} signatures={views ?? []} service={service} />
               </p>

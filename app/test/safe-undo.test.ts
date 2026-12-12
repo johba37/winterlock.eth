@@ -26,7 +26,7 @@ import { ERC20_ABI, MULTISEND, type SafeTx, batchTx, decode, putsBack, safeTx } 
 import { DEFAULT_HANDLERS } from '../src/lib/safe-settings'
 import { DEFAULT_HANDLER, UNDO_ABI, checkUndos, removesGuard, settingCall, undoCalls, undoOf } from '../src/lib/safe-undo'
 import { planUndo, signUndo } from '../src/lib/safe-undo-flows'
-import { type Origin, refuseTakeover, selfCallRefusal, takeoverRefusal } from '../src/lib/takeover'
+import { type Origin, SIGNED_SELF_CALLS, refuseTakeover, selfCallRefusal, takeoverRefusal } from '../src/lib/takeover'
 import { directCore, freshDb } from './helpers'
 
 const H = vi.hoisted(() => ({
@@ -117,7 +117,7 @@ describe('the takeover rule: a site, the queue, the Safe’s screen', () => {
     for (const [name, data] of Object.entries(ALLOWED)) {
       const r = takeoverRefusal(tx({ data }), SAFE, 'dapp', null)
       expect(r?.rule, name).toBe('self')
-      expect(r?.text).toMatch(/for a dapp: owners and threshold change on the Safe’s Owners screen, and modules, guards and the fallback handler are put back on the Safe’s screen\.$/)
+      expect(r?.text).toMatch(/for a site or dapp: owners and threshold change on the Safe’s Owners screen, and modules, guards and the fallback handler are put back on the Safe’s screen\.$/)
       expect(takeoverRefusal(batchTx([{ to: OTHER, value: 1n, data: '0x' }, { to: SAFE, value: 0n, data }], 3n), SAFE, 'dapp', null)?.rule, name).toBe('batch-self')
       expect(selfCallRefusal({ to: SAFE, value: 0n, data }, SAFE, false)).not.toBeNull()
     }
@@ -155,7 +155,7 @@ describe('the takeover rule: a site, the queue, the Safe’s screen', () => {
 
     it(`from the ${origin}: anything else to the Safe itself is refused, with what it sets`, () => {
       const text = (data: Hex) => takeoverRefusal(tx({ data }), SAFE, origin, null)?.text
-      const tail = 'Winterlock signs no such call, apart from a cancel, a change of owners or threshold, removing a module or a guard, and putting back Safe’s default fallback handler.'
+      const tail = SIGNED_SELF_CALLS
       expect(text(enableModule)).toBe(`It calls the Safe itself (enableModule). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. ${tail}`)
       expect(text(call('setGuard', STRANGER))).toMatch(new RegExp(`^It calls the Safe itself \\(setGuard to ${STRANGER}\\)\\.`))
       expect(text(call('setModuleGuard', STRANGER))).toMatch(new RegExp(`^It calls the Safe itself \\(setModuleGuard to ${STRANGER}\\)\\.`))
@@ -169,7 +169,7 @@ describe('the takeover rule: a site, the queue, the Safe’s screen', () => {
       const batch = takeoverRefusal(batchTx([{ to: SAFE, value: 0n, data: disable }, { to: SAFE, value: 0n, data: call('setFallbackHandler', STRANGER) }], 3n), SAFE, origin, null)
       expect(batch?.rule).toBe('batch-self')
       expect(batch?.text).toBe(
-        `Call 2 of the batch calls the Safe itself (setFallbackHandler to ${STRANGER}). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. Winterlock signs no such call in a batch, apart from a cancel, removing a module or a guard, and putting back Safe’s default fallback handler.`,
+        `Call 2 of the batch calls the Safe itself (setFallbackHandler to ${STRANGER}). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. ${tail}`,
       )
       expect(takeoverRefusal(batchTx([{ to: SAFE, value: 0n, data: enableModule }], 3n), SAFE, origin, null)?.rule).toBe('batch-self')
     })

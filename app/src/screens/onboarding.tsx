@@ -5,7 +5,9 @@
 import { useState } from 'preact/hooks'
 import { useApp } from '../app'
 import { type Earlier, wipe } from '../lib/db'
+import { networksLine } from '../lib/l2'
 import { isIOS, mayHoldKeys } from '../lib/platform'
+import { PRIVACY_PAGE } from '../lib/services'
 import { Addr, Panel, Screen, go } from '../ui'
 
 /** The last release with the earlier setup. */
@@ -18,7 +20,9 @@ export function Welcome() {
         <p data-testid="welcome-what">
           <strong>Sign with keys designed to resist quantum computers.</strong> Set up this browser, then make your Winterlock Wallet or join a team’s Safe.
         </p>
-        <p class="muted small">Research prototype on the Sepolia test network. The contracts are not audited: use test funds only.</p>
+        <p class="muted small" data-testid="welcome-networks">
+          {networksLine()}
+        </p>
       </Panel>
       {!mayHoldKeys() && <InstallFirst />}
       <div class="actions">
@@ -30,7 +34,10 @@ export function Welcome() {
         Setup makes your admin key from 12 words. Keep it in this browser to try Winterlock, or on an offline device: an old phone or the Winterlock board.
       </p>
       <p class="small">
-        <a href="#/settings">Settings</a>
+        <a href="#/settings">Settings</a> ·{' '}
+        <a href={PRIVACY_PAGE} target="_blank" rel="noopener noreferrer" data-testid="welcome-privacy">
+          Privacy
+        </a>
       </p>
     </Screen>
   )
