@@ -232,7 +232,7 @@ test.describe('Putting a Safe’s settings back', () => {
     await expect(tid(page, 'error')).toContainText('Winterlock signs no such call for a dapp')
     await snap(page, '7-site-refused')
     await tid(page, 'dapp-reject').click()
-    await expect.poll(() => page.evaluate(() => (window as any).answer ?? null)).toEqual({ error: { code: 4001, message: 'the member rejected the request' } })
+    await expect.poll(() => page.evaluate(() => (window as any).answer ?? null)).toEqual({ error: { code: 4001, message: 'The user rejected the request.' } })
     expect(await modulesOf(safe)).toEqual([PLAIN])
   })
 })
