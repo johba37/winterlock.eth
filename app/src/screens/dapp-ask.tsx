@@ -102,25 +102,35 @@ export const TEXTS = {
       : `The ${who} gets this Safe’s signature (EIP-1271): anyone the ${who} shows it to can check that this Safe signed this message. This browser’s key signs it. Before the ${who} gets it, Winterlock asks the Safe’s contract whether the signature holds: a read that costs nothing and sends no transaction.`,
   /** data-testid="relayer-cost" with data-debt="create" */
   creating: 'creating your wallet and setting up your owner on it',
+  /** the cost's subject where the call could go in the batch instead (data-testid="relayer-cost"
+   * data-alone="yes", #90): "Sent alone, it pays the relayer at most …" */
+  sentAlone: (wallet: boolean) => (wallet ? 'Sent alone, it' : 'Sent alone, the Safe'),
   /** data-testid="create-first" */
   notYet: (chain: string) => `Your wallet isn’t on ${chain} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transaction`,
   /** the answer's screen (data-testid="dapp-answered"), by what the answer did (data-kind) */
-  answeredTitle: { sent: 'Sent', proposed: 'Proposed', signed: 'Signed', batched: 'In the batch' } as const,
+  answeredTitle: { sent: 'Sent', proposed: 'Proposed', signed: 'Signed', batched: 'In the batch', rejected: 'Rejected' } as const,
+  /** the last answer, folded into one line above the next request (data-testid="dapp-answered-last",
+   * data-kind; #90, #92, #94): `what` is its title in lower case */
+  lastLine: (from: string, what: string) => `The last request, from ${from}: ${what}.`,
   /** the answer's line (data-testid="dapp-done"); a sent one says relayedLine's words (send.tsx) and a
    * proposed one the batch's (batch.tsx), as the batch's screen does */
   signedAs: (it: string) => `Signed as ${it}.`,
   batched: (it: string, calls: string) => `Put in the batch for ${it}, which holds ${calls} now, not signed yet.`,
+  /** a rejection's line (data-kind="rejected", #92) */
+  rejected: 'Nothing was signed or sent.',
   /** what the site got (data-testid="dapp-site-got") */
   siteGot: {
     sent: (who: string) => `The ${who} got the transaction’s hash.`,
     proposed: (who: string) => `The ${who} got its SafeTx hash, not a transaction’s: until the owners confirm it, the ${who} may show it as pending or not found.`,
     signed: (who: string, it: string) => `The ${who} got ${it}’s signature.`,
     batched: (who: string) => `The ${who} gets its answer once the batch is sent.`,
+    rejected: (who: string) => `The ${who} was told you rejected it.`,
   },
-  /** the answer's buttons: back where the request came from, or to the request's wallet or Safe */
+  /** the answer's buttons: back where the request came from, or to the request's wallet or Safe, in
+   * the batch's words after it is sent (#90) */
   leaveBack: 'Back',
-  leaveWallet: 'Go to your wallet',
-  leaveSafe: 'Go to the Safe',
+  leaveWallet: BATCH.toWallet,
+  leaveSafe: BATCH.toSafe,
   openBatch: 'Open the batch',
   /** data-testid="call-fails". The relayer doesn't send a call that fails at the latest block: it
    * doesn't quote it, refuses its hand-in at the Safe's nonce, and holds one at a later nonce until
@@ -168,10 +178,12 @@ export function DappAskScreen() {
   const title = `${who} ${asksFor(a.want)}`
   return (
     <Screen title={title} testid="dapp-ask">
+      {/* the last answer in one line, the rest folded: the request below is the screen's (#90) */}
       {done && (
-        <Panel tone="ok" testid="dapp-answered-last">
+        <details class="small answered-last" data-testid="dapp-answered-last" data-kind={done.outcome.kind}>
+          <summary class="muted">{TEXTS.lastLine(done.via ?? done.origin, TEXTS.answeredTitle[done.outcome.kind].toLowerCase())}</summary>
           <AnswerLine x={done} dev={dev} />
-        </Panel>
+        </details>
       )}
       <Panel>
         {a.via ? (
@@ -243,6 +255,11 @@ function AnswerLine(props: { x: Answered; dev: AdminDeviceRecord }) {
           {TEXTS.batched(it, o.calls === 1 ? '1 call' : `${o.calls} calls`)}
         </p>
       )}
+      {o.kind === 'rejected' && (
+        <p data-testid="dapp-done" data-kind="rejected">
+          {TEXTS.rejected}
+        </p>
+      )}
       <p class="muted small" data-testid="dapp-site-got">
         {o.kind === 'signed' ? TEXTS.siteGot.signed(who, it) : TEXTS.siteGot[o.kind](who)}
       </p>
@@ -257,7 +274,7 @@ function AnswerScreen(props: { x: Answered; dev: AdminDeviceRecord }) {
   const toSafe = answerExit(x) === `#/safe/${x.chain}/${x.safe}`
   const batched = x.outcome.kind === 'batched'
   return (
-    <Screen title={TEXTS.answeredTitle[x.outcome.kind]} testid="dapp-answered">
+    <Screen title={TEXTS.answeredTitle[x.outcome.kind]} testid="dapp-answered" data={{ kind: x.outcome.kind }}>
       <Panel>
         <AnswerLine x={x} dev={props.dev} />
         <div class="actions row">
@@ -503,6 +520,8 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const reads = useReadable(site.chain, site.safe, safeTx({ ...call, nonce: 0n }))
   // "Add to batch", its note above the buttons and its button among them (#79)
   const adding = useAddToBatch(a, [call])
+  // the call could go in the batch instead: its quote is for sending it alone (#90)
+  const alone = !!adding && !adding.full
   // where the estimate of its balance changes stands: the button says when there is none
   const [estimated, setEstimated] = useState<EstimateState>('running')
 
@@ -623,8 +642,8 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         </p>
       )}
       {quoted && (
-        <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)} data-debt={!quoted.debt ? 'none' : wallet && created ? 'create' : 'setup'}>
-          {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong {...quoted.mostAttrs}>{quoted.most}</strong> for sending it
+        <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)} data-debt={!quoted.debt ? 'none' : wallet && created ? 'create' : 'setup'} data-alone={alone ? 'yes' : undefined}>
+          {alone ? TEXTS.sentAlone(wallet) : wallet ? 'It' : 'The Safe'} pays the relayer at most <strong {...quoted.mostAttrs}>{quoted.most}</strong> for sending it
           {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? TEXTS.creating : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}` : ''}.
         </p>
       )}

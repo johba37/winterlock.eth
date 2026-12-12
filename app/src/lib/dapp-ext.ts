@@ -39,7 +39,7 @@
 // and once the member has rejected several of them, its next ones are refused for a while.
 //
 // Once the member's answer to a transaction or a signature is out, the panel says what it did (sent,
-// with the hash; proposed; signed; put in the batch) until the member leaves it, rather than going
+// with the hash; proposed; signed; put in the batch; rejected) until the member leaves it, rather than going
 // back at once (noteAnswer, #79): then back where the request took it from, or, from the home or
 // from another Safe's screen, to the Safe the request was for (#87).
 //
@@ -286,9 +286,10 @@ export function enqueue(from: From, site: Site | null, want: Want): Promise<unkn
     }
     queue = [...queue, a]
     notify()
-    // from the home (where a panel opened for a site starts) the panel goes to the request; on any
-    // other screen the member may be in the middle of something, and the bar says a site waits
-    if (typeof location !== 'undefined' && HOME.has(location.hash)) {
+    // the panel goes to the request from the home (where a panel opened for a site starts) and from
+    // any screen where the member isn't in the middle of something (#90: the wallet's screen an
+    // answer led to, say); that screen is kept for afterwards (app.tsx). Else the bar says a site waits
+    if (typeof location !== 'undefined' && location.hash !== '#/dapp' && (HOME.has(location.hash) || !busy())) {
       back = location.hash || '#/'
       location.hash = '#/dapp'
     }
@@ -296,6 +297,13 @@ export function enqueue(from: From, site: Site | null, want: Want): Promise<unkn
 }
 
 const HOME = new Set(['', '#', '#/'])
+
+/** Whether the member is in the middle of something on the screen shown (ui.tsx, panelBusy): set by
+ * the app; a request then waits under the bar. */
+let busy: () => boolean = () => false
+export function setBusyCheck(f: () => boolean) {
+  busy = f
+}
 
 /** The member opens the waiting requests from the screen at `hash` (the bar, screens/dapp-ask.tsx):
  * once none is left, the panel goes back there, as from the home. */
@@ -327,12 +335,14 @@ function finish(a: Ask) {
 
 /** What the member's answer did (#79). `sent`: handed to the relayer and sent, `hash` its SafeTx
  * hash; `proposed`: at Safe's service, with this browser's one-time key in `slot`; `signed`: a
- * message; `batched`: put in the Safe's batch, which now holds `calls` calls. */
+ * message; `batched`: put in the Safe's batch, which now holds `calls` calls; `rejected`: the
+ * member said no (#92). */
 export type Outcome =
   | { kind: 'sent'; hash: Hex; nonce: number; relay: RelayedView }
   | { kind: 'proposed'; hash: Hex; nonce: number; slot: number; note?: string }
   | { kind: 'signed' }
   | { kind: 'batched'; calls: number }
+  | { kind: 'rejected' }
 
 /** The member's last answer, while the panel says it. */
 export interface Answered {
@@ -443,8 +453,10 @@ async function checked<T>(from: From, site: Site, method: string, f: () => T | P
   }
 }
 
-/** The member says no. */
+/** The member says no. A transaction's or a signature's sender is told so on a screen of its own,
+ * as an answer is (#92); a connection's isn't. */
 export function reject(a: Ask) {
+  if (a.want.kind !== 'connect') noteAnswer(a, { kind: 'rejected' })
   a.fail(new RpcFail(CODE.rejected, USER_REJECTED))
   noteRejected(a.origin)
 }

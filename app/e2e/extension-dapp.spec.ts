@@ -229,24 +229,43 @@ test('a site connects, sends a transaction and has messages signed, through the 
     expect(signedTyped.error).toBeUndefined()
     expect(await accepts(hashTypedData(typed as any), signedTyped.result)).toBe('0x1626ba7e')
 
-    // the member rejects one, which arrives while the panel shows a Safe: the bar says so, the screen stays
+    // the member rejects one, which arrives while the panel shows a Safe and nothing is being
+    // filled in there: it opens by itself (#90), and the screen is kept
     await p.eval(`location.hash = '#/safe/11155111/${wallet}'`)
     await p.until(`${testid('safe-balance')}`, 'the wallet’s screen')
     // a mark on the screen, to see it kept while the request is answered (#76)
     await p.eval(`${testid('safe')}.dataset.mark = 'kept'`)
     const refused = req('personal_sign', [toHex('Do not sign this'), wallet])
+    await p.until(`${testid('dapp-reject')} && ${testid('dapp-message')}?.textContent === 'Do not sign this'`, 'the message to reject, opened by itself', 60_000)
+    expect(await p.eval('location.hash')).toBe('#/dapp')
+    await p.click('dapp-reject')
+    expect(await refused).toEqual({ error: { code: 4001, message: 'The user rejected the request.' } })
+    // the panel says it was rejected, and what the site was told (#92)
+    await p.until(`${testid('dapp-answered')}?.dataset.kind === 'rejected' && ${testid('dapp-done')}?.dataset.kind === 'rejected' && !!${testid('dapp-site-got')}`, 'the rejection’s screen')
+    await p.screenshot(join(OUT, '6-rejected.png'))
+    expect(await p.eval(`${testid('dapp-leave')}.dataset.to`)).toBe('safe')
+    await p.click('dapp-leave')
+    // answered: back on the screen it came from, the same screen as it was
+    await p.until(`location.hash === '#/safe/11155111/${wallet}' && ${testid('safe')}?.dataset.mark === 'kept'`, 'the wallet’s screen again, kept')
+
+    // one that arrives while the member is filling in a form waits: the bar says so, the form stays
+    await p.eval(`location.hash = '#/safe/11155111/${wallet}/send'`)
+    await p.until(`${testid('to-input')}`, 'the send form')
+    await p.eval(`${testid('to-input')}.focus()`)
+    const waiting = req('personal_sign', [toHex('Not now'), wallet])
     await p.until(`${testid('dapp-bar')}`, 'the bar for the waiting site')
-    expect(await p.eval('location.hash')).toBe(`#/safe/11155111/${wallet}`)
+    expect(await p.eval('location.hash')).toBe(`#/safe/11155111/${wallet}/send`)
     // the bar names the site, under the screen's title and back arrow, not over them (#76)
     expect(await p.eval(`${testid('dapp-bar')}.dataset.origin`)).toBe(site)
     expect(await p.eval(`!!document.querySelector('.top [data-testid="dapp-bar"]') && !!document.querySelector('.top h1')`)).toBe(true)
-    await p.screenshot(join(OUT, '6-bar.png'))
+    await p.screenshot(join(OUT, '6a-bar.png'))
     await p.click('dapp-bar')
-    await p.until(`${testid('dapp-reject')} && ${testid('dapp-message')}?.textContent === 'Do not sign this'`, 'the message to reject', 60_000)
+    await p.until(`${testid('dapp-reject')} && ${testid('dapp-message')}?.textContent === 'Not now'`, 'the message, opened from the bar', 60_000)
     await p.click('dapp-reject')
-    expect(await refused).toEqual({ error: { code: 4001, message: 'The user rejected the request.' } })
-    // answered: back on the screen it came from, the same screen as it was
-    await p.until(`location.hash === '#/safe/11155111/${wallet}' && ${testid('safe')}?.dataset.mark === 'kept'`, 'the wallet’s screen again, kept')
+    expect(await waiting).toMatchObject({ error: { code: 4001 } })
+    await p.until(`${testid('dapp-leave')}?.dataset.to === 'back'`, 'the rejection’s screen, back to the form')
+    await p.click('dapp-leave')
+    await p.until(`location.hash === '#/safe/11155111/${wallet}/send' && !!${testid('to-input')}`, 'the send form again')
 
     // a call to the wallet itself, refused before it waits: the panel says so, on the wallet's screen
     await p.eval(`location.hash = '#/safe/11155111/${wallet}'`)

@@ -102,8 +102,8 @@ export const TEXTS = {
   wallet: 'your wallet',
   /** data-testid="batch-state", what "Add to batch" does: one call, or a site's calls asked together;
    * with the batch empty, or holding calls already (data-count) */
-  orThis: (it: string) => `Or put it in a batch for ${it}, and sign it later with other calls as one transaction.`,
-  orThisHolds: (it: string, calls: string) => `Or add it to the batch for ${it}, which holds ${calls} not signed yet, and sign them later as one transaction.`,
+  orThis: (it: string) => `Or put it in a batch for ${it}, and sign it later with other calls as one transaction, quoted once for all of them.`,
+  orThisHolds: (it: string, calls: string) => `Or add it to the batch for ${it}, which holds ${calls} not signed yet, and sign them later as one transaction, quoted once for all of them.`,
   these: (it: string) => `They go in a batch for ${it}, which you sign on the batch’s screen as one transaction.`,
   theseHolds: (it: string, calls: string) => `They go in the batch for ${it}, which holds ${calls} not signed yet: you sign them all on the batch’s screen as one transaction.`,
   /** the fold under that sentence on a site's calls (data-testid="batch-more", #87) */
@@ -123,6 +123,12 @@ export const TEXTS = {
   together: (n: number) => `${n} calls asked for together.`,
   /** a request's small button (data-testid="batch-remove") */
   remove: 'Remove',
+  /** the batch's small button, in its summary (data-testid="batch-discard") */
+  discard: 'Discard the batch',
+  /** the way to the wallet or the Safe once the batch is sent, and from a site's answer
+   * (screens/dapp-ask.tsx): the same words for the same move (#90) */
+  toWallet: 'Go to your wallet',
+  toSafe: 'Go to the Safe',
   /** data-testid="batch-cost" with a debt */
   creating: 'creating your wallet and setting up your owner on it',
   /** data-testid="create-first" */
@@ -536,8 +542,8 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
                   Tell the {stillWaiting === 1 ? 'site' : 'sites'} it failed
                 </button>
               )}
-              <button type="button" class="secondary" onClick={() => go(back)}>
-                {wallet ? 'Back to your wallet' : 'Back to the Safe'}
+              <button type="button" class="secondary" data-testid="batch-leave" onClick={() => go(back)}>
+                {wallet ? TEXTS.toWallet : TEXTS.toSafe}
               </button>
             </div>
           )}
@@ -572,13 +578,25 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
   return (
     <Screen title={title} back={back} testid="batch">
       <Panel>
-        <p class="small">
-          <code>{safe}</code> on {chainById(chain).name}
+        <p class="small" data-testid="batch-account">
+          <ShortAddr value={safe} /> on {chainById(chain).name}
         </p>
         <p data-testid="batch-summary" data-count={calls.length}>
           {calls.length === 1 ? TEXTS.oneOrdinary(wallet ? TEXTS.wallet : 'the Safe') : SHARED.allOrNone(calls.length)} {TEXTS.most(MAX_BATCH_CALLS)}
         </p>
         {calls.length > 1 && <BatchHow wallet={wallet} />}
+        <button
+          type="button"
+          class="link small"
+          data-testid="batch-discard"
+          disabled={act.busy}
+          onClick={async () => {
+            await discardBatch(app.env.db, chain, safe)
+            go(back)
+          }}
+        >
+          {TEXTS.discard}
+        </button>
         {bySite.size > 1 && (
           <p class="error small" data-testid="batch-sites-warning">
             Calls from {bySite.size} sites go out as one transaction: all are made or none, and each site gets the same hash and can see the others’ calls.
@@ -618,7 +636,28 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
         </Panel>
       ))}
       <ReadableBlock reads={reads} />
-      <Panel>
+      {(quoted || av?.toCreate) && (
+        <Panel>
+          {quoted && <BalanceChanges chain={chain} safe={safe} tx={quoted.q.tx} relayer wallet={wallet} onState={setEstimated} />}
+          {av?.toCreate && !quoted && (
+            <p data-testid="create-first">
+              {TEXTS.notYet(chainById(chain).name)}
+              {offer?.freeSetups ? '' : ', which pays that back'}, and you sign.
+            </p>
+          )}
+          {quoted && (
+            <p class="muted small">
+              {solo
+                ? 'This browser signs it with a single one-time key and hands it to the relayer, which sends it at once; then each waiting site gets its answer.'
+                : 'This browser signs it with a single one-time key and proposes it at Safe’s Transaction Service; then each waiting site gets its answer. Nothing moves until enough owners confirm it.'}
+            </p>
+          )}
+          {quoted && <TxDetails nonce={quoted.q.tx.nonce} />}
+        </Panel>
+      )}
+      {/* the cost and the button stay in view at the foot while the calls scroll, and sit in their
+          place at the end (#90) */}
+      <div class="foot" data-testid="batch-foot">
         {quoted && (
           <p data-testid="batch-cost" data-nonce={String(quoted.q.tx.nonce)}>
             {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong {...quoted.q.mostAttrs}>{quoted.q.most}</strong> for sending it
@@ -626,21 +665,6 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
               ? `, including ${quoted.q.debt} for ${wallet && created ? TEXTS.creating : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}`
               : ''}
             .
-          </p>
-        )}
-        {quoted && <TxDetails nonce={quoted.q.tx.nonce} />}
-        {quoted && <BalanceChanges chain={chain} safe={safe} tx={quoted.q.tx} relayer wallet={wallet} onState={setEstimated} />}
-        {av?.toCreate && !quoted && (
-          <p data-testid="create-first">
-            {TEXTS.notYet(chainById(chain).name)}
-            {offer?.freeSetups ? '' : ', which pays that back'}, and you sign.
-          </p>
-        )}
-        {quoted && (
-          <p class="muted small">
-            {solo
-              ? 'This browser signs it with a single one-time key and hands it to the relayer, which sends it at once; then each waiting site gets its answer.'
-              : 'This browser signs it with a single one-time key and proposes it at Safe’s Transaction Service; then each waiting site gets its answer. Nothing moves until enough owners confirm it.'}
           </p>
         )}
         <ErrorLine error={act.error} />
@@ -669,20 +693,9 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
                 Ask for a quote again
               </button>
             )}
-            <button
-              type="button"
-              class="secondary"
-              data-testid="batch-discard"
-              onClick={async () => {
-                await discardBatch(app.env.db, chain, safe)
-                go(back)
-              }}
-            >
-              Discard the batch
-            </button>
           </div>
         )}
-      </Panel>
+      </div>
     </Screen>
   )
 }
