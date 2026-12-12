@@ -16,7 +16,7 @@ import { chainById } from '../lib/chains'
 import { isSoloSafe } from '../lib/solo'
 import { type QueueItem, queue } from '../lib/flows'
 import type { Away } from '../lib/queues'
-import { ERC20_ABI, formatUnits, tokensOf } from '../lib/safe'
+import { ERC20_ABI, fmtBalance, tokensOf } from '../lib/safe'
 import { Addr, ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { SafeSettingsView, useSafeSettings } from './guards'
 import { plainWallet, safeName, showQueue } from '../lib/wallet-view'
@@ -220,7 +220,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
                 <>
                   <p data-testid="create-free">
                     On {c.name} the relayer creates it for free: your wallet, your owner on it and this browser’s keys, in one transaction at its own cost, which your wallet never pays back.
-                    {offer.grantUsdc ? ` The relayer also gives your wallet ${formatUnits(offer.grantUsdc, 6)} test USDC to start, once for each owner, while its supply lasts: enough for a few transactions and their fees.` : ''}
+                    {offer.grantUsdc ? ` The relayer also gives your wallet ${fmtBalance(offer.grantUsdc, 6)} test USDC to start, once for each owner, while its supply lasts: enough for a few transactions and their fees.` : ''}
                   </p>
                   <ErrorLine error={create.error} />
                   {create.busy ? (

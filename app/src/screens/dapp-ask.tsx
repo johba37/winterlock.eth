@@ -19,11 +19,12 @@ import { refusePaymentToOwner } from '../lib/flows'
 import { type Call, NOT_DECODED, decode, safeTx, tokensOf } from '../lib/safe'
 import { refuseTakeover } from '../lib/takeover'
 import { isSoloSafe, soloSafe } from '../lib/solo'
-import { Amount, ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
+import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
 import { ApprovalEdit, PermitView } from './approvals'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
 import { noteTokens } from '../lib/held-tokens'
+import { Amount } from '../ui'
 import { LastKeyGate } from './last-key'
 import { MessageButtons, MessageNotes } from './message-guards'
 import { Readable } from './readable'
@@ -66,15 +67,17 @@ export const TEXTS = {
   /** a message's note (EIP-1271) */
   signature: (who: 'site' | 'dapp', wallet: boolean) =>
     wallet
-      ? `The ${who} gets your wallet’s signature (EIP-1271): anyone it shows it to takes this message as signed by your wallet. This browser’s key signs it; your wallet checks the signature before the ${who} gets it.`
-      : `The ${who} gets your Safe’s signature (EIP-1271): anyone it shows it to takes this message as signed by the Safe. This browser’s key signs it; your Safe checks the signature before the ${who} gets it.`,
+      ? `The ${who} gets your wallet’s signature (EIP-1271): anyone the ${who} shows it to can check that your wallet signed this message. This browser’s key signs it; your wallet checks the signature before the ${who} gets it.`
+      : `The ${who} gets this Safe’s signature (EIP-1271): anyone the ${who} shows it to can check that this Safe signed this message. This browser’s key signs it; the Safe checks the signature before the ${who} gets it.`,
   /** data-testid="relayer-cost" with data-debt="create" */
   creating: 'creating your wallet and setting up your owner on it',
   /** data-testid="create-first" */
   notYet: (chain: string) => `Your wallet isn’t on ${chain} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transaction`,
-  /** data-testid="call-fails" */
+  /** data-testid="call-fails". The relayer doesn't send a call that fails at the latest block: it
+   * doesn't quote it, refuses its hand-in at the Safe's nonce, and holds one at a later nonce until
+   * the call passes (the relayer's quote.ts, handin.ts and sender.ts). */
   fails: (wallet: boolean, why: string) =>
-    `Sent now, ${wallet ? 'your wallet’s' : 'the Safe’s'} call would fail (${why}). Signed as it is, the transaction can’t execute until that changes, and it uses one of the nonce’s two one-time keys.`,
+    `Sent now, ${wallet ? 'your wallet’s' : 'the Safe’s'} call would fail (${why}). Signed as it is, the relayer won’t send the transaction until that changes, and signing uses one of the nonce’s two one-time keys.`,
 }
 
 /** A bar under every other screen's title while a site waits (app.tsx puts it there): it names the
@@ -401,7 +404,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         <p class="small" data-testid="dapp-value">
           With{' '}
           <strong>
-            <Amount value={call.value} decimals={18} unit="ETH" />
+            <Amount value={call.value} decimals={18} unit="ETH" round="up" />
           </strong>
           .
         </p>

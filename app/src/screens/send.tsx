@@ -44,7 +44,7 @@ const TEXTS = {
   /** data-testid="create-first" */
   notYet: (chain: string) => `Your wallet isn’t on ${chain} yet. First the relayer creates it and sets up your owner on it, at its own cost. Then it quotes this transfer`,
   /** before signing, on a 1-of-1 Safe */
-  solo: (wallet: boolean) => `This browser signs with a one-time key and hands it to the relayer, which sends it at once: ${wallet ? 'your wallet' : 'this Safe'} needs no other signature.`,
+  solo: (wallet: boolean) => `This browser signs the transfer with a one-time key and hands it to the relayer, which sends it at once: ${wallet ? 'your wallet' : 'this Safe'} needs no other signature.`,
 }
 
 export function Send(props: { chain: number; safe: Address; nonce?: number }) {
@@ -311,7 +311,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
           )}
           <p data-testid="review-summary">
             Send{' '}
-            <strong>{review.token && info ? <Amount value={review.amount} decimals={info.decimals} unit={info.symbol} /> : <Amount value={review.amount} decimals={18} unit="ETH" />}</strong> from{' '}
+            <strong>{review.token && info ? <Amount value={review.amount} decimals={info.decimals} unit={info.symbol} round="exact" /> : <Amount value={review.amount} decimals={18} unit="ETH" round="exact" />}</strong> from{' '}
             {TEXTS.from(wallet)} to <code>{review.to}</code>
           </p>
           {!result && <RecipientNotes check={checks} away={checksAway} what={review.token ? 'tokens' : 'ETH'} ethTaken={!fails} wallet={wallet} />}

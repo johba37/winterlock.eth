@@ -3,7 +3,7 @@
 // for the title and data-value.
 
 import { describe, expect, it } from 'vitest'
-import { SIGNIFICANT, amountAttrs, exactUnits, roundUnits } from '../src/lib/amounts'
+import { SIGNIFICANT, amountAttrs, exactUnits, outUnits, roundUnits } from '../src/lib/amounts'
 import { fmtBalance, fmtFee, formatUnits } from '../src/lib/safe'
 
 const ETH = 10n ** 18n
@@ -42,6 +42,21 @@ describe('rounding an amount for reading', () => {
     expect(roundUnits(1_234_567_891n, 18, 'down')).toBe('0.00000000123456')
     expect(roundUnits(1_234_567_891n, 18, 'up')).toBe('0.00000000123457')
     expect(fmtBalance(999_999_999n, 18)).toBe('0.000000000999999')
+  })
+
+  it('shows what leaves below 0.000001 as “less than 0.000001”, never 0; from there up, rounded up', () => {
+    expect(outUnits(1n, 18)).toBe('less than 0.000001')
+    expect(outUnits(999_999_999_999n, 18)).toBe('less than 0.000001')
+    expect(fmtFee(1_234_567_891n, 18)).toBe('less than 0.000001')
+    expect(outUnits(10n ** 12n, 18)).toBe('0.000001')
+    expect(outUnits(10n ** 12n + 1n, 18)).toBe('0.00000100001')
+    // a token's smallest unit at 6 decimals or fewer is never below it
+    expect(outUnits(1n, 6)).toBe('0.000001')
+    expect(outUnits(1n, 0)).toBe('1')
+    expect(outUnits(0n, 18)).toBe('0')
+    expect(outUnits(1_056_737_889_883_562n, 18)).toBe('0.00105674')
+    // what comes in or is held: rounded down, its first digits kept
+    expect(fmtBalance(1n, 18)).toBe('0.000000000000000001')
   })
 
   it('keeps every digit of a large amount’s whole part, and rounds its fraction away', () => {

@@ -11,7 +11,7 @@ import { ctxFor } from '../lib/chain'
 import { tokenInfo } from '../lib/flows'
 import { type Away, RELAYER_QUEUE } from '../lib/queues'
 import { type SignatureView, countingOnlyAtRelayer } from '../lib/queue-view'
-import { type Decoded, formatUnits } from '../lib/safe'
+import type { Decoded } from '../lib/safe'
 import { SAFE_SERVICE, type Source } from '../lib/service'
 import { shortAddress } from '../lib/wallet-view'
 import { ApprovalLine } from './approvals'
@@ -84,14 +84,18 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
   if (d.kind === 'eth')
     return (
       <p data-testid="tx-summary">
-        Send <strong>{formatUnits(d.value, 18)} ETH</strong> to <code>{d.to}</code>
+        Send{' '}
+        <strong>
+          <Amount value={d.value} decimals={18} unit="ETH" round="up" />
+        </strong>{' '}
+        to <code>{d.to}</code>
       </p>
     )
   if (d.kind === 'erc20') {
     const t = props.tokens[d.token.toLowerCase()]
     return (
       <p data-testid="tx-summary">
-        Send <strong>{t ? `${formatUnits(d.amount, t.decimals)} ${t.symbol}` : `${d.amount} units of token ${d.token}`}</strong> to <code>{d.to}</code>
+        Send <strong>{t ? <Amount value={d.amount} decimals={t.decimals} unit={t.symbol} round="up" /> : `${d.amount} units of token ${d.token}`}</strong> to <code>{d.to}</code>
         {t && (
           <span class="muted small">
             {' '}
@@ -170,12 +174,22 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
       {name?.described ? (
         <p>
           Calls <code>{d.to}</code>
-          {d.value > 0n && <> with {formatUnits(d.value, 18)} ETH</>}, function <code>{d.selector}</code>. {TEXTS.described}
+          {d.value > 0n && (
+            <>
+              {' '}
+              with <Amount value={d.value} decimals={18} unit="ETH" round="up" />
+            </>
+          )}, function <code>{d.selector}</code>. {TEXTS.described}
         </p>
       ) : (
         <p>
           <span class="tag red">raw call</span> Calls <code>{d.to}</code>
-          {d.value > 0n && <> with {formatUnits(d.value, 18)} ETH</>}, function <code>{d.selector}</code>.{' '}
+          {d.value > 0n && (
+            <>
+              {' '}
+              with <Amount value={d.value} decimals={18} unit="ETH" round="up" />
+            </>
+          )}, function <code>{d.selector}</code>.{' '}
           {name?.guesses.length ? TEXTS.guessed(name.guesses) : 'The app can’t say what it does.'}
         </p>
       )}

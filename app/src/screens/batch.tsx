@@ -78,7 +78,7 @@ function CallView(props: { call: Call; safe: Address; tokens: Record<string, { s
         <p class="small">
           With{' '}
           <strong>
-            <Amount value={call.value} decimals={18} unit="ETH" />
+            <Amount value={call.value} decimals={18} unit="ETH" round="up" />
           </strong>
           .
         </p>

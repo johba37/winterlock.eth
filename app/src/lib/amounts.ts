@@ -1,8 +1,9 @@
 // Amounts as the screens show them: at most about SIGNIFICANT significant digits, and never fewer
-// than the whole part has, rounded the way the amount is meant: up for a fee or an "at most", down
-// for a balance, to the nearest otherwise. The exact amount goes in the element's title and
-// data-value (amountAttrs, and ui.tsx's Amount). Pure: lib/safe.ts and lib/chain.ts name the
-// variants the screens call.
+// than the whole part has, rounded the way the amount means to the member: what leaves up (a
+// transfer out, a fee, an "at most"; below 0.000001, "less than 0.000001": outUnits), what comes in
+// and what is held down, to the nearest where it can be either. An amount the member typed is
+// shown exactly (exactUnits). The exact amount goes in the element's title and data-value
+// (amountAttrs, and ui.tsx's Amount). Pure: lib/safe.ts names the variants the screens call.
 
 /** How many significant digits an amount shows, unless its whole part has more. */
 export const SIGNIFICANT = 6
@@ -37,6 +38,17 @@ export function roundUnits(v: bigint, decimals: number, how: Rounding = 'near', 
     if (rest > 0n && (how === 'up' || (how === 'near' && rest * 2n >= unit))) r += unit
   }
   return exactUnits(neg ? -r : r, decimals)
+}
+
+/** The smallest amount that leaves which shows as a number: below it, "less than" it. */
+export const LEAST_SHOWN = '0.000001'
+
+/** An amount that leaves, for reading: rounded up, and "less than 0.000001" where it is smaller
+ * than that (it would show 0 at six decimals), never 0 for something that leaves. */
+export function outUnits(v: bigint, decimals: number, digits = SIGNIFICANT): string {
+  const a = v < 0n ? -v : v
+  if (a > 0n && decimals > 6 && a < 10n ** BigInt(decimals - 6)) return `less than ${LEAST_SHOWN}`
+  return roundUnits(v, decimals, 'up', digits)
 }
 
 /** The attributes that carry an amount exactly beside its rounded text: the exact amount and

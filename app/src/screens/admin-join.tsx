@@ -12,7 +12,7 @@ import { ctxFor, short } from '../lib/chain'
 import { type ChainConfig, chainById, enabledChains } from '../lib/chains'
 import { type ChainOffer, chainOffer, relayerUrl } from '../lib/relayer'
 import { isSoloSafe } from '../lib/solo'
-import { formatUnits } from '../lib/safe'
+import { fmtBalance } from '../lib/safe'
 import { ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { useAdminDevice } from './admin'
 import { SafeSettingsCheck } from './guards'
@@ -140,8 +140,8 @@ function JoinOn(props: { safe?: string; chain: ChainConfig }) {
                   ? `On ${chain.name} setups are free: the relayer pays for them, and ${it} pays nothing back and needs no ETH for one.${
                       offer.grantUsdc
                         ? wallet
-                          ? ` Your wallet’s first setup also gives it ${formatUnits(offer.grantUsdc, 6)} test USDC, once for each owner, while the relayer’s supply lasts.`
-                          : ` A Safe’s first setup also gives it ${formatUnits(offer.grantUsdc, 6)} test USDC, once for each Safe and owner, while the relayer has some.`
+                          ? ` Your wallet’s first setup also gives it ${fmtBalance(offer.grantUsdc, 6)} test USDC, once for each owner, while the relayer’s supply lasts.`
+                          : ` A Safe’s first setup also gives it ${fmtBalance(offer.grantUsdc, 6)} test USDC, once for each Safe and owner, while the relayer has some.`
                         : ''
                     }`
                   : wallet

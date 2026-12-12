@@ -23,9 +23,9 @@ export const BALANCE_CHANGES_TITLE = 'Estimated balance changes (current state)'
 export const TEXTS = {
   noEstimate: 'no estimate',
   /** neither method answered (data-state="checked", or "not-run" with data-endpoint) */
-  endpoint: (chain: string, host: string) => `The network endpoint this app uses for ${chain} (${host}) can’t run a transaction ahead of time, so what this one would move isn’t known. Another endpoint can: choose one under `,
+  endpoint: (chain: string, host: string) => `The RPC endpoint this app uses for ${chain} (${host}) can’t run a transaction ahead of time, so what this one would move isn’t known. Some endpoints can: choose one under `,
   /** the estimate threw (data-state="error") */
-  endpointDown: (chain: string, host: string) => `The network endpoint this app uses for ${chain} (${host}) didn’t answer, so what this would move isn’t known. Try again, or choose another endpoint under `,
+  endpointDown: (chain: string, host: string) => `The RPC endpoint this app uses for ${chain} (${host}) didn’t answer, so what this would move isn’t known. Try again, or choose another endpoint under `,
   settings: 'Settings → Networks',
   checkedOk: (it: string) => `It could only check that ${it}’s call doesn’t fail now.`,
   checkedFails: (it: string, reason?: string) => `It could only check whether ${it}’s call fails now: it does${reason ? ` (${reason})` : ''}.`,
@@ -56,7 +56,7 @@ const shortAddress = (a: string) => `${a.slice(0, 8)}…${a.slice(-6)}`
 
 /** An amount as the list shows it, rounded for reading (lib/amounts.ts), exact in its title and
  * data-value: ETH and ERC-20 tokens whose decimals are known; the rest as amountText says. */
-function AmountOf(props: { a: Asset; amount: bigint; tokens: Record<string, TokenInfo>; round?: 'up' }) {
+function AmountOf(props: { a: Asset; amount: bigint; tokens: Record<string, TokenInfo>; round: 'up' | 'down' }) {
   const { a, amount } = props
   if (a.kind === 'eth') return <Amount value={amount} decimals={18} unit="ETH" round={props.round} />
   const t = props.tokens[a.token.toLowerCase()] ?? {}
@@ -205,7 +205,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
                 <li key={`${assetKey(m.asset)} ${dir}`} data-testid="balance-change" data-dir={dir} data-asset={assetKey(m.asset)} data-amount={v.toString()}>
                   <strong class="mono">
                     {dir === 'out' ? '−' : '+'}
-                    <AmountOf a={m.asset} amount={v} tokens={est!.tokens} />
+                    <AmountOf a={m.asset} amount={v} tokens={est!.tokens} round={dir === 'out' ? 'up' : 'down'} />
                   </strong>{' '}
                   {dir === 'out' ? `leaves ${it}` : `enters ${it}`}
                   {m.asset.kind !== 'eth' && (
