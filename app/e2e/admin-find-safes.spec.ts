@@ -213,10 +213,8 @@ test.describe('AdminOwner: find your Safes', () => {
     await expect(onChain.getByTestId('found-add')).toHaveCount(0)
     await expect(tid(p, 'searched-added')).toBeVisible()
     await expect(tid(p, 'searched-enrolled')).toBeVisible()
-    for (const s of ['searched-added', 'searched-enrolled']) {
-      const line = tid(p, s)
-      if ((await line.getAttribute('data-complete')) === 'false' && (await line.getAttribute('data-refused')) !== 'true') await expect(line).toHaveAttribute('data-seconds', /^\d+$/)
-    }
+    // the fork serves its own blocks, so the search across all contracts covers some: the time said
+    await expect(tid(p, 'searched-added')).toHaveAttribute('data-seconds', /^\d+$/)
     await expect(tid(p, 'find-safes')).not.toContainText(/allnodes|Please specify|pruned history/i)
     expect(asked).toHaveLength(1)
 
