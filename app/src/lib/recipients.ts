@@ -17,7 +17,9 @@
 // The screens show an address in groups of 4 hex digits, the first 8 and the last 8 in bold
 // (addressGroups): the parts to compare first. The look-alike warning says how many characters a
 // look-alike shares at each end, or that all the bold ones are the same (howAlike), above both
-// addresses with the characters that differ marked; the check itself fires from 3 at each end.
+// addresses with the characters that differ marked; the check itself fires from 3 at each end. It
+// compares them case aside, and the comparison shows them in lower case: the checksum's capitals
+// would look like differences.
 //
 // Storage, in the settings store (each profile has its own database):
 //   addressbook:<address>   an entry of the address book: { address, name, at }
