@@ -102,15 +102,17 @@ export const TEXTS = {
   wallet: 'your wallet',
   /** data-testid="batch-state", what "Add to batch" does: one call, or a site's calls asked together;
    * with the batch empty, or holding calls already (data-count) */
-  orThis: (it: string) => `Or put it in a batch for ${it}, and sign it later with other calls as one transaction, quoted once for all of them.`,
-  orThisHolds: (it: string, calls: string) => `Or add it to the batch for ${it}, which holds ${calls} not signed yet, and sign them later as one transaction, quoted once for all of them.`,
+  /** `fee`: the Safe's transactions go through the relayer, which takes one fee for the batch */
+  orThis: (it: string, fee: boolean) => `Or put it in a batch for ${it}, and sign it later with other calls as one transaction${fee ? ', with one fee for all of them' : ''}.`,
+  orThisHolds: (it: string, calls: string, fee: boolean) =>
+    `Or add it to the batch for ${it}, which holds ${calls} not signed yet, and sign them later as one transaction${fee ? ', with one fee for all of them' : ''}.`,
   these: (it: string) => `They go in a batch for ${it}, which you sign on the batch’s screen as one transaction.`,
   /** a site's calls of one call, where "Add to batch" is the only way: no "Or" (data-testid="batch-state" data-only="yes") */
   itGoes: (it: string) => `It goes in a batch for ${it}, which you sign on the batch’s screen as one transaction.`,
   itGoesHolds: (it: string, calls: string) => `It goes in the batch for ${it}, which holds ${calls} not signed yet: you sign them all on the batch’s screen as one transaction.`,
   theseHolds: (it: string, calls: string) => `They go in the batch for ${it}, which holds ${calls} not signed yet: you sign them all on the batch’s screen as one transaction.`,
   /** the fold under that sentence on a site's calls (data-testid="batch-more", #87) */
-  more: 'More',
+  more: 'What happens next',
   /** a site's calls (data-testid="calls-summary"): one, or more (safe-shared.tsx's allOrNone) */
   oneCall: 'One call:',
   /** in that fold (data-testid="calls-site-waits") */
@@ -192,15 +194,16 @@ type AddState = NonNullable<ReturnType<typeof useAddToBatch>>
 
 /** What "Add to batch" does, above the request's buttons: kept once the batch holds calls (#79).
  * `more`: the rest, folded under its one sentence (#87). `only`: it is the request's only way, a
- * site's calls, not one way among others. */
-export function BatchNote(props: { s: AddState | null; primary?: boolean; more?: ComponentChildren; only?: boolean }) {
+ * site's calls, not one way among others. `relayer`: the Safe's transactions go through the
+ * relayer, so the batch pays one fee where the calls alone would pay one each. */
+export function BatchNote(props: { s: AddState | null; primary?: boolean; more?: ComponentChildren; only?: boolean; relayer?: boolean }) {
   const s = props.s
   if (!s) return null
   const many = s.calls.length > 1
   const holds = plural(s.k, 'call')
   return (
     <div class="batch-add" data-testid="batch-add-panel" data-count={s.k}>
-      <p class="muted small" data-testid="batch-state" data-only={props.only ? 'yes' : undefined}>
+      <p class="muted small" data-testid="batch-state" data-only={props.only ? 'yes' : undefined} data-fee={props.relayer ? 'one' : undefined}>
         {many
           ? s.k
             ? TEXTS.theseHolds(s.it, holds)
@@ -210,8 +213,8 @@ export function BatchNote(props: { s: AddState | null; primary?: boolean; more?:
               ? TEXTS.itGoesHolds(s.it, holds)
               : TEXTS.itGoes(s.it)
             : s.k
-              ? TEXTS.orThisHolds(s.it, holds)
-              : TEXTS.orThis(s.it)}
+              ? TEXTS.orThisHolds(s.it, holds, !!props.relayer)
+              : TEXTS.orThis(s.it, !!props.relayer)}
       </p>
       {props.more && (
         <details class="small" data-testid="batch-more">

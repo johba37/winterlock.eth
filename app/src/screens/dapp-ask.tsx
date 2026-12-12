@@ -114,7 +114,7 @@ export const TEXTS = {
   answeredTitle: { sent: 'Sent', proposed: 'Proposed', signed: 'Signed', batched: 'In the batch', rejected: 'Rejected' } as const,
   /** the last answer, folded into one line above the next request (data-testid="dapp-answered-last",
    * data-kind; #90, #92, #94): `what` is its title in lower case */
-  lastLine: (from: string, what: string) => `The last request, from ${from}: ${what}.`,
+  lastLine: (from: string, what: string) => `The request before this one, from ${from}: ${what}.`,
   /** the answer's line (data-testid="dapp-done"); a sent one says relayedLine's words (send.tsx) and a
    * proposed one the batch's (batch.tsx), as the batch's screen does */
   signedAs: (it: string) => `Signed as ${it}.`,
@@ -706,7 +706,9 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         </p>
       )}
       <ErrorLine error={act.error} />
-      {!act.busy && !sent && <BatchNote s={adding} />}
+      {/* a site's transaction always goes through the relayer: quoteCall refuses a chain it
+          doesn't serve (lib/admin-flows.ts) */}
+      {!act.busy && !sent && <BatchNote s={adding} relayer />}
       {problem && (
         <p class="error" data-testid="hand-in-problem">
           {problem} It is signed with your one-time key for nonce {sent!.nonce}, and this browser keeps it: hand it in again, it isn’t signed again.
