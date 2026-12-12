@@ -34,6 +34,8 @@ import { VBoard } from './vboard'
 
 const FORK = process.env.E2E_FORK_URL
 const SEPOLIA = 11155111
+/** A key in a `data-key`, whatever its case. */
+const sameKey = (k: string) => new RegExp(`^${k}$`, 'i')
 const snap = async (p: Page, name: string) => {
   if (process.env.E2E_DIR) await shot(p, `${process.env.E2E_DIR}/shots`, `move-${name}`)
 }
@@ -211,7 +213,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     expect(rec.adminSeed).toBeUndefined()
     await a.goto(`${baseURL}/#/owner`)
     await expect(tid(a, 'admin-in-browser')).toHaveCount(0)
-    await expect(a.getByText('Your admin key is on your board')).toBeVisible()
+    await expect(tid(a, 'home-slot')).toHaveAttribute('data-admin', 'board')
     await expect(tid(a, `chain-${SEPOLIA}-status`)).toHaveAttribute('data-status', 'active', { timeout: 60_000 })
 
     // the same board in a second browser: set up for the moved owner, the pairing signed on it
@@ -227,7 +229,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await vb2.unlock()
     await expect(tid(b, 'owner-read')).toBeVisible({ timeout: 60_000 })
     expect(getAddress((await tid(b, 'owner-address').getAttribute('data-value'))!)).toBe(owner)
-    await expect(tid(b, 'owner-moved')).toContainText('operation 2')
+    await expect(tid(b, 'owner-moved')).toHaveAttribute('data-number', '2')
     await snap(b, '4-second-browser')
     await tid(b, 'key-next').click()
     await expect(tid(b, 'board-sign')).toBeVisible({ timeout: 120_000 })
@@ -235,7 +237,8 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await vb2.confirm()
     await expect(tid(b, 'admin-home')).toBeVisible({ timeout: 60_000 })
     await vb2.dismiss('Signed')
-    await expect(b.getByText('This browser’s key is in slot 2, put there by operation 3')).toBeVisible()
+    await expect(tid(b, 'home-slot')).toHaveAttribute('data-slot', '2')
+    await expect(tid(b, 'home-slot')).toHaveAttribute('data-setting', '3')
 
     // it joins the Safe, and sends from it
     await join(b, baseURL!, safe)
@@ -247,7 +250,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await tid(b, 'amount-input').fill('0.01')
     await tid(b, 'review').click()
     await tid(b, 'sign-send').click()
-    await expect(tid(b, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
+    await expect(tid(b, 'done')).toHaveAttribute('data-state', 'executed', { timeout: 300_000 })
     expect(await chain.client().getBalance({ address: BOB })).toBe(before + parseEther('0.01'))
 
     // the old words sign the next operation: AdminOwner refuses it
@@ -303,7 +306,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     // the phone makes, one request, both keys sign; the phone keeps its log
     await a.goto(`${baseURL}/#/owner`)
     await tid(a, 'go-move-admin').click({ timeout: 60_000 })
-    await expect(tid(a, 'move-why')).toContainText('Your admin key is on your phone', { timeout: 60_000 })
+    await expect(tid(a, 'move-why')).toHaveAttribute('data-source', 'phone', { timeout: 60_000 })
     await tid(a, 'move-phone-words').click()
     await expect(tid(a, 'move-words')).toBeVisible({ timeout: 60_000 })
     const wordsRequest = (await tid(a, 'request-qr').getAttribute('data-value'))!
@@ -336,7 +339,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await paste(a, 'answer-reader', r.parts.join('\n'))
     // not kept until the member says the new words are written down: after a reload the list holds
     // only the request, and the phone, asked again, shows the answer it gave (it forgot the words)
-    await expect(tid(a, 'move-written-key')).toContainText(newKey.slice(0, 10), { timeout: 60_000 })
+    await expect(tid(a, 'move-written-key')).toHaveAttribute('data-key', sameKey(newKey), { timeout: 60_000 })
     await a.reload()
     await expect(tid(a, 'move-phone-words')).toBeVisible({ timeout: 60_000 })
     await tid(a, 'move-phone-words').click()
@@ -347,7 +350,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     const shown = phoneWithLog(seed, log, ['again', '3', owner])
     if (!('parts' in shown)) throw new Error(`the phone shows nothing under 3: ${shown.refused}`)
     await paste(a, 'answer-reader', shown.parts.join('\n'))
-    await expect(tid(a, 'move-written-key')).toContainText(newKey.slice(0, 10), { timeout: 60_000 })
+    await expect(tid(a, 'move-written-key')).toHaveAttribute('data-key', sameKey(newKey), { timeout: 60_000 })
     await expect(tid(a, 'move-hand-in')).toBeDisabled()
     expect(await adminOf(owner)).toEqual({ key: phoneKey, counter: 2 })
     const listed = await a.evaluate(
@@ -365,7 +368,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await tid(a, 'move-words-written').check()
     await tid(a, 'move-hand-in').click()
     await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })
-    await expect(tid(a, 'move-new-key')).toContainText(newKey.slice(0, 10))
+    await expect(tid(a, 'move-new-key')).toHaveAttribute('data-key', sameKey(newKey))
     expect(await adminOf(owner)).toEqual({ key: newKey, counter: 3 })
     expect(await deviceRecord(a)).toMatchObject({ adminDevice: 'phone' })
     // the phone's log holds the move under number 3, one line for both keys: until the new words are
@@ -388,7 +391,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await tid(a, 'go-setup').click()
     await tid(a, 'admin-board').click()
     await tid(a, 'connect-virtual').click()
-    await expect(tid(a, 'board-admin-state')).toContainText('A new or erased board')
+    await expect(tid(a, 'board-admin-state')).toHaveAttribute('data-state', 'blank')
     await tid(a, 'board-setup').click()
     await vb.setup()
     await expect(tid(a, 'owner-read')).toBeVisible({ timeout: 60_000 })
@@ -412,7 +415,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     // the move: the board can't make new words for itself, so the phone holds them
     await a.goto(`${baseURL}/#/owner`)
     await tid(a, 'go-move-admin').click({ timeout: 60_000 })
-    await expect(tid(a, 'move-why')).toContainText('Your admin key is on your board', { timeout: 60_000 })
+    await expect(tid(a, 'move-why')).toHaveAttribute('data-source', 'board', { timeout: 60_000 })
     await tid(a, 'move-phone').click()
     const seed = newAdminSeed()
     const setupCode = phone(seed, 'setup')[0]
@@ -422,15 +425,17 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     const request = (await tid(a, 'move-request-qr').getAttribute('data-value'))!
     await paste(a, 'move-answer-reader', phone(seed, 'sign', request).join('\n'))
     // the board still connected is the one that holds the admin key: read, checked, then it signs
-    await expect(tid(a, 'move-current')).toContainText('Now your board signs operation 2', { timeout: 60_000 })
+    await expect(tid(a, 'move-current')).toHaveAttribute('data-source', 'board', { timeout: 60_000 })
+    await expect(tid(a, 'move-current')).toHaveAttribute('data-number', '2')
     await expect(tid(a, 'board-sign')).toBeVisible({ timeout: 60_000 })
     await tid(a, 'board-sign').click()
     const pages = await vb.confirm()
     expect(pages.some((t) => t.startsWith('New admin key'))).toBe(true)
     await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })
-    await expect(tid(a, 'move-new-key')).toContainText(phoneKey.slice(0, 10))
+    await expect(tid(a, 'move-new-key')).toHaveAttribute('data-key', sameKey(phoneKey))
     expect(await adminOf(owner)).toEqual({ key: phoneKey, counter: 2 })
     // applied: the board that held the admin key is told to erase it
+    // exact words: the old board still holds the old admin key until it is erased
     await expect(tid(a, 'move-erase-board')).toContainText('Your board still holds the old words’ key. Erase it from its menu')
     expect(await deviceRecord(a)).toMatchObject({ adminDevice: 'phone' })
   })
@@ -446,7 +451,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await tid(a, 'go-setup').click()
     await tid(a, 'admin-board').click()
     await tid(a, 'connect-virtual').click()
-    await expect(tid(a, 'board-admin-state')).toContainText('A new or erased board')
+    await expect(tid(a, 'board-admin-state')).toHaveAttribute('data-state', 'blank')
     await tid(a, 'board-setup').click()
     const oldWords = await vb.setup()
     await expect(tid(a, 'owner-read')).toBeVisible({ timeout: 60_000 })
@@ -470,7 +475,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     // the move: new words on the same board, which signs with both keys
     await a.goto(`${baseURL}/#/owner`)
     await tid(a, 'go-move-admin').click({ timeout: 60_000 })
-    await expect(tid(a, 'move-why')).toContainText('Your admin key is on your board', { timeout: 60_000 })
+    await expect(tid(a, 'move-why')).toHaveAttribute('data-source', 'board', { timeout: 60_000 })
     await snap(a, 'board-words-1-why')
     await tid(a, 'move-board-words').click()
     await expect(tid(a, 'move-words-board')).toBeVisible({ timeout: 60_000 })
@@ -482,11 +487,11 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     // the new words are the new key's backup
     const newKey = (JSON.parse(admin.readAdminKeyCbor(core.AdminKey.from_seed(core.phrase_12_to_seed(newWords.join(' '))).info())).key as string).toLowerCase()
     await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })
-    await expect(tid(a, 'move-new-key')).toContainText(newKey.slice(0, 10))
+    await expect(tid(a, 'move-new-key')).toHaveAttribute('data-key', sameKey(newKey))
     expect(await adminOf(owner)).toEqual({ key: newKey, counter: 2 })
     // the board made the new words itself: nothing to erase; it finishes the move once a chain has it
     await expect(tid(a, 'move-erase-board')).toHaveCount(0)
-    await expect(tid(a, 'move-finish')).toContainText('applied operation 2')
+    await expect(tid(a, 'move-finish')).toHaveAttribute('data-number', '2')
     await expect(tid(a, 'move-board-finish')).toBeVisible()
     await snap(a, 'board-words-3-finish')
     // pending on the board: home says so
@@ -503,10 +508,10 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await tid(a, 'move-board-words').click()
     await tid(a, 'connect-virtual').click()
     await vb.unlock()
-    await expect(tid(a, 'move-finish')).toContainText('applied operation 2', { timeout: 60_000 })
+    await expect(tid(a, 'move-finish')).toHaveAttribute('data-number', '2', { timeout: 60_000 })
     await tid(a, 'move-board-finish').click()
     expect(await vb.yes('Finish the move')).toEqual(['Finish the move [1/2]', 'Old words stop [2/2]'])
-    await expect(tid(a, 'move-finished')).toContainText(newKey.slice(0, 10), { timeout: 60_000 })
+    await expect(tid(a, 'move-finished')).toHaveAttribute('data-key', sameKey(newKey), { timeout: 60_000 })
     await vb.dismiss('Moved')
     expect((await vb.lines()).some((l) => /see app/.test(l))).toBe(false)
     await snap(a, 'board-words-4-finished')
@@ -539,7 +544,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     // then from the phone to a board set up with 12 new words: it signs as the new key first
     await a.goto(`${baseURL}/#/owner`)
     await tid(a, 'go-move-admin').click({ timeout: 60_000 })
-    await expect(tid(a, 'move-why')).toContainText('Your admin key is on your phone', { timeout: 60_000 })
+    await expect(tid(a, 'move-why')).toHaveAttribute('data-source', 'phone', { timeout: 60_000 })
     await tid(a, 'move-board').click()
     await tid(a, 'connect-virtual').click()
     await tid(a, 'board-setup').click()
@@ -554,18 +559,20 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await tid(a, 'move-board-sign').click()
     await vb.confirm('New admin key')
     await vb.dismiss('Signed')
-    await expect(tid(a, 'move-current')).toContainText('Now your phone signs operation 3', { timeout: 60_000 })
+    await expect(tid(a, 'move-current')).toHaveAttribute('data-source', 'phone', { timeout: 60_000 })
+    await expect(tid(a, 'move-current')).toHaveAttribute('data-number', '3')
 
     // a reload: the board's half is kept with the move, and the phone's turn comes back
     await a.reload()
-    await expect(tid(a, 'move-current')).toContainText('Now your phone signs operation 3', { timeout: 60_000 })
+    await expect(tid(a, 'move-current')).toHaveAttribute('data-source', 'phone', { timeout: 60_000 })
+    await expect(tid(a, 'move-current')).toHaveAttribute('data-number', '3')
     const current = (await tid(a, 'request-qr').getAttribute('data-value', { timeout: 60_000 }))!
     await paste(a, 'answer-reader', phone(seed, 'sign', current).join('\n'))
     await expect(tid(a, 'move-done')).toHaveAttribute('data-done', 'yes', { timeout: 300_000 })
     const now = await adminOf(owner)
     expect(now.counter).toBe(3)
     expect(now.key).not.toBe(phoneKey)
-    await expect(tid(a, 'move-new-key')).toContainText(now.key.slice(0, 10))
+    await expect(tid(a, 'move-new-key')).toHaveAttribute('data-key', sameKey(now.key))
     expect(await deviceRecord(a)).toMatchObject({ adminDevice: 'board' })
     // the record keeps no half once the move is answered
     const kept = await a.evaluate(
@@ -618,10 +625,12 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await tid(a, 'move-board-sign').click()
     await vb.confirm('New admin key')
     await vb.dismiss('Signed')
+    // exact words: the warning before the current admin key signs the move
     await expect(tid(a, 'move-current-only-if')).toContainText('Go on only if the board still holds key', { timeout: 60_000 })
 
     // the board is gone: given up, the board's half leaves the record, which stays a request
     await tid(a, 'move-give-up').click()
+    // exact words: what not to hand in after a move given up, and the phone's way out with its risk
     await expect(tid(a, 'move-given-up')).toContainText('This browser gave the move to key', { timeout: 60_000 })
     await expect(tid(a, 'move-given-up')).toContainText('to clear the admin app’s data and enter your admin words again')
     await expect(tid(a, 'move-current')).toHaveCount(0)
@@ -664,7 +673,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await a.reload()
     await a.goto(`${baseURL}/#/owner`)
     await tid(a, 'go-move-admin').click({ timeout: 60_000 })
-    await expect(tid(a, 'move-why')).toContainText('Your admin key is on your board', { timeout: 60_000 })
+    await expect(tid(a, 'move-why')).toHaveAttribute('data-source', 'board', { timeout: 60_000 })
     await tid(a, 'move-phone').click()
     const seed = newAdminSeed()
     const setupCode = phone(seed, 'setup')[0]
@@ -748,7 +757,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await writeFlash(a, flash)
     await a.goto(`${baseURL}/#/owner`)
     await tid(a, 'go-move-admin').click({ timeout: 60_000 })
-    await expect(tid(a, 'move-why')).toContainText('Your admin key is on your board', { timeout: 60_000 })
+    await expect(tid(a, 'move-why')).toHaveAttribute('data-source', 'board', { timeout: 60_000 })
     await tid(a, 'move-board-words').click()
     await tid(a, 'connect-virtual').click()
     await vb.unlock()
