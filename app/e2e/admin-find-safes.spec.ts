@@ -306,7 +306,8 @@ test.describe('AdminOwner: find your Safes', () => {
       await expect(tid(p, 'search-join')).toHaveAttribute('href', '#/join')
     }
     await expect(tid(p, 'find-safes')).not.toContainText(/allnodes|Please specify|pruned history/i)
-    await expect(tid(p, 'find-safes')).not.toContainText(/\brequests\b|larger ranges|blocks \d/)
+    // no block numbers or numbers of requests (wl-market's "limits how many requests" says neither)
+    await expect(tid(p, 'find-safes')).not.toContainText(/\d+ requests|larger ranges|blocks \d/)
     // every way asked: no more links to other ways
     await expect(tid(p, 'other-ways')).toHaveCount(0)
     await noSideScroll(p)
