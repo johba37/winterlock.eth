@@ -70,12 +70,15 @@ test.describe('the Safe switcher', () => {
     await expect(tid(p, 'safe-switch')).toHaveAttribute('data-safe', own)
     await expect(tid(p, 'safe-switch')).toContainText('Winterlock Wallet')
 
-    // a team's Safe joined: opening it chooses it
+    // a team's Safe joined: the switcher names it as soon as the join is done, and opening it
+    // keeps it chosen
     const team: Address = await chain.createSafe([owner], 41n)
     await p.goto(`${baseURL}/#/join/${team}`)
     await expect(tid(p, 'join-state')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 })
+    await expect(tid(p, 'safe-switch')).toHaveAttribute('data-safe', own)
     await tid(p, 'join-ask').click()
     await expect(tid(p, 'join-state')).toHaveAttribute('data-state', 'joined', { timeout: 300_000 })
+    await expect(tid(p, 'safe-switch')).toHaveAttribute('data-safe', getAddress(team))
     const id = (await settingOf(p, `adminSetup:${SEPOLIA}:${team.toLowerCase()}`)).id
     await expect.poll(async () => (await relayer.get(`/setup/${id}`)).status, { timeout: 60_000 }).toBe('included')
     await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${team}`)
@@ -106,6 +109,10 @@ test.describe('the Safe switcher', () => {
     await expect(tid(p, 'admin-home')).toBeVisible()
     await expect(p.locator('header.bar h1')).toHaveText('Your owner and keys')
     await expect(tid(p, 'joined-safe')).toHaveCount(2)
+    // led by the member's Safes, each an entry as in the switcher
+    await expect(p.locator('[data-testid="admin-home"] .panel').first()).toHaveAttribute('data-testid', 'your-safes')
+    await expect(p.locator(`[data-testid="joined-safe"][data-safe="${getAddress(team)}"]`)).toHaveAttribute('data-solo', 'no')
+    await expect(p.locator(`[data-testid="joined-safe"][data-safe="${own}"]`)).toHaveAttribute('data-solo', 'yes')
     await shot(p, '4-owner')
     await ctx.close()
   })
