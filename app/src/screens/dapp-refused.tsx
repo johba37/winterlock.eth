@@ -6,12 +6,15 @@
 import { useEffect, useState } from 'preact/hooks'
 import { getAddress } from 'viem'
 import { useApp } from '../app'
+import { printable } from '../lib/dapp'
 import { type RefusedAsk, dismissRefused, refusedAsks, watchAsks } from '../lib/dapp-ext'
 import { isSoloSafe } from '../lib/solo'
 import { DAPP_SELF, SELF_WHY } from '../lib/takeover'
 
+type Who = 'site' | 'dapp'
+
 const TEXTS = {
-  title: (who: 'site' | 'dapp') => `A ${who}’s request was refused without asking you`,
+  title: (who: Who) => `Winterlock refused a ${who}’s request without asking you`,
   /** `from`: the site's origin, or the dapp's name; `safe`: the member's wallet, or the Safe */
   asked: (from: string, via: boolean, safe: string, what: string) => `${from}${via ? ' (through WalletConnect)' : ''} asked ${safe} for ${what}.`,
   yourWallet: 'your Winterlock Wallet',
@@ -20,24 +23,42 @@ const TEXTS = {
     method === 'eth_sendTransaction'
       ? 'a transaction'
       : method === 'wallet_sendCalls'
-        ? 'calls in one transaction'
+        ? 'several calls in one transaction'
         : method === 'personal_sign'
           ? 'a signature on a message'
           : method === 'eth_signTypedData_v4'
             ? 'a signature on typed data'
             : `a signature with ${method}`,
-  /** a call to the Safe itself (lib/dapp.ts, SelfCallFail) */
-  self: (method: string, where: string, fn: string) =>
-    method === 'wallet_sendCalls' ? `calls in one transaction, ${where} of them to the Safe itself (${fn})` : `a transaction that calls the Safe itself (${fn})`,
+  /** a call to the Safe itself (lib/dapp.ts, SelfCallFail): `wallet`, the member's own Safe */
+  self: (method: string, where: string, fn: string, wallet: boolean) =>
+    method === 'wallet_sendCalls'
+      ? `several calls in one transaction, ${where} to ${wallet ? 'your wallet' : 'that Safe'} itself (${fn})`
+      : `a transaction that calls ${wallet ? 'your wallet' : 'that Safe'} itself (${fn})`,
   selfWhy: `${SELF_WHY} ${DAPP_SELF}`,
-  /** anything else: what the site was told */
-  answer: (message: string, code: number) => `Winterlock’s answer to it: “${message}” (error ${code}).`,
+  /** why, for the methods Winterlock never answers */
+  ethSign: 'eth_sign asks for a signature on a bare hash. A hash can stand for anything, an order or a token permit included, and Winterlock couldn’t show you what, so it never signs one.',
+  oldTyped: (method: string, who: Who) => `${method} is an older way to ask for a signature on typed data, which Winterlock doesn’t read. The ${who} can ask with eth_signTypedData_v4.`,
+  signTransaction: (who: Who) => `A Safe has no key that signs a raw transaction. The ${who} can ask for the transaction to be sent instead.`,
+  /** anything else: what the site was told, cut (data-code keeps the error's number) */
+  reason: (message: string, who: Who) => `Winterlock’s reason, as it told the ${who}: “${message}”.`,
   nothing: 'Nothing was signed.',
   times: (n: number, at: number) => `Refused ${n} times, the last at ${new Date(at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}.`,
   dismiss: 'Dismiss',
 }
 
 const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`
+
+const OLD_TYPED = ['eth_signTypedData', 'eth_signTypedData_v1', 'eth_signTypedData_v3']
+
+/** Why a request was refused (data-why: which line), in the member's words where the method says it all. */
+function why(r: RefusedAsk, who: Who): [string, string] {
+  if (r.self) return ['self', TEXTS.selfWhy]
+  if (r.method === 'eth_sign') return ['eth-sign', TEXTS.ethSign]
+  if (OLD_TYPED.includes(r.method)) return ['old-typed', TEXTS.oldTyped(r.method, who)]
+  if (r.method === 'eth_signTransaction') return ['sign-transaction', TEXTS.signTransaction(who)]
+  // the rest: what the site was told, which can carry the RPC endpoint's own words
+  return ['reason', TEXTS.reason(printable(r.message, 200), who)]
+}
 
 /** The refused requests, kept current. */
 function useRefused(): RefusedAsk[] {
@@ -59,8 +80,11 @@ export function RefusedBar() {
   return (
     <div class="batchbars">
       {list.map((r) => {
-        const safe = owner && isSoloSafe(r.safe, owner) ? TEXTS.yourWallet : TEXTS.theSafe(short(r.safe))
-        const what = r.self ? TEXTS.self(r.method, r.self.where, r.self.what) : TEXTS.what(r.method)
+        const wallet = !!owner && isSoloSafe(r.safe, owner)
+        const who: Who = r.via ? 'dapp' : 'site'
+        const safe = wallet ? TEXTS.yourWallet : TEXTS.theSafe(short(r.safe))
+        const what = r.self ? TEXTS.self(r.method, r.self.where, r.self.what, wallet) : TEXTS.what(r.method)
+        const [whyKind, whyText] = why(r, who)
         return (
           <div
             key={r.id}
@@ -75,13 +99,13 @@ export function RefusedBar() {
             data-count={r.count}
           >
             <p>
-              <strong>{TEXTS.title(r.via ? 'dapp' : 'site')}</strong>
+              <strong>{TEXTS.title(who)}</strong>
             </p>
             <p class="small" data-testid="dapp-refused-asked">
-              {TEXTS.asked(r.via ?? r.origin, !!r.via, safe, what)}
+              {TEXTS.asked(r.via ? printable(r.via, 80) : r.origin, !!r.via, safe, what)}
             </p>
-            <p class="small" data-testid="dapp-refused-why">
-              {r.self ? TEXTS.selfWhy : TEXTS.answer(r.message, r.code)} {TEXTS.nothing}
+            <p class="small" data-testid="dapp-refused-why" data-why={whyKind}>
+              {whyText} {TEXTS.nothing}
               {r.count > 1 && <> {TEXTS.times(r.count, r.at)}</>}
             </p>
             <div>

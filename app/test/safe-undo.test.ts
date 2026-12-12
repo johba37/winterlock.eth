@@ -117,7 +117,7 @@ describe('the takeover rule: a site, the queue, the Safe’s screen', () => {
     for (const [name, data] of Object.entries(ALLOWED)) {
       const r = takeoverRefusal(tx({ data }), SAFE, 'dapp', null)
       expect(r?.rule, name).toBe('self')
-      expect(r?.text).toMatch(/for a dapp: owners and threshold change on the Safe’s Owners screen, and modules, guards and the fallback handler are put back on the Safe’s screen\.$/)
+      expect(r?.text).toMatch(/for a site or dapp: owners and threshold change on the Safe’s Owners screen, and modules, guards and the fallback handler are put back on the Safe’s screen\.$/)
       expect(takeoverRefusal(batchTx([{ to: OTHER, value: 1n, data: '0x' }, { to: SAFE, value: 0n, data }], 3n), SAFE, 'dapp', null)?.rule, name).toBe('batch-self')
       expect(selfCallRefusal({ to: SAFE, value: 0n, data }, SAFE, false)).not.toBeNull()
     }

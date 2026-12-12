@@ -23,17 +23,16 @@ const TEXTS = {
   unread: (whose: string) => `${whose} modules, guard and fallback handler couldn’t be read.`,
   /** in the join screen's box, above the default settings' line (safe-settings-means) */
   meansDefault: (wallet: boolean) => (wallet ? 'Nothing but your owner can move your wallet’s funds or block its transactions.' : 'Nothing but its owners can move this Safe’s funds or block its transactions.'),
-  /** the heading over what isn't the default, a sentence for each kind there is: `it` is "your
-   * wallet" or "this Safe" */
+  /** the heading over what isn't the default, a sentence for each kind there is: `wallet`, the
+   * member's own Safe ("your wallet"), or another ("this Safe") */
   heading: {
-    module: (it: string) => `Something other than the owners can act on ${it}.`,
-    guard: () => 'A guard checks every transaction of the owners.',
-    'module-guard': () => 'A module guard checks every transaction a module makes.',
-    handler: (it: string) => `Another fallback handler decides what counts as signed by ${it}.`,
-    'no-handler': (it: string) => `Sites can’t check the signatures of ${it}.`,
+    module: (wallet: boolean) =>
+      wallet ? 'A module can make transactions for your wallet without your owner’s signature.' : 'A module can make transactions for this Safe without its owners’ signatures.',
+    guard: (wallet: boolean) => `A guard checks each of ${wallet ? 'your wallet’s' : 'this Safe’s'} transactions and can block any of them.`,
+    'module-guard': () => 'A module guard checks each transaction a module makes and can block it.',
+    handler: (wallet: boolean) => `A fallback handler that isn’t Safe’s default decides what counts as signed by ${wallet ? 'your wallet' : 'this Safe'}.`,
+    'no-handler': (wallet: boolean) => `Sites can’t check the signatures of ${wallet ? 'your wallet' : 'this Safe'}: it has no fallback handler.`,
   },
-  yourWallet: 'your wallet',
-  thisSafe: 'this Safe',
 }
 
 type Kind = keyof typeof TEXTS.heading
@@ -201,7 +200,7 @@ export function SafeSettingsView(props: { chain: number; safe: Address; read: Se
       <p class="small">
         <strong data-testid="settings-heading" data-kinds={kindsOf(s!).join(' ')}>
           {kindsOf(s!)
-            .map((k) => TEXTS.heading[k](wallet ? TEXTS.yourWallet : TEXTS.thisSafe))
+            .map((k) => TEXTS.heading[k](wallet))
             .join(' ')}
         </strong>{' '}
         The default is no module, no guard, and Safe’s CompatibilityFallbackHandler. {wallet ? 'Your wallet, a Safe contract, has:' : 'This Safe has:'}

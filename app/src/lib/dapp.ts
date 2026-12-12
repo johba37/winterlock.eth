@@ -249,7 +249,7 @@ export function parseCall(tx: unknown, where: string, ctx: Ctx, checkFrom = true
   // a call to the Safe itself, but a cancel, is refused to a dapp (takeover.ts)
   const self = selfCallRefusal(call, ctx.safe, false)
   if (self) {
-    throw new SelfCallFail(`${where} calls the Safe itself (${self}). A call to the Safe itself can change its owners, threshold, modules, guard or fallback handler: refused to a dapp`, where, self)
+    throw new SelfCallFail(`${where} calls the Safe itself (${self}). A call to the Safe itself can change its owners, threshold, modules, guard or fallback handler: refused to a site or dapp`, where, self)
   }
   return call
 }

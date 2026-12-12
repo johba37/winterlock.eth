@@ -20,7 +20,7 @@ const TEXTS = {
   /** the check's title: before signing, then once it is signed (sent or proposed), executed, or failed */
   check: 'Check before you sign',
   signed: 'Signed: not executed yet',
-  failed: 'Not done: the Safe’s call failed',
+  failed: 'Not done: the call failed',
   done: {
     module: 'Removed: the module',
     guard: 'Removed: the guard',
@@ -29,7 +29,7 @@ const TEXTS = {
   } as Record<UndoAsk['kind'], string>,
   /** over the hold that removes a guard: the app holds a step that is hard to undo, or spends the last key */
   holdWhy: (module: boolean) =>
-    `You hold to sign because removing the ${module ? 'module guard' : 'guard'} lifts its limits, and Winterlock can’t put it back: it signs no call that sets a guard.`,
+    `You hold to sign because removing the ${module ? 'module guard' : 'guard'} ends its checks, and Winterlock can’t put it back: it signs no call that sets a guard.`,
 }
 
 /** Why removing a guard is held to sign. */

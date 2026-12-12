@@ -45,12 +45,18 @@ export const TEXTS = {
   withoutEstimate: ' without an estimate',
   howRun: (it: string, method: string, host: string) =>
     ` How: ${it}’s own execTransaction, run with ${method} at ${host} as if the transaction were signed (for this run only, the threshold is 1 and the nonce is this transaction’s).`,
-  /** the transaction's own call fails on the chain's current state */
-  fails: (reason?: string) => `This transaction would fail now${reason ? ` (${reason})` : ''}, so it moves no funds.`,
-  /** it runs and moves nothing; `fee`: what it pays apart from that, the relayer's fee or a gas refund */
-  none: (fee: 'relayer' | 'refund' | null) =>
-    fee === 'relayer' ? 'This moves no ETH or tokens, apart from the relayer’s fee.' : fee === 'refund' ? 'This moves no ETH or tokens, apart from the gas refund.' : 'This moves no ETH or tokens.',
+  /** the Safe's call fails on the chain's current state (data-state="fails"). `fee`: the transaction
+   * pays one (its line in the list): executed, the Safe still pays it and the nonce is used */
+  fails: (reason: string | undefined, fee: boolean) =>
+    fee
+      ? `This transaction’s call would fail now${reason ? ` (${reason})` : ''}. Executed like this, it would move nothing but the fee.`
+      : `This transaction’s call would fail now${reason ? ` (${reason})` : ''}, so it would move no ETH or tokens.`,
+  /** it runs and moves nothing; `fee`: but the fee, its line in the list */
+  none: (fee: boolean) => (fee ? 'No other ETH or tokens move.' : 'This moves no ETH or tokens.'),
 }
+
+/** A call that fails now, in one colour wherever it is said: amber; red is for what Winterlock refuses. */
+const FAILS_STYLE = { color: 'var(--lamp-ink)', fontWeight: 600 }
 
 /** A signing button's label: it says so when it signs without an estimate (withoutEstimate). */
 export function signLabel(label: string, s: EstimateState): string {
@@ -140,6 +146,8 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
   // the most the transaction pays for its sending: a line of the list (refundOf)
   const most = refundOf(props.tx)
   const refund = most && most.amount > 0n ? most : null
+  // who the fee's line pays, for the lines that say what moves apart from it
+  const feeTo = refund ? (props.relayer ? 'relayer' : 'refund') : undefined
   return (
     <div
       data-testid="balance-changes"
@@ -170,7 +178,13 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
           {s.kind === 'checked' && (
             <>
               {' '}
-              {s.success ? TEXTS.checkedOk(it) : <strong class="error" data-testid="balance-changes-fails">{TEXTS.checkedFails(it, s.reason)}</strong>}
+              {s.success ? (
+                TEXTS.checkedOk(it)
+              ) : (
+                <strong style={FAILS_STYLE} data-testid="balance-changes-fails">
+                  {TEXTS.checkedFails(it, s.reason)}
+                </strong>
+              )}
               {s.behind ? TEXTS.behindChecked : ''}
             </>
           )}
@@ -187,18 +201,14 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
         </details>
       )}
       {s?.kind === 'ran' && !s.success && (
-        <p class="small" data-testid="balance-changes-fails">
-          {TEXTS.fails(s.reason)}
+        <p class="small" style={FAILS_STYLE} data-testid="balance-changes-fails" data-fee={feeTo}>
+          {TEXTS.fails(s.reason, !!refund)}
         </p>
       )}
-      {s?.kind === 'ran' && s.success && s.moves.length === 0 && (
-        <p class="small" data-testid="balance-changes-none" data-fee={props.tx.gasPrice > 0n ? (props.relayer ? 'relayer' : 'refund') : undefined}>
-          {TEXTS.none(props.tx.gasPrice > 0n ? (props.relayer ? 'relayer' : 'refund') : null)}
-        </p>
-      )}
-      {s?.kind === 'ran' && s.success && (s.moves.length > 0 || !!refund) && (
+      {s?.kind === 'ran' && (s.success ? s.moves.length > 0 || !!refund : !!refund) && (
         <ul class="small" data-testid="balance-changes-list" style={{ margin: 0, paddingLeft: '1.1rem' }}>
-          {s.moves.flatMap((m) =>
+          {/* a call that fails moves nothing: only the fee's line */}
+          {(s.success ? s.moves : []).flatMap((m) =>
             (
               [
                 ['out', m.out],
@@ -237,6 +247,11 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
             </li>
           )}
         </ul>
+      )}
+      {s?.kind === 'ran' && s.success && s.moves.length === 0 && (
+        <p class="small" data-testid="balance-changes-none" data-fee={feeTo}>
+          {TEXTS.none(!!refund)}
+        </p>
       )}
       {est?.outflows
         .filter((o) => o.share?.large)

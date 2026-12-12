@@ -118,7 +118,7 @@ const TEXTS = {
   /** What Winterlock signs of the calls a Safe makes to itself, by the rule at the top of this file:
    * one list, the same on the Safe's screen (screens/guards.tsx) and in the queue's refusals. */
   signedSelfCalls:
-    'Of the calls a Safe makes to itself, Winterlock signs only a cancel, a change of owners or threshold, removing a module or a guard, and putting back Safe’s default fallback handler. In a batch it signs no change of owners or threshold, and for a site or dapp only a cancel.',
+    'Of the calls a Safe makes to itself, Winterlock signs only these: a cancel (an empty transaction that takes another one’s nonce, so that one can’t execute), a change of owners or threshold, removing a module, a guard or a module guard, and putting back Safe’s default fallback handler. In a batch it signs no change of owners or threshold, and for a site or dapp only a cancel.',
 }
 
 /** What Winterlock signs of the calls a Safe makes to itself (TEXTS.signedSelfCalls). */
@@ -127,7 +127,7 @@ export const SIGNED_SELF_CALLS = TEXTS.signedSelfCalls
 /** What a call to the Safe itself can do. */
 export const SELF_WHY = 'A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner.'
 /** Why a dapp's call to the Safe itself is refused, and where the member makes such a change. */
-export const DAPP_SELF = 'Winterlock signs no such call for a dapp: owners and threshold change on the Safe’s Owners screen, and modules, guards and the fallback handler are put back on the Safe’s screen.'
+export const DAPP_SELF = 'Winterlock signs no such call for a site or dapp: owners and threshold change on the Safe’s Owners screen, and modules, guards and the fallback handler are put back on the Safe’s screen.'
 
 /**
  * Why Winterlock doesn't sign a transaction for `safe`, or null: everything but the code at
