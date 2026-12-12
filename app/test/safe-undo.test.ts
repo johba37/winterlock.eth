@@ -22,7 +22,7 @@ import { type AdminDeviceRecord, putSetting } from '../src/lib/db'
 import type { Env } from '../src/lib/flows'
 import { Refused } from '../src/lib/keylog'
 import { SENTINEL } from '../src/lib/owner-calls'
-import { ERC20_ABI, MULTISEND, type SafeTx, batchTx, safeTx } from '../src/lib/safe'
+import { ERC20_ABI, MULTISEND, type SafeTx, batchTx, decode, putsBack, safeTx } from '../src/lib/safe'
 import { DEFAULT_HANDLERS } from '../src/lib/safe-settings'
 import { DEFAULT_HANDLER, UNDO_ABI, checkUndos, removesGuard, settingCall, undoCalls, undoOf } from '../src/lib/safe-undo'
 import { planUndo, signUndo } from '../src/lib/safe-undo-flows'
@@ -419,5 +419,38 @@ describe('the Safe’s screen', () => {
       await expect(signUndo(env, dev, 11155111, SAFE, tx({ data, gasPrice: 5n, refundReceiver: FEE }), step)).rejects.toThrow(`Your owner ${OWNER} isn’t an owner of this Safe.`)
       expect(asked).toContain('https://relayer.test/')
     }
+  })
+})
+
+describe('the words for them on the queue and the transaction’s screen (#75)', () => {
+  const CONTROL = 'This changes who or what controls the Safe'
+  it('a setting put back isn’t flagged as a change of control; anything else that calls the Safe is', () => {
+    for (const data of Object.values(ALLOWED)) {
+      expect(putsBack(tx({ data }), SAFE)).toBe(true)
+      expect(decode(tx({ data }), SAFE).warnings).toEqual([])
+    }
+    // Safe's other 1.3.0 handler: the settings line knows it as a default, the takeover rule refuses it
+    for (const data of [enableModule, call('setGuard', STRANGER), call('setModuleGuard', STRANGER), call('setFallbackHandler', STRANGER), call('setFallbackHandler', zeroAddress), call('setFallbackHandler', H130_EIP155)]) {
+      expect(putsBack(tx({ data }), SAFE)).toBe(false)
+      expect(decode(tx({ data }), SAFE).warnings).toEqual([CONTROL])
+    }
+  })
+
+  it('plain where the takeover rule passes the call’s shape, and only there', () => {
+    const calls = [...Object.values(ALLOWED), enableModule, call('setGuard', STRANGER), call('setModuleGuard', STRANGER), call('setFallbackHandler', STRANGER), call('setFallbackHandler', zeroAddress), call('setFallbackHandler', H130_EIP155)]
+    for (const data of calls) expect(putsBack(tx({ data }), SAFE)).toBe(undoOf(tx({ data }), SAFE) !== null)
+  })
+
+  it('only to the Safe itself, with no ETH, as a call, in Solidity’s exact encoding', () => {
+    expect(putsBack(tx({ data: disable, value: 1n }), SAFE)).toBe(false)
+    expect(putsBack(tx({ data: disable, operation: 1 }), SAFE)).toBe(false)
+    expect(putsBack(tx({ to: OTHER, data: disable }), SAFE)).toBe(false)
+    expect(putsBack(tx({ data: `${disable}00` as Hex }), SAFE)).toBe(false)
+    expect(decode(tx({ data: `${disable}00` as Hex }), SAFE).warnings).toEqual([CONTROL])
+  })
+
+  it('in a batch, each call as alone', () => {
+    const batch = batchTx([{ to: SAFE, value: 0n, data: disable }, { to: SAFE, value: 0n, data: enableModule }], 3n)
+    expect(decode(batch, SAFE).warnings).toEqual([`Call 2: ${CONTROL}`])
   })
 })

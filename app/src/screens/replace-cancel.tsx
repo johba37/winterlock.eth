@@ -9,6 +9,14 @@ import { short } from '../lib/chain'
 import { type NonceChoices, type NonceOption, nonceChoices, refusal } from '../lib/replace'
 import { go } from '../ui'
 
+/** The sentences this file adds or changes (#70), in one place for the wording read. */
+const TEXTS = {
+  /** the tag before the last key's notice (KeysNotice): the tag is shown in capitals */
+  lastKey: 'last key at this nonce',
+  /** an open nonce in the new transfer's choice, short enough for the 360 px panel */
+  inPlaceOf: (nonce: number, pending: number) => `${nonce}, in place of ${pending === 1 ? 'the one' : `the ${pending}`} pending`,
+}
+
 type Loaded<T> = { state: 'loading' } | { state: 'error'; error: string } | ({ state: 'ready' } & T)
 
 /** The nonces a new transaction of this browser can take on the Safe (nonceChoices), read while
@@ -78,14 +86,14 @@ export function KeysLine(props: { keys: NonceKeys; nonce: number; wallet?: boole
 }
 
 /** Before a replacement or cancel is signed: the keys left at its nonce, and whether this is the
- * last change. */
+ * last key there. */
 export function KeysNotice(props: { nonce: number; left: number }) {
   const n = props.nonce
   return (
     <p class={props.left >= 2 ? 'small' : undefined} data-testid="keys-notice" data-left={props.left}>
       {props.left === 1 && (
         <>
-          <span class="tag amber">last change</span>{' '}
+          <span class="tag amber">{TEXTS.lastKey}</span>{' '}
         </>
       )}
       This browser has {keysWord(props.left)} left for nonce {n}
@@ -96,9 +104,10 @@ export function KeysNotice(props: { nonce: number; left: number }) {
   )
 }
 
-/** On a pending transaction's screen: Replace, which opens a new transfer at its nonce, while
- * this browser has a key left there and the relayer's queue has room for another proposal. */
-export function ReplaceAction(props: { chain: number; safe: Address; nonce: number; keys: NonceKeys }) {
+/** On a pending transaction's screen: Replace, which opens a new transfer at its nonce, filled in
+ * from the transaction `hash` (#70), while this browser has a key left there and the relayer's
+ * queue has room for another proposal. */
+export function ReplaceAction(props: { chain: number; safe: Address; nonce: number; keys: NonceKeys; hash?: string }) {
   const k = props.keys
   if (k.state !== 'ready' || !k.option || !k.option.left) return null
   if (k.option.room)
@@ -108,7 +117,7 @@ export function ReplaceAction(props: { chain: number; safe: Address; nonce: numb
       </p>
     )
   return (
-    <button type="button" class="secondary" data-testid="replace" onClick={() => go(`/safe/${props.chain}/${props.safe}/send/${props.nonce}`)}>
+    <button type="button" class="secondary" data-testid="replace" onClick={() => go(`/safe/${props.chain}/${props.safe}/send/${props.nonce}${props.hash ? `/${props.hash}` : ''}`)}>
       Replace…
     </button>
   )
@@ -134,7 +143,7 @@ export function NonceChoice(props: { chain: number; safe: Address; value: number
     if (o.left === null) return `${o.nonce}: outside this browser’s key tree`
     if (o.left === 0) return `${o.nonce}: no keys left in this browser`
     if (o.room) return `${o.nonce}: no room for yours in the relayer’s queue`
-    return `${o.nonce}, in place of ${o.pending === 1 ? 'the transaction' : `the ${o.pending} transactions`} pending there (${keysWord(o.left)} left)`
+    return TEXTS.inPlaceOf(o.nonce, o.pending)
   }
   return (
     <>

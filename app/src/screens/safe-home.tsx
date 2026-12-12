@@ -2,13 +2,13 @@
 // on its own screen (transaction.tsx), and so are a new transfer (send.tsx) and the Safe's owners and
 // threshold (owners.tsx).
 
-import type { ComponentChildren } from 'preact'
+import { type ComponentChildren, Fragment } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, getAddress } from 'viem'
 import { chooseSafe } from '../lib/current'
 import { short } from '../lib/chain'
 import { useApp } from '../app'
-import { type AdminSafeView, createSolo, adminSafeView } from '../lib/admin-flows'
+import { type AdminSafeView, createSolo, adminSafeView, paysRelayer } from '../lib/admin-flows'
 import { ctxFor } from '../lib/chain'
 import { type Held, knownHoldings, noteTokens } from '../lib/held-tokens'
 import { Holdings } from './safe-shared'
@@ -21,24 +21,34 @@ import { Addr, ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { SafeSettingsView, useSafeSettings } from './guards'
 import { plainWallet, safeName, showQueue } from '../lib/wallet-view'
 import { type ListedCounts, countingAt, listedCounts } from '../lib/queue-view'
-import { Describe, FieldsDiffer, NotAtService, QueuesAway, useChainOffer, useTokens } from './safe-shared'
+import { Describe, FieldsDiffer, NotAtService, QueuesAway, useChainOffer, useSafeService, useTokens } from './safe-shared'
+import { cachedTerms, relayerUrl } from '../lib/relayer'
 import { L2Long, L2Short, NoSafeApp } from './l2'
 
-/** The sentences this file adds or changes (#69), in one place for the wording read. */
+/** The sentences this file adds or changes (#69, #70), in one place for the wording read. */
 const TEXTS = {
   /** the address label above the Safe's address */
   addressLabel: (name: string, chain: string, wallet: boolean) => `${wallet ? `Your ${name}` : name} on ${chain}`,
-  /** the key tree's line, under Details */
-  keyTree: (left: number, capacity: number, start: number, wallet: boolean) =>
-    `Key tree: ${left} of ${capacity} nonces left for this browser on ${wallet ? 'your wallet' : 'this Safe'} (nonces ${start} to ${start + capacity - 1}).`,
+  /** the key tree's line, under Details: the nonces it has left, from the Safe's nonce on (#70) */
+  keyTree: (left: number, capacity: number, from: number, to: number, wallet: boolean) =>
+    `Key tree: ${left} of ${capacity} nonces left for this browser on ${wallet ? 'your wallet' : 'this Safe'}${left > 0 ? ` (nonces ${from} to ${to})` : ''}.`,
+  /** #70: a queue entry with enough signatures (data-testid="queue-ready", its data-state) */
+  readyTag: 'ready',
+  ready: {
+    send: 'Fully signed: open it to send it through the relayer.',
+    later: (nonce: number) => `Fully signed: it can be sent once the nonces before ${nonce} are used.`,
+    'no-relayer': 'Fully signed, but it pays the relayer nothing: open it to see how it can be executed.',
+  },
+  /** #75: before the entries at a nonce where more than one counts (data-testid="queue-competing") */
+  competing: (n: number, nonce: number) => `${n} transactions wait at nonce ${nonce}: only one of them can be executed, and then the others can’t be.`,
   /** a queue entry whose fields don't hash to the hash it is listed under */
   hashDiffers: 'A broken or forged entry: you can ignore it.',
-  hashDiffersDetail: 'Its fields don’t hash to the SafeTx hash it is listed under, so what it does isn’t shown, and this browser won’t sign it.',
+  hashDiffersDetail: 'Its fields don’t match the SafeTx hash it is listed under, so what it does isn’t shown, and this browser won’t sign it.',
   /** on such an entry, where a transaction that counts is pending at its nonce */
   validPending: (n: number) => (n === 1 ? 'A valid transaction is pending at this nonce too.' : `${n} valid transactions are pending at this nonce too.`),
   /** the listed signatures that don't count, by kind */
   invalid: (n: number) => (n === 1 ? 'The queue lists a signature for it that isn’t valid.' : `The queue lists ${n} signatures for it that aren’t valid.`),
-  duplicate: (n: number) => (n === 1 ? 'It lists a valid signature twice: it counts once.' : `It lists ${n} copies of valid signatures: each counts once.`),
+  duplicate: (n: number) => (n === 1 ? 'It lists a valid signature twice: it counts once.' : `It lists ${n} extra copies of valid signatures: a signature counts once.`),
 }
 
 /** A Safe's screen, at the top of the app: the home shows the chosen Safe here, and opening a Safe
@@ -58,6 +68,22 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
   const c = chainById(props.chain)
   // the relayer's offer on this chain (its USDC, free setups, a first balance), and the Safe's USDC
   const offer = useChainOffer(props.chain)
+  // whether Safe's app serves this chain: the lines about what it doesn't show are left out where not
+  const service = useSafeService(props.chain)
+  // the relayer's fee account: whether a fully signed entry can go through the relayer (#70)
+  const [feeAccount, setFeeAccount] = useState<Address | null>(null)
+  useEffect(() => {
+    let live = true
+    relayerUrl(app.env.db)
+      .then(cachedTerms)
+      .then(
+        (t) => live && setFeeAccount(getAddress(t.feeAccount)),
+        () => {},
+      )
+    return () => {
+      live = false
+    }
+  }, [])
   const [usdc, setUsdc] = useState<bigint | null>(null)
   // the other tokens it is known to hold (lib/held-tokens.ts), read again with the rest
   const [held, setHeld] = useState<Held[]>([])
@@ -171,7 +197,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
   // the key tree's line: under Details, in either layout (#69)
   const treeLine = aview && aview.isOwner && !aview.problem && aview.tree && (
     <p class="small" data-testid="tree-state" data-left={aview.left}>
-      {TEXTS.keyTree(aview.left, aview.capacity, aview.tree.start, wallet)}
+      {TEXTS.keyTree(aview.left, aview.capacity, Math.max(aview.tree.start, aview.state.nonce), aview.tree.start + aview.capacity - 1, wallet)}
     </p>
   )
   const actions = (
@@ -295,23 +321,28 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
           <QueuesAway away={away} shared={(state?.threshold ?? 1) > 1} />
           {items?.length === 0 && <p class="muted">Nothing pending.</p>}
           <ul class="list">
-            {items?.map((it) => (
-              <li key={it.hash}>
-                <a class="item" href={`#/safe/${props.chain}/${props.safe}/tx/${it.hashOk ? it.hash : it.service.safeTxHash}`} data-testid="queue-item" data-hash={it.hash}>
-                  <span class="small mono">NONCE {String(it.tx.nonce).padStart(3, '0')}</span>
-                  {it.hashOk ? (
-                    <Describe d={it.decoding.decoded} tokens={tokens} safe={props.safe} />
-                  ) : (
-                    <HashDiffers valid={state ? countingAt(state.nonce, items, Number(it.tx.nonce)).length : 0} />
-                  )}
-                  {it.hashOk && <FieldsDiffer other={it.service.otherFields} />}
-                  <span class="small" data-testid="queue-count" data-valid={it.confirmations}>
-                    {it.confirmations} of {state?.threshold ?? '?'} signatures{it.mine ? ', including yours' : ''}
-                  </span>
-                  {it.hashOk && <NotCounted n={it.notCounted} counts={listedCounts(it.signatures)} />}
-                  {(state?.threshold ?? 1) > 1 && !!c.service && <NotAtService held={it.held} signatures={it.signatures} />}
-                </a>
-              </li>
+            {items?.map((it, i) => (
+              <Fragment key={it.hash}>
+                {/* the entries at one nonce compete: said once, before the first of them (#75) */}
+                {state && (i === 0 || items[i - 1].tx.nonce !== it.tx.nonce) && <Competing n={countingAt(state.nonce, items, Number(it.tx.nonce)).length} nonce={Number(it.tx.nonce)} />}
+                <li>
+                  <a class="item" href={`#/safe/${props.chain}/${props.safe}/tx/${it.hashOk ? it.hash : it.service.safeTxHash}`} data-testid="queue-item" data-hash={it.hash}>
+                    <span class="small mono">NONCE {String(it.tx.nonce).padStart(3, '0')}</span>
+                    {it.hashOk ? (
+                      <Describe d={it.decoding.decoded} tokens={tokens} safe={props.safe} />
+                    ) : (
+                      <HashDiffers valid={state ? countingAt(state.nonce, items, Number(it.tx.nonce)).length : 0} />
+                    )}
+                    {it.hashOk && <FieldsDiffer other={it.service.otherFields} />}
+                    <span class="small" data-testid="queue-count" data-valid={it.confirmations}>
+                      {it.confirmations} of {state?.threshold ?? '?'} signatures{it.mine ? ', including yours' : ''}
+                    </span>
+                    {it.hashOk && state && feeAccount && it.confirmations >= state.threshold && <Ready item={it} nonce={state.nonce} feeAccount={feeAccount} />}
+                    {it.hashOk && <NotCounted n={it.notCounted} counts={listedCounts(it.signatures)} />}
+                    {(state?.threshold ?? 1) > 1 && !!c.service && <NotAtService held={it.held} signatures={it.signatures} service={service} />}
+                  </a>
+                </li>
+              </Fragment>
             ))}
           </ul>
           {!plain && actions}
@@ -335,6 +366,33 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
         ))}
       {props.children}
     </Screen>
+  )
+}
+
+/** The line before the queue's entries at a nonce where more than one counts (#75). */
+function Competing(props: { n: number; nonce: number }) {
+  if (props.n < 2) return null
+  return (
+    <li class="small muted" data-testid="queue-competing" data-nonce={props.nonce} data-n={props.n}>
+      {TEXTS.competing(props.n, props.nonce)}
+    </li>
+  )
+}
+
+/** A fully signed queue entry, marked (#70): sent through the relayer from its screen, after an
+ * earlier nonce, or not at all, as it pays the relayer nothing. */
+function Ready(props: { item: QueueItem; nonce: number; feeAccount: Address }) {
+  const n = Number(props.item.tx.nonce)
+  const state = !paysRelayer(props.item.tx, props.feeAccount) ? 'no-relayer' : n === props.nonce ? 'send' : 'later'
+  return (
+    <span class="small" data-testid="queue-ready" data-state={state}>
+      {state !== 'no-relayer' && (
+        <>
+          <span class="tag green">{TEXTS.readyTag}</span>{' '}
+        </>
+      )}
+      {state === 'later' ? TEXTS.ready.later(n) : TEXTS.ready[state]}
+    </span>
   )
 }
 

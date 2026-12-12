@@ -36,7 +36,8 @@ import { type Address, decodeAbiParameters, getAddress, hexToBigInt, isAddress, 
 import { type Ctx, safeState, short } from './chain'
 import type { Hex } from './db'
 import { fromEndpoint, rpcReason } from './rpc-errors'
-import { ERC20_ABI, type SafeTx, execCalldata, mostPaid } from './safe'
+import { ERC20_ABI, type SafeTx, batchCalls, execCalldata, mostPaid } from './safe'
+import { type Approval, approvalOf } from './approvals'
 
 /** Safe's storage slots (Safe v1.3.0 to v1.5.0): OwnerManager's threshold, and Safe's nonce. */
 export const THRESHOLD_SLOT = 4n
@@ -501,11 +502,17 @@ export interface Estimate {
 export async function estimate(ctx: Ctx, safe: Address, tx: SafeTx): Promise<Estimate> {
   const simulation = await simulate(ctx, safe, tx)
   const host = hostOf(ctx.rpcUrl)
-  if (simulation.kind !== 'ran' || !simulation.success) return { simulation, host, tokens: {}, outflows: [] }
+  // the tokens of the allowances its calls set: the box lists those whenever the call doesn't fail
+  const allowed = approvalsIn(tx).flatMap((a) => (a.kind === 'all' ? [lower(a.collection)] : [lower(a.token)]))
+  if (simulation.kind !== 'ran' || !simulation.success) {
+    const tokens: Record<string, TokenInfo> = {}
+    if (simulation.kind !== 'ran') await Promise.all([...new Set(allowed)].map(async (t) => (tokens[t] = await tokenLabel(ctx, getAddress(t)))))
+    return { simulation, host, tokens, outflows: [] }
+  }
   const tokens: Record<string, TokenInfo> = {}
   const refund = refundOf(tx)
   // the refund's token is named too: its warning may stand alone, with no move of it
-  const addrs = [...new Set([...simulation.moves, ...(refund ? [refund] : [])].flatMap((m) => (m.asset.kind === 'eth' ? [] : [lower(m.asset.token)])))]
+  const addrs = [...new Set([...simulation.moves, ...(refund ? [refund] : [])].flatMap((m) => (m.asset.kind === 'eth' ? [] : [lower(m.asset.token)])).concat(allowed))]
   await Promise.all(addrs.map(async (t) => (tokens[t] = await tokenLabel(ctx, getAddress(t)))))
   const outflows = await Promise.all(
     [...netOutflows(simulation.moves, refund)].map(async ([key, { asset, amount, refund, feeOnly }]) => ({
@@ -518,6 +525,17 @@ export async function estimate(ctx: Ctx, safe: Address, tx: SafeTx): Promise<Est
     })),
   )
   return { simulation, host, tokens, outflows }
+}
+
+/** The allowances a transaction's own calls set (lib/approvals.ts, approvalOf): the call itself, or
+ * each call of a MultiSend batch. Read from the calls, not from the run: the box lists them beside
+ * what moves (#80). */
+export function approvalsIn(tx: SafeTx): Approval[] {
+  const calls = batchCalls(tx) ?? (tx.operation === 0 ? [tx] : [])
+  return calls.flatMap((c) => {
+    const a = approvalOf(c)
+    return a ? [a] : []
+  })
 }
 
 /** An RPC's host, as the screens name it: never its path, which may hold a key. */

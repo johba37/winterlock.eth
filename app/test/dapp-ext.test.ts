@@ -131,7 +131,7 @@ describe('a site’s requests', () => {
     await vi.waitFor(() => expect(asks()).toHaveLength(1))
     expect(asks()[0].want).toEqual({ kind: 'tx', call: { to: OTHER, value: 10n ** 16n, data: '0x' } })
     reject(asks()[0])
-    expect(await failure(tx)).toEqual({ code: CODE.rejected, message: 'the member rejected the request' })
+    expect(await failure(tx)).toEqual({ code: CODE.rejected, message: 'The user rejected the request.' })
     const msg = answer(e, DEV, SITE, 1, 'personal_sign', [toHex('hi'), SAFE])
     await vi.waitFor(() => expect(asks()).toHaveLength(1))
     expect(asks()[0].want).toMatchObject({ kind: 'message', method: 'personal_sign', hash: hashMessage('hi') })

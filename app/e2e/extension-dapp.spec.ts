@@ -235,7 +235,7 @@ test('a site connects, sends a transaction and has messages signed, through the 
     await p.click('dapp-bar')
     await p.until(`${testid('dapp-reject')} && ${testid('dapp-message')}?.textContent === 'Do not sign this'`, 'the message to reject', 60_000)
     await p.click('dapp-reject')
-    expect(await refused).toEqual({ error: { code: 4001, message: 'the member rejected the request' } })
+    expect(await refused).toEqual({ error: { code: 4001, message: 'The user rejected the request.' } })
     // answered: back on the screen it came from, the same screen as it was
     await p.until(`location.hash === '#/safe/11155111/${wallet}' && ${testid('safe')}?.dataset.mark === 'kept'`, 'the wallet’s screen again, kept')
 
