@@ -13,7 +13,7 @@
 // mode 600: it holds the throwaway words). Needs E2E_DIR, WINTERLOCK_ENV_FILE (the funder, as
 // live.spec.ts) and RELAYER_URL (a relayer that creates Safes in setups).
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Address, getAddress, parseAbi, parseEther } from 'viem'
