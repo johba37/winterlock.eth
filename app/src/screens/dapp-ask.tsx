@@ -48,8 +48,8 @@ import { LastKeyGate } from './last-key'
 import { MessageButtons, MessageNotes } from './message-guards'
 import { Readable, ReadableBlock, useReadable } from './readable'
 import { undescribed } from '../lib/readable'
-import { Describe, useChainOffer, useTokens } from './safe-shared'
-import { BatchButton, BatchNote, CallsAsk, TEXTS as BATCH, TxDetails, useAddToBatch } from './batch'
+import { Describe, TxDetails, useChainOffer, useTokens } from './safe-shared'
+import { BatchButton, BatchNote, CallsAsk, TEXTS as BATCH, useAddToBatch } from './batch'
 import { relayedLine } from './send'
 import { AskListGate, ListedNote } from './warning-lists'
 
@@ -333,11 +333,11 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         }),
       )
       setList(choices)
-      // the Safe the member has chosen (the switcher's), if the site's chain has it and this browser
-      // sends its transactions alone; else the member's wallet (#78)
+      // the Safe the member has chosen (the switcher's), if the site's chain has it; each choice says
+      // what connecting to it means (#78)
       const c = await currentSafe(app.env.db, joined)
       const chosen = c && c.chain === DAPP_CHAIN ? choices.find((s) => s.safe.toLowerCase() === c.safe.toLowerCase()) : undefined
-      setPick((chosen && chosen.means !== 'shared' ? chosen : (choices.find((s) => s.means === 'wallet') ?? chosen ?? choices[0])).safe)
+      setPick((chosen ?? choices[0]).safe)
     })()
   }, [])
 

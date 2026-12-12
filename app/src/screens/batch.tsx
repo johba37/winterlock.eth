@@ -3,7 +3,6 @@
 // batch's screen, where the member removes calls and signs them as one transaction. Also the bar
 // for sites quieted after the member rejected their requests (lib/quiet.ts).
 
-import type { ComponentChildren } from 'preact'
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
@@ -44,7 +43,7 @@ import { Amount, ErrorLine, Explorer, HoldButton, Panel, Progress, Screen, go, u
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
 import { LastKeyGate } from './last-key'
-import { BatchHow, Describe, TEXTS as SHARED, useChainOffer, useTokens } from './safe-shared'
+import { BatchHow, Describe, TEXTS as SHARED, TxDetails, useChainOffer, useTokens } from './safe-shared'
 import { ReadableBlock, type Reads, useReadable } from './readable'
 import { relayedLine } from './send'
 
@@ -126,9 +125,6 @@ export const TEXTS = {
   together: (n: number) => `${n} calls asked for together.`,
   /** a request's small button (data-testid="batch-remove") */
   remove: 'Remove',
-  /** under the cost (data-testid="tx-details"): what the member can't act on (#79) */
-  details: 'Details',
-  nonce: 'Nonce',
   /** data-testid="batch-cost" with a debt */
   creating: 'creating your wallet and setting up your owner on it',
   /** data-testid="create-first" */
@@ -224,22 +220,6 @@ export function BatchButton(props: { s: AddState | null; primary?: boolean }) {
     <button type="button" class={props.primary ? '' : 'secondary'} data-testid="batch-add" disabled={s.act.busy} onClick={s.add}>
       Add to batch
     </button>
-  )
-}
-
-/** Under a quote's cost, folded: what the member can't act on (#79). */
-export function TxDetails(props: { nonce: bigint; children?: ComponentChildren }) {
-  return (
-    <details class="small" data-testid="tx-details">
-      <summary class="muted">{TEXTS.details}</summary>
-      <dl class="kv">
-        <dt>{TEXTS.nonce}</dt>
-        <dd>
-          <code data-testid="tx-nonce">{String(props.nonce)}</code>
-        </dd>
-        {props.children}
-      </dl>
-    </details>
   )
 }
 

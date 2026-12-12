@@ -325,7 +325,7 @@ test.describe('Estimated balance changes before signing', () => {
       await snap(p, 'tx-wrap-pay')
     })
 
-    await test.step('a site asks to connect: what connecting to each one means, and a Safe that needs other owners isn’t picked for it (#78)', async () => {
+    await test.step('a site asks to connect: what connecting to each one means (#78)', async () => {
       await p.setViewportSize({ width: 360, height: 900 })
       await p.goto(`${baseURL}/#/`)
       await p.evaluate(async () => {
@@ -338,8 +338,8 @@ test.describe('Estimated balance changes before signing', () => {
       await expect(p.locator('[data-testid="dapp-means"][data-means="wallet"]')).toHaveCount(1)
       await expect(p.locator('[data-testid="dapp-means"][data-means="alone"]')).toHaveCount(1)
       await expect(p.locator('[data-testid="dapp-means"][data-means="shared"]')).toHaveCount(2)
+      // the switcher's Safe stays the one picked
       await expect(p.locator('[data-testid="dapp-safe"][data-picked="yes"]')).toHaveCount(1)
-      await expect(p.locator('label:has([data-testid="dapp-safe"][data-picked="yes"]) [data-testid="dapp-means"]')).not.toHaveAttribute('data-means', 'shared')
       await snap(p, 'connect')
       await tid(p, 'dapp-reject').click()
       expect(await p.evaluate(() => (window as any).asked)).toContain('rejected')

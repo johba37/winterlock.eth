@@ -2,7 +2,7 @@
 // screens use too: a chain's tokens, the relayer's offer on a chain, what a transaction does, and the
 // lines about the queues.
 
-import { Fragment } from 'preact'
+import { type ComponentChildren, Fragment } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, getAddress } from 'viem'
 import { useApp } from '../app'
@@ -45,6 +45,9 @@ export const TEXTS = {
   allOrNone: (n: number) => `${n} calls, made in this order: all of them or none.`,
   /** behind a fold under it (data-testid="batch-how"): `it` is "your wallet" or "the Safe" */
   batchHowTitle: 'How',
+  /** under a quote's cost (data-testid="tx-details"): what the member can't act on (#79) */
+  details: 'Details',
+  nonce: 'Nonce',
   batchHow: (it: string) => `One transaction of ${it}: a delegatecall to Safe’s MultiSendCallOnly contract, which can only make calls.`,
   /** a token's title in what a Safe holds (data-testid="held-token") */
   heldTitle: (exact: string, symbol: string, token: string) => `${exact} ${symbol}: the token at ${token}, by its own symbol`,
@@ -93,6 +96,22 @@ export function useSafeService(chain: number): boolean | undefined {
   if (!chainById(chain).service) return false
   if (offer === undefined) return undefined
   return !offer?.onlyQueue
+}
+
+/** Under a quote's cost, folded: what the member can't act on, its nonce first (#79). */
+export function TxDetails(props: { nonce: bigint; children?: ComponentChildren }) {
+  return (
+    <details class="small" data-testid="tx-details">
+      <summary class="muted">{TEXTS.details}</summary>
+      <dl class="kv">
+        <dt>{TEXTS.nonce}</dt>
+        <dd>
+          <code data-testid="tx-nonce">{String(props.nonce)}</code>
+        </dd>
+        {props.children}
+      </dl>
+    </details>
+  )
 }
 
 /** The jargon of a batch, behind a fold (#79): how its calls go out. */
