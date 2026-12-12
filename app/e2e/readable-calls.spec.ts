@@ -7,7 +7,8 @@
 //     member's RPC only; then 4byte.directory switched on in Settings: asked with two bytes of the
 //     selector, its name shown as a guess;
 //   - the requests of a site: a call the registry reads, and Permit2's typed message, the token's
-//     symbol read from the chain, in the fold under the permit's summary.
+//     symbol read from the chain, in the fold under the permit's summary; the spender by its ENS
+//     name in the summary (#87).
 // Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
@@ -267,6 +268,12 @@ test.describe('readable calls', () => {
       },
       { safe, json: JSON.stringify(typed) },
     )
+    // the spender by its ENS name, in the permit's summary with its short address, and where the
+    // name comes from under it (#87, point 1)
+    await expect(tid(p, 'permit').getByTestId('spender-name')).toHaveText('alice.eth', { timeout: 30_000 })
+    await expect(tid(p, 'permit').locator(`[data-address="${BOB}"]`).first()).toHaveText('0x000000…00b0b0')
+    await expect(tid(p, 'spender')).toHaveAttribute('data-source', 'ens')
+    await expect(tid(p, 'spender')).toContainText('The spender’s ENS name is alice.eth, which whoever controls the address chooses.')
     // the registry's reading is in the fold under the permit's summary (#80)
     await expect(tid(p, 'typed-raw')).toHaveAttribute('data-read', 'yes', { timeout: 30_000 })
     await tid(p, 'typed-raw').locator('summary').click()

@@ -379,7 +379,7 @@ interface Chain {
   owners: Address[]
   slots?: { threshold?: bigint; nonce?: bigint }
   eth: bigint
-  tokens: Record<string, { symbol?: string; decimals?: number; balance?: bigint }>
+  tokens: Record<string, { symbol?: string; decimals?: number; balance?: bigint; supply?: bigint }>
   simulate?: (params: any) => any
   trace?: (params: any) => any
   call?: (params: any) => any
@@ -422,6 +422,11 @@ function stand(c: Chain): { ctx: Ctx; asked: { method: string; params: any }[] }
         }
         const t = c.tokens[to.toLowerCase()]
         if (!t) throw rpcError(3, 'execution reverted', '0x')
+        // totalSupply(), where the token answers one (#89)
+        if (data === '0x18160ddd') {
+          if (t.supply === undefined) throw rpcError(3, 'execution reverted', '0x')
+          return word(t.supply)
+        }
         if (data.startsWith('0x00fdd58e')) {
           if (t.balance === undefined) throw rpcError(3, 'execution reverted', '0x')
           return encodeFunctionResult({ abi: BALANCE_1155, functionName: 'balanceOf', result: t.balance })
@@ -469,6 +474,25 @@ describe('the allowances a transaction sets (#80)', () => {
     // a transfer sets none; a delegatecall's isn't the Safe's own call to the token
     expect(approvalsIn(safeTx({ to: TOKEN, data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [BOB, 5n] }), nonce: 0n }))).toEqual([])
     expect(approvalsIn(safeTx({ to: TOKEN, data: approve(5n), operation: 1, nonce: 0n }))).toEqual([])
+  })
+
+  it('reads the total supply of each and what the Safe holds of it now, where the token answers (#89)', async () => {
+    const tx = safeTx({ to: TOKEN, data: approve(10n ** 40n), nonce: 6n })
+    const s = stand(base({ tokens: { [TOKEN.toLowerCase()]: { symbol: 'USDC', decimals: 6, balance: 10_000n, supply: 10n ** 15n } }, simulate: () => ok([]) }))
+    const e = await estimate(s.ctx, SAFE, tx)
+    expect(e.tokens).toEqual({ [TOKEN.toLowerCase()]: { symbol: 'USDC', decimals: 6, supply: 10n ** 15n } })
+    expect(e.held).toEqual({ [TOKEN.toLowerCase()]: 10_000n })
+    // a token that answers neither: nothing, and the exact test alone decides
+    const none = stand(base({ tokens: { [TOKEN.toLowerCase()]: { symbol: 'USDC', decimals: 6 } }, simulate: () => ok([]) }))
+    const n = await estimate(none.ctx, SAFE, tx)
+    expect(n.tokens).toEqual({ [TOKEN.toLowerCase()]: { symbol: 'USDC', decimals: 6 } })
+    expect(n.held).toEqual({})
+    // where the RPC can't run it, the box lists the allowance all the same, with the same reads
+    const checked = stand(base({ tokens: { [TOKEN.toLowerCase()]: { symbol: 'USDC', decimals: 6, balance: 1n, supply: 5n } }, call: () => word(1n) }))
+    const c = await estimate(checked.ctx, SAFE, tx)
+    expect(c.simulation.kind).toBe('checked')
+    expect(c.tokens[TOKEN.toLowerCase()].supply).toBe(5n)
+    expect(c.held).toEqual({ [TOKEN.toLowerCase()]: 1n })
   })
 })
 

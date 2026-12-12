@@ -16,6 +16,7 @@ import { type Collected, collect, listingHash, type Rejected, safeTxHash } from 
 import { type Away, queuesFor, transaction } from '../lib/queues'
 import { type Reason, type SignatureView, type Who, invalidListed, notRelayableCase, signatureView } from '../lib/queue-view'
 import { NOT_DECODED, type SafeTx, decode, formatUnits, fromService, parseSignature, signatureDevice, tokensOf } from '../lib/safe'
+import { suppliesIn } from '../lib/approvals'
 import type { ServiceTx } from '../lib/service'
 import { Amount, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { BalanceChanges } from './balance-changes'
@@ -336,7 +337,8 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
     setK(k + 1)
   }
   const t = rec && !rec.dataDropped ? fromService(rec) : null
-  const decoding = t ? decode(t, props.safe) : null
+  // the tokens' supplies, where read: an allowance unlimited in practice is warned of (#89)
+  const decoding = t ? decode(t, props.safe, false, suppliesIn(tokens)) : null
   // what the descriptions and selector lists say of its raw calls, read once: each with its call,
   // and a description or a guess wins over "can't say" (#76, #78)
   const reads = useReadable(props.chain, props.safe, hashOk === true && t ? t : undefined)

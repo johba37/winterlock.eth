@@ -7,7 +7,7 @@
 import { type Address, getAddress, hashTypedData, keccak256, toBytes, toHex, zeroAddress } from 'viem'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CODE, RpcFail } from '../src/lib/dapp'
-import { answer, asks, connectSite, dismissRefused, refusedAsks, reject, rpcError } from '../src/lib/dapp-ext'
+import { answer, asks, connectSite, dismissRefused, lastAnswer, refusedAsks, rpcError } from '../src/lib/dapp-ext'
 import type { AdminDeviceRecord } from '../src/lib/db'
 import { putSetting, writeStrict } from '../src/lib/db'
 import type { Env } from '../src/lib/flows'
@@ -90,9 +90,22 @@ afterEach(() => {
 describe('typed data', () => {
   it('a Safe’s own types are refused, whatever contract they name', async () => {
     const db = await member()
-    for (const vc of [SAFE, randAddress()]) expect(await typedRefusal(db, SAFE, safeTx(vc))).toMatch(/^It is a Safe transaction \(SafeTx\)/)
+    for (const vc of [SAFE, randAddress()]) expect(await typedRefusal(db, SAFE, safeTx(vc))).toMatch(/^It is a Safe transaction in the form of a message \(SafeTx\)/)
     expect(await typedRefusal(db, SAFE, { ...mail(), primaryType: 'SafeMessage' })).toMatch(/SafeMessage/)
-    expect(await typedRefusal(db, SAFE, { ...mail(), primaryType: 'SafeOp' })).toMatch(/Safe’s 4337 module \(SafeOp\)/)
+    expect(await typedRefusal(db, SAFE, { ...mail(), primaryType: 'SafeOp' })).toMatch(/Safe’s 4337 module in the form of a message \(SafeOp\)/)
+    // in plain words, the site's Safe as the member knows it: a team's "this Safe", their own "your wallet" (#94)
+    expect(await typedRefusal(db, SAFE, safeTx(randAddress()))).toBe(
+      'It is a Safe transaction in the form of a message (SafeTx). If this Safe is an owner of another Safe, this signature could approve a transaction of that Safe. Winterlock signs transactions only as transactions.',
+    )
+    expect(await typedRefusal(db, soloSafe(OWNER), safeTx(randAddress()))).toBe(
+      'It is a Safe transaction in the form of a message (SafeTx). If your wallet is an owner of another Safe, this signature could approve a transaction of that Safe. Winterlock signs transactions only as transactions.',
+    )
+    expect(await typedRefusal(db, soloSafe(OWNER), { ...mail(), primaryType: 'SafeMessage' })).toBe(
+      'It is a Safe’s own kind of message (SafeMessage). If your wallet is an owner of another Safe, this signature could count as that Safe’s signature of a message.',
+    )
+    expect(await typedRefusal(db, soloSafe(OWNER), { ...mail(), primaryType: 'SafeOp' })).toBe(
+      'It is an operation of Safe’s 4337 module in the form of a message (SafeOp). If your wallet is an owner of another Safe, this signature could approve an operation of that Safe.',
+    )
     // only the exact type names; a dapp's own type passes
     expect(await typedRefusal(db, SAFE, mail(randAddress()))).toBeNull()
     expect(await typedRefusal(db, SAFE, { ...mail(), primaryType: 'toString' })).toBeNull()
@@ -216,7 +229,7 @@ describe('through the panel’s queue', () => {
     closeRefused(a, (a.want as any).check)
     const f = await failure(p)
     expect(f.code).toBe(CODE.params)
-    expect(f.message).toMatch(/^Winterlock doesn’t sign this: It is a Safe transaction \(SafeTx\)/)
+    expect(f.message).toMatch(/^Winterlock doesn’t sign this: It is a Safe transaction in the form of a message \(SafeTx\)/)
     expect(asks()).toHaveLength(0)
   })
 
@@ -243,12 +256,14 @@ describe('through the panel’s queue', () => {
     expect(refusedAsks()).toEqual([])
     closeRefused(asks()[0], (asks()[0].want as any).check)
     expect(await failure(own)).toMatchObject({ code: CODE.params })
-    // another of the member's accounts: refused privately; closed, the site hears a rejection
+    // another of the member's accounts: refused privately; closed, the site hears a rejection, and
+    // the panel goes straight on: no answer's screen after a refusal
     const other = answer(e, DEV, SITE, 1, 'eth_signTypedData_v4', [SAFE, JSON.stringify(mail(OTHER))])
     await vi.waitFor(() => expect(asks()).toHaveLength(1))
     expect((asks()[0].want as any).check).toMatchObject({ privately: true })
-    reject(asks()[0])
+    closeRefused(asks()[0], (asks()[0].want as any).check)
     expect(await failure(other)).toEqual({ code: CODE.rejected, message: 'The user rejected the request.' })
+    expect(lastAnswer()).toBeNull()
     // neither was refused before the panel: the bar stays empty
     expect(refusedAsks()).toEqual([])
     // typed data refused before the panel (for another chain) goes to the bar, with what the site was told

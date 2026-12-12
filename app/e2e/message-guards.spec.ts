@@ -3,15 +3,17 @@
 // Sepolia's chain id, so the owner and its Safe are on no chain; no relayer (a stand-in for its list
 // takes the pairing). A site's requests reach the panel's queue through the app's own module
 // (lib/dapp-ext.ts, answerSite), as the extension's listener passes them:
-//   - 32 bytes: the warning and no Sign button; a click signs nothing, and the button says how long
-//     to hold; holding signs (which then stops at the chain: the member's Safe isn't there yet), and
+//   - 32 bytes: the warning and no Sign button, Reject the first (#94); a click signs nothing, and
+//     the button says how long to hold; holding signs (which then stops at the chain: the member's Safe isn't there yet), and
 //     the member rejects it: the site hears EIP-1193's words;
 //   - a SafeTx as typed data: it opens as a refusal, the reason and Close in view at the panel's
-//     size, the request folded under them; the site hears the reason;
+//     size, the request folded under them, the title and the bar saying it won't be signed (#94);
+//     the site hears the reason;
 //   - typed data addressed to the member's own wallet: refused in plain words, and the site hears
 //     why with the same code as for the SafeTx (#81);
 //   - an unlimited permit asked as a message: no Sign button, a hold that is a secondary button,
-//     Reject first; its fields named, the typed data in full folded (#80, #81);
+//     Reject first; its fields named, the typed data in full folded (#80, #81); one line before
+//     the buttons, what a permit is folded with the EIP-1271 note (#92, #94);
 //   - a dapp on Winterlock's list of those that don't take a Safe's signature (one put there for
 //     the test): the note with its source, and the ordinary Sign button.
 // Needs anvil. Spends nothing.
@@ -93,15 +95,27 @@ test.describe('the message screen’s guards', () => {
     // 32 bytes: warned, held to sign
     const h = await ask(page, site, safe, 'personal_sign', [toHex(crypto.getRandomValues(new Uint8Array(32))), safe])
     await toPanel(page)
+    await expect(tid(page, 'dapp-ask').locator('h1')).toHaveText('A site asks for a signature')
     await expect(tid(page, 'dapp-hash-like')).toContainText('This message is 32 bytes long, the length of a hash.')
     await expect(tid(page, 'dapp-sign')).toHaveCount(0)
     await expect(tid(page, 'dapp-no-1271')).toHaveCount(0)
-    await expect(tid(page, 'dapp-signature-note')).toHaveText(
-      'The site gets your wallet’s signature (EIP-1271): anyone the site shows it to can check that your wallet signed this message. This browser’s key signs it. Before the site gets it, Winterlock asks your wallet’s contract whether the signature holds: a read that costs nothing and sends no transaction.',
-    )
+    // the EIP-1271 note: one line in view, the rest folded (#94, point 3)
+    const signatureNote = tid(page, 'dapp-signature-note')
+    await expect(signatureNote.locator('summary')).toHaveText('The site gets your wallet’s signature (EIP-1271)')
+    await expect(signatureNote).not.toHaveAttribute('open')
+    await expect(tid(page, 'dapp-signature-more')).toBeHidden()
     await snap(page, '1-hash-like')
+    await signatureNote.locator('summary').click()
+    await expect(tid(page, 'dapp-signature-more')).toHaveText(
+      'Anyone the site shows it to can check that your wallet signed this message. This browser’s key signs it. Before the site gets it, Winterlock asks your wallet’s contract whether the signature holds: a read that costs nothing and sends no transaction.',
+    )
+    await signatureNote.locator('summary').click()
     const hold = tid(page, 'dapp-sign-hold')
     await expect(hold).toHaveText('Hold to sign anyway')
+    // Reject is the black button, the hold the outlined one, as on an unlimited permit (#94, point 5)
+    await expect(tid(page, 'dapp-buttons')).toHaveAttribute('data-hold', 'hash')
+    await expect(hold).toHaveClass(/secondary/)
+    await expect(tid(page, 'dapp-reject')).not.toHaveClass(/secondary/)
     // a click is too short: nothing starts, and the button says how long to hold (#81)
     await hold.click()
     await page.waitForTimeout(500)
@@ -143,12 +157,21 @@ test.describe('the message screen’s guards', () => {
       domain: { chainId: 11155111, verifyingContract: '0x1FD721fE2C564fFcf6Ef60ac7514fca1FeA056A2' },
       message: { to: owner, value: '0', data: '0x', operation: 1, safeTxGas: '0', baseGas: '0', gasPrice: '0', gasToken: zeroAddress, refundReceiver: zeroAddress, nonce: '0' },
     }
+    // asked while the member types on another screen: the request waits under the bar, which says
+    // it won't be signed (#94, point 1)
+    await page.evaluate(() => (location.hash = '#/settings'))
+    await tid(page, 'book-address-input').click()
     const t = await ask(page, site, safe, 'eth_signTypedData_v4', [safe, JSON.stringify(tx)])
+    await expect(tid(page, 'dapp-bar')).toContainText(`${site} asked for a signature Winterlock doesn’t give`)
     await toPanel(page)
+    await expect(tid(page, 'dapp-ask').locator('h1')).toHaveText('A site asked for a signature Winterlock doesn’t give')
     // a refusal from the start: its heading, reason and Close in view, the request folded (#81)
     const refusal = tid(page, 'dapp-refusal')
     await expect(refusal.locator('h2')).toHaveText('Winterlock doesn’t sign this')
-    await expect(tid(page, 'dapp-refusal-reason')).toContainText('It is a Safe transaction (SafeTx) in the form of a message.')
+    // in plain words, with "your wallet" (#94, point 2)
+    await expect(tid(page, 'dapp-refusal-reason')).toHaveText(
+      'It is a Safe transaction in the form of a message (SafeTx). If your wallet is an owner of another Safe, this signature could approve a transaction of that Safe. Winterlock signs transactions only as transactions.',
+    )
     await expect(tid(page, 'dapp-refusal-next')).toHaveAttribute('data-told', 'yes')
     await expect(tid(page, 'dapp-refusal-next')).toContainText('Nothing was signed. Close it, and the site is told why.')
     await expect(tid(page, 'dapp-close')).toBeInViewport()
@@ -170,7 +193,7 @@ test.describe('the message screen’s guards', () => {
     await snap(page, '2-refused-open')
     await tid(page, 'dapp-close').click()
     await expect.poll(async () => (await answer(page, t))?.error?.code).toBe(-32602)
-    expect((await answer(page, t))!.error!.message).toMatch(/^Winterlock doesn’t sign this: It is a Safe transaction \(SafeTx\)/)
+    expect((await answer(page, t))!.error!.message).toMatch(/^Winterlock doesn’t sign this: It is a Safe transaction in the form of a message \(SafeTx\)/)
     await expect(tid(page, 'dapp-refusal')).toHaveCount(0)
     // refused in the panel, not before it: the bar of requests refused without asking stays empty
     await expect(tid(page, 'dapp-refused')).toHaveCount(0)
@@ -238,6 +261,13 @@ test.describe('the message screen’s guards', () => {
     await expect(tid(page, 'permit-no-change')).toHaveText(
       'The site uses the signature with the amount it asked for, so the amount can’t be changed here. If you don’t want to allow an unlimited amount, reject it.',
     )
+    // that is its one line before the buttons: what a permit is, folded with the EIP-1271 note (#92, point 3)
+    await expect(tid(page, 'permit-line')).toHaveCount(0)
+    await expect(tid(page, 'permit-facts')).toBeHidden()
+    await expect(tid(page, 'permit-facts')).toHaveText(
+      'A permit is a signature, not a transaction: once signed, it can be used until its deadline without asking you again. No queue shows it, since it isn’t a transaction. Many tokens take a permit only from an ordinary account’s key and refuse a Safe’s signature.',
+    )
+    await expect(tid(page, 'dapp-signature-note').locator('summary')).toHaveText('The site gets your wallet’s signature (EIP-1271)')
     await expect(tid(page, 'dapp-buttons')).toHaveAttribute('data-hold', 'unlimited')
     await expect(tid(page, 'dapp-sign')).toHaveCount(0)
     const permitHold = tid(page, 'dapp-sign-hold')

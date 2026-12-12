@@ -11,7 +11,7 @@ import { useEffect, useState } from 'preact/hooks'
 import type { Address } from 'viem'
 import { useApp } from '../app'
 import { type Asset, type EstimateState, type Estimate, type TokenInfo, approvalsIn, assetKey, estimate, hostOf, refundOf, tokensMoved, txKey, withoutEstimate } from '../lib/balance-changes'
-import { type Approval, isUnlimited, when } from '../lib/approvals'
+import { type Approval, TEXTS as APPROVAL_TEXTS, amountKind, approvalUnlimited, moreThanHeld, suppliesIn, when } from '../lib/approvals'
 import { ctxFor, short } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { noteTokens } from '../lib/held-tokens'
@@ -58,6 +58,8 @@ export const TEXTS = {
   allowsAll: ['Allows', 'to transfer: every item of the collection'],
   withdrawsAll: ['Withdraws the approval of', 'for every item of the collection'],
   unlimited: (symbol: string) => `unlimited ${symbol}`,
+  /** more than the token's totalSupply() (#89; data-unlimited-by="supply") */
+  practically: (symbol: string) => `practically unlimited ${symbol} (more than all of this token that exists)`,
   until: (date: string) => `, until ${date}`,
   howNames: ' Token names are the tokens’ own: check the address of one you don’t know.',
   /** after a signing button's label where there is no estimate (signLabel): "Sign and send without an estimate" */
@@ -103,8 +105,10 @@ export function amountText(a: Asset, amount: bigint, tokens: Record<string, Toke
   return `${amount} of token #${a.id}`
 }
 
-/** An allowance the transaction's own calls set, as a line of the list (#80): who may take what. */
-function AllowanceLine(props: { a: Approval; tokens: Record<string, TokenInfo> }) {
+/** An allowance the transaction's own calls set, as a line of the list (#80): who may take what;
+ * unlimited at the largest numbers or above the token's total supply, and a line where it is more
+ * than the Safe holds now (`held`, #89). `it`: "your wallet" or "the Safe". */
+function AllowanceLine(props: { a: Approval; tokens: Record<string, TokenInfo>; held: Record<string, bigint>; it: string }) {
   const { a } = props
   if (a.kind === 'all') {
     const [before, after] = a.approved ? TEXTS.allowsAll : TEXTS.withdrawsAll
@@ -116,9 +120,13 @@ function AllowanceLine(props: { a: Approval; tokens: Record<string, TokenInfo> }
   }
   const t = props.tokens[a.token.toLowerCase()] ?? {}
   const symbol = t.symbol ?? 'tokens'
-  const unlimited = !(a.kind === 'erc20' && a.how === 'decrease') && isUnlimited(a.amount)
-  const amount = unlimited ? (
+  const by = approvalUnlimited(a, suppliesIn(props.tokens))
+  const unlimited = !!by
+  const above = moreThanHeld(a.amount, amountKind(a), props.held[a.token.toLowerCase()], t.supply)
+  const amount = by === 'max' ? (
     TEXTS.unlimited(symbol)
+  ) : by === 'supply' ? (
+    TEXTS.practically(symbol)
   ) : t.decimals !== undefined ? (
     <Amount value={a.amount} decimals={t.decimals} unit={symbol} round="up" />
   ) : (
@@ -127,12 +135,17 @@ function AllowanceLine(props: { a: Approval; tokens: Record<string, TokenInfo> }
   const [before, after] =
     a.kind === 'permit2' ? TEXTS.allowsPermit2 : a.how === 'decrease' ? TEXTS.lowers : a.how === 'increase' ? TEXTS.allowsMore : a.amount === 0n ? TEXTS.revokes : TEXTS.allows
   return (
-    <li data-testid="balance-change-allowance" data-spender={a.spender} data-token={a.token} data-amount={a.amount.toString()} data-unlimited={unlimited ? 'yes' : 'no'}>
+    <li data-testid="balance-change-allowance" data-spender={a.spender} data-token={a.token} data-amount={a.amount.toString()} data-unlimited={unlimited ? 'yes' : 'no'} data-unlimited-by={by}>
       {before} <ShortAddr value={a.spender} /> {after} <strong>{a.kind !== 'permit2' && a.how === 'approve' && a.amount === 0n ? symbol : amount}</strong>
       {a.kind === 'permit2' && TEXTS.until(a.expiration === 0n ? 'the end of the block that sets it' : when(a.expiration))}{' '}
       <span class="muted">
         ({TEXTS.token} <ShortAddr value={a.token} />)
       </span>
+      {above && (
+        <span style={{ display: 'block' }} data-testid="balance-change-above-held">
+          {APPROVAL_TEXTS.aboveHeld(props.it)}
+        </span>
+      )}
     </li>
   )
 }
@@ -312,7 +325,7 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
       {allowances.length > 0 && (
         <ul class="small" data-testid="balance-changes-allowances" style={{ margin: 0, paddingLeft: '1.1rem' }}>
           {allowances.map((a, i) => (
-            <AllowanceLine key={i} a={a} tokens={est!.tokens} />
+            <AllowanceLine key={i} a={a} tokens={est!.tokens} held={est!.held} it={it} />
           ))}
         </ul>
       )}

@@ -20,7 +20,6 @@ import {
   type Site,
   answerExit,
   asks,
-  asksFor,
   begin,
   connectSite,
   disconnect,
@@ -39,16 +38,17 @@ import { GUARD_MS, ignored, lastPointerDown } from '../lib/click-guard'
 import { ext } from '../lib/extension'
 import { refusePaymentToOwner } from '../lib/flows'
 import { type Call, NOT_DECODED, decode, safeTx, tokensOf } from '../lib/safe'
+import { suppliesIn } from '../lib/approvals'
 import { refuseTakeover } from '../lib/takeover'
 import { isMade, isSoloSafe, soloSafe } from '../lib/solo'
 import { ErrorLine, Explorer, Panel, Progress, Screen, ShortAddr, go, useAction } from '../ui'
-import { ApprovalEdit, ApprovalWarnings, notApproval } from './approvals'
+import { ApprovalEdit, ApprovalWarnings, PermitFacts, notApproval, usePermitReads } from './approvals'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
 import { noteTokens } from '../lib/held-tokens'
 import { Amount } from '../ui'
 import { LastKeyGate } from './last-key'
-import { MessageButtons, MessageNotes, RefusedMessage, TEXTS as GUARD_TEXTS } from './message-guards'
+import { MessageButtons, MessageNotes, RefusedMessage, TEXTS as GUARD_TEXTS, asksOrRefused } from './message-guards'
 import { TypedMessage } from './typed-message'
 import { ReadableBlock, useReadable } from './readable'
 import { undescribed } from '../lib/readable'
@@ -98,11 +98,13 @@ export const TEXTS = {
   meansShared: (n: number, of: number) => `It needs ${n} of its ${of} owners: a site’s transactions are proposed here, and nothing moves until enough owners confirm them.`,
   /** the request's panel title ("From your wallet", "Sign as your wallet"), and the connected sites ("sees your wallet") */
   wallet: 'your wallet',
-  /** a message's note (EIP-1271; data-testid="dapp-signature-note") */
-  signature: (who: 'site' | 'dapp', wallet: boolean) =>
+  /** a message's note (EIP-1271; data-testid="dapp-signature-note"): one line in view, the fold's
+   * summary, and the rest in the fold (#92 point 3, #94 point 3) */
+  signature: (who: 'site' | 'dapp', wallet: boolean) => (wallet ? `The ${who} gets your wallet’s signature (EIP-1271)` : `The ${who} gets this Safe’s signature (EIP-1271)`),
+  signatureMore: (who: 'site' | 'dapp', wallet: boolean) =>
     wallet
-      ? `The ${who} gets your wallet’s signature (EIP-1271): anyone the ${who} shows it to can check that your wallet signed this message. This browser’s key signs it. Before the ${who} gets it, Winterlock asks your wallet’s contract whether the signature holds: a read that costs nothing and sends no transaction.`
-      : `The ${who} gets this Safe’s signature (EIP-1271): anyone the ${who} shows it to can check that this Safe signed this message. This browser’s key signs it. Before the ${who} gets it, Winterlock asks the Safe’s contract whether the signature holds: a read that costs nothing and sends no transaction.`,
+      ? `Anyone the ${who} shows it to can check that your wallet signed this message. This browser’s key signs it. Before the ${who} gets it, Winterlock asks your wallet’s contract whether the signature holds: a read that costs nothing and sends no transaction.`
+      : `Anyone the ${who} shows it to can check that this Safe signed this message. This browser’s key signs it. Before the ${who} gets it, Winterlock asks the Safe’s contract whether the signature holds: a read that costs nothing and sends no transaction.`,
   /** data-testid="relayer-cost" with data-debt="create" */
   creating: 'creating your wallet and setting up your owner on it',
   /** the cost's subject where the call could go in the batch instead (data-testid="relayer-cost"
@@ -152,7 +154,7 @@ export function AskBar() {
   return (
     <a class="dappbar" href="#/dapp" data-testid="dapp-bar" data-origin={a.origin} data-count={list.length} onClick={() => openFrom(location.hash)}>
       <span>
-        {TEXTS.bar(a.via ? a.via.name : a.origin, asksFor(a.want))}
+        {TEXTS.bar(a.via ? a.via.name : a.origin, asksOrRefused(a))}
         {a.via ? TEXTS.barVia : ''}
         {list.length > 1 ? TEXTS.barMore(list.length - 1) : ''}
       </span>
@@ -178,7 +180,7 @@ export function DappAskScreen() {
       </Screen>
     )
   const who = a.via ? 'A dapp' : 'A site'
-  const title = `${who} ${asksFor(a.want)}`
+  const title = `${who} ${asksOrRefused(a)}`
   return (
     <Screen title={title} testid="dapp-ask">
       {/* the last answer in one line, the rest folded: the request below is the screen's (#90) */}
@@ -465,6 +467,8 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const w = a.want as Extract<Ask['want'], { kind: 'message' }>
   const act = useAction()
   const wallet = isSoloSafe(site.safe, getAddress(dev.owner))
+  // a permit's tokens and what the Safe holds of them: whether it is unlimited in practice (#89)
+  const reads = usePermitReads(site.chain, site.safe, w.view.typed?.permit)
 
   async function sign() {
     if (w.check?.refused) return
@@ -500,7 +504,7 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       )}
       {w.view.typed && (
         <div data-testid="dapp-message">
-          <TypedMessage typed={w.view.typed} chain={site.chain} safe={site.safe} wallet={wallet} who={a.via ? 'dapp' : 'site'} open={open} />
+          <TypedMessage typed={w.view.typed} chain={site.chain} safe={site.safe} wallet={wallet} who={a.via ? 'dapp' : 'site'} reads={reads} open={open} />
         </div>
       )}
     </>
@@ -526,11 +530,16 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       {account}
       {message(false)}
       <MessageNotes a={a} />
-      <p class="muted small" data-testid="dapp-signature-note">
-        {TEXTS.signature(a.via ? 'dapp' : 'site', wallet)}
-      </p>
+      {/* one line in view, the rest folded; a permit's facts too (#92 point 3, #94 point 3) */}
+      <details class="small" data-testid="dapp-signature-note">
+        <summary class="muted">{TEXTS.signature(a.via ? 'dapp' : 'site', wallet)}</summary>
+        <div class="fold muted">
+          {w.view.typed?.permit && <PermitFacts permit={w.view.typed.permit} reads={reads} />}
+          <p data-testid="dapp-signature-more">{TEXTS.signatureMore(a.via ? 'dapp' : 'site', wallet)}</p>
+        </div>
+      </details>
       <ErrorLine error={act.error} />
-      {act.busy ? <Progress step={act.step} started={act.started} /> : <MessageButtons a={a} onSign={sign} />}
+      {act.busy ? <Progress step={act.step} started={act.started} /> : <MessageButtons a={a} reads={reads} onSign={sign} />}
     </Panel>
   )
 }
@@ -552,7 +561,7 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   const act = useAction()
   const { tokens, want } = useTokens(site.chain)
   const offer = useChainOffer(site.chain)
-  const decoding = decode(safeTx({ ...call, nonce: 0n }), site.safe)
+  const decoding = decode(safeTx({ ...call, nonce: 0n }), site.safe, false, suppliesIn(tokens))
   // what the descriptions and selector lists say of its raw calls, each with its call: a description
   // or a guess wins over "can't say" (#76, #78)
   const reads = useReadable(site.chain, site.safe, safeTx({ ...call, nonce: 0n }))
@@ -661,10 +670,10 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       </p>
       <Describe d={decoding.decoded} tokens={tokens} safe={site.safe} reads={reads} wallet={wallet} />
       {/* an approval's warning first, before the button that changes its amount (#80) */}
-      <ApprovalWarnings call={call} wallet={wallet} />
+      <ApprovalWarnings call={call} tokens={tokens} wallet={wallet} />
       <ReadableBlock reads={reads} />
-      {!sent && <ApprovalEdit call={call} original={asked} tokens={tokens} disabled={act.busy} onEdit={edit} />}
-      {undescribed(decoding, reads?.names ?? new Map()).filter(notApproval(call)).map((w) => (
+      {!sent && <ApprovalEdit call={call} original={asked} tokens={tokens} disabled={act.busy} who={a.via ? 'dapp' : 'site'} onEdit={edit} />}
+      {undescribed(decoding, reads?.names ?? new Map()).filter(notApproval(call, tokens)).map((w) => (
         <p key={w} class="error small" data-testid="decode-warning" data-not-decoded={w.endsWith(NOT_DECODED) ? 'yes' : undefined}>
           {w}
         </p>

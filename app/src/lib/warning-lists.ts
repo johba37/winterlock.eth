@@ -224,6 +224,8 @@ export function targetsOf(d: Decoded): Address[] {
       return [d.token, d.to]
     case 'allowance':
       return [d.token, d.spender]
+    case 'approval':
+      return d.approval.kind === 'all' ? [d.approval.collection, d.approval.operator] : [d.approval.token, d.approval.spender]
     case 'batch':
       return d.calls.flatMap((c) => targetsOf(c.decoding.decoded))
     case 'exec':

@@ -15,7 +15,7 @@ import { type SignatureView, countingOnlyAtRelayer } from '../lib/queue-view'
 import { type Decoded, type Decoding, NOT_DECODED } from '../lib/safe'
 import type { Source } from '../lib/service'
 import { shortAddress } from '../lib/wallet-view'
-import { ApprovalLine } from './approvals'
+import { ApprovalLine, type Tokens } from './approvals'
 import { exactUnits } from '../lib/safe'
 import type { Held } from '../lib/held-tokens'
 import { Amount, Panel, ShortAddr } from '../ui'
@@ -67,7 +67,7 @@ export const TEXTS = {
 
 export function useTokens(chain: number) {
   const app = useApp()
-  const [tokens, setTokens] = useState<Record<string, { symbol: string; decimals: number }>>({})
+  const [tokens, setTokens] = useState<Tokens>({})
   async function want(token: Address) {
     const k = token.toLowerCase()
     if (tokens[k]) return
@@ -160,7 +160,7 @@ export function DecodeWarnings(props: { d: Decoding; reads?: Reads | null; keep?
  * is the member's own, "your wallet" (#76, #80); where it isn't given, it is worked out here.
  * `warnings`: a batch's calls each say their own warnings under them, as a site's batch does; the
  * screen lists the rest (lib/readable.ts, notOfCalls; #87). */
-export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: string; decimals: number }>; safe: Address; reads?: Reads | null; wallet?: boolean; warnings?: boolean }) {
+export function Describe(props: { d: Decoded; tokens: Tokens; safe: Address; reads?: Reads | null; wallet?: boolean; warnings?: boolean }) {
   const app = useApp()
   const d = props.d
   // the member's own Safe is "your wallet" (#76)
@@ -197,8 +197,10 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
         transaction before it signs.
       </p>
     )
-  if (d.kind === 'allowance') return <ApprovalLine approval={{ kind: 'erc20', how: 'approve', token: d.token, spender: d.spender, amount: d.amount }} tokens={props.tokens} wallet={wallet} />
-  if (d.kind === 'approval') return <ApprovalLine approval={d.approval} tokens={props.tokens} wallet={wallet} />
+  // the spender checked and named where the screen read the transaction (#92, #87)
+  if (d.kind === 'allowance')
+    return <ApprovalLine approval={{ kind: 'erc20', how: 'approve', token: d.token, spender: d.spender, amount: d.amount }} tokens={props.tokens} wallet={wallet} chain={props.reads?.ctx.chain} safe={props.safe} />
+  if (d.kind === 'approval') return <ApprovalLine approval={d.approval} tokens={props.tokens} wallet={wallet} chain={props.reads?.ctx.chain} safe={props.safe} />
   if (d.kind === 'batch')
     return (
       <div data-testid="tx-summary">
