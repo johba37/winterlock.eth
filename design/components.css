@@ -423,16 +423,27 @@
   font-weight: var(--weight-semibold);
 }
 
-/* The best answer in its column: lit. Among the rows being compared (never a reference row), the
-   cell with the best answer takes a wash of the light (--tint-best) and a small tab of light at its
-   top corner, at the slant, and says so in words to a screen reader. Ties share it; no cell is lit
-   when the best answer is a no or not known. Write each column's order of answers down beside the
-   table. One line under the table says what it means, with the same mark (.table-best-key).
+/* The best answer in its column: lit, in amber. Among the rows being compared (never a reference
+   row), the cell with the best answer shows it in the light: its state chip filled with amber as a
+   yes chip is, or its figure's bar in amber; the cell itself takes no wash. A small tab of light
+   marks the cell's top corner, at the slant, and it says so in words to a screen reader. Ties share
+   it; no cell is lit when the best answer is a no or not known. Write each column's order of
+   answers down beside the table. One line under the table says what it means, with the same mark
+   (.table-best-key).
    <td class="table__best">…the answer…<span class="sr-only"> Best in this column</span></td>
    <p class="table-best-legend"><span class="table-best-key" aria-hidden="true"></span>Best answer in its column</p> */
 .table td.table__best {
   position: relative;
-  background: var(--tint-best);
+}
+
+.table td.table__best .state-mark--chip {
+  border-color: var(--state-amber);
+  background: var(--state-amber);
+  color: var(--state-amber-ink);
+}
+
+.table td.table__best .table-bar rect {
+  fill: var(--state-amber);
 }
 
 .table td.table__best::after,
@@ -461,7 +472,8 @@
   flex: none;
   width: var(--space-8);
   height: var(--space-6);
-  background: var(--tint-best);
+  border-radius: var(--radius);
+  background: var(--state-amber);
 }
 
 /* Figures in one of two units, as a transaction's cost in gas or in dollars: a switch in the
