@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Wallet · Winterlock</title>
-  <meta name="description" content="Winterlock’s wallet: a Chrome extension whose account is a Safe, signed with one-time keys built on hash functions. Make a Winterlock Wallet of your own, or bring Winterlock to a Safe you already have. On Sepolia; audit under way.">
-  <meta property="og:title" content="The Winterlock wallet">
+  <meta name="description" content="Winterlock Wallet: a Chrome extension whose account is a Safe, signed with one-time keys built on hash functions. Make a Winterlock Wallet of your own, or add Winterlock as one more signer to a Safe you already have. On Sepolia; audit under way.">
+  <meta property="og:title" content="Winterlock Wallet">
   <meta property="og:description" content="A wallet built on Safe, signed with hash functions: a Safe of your own, or the Safe you already have.">
   <meta name="color-scheme" content="light">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cpath fill=%22%232E5590%22 d=%22M1 8.5H31V12.5H1ZM1 19.5H31V23.5H1ZM11.82 2H16.02L14.3 7.2H10.1ZM7.93 13.8H12.13L10.67 18.2H6.47ZM4.3 24.8H8.5L6.78 30H2.58ZM21.22 2H25.42L23.7 7.2H19.5ZM13.7 24.8H17.9L16.18 30H11.98Z%22/%3E%3Cpath fill=%22%23F0A23A%22 d=%22M17.33 13.8H21.53L20.07 18.2H15.87Z%22/%3E%3C/svg%3E">
@@ -51,7 +51,7 @@
         <div class="stack prose">
           <p class="t-label">Wallet</p>
           <h1 id="h-title" class="t-display">A wallet built on Safe, signed with hash functions</h1>
-          <p class="t-lead">Winterlock runs in Chrome’s side panel: your account is a <span class="term"><button type="button" class="term__label" aria-describedby="term-safe">Safe</button><span class="term__tip" role="tooltip" id="term-safe">Safe is a smart-contract account whose owners approve its transactions; teams and DAOs use it for treasuries. Your Winterlock wallet is a Safe too.</span></span>, and each transfer is signed with a fresh <span class="term"><button type="button" class="term__label" aria-describedby="term-one-time-key">one-time key</button><span class="term__tip" role="tooltip" id="term-one-time-key">A hash-based key that signs only once (WOTS). Winterlock signs each Safe transaction with a fresh one from a key tree, and tracks those used.</span></span>.</p>
+          <p class="t-lead">Winterlock runs in Chrome’s side panel: your account is a <span class="term"><button type="button" class="term__label" aria-describedby="term-safe">Safe</button><span class="term__tip" role="tooltip" id="term-safe">Safe is a smart-contract account whose signers approve its transactions; teams and DAOs use it for treasuries. Your Winterlock Wallet is a Safe too.</span></span>, and each transfer is signed with a fresh <span class="term"><button type="button" class="term__label" aria-describedby="term-one-time-key">one-time key</button><span class="term__tip" role="tooltip" id="term-one-time-key">A hash-based key that signs only once (WOTS). Winterlock signs each Safe transaction with a fresh one from a key tree, and tracks those used.</span></span>.</p>
           <div class="cluster">
             <a class="btn btn--primary" href="../extension/">Get the extension</a>
             <a class="btn btn--secondary" href="../check/">Check a wallet or Safe</a>
@@ -77,15 +77,12 @@
           </div>
           <div class="stack stack--sm">
             <h3>A wallet of your own</h3>
-            <p>Choose Make my Winterlock Wallet: a Safe with you as its only owner. Its address is known at once, so it can receive funds before it exists. The <span class="term"><button type="button" class="term__label" aria-describedby="term-relayer">relayer</button><span class="term__tip" role="tooltip" id="term-relayer">A service that sends a signed transaction to the chain and pays its gas. The account it acts for can pay it back.</span></span> creates it with your first transfer, and that transfer pays it back. On a test network the relayer may create it for free.</p>
+            <p>Choose Make my Winterlock Wallet: a Safe with you as its only signer. Its address is known at once, so it can receive funds before it exists. The <span class="term"><button type="button" class="term__label" aria-describedby="term-relayer">relayer</button><span class="term__tip" role="tooltip" id="term-relayer">A service that sends a signed transaction to the chain and pays its gas. The account it acts for can pay it back.</span></span> creates it with your first transfer, and that transfer pays it back. On a test network the relayer may create it for free.</p>
           </div>
           <div class="stack stack--sm">
-            <h3>A Safe you already have</h3>
-            <p>Its owners are swapped for Winterlock owners in place, one at a time, each change approved by your threshold. Same address, same balances; Safe’s contracts and app work as they are.</p>
-          </div>
-          <div class="stack stack--sm">
-            <h3>For teams</h3>
-            <p>To join your team’s Safe, a current owner adds your owner address, and the owners approve it like any other change. Your owner then counts as one signer toward the threshold, and co-owners can confirm in Safe’s app.</p>
+            <h3>Same Safe, one more signer</h3>
+            <p>Give a Winterlock signer one seat in your Safe. When you trust it, replace the old keys one at a time.</p>
+            <p>Your threshold approves each change, like any other. The new signer counts as one toward it, so with a threshold of 1 it can act alone. Same address, same funds; Safe’s contracts and app work as they are, and your co-signers can confirm there.</p>
           </div>
         </div>
         <figure class="shot">
@@ -110,7 +107,7 @@
                 <span class="w2__name">The admin key</span>
                 <span class="w2__meta">made from 12 words</span>
               </button></h3>
-              <p class="w2__say" id="w2-say-admin">Your 12 words make it. Keep it offline, on an old Android phone or the USB board. It signs nothing for your Safe: it only puts browsers into three device slots, or takes them out.</p>
+              <p class="w2__say" id="w2-say-admin">Write your 12 words down, with their numbers. They’re your admin key, and they sign nothing for your Safe: they decide which browsers can, by filling or emptying three device slots. Try Winterlock with them in this browser, and move them to an old Android phone or the <a href="../board/">Winterlock board</a> whenever you like. Your Safe, its address and its funds stay as they are.</p>
             </div>
             <div class="w2__link w2__link--manage"><span class="w2__line" aria-hidden="true"></span><span class="w2__link-text">fills or empties</span></div>
             <div class="w2__node">
@@ -159,15 +156,174 @@
           <ol class="step-list">
             <li><strong>You press send.</strong> Pick an amount and who gets it. The relayer quotes the most it can be paid, before anything is signed.</li>
             <li><strong>Your browser signs.</strong> It uses a fresh one-time key, once.</li>
-            <li><strong>The relayer sends it and pays the gas.</strong> Your Safe checks the signature with its owner and moves the funds only if it holds.</li>
+            <li><strong>The relayer sends it and pays the gas.</strong> Your Safe checks the signature with its Winterlock signer and moves the funds only if it holds.</li>
             <li><strong>The Safe pays the relayer back</strong> from your balance, through Safe’s own gas refund.</li>
           </ol>
-          <p class="t-small t-muted">In a team Safe, nothing moves until enough owners have signed.</p>
+          <p class="t-small t-muted">In a team Safe, nothing moves until enough signers have signed.</p>
         </div>
         <figure class="shot">
           <img src="img/wallet-quote.png" width="419" height="716" loading="lazy" alt="The New transfer screen in the side panel, Check before you sign: send 0.05 ETH from the Winterlock Wallet to an address; the most it pays the relayer for sending it, about 0.0018 ETH, including the gas for creating the wallet and setting up its owner; then the Sign and send and Change buttons.">
           <figcaption class="t-small t-muted">Check before you sign: the most the relayer can be paid, including the gas for creating the wallet.</figcaption>
         </figure>
+      </div>
+    </section>
+
+    <section class="stratum stratum--snow" aria-labelledby="h-features">
+      <div class="wrap stack stack--lg">
+        <div class="stack stack--sm prose">
+          <h2 id="h-features">What the extension does</h2>
+          <p class="t-lead">Five of these are in 0.3.0, the version out now; five come in the next one.</p>
+        </div>
+        <div class="columns">
+          <div class="stack stack--sm">
+            <h3>Before you sign</h3>
+            <ul class="ruled-list">
+              <li class="feature" tabindex="0" aria-labelledby="ft-n1" aria-describedby="ft-s1">
+<pre class="feature__pic" data-v="V-41" aria-hidden="true">
+.---------.
+|<span class="g-a">#</span>  ===== |
+|---------|
+|#  ====  |
+|#  ===   |
+'---------'
+</pre>
+                <span class="feature__text">
+                  <b id="ft-n1">Your Safes, one switcher</b>
+                  <span id="ft-s1">Make a Safe of your own, join your team’s, and switch between them.</span>
+                </span>
+              </li>
+              <li class="feature" tabindex="0" aria-labelledby="ft-n2" aria-describedby="ft-s2">
+<pre class="feature__pic" data-v="V-41" aria-hidden="true">
+.------.--.
+|o o   |<span class="g-a">#</span> |
+|------|  |
+|===== |= |
+|====  |= |
+'------'--'
+</pre>
+                <span class="feature__text">
+                  <b id="ft-n2">The wallet for your sites</b>
+                  <span id="ft-s2">Sites find it in your browser or over WalletConnect; nothing they ask is signed without you.</span>
+                </span>
+              </li>
+              <li class="feature" tabindex="0" aria-labelledby="ft-n3" aria-describedby="ft-s3 ft-w3">
+<pre class="feature__pic" data-v="V-41" aria-hidden="true">
+     o   <span class="g-a">|</span>
+     |   <span class="g-a">|</span>
+  ^  |   <span class="g-a">.</span>
+  |  |
+  '--'
+<span class="g-m">~~~~~~~~~~~</span>
+</pre>
+                <span class="feature__text">
+                  <b id="ft-n3">Phishing sites flagged</b>
+                  <span id="ft-s3">PhishDestroy’s list of 238,252 reported sites comes with the app; a listed site gets a warning.</span>
+                  <span id="ft-w3" class="feature__when"><span class="state-mark state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Next version</span></span>
+                </span>
+              </li>
+            </ul>
+          </div>
+          <div class="stack stack--sm">
+            <h3>While you sign</h3>
+            <ul class="ruled-list">
+              <li class="feature" tabindex="0" aria-labelledby="ft-n4" aria-describedby="ft-s4">
+<pre class="feature__pic" data-v="V-41" aria-hidden="true">
+.-------.
+| - === |
+| - ==  |
+| ----- |
+| = <span class="g-a">###</span> |
+'-------'
+</pre>
+                <span class="feature__text">
+                  <b id="ft-n4">Check before you sign</b>
+                  <span id="ft-s4">See the amount, the recipient and the most the relayer can charge, before you sign.</span>
+                </span>
+              </li>
+              <li class="feature" tabindex="0" aria-labelledby="ft-n5" aria-describedby="ft-s5 ft-w5">
+<pre class="feature__pic" data-v="V-41" aria-hidden="true">
+0xe3ead59e
+    ||
+    \/
+<span class="g-a">####</span> == ===
+=== =====
+== ====
+</pre>
+                <span class="feature__text">
+                  <b id="ft-n5">Calls in plain words</b>
+                  <span id="ft-s5">Where a public registry describes the contract, its calls read in words, not code.</span>
+                  <span id="ft-w5" class="feature__when"><span class="state-mark state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Next version</span></span>
+                </span>
+              </li>
+              <li class="feature" tabindex="0" aria-labelledby="ft-n6" aria-describedby="ft-s6 ft-w6">
+<pre class="feature__pic" data-v="V-41" aria-hidden="true">
+-  ########
+-  ###
+ ---------
++  <span class="g-a">#####</span>
++  <span class="g-a">##</span>
+</pre>
+                <span class="feature__text">
+                  <b id="ft-n6">Balance changes, estimated</b>
+                  <span id="ft-s6">The transaction is tried on the chain’s current state first, listing what leaves and arrives.</span>
+                  <span id="ft-w6" class="feature__when"><span class="state-mark state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Next version</span></span>
+                </span>
+              </li>
+              <li class="feature" tabindex="0" aria-labelledby="ft-n7" aria-describedby="ft-s7 ft-w7">
+<pre class="feature__pic" data-v="V-41" aria-hidden="true">
+9c4B 1E72 81E0
+9c4B 0d5F 81E0
+     <span class="g-a">^^^^</span>
+</pre>
+                <span class="feature__text">
+                  <b id="ft-n7">Recipients checked</b>
+                  <span id="ft-s7">Look-alikes of addresses you know, and contracts it can’t recognise as wallets, get a warning.</span>
+                  <span id="ft-w7" class="feature__when"><span class="state-mark state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Next version</span></span>
+                </span>
+              </li>
+            </ul>
+          </div>
+          <div class="stack stack--sm">
+            <h3>After you sign</h3>
+            <ul class="ruled-list">
+              <li class="feature" tabindex="0" aria-labelledby="ft-n8" aria-describedby="ft-s8">
+<pre class="feature__pic" data-v="V-41" aria-hidden="true">
+       .-.-.-.
+<span class="g-a">[#]</span> --&gt;|=|=|=|
+       '-'-'-'
+</pre>
+                <span class="feature__text">
+                  <b id="ft-n8">The relayer pays the gas</b>
+                  <span id="ft-s8">Each transaction is signed with a one-time key; the relayer sends it and is paid back.</span>
+                </span>
+              </li>
+              <li class="feature" tabindex="0" aria-labelledby="ft-n9" aria-describedby="ft-s9">
+<pre class="feature__pic" data-v="V-41" aria-hidden="true">
+<span class="g-a">[#]</span>     <span class="g-m">[#]</span>
+[=] --&gt; <span class="g-m">[=]</span>
+[=]     <span class="g-m">[=]</span>
+</pre>
+                <span class="feature__text">
+                  <b id="ft-n9">Keeps going without Safe’s service</b>
+                  <span id="ft-s9">Your team’s signatures wait in the relayer’s queue first, with a copy at Safe’s service.</span>
+                </span>
+              </li>
+              <li class="feature" tabindex="0" aria-labelledby="ft-n10" aria-describedby="ft-s10 ft-w10">
+<pre class="feature__pic" data-v="V-41" aria-hidden="true">
+.-----.
+| <span class="g-a">###</span> |-  -=[
+| ### |
+'-----'
+</pre>
+                <span class="feature__text">
+                  <b id="ft-n10">Your Safe’s other ways in</b>
+                  <span id="ft-s10">Modules that act without the signers, and guards that can stop them, are named and removable.</span>
+                  <span id="ft-w10" class="feature__when"><span class="state-mark state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Next version</span></span>
+                </span>
+              </li>
+            </ul>
+          </div>
+        </div>
       </div>
     </section>
 
@@ -218,6 +374,7 @@
   <script src="../design/visuals/kit.js"></script>
   <script src="../design/visuals/reveal.js"></script>
   <script src="wallet.js"></script>
+  <script src="../design/visuals/features.js"></script>
   <script src="../design/visuals/mountain.js"></script>
 </body>
 </html>
