@@ -8,6 +8,7 @@
   const panel = document.getElementById("piece-panel");
   const panelState = document.getElementById("piece-panel-state");
   const panelStateText = document.getElementById("piece-panel-state-text");
+  const panelGlyph = document.getElementById("piece-panel-glyph");
   const panelTitle = document.getElementById("piece-panel-title");
   const panelBody = document.getElementById("piece-panel-body");
   const panelThm = document.getElementById("piece-panel-thm");
@@ -38,7 +39,7 @@
     const s = li.dataset.s || "";
     const heading = li.querySelector("h3");
     const h = heading ? heading.textContent.trim() : "";
-    const body = Array.from(li.querySelectorAll("p:not(.state):not(.thm)")).map(p => p.textContent.trim());
+    const body = Array.from(li.querySelectorAll("p:not(.state-mark):not(.thm)")).map(p => p.textContent.trim());
     const thmCode = li.querySelector(".thm code");
     const thm = thmCode ? thmCode.textContent.trim() : "";
     return { id, ok, t, s, h, body, thm };
@@ -166,6 +167,9 @@
 
       panelState.classList.toggle("state-mark--protected", p.ok);
       panelState.classList.toggle("state-mark--pending", !p.ok);
+      if (panelGlyph) {
+        panelGlyph.setAttribute("href", panelGlyph.getAttribute("href").replace(/#.*$/, p.ok ? "#state-yes" : "#state-part"));
+      }
       panelStateText.textContent = p.ok ? "Proved" : "Not proved yet";
       panel.classList.toggle("piece-panel--proved", p.ok);
       panelTitle.textContent = p.h;
@@ -490,16 +494,22 @@
     });
   }
 
+  // A Copy button shows the button's done state (B-1) for 1.6 s; its live region says what happened.
   for (const b of document.querySelectorAll(".copy")) {
+    let done = 0;
     b.addEventListener("click", async () => {
       const id = b.dataset.c;
       const msg = document.getElementById("m-" + id);
       const target = document.getElementById(id);
       if (!target || !msg) return;
+      clearTimeout(done);
       try {
         await navigator.clipboard.writeText(target.textContent);
+        b.classList.add("is-done");
         msg.textContent = "Copied";
+        done = setTimeout(() => { b.classList.remove("is-done"); msg.textContent = ""; }, 1600);
       } catch (e) {
+        b.classList.remove("is-done");
         msg.textContent = "Copy did not work here; select the text instead";
       }
     });

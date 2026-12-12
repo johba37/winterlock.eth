@@ -2819,7 +2819,7 @@ select.input:focus {
      </div>
      <div class="crossroads__panels">
        <div class="note crossroads__panel" id="ID"><h3 class="note__title">…</h3><p>…</p>
-         <div class="cluster"><a class="crossroads__more" href="…">… <span aria-hidden="true">→</span></a>
+         <div class="cluster"><a class="more-link" href="…">…<span aria-hidden="true"> →</span></a>
          <button type="button" class="btn btn--quiet" data-reveal-close hidden>Close</button></div></div>
        …
      </div>
@@ -2921,12 +2921,15 @@ select.input:focus {
   box-shadow: 0 0 0 calc(var(--focus-offset) + var(--focus-w) * 2) var(--field);
 }
 
+/* Open: lit as an open reveal is (23), with the strong rule along its foot; the light lies on the
+   sign's white board (--light-pass-field), so the road never shows through it. */
 .crossroads.is-live .crossroads__sign[aria-expanded="true"] {
-  box-shadow: inset 0 0 0 var(--rule-w-strong) var(--ink);
+  background-color: var(--light-pass-field);
+  box-shadow: inset 0 calc(-1 * var(--rule-w-strong)) 0 currentColor;
 }
 
 .crossroads.is-live .crossroads__sign[aria-expanded="true"]:focus-visible {
-  box-shadow: inset 0 0 0 var(--rule-w-strong) var(--ink), 0 0 0 calc(var(--focus-offset) + var(--focus-w) * 2) var(--field);
+  box-shadow: inset 0 calc(-1 * var(--rule-w-strong)) 0 currentColor, 0 0 0 calc(var(--focus-offset) + var(--focus-w) * 2) var(--field);
 }
 
 .crossroads__sign--today { grid-area: today; }
@@ -2975,13 +2978,6 @@ select.input:focus {
 
 .crossroads__panel .cluster {
   gap: 0 var(--space-4);
-}
-
-.crossroads__more {
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--target);
-  font-weight: var(--weight-semibold);
 }
 
 @container (min-width: 46rem) {
@@ -3161,7 +3157,9 @@ select.input:focus {
    the field's edge, kept to the measure. No window chrome, no prompt sign, no syntax colours. It
    wraps by default, so a long command reads on 320 px. .code--scroll keeps every line whole and
    scrolls sideways: give it tabindex="0", role="region" and an aria-label, so a keyboard can
-   scroll it. A caption, when it needs one, goes above it in a figure.
+   scroll it. A log that grows while it runs (the board page's flasher) adds .code--log: at most
+   --code-log-h tall, it scrolls inside, and its script keeps it scrolled to its end. A caption,
+   when it needs one, goes above it in a figure.
    <pre class="code"><code>…</code></pre>
    <figure class="stack stack--sm"><figcaption class="t-small t-muted">…</figcaption>
      <pre class="code"><code>…</code></pre></figure>
@@ -3206,6 +3204,11 @@ select.input:focus {
 
 .code--scroll {
   overflow-x: auto;
+}
+
+.code--log {
+  max-height: var(--code-log-h);
+  overflow-y: auto;
 }
 
 .code--lines {

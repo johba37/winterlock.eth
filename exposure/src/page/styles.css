@@ -1040,21 +1040,6 @@ body.showing .lookup .settings {
   max-width: var(--measure);
 }
 
-.disclosure-cols {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-8);
-  align-items: start;
-}
-
-.disclosure-cols > div {
-  min-width: 0;
-}
-
-.disclosure-cols p {
-  max-width: var(--measure);
-}
-
 .evidence__summary {
   display: flex;
   flex-wrap: wrap;
@@ -1690,13 +1675,6 @@ footer:not(.site-footer) a {
 
   .owners tr > :first-child {
     position: static;
-  }
-}
-
-@media (max-width: 52em) {
-  .disclosure-cols {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-7);
   }
 }
 

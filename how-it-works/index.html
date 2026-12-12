@@ -147,43 +147,8 @@
     }
 
     .flow-slot__name {
-      display: inline-flex;
-      align-items: center;
-      gap: var(--space-2);
       font-weight: var(--weight-semibold);
       color: var(--ink);
-    }
-
-    .flow-slot__bar {
-      flex: none;
-      width: var(--space-2);
-      height: var(--space-3);
-      background: var(--rule-snow);
-      transform: skewX(var(--slant));
-      transition: background-color var(--duration) var(--ease);
-    }
-
-    .flow-slot[data-slot-state="filled"] .flow-slot__bar,
-    .flow-slot[data-slot-state="active"] .flow-slot__bar {
-      background: var(--state-amber);
-    }
-
-    .flow-slot[data-slot-state="cleared"] .flow-slot__bar {
-      background: var(--state-danger);
-    }
-
-    .flow-slot__state {
-      font-weight: var(--weight-semibold);
-      color: var(--ink-muted);
-    }
-
-    .flow-slot[data-slot-state="filled"] .flow-slot__state,
-    .flow-slot[data-slot-state="active"] .flow-slot__state {
-      color: var(--state-amber-text);
-    }
-
-    .flow-slot[data-slot-state="cleared"] .flow-slot__state {
-      color: var(--state-danger);
     }
 
     /* Directional connectors between actors (desktop only) */
@@ -285,10 +250,6 @@
         border-top-color: var(--rule-snow);
         border-inline-start-color: var(--rule-snow);
       }
-
-      .flow-slot[data-slot-state] .flow-slot__bar {
-        background: var(--rule-field);
-      }
     </style>
   </noscript>
 </head>
@@ -369,12 +330,12 @@
         <div class="columns">
           <div class="stack stack--sm">
             <h3>An ordinary account</h3>
-            <p><span class="state-mark state-mark--danger"><span class="state-mark__bar" aria-hidden="true"></span>Public key known from its first signature on</span></p>
+            <p><span class="state-mark state-mark--danger"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-no"/></svg>Public key known from its first signature on</span></p>
             <p class="prose">It reuses that key forever, so if <span class="term"><button type="button" class="term__label" aria-describedby="term-elliptic-curve">elliptic curves</button><span class="term__tip" role="tooltip" id="term-elliptic-curve">How Ethereum accounts sign today (ECDSA). Each signature reveals its public key; if elliptic curves broke, the private key could be computed from it.</span></span> broke, anyone could derive its private key.</p>
           </div>
           <div class="stack stack--sm">
             <h3>A Winterlock Wallet</h3>
-            <p><span class="state-mark state-mark--protected"><span class="state-mark__bar" aria-hidden="true"></span>A fresh one-time key for each transaction</span></p>
+            <p><span class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>A fresh one-time key for each transaction</span></p>
             <p class="prose">Each transaction uses one <span class="term"><button type="button" class="term__label" aria-describedby="term-one-time-key">WOTS</button><span class="term__tip" role="tooltip" id="term-one-time-key">A hash-based key that signs only once (WOTS). Winterlock signs each Safe transaction with a fresh one from a key tree, and tracks those used.</span></span> key over keccak and retires it, never revealing keys to come.</p>
           </div>
         </div>
@@ -450,16 +411,16 @@
               </div>
               <ul class="flow-slots">
                 <li class="flow-slot" data-slot="1" data-slot-state="filled">
-                  <span class="flow-slot__name"><span class="flow-slot__bar" aria-hidden="true"></span>Slot 1</span>
-                  <span class="flow-slot__state">Filled</span>
+                  <span class="flow-slot__name">Slot 1</span>
+                  <span class="flow-slot__state state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Filled</span>
                 </li>
                 <li class="flow-slot" data-slot="2" data-slot-state="empty">
-                  <span class="flow-slot__name"><span class="flow-slot__bar" aria-hidden="true"></span>Slot 2</span>
-                  <span class="flow-slot__state">Empty</span>
+                  <span class="flow-slot__name">Slot 2</span>
+                  <span class="flow-slot__state state-mark t-muted">Empty</span>
                 </li>
                 <li class="flow-slot" data-slot="3" data-slot-state="empty">
-                  <span class="flow-slot__name"><span class="flow-slot__bar" aria-hidden="true"></span>Slot 3</span>
-                  <span class="flow-slot__state">Empty</span>
+                  <span class="flow-slot__name">Slot 3</span>
+                  <span class="flow-slot__state state-mark t-muted">Empty</span>
                 </li>
               </ul>
               <p class="flow-actor__status" data-actor-status="slots">Slot 1 filled with device key</p>

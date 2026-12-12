@@ -322,10 +322,6 @@
     }
 
     .pieces li {
-      display: grid;
-      grid-template-columns: auto minmax(0, 1fr);
-      gap: 0 var(--space-4);
-      align-items: start;
       padding-block: var(--space-5);
       border-top: var(--rule-w) solid var(--rule);
     }
@@ -337,68 +333,13 @@
       text-underline-offset: var(--underline-offset);
     }
 
-    .pieces .mk {
-      display: block;
-      width: var(--space-2);
-      height: var(--space-5);
-      margin-top: var(--space-1);
-      background: var(--state-violet);
-      transform: skewX(var(--slant));
-    }
-
-    .pieces .ok .mk {
-      background: var(--state-amber);
-    }
-
-    .pieces .state {
-      margin-block: var(--space-1) var(--space-3);
-      font-size: var(--text-label);
-      font-weight: var(--weight-semibold);
-      line-height: var(--leading-label);
-      color: var(--text-violet);
-    }
-
-    .pieces .ok .state {
-      color: var(--text-amber);
-    }
-
-    .pieces p + p {
-      margin-top: var(--space-3);
-    }
-
     .pieces .thm {
       font-size: var(--text-small);
       line-height: var(--leading-small);
       color: var(--text-muted);
     }
 
-    /* Two-column sections, ruled lists and notes */
-    .proof-cols {
-      display: grid;
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-      gap: var(--space-7) var(--space-9);
-      align-items: start;
-    }
-
-    .notlist {
-      list-style: none;
-      padding: 0;
-    }
-
-    .notlist li {
-      padding-block: var(--space-3);
-      border-top: var(--rule-w) solid var(--rule);
-    }
-
-    .notlist b {
-      display: block;
-      color: var(--text-main);
-    }
-
-    .notlist p {
-      margin-top: var(--space-2);
-    }
-
+    /* Notes */
     .proof-note {
       max-width: var(--measure);
       font-size: var(--text-small);
@@ -407,8 +348,7 @@
     }
 
     @media (max-width: 56rem) {
-      .pieces,
-      .proof-cols {
+      .pieces {
         grid-template-columns: minmax(0, 1fr);
       }
     }
@@ -554,7 +494,7 @@
             <div class="piece-panel__head">
               <div class="piece-panel__title-group">
                 <p class="state-mark" id="piece-panel-state">
-                  <span class="state-mark__bar" aria-hidden="true"></span>
+                  <svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use id="piece-panel-glyph" href="../design/icons.svg#state-yes"/></svg>
                   <span id="piece-panel-state-text"></span>
                 </p>
                 <h2 id="piece-panel-title" class="t-h3" tabindex="-1"></h2>
@@ -577,28 +517,32 @@
     <section class="stratum stratum--snow" aria-labelledby="h-plain">
       <div class="wrap stack stack--lg">
         <h2 id="h-plain">What is proved, in plain words</h2>
-        <ul class="notlist proof-cols">
-          <li>
-            <h3>The signature checks do what their specification says</h3>
-            <p>Two small contracts check the post-quantum, hash-based signatures: the one-time verifier for transactions, and the key verifier for the admin key and the devices' keys. Given enough gas, each gives the answer that our Lean specification of its scheme gives, and checking a valid signature costs an exact, known amount of gas.</p>
-            <p class="proof-note">Claims 1 and 7. <code>formal/wots-evm</code>, <code>formal/lsf-evm</code></p>
-          </li>
-          <li>
-            <h3>The owner contract follows its rules</h3>
-            <p>AdminOwner's rules are a model in Lean with properties proved: only the admin key changes keys, each of its operations applies at most once on a chain, and a transaction counts only with a one-time key of its nonce, from a tree enrolled for a slot. Every call of the contract's bytes that succeeds is a step of that model or a question it counts, and a correctly signed call succeeds with enough gas, given the answers of the contracts it calls.</p>
-            <p class="proof-note">Claims 1, 5 and 7. <code>formal/owner</code>, <code>formal/owner-evm</code></p>
-          </li>
-          <li>
-            <h3>The pieces fit together</h3>
-            <p>A further proof joins the verifiers' proofs to the owner's. When the owner tells Safe a transaction is confirmed, a one-time signature of it exists that the verifier's specification accepts, for a key of a tree whose enrolment has an accepted signature for the slot's key. And each change of keys is an admin operation with an accepted signature, back to the first admin key. This holds for keys that name the proved key verifier, and for an owner whose state is one its rules reach, which is a premise: that a chain's calls add up to such a state is not proved yet. That only a key's holder can make such a signature is the scheme's security, which is assumed.</p>
-            <p class="proof-note">Claims 1 and 5. <code>formal/joint</code></p>
-          </li>
-          <li>
-            <h3>The devices sign by rules with proofs of their own</h3>
-            <p>The rules by which a device decides what to sign are state machines in one Rust crate: the board and the phone app run the admin device's, the extension the one for one-time keys. Their translation into Lean is proved to follow a specification, and in a model of a device's run, with failed writes and restarts, an admin key on a board or phone signs at most one operation per number and a one-time key at most one hash. This is about the rules: that the devices use them as the model does is tested, not proved. The main branch runs them; of the published versions, only the board's firmware 0.5.0, a prerelease, does so far.</p>
-            <p class="proof-note">Claims 2 and 6. <code>formal/device</code>, translated from <code>device/</code></p>
-          </li>
-        </ul>
+        <div class="columns">
+          <ul class="ruled-list">
+            <li class="stack stack--sm">
+              <h3>The signature checks do what their specification says</h3>
+              <p>Two small contracts check the post-quantum, hash-based signatures: the one-time verifier for transactions, and the key verifier for the admin key and the devices' keys. Given enough gas, each gives the answer that our Lean specification of its scheme gives, and checking a valid signature costs an exact, known amount of gas.</p>
+              <p class="proof-note">Claims 1 and 7. <code>formal/wots-evm</code>, <code>formal/lsf-evm</code></p>
+            </li>
+            <li class="stack stack--sm">
+              <h3>The owner contract follows its rules</h3>
+              <p>AdminOwner's rules are a model in Lean with properties proved: only the admin key changes keys, each of its operations applies at most once on a chain, and a transaction counts only with a one-time key of its nonce, from a tree enrolled for a slot. Every call of the contract's bytes that succeeds is a step of that model or a question it counts, and a correctly signed call succeeds with enough gas, given the answers of the contracts it calls.</p>
+              <p class="proof-note">Claims 1, 5 and 7. <code>formal/owner</code>, <code>formal/owner-evm</code></p>
+            </li>
+          </ul>
+          <ul class="ruled-list">
+            <li class="stack stack--sm">
+              <h3>The pieces fit together</h3>
+              <p>A further proof joins the verifiers' proofs to the owner's. When the owner tells Safe a transaction is confirmed, a one-time signature of it exists that the verifier's specification accepts, for a key of a tree whose enrolment has an accepted signature for the slot's key. And each change of keys is an admin operation with an accepted signature, back to the first admin key. This holds for keys that name the proved key verifier, and for an owner whose state is one its rules reach, which is a premise: that a chain's calls add up to such a state is not proved yet. That only a key's holder can make such a signature is the scheme's security, which is assumed.</p>
+              <p class="proof-note">Claims 1 and 5. <code>formal/joint</code></p>
+            </li>
+            <li class="stack stack--sm">
+              <h3>The devices sign by rules with proofs of their own</h3>
+              <p>The rules by which a device decides what to sign are state machines in one Rust crate: the board and the phone app run the admin device's, the extension the one for one-time keys. Their translation into Lean is proved to follow a specification, and in a model of a device's run, with failed writes and restarts, an admin key on a board or phone signs at most one operation per number and a one-time key at most one hash. This is about the rules: that the devices use them as the model does is tested, not proved. The main branch runs them; of the published versions, only the board's firmware 0.5.0, a prerelease, does so far.</p>
+              <p class="proof-note">Claims 2 and 6. <code>formal/device</code>, translated from <code>device/</code></p>
+            </li>
+          </ul>
+        </div>
       </div>
     </section>
 
@@ -610,73 +554,65 @@
         </div>
         <ul class="pieces" id="list">
           <li id="p-spec" class="ok" data-t="Specification" data-s="5 properties">
-            <span class="mk" aria-hidden="true"></span>
-            <div>
+            <div class="stack stack--sm">
               <h3>The one-time verifier's specification, and five properties of it</h3>
-              <p class="state">Proved</p>
+              <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
               <p>Our Lean specification of what the one-time verifier computes: WOTS+ chains with a target sum, a leaf, and a Merkle path. A specification can't be proved; five properties of its encoding are. None is a security proof.</p>
               <p class="thm">In Lean: <code>formal/wots: Wots/Spec.lean; Wots/Properties.lean</code></p>
             </div>
           </li>
           <li id="p-answer" class="ok" data-t="One-time verifier" data-s="matches its specification">
-            <span class="mk" aria-hidden="true"></span>
-            <div>
+            <div class="stack stack--sm">
               <h3>One-time verifier: it returns what the specification gives</h3>
-              <p class="state">Proved</p>
+              <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
               <p>For the 1,013 bytes on Sepolia, every call that returns passed all of the verifier's input checks and returns the value the specification gives.</p>
               <p class="thm">In Lean: <code>WotsEvm.checks, WotsEvm.returns</code></p>
             </div>
           </li>
           <li id="p-gas" class="ok" data-t="One-time verifier" data-s="exact gas">
-            <span class="mk" aria-hidden="true"></span>
-            <div>
+            <div class="stack stack--sm">
               <h3>One-time verifier: it finishes, at an exact gas cost</h3>
-              <p class="state">Proved</p>
+              <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
               <p>Under the rules from Shanghai on, every call that passes the input checks and has enough gas runs to the end and uses exactly 49,843 gas plus 261 per Merkle level inside the verifier.</p>
               <p class="thm">In Lean: <code>WotsEvm.succeeds</code></p>
             </div>
           </li>
           <li id="p-keys" class="ok" data-t="Key verifier" data-s="leanSphincs-f">
-            <span class="mk" aria-hidden="true"></span>
-            <div>
+            <div class="stack stack--sm">
               <h3>The key verifier (leanSphincs-f)</h3>
-              <p class="state">Proved</p>
+              <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
               <p>The admin key and the device keys are keys of leanSphincs-f, a hash-based scheme of the SPHINCS family (not EIP-8141's leanSPHINCS). On its 1,284 bytes, no call succeeds unless our specification accepts the signature; with no ETH sent and enough gas, every call the specification accepts succeeds, using exactly 96,703 gas inside the verifier.</p>
               <p class="thm">In Lean: <code>formal/lsf: LeanSphincsF/Spec.lean; LsfEvm.returns, LsfEvm.succeeds</code></p>
             </div>
           </li>
           <li id="p-model" class="ok" data-t="Owner" data-s="rules, 8 properties">
-            <span class="mk" aria-hidden="true"></span>
-            <div>
+            <div class="stack stack--sm">
               <h3>The owner's rules, and eight properties of them</h3>
-              <p class="state">Proved</p>
+              <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
               <p>Our Lean model of the owner: an admin key that only manages keys, three device slots, one counter for the admin key's operations, and trees of one-time keys that a device's key enrols. Among the properties proved: only the admin key changes keys, each of its operations applies at most once on a chain, a transaction counts only with a one-time key of its nonce, and a device that leaves a slot doesn't come back under the same setting. None is a security proof.</p>
               <p class="thm">In Lean: <code>formal/owner: Owner/Model.lean; Owner/Props.lean</code></p>
             </div>
           </li>
           <li id="p-admin" class="ok" data-t="Owner bytecode" data-s="admin key">
-            <span class="mk" aria-hidden="true"></span>
-            <div>
+            <div class="stack stack--sm">
               <h3>The owner's bytecode: the admin key's operations</h3>
-              <p class="state">Proved</p>
+              <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
               <p>On AdminOwner's 2,877 bytes, every successful call of setSlot or update is one step of the model, and with no ETH sent and enough gas, a correctly signed one succeeds. Both under the rules from Prague to BPO2, with the verifiers' answers taken as given.</p>
               <p class="thm">In Lean: <code>OwnerEvm.setSlot_refines, OwnerEvm.update_refines, OwnerEvm.setSlot_succeeds, OwnerEvm.update_succeeds, OwnerEvm.encode_inj</code></p>
             </div>
           </li>
           <li id="p-devices" class="ok" data-t="Owner bytecode" data-s="trees, signatures">
-            <span class="mk" aria-hidden="true"></span>
-            <div>
+            <div class="stack stack--sm">
               <h3>The owner's bytecode: trees and Safe's questions</h3>
-              <p class="state">Proved</p>
+              <p class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-yes"/></svg>Proved</p>
               <p>On the same bytes, every successful enroll is one step of the model; every successful isValidSignature changes no storage and answers valid only for a transaction or message the model counts; and with no ETH sent and enough gas, a correctly signed call of either succeeds, given the answers of the contracts it calls. The joined proof puts the verifiers' proofs in place of those answers for what counts as valid, not yet for what succeeds.</p>
               <p class="thm">In Lean: <code>OwnerEvm.enroll_refines, OwnerEvm.query_refines, OwnerEvm.refines, and the _succeeds theorems</code></p>
             </div>
           </li>
           <li id="p-proxy" data-t="Proxy" data-s="addresses">
-            <span class="mk" aria-hidden="true"></span>
-            <div>
+            <div class="stack stack--sm">
               <h3>The proxy: each owner at its address</h3>
-              <p class="state">Not proved yet</p>
+              <p class="state-mark state-mark--pending"><svg class="state-mark__glyph" aria-hidden="true" focusable="false"><use href="../design/icons.svg#state-part"/></svg>Not proved yet</p>
               <p>Each person's owner is a 45-byte proxy (ERC-1167) that passes every call to AdminOwner's code. The proofs start from a call already running that code, so neither the proxy nor its creation code is covered; both are tested.</p>
             </div>
           </li>
@@ -684,20 +620,24 @@
       </div>
     </section>
 
-    <div class="breaker breaker--grain" data-v="V-31"></div>
-
     <section class="stratum stratum--snow" aria-labelledby="h-not">
       <div class="wrap stack stack--lg">
         <h2 id="h-not">What it does not cover</h2>
-        <ul class="notlist proof-cols">
-          <li><b>The security of the schemes.</b> The proofs say what the code computes. That the hash-based signatures and <span class="term"><button type="button" class="term__label" aria-describedby="term-keccak">keccak256</button><span class="term__tip" role="tooltip" id="term-keccak">Ethereum’s hash function, keccak256. Both kinds of Winterlock key are built on it alone, with no elliptic curve.</span></span> are secure, so that only a key's holder can sign, is assumed.</li>
-          <li><b>Whether our specifications are the right ones.</b> The specifications and models are ours; that they say what we intend rests on reading them. Tests also compare each specification with code written apart from it, on generated cases.</li>
-          <li><b>The real EVM.</b> The proofs use Jaune's model of the EVM in Lean, which is not proved to match Ethereum's clients, for the rules from Prague to BPO2.</li>
-          <li><b>Everything around the core.</b> Not the proxy at each owner's address (the unproved piece), Safe's contracts, the devices' hardware, storage and screens, or the app. Each contract proof is about one call; that the calls add up over time is not proved, and needs the proxy first.</li>
-          <li><b>Not audited yet.</b> An audit is under way. A research prototype on a testnet. The claims page says what each claim leaves out and lists the known issues.</li>
-        </ul>
+        <div class="columns">
+          <ul class="ruled-list">
+            <li><b>The security of the schemes.</b> The proofs say what the code computes. That the hash-based signatures and <span class="term"><button type="button" class="term__label" aria-describedby="term-keccak">keccak256</button><span class="term__tip" role="tooltip" id="term-keccak">Ethereum’s hash function, keccak256. Both kinds of Winterlock key are built on it alone, with no elliptic curve.</span></span> are secure, so that only a key's holder can sign, is assumed.</li>
+            <li><b>Whether our specifications are the right ones.</b> The specifications and models are ours; that they say what we intend rests on reading them. Tests also compare each specification with code written apart from it, on generated cases.</li>
+            <li><b>The real EVM.</b> The proofs use Jaune's model of the EVM in Lean, which is not proved to match Ethereum's clients, for the rules from Prague to BPO2.</li>
+          </ul>
+          <ul class="ruled-list">
+            <li><b>Everything around the core.</b> Not the proxy at each owner's address (the unproved piece), Safe's contracts, the devices' hardware, storage and screens, or the app. Each contract proof is about one call; that the calls add up over time is not proved, and needs the proxy first.</li>
+            <li><b>Not audited yet.</b> An audit is under way. A research prototype on a testnet. The claims page says what each claim leaves out and lists the known issues.</li>
+          </ul>
+        </div>
       </div>
     </section>
+
+    <div class="breaker breaker--grain" data-v="V-31"></div>
 
     <section class="stratum stratum--dusk stratum--grain" aria-labelledby="h-check">
       <div class="wrap stack stack--lg">

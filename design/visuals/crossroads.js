@@ -7,7 +7,8 @@
 //    that; this script follows the choice on "reveal:change" (the open sign's data-road). Without
 //    JavaScript every panel shows.
 // 2. The road (data-v="V-40"), on a canvas behind the signs: from the signs' places in the layout to
-//    the mark, on one grid of characters with the mark. At rest a faint band of hex runs both roads
+//    the mark, on its own grid of 9 px characters; the mark keeps its grid of 18 rows in its box, and
+//    the road stops short of the mark's cells. At rest a faint band of hex runs both roads
 //    into the mark every 9 s; the chosen road turns amber and the band runs it alone. No character
 //    changes more than 3 times a second, and only the characters that change are drawn again. A
 //    click on the road works like its sign. Off screen it pauses (WLV.loop); with reduced motion it
@@ -47,12 +48,13 @@
   };
 
   WLV.register("V-40", (el) => {
-    // The mark is ROWS characters tall (cells at least MIN_CH px), and the road uses the same grid.
+    // The mark is ROWS characters tall (cells at least MIN_CH px); the road has its own grid of
+    // ROAD_FS px characters, at every width. A row is LINE em, a column DM Mono's ADVANCE.
     // The band of light runs from Today to the mark in RUN seconds, once every LOOP; a character
     // stays in it for HOT seconds and changes glyph only on its own SLOT beat (under 3 times a
     // second). The mark's cell of light shows hex in a SHARE of its characters, each for at least
     // GLIMPSE seconds, as on V-15.
-    const ROWS = 18, MIN_CH = 7, ADVANCE = 0.6, SLOT = 0.34, HOT = 1, RUN = 6, LOOP = 9, SHARE = 0.15, GLIMPSE = 0.4;
+    const ROWS = 18, MIN_CH = 7, ROAD_FS = 9, LINE = 1.18, ADVANCE = 0.6, SLOT = 0.34, HOT = 1, RUN = 6, LOOP = 9, SHARE = 0.15, GLIMPSE = 0.4;
     const root = el.closest(".crossroads"), box = root.querySelector(".crossroads__mark");
     const sign = {};
     root.querySelectorAll("button[data-road]").forEach((b) => { sign[b.dataset.road] = b; });
@@ -72,7 +74,10 @@
     // the journey from Today to the mark it lies (0 to 1), which times the band of light.
     const layout = (W, H, P, key) => {
       const pal = WLV.palette(el), m = P.mark;
-      const ch = Math.max(MIN_CH, m.w / ROWS), fs = ch / 1.18, cw = fs * ADVANCE, hw = ch * 1.15;
+      // Two grids: the road's (its half-width hw in its own rows) and the mark's.
+      const roadGrid = { fs: ROAD_FS, ch: ROAD_FS * LINE, cw: ROAD_FS * ADVANCE };
+      const mch = Math.max(MIN_CH, m.w / ROWS), markGrid = { fs: mch / LINE, ch: mch, cw: (mch / LINE) * ADVANCE };
+      const { cw, ch } = roadGrid, hw = ch * 1.15;
       // Freeze above fork: the roads run across; side by side: they run down.
       const across = Math.abs(P.freeze.cy - P.fork.cy) > Math.abs(P.freeze.cx - P.fork.cx);
       const d = across ? [1, 0] : [0, 1];
@@ -111,16 +116,19 @@
         const xs = roads[n].pts.map((p) => p[0]), ys = roads[n].pts.map((p) => p[1]);
         roads[n].box = [Math.min(...xs) - hw, Math.min(...ys) - hw, Math.max(...xs) + hw, Math.max(...ys) + hw];
       }
-      // Every character keeps what it shows: gi, its glyph (0 to 15 for hex, 16 for its own), its
-      // colour, and when its glyph last changed.
-      const cell = (c, r, more) => Object.assign({ c, r, x: (c + 0.5) * cw, y: (r + 0.5) * ch, off: hash(c, r), seed: (c * 7 + r * 3) & 15, gi: -1, fill: "", changed: [] }, more);
-      const inMark = (x, y) => x >= m.x && x <= m.x + m.w && y >= m.y && y <= m.y + m.h;
-      const road = [];
+      // Every character keeps its grid (G), what it shows: gi, its glyph (0 to 15 for hex, 16 for
+      // its own), its colour, and when its glyph last changed.
+      const cell = (G, c, r, more) => Object.assign({ G, c, r, x: (c + 0.5) * G.cw, y: (r + 0.5) * G.ch, off: hash(c, r), seed: (c * 7 + r * 3) & 15, gi: -1, fill: "", changed: [] }, more);
+      // The mark's cells cover its box, rounded out to whole cells of its grid: no road cell
+      // reaches into them, so the two grids never overlap.
+      const keep = [Math.floor(m.x / markGrid.cw) * markGrid.cw, Math.floor(m.y / markGrid.ch) * markGrid.ch, Math.ceil((m.x + m.w) / markGrid.cw) * markGrid.cw, Math.ceil((m.y + m.h) / markGrid.ch) * markGrid.ch];
+      const inMark = (c, r) => (c + 1) * cw > keep[0] && c * cw < keep[2] && (r + 1) * ch > keep[1] && r * ch < keep[3];
+      const cells = [];
       const cols = Math.ceil(W / cw), rows = Math.ceil(H / ch);
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
           const x = (c + 0.5) * cw, y = (r + 0.5) * ch;
-          if (inMark(x, y)) continue;
+          if (inMark(c, r)) continue;
           let best = hw, name = "", s = 0;
           for (const n of names) {
             const q = roads[n];
@@ -131,22 +139,22 @@
           if (!name) continue;
           // Densest along the middle of the road, lighter toward its edges.
           const v = 1 - best / hw;
-          road.push(cell(c, r, { road: name, u: along[name](s), ut: name === "trunk" ? s / lt : 0,
+          cells.push(cell(roadGrid, c, r, { road: name, u: along[name](s), ut: name === "trunk" ? s / lt : 0,
             glyph: RAMP[Math.max(2, Math.min(7, Math.round(2 + v * 5)))] }));
         }
       }
-      // The mark, on the same grid. Its characters take the band as it runs on past the road's end,
+      // The mark, on its own grid. Its characters take the band as it runs on past the road's end,
       // crossing the mark in about 1.3 s at any size, so the last of it settles within the loop.
-      const mark = WLV.markCells({ cw, ch, ox: m.x, oy: m.y, size: m.w }).map((k, i) => {
-        const x = (k.c + 0.5) * cw, y = (k.r + 0.5) * ch;
-        return cell(k.c, k.r, { i, light: k.amber, glyph: RAMP[Math.max(1, Math.round(k.cover * 8))],
+      const mark = WLV.markCells({ cw: markGrid.cw, ch: markGrid.ch, ox: m.x, oy: m.y, size: m.w }).map((k, i) => {
+        const x = (k.c + 0.5) * markGrid.cw, y = (k.r + 0.5) * markGrid.ch;
+        return cell(markGrid, k.c, k.r, { i, light: k.amber, glyph: RAMP[Math.max(1, Math.round(k.cover * 8))],
           u: 1 + (0.2 * Math.hypot(x - E[0], y - E[1])) / m.w });
       });
       const col = {
         rest: WLV.mix(pal.heading, pal.surface, 0.45), faint: WLV.mix(pal.heading, pal.surface, 0.75),
         strong: pal.heading, amber: pal.amber, front: pal.amberText, glint: WLV.mix(pal.amber, pal.surface, 0.3)
       };
-      return { key, fs, cw, ch, hw, box: m, road, mark, col, full: true };
+      return { key, hw, box: m, road: cells, mark, col, full: true };
     };
 
     // What each choice lights: each road's colour, the roads the band runs, and its colour. Today
@@ -202,14 +210,19 @@
           // Clear just those cells, on whole device pixels, and keep each character inside its cell.
           const dpr = cv.cv.width / R.w, px = (v) => Math.round(v * dpr) / dpr;
           g.beginPath();
-          for (const c of dirty) g.rect(px(c.c * L.cw), px(c.r * L.ch), px((c.c + 1) * L.cw) - px(c.c * L.cw), px((c.r + 1) * L.ch) - px(c.r * L.ch));
+          for (const c of dirty) {
+            const { cw, ch } = c.G;
+            g.rect(px(c.c * cw), px(c.r * ch), px((c.c + 1) * cw) - px(c.c * cw), px((c.r + 1) * ch) - px(c.r * ch));
+          }
           g.clip();
         }
         g.clearRect(0, 0, R.w, R.h);
-        g.font = L.fs + "px " + fam;
         g.textAlign = "center";
         g.textBaseline = "middle";
+        let font = "";
         for (const c of dirty) {
+          const f = c.G.fs + "px " + fam;
+          if (f !== font) g.font = font = f;
           g.fillStyle = c.fill;
           g.fillText(c.gi < 16 ? HEX[c.gi] : c.glyph, c.x, c.y);
         }

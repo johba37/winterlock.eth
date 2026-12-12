@@ -216,13 +216,19 @@ async function start() {
     barBands: $("bar-bands"), bands: Array.from(document.querySelectorAll("#bar-bands .band")), barText: $("bar-text"),
     noserial: $("noserial"), loadfail: $("loadfail")
   };
+  // A Copy button shows the button's done state (B-1) for 1.6 s; its live region says what happened.
   for (const b of document.querySelectorAll(".copy")) {
+    let done = 0;
     b.addEventListener("click", async () => {
       const id = b.dataset.c, msg = $("m-" + id);
+      clearTimeout(done);
       try {
         await navigator.clipboard.writeText($(id).textContent);
+        b.classList.add("is-done");
         msg.textContent = "Copied";
+        done = setTimeout(() => { b.classList.remove("is-done"); msg.textContent = ""; }, 1600);
       } catch (e) {
+        b.classList.remove("is-done");
         msg.textContent = "Copy did not work here; select the text instead";
       }
     });

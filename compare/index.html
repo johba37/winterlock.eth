@@ -45,13 +45,6 @@
       list-style: none;
     }
 
-    .cmp-list {
-      display: grid;
-      gap: var(--space-4);
-      max-width: var(--measure);
-      padding-inline-start: var(--space-5);
-    }
-
     @media (max-width: 37.5em) {
       .table th,
       .table td {
@@ -324,17 +317,17 @@
         <div class="columns">
           <div class="stack stack--sm">
             <h3>The same</h3>
-            <ul class="cmp-list">
-              <li><strong>Hash functions only.</strong> Winterlock signers rest on keccak alone, with no <span class="term"><button type="button" class="term__label" aria-describedby="term-lattice">lattice</button><span class="term__tip" role="tooltip" id="term-lattice">Another post-quantum signature family, such as ML-DSA (FIPS 204). It rests on hard problems about lattices, not on a hash function alone.</span></span> and no elliptic curve, like PQ1, safu and Safe’s <span class="term"><button type="button" class="term__label" aria-describedby="term-leansphincs">leanSPHINCS</button><span class="term__tip" role="tooltip" id="term-leansphincs">The Ethereum Foundation’s hash-based scheme, of the SPHINCS family. Stateless: one key signs many times. Draft EIP-8141 proposes a verifier for it.</span></span> adapter.</li>
-              <li><strong>Your Safe stays your Safe.</strong> Winterlock replaces signers one at a time with Safe’s own <code>swapOwner</code>. The address, the balances and Safe’s contracts stay as they are. PQ1 and ZKNox also leave Safe’s code as it is, and Safe’s adapter adds a signer to the same Safe.</li>
+            <ul class="ruled-list">
+              <li><b>Hash functions only.</b> Winterlock signers rest on keccak alone, with no <span class="term"><button type="button" class="term__label" aria-describedby="term-lattice">lattice</button><span class="term__tip" role="tooltip" id="term-lattice">Another post-quantum signature family, such as ML-DSA (FIPS 204). It rests on hard problems about lattices, not on a hash function alone.</span></span> and no elliptic curve, like PQ1, safu and Safe’s <span class="term"><button type="button" class="term__label" aria-describedby="term-leansphincs">leanSPHINCS</button><span class="term__tip" role="tooltip" id="term-leansphincs">The Ethereum Foundation’s hash-based scheme, of the SPHINCS family. Stateless: one key signs many times. Draft EIP-8141 proposes a verifier for it.</span></span> adapter.</li>
+              <li><b>Your Safe stays your Safe.</b> Winterlock replaces signers one at a time with Safe’s own <code>swapOwner</code>. The address, the balances and Safe’s contracts stay as they are. PQ1 and ZKNox also leave Safe’s code as it is, and Safe’s adapter adds a signer to the same Safe.</li>
             </ul>
           </div>
           <div class="stack stack--sm">
             <h3>Different</h3>
-            <ul class="cmp-list">
-              <li><strong>Small signatures.</strong> At 1.8 KB, a Winterlock transaction signature is the smallest post-quantum one in the table whose size is known: PQ1’s is 4.0 KB, safu’s and Ethlabs’ 7.7 KB, and ZKNox’s 24.0 KB with its key. The Ethereum Foundation’s leanSPHINCS is 5.6 KB; the parameters Safe’s adapter uses aren’t published. The trade-off: Winterlock’s <span class="term"><button type="button" class="term__label" aria-describedby="term-one-time-key">one-time keys</button><span class="term__tip" role="tooltip" id="term-one-time-key">A hash-based key that signs only once (WOTS). Winterlock signs each Safe transaction with a fresh one from a key tree, and tracks those used.</span></span> are stateful, so the signer has to track which it has used.</li>
-              <li><strong>Safe’s own tools keep working.</strong> A Winterlock transaction signature, 1,832 bytes, fits <span class="term"><button type="button" class="term__label" aria-describedby="term-transaction-service">Safe’s Transaction Service</button><span class="term__tip" role="tooltip" id="term-transaction-service">Safe’s off-chain service that collects signatures before a transaction runs. Winterlock’s transaction signatures fit it and its coming Queue Service.</span></span> and its coming Queue Service, so Winterlock signers confirm in Safe’s app, as ECDSA signers do.</li>
-              <li><strong>Gas, measured the same way.</strong> We sent 0.01 ETH and swapped 100 USDC for WETH from a one-signer account of every kind whose code is public, on one fork of Ethereum mainnet, under its gas rules of 11 December 2026. Glamsterdam’s higher price for calldata, not measured, would raise the figures with large signatures most. <a href="https://github.com/winterlock-eth/winterlock/tree/main/docs/gas" rel="noopener noreferrer">How we measured</a>.</li>
+            <ul class="ruled-list">
+              <li><b>Small signatures.</b> At 1.8 KB, a Winterlock transaction signature is the smallest post-quantum one in the table whose size is known: PQ1’s is 4.0 KB, safu’s and Ethlabs’ 7.7 KB, and ZKNox’s 24.0 KB with its key. The Ethereum Foundation’s leanSPHINCS is 5.6 KB; the parameters Safe’s adapter uses aren’t published. The trade-off: Winterlock’s <span class="term"><button type="button" class="term__label" aria-describedby="term-one-time-key">one-time keys</button><span class="term__tip" role="tooltip" id="term-one-time-key">A hash-based key that signs only once (WOTS). Winterlock signs each Safe transaction with a fresh one from a key tree, and tracks those used.</span></span> are stateful, so the signer has to track which it has used.</li>
+              <li><b>Safe’s own tools keep working.</b> A Winterlock transaction signature, 1,832 bytes, fits <span class="term"><button type="button" class="term__label" aria-describedby="term-transaction-service">Safe’s Transaction Service</button><span class="term__tip" role="tooltip" id="term-transaction-service">Safe’s off-chain service that collects signatures before a transaction runs. Winterlock’s transaction signatures fit it and its coming Queue Service.</span></span> and its coming Queue Service, so Winterlock signers confirm in Safe’s app, as ECDSA signers do.</li>
+              <li><b>Gas, measured the same way.</b> We sent 0.01 ETH and swapped 100 USDC for WETH from a one-signer account of every kind whose code is public, on one fork of Ethereum mainnet, under its gas rules of 11 December 2026. Glamsterdam’s higher price for calldata, not measured, would raise the figures with large signatures most. <a href="https://github.com/winterlock-eth/winterlock/tree/main/docs/gas" rel="noopener noreferrer">How we measured</a>.</li>
             </ul>
           </div>
         </div>

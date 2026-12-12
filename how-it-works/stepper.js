@@ -39,6 +39,32 @@
     3: root.querySelector('[data-slot="3"]')
   };
 
+  // A slot's state is a state mark: its glyph from icons.svg and its word. Filled and active are
+  // yes, cleared is no (danger); an empty slot shows its word alone, muted.
+  var SPRITE = '../design/icons.svg';
+  var SLOT_MARKS = {
+    filled: ['state-mark--protected', 'state-yes'],
+    active: ['state-mark--protected', 'state-yes'],
+    cleared: ['state-mark--danger', 'state-no']
+  };
+
+  function showSlotState(el, state, text) {
+    var mark = SLOT_MARKS[state];
+    el.className = 'flow-slot__state state-mark ' + (mark ? mark[0] : 't-muted');
+    el.textContent = '';
+    if (mark) {
+      var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      var use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+      svg.setAttribute('class', 'state-mark__glyph');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.setAttribute('focusable', 'false');
+      use.setAttribute('href', SPRITE + '#' + mark[1]);
+      svg.appendChild(use);
+      el.appendChild(svg);
+    }
+    el.appendChild(document.createTextNode(text));
+  }
+
   var STEPS = {
     1: {
       label: 'Fill a slot',
@@ -156,7 +182,7 @@
       slotEl.setAttribute('data-slot-state', slotInfo.state);
       var stateText = slotEl.querySelector('.flow-slot__state');
       if (stateText) {
-        stateText.textContent = slotInfo.text;
+        showSlotState(stateText, slotInfo.state, slotInfo.text);
       }
     }
 

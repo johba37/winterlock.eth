@@ -26,14 +26,6 @@
       border-top: var(--rule-w) solid var(--rule);
     }
 
-    code {
-      overflow-wrap: anywhere;
-    }
-
-    pre code {
-      overflow-wrap: normal;
-    }
-
     /* The flasher's words: a line kept free for them; done and failed show as a state mark. */
     .state {
       min-height: calc(var(--leading-body) * 1em);
@@ -44,13 +36,6 @@
        "Signer bands"). */
     .flash-progress {
       max-width: var(--measure);
-    }
-
-    /* The flasher's log keeps its lines whole (.code--scroll) and stays 14rem tall, scrolled to its
-       end as it grows. */
-    .log-output {
-      max-height: 14rem;
-      overflow-y: auto;
     }
   </style>
 </head>
@@ -117,7 +102,7 @@
         <details class="disclosure prose">
           <summary class="disclosure__summary">What the flasher said</summary>
           <div class="disclosure__body">
-            <pre class="code code--scroll log-output" id="log" tabindex="0" role="region" aria-label="What the flasher said"></pre>
+            <pre class="code code--scroll code--log" id="log" tabindex="0" role="region" aria-label="What the flasher said"></pre>
           </div>
         </details>
         <dl class="kv" id="facts" hidden></dl>
