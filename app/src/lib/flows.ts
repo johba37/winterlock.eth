@@ -10,6 +10,7 @@ import { type HeldRecord, type Hex, get, writeStrict } from './db'
 import { type Core, Refused } from './keylog'
 import { type Away, type FieldsHash, pending, queuesFor, transaction } from './queues'
 import { cancelToConfirm, nextFree } from './queue-trust'
+import { type SignatureView, signatureView } from './queue-view'
 import { type Decoded, ERC20_ABI, MULTISEND, type SafeTx, cancelTx, decode, encodeForCore, fromService, parseSignature, stripMetadata } from './safe'
 import { SAFE_SERVICE, Service, type ServiceTx, type Source } from './service'
 import type { Profile } from './profiles'
@@ -56,8 +57,8 @@ export interface QueueItem {
   mine: boolean
   /** the queues that hold it */
   held: Source[]
-  /** its confirmations that only the relayer's queue holds */
-  onlyRelayer: number
+  /** each listed confirmation as the screens show it (queue-view.ts), in the order listed */
+  signatures: SignatureView[]
 }
 
 export interface Queued {
@@ -113,7 +114,7 @@ export async function queue(env: Env, dev: { owner: Hex } | null, chainId: numbe
         notCounted: c.list.filter((x) => !x.counts).length,
         mine: !!dev && c.sigs.some((x) => x.owner.toLowerCase() === dev.owner.toLowerCase()),
         held: s.held ?? [],
-        onlyRelayer: (s.confirmations ?? []).filter((x) => !x.held?.includes('service')).length,
+        signatures: c.list.map((x) => signatureView(x, st.owners, dev?.owner ?? '')),
       }
     }),
   )

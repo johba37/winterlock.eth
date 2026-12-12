@@ -5,7 +5,10 @@
             standard axioms only (propext, Classical.choice, Quot.sound): no sorryAx, nothing else. The owner's
             shared vectors are evaluated against the proof's definitions (formal/owner-evm/test/vectors.lean). A
             translation of Rust code (formal/device) was made from the sources as they are: their SHA-256 is the one
-            its extract.sh recorded.
+            its extract.sh recorded. The system model (formal/system) is a search, not a proof: its theorems are
+            checked as the others', one small search is run, and its RESULTS.md must have been made from the model's
+            Lean files and those they import, as they are (results.py --check: one SHA-256); the whole table takes
+            about an hour and is not rerun here.
   bytes     For each bytecode proof: its hex file has the SHA-256 that its scripts/lift.sh pins, its certificate
             (the bytes Lean checks) holds exactly those bytes, and the contract's source compiles to them with the
             repository's settings (contracts/foundry.toml).
@@ -63,7 +66,10 @@ PROJECTS = [
     ("owner-evm", ["test/vectors.lean"]),
     ("joint", []),
     ("device", []),
+    ("system", []),
 ]
+# Projects with a search: the executable, one small search whose every check must hold, and a check of the results.
+SEARCHES = {"system": ("search", ["move-board", "10"], ["python3", "results.py", "--check"])}
 # Projects whose Lean code is translated from Rust: the file where their extract.sh records the sources' SHA-256.
 TRANSLATED = {"device": "Device/SOURCES.sha256"}
 # Projects that share the first one's packages folder: each pins the same revisions of the first one's packages, and
@@ -220,6 +226,17 @@ def check_proofs():
                 axioms(project, out, "test/axioms.lean")
         if project in TRANSLATED:
             translated(project, os.path.join(cwd, TRANSLATED[project]))
+        if project in SEARCHES:
+            exe, args, results = SEARCHES[project]
+            code, _ = run(["lake", "build", exe], cwd, f"{project}-{exe}-build.log", env)
+            if report(code == 0, f"proof {project}: lake build {exe}"):
+                code, out = run([os.path.join(".lake", "build", "bin", exe), *args], cwd, f"{project}-{exe}.log", env)
+                holds = re.findall(r"^holds: ", out, re.M)
+                broken = re.findall(r"^COUNTEREXAMPLE: (.*)$", out, re.M)
+                report(code == 0 and holds and not broken, f"proof {project}: {exe} {' '.join(args)}",
+                       f"breaks {broken}" if broken else f"{len(holds)} checks hold up to the bound")
+            code, out = run(results, cwd, f"{project}-results.log", env)
+            report(code == 0, f"proof {project}: RESULTS.md", out.strip().splitlines()[-1] if out.strip() else "")
         for file in extra:
             code, out = run(["lake", "env", "lean", file], cwd, f"{project}-{os.path.basename(file)}.log", env)
             report(code == 0, f"proof {project}: {file}", out.strip().splitlines()[-1] if code == 0 and out.strip() else "")

@@ -58,6 +58,9 @@ export interface ServiceTx {
   dataDropped?: boolean
   /** set by queues.ts's merge */
   held?: Source[]
+  /** set by queues.ts's mergeChecked: the queues that list other fields under this SafeTx hash
+   * than the ones it keeps */
+  otherFields?: Source[]
 }
 
 export interface ServiceWriter {

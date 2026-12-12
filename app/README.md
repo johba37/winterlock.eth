@@ -47,10 +47,10 @@ The unit tests cover the Python vectors through the app's encodings, the key log
 
 **The earlier setup** (no chain; spends nothing): `npx playwright test e2e/earlier-setup.spec.ts`. A browser holding a record of the earlier setup, with a recovery phrase or with a board, is told on every route that it is no longer supported, and starts again only after a second click.
 
-**AdminOwner, locally** (spends nothing; the join, signing and browser tests fork Sepolia with anvil and run the relayer's build against the fork, with a stand-in for Safe's service; build the relayer in its own repository (private for now) and set `RELAYER_BUILD` to its `dist/relayer.js` (`e2e/relayer.ts`), and the phone example with `cargo build --release -p winterlock-admin-tool --example phone`):
+**AdminOwner, locally** (spends nothing; the join, signing and browser tests run on a local copy of Sepolia in anvil (below) and run the relayer's build against it, with a stand-in for Safe's service; build the relayer in its own repository (private for now) and set `RELAYER_BUILD` to its `dist/relayer.js` (`e2e/relayer.ts`), and the phone example with `cargo build --release -p winterlock-admin-tool --example phone`):
 
 ```sh
-E2E_FORK_URL=https://ethereum-sepolia-rpc.publicnode.com E2E_PORT=5291 \
+E2E_PORT=5291 \
 npx playwright test e2e/admin-setup.spec.ts e2e/admin-board.spec.ts e2e/admin-join.spec.ts e2e/admin-ops.spec.ts e2e/admin-sign.spec.ts e2e/admin-browser.spec.ts e2e/admin-solo.spec.ts e2e/admin-batch.spec.ts
 ```
 
@@ -76,7 +76,9 @@ EXTENSION_DIR=... E2E_FORK_URL=https://sepolia.gateway.tenderly.co WINTERLOCK_EN
   xvfb-run -a npx --no-install playwright test -c playwright.extension.config.ts extension-walletconnect
 ```
 
-A public RPC can fail a fork: `ethereum-sepolia-rpc.publicnode.com` sometimes answers "block not found" for its own latest block, and anvil then doesn't start.
+**Sepolia, without the network** (#57): the specs that need Sepolia start anvil from a saved state (`e2e/sepolia-state.ts`), with Sepolia's chain id and, at Sepolia's addresses, Winterlock's verifiers deployed from their pinned creation code, AdminOwner's code, Safe's v1.4.1 release, Multicall3, Permit2, WETH and USDC, and a stand-in for Chainlink's ETH/USD feed (a fixed price at the block's time). Safe's contracts and the tokens are copied from Sepolia, byte for byte (`e2e/sepolia-copy.json`, written by `node e2e/sepolia-copy.ts <Sepolia RPC>`): the app and the relayer check Safe's code by its hash. Playwright's global setup builds the state into `e2e/.state/` when it is missing or one of its inputs changed; `npm run e2e:state` builds it by hand. ENS names don't resolve there (`readable-calls` answers its one name in the page). `E2E_FORK_URL` unset or `state` runs on it; an RPC URL there has anvil fork Sepolia at its latest block instead, to check the specs against Sepolia itself. A public RPC can fail a fork: `ethereum-sepolia-rpc.publicnode.com` sometimes answers "block not found" for its own latest block, and anvil then doesn't start. A fork pinned to a block lasts minutes: some of that endpoint's nodes serve state only for the last 128 blocks or so (December 2026), and the relayer refuses a price older than 3 hours.
+
+**Workers** (#58): `playwright.config.ts` runs four spec files at a time, each file in one worker (its tests share its chain and relayer); `--workers=1` runs them one at a time. Each spec starts its own anvil and relayer on free ports and keeps its files apart, and the virtual board and the phone's stand-in are per test. The live runs (`*-live.spec.ts`) are a project of their own with one worker: they pay from one funding key and share `E2E_DIR`. The specs import `test` from `e2e/fixtures.ts`, which closes every browser context a test opened when it ends, so that no page keeps reading a chain or relayer its spec has stopped.
 
 **Live, on Sepolia** (spends test ETH; each step runs once and is skipped on a re-run):
 

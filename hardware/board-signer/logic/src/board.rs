@@ -1126,8 +1126,8 @@ impl<F: NorFlash, P: Platform> Board<F, P> {
         self.fail(id, Fail::new(Code::Refused, text));
         // the app gets the whole sentence; the screen, one that fits it
         let shown = match text {
-            admin::SIGNED_FOR_OWN => "Signed for its own owner already: erase it, set it up with new words.",
-            admin::ADOPTED_ONCE => "Already another owner's admin key: erase it to change that.",
+            admin::SIGNED_FOR_OWN => "Signed for its own owner already. Don't erase it yet: follow the app.",
+            admin::ADOPTED_ONCE => "Already another owner's admin key. Don't erase it yet: follow the app.",
             t => t,
         };
         self.result("Refused", shown);

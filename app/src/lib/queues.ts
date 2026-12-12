@@ -101,7 +101,10 @@ async function ask<T>(q: Queues, f: (s: Service) => Promise<T>): Promise<{ got: 
 const lower = (s: string | null | undefined) => (s ?? '').toLowerCase()
 
 /** The transactions of several queues as one list, by SafeTx hash: each with the queues that hold
- * it, its confirmations the union of theirs (one per owner and signature), in nonce order. The
+ * it, its confirmations the union of theirs, in nonce order. A confirmation listed by both queues is
+ * one entry held by both; one a queue lists twice stays listed twice (the checks count it once).
+ * The confirmations are in the order they were submitted, and a transaction's submission is the
+ * earliest either queue gives: a queue that learns of it later moves nothing in the lists. The
  * fields are the first queue's (mergeChecked keeps those that hash to the hash); the app checks
  * them against the hash as before. */
 export function merge(lists: { source: Source; txs: ServiceTx[] }[]): ServiceTx[] {
@@ -121,9 +124,12 @@ export function merge(lists: { source: Source; txs: ServiceTx[] }[]): ServiceTx[
         delete have.dataDropped
       }
       for (const c of confs) {
-        const same = have.confirmations!.find((x) => lower(x.owner) === lower(c.owner) && lower(x.signature) === lower(c.signature))
+        // the same owner and signature, not matched to this queue yet: a copy this queue lists
+        // twice is matched to a second copy, not to the first one again
+        const same = have.confirmations!.find((x) => lower(x.owner) === lower(c.owner) && lower(x.signature) === lower(c.signature) && !x.held!.includes(source))
         if (same) {
-          if (!same.held!.includes(source)) same.held!.push(source)
+          same.held!.push(source)
+          same.submissionDate = earliest(same.submissionDate, c.submissionDate)
         } else have.confirmations!.push(c)
       }
       // an execution either one saw
@@ -132,15 +138,32 @@ export function merge(lists: { source: Source; txs: ServiceTx[] }[]): ServiceTx[
       have.isSuccessful ??= t.isSuccessful
       have.executionDate ??= t.executionDate
       have.proposer ??= t.proposer
+      have.submissionDate = earliest(have.submissionDate, t.submissionDate)
       // Safe's service's index of an execution's signatures (stale.ts reads them)
       const indexed = (t as { signatures?: Hex | null }).signatures
       if (indexed && !(have as { signatures?: Hex | null }).signatures) (have as { signatures?: Hex | null }).signatures = indexed
     }
   }
-  return [...byHash.values()].sort(inOrder)
+  const out = [...byHash.values()]
+  // stable: those without a date keep their place after those with one
+  for (const t of out) t.confirmations = [...t.confirmations!].sort((a, b) => byDate(a.submissionDate, b.submissionDate))
+  return out.sort(inOrder)
 }
 
-const inOrder = (a: ServiceTx, b: ServiceTx) => Number(a.nonce) - Number(b.nonce) || (a.submissionDate ?? '').localeCompare(b.submissionDate ?? '')
+/** A date a queue gives, in ms; none (or unreadable) after every other. */
+const when = (s: string | null | undefined) => {
+  const n = Date.parse(s ?? '')
+  return Number.isNaN(n) ? Infinity : n
+}
+const byDate = (a: string | null | undefined, b: string | null | undefined) => {
+  const x = when(a)
+  const y = when(b)
+  return x === y ? 0 : x < y ? -1 : 1
+}
+/** The earlier of two dates a queue gives, the one there is if only one is. */
+const earliest = (a: string | undefined, b: string | undefined) => (byDate(a, b) <= 0 ? (a ?? b) : b)
+
+const inOrder = (a: ServiceTx, b: ServiceTx) => Number(a.nonce) - Number(b.nonce) || byDate(a.submissionDate, b.submissionDate)
 
 /** The core's SafeTx hash of a listing's fields (flows.ts's listingHash), or null where they don't
  * make a SafeTx. */
@@ -156,17 +179,19 @@ const fieldsKey = (t: ServiceTx) => FIELDS.map((f) => lower(String(t[f] ?? (f ==
  * the other's data where the first let it go), then each queue's own listing in turn. Where none
  * does, the merged fields stay, and the app shows them as differing and signs nothing. A queue that
  * lies about an honest transaction's fields then can't hide it while the other queue lists it
- * right. The confirmations are the union either way: they count only through the checks against
- * the hash (confirmations.ts).
+ * right. Either way the transaction names the queues whose listing differs from the fields kept
+ * (`otherFields`), for the screens to say so. The confirmations are the union either way: they
+ * count only through the checks against the hash (confirmations.ts).
  */
 export async function mergeChecked(lists: { source: Source; txs: ServiceTx[] }[], hashOf: FieldsHash): Promise<ServiceTx[]> {
   const merged = merge(lists)
-  const listings = new Map<string, ServiceTx[]>()
-  for (const { txs } of lists) for (const t of txs) if (!t.dataDropped) listings.set(lower(t.safeTxHash), [...(listings.get(lower(t.safeTxHash)) ?? []), t])
+  const listings = new Map<string, { source: Source; t: ServiceTx }[]>()
+  for (const { source, txs } of lists) for (const t of txs) if (!t.dataDropped) listings.set(lower(t.safeTxHash), [...(listings.get(lower(t.safeTxHash)) ?? []), { source, t }])
   await Promise.all(
     merged.map(async (m) => {
+      const own = listings.get(lower(m.safeTxHash)) ?? []
       const seen = new Set<string>()
-      const candidates = [m, ...(listings.get(lower(m.safeTxHash)) ?? [])].filter((c) => !seen.has(fieldsKey(c)) && seen.add(fieldsKey(c)))
+      const candidates = [m, ...own.map((l) => l.t)].filter((c) => !seen.has(fieldsKey(c)) && seen.add(fieldsKey(c)))
       // one set of fields: nothing to choose
       if (candidates.length < 2) return
       for (const c of candidates) {
@@ -176,8 +201,11 @@ export async function mergeChecked(lists: { source: Source; txs: ServiceTx[] }[]
           for (const f of FIELDS) (m as unknown as Record<string, unknown>)[f] = c[f]
           delete m.dataDropped
         }
-        return
+        break
       }
+      const kept = fieldsKey(m)
+      const other = [...new Set(own.filter((l) => fieldsKey(l.t) !== kept).map((l) => l.source))]
+      if (other.length) m.otherFields = other
     }),
   )
   return merged.sort(inOrder)

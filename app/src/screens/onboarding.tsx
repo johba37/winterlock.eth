@@ -17,7 +17,7 @@ export function Welcome() {
     <Screen title="Winterlock" testid="welcome">
       <Panel>
         <p data-testid="welcome-what">
-          <strong>Sign with keys a quantum computer can’t break.</strong> Set up this browser, then make your Winterlock Wallet or join a team’s Safe.
+          <strong>Sign with keys designed to resist quantum computers.</strong> Set up this browser, then make your Winterlock Wallet or join a team’s Safe.
         </p>
         <p class="muted small" data-testid="welcome-networks">
           {networksLine()}
