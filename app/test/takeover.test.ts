@@ -17,7 +17,7 @@ import { Refused } from '../src/lib/keylog'
 import { ownerChangeData } from '../src/lib/owner-calls'
 import type { RelayerTerms } from '../src/lib/relayer'
 import { ERC20_ABI, MULTISEND, type SafeTx, batchTx, cancelTx, safeTx } from '../src/lib/safe'
-import { refundTerms, refuseTakeover, selfCallRefusal, takeoverRefusal } from '../src/lib/takeover'
+import { SELF_RULE, SIGNED_SELF_CALLS, refundTerms, refuseTakeover, selfCallRefusal, selfCallWords, splitRule, takeoverRefusal } from '../src/lib/takeover'
 import { ChainStandIn, MULTISEND_CODE, stubNetwork } from './chain-stand-in'
 import { directCore, freshDb } from './helpers'
 import { QueueStandIn, RelayerStandIn, listing } from './queue-stand-in'
@@ -241,5 +241,29 @@ describe('confirming a transaction from the queue', () => {
       expect(e?.message).toMatch(/^There is no Safe at /)
       expect(chain.methods()).toContain('eth_blockNumber')
     }
+  })
+})
+
+describe('a refusal on the screens: its reason first, the rule folded (#91)', () => {
+  it('a queue’s call to the Safe itself: the reason, then all of the rule', () => {
+    for (const data of [enableModule, setGuard, setHandler]) {
+      const text = `Winterlock doesn’t sign this. ${takeoverRefusal(tx({ to: SAFE, data }), SAFE, 'queue', null)!.text}`
+      const { reason, rule } = splitRule(text)
+      expect(rule).toBe(SELF_RULE)
+      expect(rule).toContain(SIGNED_SELF_CALLS)
+      expect(reason).toMatch(/^Winterlock doesn’t sign this\. It calls the Safe itself \(.+\)\.( .+)?$/)
+      expect(`${reason} ${rule}`).toBe(text)
+    }
+  })
+
+  it('a refusal without the rule stays whole', () => {
+    const text = `Winterlock doesn’t sign this. ${takeoverRefusal(tx({ to: SAFE, data: enableModule }), SAFE, 'dapp', null)!.text}`
+    expect(splitRule(text)).toEqual({ reason: text, rule: null })
+  })
+
+  it('a site’s call to the Safe itself in words; one without words keeps its name', () => {
+    expect(selfCallWords('disableModule')).toBe('to remove a module')
+    expect(selfCallWords('setGuard to 0x5555555555555555555555555555555555555555')).toBe('to set a guard')
+    expect(selfCallWords('function 0xdeadbeef')).toBeNull()
   })
 })

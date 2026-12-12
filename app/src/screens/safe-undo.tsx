@@ -20,6 +20,8 @@ import { SentResult } from './send'
 import { TxDetails } from './safe-shared'
 
 const TEXTS = {
+  /** #91: the fold with the nonce, named for it: the Safe's screen has a "Details" fold of its own */
+  nonceFold: 'Its nonce',
   /** the check's title: before signing, then once it is signed (sent or proposed), executed, or failed */
   check: 'Check before you sign',
   signed: 'Signed: not executed yet',
@@ -274,7 +276,7 @@ export function UndoPanel(props: { chain: number; safe: Address; ask: UndoAsk; o
         </p>
       )}
       {/* the nonce in Details, as on a site's request (#79) */}
-      {quoted && <TxDetails nonce={quoted.tx.nonce} />}
+      {quoted && <TxDetails nonce={quoted.tx.nonce} summary={TEXTS.nonceFold} />}
       {quoted &&
         (solo ? (
           <p class="muted small">This browser signs with a one-time key and hands it to the relayer, which sends it at once: the Safe needs no other signature.</p>

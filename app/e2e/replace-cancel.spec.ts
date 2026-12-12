@@ -186,6 +186,8 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await expect(tid(a, 'signed-at-nonce')).toBeVisible({ timeout: 60_000 })
     expect(((await tid(a, 'signed-at-nonce').getAttribute('data-hashes')) ?? '').split(' ').sort()).toEqual([h1, h2].map((h) => h.toLowerCase()).sort())
     await expect(tid(a, 'signed-at-link')).toHaveCount(2)
+    // named by what they are (#93): A's transfer and its replacement
+    expect((await tid(a, 'signed-at-link').allTextContents()).sort()).toEqual(['your transfer of 0.01 ETH', 'your transfer of 0.02 ETH'])
     await expect(tid(a, 'confirm')).toHaveCount(0)
     await expect(tid(a, 'last-key-hold')).toHaveCount(0)
     await expect(tid(a, 'reject')).toHaveCount(0)
@@ -259,6 +261,7 @@ test.describe('AdminOwner: replace and cancel at a nonce, two keys per browser',
     await expect(tid(b, 'nonce-keys')).toContainText('it can sign one more transaction there, and no other after that.')
     // it competes with the cancel B signed there (#75)
     await expect(tid(b, 'competes-line')).toHaveAttribute('data-hashes', hc.toLowerCase(), { timeout: 60_000 })
+    await expect(tid(b, 'signed-at-link')).toHaveText('your cancel', { timeout: 60_000 })
     await expect(tid(b, 'last-key-hold')).toHaveText('Hold to confirm')
     await expect(tid(b, 'confirm')).toHaveCount(0)
     await press(b, 'last-key-hold', 300)

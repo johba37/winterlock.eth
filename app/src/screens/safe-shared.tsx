@@ -108,11 +108,12 @@ export function useSafeService(chain: number): boolean | undefined {
   return !offer?.onlyQueue
 }
 
-/** Under a quote's cost, folded: what the member can't act on, its nonce first (#79). */
-export function TxDetails(props: { nonce: bigint; children?: ComponentChildren }) {
+/** Under a quote's cost, folded: what the member can't act on, its nonce first (#79). `summary`:
+ * the fold's name where another "Details" is on the same screen (#91). */
+export function TxDetails(props: { nonce: bigint; summary?: string; children?: ComponentChildren }) {
   return (
     <details class="small" data-testid="tx-details">
-      <summary class="muted">{TEXTS.details}</summary>
+      <summary class="muted">{props.summary ?? TEXTS.details}</summary>
       <dl class="kv">
         <dt>{TEXTS.nonce}</dt>
         <dd>

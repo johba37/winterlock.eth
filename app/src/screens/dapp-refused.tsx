@@ -9,7 +9,7 @@ import { useApp } from '../app'
 import { printable } from '../lib/dapp'
 import { type RefusedAsk, dismissRefused, refusedAsks, watchAsks } from '../lib/dapp-ext'
 import { isSoloSafe } from '../lib/solo'
-import { DAPP_SELF, SELF_WHY } from '../lib/takeover'
+import { DAPP_SELF, SELF_WHY, selfCallWords } from '../lib/takeover'
 
 type Who = 'site' | 'dapp'
 
@@ -29,11 +29,13 @@ const TEXTS = {
           : method === 'eth_signTypedData_v4'
             ? 'a signature on typed data'
             : `a signature with ${method}`,
-  /** a call to the Safe itself (lib/dapp.ts, SelfCallFail): `wallet`, the member's own Safe */
-  self: (method: string, where: string, fn: string, wallet: boolean) =>
-    method === 'wallet_sendCalls'
-      ? `several calls in one transaction, ${where} to ${wallet ? 'your wallet' : 'that Safe'} itself (${fn})`
-      : `a transaction that calls ${wallet ? 'your wallet' : 'that Safe'} itself (${fn})`,
+  /** a call to the Safe itself (lib/dapp.ts, SelfCallFail): `wallet`, the member's own Safe; in words
+   * where the function has some (takeover.ts, selfCallWords), its name in the line's title (#91) */
+  self: (method: string, where: string, fn: string, wallet: boolean) => {
+    const it = wallet ? 'your wallet' : 'that Safe'
+    const does = selfCallWords(fn) ?? `(${fn})`
+    return method === 'wallet_sendCalls' ? `several calls in one transaction, ${where} to ${it} itself ${does}` : `a transaction that calls ${it} itself ${does}`
+  },
   selfWhy: `${SELF_WHY} ${DAPP_SELF}`,
   /** why, for the methods Winterlock never answers */
   ethSign: 'eth_sign asks for a signature on a bare hash. A hash can stand for anything, an order or a token permit included, and Winterlock couldn’t show you what, so it never signs one.',
@@ -103,7 +105,7 @@ export function RefusedBar() {
             <p>
               <strong>{TEXTS.title(who)}</strong>
             </p>
-            <p class="small" data-testid="dapp-refused-asked">
+            <p class="small" data-testid="dapp-refused-asked" title={r.self?.what}>
               {TEXTS.asked(r.via ? printable(r.via, 80) : r.origin, !!r.via, safe, what)} {TEXTS.nothing}
               {r.count > 1 && <> {TEXTS.times(r.count, r.at)}</>}
             </p>
