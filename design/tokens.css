@@ -99,6 +99,7 @@
   --owner-unknown: color-mix(in srgb, var(--stratum-snow) 62%, var(--ink-muted));
   --qr-bg: var(--field); /* white quiet-zone backing for QR codes so a camera always reads them */
   --qr-fg: var(--ink); /* dark ink QR modules: 15.1:1 on --qr-bg */
+  --shot-shade: color-mix(in srgb, var(--state-violet) 18%, var(--stratum-snow)); /* the flat, hard-edged shade a screen of the shot stack casts on snow */
 
   /* Materials: frosted resin (the exposure slab's case). */
   --resin: color-mix(in srgb, var(--stratum-snow) 86%, var(--stratum-sky));
@@ -140,7 +141,8 @@
   --text-display: clamp(2.125rem, 5vw, 4.125rem);
   --leading-display: 1.04;
   --tracking-display: -0.025em;
-  --text-h1: clamp(2rem, 3.6vw, 3rem);
+  --text-h1-floor: 2rem; /* --text-h1 in a narrow window, as in Chrome's 320 px side panel: the shot stack's screens set it */
+  --text-h1: clamp(var(--text-h1-floor), 3.6vw, 3rem);
   --leading-h1: 1.08;
   --tracking-h1: -0.02em;
   --text-h2: clamp(1.5rem, 2.4vw, 2.125rem);
@@ -196,6 +198,13 @@
   --panel-wide: 40rem; /* 640 px: web app column maximum */
   --screen-bar-h: 52px; /* compact sticky extension screen bar */
   --qr-size: 240px; /* QR code stage target size */
+  --shot-h: 36rem; /* a side-panel screen in the shot stack (components.css, 33): the panel cropped to this height */
+  --shot-zoom-narrow: 0.82; /* the shot stack's screens in its swipe row, on a phone: smaller, so the next one shows */
+  --stack-step: 104px; /* how far each screen of the shot stack stands to the right of the one before it, at most: a third of the panel */
+  --stack-depth: 120px; /* how far back each place in the shot stack stands */
+  --stack-perspective: 1600px; /* the shot stack's distance to the eye: the larger, the flatter */
+  --stack-turn: -10deg; /* the shot stack's screens turned about the upright, right edge forward; not the slant */
+  --stack-veil: 0.3; /* each place back in the shot stack, the stratum's colour laid over a screen: 0.3, then 0.6 */
   --msg-max-h: 18rem; /* max scroll height of a message-to-sign payload */
   --code-log-h: 14rem; /* tallest a log that grows while it runs (.code--log) gets before it scrolls */
   --board-bar-dock: 19rem; /* width of the board connection bar when docked beside wide screens */
@@ -232,6 +241,7 @@
   --duration-hold: 1500ms; /* how long a hold-to-confirm button is held before it acts (.btn--hold); its script waits as long */
   --band-step: var(--duration); /* the light moves one band on (V-36) */
   --loop: 6s; /* the shortest loop anything may run */
+  --duration-stack: 700ms; /* a screen of the shot stack coming forward, the others going back */
 }
 
 /* ---- Contexts. A stratum sets the inks, rules, field edge and focus ring that sit on it;

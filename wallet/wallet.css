@@ -1,13 +1,6 @@
 /* The Wallet page. Values come from design/tokens.css only; everything else from
    design/components.css. */
 
-/* The note under the first product shot, as wide as the shot. */
-.wallet-shot-note {
-  width: 100%;
-  max-width: var(--panel-narrow);
-  margin-inline: auto;
-}
-
 /* ---- What's inside (W-2) ----------------------------------------------------------------------
    The wallet's four parts in one diagram, a column of parts joined by labelled links. Each part is
    a button in a heading that opens its sentence: the reveal (components.css, "Reveal"), which also

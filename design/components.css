@@ -4429,3 +4429,247 @@ select.input:focus {
     transition: none;
   }
 }
+
+/* =============================================================================================
+   33. The shot stack (12 Dec): up to three screens of the extension, each as wide as Chrome's side
+   panel, standing one behind the other in 2.5D, as product shots. A screen is a mockup rebuilt in
+   HTML from the extension's own markup and these components, with sample data, in a frame like
+   the side panel's (.side-shot: Chrome's bar with the # mark and the name, then the screen, cropped
+   at --shot-h); a caption under the stack says it is a mockup. The front screen is sharp; each
+   place back stands --stack-depth further away, smaller in the perspective and under a veil of the
+   stratum (--stack-veil), as the mountain's far range is palest; each casts a flat shade, hard
+   edged (--shot-shade). The screens are turned a little about the upright (--stack-turn), never at
+   the slant. Each keeps its place across and only its depth changes, so a screen never moves out
+   from under the pointer. With visuals/shots.js: hovering a screen with a mouse or pen brings it
+   forward while the pointer stays; a click, a tap or keyboard focus brings it forward to stay; the
+   others stand back by their distance from it, on --duration-stack and --ease. Each screen is one
+   picture to a screen reader (role="img", its words in aria-label) and takes keyboard focus; what
+   it shows is inert. Below 28rem of width, and with reduced motion, the screens stand flat side
+   by side in a row that scrolls a screen at a time, smaller on a phone (--shot-zoom-narrow) so the
+   next one shows. Without JavaScript the screens stand as written (data-depth), and hover or focus
+   brings one forward.
+   <figure class="shot-stack" data-shot-stack>
+     <div class="shot-stack__stage">
+       <div class="shot-stack__item" data-depth="0">
+         <div class="side-shot stratum--snow" tabindex="0" role="img" aria-label="Home: …">
+           <div class="side-shot__chrome" aria-hidden="true"><svg class="side-shot__mark" viewBox="0 0 32 32">…</svg>Winterlock</div>
+           <div class="side-shot__screen" inert><div class="screen-bar">…</div><div class="body">…</div></div>
+         </div>
+       </div>
+       <div class="shot-stack__item" data-depth="1">…</div>
+       <div class="shot-stack__item" data-depth="2">…</div>
+     </div>
+     <figcaption class="t-small t-muted">A mockup …</figcaption>
+   </figure>
+   Inside a screen, .body, .panel, .panel__title and .spaced lay it out as the extension's own
+   styles do, a .screen-foot as the body's last child sits at the frame's foot, and the wallet
+   home's figure takes the side panel's size (--text-h1-floor). A screen's light, played by
+   shots.js when it comes forward on screen (in the row: when it scrolls into view): a figure with
+   data-shot-play="count" counts up from 0 in four steps a beat (0.34 s) apart, once a page; an
+   .addr-blocks with data-shot-play="light" lights its blocks in amber one after another, each for
+   a beat; a .btn--hold with data-shot-play="hold" fills as a hold does, then shows its done label
+   (data-s="done") for 1.6 s. Nothing plays by itself again, no character changes more than 3
+   times a second, and with reduced motion nothing plays.
+   ============================================================================================= */
+
+.shot-stack {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  min-width: 0;
+}
+
+/* The row: on a phone or in a narrow column, and with reduced motion. */
+.shot-stack__stage {
+  display: flex;
+  gap: var(--space-5);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  padding: var(--space-1) var(--space-4) var(--space-4) var(--space-1);
+}
+
+.shot-stack__item {
+  position: relative;
+  flex: none;
+  scroll-snap-align: start;
+  zoom: var(--shot-zoom-narrow);
+}
+
+@container (min-width: 28rem) {
+  .shot-stack__item {
+    zoom: normal;
+  }
+}
+
+/* The stack: one behind the other, in perspective. --step is the place each screen keeps across,
+   narrower where the column is. */
+@media (prefers-reduced-motion: no-preference) {
+  @container (min-width: 28rem) {
+    .shot-stack__stage {
+      --step: min(var(--stack-step), (100cqi - var(--panel-narrow) - 2 * var(--rule-w) - var(--space-3)) / 2);
+      position: relative;
+      display: block;
+      width: calc(var(--panel-narrow) + 2 * var(--rule-w) + 2 * var(--step));
+      height: calc(var(--shot-h) + 2 * var(--space-5));
+      margin-inline: auto;
+      padding: 0;
+      overflow: visible;
+      perspective: var(--stack-perspective);
+    }
+
+    .shot-stack__item {
+      --d: 0;
+      position: absolute;
+      top: var(--space-5);
+      left: 0;
+      z-index: 3;
+      transform: translateZ(calc(var(--d) * -1 * var(--stack-depth))) rotateY(var(--stack-turn));
+      transition: transform var(--duration-stack) var(--ease);
+    }
+
+    .shot-stack__item:nth-child(2) {
+      left: var(--step);
+    }
+
+    .shot-stack__item:nth-child(3) {
+      left: calc(2 * var(--step));
+    }
+
+    .shot-stack__item[data-depth="1"] {
+      --d: 1;
+      z-index: 2;
+    }
+
+    .shot-stack__item[data-depth="2"] {
+      --d: 2;
+      z-index: 1;
+    }
+
+    /* Without the script, hover and focus bring a screen forward. */
+    .shot-stack:not(.is-live) .shot-stack__item:is(:hover, :focus-within) {
+      --d: 0;
+      z-index: 4;
+    }
+
+    .shot-stack__item:not([data-depth="0"]) .side-shot {
+      cursor: pointer;
+    }
+
+    /* The veil: the stratum's own colour over a screen standing back. */
+    .shot-stack__item::after {
+      content: "";
+      position: absolute;
+      inset: 0 calc(-1 * var(--space-3)) calc(-1 * var(--space-3)) 0;
+      z-index: 1;
+      background: var(--surface);
+      opacity: calc(var(--d) * var(--stack-veil));
+      pointer-events: none;
+      transition: opacity var(--duration-stack) var(--ease);
+    }
+  }
+}
+
+/* A screen in a frame like the side panel's. It carries the snow context (.stratum--snow), so the
+   extension's components inside read the side panel's inks on any stratum. */
+.side-shot {
+  --text-h1: var(--text-h1-floor);
+  display: flex;
+  flex-direction: column;
+  width: calc(var(--panel-narrow) + 2 * var(--rule-w));
+  height: var(--shot-h);
+  overflow: hidden;
+  border: var(--rule-w) solid var(--field-edge);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-main);
+  box-shadow: var(--space-3) var(--space-3) 0 var(--shot-shade);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  text-align: start;
+}
+
+.side-shot__chrome {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--space-8);
+  padding-inline: var(--space-3);
+  border-bottom: var(--rule-w) solid var(--rule);
+  background: var(--stratum-snow-alt);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-small);
+  color: var(--text-main);
+}
+
+.side-shot__mark {
+  display: block;
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+}
+
+.side-shot__screen {
+  container-type: inline-size;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The extension's own layout (app/src/styles.css), inside a screen. */
+.side-shot .body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-4) var(--space-3);
+}
+
+.side-shot .body:has(> .screen-foot) {
+  padding-bottom: 0;
+}
+
+.side-shot .body > .screen-foot {
+  margin: auto calc(-1 * var(--space-3)) 0;
+}
+
+.side-shot .panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.side-shot .panel__title {
+  font-family: var(--font-display);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-h3);
+  letter-spacing: var(--tracking-h3);
+  color: var(--heading-color);
+}
+
+.side-shot .spaced {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* A block of an address, lit by its light (data-shot-play="light"). */
+.side-shot .addr-blocks__group {
+  transition: background-color var(--duration) var(--ease), color var(--duration) var(--ease);
+}
+
+.side-shot .addr-blocks__group.is-lit,
+.side-shot .addr-blocks__group.is-lit .addr-blocks__prefix {
+  background: var(--state-amber);
+  color: var(--state-amber-ink);
+}
