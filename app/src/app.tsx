@@ -13,6 +13,7 @@ import { BoardDock } from './screens/board'
 import { EarlierSetup, Install, Welcome } from './screens/onboarding'
 import { Settings } from './screens/settings'
 import { AskBar, ConnectedSites, DappAskScreen } from './screens/dapp-ask'
+import { RefusedBar } from './screens/dapp-refused'
 import { BatchBar, BatchScreen } from './screens/batch'
 import { WalletConnectPanel } from './screens/walletconnect'
 import { startDapps } from './lib/dapp-ext'
@@ -168,6 +169,7 @@ export function App() {
         <div class={dock ? 'with-dock' : ''}>
           <VaultGate path={path}>
             {adminDevice && <AskBar />}
+            {adminDevice && <RefusedBar />}
             {adminDevice && <BatchBar />}
             {earlierOwner && (path === '/' || path === '/owner') && <EarlierOwnerNotice />}
             {page(path, adminDevice, earlierOwner)}

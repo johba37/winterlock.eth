@@ -151,6 +151,11 @@ once, and another is refused at once (-32005). Once the member has rejected 3 of
 within two minutes, its requests are refused (4001) without showing for five minutes; a bar says
 so, and the member can allow them again sooner.
 
+A connected site's request for a transaction or a signature that is refused before it can wait
+(a call to the Safe itself, `eth_sign`, a malformed one) still shows: a bar on every screen names
+the site, what it asked and why, until the member dismisses it or the panel closes
+(`src/screens/dapp-refused.tsx`). The site's answer is the same, and nothing is signed.
+
 A request arriving while the panel shows the home goes straight to its screen; on any other screen
 a bar says a site is waiting, so nothing the member is doing is cut off. A page that closes or
 navigates drops its requests the member hasn't approved.
