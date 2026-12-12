@@ -1,0 +1,291 @@
+/* Alpenglow tokens. The only file in the design system that holds values: every colour, size,
+   duration and font is named here once, and everything else refers to it with var().
+   Canvas and SVG code reads these names at runtime (visuals/kit.js), so it holds no colour of its own.
+   Load order: tokens.css, base.css, components.css. */
+
+/* ---- Fonts: self-hosted, no third-party request ------------------------------------------------ */
+
+/* Display: Bricolage Grotesque, variable (optical size 12–96, weight 500–700). Latin subset. */
+@font-face {
+  font-family: 'Bricolage Grotesque';
+  src: url('../fonts/bricolage-grotesque.woff2') format('woff2');
+  font-weight: 500 700;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Body: Atkinson Hyperlegible Next, variable (weight 200–800). */
+@font-face {
+  font-family: 'Atkinson Next';
+  src: url('../fonts/atkinson-next.woff2') format('woff2');
+  font-weight: 200 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+/* Mono: DM Mono, two static weights. Latin subset. */
+@font-face {
+  font-family: 'DM Mono';
+  src: url('../fonts/dm-mono-400.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'DM Mono';
+  src: url('../fonts/dm-mono-500.woff2') format('woff2');
+  font-weight: 500;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  /* ---- Colour: environment strata. They set the scene and are never a state. ---- */
+  --stratum-snow: #F2EFF7;
+  --stratum-snow-alt: #EAE5F3;
+  --stratum-dusk: #E8B6C2;
+  --stratum-sky: #2E5590;
+  --stratum-conifer: #1F3A2E;
+  --field: #FFFFFF;
+
+  /* ---- Colour: inks ---- */
+  --ink: #1D243B;
+  --ink-muted: #474D6B;
+  --ink-muted-dusk: #363B54;
+  --ink-headline: var(--stratum-sky);
+  --ink-headline-dusk: #234475;
+  --ink-on-dark: var(--stratum-snow);
+  --ink-muted-on-dark: #D5DFF0;
+  --ink-muted-on-conifer: #CFE0D8;
+
+  /* ---- Colour: rules (1.5 px dividers, one per stratum) ---- */
+  --rule-snow: #CCC5DC;
+  --rule-dusk: #C48E9D;
+  --rule-sky: #4C72AC;
+  --rule-conifer: #385B4B;
+  --rule-field: #83839E; /* an input's edge: 3.7:1 on white, 3.2:1 on snow, 3.4:1 on conifer */
+  --rule-field-dusk: #6E5E71; /* an input's edge on dusk: 3.4:1 on dusk, 6.0:1 on white */
+
+  /* ---- Colour: states. Fixed meanings, the same on every stratum. ---- */
+  /* Amber is light: signed, protected (hash-based), the primary action. */
+  --state-amber: #F0A23A;
+  --state-amber-hover: #DF9028;
+  --state-amber-ink: var(--ink);
+  --state-amber-text: #8F5105;
+  --state-amber-text-dusk: #6E3D02;
+  --state-amber-text-dark: #FFD084;
+
+  /* Violet is shadow: pending, awaiting a signature, unconfirmed; and the focus ring. */
+  --state-violet: #5A62C4;
+  --state-violet-text: #484FB0;
+  --state-violet-text-dusk: #394099;
+  --state-violet-text-dark: #D0D4FA;
+
+  /* Danger: an exposed classical key, a failure, a destructive action. Nothing else. */
+  --state-danger: #A82E3A;
+  --state-danger-ink: var(--stratum-snow);
+  --state-danger-text-dusk: #851D28;
+  --state-danger-text-dark: #FFC2C7;
+
+  /* ---- Colour: tints, mixed from the tokens above ---- */
+  --tint-hover: color-mix(in srgb, currentColor 8%, transparent);
+  --tint-surface: color-mix(in srgb, currentColor 4%, transparent); /* payload bodies, masked cells and stage chrome */
+  --tint-best: color-mix(in srgb, var(--state-amber) 30%, transparent); /* the best answer in a table's column (.table__best): violet text 5.1:1 on it over snow, ink 11:1 */
+  --scrim: color-mix(in srgb, var(--ink) 42%, transparent); /* backdrop behind the mobile navigation popover */
+  --light-pass: color-mix(in srgb, currentColor 10%, transparent);
+  --light-pass-primary: var(--state-amber-text-dark);
+  --band-light: var(--state-amber); /* the light crossing loading bands; paler inside an amber button */
+  --owner-unknown: color-mix(in srgb, var(--stratum-snow) 62%, var(--ink-muted));
+  --qr-bg: var(--field); /* white quiet-zone backing for QR codes so a camera always reads them */
+  --qr-fg: var(--ink); /* dark ink QR modules: 15.1:1 on --qr-bg */
+
+  /* Materials: frosted resin (the exposure slab's case). */
+  --resin: color-mix(in srgb, var(--stratum-snow) 86%, var(--stratum-sky));
+  --resin-edge: color-mix(in srgb, var(--stratum-snow) 92%, var(--stratum-sky));
+  --resin-block: color-mix(in srgb, var(--stratum-snow) 78%, var(--stratum-sky));
+
+  /* Scenes (visuals/): snow takes the colour of the light, violet in shade. */
+  --scene-bg: color-mix(in srgb, var(--stratum-sky) 30%, var(--stratum-snow));
+  --scene-bg-far: color-mix(in srgb, var(--state-violet) 42%, var(--stratum-snow));
+  --scene-ground: color-mix(in srgb, var(--stratum-dusk) 38%, var(--stratum-snow));
+  --scene-snow-shade: color-mix(in srgb, var(--state-violet) 40%, var(--stratum-snow));
+  --scene-trunk: var(--stratum-snow);
+  --scene-trunk-shade: color-mix(in srgb, var(--state-violet) 36%, var(--stratum-snow));
+  --scene-trunk-mid: color-mix(in srgb, var(--state-violet) 14%, var(--stratum-snow));
+  --scene-trunk-mid-shade: color-mix(in srgb, var(--state-violet) 44%, var(--stratum-snow));
+  --scene-trunk-far: color-mix(in srgb, var(--state-violet) 28%, var(--stratum-snow));
+  --scene-bark: var(--ink);
+  --scene-bark-mid: color-mix(in srgb, var(--ink) 70%, var(--state-violet));
+  --scene-light: var(--state-amber);
+  --scene-light-opacity: 0.42;
+  /* The mountain's still (V-17), shown until it is drawn and without JavaScript: two flat ranges. */
+  --scene-range-far: color-mix(in srgb, var(--state-violet) 14%, var(--stratum-snow));
+  --scene-range-near: color-mix(in srgb, var(--state-violet) 28%, var(--stratum-snow));
+  /* The duotone snowfield: two inks and their overprint. */
+  --scene-duo-lit: var(--stratum-dusk);
+  --scene-duo-shadow: var(--stratum-sky);
+  --scene-duo-mid: color-mix(in srgb, var(--stratum-dusk) 45%, var(--stratum-sky));
+
+  /* ---- Type ---- */
+  --font-display: 'Bricolage Grotesque', 'Atkinson Next', sans-serif;
+  --font-sans: 'Atkinson Next', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: 'DM Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  --text-display: clamp(2.125rem, 5vw, 4.125rem);
+  --leading-display: 1.04;
+  --tracking-display: -0.025em;
+  --text-h1: clamp(2rem, 3.6vw, 3rem);
+  --leading-h1: 1.08;
+  --tracking-h1: -0.02em;
+  --text-h2: clamp(1.5rem, 2.4vw, 2.125rem);
+  --leading-h2: 1.14;
+  --tracking-h2: -0.015em;
+  --text-h3: 1.25rem;
+  --leading-h3: 1.24;
+  --tracking-h3: -0.01em;
+  --text-lead: 1.1875rem;
+  --leading-lead: 1.52;
+  --text-body: 1rem;
+  --leading-body: 1.56;
+  --text-ui: 0.9375rem; /* buttons and navigation */
+  --text-label: 0.875rem;
+  --leading-label: 1.4;
+  --text-small: 0.8125rem;
+  --leading-small: 1.45;
+  --text-mono: var(--text-label);
+  --leading-tight: 1.2;
+  --measure: 62ch;
+  --tip-max: 34ch; /* the widest a term's tip grows */
+  --underline-offset: 0.2em;
+
+  /* ---- Space: a 4 px base ---- */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 28px;
+  --space-8: 36px;
+  --space-9: 48px;
+  --space-10: 72px;
+
+  /* ---- Sizes ---- */
+  --target: 44px; /* the smallest thing a finger or pointer has to hit */
+  --wrap-max: 1200px;
+  --header-min: 68px;
+  --nav-popover-max: 22rem; /* widest the mobile navigation popover grows */
+  --docs-sidebar: 15.5rem; /* width of the desktop docs sidebar */
+  --mark-size: 28px;
+  --mark-size-sm: 22px; /* compact # mark inside the extension screen bar */
+  --bands-h: 52px;
+  --bands-h-small: 20px;
+  --slab-max: 26rem;
+  --slab-block: 4.5rem;
+  --table-min: 36rem;
+  --table-bar: 4rem; /* a figure's bar in a table (.table-bar): one length down a column, so its bars share one scale */
+  --peek-row: 4.5rem; /* a row in a table's preview window (.table-wrap--peek): two lines, or a figure and its bar */
+  --peek-head: 3rem; /* the header row in that window */
+  --panel-narrow: 320px; /* Chrome side panel default width */
+  --panel-wide: 40rem; /* 640 px: web app column maximum */
+  --screen-bar-h: 52px; /* compact sticky extension screen bar */
+  --qr-size: 240px; /* QR code stage target size */
+  --msg-max-h: 18rem; /* max scroll height of a message-to-sign payload */
+  --board-bar-dock: 19rem; /* width of the board connection bar when docked beside wide screens */
+  --breaker-h: clamp(200px, 30vw, 440px);
+  --page-end-h: clamp(240px, 23vw, 360px); /* the mountain that closes a page (V-17): 240 px on phones */
+
+  /* ---- Geometry ---- */
+  --radius: 2px;
+  --radius-object: 12px; /* physical objects drawn in the UI, such as the slab's resin case */
+  --rule-w: 1.5px;
+  --rule-w-strong: 3px;
+  --slant: -18.3deg; /* the one diagonal: light and progress, nothing else */
+  --focus-w: 2px;
+  --focus-offset: 2px;
+  --disabled-opacity: 0.55;
+
+  /* ---- Materials: print grain and gouache edges ---- */
+  --grain: url('grain.svg');
+  --grain-size: 180px;
+  --grain-opacity: 0.05;
+  --grain-opacity-dark: 0.065;
+  /* Scanned gouache edges, when they exist: set these to url(...) of an alpha PNG. */
+  --edge-stratum: none;
+  --edge-band: none;
+
+  /* ---- Motion: slow, one soft ease, never bouncy ---- */
+  --duration: 180ms;
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-light: linear; /* light moves at an even pace */
+  --duration-light: 400ms; /* a button's light pass (V-34); 720 ms read as slow (10 Dec) */
+  --duration-fill: 600ms; /* a band fills when its signer signs (V-39) */
+  --duration-flat: 700ms; /* the bands go flat on a failure (V-38) */
+  --band-step: var(--duration); /* the light moves one band on (V-36) */
+  --loop: 6s; /* the shortest loop anything may run */
+}
+
+/* ---- Contexts. A stratum sets the inks, rules, field edge and focus ring that sit on it;
+   components use only these names, so they work on every stratum. A field's edge shows at least
+   3:1 against its stratum. Snow is the default. The slab is an object with its own snow-coloured
+   label, so it keeps the snow context wherever it is placed. ---- */
+
+:root,
+.stratum--snow,
+.slab {
+  --surface: var(--stratum-snow);
+  --rule: var(--rule-snow);
+  --field-edge: var(--rule-field);
+  --text-main: var(--ink);
+  --text-muted: var(--ink-muted);
+  --heading-color: var(--ink-headline);
+  --text-amber: var(--state-amber-text);
+  --text-violet: var(--state-violet-text);
+  --text-danger: var(--state-danger);
+  --focus-ring: var(--state-violet);
+}
+
+.stratum--dusk {
+  --surface: var(--stratum-dusk);
+  --rule: var(--rule-dusk);
+  --field-edge: var(--rule-field-dusk);
+  --text-main: var(--ink);
+  --text-muted: var(--ink-muted-dusk);
+  --heading-color: var(--ink-headline-dusk);
+  --text-amber: var(--state-amber-text-dusk);
+  --text-violet: var(--state-violet-text-dusk);
+  --text-danger: var(--state-danger-text-dusk);
+  --focus-ring: var(--state-violet-text-dusk);
+}
+
+.stratum--sky {
+  --surface: var(--stratum-sky);
+  --rule: var(--rule-sky);
+  --field-edge: var(--rule-snow); /* 4.5:1 on sky */
+  --text-main: var(--ink-on-dark);
+  --text-muted: var(--ink-muted-on-dark);
+  --heading-color: var(--ink-on-dark);
+  --text-amber: var(--state-amber-text-dark);
+  --text-violet: var(--state-violet-text-dark);
+  --text-danger: var(--state-danger-text-dark);
+  --focus-ring: var(--state-violet-text-dark);
+}
+
+.stratum--conifer {
+  --surface: var(--stratum-conifer);
+  --rule: var(--rule-conifer);
+  --field-edge: var(--rule-field);
+  --text-main: var(--ink-on-dark);
+  --text-muted: var(--ink-muted-on-conifer);
+  --heading-color: var(--ink-on-dark);
+  --text-amber: var(--state-amber-text-dark);
+  --text-violet: var(--state-violet-text-dark);
+  --text-danger: var(--state-danger-text-dark);
+  --focus-ring: var(--state-violet-text-dark);
+}

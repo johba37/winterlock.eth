@@ -1,0 +1,3413 @@
+/* Alpenglow components. Load after tokens.css and base.css. Values come from tokens.css only:
+   colours, type, space, rules, the slant and motion are always var(). Components read the context
+   names (--surface, --text-main, --rule and so on), so each works on every stratum.
+
+   Contents
+     1. Page structure: wrap, stacks, strata, notes, terms, tables
+     2. Site parts: header, footer, docs layout
+     3. Buttons, and their behaviour: the light pass (B-1)
+     4. Input fields and the address check form
+     5. State marks
+     6. Signer bands: loading, failed, filling
+     7. The exposure slab
+     8. Image slots, visuals and the page end
+     9. Compact screen bar (extension)
+    10. Address with a copy button (extension)
+    11. List rows and key-value pairs (extension)
+    12. Recovery-word grid (extension)
+    13. QR frame (extension)
+    14. Message to sign (extension)
+    15. Board's connection bar (extension)
+    16. The crossroads (V-40): freeze or fork
+    17. Reason questions (R-6)
+    18. Disclosure: a section that opens and closes
+    19. Code: a command, a file or a run's output
+    20. Prose width and ruled lists
+    21. Numbered steps
+    22. Dated ledger and sources list
+    23. Reveal: tap a thing to read a short explanation
+    24. A link on its own line
+
+   One format per use case: design/README.md says which component serves which use, and what never
+   to use for it. State marks (5) take their glyphs from icons.svg. */
+
+/* =============================================================================================
+   1. Page structure
+   ============================================================================================= */
+
+.wrap {
+  position: relative;
+  width: 100%;
+  max-width: var(--wrap-max);
+  margin-inline: auto;
+  padding-inline: var(--space-7);
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  min-width: 0;
+}
+
+.stack--sm {
+  gap: var(--space-3);
+}
+
+.stack--lg {
+  gap: var(--space-8);
+}
+
+.cluster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: var(--space-8);
+  align-items: start;
+}
+
+.columns > * {
+  min-width: 0;
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-7);
+}
+
+/* Strata: full-width flat bands of landscape colour. Horizontal layers make the structure.
+   Add one of .stratum--snow, --dusk, --sky or --conifer (tokens.css sets its inks). */
+.stratum {
+  position: relative;
+  padding-block: var(--space-10);
+  background: var(--surface);
+  color: var(--text-main);
+  border-top: var(--rule-w) solid var(--rule);
+  mask-image: var(--edge-stratum);
+  mask-size: 100% 100%;
+}
+
+.stratum--compact {
+  padding-block: var(--space-9);
+}
+
+.stratum--flush {
+  border-top: 0;
+}
+
+/* Print grain, on large flat strata only. */
+.stratum--grain {
+  isolation: isolate;
+}
+
+.stratum--grain::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background-image: var(--grain);
+  background-size: var(--grain-size);
+  opacity: var(--grain-opacity);
+  pointer-events: none;
+}
+
+.stratum--sky.stratum--grain::before,
+.stratum--conifer.stratum--grain::before {
+  opacity: var(--grain-opacity-dark);
+}
+
+/* Notes and callouts: a ruled bar at the start, no box. --protected for what hash-based owners
+   make true; --pending for waiting or cautions; --danger for failures and security warnings. */
+.note {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  max-width: var(--measure);
+  padding-inline-start: var(--space-4);
+  border-inline-start: var(--rule-w-strong) solid var(--text-muted);
+}
+
+.note--protected {
+  border-inline-start-color: var(--state-amber);
+}
+
+.note--pending {
+  border-inline-start-color: var(--state-violet);
+}
+
+.note--danger {
+  border-inline-start-color: var(--state-danger);
+}
+
+.note__title {
+  font-weight: var(--weight-bold);
+  color: var(--text-main);
+}
+
+.note--danger .note__title {
+  color: var(--text-danger);
+}
+
+/* Terms: a word in running text with its explanation in a tip, in place of an info icon. The
+   label reads as text with a dotted underline, in the text's own colour; it is a button, so a
+   keyboard or a tap reaches it. The tip shows below it on hover and on focus, above it when there
+   is more room there, and the pointer can cross onto it. visuals/kit.js fixes the tip to the
+   viewport beside its label (.term--placed), moved left or right to stay whole, so a box that
+   scrolls or clips, such as a .table-wrap, never cuts it; it follows the label while anything
+   scrolls. It also hides the tip on Escape, and makes a tap show it and a tap elsewhere hide it.
+   Without the script the tip sits under its label.
+   <span class="term"><button type="button" class="term__label" aria-describedby="term-ID">Label</button><span class="term__tip" role="tooltip" id="term-ID">Text</span></span>
+   A tip with links: no role="tooltip" (a tooltip holds text only), and the links on one line at
+   its end, in .term__links. The tip stays open while focus is inside it, so Tab goes from the
+   label to its links; hidden, its links can't be reached. Keep it no longer than a text tip.
+   <span class="term__tip" id="term-ID">Text <span class="term__links"><a href="…">One</a> · <a href="…">Two</a></span></span>
+   In a table the label is a header's words or a cell's answer: a word, a figure (.table-figure)
+   or a state chip, whose classes the button takes, so the dotted underline runs under its word:
+   <button type="button" class="term__label state-mark state-mark--chip state-mark--protected" aria-describedby="ID"><svg class="state-mark__glyph" …></svg>Works</button> */
+.term {
+  position: relative;
+  display: inline-block;
+}
+
+.term__label {
+  position: relative;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: inherit;
+  text-decoration: underline dotted;
+  text-decoration-thickness: var(--rule-w);
+  text-underline-offset: var(--underline-offset);
+  cursor: help;
+}
+
+/* The target reaches 44 px however short the word. */
+.term__label::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: max(100%, var(--target));
+  height: max(100%, var(--target));
+  transform: translate(-50%, -50%);
+}
+
+.term__tip {
+  display: none;
+  position: absolute;
+  top: 100%;
+  left: 0;
+  z-index: 4;
+  width: max-content;
+  max-width: min(var(--tip-max), calc(100vw - 2 * var(--space-4)));
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: var(--rule-w) solid var(--field-edge);
+  border-radius: var(--radius);
+  background: var(--field);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-small);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-small);
+  letter-spacing: normal;
+  text-align: start;
+  white-space: normal;
+}
+
+.term__links {
+  display: block;
+  margin-top: var(--space-1);
+}
+
+.term__tip a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--space-8);
+  padding-block: var(--space-1);
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-thickness: var(--rule-w);
+  text-underline-offset: var(--underline-offset);
+}
+
+/* A bridge over the gap, so the pointer can cross from the label onto the tip. */
+.term__tip::before {
+  content: "";
+  position: absolute;
+  bottom: 100%;
+  left: 0;
+  right: 0;
+  height: calc(var(--space-2) + var(--rule-w));
+}
+
+.term--above .term__tip {
+  top: auto;
+  bottom: 100%;
+  margin-top: 0;
+  margin-bottom: var(--space-2);
+}
+
+.term--above .term__tip::before {
+  top: 100%;
+  bottom: auto;
+}
+
+/* Placed by kit.js: fixed to the viewport; the script sets its top and left from the label's box. */
+.term--placed .term__tip {
+  position: fixed;
+  top: 0;
+  right: auto;
+  bottom: auto;
+  left: 0;
+  margin: 0;
+}
+
+.term:is(:hover, :focus-within):not(.is-dismissed) .term__label {
+  text-decoration-style: solid;
+}
+
+.term:is(:hover, :focus-within):not(.is-dismissed) .term__tip {
+  display: block;
+}
+
+/* A tip that reaches past the end of its stratum stays above the next one. */
+.stratum:has(.term:is(:hover, :focus-within)) {
+  z-index: 1;
+}
+
+/* Tables: ruled rows on the stratum. Wrap a table in .table-wrap (role="region", an aria-label
+   and tabindex="0") so a wide comparison scrolls inside it; the first column stays in view. */
+.table-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  border-block: var(--rule-w) solid var(--rule);
+}
+
+.table {
+  width: 100%;
+  min-width: var(--table-min);
+  border-collapse: separate;
+  border-spacing: 0;
+}
+
+.table caption {
+  padding-block: var(--space-3);
+  text-align: start;
+  font-size: var(--text-small);
+  color: var(--text-muted);
+}
+
+.table-wrap .table caption {
+  position: sticky;
+  left: 0;
+  max-width: calc(100vw - 2 * var(--space-5));
+}
+
+.table th,
+.table td {
+  padding: var(--space-3) var(--space-4);
+  text-align: start;
+  vertical-align: top;
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.table thead th {
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
+  color: var(--text-muted);
+  border-bottom-color: var(--text-main);
+}
+
+.table tbody tr:last-child > * {
+  border-bottom: 0;
+}
+
+.table tr > :first-child {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--surface);
+  border-inline-end: var(--rule-w) solid var(--rule);
+  font-weight: var(--weight-semibold);
+}
+
+/* A header in two rows, a group over some columns (<th scope="col" colspan="2">) and the others
+   spanning both rows (rowspan="2"): the words sit on the lower row's line, and only the first row's
+   first cell stays in view. */
+.table thead th[rowspan] {
+  vertical-align: bottom;
+}
+
+.table thead th[colspan] {
+  border-bottom-color: var(--rule);
+}
+
+.table thead tr + tr > :first-child {
+  position: static;
+  background: none;
+  border-inline-end: 0;
+}
+
+/* Tips in a table: a header's tip asks the column's question and says what each answer means; a
+   cell shows one answer, and its tip carries the detail (Terms, above, for the markup). A cell whose
+   tip is open sits above the sticky cells around it. */
+.table :is(th, td):has(.term:is(:hover, :focus-within)) {
+  z-index: 3;
+}
+
+/* A reference row, there only to compare with (an ordinary account): muted, its bars too.
+   <tr class="table__ref"> */
+.table .table__ref > * {
+  color: var(--text-muted);
+}
+
+/* A figure compared down a column: its bar, then the figure. The bar is an <svg> of one length
+   (--table-bar) in every cell, whose viewBox is as wide as the column's largest figure and whose one
+   <rect> is as wide as the row's, so the bars of a column share one scale and a shorter bar is a
+   smaller figure; its fixed length keeps a figure's column narrow. No script and no style
+   attribute; the figure after it says the same in words. A long figure may be shortened (191k,
+   1.43M) when its tip gives it whole.
+   <svg class="table-bar" viewBox="0 0 LARGEST 1" preserveAspectRatio="none" aria-hidden="true" focusable="false"><rect width="FIGURE" height="1"/></svg><span class="table-figure">FIGURE</span> */
+.table-bar {
+  display: block;
+  width: var(--table-bar);
+  height: var(--space-2);
+  margin-block: var(--space-1) var(--space-2);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.table-bar rect {
+  fill: var(--text-main);
+}
+
+.table__ref .table-bar rect {
+  fill: var(--text-muted);
+}
+
+.table-figure {
+  display: block;
+  font-weight: var(--weight-semibold);
+}
+
+/* The best answer in its column: lit. Among the rows being compared (never a reference row), the
+   cell with the best answer takes a wash of the light (--tint-best) and a small tab of light at its
+   top corner, at the slant, and says so in words to a screen reader. Ties share it; no cell is lit
+   when the best answer is a no or not known. Write each column's order of answers down beside the
+   table. One line under the table says what it means, with the same mark (.table-best-key).
+   <td class="table__best">…the answer…<span class="sr-only"> Best in this column</span></td>
+   <p class="table-best-legend"><span class="table-best-key" aria-hidden="true"></span>Best answer in its column</p> */
+.table td.table__best {
+  position: relative;
+  background: var(--tint-best);
+}
+
+.table td.table__best::after,
+.table-best-key::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: var(--space-2);
+  width: var(--space-3);
+  height: var(--space-2);
+  background: var(--text-amber);
+  transform: skewX(var(--slant));
+}
+
+.table-best-legend {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+.table-best-key {
+  position: relative;
+  flex: none;
+  width: var(--space-8);
+  height: var(--space-6);
+  background: var(--tint-best);
+}
+
+/* Figures in one of two units, as a transaction's cost in gas or in dollars: a switch in the
+   group's header, two buttons of which the one shown is pressed, lit as an open reveal is. The
+   page's script flips aria-pressed and the figures; write the switch hidden, and show it once the
+   script has what the second unit needs. The choice lasts for the page view.
+   <span class="table-switch" role="group" aria-label="Show the cost in" hidden><button type="button" class="btn btn--quiet" aria-pressed="true">Gas</button><button type="button" class="btn btn--quiet" aria-pressed="false">$<span class="sr-only"> (dollars)</span></button></span> */
+.table-switch {
+  display: flex;
+  margin-top: var(--space-1);
+}
+
+.table-switch[hidden] {
+  display: none;
+}
+
+.table-switch .btn {
+  min-width: var(--target);
+  padding-inline: var(--space-2);
+  font-size: var(--text-label);
+  color: var(--text-muted);
+}
+
+.table-switch .btn[aria-pressed="true"] {
+  background-color: var(--light-pass);
+  box-shadow: inset 0 calc(-1 * var(--rule-w-strong)) 0 currentColor;
+  color: var(--text-main);
+}
+
+/* A preview of a longer table: the window shows the header and three rows and cuts the fourth at
+   its foot, with no fade, so the reader sees there is more. Rows keep one height (--peek-row: up
+   to two lines, or a figure and its bar) and answers stay on one line, so the cut falls mid-row.
+   It scrolls inside only while the pointer is over it or focus is in it, and with a finger on a
+   touch screen; the header row stays. Give it role="region", a name and tabindex="0", and put a
+   .more-link to the whole table after it.
+   <div class="table-wrap table-wrap--peek" role="region" aria-labelledby="ID" tabindex="0"><table class="table">… */
+.table-wrap--peek {
+  max-height: calc(var(--peek-head) + 3.5 * var(--peek-row));
+  overflow: hidden;
+  scrollbar-gutter: stable;
+}
+
+.table-wrap--peek:is(:hover, :focus-within) {
+  overflow: auto;
+}
+
+@media (hover: none) {
+  .table-wrap--peek {
+    overflow: auto;
+  }
+}
+
+.table-wrap--peek .table th,
+.table-wrap--peek .table td {
+  height: var(--peek-row);
+}
+
+.table-wrap--peek .table td {
+  white-space: nowrap;
+}
+
+.table-wrap--peek .table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  height: var(--peek-head);
+  background: var(--surface);
+  white-space: nowrap;
+}
+
+@media (max-width: 37.5em) {
+  .wrap {
+    padding-inline: var(--space-5);
+  }
+
+  .stratum {
+    padding-block: var(--space-9);
+  }
+}
+
+/* =============================================================================================
+   2. Site parts
+   ============================================================================================= */
+
+.site-header {
+  background: var(--surface);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.site-header__inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0 var(--space-5);
+  min-height: var(--header-min);
+  padding-block: var(--space-2);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+  font-family: var(--font-display);
+  font-size: var(--text-lead);
+  font-weight: var(--weight-bold);
+  letter-spacing: var(--tracking-h1);
+  color: var(--heading-color);
+  text-decoration: none;
+}
+
+.brand__mark {
+  flex: none;
+  width: var(--mark-size);
+  height: var(--mark-size);
+}
+
+/* The # mark: two bars and the slanted strokes in the heading ink, one cell of light. */
+.mark__ink {
+  fill: var(--heading-color);
+}
+
+.mark__light {
+  fill: var(--state-amber);
+}
+
+.site-nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-1);
+}
+
+.site-nav a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  padding-inline: var(--space-3);
+  border-bottom: var(--rule-w-strong) solid transparent;
+  font-size: var(--text-ui);
+  font-weight: var(--weight-medium);
+  color: var(--text-main);
+  text-decoration: none;
+  transition: color var(--duration) var(--ease), border-color var(--duration) var(--ease);
+}
+
+.site-nav a:hover,
+.site-nav a[aria-current="page"] {
+  color: var(--heading-color);
+}
+
+.site-nav a[aria-current="page"] {
+  border-bottom-color: var(--state-amber);
+}
+
+.site-header__toggle {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: var(--target);
+  min-height: var(--target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--heading-color);
+  cursor: pointer;
+  transition: background-color var(--duration) var(--ease);
+}
+
+.site-header__toggle:is(:hover, :active) {
+  background: var(--tint-hover);
+}
+
+.site-header__lines {
+  position: relative;
+  display: block;
+  width: var(--space-5);
+  height: var(--space-4);
+}
+
+.site-header__lines > span {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 50%;
+  height: var(--focus-w);
+  margin-top: calc(-1 * var(--focus-w) / 2);
+  background: currentColor;
+  border-radius: var(--radius);
+  transition: transform var(--duration) var(--ease);
+}
+
+.site-header__lines > span:first-child {
+  transform: translateY(calc(-1 * var(--space-1)));
+}
+
+.site-header__lines > span:last-child {
+  transform: translateY(var(--space-1));
+}
+
+.site-header__toggle[aria-expanded="true"] .site-header__lines > span:first-child,
+.site-header.is-open .site-header__lines > span:first-child {
+  transform: rotate(45deg);
+}
+
+.site-header__toggle[aria-expanded="true"] .site-header__lines > span:last-child,
+.site-header.is-open .site-header__lines > span:last-child {
+  transform: rotate(-45deg);
+}
+
+.site-header__menu {
+  display: contents;
+}
+
+.site-header__backdrop {
+  display: none;
+}
+
+.site-header__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+@media (max-width: 60em) {
+  /* Narrow without JS: the brand and the actions share the first row, the navigation takes the second. */
+  .site-header:not(.has-menu) .site-nav {
+    order: 1;
+    flex-basis: 100%;
+    margin-inline-start: calc(-1 * var(--space-3));
+  }
+
+  /* Narrow with JS (kit.js adds .has-menu): single bar with a two-line toggle and a 3/4-width popover. */
+  .site-header.has-menu {
+    position: relative;
+    z-index: 20;
+  }
+
+  .site-header.has-menu .site-header__inner {
+    position: relative;
+    z-index: 2;
+    flex-wrap: nowrap;
+    background: var(--surface);
+  }
+
+  .site-header.has-menu .site-header__toggle {
+    display: inline-flex;
+  }
+
+  .site-header.has-menu:not(.is-open) .site-header__menu {
+    display: none;
+  }
+
+  .site-header.has-menu.is-open .site-header__backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 1;
+    background: var(--scrim);
+  }
+
+  .site-header.has-menu.is-open .site-header__menu {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+    width: min(75vw, var(--nav-popover-max));
+    max-height: calc(100vh - var(--header-min));
+    max-height: calc(100dvh - var(--header-min));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-4) var(--space-5) var(--space-6);
+    background: var(--surface);
+    border-top: var(--rule-w-strong) solid var(--state-amber);
+    border-inline-start: var(--rule-w) solid var(--rule);
+    border-bottom: var(--rule-w) solid var(--rule);
+  }
+
+  .site-header.has-menu .site-nav {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    margin-inline-start: 0;
+  }
+
+  .site-header.has-menu .site-nav a {
+    width: 100%;
+    min-height: var(--target);
+    padding-inline: 0;
+    border-bottom: var(--rule-w) solid var(--rule);
+  }
+
+  .site-header.has-menu .site-nav a[aria-current="page"] {
+    padding-inline-start: var(--space-3);
+    border-bottom-color: var(--rule);
+    border-inline-start: var(--rule-w-strong) solid var(--state-amber);
+  }
+
+  .site-header.has-menu .site-header__actions {
+    width: 100%;
+    flex-direction: column;
+    align-items: stretch;
+    padding-top: var(--space-2);
+  }
+
+  .site-header.has-menu .site-header__actions .btn {
+    width: 100%;
+  }
+}
+
+/* The footer is a conifer stratum: <footer class="stratum stratum--conifer site-footer">. */
+.site-footer {
+  padding-block: var(--space-9);
+}
+
+.site-footer__grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 20rem), 1fr));
+  gap: var(--space-6) var(--space-9);
+  align-items: start;
+}
+
+.site-footer__base {
+  margin-top: var(--space-7);
+  padding-top: var(--space-6);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-5);
+}
+
+.footer-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  font-size: var(--text-ui);
+  color: var(--text-muted);
+  text-decoration: none;
+}
+
+.footer-links a:hover {
+  color: var(--text-main);
+  text-decoration: underline;
+}
+
+/* Docs layout: a single navigation tree rendered as a top disclosure on narrow screens (<= 60em)
+   and a sticky sidebar on desktop (> 60em), with no duplicated markup. visuals/kit.js adds
+   .has-docs, opens the drawer on desktop and hides the summary bar; without JS the native
+   <details> disclosure works at every width. Never set overflow: hidden on .docs or .docs__main,
+   so sticky elements inside docs pages keep working. */
+.docs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+}
+
+.docs__side {
+  min-width: 0;
+  background: var(--surface);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.docs__main {
+  min-width: 0;
+}
+
+.docs__toggle {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  min-height: var(--target);
+  padding: var(--space-3) var(--space-5);
+  font-size: var(--text-ui);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
+  color: var(--heading-color);
+  cursor: pointer;
+  transition: background-color var(--duration) var(--ease);
+}
+
+.docs__toggle::-webkit-details-marker {
+  display: none;
+}
+
+.docs__toggle:hover {
+  background: var(--tint-hover);
+}
+
+.docs__toggle:is(:focus-visible, .is-focus) {
+  outline-offset: calc(-1 * var(--focus-w));
+}
+
+.docs__toggle::after {
+  content: "";
+  flex: none;
+  width: var(--space-2);
+  height: var(--space-2);
+  border-inline-end: var(--rule-w) solid currentColor;
+  border-bottom: var(--rule-w) solid currentColor;
+  transform: translateY(calc(-1 * var(--space-1) / 2)) rotate(45deg);
+  transition: transform var(--duration) var(--ease);
+}
+
+.docs__drawer[open] > .docs__toggle::after {
+  transform: translateY(calc(var(--space-1) / 2)) rotate(-135deg);
+}
+
+.docs__nav {
+  padding: var(--space-2) var(--space-5) var(--space-5);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.docs__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.docs__list a {
+  display: flex;
+  align-items: center;
+  min-height: var(--target);
+  padding: var(--space-2) var(--space-3);
+  border-inline-start: var(--rule-w-strong) solid transparent;
+  border-radius: var(--radius);
+  font-size: var(--text-ui);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-label);
+  color: var(--text-main);
+  text-decoration: none;
+  transition: color var(--duration) var(--ease), background-color var(--duration) var(--ease), border-color var(--duration) var(--ease);
+}
+
+.docs__list a:hover {
+  color: var(--heading-color);
+  background: var(--tint-hover);
+}
+
+.docs__list a:is(:focus-visible, .is-focus) {
+  outline-offset: calc(-1 * var(--focus-w));
+}
+
+.docs__list a[aria-current="page"] {
+  color: var(--heading-color);
+  font-weight: var(--weight-semibold);
+  border-inline-start-color: var(--state-amber);
+  background: var(--stratum-snow-alt);
+}
+
+.docs__group {
+  margin: var(--space-5) 0 var(--space-1);
+  padding-inline: var(--space-3);
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
+  color: var(--text-muted);
+}
+
+.docs__group:first-child {
+  margin-top: 0;
+}
+
+@media (min-width: 60.01em) {
+  .docs {
+    grid-template-columns: var(--docs-sidebar) minmax(0, 1fr);
+  }
+
+  .docs__side {
+    border-bottom: 0;
+    border-inline-end: var(--rule-w) solid var(--rule);
+    padding: var(--space-7) var(--space-4);
+  }
+
+  .docs__drawer {
+    position: sticky;
+    top: var(--space-5);
+    max-height: calc(100vh - var(--space-7));
+    max-height: calc(100dvh - var(--space-7));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .docs.has-docs .docs__toggle {
+    display: none;
+  }
+
+  .docs.has-docs .docs__nav {
+    padding: 0;
+    border-top: 0;
+  }
+
+  .docs:not(.has-docs) .docs__toggle {
+    padding: var(--space-2) var(--space-3);
+  }
+
+  .docs:not(.has-docs) .docs__nav {
+    padding: var(--space-2) 0 0;
+  }
+}
+
+/* =============================================================================================
+   3. Buttons: primary (amber, one per view), secondary, quiet, and danger for destructive actions.
+   States: rest, hover, keyboard focus, pressed, disabled, loading and done.
+     Loading: aria-busy="true" and aria-disabled="true" while the work runs.
+     Done: .is-done for a moment once it has worked (1.6 s), then back to rest.
+   A button whose label changes holds every label in .btn__labels, so its width never changes;
+   announce the change in a polite live region.
+   ============================================================================================= */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+  padding: var(--space-2) var(--space-5);
+  border: var(--rule-w) solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-main);
+  font-family: var(--font-sans);
+  font-size: var(--text-ui);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--duration) var(--ease), color var(--duration) var(--ease), border-color var(--duration) var(--ease);
+}
+
+.btn:hover {
+  color: var(--text-main);
+}
+
+.btn--primary {
+  --band-light: var(--light-pass-primary);
+  background: var(--state-amber);
+  border-color: var(--state-amber);
+  color: var(--state-amber-ink);
+}
+
+.btn--primary:is(:hover, :active, .is-hover, .is-pressed) {
+  background: var(--state-amber-hover);
+  border-color: var(--state-amber-hover);
+  color: var(--state-amber-ink);
+}
+
+.btn--secondary {
+  border-color: currentColor;
+}
+
+.btn--secondary:is(:hover, :active, .is-hover, .is-pressed),
+.btn--quiet:is(:hover, :active, .is-hover, .is-pressed) {
+  background: var(--tint-hover);
+}
+
+.btn--quiet {
+  padding-inline: var(--space-3);
+}
+
+.btn--danger {
+  border-color: currentColor;
+  color: var(--text-danger);
+}
+
+.btn--danger:is(:hover, :active, .is-hover, .is-pressed) {
+  background: var(--state-danger);
+  border-color: var(--state-danger);
+  color: var(--state-danger-ink);
+}
+
+.btn:is(:disabled, [aria-disabled="true"]) {
+  pointer-events: none;
+  cursor: not-allowed;
+}
+
+.btn:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) {
+  opacity: var(--disabled-opacity);
+}
+
+.btn[aria-busy="true"] {
+  cursor: progress;
+}
+
+/* Every label the button can show, in one cell; only the one for its state shows and is read:
+   <span class="btn__labels"><span data-s="rest">Check</span><span data-s="busy">Checking…</span>
+   <span data-s="done">Checked</span></span> */
+.btn__labels {
+  display: inline-grid;
+}
+
+.btn__labels > * {
+  grid-area: 1 / 1;
+  visibility: hidden;
+}
+
+.btn:not([aria-busy="true"], .is-done) .btn__labels > [data-s="rest"],
+.btn[aria-busy="true"] .btn__labels > [data-s="busy"],
+.btn.is-done .btn__labels > [data-s="done"] {
+  visibility: visible;
+}
+
+/* ---- Button behaviour: the light pass (V-34), B-1 ------------------------------------------------
+   Chosen on 10 Dec: one gesture on every button. On hover or keyboard focus one band
+   of light crosses the button at the slant, once, linear. Pressed keeps the hover colour. While
+   loading the light crosses again and again; when done it crosses once more, slower, and the button
+   stays lit. With reduced motion nothing moves: loading shows the band at rest inside the button,
+   done shows the lit button. */
+
+.btn {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.btn::before {
+  content: "";
+  position: absolute;
+  top: calc(-1 * var(--rule-w));
+  bottom: calc(-1 * var(--rule-w));
+  left: 0;
+  z-index: -1;
+  width: 38%;
+  background: var(--light-pass);
+  transform: translateX(-160%) skewX(var(--slant));
+  pointer-events: none;
+}
+
+.btn--primary::before {
+  background: var(--light-pass-primary);
+}
+
+.btn:not(:disabled, [aria-disabled="true"], [aria-busy="true"], .is-done):is(:hover, :focus-visible, .is-hover, .is-focus)::before {
+  animation: light-pass var(--duration-light) var(--ease-light) 1 both;
+}
+
+/* Loading: the light crosses every 1.6 s until the work is done. */
+.btn[aria-busy="true"]::before {
+  animation: light-pass calc(var(--duration-light) * 4) var(--ease-light) infinite;
+}
+
+/* Done (V-37): the light crosses once in 0.9 s and the button stays lit, hovered or not. */
+.btn.is-done {
+  background-color: var(--light-pass);
+}
+
+.btn--primary.is-done {
+  background-color: var(--light-pass-primary);
+}
+
+.btn--danger.is-done {
+  border-color: currentColor;
+  color: var(--text-danger);
+}
+
+.btn.is-done::before {
+  animation: light-pass calc(var(--duration-light) * 2.25) var(--ease-light) 1 both;
+}
+
+@keyframes light-pass {
+  from { transform: translateX(-160%) skewX(var(--slant)); }
+  to { transform: translateX(300%) skewX(var(--slant)); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn::before {
+    animation: none !important;
+  }
+
+  .btn[aria-busy="true"]::before {
+    transform: translateX(30%) skewX(var(--slant));
+  }
+}
+
+/* ---- End of button behaviour ------------------------------------------------------------------ */
+
+/* =============================================================================================
+   4. Input fields: label above, a hint, an error; a white field with a 1.5 px rule; mono for
+   addresses (.input--mono). Mark an invalid field with aria-invalid="true" and point
+   aria-describedby at its hint and error.
+   ============================================================================================= */
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.field__label {
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
+  color: var(--text-main);
+}
+
+.field__hint {
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+.field__error {
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
+  color: var(--text-danger);
+}
+
+.input {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--target);
+  padding: var(--space-2) var(--space-3);
+  border: var(--rule-w) solid var(--field-edge);
+  border-radius: var(--radius);
+  background: var(--field);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: var(--leading-label);
+  transition: border-color var(--duration) var(--ease);
+}
+
+.input::placeholder {
+  color: var(--ink-muted);
+}
+
+.input:is(:focus, .is-focus) {
+  border-color: var(--state-violet);
+}
+
+.input--mono {
+  font-family: var(--font-mono);
+  font-size: var(--text-mono);
+  font-weight: var(--weight-medium);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 48em) {
+  .input--mono {
+    font-size: var(--text-body);
+  }
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--state-danger);
+}
+
+.input:disabled {
+  background-color: var(--stratum-snow-alt);
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+
+textarea.input {
+  min-height: calc(var(--target) * 3);
+  resize: vertical;
+}
+
+/* A native select: its own chevron (--ink-muted, the one colour written outside tokens.css,
+   because a data URI can't read a token) a step in from the right edge, and room on the right so
+   the text stops before it. 44 px tall like every input, with the same focus ring. */
+select.input {
+  appearance: none;
+  padding-inline-end: calc(var(--space-4) + var(--space-3) + var(--space-2));
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 8'%3E%3Cpath d='M1 1.5l5 5 5-5' fill='none' stroke='%23474D6B' stroke-width='1.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right var(--space-4) center;
+  background-size: var(--space-3) auto;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+select.input:focus {
+  outline: var(--focus-w) solid var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* The address check form: label, hint, then the input and its button in one row that wraps
+   when narrow (the button then takes the full width), then the error. */
+.check-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.check-form__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  margin-top: var(--space-1);
+}
+
+.check-form__row > .input {
+  flex: 999 1 16rem;
+}
+
+.check-form__row > .btn {
+  flex: 1 0 auto;
+}
+
+/* =============================================================================================
+   5. State marks: a glyph and a word, so a state never rests on colour alone. Four states, the
+   same on every stratum, each with its glyph from icons.svg:
+     .state-mark--protected  amber, #state-yes      yes, proved, protected, signed
+     .state-mark--pending    violet, #state-part    partly, pending, planned, in progress
+     .state-mark--danger     red, #state-no         no, exposed, failed
+     .state-mark--unknown    muted, #state-unknown  not published, not known (not the same as no)
+   <span class="state-mark state-mark--protected"><svg class="state-mark__glyph" aria-hidden="true"
+     focusable="false"><use href="icons.svg#state-yes"/></svg>Proved</span>
+   .state-mark--chip puts the glyph and word in a ruled box, for a table cell or a legend; yes is
+   filled with amber. The slanted bar (.state-mark__bar) is the earlier form: pages still use it,
+   and move to the glyph when they move onto these components.
+   ============================================================================================= */
+
+.state-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
+}
+
+.state-mark__bar {
+  flex: none;
+  align-self: stretch;
+  width: var(--space-2);
+  min-height: var(--space-4);
+  transform: skewX(var(--slant));
+}
+
+.state-mark--protected {
+  color: var(--text-amber);
+}
+
+.state-mark--protected .state-mark__bar {
+  background: var(--state-amber);
+}
+
+.state-mark--pending {
+  color: var(--text-violet);
+}
+
+.state-mark--pending .state-mark__bar {
+  background: var(--state-violet);
+}
+
+.state-mark--danger {
+  color: var(--text-danger);
+}
+
+.state-mark--danger .state-mark__bar {
+  background: var(--state-danger);
+}
+
+/* The glyph takes the word's colour. */
+.state-mark__glyph {
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+}
+
+.state-mark--unknown {
+  color: var(--text-muted);
+}
+
+.state-mark--unknown .state-mark__bar {
+  border: var(--rule-w) dashed currentColor;
+}
+
+.state-mark--chip {
+  gap: var(--space-1);
+  max-width: 100%;
+  padding: var(--space-1) var(--space-2) var(--space-1) var(--space-1);
+  border: var(--rule-w) solid currentColor;
+  border-radius: var(--radius);
+  font-size: var(--text-small);
+  line-height: var(--leading-tight);
+}
+
+.state-mark--chip.state-mark--protected {
+  border-color: var(--state-amber);
+  background: var(--state-amber);
+  color: var(--state-amber-ink);
+}
+
+.state-mark--chip.state-mark--unknown {
+  border-style: dashed;
+}
+
+/* A legend: the marks the content uses, each with its word, in a row that wraps; a short muted
+   note may follow a mark. Never a swatch of colour alone.
+   <ul class="state-legend"><li><span class="state-mark state-mark--chip …">…</span></li>…</ul> */
+.state-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3) var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+}
+
+.state-legend > li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+/* =============================================================================================
+   6. Signer bands: one slanted band per signer. Amber signed, violet pending, red danger.
+   <div class="bands" aria-hidden="true"> with one <span class="band" data-state="…"> per signer,
+   and a text equivalent next to it. Any number of bands; .bands--small sits in a line or a button.
+     .bands--loading  V-36: a band of light crosses the bands once every 6 s; the rest is still.
+     .bands--failed   V-38: the bands drop to one flat red band, no shake.
+     .bands--fill     V-39: a band fills with amber when its data-state becomes "signed".
+   .bands__threshold: a rule under the first N bands (style="grid-column: 1 / span N").
+   ============================================================================================= */
+
+.bands {
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-template-rows: var(--bands-h);
+  column-gap: var(--space-3);
+  row-gap: var(--space-2);
+  padding-inline: calc(var(--bands-h) * tan(var(--slant)) / -2);
+  transition: column-gap var(--duration-flat) var(--ease);
+}
+
+.bands--small {
+  display: inline-grid;
+  flex: none;
+  grid-auto-columns: calc(var(--bands-h-small) / 2);
+  grid-template-rows: var(--bands-h-small);
+  column-gap: var(--space-1);
+  padding-inline: calc(var(--bands-h-small) * tan(var(--slant)) / -2);
+  vertical-align: middle;
+}
+
+.band {
+  grid-row: 1;
+  position: relative;
+  display: block;
+  background: var(--state-violet);
+  transform: translateY(0) scaleY(1) skewX(var(--slant));
+  mask-image: var(--edge-band);
+  mask-size: 100% 100%;
+  transition: transform var(--duration-flat) var(--ease), background-color var(--duration) var(--ease);
+}
+
+.band[data-state="signed"] {
+  background: var(--state-amber);
+}
+
+.band[data-state="danger"] {
+  background: var(--state-danger);
+}
+
+.bands__threshold {
+  grid-row: 2;
+  display: flex;
+  justify-content: flex-end;
+  padding-top: var(--space-1);
+  border-top: var(--rule-w-strong) solid var(--text-main);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-small);
+  color: var(--text-main);
+}
+
+/* V-36 loading. The keyframes are written for --loop (6 s): 180 ms up, 360 ms lit, 180 ms down. */
+.bands--loading > .band {
+  background: var(--state-violet);
+  animation: band-light var(--loop) var(--ease-light) infinite;
+}
+
+.bands--loading > .band:nth-child(2) { animation-delay: var(--band-step); }
+.bands--loading > .band:nth-child(3) { animation-delay: calc(var(--band-step) * 2); }
+.bands--loading > .band:nth-child(4) { animation-delay: calc(var(--band-step) * 3); }
+.bands--loading > .band:nth-child(5) { animation-delay: calc(var(--band-step) * 4); }
+
+/* Set by WLV.pauseOffscreen (visuals/kit.js) while the bands are off screen. */
+.bands--loading.is-paused > .band {
+  animation-play-state: paused;
+}
+
+@keyframes band-light {
+  0% { background-color: var(--state-violet); }
+  3%, 9% { background-color: var(--band-light); }
+  12%, 100% { background-color: var(--state-violet); }
+}
+
+/* V-38 failed. */
+.bands--failed {
+  column-gap: 0;
+}
+
+.bands--failed > .band,
+.bands--failed > .band[data-state] {
+  background-color: var(--state-danger);
+  transform: translateY(42%) scaleY(0.16) skewX(0deg);
+  transition-duration: var(--duration-flat);
+  animation: none;
+}
+
+/* V-39 filling. */
+.bands--fill > .band,
+.bands--fill > .band[data-state] {
+  overflow: hidden;
+  background: var(--state-violet);
+}
+
+.bands--fill > .band::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--state-amber);
+  transform: scaleY(0);
+  transform-origin: 50% 100%;
+  transition: transform var(--duration-fill) var(--ease);
+}
+
+.bands--fill > .band[data-state="signed"]::before {
+  transform: scaleY(1);
+}
+
+/* =============================================================================================
+   7. The exposure slab (V-09): the check's result as a graded label in a frosted resin case.
+   The owners are a list, one <li class="slab__owner" data-state="…"> each, with the check's own
+   classes: exposed, not-known, hash-based or unknown. Each owner is one layer of the cast block
+   at the left of the list, in its state's colour; the words beside it say the same in text.
+   ============================================================================================= */
+
+.slab {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: var(--slab-max);
+  padding: var(--space-2);
+  border: var(--rule-w) solid var(--rule-snow);
+  border-radius: var(--radius-object);
+  background: var(--resin);
+  box-shadow: inset 0 0 0 var(--space-1) var(--resin-edge);
+  color: var(--text-main);
+}
+
+.slab__label {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-3);
+  border: var(--rule-w) solid var(--rule-snow);
+  border-radius: var(--radius);
+  background: var(--stratum-snow);
+}
+
+.slab__kicker,
+.slab__meta,
+.slab__line {
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+.slab__grade {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-h3);
+  line-height: var(--leading-h3);
+  letter-spacing: var(--tracking-h3);
+}
+
+.slab__owners {
+  margin: 0;
+  padding: var(--space-3);
+  list-style: none;
+  border: var(--rule-w) solid var(--rule-snow);
+  border-radius: var(--radius);
+  background: var(--stratum-snow-alt);
+}
+
+.slab__owner {
+  display: grid;
+  grid-template-columns: var(--slab-block) minmax(0, 1fr);
+  column-gap: var(--space-3);
+  align-items: center;
+}
+
+/* One layer of the cast block: its state's colour in a resin frame. The frames of neighbouring
+   layers meet, so the layers stack into one block with a thicker top and foot. */
+.slab__owner::before {
+  content: "";
+  align-self: stretch;
+  min-height: var(--space-8);
+  border: var(--space-2) solid var(--resin-block);
+  border-block-width: calc(var(--space-1) / 2);
+  background: var(--owner-unknown);
+  background-clip: padding-box;
+}
+
+.slab__owner:first-child::before {
+  border-top-width: var(--space-2);
+}
+
+.slab__owner:last-child::before {
+  border-bottom-width: var(--space-2);
+}
+
+.slab__owner[data-state="exposed"]::before { background-color: var(--state-danger); }
+.slab__owner[data-state="not-known"]::before { background-color: var(--state-violet); }
+.slab__owner[data-state="hash-based"]::before { background-color: var(--state-amber); }
+
+.slab__who {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-2);
+  padding-block: var(--space-1);
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+}
+
+.slab__name {
+  font-weight: var(--weight-semibold);
+}
+
+.slab__who .mono {
+  font-size: var(--text-small);
+  color: var(--text-muted);
+}
+
+.slab__state {
+  flex-basis: 100%;
+  font-weight: var(--weight-semibold);
+  color: var(--text-muted);
+}
+
+.slab__owner[data-state="exposed"] .slab__state { color: var(--text-danger); }
+.slab__owner[data-state="not-known"] .slab__state { color: var(--text-violet); }
+.slab__owner[data-state="hash-based"] .slab__state { color: var(--text-amber); }
+
+.slab__line {
+  padding: 0 var(--space-1) var(--space-1);
+  color: var(--text-main);
+}
+
+/* =============================================================================================
+   8. Image slots, visuals and the page end
+   ============================================================================================= */
+
+/* A full-bleed band between two sections, for a picture (V-31, V-32) or a mounted visual:
+   <div class="breaker" data-v="V-32"></div>. Decorative: kit.js sets aria-hidden on mount; give an
+   <img> alt="" yourself. */
+.breaker {
+  position: relative;
+  height: var(--breaker-h);
+  overflow: hidden;
+  background: var(--surface);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.breaker > img,
+.breaker > picture > img,
+.breaker > video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.breaker--grain::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background-image: var(--grain);
+  background-size: var(--grain-size);
+  opacity: var(--grain-opacity-dark);
+  pointer-events: none;
+}
+
+/* The band that closes every page, just above the footer: the mountain (V-17, M-2), drawn by
+   visuals/mountain.js. One element: <div class="page-end" data-v="V-17"></div>, with visuals/kit.js
+   and visuals/mountain.js loaded. Decorative: kit.js sets aria-hidden. It stands on snow whatever
+   comes before it. Until the mountain is drawn, and without JavaScript, two flat ranges in its
+   colours stand in for it, the far one palest; the canvas covers them. */
+.page-end {
+  position: relative;
+  isolation: isolate;
+  height: var(--page-end-h);
+  overflow: hidden;
+  background: var(--stratum-snow);
+}
+
+.page-end::before,
+.page-end::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+}
+
+.page-end::before {
+  background: var(--scene-range-far);
+  clip-path: polygon(
+    0 100%, 0 41.7%, 4% 49%, 7.8% 50%, 11.5% 38.2%, 15.3% 33.9%, 19.1% 32.8%,
+    22.9% 47.4%, 26.6% 39.6%, 30.4% 36.2%, 34.2% 40.7%, 37.9% 42.9%, 41.7% 53.8%, 45.5% 58.4%,
+    49.3% 48.4%, 53% 41.1%, 56.8% 38.7%, 60.6% 43%, 64.3% 45%, 68.1% 35.3%, 71.9% 36.1%,
+    75.7% 39.5%, 79.4% 46%, 83.2% 42.4%, 87% 39.5%, 90.8% 41.4%, 94.5% 50.2%, 98.3% 50.5%,
+    100% 50.8%, 100% 100%
+  );
+}
+
+.page-end::after {
+  background: var(--scene-range-near);
+  clip-path: polygon(
+    0 100%, 0 60.5%, 4% 58%, 7.8% 62.3%, 11.5% 67.6%, 15.3% 65%, 19.1% 61%,
+    22.9% 57.7%, 26.6% 46%, 30.4% 41.7%, 34.2% 40.5%, 37.9% 30.7%, 41.7% 24.8%, 45.5% 15.1%,
+    49.3% 7.5%, 53% 16.3%, 56.8% 22.5%, 60.6% 44.4%, 64.3% 58.2%, 68.1% 55.5%, 71.9% 52.8%,
+    75.7% 61.8%, 79.4% 62.9%, 83.2% 64.4%, 87% 67%, 90.8% 63.7%, 94.5% 64%, 98.3% 71%,
+    100% 70.3%, 100% 100%
+  );
+}
+
+.page-end > canvas {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: block;
+  max-width: 100%;
+}
+
+/* The mark in a hero (V-15): <div class="hero-mark" data-v="V-15"></div> inside the section that
+   carries data-v-area. A square whose width the layout gives; the finished mark fills it, so a
+   bigger box makes a bigger mark. While the mark assembles, its characters fly in from a circle
+   around the box (radius 1.6 times its side, clipped to the area), on a canvas that visuals/mark.js
+   lays over the area at z-index -1, behind the area's text, and removes once the mark is whole. So
+   the area is a stacking context. */
+.hero-mark {
+  position: relative;
+  aspect-ratio: 1;
+  overflow: hidden;
+}
+
+[data-v-area] {
+  position: relative;
+  isolation: isolate;
+  overflow-x: clip;
+}
+
+/* A box for a mounted visual (data-v="V-15" and so on). Give it a size: .visual--square, or a
+   height from the layout. */
+.visual {
+  position: relative;
+  overflow: hidden;
+}
+
+.visual--square {
+  aspect-ratio: 1;
+}
+
+.visual > canvas,
+.hero-mark > canvas,
+.breaker > canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  max-width: 100%;
+}
+
+.visual__art {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+/* An image slot: a product shot that hasn't been captured yet. A dashed, ruled box on the stratum
+   with a label, and its caption below:
+   <figure class="shot"><div class="visual shot__slot" data-capture="…" data-alt="…">Screenshot to
+   come</div><figcaption class="t-small t-muted">…</figcaption></figure>. data-capture names the
+   screen to capture and data-alt holds the alt text the image will carry; the <img> then takes the
+   slot's place. A shot is as wide as Chrome's side panel (--panel-narrow); .shot--wide is for a whole
+   browser window. Never draw a screen into a slot. */
+.shot {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: var(--panel-narrow);
+  margin-inline: auto;
+}
+
+.shot--wide {
+  max-width: var(--panel-wide);
+}
+
+.shot__slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--breaker-h);
+  padding: var(--space-5);
+  border: var(--rule-w) dashed var(--field-edge);
+  border-radius: var(--radius);
+  background: var(--tint-surface);
+  color: var(--text-muted);
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  text-align: center;
+}
+
+.shot > img {
+  display: block;
+  width: 100%;
+  height: auto;
+  border-radius: var(--radius);
+}
+
+/* Scene fills: visuals/birches.js and visuals/snowfield.js name these classes, never a colour. */
+.s-bg { fill: var(--scene-bg); }
+.s-bg-far { fill: var(--scene-bg-far); }
+.s-ground { fill: var(--scene-ground); }
+.s-snow-shade { fill: var(--scene-snow-shade); }
+.s-trunk { fill: var(--scene-trunk); }
+.s-trunk-shade { fill: var(--scene-trunk-shade); }
+.s-trunk-mid { fill: var(--scene-trunk-mid); }
+.s-trunk-mid-shade { fill: var(--scene-trunk-mid-shade); }
+.s-trunk-far { fill: var(--scene-trunk-far); }
+.s-bark { fill: var(--scene-bark); }
+.s-bark-mid { fill: var(--scene-bark-mid); }
+.s-light { fill: var(--scene-light); }
+.s-light-group { opacity: var(--scene-light-opacity); }
+.s-duo-lit { fill: var(--scene-duo-lit); }
+.s-duo-shadow { fill: var(--scene-duo-shadow); }
+.s-duo-mid { fill: var(--scene-duo-mid); }
+
+/* =============================================================================================
+   9. Compact screen bar (extension): sticky top bar for Chrome's 320 px side panel and the
+   640 px web app. Holds the compact # mark or a 44 px back control, title, optional network
+   meta, compact trailing actions, and an optional flat amber alert strip (.screen-bar__alert)
+   when a site request is waiting.
+   ============================================================================================= */
+
+.screen-bar {
+  width: 100%;
+  container-type: inline-size;
+  background: var(--surface);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.screen-bar--sticky {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.screen-bar--error {
+  border-bottom-color: var(--state-danger);
+}
+
+.screen-bar__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--screen-bar-h);
+  padding: var(--space-1) var(--space-3);
+}
+
+.screen-bar__mark {
+  display: block;
+  flex: none;
+  width: var(--mark-size-sm);
+  height: var(--mark-size-sm);
+}
+
+.screen-bar__back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  min-width: var(--target);
+  min-height: var(--target);
+  padding: var(--space-2);
+  margin-inline-start: calc(-1 * var(--space-1));
+  border: var(--rule-w) solid transparent;
+  border-radius: var(--radius);
+  background: transparent;
+  color: var(--text-main);
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--duration) var(--ease), color var(--duration) var(--ease);
+}
+
+.screen-bar__back:is(:hover, :active, .is-hover, .is-pressed) {
+  background: var(--tint-hover);
+  color: var(--heading-color);
+}
+
+.screen-bar__back:is(:disabled, [aria-disabled="true"]) {
+  opacity: var(--disabled-opacity);
+  pointer-events: none;
+  cursor: not-allowed;
+}
+
+.screen-bar__icon {
+  display: block;
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+}
+
+.screen-bar__heading {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.screen-bar__title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: var(--text-body);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-tight);
+  letter-spacing: var(--tracking-h3);
+  color: var(--heading-color);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.screen-bar__meta {
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.screen-bar__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.screen-bar__alert {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--target);
+  padding: var(--space-2) var(--space-3);
+  border: 0;
+  background: var(--state-amber);
+  color: var(--state-amber-ink);
+  font-size: var(--text-ui);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-tight);
+  text-align: start;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color var(--duration) var(--ease);
+}
+
+.screen-bar__alert:is(:hover, :active, .is-hover, .is-pressed) {
+  background: var(--state-amber-hover);
+  color: var(--state-amber-ink);
+}
+
+.screen-bar__alert:is(:disabled, [aria-disabled="true"]) {
+  opacity: var(--disabled-opacity);
+  pointer-events: none;
+  cursor: not-allowed;
+}
+
+.screen-bar__alert:is(:focus-visible, .is-focus) {
+  outline-color: var(--state-amber-ink);
+  outline-offset: calc(-1 * var(--focus-w));
+}
+
+.screen-bar__notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2) var(--space-3);
+  padding: var(--space-1) var(--space-3);
+  border-top: var(--rule-w) solid var(--rule);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-small);
+  color: var(--text-danger);
+}
+
+.screen-bar__notice-text {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+@container (min-width: 28rem) {
+  .screen-bar__row {
+    padding-inline: var(--space-5);
+    gap: var(--space-3);
+  }
+
+  .screen-bar__title {
+    font-size: var(--text-h3);
+    line-height: var(--leading-h3);
+  }
+
+  .screen-bar__alert,
+  .screen-bar__notice {
+    padding-inline: var(--space-5);
+  }
+}
+
+/* =============================================================================================
+   10. Address with a copy button (extension): full checksummed or short Ethereum address in
+   DM Mono with head/mid/tail checksum emphasis and a B-1 copy control (.addr__copy).
+   ============================================================================================= */
+
+.addr {
+  width: 100%;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.addr__label {
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
+  color: var(--text-muted);
+}
+
+.addr__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-width: 0;
+}
+
+.addr__value {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: var(--text-mono);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-label);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+.addr__head,
+.addr__tail {
+  font-weight: var(--weight-medium);
+  color: var(--text-main);
+}
+
+.addr__mid {
+  color: var(--text-muted);
+}
+
+.addr__copy {
+  flex: none;
+}
+
+.addr__error {
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-small);
+  color: var(--text-danger);
+}
+
+.addr__empty {
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+.addr__loading {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--target);
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+@container (min-width: 28rem) {
+  .addr__row {
+    flex-wrap: nowrap;
+    justify-content: space-between;
+  }
+
+  .addr__value {
+    flex: 1 1 auto;
+  }
+}
+
+/* =============================================================================================
+   11. List rows and key-value pairs (extension): ruled horizontal rows flat on the stratum,
+   used for Safes, transaction queues, Safe owners and structured key-value details (.kv).
+   ============================================================================================= */
+
+.list {
+  width: 100%;
+  container-type: inline-size;
+  list-style: none;
+  padding: 0;
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.list-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-2) var(--space-4);
+  align-items: start;
+  padding: var(--space-3) var(--space-2);
+  border-bottom: var(--rule-w) solid var(--rule);
+  color: var(--text-main);
+}
+
+.list-row--link {
+  width: 100%;
+  min-height: var(--target);
+  text-align: start;
+  text-decoration: none;
+  color: var(--text-main);
+  background: transparent;
+  border-inline: 0;
+  border-top: 0;
+  cursor: pointer;
+  transition: background-color var(--duration) var(--ease);
+}
+
+.list-row--link:is(:hover, .is-hover) {
+  background: var(--tint-hover);
+  color: var(--text-main);
+}
+
+.list-row--link:is(:hover, .is-hover) .list-row__title {
+  color: var(--heading-color);
+}
+
+.list-row--link:is(:disabled, [aria-disabled="true"]) {
+  opacity: var(--disabled-opacity);
+  pointer-events: none;
+  cursor: not-allowed;
+}
+
+.list-row--link:is(:focus-visible, .is-focus) {
+  outline-offset: calc(-1 * var(--focus-w));
+}
+
+.list-row--error {
+  padding-inline-start: var(--space-3);
+  border-inline-start: var(--rule-w-strong) solid var(--state-danger);
+}
+
+.list-row__main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.list-row__eyebrow {
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+.list-row__title {
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
+  color: var(--text-main);
+  transition: color var(--duration) var(--ease);
+}
+
+.list-row__meta {
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.list-row__side {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.list-row__chevron {
+  display: block;
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+  color: var(--text-muted);
+}
+
+.list__state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding: var(--space-4) var(--space-2);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.list__state-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+@container (min-width: 28rem) {
+  .list-row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    padding: var(--space-4) var(--space-3);
+  }
+
+  .list-row--error {
+    padding-inline-start: var(--space-3);
+  }
+
+  .list-row__side {
+    justify-content: flex-end;
+  }
+
+  .list__state {
+    padding: var(--space-5) var(--space-3);
+  }
+}
+
+/* Ruled key-value pairs (<dl class="kv"> with <div class="kv__row"><dt/><dd/></div>). */
+.kv {
+  width: 100%;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.kv__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1) var(--space-4);
+  align-items: baseline;
+  padding-block: var(--space-2);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.kv dt {
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+.kv dd {
+  min-width: 0;
+  font-size: var(--text-body);
+  line-height: var(--leading-label);
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+@container (min-width: 28rem) {
+  .kv__row {
+    grid-template-columns: minmax(8.5rem, auto) minmax(0, 1fr);
+  }
+}
+
+/* =============================================================================================
+   12. Recovery-word grid (extension): numbered BIP-39 words in DM Mono, 2 columns in the side
+   panel and 3 columns when wider. Supports visible, masked (.word-grid--hidden), verification
+   inputs (.word-grid--input), disabled, loading, error and empty states.
+   ============================================================================================= */
+
+.word-grid {
+  width: 100%;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.word-grid__list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2) var(--space-3);
+  list-style: none;
+  padding: 0;
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.word-grid__item {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-2);
+  padding-block: var(--space-2);
+  border-bottom: var(--rule-w) solid var(--rule);
+  min-width: 0;
+}
+
+.word-grid__num {
+  flex: none;
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.word-grid__word {
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+  line-height: var(--leading-small);
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+/* Masked state: flat uniform ruled bar, no blur effects and no word-length leak. */
+.word-grid--hidden .word-grid__word {
+  flex: 1 1 auto;
+  overflow: hidden;
+  white-space: nowrap;
+  background: var(--rule-field);
+  color: transparent;
+  border-radius: var(--radius);
+  user-select: none;
+}
+
+/* Input and verification mode. */
+.word-grid--input .word-grid__list {
+  padding-top: var(--space-2);
+}
+
+.word-grid--input .word-grid__item {
+  align-items: center;
+  border-bottom: 0;
+  padding-block: var(--space-1);
+}
+
+.word-grid__field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-width: 0;
+}
+
+.word-grid__input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.word-grid__item--ok .word-grid__num {
+  color: var(--text-amber);
+  font-weight: var(--weight-medium);
+}
+
+.word-grid__item--error .word-grid__num {
+  color: var(--text-danger);
+  font-weight: var(--weight-medium);
+}
+
+.word-grid--disabled .word-grid__list {
+  opacity: var(--disabled-opacity);
+}
+
+.word-grid--empty .word-grid__word {
+  color: var(--text-muted);
+}
+
+.word-grid__state {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-3);
+  padding-block: var(--space-4);
+  border-block: var(--rule-w) solid var(--rule);
+}
+
+.word-grid__state-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+@container (min-width: 28rem) {
+  .word-grid__list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--space-2) var(--space-5);
+  }
+
+  .word-grid__word {
+    font-size: var(--text-mono);
+    line-height: var(--leading-label);
+  }
+}
+
+/* =============================================================================================
+   13. QR frame (extension): pairing and multi-part transfer QR codes. The stage keeps a white
+   quiet-zone backing (--qr-bg) with dark ink modules (--qr-fg) for camera legibility. Stacks
+   narrow; switches to stage beside check-code and actions at 28 rem and wider.
+   ============================================================================================= */
+
+.qr-frame {
+  width: 100%;
+  container-type: inline-size;
+}
+
+.qr-frame__inner {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  justify-items: center;
+  text-align: center;
+}
+
+.qr-frame__stage {
+  display: grid;
+  place-items: center;
+  width: min(100%, var(--qr-size));
+  aspect-ratio: 1;
+  padding: var(--space-4);
+  background: var(--qr-bg);
+  color: var(--qr-fg);
+  border: var(--rule-w) solid var(--field-edge);
+  border-radius: var(--radius);
+}
+
+.qr-frame__stage > .bands {
+  width: 100%;
+}
+
+.qr-frame__stage > .bands--small {
+  width: auto;
+}
+
+.qr-frame__svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+}
+
+.qr-frame__aside {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.qr-frame__code {
+  font-family: var(--font-display);
+  font-size: var(--text-h3);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-h3);
+  letter-spacing: var(--tracking-h3);
+  color: var(--heading-color);
+}
+
+.qr-frame__caption {
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+  max-width: var(--measure);
+}
+
+.qr-frame__progress {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-small);
+  color: var(--text-main);
+}
+
+.qr-frame__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--space-2);
+}
+
+.qr-frame--disabled .qr-frame__stage {
+  opacity: var(--disabled-opacity);
+}
+
+.qr-frame--loading .qr-frame__stage {
+  background: var(--tint-surface);
+  border-color: var(--rule);
+  color: var(--text-main);
+}
+
+.qr-frame--error .qr-frame__stage {
+  background: var(--tint-surface);
+  border-color: var(--state-danger);
+  color: var(--text-danger);
+}
+
+.qr-frame--empty .qr-frame__stage {
+  background: var(--tint-surface);
+  border-style: dashed;
+  border-color: var(--field-edge);
+  color: var(--text-muted);
+}
+
+@container (min-width: 28rem) {
+  .qr-frame__inner:has(.qr-frame__aside),
+  .qr-frame--split .qr-frame__inner {
+    grid-template-columns: var(--qr-size) minmax(0, 1fr);
+    justify-items: start;
+    align-items: center;
+    text-align: start;
+    gap: var(--space-6);
+  }
+
+  .qr-frame__aside {
+    align-items: flex-start;
+  }
+
+  .qr-frame__actions {
+    justify-content: flex-start;
+  }
+}
+
+/* =============================================================================================
+   14. Message to sign (extension): site signing request with origin, account, state mark,
+   optional structured .kv summary, scrollable DM Mono payload (.sign-msg__body) and B-1 actions.
+   ============================================================================================= */
+
+.sign-msg {
+  width: 100%;
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-block: var(--space-4);
+  border-block: var(--rule-w) solid var(--rule);
+}
+
+.sign-msg__head {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-2);
+}
+
+.sign-msg__who {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.sign-msg__origin {
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-small);
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+.sign-msg__account {
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.sign-msg__label {
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
+  color: var(--text-muted);
+}
+
+.sign-msg__meta {
+  width: 100%;
+}
+
+.sign-msg__body {
+  padding: var(--space-3);
+  max-height: var(--msg-max-h);
+  overflow: auto;
+  background: var(--tint-surface);
+  border: var(--rule-w) solid var(--field-edge);
+  border-radius: var(--radius);
+  font-family: var(--font-mono);
+  font-size: var(--text-mono);
+  line-height: var(--leading-label);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-main);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sign-msg__body:is(:focus, .is-focus) {
+  border-color: var(--focus-ring);
+}
+
+.sign-msg__status {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+.sign-msg__actions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.sign-msg__actions > .btn {
+  width: 100%;
+}
+
+.sign-msg--error .sign-msg__body {
+  border-color: var(--state-danger);
+}
+
+.sign-msg--error .sign-msg__status {
+  color: var(--text-danger);
+  font-weight: var(--weight-semibold);
+}
+
+.sign-msg--empty {
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+@container (min-width: 28rem) {
+  .sign-msg__head {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2) var(--space-4);
+  }
+
+  .sign-msg__actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .sign-msg__actions > .btn {
+    width: auto;
+  }
+}
+
+/* =============================================================================================
+   15. Board's connection bar (extension): live USB ESP32 board bar. Sits flat with a strong
+   top rule carrying the state accent (amber connected, violet pending, red error). Add
+   .board-bar--docked to fix it to the bottom edge, or dock it beside wide screens (84 rem+).
+   ============================================================================================= */
+
+.board-bar {
+  width: 100%;
+  container-type: inline-size;
+  background: var(--surface);
+  border-top: var(--rule-w-strong) solid var(--rule);
+  padding: var(--space-3);
+}
+
+.board-bar--connected {
+  border-top-color: var(--state-amber);
+}
+
+.board-bar--pending {
+  border-top-color: var(--state-violet);
+}
+
+.board-bar--error {
+  border-top-color: var(--state-danger);
+}
+
+.board-bar--disabled .board-bar__live {
+  color: var(--text-muted);
+}
+
+.board-bar--docked {
+  position: fixed;
+  inset-inline: 0;
+  bottom: 0;
+  z-index: 3;
+}
+
+.board-bar__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.board-bar__status {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.board-bar__live {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
+  color: var(--text-main);
+}
+
+.board-bar--pending .board-bar__live {
+  color: var(--text-violet);
+}
+
+.board-bar--error .board-bar__live {
+  color: var(--text-danger);
+}
+
+.board-bar__detail {
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.board-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+@container (min-width: 28rem) {
+  .board-bar__row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-inline: var(--space-2);
+  }
+}
+
+@media (min-width: 84rem) {
+  .board-bar--docked {
+    inset-inline-start: auto;
+    inset-inline-end: var(--space-6);
+    top: var(--space-10);
+    bottom: auto;
+    width: var(--board-bar-dock);
+    border-inline: var(--rule-w) solid var(--rule);
+    border-bottom: var(--rule-w) solid var(--rule);
+    border-radius: var(--radius);
+  }
+}
+
+/* =============================================================================================
+   16. The crossroads (V-40): freeze or fork. A road drawn in characters leaves Today, splits into
+   the freeze and the fork, and both branches run into the # mark, your Winterlock wallet. Each
+   sign is a button that opens its panel below the map, through the reveal (23). Load
+   visuals/kit.js, visuals/reveal.js and visuals/crossroads.js. On snow.
+   <div class="crossroads" data-reveal>
+     <h2 class="crossroads__title">…</h2>
+     <div class="crossroads__map">
+       <div class="crossroads__art" data-v="V-40"></div>
+       <span class="crossroads__loop" aria-hidden="true"></span>
+       <button type="button" class="btn crossroads__sign crossroads__sign--today" data-road="today"
+         aria-expanded="true" aria-controls="ID">Today<span class="sr-only">,</span>
+         <span class="crossroads__sub">elliptic-curve keys</span></button>
+       … --freeze, --fork …
+       <div class="crossroads__mark"><svg viewBox="0 0 32 32" aria-hidden="true" focusable="false">
+         the brand mark's two paths</svg></div>
+       <button … crossroads__sign--wallet" data-road="wallet" …>Your Winterlock wallet</button>
+     </div>
+     <div class="crossroads__panels">
+       <div class="note crossroads__panel" id="ID"><h3 class="note__title">…</h3><p>…</p>
+         <div class="cluster"><a class="crossroads__more" href="…">… <span aria-hidden="true">→</span></a>
+         <button type="button" class="btn btn--quiet" data-reveal-close hidden>Close</button></div></div>
+       …
+     </div>
+   </div>
+   The grid places the signs and the mark; crossroads.js reads where they are and draws the road
+   between them on a canvas behind them. Narrow: top to bottom, freeze and fork side by side near
+   the middle. From 46rem: left to right, freeze above fork. Without JavaScript every panel shows,
+   and a ruled loop through the signs and the mark in SVG stand in for the road.
+   ============================================================================================= */
+
+.crossroads {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* Components set display on .note and .btn, which would beat the hidden attribute. */
+.crossroads [hidden] {
+  display: none;
+}
+
+.crossroads__title {
+  margin-bottom: var(--space-2);
+}
+
+.crossroads__map {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, max-content));
+  grid-template-rows: auto var(--space-10) auto var(--space-10) auto auto;
+  grid-template-areas:
+    "today today"
+    ". ."
+    "freeze fork"
+    ". ."
+    "mark mark"
+    "wallet wallet";
+  justify-content: center;
+  justify-items: center;
+  align-items: center;
+  column-gap: var(--space-4);
+}
+
+.crossroads__art {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.crossroads__art > canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+  max-width: 100%;
+}
+
+.crossroads__art.is-pick {
+  cursor: pointer;
+}
+
+/* The road without JavaScript, and until the canvas is drawn: one ruled loop through the signs. */
+.crossroads__loop {
+  grid-area: 2 / 1 / 5 / 3;
+  align-self: stretch;
+  justify-self: stretch;
+  margin-inline: 25%;
+  border: var(--rule-w-strong) solid var(--text-muted);
+}
+
+/* A sign: a white board with the B-1 light pass, readable over the road. */
+.crossroads__sign {
+  position: relative;
+  z-index: 1;
+  flex-direction: column;
+  gap: 0;
+  max-width: 100%;
+  padding: var(--space-1) var(--space-4);
+  border-color: var(--rule-field);
+  background: var(--field);
+  color: var(--ink);
+}
+
+.crossroads__sign:is(:hover, :active) {
+  background: var(--field);
+  color: var(--ink);
+}
+
+.crossroads__sub {
+  font-size: var(--text-small);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-small);
+  color: var(--ink-muted);
+}
+
+/* The focus ring sits on a white halo, so it shows over the road. */
+.crossroads__sign:focus-visible {
+  outline-color: var(--state-violet);
+  box-shadow: 0 0 0 calc(var(--focus-offset) + var(--focus-w) * 2) var(--field);
+}
+
+.crossroads.is-live .crossroads__sign[aria-expanded="true"] {
+  box-shadow: inset 0 0 0 var(--rule-w-strong) var(--ink);
+}
+
+.crossroads.is-live .crossroads__sign[aria-expanded="true"]:focus-visible {
+  box-shadow: inset 0 0 0 var(--rule-w-strong) var(--ink), 0 0 0 calc(var(--focus-offset) + var(--focus-w) * 2) var(--field);
+}
+
+.crossroads__sign--today { grid-area: today; }
+.crossroads__sign--freeze { grid-area: freeze; }
+.crossroads__sign--fork { grid-area: fork; }
+
+.crossroads__sign--wallet {
+  grid-area: wallet;
+  margin-top: var(--space-2);
+}
+
+/* The mark's box: 90 px on a narrow screen, 144 px from 46rem. The canvas draws the mark in it;
+   clicks pass through to the canvas, where the mark is the wallet's. */
+.crossroads__mark {
+  grid-area: mark;
+  position: relative;
+  z-index: 1;
+  width: calc(var(--space-10) * 1.25);
+  aspect-ratio: 1;
+  pointer-events: none;
+}
+
+.crossroads__mark > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.crossroads[data-drawn] .crossroads__loop,
+.crossroads[data-drawn] .crossroads__mark > svg {
+  visibility: hidden;
+}
+
+/* Without JavaScript every panel shows, one under the other. */
+.crossroads__panels {
+  display: grid;
+  gap: var(--space-6);
+}
+
+/* A panel's title looks the same whatever its heading level. */
+.crossroads__panel > .note__title {
+  font-size: var(--text-body);
+  line-height: var(--leading-h3);
+  letter-spacing: normal;
+}
+
+.crossroads__panel .cluster {
+  gap: 0 var(--space-4);
+}
+
+.crossroads__more {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--target);
+  font-weight: var(--weight-semibold);
+}
+
+@container (min-width: 46rem) {
+  .crossroads__map {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto;
+    grid-template-areas:
+      ". freeze ."
+      "today . mark"
+      ". fork wallet";
+    justify-content: normal;
+    column-gap: 0;
+  }
+
+  .crossroads__loop {
+    grid-area: 1 / 2 / 4 / 3;
+    margin-inline: 0;
+    margin-block: var(--space-6);
+  }
+
+  .crossroads__mark {
+    width: calc(var(--space-10) * 2);
+  }
+
+  /* The open panel takes the crossroads' full width, not the note's measure. */
+  .crossroads__panel {
+    max-width: none;
+  }
+}
+
+/* =============================================================================================
+   17. Reason questions (R-6): a few short reasons as the questions a wary reader asks, each
+   answered in a line with its point in bold, and a link to where the answer is shown (.more-link,
+   section 24). Ruled rows: the question, then its answer and the link; from 48em the question and
+   its answer sit side by side. No script, nothing moves. A term (.term) may stand in an answer.
+   <div class="questions">
+     <h2 id="ID">…</h2>
+     <ul class="questions__list" aria-labelledby="ID">
+       <li class="questions__item">
+         <h3 class="questions__q">…</h3>
+         <div class="questions__a">
+           <p><strong>…</strong> …</p>
+           <a class="more-link" href="…">…<span aria-hidden="true"> →</span></a>
+         </div>
+       </li>
+       …
+     </ul>
+   </div>
+   ============================================================================================= */
+
+.questions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.questions__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.questions__item {
+  display: grid;
+  gap: var(--space-2) var(--space-8);
+  padding-block: var(--space-5);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.questions__q {
+  font-size: var(--text-h2);
+  line-height: var(--leading-h2);
+  letter-spacing: var(--tracking-h2);
+}
+
+.questions__a {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--space-1);
+  max-width: var(--measure);
+}
+
+@media (min-width: 48em) {
+  .questions__item {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+    align-items: baseline;
+  }
+}
+
+/* =============================================================================================
+   18. Disclosure: a section that opens and closes, on the native <details>, so a keyboard, a
+   screen reader and a page without JavaScript all work as they are. Ruled above and below on the
+   stratum, no box; a 44 px summary with + at its end, − while open. One disclosure after another
+   shares a rule. The body is as wide as its column: add .prose to keep its text to the measure,
+   leave it off for a table or two columns. A heading in the summary takes the summary's look.
+   For a longer section only; a short explanation behind a tap is the reveal (23).
+   <details class="disclosure">
+     <summary class="disclosure__summary">…</summary>
+     <div class="disclosure__body prose">…</div>
+   </details>
+   ============================================================================================= */
+
+.disclosure {
+  border-top: var(--rule-w) solid var(--rule);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.disclosure + .disclosure {
+  border-top: 0;
+}
+
+.disclosure__summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  min-height: var(--target);
+  padding: var(--space-3) var(--space-2);
+  margin-inline: calc(-1 * var(--space-2));
+  border-radius: var(--radius);
+  font-size: var(--text-ui);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
+  color: var(--text-main);
+  cursor: pointer;
+  transition: background-color var(--duration) var(--ease), color var(--duration) var(--ease);
+}
+
+.disclosure__summary::-webkit-details-marker {
+  display: none;
+}
+
+.disclosure__summary > :is(h2, h3, h4) {
+  font: inherit;
+  letter-spacing: inherit;
+  color: inherit;
+}
+
+/* The sign is decoration: its alternative text is empty, so it isn't read with the summary. */
+.disclosure__summary::after {
+  content: "+";
+  content: "+" / "";
+  flex: none;
+  font-family: var(--font-display);
+  font-size: var(--text-h3);
+  font-weight: var(--weight-medium);
+  line-height: 1;
+  color: var(--text-muted);
+}
+
+.disclosure[open] > .disclosure__summary::after {
+  content: "\2212";
+  content: "\2212" / "";
+}
+
+.disclosure__summary:is(:hover, .is-hover) {
+  background: var(--tint-hover);
+  color: var(--heading-color);
+}
+
+.disclosure__summary:is(:hover, .is-hover)::after {
+  color: var(--heading-color);
+}
+
+.disclosure__body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-block: var(--space-3) var(--space-5);
+}
+
+/* =============================================================================================
+   19. Code: a command to run, a file, or a run's output, in DM Mono on a flat tinted field with
+   the field's edge, kept to the measure. No window chrome, no prompt sign, no syntax colours. It
+   wraps by default, so a long command reads on 320 px. .code--scroll keeps every line whole and
+   scrolls sideways: give it tabindex="0", role="region" and an aria-label, so a keyboard can
+   scroll it. A caption, when it needs one, goes above it in a figure.
+   <pre class="code"><code>…</code></pre>
+   <figure class="stack stack--sm"><figcaption class="t-small t-muted">…</figcaption>
+     <pre class="code"><code>…</code></pre></figure>
+   A run's output, an excerpt line by line: .code--lines with one <samp class="code__line"> a line,
+   in the muted ink; the line that gives the result in the main ink (.code__line--result); PASS in
+   amber (.code__pass), FAIL in red (.code__fail). Where lines are left out, a row in the block's
+   own face marks that more lines follow there: a vertical ellipsis, then how many
+   (<p class="code__line code__line--more">). A line not printed yet in a replay keeps its place
+   (.is-waiting).
+   <div class="code code--lines"><p class="code__line code__line--more">11 more PASS lines</p>
+     <samp class="code__line"><span class="code__pass">PASS</span>  …</samp> …</div>
+   ============================================================================================= */
+
+.code {
+  display: block;
+  max-width: var(--measure);
+  margin: 0;
+  padding: var(--space-4);
+  border: var(--rule-w) solid var(--field-edge);
+  border-radius: var(--radius);
+  background: var(--tint-surface);
+  color: var(--text-main);
+  font-family: var(--font-mono);
+  font-size: var(--text-mono);
+  font-weight: var(--weight-regular);
+  line-height: var(--leading-label);
+  font-variant-numeric: tabular-nums;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.code :is(code, samp) {
+  font-size: inherit;
+  overflow-wrap: inherit;
+}
+
+.code--scroll,
+.code--scroll :is(code, samp) {
+  white-space: pre;
+  overflow-wrap: normal;
+}
+
+.code--scroll {
+  overflow-x: auto;
+}
+
+.code--lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  white-space: normal;
+}
+
+.code--lines > * {
+  transition: opacity var(--duration) var(--ease);
+}
+
+.code--lines > .is-waiting {
+  opacity: 0;
+}
+
+.code__line {
+  display: block;
+  min-height: calc(var(--text-mono) * var(--leading-label));
+  color: var(--text-muted);
+  white-space: pre-wrap;
+}
+
+.code__line--result {
+  font-weight: var(--weight-medium);
+  color: var(--text-main);
+}
+
+.code__pass,
+.code__fail {
+  font-weight: var(--weight-medium);
+}
+
+.code__pass {
+  color: var(--text-amber);
+}
+
+.code__fail {
+  color: var(--text-danger);
+}
+
+/* The ellipsis is drawn, so a screen reader reads only the count. */
+.code__line--more::before {
+  content: "⋮";
+  content: "⋮" / "";
+  display: inline-block;
+  width: 2ch;
+}
+
+/* =============================================================================================
+   20. Prose width and ruled lists. .prose keeps text to the reading measure, on a paragraph or a
+   block of them. .ruled-list: points one under the other, each ruled below, the first words in
+   bold on a line of their own.
+   <ul class="ruled-list"><li><b>A lead.</b> Then the point.</li>…</ul>
+   ============================================================================================= */
+
+.prose {
+  max-width: var(--measure);
+}
+
+.ruled-list {
+  padding: 0;
+  list-style: none;
+  max-width: var(--measure);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.ruled-list li {
+  padding-block: var(--space-3);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.ruled-list b {
+  display: block;
+}
+
+/* =============================================================================================
+   21. Numbered steps: what to do, in order. An <ol> of ruled rows, each number (01, 02 …) in the
+   heading ink in a column before its step; a step is a sentence, or a title (h3) with its text
+   and, if it needs them, a command (.code) and a button. Kept to the measure.
+   <ol class="step-list"><li>…</li>…</ol>
+   .step-list--across: up to three steps side by side where there's room (one under the other on a
+   phone), each ruled at the top, its number above its title, its buttons in a .cluster at its
+   foot, level with the others'. Then each step's content is in elements, not loose text.
+   ============================================================================================= */
+
+.step-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: step;
+  max-width: var(--measure);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.step-list > li {
+  position: relative;
+  min-width: 0;
+  counter-increment: step;
+  padding-block: var(--space-4);
+  padding-inline-start: var(--space-8);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.step-list > li > * + * {
+  margin-top: var(--space-3);
+}
+
+.step-list > li::before {
+  content: counter(step, decimal-leading-zero);
+  position: absolute;
+  top: var(--space-4);
+  inset-inline-start: 0;
+  font-weight: var(--weight-semibold);
+  font-variant-numeric: tabular-nums;
+  color: var(--heading-color);
+}
+
+.step-list--across {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: var(--space-6) var(--space-7);
+  max-width: none;
+  border-top: 0;
+}
+
+.step-list--across > li {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-5) 0 0;
+  border-top: var(--rule-w) solid var(--rule);
+  border-bottom: 0;
+}
+
+.step-list--across > li > * + * {
+  margin-top: 0;
+}
+
+.step-list--across > li::before {
+  position: static;
+}
+
+.step-list--across > li > .cluster:last-child {
+  margin-top: auto;
+  padding-top: var(--space-2);
+}
+
+/* =============================================================================================
+   22. Dated ledger and sources list.
+   .ledger: a dated history (releases, what was proved when), oldest first, ruled rows; the date in
+   a column of its own where there's room, above its line on a phone.
+   <ol class="ledger"><li class="ledger__row"><time class="ledger__date" datetime="2026-12-11">11 Dec
+     2026</time><p class="ledger__text">…</p></li>…</ol>
+   .sources-list: what a page rests on, numbered, at the page's end in a disclosure (18) titled
+   "What this rests on (N sources)". Each source: who, the title linked, its date, and the words
+   the page relies on, quoted.
+   <ol class="sources-list"><li>…</li>…</ol>
+   ============================================================================================= */
+
+.ledger {
+  container-type: inline-size;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.ledger__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-1) var(--space-6);
+  align-items: baseline;
+  padding-block: var(--space-4);
+  border-bottom: var(--rule-w) solid var(--rule);
+}
+
+.ledger__date {
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
+  font-variant-numeric: tabular-nums;
+  color: var(--heading-color);
+}
+
+.ledger__text {
+  max-width: var(--measure);
+}
+
+@container (min-width: 28rem) {
+  .ledger__row {
+    grid-template-columns: calc(var(--space-10) * 2) minmax(0, 1fr);
+  }
+}
+
+.sources-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  max-width: var(--measure);
+  margin: 0;
+  padding: 0 0 0 var(--space-5);
+  font-size: var(--text-small);
+  line-height: var(--leading-small);
+  color: var(--text-muted);
+}
+
+/* =============================================================================================
+   23. Reveal: tap a thing to read a short explanation. One format for every "tap a part, read its
+   sentence": the crossroads' signs (V-40), the Security page's eight parts (S-1) and the Wallet
+   page's parts (W-2). Load visuals/reveal.js; it needs nothing else.
+   A group carries data-reveal. Each button in it with aria-controls opens the panel it names and
+   closes the group's open one; the button again, a Close button in the panel (data-reveal-close,
+   hidden until the script shows it) or Escape closes it, and Close and Escape return focus to the
+   button. Without JavaScript every panel shows and the buttons do nothing, so write them with
+   aria-expanded="true"; a hint (data-reveal-hint, hidden) shows only once the script runs.
+   <div class="reveal" data-reveal>
+     <p class="t-small t-muted" data-reveal-hint hidden>Tap one to read what it does.</p>
+     <div class="cluster">
+       <button type="button" class="btn btn--secondary reveal__trigger" aria-expanded="true"
+         aria-controls="ID">…</button> …
+     </div>
+     <div class="note" id="ID"><p>…</p><div class="cluster"><button type="button"
+       class="btn btn--quiet" data-reveal-close hidden>Close</button></div></div> …
+   </div>
+   The states: at rest, the trigger's own face; hover and keyboard focus, the light pass (B-1) and
+   the focus ring; open, lit as a done button is, with a strong rule in the text's colour along its
+   foot. A panel sits below its triggers, or inside its trigger (the script leaves it to CSS, so a
+   row of buttons keeps its height). Never a modal, a popover of its own or a custom accordion.
+   ============================================================================================= */
+
+.reveal {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+/* Components set display on .note and .btn, which would beat the hidden attribute. */
+.reveal [hidden] {
+  display: none;
+}
+
+.reveal.is-live .reveal__trigger[aria-expanded="true"] {
+  background-color: var(--light-pass);
+  box-shadow: inset 0 calc(-1 * var(--rule-w-strong)) 0 currentColor;
+}
+
+/* =============================================================================================
+   24. A link on its own line: a link that stands alone, as under a reason's answer (17). A whole
+   44 px target, in the label size, semibold. An arrow after its words is aria-hidden; the gap
+   stands for the space a flex item drops.
+   <a class="more-link" href="…">…<span aria-hidden="true"> →</span></a>
+   ============================================================================================= */
+
+.more-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-height: var(--target);
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
+}
