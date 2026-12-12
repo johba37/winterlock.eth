@@ -20,7 +20,7 @@ export function Blockie(props: { address: string; size?: number }) {
     b.cells.reduce((d, c, i) => (c === v ? `${d}M${i % 8} ${Math.floor(i / 8)}h1v1h-1z` : d), '')
   const size = props.size ?? 24
   return (
-    <svg class="blk" width={size} height={size} viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true">
+    <svg class="switcher__picture" width={size} height={size} viewBox="0 0 8 8" shape-rendering="crispEdges" aria-hidden="true">
       <rect width="8" height="8" fill={b.bgcolor} />
       <path d={path(1)} fill={b.color} />
       <path d={path(2)} fill={b.spotcolor} />
@@ -61,7 +61,7 @@ export function SafeSwitch() {
   useEffect(() => {
     if (!open) return
     const close = (e: MouseEvent) => {
-      if (!(e.target as Element | null)?.closest?.('.safeswitch')) setOpen(false)
+      if (!(e.target as Element | null)?.closest?.('.switcher')) setOpen(false)
     }
     document.addEventListener('click', close)
     return () => document.removeEventListener('click', close)
@@ -77,36 +77,36 @@ export function SafeSwitch() {
     go(`/safe/${o.chain}/${o.safe}`)
   }
   return (
-    <div class="safeswitch">
-      <button type="button" class="safeswitch__chip" data-testid="safe-switch" data-safe={chosen?.safe ?? ''} aria-expanded={open} onClick={() => setOpen(!open)}>
+    <div class="switcher">
+      <button type="button" class="switcher__toggle" data-testid="safe-switch" data-safe={chosen?.safe ?? ''} aria-expanded={open} onClick={() => setOpen(!open)}>
         {chosen ? (
           <>
             <Blockie address={chosen.safe} />
-            <span class="safeswitch__who">
-              <span class="safeswitch__name">{name(chosen)}</span>
-              <span class="safeswitch__meta">
+            <span class="switcher__who">
+              <span class="switcher__name">{name(chosen)}</span>
+              <span class="switcher__meta">
                 {chainById(chosen.chain).name} · <span class="mono">{short(chosen.safe)}</span>
               </span>
             </span>
           </>
         ) : (
-          <span class="safeswitch__who">
-            <span class="safeswitch__name">No wallet or Safe yet</span>
+          <span class="switcher__who">
+            <span class="switcher__name">No wallet or Safe yet</span>
           </span>
         )}
-        <Chevron />
+        <Chevron class="switcher__chevron" />
       </button>
       {open && (
         // a choice closes it, also the one already chosen (the address doesn't change then)
-        <div class="safemenu" data-testid="safe-menu" onClick={() => setOpen(false)}>
-          <p class="safemenu__label">Your wallet and Safes</p>
-          {list.length === 0 && <p class="safemenu__label">None yet.</p>}
+        <div class="switcher__menu" data-testid="safe-menu" onClick={() => setOpen(false)}>
+          <p class="switcher__label">Your wallet and Safes</p>
+          {list.length === 0 && <p class="switcher__label">None yet.</p>}
           <ul class="list">
             {list.map((s) => {
               const here = !!chosen && chosen.chain === s.chain && chosen.safe.toLowerCase() === s.safe.toLowerCase()
               return (
                 <li key={`${s.chain}:${s.safe}`}>
-                  <a class="list-row list-row--link safemenu__safe" href={`#/safe/${s.chain}/${getAddress(s.safe)}`} data-testid="safe-option" data-safe={getAddress(s.safe)} aria-current={here}>
+                  <a class="list-row list-row--link" href={`#/safe/${s.chain}/${getAddress(s.safe)}`} data-testid="safe-option" data-safe={getAddress(s.safe)} aria-current={here}>
                     <Blockie address={s.safe} size={20} />
                     <span class="list-row__main">
                       <span class="list-row__title">{name(s)}</span>

@@ -25,29 +25,88 @@ export function Glyph(props: { id: 'state-yes' | 'state-part' | 'state-no' | 'st
   )
 }
 
-/** The chevron at the end of a row that opens, and the back control's (as on the E-1 screens). */
+/** The chevron at the end of a row that opens, and the back control's (icons.svg: nav-next, nav-back). */
 export function Chevron(props: { back?: boolean; class?: string }) {
   return (
-    <svg class={props.class ?? 'list-row__chevron'} viewBox="0 0 16 16" aria-hidden="true" focusable="false">
-      <path
-        fill="currentColor"
-        d={
-          props.back
-            ? 'M10.3 2.5a.75.75 0 0 1 0 1.06L5.86 8l4.44 4.44a.75.75 0 1 1-1.06 1.06l-5-5a.75.75 0 0 1 0-1.06l5-5a.75.75 0 0 1 1.06 0Z'
-            : 'M5.7 2.5a.75.75 0 0 1 1.06 0l5 5a.75.75 0 0 1 0 1.06l-5 5a.75.75 0 1 1-1.06-1.06L10.14 8 5.7 3.56a.75.75 0 0 1 0-1.06Z'
-        }
-      />
+    <svg class={props.class ?? 'list-row__chevron'} aria-hidden="true" focusable="false">
+      <use href={icon(props.back ? 'nav-back' : 'nav-next')} />
     </svg>
   )
 }
 
+/** A stop of a route: its label, and a line where the step needs one. */
+export interface Stop {
+  label: string
+  text?: ComponentChildren
+}
+
+/** A flow's route (design/components.css, "Route"): its stops, and the step at hand, `at` (the
+ * stops before it are done; `at` past the last stop: all done). */
+export interface RouteSpec {
+  label: string
+  stops: Stop[]
+  at: number
+}
+
+/** The route on sky under the screen bar: the steps of the flow, the one at hand marked. */
+export function Route(props: RouteSpec) {
+  return (
+    <div class="stratum stratum--sky stratum--panel stratum--flush" data-testid="route" data-at={props.at}>
+      <ol class="route" aria-label={props.label}>
+        {props.stops.map((s, i) => {
+          const state = i < props.at ? 'done' : i === props.at ? 'now' : 'next'
+          return (
+            <li key={i} class="route__stop" data-state={state} aria-current={state === 'now' ? 'step' : undefined}>
+              <span class="route__mark" aria-hidden="true" />
+              <span class="route__body">
+                <span class="route__label">
+                  {state === 'done' && <span class="sr-only">Done: </span>}
+                  {state === 'next' && <span class="sr-only">Next: </span>}
+                  {s.label}
+                </span>
+                {s.text && <span class="route__text">{s.text}</span>}
+              </span>
+            </li>
+          )
+        })}
+      </ol>
+    </div>
+  )
+}
+
+/** Where a screen's route comes from when a part inside it decides the stops (useRoute). */
+const RouteSlot = createContext<((r: RouteSpec | null) => void) | null>(null)
+
+/** The route of the screen this part is in, set from the part: for a step whose stops depend on
+ * what it has read. Gone when the part goes. */
+export function useRoute(spec: RouteSpec | null, deps: unknown[]) {
+  const set = useContext(RouteSlot)
+  useEffect(() => {
+    set?.(spec)
+  }, deps)
+  useEffect(() => () => set?.(null), [])
+}
+
+/** The last call on a request or a signing screen, pinned to the bottom while the details scroll
+ * (design/components.css, "The screen's foot"). Only there. */
+export function ScreenFoot(props: { children: ComponentChildren; testid?: string }) {
+  return (
+    <div class="screen-foot stratum--conifer" data-testid={props.testid}>
+      {props.children}
+    </div>
+  )
+}
+
 /** A screen: the sticky screen bar (the mark or a back control, the title) with the switcher
- * under it, then the body. `switcher`: the switcher takes the title's place in the bar, as on the
- * home; the title is still there for screen readers. */
-export function Screen(props: { title: string; back?: string; children: ComponentChildren; testid?: string; switcher?: boolean }) {
+ * under it, the route of a flow, then the body. `switcher`: the switcher takes the title's place in
+ * the bar, as on the home; the title is still there for screen readers. */
+export function Screen(props: { title: string; back?: string; children: ComponentChildren; testid?: string; switcher?: boolean; route?: RouteSpec | null }) {
   const extra = useContext(HeaderExtra)
   const inBar = !!props.switcher && !!extra
+  const [nested, setNested] = useState<RouteSpec | null>(null)
+  const route = props.route ?? nested
   return (
+    <RouteSlot.Provider value={setNested}>
     <main class="screen" data-testid={props.testid}>
       <div class="screen-bar screen-bar--sticky">
         <header class="screen-bar__row">
@@ -71,8 +130,10 @@ export function Screen(props: { title: string; back?: string; children: Componen
         </header>
         {!inBar && extra}
       </div>
+      {route && <Route {...route} />}
       <div class="body">{props.children}</div>
     </main>
+    </RouteSlot.Provider>
   )
 }
 
@@ -118,7 +179,7 @@ export function CopyButton(props: { text: string; testid?: string; label?: strin
   const [done, copy] = useCopy(props.text)
   return (
     <>
-      <button type="button" class={`btn btn--secondary addr__copy${done ? 'is-done' : ''}`} data-testid={props.testid} onClick={copy}>
+      <button type="button" class={`btn btn--secondary addr__copy${done ? ' is-done' : ''}`} data-testid={props.testid} onClick={copy}>
         <span class="btn__labels">
           <span data-s="rest">{props.label ?? 'Copy'}</span>
           <span data-s="done">Copied</span>
@@ -274,44 +335,38 @@ export function Explorer(props: { base: string; tx?: string; address?: string })
   )
 }
 
-/** How long "hold to continue" is held, in milliseconds. */
+/** How long "hold to continue" is held, in milliseconds: the design system's --duration-hold, which
+ * the fill takes (design/tokens.css). */
 export const HOLD_MS = 1500
 
 /**
  * A button that acts only after it is held down for HOLD_MS: for going on past a warning, where a
  * single click is too easy. Pointer or keyboard (Space or Enter held); letting go early cancels.
- * Its label says what it does ("Hold to send anyway"); `data-testid` is on the button.
+ * While held it carries .is-holding, and the light fills it (design/components.css, "Hold to
+ * confirm"). Its label says what it does ("Hold to send anyway"); `data-testid` is on the button.
  */
 export function HoldButton(props: { label: string; onDone: () => void; disabled?: boolean; testid?: string; tone?: 'danger' | 'secondary' }) {
-  const [p, setP] = useState(0)
-  const t = useRef<{ start: number; raf: number } | null>(null)
+  const [holding, setHolding] = useState(false)
+  const t = useRef<ReturnType<typeof setTimeout> | null>(null)
   const stop = () => {
-    if (t.current) cancelAnimationFrame(t.current.raf)
+    if (t.current) clearTimeout(t.current)
     t.current = null
-    setP(0)
+    setHolding(false)
   }
   const start = () => {
     if (props.disabled || t.current) return
-    const begin = performance.now()
-    const tick = () => {
-      if (!t.current) return
-      const f = Math.min(1, (performance.now() - begin) / HOLD_MS)
-      setP(f)
-      if (f >= 1) {
-        t.current = null
-        setP(0)
-        props.onDone()
-        return
-      }
-      t.current.raf = requestAnimationFrame(tick)
-    }
-    t.current = { start: begin, raf: requestAnimationFrame(tick) }
+    setHolding(true)
+    t.current = setTimeout(() => {
+      t.current = null
+      setHolding(false)
+      props.onDone()
+    }, HOLD_MS)
   }
   useEffect(() => stop, [])
   return (
     <button
       type="button"
-      class={`btn ${props.tone === 'danger' ? 'btn--danger' : props.tone === 'secondary' ? 'btn--secondary' : 'btn--primary'} hold`}
+      class={`btn ${props.tone === 'danger' ? 'btn--danger' : props.tone === 'secondary' ? 'btn--secondary' : 'btn--primary'} btn--hold${holding ? ' is-holding' : ''}`}
       data-testid={props.testid}
       disabled={props.disabled}
       aria-label={`${props.label} (press and hold)`}
@@ -328,8 +383,10 @@ export function HoldButton(props: { label: string; onDone: () => void; disabled?
       onKeyUp={(e) => (e.key === ' ' || e.key === 'Enter') && stop()}
       onClick={(e) => e.preventDefault()}
     >
-      <span class="hold-fill" style={{ width: `${p * 100}%` }} />
-      <span class="hold-label">{props.label}</span>
+      <span class="btn__labels">
+        <span data-s="rest">{props.label}</span>
+        <span data-s="hold">Keep holding</span>
+      </span>
     </button>
   )
 }

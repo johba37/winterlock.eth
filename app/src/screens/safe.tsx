@@ -330,8 +330,8 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
       <section class="stack stack--sm" aria-label="Balance">
         {aview ? (
           <p class="balance" data-testid="safe-balance" data-wei={aview.balance.toString()} data-usdc={usdc?.toString()}>
-            <span>{fmtEth(aview.balance)} ETH</span>
-            {usdc !== null && <span>{formatUnits(usdc, 6)} USDC</span>}
+            <span class="balance__amount">{fmtEth(aview.balance)} ETH</span>
+            {usdc !== null && <span class="balance__amount">{formatUnits(usdc, 6)} USDC</span>}
           </p>
         ) : (
           !loadError && <p class="t-muted">Reading…</p>

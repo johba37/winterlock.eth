@@ -110,6 +110,28 @@ ol.calls li {
 
 /* ---- Actions --------------------------------------------------------------------------------- */
 
+/* The screen's foot (ui.tsx, ScreenFoot) runs from edge to edge of the screen, out of the body's
+   padding, and the screen ends with it. A part that wraps its buttons (a hold gate with its notice)
+   lays them out in the foot's own row. */
+.body .screen-foot {
+  margin-inline: calc(-1 * var(--space-3));
+}
+
+@container (min-width: 28rem) {
+  .body .screen-foot {
+    margin-inline: calc(-1 * var(--space-5));
+  }
+}
+
+.screen:has(.screen-foot:not(:empty)),
+.screen:has(.screen-foot:not(:empty)) .body {
+  padding-bottom: 0;
+}
+
+.screen-foot .actions {
+  display: contents;
+}
+
 .actions {
   display: flex;
   flex-direction: column;
@@ -127,19 +149,6 @@ ol.calls li {
   .actions.row {
     flex-direction: row;
   }
-}
-
-/* Hold to continue (ui.tsx, HoldButton): the light fills the button while it is held. */
-.hold-fill {
-  position: absolute;
-  inset: 0 auto 0 0;
-  z-index: -1;
-  background: var(--light-pass);
-  pointer-events: none;
-}
-
-.btn--primary .hold-fill {
-  background: var(--light-pass-primary);
 }
 
 /* ---- Fields: a label above its input (components.css, "Input fields") ------------------------ */
@@ -208,123 +217,7 @@ details:not(.disclosure) > summary {
   border-bottom: var(--rule-w) solid var(--rule);
 }
 
-/* ---- The Safe switcher (screens/switcher.tsx): in the screen bar, or a row under its title ---- */
-
-.safeswitch {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.screen-bar > .safeswitch {
-  border-top: var(--rule-w) solid var(--rule);
-}
-
-.safeswitch__chip {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  width: 100%;
-  min-height: var(--target);
-  padding: var(--space-1) var(--space-2);
-  border: 0;
-  border-radius: var(--radius);
-  background: transparent;
-  color: var(--text-main);
-  text-align: start;
-  cursor: pointer;
-  transition: background-color var(--duration) var(--ease);
-}
-
-.screen-bar > .safeswitch .safeswitch__chip {
-  padding-inline: var(--space-3);
-}
-
-.safeswitch__chip:is(:hover, .is-hover) {
-  background: var(--tint-hover);
-}
-
-.safeswitch__chip[aria-expanded='true'] .list-row__chevron {
-  transform: rotate(90deg);
-}
-
-.safeswitch__who {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.safeswitch__name {
-  font-family: var(--font-display);
-  font-size: var(--text-body);
-  font-weight: var(--weight-bold);
-  line-height: var(--leading-tight);
-  color: var(--heading-color);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.safeswitch__meta {
-  font-size: var(--text-small);
-  line-height: var(--leading-small);
-  color: var(--text-muted);
-}
-
-.blk {
-  flex: none;
-}
-
-/* The menu opens under the screen bar, over the screen, as rows. */
-.safemenu {
-  position: absolute;
-  inset-inline: 0;
-  top: 100%;
-  max-height: calc(100dvh - var(--screen-bar-h) * 2);
-  overflow-y: auto;
-  border-block: var(--rule-w) solid var(--rule);
-  background: var(--surface);
-}
-
-.safemenu__label {
-  padding: var(--space-2) var(--space-3) 0;
-  font-size: var(--text-small);
-  line-height: var(--leading-small);
-  color: var(--text-muted);
-}
-
-.safemenu .list {
-  border-top: 0;
-}
-
-.safemenu .list-row:last-child {
-  border-bottom: 0;
-}
-
-.safemenu .list-row--link {
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  padding-inline: var(--space-3);
-}
-
-.safemenu .safemenu__safe {
-  grid-template-columns: auto minmax(0, 1fr) auto;
-}
-
 /* ---- The home (screens/safe.tsx): the balance, Send and Receive, then rows ------------------- */
-
-/* The balance: amounts in mono, at a heading's size. */
-.balance {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-1) var(--space-5);
-  font-family: var(--font-mono);
-  font-size: var(--text-h3);
-  font-weight: var(--weight-medium);
-  line-height: var(--leading-tight);
-  font-variant-numeric: tabular-nums;
-  color: var(--heading-color);
-}
 
 .send-receive {
   display: grid;
