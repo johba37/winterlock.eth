@@ -159,7 +159,7 @@ export function CreatePassword(props: { migrate: boolean }) {
   }
   return (
     <Screen title="Choose a password" back={props.migrate ? undefined : '/'} testid="vault-create">
-      <Panel>
+      <Panel testid="vault-create-about" data={{ 'data-migrate': props.migrate ? 'yes' : 'no' }}>
         {props.migrate ? (
           <p>
             <strong>Winterlock now encrypts the keys it keeps in this browser.</strong> Choose a password for them. Until you do, the app stays closed.

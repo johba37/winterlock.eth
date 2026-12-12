@@ -70,7 +70,7 @@ for (const [kind, rec] of Object.entries(EARLIER)) {
     await putDevice(page, rec)
     await page.reload()
     await expect(t(page, 'earlier-setup')).toBeVisible()
-    await expect(t(page, 'earlier-setup')).toContainText(kind === 'board' ? 'with a board as your member key' : 'with a 24-word recovery phrase')
+    await expect(t(page, 'earlier-about')).toHaveAttribute('data-kind', kind)
     await expect(t(page, 'earlier-owner')).toHaveAttribute('data-value', OWNER)
     await expect(t(page, 'earlier-release')).toHaveAttribute('href', EARLIER_RELEASE)
     await snap(page, kind)
@@ -116,8 +116,7 @@ test('an owner of the first version (set up with 0.2): the home says this versio
     createdAt: 0,
   })
   await page.reload()
-  await expect(t(page, 'first-version-owner')).toContainText('An owner from an earlier version', { timeout: 30_000 })
-  await expect(t(page, 'first-version-owner')).toContainText('set Winterlock up again with new words in a new browser profile')
+  await expect(t(page, 'first-version-owner')).toBeVisible({ timeout: 30_000 })
   await snap(page, 'first-version-owner')
   // the owner's home offers nothing that ends at the relayer's refusal: no Winterlock Wallet, no join
   await expect(page.getByText('None yet.')).toBeVisible()

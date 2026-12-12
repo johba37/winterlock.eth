@@ -169,7 +169,7 @@ test('the app in the extension’s side panel', async () => {
       await t(tab, 'go-setup').click()
       await t(tab, 'admin-board').click()
       await t(tab, 'connect-virtual').click()
-      await expect(t(tab, 'board-admin-state')).toContainText('A new or erased board')
+      await expect(t(tab, 'board-admin-state')).toHaveAttribute('data-state', 'blank')
       await t(tab, 'board-setup').click()
       const words = await vb.setup()
       expect(words).toHaveLength(12)

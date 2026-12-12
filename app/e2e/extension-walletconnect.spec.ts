@@ -190,7 +190,7 @@ test('a dapp connects through WalletConnect, sends a transaction and has message
     await shot('2-tx-create-first')
     await tid(t, 'create-safe').click()
     await expect(tid(t, 'sign-send')).toBeVisible({ timeout: 300_000 })
-    await expect(tid(t, 'relayer-cost')).toContainText('creating your Winterlock Wallet')
+    await expect(tid(t, 'relayer-cost')).toHaveAttribute('data-debt', 'create')
     await shot('3-tx-quoted')
     await tid(t, 'sign-send').click()
     const hash = await sending

@@ -100,7 +100,7 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
             </p>
           )}
           {results.chains.map((r) => (
-            <div key={r.chain.id} data-testid={`find-chain-${r.chain.id}`}>
+            <div key={r.chain.id} data-testid={`find-chain-${r.chain.id}`} data-state={r.error ? 'error' : r.found.length ? 'found' : 'none'}>
               <p class="small">
                 <strong>{r.chain.name}</strong>
               </p>
@@ -109,7 +109,7 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
               {r.found.map((f) => {
                 const have = f.have || added.includes(`${r.chain.id}:${f.safe.toLowerCase()}`)
                 return (
-                  <p key={f.safe} class="small" data-testid="found-safe" data-safe={f.safe} data-listed={String(f.listed)} data-have={String(have)}>
+                  <p key={f.safe} class="small" data-testid="found-safe" data-safe={f.safe} data-listed={String(f.listed)} data-have={String(have)} data-how={f.how.join(' ')}>
                     <code>{`${f.safe.slice(0, 10)}…${f.safe.slice(-8)}`}</code> <span class="muted">({f.how.map((h) => HOW[h]).join('; ')})</span>{' '}
                     {have ? (
                       <a href={`#/safe/${r.chain.id}/${f.safe}`} data-testid="found-open">

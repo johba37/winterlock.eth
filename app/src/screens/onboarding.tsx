@@ -77,7 +77,7 @@ export function EarlierSetup(props: { earlier: Earlier }) {
   const e = props.earlier
   return (
     <Screen title="The earlier setup" testid="earlier-setup">
-      <Panel tone="warn">
+      <Panel tone="warn" testid="earlier-about" data={{ 'data-kind': e.kind }}>
         <p>
           This browser was set up the earlier way, {e.kind === 'board' ? 'with a board as your member key' : 'with a 24-word recovery phrase'}. This version no
           longer supports that setup: it is set up with an admin key instead.
