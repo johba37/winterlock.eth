@@ -269,7 +269,7 @@ export function UndoPanel(props: { chain: number; safe: Address; ask: UndoAsk; o
       )}
       {quoted && (
         <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
-          The Safe pays the relayer at most <strong>{quoted.most}</strong> for sending it{quoted.debt ? `, including ${quoted.debt} for setups it paid for` : ''}. Nonce{' '}
+          The Safe pays the relayer at most <strong {...quoted.mostAttrs}>{quoted.most}</strong> for sending it{quoted.debt ? `, including ${quoted.debt} for setups it paid for` : ''}. Nonce{' '}
           <code>{String(quoted.tx.nonce)}</code>.
         </p>
       )}

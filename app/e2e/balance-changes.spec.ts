@@ -171,6 +171,10 @@ test.describe('Estimated balance changes before signing', () => {
       await expect(feeLine).toHaveAttribute('data-asset', 'eth')
       await expect(feeLine).toHaveAttribute('data-amount', String(fee))
       await expect(feeLine.locator('[data-value]')).toHaveAttribute('data-value', String(fee))
+      // the relayer's "at most" line: the same, three digits, exact in its title and data-value (#83)
+      const atMost = tid(p, 'relayer-cost').locator('strong[data-value]')
+      await expect(atMost).toHaveAttribute('data-value', String(fee))
+      await expect(atMost).toHaveText(await feeLine.locator('[data-value]').innerText())
       // how it was estimated: folded
       const how = panel.getByTestId('balance-changes-how')
       await expect(how.locator('p')).toBeHidden()

@@ -6,7 +6,8 @@ import { type Address, type PublicClient, createPublicClient, custom, decodeFunc
 import { describe, expect, it } from 'vitest'
 import type { Ctx } from '../src/lib/chain'
 import { chainById } from '../src/lib/chains'
-import { SEEN_MAX, heldTokens, knownTokens, mergeSeen } from '../src/lib/held-tokens'
+import { REGISTRY_TOKENS_MAX, SEEN_MAX, heldTokens, knownTokens, knownTokensIn, mergeSeen } from '../src/lib/held-tokens'
+import type { Registry } from '../src/lib/erc7730'
 import { ERC20_ABI } from '../src/lib/safe'
 
 const SAFE = getAddress('0x68521c87Cb9B4F5F59316568a0A8b6B14fF46c0B')
@@ -45,6 +46,26 @@ describe('the tokens the app knows without having seen them', () => {
     expect(sepolia.length).toBeLessThan(10)
     // a chain without a WETH entry or registry tokens: none
     expect(await knownTokens(1)).toEqual([])
+  })
+
+  it(`reads at most ${REGISTRY_TOKENS_MAX} of a registry's tokens on a chain, after its WETH`, () => {
+    const erc20 = { metadata: {}, display: { formats: { 'transfer(address to, uint256 amount)': {} } } }
+    const many = Array.from({ length: REGISTRY_TOKENS_MAX + 15 }, (_, i) => token(i + 1))
+    const reg = {
+      source: '',
+      commit: '',
+      license: '',
+      chains: [11155111],
+      calldata: Object.fromEntries(many.map((t) => [`11155111:${t.toLowerCase()}`, 0])),
+      eip712: {},
+      descriptors: [erc20],
+    } as unknown as Registry
+    const known = knownTokensIn(reg, 11155111)
+    expect(known).toHaveLength(REGISTRY_TOKENS_MAX + 1)
+    expect(known[0]).toBe(B)
+    expect(known.slice(1)).toEqual(many.slice(0, REGISTRY_TOKENS_MAX))
+    // no registry: the WETH alone
+    expect(knownTokensIn(null, 11155111)).toEqual([B])
   })
 })
 

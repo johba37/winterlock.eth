@@ -14,7 +14,7 @@ import { type Address, getAddress, isAddress } from 'viem'
 import type { Ctx } from './chain'
 import { putSetting, setting } from './db'
 import { WETH, tokenLabel } from './balance-changes'
-import { registry, registryTokens } from './erc7730'
+import { type Registry, registry, registryTokens } from './erc7730'
 import { ERC20_ABI } from './safe'
 
 /** How many tokens a Safe keeps: the last seen. */
@@ -70,11 +70,22 @@ export async function heldTokens(ctx: Ctx, safe: Address, tokens: Address[], ski
   return out.filter((h): h is Held => h !== null)
 }
 
-/** The tokens the app knows on `chain` without having seen them: the one it ships with (the chain's
- * WETH), then those its ERC-7730 registry describes as tokens. */
+/** How many of the registry's tokens on a chain are read. Each costs a balanceOf at the member's RPC
+ * whenever a wallet's screen or send form opens, so a registry that grows to list many tokens on
+ * one chain mustn't grow that with it, against a public endpoint's rate limit (Sepolia's lists 5,
+ * 2026-12-12). The chains' configs name no Multicall3 to read them in one call. */
+export const REGISTRY_TOKENS_MAX = 30
+
+/** The tokens the app knows on `chain` without having seen them, in `reg` (the ERC-7730 registry,
+ * or null): the one it ships with (the chain's WETH), then at most REGISTRY_TOKENS_MAX of those the
+ * registry describes as tokens. */
+export function knownTokensIn(reg: Registry | null, chain: number): Address[] {
+  return mergeSeen([], [...(WETH[chain] ? [WETH[chain]] : []), ...(reg ? registryTokens(reg, chain).slice(0, REGISTRY_TOKENS_MAX) : [])], Infinity)
+}
+
+/** knownTokensIn, with the bundled registry. */
 export async function knownTokens(chain: number): Promise<Address[]> {
-  const reg = await registry().catch(() => null)
-  return mergeSeen([], [...(WETH[chain] ? [WETH[chain]] : []), ...(reg ? registryTokens(reg, chain) : [])], Infinity)
+  return knownTokensIn(await registry().catch(() => null), chain)
 }
 
 /** The tokens `safe` is known to hold now: those seen here first, then those the app knows on the

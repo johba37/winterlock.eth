@@ -18,7 +18,7 @@
 // the reads that are given the core's hash (FieldsHash) keep the fields that hash to it.
 
 import type { Address } from 'viem'
-import { chainById } from './chains'
+import { type ChainConfig, chainById } from './chains'
 import { noSafeAppLine } from './l2'
 import type { Hex } from './db'
 import { Refused } from './keylog'
@@ -28,6 +28,56 @@ import type { SafeTx } from './safe'
 import { DirectWriter, SAFE_SERVICE, Service, ServiceError, type ServiceTx, type ServiceWriter, type Source, writerFor } from './service'
 
 export const RELAYER_QUEUE = 'The relayer’s queue'
+
+/** Settings' Relayer panel on where proposals and confirmations go (#85), in one place (wl-market
+ * reads them). */
+export const QUEUE_TEXTS = {
+  /** the Relayer panel's queues (data-testid="queue-hosts", data-queues="two"): Safe's service on,
+   * and run on each chain; `on`, the chains it runs on where it doesn't run on all */
+  queuesTwo: (queue: string, service: string, on?: string) =>
+    `Proposals and confirmations go to two queues: first the relayer’s, at ${queue}, which must record each signature before this browser gives it out; then a copy to Safe’s Transaction Service, at ${service}${on ? ` (on ${on})` : ''}, for co-owners who use Safe’s app. Before it signs, this browser reads both and the chain for signatures it doesn’t know of.`,
+  /** after queuesTwo: the chains Safe's service doesn't run on (data-queues="two") */
+  queuesNoServiceOn: (chains: string) => `On ${chains}, Safe runs no Transaction Service: there the relayer’s queue is the only one.`,
+  /** data-queues="one": Safe's service switched off (nothing more is said of it), or run on none
+   * of the chains (queuesNoService follows) */
+  queuesOne: (queue: string) =>
+    `Proposals and confirmations go to one queue, the relayer’s, at ${queue}, which must record each signature before this browser gives it out. Before it signs, this browser reads that queue and the chain for signatures it doesn’t know of.`,
+  /** after queuesOne where Safe's service is on but runs on none of the chains */
+  queuesNoService: (chains: string) => `Safe runs no Transaction Service on ${chains}.`,
+}
+
+const hostOf = (u: string) => {
+  try {
+    return new URL(u).host
+  } catch {
+    return u
+  }
+}
+
+/** "A", "A and B", "A, B and C". */
+const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`)
+
+/**
+ * Where proposals and confirmations go, as queuesAt does it, said for Settings' Relayer panel: the
+ * relayer's queue at `relayer`, and a copy to Safe's service while it is switched on (`safeService`;
+ * on until read) on those of `chains` it runs on. Switched off, the sentence doesn't mention it.
+ * `two`: two queues on some chain; `codes`: the hosts in the text, which the panel sets as code.
+ */
+export function queueHosts(chains: ChainConfig[], relayer: string, safeService: boolean | undefined): { text: string; two: boolean; codes: string[] } {
+  const served = chains.filter((c) => c.service)
+  const unserved = chains.filter((c) => !c.service)
+  const names = (cs: ChainConfig[]) => listed(cs.map((c) => c.name))
+  const queue = `${hostOf(relayer)}/queue/…`
+  const service = [...new Set(served.map((c) => hostOf(c.service!)))].join(', ')
+  const on = safeService !== false
+  if (on && served.length > 0)
+    return {
+      text: QUEUE_TEXTS.queuesTwo(queue, service, unserved.length ? names(served) : undefined) + (unserved.length ? ` ${QUEUE_TEXTS.queuesNoServiceOn(names(unserved))}` : ''),
+      two: true,
+      codes: [queue, service],
+    }
+  return { text: QUEUE_TEXTS.queuesOne(queue) + (on && unserved.length ? ` ${QUEUE_TEXTS.queuesNoService(names(unserved))}` : ''), two: false, codes: [queue] }
+}
 
 export interface Queues {
   chainId: number

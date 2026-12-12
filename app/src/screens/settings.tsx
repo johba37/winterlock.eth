@@ -9,6 +9,7 @@ import { ctxFor, forgetContexts, rpcUrlFor, short } from '../lib/chain'
 import { CHAINS, chainOn, enabledChains, safeUrl } from '../lib/chains'
 import { putSetting } from '../lib/db'
 import { persisted } from '../lib/platform'
+import { queueHosts } from '../lib/queues'
 import { DEFAULT_RELAYER, putRelayerUrl, relayerUrl } from '../lib/relayer'
 import { CONNECTED_SITES, type OutsideService, PRIVACY_PAGE, SAFE_SERVICE_ID, SERVICES, serviceOn, setServiceOn } from '../lib/services'
 import { holdsTreeBeforeRule } from '../lib/stale'
@@ -18,20 +19,9 @@ import { BrowserStorage } from './browser-storage'
 import { AddressBookSetting } from './recipients'
 import { WarningListsSetting } from './warning-lists'
 
-/** The sentences #83 and #85 added, in one place (wl-market reads them). */
+/** The sentences #83 and #85 added, in one place (wl-market reads them); the Relayer panel's
+ * queues are lib/queues.ts's QUEUE_TEXTS. */
 export const TEXTS = {
-  /** the Relayer panel's queues (data-testid="queue-hosts", data-queues="two"): Safe's service on,
-   * and run on each chain; `on`, the chains it runs on where it doesn't run on all */
-  queuesTwo: (queue: string, service: string, on?: string) =>
-    `Proposals and confirmations go to two queues: first the relayer’s, at ${queue}, which must record each signature before this browser gives it out; then a copy to Safe’s Transaction Service, at ${service}${on ? ` (on ${on})` : ''}, for co-owners who use Safe’s app. Before it signs, this browser reads both and the chain for signatures it doesn’t know of.`,
-  /** after queuesTwo: the chains Safe's service doesn't run on (data-queues="two") */
-  queuesNoServiceOn: (chains: string) => `On ${chains}, Safe runs no Transaction Service: there the relayer’s queue is the only one.`,
-  /** data-queues="one": Safe's service switched off (nothing more is said of it), or run on none
-   * of the chains (queuesNoService follows) */
-  queuesOne: (queue: string) =>
-    `Proposals and confirmations go to one queue, the relayer’s, at ${queue}, which must record each signature before this browser gives it out. Before it signs, this browser reads that queue and the chain for signatures it doesn’t know of.`,
-  /** after queuesOne where Safe's service is on but runs on none of the chains */
-  queuesNoService: (chains: string) => `Safe runs no Transaction Service on ${chains}.`,
   /** the relayer's fold, at its top, where the member named another relayer (data-testid="service-other-relayer") */
   otherRelayer: (host: string) => `You chose another relayer (${host}). What it keeps, and for how long, is its operator’s to say: the lines below describe the default relayer.`,
   /** the relayer's fold: the heading of what any relayer does (data-testid="service-does-relayer") */
@@ -206,23 +196,14 @@ function withCode(text: string, codes: string[]) {
   return parts
 }
 
-/** Where proposals and confirmations go, as the queues do it (lib/queues.ts): the relayer's queue,
- * and Safe's Transaction Service while it is switched on (`safeService`), on the chains it runs on. */
+/** Where proposals and confirmations go, as the queues do it (lib/queues.ts, queueHosts): the
+ * relayer's queue, and Safe's Transaction Service while it is switched on (`safeService`), on the
+ * chains it runs on. */
 function QueueHosts(props: { relayer: string; safeService: boolean | undefined }) {
-  const chains = enabledChains()
-  const served = chains.filter((c) => c.service)
-  const unserved = chains.filter((c) => !c.service)
-  const names = (cs: typeof chains) => cs.map((c) => c.name).join(' and ')
-  const queue = `${host(props.relayer)}/queue/…`
-  const service = [...new Set(served.map((c) => host(c.service!)))].join(', ')
-  // read while the switch is: Safe's service is on until switched off
-  const two = props.safeService !== false && served.length > 0
-  const text = two
-    ? TEXTS.queuesTwo(queue, service, unserved.length ? names(served) : undefined) + (unserved.length ? ` ${TEXTS.queuesNoServiceOn(names(unserved))}` : '')
-    : TEXTS.queuesOne(queue) + (props.safeService !== false ? ` ${TEXTS.queuesNoService(names(unserved))}` : '')
+  const q = queueHosts(enabledChains(), props.relayer, props.safeService)
   return (
-    <p class="small" data-testid="queue-hosts" data-queues={two ? 'two' : 'one'}>
-      {withCode(text, [queue, service])}
+    <p class="small" data-testid="queue-hosts" data-queues={q.two ? 'two' : 'one'}>
+      {withCode(q.text, q.codes)}
     </p>
   )
 }
