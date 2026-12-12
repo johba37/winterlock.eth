@@ -6,6 +6,7 @@ import { type Address, type PublicClient, bytesToHex, createPublicClient, custom
 import { type ChainConfig, chainById, safeUrl } from './chains'
 import { type Hex, setting } from './db'
 import type { Core } from './keylog'
+import { TEXTS as RPC_TEXTS, rpcReason } from './rpc-errors'
 import { SAFE_ABI } from './safe'
 
 /** EIP-1271, as every Winterlock owner answers it. */
@@ -99,7 +100,8 @@ export async function ctxFor(db: IDBDatabase, chainId: number): Promise<Ctx> {
   if (have) return have
   const client = monotonicClient(rpcUrl)
   const got = await client.getChainId().catch((e) => {
-    throw new Error(`The RPC at ${safeUrl(rpcUrl)} doesn't answer (${short(e)}). Check it in Settings.`)
+    // the endpoint's own words to the developer log only (rpc-errors.ts)
+    throw new Error(RPC_TEXTS.refused(rpcReason(e), safeUrl(rpcUrl)))
   })
   if (got !== chainId) throw new Error(`The RPC at ${safeUrl(rpcUrl)} is chain ${got}, not ${chainById(chainId).name}: change it in Settings.`)
   const ctx = { chain: chainById(chainId), rpcUrl, client }
