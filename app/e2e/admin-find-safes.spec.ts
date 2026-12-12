@@ -270,6 +270,10 @@ test.describe('AdminOwner: find your Safes', () => {
     // where "Add" was
     await expect(tid(p, 'find-results')).toHaveAttribute('data-ways', 'relayer service')
     await expect(tid(p, 'found-safe').first()).toHaveAttribute('data-safe', team)
+    // the ways that answered say "again": their answers may be minutes old; the chain's doesn't yet
+    await expect(tid(p, 'find-relayer')).toHaveAttribute('data-asked', 'yes')
+    await expect(tid(p, 'find-service')).toHaveAttribute('data-asked', 'yes')
+    await expect(tid(p, 'find-chain')).not.toHaveAttribute('data-asked', /./)
     await expect(found).toHaveAttribute('data-have', 'true')
     await expect(found.getByTestId('found-have')).toBeVisible()
     await expect(found.getByTestId('found-open')).toBeVisible()

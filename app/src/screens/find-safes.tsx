@@ -6,7 +6,8 @@
 // Safes (a none, a trouble, the time the chain search covered) is labelled with the way, so an
 // earlier "none" doesn't read as one about the later list; after every answer, links to the ways
 // not asked yet. The answers stay while the panel is open (in memory only), until a way is asked
-// again. A found Safe is offered only once the chain shows it lists the owner, under the warning
+// again: its button says "again" once it has answered, since a kept answer may be minutes old. A
+// found Safe is offered only once the chain shows it lists the owner, under the warning
 // that anyone can add the owner to a Safe. "Add" puts it in this browser's list (addSafe) where
 // this browser's keys are enrolled for it already; otherwise it opens the join flow for it, on its
 // chain (screens/admin-join.tsx), which asks for a signature only on the member's click there. An
@@ -49,6 +50,9 @@ const TEXTS = {
   /** each way's button (find-relayer, find-service, find-chain), and its link after another way's
    * answer (other-way-relayer, other-way-service, other-way-chain) */
   ask: { relayer: 'Ask the relayer', service: 'Ask Safe’s service', chain: 'Search the chain' } satisfies Record<Way, string>,
+  /** the same button once its way has answered (data-asked="yes"): the answer, kept while the
+   * panel is open, may be minutes old */
+  askAgain: { relayer: 'Ask the relayer again', service: 'Ask Safe’s service again', chain: 'Search the chain again' } satisfies Record<Way, string>,
   /** the fold under each line (find-relayer-more, find-service-more, find-chain-more) */
   more: 'What it finds',
   relayerMore: 'The Safes it knows with your owner: those it set up your owner in, or queued or sent a transaction for. Each one is then checked on the chain through your RPC endpoint.',
@@ -258,10 +262,13 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
   const latest = answers.reduce<Answer | null>((a, b) => (!a || b.at > a.at ? b : a), null)
   // "you", an address-book name, or the address cut short (whole in its title)
   const nameOf = (o: Address): ComponentChildren => (isAddressEqual(o, props.owner) ? TEXTS.you : (book.find((e) => isAddressEqual(e.address, o))?.name ?? <ShortAddr value={o} />))
+  const asked = (w: Way) => answers.some((a) => a.way === w)
+  /** A way's button: "again" once it has answered. */
+  const label = (w: Way) => (asked(w) ? TEXTS.askAgain[w] : TEXTS.ask[w])
   const askable = (w: Way) => (w === 'relayer' ? !!relayerHost : w === 'service' ? served.length > 0 && serviceAsked : true)
 
   /** After every answer: links to the ways not asked yet, under the list. */
-  const others = WAYS.filter((w) => w !== pressed && !answers.some((a) => a.way === w) && askable(w))
+  const others = WAYS.filter((w) => w !== pressed && !asked(w) && askable(w))
   const otherWays = latest && !act.busy && others.length > 0 && (
     <div data-testid="other-ways" data-ways={others.join(' ')}>
       <p class="small">{TEXTS.otherWays(others.length)}</p>
@@ -317,8 +324,8 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
       </p>
       <div class="actions">
         <WayLine testid="find-relayer" says={TEXTS.relayerGets(relayerHost, names)} more={TEXTS.relayerMore} />
-        <button type="button" class="secondary" data-testid="find-relayer" disabled={act.busy || !relayerHost} onClick={() => run('relayer')}>
-          {TEXTS.ask.relayer}
+        <button type="button" class="secondary" data-testid="find-relayer" data-asked={asked('relayer') ? 'yes' : undefined} disabled={act.busy || !relayerHost} onClick={() => run('relayer')}>
+          {label('relayer')}
         </button>
         {pressed === 'relayer' && results}
       </div>
@@ -333,16 +340,16 @@ export function FindSafes(props: { owner: Address; onAdded: () => void }) {
       ) : (
         <div class="actions">
           <WayLine testid="find-service" says={TEXTS.serviceGets(serviceNames)} more={TEXTS.serviceMore} />
-          <button type="button" class="secondary" data-testid="find-service" disabled={act.busy || service === null} onClick={() => run('service')}>
-            {TEXTS.ask.service}
+          <button type="button" class="secondary" data-testid="find-service" data-asked={asked('service') ? 'yes' : undefined} disabled={act.busy || service === null} onClick={() => run('service')}>
+            {label('service')}
           </button>
           {pressed === 'service' && results}
         </div>
       )}
       <div class="actions">
         <WayLine testid="find-chain" says={TEXTS.chainGets(rpcHosts.join('; '))} more={TEXTS.chainMore} />
-        <button type="button" class="secondary" data-testid="find-chain" disabled={act.busy} onClick={() => run('chain')}>
-          {TEXTS.ask.chain}
+        <button type="button" class="secondary" data-testid="find-chain" data-asked={asked('chain') ? 'yes' : undefined} disabled={act.busy} onClick={() => run('chain')}>
+          {label('chain')}
         </button>
         {pressed === 'chain' && results}
       </div>
