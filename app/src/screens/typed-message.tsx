@@ -32,8 +32,7 @@ export const TEXTS = {
   /** the fold (data-testid="typed-raw") */
   fold: 'The typed data in full',
   foldRead: 'The typed data in full, and the ERC-7730 registry’s reading of it',
-  /** in a permit's fold, above its fields */
-  fields: 'Its fields',
+  /** above the JSON, in the fold (data-testid="typed-json") */
   raw: 'As the site sent it',
 }
 
@@ -164,7 +163,9 @@ export function TypedMessage(props: { typed: Typed; chain: number; safe: Address
       <>
         {kind}
         {fields}
-        <p class="muted small">{TEXTS.raw}</p>
+        <p class="muted small" data-testid="typed-json">
+          {TEXTS.raw}
+        </p>
         {raw}
       </>
     )
@@ -187,7 +188,9 @@ export function TypedMessage(props: { typed: Typed; chain: number; safe: Address
               {fields}
             </>
           )}
-          <p class="muted small">{TEXTS.raw}</p>
+          <p class="muted small" data-testid="typed-json">
+          {TEXTS.raw}
+        </p>
           {raw}
           {t.data && <Readable chain={props.chain} safe={props.safe} typed={t.data} />}
         </div>
