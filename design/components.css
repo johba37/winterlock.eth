@@ -31,10 +31,13 @@
     26. Balance (extension)
     27. Switcher: the account at hand and its menu (extension)
     28. The screen's foot: the last call kept in view (extension)
-    29. Route: the steps of a flow (extension)
+    29. Route: the steps of a flow (extension; superseded by the step bar, 34)
     30. Wallet home: the balance hero, round actions, token rows (extension)
     31. Addresses, whole in blocks and short with both ends (extension)
     32. Switch: a setting on or off (extension)
+    33. The shot stack: product shots of the extension
+    34. Step bar: where a flow of three or more screens stands (extension)
+    35. A transaction's summary: what it does and to whom (extension)
 
    One format per use case: design/README.md says which component serves which use, and what never
    to use for it. State marks (5) take their glyphs from icons.svg. */
@@ -119,9 +122,27 @@
   padding: var(--space-4) var(--space-3);
 }
 
+/* A band of a stratum inside a screen's body, edge to edge (12 Dec), as the screen's foot (28) is:
+   it gives back the body's padding (--space-4 above, --space-3 at the sides, --space-5 from 28rem),
+   so it runs to both edges of the side panel, and as the body's first child it meets the screen
+   bar. The wallet home's balance and the welcome's opening on sky, a transaction's summary on dusk
+   (35):
+   <div class="stratum stratum--sky stratum--panel stratum--flush stratum--grain stratum--bleed">…</div> */
+.stratum--bleed {
+  margin-inline: calc(-1 * var(--space-3));
+}
+
+.stratum--bleed:first-child {
+  margin-top: calc(-1 * var(--space-4));
+}
+
 @container (min-width: 28rem) {
   .stratum--panel {
     padding-inline: var(--space-5);
+  }
+
+  .stratum--bleed {
+    margin-inline: calc(-1 * var(--space-5));
   }
 }
 
@@ -326,7 +347,10 @@
   border-spacing: 0;
 }
 
+/* The caption, what the table compares and when it was read, sits under the table, before the
+   legend line and any note; it stays the table's caption, so a screen reader names the table by it. */
 .table caption {
+  caption-side: bottom;
   padding-block: var(--space-3);
   text-align: start;
   font-size: var(--text-small);
@@ -355,7 +379,8 @@
   border-bottom-color: var(--text-main);
 }
 
-.table tbody tr:last-child > * {
+/* The wrap's rule closes the table; a caption under it keeps the last row's rule above it. */
+.table:not(:has(> caption)) tbody tr:last-child > * {
   border-bottom: 0;
 }
 
@@ -383,6 +408,27 @@
   position: static;
   background: none;
   border-inline-end: 0;
+}
+
+/* A group's units switch (.table-switch, below) goes in a header row of its own, under the group's
+   columns: one <td> spanning them (.table__units), so the switch is never read as a header, and the
+   other headers span this row too (rowspan="3"). The headers above the switch take no rule; while
+   the switch shows, the other headers keep their words on the line of the headers above it.
+   <tr><td colspan="2" class="table__units"><span class="table-switch" …>…</span></td></tr> */
+.table thead .table__units {
+  padding-block: 0;
+  border-bottom-color: var(--text-main);
+}
+
+.table thead tr:has(+ tr > .table__units) > th {
+  vertical-align: bottom;
+  border-bottom: 0;
+}
+
+.table thead:has(.table__units .table-switch:not([hidden])) th[rowspan]::after {
+  content: "";
+  display: block;
+  height: var(--target);
 }
 
 /* Tips in a table: a header's tip asks the column's question and says what each answer means; a
@@ -426,19 +472,14 @@
   font-weight: var(--weight-semibold);
 }
 
-/* The best answer in its column: lit, in amber. Among the rows being compared (never a reference
-   row), the cell with the best answer shows it in the light: its state chip filled with amber as a
-   yes chip is, or its figure's bar in amber; the cell itself takes no wash. A small tab of light
-   marks the cell's top corner, at the slant, and it says so in words to a screen reader. Ties share
-   it; no cell is lit when the best answer is a no or not known. Write each column's order of
-   answers down beside the table. One line under the table says what it means, with the same mark
-   (.table-best-key).
+/* The best answer in its column: lit, in amber alone. Among the rows being compared (never a
+   reference row), the cell with the best answer shows it in the light: its state chip filled with
+   amber as a yes chip is, or its figure's bar in amber; the cell itself takes no wash and no mark,
+   and it says so in words to a screen reader. Ties share it; no cell is lit when the best answer is
+   a no or not known. Write each column's order of answers down beside the table. One line under the
+   table says what the amber means, its key a small amber chip with no words (.table-best-key).
    <td class="table__best">…the answer…<span class="sr-only"> Best in this column</span></td>
    <p class="table-best-legend"><span class="table-best-key" aria-hidden="true"></span>Best answer in its column</p> */
-.table td.table__best {
-  position: relative;
-}
-
 .table td.table__best .state-mark--chip {
   border-color: var(--state-amber);
   background: var(--state-amber);
@@ -447,18 +488,6 @@
 
 .table td.table__best .table-bar rect {
   fill: var(--state-amber);
-}
-
-.table td.table__best::after,
-.table-best-key::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  right: var(--space-2);
-  width: var(--space-3);
-  height: var(--space-2);
-  background: var(--text-amber);
-  transform: skewX(var(--slant));
 }
 
 .table-best-legend {
@@ -471,23 +500,23 @@
 }
 
 .table-best-key {
-  position: relative;
   flex: none;
-  width: var(--space-8);
-  height: var(--space-6);
+  width: var(--space-6);
+  height: var(--space-4);
   border-radius: var(--radius);
   background: var(--state-amber);
 }
 
-/* Figures in one of two units, as a transaction's cost in gas or in dollars: a switch in the
-   group's header, two buttons of which the one shown is pressed, lit as an open reveal is. The
-   page's script flips aria-pressed and the figures; write the switch hidden, and show it once the
-   script has what the second unit needs. The choice lasts for the page view. It changes only how
-   the table shows its figures; a choice an action follows is .choice (4), a view .tabs (25).
+/* Figures in one of two units, as a transaction's cost in gas or in dollars: a small switch under
+   the group's columns (.table__units, above), two buttons of which the one shown is pressed, lit as
+   an open reveal is. Each button is still a whole 44 px target; what shows of it is --space-7 high,
+   in the small size, its borders above and below clear and its fill kept inside them. The page's
+   script flips aria-pressed and the figures; write the switch hidden, and show it once the script
+   has what the second unit needs. The choice lasts for the page view. It changes only how the table
+   shows its figures; a choice an action follows is .choice (4), a view .tabs (25).
    <span class="table-switch" role="group" aria-label="Show the cost in" hidden><button type="button" class="btn btn--quiet" aria-pressed="true">Gas</button><button type="button" class="btn btn--quiet" aria-pressed="false">$<span class="sr-only"> (dollars)</span></button></span> */
 .table-switch {
   display: flex;
-  margin-top: var(--space-1);
 }
 
 .table-switch[hidden] {
@@ -496,8 +525,10 @@
 
 .table-switch .btn {
   min-width: var(--target);
-  padding-inline: var(--space-2);
-  font-size: var(--text-label);
+  padding: 0 var(--space-2);
+  border-block-width: calc((var(--target) - var(--space-7)) / 2);
+  background-clip: padding-box;
+  font-size: var(--text-small);
   color: var(--text-muted);
 }
 
@@ -1870,6 +1901,14 @@ select.input:focus {
   overflow: hidden;
 }
 
+/* The turning mark (V-42) in a band of a side-panel screen, over the words it opens, as the
+   welcome's opening on sky (12 Dec): half the band's width, at most --mark-panel, so it is 148 px in
+   Chrome's 320 px side panel and never grows past 160 px in a wider column.
+   <div class="hero-mark hero-mark--panel" data-v="V-42"></div> */
+.hero-mark--panel {
+  width: min(50%, var(--mark-panel));
+}
+
 [data-v-area] {
   position: relative;
   isolation: isolate;
@@ -1966,7 +2005,9 @@ select.input:focus {
    9. Compact screen bar (extension): sticky top bar for Chrome's 320 px side panel and the
    640 px web app. Holds the compact # mark or a 44 px back control, title, optional network
    meta, compact trailing actions, and an optional flat amber alert strip (.screen-bar__alert)
-   when a site request is waiting.
+   when a site request is waiting. The bar may stand on sky (12 Dec): add the context class alone,
+   <div class="screen-bar screen-bar--sticky stratum--sky">, and what stands in it takes sky's
+   inks; the screen under it stays on snow.
    ============================================================================================= */
 
 .screen-bar {
@@ -1974,6 +2015,7 @@ select.input:focus {
   width: 100%;
   container-type: inline-size;
   background: var(--surface);
+  color: var(--text-main);
   border-bottom: var(--rule-w) solid var(--rule);
 }
 
@@ -3259,6 +3301,66 @@ select.input:focus {
   padding-block: var(--space-3) var(--space-5);
 }
 
+/* The link variant (12 Dec): a few more choices folded under a link that opens in place, as the
+   welcome's "More options" over its three admin-key choices. No rules and no + sign: the summary
+   reads as a link in the label size, semibold, as a link on its own line does (24), and one
+   underline runs under its words and the row chevron after them together. Open, the chevron
+   turns down and the choices show below; with reduced motion it turns at once. The summary stays
+   a 44 px target, as wide as its words.
+   <details class="disclosure disclosure--link">
+     <summary class="disclosure__summary"><span class="disclosure__link">More options<svg
+       class="disclosure__chevron" aria-hidden="true" focusable="false"><use href="icons.svg#nav-next"/></svg></span></summary>
+     <div class="disclosure__body">…</div>
+   </details> */
+.disclosure--link {
+  border: 0;
+}
+
+.disclosure--link > .disclosure__summary {
+  justify-content: flex-start;
+  width: fit-content;
+  padding: 0;
+  margin-inline: 0;
+  font-size: var(--text-label);
+}
+
+.disclosure--link > .disclosure__summary::after {
+  content: none;
+}
+
+.disclosure--link > .disclosure__summary:is(:hover, .is-hover) {
+  background: none;
+}
+
+.disclosure__link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-bottom: var(--rule-w) solid currentColor;
+}
+
+.disclosure__chevron {
+  display: block;
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+  transition: transform var(--duration) var(--ease);
+}
+
+.disclosure--link[open] > .disclosure__summary .disclosure__chevron {
+  transform: rotate(90deg);
+}
+
+.disclosure--link > .disclosure__body {
+  padding-block: var(--space-2) 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .disclosure__chevron {
+    transition: none;
+  }
+}
+
 /* =============================================================================================
    19. Code: a command to run, a file, or a run's output, in DM Mono on a flat tinted field with
    the field's edge, kept to the measure. No window chrome, no prompt sign, no syntax colours. It
@@ -3937,7 +4039,9 @@ select.input:focus {
 }
 
 /* =============================================================================================
-   29. Route: the steps of a flow (extension), E-3, the journey: where a setup, a transfer, a
+   29. Route: the steps of a flow (extension), E-3, the journey. Superseded by the step bar (34,
+   12 Dec): no new screen takes it, and it stays here only until the extension's screens have moved
+   to the step bar; the website doesn't use it. Where a setup, a transfer, a
    site's request or a team's signing stands, at the top of its screen on sky (a .stratum--panel,
    1). An ordered list of stops, each a mark and its label, and a short line where the step needs
    one (usually the step at hand; a team's signatures add their signer bands, 6). A ruled line
@@ -4066,15 +4170,32 @@ select.input:focus {
 
 /* =============================================================================================
    30. Wallet home (extension): an account's home read at a glance, as a wallet's is. The hero
-   shows one figure big: the main asset's amount in DM Mono, its unit beside it smaller, and one
+   shows one figure big: the main asset's amount in Bricolage Grotesque at the display size
+   (--text-figure, 12 Dec; it was DM Mono), its unit beside it smaller, and one
    muted line under it (the network today; the value in dollars once there is a price source; a
-   price is never fetched to fill it). Under the figure, round actions (.wallet-actions): a disc
-   with its icon from icons.svg (action-send, action-receive) over its word; the whole cell is one
-   target and a link or a button; B-1's light pass crosses the disc on hover and focus. One primary
-   (amber) a view; a disabled action is faded. Then each asset the account holds in a row of a
-   .list (.token-row): its mark (the symbol's first letter on a disc; the token's own logo is never
-   fetched), the symbol with a short line under it, and on the right the amount in DM Mono and,
-   where one exists, its value. Name the hero for screen readers (aria-label="Balance").
+   price is never fetched to fill it). Where there is a price history (the shots' sample data, 12
+   Dec), the value's line also says the month's change (.wallet-hero__change, "+4.2 % this
+   month"), and a line of the balance's value over the last 30 days stands under it
+   (.wallet-trend): no axes, no grid, no figure on it, its end a dot. Under the figure, round actions
+   (.wallet-actions): a disc with its icon from icons.svg (action-send, action-receive) over its
+   word; the whole cell is one target and a link or a button; B-1's light pass crosses the disc on
+   hover and focus. One primary (amber) a view; a disabled action is faded. Then each asset the
+   account holds in a row of a .list (.token-row): its mark, the symbol with a short line under it,
+   and on the right the amount in DM Mono and, where one exists, its value. The mark is the token's
+   logo from token-logos/ (an <img class="token-row__logo" alt="">, picked by chain and contract
+   address, never by symbol; never fetched from another server), or for a token without one the
+   symbol's first letter on a disc (.token-row__mark). Name the hero for screen readers
+   (aria-label="Balance").
+   On a dark stratum (12 Dec): the hero may stand on sky, edge to edge at the top of the screen
+   (<section class="wallet-hero stratum stratum--sky stratum--panel stratum--flush stratum--grain
+   stratum--bleed">, 1); there a secondary action's disc is filled with snow, its icon in ink, as
+   the primary's is with amber (.wallet-action--filled; on snow keep the ruled disc). Letter discs
+   may be filled with the strata in turn, row by row: sky, dusk, conifer, their letter bold in the
+   stratum's ink (.token-row__mark--filled, on snow only, where all three show). Strata never mean a
+   state, so the colours say nothing about a token; the ruled disc stays for a list that wants
+   less colour.
+     <a class="wallet-action wallet-action--filled" href="#receive">…</a>
+     <span class="token-row__mark token-row__mark--filled" aria-hidden="true">G</span>
    <section class="wallet-hero" aria-label="Balance">
      <p class="wallet-hero__figure"><span class="wallet-hero__amount">1.42</span> <span class="wallet-hero__unit">ETH</span></p>
      <p class="wallet-hero__sub">Sepolia test network</p>
@@ -4084,10 +4205,21 @@ select.input:focus {
      </div>
    </section>
    <ul class="list">
-     <li class="list-row token-row"><span class="token-row__mark" aria-hidden="true">U</span>
+     <li class="list-row token-row"><img class="token-row__logo" src="token-logos/1-0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48.svg" width="48" height="48" alt="">
        <span class="list-row__main"><span class="list-row__title">USDC</span><span class="list-row__meta">USD Coin</span></span>
        <span class="token-row__side"><span class="token-row__amount">250 USDC</span><span class="token-row__value">$250.00</span></span></li>
+     <li class="list-row token-row"><span class="token-row__mark" aria-hidden="true">G</span>…</li>
    </ul>
+   The month's change and the balance's line, under the figure (the line is aria-hidden: its words
+   are the change beside the value, and the hero's name says the rest). The SVG is 296 × 40 units;
+   the line runs from x 2 to 290 and between y 6 and 26, so its end dot keeps its ring inside the
+   box and the area under it is at least 14 units deep at its foot:
+   <p class="wallet-hero__sub">$3,613.99 · <span class="wallet-hero__change">+4.2 % this month</span></p>
+   <svg class="wallet-trend" viewBox="0 0 296 40" aria-hidden="true" focusable="false">
+     <path class="wallet-trend__area" d="M2 16.2 L… L290 7.2 L290 40 L2 40Z"/>
+     <path class="wallet-trend__line" d="M2 16.2 L… L290 7.2"/>
+     <circle class="wallet-trend__ring" cx="290" cy="7.2" r="6"/><circle class="wallet-trend__end" cx="290" cy="7.2" r="4"/>
+   </svg>
    ============================================================================================= */
 
 .wallet-hero {
@@ -4100,13 +4232,20 @@ select.input:focus {
   text-align: center;
 }
 
+/* On a band of a stratum, the hero takes more room above and below. */
+.wallet-hero.stratum {
+  padding-block: var(--space-6) var(--space-7);
+}
+
+/* The figure in the display face at the display size, read from the hero's width (--text-figure:
+   34 px in a 320 px side panel, up to the display size in a wider column). */
 .wallet-hero__figure {
   margin: 0;
-  font-family: var(--font-mono);
-  font-size: var(--text-h1);
-  font-weight: var(--weight-medium);
-  line-height: var(--leading-h1);
-  letter-spacing: var(--tracking-h1);
+  font-family: var(--font-display);
+  font-size: var(--text-figure);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-display);
+  letter-spacing: var(--tracking-display);
   font-variant-numeric: tabular-nums;
   color: var(--heading-color);
   overflow-wrap: anywhere;
@@ -4114,6 +4253,7 @@ select.input:focus {
 
 .wallet-hero__unit {
   font-size: var(--text-h3);
+  font-weight: var(--weight-semibold);
   letter-spacing: normal;
   color: var(--text-muted);
 }
@@ -4127,7 +4267,7 @@ select.input:focus {
 
 .wallet-hero__loading {
   margin: 0;
-  min-height: calc(var(--text-h1) * var(--leading-h1));
+  min-height: calc(var(--text-figure) * var(--leading-display));
   color: var(--text-muted);
 }
 
@@ -4193,6 +4333,18 @@ select.input:focus {
   background: var(--state-amber-hover);
 }
 
+/* A secondary action on a dark stratum: its disc filled with snow, its icon in ink. */
+.wallet-action--filled .wallet-action__disc {
+  border-color: var(--stratum-snow);
+  background: var(--stratum-snow);
+  color: var(--ink);
+}
+
+.wallet-action--filled:is(:hover, :active, .is-hover) .wallet-action__disc {
+  border-color: var(--stratum-snow-alt);
+  background: var(--stratum-snow-alt);
+}
+
 .wallet-action__icon {
   width: var(--space-6);
   height: var(--space-6);
@@ -4252,6 +4404,91 @@ select.input:focus {
   font-size: var(--text-body);
   font-weight: var(--weight-semibold);
   line-height: var(--leading-tight);
+}
+
+/* Letter discs filled with the strata in turn, row by row: sky, dusk, conifer. */
+.token-row__mark--filled {
+  border-color: var(--stratum-sky);
+  background: var(--stratum-sky);
+  color: var(--ink-on-dark);
+  font-weight: var(--weight-bold);
+}
+
+.token-row:nth-child(3n + 2) .token-row__mark--filled {
+  border-color: var(--stratum-dusk);
+  background: var(--stratum-dusk);
+  color: var(--ink);
+}
+
+.token-row:nth-child(3n) .token-row__mark--filled {
+  border-color: var(--stratum-conifer);
+  background: var(--stratum-conifer);
+  color: var(--ink-on-dark);
+}
+
+/* A token's logo: drawn on a 24-unit grid with the coin 18 units across, so its box is a third
+   larger than the letter disc and overhangs it by a sixth on each side, and the coin is the disc's
+   size. Brand colours, as published (token-logos/NOTICE). */
+.token-row__logo {
+  display: block;
+  width: var(--space-9);
+  height: var(--space-9);
+  margin: calc((var(--space-8) - var(--space-9)) / 2);
+}
+
+/* The balance's line over 30 days, under the figure's muted line. One series, so no legend; the
+   line 2 px with round joins, the area under it a flat alpenglow ground (--trend-area), its end a
+   dot ringed in the surface. With data-shot-play="draw" in the shot stack it draws in from the
+   left (.is-undrawn, then .is-drawing over --duration-trend); without the script, with reduced
+   motion and once drawn, it stands whole. */
+.wallet-hero__change {
+  font-weight: var(--weight-semibold);
+  color: var(--text-main);
+  white-space: nowrap;
+}
+
+.wallet-trend {
+  display: block;
+  width: 100%;
+  max-width: var(--trend-w);
+  height: auto;
+  margin-top: var(--space-2);
+  clip-path: inset(0 0 0 0);
+}
+
+.wallet-trend.is-undrawn {
+  clip-path: inset(0 100% 0 0);
+}
+
+.wallet-trend.is-drawing {
+  transition: clip-path var(--duration-trend) var(--ease-light);
+}
+
+.wallet-trend__area {
+  fill: var(--trend-area);
+}
+
+.wallet-trend__line {
+  fill: none;
+  stroke: var(--heading-color);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.wallet-trend__ring {
+  fill: var(--surface);
+}
+
+.wallet-trend__end {
+  fill: var(--heading-color);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wallet-trend.is-undrawn {
+    clip-path: none;
+  }
 }
 
 .token-row__side {
@@ -4428,4 +4665,435 @@ select.input:focus {
   .switch__input::before {
     transition: none;
   }
+}
+
+/* =============================================================================================
+   33. The shot stack (12 Dec): up to three screens of the extension, each as wide as Chrome's side
+   panel, standing one behind the other in 2.5D, as product shots. A screen is a mockup rebuilt in
+   HTML from the extension's own markup and these components, with sample data, in a frame like
+   the side panel's (.side-shot: Chrome's bar with the # mark and the name, then the screen, cropped
+   at --shot-h); a caption under the stack says it is a mockup. The front screen is sharp; each
+   place back stands --stack-depth further away, smaller in the perspective and under a veil of the
+   stratum (--stack-veil), as the mountain's far range is palest; each casts a flat shade, hard
+   edged (--shot-shade). The screens are turned a little about the upright (--stack-turn), never at
+   the slant. Each keeps its place across and only its depth changes, so a screen never moves out
+   from under the pointer. With visuals/shots.js: hovering a screen with a mouse or pen brings it
+   forward while the pointer stays; a click, a tap or keyboard focus brings it forward to stay; the
+   others stand back by their distance from it, on --duration-stack and --ease. Each screen is one
+   picture to a screen reader (role="img", its words in aria-label) and takes keyboard focus; what
+   it shows is inert. Below 28rem of width, and with reduced motion, the screens stand flat side
+   by side in a row that scrolls a screen at a time, smaller on a phone (--shot-zoom-narrow) so the
+   next one shows. Without JavaScript the screens stand as written (data-depth), and hover or focus
+   brings one forward.
+   <figure class="shot-stack" data-shot-stack>
+     <div class="shot-stack__stage">
+       <div class="shot-stack__item" data-depth="0">
+         <div class="side-shot stratum--snow" tabindex="0" role="img" aria-label="Home: …">
+           <div class="side-shot__chrome" aria-hidden="true"><svg class="side-shot__mark" viewBox="0 0 32 32">…</svg>Winterlock</div>
+           <div class="side-shot__screen" inert><div class="screen-bar">…</div><div class="body">…</div></div>
+         </div>
+       </div>
+       <div class="shot-stack__item" data-depth="1">…</div>
+       <div class="shot-stack__item" data-depth="2">…</div>
+     </div>
+     <figcaption class="t-small t-muted">A mockup …</figcaption>
+   </figure>
+   Inside a screen, .body, .panel, .panel__title and .spaced lay it out as the extension's own
+   styles do, a .screen-foot as the body's last child sits at the frame's foot, and a heading at
+   h1 takes the side panel's size (--text-h1-floor); the wallet home's figure reads the hero's own
+   width (--text-figure), so it shows at the side panel's size too. A screen's light, played by
+   shots.js when it comes forward on screen (in the row: when it scrolls into view): a figure with
+   data-shot-play="count" counts up from 0 in four steps a beat (0.34 s) apart, once a page; an
+   .addr-blocks with data-shot-play="light" lights its blocks in amber one after another, each for
+   a beat; a .btn--hold with data-shot-play="hold" fills as a hold does, then shows its done label
+   (data-s="done") for 1.6 s; the wallet home's balance line (.wallet-trend, section 30) with
+   data-shot-play="draw" draws in from the left while the figure counts, once a page. Nothing plays
+   by itself again, no character changes more than 3 times a second, and with reduced motion
+   nothing plays.
+   ============================================================================================= */
+
+.shot-stack {
+  container-type: inline-size;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  width: 100%;
+  min-width: 0;
+}
+
+/* The row: on a phone or in a narrow column, and with reduced motion. */
+.shot-stack__stage {
+  display: flex;
+  gap: var(--space-5);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x mandatory;
+  padding: var(--space-1) var(--space-4) var(--space-4) var(--space-1);
+}
+
+.shot-stack__item {
+  position: relative;
+  flex: none;
+  scroll-snap-align: start;
+  zoom: var(--shot-zoom-narrow);
+}
+
+@container (min-width: 28rem) {
+  .shot-stack__item {
+    zoom: normal;
+  }
+}
+
+/* The stack: one behind the other, in perspective. --step is the place each screen keeps across,
+   narrower where the column is. */
+@media (prefers-reduced-motion: no-preference) {
+  @container (min-width: 28rem) {
+    .shot-stack__stage {
+      --step: min(var(--stack-step), (100cqi - var(--panel-narrow) - 2 * var(--rule-w) - var(--space-3)) / 2);
+      position: relative;
+      display: block;
+      width: calc(var(--panel-narrow) + 2 * var(--rule-w) + 2 * var(--step));
+      height: calc(var(--shot-h) + 2 * var(--space-5));
+      margin-inline: auto;
+      padding: 0;
+      overflow: visible;
+      perspective: var(--stack-perspective);
+    }
+
+    .shot-stack__item {
+      --d: 0;
+      position: absolute;
+      top: var(--space-5);
+      left: 0;
+      z-index: 3;
+      transform: translateZ(calc(var(--d) * -1 * var(--stack-depth))) rotateY(var(--stack-turn));
+      transition: transform var(--duration-stack) var(--ease);
+    }
+
+    .shot-stack__item:nth-child(2) {
+      left: var(--step);
+    }
+
+    .shot-stack__item:nth-child(3) {
+      left: calc(2 * var(--step));
+    }
+
+    .shot-stack__item[data-depth="1"] {
+      --d: 1;
+      z-index: 2;
+    }
+
+    .shot-stack__item[data-depth="2"] {
+      --d: 2;
+      z-index: 1;
+    }
+
+    /* Without the script, hover and focus bring a screen forward. */
+    .shot-stack:not(.is-live) .shot-stack__item:is(:hover, :focus-within) {
+      --d: 0;
+      z-index: 4;
+    }
+
+    .shot-stack__item:not([data-depth="0"]) .side-shot {
+      cursor: pointer;
+    }
+
+    /* The veil: the stratum's own colour over a screen standing back. */
+    .shot-stack__item::after {
+      content: "";
+      position: absolute;
+      inset: 0 calc(-1 * var(--space-3)) calc(-1 * var(--space-3)) 0;
+      z-index: 1;
+      background: var(--surface);
+      opacity: calc(var(--d) * var(--stack-veil));
+      pointer-events: none;
+      transition: opacity var(--duration-stack) var(--ease);
+    }
+  }
+}
+
+/* A screen in a frame like the side panel's. It carries the snow context (.stratum--snow), so the
+   extension's components inside read the side panel's inks on any stratum. */
+.side-shot {
+  --text-h1: var(--text-h1-floor);
+  display: flex;
+  flex-direction: column;
+  width: calc(var(--panel-narrow) + 2 * var(--rule-w));
+  height: var(--shot-h);
+  overflow: hidden;
+  border: var(--rule-w) solid var(--field-edge);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text-main);
+  box-shadow: var(--space-3) var(--space-3) 0 var(--shot-shade);
+  font-family: var(--font-sans);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  text-align: start;
+}
+
+.side-shot__chrome {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--space-8);
+  padding-inline: var(--space-3);
+  border-bottom: var(--rule-w) solid var(--rule);
+  background: var(--stratum-snow-alt);
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-small);
+  color: var(--text-main);
+}
+
+.side-shot__mark {
+  display: block;
+  flex: none;
+  width: var(--space-4);
+  height: var(--space-4);
+}
+
+.side-shot__screen {
+  container-type: inline-size;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* The extension's own layout (app/src/styles.css), inside a screen. */
+.side-shot .body {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: var(--space-5);
+  padding: var(--space-4) var(--space-3);
+}
+
+.side-shot .body:has(> .screen-foot) {
+  padding-bottom: 0;
+}
+
+.side-shot .body > .screen-foot {
+  margin: auto calc(-1 * var(--space-3)) 0;
+}
+
+.side-shot .panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: var(--rule-w) solid var(--rule);
+}
+
+.side-shot .panel__title {
+  font-family: var(--font-display);
+  font-size: var(--text-body);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-h3);
+  letter-spacing: var(--tracking-h3);
+  color: var(--heading-color);
+}
+
+.side-shot .spaced {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* A block of an address, lit by its light (data-shot-play="light"). */
+.side-shot .addr-blocks__group {
+  transition: background-color var(--duration) var(--ease), color var(--duration) var(--ease);
+}
+
+.side-shot .addr-blocks__group.is-lit,
+.side-shot .addr-blocks__group.is-lit .addr-blocks__prefix {
+  background: var(--state-amber);
+  color: var(--state-amber-ink);
+}
+
+/* ---- Small touches in characters (12 Dec, to pick from) ------------------------------------------
+   Three small pictures in DM Mono inside the shots. Each is one element or one attribute, so each
+   comes out by deleting it, and the shot stands as it did:
+   - The turning mark in the side panel's bar: <span class="side-shot__turn" data-v="V-42"
+     data-turn-char="2.2"></span> just before .side-shot__mark, with visuals/kit.js and turn.js
+     loaded. V-42 at a tiny size, in a --space-7 box over the mark's place; once it has mounted,
+     the still mark beside it hides. It turns as V-42 does: 12 s a turn, at most 20 frames a
+     second, paused off screen, one still frame with reduced motion.
+   - Hex along the foot of the balance's line: <text class="wallet-trend__ground" x="2" y="38"
+     textLength="288" lengthAdjust="spacing">…</text> in .wallet-trend, right after its area,
+     so the line draws over it: the hashes under the balance, a deeper dusk on its ground
+     (--trend-ground). Still.
+   - Frost on the Receive screen's QR stage: data-frost="…" on .qr-frame__stage, its characters in
+     one row along the stage's top edge, outside the code's quiet zone, in the snow's shade
+     (--scene-snow-shade). Still.
+   ---------------------------------------------------------------------------------------------- */
+
+.side-shot__turn {
+  display: block;
+  flex: none;
+  width: var(--space-7);
+  height: var(--space-7);
+  margin-inline: calc((var(--space-4) - var(--space-7)) / 2);
+}
+
+/* kit.js sizes a canvas from its box's on-screen rectangle, which the stack's turn and the row's
+   zoom change; the tiny mark's canvas fills its box whatever that read. */
+.side-shot__turn canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.side-shot__turn[data-mounted]:not([data-failed]) + .side-shot__mark {
+  display: none;
+}
+
+.wallet-trend__ground {
+  fill: var(--trend-ground);
+  font-family: var(--font-mono);
+  font-size: var(--text-glyph);
+}
+
+.side-shot [data-frost] {
+  position: relative;
+}
+
+.side-shot [data-frost]::before {
+  content: attr(data-frost);
+  position: absolute;
+  inset-inline: 0;
+  bottom: 100%;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  font-size: var(--text-glyph);
+  line-height: var(--leading-tight);
+  white-space: pre;
+  text-align: center;
+  color: var(--scene-snow-shade);
+  pointer-events: none;
+}
+
+/* =============================================================================================
+   34. Step bar (extension, 12 Dec): where a flow of three or more screens stands (setting up this
+   browser, moving the admin key, a team's signing), in place of the route (29). One slanted band
+   a step, drawn as the Security page's proof bands and the signer bands (6) are: --bands-h tall,
+   at the slant, under the edge mask. Done: amber, filled. The step at hand: violet with an amber
+   outline (aria-current="step"). Still to come: violet. Under the bands one line: the step at
+   hand's count and title, and only its ("2 of 4 · Your 12 words"). Every step's name is in the
+   list for screen readers, after "Done:" or "Next:" in .sr-only words, so no step's state rests on
+   colour alone; the line under the bands says it again for the eye and is aria-hidden. One line
+   of bands and one line of words for three to six steps at 320 px, so a setup screen fits
+   360 × 600 px without scrolling; a title too long for its line ends in an ellipsis. It stands on
+   snow, the screen's own ground, as the first thing in the screen's body under the screen bar:
+   never on sky, dusk or conifer, where the violet or the amber sinks into the stratum. Amber is
+   1.9:1 on snow, so the words carry the meaning, as beside the signer bands. Amber means done here
+   as everywhere. Nothing moves: each screen draws the bar as it stands.
+   <div class="step-bar">
+     <ol class="step-bar__bands" aria-label="Setting up this browser">
+       <li class="step-bar__band" data-state="done"><span class="sr-only">Done: Choose a password</span></li>
+       <li class="step-bar__band" data-state="now" aria-current="step"><span class="sr-only">Your 12 words</span></li>
+       <li class="step-bar__band" data-state="next"><span class="sr-only">Next: Check your words</span></li>
+       <li class="step-bar__band" data-state="next"><span class="sr-only">Next: Pair this browser</span></li>
+     </ol>
+     <p class="step-bar__title" aria-hidden="true"><span class="step-bar__count">2 of 4 ·</span> Your 12 words</p>
+   </div>
+   ============================================================================================= */
+
+.step-bar {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.step-bar__bands {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-template-rows: var(--bands-h);
+  column-gap: var(--space-2);
+  margin: 0;
+  padding: 0 calc(var(--bands-h) * tan(var(--slant)) / -2);
+  list-style: none;
+}
+
+.step-bar__band {
+  position: relative;
+  display: block;
+  background: var(--state-violet);
+  transform: skewX(var(--slant));
+  mask-image: var(--edge-band);
+  mask-size: 100% 100%;
+}
+
+.step-bar__band[data-state="done"] {
+  background: var(--state-amber);
+}
+
+/* The outline lies inside the band, so the edge mask never cuts it. */
+.step-bar__band[data-state="now"] {
+  box-shadow: inset 0 0 0 var(--rule-w-strong) var(--state-amber);
+}
+
+.step-bar__title {
+  overflow: hidden;
+  font-size: var(--text-label);
+  font-weight: var(--weight-semibold);
+  line-height: var(--leading-label);
+  color: var(--heading-color);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.step-bar__count {
+  font-weight: var(--weight-regular);
+  color: var(--text-muted);
+}
+
+/* =============================================================================================
+   35. A transaction's summary (extension, 12 Dec): what a transaction does and to whom, in words
+   ("Send 0.03 ETH to", the recipient's address in blocks under it, 31; an approval's or a call's
+   reading). Plain, it is a column of its lines, as a call's summary in a batch's list stays. The
+   summary that leads a signing screen adds .tx-summary--lead and stands on dusk, edge to edge
+   (.stratum--bleed, 1): its amount (.tx-summary__amount) in the display face at a heading's size,
+   the address in blocks a step larger (the lead size), a name over an address in the display
+   face. Only the lead summary's own parts grow: a summary nested in it stays plain.
+   <div class="tx-summary tx-summary--lead stratum stratum--dusk stratum--panel stratum--flush stratum--bleed">
+     <p>Send <strong class="tx-summary__amount">0.03 ETH</strong> to</p>
+     <p class="addr-blocks">…</p>
+   </div>
+   In a batch's list: <div class="tx-summary"><p>Send <strong class="tx-summary__amount">…</strong> to</p>…</div>
+   ============================================================================================= */
+
+.tx-summary {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.tx-summary--lead {
+  gap: var(--space-3);
+}
+
+.tx-summary--lead .tx-summary__amount:not(.tx-summary .tx-summary *) {
+  font-family: var(--font-display);
+  font-size: var(--text-h2);
+  font-weight: var(--weight-bold);
+  line-height: var(--leading-h2);
+  letter-spacing: var(--tracking-h2);
+  color: var(--heading-color);
+}
+
+.tx-summary--lead .addr-blocks:not(.tx-summary .tx-summary *) {
+  font-size: var(--text-lead);
+}
+
+.tx-summary--lead .named__name:not(.tx-summary .tx-summary *) {
+  font-family: var(--font-display);
+  font-size: var(--text-h3);
+  line-height: var(--leading-h3);
 }
