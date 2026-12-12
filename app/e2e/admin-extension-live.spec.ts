@@ -129,7 +129,7 @@ test('the extension under AdminOwner, live on Sepolia', async ({ baseURL }) => {
       await expect(tid(page, 'relayer-cost')).toBeVisible({ timeout: 120_000 })
       log(`relayer cost: ${await tid(page, 'relayer-cost').innerText()}`)
       await tid(page, 'sign-send').click()
-      await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 600_000 })
+      await expect(tid(page, 'done')).toHaveAttribute('data-state', 'executed', { timeout: 600_000 })
       s.proposal = (await tid(page, 'done').getAttribute('data-hash'))!
       save(s)
       log(`executed: ${await tid(page, 'done').innerText()}`)

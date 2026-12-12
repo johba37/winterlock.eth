@@ -82,7 +82,7 @@ test.describe('pictures for the store', () => {
     await expect(tid(p, 'sign-send')).toBeEnabled()
     await shot(p, 'quote')
     await tid(p, 'sign-send').click()
-    await expect(tid(p, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
+    await expect(tid(p, 'done')).toHaveAttribute('data-state', 'executed', { timeout: 300_000 })
 
     // a team's Safe with a second owner, joined
     const team: Address = await chain.createSafe([owner, BOB], 42n, 2n)

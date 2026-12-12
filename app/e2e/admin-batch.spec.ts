@@ -103,13 +103,13 @@ test.describe('a Safe’s batch of dapp calls', () => {
     // the first site's transaction: on its screen, put in the batch; the panel goes back home
     await ask(page, 'a1', ONE, safe, 'eth_sendTransaction', [transfer(BOB, '0.001')])
     await expect(tid(page, 'dapp-origin')).toHaveText(ONE)
-    await expect(tid(page, 'batch-state')).toContainText('Or put it in a batch for this Safe')
+    await expect(tid(page, 'batch-add-panel')).toHaveAttribute('data-count', '0')
     await snap(page, '1-ask')
     await tid(page, 'batch-add').click()
     await expect(tid(page, 'batch-bar')).toHaveAttribute('data-count', '1')
     expect(await asked(page, 'a1')).toEqual({ state: 'waiting' })
     await ask(page, 'a2', ONE, safe, 'eth_sendTransaction', [transfer(BOB, '0.002')])
-    await expect(tid(page, 'batch-state')).toContainText('holds 1 call')
+    await expect(tid(page, 'batch-add-panel')).toHaveAttribute('data-count', '1')
     await tid(page, 'batch-add').click()
     await expect(tid(page, 'batch-bar')).toHaveAttribute('data-count', '2')
 
@@ -119,7 +119,6 @@ test.describe('a Safe’s batch of dapp calls', () => {
     await ask(page, 'a4', ONE, safe, 'wallet_sendCalls', [
       { version: '2.0.0', id: 'e2e-batch-1', chainId: '0xaa36a7', from: safe, atomicRequired: true, calls: [transfer(BOB, '0.0001'), transfer(CAROL, '0.0002')] },
     ])
-    await expect(tid(page, 'dapp-ask')).toContainText('A site asks for 2 calls in one transaction')
     await expect(tid(page, 'ask-call')).toHaveCount(2)
     await snap(page, '2-calls')
     await tid(page, 'batch-add').click()
@@ -171,7 +170,7 @@ test.describe('a Safe’s batch of dapp calls', () => {
     await expect(tid(page, 'batch-cost')).toHaveAttribute('data-nonce', '0', { timeout: 300_000 })
     await snap(page, '6-quoted')
     await tid(page, 'batch-sign-send').click()
-    await expect(tid(page, 'batch-done')).toContainText('The relayer sent it', { timeout: 300_000 })
+    await expect(tid(page, 'batch-done')).toHaveAttribute('data-tx', /^0x[0-9a-f]{64}$/, { timeout: 300_000 })
     await snap(page, '7-sent')
     const hash = (await tid(page, 'batch-done').getAttribute('data-hash')) as Hex
     const tx = (await tid(page, 'batch-done').getAttribute('data-tx')) as Hex

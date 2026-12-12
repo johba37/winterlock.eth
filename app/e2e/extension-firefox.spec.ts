@@ -147,7 +147,7 @@ test.describe('the extension in Firefox', () => {
          await wl.click('create-safe', 60000)
          await wl.el('relayer-cost', 300000)
          await wl.click('sign-send')
-         await wl.until(() => (document.querySelector('[data-testid="done"]')?.textContent ?? '').includes('The relayer sent it: executed'), 300000, 'the transfer sent')`,
+         await wl.until(() => document.querySelector('[data-testid="done"]')?.dataset.state === 'executed', 300000, 'the transfer sent')`,
         BOB,
       )
       expect(await chain.client().getBalance({ address: BOB })).toBe(before + parseEther('0.01'))

@@ -168,7 +168,7 @@ test('a site connects, sends a transaction and has messages signed, through the 
     await p.until(`${testid('create-safe')}`, 'the transaction, to create the wallet first', 60_000)
     await p.screenshot(join(OUT, '2-tx-create-first.png'))
     await p.click('create-safe')
-    await p.until(`${testid('relayer-cost')}?.textContent.includes('creating your Winterlock Wallet') && ${testid('sign-send')}`, 'the quote', 300_000)
+    await p.until(`${testid('relayer-cost')}?.dataset.debt === 'create' && ${testid('sign-send')}`, 'the quote', 300_000)
     await p.screenshot(join(OUT, '3-tx-quoted.png'))
     await p.click('sign-send')
     const sent = await sending

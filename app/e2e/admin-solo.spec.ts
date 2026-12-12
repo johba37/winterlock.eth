@@ -93,7 +93,7 @@ test.describe('AdminOwner: a Safe of one’s own', () => {
     await expect(tid(page, 'create-first')).toBeVisible({ timeout: 60_000 })
     await snap(page, '3-create-first')
     await tid(page, 'create-safe').click()
-    await expect(tid(page, 'relayer-cost')).toContainText('for creating your Winterlock Wallet and setting up your owner on it', { timeout: 300_000 })
+    await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-debt', 'create', { timeout: 300_000 })
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '0')
     expect(await chain.client().readContract({ address: safe, abi: SAFE_ABI, functionName: 'getOwners' })).toEqual([owner])
     expect(await chain.client().readContract({ address: safe, abi: SAFE_ABI, functionName: 'getThreshold' })).toBe(1n)
@@ -102,7 +102,7 @@ test.describe('AdminOwner: a Safe of one’s own', () => {
     expect((await chain.client().getCode({ address: owner }))?.toLowerCase()).toBe(adminOwnerProxy(toHex(core.admin_contracts().slice(0, 20))))
     await snap(page, '4-quoted')
     await tid(page, 'sign-send').click()
-    await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
+    await expect(tid(page, 'done')).toHaveAttribute('data-state', 'executed', { timeout: 300_000 })
     await snap(page, '5-sent')
     expect(await chain.client().getBalance({ address: BOB })).toBe(before + parseEther('0.01'))
     expect(await chain.client().readContract({ address: safe, abi: SAFE_ABI, functionName: 'nonce' })).toBe(1n)
@@ -115,9 +115,9 @@ test.describe('AdminOwner: a Safe of one’s own', () => {
     await expect(tid(page, 'tree-state')).toHaveAttribute('data-left', '511', { timeout: 30_000 })
     await send(page, '0.002')
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '1', { timeout: 60_000 })
-    await expect(tid(page, 'relayer-cost')).not.toContainText('setting up')
+    await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-debt', 'none')
     await tid(page, 'sign-send').click()
-    await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
+    await expect(tid(page, 'done')).toHaveAttribute('data-state', 'executed', { timeout: 300_000 })
     expect(await chain.client().getBalance({ address: BOB })).toBe(before + parseEther('0.012'))
 
     // the words moved to a fresh browser, the first one gone (the words belong in one place): the
@@ -133,7 +133,7 @@ test.describe('AdminOwner: a Safe of one’s own', () => {
     await tid(p2, 'make-own').click()
     expect(getAddress((await tid(p2, 'safe-address').getAttribute('data-value'))!)).toBe(safe)
     // the chain hasn't applied this browser's pairing yet: joining sends it
-    await expect(tid(p2, 'chain-problem')).toContainText('has applied 1 of the 2 admin operations', { timeout: 30_000 })
+    await expect(tid(p2, 'chain-problem')).toHaveAttribute('data-behind', 'yes', { timeout: 30_000 })
     await tid(p2, 'go-join-safe').click()
     await expect(tid(p2, 'join-state')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 })
     await tid(p2, 'join-ask').click()
@@ -235,7 +235,7 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     await tid(page, 'make-own').click()
     await expect(tid(page, 'to-create')).toBeVisible({ timeout: 30_000 })
     const safe = getAddress((await tid(page, 'safe-address').getAttribute('data-value'))!)
-    await expect(tid(page, 'create-free')).toContainText('10 test USDC', { timeout: 30_000 })
+    await expect(tid(page, 'create-free')).toHaveAttribute('data-grant', '10000000', { timeout: 30_000 })
     await expect(tid(page, 'safe-balance')).toHaveAttribute('data-usdc', '0')
     await snap(page, 'free-1-to-create')
 
@@ -273,7 +273,7 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     await tid(page, 'review').click()
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '0', { timeout: 60_000 })
     await expect(tid(page, 'relayer-cost')).toContainText('USDC')
-    await expect(tid(page, 'relayer-cost')).not.toContainText('setting up')
+    await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-debt', 'none')
     // a 1-of-1 wallet: the nonce under Details
     await expect(tid(page, 'review-nonce')).toBeHidden()
     // 4 of 10 USDC is 40%: with the relayer's fee at its most, in USDC too, up to more than half
@@ -290,7 +290,7 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     await expect(tid(page, 'balance-changes-how').locator('p')).toBeHidden()
     await snap(page, 'free-4-quoted')
     await tid(page, 'sign-send').click()
-    await expect(tid(page, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
+    await expect(tid(page, 'done')).toHaveAttribute('data-state', 'executed', { timeout: 300_000 })
     // the result leads; the checks before signing are gone
     await expect(tid(page, 'send-result')).toBeVisible()
     await expect(tid(page, 'signed-label')).toBeVisible()
