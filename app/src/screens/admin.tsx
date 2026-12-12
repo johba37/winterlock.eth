@@ -21,7 +21,7 @@ import { WalletConnectPanel } from './walletconnect'
 import { ApplyRow, OwnerSlots } from './slots'
 import { FindSafes } from './find-safes'
 import { ChainPicker } from './l2'
-import { useChainOffer } from './safe'
+import { useChainOffer } from './safe-shared'
 
 export function useAdminDevice(): AdminDeviceRecord {
   const d = useApp().adminDevice

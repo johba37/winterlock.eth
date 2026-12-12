@@ -913,6 +913,7 @@ test.describe('AdminOwner: the admin key moved to the board', () => {
     await tid(b, 'moved-owner-input').fill(owner)
     await tid(b, 'moved-owner-submit').click()
     await expect(tid(b, 'relearn-phone-why')).toHaveAttribute('data-number', '2', { timeout: 120_000 })
+    await expect(tid(b, 'relearn-phone-owner')).toHaveAttribute('data-value', owner)
     const relearn = (await tid(b, 'relearn-request-qr').getAttribute('data-value'))!
     expect(relearn).toBe(request)
     const readopted = phoneWithLog(seed, log, ['sign'], relearn)

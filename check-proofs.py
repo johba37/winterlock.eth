@@ -9,7 +9,8 @@
   bytes     For each bytecode proof: its hex file has the SHA-256 that its scripts/lift.sh pins, its certificate
             (the bytes Lean checks) holds exactly those bytes, and the contract's source compiles to them with the
             repository's settings (contracts/foundry.toml).
-  deployed  The code at each Sepolia address is those bytes (eth_getCode).
+  deployed  The code at each contract's address is those bytes (eth_getCode), on Sepolia, Arbitrum Sepolia and OP
+            Sepolia: the same address on each, through CREATE2 and the deterministic deployment proxy.
   spec      Each specification against code written apart from it, on generated cases: leanSphincs-f's against the
             Rust core's verdicts (formal/lsf/gen, 2,304 cases), WOTS's against the earlier deployed verifier run on
             anvil and the Python signer (formal/wots/test/gen_cases.py). What ties a specification to the scheme
@@ -19,7 +20,7 @@ Usage:  ./check-proofs.py [proofs] [bytes] [deployed] [spec]       all four when
 
 Needs elan (Lean), forge, and network access for `deployed`; for `spec` also cargo, anvil and the Python signer's
 keccak256 (signer/requirements.txt; signer/.venv is used when it exists). Python's standard library only otherwise.
-SEPOLIA_RPC overrides the public RPC. Lean builds one file at a time (LEAN_NUM_THREADS=1 unless set): the bytecode proofs need up to about
+SEPOLIA_RPC, ARBITRUM_SEPOLIA_RPC and OP_SEPOLIA_RPC override the public RPCs. Lean builds one file at a time (LEAN_NUM_THREADS=1 unless set): the bytecode proofs need up to about
 7 GiB of memory that way. With SHARE_LAKE_PACKAGES=1 the three bytecode proofs and their join, which pin the same
 Blanc, Jaune and mathlib, share formal/wots-evm's packages folder, so Blanc and Jaune build once, and the device's
 rules (formal/device, the same mathlib and Aeneas's library besides) share it too (CI does this; it adds symlinks
@@ -44,7 +45,12 @@ import urllib.request
 ROOT = os.path.dirname(os.path.abspath(__file__))
 FORMAL = os.path.join(ROOT, "formal")
 STANDARD = {"propext", "Classical.choice", "Quot.sound"}
-RPC = os.environ.get("SEPOLIA_RPC", "https://ethereum-sepolia-rpc.publicnode.com")
+# The chains the contracts are deployed on, each at the same address, and an RPC for each.
+CHAINS = [
+    ("Sepolia", os.environ.get("SEPOLIA_RPC", "https://ethereum-sepolia-rpc.publicnode.com")),
+    ("Arbitrum Sepolia", os.environ.get("ARBITRUM_SEPOLIA_RPC", "https://sepolia-rollup.arbitrum.io/rpc")),
+    ("OP Sepolia", os.environ.get("OP_SEPOLIA_RPC", "https://sepolia.optimism.io")),
+]
 
 # The Lean projects, in build order, and the checks each runs with `lake env lean` besides its axioms.
 PROJECTS = [
@@ -72,7 +78,7 @@ CONTRACTS = [
         "hex": "formal/wots/test/WotsVerifierD6.runtime.hex",
         "proof": "formal/wots-evm",
         "cert": "WotsD6/Cert.lean",
-        "sepolia": "0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2",
+        "address": "0xE26788f72565bFf28a5Cc7a34a82585203E8e6d2",
     },
     {
         "name": "LeanSphincsFVerifier",
@@ -80,7 +86,7 @@ CONTRACTS = [
         "hex": "formal/lsf/LeanSphincsFVerifier.runtime.hex",
         "proof": "formal/lsf-evm",
         "cert": "LsfV/Cert.lean",
-        "sepolia": "0x065259C4799A415065184B1e4d622517859A2adf",
+        "address": "0x065259C4799A415065184B1e4d622517859A2adf",
     },
     {
         "name": "AdminOwner",
@@ -88,7 +94,7 @@ CONTRACTS = [
         "hex": "formal/owner-evm/AdminOwner.runtime.hex",
         "proof": "formal/owner-evm",
         "cert": "OwnerV/Cert.lean",
-        "sepolia": "0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8",
+        "address": "0xE84aFA7209adE375D34b3BC64c03158Cf3e71eA8",
     },
 ]
 
@@ -301,9 +307,9 @@ def check_spec():
 
 # --- deployed ---
 
-def get_code(address):
+def get_code(rpc, address):
     body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "eth_getCode", "params": [address, "latest"]}).encode()
-    req = urllib.request.Request(RPC, data=body, headers={"content-type": "application/json",
+    req = urllib.request.Request(rpc, data=body, headers={"content-type": "application/json",
                                                           "user-agent": "check-proofs"})
     with urllib.request.urlopen(req, timeout=30) as r:
         return bytes.fromhex(json.load(r)["result"].removeprefix("0x"))
@@ -312,13 +318,15 @@ def get_code(address):
 def check_deployed():
     for c in CONTRACTS:
         want = hexbytes(c["hex"])
-        try:
-            got = get_code(c["sepolia"])
-        except Exception as e:  # network, RPC error: the check did not happen
-            report(False, f"deployed {c['name']}: Sepolia {c['sepolia']}", f"could not read the code ({e})")
-            continue
-        report(got == want, f"deployed {c['name']}: Sepolia {c['sepolia']}",
-               f"SHA-256 {hashlib.sha256(got).hexdigest()}" if got == want else f"{len(got)} other bytes")
+        for chain, rpc in CHAINS:
+            name = f"deployed {c['name']}: {chain} {c['address']}"
+            try:
+                got = get_code(rpc, c["address"])
+            except Exception as e:  # network, RPC error: the check did not happen
+                report(False, name, f"could not read the code ({e})")
+                continue
+            report(got == want, name,
+                   f"SHA-256 {hashlib.sha256(got).hexdigest()}" if got == want else f"{len(got)} other bytes")
 
 
 def main():

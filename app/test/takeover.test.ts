@@ -5,8 +5,7 @@
 // that isn't none or the configured relayer's. For a dapp's request (dapp.ts) and for confirming a
 // transaction from the queue (admin-flows.ts, adminConfirm), which refuses before any key is used.
 
-import { readFileSync } from 'node:fs'
-import { type Address, type Hex, createPublicClient, custom, encodeFunctionData, parseAbi, zeroAddress } from 'viem'
+import { type Address, type Hex, encodeFunctionData, parseAbi, zeroAddress } from 'viem'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { adminConfirm } from '../src/lib/admin-flows'
 import type { Ctx } from '../src/lib/chain'
@@ -17,9 +16,11 @@ import type { Env } from '../src/lib/flows'
 import { Refused } from '../src/lib/keylog'
 import { ownerChangeData } from '../src/lib/owner-calls'
 import type { RelayerTerms } from '../src/lib/relayer'
-import { ERC20_ABI, MULTISEND, type SafeTx, batchTx, cancelTx, safeTx, toService } from '../src/lib/safe'
+import { ERC20_ABI, MULTISEND, type SafeTx, batchTx, cancelTx, safeTx } from '../src/lib/safe'
 import { refundTerms, refuseTakeover, selfCallRefusal, takeoverRefusal } from '../src/lib/takeover'
+import { ChainStandIn, MULTISEND_CODE, stubNetwork } from './chain-stand-in'
 import { directCore, freshDb } from './helpers'
+import { QueueStandIn, RelayerStandIn, listing } from './queue-stand-in'
 
 const SAFE = '0x7e3ad4Cd7d0f546c22aA19635066cfA859fD12c1' as Address
 const OWNER = '0x4896d2dA92365388A0f9FA553c23dD50361d986a' as Address
@@ -129,22 +130,18 @@ describe('a gas refund', () => {
 })
 
 // Safe v1.4.1's runtime code at the canonical address, from Sourcify (the Python signer's vectors)
-const CANONICAL = JSON.parse(readFileSync(new URL('../../signer/tests/vectors/safe_libs_canonical.json', import.meta.url), 'utf8')).MultiSendCallOnly as Hex
+const CANONICAL = MULTISEND_CODE
 
+/** A chain whose only read here is MultiSendCallOnly's code, `code`. */
 function ctxWith(code: Hex): Ctx {
-  const client = createPublicClient({
-    transport: custom(
-      {
-        async request({ method, params }) {
-          if (method !== 'eth_getCode') throw new Error(`unexpected ${method}`)
-          expect((params as [string])[0].toLowerCase()).toBe(MULTISEND.address.toLowerCase())
-          return code
-        },
-      },
-      { retryCount: 0 },
-    ),
+  const chain = new ChainStandIn()
+  chain.setCode(MULTISEND.address, code)
+  chain.intercept((method, params) => {
+    if (method !== 'eth_getCode') throw new Error(`unexpected ${method}`)
+    expect((params as [string])[0].toLowerCase()).toBe(MULTISEND.address.toLowerCase())
+    return undefined
   })
-  return { chain: CHAINS[0], rpcUrl: 'test', client: client as unknown as Ctx['client'] }
+  return chain.ctx()
 }
 
 describe('the checks with the chain and the relayer', () => {
@@ -197,38 +194,27 @@ describe('a dapp’s request', () => {
 describe('confirming a transaction from the queue', () => {
   afterEach(() => vi.unstubAllGlobals())
 
-  /** A browser whose relayer's queue holds `t`, with the RPC answering only its chain id. */
+  /** A browser whose relayer's queue holds `t`, on a chain with no Safe on it: a flow that gets past
+   * the takeover checks stops where it reads the Safe (adminPrepare). */
   async function withQueued(t: SafeTx) {
     const { db } = await freshDb()
-    await putSetting(db, 'relayer', 'https://relayer.test')
+    const chain = new ChainStandIn()
+    const relayer = new RelayerStandIn({ chain, feeAccount: FEE })
     const hash = `0x${'ab'.repeat(32)}` as Hex
-    /** the RPC's methods asked */
-    const asked: string[] = []
-    const json = { 'content-type': 'application/json' }
-    vi.stubGlobal('fetch', async (u: string | URL | Request, init?: { method?: string; body?: string }) => {
-      const url = typeof u === 'string' ? u : u instanceof URL ? u.href : u.url
-      if (url.replace(/\/$/, '') === CHAINS[0].defaultRpc) {
-        const q = JSON.parse(init!.body!)
-        asked.push(q.method)
-        if (q.method === 'eth_chainId') return new Response(JSON.stringify({ jsonrpc: '2.0', id: q.id, result: '0xaa36a7' }), { headers: json })
-        return new Response(JSON.stringify({ jsonrpc: '2.0', id: q.id, error: { code: -32000, message: 'not in this test' } }), { headers: json })
-      }
-      if (url === 'https://relayer.test/')
-        return new Response(JSON.stringify({ chains: [{ chainId: 11155111, name: 'Sepolia', currencies: { ETH: null }, queue: '/queue/11155111/api' }], feeAccount: FEE, feeUsd: '0', usdDecimals: 6 }))
-      if (url === `https://relayer.test/queue/11155111/api/v2/multisig-transactions/${hash}/`)
-        return new Response(JSON.stringify({ ...toService(t), safe: SAFE, safeTxHash: hash, confirmations: [], isExecuted: false }))
-      return new Response(JSON.stringify({ detail: 'Not found.' }), { status: 404 })
-    })
+    relayer.queue.put(listing(SAFE, t, hash))
+    stubNetwork(chain, relayer, new QueueStandIn({ kind: 'service', base: CHAINS[0].service!, chain }))
+    await putSetting(db, 'relayer', relayer.url)
+    await putSetting(db, `rpc:${chain.id}`, chain.rpcUrl)
     const env = { db, core: directCore() } as Env
     const dev = { owner: OWNER, slot: 1 } as unknown as AdminDeviceRecord
-    return { env, dev, hash, db, asked }
+    return { env, dev, hash, db, chain }
   }
 
   it('refuses a call that enables a module, before any key is used', async () => {
-    const { env, dev, hash, db, asked } = await withQueued(tx({ to: SAFE, data: enableModule }))
+    const { env, dev, hash, db, chain } = await withQueued(tx({ to: SAFE, data: enableModule }))
     await expect(adminConfirm(env, dev, 11155111, SAFE, hash, () => {})).rejects.toThrow(/^Winterlock doesn’t sign this\. It calls the Safe itself \(enableModule\)/)
     expect(await all(db, 'uses')).toEqual([])
-    expect(asked).not.toContain('eth_blockNumber')
+    expect(chain.methods()).not.toContain('eth_blockNumber')
   })
 
   it('refuses a refund to anyone but the relayer’s fee account', async () => {
@@ -246,14 +232,14 @@ describe('confirming a transaction from the queue', () => {
   it('lets a cancel, a change of owners and a module’s removal through to the usual checks', async () => {
     const disableModule = encodeFunctionData({ abi: parseAbi(['function disableModule(address prevModule, address module)']), functionName: 'disableModule', args: ['0x0000000000000000000000000000000000000001', STRANGER] })
     for (const t of [cancelTx(SAFE, 3n), tx({ to: SAFE, data: addOwner }), tx({ to: SAFE, data: disableModule }), tx({ gasPrice: 7n, refundReceiver: FEE })]) {
-      const { env, dev, hash, asked } = await withQueued(t)
+      const { env, dev, hash, chain } = await withQueued(t)
       const e = await adminConfirm(env, dev, 11155111, SAFE, hash, () => {}).then(
         () => null,
         (x) => x as Error,
       )
-      // it gets as far as reading the Safe (adminPrepare), which this test's RPC doesn't answer
-      expect(e?.message).not.toMatch(/Winterlock doesn’t sign this/)
-      expect(asked).toContain('eth_blockNumber')
+      // it gets as far as reading the Safe (adminPrepare), which isn't on this chain
+      expect(e?.message).toMatch(/^There is no Safe at /)
+      expect(chain.methods()).toContain('eth_blockNumber')
     }
   })
 })

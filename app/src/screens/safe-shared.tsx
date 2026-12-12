@@ -1,0 +1,190 @@
+// What a Safe's home (safe-home.tsx) and its transaction screen (transaction.tsx) share, and other
+// screens use too: a chain's tokens, the relayer's offer on a chain, what a transaction does, and the
+// lines about the queues.
+
+import { useEffect, useState } from 'preact/hooks'
+import type { Address } from 'viem'
+import { useApp } from '../app'
+import { type ChainOffer, chainOffer } from '../lib/relayer'
+import { ctxFor } from '../lib/chain'
+import { tokenInfo } from '../lib/flows'
+import type { Away } from '../lib/queues'
+import { type Decoded, formatUnits } from '../lib/safe'
+import { ApprovalLine } from './approvals'
+import { OwnerAddress } from './setup'
+import { SelfCall } from './safe-undo'
+
+export function useTokens(chain: number) {
+  const app = useApp()
+  const [tokens, setTokens] = useState<Record<string, { symbol: string; decimals: number }>>({})
+  async function want(token: Address) {
+    const k = token.toLowerCase()
+    if (tokens[k]) return
+    try {
+      const info = await tokenInfo(await ctxFor(app.env.db, chain), token)
+      setTokens((t) => ({ ...t, [k]: info }))
+    } catch {
+      /* shown raw */
+    }
+  }
+  return { tokens, want }
+}
+
+/** The relayer's offer on a chain (lib/relayer.ts): undefined while it is read, null if it isn't.
+ * Where its setups are free, a Winterlock Wallet can be created now; elsewhere its first transfer
+ * creates it, and the screens say which. */
+export function useChainOffer(chain: number): ChainOffer | null | undefined {
+  const app = useApp()
+  const [offer, setOffer] = useState<ChainOffer | null | undefined>(undefined)
+  useEffect(() => {
+    let live = true
+    chainOffer(app.env.db, chain).then(
+      (o) => live && setOffer(o),
+      () => live && setOffer(null),
+    )
+    return () => {
+      live = false
+    }
+  }, [chain])
+  return offer
+}
+
+export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: string; decimals: number }>; safe: Address }) {
+  const d = props.d
+  if (d.kind === 'cancel') return <p>Cancel: an empty transaction that only uses up this nonce.</p>
+  if (d.kind === 'eth')
+    return (
+      <p data-testid="tx-summary">
+        Send <strong>{formatUnits(d.value, 18)} ETH</strong> to <code>{d.to}</code>
+      </p>
+    )
+  if (d.kind === 'erc20') {
+    const t = props.tokens[d.token.toLowerCase()]
+    return (
+      <p data-testid="tx-summary">
+        Send <strong>{t ? `${formatUnits(d.amount, t.decimals)} ${t.symbol}` : `${d.amount} units of token ${d.token}`}</strong> to <code>{d.to}</code>
+        {t && (
+          <span class="muted small">
+            {' '}
+            (token <code>{d.token}</code>)
+          </span>
+        )}
+      </p>
+    )
+  }
+  if (d.kind === 'approve')
+    return (
+      <p data-testid="tx-summary">
+        <span class="tag amber">approval</span> Approves transaction <code>{d.hash.slice(0, 10)}…</code> of the Safe at <code>{d.to}</code> (approveHash): the board shows that
+        transaction before it signs.
+      </p>
+    )
+  if (d.kind === 'allowance') return <ApprovalLine approval={{ kind: 'erc20', how: 'approve', token: d.token, spender: d.spender, amount: d.amount }} tokens={props.tokens} />
+  if (d.kind === 'approval') return <ApprovalLine approval={d.approval} tokens={props.tokens} />
+  if (d.kind === 'batch')
+    return (
+      <div data-testid="tx-summary">
+        <p>
+          <span class="tag">batch</span> {d.calls.length} calls, made in this order, all or none (a delegatecall to Safe’s MultiSendCallOnly, which can only make calls):
+        </p>
+        <ol class="calls">
+          {d.calls.map((c, i) => (
+            <li key={i} data-testid="batch-call">
+              <Describe d={c.decoding.decoded} tokens={props.tokens} safe={props.safe} />
+            </li>
+          ))}
+        </ol>
+      </div>
+    )
+  if (d.kind === 'exec')
+    return (
+      <div data-testid="tx-summary">
+        <p>
+          <span class="tag amber">execution</span> Executes a transaction of the Safe at <code>{d.to}</code> (execTransaction, with {d.signatures} bytes of signatures), at that
+          Safe’s nonce when it runs:
+        </p>
+        <div data-testid="tx-executed">
+          <Describe d={d.inner.decoded} tokens={props.tokens} safe={d.to} />
+        </div>
+      </div>
+    )
+  if (d.kind === 'owners') {
+    const ch = d.change
+    return (
+      <div data-testid="tx-summary" data-change={ch.kind}>
+        <p>
+          <span class="tag red">owners</span> {ch.kind === 'add' && <>Adds an owner, and sets the threshold to <strong>{ch.threshold}</strong>:</>}
+          {ch.kind === 'remove' && <>Removes an owner, and sets the threshold to <strong>{ch.threshold}</strong>:</>}
+          {ch.kind === 'swap' && <>Replaces an owner with another:</>}
+          {ch.kind === 'threshold' && (
+            <>
+              Sets the threshold to <strong>{ch.threshold}</strong>: that many owners must sign each transaction.
+            </>
+          )}
+        </p>
+        {(ch.kind === 'add' || ch.kind === 'remove') && <OwnerAddress address={ch.owner} testid="change-owner" />}
+        {ch.kind === 'swap' && (
+          <>
+            <p class="small">Out:</p>
+            <OwnerAddress address={ch.oldOwner} testid="change-old-owner" />
+            <p class="small">In:</p>
+            <OwnerAddress address={ch.newOwner} testid="change-owner" />
+          </>
+        )}
+      </div>
+    )
+  }
+  if (d.kind === 'self') return <SelfCall d={d} />
+  return (
+    <div data-testid="tx-summary">
+      <p>
+        <span class="tag red">raw call</span> Calls <code>{d.to}</code>
+        {d.value > 0n && <> with {formatUnits(d.value, 18)} ETH</>}, function <code>{d.selector}</code>. The app can’t say what it does.
+      </p>
+      <details>
+        <summary class="small">Raw data ({(d.data.length - 2) / 2} bytes)</summary>
+        <code class="small">{d.data}</code>
+      </details>
+    </div>
+  )
+}
+
+/** The queues that didn't answer, and what the list then is. `shared`: a Safe with more than one
+ * owner, whose co-owners may read Safe's service. */
+export function QueuesAway(props: { away: Away[]; shared: boolean }) {
+  const relayer = props.away.find((a) => a.source === 'relayer')
+  const service = props.away.find((a) => a.source === 'service')
+  return (
+    <>
+      {relayer && (
+        <p class="small error" data-testid="queue-away" data-source="relayer">
+          {relayer.error} This list is Safe’s service’s. This browser signs once the relayer’s queue answers: it records each signature there first.
+        </p>
+      )}
+      {service && props.shared && (
+        <p class="small muted" data-testid="queue-away" data-source="service">
+          Safe’s Transaction Service doesn’t answer: this list is the relayer’s queue.
+        </p>
+      )}
+    </>
+  )
+}
+
+/** For a Safe with more than one owner: what Safe's service doesn't hold, which co-owners who
+ * use Safe's app don't see. */
+export function NotAtService(props: { held: string[]; onlyRelayer: number }) {
+  if (!props.held.includes('relayer')) return null
+  if (!props.held.includes('service'))
+    return (
+      <span class="small muted" data-testid="not-at-service">
+        Only in the relayer’s queue: co-owners who use Safe’s app don’t see it.
+      </span>
+    )
+  if (props.onlyRelayer > 0)
+    return (
+      <span class="small muted" data-testid="not-at-service">
+        {props.onlyRelayer === 1 ? 'One of its signatures is' : `${props.onlyRelayer} of its signatures are`} only in the relayer’s queue: Safe’s app doesn’t show {props.onlyRelayer === 1 ? 'it' : 'them'}.
+      </span>
+    )
+  return null
+}

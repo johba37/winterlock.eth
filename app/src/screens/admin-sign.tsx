@@ -434,14 +434,14 @@ export function SignOperation(props: SignOperationProps) {
   const asked = earlierOps(op)
   const toRelearn = props.relearn !== false && (
     <button type="button" class="secondary" data-testid="relearn-phone" onClick={() => setPhoneRelearn(true)}>
-      My admin app says these words sign for one owner
+      My admin app says this request is for another owner
     </button>
   )
   return (
     <>
       {props.relearn === 'first' && !relearned && (
         <Panel testid="relearn-first">
-          <p>Was your phone’s app data cleared, or the admin app set up again from your words? Then it serves the owner its words make, and refuses this request until it has relearned your owner.</p>
+          <p>Was the admin app’s data cleared, or the app set up again from the same 12 words? Then it serves the owner its words make, and refuses this request until it has relearned your owner.</p>
           {toRelearn}
         </Panel>
       )}

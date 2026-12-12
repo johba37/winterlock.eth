@@ -3,7 +3,7 @@
 // relayer's queue holds, and the chain scan of the Safe's executions.
 
 import { IDBFactory } from 'fake-indexeddb'
-import { type Address, encodeAbiParameters, parseAbiParameters, toHex } from 'viem'
+import { type Address, type Hex, encodeAbiParameters, parseAbiParameters, toHex } from 'viem'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { type TreeRecord, all, openDb, writeStrict } from '../src/lib/db'
 import { type Core, Refused, recordThenSign } from '../src/lib/keylog'
@@ -12,6 +12,7 @@ import { contractSignature, encodeForCore, execCalldata, pack, safeTx } from '..
 import { EXECUTION_FAILURE, EXECUTION_SUCCESS, SAFE_MULTISIG_TRANSACTION, keepCursor, scanSince } from '../src/lib/scan'
 import { Service, ServiceError, type ServiceTx } from '../src/lib/service'
 import { StaleLog, type StaleSources, sources, staleLogCheck } from '../src/lib/stale'
+import { ChainStandIn } from './chain-stand-in'
 import { deviceWithTree, freshDb, hexBytes, randAddress, wasm } from './helpers'
 
 const STORES = ['device', 'certs', 'trees', 'uses', 'stateless', 'safes', 'settings', 'checked', 'held']
@@ -284,28 +285,23 @@ describe('the stale-log check over the queues (the relayer first)', () => {
 describe('the chain scan', () => {
   const MULTISIG = parseAbiParameters('address, uint256, bytes, uint8, uint256, uint256, uint256, address, address, bytes, bytes')
 
-  /** A client whose logs are `logs` (filtered by range) and whose transactions are `txs`. */
-  function fakeCtx(logs: any[], txs: Record<string, { to: Address; input: string }> = {}, maxRange = 1_000_000n, refuseAbove?: bigint) {
+  /** A chain whose logs of `safe` are `logs` and whose transactions are `txs`; eth_getLogs refuses a
+   * range of more than `maxRange` blocks, and one that ends past `refuseAbove`. `calls`: the
+   * ranges asked. */
+  function fakeCtx(safe: Address, logs: ReturnType<typeof log>[], txs: Record<string, { to: Address; input: Hex }> = {}, maxRange = 1_000_000n, refuseAbove?: bigint) {
+    const chain = new ChainStandIn({ head: 1_000_000n })
+    chain.maxLogRange = maxRange
+    chain.logsUpTo = refuseAbove
+    for (const l of logs) chain.addLog({ address: safe, topics: l.topics, data: l.data, blockNumber: BigInt(l.blockNumber), transactionHash: l.transactionHash, logIndex: Number(l.logIndex) })
+    for (const [hash, t] of Object.entries(txs)) chain.addTransaction({ hash: hash as Hex, to: t.to, input: t.input })
     const calls: [bigint, bigint][] = []
-    return {
-      calls,
-      ctx: {
-        client: {
-          request: async ({ params }: any) => {
-            const from = BigInt(params[0].fromBlock)
-            const to = BigInt(params[0].toBlock)
-            calls.push([from, to])
-            if (to - from + 1n > maxRange) throw new Error('range too large')
-            if (refuseAbove !== undefined && to > refuseAbove) throw new Error('not synced that far')
-            return logs.filter((l) => BigInt(l.blockNumber) >= from && BigInt(l.blockNumber) <= to)
-          },
-          getTransaction: async ({ hash }: any) => txs[hash],
-          getBlock: async ({ blockNumber }: any) => ({ timestamp: blockNumber }),
-        },
-      } as any,
-    }
+    chain.intercept((method, params) => {
+      if (method === 'eth_getLogs') calls.push([BigInt(params[0].fromBlock), BigInt(params[0].toBlock)])
+      return undefined
+    })
+    return { calls, ctx: chain.ctx() }
   }
-  const log = (topic: string, block: number, tx: string, index: number, data: string = toHex(new Uint8Array(64))) => ({
+  const log = (topic: Hex, block: number, tx: Hex, index: number, data: Hex = toHex(new Uint8Array(64))) => ({
     topics: [topic],
     data,
     blockNumber: toHex(block),
@@ -323,6 +319,7 @@ describe('the chain scan', () => {
     const plainSig = ('0x' + '22'.repeat(65)) as `0x${string}`
     const plainInput = execCalldata(safeTx({ to: randAddress(), nonce: 6n }), plainSig)
     const { ctx } = fakeCtx(
+      safe,
       [
         log(SAFE_MULTISIG_TRANSACTION, 100, hash(1), 0, event),
         log(EXECUTION_SUCCESS, 100, hash(1), 1),
@@ -346,7 +343,7 @@ describe('the chain scan', () => {
     const { db } = await freshDb()
     const { tree } = await deviceWithTree(db, undefined, 5)
     const safe = tree.safe as Address
-    const { ctx, calls } = fakeCtx([log(EXECUTION_SUCCESS, 300, hash(4), 0)], {}, 5_000n)
+    const { ctx, calls } = fakeCtx(safe, [log(EXECUTION_SUCCESS, 300, hash(4), 0)], {}, 5_000n)
     await keepCursor(db, tree, { block: '250', nonce: 6 })
     // nonce 6 to 8 used since block 250, one execution found: not complete
     const partial = await scanSince(ctx, db, tree, safe, 20_000n, 8)
@@ -365,7 +362,7 @@ describe('the chain scan', () => {
     const { db } = await freshDb()
     const { tree } = await deviceWithTree(db, undefined, 5)
     const safe = tree.safe as Address
-    const { ctx } = fakeCtx([log(EXECUTION_SUCCESS, 300, hash(4), 0)], {}, 1_000_000n, 5_000n)
+    const { ctx } = fakeCtx(safe, [log(EXECUTION_SUCCESS, 300, hash(4), 0)], {}, 1_000_000n, 5_000n)
     await keepCursor(db, tree, { block: '250', nonce: 6 })
     const sc = await scanSince(ctx, db, tree, safe, 20_000n, 8)
     expect(sc.complete).toBe(false)
