@@ -37,7 +37,7 @@ import type { AdminDeviceRecord, Hex } from '../lib/db'
 import { refusePaymentToOwner } from '../lib/flows'
 import { QUIET, allowAgain, quietSites, watchQuiet } from '../lib/quiet'
 import { chainRefusals, dismissChainRefusal, watchChainRefusals } from '../lib/site-chains'
-import { type Call, decode, safeTx } from '../lib/safe'
+import { type Call, decode, safeTx, tokensOf } from '../lib/safe'
 import { suppliesIn } from '../lib/approvals'
 import type { Tokens } from './approvals'
 import { isSoloSafe } from '../lib/solo'
@@ -60,16 +60,15 @@ function useBatchTick(): number {
   return n
 }
 
-/** The tokens the calls name, for their symbols and decimals. */
+/** Permit2 names the token in the call data. Read its supply for the same allowance warning
+ * here and on a single request, even when only the arguments of a call changed (#89). */
 function useCallTokens(chain: number, safe: Address, calls: Call[]) {
   const t = useTokens(chain)
-  const key = calls.map((c) => `${c.to}${c.data.slice(0, 10)}`).join()
+  const key = calls.map((c) => `${c.to}:${c.data}`).join()
   useEffect(() => {
-    for (const c of calls) {
-      const d = decode(safeTx({ ...c, nonce: 0n }), safe).decoded
-      if (d.kind === 'erc20' || d.kind === 'allowance') t.want(d.token)
-    }
-  }, [key])
+    const tokens = calls.flatMap((c) => tokensOf(decode(safeTx({ ...c, nonce: 0n }), safe).decoded))
+    for (const token of new Set(tokens)) t.want(token)
+  }, [chain, safe, key])
   return t.tokens
 }
 

@@ -16,7 +16,8 @@
 // relayer's build. Spends nothing: nothing is sent to Sepolia itself.
 
 import { type Page, expect, test } from './fixtures'
-import { type Address, type Hex, decodeFunctionData, getAddress, keccak256, parseAbi, parseEther, toHex } from 'viem'
+import { type Address, type Hex, decodeFunctionData, encodeFunctionData, getAddress, keccak256, parseAbi, parseEther, toHex } from 'viem'
+import { PERMIT2 } from '../src/lib/approvals'
 import { MULTISEND, SAFE_ABI } from '../src/lib/safe'
 import { soloSafe } from '../src/lib/solo'
 import { newWords, pairHere, tid, useRelayer } from './admin'
@@ -270,5 +271,37 @@ test.describe('a Safe’s batch of dapp calls', () => {
     await tid(page, 'batch-discard').click()
     await expect(tid(page, 'batch-bar')).toHaveCount(0)
     expect(problems).toEqual([])
+  })
+
+  test('a Permit2 allowance above the token supply is flagged in the request and in the saved batch', async ({ page, baseURL }) => {
+    const svc = new FakeService(chain.client() as any, await chain.client().getBlockNumber())
+    await svc.install(page)
+    await useLocalRpc(page, baseURL!, chain.url)
+    await useRelayer(page, baseURL!, relayer.url)
+    const { owner } = await newWords(page, baseURL!)
+    await pairHere(page, 1)
+    const safe = soloSafe(owner)
+    await page.goto(`${baseURL}/#/`)
+    const usdc = getAddress('0x1c7D4B196Cb0C7B01d743Fbc6116a902379C7238')
+    const data = encodeFunctionData({
+      abi: parseAbi(['function approve(address token, address spender, uint160 amount, uint48 expiration)']),
+      functionName: 'approve',
+      args: [usdc, BOB, 10n ** 40n, 1_893_456_000],
+    })
+    await ask(page, 'permit', ONE, safe, 'wallet_sendCalls', [
+      { version: '2.0.0', chainId: '0xaa36a7', from: safe, atomicRequired: true, calls: [{ to: PERMIT2, data }] },
+    ])
+    const check = async (id: string) => {
+      const row = tid(page, id)
+      await expect(row.locator('[data-approval="permit2"]')).toHaveAttribute('data-unlimited-by', 'supply')
+      await expect(row.getByTestId('decode-warning')).toHaveCount(1)
+    }
+    await check('ask-call')
+    await tid(page, 'batch-add').click()
+    await expect(tid(page, 'dapp-done')).toHaveAttribute('data-kind', 'batched')
+    await page.reload()
+    await tid(page, 'batch-bar').click()
+    await check('batch-call')
+    await tid(page, 'batch-discard').click()
   })
 })
