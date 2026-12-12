@@ -9,6 +9,17 @@ import { parseAddress } from '../lib/flows'
 import { type BookEntry, LOOK_ALIKE_ENDS, NAME_MAX, type RecipientCheck, addressBook, bookLookAlikes, putBookEntry, removeBookEntry } from '../lib/recipients'
 import { ErrorLine, HoldButton, Panel } from '../ui'
 
+/** The sentences this file adds (#70), in one place for the wording read. */
+const TEXTS = {
+  /** data-testid="recipient-pending": next to a first transfer's notice, the pending transactions
+   * with an owner's valid signature that pay the same address */
+  pendingTo: (nonces: number[]) => {
+    const at = [...new Set(nonces)]
+    const where = at.length === 1 ? `nonce ${at[0]}` : `nonces ${at.slice(0, -1).join(', ')} and ${at[at.length - 1]}`
+    return nonces.length === 1 ? `The transaction pending at ${where}, signed by an owner, also pays this address.` : `${nonces.length} transactions pending at ${where}, each signed by an owner, also pay this address.`
+  },
+}
+
 /** `children` (an action's button), or while `need`, a hold button that does the same. */
 export function HoldGate(props: { need: boolean; label: string; onDone: () => void; testid?: string; children: ComponentChildren }) {
   if (!props.need) return <>{props.children}</>
@@ -43,8 +54,9 @@ function howAlike(k: { lead: number; trail: number; differ: number }): string {
 
 /** What the checks found about a transfer's recipient, on the review before signing; `away`: why
  * they couldn't run; `ethTaken`: an ETH transfer whose Safe's call went through when it was run
- * before the review; `wallet`: from the member's own Safe, "your wallet" in the lines. */
-export function RecipientNotes(props: { check: RecipientCheck | null; away?: string | null; what: 'ETH' | 'tokens'; ethTaken?: boolean; wallet?: boolean }) {
+ * before the review; `wallet`: from the member's own Safe, "your wallet" in the lines; `pending`:
+ * the nonces of pending transactions with an owner's valid signature that pay it too. */
+export function RecipientNotes(props: { check: RecipientCheck | null; away?: string | null; what: 'ETH' | 'tokens'; ethTaken?: boolean; wallet?: boolean; pending?: number[] }) {
   const app = useApp()
   const c = props.check
   const [name, setName] = useState('')
@@ -112,6 +124,11 @@ export function RecipientNotes(props: { check: RecipientCheck | null; away?: str
               A first transfer to this address, as far as this browser knows: it isn’t in your address book, this browser signed no transfer to it
               {c.historyAway ? '.' : `, and ${props.wallet ? 'your wallet’s' : 'this Safe’s'} executed transfers at the relayer show none.`}
             </p>
+            {!!props.pending?.length && (
+              <p class="small" data-testid="recipient-pending" data-n={props.pending.length} data-nonces={[...new Set(props.pending)].join(' ')}>
+                {TEXTS.pendingTo(props.pending)}
+              </p>
+            )}
             {c.lookAlikes.length === 0 && (
             <div class="actions row">
               <input data-testid="book-name" autocomplete="off" maxLength={NAME_MAX} value={name} onInput={(e) => setName((e.target as HTMLInputElement).value)} placeholder="Name (optional)" />

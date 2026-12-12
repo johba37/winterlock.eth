@@ -140,9 +140,11 @@ export function recheck(c: NonceChoices, nonce: number, shown: number, what: 're
     throw new Refused(`This browser’s one-time keys for nonce ${nonce} changed since the screen showed them: ${left} left now. Look at the screen again before you sign.`)
 }
 
-/** A quote at a chosen nonce, with this browser's keys left there. */
+/** A quote at a chosen nonce, with this browser's keys left there, and the transactions pending
+ * there that it competes with (0 at the next free nonce). */
 export interface QuotedAt extends Quoted {
   left: number
+  pending: number
 }
 
 /** A transfer at `nonce`, an open nonce or the next free one, with the relayer's refund. */
@@ -151,7 +153,8 @@ export async function quoteTransferAt(env: Env, dev: AdminDeviceRecord, chainId:
   const why = refusal(c, nonce, 'replace')
   if (why) throw new Refused(why)
   const q = await adminQuote(env, chainId, safe, transferCall(t), nonce)
-  return { ...q, left: c.options.find((o) => o.nonce === nonce)!.left! }
+  const o = c.options.find((x) => x.nonce === nonce)!
+  return { ...q, left: o.left!, pending: o.pending }
 }
 
 /** Proposes a transfer quoted at a chosen nonce, once its choice and keys are as shown. */

@@ -25,8 +25,24 @@ import { ListWarning } from './warning-lists'
 import { LastKeyGate } from './last-key'
 import { type Hit, listHits } from '../lib/warning-lists'
 import { defaultAsset, plainWallet } from '../lib/wallet-view'
+import { listingHash, payees, queue, safeTxHash } from '../lib/flows'
+import { queuesFor, transaction } from '../lib/queues'
+import { decode, fromService } from '../lib/safe'
 
-export function Send(props: { chain: number; safe: Address; nonce?: number }) {
+/** The sentences this file adds or changes (#70), in one place for the wording read. */
+const TEXTS = {
+  /** the title while the transfer goes at an open nonce, in place of what is pending there */
+  replaceTitle: (nonce: number) => `Replace at nonce ${nonce}`,
+  /** data-testid="send-prefilled": the form filled in from the transaction it replaces */
+  prefilled: 'Filled in from the transaction it replaces: change what you need.',
+  /** data-testid="review-competes": before signing a transfer at an open nonce */
+  competes: (pending: number, nonce: number) =>
+    `It competes with ${pending === 1 ? 'the transaction' : `the ${pending} transactions`} pending at nonce ${nonce}: whichever is executed first uses the nonce up, and the others can’t execute any more.`,
+}
+
+/** A new transfer; at `nonce`, an open one, it replaces what is pending there, and `replaces`, the
+ * SafeTx hash of a transfer there, fills the form in (#70). */
+export function Send(props: { chain: number; safe: Address; nonce?: number; replaces?: Hex }) {
   const app = useApp()
   const admin = app.adminDevice!
   // a quote at a nonce the member chose (lib/replace.ts) carries this browser's keys left there
@@ -57,6 +73,10 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
   const [av, setAv] = useState<AdminSafeView | null>(null)
   const [created, setCreated] = useState(false)
   const [sent, setSent] = useState<Sent | null>(null)
+  // the form filled in from the transaction it replaces (#70)
+  const [prefilled, setPrefilled] = useState(false)
+  // the nonce of each pending transaction an owner signed that pays the same recipient (#70)
+  const [pendingTo, setPendingTo] = useState<number[]>([])
   const act = useAction()
   const solo = av?.state.threshold === 1
   const wallet = isSoloSafe(props.safe, getAddress(admin.owner))
@@ -79,6 +99,39 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
       }
       // the form starts on an asset the Safe holds, unless the member chose one meanwhile
       if (!chosenAsset.current) setAsset(defaultAsset(eth, usdc))
+    })()
+  }, [])
+
+  // a replacement: the form starts from the transfer it replaces, if that is one of ETH or of a
+  // token and its fields hash to its hash; what the member typed or chose meanwhile stays
+  useEffect(() => {
+    if (!props.replaces) return
+    const hash = props.replaces
+    ;(async () => {
+      try {
+        const got = (await transaction(await queuesFor(app.env.db, props.chain), hash, listingHash(app.env.core, props.chain, props.safe))).value
+        if (got.dataDropped) return
+        const t = fromService(got)
+        if ((await safeTxHash(app.env.core, props.chain, props.safe, t)).toLowerCase() !== hash.toLowerCase()) return
+        const d = decode(t, props.safe).decoded
+        let fill: { asset: 'eth' | 'usdc' | 'token'; token?: Address; to: Address; amount: string }
+        if (d.kind === 'eth') fill = { asset: 'eth', to: d.to, amount: formatUnits(d.value, 18) }
+        else if (d.kind === 'erc20') {
+          const i = await tokenInfo(await ctxFor(app.env.db, props.chain), d.token)
+          const o = await chainOffer(app.env.db, props.chain).catch(() => null)
+          fill = { asset: o?.usdc && o.usdc.toLowerCase() === d.token.toLowerCase() ? 'usdc' : 'token', token: d.token, to: d.to, amount: formatUnits(d.amount, i.decimals) }
+        } else return
+        if (!chosenAsset.current) {
+          chosenAsset.current = true
+          setAsset(fill.asset)
+          if (fill.asset === 'token') setToken(fill.token!)
+        }
+        setTo((x) => x || fill.to)
+        setAmount((x) => x || fill.amount)
+        setPrefilled(true)
+      } catch {
+        /* the form stays as it is */
+      }
     })()
   }, [])
 
@@ -141,6 +194,15 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
       // the relayer has created it
       const v = await adminSafeView(app.env, admin, props.chain, props.safe)
       setAv(v)
+      // pending transactions with an owner's valid signature that pay this recipient too: said
+      // next to a first transfer's notice (#70)
+      const signedTo = v.toCreate
+        ? []
+        : await queue(app.env, admin, props.chain, props.safe, v.state.nonce).then(
+            (q) => q.items.filter((it) => it.hashOk && it.confirmations > 0 && payees(it.decoding.decoded).some((p) => p.to.toLowerCase() === r.to.toLowerCase())).map((it) => Number(it.tx.nonce)),
+            () => [] as number[],
+          )
+      setPendingTo(signedTo.sort((a, b) => a - b))
       setQuoted(!v.toCreate ? await (chosen === null ? quoteTransfer(app.env, props.chain, props.safe, r) : quoteTransferAt(app.env, admin, props.chain, props.safe, r, chosen)) : null)
       const got = await checking.then(
         (c) => ({ c, away: null }),
@@ -191,7 +253,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
   // signed and handed in, or proposed: what happened leads the screen
   const result = !!sent || !!done
   return (
-    <Screen title="New transfer" back={`/safe/${props.chain}/${props.safe}`} testid="send">
+    <Screen title={chosen !== null ? TEXTS.replaceTitle(chosen) : 'New transfer'} back={`/safe/${props.chain}/${props.safe}`} testid="send">
       {!review ? (
         <form class="panel" onSubmit={next}>
           {balance !== null && (
@@ -236,6 +298,11 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
             <input data-testid="amount-input" inputMode="decimal" autocomplete="off" value={amount} onInput={(e) => setAmount((e.target as HTMLInputElement).value)} placeholder="0.01" />
           </label>
           <NonceChoice chain={props.chain} safe={props.safe} value={chosen} onChange={setChosen} />
+          {prefilled && (
+            <p class="small muted" data-testid="send-prefilled">
+              {TEXTS.prefilled}
+            </p>
+          )}
           <ErrorLine error={act.error} />
           <button type="submit" data-testid="review">
             Review
@@ -271,7 +338,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
             </strong>{' '}
             from {wallet ? 'your Winterlock Wallet' : 'the Safe'} to <code>{review.to}</code>
           </p>
-          {!result && <RecipientNotes check={checks} away={checksAway} what={review.token ? 'tokens' : 'ETH'} ethTaken={!fails} wallet={wallet} />}
+          {!result && <RecipientNotes check={checks} away={checksAway} what={review.token ? 'tokens' : 'ETH'} ethTaken={!fails} wallet={wallet} pending={pendingTo} />}
           {!result && <ListWarning hits={listed} onAllowed={(h) => setListed((l) => l.filter((x) => x !== h))} />}
           {quoted && (
             <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)}>
@@ -292,6 +359,11 @@ export function Send(props: { chain: number; safe: Address; nonce?: number }) {
                 Nonce <code>{String(quoted.tx.nonce)}</code>.
               </p>
             </details>
+          )}
+          {!result && !!quoted?.pending && (
+            <p class="small" data-testid="review-competes" data-pending={quoted.pending}>
+              {TEXTS.competes(quoted.pending, Number(quoted.tx.nonce))}
+            </p>
           )}
           {!result && quoted?.left !== undefined && <KeysNotice nonce={Number(quoted.tx.nonce)} left={quoted.left} />}
           {!result && quoted && <BalanceChanges chain={props.chain} safe={props.safe} tx={quoted.tx} relayer wallet={wallet} />}

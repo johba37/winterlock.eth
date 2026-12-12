@@ -8,7 +8,7 @@ import { type Address, getAddress } from 'viem'
 import { chooseSafe } from '../lib/current'
 import { short } from '../lib/chain'
 import { useApp } from '../app'
-import { type AdminSafeView, createSolo, adminSafeView } from '../lib/admin-flows'
+import { type AdminSafeView, createSolo, adminSafeView, paysRelayer } from '../lib/admin-flows'
 import { ctxFor, fmtEth } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { isSoloSafe } from '../lib/solo'
@@ -20,14 +20,22 @@ import { SafeSettingsView, useSafeSettings } from './guards'
 import { plainWallet, safeName, showQueue } from '../lib/wallet-view'
 import { type ListedCounts, countingAt, listedCounts } from '../lib/queue-view'
 import { Describe, FieldsDiffer, NotAtService, QueuesAway, useChainOffer, useSafeService, useTokens } from './safe-shared'
+import { cachedTerms, relayerUrl } from '../lib/relayer'
 
-/** The sentences this file adds or changes (#69), in one place for the wording read. */
+/** The sentences this file adds or changes (#69, #70), in one place for the wording read. */
 const TEXTS = {
   /** the address label above the Safe's address */
   addressLabel: (name: string, chain: string, wallet: boolean) => `${wallet ? `Your ${name}` : name} on ${chain}`,
-  /** the key tree's line, under Details */
-  keyTree: (left: number, capacity: number, start: number, wallet: boolean) =>
-    `Key tree: ${left} of ${capacity} nonces left for this browser on ${wallet ? 'your wallet' : 'this Safe'} (nonces ${start} to ${start + capacity - 1}).`,
+  /** the key tree's line, under Details: the nonces it has left, from the Safe's nonce on (#70) */
+  keyTree: (left: number, capacity: number, from: number, to: number, wallet: boolean) =>
+    `Key tree: ${left} of ${capacity} nonces left for this browser on ${wallet ? 'your wallet' : 'this Safe'}${left > 0 ? ` (nonces ${from} to ${to})` : ''}.`,
+  /** #70: a queue entry with enough signatures (data-testid="queue-ready", its data-state) */
+  readyTag: 'ready',
+  ready: {
+    send: 'Fully signed: open it to send it through the relayer.',
+    later: (nonce: number) => `Fully signed: it can be sent once nonce ${nonce} is used.`,
+    'no-relayer': 'Fully signed, but it pays the relayer nothing: open it to see how it can be executed.',
+  },
   /** a queue entry whose fields don't hash to the hash it is listed under */
   hashDiffers: 'A broken or forged entry: you can ignore it.',
   hashDiffersDetail: 'Its fields don’t match the SafeTx hash it is listed under, so what it does isn’t shown, and this browser won’t sign it.',
@@ -57,6 +65,20 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
   const offer = useChainOffer(props.chain)
   // whether Safe's app serves this chain: the lines about what it doesn't show are left out where not
   const service = useSafeService(props.chain)
+  // the relayer's fee account: whether a fully signed entry can go through the relayer (#70)
+  const [feeAccount, setFeeAccount] = useState<Address | null>(null)
+  useEffect(() => {
+    let live = true
+    relayerUrl(app.env.db)
+      .then(cachedTerms)
+      .then(
+        (t) => live && setFeeAccount(getAddress(t.feeAccount)),
+        () => {},
+      )
+    return () => {
+      live = false
+    }
+  }, [])
   const [usdc, setUsdc] = useState<bigint | null>(null)
   const create = useAction()
   // its modules, guard and fallback handler, read again with the rest
@@ -149,7 +171,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
   // the key tree's line: under Details, in either layout (#69)
   const treeLine = aview && aview.isOwner && !aview.problem && aview.tree && (
     <p class="small" data-testid="tree-state" data-left={aview.left}>
-      {TEXTS.keyTree(aview.left, aview.capacity, aview.tree.start, wallet)}
+      {TEXTS.keyTree(aview.left, aview.capacity, Math.max(aview.tree.start, aview.state.nonce), aview.tree.start + aview.capacity - 1, wallet)}
     </p>
   )
   const actions = (
@@ -288,6 +310,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
                   <span class="small" data-testid="queue-count" data-valid={it.confirmations}>
                     {it.confirmations} of {state?.threshold ?? '?'} signatures{it.mine ? ', including yours' : ''}
                   </span>
+                  {it.hashOk && state && feeAccount && it.confirmations >= state.threshold && <Ready item={it} nonce={state.nonce} feeAccount={feeAccount} />}
                   {it.hashOk && <NotCounted n={it.notCounted} counts={listedCounts(it.signatures)} />}
                   {(state?.threshold ?? 1) > 1 && <NotAtService held={it.held} signatures={it.signatures} service={service} />}
                 </a>
@@ -313,6 +336,23 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
         ))}
       {props.children}
     </Screen>
+  )
+}
+
+/** A fully signed queue entry, marked (#70): sent through the relayer from its screen, after an
+ * earlier nonce, or not at all, as it pays the relayer nothing. */
+function Ready(props: { item: QueueItem; nonce: number; feeAccount: Address }) {
+  const n = Number(props.item.tx.nonce)
+  const state = !paysRelayer(props.item.tx, props.feeAccount) ? 'no-relayer' : n === props.nonce ? 'send' : 'later'
+  return (
+    <span class="small" data-testid="queue-ready" data-state={state}>
+      {state !== 'no-relayer' && (
+        <>
+          <span class="tag green">{TEXTS.readyTag}</span>{' '}
+        </>
+      )}
+      {state === 'later' ? TEXTS.ready.later(props.nonce) : TEXTS.ready[state]}
+    </span>
   )
 }
 

@@ -1,6 +1,7 @@
 // A transaction of a Safe's queue: what it does and the checks on it, its signatures, and Confirm,
 // Reject, replace and send through the relayer.
 
+import { Fragment } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { type Address, getAddress } from 'viem'
 import { short } from '../lib/chain'
@@ -24,7 +25,7 @@ import { cancelAt } from '../lib/replace'
 import { Readable } from './readable'
 import { HoldGate } from './recipients'
 import { ListWarning, useListHits } from './warning-lists'
-import { LastKeyGate } from './last-key'
+import { LastKeyGate, useKeysAt } from './last-key'
 import { targetsOf } from '../lib/warning-lists'
 import { removesGuard } from '../lib/safe-undo'
 import { Describe, FieldsDiffer, NotAtService, QueuesAway, useSafeService, useTokens } from './safe-shared'
@@ -82,6 +83,14 @@ const TEXTS = {
         ? 'One of the signatures the queue lists for it isn’t valid. It may be forged, or made with a key that was replaced since.'
         : `${n} of the signatures the queue lists for it aren’t valid. They may be forged, or made with keys that were replaced since.`,
   forgedKeys: (nonce: number) => `Confirming uses one of this browser’s two one-time keys for nonce ${nonce}. Check what it does before you confirm.`,
+  /** #70: the reject panel, before the cancel is signed (data-testid="reject-panel") */
+  reject: (nonce: number) => `Reject signs a cancel at nonce ${nonce}: a transaction that moves nothing and only uses the nonce up, so that what is pending there can’t execute any more. Its only cost is the fee for executing it.`,
+  /** #70: under a cancel's fee (data-testid="cancel-cost") */
+  cancelCost: 'A cancel moves nothing else: this is its only cost.',
+  /** #70: no key left at the nonce, and this browser signed other transactions there, not this one
+   * (data-testid="signed-at-nonce"); the links to them go between the two parts */
+  signedAt: (n: number, nonce: number) => `This browser signed ${n === 1 ? 'another transaction' : `${n} other transactions`} at nonce ${nonce}: `,
+  signedAtNext: (nonce: number) => `. Whichever transaction at nonce ${nonce} is executed first uses it up, and the others there can’t execute any more.`,
 }
 
 /** A tag's tone: a duplicate is harmless, so neutral, not red as a signature that isn't valid. */
@@ -168,6 +177,10 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   const decoding = t ? decode(t, props.safe) : null
   // this browser's one-time keys left at the nonce (lib/replace.ts)
   const keys = useNonceKeys(props.chain, props.safe, t && !rec?.isExecuted ? Number(t.nonce) : null, k)
+  // and the SafeTx hashes its keys there signed: this one, or others that compete with it (#70, #75)
+  const keysAt = useKeysAt(props.chain, props.safe, t && !rec?.isExecuted ? Number(t.nonce) : null, k)
+  const signedThis = !!keysAt?.signed.includes(props.hash.toLowerCase())
+  const signedOther = keysAt ? [...new Set(keysAt.signed)].filter((h) => h !== props.hash.toLowerCase()) : []
   const listed = useListHits(null, decoding ? targetsOf(decoding.decoded) : [])
   const mineValid = col?.sigs.some((s) => s.owner.toLowerCase() === admin.owner.toLowerCase())
   // each listed signature as shown (lib/queue-view.ts), and whether to warn before Confirm
@@ -239,6 +252,11 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                     ? `${formatUnits(mostPaid(t), tokens[t.gasToken.toLowerCase()].decimals)} ${tokens[t.gasToken.toLowerCase()].symbol}`
                     : `${mostPaid(t)} units of the token ${t.gasToken}`}{' '}
                 for executing it.
+              </p>
+            )}
+            {hashOk === true && t.gasPrice > 0n && decoding.decoded.kind === 'cancel' && (
+              <p class="small muted" data-testid="cancel-cost">
+                {TEXTS.cancelCost}
               </p>
             )}
             {relay && (
@@ -355,11 +373,27 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 </p>
               )}
               {col && Number(t.nonce) >= col.nonce && <KeysLine keys={keys} nonce={Number(t.nonce)} wallet={wallet} />}
+              {/* no key left here, all of them used on other transactions at this nonce: which, and what comes next (#70) */}
+              {col && Number(t.nonce) >= col.nonce && keysAt?.left === 0 && !signedThis && signedOther.length > 0 && (
+                <p class="small" data-testid="signed-at-nonce" data-hashes={signedOther.join(' ')}>
+                  {TEXTS.signedAt(signedOther.length, Number(t.nonce))}
+                  {signedOther.map((h, i) => (
+                    <Fragment key={h}>
+                      {i > 0 && ', '}
+                      <a href={`#/safe/${props.chain}/${props.safe}/tx/${h}`} data-testid="signed-at-link">
+                        <code>{`${h.slice(0, 10)}…`}</code>
+                      </a>
+                    </Fragment>
+                  ))}
+                  {TEXTS.signedAtNext(Number(t.nonce))}
+                </p>
+              )}
               {act.busy ? (
                 <Progress step={act.step} started={act.started} />
               ) : (
                 <div class="actions">
-                  {!mineValid && hashOk && !refused && listed.hits !== null && (
+                  {/* not while the reject panel is open: its hold and this one would both spend a key (#70) */}
+                  {!mineValid && hashOk && !refused && !rejecting && listed.hits !== null && (
                     <LastKeyGate chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} hash={props.hash} refresh={k} noted={leftAt(keys) !== null} label={listed.hits.length > 0 ? 'Hold to confirm anyway' : 'Hold to confirm'} onDone={doConfirm}>
                     <HoldGate need={listed.hits.length > 0 || removesGuard(t, props.safe)} label={listed.hits.length > 0 ? 'Hold to confirm anyway' : 'Hold to confirm'} onDone={doConfirm} testid="hold-confirm">
                       <button type="button" data-testid="confirm" onClick={doConfirm}>
@@ -401,15 +435,13 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                       Reject…
                     </button>
                   )}
-                  {!rejecting && !rejected && hashOk === true && col && Number(t.nonce) >= col.nonce && <ReplaceAction chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} keys={keys} />}
+                  {!rejecting && !rejected && hashOk === true && col && Number(t.nonce) >= col.nonce && <ReplaceAction chain={props.chain} safe={props.safe} nonce={Number(t.nonce)} keys={keys} hash={props.hash} />}
                 </div>
               )}
               {rejecting && !act.busy && (
                 <div data-testid="reject-panel">
-                  <p class="small">
-                    Reject proposes a cancel at nonce {String(t.nonce)}: a transaction that does nothing (0 ETH from {wallet ? 'your wallet' : 'the Safe'} to itself), as Safe’s app’s Reject does. If another owner proposed that cancel
-                    already, this confirms it. Whichever transaction at this nonce is executed first uses the nonce up, and the other can’t execute any more. Signing the cancel uses one of the
-                    nonce’s two one-time keys.
+                  <p class="small" data-testid="reject-what">
+                    {TEXTS.reject(Number(t.nonce))}
                   </p>
                   {leftAt(keys) !== null && <KeysNotice nonce={Number(t.nonce)} left={leftAt(keys)!} />}
                   <div class="actions row">
