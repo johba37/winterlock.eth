@@ -11,6 +11,8 @@
 //   quotes the call, signs it and hands it to the relayer; the page gets the transaction's hash;
 //   the page's personal_sign and eth_signTypedData_v4: the page checks each signature with the
 //   Safe's isValidSignature (EIP-1271), through the provider; one rejected by the member;
+//   the page asks to remove a module from the wallet: refused at once (4001), and the panel says so
+//   on the wallet's screen until the member dismisses it;
 //   the member disconnects the site in the panel: the page hears accountsChanged([]).
 //
 // Needs EXTENSION_DIR (a package, as extension/README.md builds it), E2E_FORK_URL, anvil and the
@@ -236,6 +238,24 @@ test('a site connects, sends a transaction and has messages signed, through the 
     expect(await refused).toEqual({ error: { code: 4001, message: 'the member rejected the request' } })
     // answered: back on the screen it came from, the same screen as it was
     await p.until(`location.hash === '#/safe/11155111/${wallet}' && ${testid('safe')}?.dataset.mark === 'kept'`, 'the wallet’s screen again, kept')
+
+    // a call to the wallet itself, refused before it waits: the panel says so, on the wallet's screen
+    await p.eval(`location.hash = '#/safe/11155111/${wallet}'`)
+    await p.until(`${testid('safe-balance')}`, 'the wallet’s screen')
+    const removal = encodeFunctionData({ abi: parseAbi(['function disableModule(address prevModule, address module)']), functionName: 'disableModule', args: ['0x0000000000000000000000000000000000000001', BOB] })
+    expect(await req('eth_sendTransaction', [{ from: wallet, to: wallet, data: removal }])).toMatchObject({ error: { code: 4001 } })
+    await p.until(`${testid('dapp-refused')}?.dataset.self === 'disableModule' && ${testid('dapp-refused')}.dataset.origin === ${JSON.stringify(site)}`, 'the refused request, in the panel')
+    expect(await p.eval('location.hash')).toBe(`#/safe/11155111/${wallet}`)
+    // the reason is folded, closed at first: the bar stays short in the header
+    expect(await p.eval(`${testid('dapp-refused-fold')}.open`)).toBe(false)
+    const sticky = await p.eval<number[]>(`[document.querySelector('.top').getBoundingClientRect().height, innerWidth, innerHeight].map(Math.round)`)
+    console.log(`the header with one refusal: ${sticky[0]} px of a ${sticky[1]}×${sticky[2]} panel`)
+    await p.screenshot(join(OUT, '6b-refused.png'))
+    await p.eval(`${testid('dapp-refused-fold')}.querySelector('summary').click()`, true)
+    await p.until(`${testid('dapp-refused-fold')}.open && ${testid('dapp-refused-why')}.dataset.why === 'self' && ${testid('dapp-refused-why')}.checkVisibility()`, 'the reason, unfolded')
+    await p.screenshot(join(OUT, '6c-refused-why.png'))
+    await p.click('dapp-refused-dismiss')
+    await p.until(`!${testid('dapp-refused')}`, 'the refusal dismissed')
 
     // the member disconnects the site on the home: the page hears it
     await p.eval(`location.hash = '#/'`)

@@ -85,6 +85,18 @@ export class RpcFail extends Error {
   }
 }
 
+/** A dapp's call to the Safe itself, refused (parseCall, takeover.ts): `where` is the request's call
+ * ("the transaction", "call 2"), `what` the function it names. The dapp gets 4001 and the message. */
+export class SelfCallFail extends RpcFail {
+  constructor(
+    message: string,
+    readonly where: string,
+    readonly what: string,
+  ) {
+    super(CODE.rejected, message)
+  }
+}
+
 // --- the dapp's strings ---
 
 // control characters, bidi overrides and isolates, zero-width characters: never shown raw
@@ -237,7 +249,7 @@ export function parseCall(tx: unknown, where: string, ctx: Ctx, checkFrom = true
   // a call to the Safe itself, but a cancel, is refused to a dapp (takeover.ts)
   const self = selfCallRefusal(call, ctx.safe, false)
   if (self) {
-    throw new RpcFail(CODE.rejected, `${where} calls the Safe itself (${self}). A call to the Safe itself can change its owners, threshold, modules, guard or fallback handler: refused to a dapp`)
+    throw new SelfCallFail(`${where} calls the Safe itself (${self}). A call to the Safe itself can change its owners, threshold, modules, guard or fallback handler: refused to a site or dapp`, where, self)
   }
   return call
 }

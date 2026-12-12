@@ -16,6 +16,22 @@ import { type UndoPlan, bookNameOf, planUndo, quoteUndo, signUndo } from '../lib
 import { ErrorLine, HoldButton, Progress, go, useAction } from '../ui'
 import { SentResult } from './send'
 
+const TEXTS = {
+  /** the check's title: before signing, then once it is signed (sent or proposed), executed, or failed */
+  check: 'Check before you sign',
+  signed: 'Signed: not executed yet',
+  failed: 'Not done: the call failed',
+  done: {
+    module: 'Removed: the module',
+    guard: 'Removed: the guard',
+    'module-guard': 'Removed: the module guard',
+    handler: 'Put back: Safe’s default fallback handler',
+  } as Record<UndoAsk['kind'], string>,
+  /** over the hold that removes a guard: the app holds a step that is hard to undo, or spends the last key */
+  holdWhy: (module: boolean) =>
+    `You hold to sign because removing the ${module ? 'module guard' : 'guard'} ends its checks, and Winterlock can’t put it back: it signs no call that sets a guard.`,
+}
+
 /** Why removing a guard is held to sign. */
 export function GuardLine(props: { module?: boolean }) {
   return (
@@ -28,7 +44,7 @@ export function GuardLine(props: { module?: boolean }) {
 
 /** The names the app knows for an address: the member's address book, and on a known chain the
  * bundled ERC-7730 registry. Nothing when it knows none. */
-function Names(props: { address: Address; chain?: number }) {
+export function Names(props: { address: Address; chain?: number }) {
   const app = useApp()
   const [book, setBook] = useState<string | undefined>()
   const [reg, setReg] = useState<string | undefined>()
@@ -49,7 +65,7 @@ function Names(props: { address: Address; chain?: number }) {
   }, [props.address, props.chain])
   if (!book && !reg) return null
   return (
-    <span data-testid="undo-names">
+    <span data-testid="undo-names" data-book={book} data-registry={reg}>
       {' ('}
       {book && (
         <>
@@ -132,11 +148,10 @@ const LABEL: Record<UndoAsk['kind'], string> = {
   handler: 'Put back Safe’s default handler',
 }
 
-/** The button beside a setting that isn't the default. */
+/** The button under a setting that isn't the default, on a line of its own. */
 export function UndoButton(props: { ask: UndoAsk; onAsk: (a: UndoAsk) => void }) {
   return (
-    <>
-      {' '}
+    <div style={{ marginTop: '0.35rem' }}>
       <button
         type="button"
         class="secondary small"
@@ -146,7 +161,7 @@ export function UndoButton(props: { ask: UndoAsk; onAsk: (a: UndoAsk) => void })
       >
         {LABEL[props.ask.kind]}
       </button>
-    </>
+    </div>
   )
 }
 
@@ -225,10 +240,13 @@ export function UndoPanel(props: { chain: number; safe: Address; ask: UndoAsk; o
 
   const solo = plan?.threshold === 1
   const held = plan?.undo.kind === 'guard' || plan?.undo.kind === 'module-guard'
+  const included = sent?.relay?.status === 'included' && !sent.handInError
+  const state = included ? (sent!.relay!.callSuccess === false ? 'failed' : 'executed') : sent || done ? 'signed' : 'check'
+  const title = state === 'executed' ? TEXTS.done[props.ask.kind] : state === 'failed' ? TEXTS.failed : state === 'signed' ? TEXTS.signed : TEXTS.check
   return (
-    <div data-testid="undo-panel" data-kind={props.ask.kind}>
+    <div data-testid="undo-panel" data-kind={props.ask.kind} data-state={state}>
       <p>
-        <strong>Check before you sign</strong>
+        <strong data-testid="undo-title">{title}</strong>
       </p>
       {plan && <UndoWhat plan={plan} chain={props.chain} />}
       {plan?.fails && (
@@ -248,6 +266,11 @@ export function UndoPanel(props: { chain: number; safe: Address; ask: UndoAsk; o
         ) : (
           <p class="muted small">This browser signs with a one-time key, and the app posts the proposal to Safe’s Transaction Service. Nothing changes until enough owners confirm it and it is handed to the relayer.</p>
         ))}
+      {quoted && held && !sent && !done && (
+        <p class="small" data-testid="undo-hold-why">
+          {TEXTS.holdWhy(plan?.undo.kind === 'module-guard')}
+        </p>
+      )}
       <ErrorLine error={act.error} />
       {sent ? (
         <SentResult sent={sent} explorer={c.explorer} busy={act.busy} onAgain={handInAgain} back={props.onClose} />

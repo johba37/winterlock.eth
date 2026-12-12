@@ -13,6 +13,7 @@ import { BoardDock } from './screens/board'
 import { EarlierSetup, Install, Welcome } from './screens/onboarding'
 import { Settings } from './screens/settings'
 import { AskBar, ConnectedSites, DappAskScreen } from './screens/dapp-ask'
+import { RefusedBar } from './screens/dapp-refused'
 import { BatchBar, BatchScreen } from './screens/batch'
 import { WalletConnectPanel } from './screens/walletconnect'
 import { startDapps } from './lib/dapp-ext'
@@ -180,6 +181,7 @@ export function App() {
           adminDevice ? (
             <>
               <AskBar />
+              <RefusedBar />
               <SafeSwitch />
             </>
           ) : null

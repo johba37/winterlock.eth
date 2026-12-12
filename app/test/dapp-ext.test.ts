@@ -2,10 +2,10 @@
 // site gets before and after it is connected, the queue the member approves from, reads passed to
 // the RPC with their errors, and that a panel answers only its own window's top frames.
 
-import { type Address, hashMessage, hashTypedData, toHex } from 'viem'
+import { type Address, encodeFunctionData, hashMessage, hashTypedData, parseAbi, toHex } from 'viem'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { CODE, RpcFail } from '../src/lib/dapp'
-import { CHANGED, DAPP, answer, asks, connectSite, disconnect, personalMessage, reject, rpcError, sites, startDapps, typedMessage } from '../src/lib/dapp-ext'
+import { CHANGED, DAPP, answer, asks, connectSite, disconnect, dismissRefused, personalMessage, refusedAsks, reject, rpcError, sites, startDapps, typedMessage } from '../src/lib/dapp-ext'
 import type { AdminDeviceRecord } from '../src/lib/db'
 import type { Env } from '../src/lib/flows'
 import { freshDb } from './helpers'
@@ -54,6 +54,7 @@ async function failure(p: Promise<unknown>) {
 
 afterEach(() => {
   for (const a of [...asks()]) a.fail(new RpcFail(4900, 'test over'))
+  for (const r of [...refusedAsks()]) dismissRefused(r.id)
   vi.unstubAllGlobals()
   delete (globalThis as any).chrome
   delete (globalThis as any).location
@@ -143,6 +144,44 @@ describe('a site’s requests', () => {
     expect(await failure(answer(e, DEV, SITE, 1, 'wallet_sendCalls', [{ calls: [] }]))).toMatchObject({ code: CODE.params })
     expect(await failure(answer(e, DEV, SITE, 1, 'eth_signTransaction', [{}]))).toMatchObject({ code: CODE.unsupported })
     expect(asks()).toHaveLength(0)
+  })
+
+  it('a request refused before it waits is kept for the member until dismissed; the site gets the same refusal', async () => {
+    const e = await env()
+    const c = answer(e, DEV, SITE, 1, 'eth_requestAccounts', [])
+    await vi.waitFor(() => expect(asks()).toHaveLength(1))
+    await connectSite(e.db, asks()[0], SAFE)
+    await c
+    const disable = encodeFunctionData({ abi: parseAbi(['function disableModule(address prevModule, address module)']), functionName: 'disableModule', args: ['0x0000000000000000000000000000000000000001', OTHER] })
+    const removal = () => answer(e, DEV, SITE, 1, 'eth_sendTransaction', [{ from: SAFE, to: SAFE, data: disable }])
+    expect(await failure(removal())).toEqual({
+      code: CODE.rejected,
+      message: 'the transaction calls the Safe itself (disableModule). A call to the Safe itself can change its owners, threshold, modules, guard or fallback handler: refused to a site or dapp',
+    })
+    expect(asks()).toHaveLength(0)
+    expect(refusedAsks()).toMatchObject([{ origin: SITE, safe: SAFE, chain: 11155111, method: 'eth_sendTransaction', self: { where: 'the transaction', what: 'disableModule' }, code: CODE.rejected, count: 1 }])
+    // the same again counts up; another one is kept too
+    await failure(removal())
+    expect(await failure(answer(e, DEV, SITE, 1, 'eth_sign', [SAFE, '0x00']))).toMatchObject({ code: CODE.unsupported })
+    expect(refusedAsks().map((r) => [r.method, r.count, r.self?.what])).toEqual([
+      ['eth_sendTransaction', 2, 'disableModule'],
+      ['eth_sign', 1, undefined],
+    ])
+    // not kept: what doesn't ask the member, what the member rejects, a site not connected
+    expect(await failure(answer(e, DEV, SITE, 1, 'eth_unknownMethod', []))).toMatchObject({ code: CODE.unsupported })
+    const tx = answer(e, DEV, SITE, 1, 'eth_sendTransaction', [{ from: SAFE, to: OTHER, value: '0x1' }])
+    await vi.waitFor(() => expect(asks()).toHaveLength(1))
+    reject(asks()[0])
+    await failure(tx)
+    expect(await failure(answer(e, DEV, 'https://other.example', 2, 'eth_sendTransaction', [{ to: SAFE, data: disable }]))).toMatchObject({ code: 4100 })
+    expect(refusedAsks()).toHaveLength(2)
+    // the member dismisses one
+    dismissRefused(refusedAsks()[0].id)
+    expect(refusedAsks().map((r) => r.method)).toEqual(['eth_sign'])
+    // at most five are kept, the latest
+    for (let i = 1; i <= 6; i++) await failure(answer(e, DEV, SITE, 1, 'eth_sendTransaction', [{ from: `0x${String(i).padStart(40, '0')}`, to: OTHER }]))
+    expect(refusedAsks()).toHaveLength(5)
+    expect(refusedAsks().at(-1)?.message).toContain('0x0000000000000000000000000000000000000006')
   })
 
   it('reads go to the member’s RPC as they are, errors and their data included', async () => {
