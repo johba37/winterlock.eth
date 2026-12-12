@@ -228,9 +228,11 @@
   // The glimpse behind a picture. While the page scrolls past a picture, a window at the slant shows
   // the hashes underneath it: inside a band at 18.3 degrees the picture gives way to a grid of hex
   // characters in DM Mono, on the grid of the # mark (V-15) and the crossroads (V-40). Each cell
-  // takes the picture's own colour there, laid flat over part of it, and its character that colour
-  // nudged toward the ink (toward snow on a dark colour), so the contrast stays low and the picture
-  // stays readable. The characters never change: they are what lies underneath. The window stays
+  // takes the picture's colour there, cell by cell: the cell is that colour laid flat and lifted
+  // toward the surface, and its character is the colour itself, deepened a little toward the ink, so
+  // the contrast stays low and the picture stays readable. A picture that moves is read again every
+  // fifth of a second while the window shows, so its characters brighten and dim with it. The
+  // characters' glyphs never change: they are what lies underneath. The window stays
   // where it is on the screen while the picture scrolls under it, so it crosses the picture as the
   // page scrolls; it drifts with the picture's own motion when the picture gives one; and it shows
   // only while the page moves, coming in with the scroll and going about a second after it stops.
@@ -240,80 +242,147 @@
   // picture opts in with data-glimpse on its box: an inline <svg>, or an <img> that covers the box
   // (object-fit: cover), inside a positioned box such as .breaker or .visual.
   //   drift(w, h): how far the picture's own motion has carried it down so far, in CSS pixels, for a
-  //   picture w × h; moving: a selector for the picture's moving parts, left out of the colours the
-  //   glimpse takes from it, which it reads once per size.
+  //   picture w × h; moving: a selector for the picture's moving parts, painted again each time its
+  //   colours are read again (the rest is painted once per size).
   // The knobs. at: where the window stays, a share of the screen's height; speed: how fast it
   // crosses the picture, as a share of the scroll (1: still on the screen, the picture sliding under
-  // it); depth: its half-depth, a share of the picture's height (3 rows at least); veil: how much of a
-  // cell the picture's flat colour takes at the window's middle; ink: how far a character's colour
-  // lies from the picture's; kick: pixels of scroll that bring the glimpse in whole; fade: seconds
-  // it takes to go once the scroll stops.
-  const GLIMPSE = { at: 0.5, speed: 1, depth: 0.16, veil: 0.5, ink: 0.3, kick: 80, fade: 0.9 };
+  // it); depth: its half-depth, a share of the picture's height (3 rows at least); lift: how far a
+  // cell's colour goes toward the surface at the window's middle; deepen: how far a character's
+  // colour goes from the picture's toward the ink; kick: pixels of scroll that bring the glimpse in
+  // whole; fade: seconds it takes to go once the scroll stops; resample: seconds between readings
+  // of a moving picture's colours.
+  const GLIMPSE = { at: 0.5, speed: 1, depth: 0.16, lift: 0.4, deepen: 0.15, kick: 80, fade: 0.9, resample: 0.2 };
   const HEX_DIGITS = "0123456789abcdef";
   const cellHash = (a, b) => {
     let x = Math.imul(a, 374761393) ^ Math.imul(b, 668265263);
     x = Math.imul(x ^ (x >>> 13), 1274126177);
     return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
   };
-  // The picture's colour under each cell of the grid G, as RGBA bytes a cell, or null when it can't
-  // be read (an image from another server). The picture is drawn once into a canvas of one pixel a
-  // cell; an inline SVG as an image, with its scene colours written in, as the page's CSS doesn't
-  // reach into an image.
-  const samplePicture = (el, G, moving) => new Promise((done) => {
-    const pic = el.querySelector("svg, img");
-    const read = (src, x, y, w, h) => {
-      try {
-        const c = document.createElement("canvas");
-        c.width = G.cols; c.height = G.rows;
-        const g = c.getContext("2d", { willReadFrequently: true });
-        g.imageSmoothingQuality = "high";
-        g.scale(1 / G.cw, 1 / G.ch);
-        g.drawImage(src, x, y, w, h);
-        done(g.getImageData(0, 0, G.cols, G.rows).data);
-      } catch (err) { done(null); }
+  const num = (v, d) => (v === "" || v == null || isNaN(+v) ? d : +v);
+  // The shapes of an inline SVG, coloured as the page paints them: getComputedStyle, so the
+  // classes and custom properties that colour a scene apply. Each shape { path, fill, alpha } in the
+  // picture's units; each group { g, alpha, clip, kids }, its transform read when it is painted, so
+  // a moving group moves. The elements WLV.draw writes: rect, polygon, path, use, and g with a
+  // clip-path and an opacity.
+  const readShapes = (svg) => {
+    const byId = (id) => (id ? svg.querySelector(`[id="${id}"]`) : null);
+    const refOf = (n) => byId((n.getAttribute("href") || n.getAttribute("xlink:href") || "").slice(1));
+    const pathOf = (n) => {
+      const tag = n.localName, a = (k) => num(n.getAttribute(k), 0);
+      if (tag === "use") { const r = refOf(n); return r ? pathOf(r) : null; }
+      if (tag === "path") return new Path2D(n.getAttribute("d") || "");
+      const p = new Path2D();
+      if (tag === "rect") p.rect(a("x"), a("y"), a("width"), a("height"));
+      else if (tag === "polygon") {
+        const v = (n.getAttribute("points") || "").trim().split(/[\s,]+/).map(Number);
+        for (let i = 0; i + 1 < v.length; i += 2) if (i) p.lineTo(v[i], v[i + 1]); else p.moveTo(v[i], v[i + 1]);
+        p.closePath();
+      } else return null;
+      return p;
     };
-    if (!pic) { done(null); return; }
-    if (pic.tagName.toLowerCase() === "img") {
-      const go = () => {
-        const nw = pic.naturalWidth, nh = pic.naturalHeight, k = Math.max(G.w / nw, G.h / nh);
-        if (nw && nh) read(pic, (G.w - nw * k) / 2, (G.h - nh * k) / 2, nw * k, nh * k); else done(null);
-      };
-      if (pic.complete) go();
-      else { pic.addEventListener("load", go, { once: true }); pic.addEventListener("error", () => done(null), { once: true }); }
-      return;
-    }
-    const copy = pic.cloneNode(true), from = pic.querySelectorAll("[class]"), to = copy.querySelectorAll("[class]"), seen = new Map();
-    from.forEach((n, i) => {
-      const k = n.getAttribute("class");
-      if (!seen.has(k)) { const s = getComputedStyle(n); seen.set(k, [s.fill, s.opacity]); }
-      to[i].setAttribute("fill", seen.get(k)[0]);
-      to[i].setAttribute("opacity", seen.get(k)[1]);
-    });
-    if (moving) copy.querySelectorAll(moving).forEach((n) => n.remove());
-    copy.setAttribute("width", G.w);
-    copy.setAttribute("height", G.h);
-    const img = new Image();
-    img.onload = () => read(img, 0, 0, G.w, G.h);
-    img.onerror = () => done(null);
-    img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(copy));
-  });
-  // Each cell's two colours: the picture's, flat (over the stratum where the picture is clear), and
-  // its character's, that colour nudged toward the ink, or toward snow where the colour is dark.
-  const glimpseColours = (G, px, pal) => {
-    const n = G.cols * G.rows, flat = new Array(n), ink = new Array(n), memo = new Map();
-    const under = channels(pal.surface) || [255, 255, 255];
-    for (let i = 0; i < n; i++) {
-      const a = px ? px[i * 4 + 3] / 255 : 0;
-      const rgb = under.map((v, j) => Math.round(px ? px[i * 4 + j] * a + v * (1 - a) : v));
-      const hex = "#" + rgb.map((v) => v.toString(16).padStart(2, "0")).join("");
-      if (!memo.has(hex)) {
-        const lum = (0.2126 * rgb[0] + 0.7152 * rgb[1] + 0.0722 * rgb[2]) / 255;
-        memo.set(hex, WLV.mix(hex, lum > 0.45 ? pal.ink : pal.snow, GLIMPSE.ink));
+    const item = (n) => {
+      const tag = n.localName;
+      if (["defs", "clipPath", "mask", "title", "desc"].includes(tag)) return null;
+      const s = getComputedStyle(n);
+      if (s.display === "none" || s.visibility === "hidden") return null;
+      const alpha = num(s.opacity, 1);
+      if (tag === "g") {
+        const m = /url\(["']?#([^"')]+)/.exec(n.getAttribute("clip-path") || ""), c = m && byId(m[1]);
+        return { g: n, alpha, clip: c ? Array.from(c.children, pathOf).filter(Boolean) : null, kids: Array.from(n.children, item).filter(Boolean) };
       }
-      flat[i] = hex;
-      ink[i] = memo.get(hex);
+      // A <use> paints in its own fill, unless the shape it shows has a class of its own.
+      const shown = tag === "use" ? refOf(n) : null, f = shown && shown.getAttribute("class") ? getComputedStyle(shown) : s;
+      const path = pathOf(n);
+      if (!path || !f.fill || f.fill === "none" || f.fill.startsWith("url(")) return null;
+      return { path, fill: f.fill, alpha: alpha * num(f.fillOpacity, 1) };
+    };
+    return Array.from(svg.children, item).filter(Boolean);
+  };
+  // Paints shapes into g, whose transform maps the picture's units. A group that is clipped or
+  // translucent is painted into a layer first (two canvases a depth, kept in `layers`), clipped by
+  // its clip's shapes there, then laid on at its opacity.
+  const paintShapes = (g, items, layers, depth) => {
+    const W = g.canvas.width, H = g.canvas.height;
+    const fresh = (k, T) => { k.setTransform(1, 0, 0, 1, 0, 0); k.globalCompositeOperation = "source-over"; k.clearRect(0, 0, W, H); k.setTransform(T); };
+    for (const it of items) {
+      if (it.path) { g.globalAlpha = it.alpha; g.fillStyle = it.fill; g.fill(it.path); continue; }
+      const own = !!it.clip || it.alpha < 1, list = it.g.transform && it.g.transform.baseVal;
+      let m = null;
+      for (let i = 0; list && i < list.numberOfItems; i++) m = m ? m.multiply(list.getItem(i).matrix) : list.getItem(i).matrix;
+      let k = g, L = null;
+      if (own) {
+        L = layers[depth] || (layers[depth] = [0, 1].map(() => { const cv = document.createElement("canvas"); cv.width = W; cv.height = H; return cv.getContext("2d"); }));
+        k = L[0];
+        fresh(k, g.getTransform());
+      }
+      k.save();
+      if (m) k.transform(m.a, m.b, m.c, m.d, m.e, m.f);
+      const T = k.getTransform();
+      paintShapes(k, it.kids, layers, depth + 1);
+      k.restore();
+      if (!own) continue;
+      if (it.clip) {
+        fresh(L[1], T);
+        for (const p of it.clip) L[1].fill(p);
+        k.save();
+        k.setTransform(1, 0, 0, 1, 0, 0);
+        k.globalAlpha = 1;
+        k.globalCompositeOperation = "destination-in";
+        k.drawImage(L[1].canvas, 0, 0);
+        k.restore();
+      }
+      g.save();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalAlpha = it.alpha;
+      g.drawImage(k.canvas, 0, 0);
+      g.restore();
     }
-    return { flat, ink };
+  };
+  // Reads the picture in el as one pixel a cell of the grid G: each pixel its colour over that cell,
+  // over the surface where the picture is clear. An inline SVG is painted from its shapes
+  // (readShapes), the still ones once, its `moving` parts on every reading; an <img> as it covers
+  // its box. Returns read(), giving RGBA bytes a cell, or null for a picture that can't be read (an
+  // image from another server); or null with no picture. loaded() is called when a late <img> arrives.
+  const pictureReader = (el, G, moving, surface, loaded) => {
+    const pic = el.querySelector("svg, img");
+    if (!pic) return null;
+    const canvas = () => { const cv = document.createElement("canvas"); cv.width = G.cols; cv.height = G.rows; return cv.getContext("2d", { willReadFrequently: true }); };
+    const out = canvas(), base = canvas(), layers = [];
+    let view = [1 / G.cw, 0, 0, 1 / G.ch, 0, 0], live = [];
+    base.fillStyle = surface;
+    base.fillRect(0, 0, G.cols, G.rows);
+    if (pic.localName === "img") {
+      const paint = () => {
+        const nw = pic.naturalWidth, nh = pic.naturalHeight, k = Math.max(G.w / nw, G.h / nh);
+        base.setTransform(...view);
+        base.drawImage(pic, (G.w - nw * k) / 2, (G.h - nh * k) / 2, nw * k, nh * k);
+      };
+      if (pic.complete && pic.naturalWidth) paint();
+      else pic.addEventListener("load", () => { paint(); loaded(); }, { once: true });
+    } else {
+      // The picture's units on the grid, as its viewBox and preserveAspectRatio place them in the box.
+      const vb = (pic.getAttribute("viewBox") || `0 0 ${G.w} ${G.h}`).trim().split(/[\s,]+/).map(Number);
+      const [align, fit] = (pic.getAttribute("preserveAspectRatio") || "xMidYMid meet").trim().split(/\s+/);
+      let kx = G.w / vb[2], ky = G.h / vb[3];
+      if (align !== "none") kx = ky = (fit === "slice" ? Math.max : Math.min)(kx, ky);
+      const at = (s) => (/Mid/.test(s) ? 0.5 : /Max/.test(s) ? 1 : 0);
+      const tx = (G.w - vb[2] * kx) * at(String(align).slice(0, 4)) - vb[0] * kx, ty = (G.h - vb[3] * ky) * at(String(align).slice(4)) - vb[1] * ky;
+      view = [kx / G.cw, 0, 0, ky / G.ch, tx / G.cw, ty / G.ch];
+      const items = readShapes(pic);
+      let cut = moving ? items.findIndex((it) => it.g && (it.g.matches(moving) || it.g.querySelector(moving))) : -1;
+      if (cut < 0) cut = items.length;
+      live = items.slice(cut);
+      base.setTransform(...view);
+      paintShapes(base, items.slice(0, cut), layers, 0);
+    }
+    return () => {
+      out.setTransform(1, 0, 0, 1, 0, 0);
+      out.globalAlpha = 1;
+      out.globalCompositeOperation = "source-over";
+      out.drawImage(base.canvas, 0, 0);
+      if (live.length) { out.setTransform(...view); paintShapes(out, live, layers, 0); }
+      try { return out.getImageData(0, 0, G.cols, G.rows).data; } catch (err) { return null; }
+    };
   };
   const glimpsed = new WeakSet();
   WLV.glimpse = (el, opts) => {
@@ -323,10 +392,10 @@
     const cv = WLV.canvas(el), g = cv.ctx;
     // Inline, so it lies over the picture whatever the box's own rules.
     Object.assign(cv.cv.style, { position: "absolute", inset: "0", display: "block", pointerEvents: "none" });
-    // G: the grid at the picture's size, with each cell's colours once they are read; top and vh:
-    // where the picture is on the screen, read when the page scrolls (layout is clean then, so the
-    // frames never ask for it); moved: pixels scrolled since the last frame; s: the glimpse's
-    // strength, 0 to 1.
+    // G: the grid at the picture's size, with the picture's colour a cell (px, RGBA) and when it was
+    // read (at, in the loop's seconds); top and vh: where the picture is on the screen, read when the
+    // page scrolls (layout is clean then, so the frames never ask for it); moved: pixels scrolled
+    // since the last frame; s: the glimpse's strength, 0 to 1.
     let G = null, sized = false, near = false, top = 0, vh = 0, moved = 0, s = 0, drawn = false;
     const layout = () => {
       sized = true;
@@ -335,8 +404,23 @@
       const fs = w < 600 ? 10 : 11, ch = fs * 1.18, cw = fs * 0.6, cols = Math.ceil(w / cw), rows = Math.ceil(h / ch);
       const glyph = new Uint8Array(cols * rows);
       for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) glyph[r * cols + c] = Math.floor(cellHash(c, r) * 16);
-      const lay = (G = { w, h, fs, ch, cw, cols, rows, glyph, slope: WLV.slantSlope(), half: Math.max(3 * ch, GLIMPSE.depth * h), flat: null, ink: null });
-      samplePicture(el, lay, o.moving).then((px) => { if (G === lay) Object.assign(lay, glimpseColours(lay, px, WLV.palette(el))); });
+      const pal = WLV.palette(el), lay = (G = { w, h, fs, ch, cw, cols, rows, glyph, pal, slope: WLV.slantSlope(),
+        half: Math.max(3 * ch, GLIMPSE.depth * h), under: channels(pal.surface) || [255, 255, 255], tones: new Map(), px: null, at: 0 });
+      lay.read = pictureReader(el, lay, o.moving, pal.surface, () => { if (G === lay) lay.px = lay.read(); });
+      lay.px = lay.read ? lay.read() : null;
+    };
+    // A cell's two colours, from the picture's colour there: the cell, lifted toward the surface, and
+    // its character, the colour itself deepened toward the ink. Mixed once a colour.
+    const tone = (r, gr, b) => {
+      const key = (r << 16) | (gr << 8) | b;
+      let t = G.tones.get(key);
+      if (!t) {
+        if (G.tones.size > 4096) G.tones.clear();
+        const hex = "#" + (key | 0x1000000).toString(16).slice(1);
+        t = [WLV.mix(hex, G.pal.surface, GLIMPSE.lift), WLV.mix(hex, G.pal.ink, GLIMPSE.deepen)];
+        G.tones.set(key, t);
+      }
+      return t;
     };
     new ResizeObserver(() => { sized = false; }).observe(el);
     // Read the colours ahead, while the page is idle, rather than on the frame that first needs them.
@@ -345,14 +429,16 @@
     const draw = (t, dt) => {
       if (WLV.reduced()) { s = moved = 0; clear(); return false; }
       if (!sized) layout();
+      const was = s;
       s = Math.max(0, Math.min(1, s + Math.min(0.25, moved / GLIMPSE.kick) - (dt || 0) / GLIMPSE.fade));
       moved = 0;
       if (!s) { clear(); return false; }
-      if (!G.ink) return true; // its colours are still being read
+      // A moving picture is read again as the glimpse comes in, then every `resample` seconds.
+      if (o.moving && G.read && (!was || t - G.at >= GLIMPSE.resample)) { G.px = G.read(); G.at = t; }
       // The window's middle: the line y + slope · x = c across the picture, at `at` of the screen's
       // height where it crosses the picture's centre, plus the picture's drift. Copies of it lie one
       // picture's span apart, so one at a time crosses the picture and the next comes in as it leaves.
-      const { w, h, ch, cw, cols, slope, half } = G, span = h + slope * w + 2 * half;
+      const { w, h, ch, cw, cols, slope, half } = G, P = G.px, span = h + slope * w + 2 * half;
       const c0 = (GLIMPSE.at * vh - top) * GLIMPSE.speed + (slope * w) / 2 + (o.drift ? o.drift(w, h) : 0);
       const c = (((c0 + half) % span) + span) % span - half;
       const dpr = cv.cv.width / w, px = (v) => Math.round(v * dpr) / dpr;
@@ -374,12 +460,11 @@
           // A soft window: full at its middle, nothing at its edges.
           const q = Math.cos((d * Math.PI) / 2), a = s * q * q, i = r * cols + k;
           if (a < 0.02) continue;
-          const x0 = px(k * cw);
-          g.globalAlpha = a * GLIMPSE.veil;
-          g.fillStyle = G.flat[i];
-          g.fillRect(x0, y0, px((k + 1) * cw) - x0, y1 - y0);
+          const T = P ? tone(P[i * 4], P[i * 4 + 1], P[i * 4 + 2]) : tone(...G.under), x0 = px(k * cw);
           g.globalAlpha = a;
-          g.fillStyle = G.ink[i];
+          g.fillStyle = T[0];
+          g.fillRect(x0, y0, px((k + 1) * cw) - x0, y1 - y0);
+          g.fillStyle = T[1];
           g.fillText(HEX_DIGITS[G.glyph[i]], x, y);
         }
       }
