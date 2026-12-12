@@ -267,9 +267,8 @@ button.safechip {
   color: var(--slate);
   font-weight: 400;
 }
-/* a found Safe, and a way's answer beyond its Safes: no wider than the panel, at 360 px too (a
-   grid or flex item is at least as wide as its content unless its minimum width is 0, and the
-   Safe's address doesn't wrap) */
+/* a found Safe, and a way's answer beyond its Safes: no wider than the panel, at 320 px too (a
+   grid or flex item is at least as wide as its content unless its minimum width is 0) */
 .found-list,
 .found,
 .found-head,
@@ -289,10 +288,17 @@ button.safechip {
   border-left: 3px solid var(--ok);
   padding-left: 0.6rem;
 }
+/* a found Safe's row: its picture and short address, whole and on one line, never cut (#97); the
+   button beside them, or under them where there is no room */
+.found-head {
+  flex-wrap: wrap;
+}
+.found-head .who {
+  flex: 1 1 auto;
+  min-width: auto;
+}
 .found-head .who code {
   white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 .found-head button,
 .found-head .button {

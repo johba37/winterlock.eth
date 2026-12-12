@@ -411,7 +411,7 @@ function FoundSafe(props: { row: Row; have: boolean; busy: boolean; nameOf: (o: 
         <Blockie address={f.safe} />
         <span class="who">
           {f.solo && <strong>{TEXTS.wallet}</strong>}
-          <code>{`${f.safe.slice(0, 10)}…${f.safe.slice(-8)}`}</code>
+          <code data-testid="found-address">{`${f.safe.slice(0, 10)}…${f.safe.slice(-8)}`}</code>
         </span>
         {have ? (
           <a class="button secondary" href={`#/safe/${row.chain.id}/${f.safe}`} data-testid="found-open">
