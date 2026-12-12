@@ -704,6 +704,18 @@ label.check input[type='checkbox'] {
 .service details p {
   margin-top: 0.35rem;
 }
+.service details h4 {
+  margin: 0.6rem 0 0;
+  font-size: inherit;
+  font-weight: 650;
+}
+.service details ul {
+  margin: 0.2rem 0 0;
+  padding-left: 1.1rem;
+}
+.service details li + li {
+  margin-top: 0.25rem;
+}
 .service summary {
   cursor: pointer;
   color: var(--glacier);
@@ -805,6 +817,23 @@ ol.calls li {
 }
 ol.calls li p {
   margin: 0;
+}
+/* a call's description or a guess at its function, with the call (screens/readable.tsx, #78) */
+.readable-part {
+  margin: 0.3rem 0;
+  display: grid;
+  gap: 0.3rem;
+}
+.readable-part p {
+  margin: 0;
+}
+/* the batch's screen: a site's requests, each with a small Remove (screens/batch.tsx, #79) */
+.batch-item + .batch-item {
+  border-top: 1px solid var(--frost);
+  padding-top: 0.4rem;
+}
+.batch-item button.link {
+  font-size: 0.9rem;
 }
 
 /* AdminOwner setup (screens/setup.tsx, reader.tsx) */

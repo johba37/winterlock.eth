@@ -14,16 +14,16 @@ import type { Hex } from '../lib/db'
 import { type Collected, collect, listingHash, type Rejected, safeTxHash } from '../lib/flows'
 import { type Away, queuesFor, transaction } from '../lib/queues'
 import { type Reason, type SignatureView, type Who, invalidListed, notRelayableCase, signatureView } from '../lib/queue-view'
-import { NOT_DECODED, decode, fmtFee, fromService, parseSignature, signatureDevice, tokensOf } from '../lib/safe'
+import { NOT_DECODED, decode, fromService, parseSignature, signatureDevice, tokensOf } from '../lib/safe'
 import type { ServiceTx } from '../lib/service'
-import { ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
+import { Amount, ErrorLine, Explorer, Panel, Progress, Screen, go, useAction } from '../ui'
 import { BalanceChanges } from './balance-changes'
 import { TakeoverCheck } from './guards'
 import { OwnerChangeChecks } from './owners'
 import { KeysLine, KeysNotice, ReplaceAction, canCancel, leftAt, useNonceKeys } from './replace-cancel'
 import { type QuotedAt, cancelAt, quoteResign, sendResign } from '../lib/replace'
-import { Readable } from './readable'
-import { type CallName, undescribed } from '../lib/readable'
+import { ReadableBlock, useReadable } from './readable'
+import { undescribed } from '../lib/readable'
 import { HoldGate } from './recipients'
 import { ListWarning, useListHits } from './warning-lists'
 import { LastKeyGate, useKeysAt } from './last-key'
@@ -174,8 +174,6 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   const [resigning, setResigning] = useState(false)
   const [resignQ, setResignQ] = useState<QuotedAt | null>(null)
   const [resent, setResent] = useState<Sent | null>(null)
-  // what the ERC-7730 block says of the raw calls: a description or a guess wins over "can't say" (#76, #78)
-  const [names, setNames] = useState<Map<string, CallName>>(new Map())
   const act = useAction()
   const { tokens, want } = useTokens(props.chain)
   const c = chainById(props.chain)
@@ -253,6 +251,10 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
   }
   const t = rec && !rec.dataDropped ? fromService(rec) : null
   const decoding = t ? decode(t, props.safe) : null
+  // what the descriptions and selector lists say of its raw calls, read once: each with its call,
+  // and a description or a guess wins over "can't say" (#76, #78)
+  const reads = useReadable(props.chain, props.safe, hashOk === true && t ? t : undefined)
+  const names = reads?.names ?? new Map()
   // this browser's one-time keys left at the nonce (lib/replace.ts)
   const keys = useNonceKeys(props.chain, props.safe, t && !rec?.isExecuted ? Number(t.nonce) : null, k)
   // and the SafeTx hashes its keys there signed: this one, or others that compete with it (#70, #75)
@@ -331,8 +333,8 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               </>
             )}
             {hashOk === true && <FieldsDiffer other={rec.otherFields} />}
-            {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} names={names} />}
-            {hashOk === true && <Readable chain={props.chain} safe={props.safe} tx={t} onNames={setNames} />}
+            {hashOk === true && <Describe d={decoding.decoded} tokens={tokens} safe={props.safe} reads={reads} />}
+            {hashOk === true && <ReadableBlock reads={reads} />}
             {hashOk === true && decoding.decoded.kind === 'owners' && !rec.isExecuted && <OwnerChangeChecks chain={props.chain} safe={props.safe} change={decoding.decoded.change} />}
             {hashOk === true && undescribed(decoding, names).length > 0 && (
               <ul class="warnings small">
@@ -349,11 +351,14 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
             {hashOk === true && t.gasPrice > 0n && (
               <p class="small" data-testid="tx-refund">
                 {relayable ? `${wallet ? 'Your wallet' : 'The Safe'} pays the relayer` : <>{wallet ? 'Your wallet' : 'The Safe'} repays <code>{t.refundReceiver}</code></>} at most{' '}
-                {!BigInt(t.gasToken)
-                  ? `${fmtFee(mostPaid(t), 18)} ETH`
-                  : tokens[t.gasToken.toLowerCase()]
-                    ? `${fmtFee(mostPaid(t), tokens[t.gasToken.toLowerCase()].decimals)} ${tokens[t.gasToken.toLowerCase()].symbol}`
-                    : `${mostPaid(t)} units of the token ${t.gasToken}`}{' '}
+                {/* at most: three digits, rounded up, exact in its title and data-value (lib/amounts.ts) */}
+                {!BigInt(t.gasToken) ? (
+                  <Amount value={mostPaid(t)} decimals={18} unit="ETH" round="fee" />
+                ) : tokens[t.gasToken.toLowerCase()] ? (
+                  <Amount value={mostPaid(t)} decimals={tokens[t.gasToken.toLowerCase()].decimals} unit={tokens[t.gasToken.toLowerCase()].symbol} round="fee" />
+                ) : (
+                  `${mostPaid(t)} units of the token ${t.gasToken}`
+                )}{' '}
                 for executing it.
               </p>
             )}
@@ -558,7 +563,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
               )}
               {resigning && resignQ && !act.busy && (
                 <div data-testid="resign-panel" data-nonce={String(resignQ.tx.nonce)}>
-                  <p class="small" data-testid="resign-cost">
+                  <p class="small" data-testid="resign-cost" {...resignQ.mostAttrs}>
                     {TEXTS.resignCost(wallet, resignQ.most)}
                   </p>
                   <p class="small" data-testid="resign-keys" data-left={resignQ.left}>

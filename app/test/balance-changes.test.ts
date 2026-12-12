@@ -45,6 +45,7 @@ import {
   revertText,
   runCall,
   runOverride,
+  runsAhead,
   simulate,
   transfersOf,
   tokensMoved,
@@ -669,5 +670,43 @@ describe('simulate, against a stand-in RPC', () => {
     ])
     // the token is named though the run doesn't move it
     expect(e.tokens[TOKEN.toLowerCase()]).toEqual({ symbol: 'USDC', decimals: 6 })
+  })
+})
+
+describe('whether an endpoint can run a transaction ahead of time (Settings → Networks, #83)', () => {
+  it('tests eth_simulateV1, then debug_traceCall, as the run does, with a run of nothing: no address of the member’s', async () => {
+    let s = stand(base({ simulate: () => ok([], '0x') }))
+    expect(await runsAhead(s.ctx)).toBe('eth_simulateV1')
+    expect(s.asked.map((a) => a.method)).toEqual(['eth_simulateV1'])
+    expect(s.asked[0].params[0].blockStateCalls[0].calls).toEqual([{ from: zeroAddress, to: zeroAddress, data: '0x' }])
+    for (const a of [SAFE, OWNER, OTHER_OWNER]) expect(JSON.stringify(s.asked).toLowerCase()).not.toContain(a.slice(2).toLowerCase())
+
+    s = stand(base({ trace: (p) => ({ type: 'CALL', from: p[0].from, to: p[0].to, input: '0x', output: '0x' }) }))
+    expect(await runsAhead(s.ctx)).toBe('debug_traceCall')
+    expect(s.asked.map((a) => a.method)).toEqual(['eth_simulateV1', 'debug_traceCall'])
+
+    // neither: it can't; an answer that isn't a run's doesn't count
+    expect(await runsAhead(stand(base()).ctx)).toBe('no')
+    expect(await runsAhead(stand(base({ simulate: () => [], trace: () => ({}) })).ctx)).toBe('no')
+  })
+
+  it('says it isn’t known where the endpoint doesn’t answer or limits requests', async () => {
+    const failing = (e: () => Error): Ctx => ({
+      chain: chainById(11155111),
+      rpcUrl: 'https://rpc.example',
+      client: createPublicClient({
+        transport: custom(
+          {
+            request: async () => {
+              throw e()
+            },
+          },
+          { retryCount: 0 },
+        ),
+      }) as PublicClient,
+    })
+    expect(await runsAhead(failing(() => new Error('fetch failed')))).toBe('unknown')
+    expect(await runsAhead(failing(() => rpcError(-32005, 'rate limit exceeded')))).toBe('unknown')
+    expect(await runsAhead(failing(() => methodMissing('eth_simulateV1')))).toBe('no')
   })
 })

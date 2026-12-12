@@ -3,18 +3,21 @@
 // by fake-service.ts:
 //   - the recipient under the address field: in groups of 4, the first 8 and the last 8 in bold
 //   - a first transfer to an account: a notice, which adds it to the address book; sent as usual
-//   - a look-alike of it: a warning naming the address book's entry and counting the bold
-//     characters it shares, and "hold to send anyway" in place of the button; no first-transfer
-//     notice and no offer to add it; a short press sends nothing, a hold sends
+//   - a look-alike of it: a warning naming the address book's entry and counting the characters it
+//     shares at each end, both addresses in lower case with the differences marked, and "hold to
+//     send anyway" in place of the button; no first-transfer notice and no offer to add it; a short
+//     press sends nothing, a hold sends
 //   - a contract, judged by whether it handles what is sent: ETH to a contract that takes it but
-//     isn't recognised as a wallet (Safe's singleton), a warning and a hold; ETH it doesn't take,
-//     refused before the review, a token's contract named as one and its token pointed to under
-//     "What", never the node's words; tokens or ETH to another Safe, no warning; tokens to a
-//     contract that isn't recognised as a wallet (Safe's singleton), a warning and a hold
+//     isn't recognised as a wallet (Safe's singleton), a warning, a hold, and the address-book offer
+//     in a fold; ETH it doesn't take, refused before the review, a token's contract named as one,
+//     never the node's words, and a button that switches the form to the token (the amount kept,
+//     "To" emptied); tokens or ETH to another Safe, no warning; tokens to a contract that isn't
+//     recognised as a wallet (Safe's singleton), a warning and a hold
 //   - a token to its own contract: refused before the review
 //   - the address book in Settings and as the recipient field's suggestions: "Remove" beside the
-//     address, a look-alike's warning above its hold; Settings says the bundled list names no
-//     addresses; this browser's storage, and asking the browser to keep it
+//     address, a look-alike's warning above its hold; Settings leads the warning lists with one
+//     sentence and folds what is checked, that the bundled list names no addresses; this browser's
+//     storage, and asking the browser to keep it
 // and the warning lists (lib/warning-lists.ts, screens/warning-lists.tsx), with a test list where an
 // update would keep it, beside the bundled list (PhishDestroy's, src/data/phishdestroy.txt):
 //   - a listed recipient: the warning first, naming the list and its date, what such lists are for,
@@ -52,6 +55,9 @@ const PHISHDESTROY = JSON.parse(readFileSync(new URL('../src/data/phishdestroy.j
 const BUNDLED_SITE = readFileSync(new URL('../src/data/phishdestroy.txt', import.meta.url), 'utf8')
   .split('\n', 10_000)
   .find((h) => h.split('.').length === 2)!
+
+/** An address as the look-alike warning compares it: in lower case, in groups of 4. */
+const compared = (a: string) => `0x${a.slice(2).toLowerCase().match(/.{4}/g)!.join(' ')}`
 
 /** `a` with its hex digits from 4 to 35 changed: the same first 4 and last 4. */
 function alike(a: Address): Address {
@@ -213,8 +219,16 @@ test.describe('recipient checks before a transfer', () => {
     await expect(tid(page, 'look-alike')).toHaveAttribute('data-trail', '4')
     // exact words: the warning before sending to a look-alike, in the bold characters' terms
     await expect(tid(page, 'look-alike')).toContainText('only looks like “Bob” in your address book: it starts with the same 4 characters after 0x and ends with the same 4, but it is another address: the marked characters differ.')
-    // the same groups as under the field, the differences marked
-    await expect(tid(page, 'look-alike').getByTestId('look-alike-compare').locator('.group')).toHaveCount(20)
+    // the same groups as under the field, the differences marked; in lower case, as the check
+    // compares them (the checksum's capitals differ between the two: "C1ea" and "c1eA")
+    const compare = tid(page, 'look-alike').getByTestId('look-alike-compare')
+    await expect(compare.locator('.group')).toHaveCount(20)
+    await expect(compare.locator('code')).toHaveText([compared(fake), compared(BOB)])
+    await expect(compare.locator('code').first()).toHaveAttribute('data-case', 'lower')
+    // exact words: why the two are in lower case
+    await expect(compare.getByTestId('case-note')).toHaveText('Shown in lower case: upper and lower case don’t change an address.')
+    await expect(compare.locator('code').first().locator('mark').first()).toBeVisible()
+    expect(await compare.locator('code').nth(1).locator('.group').last().locator('mark').count()).toBe(0)
     // the red warning says enough: no first-transfer notice, no offer to add it
     await expect(tid(page, 'first-time')).toHaveCount(0)
     await expect(tid(page, 'book-offer')).toHaveCount(0)
@@ -248,24 +262,43 @@ test.describe('recipient checks before a transfer', () => {
     await expect(tid(page, 'recipient-contract-kinds').locator('p')).toContainText('ERC-4337')
     await expect(tid(page, 'recipient-token')).toHaveCount(0)
     await expect(tid(page, 'first-time')).toHaveCount(0)
-    // a contract that isn't a token's may still be saved in the address book
+    // a contract that isn't a token's may still be saved in the address book: in a fold, which says
+    // that the name doesn't make it a wallet
+    await expect(tid(page, 'book-offer')).toBeHidden()
+    await tid(page, 'book-offer-fold').locator('summary').click()
+    await expect(tid(page, 'book-offer-fold')).toContainText('A name in your address book doesn’t make it a wallet: Winterlock still warns that it is a contract.')
     await expect(tid(page, 'book-offer')).toBeVisible()
     await expect(tid(page, 'sign-send')).toHaveCount(0)
     await expect(tid(page, 'hold-send')).toHaveText('Hold to sign and send anyway')
 
     // ETH to a contract that doesn't take it (a test token without a payable function), whose token
     // the wallet holds: refused before the review, naming it as a token that calls itself TST (the
-    // app doesn't know its address) and where to choose it, without the node's words
+    // app doesn't know its address), without the node's words; a button sends the token instead
     const token = getAddress((await fund({ data: TEST_TOKEN_CODE })).contractAddress!)
     await fund({ to: token, data: encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: [safe, 10_000_000n] }) })
     await review(page, safe, token, '0.001')
     // exact words: the refusal of ETH to a token's contract
-    await expect(tid(page, 'error')).toContainText(
-      'That address is the contract of a token that calls itself TST, not a wallet, and it doesn’t take ETH. To send that token, choose “An ERC-20 token” under “What” and give this address',
+    await expect(tid(page, 'error')).toHaveText(
+      'That address is the contract of a token that calls itself TST, not a wallet, and it doesn’t take ETH. The button below puts that token under “What”. The amount stays as typed, now in that token: check it. Then put the recipient’s address under “To”.',
       { timeout: 60_000 },
     )
     await expect(tid(page, 'error')).not.toContainText('reverted')
     await expect(tid(page, 'review-summary')).toHaveCount(0)
+    // the button: the form on the token, the amount kept, "To" empty for the recipient
+    await expect(tid(page, 'send-token-instead')).toHaveText('Send that token instead')
+    await expect(tid(page, 'send-token-instead')).toHaveAttribute('data-token', token)
+    await expect(tid(page, 'send-token-instead')).toHaveAttribute('data-app-knows', 'false')
+    await tid(page, 'send-token-instead').click()
+    await expect(tid(page, 'token-input')).toHaveValue(token)
+    await expect(tid(page, 'to-input')).toHaveValue('')
+    await expect(tid(page, 'amount-input')).toHaveValue('0.001')
+    await expect(tid(page, 'error')).toHaveCount(0)
+    await expect(tid(page, 'send-token-instead')).toHaveCount(0)
+    await expect(page.getByText('Amount in TST')).toBeVisible()
+    await tid(page, 'to-input').fill(BOB)
+    await tid(page, 'review').click()
+    await expect(tid(page, 'review-summary')).toContainText('0.001 TST', { timeout: 60_000 })
+    await expect(tid(page, 'recipient-known')).toHaveAttribute('data-kind', 'book')
 
     // tokens to another Safe: no warning; to Safe's singleton, a contract that answers neither as a
     // Safe nor as an ERC-4337 account: the warning and a hold
@@ -316,18 +349,22 @@ test.describe('recipient checks before a transfer', () => {
     const warned = (await tid(page, 'book-look-alike').boundingBox())!
     expect(warned.y + warned.height).toBeLessThanOrEqual((await tid(page, 'book-save-anyway').boundingBox())!.y)
     await expect(tid(page, 'book-look-alike').getByTestId('look-alike-compare').locator('mark').first()).toBeVisible()
+    await expect(tid(page, 'book-look-alike').getByTestId('case-note')).toBeVisible()
     await expect(tid(page, 'book-entry')).toHaveCount(1)
     await press(page, 'book-save-anyway', HOLD)
     await expect(tid(page, 'book-entry')).toHaveCount(2)
     await tid(page, 'book-entry').filter({ hasText: 'Not Bob' }).getByTestId('book-remove').click()
     await expect(tid(page, 'book-entry')).toHaveCount(1)
 
-    // Settings says what is checked: the bundled list names no addresses, so recipients are compared
-    // with the address book
+    // Settings says what is checked: one lead sentence, the rest in a fold; the bundled list names
+    // no addresses, so recipients are compared with the address book
     await expect(tid(page, 'warning-lists-coverage')).toHaveAttribute('data-addresses', 'false')
     await expect(tid(page, 'warning-lists-coverage')).toHaveAttribute('data-sites', 'true')
+    await expect(tid(page, 'warning-lists-lead')).toHaveText('Warning lists name sites and addresses that people have reported for phishing, scams or stolen funds.')
+    await expect(tid(page, 'warning-lists-more').locator('p').first()).toBeHidden()
+    await tid(page, 'warning-lists-more').locator('summary').click()
     // exact words: no recipient is checked against the bundled list
-    await expect(tid(page, 'warning-lists-coverage')).toContainText('The list below names no addresses, so the address you send to isn’t checked against it.')
+    await expect(tid(page, 'warning-lists-more').locator('p').first()).toContainText('The list below names no addresses, so the address you send to isn’t checked against it.')
     // this browser's storage: the browser asked to keep it, its answer shown
     await expect(tid(page, 'storage-state')).toHaveAttribute('data-state', /^(kept|not-kept)$/)
     const state = await tid(page, 'storage-state').getAttribute('data-state')
@@ -386,7 +423,8 @@ test.describe('recipient checks before a transfer', () => {
     await expect(tid(page, 'warning-list').nth(1)).toHaveText('Test list, this copy from 2026-12-01: 1 site and 1 address.')
     // what is checked: the test list names an address, the bundled one doesn't
     await expect(tid(page, 'warning-lists-coverage')).toHaveAttribute('data-addresses', 'true')
-    await expect(tid(page, 'warning-lists-coverage')).toContainText('checked against the lists below that name addresses: Test list.')
+    await tid(page, 'warning-lists-more').locator('summary').click()
+    await expect(tid(page, 'warning-lists-more').locator('p').first()).toContainText('checked against the lists below that name addresses: Test list.')
     await expect(tid(page, 'allowed')).toHaveAttribute('data-value', listed)
     await tid(page, 'unallow').click()
     await expect(tid(page, 'allowed')).toHaveCount(0)

@@ -8,8 +8,8 @@
 //     a site's wrap of ETH into WETH: the WETH coming in is listed too (#76);
 //   - the relayer's fee: a line of its own in the list, at its most (#76);
 //   - a batch that wraps ETH and pays with the WETH: no warning for WETH, which comes in on balance (#78);
-//   - a new transfer where the RPC can't run it: the box points to Settings, and the button says it
-//     signs without an estimate (#76);
+//   - a new transfer where the RPC can't run it: the box links to Settings' Networks, which says the
+//     endpoint can't (#83), and the button says it signs without an estimate (#76);
 //   - a 2-of-2 Safe's proposal, waiting for the second signature: the transaction's screen runs it
 //     with eth_simulateV1; with the RPC refusing that, with debug_traceCall; refusing both, it says
 //     it couldn't simulate and only checks whether the call fails; once the Safe holds too little
@@ -20,7 +20,7 @@
 // relayer's build.
 
 import { type Page, expect, test } from './fixtures'
-import { type Address, type Hex, encodeFunctionData, getAddress, parseAbi, parseEther, zeroAddress } from 'viem'
+import { type Address, type Hex, encodeFunctionData, getAddress, parseAbi, parseEther, toHex, zeroAddress } from 'viem'
 import { batchTx } from '../src/lib/safe'
 import { newWords, pairHere, settingOf, tid, useRelayer } from './admin'
 import { FakeService } from './fake-service'
@@ -59,7 +59,7 @@ test.describe('Estimated balance changes before signing', () => {
   })
 
   /** A transaction from anvil's unlocked account, waited for. */
-  async function fund(tx: { to?: Address; data: Hex }) {
+  async function fund(tx: { to?: Address; data: Hex; value?: Hex }) {
     const c = chain.client()
     const hash = (await c.request({ method: 'eth_sendTransaction', params: [{ from: FUNDER, ...tx }] } as never)) as Hex
     return c.waitForTransactionReceipt({ hash })
@@ -137,6 +137,17 @@ test.describe('Estimated balance changes before signing', () => {
     await fund({ to: token, data: encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: [safe, 1_000_000n] }) })
     await join(p, baseURL!, safe)
 
+    await test.step('the Safe’s screen names the WETH it holds, which this browser never saw it deal with (#83)', async () => {
+      await fund({ to: WETH, data: WRAP, value: toHex(parseEther('0.02')) })
+      await fund({ to: WETH, data: encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: [safe, parseEther('0.02')] }) })
+      await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
+      const holds = tid(p, 'safe-balance')
+      await expect(holds.locator(`[data-testid="held-token"][data-token="${WETH}"]`)).toContainText('0.02 WETH', { timeout: 30_000 })
+      // a token the app doesn't know, which no transaction here has named yet, isn't
+      await expect(holds.locator(`[data-testid="held-token"][data-token="${token}"]`)).toHaveCount(0)
+      await snap(p, 'safe-holds')
+    })
+
     await test.step('a new transfer of 60% of its ETH: listed, and red', async () => {
       await quote(p, baseURL!, safe, '0.6')
       const panel = await ran(p)
@@ -160,6 +171,10 @@ test.describe('Estimated balance changes before signing', () => {
       await expect(feeLine).toHaveAttribute('data-asset', 'eth')
       await expect(feeLine).toHaveAttribute('data-amount', String(fee))
       await expect(feeLine.locator('[data-value]')).toHaveAttribute('data-value', String(fee))
+      // the relayer's "at most" line: the same, three digits, exact in its title and data-value (#83)
+      const atMost = tid(p, 'relayer-cost').locator('strong[data-value]')
+      await expect(atMost).toHaveAttribute('data-value', String(fee))
+      await expect(atMost).toHaveText(await feeLine.locator('[data-value]').innerText())
       // how it was estimated: folded
       const how = panel.getByTestId('balance-changes-how')
       await expect(how.locator('p')).toBeHidden()
@@ -234,6 +249,10 @@ test.describe('Estimated balance changes before signing', () => {
       // the ERC-7730 description wins: no "can't say what it does", no "Not decoded"
       await expect(tid(p, 'tx-summary')).toHaveAttribute('data-named', 'described', { timeout: 30_000 })
       await expect(p.locator('[data-testid="decode-warning"][data-not-decoded="yes"]')).toHaveCount(0)
+      // the description leads; the raw call, with its ETH, is in a fold; no line of its own for the ETH (#83)
+      await expect(tid(p, 'tx-summary').locator('> :first-child')).toHaveAttribute('data-testid', 'readable-part')
+      await expect(tid(p, 'tx-summary').getByTestId('raw-call').locator('p')).toBeHidden()
+      await expect(tid(p, 'dapp-value')).toHaveCount(0)
       await snap(p, 'dapp-wrap')
       await tid(p, 'dapp-reject').click()
     })
@@ -269,11 +288,17 @@ test.describe('Estimated balance changes before signing', () => {
       const notRun = panel.getByTestId('balance-changes-not-run')
       await expect(notRun).toHaveAttribute('data-endpoint', 'no-methods')
       await expect(notRun).toHaveAttribute('data-checked', 'passes')
-      await expect(notRun.getByTestId('balance-changes-settings')).toHaveAttribute('href', '#/settings')
+      await expect(notRun.getByTestId('balance-changes-settings')).toHaveAttribute('href', '#/settings/networks')
       await expect(panel.getByTestId('balance-changes-answered')).toHaveCount(1)
       await expect(panel.getByTestId('balance-changes-fails')).toHaveCount(0)
       await expect(panel.getByTestId('balance-change')).toHaveCount(0)
       await snap(p, 'tx-checked')
+      // the link goes to Networks, which says the endpoint in use can't run it ahead of time (#83)
+      await notRun.getByTestId('balance-changes-settings').click()
+      await expect(tid(p, 'rpc-runs-11155111')).toHaveAttribute('data-runs', 'no', { timeout: 30_000 })
+      await expect(tid(p, 'rpc-runs-11155111')).toBeInViewport()
+      await expect(tid(p, 'rpc-runs-means')).toBeVisible()
+      await snap(p, 'settings-networks')
 
       // a new transfer the RPC can't run: the button says it signs without an estimate
       await quote(p, baseURL!, safe, '0.01')
@@ -319,6 +344,26 @@ test.describe('Estimated balance changes before signing', () => {
       // 0.01 of its 1 ETH: no warning at all, and none for the WETH it didn't hold before
       await expect(panel.getByTestId('large-outflow')).toHaveCount(0)
       await snap(p, 'tx-wrap-pay')
+    })
+
+    await test.step('a site asks to connect: what connecting to each one means (#78)', async () => {
+      await p.setViewportSize({ width: 360, height: 900 })
+      await p.goto(`${baseURL}/#/`)
+      await p.evaluate(async () => {
+        const { enqueue } = await import('/src/lib/dapp-ext.ts' as string)
+        ;(window as any).asked = enqueue({ origin: 'https://dapp.example', tabId: null }, null, { kind: 'connect' }).catch((e: Error) => e.message)
+      })
+      await expect(tid(p, 'dapp-connect')).toBeVisible()
+      // the wallet, the 1-of-1 Safe and the two 2-of-2 Safes
+      await expect(tid(p, 'dapp-means')).toHaveCount(4, { timeout: 30_000 })
+      await expect(p.locator('[data-testid="dapp-means"][data-means="wallet"]')).toHaveCount(1)
+      await expect(p.locator('[data-testid="dapp-means"][data-means="alone"]')).toHaveCount(1)
+      await expect(p.locator('[data-testid="dapp-means"][data-means="shared"]')).toHaveCount(2)
+      // the switcher's Safe stays the one picked
+      await expect(p.locator('[data-testid="dapp-safe"][data-picked="yes"]')).toHaveCount(1)
+      await snap(p, 'connect')
+      await tid(p, 'dapp-reject').click()
+      expect(await p.evaluate(() => (window as any).asked)).toContain('rejected')
     })
     await ctx.close()
   })

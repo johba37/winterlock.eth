@@ -4,7 +4,8 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { type TreeRecord, putTree } from '../src/lib/db'
-import { queuesAt } from '../src/lib/queues'
+import { queueHosts, queuesAt } from '../src/lib/queues'
+import { CHAINS, chainById } from '../src/lib/chains'
 import { CONNECTED_SITES, SAFE_SERVICE_ID, SERVICES, ServiceOff, needService, serviceOn, setServiceOn } from '../src/lib/services'
 import { holdsTreeBeforeRule } from '../src/lib/stale'
 import { freshDb } from './helpers'
@@ -47,6 +48,37 @@ describe('outside services', () => {
     const q = await queuesAt('http://127.0.0.1:9', 11155111, false)
     expect(q.service).toBeNull()
     expect((await queuesAt('http://127.0.0.1:9', 11155111, true)).service).not.toBeNull()
+  })
+
+  it('Settings says where proposals and confirmations go, as the queues do: Safe’s service where it is on and runs; not a word of it while off (#85)', () => {
+    const relayer = 'https://relayer.example'
+    const [sepolia, arb, op] = [11155111, 421614, 11155420].map(chainById)
+    // on, and run on every chain: two queues, no chains named
+    let q = queueHosts([sepolia], relayer, true)
+    expect(q.two).toBe(true)
+    expect(q.text).toBe(
+      'Proposals and confirmations go to two queues: first the relayer’s, at relayer.example/queue/…, which must record each signature before this browser gives it out; then a copy to Safe’s Transaction Service, at api.safe.global, for co-owners who use Safe’s app. Before it signs, this browser reads both and the chain for signatures it doesn’t know of.',
+    )
+    expect(q.codes).toEqual(['relayer.example/queue/…', 'api.safe.global'])
+    // still being read: on, as it is until switched off
+    expect(queueHosts([sepolia], relayer, undefined).two).toBe(true)
+    // on, with the L2 test networks too, where Safe runs none
+    q = queueHosts([sepolia, arb, op], relayer, true)
+    expect(q.two).toBe(true)
+    expect(q.text).toContain('then a copy to Safe’s Transaction Service, at api.safe.global (on Sepolia), for co-owners')
+    expect(q.text).toMatch(/ On Arbitrum Sepolia and OP Sepolia, Safe runs no Transaction Service: there the relayer’s queue is the only one\.$/)
+    // on, but run on none of the chains: one queue, and why
+    q = queueHosts([arb, op], relayer, true)
+    expect(q.two).toBe(false)
+    expect(q.text).toMatch(/^Proposals and confirmations go to one queue, the relayer’s, at relayer\.example\/queue\/…/)
+    expect(q.text).toMatch(/ Safe runs no Transaction Service on Arbitrum Sepolia and OP Sepolia\.$/)
+    expect(q.codes).toEqual(['relayer.example/queue/…'])
+    // switched off: one queue, on every chain, and Safe's service isn't mentioned
+    for (const chains of [[sepolia], [sepolia, arb, op], [arb], CHAINS]) {
+      q = queueHosts(chains, relayer, false)
+      expect(q.two).toBe(false)
+      expect(q.text).not.toMatch(/Safe’s|safe\.global|Transaction Service/)
+    }
   })
 
   it('tells whether this browser holds a key tree from before the relayer-first rule (Safe’s service off then matters)', async () => {

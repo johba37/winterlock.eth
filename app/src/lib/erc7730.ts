@@ -20,6 +20,7 @@ import { type AbiFunction, type AbiParameter, type Address, type Hex, decodeFunc
 import { CHAINS } from './chains'
 import { printable } from './dapp'
 import { formatUnits } from './safe'
+import { when } from './approvals'
 
 // --- the bundled registry ---
 
@@ -88,6 +89,28 @@ export function registryName(reg: Registry, chain: number, address: Address): st
   const m = described(reg, chain, address)
   const name = m?.contractName || m?.owner
   return name ? printable(name, 80) : undefined
+}
+
+/** The selectors of an ERC-20 token's own functions: transfer, approve, transferFrom,
+ * approveAndCall and permit (EIP-2612). */
+const TOKEN_SELECTORS = new Set<string>(
+  ['transfer(address,uint256)', 'approve(address,uint256)', 'transferFrom(address,address,uint256)', 'approveAndCall(address,uint256,bytes)', 'permit(address,address,uint256,uint256,uint8,bytes32,bytes32)'].map((f) =>
+    toFunctionSelector(f),
+  ),
+)
+
+/** The contracts on `chain` that the registry describes as tokens: its descriptor names a token
+ * (metadata.token), or one of its formats is an ERC-20 token's function (TOKEN_SELECTORS). An
+ * NFT's approve has the same selector: what answers no decimals isn't a token to the callers. */
+export function registryTokens(reg: Registry, chain: number): Address[] {
+  const out: Address[] = []
+  for (const [key, i] of Object.entries(reg.calldata)) {
+    const [c, address] = key.split(':')
+    if (Number(c) !== chain || !isAddress(address, { strict: false })) continue
+    const d = reg.descriptors[i]
+    if (d.metadata.token || [...formatsBySelector(d).keys()].some((sel) => TOKEN_SELECTORS.has(sel))) out.push(getAddress(address))
+  }
+  return out
 }
 
 /** Who the registry names as a contract's owner, where it names the contract too: a detail beside
@@ -397,7 +420,8 @@ function duration(v: bigint): string {
 function date(v: bigint, encoding: unknown): string {
   if (encoding === 'blockheight') return `block ${v}`
   if (v > 8_640_000_000_000n) return formatUnits(v, 0)
-  return new Date(Number(v) * 1000).toISOString().replace('.000Z', 'Z')
+  // as the app's own approvals show a time (approvals.ts), so that one screen has one format (#78)
+  return when(v)
 }
 
 function unit(v: bigint, params: Record<string, any>): string {

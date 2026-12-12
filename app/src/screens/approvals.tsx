@@ -9,7 +9,7 @@ import { useApp } from '../app'
 import { type Approval, PERMIT2, type Permit, approvalOf, approvalWarnings, editable, isUnlimited, maxAmount, permitTokens, permitUnlimited, permitWarnings, when, withAmount } from '../lib/approvals'
 import { ctxFor } from '../lib/chain'
 import { tokenInfo } from '../lib/flows'
-import { type Call, fmtFee, parseUnits } from '../lib/safe'
+import { type Call, fmtOut, parseUnits } from '../lib/safe'
 import { ShortAddr } from '../ui'
 
 type Tokens = Record<string, { symbol: string; decimals: number }>
@@ -57,7 +57,7 @@ function amountText(amount: bigint, token: Address, tokens: Tokens): string {
   const t = tokens[token.toLowerCase()]
   if (isUnlimited(amount)) return `an unlimited amount of ${t ? t.symbol : 'the token'}`
   // what the spender can take at most: rounded up (lib/amounts.ts)
-  return t ? `${fmtFee(amount, t.decimals)} ${t.symbol}` : `${amount} units of the token`
+  return t ? `${fmtOut(amount, t.decimals)} ${t.symbol}` : `${amount} units of the token`
 }
 
 /** The token's address after its symbol, short, the whole of it on hover (#76, #81). */

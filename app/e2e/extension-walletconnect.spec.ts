@@ -147,7 +147,7 @@ test('a dapp connects through WalletConnect, sends a transaction and has message
     await expect(tid(t, 'dapp-url')).toHaveText('https://dapp.example.org')
     await expect(tid(t, 'dapp-claim')).toBeVisible()
     await expect(tid(t, 'dapp-safe').first()).toHaveAttribute('data-value', wallet)
-    await expect(tid(t, 'dapp-safe').first()).toBeChecked()
+    await expect(tid(t, 'dapp-safe').first()).toHaveAttribute('data-picked', 'yes')
     await shot('1-connect')
     await tid(t, 'dapp-connect').click()
     const session = await approval()

@@ -1,14 +1,18 @@
 // Settings: the RPC per chain, the relayer, the outside services this browser talks to, and
 // this browser's storage.
 
-import { useEffect, useState } from 'preact/hooks'
+import type { ComponentChildren } from 'preact'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { useApp } from '../app'
+import { chainsInUse } from '../lib/admin-join'
+import { type RunsAhead, runsAhead } from '../lib/balance-changes'
 import { ctxFor, forgetContexts, rpcUrlFor, short } from '../lib/chain'
 import { CHAINS, chainOn, enabledChains, safeUrl } from '../lib/chains'
 import { putSetting } from '../lib/db'
 import { persisted } from '../lib/platform'
+import { queueHosts } from '../lib/queues'
 import { DEFAULT_RELAYER, putRelayerUrl, relayerUrl } from '../lib/relayer'
-import { CONNECTED_SITES, type OutsideService, PRIVACY_PAGE, SERVICES, serviceOn, setServiceOn } from '../lib/services'
+import { CONNECTED_SITES, type OutsideService, PRIVACY_PAGE, SAFE_SERVICE_ID, SERVICES, serviceOn, setServiceOn } from '../lib/services'
 import { holdsTreeBeforeRule } from '../lib/stale'
 import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
 import { LockSettings } from './lock'
@@ -16,12 +20,74 @@ import { BrowserStorage } from './browser-storage'
 import { AddressBookSetting } from './recipients'
 import { WarningListsSetting } from './warning-lists'
 
+/** The sentences #83 and #85 added, in one place (wl-market reads them); the Relayer panel's
+ * queues are lib/queues.ts's QUEUE_TEXTS. */
+export const TEXTS = {
+  /** the relayer's fold, at its top, where the member named another relayer (data-testid="service-other-relayer") */
+  otherRelayer: (host: string) => `You chose another relayer (${host}). What it keeps, and for how long, is its operator’s to say: the lines below describe the default relayer.`,
+  /** the relayer's fold: the heading of what any relayer does (data-testid="service-does-relayer") */
+  relayerDoes: 'What it does',
+  /** the heading of what the default relayer keeps (data-testid="service-keeps-relayer") */
+  relayerKeeps: (host: string) => `What the default relayer (${host}) keeps`,
+  /** under a chain's RPC, while its endpoint is tested (data-testid="rpc-runs-<chain>", data-runs="checking") */
+  runsChecking: 'Testing whether it can run a transaction ahead of time…',
+  /** data-runs="eth_simulateV1" or "debug_traceCall" */
+  runsYes: 'It can run a transaction ahead of time.',
+  /** data-runs="no" */
+  runsNo: 'It can’t run a transaction ahead of time.',
+  /** data-runs="unknown": it didn't answer the test */
+  runsUnknown: 'It didn’t answer the test, so whether it can run a transaction ahead of time isn’t known.',
+  /** a link under a chain's RPC that this browser doesn't use yet, which tests its endpoint (data-testid="rpc-test-<chain>") */
+  runsTest: 'Test whether it can run a transaction ahead of time',
+  /** under the chains (data-testid="rpc-runs-means") */
+  runsMeans:
+    'Running a transaction ahead of time lets the app show the balance changes it would make before you sign it. Without it, the app can only check that its call doesn’t fail. An endpoint that answers eth_simulateV1 or debug_traceCall can.',
+}
+
+/** Whether a chain's endpoint can run a transaction ahead of time, as Networks says it (runsAhead). */
+function runsText(r: RunsAhead | 'checking'): string {
+  return r === 'checking' ? TEXTS.runsChecking : r === 'no' ? TEXTS.runsNo : r === 'unknown' ? TEXTS.runsUnknown : TEXTS.runsYes
+}
+
 /** `at`: the part of Settings a link names (#/settings/networks, #/settings/safe-service), shown
  * once the page is laid out. */
 export function Settings(props: { at?: string }) {
   const app = useApp()
   const [k, setK] = useState(0)
   const [urls, setUrls] = useState<Record<number, string>>({})
+  // whether each chain's endpoint can run a transaction ahead of time (lib/balance-changes.ts,
+  // runsAhead): one test as Settings opens for the chains this browser uses (chainsInUse), and for
+  // another chain only when the member asks on its line; again once an endpoint is changed
+  const [runs, setRuns] = useState<Record<number, RunsAhead | 'checking'>>({})
+  const [inUse, setInUse] = useState<Set<number> | null>(null)
+  const shown = useRef(true)
+  useEffect(
+    () => () => {
+      shown.current = false
+    },
+    [],
+  )
+  function testEndpoint(chainId: number) {
+    setRuns((x) => ({ ...x, [chainId]: 'checking' }))
+    ctxFor(app.env.db, chainId)
+      .then(runsAhead)
+      .catch((): RunsAhead => 'unknown')
+      .then((r) => shown.current && setRuns((x) => ({ ...x, [chainId]: r })))
+  }
+  useEffect(() => {
+    chainsInUse(app.env.db)
+      .catch(() => new Set<number>())
+      .then((used) => {
+        if (!shown.current) return
+        setInUse(used)
+        for (const c of enabledChains()) if (used.has(c.id)) testEndpoint(c.id)
+      })
+  }, [])
+  // Safe's service switched on or off (Outside services, below), which the Relayer panel's queues follow
+  const [safeOn, setSafeOn] = useState<boolean | undefined>()
+  useEffect(() => {
+    serviceOn(app.env.db, SAFE_SERVICE_ID).then(setSafeOn, () => {})
+  }, [])
   const [editing, setEditing] = useState<number | null>(null)
   const [draft, setDraft] = useState('')
   const [stored, setStored] = useState<boolean | undefined>()
@@ -52,6 +118,8 @@ export function Settings(props: { at?: string }) {
       setEditing(null)
       setDraft('')
       setK(k + 1)
+      // the endpoint now in use there, tested again
+      testEndpoint(chainId)
     }
   }
 
@@ -90,15 +158,31 @@ export function Settings(props: { at?: string }) {
                   </div>
                 </form>
               )}
+              {runs[c.id] ? (
+                <p class="small" data-testid={`rpc-runs-${c.id}`} data-runs={runs[c.id]}>
+                  {runsText(runs[c.id])}
+                </p>
+              ) : (
+                inUse && (
+                  <p class="small">
+                    <button type="button" class="link" data-testid={`rpc-test-${c.id}`} onClick={() => testEndpoint(c.id)}>
+                      {TEXTS.runsTest}
+                    </button>
+                  </p>
+                )
+              )}
             </dd>
           </div>
         ))}
+        <p class="muted small" data-testid="rpc-runs-means">
+          {TEXTS.runsMeans}
+        </p>
         <p class="muted small">An RPC URL may hold an API key: the app shows only its host.</p>
         <ErrorLine error={act.error} />
         <Progress step={act.step} />
       </Panel>
-      <RelayerSetting />
-      <OutsideServices at={props.at} ready={Object.keys(urls).length > 0} />
+      <RelayerSetting safeService={safeOn} />
+      <OutsideServices at={props.at} ready={Object.keys(urls).length > 0} onFlip={(id, on) => id === SAFE_SERVICE_ID && setSafeOn(on)} />
       <LockSettings />
       <AddressBookSetting />
       <WarningListsSetting />
@@ -122,9 +206,35 @@ const origin = (u: string) => {
   }
 }
 
+/** `text` with each of `codes` in it set as code: a host in the queues' sentences. */
+function withCode(text: string, codes: string[]) {
+  const parts: ComponentChildren[] = []
+  let rest = text
+  for (;;) {
+    const at = codes.map((c) => ({ c, i: c ? rest.indexOf(c) : -1 })).filter((x) => x.i >= 0).sort((a, b) => a.i - b.i)[0]
+    if (!at) break
+    parts.push(rest.slice(0, at.i), <code key={parts.length}>{at.c}</code>)
+    rest = rest.slice(at.i + at.c.length)
+  }
+  parts.push(rest)
+  return parts
+}
+
+/** Where proposals and confirmations go, as the queues do it (lib/queues.ts, queueHosts): the
+ * relayer's queue, and Safe's Transaction Service while it is switched on (`safeService`), on the
+ * chains it runs on. */
+function QueueHosts(props: { relayer: string; safeService: boolean | undefined }) {
+  const q = queueHosts(enabledChains(), props.relayer, props.safeService)
+  return (
+    <p class="small" data-testid="queue-hosts" data-queues={q.two ? 'two' : 'one'}>
+      {withCode(q.text, q.codes)}
+    </p>
+  )
+}
+
 /** The relayer that sets up the owner on a chain (lib/relayer.ts), and keeps the queue that
- * signatures reach first (lib/queues.ts). */
-function RelayerSetting() {
+ * signatures reach first (lib/queues.ts). `safeService`: whether Safe's service is switched on. */
+function RelayerSetting(props: { safeService: boolean | undefined }) {
   const app = useApp()
   const [url, setUrl] = useState('')
   const [draft, setDraft] = useState('')
@@ -152,10 +262,7 @@ function RelayerSetting() {
           </button>
         )}
       </p>
-      <p class="small" data-testid="queue-hosts">
-        Proposals and confirmations go to two queues: first the relayer’s, at <code>{host(url)}/queue/…</code>, which must record each signature before this browser gives it out; then a copy to Safe’s Transaction Service,
-        at <code>api.safe.global</code>, for co-owners who use Safe’s app. Before it signs, this browser reads both and the chain for signatures it doesn’t know of.
-      </p>
+      {url && <QueueHosts relayer={url} safeService={props.safeService} />}
       {editing && (
         <form
           class="actions"
@@ -196,7 +303,7 @@ function reveal(at: string) {
 /** Every service outside this browser that the app talks to (lib/services.ts), in the privacy
  * page's order: what it gets and when, the rest behind a fold, and a switch where the member may
  * turn it off. Once it and the panels above it are `ready`, it scrolls to the part `at` names. */
-function OutsideServices(props: { at?: string; ready: boolean }) {
+function OutsideServices(props: { at?: string; ready: boolean; onFlip?: (id: string, on: boolean) => void }) {
   const app = useApp()
   const [on, setOn] = useState<Record<string, boolean>>({})
   const [saved, setSaved] = useState<string | null>(null)
@@ -228,6 +335,7 @@ function OutsideServices(props: { at?: string; ready: boolean }) {
     try {
       await setServiceOn(app.env.db, s.id, value)
       setOn((o) => ({ ...o, [s.id]: value }))
+      props.onFlip?.(s.id, value)
       setSaved(s.id)
       setError(null)
     } catch (e) {
@@ -274,17 +382,27 @@ function OutsideServices(props: { at?: string; ready: boolean }) {
         )}
         <details class="small" data-testid={`service-more-${s.id}`} onToggle={s.defaultKeeps ? readRelayer : undefined}>
           <summary aria-label={`More about ${s.name}`}>More</summary>
-          {s.more.map((m) => (
-            <p key={m}>{m}</p>
-          ))}
-          {s.defaultKeeps && otherRelayer && (
-            <p data-testid="service-other-relayer">
-              You chose another relayer ({host(relayer!)}). What it keeps, and for how long, is its operator’s to say: the lines below describe the default relayer.
-            </p>
+          {s.defaultKeeps ? (
+            // the relayer's: what it does, then what the default one keeps, each a list; another
+            // relayer named in Settings is said first
+            <>
+              {otherRelayer && <p data-testid="service-other-relayer">{TEXTS.otherRelayer(host(relayer!))}</p>}
+              <h4 data-testid={`service-does-${s.id}`}>{TEXTS.relayerDoes}</h4>
+              <ul>
+                {s.more.map((m) => (
+                  <li key={m}>{m}</li>
+                ))}
+              </ul>
+              <h4 data-testid={`service-keeps-${s.id}`}>{TEXTS.relayerKeeps(host(DEFAULT_RELAYER))}</h4>
+              <ul>
+                {s.defaultKeeps.map((m) => (
+                  <li key={m}>{m}</li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            s.more.map((m) => <p key={m}>{m}</p>)
           )}
-          {s.defaultKeeps?.map((m) => (
-            <p key={m}>{m}</p>
-          ))}
           {s.switchable && isOn && s.whenOff && <p>While it is off: {whenOff(s)}</p>}
         </details>
       </div>

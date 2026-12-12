@@ -237,6 +237,10 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     const safe = getAddress((await tid(page, 'safe-address').getAttribute('data-value'))!)
     await expect(tid(page, 'create-free')).toContainText('10 test USDC', { timeout: 30_000 })
     await expect(tid(page, 'safe-balance')).toHaveAttribute('data-usdc', '0')
+    // it holds no USDC: only its ETH is named (#83)
+    await expect(tid(page, 'safe-balance').getByTestId('held-eth')).toBeVisible()
+    await expect(tid(page, 'safe-balance').getByTestId('held-usdc')).toHaveCount(0)
+    await expect(tid(page, 'safe-balance')).toHaveText('It holds 0 ETH.')
     await snap(page, 'free-1-to-create')
 
     // created now, with nothing in it: the relayer's setup creates it and gives it 10 USDC
@@ -244,6 +248,7 @@ test.describe('AdminOwner: a Safe of one’s own where setups are free', () => {
     await expect(tid(page, 'to-create')).toHaveCount(0, { timeout: 300_000 })
     await expect(tid(page, 'safe-balance')).toHaveAttribute('data-usdc', '10000000', { timeout: 60_000 })
     await expect(tid(page, 'safe-balance')).toHaveAttribute('data-wei', '0')
+    await expect(tid(page, 'safe-balance').getByTestId('held-usdc')).toHaveAttribute('data-value', '10000000')
     expect(await usdcOf(safe)).toBe(10_000_000n)
     // the wallet's screen: address, balances and Send first; version, nonce, settings and key tree
     // under Details; no empty "Waiting for signatures"

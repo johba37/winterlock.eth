@@ -20,10 +20,10 @@ import { type Held, knownHoldings, noteTokens } from '../lib/held-tokens'
 import { Holdings } from './safe-shared'
 import { KeysNotice, NonceChoice } from './replace-cancel'
 import { type QuotedAt, proposeAt, quoteTransferAt, sendAt } from '../lib/replace'
-import { AddressBookOptions, HoldGate, RecipientAddress, RecipientNotes } from './recipients'
+import { AddressBookOptions, HoldGate, RecipientAddress, RecipientNotes, TokenInstead } from './recipients'
 import { type RecipientCheck, checkRecipient, needsHold, recordRecipient, refuseTokenToItself } from '../lib/recipients'
 import { TEXTS as CHAIN_TEXTS, chainErrorReason } from '../lib/chain-errors'
-import { refuseEthNotTaken } from '../lib/recipient-wallets'
+import { type TokenAt, TokenRefused, refuseEthNotTaken } from '../lib/recipient-wallets'
 import { ListWarning } from './warning-lists'
 import { LastKeyGate } from './last-key'
 import { type Hit, listHits } from '../lib/warning-lists'
@@ -87,6 +87,8 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
   // the recipient's and the token's listings on warning lists (lib/warning-lists.ts)
   const [listed, setListed] = useState<Hit[]>([])
   const [fails, setFails] = useState<string | null>(null)
+  // ETH refused by a token's contract: the token, for the button that sends it instead
+  const [instead, setInstead] = useState<TokenAt | null>(null)
   // why the call fails, as the screen says it: never the node's words (lib/chain-errors.ts)
   const failsWhy = useMemo(() => (fails ? chainErrorReason(fails) : null), [fails])
   const [balance, setBalance] = useState<bigint | null>(null)
@@ -193,6 +195,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
   async function next(e: Event) {
     e.preventDefault()
     act.setError(null)
+    setInstead(null)
     try {
       const recipient = parseAddress(to)
       let r: { to: Address; amount: bigint; token?: Address }
@@ -244,7 +247,22 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
       setReview(r)
     } catch (err) {
       act.setError(short(err))
+      if (err instanceof TokenRefused) setInstead(err.token)
     }
+  }
+
+  /** The form on the token whose contract refused the ETH: the relayer's USDC, or the token by its
+   * address; the amount stays, and "To" is emptied for the recipient's address. */
+  function sendInstead(t: TokenAt) {
+    chosenAsset.current = true
+    if (offer?.usdc && t.address.toLowerCase() === offer.usdc.toLowerCase()) setAsset('usdc')
+    else {
+      setAsset('token')
+      setToken(t.address)
+    }
+    setTo('')
+    setInstead(null)
+    act.setError(null)
   }
 
   /** The member's own Safe, not deployed yet: the relayer creates it with the setup, then quotes. */
@@ -350,6 +368,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
             </p>
           )}
           <ErrorLine error={act.error} />
+          {instead && <TokenInstead token={instead} onSwitch={() => sendInstead(instead)} />}
           <button type="submit" data-testid="review">
             Review
           </button>
@@ -387,7 +406,7 @@ export function Send(props: { chain: number; safe: Address; nonce?: number; repl
           {!result && <RecipientNotes check={checks} away={checksAway} what={review.token ? 'tokens' : 'ETH'} ethTaken={!fails} wallet={wallet} listed={listed.length > 0} pending={pendingTo} />}
           {quoted && (
             <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)} data-debt={!quoted.debt ? 'none' : wallet && created ? 'create' : 'setup'}>
-              {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong>{quoted.most}</strong> for sending it
+              {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong {...quoted.mostAttrs}>{quoted.most}</strong> for sending it
               {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? TEXTS.creating : `setting up your owner on ${wallet ? 'it' : 'this Safe'}`}` : ''}.
               {!plain && (
                 <>
