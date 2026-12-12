@@ -47,7 +47,6 @@ import { BatchHow, Describe, TEXTS as SHARED, TxDetails, useChainOffer, useToken
 import { ReadableBlock, type Reads, useReadable } from './readable'
 import { relayedLine } from './send'
 
-const short = (a: string) => `${a.slice(0, 10)}…${a.slice(-8)}`
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`
 const batchPath = (chain: number, safe: Address) => `/safe/${chain}/${safe}/batch`
 
@@ -118,9 +117,24 @@ export const TEXTS = {
   feeLater: 'The relayer’s fee is quoted on the batch’s screen, with the whole batch.',
   /** a site's calls for the member's wallet before it is created (data-testid="calls-estimate-later") */
   estimateLater: (chain: string) => `Your wallet isn’t on ${chain} yet: what the batch moves is estimated on the batch’s screen, once the relayer has created your wallet.`,
-  /** the batch's screen (data-testid="batch-summary"): one call, or more (allOrNone) */
-  oneOrdinary: (it: string) => `One call, as an ordinary transaction of ${it}.`,
+  /** the batch's screen (data-testid="batch-summary"): how many calls, a term whose tip is `most`,
+   * then how they go: one call, or more (safe-shared.tsx's inOrder) */
+  count: (n: number) => (n === 1 ? 'One call' : `${n} calls`),
+  oneOrdinary: (it: string) => `as an ordinary transaction of ${it}.`,
   most: (n: number) => `A batch takes at most ${n}.`,
+  /** calls from more than one site (data-testid="batch-sites-warning"): on the screen, and its tip */
+  sites: (n: number) => `Calls from ${n} sites go out as one transaction:`,
+  sitesSee: 'each site can see the others’ calls',
+  sitesTip: 'All of them are made or none, and each site gets the same transaction’s hash, so it can see the others’ calls.',
+  /** a request whose site no longer waits (data-testid="batch-not-waiting"): on the screen, and its tip */
+  notWaiting: (who: string) => `The ${who} no longer waits`,
+  notWaitingTip: 'It no longer waits for an answer: its page was left, or Winterlock’s panel closed since.',
+  goesUnless: (one: boolean) => (one ? ': its call goes with the batch unless you remove it.' : ': its calls go with the batch unless you remove them.'),
+  /** the batch empty (data-testid="batch-empty") */
+  empty: 'Nothing is in the batch: “Add to batch” on a site’s request puts its transaction here.',
+  /** how the batch is sent, in a tip: by the relayer at once (one signature), or proposed */
+  sentSolo: 'This browser signs it with a single one-time key and hands it to the relayer, which sends it at once; then each waiting site gets its answer.',
+  sentTeam: 'This browser signs it with a single one-time key and proposes it at Safe’s Transaction Service; then each waiting site gets its answer. Nothing moves until enough signers confirm it.',
   /** a request of several calls (data-testid="batch-together") */
   together: (n: number) => `${n} calls asked for together.`,
   /** a request's small button (data-testid="batch-remove") */
@@ -328,7 +342,7 @@ export function BatchBar() {
         return (
           <a key={`${b.chain}:${b.safe}`} class="screen-bar__alert" href={`#${batchPath(b.chain, b.safe)}`} data-testid="batch-bar" data-count={n}>
             <span>
-              Batch for {owner && isSoloSafe(b.safe, owner) ? TEXTS.wallet : `the Safe ${short(b.safe)}`}: {plural(n, 'call')}, not signed yet
+              Batch for {owner && isSoloSafe(b.safe, owner) ? TEXTS.wallet : <>the Safe <ShortAddr value={b.safe} /></>}: {plural(n, 'call')}, not signed yet
             </span>
             <Chevron class="screen-bar__icon" />
           </a>
@@ -551,7 +565,7 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
     return (
       <Screen title={title} back={back} testid="batch">
         <p class="t-muted" data-testid="batch-empty">
-          Nothing is in the batch. A site’s transaction goes here when you choose Add to batch on its request.
+          {TEXTS.empty}
         </p>
       </Screen>
     )
@@ -568,15 +582,15 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
     <Screen title={title} back={back} testid="batch">
       <Panel>
         <p class="t-small">
-          <code>{safe}</code> on {chainById(chain).name}
+          <ShortAddr value={safe} /> on {chainById(chain).name}
         </p>
         <p data-testid="batch-summary" data-count={calls.length}>
-          {calls.length === 1 ? TEXTS.oneOrdinary(wallet ? TEXTS.wallet : 'the Safe') : SHARED.allOrNone(calls.length)} {TEXTS.most(MAX_BATCH_CALLS)}
+          <Term tip={TEXTS.most(MAX_BATCH_CALLS)}>{TEXTS.count(calls.length)}</Term>, {calls.length === 1 ? TEXTS.oneOrdinary(wallet ? TEXTS.wallet : 'the Safe') : SHARED.inOrder}
         </p>
         {calls.length > 1 && <BatchHow wallet={wallet} />}
         {bySite.size > 1 && (
           <p class="error t-small" data-testid="batch-sites-warning">
-            Calls from {bySite.size} sites go out as one transaction: all are made or none, and each site gets the same hash and can see the others’ calls.
+            {TEXTS.sites(bySite.size)} <Term tip={TEXTS.sitesTip}>{TEXTS.sitesSee}</Term>.
           </p>
         )}
       </Panel>
@@ -601,8 +615,8 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
               )}
               {!waiting(i.id) && (
                 <p class="t-muted t-small" data-testid="batch-not-waiting">
-                  The {i.via ? 'dapp' : 'site'} no longer waits for an answer: its page was left, or Winterlock’s panel closed since. Its {i.calls.length === 1 ? 'call goes' : 'calls go'} with the
-                  batch unless you remove {i.calls.length === 1 ? 'it' : 'them'}.
+                  <Term tip={TEXTS.notWaitingTip}>{TEXTS.notWaiting(i.via ? 'dapp' : 'site')}</Term>
+                  {TEXTS.goesUnless(i.calls.length === 1)}
                 </p>
               )}
               <button type="button" class="btn btn--quiet t-small" data-testid="batch-remove" disabled={act.busy} onClick={() => removeFromBatch(app.env.db, chain, safe, i.id)}>
@@ -616,26 +630,28 @@ export function BatchScreen(props: { chain: number; safe: Address }) {
       <Panel>
         {quoted && (
           <p data-testid="batch-cost" data-nonce={String(quoted.q.tx.nonce)}>
-            {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong {...quoted.q.mostAttrs}>{quoted.q.most}</strong> for sending it
-            {quoted.q.debt
-              ? `, including ${quoted.q.debt} for ${wallet && created ? TEXTS.creating : `setting up your Winterlock signer on ${wallet ? 'it' : 'this Safe'}`}`
-              : ''}
-            .
+            <Term
+              tip={`${wallet ? 'It' : 'The Safe'} pays the relayer at most ${quoted.q.most} for sending it${
+                quoted.q.debt ? `, including ${quoted.q.debt} for ${wallet && created ? TEXTS.creating : `setting up your Winterlock signer on ${wallet ? 'it' : 'this Safe'}`}` : ''
+              }.`}
+            >
+              Fee
+            </Term>
+            : at most <strong {...quoted.q.mostAttrs}>{quoted.q.most}</strong>
+            {quoted.q.debt ? (wallet && created ? ', with your wallet’s creation' : ', with the first set-up') : ''}
           </p>
         )}
         {quoted && <TxDetails nonce={quoted.q.tx.nonce} />}
         {quoted && <BalanceChanges chain={chain} safe={safe} tx={quoted.q.tx} relayer wallet={wallet} onState={setEstimated} />}
         {av?.toCreate && !quoted && (
           <p data-testid="create-first">
-            {TEXTS.notYet(chainById(chain).name)}
-            {offer?.freeSetups ? '' : ', which pays that back'}, and you sign.
+            <Term tip={`${TEXTS.notYet(chainById(chain).name)}${offer?.freeSetups ? '' : ', which pays that back'}, and you sign.`}>Your wallet isn’t on {chainById(chain).name} yet</Term>: the relayer creates
+            it first.
           </p>
         )}
         {quoted && (
           <p class="t-muted t-small">
-            {solo
-              ? 'This browser signs it with a single one-time key and hands it to the relayer, which sends it at once; then each waiting site gets its answer.'
-              : 'This browser signs it with a single one-time key and proposes it at Safe’s Transaction Service; then each waiting site gets its answer. Nothing moves until enough signers confirm it.'}
+            <Term tip={solo ? TEXTS.sentSolo : TEXTS.sentTeam}>How it’s sent</Term>
           </p>
         )}
         <ErrorLine error={act.error} />

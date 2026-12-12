@@ -142,9 +142,11 @@ test.describe('readable calls', () => {
     await expect(calls.nth(1).getByTestId('tx-summary')).toHaveAttribute('data-named', 'guess')
     await expect(calls.nth(2).getByTestId('tx-summary')).not.toHaveAttribute('data-named', /./)
     await expect(p.locator('[data-testid="decode-warning"][data-not-decoded="yes"]')).toHaveCount(2)
-    // the recipient's ENS name, over the member's RPC; and the registry's name for WETH
-    await expect(block.locator(`[data-testid="readable-name"][data-address="${BOB}"]`)).toContainText('alice.eth')
-    await expect(block.locator(`[data-testid="readable-name"][data-address="${WETH}"]`)).toContainText('WETH')
+    // the recipient's ENS name, over the member's RPC, over the recipient; the registry's name for
+    // WETH at the head of its description; the block doesn't name them again
+    await expect(calls.nth(3).locator(`[data-testid="tx-to"][data-address="${BOB}"]`)).toContainText('alice.eth')
+    await expect(parts.nth(0).getByTestId('readable-registry-name')).toContainText('WETH')
+    await expect(block.getByTestId('readable-name')).toHaveCount(0)
     expect(ensAsked.length).toBeGreaterThan(0)
     expect(fourByte).toEqual([])
     if (process.env.E2E_DIR) await shot(p, `${process.env.E2E_DIR}/shots`, 'readable-tx')

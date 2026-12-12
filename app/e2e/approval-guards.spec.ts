@@ -223,11 +223,13 @@ test.describe('Approvals and what can take a Safe over', () => {
     await expect(tid(page, 'readable')).toBeHidden()
     await expect(tid(page, 'dapp-sign')).toBeInViewport()
     await snap(page, '4-permit2')
-    // unfolded: Permit2 by its own name, the registry's owner as a detail (#80, point 6)
+    // unfolded: Permit2 by its own name at the head of the description, the registry's owner in its
+    // tip (#80, point 6); the block doesn't name it again
     await tid(page, 'typed-raw').locator('summary').click()
-    const name = tid(page, 'readable').locator(`[data-testid="readable-name"][data-address="${PERMIT2}"]`)
+    const name = tid(page, 'readable-message').getByTestId('readable-registry-name').first()
     await expect(name.locator('strong')).toHaveText('Permit2')
     await expect(name).toContainText('which names Uniswap as its owner')
+    await expect(tid(page, 'readable').locator(`[data-testid="readable-name"][data-address="${PERMIT2}"]`)).toHaveCount(0)
     await snap(page, '4-permit2-open')
     await tid(page, 'dapp-reject').click()
     await expect.poll(() => answerOf(page, 'permit2')).not.toBeNull()

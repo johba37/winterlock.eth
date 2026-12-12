@@ -167,6 +167,17 @@ export const STATES: State[] = [
     then: ask(SITE, 'wallet_sendCalls', [PAY_BOB_AND_CAROL]),
   },
   {
+    id: 'batch-sign',
+    label: 'The batch’s own screen: Bob and Carol paid in one transaction',
+    route: '/',
+    seed: withSite,
+    then: async () => {
+      await ask(SITE, 'wallet_sendCalls', [PAY_BOB_AND_CAROL])()
+      await click('[data-testid="batch-add"]')
+      await click('[data-testid="dapp-open-batch"]')
+    },
+  },
+  {
     id: 'typed',
     label: 'A site asks to sign typed data (EIP-712)',
     route: '/',

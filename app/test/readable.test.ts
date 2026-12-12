@@ -8,7 +8,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { chainById } from '../src/lib/chains'
 import { ENS_RESOLVER, ensName, forgetNames } from '../src/lib/ens'
 import { registry } from '../src/lib/erc7730'
-import { addressesOfTx, callKey, callNames, parts, undescribed } from '../src/lib/readable'
+import { addressesOfTx, callKey, callNames, namedInline, parts, undescribed } from '../src/lib/readable'
 import { bundledSelectors } from '../src/lib/selectors'
 import { NOT_DECODED, batchTx, decode, execCalldata, safeTx } from '../src/lib/safe'
 import { randAddress } from './helpers'
@@ -69,6 +69,29 @@ describe('the parts of a transaction', () => {
     expect(self(encodeFunctionData({ abi: SETTINGS, functionName: 'setGuard', args: [WETH] }))).toEqual([WETH])
     expect(self(encodeFunctionData({ abi: SETTINGS, functionName: 'setGuard', args: ['0x0000000000000000000000000000000000000000'] }))).toEqual([])
     expect(self(encodeFunctionData({ abi: SETTINGS, functionName: 'setFallbackHandler', args: [BOB] }))).toEqual([BOB])
+  })
+
+  it('the names shown beside their address already: a transfer’s recipient, a described contract', async () => {
+    const [reg, list] = await Promise.all([registry(), bundledSelectors()])
+    const carol = randAddress()
+    const t = batchTx(
+      [
+        { to: WETH, value: parseEther('0.1'), data: deposit },
+        { to: WETH, value: 0n, data: transfer },
+        { to: carol, value: 1n, data: '0x' },
+      ],
+      3n,
+    )
+    const readings = parts(reg, list, SEPOLIA, SAFE, t).flatMap((p) => ('reading' in p.result ? [p.result.reading] : []))
+    const inline = namedInline(t, SAFE, readings)
+    // the recipients' ENS names show over them; the token they move doesn't get one there
+    expect([...inline.ens].sort()).toEqual([BOB.toLowerCase(), carol.toLowerCase()].sort())
+    // WETH's name heads the description of the deposit
+    expect([...inline.registry]).toEqual([WETH.toLowerCase()])
+    // in another Safe's executed transaction too; nothing without a transaction or a reading
+    const exec = safeTx({ to: OTHER_SAFE, data: execCalldata(safeTx({ to: WETH, data: transfer, nonce: 0n }), '0x'), nonce: 4n })
+    expect([...namedInline(exec, SAFE, []).ens]).toEqual([BOB.toLowerCase()])
+    expect(namedInline(undefined, SAFE, [])).toEqual({ ens: new Set(), registry: new Set() })
   })
 })
 

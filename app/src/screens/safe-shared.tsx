@@ -25,6 +25,9 @@ import { CallReading, type Reads } from './readable'
 import { OwnerAddress } from './setup'
 import { SelfCall } from './safe-undo'
 
+/** How a batch's calls are made, after their count. */
+const IN_ORDER = 'made in this order: all of them or none.'
+
 /** The sentences this file adds or changes (#69, #76), in one place for the wording read. */
 export const TEXTS = {
   /** valid signatures only the relayer's queue holds: null for the member's own owner's, else the
@@ -52,7 +55,9 @@ export const TEXTS = {
   /** the fold under a raw call: its data */
   rawData: (bytes: number) => `Raw data (${bytes} bytes)`,
   /** a batch's calls (data-testid="batch-kind"), here, on a site's request and on the batch's screen */
-  allOrNone: (n: number) => `${n} calls, made in this order: all of them or none.`,
+  allOrNone: (n: number) => `${n} calls, ${IN_ORDER}`,
+  /** the same after a count of its own (the batch's screen, data-testid="batch-summary") */
+  inOrder: IN_ORDER,
   /** behind a fold under it (data-testid="batch-how"): `it` is "your wallet" or "the Safe" */
   batchHowTitle: 'How',
   /** under a quote's cost (data-testid="tx-details"): what the member can't act on (#79) */

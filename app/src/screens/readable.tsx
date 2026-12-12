@@ -16,7 +16,7 @@ import { ENS_RESOLVER, ensName } from '../lib/ens'
 import { type Line, type NotRead, type Reading, type Registry, type Result, type Shown, type TokenMeta, type TypedData, readTyped, registry, registryName, registryOwner } from '../lib/erc7730'
 import { printable } from '../lib/dapp'
 import { tokenInfo } from '../lib/flows'
-import { type CallName, type Part, addressesIn, addressesOfTx, callKey, callNames, parts, selectorOf, tokensIn } from '../lib/readable'
+import { type CallName, type Part, addressesIn, addressesOfTx, callKey, callNames, namedInline, parts, selectorOf, tokensIn } from '../lib/readable'
 import { type Guess, bundledSelectors, guesses, lookUpNames } from '../lib/selectors'
 import { type SafeTx, formatUnits } from '../lib/safe'
 import { SELECTOR_SERVICE_ID, serviceOn } from '../lib/services'
@@ -38,6 +38,10 @@ export const TEXTS = {
   /** after a registry's name for an address (data-testid="readable-name"): the contract's name
    * only, its owner in words beside it (#80) */
   inRegistry: (owner?: string) => (owner ? ` (in the registry, which names ${owner} as its owner)` : ' (in the registry)'),
+  /** the tip of a registry's name beside its address (data-testid="readable-registry-name"): the
+   * same, where the name shows with its address */
+  registryTip: (owner?: string) =>
+    owner ? `Its name in the registry that comes with Winterlock, which names ${owner} as its owner.` : 'Its name in the registry that comes with Winterlock.',
   /** an address that is the Safe the screen is about: "your wallet" for the member's own (#76) */
   self: (wallet: boolean) => (wallet ? ' (your wallet)' : ' (this Safe)'),
   /** a guess at the function's name (data-testid="readable-guess"), before and after its signatures */
@@ -55,6 +59,8 @@ interface Found {
   typed: Result | null
   /** every address shown, for names */
   addresses: Address[]
+  /** the addresses whose names show beside them already (lib/readable.ts, namedInline) */
+  inline: { ens: Set<string>; registry: Set<string> }
   tokens: Address[]
 }
 
@@ -103,7 +109,13 @@ export function useReadable(chain: number, safe: Address, tx?: SafeTx, typed?: T
       const t = typed ? readTyped(r, chain, safe, typed) : null
       const readings = [...ps.map((p) => p.result), ...(t ? [t] : [])].flatMap((x) => ('reading' in x ? [x.reading] : []))
       const addresses = new Set<Address>([...(tx ? addressesOfTx(tx, safe) : []), ...ps.map((p) => p.to), ...readings.flatMap(addressesIn)])
-      const f: Found = { parts: ps, typed: t, addresses: [...addresses].filter((a) => a.toLowerCase() !== safe.toLowerCase()), tokens: [...new Set(readings.flatMap(tokensIn))] }
+      const f: Found = {
+        parts: ps,
+        typed: t,
+        addresses: [...addresses].filter((a) => a.toLowerCase() !== safe.toLowerCase()),
+        inline: namedInline(tx, safe, readings),
+        tokens: [...new Set(readings.flatMap(tokensIn))],
+      }
       if (!live) return
       setReg(r)
       setFound(f)
@@ -164,14 +176,15 @@ export function CallReading(props: { reads?: Reads | null; k: string }) {
 }
 
 /** Under the list of calls, once per screen: where descriptions come from, a typed message's
- * description, and the names of the addresses shown. */
+ * description, and the names of the addresses shown that don't show beside them already. */
 export function ReadableBlock(props: { reads: Reads | null }) {
   const r = props.reads
   if (!r) return null
   const { found, ctx } = r
   const named = found.addresses.flatMap((a) => {
-    const ens = ctx.names[a.toLowerCase()]
-    const n = registryName(ctx.reg, ctx.chain, a)
+    const k = a.toLowerCase()
+    const ens = found.inline.ens.has(k) ? undefined : ctx.names[k]
+    const n = found.inline.registry.has(k) ? null : registryName(ctx.reg, ctx.chain, a)
     return ens || n ? [{ a, ens, r: n, owner: registryOwner(ctx.reg, ctx.chain, a) }] : []
   })
   const typed = found.typed
@@ -301,7 +314,8 @@ function ReadingView(props: { r: Reading; ctx: Ctx }) {
   return (
     <div data-testid="readable-reading">
       <p>
-        <span class="state-mark state-mark--chip">{TEXTS.tag}</span> <strong data-testid="readable-intent">{r.intent || 'No intent given'}</strong>, {r.who ? <strong>{r.who}</strong> : 'the contract'} at{' '}
+        <span class="state-mark state-mark--chip">{TEXTS.tag}</span> <strong data-testid="readable-intent">{r.intent || 'No intent given'}</strong>,{' '}
+        {r.who ? <RegistryName name={r.who} owner={registryOwner(ctx.reg, ctx.chain, r.to)} /> : 'the contract'} at{' '}
         <code>{short(r.to)}</code>
       </p>
       {r.lines.length > 0 && (
@@ -319,6 +333,16 @@ function ReadingView(props: { r: Reading; ctx: Ctx }) {
         </ul>
       )}
     </div>
+  )
+}
+
+/** The registry's name for a contract, beside its address: who the registry names as its owner in
+ * the tip. */
+function RegistryName(props: { name: string; owner?: string }) {
+  return (
+    <Term tip={TEXTS.registryTip(props.owner)} testid="readable-registry-name">
+      <strong>{props.name}</strong>
+    </Term>
   )
 }
 
@@ -361,7 +385,12 @@ function ShownView(props: { s: Shown; ctx: Ctx }) {
           ) : (
             <>
               {ens && <> (ENS: {ens})</>}
-              {r && <> (registry: {r})</>}
+              {r && (
+                <>
+                  {' '}
+                  (registry: <RegistryName name={r} owner={registryOwner(ctx.reg, ctx.chain, s.address)} />)
+                </>
+              )}
             </>
           )}
         </>
