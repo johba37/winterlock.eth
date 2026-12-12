@@ -13,7 +13,7 @@ import { isSoloSafe } from '../lib/solo'
 import { parseAddress } from '../lib/flows'
 import { type OwnerChange, decodeOwnerChange, ownerChangeData } from '../lib/owner-calls'
 import { type OwnerChangeView, type OwnerKind, explainOwnerChange, kindText, ownerKinds } from '../lib/owners'
-import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
+import { ErrorLine, Panel, Progress, Screen, ShortAddr, Term, go, useAction } from '../ui'
 import { LastKeyGate } from './last-key'
 import { Describe, TxDetails, useChainOffer } from './safe-shared'
 import { SentResult } from './send'
@@ -196,7 +196,7 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
   const n = st?.owners.length ?? 0
   const options = (from: number, to: number) => Array.from({ length: Math.max(0, to - from + 1) }, (_, i) => from + i)
   return (
-    <Screen title="Owners" back={`/safe/${props.chain}/${props.safe}`} testid="owners">
+    <Screen title="Signers and threshold" back={`/safe/${props.chain}/${props.safe}`} testid="owners">
       {loadError && <p class="error">{loadError}</p>}
       {!av && !loadError && <p class="t-muted">Reading the Safe…</p>}
       {av?.toCreate && (
@@ -219,9 +219,9 @@ export function OwnersScreen(props: { chain: number; safe: Address }) {
           <ul class="list t-small">
             {st.owners.map((o, i) => (
               <li key={o} class="list-row" data-testid={`owner-${i}`} data-kind={kinds.get(o.toLowerCase())}>
-                <code>{o}</code>
+                <ShortAddr value={o} />
                 <span>
-                  {kindText[kinds.get(o.toLowerCase()) ?? 'no-code']}
+                  {kinds.get(o.toLowerCase()) === 'no-code' ? <Term tip={kindText['no-code']}>an ordinary account</Term> : kindText[kinds.get(o.toLowerCase()) ?? 'no-code']}
                   {canSign && n > 1 && !form && (
                     <>
                       {' '}

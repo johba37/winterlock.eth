@@ -14,7 +14,7 @@ import { type ChainConfig, chainById, enabledChains } from '../lib/chains'
 import { type JoinedSafe, addOwnSafe, joinedSafes } from '../lib/admin-join'
 import { soloSafe } from '../lib/solo'
 import type { AdminDeviceRecord, OpRecord } from '../lib/db'
-import { Chevron, ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
+import { Chevron, ErrorLine, Panel, Progress, Screen, ShortAddr, go, useAction } from '../ui'
 import { OwnerAddress } from './setup'
 import { ConnectedSites } from './dapp-ask'
 import { WalletConnectPanel } from './walletconnect'
@@ -141,7 +141,7 @@ export function AdminHome(props: { back?: string }) {
                 <span class="list-row__main">
                   <span class="list-row__title">{s.solo ? 'Winterlock Wallet' : 'Safe'}</span>
                   <span class="list-row__meta">
-                    {chainById(s.chain).name} · <span class="mono">{`${s.safe.slice(0, 10)}…${s.safe.slice(-8)}`}</span>
+                    {chainById(s.chain).name} · <ShortAddr value={s.safe} />
                   </span>
                 </span>
                 <Chevron />

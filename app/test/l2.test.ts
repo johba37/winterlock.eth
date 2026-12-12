@@ -89,9 +89,9 @@ describe('the texts', () => {
   })
 
   it('the welcome screen’s line: as before on Sepolia alone, all three once the L2s are on', () => {
-    expect(networksLine()).toBe('Research prototype on the Sepolia test network. The contracts are not audited: use test funds only.')
+    expect(networksLine()).toBe('Research prototype on the Sepolia test network. Audit under way, not audited yet: use test funds only.')
     switchOn(ARB, OP)
-    expect(networksLine()).toBe('Research prototype on test networks: Sepolia, Arbitrum Sepolia and OP Sepolia. The contracts are not audited: use test funds only.')
+    expect(networksLine()).toBe('Research prototype on test networks: Sepolia, Arbitrum Sepolia and OP Sepolia. Audit under way, not audited yet: use test funds only.')
   })
 })
 

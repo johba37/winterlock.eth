@@ -48,7 +48,7 @@ import { addOwnSafe } from '../lib/admin-join'
 import { type WordQuestion, wordCheck } from '../lib/word-check'
 import { againNote, clearAgain } from '../lib/again'
 import { shortAddress } from '../lib/wallet-view'
-import { ErrorLine, Panel, Progress, type RouteSpec, Screen, type Stop, go, useAction, useRoute } from '../ui'
+import { ErrorLine, Panel, Progress, type RouteSpec, Screen, type Stop, Term, go, useAction, useRoute } from '../ui'
 import { CodeReader } from './reader'
 import { SignOperation, StopsSigning } from './admin-sign'
 import { MovedHere } from './relearn'
@@ -182,9 +182,15 @@ export function ChooseAdminDevice(props: { again?: Again } = {}) {
     <Screen title="More options" back="/" testid="setup-choose" route={setupRoute('key', { newWords: false })}>
       <Panel>
         <p>
-          <strong>Your 12 words give one admin key.</strong> It only manages keys: it puts this browser’s key into your Winterlock signer and can take it out again. It never signs for your wallet or your Safes.
+          Where does your{' '}
+          <Term tip="Your 12 words give one admin key. It only manages keys: it puts this browser’s key into your Winterlock signer and can take it out again. It never signs for your wallet or your Safes.">
+            admin key
+          </Term>{' '}
+          live?{' '}
+          <Term tip="Keep it on a device that stays offline: then it can take this browser’s key out again if this browser is lost or taken over. With a phone or the board, this browser makes its own key and never sees your words.">
+            Offline is safest.
+          </Term>
         </p>
-        <p class="t-muted t-small">Keep it on a device that stays offline: then it can take this browser’s key out again if this browser is lost or taken over. With a phone or the board, this browser makes its own key and never sees your words.</p>
       </Panel>
       <div class="actions">
         <button type="button" class="btn btn--secondary" data-testid="admin-phone" onClick={() => choose('phone')}>
@@ -198,13 +204,17 @@ export function ChooseAdminDevice(props: { again?: Again } = {}) {
         </button>
       </div>
       <p class="t-small" data-testid="admin-move-later">
-        You can start in this browser and move your admin key to a phone or the board later: the device makes new words for it.
+        <Term tip="You can start in this browser and move your admin key to a phone or the board later: the device makes new words for it.">Start here, move it later</Term>
+        {' · '}
+        <Term tip="The phone and this browser talk through QR codes: one code to the phone, an animated code back. The board talks over its USB cable and needs firmware 0.4.0 or newer. It keeps nothing but your 12 words, and shows each operation before it signs.">
+          How the phone and the board connect
+        </Term>
       </p>
-      <p class="t-muted t-small">
-        The phone and this browser talk through QR codes: one code to the phone, an animated code back. The board talks over its USB cable and needs firmware 0.4.0 or newer. It keeps nothing but your 12 words, and shows each operation before it signs.
-      </p>
-      <p class="t-muted t-small" data-testid="admin-browser-note">
-        In this browser, your admin key and this browser’s key are in one place. Anything that takes over this browser can spend from your wallet and your Safes, and can also replace your admin key, which locks your words out. Your password encrypts both in this browser’s files; it doesn’t stop malware on this computer or anything that takes over this browser. Your 12 words are the way back if this browser’s data is lost.
+      <p class="t-small" data-testid="admin-browser-note">
+        In this browser, your admin key and this browser’s key are in one place: anything that takes over this browser can spend from your wallet and your Safes, and replace your admin key.{' '}
+        <Term tip="Replacing your admin key locks your words out. Your password encrypts both in this browser’s files; it doesn’t stop malware on this computer or anything that takes over this browser. Your 12 words are the way back if this browser’s data is lost.">
+          What the password does
+        </Term>
       </p>
     </Screen>
   )

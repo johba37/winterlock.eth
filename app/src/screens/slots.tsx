@@ -13,7 +13,7 @@ import { type SlotMark, type SlotView, outcomeOn, ownerSlots, planEmpty, sameKey
 import { type ChainConfig, enabledChains } from '../lib/chains'
 import { type AdminDeviceRecord, type KeyRef, type OpRecord, ops, putOp } from '../lib/db'
 import { RelayerError } from '../lib/relayer'
-import { ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
+import { ErrorLine, Panel, Progress, Screen, Term, go, useAction } from '../ui'
 import { SignOperation, StopsSigning } from './admin-sign'
 import { OwnerAddress } from './setup'
 
@@ -68,7 +68,9 @@ export function OwnerSlots(props: { dev: AdminDeviceRecord; slots: SlotView[] | 
   const marks = slots && slotMarks(slots, dev)
   return (
     <Panel title="Your Winterlock signer’s slots" testid="owner-slots">
-      <p class="t-muted t-small">Your Winterlock signer signs with the keys in its three slots: one for each browser you paired. Take out the key of a browser you lost or no longer use: once no slot holds it, it signs nothing more.</p>
+      <p class="t-muted t-small">
+        <Term tip="Your Winterlock signer signs with the keys in its three slots: one for each browser you paired. Once no slot holds a key, it signs nothing more.">One key a browser</Term>: take out the key of a browser you lost or no longer use.
+      </p>
       {!slots && <p class="t-muted">Reading…</p>}
       {slots?.map((s) => {
         const { holds, also } = marks![s.slot - 1]

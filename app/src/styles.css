@@ -560,20 +560,12 @@ code.grouped .group {
   padding-inline-start: var(--space-5);
 }
 
-/* Its on and off: a checkbox with its words beside it; the design system has no switch. */
+/* Its on and off: the switch (components.css, "Switch") with "Saved" beside it. */
 .switch-row {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1) var(--space-3);
-}
-
-label.switch {
-  flex-direction: row;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-body);
-  cursor: pointer;
 }
 
 /* A setting just saved: the light's colour, as a step that worked. */

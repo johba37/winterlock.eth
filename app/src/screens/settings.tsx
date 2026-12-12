@@ -14,7 +14,7 @@ import { queueHosts } from '../lib/queues'
 import { DEFAULT_RELAYER, putRelayerUrl, relayerUrl } from '../lib/relayer'
 import { CONNECTED_SITES, type OutsideService, PRIVACY_PAGE, SAFE_SERVICE_ID, SERVICES, serviceOn, setServiceOn } from '../lib/services'
 import { holdsTreeBeforeRule } from '../lib/stale'
-import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
+import { ErrorLine, Panel, Progress, Screen, Switch, Term, useAction } from '../ui'
 import { LockSettings } from './lock'
 import { BrowserStorage } from './browser-storage'
 import { AddressBookSetting } from './recipients'
@@ -175,9 +175,10 @@ export function Settings(props: { at?: string }) {
           </div>
         ))}
         <p class="t-muted t-small" data-testid="rpc-runs-means">
-          {TEXTS.runsMeans}
+          <Term tip={TEXTS.runsMeans}>Why run it ahead of time?</Term>
+          {' · '}
+          <Term tip="An RPC URL may hold an API key: the app shows only its host.">Only its host shows</Term>
         </p>
-        <p class="t-muted t-small">An RPC URL may hold an API key: the app shows only its host.</p>
         <ErrorLine error={act.error} />
         <Progress step={act.step} />
       </Panel>
@@ -227,7 +228,7 @@ function QueueHosts(props: { relayer: string; safeService: boolean | undefined }
   const q = queueHosts(enabledChains(), props.relayer, props.safeService)
   return (
     <p class="t-small" data-testid="queue-hosts" data-queues={q.two ? 'two' : 'one'}>
-      {withCode(q.text, q.codes)}
+      <Term tip={withCode(q.text, q.codes)}>{q.two ? 'Signatures go to two queues' : 'Signatures go to its queue'}</Term>
     </p>
   )
 }
@@ -255,7 +256,8 @@ function RelayerSetting(props: { safeService: boolean | undefined }) {
   return (
     <Panel title="Relayer" testid="relayer-panel">
       <p class="t-small">
-        It sets up your Winterlock signer on a chain and sends transactions; the Safe pays it back. It also keeps your admin operations, which a browser reads before it pairs. <code data-testid="relayer-url">{url}</code>{' '}
+        <Term tip="It sets up your Winterlock signer on a chain and sends transactions; the Safe pays it back. It also keeps your admin operations, which a browser reads before it pairs.">What it does</Term>:{' '}
+        <code data-testid="relayer-url">{url}</code>{' '}
         {!editing && (
           <button type="button" class="btn btn--quiet" data-testid="relayer-edit" onClick={() => (setDraft(url), setEditing(true))}>
             Change
@@ -353,10 +355,9 @@ function OutsideServices(props: { at?: string; ready: boolean; onFlip?: (id: str
         </p>
         {s.switchable && on[s.id] !== undefined && (
           <div class="switch-row">
-            <label class="switch">
-              <input type="checkbox" role="switch" data-testid={`service-switch-${s.id}`} data-on={String(isOn)} checked={isOn} onChange={(e) => flip(s, (e.target as HTMLInputElement).checked)} />
+            <Switch testid={`service-switch-${s.id}`} checked={isOn} onChange={(on) => flip(s, on)}>
               Use {s.name}
-            </label>
+            </Switch>
             <span class="saved t-small" role="status" data-testid={`service-saved-${s.id}`}>
               {saved === s.id ? 'Saved' : ''}
             </span>
@@ -411,7 +412,10 @@ function OutsideServices(props: { at?: string; ready: boolean; onFlip?: (id: str
   return (
     <Panel title="Outside services" testid="services-panel">
       <p class="t-small" data-testid="services-intro">
-        These are all the services outside this browser that Winterlock sends anything to, and what the sites you connect get. Each service sees your IP address when it is asked.
+        Everything Winterlock sends outside this browser.{' '}
+        <Term tip="These are all the services outside this browser that Winterlock sends anything to, and what the sites you connect get. Each service sees your IP address when it is asked.">
+          Each sees your IP address
+        </Term>
       </p>
       <p class="t-small" data-testid="services-privacy">
         This list, and what stays in this browser, is also on the{' '}
