@@ -7,7 +7,8 @@
 //     to hold; holding signs (which then stops at the chain: the member's Safe isn't there yet), and
 //     the member rejects it: the site hears EIP-1193's words;
 //   - a SafeTx as typed data: it opens as a refusal, the reason and Close in view at the panel's
-//     size, the request folded under them; the site hears the reason;
+//     size, the request folded under them, the title and the bar saying it won't be signed (#94);
+//     the site hears the reason;
 //   - typed data addressed to the member's own wallet: refused in plain words, and the site hears
 //     why with the same code as for the SafeTx (#81);
 //   - an unlimited permit asked as a message: no Sign button, a hold that is a secondary button,
@@ -93,7 +94,9 @@ test.describe('the message screen’s guards', () => {
 
     // 32 bytes: warned, held to sign
     const h = await ask(page, site, safe, 'personal_sign', [toHex(crypto.getRandomValues(new Uint8Array(32))), safe])
+    await expect(tid(page, 'dapp-bar')).toContainText(`${site} asks for a signature`)
     await toPanel(page)
+    await expect(page.locator('h1')).toHaveText('A site asks for a signature')
     await expect(tid(page, 'dapp-hash-like')).toContainText('This message is 32 bytes long, the length of a hash.')
     await expect(tid(page, 'dapp-sign')).toHaveCount(0)
     await expect(tid(page, 'dapp-no-1271')).toHaveCount(0)
@@ -152,7 +155,10 @@ test.describe('the message screen’s guards', () => {
       message: { to: owner, value: '0', data: '0x', operation: 1, safeTxGas: '0', baseGas: '0', gasPrice: '0', gasToken: zeroAddress, refundReceiver: zeroAddress, nonce: '0' },
     }
     const t = await ask(page, site, safe, 'eth_signTypedData_v4', [safe, JSON.stringify(tx)])
+    // the bar on the screen behind says it won't be signed, before the panel opens (#94, point 1)
+    await expect(tid(page, 'dapp-bar')).toContainText(`${site} asked for a signature Winterlock doesn’t give`)
     await toPanel(page)
+    await expect(page.locator('h1')).toHaveText('A site asked for a signature Winterlock doesn’t give')
     // a refusal from the start: its heading, reason and Close in view, the request folded (#81)
     const refusal = tid(page, 'dapp-refusal')
     await expect(refusal.locator('h2')).toHaveText('Winterlock doesn’t sign this')

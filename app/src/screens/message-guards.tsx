@@ -6,7 +6,7 @@
 
 import type { ComponentChildren } from 'preact'
 import { permitUnlimited, suppliesIn } from '../lib/approvals'
-import { type Ask, reject } from '../lib/dapp-ext'
+import { type Ask, asksFor, reject } from '../lib/dapp-ext'
 import { closeRefused } from '../lib/message-guards'
 import { no1271For } from '../lib/no-1271'
 import { HoldButton, Panel } from '../ui'
@@ -17,6 +17,9 @@ type MessageWant = Extract<Ask['want'], { kind: 'message' }>
 /** The sentences #81 added or changed here, in one place (wl-market reads them). `who`: "site" or
  * "dapp". */
 export const TEXTS = {
+  /** a refused request's screen title and the bar on other screens, after "A site" or the site's
+   * name, in place of "asks for a signature" (#94 point 1) */
+  refusedAsks: 'asked for a signature Winterlock doesn’t give',
   /** a refused request's heading (data-testid="dapp-refusal") */
   refusedTitle: 'Winterlock doesn’t sign this',
   /** under the reason, where the site hears it (data-testid="dapp-refusal-next", data-told="yes") */
@@ -31,6 +34,12 @@ export const TEXTS = {
   askedOf: (it: string) => `Asked of ${it}`,
   /** the hold that signs past a warning: 32 bytes, an unlimited permit (data-testid="dapp-sign-hold") */
   hold: 'Hold to sign anyway',
+}
+
+/** What a request asks for, after its sender's name (lib/dapp-ext.ts, asksFor), in the panel's title
+ * and the bar: a message Winterlock refuses says so from the start (#94 point 1). */
+export function asksOrRefused(a: Ask): string {
+  return a.want.kind === 'message' && a.want.check?.refused ? TEXTS.refusedAsks : asksFor(a.want)
 }
 
 /** What the checks found, above the buttons: 32 bytes, a dapp on the list. A refused request is

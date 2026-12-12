@@ -19,7 +19,6 @@ import {
   type Site,
   answerExit,
   asks,
-  asksFor,
   begin,
   connectSite,
   disconnect,
@@ -46,7 +45,7 @@ import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
 import { noteTokens } from '../lib/held-tokens'
 import { Amount } from '../ui'
 import { LastKeyGate } from './last-key'
-import { MessageButtons, MessageNotes, RefusedMessage, TEXTS as GUARD_TEXTS } from './message-guards'
+import { MessageButtons, MessageNotes, RefusedMessage, TEXTS as GUARD_TEXTS, asksOrRefused } from './message-guards'
 import { TypedMessage } from './typed-message'
 import { ReadableBlock, useReadable } from './readable'
 import { undescribed } from '../lib/readable'
@@ -142,7 +141,7 @@ export function AskBar() {
   return (
     <a class="dappbar" href="#/dapp" data-testid="dapp-bar" data-origin={a.origin} data-count={list.length} onClick={() => openFrom(location.hash)}>
       <span>
-        {TEXTS.bar(a.via ? a.via.name : a.origin, asksFor(a.want))}
+        {TEXTS.bar(a.via ? a.via.name : a.origin, asksOrRefused(a))}
         {a.via ? TEXTS.barVia : ''}
         {list.length > 1 ? TEXTS.barMore(list.length - 1) : ''}
       </span>
@@ -168,7 +167,7 @@ export function DappAskScreen() {
       </Screen>
     )
   const who = a.via ? 'A dapp' : 'A site'
-  const title = `${who} ${asksFor(a.want)}`
+  const title = `${who} ${asksOrRefused(a)}`
   return (
     <Screen title={title} testid="dapp-ask">
       {done && (
