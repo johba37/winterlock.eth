@@ -14,7 +14,7 @@
 // relayer's build.
 
 import { readFileSync } from 'node:fs'
-import { type Page, expect, test } from '@playwright/test'
+import { type Page, expect, test } from './fixtures'
 import { encodeAbiParameters, getAddress, keccak256, pad, parseAbi, parseEther, toHex } from 'viem'
 import { adminOwnerProxy } from '../src/lib/chain'
 import { SAFE_141, initializer, soloCreation } from '../src/lib/solo'
@@ -93,7 +93,7 @@ test.describe('AdminOwner: a Safe of one’s own', () => {
     await expect(tid(page, 'create-first')).toBeVisible({ timeout: 60_000 })
     await snap(page, '3-create-first')
     await tid(page, 'create-safe').click()
-    await expect(tid(page, 'relayer-cost')).toContainText('for creating your Winterlock Wallet and setting up your owner on it', { timeout: 300_000 })
+    await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-debt', 'create', { timeout: 300_000 })
     await expect(tid(page, 'relayer-cost')).toHaveAttribute('data-nonce', '0')
     expect(await chain.client().readContract({ address: safe, abi: SAFE_ABI, functionName: 'getOwners' })).toEqual([owner])
     expect(await chain.client().readContract({ address: safe, abi: SAFE_ABI, functionName: 'getThreshold' })).toBe(1n)

@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs'
 import { getAddress, toHex } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { describe, expect, it } from 'vitest'
-import { encodeForCore, fromService, contractSignature, parseSignature, pack, blobSignatureOf, execCalldata, execSignatures, decode, safeTx, formatUnits, parseUnits, signatureDevice } from '../src/lib/safe'
+import { encodeForCore, fromService, contractSignature, parseSignature, pack, blobSignatureOf, execCalldata, execSignatures, decode, safeTx, exactUnits, formatUnits, parseUnits, signatureDevice } from '../src/lib/safe'
 import { hexBytes, wasm } from './helpers'
 
 const vec = (name: string) => JSON.parse(readFileSync(new URL(`../../core/tests/vectors/${name}`, import.meta.url), 'utf8'))
@@ -109,9 +109,10 @@ describe('Safe formats', () => {
     expect(decode(safeTx({ to, nonce: 1n, operation: 1, data: '0x12345678' }), safe).warnings[0]).toMatch(/DELEGATECALL/)
   })
 
-  it('amounts, exactly', () => {
+  it('amounts, exactly, and for reading (test/amounts.test.ts)', () => {
     expect(formatUnits(10n ** 17n, 18)).toBe('0.1')
-    expect(formatUnits(1234567890n, 6)).toBe('1,234.56789')
+    expect(exactUnits(1234567890n, 6)).toBe('1,234.56789')
+    expect(formatUnits(1234567890n, 6)).toBe('1,234.57')
     expect(parseUnits('0.000000000000000001', 18)).toBe(1n)
     expect(parseUnits('1.5', 6)).toBe(1_500_000n)
     expect(() => parseUnits('1.0000001', 6)).toThrow(/decimals/)

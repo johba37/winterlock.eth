@@ -14,6 +14,7 @@ import { fileURLToPath } from 'node:url'
 import { type Locator, type Page, expect } from '@playwright/test'
 import { type Address, type Hex, createPublicClient, createWalletClient, encodeFunctionData, getAddress, http, keccak256, parseAbi, toHex, zeroAddress } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
+import { anvilArgs, ensureState } from './sepolia-state'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const repo = resolve(here, '../..')
@@ -76,12 +77,16 @@ export class LocalChain {
     this.deployed = JSON.parse(r.stdout)
   }
 
-  /** anvil on a fork of Sepolia at `rpc`, on Osaka (mainnet's rules): the contracts as deployed
-   * there, Safe v1.4.1's canonical release among them. Spends nothing on Sepolia. */
+  /** anvil as Sepolia for the specs, on Osaka (mainnet's rules), with the contracts they use there,
+   * Safe v1.4.1's canonical release among them. `rpc` is E2E_FORK_URL: `state` (the default,
+   * playwright.config.ts) loads the saved state (sepolia-state.ts), without the network; an RPC URL
+   * forks Sepolia there at its latest block. Spends nothing on Sepolia. */
   async fork(rpc: string) {
     const port = await freePort()
     this.url = `http://127.0.0.1:${port}`
-    this.proc = spawn(ANVIL, ['--port', String(port), '--fork-url', rpc, '--hardfork', 'osaka', '--silent'], { stdio: 'ignore' })
+    const saved = rpc === 'state'
+    const args = saved ? ['--load-state', await ensureState(), ...anvilArgs()] : ['--fork-url', rpc, '--hardfork', 'osaka', '--silent']
+    this.proc = spawn(ANVIL, ['--port', String(port), ...args], { stdio: 'ignore' })
     for (let i = 0; ; i++) {
       try {
         await this.client().getChainId()
@@ -90,6 +95,15 @@ export class LocalChain {
         if (i > 300) throw new Error('anvil didn’t start')
         await new Promise((r) => setTimeout(r, 100))
       }
+    }
+    // the saved state's last block is as old as the state: the next ones at this moment's time, as
+    // on Sepolia, since the relayer compares the price feed's time with its clock
+    if (saved) {
+      // (a state built a moment ago can be a second or two ahead: blocks mined within one second)
+      const last = (await this.client().getBlock()).timestamp
+      const now = BigInt(Math.floor(Date.now() / 1000))
+      await this.client().request({ method: 'evm_setNextBlockTimestamp' as any, params: [toHex(now > last ? now : last + 1n)] as any })
+      await this.client().request({ method: 'evm_mine' as any, params: [] as any })
     }
     this.deployed = {
       keyVerifier: '0x065259C4799A415065184B1e4d622517859A2adf',
@@ -213,5 +227,6 @@ export async function joinSafe(p: Page, baseURL: string, safe: Address) {
   await p.goto(`${baseURL}/#/join`)
   await tid(p, 'safe-input').fill(`sep:${safe}`)
   await tid(p, 'join-submit').click()
-  await expect(tid(p, 'tree-state')).toBeVisible({ timeout: 60_000 })
+  // a team Safe's key tree is under Details (#69): there, not shown until unfolded
+  await expect(tid(p, 'tree-state')).toBeAttached({ timeout: 60_000 })
 }

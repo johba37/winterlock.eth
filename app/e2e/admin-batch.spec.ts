@@ -15,7 +15,7 @@
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
 // relayer's build. Spends nothing: nothing is sent to Sepolia itself.
 
-import { type Page, expect, test } from '@playwright/test'
+import { type Page, expect, test } from './fixtures'
 import { type Address, type Hex, decodeFunctionData, getAddress, keccak256, parseAbi, parseEther, toHex } from 'viem'
 import { MULTISEND, SAFE_ABI } from '../src/lib/safe'
 import { soloSafe } from '../src/lib/solo'
@@ -103,7 +103,7 @@ test.describe('a Safe’s batch of dapp calls', () => {
     // the first site's transaction: on its screen, put in the batch; the panel goes back home
     await ask(page, 'a1', ONE, safe, 'eth_sendTransaction', [transfer(BOB, '0.001')])
     await expect(tid(page, 'dapp-origin')).toHaveText(ONE)
-    await expect(tid(page, 'batch-state')).toContainText('Or put it in a batch for this Safe')
+    await expect(tid(page, 'batch-add-panel')).toHaveAttribute('data-count', '0')
     await snap(page, '1-ask')
     await tid(page, 'batch-add').click()
     await expect(tid(page, 'batch-bar')).toHaveAttribute('data-count', '1')

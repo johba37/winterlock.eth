@@ -5,6 +5,11 @@
 //     relayer's fee in ETH counted at its most (up to 61% or more), and none at 1%; a test token's
 //     transfer, 40% of it, without the warning (the fee is in ETH); how it was estimated, folded;
 //   - a site's request (the panel's queue, as the extension fills it): all of the token out, red;
+//     a site's wrap of ETH into WETH: the WETH coming in is listed too (#76);
+//   - the relayer's fee: a line of its own in the list, at its most (#76);
+//   - a batch that wraps ETH and pays with the WETH: no warning for WETH, which comes in on balance (#78);
+//   - a new transfer where the RPC can't run it: the box points to Settings, and the button says it
+//     signs without an estimate (#76);
 //   - a 2-of-2 Safe's proposal, waiting for the second signature: the transaction's screen runs it
 //     with eth_simulateV1; with the RPC refusing that, with debug_traceCall; refusing both, it says
 //     it couldn't simulate and only checks whether the call fails.
@@ -13,8 +18,9 @@
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), anvil and the
 // relayer's build.
 
-import { type Page, expect, test } from '@playwright/test'
-import { type Address, type Hex, encodeFunctionData, getAddress, parseAbi } from 'viem'
+import { type Page, expect, test } from './fixtures'
+import { type Address, type Hex, encodeFunctionData, getAddress, parseAbi, parseEther, zeroAddress } from 'viem'
+import { batchTx } from '../src/lib/safe'
 import { newWords, pairHere, settingOf, tid, useRelayer } from './admin'
 import { FakeService } from './fake-service'
 import { BOB, LocalChain, shot, useLocalRpc } from './local'
@@ -28,6 +34,9 @@ const SEPOLIA = 11155111
 // anvil's first default account, unlocked on the fork
 const FUNDER = getAddress('0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266')
 const ERC20 = parseAbi(['function transfer(address to, uint256 amount) returns (bool)'])
+// Sepolia's WETH (lib/balance-changes.ts, WETH): real on the fork
+const WETH = getAddress('0xfFf9976782d46CC05630D1f6eBAb18b2324d6B14')
+const WRAP = '0xd0e30db0' as Hex
 const snap = async (p: Page, name: string) => {
   if (process.env.E2E_DIR) await shot(p, `${process.env.E2E_DIR}/shots`, `balance-changes-${name}`)
 }
@@ -144,10 +153,16 @@ test.describe('Estimated balance changes before signing', () => {
       expect(fee).toBeGreaterThan(0n)
       const most = 600_000_000_000_000_000n + fee
       await expect(warning).toHaveAttribute('data-percent', String((most * 100n + 10n ** 18n - 1n) / 10n ** 18n))
-      // how it was estimated: folded, with the note that the fee isn't in the list
+      // the relayer's fee: a line of its own, at its most, exact in data-value (#76)
+      const feeLine = panel.getByTestId('balance-change-fee')
+      await expect(feeLine).toHaveAttribute('data-to', 'relayer')
+      await expect(feeLine).toHaveAttribute('data-asset', 'eth')
+      await expect(feeLine).toHaveAttribute('data-amount', String(fee))
+      await expect(feeLine.locator('[data-value]')).toHaveAttribute('data-value', String(fee))
+      // how it was estimated: folded
       const how = panel.getByTestId('balance-changes-how')
       await expect(how.locator('p')).toBeHidden()
-      await expect(how.getByTestId('balance-changes-fee-note')).toHaveCount(1)
+      // exact words: the panel never says a transaction is safe
       await expect(panel).not.toContainText(/\bsafe to\b|is safe/i)
       await snap(p, 'send-eth')
       // signing stays open: the warning doesn't stop it
@@ -165,8 +180,11 @@ test.describe('Estimated balance changes before signing', () => {
       await expect(row).toHaveAttribute('data-asset', `erc20:${token.toLowerCase()}`)
       await expect(row).toHaveAttribute('data-amount', '400000')
       await expect(row).toContainText('−0.4 TST')
-      // the fee is in ETH: the token's share is its own
+      // the token's address, short, whole in its title (#76)
+      await expect(row.locator(`[data-address="${token}"]`)).toHaveAttribute('title', token)
+      // the fee is in ETH: the token's share is its own, and the fee has its own line
       await expect(panel.getByTestId('large-outflow')).toHaveCount(0)
+      await expect(panel.getByTestId('balance-change-fee')).toHaveAttribute('data-asset', 'eth')
       await snap(p, 'send-token')
     })
 
@@ -191,6 +209,32 @@ test.describe('Estimated balance changes before signing', () => {
       await snap(p, 'dapp')
       await tid(p, 'dapp-reject').click()
       expect(await p.evaluate(() => (window as any).asked)).toContain('rejected')
+    })
+
+    await test.step('a site’s wrap of 0.01 ETH: the WETH coming in is listed, and its description wins (#76)', async () => {
+      await p.goto(`${baseURL}/#/`)
+      await p.evaluate(
+        async ({ safe, weth, wrap }) => {
+          const { enqueue } = await import('/src/lib/dapp-ext.ts' as string)
+          const site = { origin: 'https://dapp.example', chain: 11155111, safe, at: Date.now() }
+          ;(window as any).asked = enqueue({ origin: site.origin, tabId: null }, site, { kind: 'tx', call: { to: weth, value: 10n ** 16n, data: wrap } }).catch((e: Error) => e.message)
+        },
+        { safe, weth: WETH, wrap: WRAP },
+      )
+      await expect(tid(p, 'relayer-cost')).toBeVisible({ timeout: 60_000 })
+      const panel = await ran(p)
+      const rows = panel.getByTestId('balance-change')
+      await expect(rows).toHaveCount(2)
+      await expect(rows.nth(0)).toHaveAttribute('data-asset', 'eth')
+      await expect(rows.nth(0)).toHaveAttribute('data-dir', 'out')
+      await expect(rows.nth(1)).toHaveAttribute('data-asset', `erc20:${WETH.toLowerCase()}`)
+      await expect(rows.nth(1)).toHaveAttribute('data-dir', 'in')
+      await expect(rows.nth(1)).toHaveAttribute('data-amount', String(10n ** 16n))
+      // the ERC-7730 description wins: no "can't say what it does", no "Not decoded"
+      await expect(tid(p, 'tx-summary')).toHaveAttribute('data-named', 'described', { timeout: 30_000 })
+      await expect(p.locator('[data-testid="decode-warning"][data-not-decoded="yes"]')).toHaveCount(0)
+      await snap(p, 'dapp-wrap')
+      await tid(p, 'dapp-reject').click()
     })
 
     await test.step('a 2-of-2 Safe’s proposal, on its transaction’s screen: eth_simulateV1, debug_traceCall, then only the check', async () => {
@@ -220,11 +264,48 @@ test.describe('Estimated balance changes before signing', () => {
       await p.goto(`${baseURL}/#/`)
       await p.goto(txUrl)
       panel = await ran(p, 'checked')
-      await expect(panel.getByTestId('balance-changes-not-run')).toContainText('couldn’t simulate')
-      await expect(panel.getByTestId('balance-changes-not-run')).toContainText('Only whether the Safe’s call fails now was checked: it doesn’t.')
+      // the endpoint can't run it: plain words, a way to Settings, the methods only in the fold (#76)
+      const notRun = panel.getByTestId('balance-changes-not-run')
+      await expect(notRun).toHaveAttribute('data-endpoint', 'no-methods')
+      await expect(notRun).toHaveAttribute('data-checked', 'passes')
+      await expect(notRun.getByTestId('balance-changes-settings')).toHaveAttribute('href', '#/settings')
+      await expect(panel.getByTestId('balance-changes-answered')).toHaveCount(1)
+      await expect(panel.getByTestId('balance-changes-fails')).toHaveCount(0)
       await expect(panel.getByTestId('balance-change')).toHaveCount(0)
       await snap(p, 'tx-checked')
+
+      // a new transfer the RPC can't run: the button says it signs without an estimate
+      await quote(p, baseURL!, safe, '0.01')
+      panel = await ran(p, 'checked')
+      await expect(tid(p, 'sign-send')).toHaveAttribute('data-estimate', 'none')
+      await snap(p, 'send-checked')
       await refuse(p, [])
+      await quote(p, baseURL!, safe, '0.01')
+      await ran(p)
+      await expect(tid(p, 'sign-send')).not.toHaveAttribute('data-estimate', /./)
+    })
+
+    await test.step('a batch that wraps 0.01 ETH, then pays 0.005 WETH: the WETH comes in on balance, no warning for it (#78)', async () => {
+      const other = getAddress('0x00000000000000000000000000000000000c0ffe')
+      const shared = getAddress(await chain.createSafe([owner, other], 43n, 2n))
+      await join(p, baseURL!, shared)
+      const t = batchTx(
+        [
+          { to: WETH, value: parseEther('0.01'), data: WRAP },
+          { to: WETH, value: 0n, data: encodeFunctionData({ abi: ERC20, functionName: 'transfer', args: [BOB, parseEther('0.005')] }) },
+        ],
+        0n,
+      )
+      const hash = await chain.hashOf(shared, t.to, t.value, t.data, t.operation, 0)
+      svc.add(shared, { to: t.to, value: '0', data: t.data, operation: 1, safeTxGas: '0', baseGas: '0', gasPrice: '0', gasToken: zeroAddress, refundReceiver: zeroAddress, nonce: 0 }, hash)
+      await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${shared}/tx/${hash}`)
+      const panel = await ran(p)
+      const weth = `erc20:${WETH.toLowerCase()}`
+      await expect(panel.locator(`[data-testid="balance-change"][data-asset="${weth}"][data-dir="in"]`)).toHaveAttribute('data-amount', String(parseEther('0.01')))
+      await expect(panel.locator(`[data-testid="balance-change"][data-asset="${weth}"][data-dir="out"]`)).toHaveAttribute('data-amount', String(parseEther('0.005')))
+      // 0.01 of its 1 ETH: no warning at all, and none for the WETH it didn't hold before
+      await expect(panel.getByTestId('large-outflow')).toHaveCount(0)
+      await snap(p, 'tx-wrap-pay')
     })
     await ctx.close()
   })

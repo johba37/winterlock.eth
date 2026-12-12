@@ -4,18 +4,21 @@
 import { useEffect, useState } from 'preact/hooks'
 import { useApp } from '../app'
 import { ctxFor, forgetContexts, rpcUrlFor, short } from '../lib/chain'
-import { CHAINS, safeUrl } from '../lib/chains'
+import { CHAINS, enabledChains, safeUrl } from '../lib/chains'
 import { putSetting } from '../lib/db'
 import { persisted } from '../lib/platform'
-import { putRelayerUrl, relayerUrl } from '../lib/relayer'
-import { type OutsideService, SERVICES, serviceOn, setServiceOn } from '../lib/services'
+import { DEFAULT_RELAYER, putRelayerUrl, relayerUrl } from '../lib/relayer'
+import { CONNECTED_SITES, type OutsideService, PRIVACY_PAGE, SERVICES, serviceOn, setServiceOn } from '../lib/services'
+import { holdsTreeBeforeRule } from '../lib/stale'
 import { ErrorLine, Panel, Progress, Screen, useAction } from '../ui'
 import { LockSettings } from './lock'
 import { BrowserStorage } from './browser-storage'
 import { AddressBookSetting } from './recipients'
 import { WarningListsSetting } from './warning-lists'
 
-export function Settings() {
+/** `at`: the part of Settings a link names (#/settings/networks, #/settings/safe-service), shown
+ * once the page is laid out. */
+export function Settings(props: { at?: string }) {
   const app = useApp()
   const [k, setK] = useState(0)
   const [urls, setUrls] = useState<Record<number, string>>({})
@@ -54,8 +57,8 @@ export function Settings() {
 
   return (
     <Screen title="Settings" back="/" testid="settings">
-      <Panel title="Networks">
-        {CHAINS.map((c) => (
+      <Panel title="Networks" testid="networks-panel">
+        {enabledChains().map((c) => (
           <div key={c.id} class="kv" data-testid={`rpc-${c.id}`}>
             <dt>{c.name}</dt>
             <dd>
@@ -95,7 +98,7 @@ export function Settings() {
         <Progress step={act.step} />
       </Panel>
       <RelayerSetting />
-      <OutsideServices />
+      <OutsideServices at={props.at} ready={Object.keys(urls).length > 0} />
       <LockSettings />
       <AddressBookSetting />
       <WarningListsSetting />
@@ -107,6 +110,13 @@ export function Settings() {
 const host = (u: string) => {
   try {
     return new URL(u).host
+  } catch {
+    return u
+  }
+}
+const origin = (u: string) => {
+  try {
+    return new URL(u).origin
   } catch {
     return u
   }
@@ -170,55 +180,133 @@ function RelayerSetting() {
   )
 }
 
-/** Every service outside this browser that the app talks to (lib/services.ts): what it learns, when,
- * and a switch where the member may turn it off. */
-function OutsideServices() {
+/** Scrolls to a part of Settings, `networks`, `relayer` or an outside service's id, and marks it for
+ * a moment; a service's switch takes the focus. */
+function reveal(at: string) {
+  const el = document.querySelector<HTMLElement>(`[data-testid="${at === 'networks' || at === 'relayer' ? `${at}-panel` : `service-${at}`}"]`)
+  if (!el) return
+  el.scrollIntoView({ block: 'center' })
+  el.querySelector<HTMLElement>('[role="switch"]')?.focus({ preventScroll: true })
+  el.removeAttribute('data-shown')
+  void el.offsetWidth
+  el.setAttribute('data-shown', '')
+  setTimeout(() => el.removeAttribute('data-shown'), 2000)
+}
+
+/** Every service outside this browser that the app talks to (lib/services.ts), in the privacy
+ * page's order: what it gets and when, the rest behind a fold, and a switch where the member may
+ * turn it off. Once it and the panels above it are `ready`, it scrolls to the part `at` names. */
+function OutsideServices(props: { at?: string; ready: boolean }) {
   const app = useApp()
   const [on, setOn] = useState<Record<string, boolean>>({})
+  const [saved, setSaved] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  // the relayer this browser uses, read again when a fold opens (Relayer, above, can change it)
+  const [relayer, setRelayer] = useState<string | null>(null)
+  const [beforeRule, setBeforeRule] = useState(false)
+  const readRelayer = () => relayerUrl(app.env.db).then(setRelayer, () => {})
   useEffect(() => {
     ;(async () => {
       const o: Record<string, boolean> = {}
       for (const s of SERVICES) o[s.id] = await serviceOn(app.env.db, s.id)
       setOn(o)
     })()
+    readRelayer()
+    holdsTreeBeforeRule(app.env.db).then(setBeforeRule, () => {})
   }, [])
+  const otherRelayer = relayer !== null && origin(relayer) !== origin(DEFAULT_RELAYER)
+  const loaded = Object.keys(on).length > 0
+  useEffect(() => {
+    if (props.at && props.ready && loaded) reveal(props.at)
+  }, [props.at, props.ready, loaded])
+  useEffect(() => {
+    if (!saved) return
+    const t = setTimeout(() => setSaved(null), 2500)
+    return () => clearTimeout(t)
+  }, [saved, on])
   async function flip(s: OutsideService, value: boolean) {
     try {
       await setServiceOn(app.env.db, s.id, value)
       setOn((o) => ({ ...o, [s.id]: value }))
+      setSaved(s.id)
       setError(null)
     } catch (e) {
       setError(short(e))
     }
   }
-  return (
-    <Panel title="Outside services" testid="services-panel">
-      <p class="small">
-        These are all the services outside this browser that Winterlock sends anything to. Besides them, a site you connect gets what you approve for it, and your board or phone gets requests over USB or QR codes. Links to a block explorer or to Safe’s app open only when you click them.
-      </p>
-      {SERVICES.map((s) => (
-        <div key={s.id} class="service" data-testid={`service-${s.id}`}>
-          <p>
-            <strong>{s.name}</strong>
-            {s.switchable && on[s.id] !== undefined && (
-              <label class="small row-label">
+  const whenOff = (s: OutsideService) => (beforeRule && s.whenOffBeforeRule ? `${s.whenOff} ${s.whenOffBeforeRule}` : s.whenOff)
+  const entry = (s: OutsideService) => {
+    const isOn = on[s.id] ?? s.defaultOn
+    return (
+      <div key={s.id} class="service" data-testid={`service-${s.id}`} data-on={String(isOn)}>
+        <h3>{s.name}</h3>
+        <p class="small" data-testid={`service-gets-${s.id}`}>
+          {s.switchable && !isOn && s.getsOff ? s.getsOff : s.gets}
+        </p>
+        {s.switchable && on[s.id] !== undefined && (
+          <div class="switch-row">
+            <label class="switch">
+              <input type="checkbox" role="switch" data-testid={`service-switch-${s.id}`} data-on={String(isOn)} checked={isOn} onChange={(e) => flip(s, (e.target as HTMLInputElement).checked)} />
+              Use {s.name}
+            </label>
+            <span class="saved small" role="status" data-testid={`service-saved-${s.id}`}>
+              {saved === s.id ? 'Saved' : ''}
+            </span>
+          </div>
+        )}
+        {s.instead && (
+          <p class="small muted">
+            {s.instead}
+            {s.chosenAt && (
+              <>
                 {' '}
-                <input type="checkbox" data-testid={`service-switch-${s.id}`} checked={on[s.id]} onChange={(e) => flip(s, (e.target as HTMLInputElement).checked)} /> {on[s.id] ? 'on' : 'off'}
-              </label>
+                <button type="button" class="link" data-testid={`service-to-${s.chosenAt.at}`} onClick={() => reveal(s.chosenAt!.at)}>
+                  {s.chosenAt.label}
+                </button>
+              </>
             )}
           </p>
-          <p class="small">
-            It learns {s.learns} {s.when}
+        )}
+        {s.switchable && !isOn && s.whenOff && (
+          <p class="small" data-testid={`service-off-${s.id}`}>
+            While it is off: {whenOff(s)}
           </p>
-          {!s.switchable && s.instead && <p class="small muted">{s.instead}</p>}
-          {s.switchable && on[s.id] === false && s.whenOff && (
-            <p class="small" data-testid={`service-off-${s.id}`}>
-              While it is off: {s.whenOff}
+        )}
+        <details class="small" data-testid={`service-more-${s.id}`} onToggle={s.defaultKeeps ? readRelayer : undefined}>
+          <summary aria-label={`More about ${s.name}`}>More</summary>
+          {s.more.map((m) => (
+            <p key={m}>{m}</p>
+          ))}
+          {s.defaultKeeps && otherRelayer && (
+            <p data-testid="service-other-relayer">
+              You chose another relayer ({host(relayer!)}). What it keeps, and for how long, is its operator’s to say: the lines below describe the default relayer.
             </p>
           )}
-        </div>
-      ))}
+          {s.defaultKeeps?.map((m) => (
+            <p key={m}>{m}</p>
+          ))}
+          {s.switchable && isOn && s.whenOff && <p>While it is off: {whenOff(s)}</p>}
+        </details>
+      </div>
+    )
+  }
+  return (
+    <Panel title="Outside services" testid="services-panel">
+      <p class="small" data-testid="services-intro">
+        These are all the services outside this browser that Winterlock sends anything to, and what the sites you connect get. Each service sees your IP address when it is asked.
+      </p>
+      <p class="small" data-testid="services-privacy">
+        This list, and what stays in this browser, is also on the{' '}
+        <a href={PRIVACY_PAGE} target="_blank" rel="noopener noreferrer" data-testid="privacy-link">
+          privacy page
+        </a>
+        .
+      </p>
+      {SERVICES.map(entry)}
+      {entry(CONNECTED_SITES)}
+      <p class="small muted" data-testid="services-besides">
+        Besides them, your board or phone gets requests over USB or QR codes, not over the internet, and links to a block explorer or to Safe’s app open only when you click them.
+      </p>
       <ErrorLine error={error} />
     </Panel>
   )

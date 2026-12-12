@@ -24,11 +24,12 @@
 
 import { type Address, getAddress, zeroAddress, zeroHash } from 'viem'
 import { ctxFor, safeState } from './chain'
-import { type AdminDeviceRecord, type TreeRecord, type UseRecord, usesOf } from './db'
+import { type AdminDeviceRecord, type Hex, type TreeRecord, type UseRecord, usesOf } from './db'
 import { type Quoted, type Sent, adminProposeTx, adminQuote, adminReject, adminSendTx, adminTree, transferCall } from './admin-flows'
 import { type Env, type Proposed, type Rejected, type Step, type Transfer, queue } from './flows'
 import { Refused } from './keylog'
 import { forNonces } from './queue-trust'
+import { countingAt } from './queue-view'
 import { type Queues, queuesFor, roomAt } from './queues'
 import { safeTx } from './safe'
 
@@ -57,6 +58,8 @@ export interface NonceOption {
   left: number | null
   /** why the relayer's queue would refuse another proposal of this owner there, or null */
   room: string | null
+  /** the SafeTx hashes of the transactions pending there (nonceChoices sets them) */
+  hashes?: Hex[]
 }
 
 export interface NonceChoices {
@@ -108,7 +111,10 @@ export async function nonceChoices(env: Env, dev: AdminDeviceRecord, chainId: nu
     uses,
   )
   const owner = getAddress(dev.owner)
-  for (const o of c.options) if (!o.next) o.room = await roomFor(q, safe, o.nonce, owner)
+  for (const o of c.options) {
+    o.hashes = countingAt(st.nonce, items, o.nonce)
+    if (!o.next) o.room = await roomFor(q, safe, o.nonce, owner)
+  }
   return c
 }
 

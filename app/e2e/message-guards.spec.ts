@@ -12,7 +12,7 @@
 
 import { type ChildProcess, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { type Page, expect, test } from '@playwright/test'
+import { type Page, expect, test } from './fixtures'
 import { type Address, toHex, zeroAddress } from 'viem'
 import { soloSafe } from '../src/lib/solo'
 import { newWords, pairHere, relayerList, tid } from './admin'

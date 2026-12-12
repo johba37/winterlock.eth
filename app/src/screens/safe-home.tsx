@@ -9,16 +9,36 @@ import { chooseSafe } from '../lib/current'
 import { short } from '../lib/chain'
 import { useApp } from '../app'
 import { type AdminSafeView, createSolo, adminSafeView } from '../lib/admin-flows'
-import { ctxFor, fmtEth } from '../lib/chain'
+import { ctxFor } from '../lib/chain'
+import { type Held, knownHoldings, noteTokens } from '../lib/held-tokens'
+import { Holdings } from './safe-shared'
 import { chainById } from '../lib/chains'
 import { isSoloSafe } from '../lib/solo'
 import { type QueueItem, queue } from '../lib/flows'
 import type { Away } from '../lib/queues'
-import { ERC20_ABI, formatUnits, tokensOf } from '../lib/safe'
+import { ERC20_ABI, fmtBalance, tokensOf } from '../lib/safe'
 import { Addr, ErrorLine, Panel, Progress, Screen, go, useAction } from '../ui'
 import { SafeSettingsView, useSafeSettings } from './guards'
-import { plainWallet, showQueue } from '../lib/wallet-view'
-import { Describe, NotAtService, QueuesAway, useChainOffer, useTokens } from './safe-shared'
+import { plainWallet, safeName, showQueue } from '../lib/wallet-view'
+import { type ListedCounts, countingAt, listedCounts } from '../lib/queue-view'
+import { Describe, FieldsDiffer, NotAtService, QueuesAway, useChainOffer, useTokens } from './safe-shared'
+
+/** The sentences this file adds or changes (#69), in one place for the wording read. */
+const TEXTS = {
+  /** the address label above the Safe's address */
+  addressLabel: (name: string, chain: string, wallet: boolean) => `${wallet ? `Your ${name}` : name} on ${chain}`,
+  /** the key tree's line, under Details */
+  keyTree: (left: number, capacity: number, start: number, wallet: boolean) =>
+    `Key tree: ${left} of ${capacity} nonces left for this browser on ${wallet ? 'your wallet' : 'this Safe'} (nonces ${start} to ${start + capacity - 1}).`,
+  /** a queue entry whose fields don't hash to the hash it is listed under */
+  hashDiffers: 'A broken or forged entry: you can ignore it.',
+  hashDiffersDetail: 'Its fields don’t hash to the SafeTx hash it is listed under, so what it does isn’t shown, and this browser won’t sign it.',
+  /** on such an entry, where a transaction that counts is pending at its nonce */
+  validPending: (n: number) => (n === 1 ? 'A valid transaction is pending at this nonce too.' : `${n} valid transactions are pending at this nonce too.`),
+  /** the listed signatures that don't count, by kind */
+  invalid: (n: number) => (n === 1 ? 'The queue lists a signature for it that isn’t valid.' : `The queue lists ${n} signatures for it that aren’t valid.`),
+  duplicate: (n: number) => (n === 1 ? 'It lists a valid signature twice: it counts once.' : `It lists ${n} copies of valid signatures: each counts once.`),
+}
 
 /** A Safe's screen, at the top of the app: the home shows the chosen Safe here, and opening a Safe
  * chooses it (lib/current.ts). `children` come last: the sites connected to it (app.tsx). */
@@ -38,6 +58,8 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
   // the relayer's offer on this chain (its USDC, free setups, a first balance), and the Safe's USDC
   const offer = useChainOffer(props.chain)
   const [usdc, setUsdc] = useState<bigint | null>(null)
+  // the other tokens it is known to hold (lib/held-tokens.ts), read again with the rest
+  const [held, setHeld] = useState<Held[]>([])
   const create = useAction()
   // its modules, guard and fallback handler, read again with the rest
   const settings = useSafeSettings(props.chain, props.safe, k)
@@ -50,6 +72,23 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
         const ctx = await ctxFor(app.env.db, props.chain)
         const b = await ctx.client.readContract({ address: offer.usdc!, abi: ERC20_ABI, functionName: 'balanceOf', args: [props.safe] })
         if (live) setUsdc(b)
+      } catch {
+        /* not shown */
+      }
+    })()
+    return () => {
+      live = false
+    }
+  }, [offer, k])
+
+  useEffect(() => {
+    if (offer === undefined) return
+    let live = true
+    ;(async () => {
+      try {
+        const ctx = await ctxFor(app.env.db, props.chain)
+        const h = await knownHoldings(app.env.db, ctx, props.safe, [offer?.usdc])
+        if (live) setHeld(h)
       } catch {
         /* not shown */
       }
@@ -86,6 +125,8 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
         setItems(q.items)
         setAway(q.away)
         for (const it of q.items) for (const tk of tokensOf(it.decoding.decoded)) want(tk)
+        // the tokens its queue deals with (lib/held-tokens.ts)
+        noteTokens(app.env.db, props.chain, props.safe, q.items.flatMap((it) => tokensOf(it.decoding.decoded))).catch(() => {})
       } catch (e) {
         if (live) setLoadError(short(e))
       }
@@ -126,6 +167,12 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
       )}
     </p>
   )
+  // the key tree's line: under Details, in either layout (#69)
+  const treeLine = aview && aview.isOwner && !aview.problem && aview.tree && (
+    <p class="small" data-testid="tree-state" data-left={aview.left}>
+      {TEXTS.keyTree(aview.left, aview.capacity, aview.tree.start, wallet)}
+    </p>
+  )
   const actions = (
     <div class="actions row">
       <button type="button" class={plain && createFirst ? 'secondary' : undefined} data-testid="new-transfer" disabled={!canSign} onClick={() => go(`/safe/${props.chain}/${props.safe}/send`)}>
@@ -138,35 +185,25 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
   )
   const relayerAway = away.some((a) => a.source === 'relayer')
   return (
-    <Screen title={wallet ? 'Winterlock Wallet' : 'Safe'} testid="safe">
+    <Screen title={safeName(wallet, props.safe)} testid="safe">
       <Panel>
-        <Addr label={`${wallet ? 'Your Winterlock Wallet' : 'Safe'} on ${c.name}`} value={props.safe} testid="safe-address" full />
+        <Addr label={TEXTS.addressLabel(safeName(wallet, props.safe), c.name, wallet)} value={props.safe} testid="safe-address" full />
         {!plain && stateLine}
         {aview && (
           <p class="small" data-testid="safe-balance" data-wei={aview.balance.toString()} data-usdc={usdc?.toString()}>
-            It holds <strong>{fmtEth(aview.balance)} ETH</strong>
-            {usdc !== null && (
-              <>
-                {' '}
-                and <strong>{formatUnits(usdc, 6)} USDC</strong>
-              </>
-            )}
-            .
+            It holds <Holdings eth={aview.balance} usdc={usdc} held={held} />.
           </p>
         )}
         {aview && !aview.toCreate && <SafeSettingsView chain={props.chain} safe={props.safe} read={settings} undo={!!aview.tree && !aview.problem} part={plain ? 'rest' : undefined} />}
         {loadError && <p class="error">{loadError}</p>}
         {plain && actions}
-        {plain && aview && !aview.toCreate && (
-          <details data-testid="wallet-details">
+        {/* the wallet's details, and a team Safe's key tree: nothing there to act on */}
+        {aview && !aview.toCreate && (plain || treeLine) && (
+          <details data-testid={plain ? 'wallet-details' : 'safe-details'}>
             <summary class="small muted">Details</summary>
-            {stateLine}
-            <SafeSettingsView chain={props.chain} safe={props.safe} read={settings} part="default" />
-            {aview.isOwner && !aview.problem && aview.tree && (
-              <p class="small" data-testid="tree-state" data-left={aview.left}>
-                Key tree: {aview.left} of {aview.capacity} nonces left for this browser on your wallet (nonces {aview.tree.start} to {aview.tree.start + aview.capacity - 1}).
-              </p>
-            )}
+            {plain && stateLine}
+            {plain && <SafeSettingsView chain={props.chain} safe={props.safe} read={settings} part="default" />}
+            {treeLine}
           </details>
         )}
       </Panel>
@@ -183,7 +220,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
                 <>
                   <p data-testid="create-free">
                     On {c.name} the relayer creates it for free: your wallet, your owner on it and this browser’s keys, in one transaction at its own cost, which your wallet never pays back.
-                    {offer.grantUsdc ? ` The relayer also gives your wallet ${formatUnits(offer.grantUsdc, 6)} test USDC to start, once for each owner, while its supply lasts: enough for a few transactions and their fees.` : ''}
+                    {offer.grantUsdc ? ` The relayer also gives your wallet ${fmtBalance(offer.grantUsdc, 6)} test USDC to start, once for each owner, while its supply lasts: enough for a few transactions and their fees.` : ''}
                   </p>
                   <ErrorLine error={create.error} />
                   {create.busy ? (
@@ -236,22 +273,14 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
           )}
         </Panel>
       )}
-      {aview && !aview.toCreate && aview.isOwner && !aview.problem && !(plain && aview.tree) && (
-        <Panel title="Key tree" tone={aview.tree ? 'plain' : 'warn'} testid="tree-panel">
-          {aview.tree ? (
-            <p data-testid="tree-state" data-left={aview.left}>
-              {aview.left} of {aview.capacity} nonces left for this browser on this Safe (nonces {aview.tree.start} to {aview.tree.start + aview.capacity - 1}).
-            </p>
-          ) : (
-            <>
-              <p data-testid="tree-state" data-left="0">
-                This browser has no key tree for {wallet ? 'your wallet' : 'this Safe'} yet.
-              </p>
-              <a href={`#/join/${props.safe}`} data-testid="go-join-safe">
-                {wallet ? 'Set up this browser for your wallet' : 'Join the Safe'}
-              </a>
-            </>
-          )}
+      {aview && !aview.toCreate && aview.isOwner && !aview.problem && !aview.tree && (
+        <Panel title="Key tree" tone="warn" testid="tree-panel">
+          <p data-testid="tree-state" data-left="0">
+            This browser has no key tree for {wallet ? 'your wallet' : 'this Safe'} yet.
+          </p>
+          <a href={`#/join/${props.safe}`} data-testid="go-join-safe">
+            {wallet ? 'Set up this browser for your wallet' : 'Join the Safe'}
+          </a>
         </Panel>
       )}
       {showQueue(plain, items?.length ?? 0, relayerAway) && (
@@ -267,15 +296,14 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
                   {it.hashOk ? (
                     <Describe d={it.decoding.decoded} tokens={tokens} safe={props.safe} />
                   ) : (
-                    <span class="error" data-testid="queue-hash-differs">
-                      The queue’s hash differs from the one computed here, so what it does isn’t shown, and this browser won’t sign it.
-                    </span>
+                    <HashDiffers valid={state ? countingAt(state.nonce, items, Number(it.tx.nonce)).length : 0} />
                   )}
+                  {it.hashOk && <FieldsDiffer other={it.service.otherFields} />}
                   <span class="small" data-testid="queue-count" data-valid={it.confirmations}>
                     {it.confirmations} of {state?.threshold ?? '?'} signatures{it.mine ? ', including yours' : ''}
                   </span>
-                  <NotCounted n={it.notCounted} />
-                  {(state?.threshold ?? 1) > 1 && <NotAtService held={it.held} onlyRelayer={it.onlyRelayer} />}
+                  {it.hashOk && <NotCounted n={it.notCounted} counts={listedCounts(it.signatures)} />}
+                  {(state?.threshold ?? 1) > 1 && <NotAtService held={it.held} signatures={it.signatures} />}
                 </a>
               </li>
             ))}
@@ -302,12 +330,33 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
   )
 }
 
-/** The confirmations a queue lists that the checks here don't count (lib/confirmations.ts). */
-function NotCounted(props: { n: number }) {
-  if (!props.n) return null
+/** A queue entry whose fields don't hash to the hash it is listed under, in plain words (#69), with
+ * the hash detail smaller; `valid`: the transactions that count at its nonce (lib/queue-view.ts),
+ * which a cancel there would replace too. */
+function HashDiffers(props: { valid: number }) {
   return (
-    <span class="small muted" data-testid="not-counted" data-n={props.n}>
-      {props.n === 1 ? 'The queue lists one more signature, which doesn’t count.' : `The queue lists ${props.n} more signatures, which don’t count.`}
+    <>
+      <span class="error" data-testid="queue-hash-differs">
+        {TEXTS.hashDiffers}
+      </span>
+      <span class="small muted">{TEXTS.hashDiffersDetail}</span>
+      {props.valid > 0 && (
+        <span class="small" data-testid="queue-valid-pending" data-n={props.valid}>
+          {TEXTS.validPending(props.valid)}
+        </span>
+      )}
+    </>
+  )
+}
+
+/** The confirmations a queue lists that the checks here don't count (lib/confirmations.ts), by
+ * kind (lib/queue-view.ts): those that aren't valid, and copies of a valid one. */
+function NotCounted(props: { n: number; counts: ListedCounts }) {
+  if (!props.n) return null
+  const k = props.counts
+  return (
+    <span class="small muted" data-testid="not-counted" data-n={props.n} data-invalid={k.invalid} data-forged={k.forged} data-duplicate={k.duplicate}>
+      {[k.invalid > 0 && TEXTS.invalid(k.invalid), k.duplicate > 0 && TEXTS.duplicate(k.duplicate)].filter(Boolean).join(' ')}
     </span>
   )
 }

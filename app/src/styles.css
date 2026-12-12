@@ -204,6 +204,61 @@ button.safechip {
   border-top: 1px solid var(--frost);
   margin: 0.35rem 0;
 }
+/* Safes as entries: the owner's screen (screens/admin.tsx), and a Safe found in Find your Safes
+   (screens/find-safes.tsx), its Add at the right */
+.entries {
+  display: grid;
+  gap: 0.5rem;
+}
+.entry,
+.found-head {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+.entry {
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--frost);
+  border-radius: 0.5rem;
+  color: var(--ink);
+  text-decoration: none;
+}
+.entry .blk,
+.found-head .blk {
+  border-radius: 50%;
+  flex: none;
+}
+.entry .who,
+.found-head .who {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+.entry .who code {
+  font-size: 0.8rem;
+  color: var(--slate);
+}
+.entry .dim {
+  color: var(--slate);
+  font-weight: 400;
+}
+.found {
+  display: grid;
+  gap: 0.25rem;
+  padding: 0.6rem 0;
+  border-top: 1px solid var(--frost);
+}
+.found-head .who code {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.found-head button {
+  flex: none;
+  min-height: 2.4rem;
+  padding: 0.4rem 0.9rem;
+}
 .bar h1 {
   font-size: 1.15rem;
   font-weight: 700;
@@ -588,18 +643,112 @@ canvas.oled {
   flex: none;
 }
 
+/* Settings, Outside services: each service an entry of the panel, its title smaller than the
+   panel's; a labelled on/off switch; a part of Settings a link scrolled to, marked for a moment */
+.service {
+  display: grid;
+  gap: 0.35rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid var(--frost);
+}
+.service h3 {
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+.service details p {
+  margin-top: 0.35rem;
+}
+.service summary {
+  cursor: pointer;
+  color: var(--glacier);
+  font-weight: 600;
+}
+.service button.link {
+  display: inline;
+  padding: 0;
+  text-align: left;
+}
+.switch-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.15rem 0.75rem;
+}
+.switch {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+.switch input[role='switch'] {
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 2.5rem;
+  height: 1.4rem;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--slate);
+  border-radius: 999px;
+  background: var(--frost);
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.switch input[role='switch']::before {
+  content: '';
+  position: absolute;
+  top: 0.15rem;
+  left: 0.15rem;
+  width: 1rem;
+  height: 1rem;
+  border-radius: 50%;
+  background: var(--surface);
+  box-shadow: 0 0 0 1px var(--slate);
+  transition: transform 0.15s;
+}
+.switch input[role='switch']:checked {
+  background: var(--glacier);
+  border-color: var(--glacier);
+}
+.switch input[role='switch']:checked::before {
+  transform: translateX(1.1rem);
+  box-shadow: none;
+}
+.saved {
+  color: var(--ok);
+  font-weight: 600;
+}
+[data-shown] {
+  animation: shown 2s ease-out;
+}
+@keyframes shown {
+  from {
+    box-shadow: 0 0 0 3px var(--lamp);
+  }
+  to {
+    box-shadow: 0 0 0 3px transparent;
+  }
+}
+
 /* WalletConnect: the bar that says a dapp waits, and a batch's calls */
+/* under the screen's title, in its sticky top (app.tsx): the title and back arrow stay */
 .dappbar {
-  display: block;
-  position: sticky;
-  top: 0;
-  z-index: 10;
+  display: flex;
+  gap: 0.75rem;
+  justify-content: space-between;
+  align-items: baseline;
   padding: 0.6rem 1rem;
   background: var(--lamp);
   color: var(--on-ink);
   font-weight: 650;
-  text-align: center;
   text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.dappbar-open {
+  flex: none;
+  text-decoration: underline;
 }
 ol.calls {
   margin: 0.25rem 0 0.5rem;
