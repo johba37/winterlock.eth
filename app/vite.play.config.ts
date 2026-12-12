@@ -6,8 +6,10 @@
 //   - lib/extension.ts takes the page for the extension's side panel once src/play/chrome.ts has
 //     installed its stand-in `chrome`;
 //   - the stand-ins in test/ run in the browser: 'vitest' is src/play/vitest.ts, and 'node:fs'
-//     reads the one file they read.
-import { readFileSync } from 'node:fs'
+//     reads the one file they read;
+//   - /__play-notes keeps the notes typed beside each state: GET answers them, POST saves them to
+//     play-notes.json and, readable, play-notes.md (both ignored by git).
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { type ConfigEnv, type Plugin, defineConfig, mergeConfig } from 'vite'
 import app from './vite.config'
@@ -16,6 +18,8 @@ const at = (p: string) => fileURLToPath(new URL(p, import.meta.url))
 const SERVE = at('src/core/serve.ts')
 const EXTENSION = at('src/lib/extension.ts')
 const IN_EXTENSION = /export const inExtension = \(\) =>[^\n]*/
+const NOTES = at('play-notes.json')
+const NOTES_MD = at('play-notes.md')
 
 const PAGE = `<!doctype html>
 <html lang="en">
@@ -39,6 +43,26 @@ function play(): Plugin {
     apply: 'serve',
     enforce: 'pre',
     configureServer(server) {
+      server.middlewares.use('/__play-notes', (req, res) => {
+        if (req.method !== 'POST') {
+          res.setHeader('content-type', 'application/json')
+          res.end(existsSync(NOTES) ? readFileSync(NOTES, 'utf8') : '{}')
+          return
+        }
+        let body = ''
+        req.on('data', (c) => (body += c))
+        req.on('end', () => {
+          try {
+            const { notes, md } = JSON.parse(body)
+            writeFileSync(NOTES, JSON.stringify(notes, null, 2))
+            writeFileSync(NOTES_MD, String(md))
+            res.end('saved')
+          } catch (e) {
+            res.statusCode = 400
+            res.end(String(e))
+          }
+        })
+      })
       server.middlewares.use(async (req, res, next) => {
         const path = (req.url ?? '').split('?')[0]
         if (path !== '/' && path !== '/play.html') return next()

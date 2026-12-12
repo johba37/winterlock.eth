@@ -5,7 +5,7 @@
 // relayer and Safe's service, in the look asked for.
 
 import { render } from 'preact'
-import { useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { openDb } from '../lib/db'
 import { LOOKS, type Look, lookOf } from '../ui'
 import { installPanel } from './chrome'
@@ -56,7 +56,61 @@ body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: #d9dcdb; col
 .play .panel { resize: both; overflow: hidden; width: 360px; height: 690px; min-width: 280px; min-height: 300px; border: 1px solid #888; background: #fff; flex: none; }
 .play iframe { width: 100%; height: 100%; border: 0; display: block; }
 .play p { color: #555; font-size: 12px; }
+.play .notes { width: 300px; flex: none; }
+.play .notes textarea { box-sizing: border-box; width: 100%; height: 320px; font: inherit; padding: 8px; border: 1px solid #888; border-radius: 4px; resize: vertical; }
+.play .notes button { width: auto; margin-top: 8px; border-color: #888; background: #fff; }
+.play .has-note::after { content: " •"; color: #b36f05; }
 `
+
+/** Notes typed beside the frame, one for each state in each look, with the screen they were typed
+ * on; the play server keeps them (vite.play.config.ts, /__play-notes), as the frame empties this
+ * origin's storage. */
+type Note = { text: string; screen: string }
+type Notes = Record<string, Note>
+const noteKey = (state: string, look: Look) => `${state}|${look}`
+
+function notesMd(notes: Notes): string {
+  const out = [`# Play notes`, ``, `Saved ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC. One section per state and look; "screen" is the frame's route when the note was last typed.`]
+  for (const s of STATES)
+    for (const l of LOOKS) {
+      const n = notes[noteKey(s.id, l)]
+      if (n?.text.trim()) out.push(``, `## ${s.label} (\`${s.id}\`), look: ${l}, screen: \`${n.screen}\``, ``, n.text.trim())
+    }
+  return out.join('\n') + '\n'
+}
+
+function NotesPad(props: { state: string; look: Look; frame: { current: HTMLIFrameElement | null }; onNotes: (n: Notes) => void }) {
+  const [notes, setNotes] = useState<Notes | null>(null)
+  const [status, setStatus] = useState('')
+  const timer = useRef<ReturnType<typeof setTimeout>>()
+  useEffect(() => {
+    fetch('/__play-notes').then((r) => r.json()).then((n: Notes) => { setNotes(n); props.onNotes(n) }).catch(() => setNotes({}))
+  }, [])
+  async function save(n: Notes) {
+    const r = await fetch('/__play-notes', { method: 'POST', body: JSON.stringify({ notes: n, md: notesMd(n) }) })
+    setStatus(r.ok ? `Sent ${new Date().toTimeString().slice(0, 5)}: ${Object.keys(n).length} notes in app/play-notes.md` : 'Not saved: is the play server running?')
+  }
+  function type(text: string) {
+    const key = noteKey(props.state, props.look)
+    const next = { ...notes }
+    if (text.trim()) next[key] = { text, screen: props.frame.current?.contentWindow?.location.hash.slice(1) || '/' }
+    else delete next[key]
+    setNotes(next)
+    props.onNotes(next)
+    setStatus('Typing…')
+    clearTimeout(timer.current)
+    timer.current = setTimeout(() => save(next).catch(() => setStatus('Not saved: is the play server running?')), 800)
+  }
+  if (!notes) return null
+  return (
+    <div class="notes">
+      <h2>Notes on this state, in this look</h2>
+      <textarea value={notes[noteKey(props.state, props.look)]?.text ?? ''} onInput={(e) => type((e.target as HTMLTextAreaElement).value)} placeholder="What to change here" />
+      <button type="button" onClick={() => save(notes).catch(() => setStatus('Not saved: is the play server running?'))}>Send notes</button>
+      <p>{status || 'Saved as you type. A dot in the list marks a state with a note in this look.'}</p>
+    </div>
+  )
+}
 
 /** The bar and the frame. The chosen state is in this page's #, and the look in its ?look=, so a
  * reload keeps both. */
@@ -66,6 +120,7 @@ function Bar(props: { look: Look }) {
   // each pick starts the frame afresh, the same state again included
   const [n, setN] = useState(0)
   const frameRef = useRef<HTMLIFrameElement>(null)
+  const [noted, setNoted] = useState<Notes>({})
   function pick(id: string) {
     history.replaceState(null, '', `${location.search}#${id}`)
     setState(id)
@@ -89,7 +144,7 @@ function Bar(props: { look: Look }) {
         ))}
         <h2>States</h2>
         {STATES.map((s) => (
-          <button key={s.id} type="button" class={s.id === state ? 'on' : ''} onClick={() => pick(s.id)}>
+          <button key={s.id} type="button" class={`${s.id === state ? 'on' : ''} ${noted[noteKey(s.id, look)] ? 'has-note' : ''}`} onClick={() => pick(s.id)}>
             {s.label}
           </button>
         ))}
@@ -104,6 +159,7 @@ function Bar(props: { look: Look }) {
       <div class="panel">
         <iframe key={`${state}/${look}/${n}`} ref={frameRef} src={`/?state=${encodeURIComponent(state)}${look === 'current' ? '' : `&look=${look}`}`} title="Winterlock side panel" />
       </div>
+      <NotesPad state={state} look={look} frame={frameRef} onNotes={setNoted} />
     </div>
   )
 }

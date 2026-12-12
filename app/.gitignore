@@ -9,3 +9,6 @@ playwright-report/
 .env*
 # the browser specs' saved Sepolia state (e2e/sepolia-state.ts)
 e2e/.state/
+# notes typed on the play page (vite.play.config.ts)
+play-notes.json
+play-notes.md
