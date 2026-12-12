@@ -6,12 +6,12 @@
 // ENS's resolver as contracts on the chain; every other address on the network is refused.
 // Everything is fixed, so each visit to a state looks the same.
 
-import { type Address, type Hex, concat, decodeFunctionData, encodeFunctionData, encodeFunctionResult, getAddress, keccak256, padHex, parseAbi, parseEther, parseUnits, slice, toBytes } from 'viem'
+import { type Address, type Hex, concat, decodeFunctionData, encodeFunctionData, encodeFunctionResult, getAddress, hexToBigInt, keccak256, padHex, parseAbi, parseEther, parseUnits, size, slice, toBytes, toEventSelector } from 'viem'
 import { privateKeyToAccount } from 'viem/accounts'
 import { type CallHandler, ChainStandIn, type Endpoint, revert, safeTxHashOf, stubNetwork } from '../../test/chain-stand-in'
 import { QueueStandIn, RelayerStandIn } from '../../test/queue-stand-in'
 import { addSafe } from '../lib/admin-join'
-import { WETH as WETHS } from '../lib/balance-changes'
+import { ETH_LOG_SIMULATE, WETH as WETHS } from '../lib/balance-changes'
 import { ENS_RESOLVER } from '../lib/ens'
 import { putBookEntry } from '../lib/recipients'
 import { chainById } from '../lib/chains'
@@ -110,6 +110,46 @@ const ens: CallHandler = (data) => {
   return encodeFunctionResult({ abi: REVERSE, functionName: 'reverse', result: [name, resolver, resolver] })
 }
 
+const EXEC = parseAbi(['function execTransaction(address to, uint256 value, bytes data, uint8 operation, uint256 safeTxGas, uint256 baseGas, uint256 gasPrice, address gasToken, address refundReceiver, bytes signatures) payable returns (bool)'])
+const MULTI_SEND = parseAbi(['function multiSend(bytes transactions) payable'])
+const TRANSFER_EVENT = toEventSelector('Transfer(address,address,uint256)')
+
+/** MultiSend's packed calls: operation, to, value, the data's length, the data. */
+function multiSendCalls(data: Hex): { to: Address; value: bigint; data: Hex }[] {
+  const packed = decodeFunctionData({ abi: MULTI_SEND, data }).args[0]
+  const out: { to: Address; value: bigint; data: Hex }[] = []
+  for (let at = 0; at < size(packed); ) {
+    const to = getAddress(slice(packed, at + 1, at + 21))
+    const value = hexToBigInt(slice(packed, at + 21, at + 53))
+    const length = Number(hexToBigInt(slice(packed, at + 53, at + 85)))
+    out.push({ to, value, data: length ? slice(packed, at + 85, at + 85 + length) : '0x' })
+    at += 85 + length
+  }
+  return out
+}
+
+const transferLog = (address: string, from: Address, to: Address, amount: bigint) => ({
+  address,
+  topics: [TRANSFER_EVENT, padHex(from, { size: 32 }), padHex(to, { size: 32 })],
+  data: padHex(`0x${amount.toString(16)}`, { size: 32 }),
+})
+
+/** eth_simulateV1 as Sepolia's public endpoint answers the app's run of a SafeTx (lib/balance-
+ * changes.ts): execTransaction succeeds; each ETH transfer is logged at 0xEeee…EEeE, and a token's
+ * transfer by the token. The Safe's call is one call, or MultiSendCallOnly's calls. */
+function simulateV1(method: string, params: any[]): unknown {
+  if (method !== 'eth_simulateV1') return undefined
+  const call = params[0].blockStateCalls[0].calls[0] as { to: Address; data: Hex }
+  const safe = getAddress(call.to)
+  const [to, value, data, operation] = decodeFunctionData({ abi: EXEC, data: call.data }).args
+  const calls = operation === 1 ? multiSendCalls(data) : [{ to, value, data }]
+  const logs = calls.flatMap((c) => [
+    ...(c.value > 0n ? [transferLog(ETH_LOG_SIMULATE, safe, c.to, c.value)] : []),
+    ...(c.data.startsWith('0xa9059cbb') ? (([r, amount]) => [transferLog(c.to.toLowerCase(), safe, r, amount)])(decodeFunctionData({ abi: ERC20, data: c.data }).args as [Address, bigint]) : []),
+  ])
+  return [{ calls: [{ status: '0x1', returnData: padHex('0x1', { size: 32 }), gasUsed: '0x186a0', logs }] }]
+}
+
 export type World = ReturnType<typeof standIns>
 
 /** The chain, the relayer and Safe's service, as the sample data has them. */
@@ -123,6 +163,7 @@ export function standIns() {
   chain.setContract(USDC, token('USDC', 'USDC', 6, [[SAFE, parseUnits('2480', 6)], [WALLET, parseUnits('120', 6)]]))
   chain.setContract(WETH, token('WETH', 'Wrapped Ether', 18, [[SAFE, parseEther('0.75')], [WALLET, parseEther('0.05')]]))
   chain.setContract(ENS_RESOLVER[CHAIN], ens)
+  chain.intercept(simulateV1)
   chain.addAdminOwner({
     address: OWNER,
     admin: FIRST_ADMIN,

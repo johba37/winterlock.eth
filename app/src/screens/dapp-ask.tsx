@@ -38,7 +38,7 @@ import { refusePaymentToOwner } from '../lib/flows'
 import { type Call, NOT_DECODED, decode, safeTx, tokensOf } from '../lib/safe'
 import { refuseTakeover } from '../lib/takeover'
 import { isMade, isSoloSafe, soloSafe } from '../lib/solo'
-import { Chevron, ErrorLine, Explorer, Panel, Progress, type RouteSpec, Screen, ScreenFoot, ShortAddr, type Stop, go, routeAt, useAction, useRoute } from '../ui'
+import { Chevron, ErrorLine, Explorer, Panel, Progress, type RouteSpec, Screen, ScreenFoot, ShortAddr, type Stop, Term, go, routeAt, useAction, useRoute } from '../ui'
 import { ApprovalEdit, ApprovalWarnings, notApproval } from './approvals'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
@@ -65,8 +65,6 @@ export function useAsks(): Ask[] {
   }, [])
   return asks()
 }
-
-const short = (a: string) => `${a.slice(0, 10)}…${a.slice(-8)}`
 
 function safeLabel(safe: Address, owner: Address): string {
   return isSoloSafe(safe, owner) ? TEXTS.wallet : 'the Safe'
@@ -390,7 +388,7 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
           {list.length === 1 ? (
             // one choice: nothing to choose (#79)
             <p data-testid="dapp-safe" data-value={list[0].safe} data-picked={pick === list[0].safe ? 'yes' : undefined}>
-              <strong>{list[0].means === 'wallet' ? TEXTS.yourWallet : 'Safe'}</strong> <code>{short(list[0].safe)}</code>
+              <strong>{list[0].means === 'wallet' ? TEXTS.yourWallet : 'Safe'}</strong> <ShortAddr value={list[0].safe} />
               <Means c={list[0]} />
             </p>
           ) : (
@@ -398,7 +396,7 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
               <label key={s.safe} class="row-label">
                 <input type="radio" name="dapp-safe" data-testid="dapp-safe" data-value={s.safe} data-picked={pick === s.safe ? 'yes' : undefined} checked={pick === s.safe} onChange={() => setPick(s.safe)} />{' '}
                 <span>
-                  {s.means === 'wallet' ? TEXTS.yourWallet : 'Safe'} <code>{short(s.safe)}</code>
+                  {s.means === 'wallet' ? TEXTS.yourWallet : 'Safe'} <ShortAddr value={s.safe} />
                   <Means c={s} />
                 </span>
               </label>
@@ -412,10 +410,16 @@ function ConnectAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         </p>
       ) : (
         <p class="t-muted t-small" data-testid="dapp-sees" data-wallet={pickedWallet ? 'yes' : 'no'}>
-          {(pickedWallet ? TEXTS.seesWallet : TEXTS.seesSafe)(props.a.via ? 'dapp' : 'site', chainById(DAPP_CHAIN).name)}
-          {props.a.via
-            ? ' It can ask for transactions and signatures; each one waits here for you, while Winterlock is open in this browser. Disconnect it on the home screen.'
-            : ' It can ask for transactions and signatures; each one waits here for you. Disconnect it on the home screen.'}
+          {(pickedWallet ? TEXTS.seesWallet : TEXTS.seesSafe)(props.a.via ? 'dapp' : 'site', chainById(DAPP_CHAIN).name)}{' '}
+          <Term
+            tip={
+              props.a.via
+                ? 'It can ask for transactions and signatures; each one waits here for you, while Winterlock is open in this browser. Disconnect it on the home screen.'
+                : 'It can ask for transactions and signatures; each one waits here for you. Disconnect it on the home screen.'
+            }
+          >
+            What it can ask
+          </Term>
         </p>
       )}
       <ErrorLine error={act.error} />
@@ -500,7 +504,7 @@ function MessageAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       {message(false)}
       <MessageNotes a={a} />
       <p class="t-muted t-small" data-testid="dapp-signature-note">
-        {TEXTS.signature(a.via ? 'dapp' : 'site', wallet)}
+        <Term tip={TEXTS.signature(a.via ? 'dapp' : 'site', wallet)}>What the {a.via ? 'dapp' : 'site'} gets</Term>
       </p>
       <ErrorLine error={act.error} />
       <ScreenFoot testid="dapp-foot">{act.busy ? <Progress step={act.step} started={act.started} /> : <MessageButtons a={a} onSign={sign} />}</ScreenFoot>
@@ -664,16 +668,20 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       )}
       {quoted && (
         <p data-testid="relayer-cost" data-nonce={String(quoted.tx.nonce)} data-debt={!quoted.debt ? 'none' : wallet && created ? 'create' : 'setup'}>
-          {wallet ? 'It' : 'The Safe'} pays the relayer at most <strong {...quoted.mostAttrs}>{quoted.most}</strong> for sending it
-          {quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? TEXTS.creating : `setting up your Winterlock signer on ${wallet ? 'it' : 'this Safe'}`}` : ''}.
+          <Term
+            tip={`${wallet ? 'It' : 'The Safe'} pays the relayer at most ${quoted.most} for sending it${quoted.debt ? `, including ${quoted.debt} for ${wallet && created ? TEXTS.creating : `setting up your Winterlock signer on ${wallet ? 'it' : 'this Safe'}`}` : ''}.`}
+          >
+            Fee
+          </Term>
+          : at most <strong {...quoted.mostAttrs}>{quoted.most}</strong>
+          {quoted.debt ? (wallet && created ? ', with your wallet’s creation' : ', with the first set-up') : ''}
         </p>
       )}
       {quoted && <TxDetails nonce={quoted.tx.nonce} />}
       {quoted && <BalanceChanges chain={site.chain} safe={site.safe} tx={quoted.tx} relayer wallet={wallet} onState={setEstimated} />}
       {av?.toCreate && !quoted && (
         <p data-testid="create-first">
-          {TEXTS.notYet(chainById(site.chain).name)}
-          {offer?.freeSetups ? '' : ', which pays that back'}, and you sign.
+          <Term tip={`${TEXTS.notYet(chainById(site.chain).name)}${offer?.freeSetups ? '' : ', which pays that back'}, and you sign.`}>Your wallet isn’t on {chainById(site.chain).name} yet</Term>: the relayer creates it first.
         </p>
       )}
       {fails && (
@@ -683,9 +691,15 @@ function TxAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
       )}
       {quoted && (
         <p class="t-muted t-small">
-          {solo
-            ? `This browser signs with a one-time key and hands it to the relayer, which sends it at once; the ${a.via ? 'dapp' : 'site'} gets its transaction hash.`
-            : `This browser signs with a one-time key and proposes it at Safe’s Transaction Service; the ${a.via ? 'dapp' : 'site'} gets its SafeTx hash. Nothing moves until enough signers confirm it.`}
+          <Term
+            tip={
+              solo
+                ? `This browser signs with a one-time key and hands it to the relayer, which sends it at once; the ${a.via ? 'dapp' : 'site'} gets its transaction hash.`
+                : `This browser signs with a one-time key and proposes it at Safe’s Transaction Service; the ${a.via ? 'dapp' : 'site'} gets its SafeTx hash. Nothing moves until enough signers confirm it.`
+            }
+          >
+            How it’s sent
+          </Term>
         </p>
       )}
       <ErrorLine error={act.error} />
@@ -770,7 +784,7 @@ export function ConnectedSites(props: { here?: { chain: number; safe: Address } 
                 `sees ${owner && isSoloSafe(s.safe, owner) ? TEXTS.wallet : 'this Safe'}`
               ) : (
                 <>
-                  sees {owner && isSoloSafe(s.safe, owner) ? TEXTS.wallet : 'the Safe'} <code>{short(s.safe)}</code>
+                  sees {owner && isSoloSafe(s.safe, owner) ? TEXTS.wallet : 'the Safe'} <ShortAddr value={s.safe} />
                 </>
               )}
             </span>{' '}

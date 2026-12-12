@@ -17,7 +17,7 @@ import { type Away, queuesFor, transaction } from '../lib/queues'
 import { type Reason, type SignatureView, type Who, invalidListed, notRelayableCase, signatureView } from '../lib/queue-view'
 import { NOT_DECODED, type SafeTx, decode, formatUnits, fromService, parseSignature, signatureDevice, tokensOf } from '../lib/safe'
 import type { ServiceTx } from '../lib/service'
-import { Amount, ErrorLine, Explorer, Panel, Progress, type RouteSpec, Screen, ScreenFoot, go, routeAt, useAction } from '../ui'
+import { Amount, ErrorLine, Explorer, Panel, Progress, type RouteSpec, Screen, ScreenFoot, ShortAddr, Term, go, routeAt, useAction } from '../ui'
 import { BalanceChanges } from './balance-changes'
 import { TakeoverCheck } from './guards'
 import { OwnerChangeChecks } from './owners'
@@ -412,7 +412,6 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
         <>
           {hashOk === true && <FieldsDiffer other={rec.otherFields} panel />}
           <Panel>
-            <p class="t-small mono">NONCE {String(t.nonce).padStart(3, '0')}</p>
             {hashOk === false && (
               <>
                 <p class="error" data-testid="hash-differs">
@@ -444,7 +443,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
             {hashOk === true && !rec.isExecuted && <BalanceChanges chain={props.chain} safe={props.safe} tx={t} relayer={relayable} wallet={wallet} />}
             {hashOk === true && t.gasPrice > 0n && (
               <p class="t-small" data-testid="tx-refund">
-                {relayable ? `${wallet ? 'Your wallet' : 'The Safe'} pays the relayer` : <>{wallet ? 'Your wallet' : 'The Safe'} repays <code>{t.refundReceiver}</code></>} at most{' '}
+                <Term tip={<>{relayable ? `${wallet ? 'Your wallet' : 'The Safe'} pays the relayer` : <>{wallet ? 'Your wallet' : 'The Safe'} repays <code>{t.refundReceiver}</code></>} at most this for executing it.</>}>Fee</Term>: at most{' '}
                 {/* at most: three digits, rounded up, exact in its title and data-value (lib/amounts.ts) */}
                 {!BigInt(t.gasToken) ? (
                   <Amount value={mostPaid(t)} decimals={18} unit="ETH" round="fee" />
@@ -452,8 +451,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                   <Amount value={mostPaid(t)} decimals={tokens[t.gasToken.toLowerCase()].decimals} unit={tokens[t.gasToken.toLowerCase()].symbol} round="fee" />
                 ) : (
                   `${mostPaid(t)} units of the token ${t.gasToken}`
-                )}{' '}
-                for executing it.
+                )}
               </p>
             )}
             {hashOk === true && t.gasPrice > 0n && decoding.decoded.kind === 'cancel' && (
@@ -479,7 +477,11 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 <NotAtService held={rec.held ?? []} signatures={views ?? []} service={service} />
               </p>
             )}
-            <dl class="kv t-small">
+            <details class="disclosure" data-testid="tx-details">
+              <summary class="disclosure__summary">Details</summary>
+            <dl class="kv t-small disclosure__body">
+              <dt>Nonce</dt>
+              <dd class="mono">{String(t.nonce)}</dd>
               <dt>SafeTx hash</dt>
               <dd>
                 <code>{props.hash}</code> {hashOk === true ? <span class="state-mark state-mark--chip state-mark--protected">computed here</span> : hashOk === false ? <span class="state-mark state-mark--chip state-mark--danger">differs</span> : null}
@@ -501,6 +503,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                 </>
               )}
             </dl>
+            </details>
           </Panel>
           <Panel title="Signatures" testid="signatures">
             {(rec.confirmations ?? []).length === 0 && <p class="t-muted">None yet.</p>}
@@ -537,7 +540,7 @@ export function TxScreen(props: { chain: number; safe: Address; hash: Hex }) {
                     data-slot={dev_}
                     title={dev_ !== undefined && you ? TEXTS.slotTitle(dev_) : undefined}
                   >
-                    <code>{cf.owner}</code>
+                    <ShortAddr value={cf.owner} />
                     <span>
                       {v ? TEXTS.who(wallet)[v.who] : you ? 'you' : 'another signer'}
                       {dev_ !== undefined && you ? TEXTS.youFrom(dev_ === admin.slot) : ''}

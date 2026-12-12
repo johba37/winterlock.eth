@@ -18,7 +18,7 @@ import { shortAddress } from '../lib/wallet-view'
 import { ApprovalLine } from './approvals'
 import { exactUnits } from '../lib/safe'
 import type { Held } from '../lib/held-tokens'
-import { Amount, Panel, ShortAddr } from '../ui'
+import { AddrBlocks, Amount, Panel, ShortAddr, Term } from '../ui'
 import { callKey } from '../lib/readable'
 import { isSoloSafe } from '../lib/solo'
 import { CallReading, type Reads } from './readable'
@@ -61,6 +61,8 @@ export const TEXTS = {
   batchHow: (it: string) => `One transaction of ${it}: a delegatecall to Safe’s MultiSendCallOnly contract, which can only make calls.`,
   /** a token's title in what a Safe holds (data-testid="held-token") */
   heldTitle: (exact: string, symbol: string, token: string) => `${exact} ${symbol}: the token at ${token}, by its own symbol`,
+  /** the tip of a recipient's ENS name */
+  ens: 'Its ENS name, chosen by whoever controls the address. The address is what counts.',
 }
 
 export function useTokens(chain: number) {
@@ -147,26 +149,27 @@ export function Describe(props: { d: Decoded; tokens: Record<string, { symbol: s
   if (d.kind === 'cancel') return <p>Cancel: an empty transaction that only uses up this nonce.</p>
   if (d.kind === 'eth')
     return (
-      <p data-testid="tx-summary">
+      <SendTo to={d.to} reads={props.reads}>
         Send{' '}
         <strong>
           <Amount value={d.value} decimals={18} unit="ETH" round="up" />
         </strong>{' '}
-        to <code>{d.to}</code>
-      </p>
+        to
+      </SendTo>
     )
   if (d.kind === 'erc20') {
     const t = props.tokens[d.token.toLowerCase()]
     return (
-      <p data-testid="tx-summary">
-        Send <strong>{t ? <Amount value={d.amount} decimals={t.decimals} unit={t.symbol} round="up" /> : `${d.amount} units of token ${d.token}`}</strong> to <code>{d.to}</code>
+      <SendTo to={d.to} reads={props.reads}>
+        Send <strong>{t ? <Amount value={d.amount} decimals={t.decimals} unit={t.symbol} round="up" /> : `${d.amount} units of token ${d.token}`}</strong>
         {t && (
           <span class="t-muted t-small">
             {' '}
             (token <ShortAddr value={d.token} />)
           </span>
-        )}
-      </p>
+        )}{' '}
+        to
+      </SendTo>
     )
   }
   if (d.kind === 'approve')
@@ -341,6 +344,32 @@ export function FieldsDiffer(props: { other?: Source[]; panel?: boolean }) {
       </span>
       <span class="t-small t-muted">{TEXTS.fieldsWrongEntry}</span>
     </>
+  )
+}
+
+/** A transfer's line and its recipient: on a screen that signs (one that reads the calls, `reads`),
+ * the recipient whole in blocks with its ENS name over it; in a list, cut short, its name before
+ * it. */
+function SendTo(props: { to: Address; reads?: Reads | null; children: ComponentChildren }) {
+  const ens = props.reads?.ctx.names[props.to.toLowerCase()]
+  if (!props.reads)
+    return (
+      <p data-testid="tx-summary">
+        {props.children} {ens && <strong>{ens}</strong>} <ShortAddr value={props.to} />
+      </p>
+    )
+  return (
+    <div class="spaced" data-testid="tx-summary">
+      <p>{props.children}</p>
+      <div data-testid="tx-to" data-address={props.to}>
+        {ens && (
+          <p class="named__name">
+            <Term tip={TEXTS.ens}>{ens}</Term>
+          </p>
+        )}
+        <AddrBlocks value={props.to} />
+      </div>
+    </div>
   )
 }
 

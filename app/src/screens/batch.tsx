@@ -39,7 +39,7 @@ import { chainRefusals, dismissChainRefusal, watchChainRefusals } from '../lib/s
 import { type Call, NOT_DECODED, decode, safeTx } from '../lib/safe'
 import { undescribed } from '../lib/readable'
 import { isSoloSafe } from '../lib/solo'
-import { Amount, Chevron, ErrorLine, Explorer, HoldButton, Panel, Progress, Screen, ScreenFoot, go, useAction } from '../ui'
+import { Amount, Chevron, ErrorLine, Explorer, HoldButton, Panel, Progress, Screen, ScreenFoot, ShortAddr, Term, go, useAction } from '../ui'
 import { BalanceChanges, signLabel } from './balance-changes'
 import { type EstimateState, withoutEstimate } from '../lib/balance-changes'
 import { LastKeyGate } from './last-key'
@@ -192,7 +192,10 @@ export function BatchNote(props: { s: AddState | null; primary?: boolean }) {
   return (
     <div class="batch-add" data-testid="batch-add-panel" data-count={s.k}>
       <p class="t-muted t-small" data-testid="batch-state">
-        {many ? (s.k ? TEXTS.theseHolds(s.it, holds) : TEXTS.these(s.it)) : s.k ? TEXTS.orThisHolds(s.it, holds) : TEXTS.orThis(s.it)}
+        <Term tip={many ? (s.k ? TEXTS.theseHolds(s.it, holds) : TEXTS.these(s.it)) : s.k ? TEXTS.orThisHolds(s.it, holds) : TEXTS.orThis(s.it)}>
+          {many ? 'They go in a batch' : 'Or add it to a batch'}
+        </Term>
+        {s.k ? `, with ${holds} in it` : ''}
       </p>
       {s.full ? (
         <p class={props.primary ? 'error t-small' : 't-muted t-small'} data-testid="batch-full">
@@ -252,7 +255,7 @@ export function CallsAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
   return (
     <Panel title={`From ${wallet ? TEXTS.wallet : 'the Safe'}`}>
       <p class="t-small">
-        <code>{site.safe}</code> on {chainById(site.chain).name}
+        <ShortAddr value={site.safe} /> on {chainById(site.chain).name}
       </p>
       <p data-testid="calls-summary">{calls.length === 1 ? TEXTS.oneCall : SHARED.allOrNone(calls.length)}</p>
       {calls.length > 1 && <BatchHow wallet={wallet} />}
@@ -268,7 +271,7 @@ export function CallsAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         <>
           <BalanceChanges chain={site.chain} safe={site.safe} tx={safeTx({ ...batch, nonce })} wallet={wallet} />
           <p class="t-muted t-small" data-testid="calls-fee-later">
-            {TEXTS.feeLater}
+            <Term tip={TEXTS.feeLater}>Fee</Term>: quoted with the whole batch
           </p>
         </>
       )}
@@ -278,7 +281,7 @@ export function CallsAsk(props: { a: Ask; dev: AdminDeviceRecord }) {
         </p>
       )}
       <p class="t-muted t-small" data-testid="calls-sign-later">
-        {TEXTS.signLater(a.via ? 'dapp' : 'site')}
+        <Term tip={TEXTS.signLater(a.via ? 'dapp' : 'site')}>Signed on the batch’s screen</Term>
       </p>
       <BatchNote s={adding} primary />
       <div class="actions row">

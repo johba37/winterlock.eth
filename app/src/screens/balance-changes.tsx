@@ -16,16 +16,21 @@ import { ctxFor, short } from '../lib/chain'
 import { chainById } from '../lib/chains'
 import { noteTokens } from '../lib/held-tokens'
 import { type SafeTx, formatUnits } from '../lib/safe'
-import { Amount, ShortAddr } from '../ui'
+import { Amount, ShortAddr, Term } from '../ui'
 
-export const BALANCE_CHANGES_TITLE = 'Estimated balance changes (current state)'
+export const BALANCE_CHANGES_TITLE = 'Balance changes'
 
 /** The panel's sentences that #76 changed, in one place (wl-market reads them). `it`: "your
  * wallet" or "the Safe". */
 export const TEXTS = {
   noEstimate: 'no estimate',
   /** neither method answered (data-state="checked", or "not-run" with data-endpoint) */
-  endpoint: (chain: string, host: string) => `The RPC endpoint this app uses for ${chain} (${host}) can’t run a transaction ahead of time, so what this one would move isn’t known. Some endpoints can: choose one under `,
+  endpoint: (chain: string, host: string) => `The RPC endpoint this app uses for ${chain} (${host}) can’t run a transaction ahead of time, so what this one would move isn’t known. Some endpoints can.`,
+  /** the words before the link to Settings, beside "no estimate" */
+  endpointShort: 'Your RPC endpoint can’t run it ahead of time',
+  chooseAnother: ': choose another under ',
+  /** the tip of the panel's title */
+  titleTip: 'Estimated on the chain’s current state: the chain can change before the transaction executes.',
   /** the estimate threw (data-state="error") */
   endpointDown: (chain: string, host: string) => `The RPC endpoint this app uses for ${chain} (${host}) didn’t answer, so what this would move isn’t known. Try again, or choose another endpoint under `,
   settings: 'Settings → Networks',
@@ -204,7 +209,9 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
       class={`note${amber ? ' note--pending' : ''}`}
     >
       <p>
-        <strong>{BALANCE_CHANGES_TITLE}</strong>
+        <strong>
+          <Term tip={TEXTS.titleTip}>{BALANCE_CHANGES_TITLE}</Term>
+        </strong>
       </p>
       {state === 'running' && <p class="t-muted t-small">Running it on the chain’s current state…</p>}
       {error && (
@@ -221,7 +228,9 @@ export function BalanceChanges(props: { chain: number; safe: Address; tx: SafeTx
       )}
       {endpoint && (
         <p class="t-small" data-testid="balance-changes-not-run" data-endpoint="no-methods" data-checked={s.kind === 'checked' ? (s.success ? 'passes' : 'fails') : undefined}>
-          <span class="state-mark state-mark--chip state-mark--pending">{TEXTS.noEstimate}</span> {TEXTS.endpoint(chainName, est!.host)}
+          <span class="state-mark state-mark--chip state-mark--pending">{TEXTS.noEstimate}</span>{' '}
+          <Term tip={TEXTS.endpoint(chainName, est!.host)}>{TEXTS.endpointShort}</Term>
+          {TEXTS.chooseAnother}
           {toSettings}.
           {s.kind === 'checked' && (
             <>

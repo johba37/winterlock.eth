@@ -7,7 +7,7 @@ import type { Address } from 'viem'
 import { useApp } from '../app'
 import { short } from '../lib/chain'
 import { type NonceChoices, type NonceOption, nonceChoices, refusal } from '../lib/replace'
-import { go } from '../ui'
+import { Term, go } from '../ui'
 
 /** The sentences this file adds or changes (#70), in one place for the wording read. */
 const TEXTS = {
@@ -77,10 +77,12 @@ export function KeysLine(props: { keys: NonceKeys; nonce: number; wallet?: boole
     )
   return (
     <p class="t-small" data-testid="nonce-keys" data-left={left}>
-      This browser has {keysWord(left)} left for nonce {n}
-      {left >= 2 && '. Each new transaction it signs at this nonce (a confirmation, a replacement or a cancel) uses one.'}
-      {left === 1 && ': it can sign one more transaction there, and no other after that.'}
-      {left <= 0 && ': it can sign no other transaction there.'}
+      <Term
+        tip={`This browser has ${keysWord(left)} left for nonce ${n}${left >= 2 ? '. Each new transaction it signs at this nonce (a confirmation, a replacement or a cancel) uses one.' : left === 1 ? ': it can sign one more transaction there, and no other after that.' : ': it can sign no other transaction there.'}`}
+      >
+        {keysWord(left)} left
+      </Term>{' '}
+      for nonce {n}
     </p>
   )
 }

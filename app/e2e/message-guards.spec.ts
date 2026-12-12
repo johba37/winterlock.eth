@@ -96,7 +96,7 @@ test.describe('the message screen’s guards', () => {
     await expect(tid(page, 'dapp-hash-like')).toContainText('This message is 32 bytes long, the length of a hash.')
     await expect(tid(page, 'dapp-sign')).toHaveCount(0)
     await expect(tid(page, 'dapp-no-1271')).toHaveCount(0)
-    await expect(tid(page, 'dapp-signature-note')).toHaveText(
+    await expect(tid(page, 'dapp-signature-note')).toContainText(
       'The site gets your wallet’s signature (EIP-1271): anyone the site shows it to can check that your wallet signed this message. This browser’s key signs it. Before the site gets it, Winterlock asks your wallet’s contract whether the signature holds: a read that costs nothing and sends no transaction.',
     )
     await snap(page, '1-hash-like')

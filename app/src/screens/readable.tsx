@@ -21,6 +21,7 @@ import { type Guess, bundledSelectors, guesses, lookUpNames } from '../lib/selec
 import { type SafeTx, formatUnits } from '../lib/safe'
 import { SELECTOR_SERVICE_ID, serviceOn } from '../lib/services'
 import { isSoloSafe } from '../lib/solo'
+import { ShortAddr, Term } from '../ui'
 
 /** The sentences #78 and #80 changed here, in one place (wl-market reads them). */
 export const TEXTS = {
@@ -199,11 +200,13 @@ export function ReadableBlock(props: { reads: Reads | null }) {
           <ul>
             {named.map(({ a, ens, r, owner }) => (
               <li key={a} data-testid="readable-name" data-address={a}>
-                <code>{a}</code>
+                <ShortAddr value={a} />
                 {ens && (
                   <>
                     {' '}
-                    <strong>{ens}</strong> (its ENS name, chosen by whoever controls the address)
+                    <Term tip="Its ENS name, chosen by whoever controls the address.">
+                      <strong>{ens}</strong>
+                    </Term>
                   </>
                 )}
                 {r && (
