@@ -4,7 +4,7 @@
 // checks the answer as the phone's. The chain is a bare anvil with Sepolia's chain id, so the owner
 // is on no chain yet. Spends nothing. Needs anvil and a development build (the virtual board).
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 import { type ChildProcess, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { getAddress } from 'viem'

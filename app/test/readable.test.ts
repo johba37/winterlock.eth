@@ -8,9 +8,9 @@ import { describe, expect, it, vi } from 'vitest'
 import { chainById } from '../src/lib/chains'
 import { ENS_RESOLVER, ensName, forgetNames } from '../src/lib/ens'
 import { registry } from '../src/lib/erc7730'
-import { addressesOfTx, parts } from '../src/lib/readable'
+import { addressesOfTx, callKey, callNames, parts, undescribed } from '../src/lib/readable'
 import { bundledSelectors } from '../src/lib/selectors'
-import { batchTx, execCalldata, safeTx } from '../src/lib/safe'
+import { NOT_DECODED, batchTx, decode, execCalldata, safeTx } from '../src/lib/safe'
 import { randAddress } from './helpers'
 
 const SEPOLIA = 11155111
@@ -87,6 +87,47 @@ function client(answer: (to: Address, data: Hex) => Hex | Error) {
 }
 
 const named = (name: string) => encodeAbiParameters([{ type: 'string' }, { type: 'address' }, { type: 'address' }], [name, zeroAddress, zeroAddress])
+
+describe('a description or a guess wins over “can’t say” (#76, #78 point 2)', () => {
+  it('a batch: the described call loses its “Not decoded”; a guessed one keeps it, and its guess is named', async () => {
+    const [reg, list] = await Promise.all([registry(), bundledSelectors()])
+    const somewhere = getAddress('0x00000000000000000000000000000000000c0ffe')
+    const poke = '0x07512ff00000000000000000000000000000000000000000000000000000000000000003' as Hex
+    const t = batchTx(
+      [
+        { to: WETH, value: parseEther('0.01'), data: deposit },
+        { to: somewhere, value: 0n, data: deposit },
+        { to: somewhere, value: 0n, data: poke },
+        { to: WETH, value: 0n, data: transfer },
+      ],
+      0n,
+    )
+    const ps = parts(reg, list, SEPOLIA, SAFE, t)
+    const names = callNames(ps)
+    expect(names.get(callKey(WETH, parseEther('0.01'), deposit))).toEqual({ described: true, guesses: [] })
+    expect(names.get(callKey(somewhere, 0n, deposit))).toEqual({ described: false, guesses: ['deposit()'] })
+    expect(names.get(callKey(somewhere, 0n, poke))).toEqual({ described: false, guesses: [] })
+    // a lookup the member switched on names the third (4byte.directory): a guess too
+    const looked = callNames(ps, { [poke]: [{ signature: 'pokeTheBear(uint256)', args: [{ type: 'uint256', value: '3' }] }] })
+    expect(looked.get(callKey(somewhere, 0n, poke))).toEqual({ described: false, guesses: ['pokeTheBear(uint256)'] })
+    const d = decode(t, SAFE)
+    expect(d.warnings).toContain(`Call 1: ${NOT_DECODED}`)
+    const kept = undescribed(d, looked)
+    expect(kept).not.toContain(`Call 1: ${NOT_DECODED}`)
+    expect(kept).toContain(`Call 2: ${NOT_DECODED}`)
+    expect(kept).toContain(`Call 3: ${NOT_DECODED}`)
+    // nothing read yet: all of decode's warnings
+    expect(undescribed(d, new Map())).toEqual(d.warnings)
+  })
+
+  it('a single described call: no “Not decoded” left', async () => {
+    const [reg, list] = await Promise.all([registry(), bundledSelectors()])
+    const t = safeTx({ to: WETH, value: parseEther('0.01'), data: deposit, nonce: 0n })
+    const d = decode(t, SAFE)
+    expect(d.warnings).toEqual([NOT_DECODED])
+    expect(undescribed(d, callNames(parts(reg, list, SEPOLIA, SAFE, t)))).toEqual([])
+  })
+})
 
 describe('ENS names', () => {
   it('only on a chain with ENS, through its RPC, one eth_call to the Universal Resolver', async () => {

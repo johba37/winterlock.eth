@@ -14,7 +14,7 @@ import { ENS_RESOLVER, ensName } from '../lib/ens'
 import { type Line, type Reading, type Registry, type Result, type Shown, type TokenMeta, type TypedData, notReadWhy, readTyped, registry, registryName } from '../lib/erc7730'
 import { printable } from '../lib/dapp'
 import { tokenInfo } from '../lib/flows'
-import { type Part, addressesIn, addressesOfTx, parts, selectorOf, tokensIn } from '../lib/readable'
+import { type CallName, type Part, addressesIn, addressesOfTx, callNames, parts, selectorOf, tokensIn } from '../lib/readable'
 import { type Guess, bundledSelectors, guesses, lookUpNames } from '../lib/selectors'
 import { type SafeTx, formatUnits } from '../lib/safe'
 import { SELECTOR_SERVICE_ID, serviceOn } from '../lib/services'
@@ -28,8 +28,10 @@ interface Found {
   tokens: Address[]
 }
 
-/** The block for a Safe transaction (`tx`) or a typed message (`typed`) of `safe` on `chain`. */
-export function Readable(props: { chain: number; safe: Address; tx?: SafeTx; typed?: TypedData }) {
+/** The block for a Safe transaction (`tx`) or a typed message (`typed`) of `safe` on `chain`.
+ * `onNames`: what it says of each raw call (lib/readable.ts, callNames), for the decoded list above
+ * it and its warnings: a description or a guess wins over "can't say what it does" (#76, #78). */
+export function Readable(props: { chain: number; safe: Address; tx?: SafeTx; typed?: TypedData; onNames?: (names: Map<string, CallName>) => void }) {
   const app = useApp()
   const [reg, setReg] = useState<Registry | null>(null)
   const [found, setFound] = useState<Found | null>(null)
@@ -80,6 +82,11 @@ export function Readable(props: { chain: number; safe: Address; tx?: SafeTx; typ
       live = false
     }
   }, [props.chain, props.safe, txKey, props.typed])
+
+  // the list of calls above says what this block says of them
+  useEffect(() => {
+    if (found) props.onNames?.(callNames(found.parts, looked))
+  }, [found, looked])
 
   if (!found || !reg) return null
   const named = found.addresses.flatMap((a) => {

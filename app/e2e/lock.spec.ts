@@ -2,7 +2,7 @@
 // in page memory only: a reload locks. No chain: spends nothing. The pages here don't use `tid`, so
 // the password's screens stay for the test to fill in (e2e/admin.ts, unlockWhenAsked).
 
-import { type Page, expect, test } from '@playwright/test'
+import { type Page, expect, test } from './fixtures'
 import { PASSWORD, deviceRecord } from './admin'
 
 const t = (p: Page, id: string) => p.getByTestId(id)

@@ -37,7 +37,7 @@
 import { type Address, hexToBytes, toHex } from 'viem'
 import { type Ctx } from './chain'
 import { chainById } from './chains'
-import { type CheckedRecord, type Hex, type TreeRecord, type UseRecord, get, usesOf, writeStrict } from './db'
+import { type CheckedRecord, type Hex, type TreeRecord, type UseRecord, all, get, usesOf, writeStrict } from './db'
 import { type Core, Refused } from './keylog'
 import { type Queues, merge } from './queues'
 import { blobSignatureOf, execSignatures, parseSignature } from './safe'
@@ -202,4 +202,11 @@ export async function staleLogCheck(
   if (checkedNow.length) await writeStrict(db, 'checked', checkedNow)
   await scan?.keep()
   return { signatures: found.length, executions, ...(scan ? { scanComplete: scan.complete } : {}) }
+}
+
+/** Whether this browser holds a key tree made before the relayer-first rule (relayerFirst unset),
+ * whose check needs Safe's service: Settings says so beside its switch. The field isn't sealed, so
+ * this reads while locked too. */
+export async function holdsTreeBeforeRule(db: IDBDatabase): Promise<boolean> {
+  return (await all<TreeRecord>(db, 'trees')).some((t) => !t.relayerFirst)
 }

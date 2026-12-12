@@ -10,7 +10,7 @@ import { useApp } from '../app'
 import { type ApplyState, applyOn, ownerList } from '../lib/admin-apply'
 import { type OwnerState, catchUp, ownerSlots, readOwner, sameKey } from '../lib/admin-chain'
 import { ctxFor, short } from '../lib/chain'
-import { type ChainConfig, enabledChains } from '../lib/chains'
+import { type ChainConfig, chainById, enabledChains } from '../lib/chains'
 import { type JoinedSafe, addOwnSafe, joinedSafes } from '../lib/admin-join'
 import { soloSafe } from '../lib/solo'
 import type { AdminDeviceRecord, OpRecord } from '../lib/db'
@@ -20,6 +20,7 @@ import { ConnectedSites } from './dapp-ask'
 import { WalletConnectPanel } from './walletconnect'
 import { ApplyRow, OwnerSlots } from './slots'
 import { FindSafes } from './find-safes'
+import { Blockie } from './switcher'
 import { useChainOffer } from './safe-shared'
 
 export function useAdminDevice(): AdminDeviceRecord {
@@ -50,7 +51,8 @@ interface ChainRow {
 
 /** The owner's screen: its address, slots and chains, the Safes it joined. The home while it has no
  * Safe, with making the member's own Safe at its top; after that one step away (#/owner, the
- * switcher's "Your owner and keys"). */
+ * switcher's "Your owner and keys"), led by the member's Safes, each an entry as in the switcher,
+ * and making their own Winterlock Wallet only a secondary step. */
 export function AdminHome(props: { back?: string }) {
   const { env, earlierOwner } = useApp()
   const dev = useAdminDevice()
@@ -91,16 +93,47 @@ export function AdminHome(props: { back?: string }) {
         Make a Winterlock Wallet: your own wallet, which you use from here. Your owner is its only owner.
         {offer === undefined ? '' : offer?.freeSetups ? ` On ${chain.name}, creating it is free.` : ' Its address is known at once, so it can receive funds before it exists. Your first transfer creates it.'}
       </p>
-      <button type="button" data-testid="make-own" onClick={makeOwn}>
+      <button type="button" class={safes?.length ? 'secondary' : undefined} data-testid="make-own" onClick={makeOwn}>
         Make my Winterlock Wallet
       </button>
     </>
   )
   // no Safe yet: making the member's own is the next step, at the top
   const first = safes?.length === 0 && !earlierOwner
+  // the member's Safes, at the top once there is one
+  const safesPanel = (
+    <Panel title="Your wallet and Safes" testid="your-safes">
+      {safes?.length === 0 && <p class="muted small">None yet.</p>}
+      {!!safes?.length && (
+        <div class="entries">
+          {safes.map((s) => (
+            <a key={`${s.chain}:${s.safe}`} class="entry" href={`#/safe/${s.chain}/${getAddress(s.safe)}`} data-testid="joined-safe" data-solo={s.solo ? 'yes' : 'no'} data-safe={getAddress(s.safe)} data-chain={s.chain}>
+              <Blockie address={s.safe} />
+              <span class="who">
+                <strong>
+                  {s.solo ? 'Winterlock Wallet' : 'Safe'} <span class="dim">· {chainById(s.chain).name}</span>
+                </strong>
+                <code>{`${s.safe.slice(0, 10)}…${s.safe.slice(-8)}`}</code>
+              </span>
+            </a>
+          ))}
+        </div>
+      )}
+      {safes && !first && makeOwnOffer}
+      {!earlierOwner && (
+        <p>
+          <a href="#/join" data-testid="go-join">
+            Join a team’s Safe
+          </a>
+        </p>
+      )}
+    </Panel>
+  )
+  const lead = !!safes?.length
   return (
     <Screen title={props.back !== undefined ? 'Your owner and keys' : 'Winterlock'} back={props.back} testid="admin-home">
       {first && <Panel testid="make-own-first">{makeOwnOffer}</Panel>}
+      {lead && safesPanel}
       <Panel title="Your owner">
         <OwnerAddress address={dev.owner} />
         <p class="muted small">
@@ -137,25 +170,7 @@ export function AdminHome(props: { back?: string }) {
       {rows.map((r) => (
         <ChainStatus key={r.chain.id} row={r} dev={dev} list={list} reread={() => readChain(r.chain)} />
       ))}
-      <Panel title="Your wallet and Safes">
-        {safes?.length === 0 && <p class="muted small">None yet.</p>}
-        {safes?.map((s) => (
-          <p key={`${s.chain}:${s.safe}`} class="small" data-testid="joined-safe" data-solo={s.solo ? 'yes' : 'no'}>
-            <a href={`#/safe/${s.chain}/${s.safe}`}>
-              {s.solo && 'Winterlock Wallet '}
-              <code>{`${s.safe.slice(0, 10)}…${s.safe.slice(-8)}`}</code>
-            </a>
-          </p>
-        ))}
-        {safes && !first && makeOwnOffer}
-        {!earlierOwner && (
-          <p>
-            <a href="#/join" data-testid="go-join">
-              Join a team’s Safe
-            </a>
-          </p>
-        )}
-      </Panel>
+      {!lead && safesPanel}
       {!earlierOwner && <FindSafes owner={getAddress(dev.owner)} onAdded={() => joinedSafes(env.db).then(setSafes)} />}
       <ConnectedSites />
       <WalletConnectPanel />

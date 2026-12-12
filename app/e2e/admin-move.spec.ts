@@ -22,7 +22,7 @@
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join as joinPath } from 'node:path'
-import { type Browser, type Page, expect, test } from '@playwright/test'
+import { type Browser, type Page, expect, test } from './fixtures'
 import { type Address, type Hex, getAddress, hexToBytes, parseEther, toHex } from 'viem'
 import * as admin from '../src/wasm/admin.js'
 import * as core from '../src/wasm/core.js'

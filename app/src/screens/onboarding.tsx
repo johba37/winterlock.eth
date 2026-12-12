@@ -6,6 +6,7 @@ import { useState } from 'preact/hooks'
 import { useApp } from '../app'
 import { type Earlier, wipe } from '../lib/db'
 import { isIOS, mayHoldKeys } from '../lib/platform'
+import { PRIVACY_PAGE } from '../lib/services'
 import { Addr, Panel, Screen, go } from '../ui'
 
 /** The last release with the earlier setup. */
@@ -30,7 +31,10 @@ export function Welcome() {
         Setup makes your admin key from 12 words. Keep it in this browser to try Winterlock, or on an offline device: an old phone or the Winterlock board.
       </p>
       <p class="small">
-        <a href="#/settings">Settings</a>
+        <a href="#/settings">Settings</a> ·{' '}
+        <a href={PRIVACY_PAGE} target="_blank" rel="noopener noreferrer" data-testid="welcome-privacy">
+          Privacy
+        </a>
       </p>
     </Screen>
   )

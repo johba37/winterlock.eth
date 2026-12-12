@@ -6,7 +6,7 @@
 //
 // Needs the phone (cargo build --release -p winterlock-admin-tool --example phone) and anvil.
 
-import { expect, test } from '@playwright/test'
+import { expect, test } from './fixtures'
 import { type ChildProcess, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { getAddress } from 'viem'

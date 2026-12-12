@@ -284,6 +284,20 @@ export function enqueue(from: From, site: Site | null, want: Want): Promise<unkn
 
 const HOME = new Set(['', '#', '#/'])
 
+/** The member opens the waiting requests from the screen at `hash` (the bar, screens/dapp-ask.tsx):
+ * once none is left, the panel goes back there, as from the home. */
+export function openFrom(hash: string) {
+  if (hash !== '#/dapp') back = hash || '#/'
+}
+
+/** What a request asks for, after its sender's name: its screen's title and the bar say it. */
+export function asksFor(w: Want): string {
+  if (w.kind === 'connect') return 'asks to connect'
+  if (w.kind === 'tx' || (w.kind === 'calls' && w.calls.length === 1)) return 'asks for a transaction'
+  if (w.kind === 'calls') return `asks for ${w.calls.length} calls in one transaction`
+  return 'asks for a signature'
+}
+
 function finish(a: Ask) {
   if (!queue.includes(a)) return
   queue = queue.filter((x) => x !== a)
