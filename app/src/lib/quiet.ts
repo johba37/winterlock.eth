@@ -6,6 +6,7 @@
 //   - once the member has rejected QUIET.rejects of a site's requests within QUIET.withinMs, the
 //     site is quieted for QUIET.forMs: its requests that need the member are refused at once
 //     (4001), without being shown. A bar says so, and the member can allow them again sooner.
+// The site hears "the user", EIP-1193's word, not "the member" (#81).
 //
 // A site is its origin as lib/dapp-ext.ts names it: the browser's word for a page, a WalletConnect
 // dapp's own URL or name.
@@ -55,10 +56,10 @@ export function quietRefusal(origin: string, waiting: number, now = Date.now()):
   const until = bySite.get(origin)?.until
   if (until !== undefined && until > now) {
     const minutes = Math.max(1, Math.ceil((until - now) / 60_000))
-    return new RpcFail(4001, `the member rejected ${QUIET.rejects} of this site’s requests within two minutes: Winterlock refuses its requests for ${minutes} more minute${minutes === 1 ? '' : 's'}`)
+    return new RpcFail(4001, `the user rejected ${QUIET.rejects} of this site’s requests within two minutes: Winterlock refuses its requests for ${minutes} more minute${minutes === 1 ? '' : 's'}`)
   }
   if (waiting >= QUIET.waitingPerSite) {
-    return new RpcFail(LIMIT_EXCEEDED, `${waiting} of this site’s requests are waiting for the member already: ask again once they are answered`)
+    return new RpcFail(LIMIT_EXCEEDED, `${waiting} of this site’s requests are waiting for the user already: ask again once they are answered`)
   }
   return null
 }

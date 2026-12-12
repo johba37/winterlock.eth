@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 import { type AbiFunction, type AbiParameter, type Hex, encodeFunctionData, getAddress, hashTypedData, parseAbi, parseAbiItem, parseEther, toFunctionSelector } from 'viem'
 import { describe, expect, it } from 'vitest'
 import { enabledChains } from '../src/lib/chains'
-import { type Descriptor, type Reading, type Registry, type TypedData, MAX_DEPTH, encodeType, readCall, readTyped, registry, registryName, tidy, typedNode } from '../src/lib/erc7730'
+import { type Descriptor, type Reading, type Registry, type TypedData, MAX_DEPTH, encodeType, readCall, readTyped, registry, registryName, registryOwner, tidy, typedNode } from '../src/lib/erc7730'
 import { randAddress } from './helpers'
 
 const SEPOLIA = 11155111
@@ -73,7 +73,10 @@ describe('the bundled registry', () => {
   it('names the contracts it describes', async () => {
     const reg = await registry()
     expect(registryName(reg, SEPOLIA, WETH)).toBe('WETH')
-    expect(registryName(reg, SEPOLIA, PERMIT2)).toMatch(/Uniswap/)
+    // the contract's own name, never its owner's in its place (#80): the owner is a detail beside it
+    expect(registryName(reg, SEPOLIA, PERMIT2)).toBe('Permit2')
+    expect(registryOwner(reg, SEPOLIA, PERMIT2)).toMatch(/Uniswap/)
+    expect(registryOwner(reg, SEPOLIA, WETH)).toBeUndefined()
     expect(registryName(reg, SEPOLIA, randAddress())).toBeUndefined()
     expect(registryName(reg, 1, WETH)).toBeUndefined()
   })
@@ -170,7 +173,7 @@ describe('the format', () => {
     )
     const r = read(readCall(reg, SEPOLIA, { from: SAFE, to: C, value: 0n, data: place(2) }))
     expect(r.intent).toBe('Action: Place, Kind: Order')
-    expect(r.who).toBe('Test: Thing')
+    expect(r.who).toBe('Thing')
     expect(r.lines.map((l) => l.label)).toEqual(['Amount', 'Kind', 'Out', 'Tail', 'Deadline', 'Wait', 'Fee', 'From'])
     expect(line(r, 'Amount')).toEqual({ kind: 'amount', amount: 7n, token: T1, meta: undefined, over: undefined })
     expect(line(r, 'Kind')).toEqual({ kind: 'text', text: 'Market (2)' })

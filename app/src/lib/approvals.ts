@@ -59,11 +59,25 @@ export function approvalOf(c: { to: Address; value: bigint; data: Hex }): Approv
   }
 }
 
-/** The warnings an approval gets: an unlimited amount, or a whole collection. */
-export function approvalWarnings(a: Approval): string[] {
-  if (a.kind === 'erc20') return a.how !== 'decrease' && isUnlimited(a.amount) ? ['Unlimited allowance: the spender may take all of this token the Safe holds now or receives later, until the allowance is changed'] : []
-  if (a.kind === 'permit2') return isUnlimited(a.amount) ? ['Unlimited allowance through Permit2: the spender may take all of this token the Safe lets Permit2 move, until the approval expires'] : []
-  return a.approved ? ['The operator may transfer every item of this collection the Safe holds now or receives later, until the approval is withdrawn'] : []
+/** The warnings of approvals and permits, in one place (wl-market reads them). `it`: the Safe as
+ * the screen names it, "the Safe", or "your wallet" on the member's own (#80). On the screens in
+ * data-testid="approval-warning" (a site's approval call), "permit-warning" (a permit) and
+ * "decode-warning" (elsewhere, for "the Safe"). */
+export const TEXTS = {
+  unlimited: (it: string) => `Unlimited allowance: the spender may take all of this token ${it} holds now or receives later, until the allowance is changed`,
+  unlimitedPermit2: (it: string) => `Unlimited allowance through Permit2: the spender may take all of this token ${it} lets Permit2 move, until the approval expires`,
+  collection: (it: string) => `The operator may transfer every item of this collection ${it} holds now or receives later, until the approval is withdrawn`,
+  unlimitedTransfer: (it: string) => `Unlimited amount: the spender may take, in one transfer, all of this token ${it} lets Permit2 move`,
+  /** `holder`: the address the permit names; `self`: "this Safe" or "your wallet" */
+  holder: (holder: string, self: string) => `It names ${holder} as the holder of the tokens, not ${self}`,
+}
+
+/** The warnings an approval gets: an unlimited amount, or a whole collection. `it`: the Safe as the
+ * screen names it (TEXTS); decode (safe.ts) words them for "the Safe". */
+export function approvalWarnings(a: Approval, it = 'the Safe'): string[] {
+  if (a.kind === 'erc20') return a.how !== 'decrease' && isUnlimited(a.amount) ? [TEXTS.unlimited(it)] : []
+  if (a.kind === 'permit2') return isUnlimited(a.amount) ? [TEXTS.unlimitedPermit2(it)] : []
+  return a.approved ? [TEXTS.collection(it)] : []
 }
 
 /** Whether the member may change the amount: approve, increaseAllowance and Permit2's approve. */
@@ -208,14 +222,25 @@ export function permitTokens(p: Permit): Address[] {
   return p.permitted.map((x) => x.token)
 }
 
-/** The warnings a permit gets: an unlimited amount, and a holder that isn't this Safe. */
-export function permitWarnings(p: Permit, safe: Address): string[] {
+/** The warnings a permit gets: an unlimited amount, and a holder that isn't this Safe. `wallet`:
+ * the site's Safe is the member's own, "your wallet" (#80). */
+export function permitWarnings(p: Permit, safe: Address, wallet = false): string[] {
   const out: string[] = []
+  const it = wallet ? 'your wallet' : 'the Safe'
   const holder = p.kind === 'eip2612' ? p.owner : p.kind === 'dai' ? p.holder : undefined
-  if (holder && !isAddressEqual(holder, safe)) out.push(`It names ${holder} as the holder of the tokens, not this Safe`)
-  if ((p.kind === 'eip2612' && isUnlimited(p.value)) || (p.kind === 'dai' && p.allowed)) out.push('Unlimited allowance: the spender may take all of this token the Safe holds now or receives later, until the allowance is changed')
-  if (p.kind === 'permit2' && p.details.some((d) => isUnlimited(d.amount)))
-    out.push('Unlimited allowance through Permit2: the spender may take all of this token the Safe lets Permit2 move, until the approval expires')
-  if (p.kind === 'permit2-transfer' && p.permitted.some((x) => isUnlimited(x.amount))) out.push('Unlimited amount: the spender may take, in one transfer, all of this token the Safe lets Permit2 move')
+  if (holder && !isAddressEqual(holder, safe)) out.push(TEXTS.holder(holder, wallet ? 'your wallet' : 'this Safe'))
+  if ((p.kind === 'eip2612' && isUnlimited(p.value)) || (p.kind === 'dai' && p.allowed)) out.push(TEXTS.unlimited(it))
+  if (p.kind === 'permit2' && p.details.some((d) => isUnlimited(d.amount))) out.push(TEXTS.unlimitedPermit2(it))
+  if (p.kind === 'permit2-transfer' && p.permitted.some((x) => isUnlimited(x.amount))) out.push(TEXTS.unlimitedTransfer(it))
   return out
+}
+
+/** Whether a permit allows an unlimited amount (or DAI's all-or-nothing allowance): signing it is
+ * held, and Sign is not the screen's first button (#80, #81). The site submits the values it asked
+ * for, so the amount can't be changed here as an approval's can. */
+export function permitUnlimited(p: Permit): boolean {
+  if (p.kind === 'eip2612') return isUnlimited(p.value)
+  if (p.kind === 'dai') return p.allowed
+  if (p.kind === 'permit2') return p.details.some((d) => isUnlimited(d.amount))
+  return p.permitted.some((x) => isUnlimited(x.amount))
 }

@@ -99,16 +99,24 @@ describe('typed data', () => {
 
   it('naming one of the member’s own accounts as the verifying contract is refused', async () => {
     const db = await member()
+    // the site's Safe, a team's here: in plain words, and with no address, which the site knows (#81)
     expect(await typedRefusal(db, SAFE, mail(SAFE.toLowerCase() as Address))).toBe(
-      `It names the Safe you sign for as the contract that checks it (verifyingContract, ${SAFE}). Winterlock signs for your own accounts only on its own screens.`,
+      'It is addressed to this Safe: it names this Safe as the contract that checks it (its verifyingContract). Signed, it could count as this Safe’s approval of something done in its name. Winterlock gives such a signature only on its own screens, never to a site.',
     )
-    expect(await typedRefusal(db, SAFE, mail(OWNER))).toMatch(/^It names your owner contract /)
-    expect(await typedRefusal(db, SAFE, mail(soloSafe(OWNER)))).toMatch(/^It names your Winterlock Wallet /)
-    expect(await typedRefusal(db, SAFE, mail(OTHER))).toMatch(/^It names one of your Safes /)
+    // the member's own wallet as the site's Safe: "your wallet"
+    expect(await typedRefusal(db, soloSafe(OWNER), mail(soloSafe(OWNER)))).toBe(
+      'It is addressed to your wallet: it names your wallet as the contract that checks it (its verifyingContract). Signed, it could count as your wallet’s approval of something done in its name. Winterlock gives such a signature only on its own screens, never to a site.',
+    )
+    // the member's other accounts, with their addresses
+    expect(await typedRefusal(db, SAFE, mail(OWNER))).toBe(
+      `It is addressed to your owner contract (${OWNER}): it names that address as the contract that checks it (its verifyingContract). Signed, it could count as your owner contract’s approval of something done in its name. Winterlock gives such a signature only on its own screens, never to a site.`,
+    )
+    expect(await typedRefusal(db, SAFE, mail(soloSafe(OWNER)))).toMatch(/^It is addressed to your Winterlock Wallet \(0x/)
+    expect(await typedRefusal(db, SAFE, mail(OTHER))).toMatch(/^It is addressed to one of your Safes \(0x.*that Safe’s approval/)
     // a browser not set up knows only the site's Safe
     const { db: bare } = await freshDb()
     expect(await typedRefusal(bare, SAFE, mail(OWNER))).toBeNull()
-    expect(await typedRefusal(bare, SAFE, mail(SAFE))).toMatch(/the Safe you sign for/)
+    expect(await typedRefusal(bare, SAFE, mail(SAFE))).toMatch(/^It is addressed to this Safe:/)
   })
 
   it('a refusal that rests on what this browser knows is private: the site would hear only a rejection', async () => {
@@ -118,6 +126,14 @@ describe('typed data', () => {
     expect(await messageCheck(db, site, 'eth_signTypedData_v4', [SAFE, JSON.stringify(mail(OWNER))])).toMatchObject({ privately: true })
     // a Safe's own type: the request alone says it, so the site may hear why
     expect((await messageCheck(db, site, 'eth_signTypedData_v4', [SAFE, JSON.stringify(safeTx(randAddress()))])).privately).toBeUndefined()
+    // the site's own Safe, the account it is connected to: it knows that one, and hears why (#81)
+    const own = await messageCheck(db, site, 'eth_signTypedData_v4', [SAFE, JSON.stringify(mail(SAFE))])
+    expect(own.refused).toMatch(/^It is addressed to this Safe:/)
+    expect(own.privately).toBeUndefined()
+    const wallet = { ...site, safe: soloSafe(OWNER) }
+    const mine = await messageCheck(db, wallet, 'eth_signTypedData_v4', [wallet.safe, JSON.stringify(mail(wallet.safe))])
+    expect(mine.refused).toMatch(/^It is addressed to your wallet:/)
+    expect(mine.privately).toBeUndefined()
   })
 })
 
@@ -199,6 +215,20 @@ describe('through the panel’s queue', () => {
     const f = await failure(p)
     expect(f.code).toBe(CODE.params)
     expect(f.message).toMatch(/^Winterlock doesn’t sign this: It is a Safe transaction \(SafeTx\)/)
+    expect(asks()).toHaveLength(0)
+  })
+
+  it('typed data addressed to the site’s own Safe: closed, the site hears why, as for a SafeTx (#81)', async () => {
+    const e = await connected()
+    const td = mail(SAFE)
+    const p = answer(e, DEV, SITE, 1, 'eth_signTypedData_v4', [SAFE, JSON.stringify(td)])
+    await vi.waitFor(() => expect(asks()).toHaveLength(1))
+    const a = asks()[0]
+    expect((a.want as any).check).toEqual({ refused: expect.stringMatching(/^It is addressed to this Safe:/) })
+    closeRefused(a, (a.want as any).check.refused)
+    const f = await failure(p)
+    expect(f.code).toBe(CODE.params)
+    expect(f.message).toMatch(/^Winterlock doesn’t sign this: It is addressed to this Safe: it names this Safe as the contract that checks it/)
     expect(asks()).toHaveLength(0)
   })
 

@@ -4,7 +4,7 @@
 
 import { type Address, type Hex, concat, encodeFunctionData, hashTypedData, parseAbi } from 'viem'
 import { describe, expect, it } from 'vitest'
-import { MAX_UINT160, PERMIT2, approvalOf, approvalWarnings, editable, isUnlimited, permitOf, permitWarnings, when, withAmount } from '../src/lib/approvals'
+import { MAX_UINT160, PERMIT2, approvalOf, approvalWarnings, editable, isUnlimited, permitOf, permitUnlimited, permitWarnings, when, withAmount } from '../src/lib/approvals'
 import { typedMessage } from '../src/lib/dapp-ext'
 import { MAX_UINT256, decode, safeTx, tokensOf } from '../src/lib/safe'
 
@@ -251,6 +251,27 @@ describe('permits', () => {
     const w = permitOf(WITNESS)
     expect(w).toEqual({ kind: 'permit2-transfer', spender: SPENDER, permitted: [{ token: TOKEN, amount: MAX_UINT256 }], nonce: 1n, deadline: 1_893_456_000n, witness: 'Order' })
     expect(permitWarnings(w!, SAFE)).toEqual(['Unlimited amount: the spender may take, in one transfer, all of this token the Safe lets Permit2 move'])
+  })
+
+  it('an unlimited permit is said for the member’s own wallet in its words, and is held to sign (#80)', () => {
+    expect(permitWarnings(permitOf(EIP2612)!, SAFE, true)).toEqual(['Unlimited allowance: the spender may take all of this token your wallet holds now or receives later, until the allowance is changed'])
+    expect(permitWarnings(permitOf({ ...EIP2612, message: { ...EIP2612.message, owner: SPENDER, value: '5' } })!, SAFE, true)).toEqual([`It names ${SPENDER} as the holder of the tokens, not your wallet`])
+    expect(permitWarnings(permitOf(SINGLE)!, SAFE, true)[0]).toBe('Unlimited allowance through Permit2: the spender may take all of this token your wallet lets Permit2 move, until the approval expires')
+    expect(approvalWarnings(approvalOf(call(TOKEN, approve(MAX_UINT256)))!, 'your wallet')).toEqual([
+      'Unlimited allowance: the spender may take all of this token your wallet holds now or receives later, until the allowance is changed',
+    ])
+    // decode words them for "the Safe", as approvalWarnings does without `it`
+    expect(decode(safeTx({ ...call(TOKEN, approve(MAX_UINT256)), nonce: 0n }), SAFE).warnings).toEqual(approvalWarnings(approvalOf(call(TOKEN, approve(MAX_UINT256)))!))
+    // unlimited: held to sign
+    expect(permitUnlimited(permitOf(EIP2612)!)).toBe(true)
+    expect(permitUnlimited(permitOf(DAI)!)).toBe(true)
+    expect(permitUnlimited(permitOf(SINGLE)!)).toBe(true)
+    expect(permitUnlimited(permitOf(WITNESS)!)).toBe(true)
+    // a limited one, or a DAI permit that withdraws: signed with the ordinary Sign
+    expect(permitUnlimited(permitOf({ ...EIP2612, message: { ...EIP2612.message, value: '5' } })!)).toBe(false)
+    expect(permitUnlimited(permitOf({ ...DAI, message: { ...DAI.message, allowed: false } })!)).toBe(false)
+    expect(permitUnlimited(permitOf(BATCH)!)).toBe(false)
+    expect(permitUnlimited(permitOf(TRANSFER)!)).toBe(false)
   })
 
   it('anything else isn’t read as a permit', () => {

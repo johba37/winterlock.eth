@@ -72,7 +72,9 @@ export const CODE = {
 }
 
 export const MESSAGES_LATER = "messages aren't supported yet"
-export const MEMBER_REFUSED = 'the member rejected the transaction'
+/** What a site or dapp hears when the member rejects its request: EIP-1193's own words for 4001
+ * (#81). "Member" is Winterlock's word, not the site's. */
+export const USER_REJECTED = 'The user rejected the request.'
 
 /** An error for the dapp; `data` as an RPC gave it (a revert's data, say). */
 export class RpcFail extends Error {
