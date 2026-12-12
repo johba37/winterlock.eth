@@ -191,6 +191,10 @@ test.describe('recipient checks before a transfer', () => {
     await review(page, safe, BOB, '0.001')
     await expect(tid(page, 'relayer-cost')).toBeVisible({ timeout: 60_000 })
     await expect(tid(page, 'first-time')).toBeVisible()
+    // the address-book offer, folded (#93)
+    await expect(tid(page, 'book-offer-fold')).toHaveAttribute('data-what', 'address')
+    await expect(tid(page, 'book-offer')).toBeHidden()
+    await tid(page, 'book-offer-fold').locator('summary').click()
     await expect(tid(page, 'book-offer')).toBeVisible()
     await expect(tid(page, 'look-alike')).toHaveCount(0)
     await expect(tid(page, 'recipient-contract')).toHaveCount(0)
@@ -225,8 +229,9 @@ test.describe('recipient checks before a transfer', () => {
     await expect(compare.locator('.group')).toHaveCount(20)
     await expect(compare.locator('code')).toHaveText([compared(fake), compared(BOB)])
     await expect(compare.locator('code').first()).toHaveAttribute('data-case', 'lower')
-    // exact words: why the two are in lower case
+    // exact words: why the two are in lower case, said where the case changes, above them (#98)
     await expect(compare.getByTestId('case-note')).toHaveText('Shown in lower case: upper and lower case don’t change an address.')
+    expect((await compare.getByTestId('case-note').boundingBox())!.y).toBeLessThan((await compare.locator('code').first().boundingBox())!.y)
     await expect(compare.locator('code').first().locator('mark').first()).toBeVisible()
     expect(await compare.locator('code').nth(1).locator('.group').last().locator('mark').count()).toBe(0)
     // the red warning says enough: no first-transfer notice, no offer to add it
@@ -265,6 +270,7 @@ test.describe('recipient checks before a transfer', () => {
     // a contract that isn't a token's may still be saved in the address book: in a fold, which says
     // that the name doesn't make it a wallet
     await expect(tid(page, 'book-offer')).toBeHidden()
+    await expect(tid(page, 'book-offer-fold')).toHaveAttribute('data-what', 'contract')
     await tid(page, 'book-offer-fold').locator('summary').click()
     await expect(tid(page, 'book-offer-fold')).toContainText('A name in your address book doesn’t make it a wallet: Winterlock still warns that it is a contract.')
     await expect(tid(page, 'book-offer')).toBeVisible()
@@ -295,6 +301,11 @@ test.describe('recipient checks before a transfer', () => {
     await expect(tid(page, 'error')).toHaveCount(0)
     await expect(tid(page, 'send-token-instead')).toHaveCount(0)
     await expect(page.getByText('Amount in TST')).toBeVisible()
+    // the token is now one this wallet dealt with: on the balance line at once, with what it holds,
+    // and in "What" by its symbol (#98)
+    await expect(tid(page, 'send-holds').getByTestId('held-token')).toHaveAttribute('data-token', token)
+    await expect(tid(page, 'send-holds').getByTestId('held-token')).toHaveText('10 TST')
+    await expect(tid(page, 'asset')).toHaveValue(`held:${token}`)
     await tid(page, 'to-input').fill(BOB)
     await tid(page, 'review').click()
     await expect(tid(page, 'review-summary')).toContainText('0.001 TST', { timeout: 60_000 })

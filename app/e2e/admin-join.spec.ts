@@ -4,8 +4,9 @@
 // the fork. The phone is the `phone` example. A Safe that doesn't list the owner waits; one that does is joined: the browser
 // makes its tree, the relayer creates the owner, applies operation 1 and enrols the tree, and the
 // Safe owes the setup's gas. The screen says it in plain words, the key tree under Details, the
-// Safe's balance beside the ETH the setup needs, and what its settings mean; setting up is the
-// main action, then opening the Safe, and the switcher names the Safe as soon as it is joined.
+// Safe's balance beside the ETH the setup needs, and what its settings mean; once the Safe is read
+// it leads the screen, the address field folded away; setting up is the main action, then opening
+// the Safe; the title follows, and the switcher names the Safe as soon as it is joined.
 // Spends nothing: nothing is sent to Sepolia itself.
 //
 // Runs only with E2E_FORK_URL (e.g. https://ethereum-sepolia-rpc.publicnode.com), the phone, anvil
@@ -65,8 +66,14 @@ test.describe('AdminOwner: joining a Safe', () => {
     await tid(page, 'go-join').click()
     await tid(page, 'join-safe-input').fill(safe.toLowerCase())
     await expect(tid(page, 'join-check')).not.toHaveClass(/secondary/)
+    await expect(page.locator('header.bar h1')).toHaveText('Join a Safe')
     await tid(page, 'join-check').click()
     await expect(tid(page, 'join-state')).toHaveAttribute('data-state', 'ready', { timeout: 30_000 })
+    // the Safe leads the screen; the field and "Check" folded away under it
+    await expect(tid(page, 'join-target')).toHaveAttribute('data-safe', getAddress(safe))
+    await expect(tid(page, 'join-safe-input')).toBeHidden()
+    await expect(tid(page, 'join-another')).not.toHaveAttribute('open')
+    await expect(tid(page, 'join-another').locator('summary')).toHaveText('Check another Safe')
     await expect(tid(page, 'join-check')).toHaveClass(/secondary/)
     await expect(tid(page, 'join-keys')).toHaveAttribute('data-count', '512')
     await expect(tid(page, 'join-cost')).toHaveAttribute('data-balance', (10n ** 18n).toString())
@@ -82,6 +89,10 @@ test.describe('AdminOwner: joining a Safe', () => {
     await expect(tid(page, 'open-safe')).toHaveClass(/\bbutton\b/)
     await expect(tid(page, 'open-safe')).not.toHaveClass(/secondary/)
     await expect(tid(page, 'safe-switch')).toHaveAttribute('data-safe', getAddress(safe))
+    await expect(page.locator('header.bar h1')).toHaveText('Safe joined')
+    await expect(tid(page, 'join-safe-input')).toBeHidden()
+    // exact words: the fold over the field, once joined
+    await expect(tid(page, 'join-another').locator('summary')).toHaveText('Join another Safe')
 
     // the relayer's side: the setup, included, its gas owed by the Safe
     const id = await page.evaluate((k) => new Promise<string>((res) => {

@@ -105,9 +105,9 @@ test('a Safe of one’s own, live on Sepolia', async ({ baseURL }) => {
       await expect(tid(page, 'create-first').or(tid(page, 'relayer-cost')).first()).toBeVisible({ timeout: 120_000 })
       if (await tid(page, 'create-first').isVisible()) {
         await tid(page, 'create-safe').click()
-        await expect(tid(page, 'relayer-cost')).toContainText('for creating your Winterlock Wallet and setting up your owner', { timeout: 600_000 })
+        await expect(tid(page, 'relayer-cost')).toContainText('including the creation of your wallet and the first set-up of your owner', { timeout: 600_000 })
       } else log('the Safe exists already (an earlier run created it): quoted at once')
-      await expect(tid(page, 'relayer-cost')).toContainText('setting up your owner')
+      await expect(tid(page, 'relayer-cost')).toContainText('first set-up of your owner')
       log(`relayer cost: ${await tid(page, 'relayer-cost').innerText()}`)
       const abi = parseAbi(['function getOwners() view returns (address[])', 'function getThreshold() view returns (uint256)'])
       expect(await chain.client().readContract({ address: s.safe!, abi, functionName: 'getOwners' })).toEqual([s.owner])
