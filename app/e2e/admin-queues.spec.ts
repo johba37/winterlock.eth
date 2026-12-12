@@ -113,13 +113,13 @@ test.describe('AdminOwner: the relayer’s queue, with Safe’s service away', (
     // quoted, signed and sent while Safe's service doesn't answer
     await quote(p, baseURL!, safe, '0.01')
     await tid(p, 'sign-send').click()
-    await expect(tid(p, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
+    await expect(tid(p, 'done')).toHaveAttribute('data-state', 'executed', { timeout: 300_000 })
     expect(svc.posts.length).toBe(0)
     const afterOne = await ctx.storageState({ indexedDB: true })
 
     await quote(p, baseURL!, safe, '0.002')
     await tid(p, 'sign-send').click()
-    await expect(tid(p, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
+    await expect(tid(p, 'done')).toHaveAttribute('data-state', 'executed', { timeout: 300_000 })
     const afterTwo = await ctx.storageState({ indexedDB: true })
     expect(await chain.client().getBalance({ address: BOB })).toBe(before + parseEther('0.012'))
 
@@ -140,6 +140,7 @@ test.describe('AdminOwner: the relayer’s queue, with Safe’s service away', (
     const p1 = await restored(c1, svc)
     await quote(p1, baseURL!, safe, '0.004')
     await tid(p1, 'sign-send').click()
+    // exact words: a restored copy's refusal to sign, with where the newer signature is
     await expect(tid(p1, 'error')).toContainText('key log is out of date', { timeout: 120_000 })
     await expect(tid(p1, 'error')).toContainText('in the relayer’s queue (nonce 1)')
 
@@ -148,6 +149,7 @@ test.describe('AdminOwner: the relayer’s queue, with Safe’s service away', (
     const p2 = await restored(c2, svc)
     await quote(p2, baseURL!, safe, '0.004')
     await tid(p2, 'sign-send').click()
+    // exact words: as above, found by the chain scan
     await expect(tid(p2, 'error')).toContainText('key log is out of date', { timeout: 120_000 })
     await expect(tid(p2, 'error')).toContainText('found by the scan of the Safe’s logs')
     expect(await nonce(safe)).toBe(3n)
@@ -172,7 +174,9 @@ test.describe('AdminOwner: the relayer’s queue, with Safe’s service away', (
     // A proposes while Safe's service doesn't answer: the relayer's queue holds it
     await quote(a.p, baseURL!, safe, '0.01')
     await tid(a.p, 'sign-propose').click()
-    await expect(tid(a.p, 'done')).toContainText('Safe’s Transaction Service didn’t take it', { timeout: 120_000 })
+    // exact words: what Safe's service got (nothing), and that co-owners there don't see it
+    await expect(tid(a.p, 'done')).toHaveAttribute('data-state', 'proposed', { timeout: 120_000 })
+    await expect(tid(a.p, 'done')).toContainText('Safe’s Transaction Service didn’t take it')
     const h1 = (await tid(a.p, 'done').getAttribute('data-hash')) as Hex
     expect(svc.txs.size).toBe(0)
     expect((await relayer.get(`/queue/${SEPOLIA}/api/v2/multisig-transactions/${h1}/`)).confirmations).toHaveLength(1)
@@ -182,6 +186,7 @@ test.describe('AdminOwner: the relayer’s queue, with Safe’s service away', (
     const pa = await restored(ca, svc)
     await quote(pa, baseURL!, safe, '0.02')
     await tid(pa, 'sign-propose').click()
+    // exact words: a restored copy's refusal to sign
     await expect(tid(pa, 'error')).toContainText('key log is out of date', { timeout: 120_000 })
     await expect(tid(pa, 'error')).toContainText('in the relayer’s queue (nonce 0)')
     await ca.close()
@@ -190,14 +195,16 @@ test.describe('AdminOwner: the relayer’s queue, with Safe’s service away', (
     await b.p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
     const item = b.p.locator(`[data-testid="queue-item"][data-hash="${h1}"]`)
     await expect(item).toBeVisible({ timeout: 30_000 })
-    await expect(item.getByTestId('not-at-service')).toContainText('Only in the relayer’s queue')
+    await expect(item.getByTestId('not-at-service')).toHaveAttribute('data-only', 'transaction')
     await expect(tid(b.p, 'queue-away')).toHaveAttribute('data-source', 'service')
     await b.p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${h1}`)
     await tid(b.p, 'confirm').click()
-    await expect(tid(b.p, 'done')).toContainText('didn’t take it', { timeout: 120_000 })
+    // exact words: what Safe's service got
+    await expect(tid(b.p, 'done')).toHaveAttribute('data-state', 'confirmed', { timeout: 120_000 })
+    await expect(tid(b.p, 'done')).toContainText('didn’t take it')
     await expect(tid(b.p, 'sig-count')).toHaveAttribute('data-valid', '2', { timeout: 60_000 })
     await tid(b.p, 'execute').click()
-    await expect(tid(b.p, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
+    await expect(tid(b.p, 'done')).toHaveAttribute('data-state', 'executed', { timeout: 300_000 })
     expect(await chain.client().getBalance({ address: BOB })).toBe(before + parseEther('0.01'))
 
     // Safe's service back, refusing every confirmation: it takes A's proposal, and the relayer's
@@ -206,18 +213,21 @@ test.describe('AdminOwner: the relayer’s queue, with Safe’s service away', (
     svc.refuseConfirmations = true
     await quote(a.p, baseURL!, safe, '0.002')
     await tid(a.p, 'sign-propose').click()
-    await expect(tid(a.p, 'done')).toContainText('Proposed at nonce 1', { timeout: 120_000 })
+    await expect(tid(a.p, 'done')).toHaveAttribute('data-state', 'proposed', { timeout: 120_000 })
+    await expect(tid(a.p, 'done')).toHaveAttribute('data-nonce', '1')
     const h2 = (await tid(a.p, 'done').getAttribute('data-hash')) as Hex
     expect(svc.txs.has(h2.toLowerCase())).toBe(true)
     await b.p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}/tx/${h2}`)
     await tid(b.p, 'confirm').click()
-    await expect(tid(b.p, 'done')).toContainText('Safe’s Transaction Service didn’t take it', { timeout: 120_000 })
+    // exact words: what Safe's service got, and why
+    await expect(tid(b.p, 'done')).toHaveAttribute('data-state', 'confirmed', { timeout: 120_000 })
+    await expect(tid(b.p, 'done')).toContainText('Safe’s Transaction Service didn’t take it')
     await expect(tid(b.p, 'done')).toContainText('HTTP 422')
     expect(svc.txs.get(h2.toLowerCase())!.confirmations).toHaveLength(1)
     expect((await relayer.get(`/queue/${SEPOLIA}/api/v2/multisig-transactions/${h2}/`)).confirmations).toHaveLength(2)
     await expect(tid(b.p, 'sig-count')).toHaveAttribute('data-valid', '2', { timeout: 60_000 })
     await tid(b.p, 'execute').click()
-    await expect(tid(b.p, 'done')).toContainText('The relayer sent it: executed', { timeout: 300_000 })
+    await expect(tid(b.p, 'done')).toHaveAttribute('data-state', 'executed', { timeout: 300_000 })
     expect(await chain.client().getBalance({ address: BOB })).toBe(before + parseEther('0.012'))
     for (const c of [ctxA, ctxB]) await c.close()
   })

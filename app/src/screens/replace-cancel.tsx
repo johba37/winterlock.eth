@@ -161,7 +161,7 @@ export function NonceChoice(props: { chain: number; safe: Address; value: number
         </select>
       </label>
       {why ? (
-        <p class="error" data-testid="nonce-choice-error">
+        <p class="error" data-testid="nonce-choice-error" data-left={c.options.find((o) => o.nonce === props.value)?.left ?? ''}>
           {why}
         </p>
       ) : (

@@ -176,13 +176,13 @@ export function NotAtService(props: { held: string[]; onlyRelayer: number }) {
   if (!props.held.includes('relayer')) return null
   if (!props.held.includes('service'))
     return (
-      <span class="small muted" data-testid="not-at-service">
+      <span class="small muted" data-testid="not-at-service" data-only="transaction">
         Only in the relayer’s queue: co-owners who use Safe’s app don’t see it.
       </span>
     )
   if (props.onlyRelayer > 0)
     return (
-      <span class="small muted" data-testid="not-at-service">
+      <span class="small muted" data-testid="not-at-service" data-only="signatures" data-count={props.onlyRelayer}>
         {props.onlyRelayer === 1 ? 'One of its signatures is' : `${props.onlyRelayer} of its signatures are`} only in the relayer’s queue: Safe’s app doesn’t show {props.onlyRelayer === 1 ? 'it' : 'them'}.
       </span>
     )

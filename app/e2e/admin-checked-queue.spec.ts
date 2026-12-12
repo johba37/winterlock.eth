@@ -71,7 +71,7 @@ test.describe('AdminOwner: a queue’s confirmations, checked here', () => {
     await p.goto(`${baseURL}/#/safe/${SEPOLIA}/${safe}`)
     const one = p.locator(`[data-testid="queue-item"][data-hash="${h1}"]`)
     await expect(one.getByTestId('queue-count')).toHaveAttribute('data-valid', '1', { timeout: 60_000 })
-    await expect(one.getByTestId('queue-count')).toContainText('1 of 2 signatures')
+    await expect(one.getByTestId('queue-count')).toHaveAttribute('data-threshold', '2')
     await expect(one.getByTestId('not-counted')).toHaveAttribute('data-n', '3')
     const two = p.locator('[data-testid="queue-item"]').filter({ has: p.getByTestId('queue-hash-differs') })
     await expect(two).toHaveCount(1)

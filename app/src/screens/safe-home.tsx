@@ -271,7 +271,7 @@ export function SafeScreen(props: { chain: number; safe: Address; children?: Com
                       The queue’s hash differs from the one computed here, so what it does isn’t shown, and this browser won’t sign it.
                     </span>
                   )}
-                  <span class="small" data-testid="queue-count" data-valid={it.confirmations}>
+                  <span class="small" data-testid="queue-count" data-valid={it.confirmations} data-threshold={state?.threshold}>
                     {it.confirmations} of {state?.threshold ?? '?'} signatures{it.mine ? ', including yours' : ''}
                   </span>
                   <NotCounted n={it.notCounted} />
