@@ -110,7 +110,8 @@ export function summary(tier: string, files: string[], res: Map<string, FileResu
   const lines: string[] = [`### Browser specs, ${tier} tier`, '']
   if (!haveRelayer) {
     lines.push(
-      `**This run had no relayer build** (no \`RELAYER_REPO_KEY\`): ${noRelayer.length} of ${files.length} spec files skipped for lack of it, ` +
+      `**This run had no relayer build** (its repository is private: only e2e.yml builds it, with the \`RELAYER_REPO_KEY\` secret): ` +
+        `${noRelayer.length} of ${files.length} spec files skipped for lack of it, ` +
         `the main paths among them. A green run checks only the ${ran.length} that ran: ${ran.map(name).join(', ') || 'none'}.`,
       '',
       `Skipped for lack of the relayer (${noRelayer.length}): ${noRelayer.map(name).join(', ') || 'none'}.`,

@@ -6,7 +6,8 @@
 # winterlock-eth/relayer), a step clones and builds it (.github/scripts/build-relayer.sh), and the specs that need it
 # run; without the secret they skip, and the job's summary and a notice say which. Pull requests don't start this
 # workflow, so no pull request's code runs where the key is; on branches and pull requests tests.yml runs the smoke
-# tier without the relayer. Nothing of the relayer is cached or uploaded.
+# tier without the relayer. Nothing of the relayer's code is cached or uploaded; what it prints is, in a failed
+# spec's output (the public log and the report), as when the specs run locally.
 name: browser specs
 
 on:
