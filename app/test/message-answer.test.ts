@@ -75,12 +75,14 @@ describe('a message’s signature, checked with the Safe before it is given out'
     const hash = keccak256(toHex('another message'))
     // a fallback handler that answers another word (changed, say), then one that reverts
     answers = [async () => '0xffffffff']
+    // exact words: the refusal to give a signature the Safe doesn't accept
     await expect(adminSignMessage(env, device, CHAIN, safe, hash, 'test', () => {})).rejects.toThrow('Your Safe doesn’t accept the signature (isValidSignature): not giving it out.')
     answers = [
       async () => {
         throw new Error('execution reverted')
       },
     ]
+    // exact words: as above
     await expect(adminSignMessage(env, device, CHAIN, safe, hash, 'test', () => {})).rejects.toThrow(/doesn’t accept the signature/)
     expect(asked.map((q) => q.functionName)).toEqual(['isValidSignature', 'isValidSignature'])
     // the key signed (its budget counts it, once: the same digest again is the same signature), but

@@ -117,10 +117,12 @@ describe('the takeover rule: a site, the queue, the Safe’s screen', () => {
     for (const [name, data] of Object.entries(ALLOWED)) {
       const r = takeoverRefusal(tx({ data }), SAFE, 'dapp', null)
       expect(r?.rule, name).toBe('self')
+      // exact words: the rule of what Winterlock signs to a Safe's settings
       expect(r?.text).toMatch(/for a dapp: owners and threshold change on the Safe’s Owners screen, and modules, guards and the fallback handler are put back on the Safe’s screen\.$/)
       expect(takeoverRefusal(batchTx([{ to: OTHER, value: 1n, data: '0x' }, { to: SAFE, value: 0n, data }], 3n), SAFE, 'dapp', null)?.rule, name).toBe('batch-self')
       expect(selfCallRefusal({ to: SAFE, value: 0n, data }, SAFE, false)).not.toBeNull()
     }
+    // exact words: the refusal of a settings call from a dapp
     expect(takeoverRefusal(tx({ data: disable }), SAFE, 'dapp', null)?.text).toMatch(/^It calls the Safe itself \(disableModule\)\./)
   })
 
@@ -139,6 +141,7 @@ describe('the takeover rule: a site, the queue, the Safe’s screen', () => {
         }
         expect(e, `${name} ${m}`).toBeInstanceOf(RpcFail)
         expect((e as RpcFail).code).toBe(CODE.rejected)
+        // exact words: as above, as the site is told
         expect((e as RpcFail).message).toMatch(/calls the Safe itself/)
       }
     }
@@ -156,10 +159,12 @@ describe('the takeover rule: a site, the queue, the Safe’s screen', () => {
     it(`from the ${origin}: anything else to the Safe itself is refused, with what it sets`, () => {
       const text = (data: Hex) => takeoverRefusal(tx({ data }), SAFE, origin, null)?.text
       const tail = 'Winterlock signs no such call, apart from a cancel, a change of owners or threshold, removing a module or a guard, and putting back Safe’s default fallback handler.'
+      // exact words: the refusal of a call to the Safe itself
       expect(text(enableModule)).toBe(`It calls the Safe itself (enableModule). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. ${tail}`)
       expect(text(call('setGuard', STRANGER))).toMatch(new RegExp(`^It calls the Safe itself \\(setGuard to ${STRANGER}\\)\\.`))
       expect(text(call('setModuleGuard', STRANGER))).toMatch(new RegExp(`^It calls the Safe itself \\(setModuleGuard to ${STRANGER}\\)\\.`))
       expect(text(call('setFallbackHandler', STRANGER))).toMatch(new RegExp(`^It calls the Safe itself \\(setFallbackHandler to ${STRANGER}\\)\\.`))
+      // exact words: as above: a fallback handler
       expect(text(call('setFallbackHandler', zeroAddress))).toBe(
         `It calls the Safe itself (setFallbackHandler to none). Without a fallback handler the Safe answers no message checks (EIP-1271), so sites can’t check its signatures. A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. ${tail}`,
       )
@@ -168,6 +173,7 @@ describe('the takeover rule: a site, the queue, the Safe’s screen', () => {
       expect(takeoverRefusal(tx({ data: `${disable}00` }), SAFE, origin, null)?.rule).toBe('self')
       const batch = takeoverRefusal(batchTx([{ to: SAFE, value: 0n, data: disable }, { to: SAFE, value: 0n, data: call('setFallbackHandler', STRANGER) }], 3n), SAFE, origin, null)
       expect(batch?.rule).toBe('batch-self')
+      // exact words: as above: in a batch
       expect(batch?.text).toBe(
         `Call 2 of the batch calls the Safe itself (setFallbackHandler to ${STRANGER}). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. Winterlock signs no such call in a batch, apart from a cancel, removing a module or a guard, and putting back Safe’s default fallback handler.`,
       )
@@ -270,6 +276,7 @@ describe('what the rule reads from the chain', () => {
 
   it('a guard’s removal: a Safe version that has one', async () => {
     for (const version of ['1.3.0', '1.4.1', '1.5.0']) await expect(at('queue', guardOff, { version })).resolves.toBeUndefined()
+    // exact words: the refusal for a Safe version Winterlock doesn't know
     await expect(at('queue', guardOff, { version: '1.2.0' })).rejects.toThrow(/this Safe says it is v1\.2\.0/)
     // a Safe whose version can't be read: an error, not a refusal (the queue's screen shows none)
     const failed = at('screen', guardOff, { version: null })
@@ -279,6 +286,7 @@ describe('what the rule reads from the chain', () => {
 
   it('a module guard’s removal: only on Safe v1.5.0', async () => {
     await expect(at('queue', moduleGuardOff, { version: '1.5.0' })).resolves.toBeUndefined()
+    // exact words: the refusal of a module guard's removal on a Safe without one
     await expect(at('queue', moduleGuardOff, { version: '1.4.1' })).rejects.toThrow('Winterlock doesn’t sign this. Safe v1.4.1 has no module guard (Safe v1.5.0 has one): its fallback handler would get the call to setModuleGuard.')
   })
 
@@ -287,12 +295,16 @@ describe('what the rule reads from the chain', () => {
     await expect(at('screen', call('setFallbackHandler', H150), { version: '1.5.0', code: { [H150.toLowerCase()]: '0x5afe0150' } })).resolves.toBeUndefined()
     await expect(at('queue', call('setFallbackHandler', H130), { version: '1.3.0', code: { [H130.toLowerCase()]: '0x5afe0130' } })).resolves.toBeUndefined()
     // wrong code at the default address, or none
+    // exact words: the refusal of a handler that isn't Safe's default
     await expect(at('queue', handler141, { version: '1.4.1', code: { [H141.toLowerCase()]: '0x5afe0150' } })).rejects.toThrow(
       `The code at ${H141} isn’t Safe’s CompatibilityFallbackHandler 1.4.1: the app won’t make it the Safe’s fallback handler.`,
     )
+    // exact words: as above
     await expect(at('queue', handler141, { version: '1.4.1', code: { [H141.toLowerCase()]: '0x6080604052' } })).rejects.toThrow(/isn’t Safe’s CompatibilityFallbackHandler 1\.4\.1/)
+    // exact words: as above: no handler at the address
     await expect(at('queue', handler141, { version: '1.4.1' })).rejects.toThrow(`There is no CompatibilityFallbackHandler at ${H141} on Sepolia`)
     // another release's handler
+    // exact words: as above: an older release's handler
     await expect(at('queue', call('setFallbackHandler', H130), { version: '1.4.1', code: code141 })).rejects.toThrow(
       `Winterlock doesn’t sign this. It sets the fallback handler to ${H130}, Safe’s CompatibilityFallbackHandler 1.3.0: the default for this Safe’s version, v1.4.1, is the one at ${H141}.`,
     )
@@ -304,12 +316,15 @@ describe('what the rule reads from the chain', () => {
     const b = (data: Hex) => batchTx([{ to: OTHER, value: 1n, data: '0x' }, { to: SAFE, value: 0n, data: disable }, { to: SAFE, value: 0n, data }], 3n)
     await expect(refuseTakeover(ctxOf({ version: '1.4.1', code: code141 }), SAFE, b(handler141), 'queue')).resolves.toBeUndefined()
     await expect(refuseTakeover(ctxOf({ version: '1.4.1', code: { [H141.toLowerCase()]: '0x00' } }), SAFE, b(handler141), 'screen')).rejects.toThrow(/isn’t Safe’s CompatibilityFallbackHandler/)
+    // exact words: the refusal of a module guard's removal on a Safe without one
     await expect(refuseTakeover(ctxOf({ version: '1.4.1' }), SAFE, b(moduleGuardOff), 'queue')).rejects.toThrow(/has no module guard/)
+    // exact words: the refusal of a settings call in a batch
     await expect(refuseTakeover(ctxOf({ version: '1.4.1' }), SAFE, b(call('setGuard', STRANGER)), 'queue')).rejects.toThrow(/^Winterlock doesn’t sign this\. Call 3 of the batch/)
   })
 
   it('a site’s: refused before anything is read', async () => {
     const asked: string[] = []
+    // exact words: the refusal of settings calls from a dapp
     for (const data of Object.values(ALLOWED)) await expect(at('dapp', data, { version: '1.4.1', code: code141 }, asked)).rejects.toThrow(/^Winterlock doesn’t sign this\. It calls the Safe itself/)
     expect(asked).toEqual([])
   })
@@ -383,9 +398,12 @@ describe('the Safe’s screen', () => {
     expect(h.undo).toEqual({ kind: 'handler', handler: H150 })
     expect(h.version).toBe('1.5.0')
     const old = await browser({ version: '1.4.1', code: { [H141.toLowerCase()]: '0x00' } })
+    // exact words: the refusal of a module guard's removal on a Safe without one
     await expect(planUndo(old.env, 11155111, SAFE, { kind: 'module-guard' }, step)).rejects.toThrow(/has no module guard/)
+    // exact words: the refusal of a handler that isn't Safe's default
     await expect(planUndo(old.env, 11155111, SAFE, { kind: 'handler' }, step)).rejects.toThrow(/isn’t Safe’s CompatibilityFallbackHandler 1\.4\.1/)
     const unknown = await browser({ version: '1.1.1' })
+    // exact words: the refusal for a Safe version with no known default handler
     await expect(planUndo(unknown.env, 11155111, SAFE, { kind: 'handler' }, step)).rejects.toThrow('Winterlock knows no default fallback handler for Safe v1.1.1: it knows those of v1.3.0, v1.4.1 and v1.5.0.')
   })
 
@@ -398,6 +416,7 @@ describe('the Safe’s screen', () => {
   it('signs nothing but a setting put back', async () => {
     const { env, dev, asked } = await browser({})
     for (const t of [tx({ data: enableModule }), tx({ data: call('setGuard', STRANGER) }), tx({ data: call('setFallbackHandler', zeroAddress) }), tx({ to: OTHER, value: 1n }), tx({ to: OTHER, data: transfer }), batchTx([{ to: SAFE, value: 0n, data: disable }], 3n)]) {
+      // exact words: the rule of what the Safe's screen signs
       await expect(signUndo(env, dev, 11155111, SAFE, t, step)).rejects.toThrow('The Safe’s screen signs only the removal of a module or a guard, or Safe’s default fallback handler put back.')
     }
     expect(asked).toEqual([])
@@ -405,6 +424,7 @@ describe('the Safe’s screen', () => {
 
   it('refuses a refund that isn’t the relayer’s, before any key is used', async () => {
     const { env, dev } = await browser({})
+    // exact words: the refusal of a refund to a stranger
     await expect(signUndo(env, dev, 11155111, SAFE, tx({ data: disable, gasPrice: 5n, refundReceiver: STRANGER }), step)).rejects.toThrow(/^Winterlock doesn’t sign this\. Its gas refund pays 0x5555/)
   })
 

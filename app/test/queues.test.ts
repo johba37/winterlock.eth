@@ -121,6 +121,7 @@ describe('room at a nonce, with the limits the relayer’s terms name', () => {
 
   it('two of one owner fill its share; the others still have room, and a cancel too', async () => {
     const there = [at(me, 1), at(me, 2)]
+    // exact words: the refusal of a third proposal at a nonce (two one-time keys)
     await expect(roomAt(queues(there, LIMITS), safe, proposal, fresh, me)).rejects.toThrow(/2 proposals of yours at nonce 4.*a rejection still has room/)
     await roomAt(queues(there, LIMITS), safe, proposal, fresh, other)
     await roomAt(queues(there, LIMITS), safe, cancel, fresh, me)
@@ -130,6 +131,7 @@ describe('room at a nonce, with the limits the relayer’s terms name', () => {
     const there = [at(other, 1), at(other, 2), at(randAddress(), 3), at(randAddress(), 4), at(randAddress(), 5), cancelAt(other, 6)]
     await expect(roomAt(queues(there, LIMITS), safe, proposal, fresh, me)).rejects.toThrow(/holds 5 transactions at nonce 4.*a rejection still has room/)
     await roomAt(queues(there, LIMITS), safe, cancel, fresh, me)
+    // exact words: the refusal of a second rejection at a nonce
     await expect(roomAt(queues(there, LIMITS), safe, cancel, fresh, other)).rejects.toThrow(/a rejection of yours at nonce 4 already: confirm that one/)
   })
 
@@ -195,6 +197,7 @@ describe('writes: the relayer’s queue first', () => {
     const r = await postProposal(q, randAddress(), tx, hash, randAddress(), '0x01', (s) => steps.push(s))
     expect(calls).toEqual(['relayer', 'relayer', 'service'])
     expect(steps.some((s) => s.includes('wait 1 seconds (busy)'))).toBe(true)
+    // exact words: what Safe's Transaction Service got (it refused the copy)
     expect(r.mirror).toMatch(/didn’t take it .*HTTP 422.*The relayer’s queue holds it/)
   })
 
@@ -204,6 +207,7 @@ describe('writes: the relayer’s queue first', () => {
     const r = await postProposal({ ...q, service: null }, randAddress(), tx, hash, randAddress(), '0x01', (s) => steps.push(s))
     expect(calls).toEqual(['relayer'])
     expect(steps.some((s) => s.includes('Safe’s Transaction Service'))).toBe(false)
+    // exact words: what Safe's Transaction Service got (switched off: no copy)
     expect(r.mirror).toMatch(/switched off in Settings: it got no copy.*The relayer’s queue holds it/)
   })
 
@@ -216,6 +220,7 @@ describe('writes: the relayer’s queue first', () => {
       ],
       async () => {},
     )
+    // exact words: the refusal says the signature went to no one else
     await expect(postProposal(q, randAddress(), tx, hash, randAddress(), '0x01', () => {})).rejects.toThrow(/HTTP 409.*gave the signature to no one else/)
     expect(calls).toEqual(['relayer'])
   })
@@ -232,6 +237,7 @@ describe('the stale-log check over the queues (the relayer first)', () => {
     const src = (d: IDBDatabase): StaleSources => ({ ...sources(null as any, d, q, { ...tree, relayerFirst: true }, tree.safe, 1n, 5), scan: undefined })
     await expect(staleLogCheck(db, core, tree, src(db))).resolves.toEqual({ signatures: 1, executions: 0 })
     await expect(staleLogCheck(copy, core, tree, src(copy))).rejects.toBeInstanceOf(StaleLog)
+    // exact words: the stale-log refusal names where the key was used
     await expect(staleLogCheck(copy, core, tree, src(copy))).rejects.toThrow(/the relayer’s queue \(nonce 5\)/)
   })
 
@@ -243,6 +249,7 @@ describe('the stale-log check over the queues (the relayer first)', () => {
       const src = { ...sources(null as any, db, q, t, tree.safe, 1n, 5), scan: undefined }
       await expect(staleLogCheck(db, core, t, src)).rejects.toBeInstanceOf(Refused)
     }
+    // exact words: the refusal to sign before the stale-log check
     await expect(staleLogCheck(db, core, t, { ...sources(null as any, db, fakeQueues(null, []), t, tree.safe, 1n, 5), scan: undefined })).rejects.toThrow(/signs nothing until the relayer answers/)
   })
 
@@ -252,6 +259,7 @@ describe('the stale-log check over the queues (the relayer first)', () => {
     const q = fakeQueues([], null)
     const under = { ...tree, relayerFirst: true }
     await expect(staleLogCheck(db, core, under, { ...sources(null as any, db, q, under, tree.safe, 1n, 5), scan: undefined })).resolves.toEqual({ signatures: 0, executions: 0 })
+    // exact words: the stale-log refusal for a queue older than the relayer's
     await expect(staleLogCheck(db, core, tree, { ...sources(null as any, db, q, tree, tree.safe, 1n, 5), scan: undefined })).rejects.toThrow(/from before the relayer kept a queue.*Try again once Safe’s service answers/)
   })
 
@@ -261,6 +269,7 @@ describe('the stale-log check over the queues (the relayer first)', () => {
     const q = fakeQueues([], [], true, true)
     const under = { ...tree, relayerFirst: true }
     await expect(staleLogCheck(db, core, under, { ...sources(null as any, db, q, under, tree.safe, 1n, 5), scan: undefined })).resolves.toEqual({ signatures: 0, executions: 0 })
+    // exact words: the stale-log refusal with Safe's service switched off
     await expect(staleLogCheck(db, core, tree, { ...sources(null as any, db, q, tree, tree.safe, 1n, 5), scan: undefined })).rejects.toThrow(/switched off in Settings.*Switch the service on to sign with this key tree/)
   })
 
@@ -276,6 +285,7 @@ describe('the stale-log check over the queues (the relayer first)', () => {
       executionInput: async () => undefined,
       scan: async () => ({ executions: [{ txHash: '0x01', block: 10n, signatures: blob }], complete: true, next: { block: '10', nonce: 6 }, keep: async () => void kept.push(d) }),
     })
+    // exact words: the stale-log refusal names the scan of the Safe's logs
     await expect(staleLogCheck(copy, core, tree, src('copy'))).rejects.toThrow(/found by the scan of the Safe’s logs/)
     await expect(staleLogCheck(db, core, tree, src('db'))).resolves.toEqual({ signatures: 1, executions: 1, scanComplete: true })
     expect(kept).toEqual(['db'])

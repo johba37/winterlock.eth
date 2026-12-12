@@ -56,6 +56,7 @@ describe('approval calls', () => {
     expect(approvalWarnings(approvalOf(call(TOKEN, increase(MAX_UINT256)))!)).toEqual(['Unlimited allowance: the spender may take all of this token the Safe holds now or receives later, until the allowance is changed'])
     expect(approvalWarnings(approvalOf(call(TOKEN, decrease(MAX_UINT256)))!)).toEqual([])
     expect(approvalWarnings(approvalOf(call(TOKEN, increase(5n)))!)).toEqual([])
+    // exact words: the warning before signing an unlimited allowance
     expect(approvalWarnings(approvalOf(call(PERMIT2, p2approve(MAX_UINT160)))!)[0]).toMatch(/^Unlimited allowance through Permit2/)
     expect(approvalWarnings(approvalOf(call(NFT, forAll(true)))!)).toEqual(['The operator may transfer every item of this collection the Safe holds now or receives later, until the approval is withdrawn'])
     expect(approvalWarnings(approvalOf(call(NFT, forAll(false)))!)).toEqual([])
@@ -237,6 +238,7 @@ describe('permits', () => {
 
   it('Permit2’s allowance permits, one token or several', () => {
     expect(permitOf(SINGLE)).toEqual({ kind: 'permit2', spender: SPENDER, details: [{ token: TOKEN, amount: MAX_UINT160, expiration: 1_900_000_000n }], sigDeadline: 1_893_456_000n })
+    // exact words: the warning before signing an unlimited permit
     expect(permitWarnings(permitOf(SINGLE)!, SAFE)[0]).toMatch(/^Unlimited allowance through Permit2/)
     const b = permitOf(BATCH)
     expect(b?.kind === 'permit2' && b.details.map((d) => [d.token, d.amount, d.expiration])).toEqual([

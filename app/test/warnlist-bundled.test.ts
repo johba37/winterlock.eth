@@ -148,6 +148,7 @@ describe('the copy committed in src/data', () => {
     const notice = readFileSync(new URL('../public/third-party/phishdestroy-destroylist.txt', import.meta.url), 'utf8')
     expect(notice).toContain(`Commit: ${META.commit}`)
     expect(notice).toContain('MIT License')
+    // exact words: the bundled list's license notice
     expect(notice).toContain('Permission is hereby granted, free of charge')
   })
 

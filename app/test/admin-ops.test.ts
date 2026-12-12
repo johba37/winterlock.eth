@@ -77,6 +77,7 @@ describe('the list of admin operations', () => {
     const [a, b] = await Promise.allSettled([putOp(db, answer(set(1, 0xa))), putOp(db, answer(set(1, 0xb)))])
     expect([a.status, b.status].sort()).toEqual(['fulfilled', 'rejected'])
     const refused = (a.status === 'rejected' ? a : b) as PromiseRejectedResult
+    // exact words: the refusal of a second operation under one number
     expect(String(refused.reason)).toMatch(/operation 1 is already another operation, answered/)
     const list = await ops(db, OWNER)
     expect(list).toHaveLength(1)
@@ -277,6 +278,7 @@ describe('the admin key moved to a device (#14)', () => {
   })
 
   it('the device’s key already the admin key: refused', () => {
+    // exact words: the refusal to make the admin key its own replacement
     expect(() => planUpdate([], device, first, [at(4, device)])).toThrow(/already is your owner’s admin key/)
   })
 
@@ -528,15 +530,24 @@ describe('an operation goes only on the owner it was planned on; a carried one n
     const a1 = rec(1, setOp(1, 0xa), setCall(1, 0xa))
     const b = basisBelow([none], first, [a1], 2)!
     expect(b).toEqual(owner([[0xa, 1], null, null]))
+    // exact words: what an operation does, shown before it is signed
     expect(effectOn(b, setOp(2, 0xb))).toMatch(/^puts key 0x\w+…\w{4} into slot 2, which is empty$/)
+    // exact words: as above: a replacement
     expect(effectOn(b, setOp(1, 0xb, 0xa))).toMatch(/^REPLACES the key in slot 1 \(0x\w+…\w{4}, put there by operation 1\) with key 0x/)
+    // exact words: as above
     expect(effectOn(b, setOp(1, 0xa, 0xa))).toMatch(/which holds it already$/)
+    // exact words: as above: an emptied slot
     expect(effectOn(b, { kind: 'empty', slot: 1, was: key(0xa) })).toMatch(/^empties slot 1, which holds key 0x\w+…\w{4} \(put there by operation 1\)$/)
+    // exact words: as above
     expect(effectOn(b, { kind: 'empty', slot: 3, was: null })).toBe('empties slot 3, which is empty already')
     // one that finds its slot holding something else than it expects
+    // exact words: what an operation that changes nothing says before it is signed
     expect(effectOn(b, setOp(1, 0xb))).toMatch(/^would change nothing: slot 1 holds key 0x\w+…\w{4} \(put there by operation 1\), the operation expects it empty$/)
+    // exact words: as above
     expect(effectOn(b, setOp(2, 0xb, 0xc))).toMatch(/^would change nothing: slot 2 holds nothing, the operation expects key 0x\w+…\w{4}$/)
+    // exact words: as above
     expect(effectOn(b, { kind: 'empty', slot: 1, was: key(0xc) })).toMatch(/^would change nothing: slot 1 holds key/)
+    // exact words: what a move of the admin key does, shown before it is signed
     expect(effectOn(b, { kind: 'update', key: key(0xc), reset: true })).toMatch(/^moves your admin key to 0x\w+…\w{4}, and empties every slot$/)
     // the walk doesn't reach 3 (nothing answered at 2); a chain past the number
     expect(basisBelow([none], first, [a1], 3)).toBeNull()
@@ -648,6 +659,7 @@ describe('an operation goes only on the owner it was planned on; a carried one n
     const sent = await relayerHolding([held])
     try {
       const err = await keepEarlier({ db, core: CORE }, first, earlier).catch((e) => e)
+      // exact words: the board's refusal of a second operation under one number
       expect(String(err)).toMatch(/The board signs no other operation under number 2/)
       expect(sent).toEqual([])
       expect((await ops(db, OWNER))[0]).toMatchObject({ number: 2, request: earlier.request })
@@ -716,9 +728,11 @@ describe('a slot’s operation names the key it expects (the owner’s second ve
     expect(changesNothing(below2, list[1].op)).toBe(true)
     expect(changesNothing(below2, { kind: 'set', slot: 2, was: null, key: key(0xb) })).toBe(false)
     expect(basisBelow([none], first, list, 3)).toEqual(below2)
+    // exact words: an operation that changes nothing, said before it is signed
     expect(unchangedText(2, list[1].op, below2.slots[0])).toMatch(
       /^Operation 2 changes nothing: when it applies, slot 1 holds key 0x\w+…\w{4} \(put there by operation 1\), and the operation expects it empty\. Number 2 is used up\.$/,
     )
+    // exact words: as above
     expect(unchangedText(3, { kind: 'empty', slot: 2, was: key(0xc) }, null)).toMatch(/^Operation 3 changes nothing: when it applies, slot 2 holds nothing, and the operation expects key 0x\w+…\w{4}\. Number 3 is used up\.$/)
     // the next pairing: number 3, into slot 2, which is empty
     expect(planPairing(list, key(0xc).key, first, [none])).toEqual({ number: 3, slot: 2, was: null, signer: first })

@@ -190,6 +190,7 @@ describe('the recipient checks with a recipient that has code', () => {
     const amount = 10n ** 15n
     const { ctx } = chain({ [lower(plain)]: { code: CONTRACT } }, { [lower(from)]: amount })
     const checking = check(ctx, plain, 'eth')
+    // exact words: the refusal of ETH to a contract that doesn't take it
     await expect(refuseEthNotTaken(ctx, from, amount, 'Execution reverted for an unknown reason.', checking)).rejects.toThrow(
       /^The recipient is a contract that doesn’t take this ETH: sent now, the transfer would fail/,
     )
@@ -207,9 +208,11 @@ describe('ETH that the recipient doesn’t take', () => {
     const { ctx, reads } = chain({}, { [lower(safe)]: amount })
     const e = await refuseEthNotTaken(ctx, safe, amount, reverted, Promise.resolve(contract)).catch((x) => x)
     expect(e).toBeInstanceOf(Refused)
+    // exact words: as above
     expect(e.message).toBe(`The recipient is a contract that doesn’t take this ETH: sent now, the transfer would fail (${reverted}). Check the address you meant to send to.`)
     // the Safe's balance read, and no second call of the transfer
     expect(reads).toEqual([`balance@${lower(safe)}`])
+    // exact words: the refusal of ETH to delegated code that doesn't take it
     await expect(refuseEthNotTaken(ctx, safe, amount, reverted, Promise.resolve({ code: true, contract: false }))).rejects.toThrow(/^The recipient’s delegated code doesn’t take this ETH/)
   })
 

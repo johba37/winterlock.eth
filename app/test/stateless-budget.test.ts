@@ -83,6 +83,7 @@ describe('a device key’s budget', () => {
     const { db, device, signMessage } = await setup()
     await signMessage(rand(32))
     await writeStrict(db, 'stateless', [{ ...filler(device.publicKey, 1)[0], digest: toHex(rand(31)) }])
+    // exact words: the refusal of a damaged signature record
     await expect(signMessage(rand(32))).rejects.toThrow(/damaged: a record’s digest isn’t 32 bytes/)
     expect(await signaturesOf(db, device.publicKey)).toHaveLength(2)
   })
@@ -92,6 +93,7 @@ describe('a device key’s budget', () => {
     await signMessage(rand(32))
     const { digest: _, ...noDigest } = filler(device.publicKey, 1)[0]
     await writeStrict(db, 'stateless', [noDigest])
+    // exact words: as above
     await expect(signMessage(rand(32))).rejects.toThrow(/damaged: a record’s digest isn’t 32 bytes/)
     expect(await signaturesOf(db, device.publicKey)).toHaveLength(2)
   })
@@ -121,6 +123,7 @@ describe('a device key’s budget', () => {
     await signMessage(last) // the 20,000th
     const m = rand(32)
     await expect(signMessage(m)).rejects.toThrow(Refused)
+    // exact words: the refusal past the key's rated signatures
     await expect(signMessage(m)).rejects.toThrow(/20,000 signatures it is rated for.*take this browser’s key out of slot 2/)
     expect(await signaturesOf(db, device.publicKey)).toHaveLength(BUDGET)
     // the last one's repeat is still the same signature: it isn't a new one

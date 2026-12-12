@@ -55,7 +55,9 @@ describe('a call to the Safe itself', () => {
     expect(selfCallRefusal({ to: SAFE, value: 0n, data: addOwner }, SAFE, true)).toBeNull()
     expect(selfCallRefusal({ to: SAFE, value: 0n, data: addOwner }, SAFE, false)).toBe('addOwnerWithThreshold')
     expect(selfCallRefusal({ to: SAFE, value: 1n, data: addOwner }, SAFE, true)).toBe('addOwnerWithThreshold')
+    // exact words: the refusal's reason for a call to the Safe itself
     expect(selfCallRefusal({ to: SAFE, value: 1n, data: '0x' }, SAFE, true)).toBe('with ETH and no data')
+    // exact words: as above
     expect(selfCallRefusal({ to: SAFE, value: 0n, data: '0x010203' }, SAFE, true)).toBe('with data too short to name a function')
     expect(selfCallRefusal({ to: SAFE, value: 0n, data: '0x12345678' }, SAFE, true)).toBe('function 0x12345678')
   })
@@ -72,6 +74,7 @@ describe('a call to the Safe itself', () => {
 
   it('from the queue: modules, guard, fallback handler and setup refused; a change of owners or threshold passes', () => {
     for (const data of [enableModule, setGuard, setHandler, setup, '0xdeadbeef' as Hex]) expect(takeoverRefusal(tx({ to: SAFE, data }), SAFE, 'queue', null)?.rule).toBe('self')
+    // exact words: the refusal of a call to the Safe itself
     expect(takeoverRefusal(tx({ to: SAFE, data: enableModule }), SAFE, 'queue', null)?.text).toBe(
       'It calls the Safe itself (enableModule). A call to the Safe itself can enable a module, set a guard or a fallback handler, or add an owner. Winterlock signs no such call, apart from a cancel, a change of owners or threshold, removing a module or a guard, and putting back Safe’s default fallback handler.',
     )
@@ -97,6 +100,7 @@ describe('a delegatecall', () => {
     const bad = batchTx([{ to: OTHER, value: 1n, data: '0x' }, { to: SAFE, value: 0n, data: setGuard }], 3n)
     const r = takeoverRefusal(bad, SAFE, 'queue', null)
     expect(r?.rule).toBe('batch-self')
+    // exact words: as above: in a batch
     expect(r?.text).toMatch(/^Call 2 of the batch calls the Safe itself \(setGuard to 0x5555555555555555555555555555555555555555\)/)
     // a change of owners inside a batch: refused, from the queue too
     expect(takeoverRefusal(batchTx([{ to: SAFE, value: 0n, data: addOwner }, { to: OTHER, value: 1n, data: '0x' }], 3n), SAFE, 'queue', null)?.rule).toBe('batch-self')
@@ -117,9 +121,11 @@ describe('a gas refund', () => {
   })
 
   it('anything else is refused, and so is any refund with no relayer to compare', () => {
+    // exact words: the refusal of a refund to a stranger
     expect(takeoverRefusal(tx({ gasPrice: 5n, refundReceiver: STRANGER }), SAFE, 'queue', TERMS)?.text).toBe(
       `Its gas refund pays ${STRANGER}, in ETH. Winterlock signs a refund only to the relayer named in Settings (its fee account ${FEE}), in a currency it quotes, or a transaction with no refund.`,
     )
+    // exact words: the refusal of a refund in ETH to whoever executes
     expect(takeoverRefusal(tx({ gasPrice: 5n }), SAFE, 'queue', TERMS)?.text).toMatch(/^Its gas refund pays whoever executes it, in ETH/)
     expect(takeoverRefusal(tx({ gasPrice: 5n, refundReceiver: FEE, gasToken: STRANGER }), SAFE, 'queue', TERMS)?.text).toMatch(new RegExp(`in the token ${STRANGER}`))
     expect(takeoverRefusal(tx({ gasPrice: 5n, refundReceiver: FEE }), SAFE, 'queue', null)?.rule).toBe('refund')
@@ -151,6 +157,7 @@ describe('the checks with the chain and the relayer', () => {
   it('a batch passes only with MultiSendCallOnly v1.4.1’s code at its address', async () => {
     await expect(refuseTakeover(ctxWith(CANONICAL), SAFE, batch, 'dapp')).resolves.toBeUndefined()
     await expect(refuseTakeover(ctxWith('0x6080604052'), SAFE, batch, 'dapp')).rejects.toThrow(/isn’t Safe’s MultiSendCallOnly/)
+    // exact words: the refusal of a delegatecall
     await expect(refuseTakeover(ctxWith(CANONICAL), SAFE, tx({ to: STRANGER, operation: 1 }), 'queue')).rejects.toThrow(/^Winterlock doesn’t sign this\. It delegatecalls/)
   })
 
@@ -164,6 +171,7 @@ describe('the checks with the chain and the relayer', () => {
     const away = async (): Promise<RelayerTerms> => {
       throw new Error('fetch failed')
     }
+    // exact words: the refusal when the refund's payee can't be checked
     await expect(refuseTakeover(ctxWith(CANONICAL), SAFE, tx({ gasPrice: 5n, refundReceiver: FEE }), 'queue', away)).rejects.toThrow(/doesn’t answer, so the refund can’t be checked/)
   })
 })
@@ -212,6 +220,7 @@ describe('confirming a transaction from the queue', () => {
 
   it('refuses a call that enables a module, before any key is used', async () => {
     const { env, dev, hash, db, chain } = await withQueued(tx({ to: SAFE, data: enableModule }))
+    // exact words: the refusal of a call to the Safe itself
     await expect(adminConfirm(env, dev, 11155111, SAFE, hash, () => {})).rejects.toThrow(/^Winterlock doesn’t sign this\. It calls the Safe itself \(enableModule\)/)
     expect(await all(db, 'uses')).toEqual([])
     expect(chain.methods()).not.toContain('eth_blockNumber')
@@ -219,12 +228,14 @@ describe('confirming a transaction from the queue', () => {
 
   it('refuses a refund to anyone but the relayer’s fee account', async () => {
     const { env, dev, hash, db } = await withQueued(tx({ gasPrice: 1_000n, baseGas: 50_000n, refundReceiver: STRANGER }))
+    // exact words: the refusal of a refund to a stranger
     await expect(adminConfirm(env, dev, 11155111, SAFE, hash, () => {})).rejects.toThrow(/Its gas refund pays 0x5555555555555555555555555555555555555555, in ETH/)
     expect(await all(db, 'uses')).toEqual([])
   })
 
   it('refuses a guard that isn’t zero, before any key is used', async () => {
     const { env, dev, hash, db } = await withQueued(tx({ to: SAFE, data: setGuard }))
+    // exact words: the refusal of a call to the Safe itself
     await expect(adminConfirm(env, dev, 11155111, SAFE, hash, () => {})).rejects.toThrow(/^Winterlock doesn’t sign this\. It calls the Safe itself \(setGuard to 0x5555/)
     expect(await all(db, 'uses')).toEqual([])
   })

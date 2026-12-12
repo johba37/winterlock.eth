@@ -45,6 +45,7 @@ describe('two tabs', () => {
     const r = await Promise.allSettled([0, 1, 2].map((i) => recordThenSign(dbs[i], core, device, tree, encodeForCore(txs[i]), 9, hashes[i])))
     expect(r.filter((x) => x.status === 'fulfilled')).toHaveLength(2)
     const refused = r.find((x) => x.status === 'rejected') as PromiseRejectedResult
+    // exact words: the refusal once both one-time keys for a nonce are used
     expect(String(refused.reason)).toMatch(/both keys for nonce 9/)
     expect(await usesOf(dbs[2], tree.chain, tree.safe, tree.root)).toHaveLength(2)
   })

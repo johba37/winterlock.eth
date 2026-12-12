@@ -39,6 +39,7 @@ describe('the calls that change owners', () => {
     const data = ownerChangeData([A], { kind: 'add', owner: B, threshold: 2 })
     const d = decode(safeTx({ to: SAFE, value: 0n, data, nonce: 0n }), SAFE)
     expect(d.decoded).toEqual({ kind: 'owners', change: { kind: 'add', owner: B, threshold: 2 } })
+    // exact words: the warning before signing an owner change
     expect(d.warnings).toContain('This changes who controls the Safe')
     expect(decode(safeTx({ to: SAFE, value: 1n, data, nonce: 0n }), SAFE).decoded.kind).toBe('self')
     // the same call to another address is that address's business
@@ -79,18 +80,23 @@ describe('what the member is told', () => {
     expect(v.after).toEqual({ owners: [C, A], threshold: 2 })
     expect(v.kinds.get(A.toLowerCase())).toBe('you')
     expect(v.kinds.get(C.toLowerCase())).toBe('no-code')
+    // exact words: the warning before adding an address with no code
     expect(v.warnings.join(' ')).toMatch(/has no code on Sepolia.*first and last 8 characters/)
+    // exact words: the warning before raising the threshold to every owner
     expect(v.warnings.join(' ')).toMatch(/Every owner must sign from now on \(2 of 2\)/)
   })
 
   it('a Winterlock owner added: no warning about it; another contract: one', async () => {
     expect((await explain([A], 1, { kind: 'add', owner: B, threshold: 1 })).warnings).toEqual(['Any one owner alone can move everything the Safe holds from now on.'])
+    // exact words: the warning before adding a contract that isn't a Winterlock owner
     expect((await explain([A], 1, { kind: 'add', owner: D, threshold: 1 })).warnings.join(' ')).toMatch(/a contract, but not a Winterlock owner/)
   })
 
   it('removing one’s own owner, and leaving no Winterlock owner', async () => {
     const v = await explain([A, D], 1, { kind: 'remove', prevOwner: SENTINEL, owner: A, threshold: 1 })
+    // exact words: the warning before removing your own owner
     expect(v.warnings.join(' ')).toMatch(/Your own owner leaves this Safe/)
+    // exact words: the warning before removing the last Winterlock owner
     expect(v.warnings.join(' ')).toMatch(/No Winterlock owner is left/)
   })
 

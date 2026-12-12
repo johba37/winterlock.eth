@@ -91,9 +91,12 @@ describe('a request’s approveHash with the fields', () => {
   })
 
   it('refuses fields for another chain, for another Safe, or that don’t hash to the approved hash', async () => {
+    // exact words: the refusal of an approved hash for another chain
     expect(await refusal(approvedOf([call(SAMPLE)], 1, SAFE, hashOf(1)))).toMatch(/is for chain 11155111, not 1: refused/)
+    // exact words: the refusal of an approved hash for another Safe
     expect(await refusal(approvedOf([call(SAMPLE, SAFE)], CHAIN, TEAM, hashOf(CHAIN)))).toMatch(/is for the Safe 0x590F.*, not the one called/)
     const more = withEnvelopes(HASH, [envelope({ ...TRANSFER, value: 10n ** 18n })])
+    // exact words: the refusal of a batch that doesn't hash to the approved hash
     expect(await refusal(approvedOf([call(more)], CHAIN, SAFE, hashOf(CHAIN)))).toMatch(/doesn’t hash to the approved hash: refused/)
     const delegate = withEnvelopes(HASH, [envelope({ ...TRANSFER, operation: 1 })])
     expect(await refusal(approvedOf([call(delegate)], CHAIN, SAFE, hashOf(CHAIN)))).toMatch(/doesn’t hash/)
@@ -153,9 +156,12 @@ describe('execTransaction on another Safe', () => {
   })
 
   it('refuses fields for another chain or Safe, or of another transaction', () => {
+    // exact words: the refusal of exec fields for another chain
     expect(fails(() => withoutExecFields([call(withFields(TRANSFER, TEAM, 1n))], CHAIN, SAFE))).toMatch(/is for chain 1, not 11155111: refused/)
+    // exact words: the refusal of exec fields for another Safe
     expect(fails(() => withoutExecFields([call(withFields(TRANSFER, SAFE))], CHAIN, SAFE))).toMatch(/is for the Safe .*, not the one called/)
     for (const other of [{ value: 1n }, { to: SAFE }, { data: '0x00' as Hex }, { operation: 1 as const }, { gasPrice: 1n }, { refundReceiver: SAFE }]) {
+      // exact words: the refusal of exec fields that aren't the executed ones
       expect(fails(() => withoutExecFields([call(withFields({ ...TRANSFER, ...other }))], CHAIN, SAFE))).toMatch(/isn’t the one the call executes: refused/)
     }
   })
@@ -179,6 +185,7 @@ describe('execTransaction on another Safe', () => {
     const token = safeTx({ to: SAFE, data: encodeFunctionData({ abi: ERC20_ABI, functionName: 'transfer', args: [TEAM, 5n] }), gasPrice: 1n, nonce: 0n })
     const t = decode(safeTx({ to: TEAM, data: execCalldata(token, SIGS), nonce: 4n }), SAFE)
     expect(t.decoded).toMatchObject({ kind: 'exec', inner: { decoded: { kind: 'erc20', token: SAFE, to: TEAM, amount: 5n } } })
+    // exact words: the warning before signing: refund fields pay whoever executes
     expect(t.warnings).toContain('The executed transaction: Refund fields are set: the Safe pays whoever executes it')
     // with the fields still after it, with a value, on the Safe itself: not read
     for (const tx of [safeTx({ to: TEAM, data: withFields(TRANSFER), nonce: 4n }), safeTx({ to: TEAM, data: PLAIN, value: 1n, nonce: 4n }), safeTx({ to: SAFE, data: PLAIN, nonce: 4n })]) {

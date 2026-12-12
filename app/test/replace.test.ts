@@ -121,10 +121,13 @@ describe('the keys left at a nonce', () => {
     expect(await left(db, a.tree, 7)).toBe(0)
     // the choice refuses the cancel and a third transfer before any signing
     const c = choicesFrom(5, [7, 7], a.tree, await usesOf(db, CHAIN, safe, a.tree.root))
+    // exact words: the refusal once both one-time keys for a nonce are used
     expect(refusal(c, 7, 'cancel')).toBe('This browser has used both its one-time keys for nonce 7: it can sign no other transaction there.')
+    // exact words: as above
     expect(refusal(c, 7, 'replace')).toMatch(/nonce 7: it can sign no other transaction there/)
     expect(() => recheck(c, 7, 1, 'cancel')).toThrow(Refused)
     // and the core refuses it if asked anyway: the log keeps two uses at nonce 7
+    // exact words: as above
     await expect(sign(db, core, a, cancelTx(safe, 7n))).rejects.toThrow(/both keys for nonce 7/)
     expect((await usesOf(db, CHAIN, safe, a.tree.root)).map((u) => u.keyIndex)).toEqual([4, 5])
     // the first transaction again: the same key's same signature, no key used
@@ -213,13 +216,17 @@ describe('the nonces offered', () => {
     expect(refusal(c, 5, 'replace')).toBe('Nonce 5 is used already (the Safe is at nonce 6).')
     expect(refusal(c, 7, 'replace')).toMatch(/^Nothing is pending at nonce 7, and it isn’t the next free one \(13\)/)
     expect(refusal(c, 13, 'cancel')).toBe('Nothing is pending at nonce 13: there is nothing to cancel.')
+    // exact words: the refusal of a nonce outside the browser's key tree
     expect(refusal(c, 13, 'replace')).toMatch(/outside this browser’s key tree/)
+    // exact words: the refusal once both one-time keys for a nonce are used
     expect(refusal(c, 6, 'replace')).toMatch(/used both its one-time keys for nonce 6/)
+    // exact words: the refusal of a third proposal at a nonce (two one-time keys)
     expect(refusal(c, 8, 'replace')).toMatch(/2 proposals of yours at nonce 8/)
     // a cancel doesn't count against the proposals
     expect(refusal(c, 8, 'cancel')).toBeNull()
     expect(refusal(c, 12, 'replace')).toBeNull()
     recheck(c, 12, 2, 'replace')
+    // exact words: the refusal when the keys left changed since the screen showed them
     expect(() => recheck(c, 12, 1, 'replace')).toThrow(/changed since the screen showed them: 2 left now/)
   })
 })
@@ -243,6 +250,7 @@ describe('room in the relayer’s queue for another proposal', () => {
 
   it('the owner’s two proposals fill its share, whichever browser made them; a cancel of theirs doesn’t count', async () => {
     expect(await roomFor(queues([at(me, 1)]), safe, 4, me)).toBeNull()
+    // exact words: the refusal of a third proposal at a nonce (two one-time keys)
     expect(await roomFor(queues([at(me, 1), at(me, 2)]), safe, 4, me)).toMatch(/2 proposals of yours at nonce 4/)
     expect(await roomFor(queues([at(me, 1), at(me, 2)]), safe, 4, other)).toBeNull()
     expect(await roomFor(queues([at(me, 1), at(me, 2, { to: safe, value: '0' })]), safe, 4, me)).toBeNull()

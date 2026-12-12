@@ -49,6 +49,7 @@ const refused = (tx: ReturnType<typeof eth>) => refusePaymentToOwner(env, ctx, S
 
 describe('payments to a Winterlock owner contract', () => {
   it('ETH to the member’s own owner contract: refused (the first wired board’s nonce 4)', async () => {
+    // exact words: the refusal of ETH to the owner contract
     await expect(refused(eth(OWN))).rejects.toThrow(/your owner contract\. It can’t receive ETH, so the transaction could never execute/)
   })
 
@@ -57,11 +58,13 @@ describe('payments to a Winterlock owner contract', () => {
   })
 
   it('tokens to it: refused, they would stay there', async () => {
+    // exact words: the refusal of tokens to the owner contract
     await expect(refused(tokenTo(OWN))).rejects.toThrow(/tokens .* your owner contract\. It can’t move them/)
   })
 
   it('ETH to another member’s owner contract (a co-owner of the Safe): refused', async () => {
     await expect(isOwnerContract(ctx, env.core, OTHER_OWNER)).resolves.toBe(true)
+    // exact words: the refusal of a payment to another member's owner contract
     await expect(refused(eth(OTHER_OWNER))).rejects.toThrow(/another member’s Winterlock owner contract/)
   })
 

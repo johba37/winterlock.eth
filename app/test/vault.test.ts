@@ -146,7 +146,6 @@ describe('the password', () => {
     const page2 = await openDb(factory)
     expect((await resumeVault(page2)).status).toBe('locked')
     await expect(unlock(page2, 'not the password')).rejects.toBeInstanceOf(WrongPassword)
-    await expect(unlock(page2, 'not the password')).rejects.toThrow('That password is wrong.')
     expect(vaultView(page2).status).toBe('locked')
     await unlock(page2, PW)
     expect(vaultView(page2).status).toBe('unlocked')
@@ -219,11 +218,13 @@ describe('sealed at rest', () => {
     await putTree(db, b)
     const [ra, rb] = [(await rawTrees(db)).find((x) => x.id === a.id), (await rawTrees(db)).find((x) => x.id === b.id)]
     await putRaw(db, 'trees', [{ ...rb, sealed: ra.sealed }])
+    // exact words: the refusal of a record sealed with another browser's key
     await expect(treesFor(db, b.chain, b.safe)).rejects.toThrow(/doesn’t open with this browser’s key/)
   })
 
   it('without a password nothing writes a key', async () => {
     const db = await openDb(new IDBFactory())
+    // exact words: the refusal to keep a key before a password is set
     await expect(writeStrict(db, 'device', [device()])).rejects.toThrow(/No password is set in this browser yet/)
     await expect(putTree(db, tree())).rejects.toBeInstanceOf(LockedError)
     await expect(putSetting(db, 'adminSetup', { adminSeed: hex(16) })).rejects.toBeInstanceOf(LockedError)

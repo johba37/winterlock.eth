@@ -80,6 +80,7 @@ describe('the session', () => {
     expect(namespaces.eip155.chains).toEqual(['eip155:1', `eip155:${CHAIN}`])
     expect(namespaces.eip155.methods).toContain('eth_sign')
     expect(notes.join(' ')).toMatch(/eip155:1 too/)
+    // exact words: what a WalletConnect dapp is told: eth_sign is refused
     expect(notes.join(' ')).toMatch(/eth_sign, which the app refuses/)
   })
 

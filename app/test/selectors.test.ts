@@ -56,6 +56,7 @@ describe('4byte.directory', () => {
     const { db } = await freshDb()
     const s = serviceById(SELECTOR_SERVICE_ID)
     expect(s).toMatchObject({ switchable: true, defaultOn: false })
+    // exact words: what 4byte.directory gets: nothing until switched on
     expect(s.when).toMatch(/^Off until you switch it on\./)
     expect(await serviceOn(db, SELECTOR_SERVICE_ID)).toBe(false)
     const { asked, fetcher } = fourByte({})

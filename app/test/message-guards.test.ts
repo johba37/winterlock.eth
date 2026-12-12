@@ -89,8 +89,10 @@ afterEach(() => {
 describe('typed data', () => {
   it('a Safe’s own types are refused, whatever contract they name', async () => {
     const db = await member()
+    // exact words: the refusal to sign a SafeTx as a message
     for (const vc of [SAFE, randAddress()]) expect(await typedRefusal(db, SAFE, safeTx(vc))).toMatch(/^It is a Safe transaction \(SafeTx\)/)
     expect(await typedRefusal(db, SAFE, { ...mail(), primaryType: 'SafeMessage' })).toMatch(/SafeMessage/)
+    // exact words: the refusal to sign a SafeOp as a message
     expect(await typedRefusal(db, SAFE, { ...mail(), primaryType: 'SafeOp' })).toMatch(/Safe’s 4337 module \(SafeOp\)/)
     // only the exact type names; a dapp's own type passes
     expect(await typedRefusal(db, SAFE, mail(randAddress()))).toBeNull()
@@ -99,15 +101,20 @@ describe('typed data', () => {
 
   it('naming one of the member’s own accounts as the verifying contract is refused', async () => {
     const db = await member()
+    // exact words: the refusal of a message naming the Safe
     expect(await typedRefusal(db, SAFE, mail(SAFE.toLowerCase() as Address))).toBe(
       `It names the Safe you sign for as the contract that checks it (verifyingContract, ${SAFE}). Winterlock signs for your own accounts only on its own screens.`,
     )
+    // exact words: the refusal of a message naming the owner contract
     expect(await typedRefusal(db, SAFE, mail(OWNER))).toMatch(/^It names your owner contract /)
+    // exact words: the refusal of a message naming the Winterlock Wallet
     expect(await typedRefusal(db, SAFE, mail(soloSafe(OWNER)))).toMatch(/^It names your Winterlock Wallet /)
+    // exact words: the refusal of a message naming another of the member's Safes
     expect(await typedRefusal(db, SAFE, mail(OTHER))).toMatch(/^It names one of your Safes /)
     // a browser not set up knows only the site's Safe
     const { db: bare } = await freshDb()
     expect(await typedRefusal(bare, SAFE, mail(OWNER))).toBeNull()
+    // exact words: the refusal of a message naming the Safe signed for
     expect(await typedRefusal(bare, SAFE, mail(SAFE))).toMatch(/the Safe you sign for/)
   })
 
@@ -155,6 +162,7 @@ describe('personal_sign', () => {
     expect(await bytesRefusal(db, toBytes(held))).toMatch(tx)
     expect(await bytesRefusal(db, toBytes(dapp))).toMatch(tx)
     expect(await bytesRefusal(db, toBytes(direct))).toMatch(tx)
+    // exact words: the refusal of bytes that are a hash the browser's key signed
     expect(await bytesRefusal(db, toBytes(digest))).toMatch(/a hash this browser’s key signed for your owner contract/)
     // upper-case hex from a site is the same bytes
     expect(await messageCheck(db, site, 'personal_sign', [`0x${used.slice(2).toUpperCase()}`, SAFE])).toEqual({ refused: expect.stringMatching(tx), privately: true, hashLike: true })
@@ -165,7 +173,9 @@ describe('personal_sign', () => {
     const db = await member()
     for (const d of OWNER_DOMAINS) {
       const words = new Uint8Array([...toBytes(d), ...rand(32 * 6)])
+      // exact words: the refusal of bytes in the owner contract's own message form
       expect(await bytesRefusal(db, words)).toMatch(/form of your owner contract’s own messages/)
+      // exact words: as above
       expect(await bytesRefusal(db, toBytes(d))).toMatch(/form of your owner contract’s own messages/)
     }
     expect(await bytesRefusal(db, new Uint8Array([0, ...toBytes(OWNER_DOMAINS[0])]))).toBeNull()
@@ -198,6 +208,7 @@ describe('through the panel’s queue', () => {
     closeRefused(a, (a.want as any).check.refused)
     const f = await failure(p)
     expect(f.code).toBe(CODE.params)
+    // exact words: the refusal as the site is told
     expect(f.message).toMatch(/^Winterlock doesn’t sign this: It is a Safe transaction \(SafeTx\)/)
     expect(asks()).toHaveLength(0)
   })

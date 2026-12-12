@@ -68,6 +68,7 @@ describe('messages', () => {
     expect(personalMessage(['0xff00fe', SAFE], SAFE).view).toEqual({ hex: '0xff00fe' })
     // hidden characters are shown as a mark, never raw
     expect(personalMessage(['a‮b', SAFE], SAFE).view.text).toBe('a·b')
+    // exact words: the refusal of a message for another Safe
     expect(() => personalMessage([bytes, OTHER], SAFE)).toThrow(/not this site’s Safe/)
   })
 
@@ -78,7 +79,9 @@ describe('messages', () => {
     expect(view.typed?.domain).toContainEqual(['chainId', '11155111'])
     expect(view.typed?.message).toContain('"spender"')
     expect(typedMessage([SAFE, PERMIT], SAFE, 11155111).hash).toBe(hash)
+    // exact words: the refusal of a message for another chain
     expect(() => typedMessage([SAFE, { ...PERMIT, domain: { ...PERMIT.domain, chainId: 1 } }], SAFE, 11155111)).toThrow(/for chain 1, not 11155111/)
+    // exact words: the refusal of a message for another Safe
     expect(() => typedMessage([OTHER, PERMIT], SAFE, 11155111)).toThrow(/not this site’s Safe/)
     expect(() => typedMessage([SAFE, '{'], SAFE, 11155111)).toThrow(/not JSON/)
   })

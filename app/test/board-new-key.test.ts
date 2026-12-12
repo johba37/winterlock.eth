@@ -215,6 +215,7 @@ describe('an admin key moved to another key: two halves joined', () => {
     const browser = await browserKey(0x32)
     const fresh = await browserKey(0x33)
     // the core refuses it for the owner the key already is the admin key of
+    // exact words: the refusal to make the admin key its own replacement
     expect(() => browser.k.sign(wasm.admin_request_as_new_key(hexBytes(browser.owner), 1, true))).toThrow(/already is this owner's admin key/)
     const half = fresh.k.sign(wasm.admin_request_as_new_key(hexBytes(browser.owner), 1, true))
     const next = fresh.k.sign(await cbor(browser.owner, 2, setOp(1, NEXT_KEY)))
@@ -223,6 +224,7 @@ describe('an admin key moved to another key: two halves joined', () => {
     const own = hexBytes(fresh.key)
     const req = wasm.admin_request_as_new_key(hexBytes(browser.owner), 1, true)
     expect(() => wasm.admin_device_serves(own, new Uint8Array(), 0, new Uint8Array(), req)).not.toThrow()
+    // exact words: the refusal of a request for another owner
     expect(() => wasm.admin_device_serves(own, new Uint8Array(), 0, new Uint8Array(40), req)).toThrow(/signed for its own owner/)
     const forItsOwn = await cbor(fresh.owner, 1, setOp(1, NEXT_KEY))
     expect(() => wasm.admin_device_serves(own, hexBytes(browser.owner), 1, new Uint8Array(), forItsOwn)).toThrow(/another owner/)
@@ -248,6 +250,7 @@ describe('an admin key moved to another key: two halves joined', () => {
 
     // for the owner its words make, it refuses: they already are its admin key
     const own = adminWasm.makeRequest(me.owner, '1', 'as-new-key', 0, '', '', false, '', '')
+    // exact words: the refusal to make the admin key its own replacement
     expect(() => phone(seed, 'sign', own)).toThrow(/already is this owner's admin key/)
 
     // the owner's next number: a slot's key, signed by the phone's words, read back as before
@@ -291,6 +294,7 @@ describe('an admin key moved to another key: two halves joined', () => {
     expect((await c.status()).moving).toEqual({ number: 1, key: newKey, reset: false })
     const refused = await c.adminSign(await cbor(owner, 2, setOp(1, NEXT_KEY))).catch((e) => e)
     expect(boardMoving(refused)).toBe(true)
+    // exact words: the board's refusal while a move is pending
     expect(String(refused.message)).toMatch(/Move your admin key/)
     await t.until('Refused')
     await t.press('R')

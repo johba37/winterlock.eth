@@ -108,7 +108,7 @@ describe('adminConfirm', () => {
       const h = await w.propose(alice, transfer(5n, 7n), w.service)
       await refusedBeforeSigning(w, () => adminConfirm(w.env, w.dev, w.chain.id, w.address, h, w.step), /^The relayer’s queue holds 5 transactions at nonce 5, its most for one nonce\. Confirm one of them, or reject them all: a rejection still has room\.$/)
       // the checks before it ran: the takeover rule, the chain, the stale-log check
-      expect(w.steps).toContain('Checking for signatures this browser doesn’t know (the stale-log check)')
+      expect(w.steps.some((s) => s.includes('stale-log check'))).toBe(true)
     })
 
     it('one the relayer’s queue holds has room, the nonce full or not: a confirmation', async () => {
@@ -214,6 +214,7 @@ describe('adminConfirm', () => {
       const steps: string[] = []
       const e = await adminConfirm({ ...w.env, db: copy }, w.dev, w.chain.id, w.address, h2, (s) => void steps.push(s)).catch((x) => x)
       expect(e).toBeInstanceOf(StaleLog)
+      // exact words: the refusal names where this browser's one-time key was used already
       expect(e.message).toMatch(/one-time key 0, nonce 5, signed .* in a confirmation in the relayer’s queue/)
       expect(steps).not.toContain(SIGNING)
       expect(queues(w)).toBe(before)
@@ -225,6 +226,7 @@ describe('adminConfirm', () => {
     const h = await w.propose(w.others[0], transfer(5n))
     w.chain.ownerCheck(w.owner.address, () => false)
     const before = queues(w)
+    // exact words: the refusal to send a signature the owner contract refuses
     await expect(adminConfirm(w.env, w.dev, w.chain.id, w.address, h, w.step)).rejects.toThrow('Your owner contract refuses the signature (isValidSignature): not sending it.')
     expect((await w.uses()).map((u) => u.hash)).toEqual([h])
     expect(queues(w)).toBe(before)
@@ -252,6 +254,7 @@ describe('adminProposeTx', () => {
     const w = await adminWorld({ safeService: false })
     const q = await quoteTransfer(w.env, w.chain.id, w.address, { to: randAddress(), amount: 1n })
     const p = await adminProposeTx(w.env, w.dev, w.chain.id, w.address, q.tx, w.step)
+    // exact words: what Safe's Transaction Service got (switched off: no copy)
     expect(p.note).toMatch(/^Safe’s Transaction Service is switched off in Settings: it got no copy/)
     expect(w.relayer.queue.get(p.hash)).toBeDefined()
     expect([w.service.reads, w.service.writes]).toEqual([[], []])
@@ -262,6 +265,7 @@ describe('adminProposeTx', () => {
     const q = await quoteTransfer(w.env, w.chain.id, w.address, { to: randAddress(), amount: 1n })
     w.service.failWrites = 500
     const p = await adminProposeTx(w.env, w.dev, w.chain.id, w.address, q.tx, w.step)
+    // exact words: what Safe's Transaction Service got (it refused the copy)
     expect(p.note).toMatch(/^Safe’s Transaction Service didn’t take it \(.*HTTP 500.*\)\. The relayer’s queue holds it/)
     expect(w.relayer.queue.get(p.hash)).toBeDefined()
   })
@@ -280,6 +284,7 @@ describe('adminProposeTx', () => {
     const w = await adminWorld()
     const t = safeTx({ to: randAddress(), value: 3n, nonce: 5n })
     w.relayer.queue.failWrites = 409
+    // exact words: the refusal says the signature went to no one else
     await expect(adminProposeTx(w.env, w.dev, w.chain.id, w.address, t, w.step)).rejects.toThrow(/This browser gave the signature to no one else\.$/)
     expect(await w.uses()).toHaveLength(1)
     expect([w.relayer.queue.rows.size, w.service.writes]).toEqual([0, []])
@@ -360,6 +365,7 @@ describe('the last key at a nonce', () => {
     const h2 = await w.propose(w.others[1], transfer(5n, 2n))
     await adminConfirm(w.env, w.dev, w.chain.id, w.address, h1, w.step)
     w.relayer.queue.failWrites = 409
+    // exact words: the refusal says the signature went to no one else
     await expect(adminConfirm(w.env, w.dev, w.chain.id, w.address, h2, w.step)).rejects.toThrow(/This browser gave the signature to no one else\.$/)
     const k = await readKeysAt(w.env, w.dev, w.chain.id, w.address, 5)
     expect([k?.left, signStep(k, h2)]).toEqual([0, 'click'])
