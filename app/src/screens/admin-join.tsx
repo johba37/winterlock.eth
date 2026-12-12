@@ -185,7 +185,7 @@ function JoinOn(props: { safe?: string; chain: ChainConfig; pick?: (id: number) 
           </div>
           <details data-testid="join-another">
             <summary class="small muted">{TEXTS.another[wallet ? 'wallet' : 'safe']}</summary>
-            {form}
+            <div class="fold">{form}</div>
           </details>
         </div>
       ) : (

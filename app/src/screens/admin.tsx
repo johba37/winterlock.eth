@@ -169,9 +169,11 @@ export function AdminHome(props: { back?: string }) {
         </p>
         <details data-testid="owner-device-details">
           <summary class="small muted">{TEXTS.details}</summary>
-          <p class="muted small">
-            {TEXTS.slot(dev.slot, dev.setting)} {TEXTS.kept(answered)}
-          </p>
+          <div class="fold">
+            <p class="muted small">
+              {TEXTS.slot(dev.slot, dev.setting)} {TEXTS.kept(answered)}
+            </p>
+          </div>
         </details>
         {dev.adminDevice !== 'browser' && (
           <p class="small">

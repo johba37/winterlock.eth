@@ -362,8 +362,7 @@ button.safechip {
   display: grid;
   gap: 0.6rem;
 }
-details > .spaced,
-details > form.actions {
+details > .spaced {
   margin-top: 0.6rem;
 }
 .small {
