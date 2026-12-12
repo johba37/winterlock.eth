@@ -5,6 +5,7 @@ release-extension/
 src/wasm/
 test-results/
 playwright-report/
+.vite-cache/
 .env*
 # the browser specs' saved Sepolia state (e2e/sepolia-state.ts)
 e2e/.state/
